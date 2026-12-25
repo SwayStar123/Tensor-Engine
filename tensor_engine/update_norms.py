@@ -37,6 +37,7 @@ import dataclasses
 import functools
 import math
 from dataclasses import dataclass
+from enum import Enum
 from fractions import Fraction
 
 from . import core
@@ -702,12 +703,21 @@ ENTRY_REWEIGHT_ALIGNED = Stated(
     "as a sum of positive terms. On other inputs: not derived.")
 
 
+NORMUON_BETA = 0.95
+RMSPROP_ALPHA = 0.99     # torch.optim.RMSprop's default
+
+
+class BetaDefault(Enum):
+    """`PostSecondMoment.beta` not given (None is a value of its own: the inner filter's ratio)."""
+    PUBLISHED = "published"
+
+
 @dataclass(frozen=True)
 class PostSecondMoment(Wrapper):
     """Q'(G) = Q(G) / (sqrt(V) + eps), V <- beta V + (1 - beta) mean_block(Q(G)^2), zero-initialised and uncorrected as
     NorMuon and AdaMuon publish it. ``block`` (`SecondMoment`): "entry" (AdaMuon), "rows" (NorMuon's neuron: an output
-    coordinate's fan-in vector) or "columns". ``beta``: its own (NorMuon's 0.95; fixed memory, composed with the
-    inner's) or None, the inner filter's one geometric ratio (AdaMuon; several tails refused).
+    coordinate's fan-in vector) or "columns". ``beta``: its own (fixed memory, composed with the inner's; not given:
+    NorMuon's 0.95, or RMSprop's 0.99 over a momentum-free inner) or None, the inner filter's one geometric ratio (AdaMuon; several tails refused).
 
     Entries are O(1), degree 0 (|u| <= (1 - beta)^-1/2 per entry, per row RMS for rows). Eps tracks sqrt(V) or, where
     smaller, the inner's damped quantity (`SHARED_DAMPING`). A row or column block is D Q or Q D (rank and
@@ -718,7 +728,7 @@ class PostSecondMoment(Wrapper):
     approximation)."""
     inner: Transform = Orthogonal()
     block: SecondMoment = SecondMoment.ENTRY
-    beta: float | None = 0.95
+    beta: float | None | BetaDefault = BetaDefault.PUBLISHED
     flipped: bool = False           # stored (in, out) (`transposed`): it executes the transposed block
     normalises_after_filter = True
     keeps_second_moment = True
@@ -736,7 +746,18 @@ class PostSecondMoment(Wrapper):
     @classmethod
     def variants(cls):
         # RMSprop (momentum 0, uncentred): the gradient over its own uncorrected running RMS, alpha fixed
-        return (cls(Identity(memory_class=MemoryClass.FIXED, form=None), SecondMoment.ENTRY, beta=0.99),)
+        return (cls(Identity(memory_class=MemoryClass.FIXED, form=None), SecondMoment.ENTRY),)
+
+    @property
+    def momentum_free(self) -> bool:
+        return isinstance(self.inner, Identity) and self.inner.form is None
+
+    @property
+    def own_beta(self) -> float | None:
+        """``beta`` with its published default resolved."""
+        if self.beta is not BetaDefault.PUBLISHED:
+            return self.beta
+        return RMSPROP_ALPHA if self.momentum_free else NORMUON_BETA
 
     def __post_init__(self):
         blocks = (SecondMoment.ENTRY, SecondMoment.ROWS, SecondMoment.COLUMNS)
@@ -758,9 +779,9 @@ class PostSecondMoment(Wrapper):
     @property
     def name(self):
         name = f"{self.inner.name}_{self.block.value}_moment"
-        # RMSprop's alpha is the user's setting, no published default: the name carries it beside the variant's 0.99
-        momentum_free = isinstance(self.inner, Identity) and self.inner.form is None
-        return f"{name}_beta{self.beta}" if momentum_free and self.beta != 0.99 else name
+        # RMSprop's alpha is the user's setting: a given one is named
+        given = self.beta is not BetaDefault.PUBLISHED
+        return f"{name}_beta{self.beta}" if self.momentum_free and given else name
 
     def second_moment_statistics(self, geometry):
         return "its V averages its inner step's squares Q(G)^2"
@@ -899,7 +920,7 @@ class PostSecondMoment(Wrapper):
     def _beta(self, betas) -> float:
         """The EMA's decay: its own, or the inner filter's geometric ratio (0 for a finite filter)."""
         if self.beta is not None:
-            return self.beta
+            return self.own_beta
         filt = self.inner.momentum_filter(betas)
         if len(filt.tails) > 1:
             raise DerivationError(f"transform {self.name}: a shared beta needs at most one geometric tail in the "

@@ -15,6 +15,7 @@ from torch import nn
 from tensor_engine import ADAM, Mono, derive, frontend, linting, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Axis, _Builder, _data_dependent_branch, checked_key_count, trace
+from tensor_engine.graph import _Unfixed
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.torch_model import GraphModel
@@ -449,7 +450,7 @@ def _stand_in_leaf():
 PLANTS = {
     "tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf": tuple(
         Plant(fault=lambda e=e: _stand_in_leaf()(e), clean=lambda: _stand_in_leaf()(("input", "x", 1)),
-              raises=ValueError) for e in ("batch", None)),       # no input's axis: the stand-in is declined
+              raises=_Unfixed) for e in ("batch", None)),       # no input's axis: the stand-in is declined
     "tensor_engine.frontend:_mask_positions": tuple(
         Plant(fault=lambda mask=mask, extents=extents: frontend._mask_positions("m", mask, extents),
               clean=lambda: frontend._mask_positions("m", [True, False, True, False], (4, 4)), raises=FrontendError)

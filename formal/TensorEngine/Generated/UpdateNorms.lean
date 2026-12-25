@@ -23,7 +23,8 @@ def unit_rms_rescale_scaling : Prop :=
     Read by (generated): update_norms.ShapeScaled.entry.
     Mentioned, not read, by (generated): update_norms.ShapeScaled.entry_crossovers. -/
 def shape_scaled_entry_identity : Prop :=
-  ∀ (N γ x y : ℝ), 1 ≤ N → 0 < γ → max (γ * N ^ x) (γ * N ^ y) = γ * N ^ (max x y)
+  ∀ (N γ x y : ℝ), ∀ (hd_scale_base : 1 ≤ N), ∀ (hd_positive_rescaling : 0 < γ),
+    max (γ * N ^ x) (γ * N ^ y) = γ * N ^ (max x y)
 
 /-- Exponent reading of `shape_scaled_entry_identity` (coefficients generated from the engine). -/
 def shape_scaled_entry_scaling : Prop :=

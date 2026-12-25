@@ -27,6 +27,7 @@ import copy
 import dataclasses
 import functools
 import math
+import re
 import sys
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -702,13 +703,13 @@ class Transform:
     @property
     def first_step_transform(self) -> Transform:
         """The transform whose map its first step executes (`Chain.step_entry` with ``first``): itself, unless its map
-        changes with the step index (`step_schedules.Rectified`)."""
+        changes with the step index (`filter_transforms.Rectified`)."""
         return self
 
     @property
     def step_clock(self) -> tuple[Fraction, Fraction]:
         """(p, q): at step t its step is t^p times its steady reading's, eps added to a quantity t^q its steady
-        reading's (`step_schedules.Accumulated`); the duration rule moves the base lr by K^-p, eps by K^q and decoupled
+        reading's (`filter_transforms.Accumulated`); the duration rule moves the base lr by K^-p, eps by K^q and decoupled
         decay by K^p (`sde.STEP_CLOCK_READING`)."""
         return Fraction(0), Fraction(0)
 
@@ -1195,7 +1196,7 @@ class Momentum(Choice):
         dampening) G_1 by dampening G_1, carried on as dampening mu^T G_1 (None: zero-initialised, no difference)."""
         return Filter.geometric(-dampening, -dampening, mu) if dampening else None
 
-    def step(self, g, state: dict, mu: float, dampening: float = 0.0):
+    def step(self, g, state: dict, mu: float, dampening: float = 0.0):  # boundary: float — executed momentum recurrence
         """The filtered gradient the step transforms, updating ``state`` (the returned tensor may be its own)."""
         import torch
 
@@ -1217,7 +1218,7 @@ class Identity(Transform):
     the gradients, so the exponents do not read it. Vectors run SGD too."""
     memory_class: MemoryClass = MemoryClass.SLOW
     form: Momentum | None = Momentum.HEAVY_BALL
-    dampening: float = 0.0
+    dampening: float = 0.0  # boundary: float — executed momentum dampening
     executable = True
     entrywise = True
     linear = True               # every form is a fixed linear filter of the gradients
@@ -1232,7 +1233,7 @@ class Identity(Transform):
     def sign_type(self, eps_vanishing):
         return False        # linear in the gradient
 
-    def __post_init__(self):
+    def __post_init__(self):  # boundary: float — executed momentum dampening
         try:
             object.__setattr__(self, "form", None if self.form is None else Momentum(self.form))
         except ValueError:
@@ -1278,7 +1279,7 @@ class Identity(Transform):
 
     @classmethod
     def variants(cls):
-        return cls(), cls(form=Momentum.NESTEROV), cls(dampening=0.5)
+        return cls(), cls(form=Momentum.NESTEROV), cls(dampening=0.5)  # boundary: float — executed momentum dampening
 
     def vectors(self):
         return self
@@ -1896,7 +1897,7 @@ class Elementwise(Transform):
             return Filter.ema(betas[0])
         return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
 
-    def step_bounds(self, betas):
+    def step_bounds(self, betas):  # boundary: float — executed filter taps
         # amsgrad: |m_hat| / sqrt(max_s V_s) <= max_s |g_s| / sqrt(V_s) (m_hat a convex combination of past g, each V_s
         # <= max V): the pair on g itself, bounded at every betas, where Adam's pair may grow
         if self.amsgrad:
@@ -3599,10 +3600,28 @@ def reads_rank(transform: Transform) -> bool:
     return one is not transform and one.entry(*probe) != full.entry(*probe)
 
 
+_NUMBER = r"(\d+(?:\.\d+)?(?:e[+-]?\d+)?)"     # a non-negative float as `repr` writes it
+
+
+def _valued(name: str) -> Transform | None:
+    """The executed variant given the number ``name`` carries after its own (``<variant>_<field><value>``), if that
+    transform is called exactly ``name``."""
+    for variant in executed_transforms():
+        for field in dataclasses.fields(variant):
+            found = re.fullmatch(re.escape(f"{variant.name}_{field.name}") + _NUMBER, name)
+            if not found:
+                continue
+            value = float(found[1])     # boundary: float — a name's number sets a float setting
+            transform = dataclasses.replace(variant, **{field.name: value})
+            if transform.name == name:
+                return transform
+    return None
+
+
 def transform_named(name: str, **settings) -> Transform:
-    """The executed transform called ``name`` (`Transform.name`), with ``settings`` (`with_settings`). A name carries
-    any setting it does not default (RMSprop's alpha: ``..._beta0.9``), so such a name is unknown, not rebuilt."""
-    transform = next((t for t in executed_transforms() if t.name == name), None)
+    """The executed transform called ``name`` (`Transform.name`), with ``settings`` (`with_settings`). A name carrying
+    a given number (RMSprop's alpha, NAdam's psi: ``..._beta0.9``, ``nadam_decay0.004``) is rebuilt at it."""
+    transform = next((t for t in executed_transforms() if t.name == name), None) or _valued(name)
     if transform is None:
         known = ", ".join(t.name for t in executed_transforms())
         raise ValueError(f"unknown transform name {name!r} (known: {known})")
@@ -4294,4 +4313,4 @@ class Sphere(Assignment):
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
 # registration order: `executed_transforms`
-from . import dual, relative, update_norms, filter_transforms, step_schedules  # noqa: E402,F401
+from . import dual, relative, update_norms, filter_transforms  # noqa: E402,F401

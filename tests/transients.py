@@ -2,7 +2,7 @@
 from itertools import count
 
 from tensor_engine.calculus import Wrapper
-from tensor_engine.step_schedules import Rectified
+from tensor_engine.filter_transforms import Rectified
 
 
 def steady_from(transform, betas) -> int:

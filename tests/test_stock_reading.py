@@ -20,8 +20,7 @@ from tensor_engine.sde import EpsilonResponse, StationaryResponse, TrainingScale
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.relative import Relative
 from tensor_engine.stock_reading import PROBED, read_group, read_optimizer
-from tensor_engine.filter_transforms import ScheduledNesterov
-from tensor_engine.step_schedules import Accumulated, Rectified
+from tensor_engine.filter_transforms import Accumulated, Rectified, ScheduledNesterov
 from tensor_engine.update_norms import PostSecondMoment, ShapeScaled
 from tests import handwritten_optimizers as hand
 from tests.cached import cache
@@ -69,10 +68,10 @@ READINGS = [
     (lambda p: torch.optim.ASGD(p, lambd=0.0, weight_decay=0.01),
      Chain(PLAIN, gradient_coupled_l2=True, coupled_decay=0.01)),
     (lambda p: torch.optim.AdamW(p, amsgrad=True), Chain(Elementwise(amsgrad=True))),
-    (lambda p: torch.optim.NAdam(p), Chain(ScheduledNesterov())),
+    (lambda p: torch.optim.NAdam(p), Chain(ScheduledNesterov(decay=0.004))),
     (lambda p: torch.optim.NAdam(p, weight_decay=0.1, momentum_decay=0.002),
      Chain(ScheduledNesterov(decay=0.002), gradient_coupled_l2=True, coupled_decay=0.1)),
-    (lambda p: torch.optim.NAdam(p, weight_decay=0.1, decoupled_weight_decay=True), Chain(ScheduledNesterov())),
+    (lambda p: torch.optim.NAdam(p, weight_decay=0.1, decoupled_weight_decay=True), Chain(ScheduledNesterov(decay=0.004))),
     (lambda p: torch.optim.RAdam(p), Chain(Rectified())),
     (lambda p: torch.optim.RAdam(p, weight_decay=0.1), Chain(Rectified(), gradient_coupled_l2=True, coupled_decay=0.1)),
     (lambda p: torch.optim.RAdam(p, weight_decay=0.1, decoupled_weight_decay=True), Chain(Rectified())),
@@ -116,13 +115,23 @@ def test_a_step_no_transform_executes_is_refused_with_its_law(build, law):
         _read(build)
 
 
-def test_rmsprops_name_carries_alpha_so_it_is_not_rebuilt_at_another():
-    """`transform_named` knows RMSprop at alpha 0.99 only: another alpha's name is refused, not read as 0.99."""
-    default = _read(torch.optim.RMSprop).transform
-    other = _read(lambda p: torch.optim.RMSprop(p, alpha=0.9)).transform
-    assert transform_named(default.name) == default and other.name == f"{default.name}_beta0.9"
+@pytest.mark.parametrize("build, name", [
+    (torch.optim.RMSprop, "sgd_no_momentum_entry_moment_beta0.99"),
+    (lambda p: torch.optim.RMSprop(p, alpha=0.9), "sgd_no_momentum_entry_moment_beta0.9"),
+    (torch.optim.NAdam, "nadam_decay0.004"),
+    (lambda p: torch.optim.NAdam(p, momentum_decay=0.002), "nadam_decay0.002"),
+])
+def test_a_read_settings_name_carries_its_value_and_is_rebuilt_at_it(build, name):
+    """A read group states alpha or psi, so its name carries it; `transform_named` rebuilds that transform, not the
+    variant at its default."""
+    read = _read(build).transform
+    assert read.name == name and transform_named(name) == read
+
+
+@pytest.mark.parametrize("name", ["nadam_decay0.0040", "nadam_decay", "nadam_psi0.004", "adam_beta0.9"])
+def test_a_name_no_transform_carries_is_refused(name):
     with pytest.raises(ValueError, match="unknown transform name"):
-        transform_named(other.name)
+        transform_named(name)
 
 
 class Renamed(torch.optim.AdamW):

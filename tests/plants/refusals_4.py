@@ -25,7 +25,7 @@ from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, 
                                     full_rank_reading, gap_order, group_transform, transform_named)
 from tensor_engine.capture import Law
 from tensor_engine.newton_schulz import _bfloat16_first_step
-from tensor_engine.step_schedules import Accumulated, Rectified
+from tensor_engine.filter_transforms import Accumulated, Rectified
 from tensor_engine.stock_reading import read_optimizer
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
@@ -83,10 +83,6 @@ NOT_CHECKS = {
 W = Mono.of(width=1)
 BETAS = (0.9, 0.99)
 RMSPROP = {"alpha": 0.99, "centered": False, "momentum": 0.0, "weight_decay": 0.0}   # a torch.optim.RMSprop group
-ADAM_GROUP = {"amsgrad": False, "decoupled_weight_decay": False, "weight_decay": 0.0}
-ADAGRAD_GROUP = {"lr_decay": 0.0, "initial_accumulator_value": 0.0, "weight_decay": 0.0}
-MUON_GROUP = {"ns_coefficients": (3.4445, -4.775, 2.0315), "ns_steps": 5, "nesterov": True, "momentum": 0.95,
-              "adjust_lr_fn": None}
 
 
 def _read(faults: str | None = None):
@@ -226,14 +222,14 @@ CALCULUS = {
         Plant(lambda: Identity(dampening=1.0), lambda: Identity(dampening=0.5), raises=ValueError),
         Plant(lambda: Identity(form=Momentum.NESTEROV, dampening=0.5), lambda: Identity(form=Momentum.NESTEROV),
               raises=ValueError)),
-    "tensor_engine.step_schedules:Accumulated.__post_init__": Plant(lambda: Accumulated(beta=0.9), Accumulated,
+    "tensor_engine.filter_transforms:Accumulated.__post_init__": Plant(lambda: Accumulated(beta=0.9), Accumulated,
                                                                     raises=ValueError),
     "tensor_engine.newton_schulz:_bfloat16_first_step": Plant(lambda: _bfloat16_first_step(_law(uses=1)),
                                                              lambda: _bfloat16_first_step(_law()),
                                                              raises=FirstStepRefused),
-    "tensor_engine.step_schedules:Rectified.rho_limit": Plant(
+    "tensor_engine.filter_transforms:Rectified.rho_limit": Plant(
         lambda: Rectified.rho_limit(0.6), lambda: Rectified.rho_limit(0.999), raises=ValueError),
-    "tensor_engine.step_schedules:Rectified.__post_init__": Plant(
+    "tensor_engine.filter_transforms:Rectified.__post_init__": Plant(
         lambda: Rectified(inner=Elementwise(damped=False)), Rectified, raises=ValueError),
     "tensor_engine.update_norms:ShapeScaled.__post_init__": tuple(
         Plant(lambda f=f: ShapeScaled(terms=f), lambda: ShapeScaled(terms=((0, 0),)), raises=ValueError)

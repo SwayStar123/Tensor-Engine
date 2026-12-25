@@ -23,7 +23,7 @@ from tensor_engine.newton_schulz import Orthogonaliser, spectrum_status
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.relative import Relative
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.step_schedules import Accumulated, Rectified
+from tensor_engine.filter_transforms import Accumulated, Rectified
 from tensor_engine.update_norms import (ADAFACTOR, ADAMUON_STEP, MUON_LR_ADJUSTMENTS, NORMUON_STEP, Balanced, Clipped,
                                         PostSecondMoment, ShapeScaled, SignOrthogonal, UnitRMS)
 from tests.transients import steady_from

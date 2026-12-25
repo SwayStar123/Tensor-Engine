@@ -180,6 +180,10 @@ INTENTIONAL_RULE_GAPS = {
                  "combined numerator for `step_bound`; its SDE response claims are named for the duration rule, which computes "
                  "nothing from them"),
     "Corrected": "forwards its inner's exponents; the prefilter's taps are O(1) (stated, `MARS_APPROXIMATE`)",
+    "ScheduledNesterov": "the inner's exponents; the correction's taps are O(1) (stated, `NADAM_SCHEDULE`)",
+    "Rectified": "the inner Adam step's exponents; r_t in (0, 1] moves none (stated, `RADAM_TRANSIENT`)",
+    "Accumulated": ("`PostSecondMoment`'s exponents at beta = 0; its t^-1/2 step clock is a stated reading "
+                    "(`ADAGRAD_ACCUMULATION`, `STEP_CLOCK_READING`)"),
     "Relative": "the inner's exponents shifted by the weight scale over the update's (a ratio of two derived scales); "
                 "its trust-ratio norm identity is a Lean candidate (todo P0.13)",
     "PostSecondMoment": "its degree-0 bound |u| <= sqrt(V / (1 - beta)) is a Lean candidate (todo P0.13)",
@@ -786,6 +790,9 @@ ASSUMPTION_DISPOSITIONS = {
     "depth cone geometry": ("conditional modelling assumption — conditioning, comparable size, transport and momentum "
                             "preservation are not derived; the linked consequence uses the conditioning part only"),
     "orthogonal saturated Newton-Schulz branch": "conditional modelling assumption — a fixed-step quintic is linear on singular directions below its crossover",
+    "orthogonal saturated Newton-Schulz branch in bfloat16": (
+        "conditional modelling assumption, not proved — bfloat16 rounding in the quintic is read as unstructured noise "
+        "off the gradient's span, its measured Frobenius excess as Theta(1) in rank and shape"),
     "nominal shape RMS": ("conditional modelling assumption — rho is read off the full-rank entry where the shape fixes "
                           "no RMS; the transform does not execute, so nothing checks the reading"),
     "orthogonal linear Newton-Schulz branch": ("conditional modelling assumption — a flat spectrum reaches the "
@@ -1163,6 +1170,15 @@ ASSUMPTION_DISPOSITIONS = {
     "declared response convergence": "conditional convergence on the stated response law",
     "own batch domain": "domain of the filter bounds — effective batch at least one as steps grow",
     "joint limit on nonstandard clocks": "conditional modelling assumption — limit for the declared memory clocks",
+    "nadam momentum schedule": ("conditional modelling assumption, not proved — NAdam's step is read at the "
+                                "stationary momentum, its schedule transient as a fixed count of steps"),
+    "radam rectification transient": ("conditional modelling assumption, not proved — every step past the first is "
+                                      "read as Adam's steady step, skipping RAdam's un-rectified steps and warm-up"),
+    "step clock reading": ("conditional modelling assumption, not proved — a step with a built-in t^p is matched at a "
+                           "fixed fraction of the run; no exponent carries the accumulated noise's log K"),
+    "adagrad accumulation": ("conditional modelling assumption, not proved — the undecayed sum is read as t times a "
+                             "uniform-mean second moment at a fixed fraction of the run; the accumulated noise's "
+                             "log K is not carried by any exponent"),
     "optimizer memory class": "transform declaration — the memory class (slow, hybrid or fixed) that selects the clock rules is declared, not derived",
     "orthogonal init law": ("conditional modelling assumption — the Gaussian init's limits are proved for orthogonal "
                             "init only on square layered forward passes (`init_law.stated`); Jacobians' anisotropy "
@@ -1837,7 +1853,6 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "scan_transition": "the transition propagator starts at the identity and composes one scan step at a time",
     "score_tie": "z is the common score at the tie being evaluated",
     "second_moment_average": "v is defined as the average second moment of the terms",
-    "selection_indicator": "a membership indicator takes only the values zero and one",
     "selection_size": "k names the number selected, including the swapped member",
     "share_case": "selects the present or absent case of the optional built share",
     "significand_bits": "the significand bit count includes the implicit leading bit",
