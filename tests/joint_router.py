@@ -1,4 +1,5 @@
-"""The joint router and its variants: test models of the feature softmax's mixed-ray and sharpness tests."""
+"""The joint router and its variants: test models of the feature softmax's mixed-ray and sharpness tests, and of
+mixed builds."""
 from __future__ import annotations
 
 from fractions import Fraction
@@ -18,6 +19,16 @@ def joint_router(fan_experts: int | Fraction = 0, free: bool = False) -> Graph:
     x = g.norm(g.linear(g.input("tokens", vocab), g.dim("source", width=1, experts=fan_experts), "embed"), "ln")
     p = g.feature_softmax(g.linear(x, members, "W_logits"), members, "p")
     g.loss(g.linear(g.scale(p, name="free") if free else p, vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
+def heads_fan() -> Graph:
+    """in -> a -> b -> a -> out with a = width, b = width * heads: wider with fewer heads still grows b."""
+    g = Graph()
+    a, b = g.dim("a", width=1), g.dim("b", width=1, heads=1)
+    h = g.act(g.linear(g.input("x", g.dim("in")), a, "W_in"), "relu")
+    h = g.act(g.linear(g.act(g.linear(h, b, "W_ab"), "relu"), a, "W_ba"), "relu")
+    g.loss(g.linear(h, g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
 

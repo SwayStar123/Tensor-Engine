@@ -34,7 +34,7 @@ from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
-from .parameterization import Rule, rule_for
+from .parameterization import Rule, mixed_factors, require_mixed, rule_for
 from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
@@ -135,6 +135,12 @@ class GraphModel(torch.nn.Module):
             limits = _growth_limits(graph) if derivation is None else derivation.ray_limits
             limits = tuple(dict.fromkeys((*limits, *(limit for rule in rules.values() for limit in rule.ray_limits))))
             require_ray_domain(limits, shape.ratios, refused)
+            for rule in rules.values():
+                require_mixed(rule.mixed, shape.ratios, {(rule.param, name): getattr(rule, name)
+                                                         for name in ("init_std", "multiplier")})
+            if derivation is not None:
+                require_mixed(mixed_factors(derivation), shape.ratios,
+                              {(name, "factor"): factor for name, factor in derivation.factors.items()})
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
