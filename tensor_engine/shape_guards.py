@@ -120,18 +120,20 @@ def false_points(guard: sympy.Basic, traced: Mapping[sympy.Symbol, int],
     its symbols and each side of its traced value n, the first of ``moves(symbol)`` that falsifies it there (the move's
     other symbols set to it) at n +- 2^i (i < 63), within `NEAR` of n or of 0, or next to a root of one of its
     relations (`_roots`): the falsifying value nearest n, bisected back to the guard's boundary (a bound c: c + 1 or
-    c - 1). A side none falsifies gives no point: the search proves nothing (`orthant`, `always` do). `Unsolved` when
-    ``guard`` is false at ``traced`` (`holding`)."""
+    c - 1). A guard the core proves from `LOWEST` up (`always`) is searched below it only. A side none falsifies
+    gives no point: the search proves nothing (`orthant`, `always` do). `Unsolved` when ``guard`` is false at
+    ``traced`` (`holding`)."""
     holding(guard, traced)
+    proved = all(traced[s] >= LOWEST for s in guard.free_symbols) and always(guard)
     points = [point for symbol in sorted(guard.free_symbols, key=str) for side in (-1, 1)
-              if (point := next(filter(None, (_nearest_false(guard, traced, moved, symbol, side)
+              if (point := next(filter(None, (_nearest_false(guard, traced, moved, symbol, side, proved)
                                               for moved in moves(symbol))), None)) is not None]
     return list({tuple(sorted(p.items(), key=str)): p for p in points}.values())
 
 
-def _nearest_false(guard, traced, moved, symbol, side) -> dict | None:
+def _nearest_false(guard, traced, moved, symbol, side, proved: bool) -> dict | None:
     """The extents with ``moved`` set to the value nearest ``symbol``'s traced one on ``side`` where ``guard`` is false,
-    at its boundary."""
+    at its boundary; ``proved``: it holds wherever every extent is at least `LOWEST`, so only values below are tried."""
     n = traced[symbol]
 
     def at(c):
@@ -139,7 +141,8 @@ def _nearest_false(guard, traced, moved, symbol, side) -> dict | None:
     fixed = {s: v for s, v in traced.items() if s not in moved}
     candidates = {n + side * 2 ** i for i in range(63)} | set(range(n - NEAR, n + NEAR + 1)) \
         | set(range(LOWEST + NEAR)) | _roots(guard.subs(fixed), symbol, moved)
-    nearest = sorted((c for c in candidates if c >= 0 and (c - n) * side > 0), key=lambda c: abs(c - n))
+    nearest = sorted((c for c in candidates if c >= 0 and (c - n) * side > 0 and not (proved and c >= LOWEST)),
+                     key=lambda c: abs(c - n))
     false = next((c for c in nearest if not decided(guard, at(c))), None)
     if false is None:
         return None
