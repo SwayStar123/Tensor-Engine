@@ -6,7 +6,8 @@ Master bbf02df, torch 2.16.0, CPU. Read: the module head, `_Recorder`, `Traced.c
 the stack-edge checks, `_canonical`, `_check_graph` and its helpers, `_fx_trace`, `_refold_convolutions`,
 `_canonical_norms`. Lines 700-1620 and 2800-3360 (setup plumbing, state encoding) were skimmed, not audited.
 
-**The verified core was not built** (no `lake` in the VM; the elan build was still running at the deadline), so every
+**The verified core was not built**: `tools/build_core.py` failed in this VM (after installing elan, Lean's runtime
+build refused the system GMP: it wants GMP >= 6.3.0, and I did not retry within the time box), so every
 probe ran on the engine's conservative path. Refusals quoted as "verified core unavailable" may be accepted with the
 core; the four findings do not go through the core.
 
