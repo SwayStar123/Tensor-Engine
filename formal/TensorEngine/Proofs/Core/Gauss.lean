@@ -35,6 +35,7 @@ lemma measurable_sound (ρ : ℕ → ℝ) :
   erf ha := continuous_erf.measurable.comp ha
   sin ha _ := ⟨_, rfl, Real.measurable_sin.comp ha⟩
   softplus ha _ := ⟨_, rfl, continuous_softplusR.measurable.comp ha⟩
+  atan ha _ := ⟨_, rfl, Real.continuous_arctan.measurable.comp ha⟩
   abs ha _ := ⟨_, rfl, continuous_abs.measurable.comp ha⟩
   sign ha _ := by
     have hs : Measurable Real.sign := Measurable.ite measurableSet_Iio measurable_const
@@ -701,6 +702,23 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
     · simpa only [RJ.comp, abs_abs] using ha.aff c r h z
   sign ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ lift1_rel ha (fun _ _ => Ival.mem_sign) (fun _ => rfl)
     (unit_rel fun _ => abs_sign_le_one _)⟩
+  atan {a A B} ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ lift1_rel ha (fun _ _ => Ival.mem_atan) (fun _ => rfl)
+    (ofIval_rel fun z => by
+      have h2 : Real.pi / 2 < 2 := by linarith [Real.pi_lt_four]
+      have e : ((2 : ℝ) ^ (P + 1)) / 2 ^ P = 2 := by rw [pow_succ]; field_simp
+      constructor
+      · show ((-Ival.pow2 (P + 1) : ℤ) : ℝ) / 2 ^ P ≤ _
+        rw [Int.cast_neg, Ival.pow2_eq, neg_div]
+        push_cast
+        rw [e]
+        simp only [RJ.comp]
+        linarith [Real.neg_pi_div_two_lt_arctan (a z).v]
+      · show _ ≤ ((Ival.pow2 (P + 1) : ℤ) : ℝ) / 2 ^ P
+        rw [Ival.pow2_eq]
+        push_cast
+        rw [e]
+        simp only [RJ.comp]
+        linarith [Real.arctan_lt_pi_div_two (a z).v])⟩
 
 /-- |z| ≤ c e^{|z|/c − 1} at c = n·2^−G, rounded up (`varGrow`). -/
 lemma varGrow_bound {G n : ℕ} (hG : G ≤ P) (hn : 0 < n) (z : ℝ) : |z| ≤ gb (varGrow G n).1 (varGrow G n).2 z := by

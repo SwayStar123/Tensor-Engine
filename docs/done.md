@@ -3304,3 +3304,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   quadrature instructions for erf's slope, log and asinh; Gauss growth bounds for `sub` sides, `inv` (lo 0) and
   `log1p` at any floor l > −1. ATen laws: erf, asinh, log1p, log2, log10, atanh, acosh, x**y = exp(y log x).
   `erf` and `asinh` derive; the log family reaches (refused for want of a certified floor on a computed input).
+- ATen lowering I5 completed (2026-12-25): `atan` quadrature instruction (`Core/Atan.lean`: Newton point enclosure
+  checked by sin/cos, `mem_atan`; jet, growth, parity) and chart leaf (`Odd`, level π/2); asin, acos = atan laws.
+  Chart summaries carry uniform rational bounds that refine signs (`Summary.bound`, `unaryBounds_sound`,
+  `binaryBounds_sound`); a positive argument keeps its strict sign through a root. `regions.ground` pulls a region the
+  chart refuses back through the scalar definitions of its input. Derive: atan, asin, acos, log1p, log2, log10,
+  atanh, acosh, rsqrt and x ** q on a certified domain, amax / amin / any and `_log_softmax` over a fixed-count axis
+  (log-add-exp = a + softplus(b − a) on literal picks).

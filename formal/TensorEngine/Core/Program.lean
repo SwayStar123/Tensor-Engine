@@ -1,7 +1,7 @@
 /- Straight-line programs over ℝ with parameters, read at several output slots (shared subterms are computed once
    for all outputs), their evaluation in any algebra `Ops`, and the interval and interval-jet algebras. Real
    semantics and soundness: `Proofs/Core/Program.lean`. Lean core only. -/
-import TensorEngine.Core.Elementary
+import TensorEngine.Core.Atan
 
 namespace TensorEngine.Core.Interval
 
@@ -24,6 +24,7 @@ inductive Instr
   | erf (i : Nat)
   | sin (i : Nat)
   | softplus (i : Nat)
+  | atan (i : Nat)
   | abs (i : Nat)
   | sign (i : Nat)
 
@@ -46,6 +47,7 @@ structure Ops (α : Type) where
   erf : α → α
   sin : α → Option α
   softplus : α → Option α
+  atan : α → Option α
   abs : α → Option α
   sign : α → Option α
 
@@ -115,6 +117,7 @@ def step (o : Ops α) (st : Slots α) (n : Nat) : Instr → Option α
   | .erf i => some (o.erf (o.slot st n i))
   | .sin i => o.sin (o.slot st n i)
   | .softplus i => o.softplus (o.slot st n i)
+  | .atan i => o.atan (o.slot st n i)
   | .abs i => o.abs (o.slot st n i)
   | .sign i => o.sign (o.slot st n i)
 
@@ -174,6 +177,7 @@ def ivalOps (box : List Ival) (X : Ival) : Ops Ival where
   erf := Ival.erf
   sin A := some A.sin
   softplus A := some A.softplus
+  atan A := some A.atan
   abs A := some A.abs
   sign A := some A.sign
 
@@ -234,6 +238,10 @@ def jetIOps (box : List Ival) (X : Ival) : Ops IJ where
   softplus A :=
     let S := IJ.half.mul (Ival.one.add (IJ.half.mul A.v).tanh)
     some (A.comp A.v.softplus S ((S.mul (Ival.one.sub S)).mul IJ.half))
+  -- atan′ = 1/(1 + x²), atan″/2 = −x/(1 + x²)²
+  atan A :=
+    let D := Ival.one.add A.v.sq
+    bif D.invOk then some (A.comp A.v.atan D.inv (A.v.mul D.inv.sq).neg) else none
   -- No smoothness claim even when zero is an endpoint.
   abs A := bif A.v.invOk then some (A.comp A.v.abs A.v.sign Ival.zero) else none
   sign A := bif A.v.invOk then some (A.comp A.v.sign Ival.zero Ival.zero) else none

@@ -180,6 +180,12 @@ def erf : Odd := ⟨twoDivSqrtPi, 2, 2, some (point 1, 2)⟩
 /-- asinh: slope 1, |asinh' s - 1| ≤ min(1, s²); its logarithmic tail has only the bound |asinh u| ≤ |u|. -/
 def asinh : Odd := ⟨point 1, 1, 1, none⟩
 
+/-- π/2 ∈ [1.57079, 1.5708]. -/
+def halfPi : Patch := window 0 (157079/100000) (157080/100000) {}
+
+/-- atan: slope 1, |atan' s - 1| ≤ min(1, s²), saturating at ±π/2 within u^-1. -/
+def atan : Odd := ⟨point 1, 1, 1, some (halfPi, 1)⟩
+
 /-- erf' = (2/√π) e^(-u²): 2/√π ± 2u² near zero, at most 2u^-2 far (u² e^(-u²) ≤ 1). -/
 def Patch.erfSlope (x : Patch) : Patch :=
   if x.order < 0 then twoDivSqrtPi.add ((point 2).mul (x.pow 2)).bound
@@ -197,7 +203,7 @@ def Patch.log (x : Patch) : Option Patch := do
 inductive Unary
   | neg | rect (absolute : Bool) | inv | natPow (n : Nat) | power (q : Rat)
   | exp | sin | cos | tanh | sigmoid | silu | gelu | softplus
-  | erf | erfSlope | asinh | log
+  | erf | erfSlope | asinh | atan | log
 
 inductive Binary
   | add | sub | mul | div
@@ -234,6 +240,7 @@ def decode (nodes : Array Scalar.Node) (n : Scalar.Node) : Option Code :=
     | "erf" => some (.unary .erf i)
     | "erf_slope" => some (.unary .erfSlope i)
     | "asinh" => some (.unary .asinh i)
+    | "atan" => some (.unary .atan i)
     | "log" => some (.unary .log i)
     | _ => none
   | .co fn, [i, j] =>
@@ -272,6 +279,9 @@ structure Summary where
   germ : Sides
   sign : Scalar.Sign := {}
   continuous : Bool := true
+  /-- Uniform bounds on every value. -/
+  lo : Option Rat := none
+  hi : Option Rat := none
 
 def Sides.get (x : Sides) (neg : Bool) := if neg then x.neg else x.pos
 
@@ -279,7 +289,7 @@ def Summary.get (x : Summary) (near neg : Bool) :=
   (if near then x.germ else x.tail).get neg
 
 def tabulate (f : Bool → Bool → Option Patch) (s : Scalar.Sign := {}) (c := true) : Summary :=
-  ⟨⟨f false false, f false true⟩, ⟨f true false, f true true⟩, s, c⟩
+  { tail := ⟨f false false, f false true⟩, germ := ⟨f true false, f true true⟩, sign := s, continuous := c }
 
 def Summary.map (x : Summary) (f : Patch → Option Patch) (s : Scalar.Sign := {}) : Summary :=
   tabulate (fun n b => (x.get n b).bind f) s x.continuous
@@ -298,7 +308,7 @@ def Summary.inv (x : Summary) : Option Summary :=
 def nn : Scalar.Sign := { nn := true }
 
 def Summary.power (x : Summary) (q : Rat) : Option Summary :=
-  if 0 < q ∧ x.sign.nn then some (x.map (fun p => p.power q) nn) else none
+  if 0 < q ∧ x.sign.nn then some (x.map (fun p => p.power q) { nn with pos := x.sign.pos }) else none
 
 def Summary.sigmoid (x : Summary) := x.map (some ∘ Patch.sigmoid) Scalar.positive
 
@@ -323,6 +333,7 @@ def unary (op : Unary) (x : Summary) : Option Summary :=
   | .cos => some (x.map (some ∘ Patch.cos))
   | .erf => some (x.map (some ∘ Patch.odd erf))
   | .asinh => some (x.map (some ∘ Patch.odd asinh))
+  | .atan => some (x.map (some ∘ Patch.odd atan))
   | .erfSlope => some (x.map (some ∘ Patch.erfSlope) Scalar.positive)
   | .log => x.log
 
@@ -333,11 +344,43 @@ def binary (op : Binary) (x y : Summary) : Option Summary :=
   | .mul => some (x.mul y)
   | .div => y.inv.map x.mul
 
+def Summary.floor (x : Summary) : Option Rat := x.lo.or (if x.sign.nn then some 0 else none)
+def Summary.ceil (x : Summary) : Option Rat := x.hi.or (if x.sign.np then some 0 else none)
+def Summary.magnitude (x : Summary) : Option Rat :=
+  x.floor.bind fun l => x.ceil.map fun h => max l.abs h.abs
+
+/-- A uniform rational floor is a uniform sign: a computed argument's domain is read off its bounds. -/
+def Summary.bound (x : Summary) (b : Option Rat × Option Rat) : Summary :=
+  { x with
+    lo := b.1
+    hi := b.2
+    sign := ⟨x.sign.nn || b.1.any (decide <| 0 ≤ ·), x.sign.np || b.2.any (decide <| · ≤ 0),
+      x.sign.pos || b.1.any (decide <| 0 < ·), x.sign.neg || b.2.any (decide <| · < 0)⟩ }
+
+def unaryBounds (op : Unary) (x : Summary) : Option Rat × Option Rat :=
+  match op with
+  | .neg => (x.ceil.map (-·), x.floor.map (-·))
+  | .tanh | .sin | .cos => (some (-1), some 1)
+  | .sigmoid => (some 0, some 1)
+  | .natPow n =>
+    if n ≤ 16 then ((x.floor.filter (decide <| 0 ≤ ·)).map (· ^ n), x.magnitude.map (· ^ n)) else (none, none)
+  | _ => (none, none)
+
+def binaryBounds (op : Binary) (x y : Summary) : Option Rat × Option Rat :=
+  match op with
+  | .add => (x.floor.bind fun a => y.floor.map (a + ·), x.ceil.bind fun a => y.ceil.map (a + ·))
+  | .sub => (x.floor.bind fun a => y.ceil.map (a - ·), x.ceil.bind fun a => y.floor.map (a - ·))
+  | .mul =>
+    let m := x.magnitude.bind fun a => y.magnitude.map (a * ·)
+    let l := (x.floor.filter (decide <| 0 ≤ ·)).bind fun a => (y.floor.filter (decide <| 0 ≤ ·)).map (a * ·)
+    (l.or (m.map (-·)), m)
+  | .div => (none, none)
+
 def calculus : Algebra Summary where
   input := tabulate fun n b => some ⟨[⟨if n then -1 else 1, if b then -1 else 1, 0⟩], {}⟩
-  const q := tabulate (fun _ _ => some (point q)) (Scalar.literal .exact q)
-  unary := unary
-  binary := binary
+  const q := (tabulate (fun _ _ => some (point q)) (Scalar.literal .exact q)).bound (some q, some q)
+  unary op x := (unary op x).map (·.bound (unaryBounds op x))
+  binary op x y := (binary op x y).map (·.bound (binaryBounds op x y))
 
 def Patch.below (x : Patch) (h : Rat) : Bool :=
   decide (0 < x.r.gap) && (x.p.isEmpty || decide (x.order ≤ h))
@@ -403,7 +446,7 @@ def budget : Algebra Nat where
           | .tanh => n + 1
           | .silu => n * (n + 2)
           | _ => n + 2
-      | .erf | .asinh => do
+      | .erf | .asinh | .atan => do
         guard (n ^ 2 ≤ 256)
         pure (n + 2)
       | .log => pure (n + 3)
@@ -429,7 +472,7 @@ def Summary.allPatches (x : Summary) (f : Patch → Bool) : Bool :=
   [x.tail.pos, x.tail.neg, x.germ.pos, x.germ.neg].all fun p => p.all f
 
 def Summary.small (x : Summary) : Bool :=
-  x.allPatches fun p => fits p.r.gap && fits p.r.threshold &&
+  x.lo.all fits && x.hi.all fits && x.allPatches fun p => fits p.r.gap && fits p.r.threshold &&
     p.p.all fun a => fits a.c && fits a.b && fits a.h
 
 def bounded : Algebra Summary where
@@ -437,7 +480,7 @@ def bounded : Algebra Summary where
   const := calculus.const
   binary op x y := do
     guard (x.small && y.small)
-    binary op x y
+    calculus.binary op x y
   unary op x := do
     guard x.small
     match op with
@@ -446,7 +489,7 @@ def bounded : Algebra Summary where
         p.p.all fun a => a.b == 0 && a.c.abs == 1)
     | .power q => guard (q.abs ≤ 16)
     | _ => pure ()
-    unary op x
+    calculus.unary op x
 
 structure Degrees where
   value : Rat
@@ -506,6 +549,7 @@ def localSlope (op : Unary) (i k : Nat) : Option Factor :=
     some (two .add s (two .mul x (two .mul s (two .sub (lit 1) s))))
   | .erf => some (one .erfSlope x)
   | .asinh => some (one (.power (-1/2)) (two .add (lit 1) (one (.natPow 2) x)))
+  | .atan => some (two .div (lit 1) (two .add (lit 1) (one (.natPow 2) x)))
   | .erfSlope => some (two .mul (lit (-2)) (two .mul x y))
   | .log => some (two .div (lit 1) x)
   | .rect _ | .gelu | .softplus => none

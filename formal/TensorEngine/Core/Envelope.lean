@@ -115,6 +115,7 @@ def bounds (t : Rat) (right : Bool) (ρ : Nat → Bound) (x : Bound) : Ops Bound
   sin _ := some { cap := some .zero }
   softplus a := some { lo := if right then a.lo else some .zero }
   abs a := some { lo := some .zero, cap := a.cap }
+  atan _ := none
   sign _ := some { cap := some .zero }
 
 def output {α : Type} (o : Ops α) (p : List Instr) (k : Nat) : Option α :=

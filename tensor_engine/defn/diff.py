@@ -54,6 +54,8 @@ def partial(t: Co, i: int):
         return co("mul", _literal(-2), co("mul", x, t))
     if fn == "asinh":
         return co("rsqrt", co("add", _literal(1), co("sq", x)))
+    if fn == "atan":
+        return co("reciprocal", co("add", _literal(1), co("sq", x)))
     if fn == "sigmoid":
         return co("mul", t, co("sub", _literal(1), t))
     if fn == "tanh":

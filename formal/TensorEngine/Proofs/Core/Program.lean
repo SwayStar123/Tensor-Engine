@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Core.Atan
 import Mathlib.Analysis.Calculus.Deriv.Abs
 import Mathlib.Basic.Real.Sign
 import TensorEngine.Proofs.ElementwiseBasic
@@ -89,6 +90,7 @@ structure Sound (R : α → β → Prop) (o : Ops α) (O : Ops β) : Prop where
   erf : ∀ {a A}, R a A → R (o.erf a) (O.erf A)
   sin : ∀ {a A B}, R a A → O.sin A = some B → ∃ b, o.sin a = some b ∧ R b B
   softplus : ∀ {a A B}, R a A → O.softplus A = some B → ∃ b, o.softplus a = some b ∧ R b B
+  atan : ∀ {a A B}, R a A → O.atan A = some B → ∃ b, o.atan a = some b ∧ R b B
   abs : ∀ {a A B}, R a A → O.abs A = some B → ∃ b, o.abs a = some b ∧ R b B
   sign : ∀ {a A B}, R a A → O.sign A = some B → ∃ b, o.sign a = some b ∧ R b B
 
@@ -114,6 +116,7 @@ lemma step_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o
   | erf i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.erf (hl i)⟩
   | sin i => exact h.sin (hl i) hB
   | softplus i => exact h.softplus (hl i) hB
+  | atan i => exact h.atan (hl i) hB
   | abs i => exact h.abs (hl i) hB
   | sign i => exact h.sign (hl i) hB
 
@@ -157,6 +160,7 @@ def valOps (ρ : ℕ → ℝ) (x : ℝ) : Ops ℝ where
   erf := ScalarErf.erf
   sin a := some (Real.sin a)
   softplus a := some (softplusR a)
+  atan a := some (Real.arctan a)
   abs a := some (|a|)
   sign a := some (Real.sign a)
 
@@ -210,6 +214,7 @@ def jetOps (ρ : ℕ → ℝ) : Ops (ℝ → RJ) where
   erf a x := (a x).comp ScalarErf.erf RJ.erf1 (fun t => -(t * RJ.erf1 t))
   sin a := some fun x => (a x).comp Real.sin Real.cos (fun t => -(Real.sin t * (1 / 2)))
   softplus a := some fun x => (a x).comp softplusR sigmoidR (fun t => sigmoidR t * (1 - sigmoidR t) * (1 / 2))
+  atan a := some fun x => (a x).comp Real.arctan (fun t => (1 + t ^ 2)⁻¹) (fun t => -(t * (1 + t ^ 2)⁻¹ ^ 2))
   abs a := some fun x => (a x).comp (|·|) Real.sign (fun _ => 0)
   sign a := some fun x => (a x).comp Real.sign (fun _ => 0) (fun _ => 0)
 
@@ -241,6 +246,7 @@ lemma jet_val (ρ : ℕ → ℝ) (x : ℝ) : Ops.Sound (fun F a => (F x).v = a) 
   erf ha := by simp only [jetOps, valOps, RJ.comp, ← ha]
   sin ha hB := ⟨_, rfl, by simpa only [RJ.comp, valOps, ← ha, Option.some_inj] using hB⟩
   softplus ha hB := ⟨_, rfl, by simpa only [RJ.comp, valOps, ← ha, Option.some_inj] using hB⟩
+  atan ha hB := ⟨_, rfl, by simpa only [RJ.comp, valOps, ← ha, Option.some_inj] using hB⟩
   abs ha hB := ⟨_, rfl, by simpa only [RJ.comp, valOps, ← ha, Option.some_inj] using hB⟩
   sign ha hB := ⟨_, rfl, by simpa only [RJ.comp, valOps, ← ha, Option.some_inj] using hB⟩
 
@@ -297,6 +303,15 @@ lemma hasDerivAt_sqrt1 {t : ℝ} (ht : 0 < t) :
   rw [Real.sq_sqrt ht.le]
   field_simp
   ring
+
+lemma hasDerivAt_arctan1 (t : ℝ) :
+    HasDerivAt (fun t : ℝ => (1 + t ^ 2)⁻¹) (2 * -(t * (1 + t ^ 2)⁻¹ ^ 2)) t := by
+  have h : (1 : ℝ) + t ^ 2 ≠ 0 := by positivity
+  have hd : HasDerivAt (fun t : ℝ => 1 + t ^ 2) (2 * t) t := by
+    simpa using ((hasDerivAt_id' t).pow 2).const_add 1
+  refine (hd.inv h).congr_deriv ?_
+  rw [inv_pow]
+  field_simp
 
 lemma comp_hasDerivAt {F : ℝ → RJ} {g g1 g2 : ℝ → ℝ} {y : ℝ}
     (h0 : HasDerivAt (fun z => (F z).v) (F y).d1 y) (h1 : HasDerivAt (fun z => (F z).d1) (2 * (F y).d2) y)
@@ -405,6 +420,7 @@ lemma ival_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {x : ℝ} (hρ 
   erf := Ival.mem_erf
   sin ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ Ival.mem_sin ha⟩
   softplus ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ Ival.mem_softplus ha⟩
+  atan ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ Ival.mem_atan ha⟩
   abs ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ Ival.mem_abs ha⟩
   sign ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ Ival.mem_sign ha⟩
 
@@ -582,6 +598,13 @@ lemma jet_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} (hρ : InBox box
       exact Ival.mem_mul IJ.mem_half (Ival.memAt_add Ival.mem_one (Ival.mem_tanh (Ival.mem_mul IJ.mem_half ht)))
     exact ⟨Ival.mem_softplus ht, hS, Ival.mem_mul (Ival.mem_mul hS (Ival.memAt_sub Ival.mem_one hS)) IJ.mem_half,
       hasDerivAt_softplusR t, hasDerivAt_sigmoidR t⟩
+  atan {a A B} ha hB := by
+    cases h : (Ival.one.add A.v.sq).invOk <;>
+      simp only [jetIOps, h, Bool.cond_false, Bool.cond_true, reduceCtorEq, Option.some_inj] at hB
+    refine ⟨_, rfl, hB ▸ jetRel_comp ha fun t ht => ?_⟩
+    have hR := Ival.mem_inv (Ival.memAt_add Ival.mem_one (Ival.mem_sq ht)) h
+    exact ⟨Ival.mem_atan ht, hR, Ival.memAt_neg (Ival.mem_mul ht (Ival.mem_sq hR)), Real.hasDerivAt_arctan' t,
+      hasDerivAt_arctan1 t⟩
   abs {a A B} ha hB := by
     cases h : A.v.invOk <;>
       simp only [jetIOps, h, Bool.cond_false, Bool.cond_true, reduceCtorEq, Option.some_inj] at hB

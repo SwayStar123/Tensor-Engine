@@ -98,6 +98,7 @@ def jet4Ops (box : List Ival) (X : Ival) : Ops J4 where
   erf A := A.erf (Ival.erfC.mul A.v.sq.neg.exp) A.v.sq (A.v.mul (Ival.erfC.mul A.v.sq.neg.exp))
   sin _ := none
   softplus _ := none
+  atan _ := none
   abs _ := none
   sign _ := none
 
@@ -131,6 +132,7 @@ def jxyOps (box : List Ival) (X Y : Ival) : Ops (J4 × J4) where
     A.2.erf (Ival.erfC.mul A.1.v.sq.neg.exp) A.1.v.sq (A.1.v.mul (Ival.erfC.mul A.1.v.sq.neg.exp)))
   sin _ := none
   softplus _ := none
+  atan _ := none
   abs _ := none
   sign _ := none
 

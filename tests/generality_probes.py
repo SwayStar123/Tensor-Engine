@@ -24,6 +24,11 @@ def c(x):
     return t.Const((), x)
 
 
+def capped(x):
+    """A value in [-1/2, 1/2] by its term."""
+    return co("sub", co("sigmoid", x), c(.5))
+
+
 def norm(x, *, centre=False, divide=False, eps_first=False, product=False, reverse=False):
     axes = x.labels[2:]
     if centre:
@@ -207,6 +212,13 @@ NOVEL = {
                       shipped=lambda g, a, b: g.mul(a, g.act(b, "tanh", "right"), "probe")),
     "erf_gate": Probe(lambda a, b: co("mul", a, co("erf", b)), lambda a, b: a * b.erf(), "branches"),
     "asinh_act": Probe(lambda x: co("asinh", x), torch.asinh),
+    "atan_act": Probe(lambda x: co("atan", x), torch.atan),
+    "asin_capped": Probe(lambda x: co("atan", co("div", capped(x), co("sqrt", co("sub", c(1), co("sq", capped(x)))))),
+                         lambda x: (x.sigmoid() - .5).asin()),
+    "atanh_capped": Probe(lambda x: co("div", co("sub", co("log", co("add", c(1), capped(x))),
+                                                 co("log", co("sub", c(1), capped(x)))), c(2)),
+                          lambda x: (x.sigmoid() - .5).atanh()),
+    "rsqrt_square": Probe(lambda x: co("rsqrt", co("add", c(1), co("sq", x))), lambda x: (1 + x * x).rsqrt()),
     "log_square": Probe(lambda x: co("log", co("add", c(1), co("sq", x))), lambda x: (1 + x * x).log()),
     "swish_hand": Probe(lambda x: co("mul", x, co("sigmoid", x)), F.silu, shipped=act("silu")),
     "scaled_residual": Probe(lambda x: co("add", x, co("mul", t.Param(x.labels[-1:]), co("tanh", x))),

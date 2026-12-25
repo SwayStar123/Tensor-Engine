@@ -1556,16 +1556,19 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **ATen lowering I2 leftovers.** argmax/argmin (a winner index read as `Stop`) and the `max_eq` mask (needs amax);
   isnan/isinf; the score-mask `masked_fill`/`where` arm and `MASK_HINT` (a non-finite fill) stay until step 5; the
   `clamp` arm refuses bounds that `where`-spelt clamps derive. The jump law (§4) would tighten the O(1) step change.
-- **ATen lowering I5 leftovers.** `atan` (and `asin`/`acos` = atan(x/√(1−x²))) needs a quadrature instruction:
-  `Ival.atan` (1-Lipschitz: `lipMid` around a point enclosure verified by sin/cos, atan(c) = ±π/2 − atan(1/c) past 1),
-  its jet (1/(1+v²), −2v/(1+v²)²) and a unit growth bound; its chart law (`Odd` with level π/2, decay 1) was proved and
-  set aside until then. `log` reads only inside one region: the chart input carries no sign, so log of a computed
-  positive tensor (log1p(exp x), log(sigmoid x), log2/log10/atanh/acosh/x**y) refuses (as `rms_pool`'s sqrt);
-  a sign bit on the region input (core-certified from the producer) closes it. `Patch.log` claims no leading order
-  (log(c + r) = log c + w ± 2w² would attain degrees). `_log_softmax` needs `Red(max)` over a fixed count. log1p and
-  atanh lower to log(1 + x) and acosh to log(x + √(x² − 1)): exact on reals, but the reference executor cancels at
-  tiny x (near 1) in low precision; a `log1p` leaf (the quadrature has the instruction) would remove it.
-  `ScalarParity` lacks asinh (odd) and erf_slope (even): conservative.
+- **ATen lowering I5 leftovers.** A region's domain is certified on its own term or on the scalar definitions
+  producing its input (`regions.ground`); it stops at a multiplier (`Fac`: a literal scale's value is the
+  derivation's, so `asin(0.5 * tanh x)` refuses), at a producer of two tensors (`x + sqrt(x² − 1)` spelled by hand)
+  and at a reduction (`log(norm + eps)`, `log(softmax)`): those need the input's core-certified floor
+  (`entry_floor`) as a sign on the chart input, i.e. chart soundness on a half-line (`Good` on a domain). The chart's
+  uniform bounds (`Summary.lo/hi`) cover const, neg, add, sub, mul, even/odd powers, tanh, sin, cos, sigmoid; not
+  `inv`, `exp`, `erf`, `atan`. `softplus` has no chart slope, so `log(1 + softplus x)` refuses. `x ** y` passes log's
+  domain and stops at exp's range law. `log(sigmoid x)`, `acosh(x² + c)` stop at the quadrature (no growth bound
+  through `log1p` of a decaying or `inv` of a growing argument). A max or log-sum-exp over a fixed-count feature axis
+  is a pairwise fold of literal picks (count − 1 instructions); over a position or growing axis it refuses;
+  `logsumexp` decomposes to an infinite literal before its law is read. `Patch.log` claims no leading order. log1p
+  and atanh lower to log(1 + x): the reference executor cancels at tiny x in low precision; a `log1p` leaf would
+  remove it. `ScalarParity` lacks asinh (odd) and erf_slope (even): conservative. `tan` has no law.
 - **ATen lowering index-reader leftovers.** Laws for `slice` (an `Aff` range), `cat` (multi-operand `Cat`, not yet
   in `TermEval`'s pull), fixed-table `index_select`/`gather`, `flip`/`roll`; a view regrouping batch or position axes
   (sizes as extents, not records); feature transposes bind through a `Radix` relabel only where features trail. The

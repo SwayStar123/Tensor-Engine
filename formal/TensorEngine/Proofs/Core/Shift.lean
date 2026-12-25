@@ -80,6 +80,7 @@ lemma moving_slots {ρ : ℕ → ℝ} {Y : Option Moving} {B : ℕ → Option Mo
   erf _ _ h := by contradiction
   sin _ h := by contradiction
   softplus _ h := by contradiction
+  atan _ h := by contradiction
   abs _ h := by contradiction
   sign _ h := by contradiction
 

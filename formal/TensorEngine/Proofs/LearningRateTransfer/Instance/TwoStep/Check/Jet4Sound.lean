@@ -273,6 +273,7 @@ def ptOps {σ : Type} (ρ : σ → ℕ → ℝ) (x : σ → ℝ) : Ops (σ → �
   erf a s := ScalarErf.erf (a s)
   sin a := some fun s => Real.sin (a s)
   softplus a := some fun s => softplusR (a s)
+  atan a := some fun s => Real.arctan (a s)
   abs a := some fun s => |(a s)|
   sign a := some fun s => Real.sign (a s)
 
@@ -295,6 +296,7 @@ lemma pt_val {σ : Type} (ρ : σ → ℕ → ℝ) (x : σ → ℝ) (s : σ) :
   erf ha := by simp only [ptOps, valOps, ← ha]
   sin ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
   softplus ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
+  atan ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
   abs ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
   sign ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
 
@@ -343,6 +345,7 @@ lemma jet4_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} (hρ : InBox bo
   sin _ hB := absurd hB (by simp [jet4Ops])
   log1p _ hB := absurd hB (by simp [jet4Ops])
   softplus _ hB := absurd hB (by simp [jet4Ops])
+  atan _ hB := absurd hB (by simp [jet4Ops])
   abs _ hB := absurd hB (by simp [jet4Ops])
   sign _ hB := absurd hB (by simp [jet4Ops])
 
@@ -397,6 +400,7 @@ lemma jxy_sound {B : List Ival} {ρ : ℕ → ℝ} {X Y : Ival} (hρ : ∀ i, i 
   sin _ hC := absurd hC (by simp [jxyOps])
   log1p _ hC := absurd hC (by simp [jxyOps])
   softplus _ hC := absurd hC (by simp [jxyOps])
+  atan _ hC := absurd hC (by simp [jxyOps])
   abs _ hC := absurd hC (by simp [jxyOps])
   sign _ hC := absurd hC (by simp [jxyOps])
 

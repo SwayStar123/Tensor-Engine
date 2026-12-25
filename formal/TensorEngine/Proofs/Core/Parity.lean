@@ -55,6 +55,7 @@ lemma parity_rel (ρ : ℕ → ℝ) : Ops.Sound ParRel (jetOps ρ) parityOps whe
   erf ha := odd_rel ErfBridge.erf_neg (fun _ => rfl) ha
   sin ha hB := ⟨_, rfl, (Option.some_inj.mp hB) ▸ odd_rel Real.sin_neg (fun _ => rfl) ha⟩
   softplus ha hB := ⟨_, rfl, (Option.some_inj.mp hB) ▸ apply_rel softplusR (fun _ => rfl) ha⟩
+  atan ha hB := ⟨_, rfl, (Option.some_inj.mp hB) ▸ odd_rel Real.arctan_neg (fun _ => rfl) ha⟩
   abs {a A B} ha hB := by
     refine ⟨_, rfl, Option.some_inj.mp hB ▸ ?_⟩
     cases A <;> simp only [Parity.mul, ParRel] at ha ⊢ <;> intro z <;> simp [RJ.comp, ha z]

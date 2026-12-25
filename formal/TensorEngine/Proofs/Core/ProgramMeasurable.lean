@@ -8,7 +8,7 @@ namespace TensorEngine.Core.Interval
 def unitOps : Ops Unit :=
   ⟨fun _ => (), (), fun _ => (), (), fun _ _ => (), fun _ _ => (), fun _ _ => (), fun _ => (), fun _ => (),
     fun _ => some (), fun _ => some (), fun _ => (), fun _ => some (), fun _ => (), fun _ => (), fun _ => some (), fun _ => some (),
-    fun _ => some (), fun _ => some ()⟩
+    fun _ => some (), fun _ => some (), fun _ => some ()⟩
 
 lemma unitOps_run : ∀ (p : List Instr) (st : Slots Unit) (n : ℕ), ∃ st', unitOps.run p st n = some st'
   | [], st, _ => ⟨st, rfl⟩
@@ -40,6 +40,7 @@ def funOps (X : α → ℝ) (B : ℕ → α → ℝ) : Ops (α → ℝ) where
   erf f := ScalarErf.erf ∘ f
   sin f := some (Real.sin ∘ f)
   softplus f := some (softplusR ∘ f)
+  atan f := some (Real.arctan ∘ f)
   abs f := some (|f ·|)
   sign f := some (Real.sign ∘ f)
 
@@ -66,6 +67,7 @@ lemma fun_meas [MeasurableSpace α] {X : α → ℝ} {B : ℕ → α → ℝ} (h
   erf ha := continuous_erf.measurable.comp ha
   sin ha _ := ⟨_, rfl, Real.measurable_sin.comp ha⟩
   softplus ha _ := ⟨_, rfl, continuous_softplusR.measurable.comp ha⟩
+  atan ha _ := ⟨_, rfl, Real.continuous_arctan.measurable.comp ha⟩
   abs ha _ := ⟨_, rfl, continuous_abs.measurable.comp ha⟩
   sign ha _ := by
     have hs : Measurable Real.sign := Measurable.ite measurableSet_Iio measurable_const

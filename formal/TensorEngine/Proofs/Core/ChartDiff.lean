@@ -176,6 +176,13 @@ lemma localSlope_sound {op : Unary} {a : Factor} {y m : Fn} {z : ℝ}
     refine ((Real.hasDerivAt_arsinh _).comp z h).congr_deriv ?_
     rw [Real.sqrt_eq_rpow, ← Real.inv_rpow (by positivity)]
     norm_num
+  case atan =>
+    cases hy
+    simp only [Factor.real, Option.bind_some, realUnary, realBinary] at hm
+    rw [inverse, if_pos (fun z => by positivity)] at hm
+    simp only [Option.map_some, Option.some.injEq] at hm
+    subst m
+    exact ((Real.hasDerivAt_arctan' _).comp z h).congr_deriv (by simp)
   case log =>
     simp only [realUnary] at hy
     split at hy

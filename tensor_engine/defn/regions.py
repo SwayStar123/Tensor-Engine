@@ -13,7 +13,7 @@ from ..assumptions import CHART_LAW, per_op
 from ..steps import STEPS
 from ..errors import DerivationError
 from . import term
-from .canonical import number
+from .canonical import number, rebuild
 from .correspondence import _local
 from .program import require
 
@@ -23,7 +23,7 @@ _REGISTERED = dict(ACTIVATIONS)
 
 _ARITY = {
     **dict.fromkeys((*_REGISTERED, *STEPS, "identity", "sq", "sqrt", "sqrt0", "rsqrt", "neg", "reciprocal", "cos",
-                    "abs", "exp", "log", "sin", "erf", "erf_slope", "asinh", "clamp", "slope", "zeros_like",
+                    "abs", "exp", "log", "sin", "erf", "erf_slope", "asinh", "atan", "clamp", "slope", "zeros_like",
                     "ones_like", "isfinite"), 1),
     **dict.fromkeys(("add", "sub", "mul", "div", "pow", "max", "min", "winner", "equal", "share"), 2),
     "where": 3,
@@ -249,14 +249,91 @@ def profile(out, x):
     return result
 
 
+def _sides(x):
+    from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE, entry_floor, entry_ceiling
+    return entry_floor(x) in (POSITIVE, NONNEGATIVE), entry_ceiling(x) == NONPOSITIVE
+
+
+def _scalar_definition(x, port):
+    """``x`` as a scalar term over ``port``, standing for the one dense tensor it is computed from, and that tensor."""
+    from ..primitives import of
+    op = x.producer
+    if op is None or len({id(t) for t in op.inputs}) != 1:
+        return None
+    definition = of(op).defn(op)
+    if definition is None:
+        return None
+    replaced = {}
+    for n in term.walk(definition.out):
+        if isinstance(n, term.Input) and n.labels == port.labels and not n.one_hot:
+            replaced[n] = port
+        elif isinstance(n, term.Co):
+            replaced[n] = rebuild(n, replaced)
+        elif number(n) is None:
+            return None
+    return replaced[definition.out], op.inputs[0]
+
+
+def _pulled_back(out, port, x):
+    """``out`` over ``port`` standing for the tensor (returned) at which the chart certifies its domain; None where
+    the scalar definitions producing ``x`` supply no sign for it."""
+    while core.chart_profile(out, *_sides(x)) is None:
+        inner = _scalar_definition(x, port)
+        if inner is None:
+            return None
+        replaced = {port: inner[0]}
+        for n in term.walk(out):
+            replaced.setdefault(n, rebuild(n, replaced))
+        out, x = replaced[out], inner[1]
+    return out, x
+
+
+def ground(out, inputs):
+    """Rewrite a definition so each scalar region's domain is certifiable. The chart reads a sign only off a term, so a
+    region it refuses at a computed input is pulled back through the scalar definitions that produced the input."""
+    if not core.available():
+        return out, inputs
+    nodes = term.walk(out)
+    source, _ = cuts(out)
+    ports = {n: source[n] for n in nodes if isinstance(n, term.Co) and isinstance(source[n], term.Input)}
+    interior = {a for n, port in ports.items() for a in n.args if ports.get(a) is port}
+    inputs, replaced = list(inputs), {}
+    for root, port in ports.items():
+        if root in interior or core.chart_profile(root, *_sides(inputs[port.index])) is not None:
+            continue
+        pulled = _pulled_back(root, port, inputs[port.index])
+        if pulled is None:
+            continue
+        region = set(term.walk(root))
+        if any(port in term.children(n) for n in nodes if n not in region):
+            fresh = {port: term.Input(port.labels, len(inputs))}
+            for n in term.walk(pulled[0]):
+                fresh.setdefault(n, rebuild(n, fresh))
+            replaced[root] = fresh[pulled[0]]
+            inputs.append(pulled[1])
+        else:
+            replaced[root] = pulled[0]
+            inputs[port.index] = pulled[1]
+    if not replaced:
+        return out, inputs
+    for n in nodes:
+        if any(a in replaced for a in term.children(n)):
+            replaced.setdefault(n, rebuild(n, replaced))
+    return replaced.get(out, out), inputs
+
+
 def certificates(out, x):
     torch_ops = sys.modules.get("tensor_engine.torch_ops")
     from ..param_geometry import is_lookup_input
-    from ..primitives.base import NONNEGATIVE, NONPOSITIVE, POSITIVE, entry_floor, entry_ceiling
     require(core.available(), out, core.UNAVAILABLE.name + ": cannot certify a scalar region")
     require(not is_lookup_input(x), out, "a dense input law rather than lookup ids")
-    positive = entry_floor(x) in (POSITIVE, NONNEGATIVE)
-    negative = entry_ceiling(x) == NONPOSITIVE
+    positive, negative = _sides(x)
+    if core.chart_profile(out, positive, negative) is None:
+        leaf = next(n for n in term.walk(out)
+                    if isinstance(n, term.Co) and core.chart_profile(n, positive, negative) is None)
+        require(False, leaf, f"a value and derivative in the verified scalar chart calculus with certified domain and "
+                f"within the term budget (certified neither on this term nor on the scalar definitions producing "
+                f"{x.name})")
     result, tangent, keys = _programs(out, positive, negative)
     for key in keys:
         leaf = _REGISTERED[key]
@@ -409,6 +486,8 @@ class _Quadrature(gauss_quad.Program):
                 cost = max(1, (cost + 1) // 2)
             elif op == "inv":
                 cost = self.inverse.get(args[0], 65)  # fixed-point grid
+            elif op == "atan":      # in (-2, 2) at any argument (`Ival.atan` falls back to [0, π/2])
+                cost = 2
             elif op in ("tanh", "exp", "erf", "sin", "softplus"):
                 # tanh uses exp(-2x); sine doubles angles, erf uses a squared argument.
                 require(cost <= (7 if op == "erf" else 16), self.out, "an elementary argument within the quadrature budget")
@@ -416,7 +495,7 @@ class _Quadrature(gauss_quad.Program):
                     cost = 1 if self.signs[args[0]] < 0 else 2 << max(0, math.ceil(cost))
                 elif op in ("sin", "softplus"):
                     cost = max(1, cost + 1)
-                else:
+                else:       # tanh and erf in [-1, 1]
                     cost = 1
         # Include the final squares: grid refinement uses a binary64 tolerance scale.
         require(cost <= 1000, self.out, "a smaller scalar program within the quadrature budget")
@@ -501,8 +580,8 @@ def _instruction(b, n, x, y=None):
         return b.power(x, abs(q.numerator))
     if fn == "cos":
         return b.sin(b.add(x, b.scaled(Fraction(1, 2), b.pi())))
-    if fn == "erf":
-        return b.erf(x)
+    if fn in ("erf", "atan"):
+        return getattr(b, fn)(x)
     if fn == "erf_slope":
         return b.mul(b.scaled(2, b.inv(b.sqrt(b.pi()))), b.exp(b.neg(b.sq(x))))
     if fn == "log":

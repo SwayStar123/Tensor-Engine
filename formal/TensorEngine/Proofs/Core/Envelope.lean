@@ -268,6 +268,7 @@ lemma bounds_sound {ρ : ℕ → ℝ} {B : ℕ → Bound} (hp : ∀ i, Rel v z (
     constructor <;> simp [abs_nonneg]
     exact ha.cap
   sign _ h := ⟨_, rfl, Option.some.inj h ▸ bounded (abs_sign_le_one _)⟩
+  atan _ h := by contradiction
   softplus {y A D} ha h := by
     obtain rfl := Option.some.inj h
     refine ⟨_, rfl, ?_⟩

@@ -7,7 +7,7 @@
    Real.sqrt maps negative inputs to zero in the tails (cells refuse them); require nonnegative inputs for torch.
    An instruction is `r <num> <den>`, `pi`, `p <i>` (parameter i < nparams), `x`, `+ <i> <j>`, `- <i> <j>`,
    `* <i> <j>`, `neg <i>`, `sq <i>`, `inv <i>`, `sqrt <i>`, `exp <i>`, `log1p <i>`, `tanh <i>`, `erf <i>`, `sin <i>`,
-   `softplus <i>`, `abs <i>` or `sign <i>` (`Instr`'s constructors in order), its slots earlier ones. -/
+   `softplus <i>`, `atan <i>`, `abs <i>` or `sign <i>` (`Instr`'s constructors in order), its slots earlier ones. -/
 import TensorEngine.Core.Gauss
 import TensorEngine.Core.Protocol
 
@@ -36,6 +36,7 @@ def instr (params : Nat) : Parser Instr := do
   | "log1p" => .log1p <$> nat
   | "tanh" => .tanh <$> nat
   | "erf" => .erf <$> nat
+  | "atan" => .atan <$> nat
   | "sin" => .sin <$> nat
   | "softplus" => .softplus <$> nat
   | "abs" => .abs <$> nat
@@ -45,7 +46,7 @@ def instr (params : Nat) : Parser Instr := do
 /-- The slots an instruction reads. -/
 def reads : Instr → List Nat
   | .add i j | .sub i j | .mul i j => [i, j]
-  | .neg i | .sq i | .inv i | .sqrt i | .exp i | .log1p i | .tanh i | .erf i | .sin i | .softplus i | .abs i | .sign i => [i]
+  | .neg i | .sq i | .inv i | .sqrt i | .exp i | .log1p i | .tanh i | .erf i | .sin i | .softplus i | .atan i | .abs i | .sign i => [i]
   | _ => []
 
 /-- Every instruction reads earlier slots only. -/

@@ -547,7 +547,9 @@ class Graph:
         from .defn.rules import read
         from .defn.program import require
         require(definition.executes_as is None, definition.out, "a correspondence proof for an external kernel")
-        return read(definition.out).bind(self, inputs, name, factor)
+        from .defn.regions import ground
+        out, inputs = ground(definition.out, inputs)
+        return read(out).bind(self, inputs, name, factor)
 
     def downstream_tensors(self, tensors) -> list[Tensor]:
         """``tensors`` and every tensor computed from them, each once; a stream block's update also reaches its stream

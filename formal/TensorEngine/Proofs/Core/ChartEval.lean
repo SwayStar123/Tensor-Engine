@@ -33,6 +33,7 @@ def realUnary (op : Unary) (f : Fn) : Option Fn :=
   | .erf => some fun z => ScalarErf.erf (f z)
   | .erfSlope => some (Interval.RJ.erf1 ∘ f)
   | .asinh => some (Real.arsinh ∘ f)
+  | .atan => some (Real.arctan ∘ f)
   | .log => if ∀ z, 0 < f z then some (Real.log ∘ f) else none
 
 def realBinary (op : Binary) (f g : Fn) : Option Fn :=
@@ -55,6 +56,8 @@ structure Good (x : Summary) (f : Fn) : Prop where
   cont : x.continuous → Continuous f
   sign : ∀ z, Scalar.Holds x.sign (f z)
   chart : ∀ {n b p}, x.get n b = some p → ∀ {t}, 1 ≤ t → p.Has t (f (arg n b t))
+  floors : ∀ {l : Rat}, x.lo = some l → ∀ z, (l:ℝ) ≤ f z
+  ceils : ∀ {h : Rat}, x.hi = some h → ∀ z, f z ≤ (h:ℝ)
 
 variable {x y : Summary} {f g : Fn}
 
@@ -76,7 +79,7 @@ lemma Good.map (hx : Good x f) {op : Fn} {a : Patch → Option Patch} {s : Scala
     (hs : ∀ z, Scalar.Holds s (op (f z)))
     (ha : ∀ {p q : Patch} {t} (z : ℝ), p.Has t (f z) → 1 ≤ t → a p = some q → q.Has t (op (f z))) :
     Good (x.map a s) (op ∘ f) := by
-  refine ⟨?_, fun h => hc.comp (hx.cont h), hs,?_⟩
+  refine ⟨?_, fun h => hc.comp (hx.cont h), hs,?_, nofun, nofun⟩
   · intro R
     obtain ⟨M, hm⟩ := hx.bounded R
     obtain ⟨K, hk⟩ := compact_of_cont hc M
@@ -94,7 +97,7 @@ lemma Good.zip (hx : Good x f) (hy : Good y g) {op : ℝ → ℝ → ℝ}
     (ha : ∀ {p q : Patch} {t u v}, p.Has t u → q.Has t v → 1 ≤ t → (a p q).Has t (op u v)) :
     Good (x.zip y a s) (fun z => op (f z) (g z)) := by
   refine ⟨hb, fun h => hc (hx.cont (Bool.and_eq_true_iff.mp h).1)
-    (hy.cont (Bool.and_eq_true_iff.mp h).2), hs,?_⟩
+    (hy.cont (Bool.and_eq_true_iff.mp h).2), hs,?_, nofun, nofun⟩
   intro n b r h t ht
   simp only [Summary.zip, get_tabulate, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
   obtain ⟨p, hp, q, hq, rfl⟩ := h
@@ -135,6 +138,132 @@ lemma Good.odd (hx : Good x f) {φ : Odd} {g g' : Fn} (hφ : φ.Real g g') :
   hx.map (continuous_iff_continuousAt.mpr fun z => (hφ.deriv z).continuousAt) (fun _ => unknown _)
     (fun _ h ht e => by cases e; exact h.odd hφ ht)
 
+lemma Good.floor (hx : Good x f) {l : Rat} (h : x.floor = some l) (z : ℝ) : (l:ℝ) ≤ f z := by
+  cases hl : x.lo <;> simp [Summary.floor, hl] at h
+  · obtain ⟨hn, rfl⟩ := h
+    simpa using (hx.sign z).nn hn
+  · subst h
+    exact hx.floors hl z
+
+lemma Good.ceil (hx : Good x f) {h : Rat} (e : x.ceil = some h) (z : ℝ) : f z ≤ (h:ℝ) := by
+  cases hh : x.hi <;> simp [Summary.ceil, hh] at e
+  · obtain ⟨hn, rfl⟩ := e
+    simpa using (hx.sign z).np hn
+  · subst e
+    exact hx.ceils hh z
+
+lemma Good.magnitude (hx : Good x f) {m : Rat} (h : x.magnitude = some m) (z : ℝ) : |f z| ≤ (m:ℝ) := by
+  simp only [Summary.magnitude, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+  obtain ⟨l, hl, u, hu, rfl⟩ := h
+  have b := abs_le_max_abs_abs (hx.floor hl z) (hx.ceil hu z)
+  simpa [Rat.cast_max, Rat.cast_abs] using b
+
+lemma Good.bound (hx : Good x f) {b : Option Rat × Option Rat}
+    (hl : ∀ l, b.1 = some l → ∀ z, (l:ℝ) ≤ f z) (hh : ∀ h, b.2 = some h → ∀ z, f z ≤ (h:ℝ)) :
+    Good (x.bound b) f := by
+  refine ⟨hx.bounded, hx.cont, fun z => ?_, hx.chart, fun h => hl _ h, fun h => hh _ h⟩
+  have s := hx.sign z
+  constructor <;> simp only [Summary.bound, Bool.or_eq_true, Option.any_eq_true, decide_eq_true_eq]
+  · rintro (p | ⟨l, e, p⟩)
+    · exact s.nn p
+    · exact le_trans (by exact_mod_cast p) (hl l e z)
+  · rintro (p | ⟨l, e, p⟩)
+    · exact s.np p
+    · exact le_trans (hh l e z) (by exact_mod_cast p)
+  · rintro (p | ⟨l, e, p⟩)
+    · exact s.pos p
+    · exact lt_of_lt_of_le (by exact_mod_cast p) (hl l e z)
+  · rintro (p | ⟨l, e, p⟩)
+    · exact s.neg p
+    · exact lt_of_le_of_lt (hh l e z) (by exact_mod_cast p)
+
+lemma unaryBounds_sound (hx : Good x f) {op : Unary} {g : Fn} (hg : realUnary op f = some g) :
+    (∀ l, (unaryBounds op x).1 = some l → ∀ z, (l:ℝ) ≤ g z) ∧
+    (∀ h, (unaryBounds op x).2 = some h → ∀ z, g z ≤ (h:ℝ)) := by
+  cases op <;> simp only [unaryBounds]
+  all_goals try (constructor <;> intro _ e <;> cases e <;> done)
+  case neg =>
+    cases hg
+    constructor <;> intro l e z <;> obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp e <;> push_cast
+    · exact neg_le_neg (hx.ceil ha z)
+    · exact neg_le_neg (hx.floor ha z)
+  case tanh =>
+    cases hg
+    constructor <;> intro l e z <;> cases e <;> push_cast
+    · exact (Real.neg_one_lt_tanh _).le
+    · exact (Real.tanh_lt_one _).le
+  case sin =>
+    cases hg
+    constructor <;> intro l e z <;> cases e <;> push_cast
+    · exact Real.neg_one_le_sin _
+    · exact Real.sin_le_one _
+  case cos =>
+    cases hg
+    constructor <;> intro l e z <;> cases e <;> push_cast
+    · exact Real.neg_one_le_cos _
+    · exact Real.cos_le_one _
+  case sigmoid =>
+    cases hg
+    constructor <;> intro l e z <;> cases e <;> push_cast
+    · exact (Real.sigmoid_pos _).le
+    · exact (Real.sigmoid_lt_one _).le
+  case natPow n =>
+    cases hg
+    split
+    · constructor <;> intro l e z <;> obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp e <;> push_cast
+      · obtain ⟨ha, hp⟩ := Option.filter_eq_some_iff.mp ha
+        have hp : (0:ℝ) ≤ a := by exact_mod_cast of_decide_eq_true hp
+        exact pow_le_pow_left₀ hp (hx.floor ha z) n
+      · exact (le_abs_self _).trans ((abs_pow _ _).le.trans
+          (pow_le_pow_left₀ (abs_nonneg _) (hx.magnitude ha z) n))
+    · constructor <;> intro _ e <;> cases e
+
+lemma binaryBounds_sound (hx : Good x f) (hy : Good y g) {op : Binary} {w : Fn}
+    (hw : realBinary op f g = some w) :
+    (∀ l, (binaryBounds op x y).1 = some l → ∀ z, (l:ℝ) ≤ w z) ∧
+    (∀ h, (binaryBounds op x y).2 = some h → ∀ z, w z ≤ (h:ℝ)) := by
+  cases op <;> simp only [binaryBounds]
+  case div => constructor <;> intro _ e <;> cases e
+  case add =>
+    cases hw
+    constructor <;> intro l e z
+    · obtain ⟨a, ha, b, hb, rfl⟩ := by simpa [Option.bind_eq_some_iff] using e
+      push_cast
+      exact add_le_add (hx.floor ha z) (hy.floor hb z)
+    · obtain ⟨a, ha, b, hb, rfl⟩ := by simpa [Option.bind_eq_some_iff] using e
+      push_cast
+      exact add_le_add (hx.ceil ha z) (hy.ceil hb z)
+  case sub =>
+    cases hw
+    constructor <;> intro l e z
+    · obtain ⟨a, ha, b, hb, rfl⟩ := by simpa [Option.bind_eq_some_iff] using e
+      push_cast
+      exact sub_le_sub (hx.floor ha z) (hy.ceil hb z)
+    · obtain ⟨a, ha, b, hb, rfl⟩ := by simpa [Option.bind_eq_some_iff] using e
+      push_cast
+      exact sub_le_sub (hx.ceil ha z) (hy.floor hb z)
+  case mul =>
+    cases hw
+    have mag : ∀ m, (x.magnitude.bind fun a => y.magnitude.map (a * ·)) = some m → ∀ z, |f z * g z| ≤ (m:ℝ) := by
+      intro m e z
+      obtain ⟨a, ha, b, hb, rfl⟩ := by simpa [Option.bind_eq_some_iff] using e
+      rw [abs_mul]
+      push_cast
+      exact mul_le_mul (hx.magnitude ha z) (hy.magnitude hb z) (abs_nonneg _)
+        ((abs_nonneg _).trans (hx.magnitude ha z))
+    constructor
+    · intro l e z
+      rcases Option.or_eq_some_iff.mp e with e | ⟨-, e⟩
+      · obtain ⟨a, ⟨ha, pa⟩, b, ⟨hb, pb⟩, rfl⟩ := by simpa [Option.bind_eq_some_iff] using e
+        have pa : (0:ℝ) ≤ a := by exact_mod_cast pa
+        have pb : (0:ℝ) ≤ b := by exact_mod_cast pb
+        push_cast
+        exact mul_le_mul (hx.floor ha z) (hy.floor hb z) pb (pa.trans (hx.floor ha z))
+      · obtain ⟨m, hm, rfl⟩ := Option.map_eq_some_iff.mp e
+        push_cast
+        exact neg_le_of_abs_le (mag m hm z)
+    · exact fun m e z => le_of_abs_le (mag m e z)
+
 def Models (x : Option Summary) (f : Option Fn) :=
   ∀ a, x = some a → ∃ g, f = some g ∧ Good a g
 
@@ -160,7 +289,7 @@ lemma Good.inv (hx : Good x f) : Models x.inv (inverse f) := by
     have hi := (hx.cont hc).inv₀ hz
     rw [inverse, ite_eq_left hz]
     apply Good.models
-    refine ⟨compact_of_cont hi, fun _ => hi, ?_, ?_⟩
+    refine ⟨compact_of_cont hi, fun _ => hi, ?_, ?_, nofun, nofun⟩
     · intro z
       have h := hx.sign z
       exact ⟨fun a => inv_nonneg.mpr (h.nn a), fun a => inv_nonpos.mpr (h.np a),
@@ -180,7 +309,7 @@ lemma Good.log (hx : Good x f) : Models x.log (realUnary .log f) := by
     have hl := (hx.cont hc).log fun z => (hz z).ne'
     rw [realUnary, if_pos hz]
     apply Good.models
-    refine ⟨compact_of_cont hl, fun _ => hl, fun _ => unknown _, ?_⟩
+    refine ⟨compact_of_cont hl, fun _ => hl, fun _ => unknown _, ?_, nofun, nofun⟩
     intro n b p e t ht
     simp only [Summary.map, get_tabulate, Option.bind_eq_some_iff] at e
     obtain ⟨q, hq, he⟩ := e
@@ -196,7 +325,8 @@ lemma Good.power (hx : Good x f) (q : Rat) : Models (x.power q) (power f q) := b
     rw [Chart.power, ite_eq_left hn]
     apply Good.models
     refine hx.map (op := fun u => u ^ (q:ℝ)) (Real.continuous_rpow_const hq.le)
-      (fun z => nonneg (Real.rpow_nonneg (hn _) _)) ?_
+      (fun z => ⟨fun _ => Real.rpow_nonneg (hn _) _, nofun,
+        fun p => Real.rpow_pos_of_pos ((hx.sign z).pos p) _, nofun⟩) ?_
     intro p y t z hp ht e
     exact hp.power ht (hn z) h.1 e
   exact fun _ e => nomatch e
@@ -253,6 +383,7 @@ lemma Good.unary (hx : Good x f) (op : Unary) : Models (unary op x) (realUnary o
   case sigmoid => exact hx.sigmoid.models
   case erf => exact (hx.odd erf_real).models
   case asinh => exact (hx.odd asinh_real).models
+  case atan => exact (hx.odd atan_real).models
   case erfSlope =>
     exact (hx.map (continuous_iff_continuousAt.mpr fun z => (Interval.hasDerivAt_erf1 z).continuousAt)
       (fun _ => positive (erfSlope_le _).2.1) (fun _ h ht e => by cases e; exact h.erfSlope ht)).models
@@ -267,7 +398,7 @@ lemma Good.unary (hx : Good x f) (op : Unary) : Models (unary op x) (realUnary o
     exact h.gelu ht
   case softplus =>
     apply Good.models
-    refine ⟨?_, (fun h => nomatch h), fun _ => nonneg (soft_nn _),?_⟩
+    refine ⟨?_, (fun h => nomatch h), fun _ => nonneg (soft_nn _),?_, nofun, nofun⟩
     · intro R
       obtain ⟨M, hm⟩ := hx.bounded R
       refine ⟨M+1, fun z hz => ?_⟩
@@ -290,8 +421,22 @@ lemma Good.binary (hx : Good x f) (hy : Good y g) (op : Binary) :
   · simp only [Option.map_eq_bind]
     exact hy.inv.bind (fun h => (hx.mul h).models)
 
+lemma Good.calculusUnary (hx : Good x f) (op : Unary) :
+    Models (calculus.unary op x) (realUnary op f) := by
+  intro a e
+  obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp e
+  obtain ⟨g, hg, good⟩ := hx.unary op u hu
+  exact ⟨g, hg, good.bound (unaryBounds_sound hx hg).1 (unaryBounds_sound hx hg).2⟩
+
+lemma Good.calculusBinary (hx : Good x f) (hy : Good y g) (op : Binary) :
+    Models (calculus.binary op x y) (realBinary op f g) := by
+  intro a e
+  obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp e
+  obtain ⟨w, hw, good⟩ := hx.binary hy op u hu
+  exact ⟨w, hw, good.bound (binaryBounds_sound hx hy hw).1 (binaryBounds_sound hx hy hw).2⟩
+
 lemma good_input : Good calculus.input id := by
-  refine ⟨compact_of_cont continuous_id, fun _ => continuous_id, fun _ => unknown _,?_⟩
+  refine ⟨compact_of_cont continuous_id, fun _ => continuous_id, fun _ => unknown _,?_, nofun, nofun⟩
   intro n b p e t ht
   simp only [calculus, get_tabulate, Option.some.injEq] at e
   subst p
@@ -301,12 +446,14 @@ lemma good_input : Good calculus.input id := by
   · cases n <;> cases b <;> simp [arg, scale, Real.rpow_neg (by linarith : 0 ≤ t)]
 
 lemma good_const (q : Rat) : Good (calculus.const q) (fun _ => q) := by
-  refine ⟨compact_of_cont continuous_const, fun _ => continuous_const,?_,?_⟩
+  refine Good.bound ⟨compact_of_cont continuous_const, fun _ => continuous_const,?_,?_,
+    by rintro _ ⟨⟩, by rintro _ ⟨⟩⟩
+    (fun l e _ => by cases e; exact le_rfl) (fun l e _ => by cases e; exact le_rfl)
   · intro z
     apply Scalar.literal_sound
     simp [Scalar.Precision.halfUlp]
   intro n b p e t _
-  simp only [calculus, get_tabulate, Option.some.injEq] at e
+  simp only [get_tabulate, Option.some.injEq] at e
   subst p
   exact point_has q
 
@@ -316,8 +463,8 @@ lemma step_sound {a : Array (Option Summary)} {b : Array (Option Fn)}
   cases c with
   | input => exact good_input.models
   | const q => exact (good_const q).models
-  | unary op i => exact (h i).bind fun hx => hx.unary op
-  | binary op i j => exact (h i).bind fun hx => (h j).bind fun hy => hx.binary hy op
+  | unary op i => exact (h i).bind fun hx => hx.calculusUnary op
+  | binary op i j => exact (h i).bind fun hx => (h j).bind fun hy => hx.calculusBinary hy op
 
 @[simp] lemma table_size {α : Type} (a : Algebra α) (cs : List Code) : (table a cs).size = cs.length := by
   induction cs using List.reverseRecOn with

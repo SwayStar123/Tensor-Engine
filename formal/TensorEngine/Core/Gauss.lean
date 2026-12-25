@@ -166,6 +166,8 @@ def growOps (box : List Ival) (v : Nat × Nat) : Ops Grow where
     aff := A.aff.map fun a => (a.1 + Nat.pow 2 P, a.2)
     low := A.expLow Ival.zero.softplus })
   abs A := some (A.lift1 Ival.abs { bound := A.bound, aff := A.aff, lo := some 0 })
+  -- |atan| < π/2 < 2
+  atan A := some (A.lift1 Ival.atan (.ofIval ⟨-Ival.pow2 (P + 1), Ival.pow2 (P + 1)⟩))
   sign A := some (A.lift1 Ival.sign .unit)
 
 /-- The bound |z| ≤ c e^{|z|/c − 1} at c = n·2^−G > 0: (c/e, 1/c), rounded up. -/

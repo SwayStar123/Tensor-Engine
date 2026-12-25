@@ -67,6 +67,12 @@ def _log1p(x):
     return co("log", co("add", literal(1), x))
 
 
+def _asin(x):
+    """asin x = atan(x / sqrt(1 - x²)), real where |x| < 1 (the chart calculus refuses the root and the division
+    elsewhere)."""
+    return co("atan", co("div", x, co("sqrt", co("sub", literal(1), co("mul", x, x)))))
+
+
 def _scaled(fn):
     """``self fn alpha * other`` (add and sub's ``alpha``)."""
     return lambda a: co(fn, _t(a["self"]), _t(a["other"]) if a["alpha"] == 1 else co("mul", _t(a["other"]),
@@ -184,6 +190,9 @@ SCALAR = {
     "log10": lambda a: co("div", co("log", a["self"]), literal(math.log(10))),
     "erf": _unary("erf"),
     "asinh": _unary("asinh"),
+    "atan": _unary("atan"),
+    "asin": lambda a: _asin(a["self"]),
+    "acos": lambda a: co("sub", literal(math.pi / 2), _asin(a["self"])),
     "atanh": lambda a: co("div", co("sub", _log1p(a["self"]), _log1p(co("neg", a["self"]))), literal(2)),
     "acosh": lambda a: co("log", co("add", a["self"], co("sqrt", co("sub", co("mul", a["self"], a["self"]),
                                                                         literal(1))))),
@@ -227,11 +236,34 @@ TIES = Stated(
 TIED = {torch.ops.aten.clamp.default, torch.ops.aten.hardtanh.default}
 
 
-def _maximum(over, x, counts):
+def _folded(pair, what: str, over, x, counts):
+    """``x`` folded over fixed-count feature axes: ``pair`` (associative) on the literal picks along each."""
     if len(set(counts)) != 1:
-        raise FrontendError("a maximum over a count that differs between builds depends on the input law's tail (a "
+        raise FrontendError(f"a {what} over a count that differs between builds depends on the input law's tail (a "
                             "logarithmic order statistic), and no such law is stated")
-    return term.red("max", over, x)
+    for lab in over:
+        if lab.sort != term.FEATURE or lab.dim.size.powers:
+            raise FrontendError(f"a {what} over a position axis: only a fixed-count feature axis is read by literal "
+                                "picks")
+        rest = [v for v in x.labels if v is not lab]
+        picks = [term.move(rest, term.Gat(lab, None, i), x) for i in range(lab.dim.base_size)]
+        while len(picks) > 1:
+            picks = [pair(*picks[i:i + 2]) if i + 1 < len(picks) else picks[i] for i in range(0, len(picks), 2)]
+        x, = picks
+    return x
+
+
+def _maximum(over, x, counts):
+    return _folded(lambda a, b: _extreme(1, a, b), "maximum", over, x, counts)
+
+
+def _logaddexp(a, b):
+    """log(e^a + e^b) = a + softplus(b - a)."""
+    return co("add", a, co("softplus", co("sub", b, a)))
+
+
+def _log_softmax(over, x, a, counts):
+    return co("sub", x, _expand(_folded(_logaddexp, "log-sum-exp", over, x, counts), list(x.labels)))
 
 
 def _variance(over, x, a, counts):
@@ -247,7 +279,7 @@ def _variance(over, x, a, counts):
     return out if c == 0 else co("mul", out, literal(Fraction(counts[0]) / (counts[0] - Fraction(c))))
 
 
-# ATen reduction packet -> (reduced labels, operand term, arguments, each build's reduced count) -> its term over `Red`;
+# ATen reduction packet -> (reduced labels, operand term, arguments, each build's reduced count) -> its term;
 # a bool result reads its operand's truth values (any = max of the 0/1 indicators)
 REDUCTIONS = {
     "sum": lambda over, x, a, counts: term.red("sum", over, x),
@@ -256,6 +288,7 @@ REDUCTIONS = {
     "any": lambda over, x, a, counts: _maximum(over, x, counts),
     "amin": lambda over, x, a, counts: co("neg", _maximum(over, co("neg", x), counts)),
     "var": _variance,
+    "_log_softmax": _log_softmax,
 }
 
 
@@ -675,8 +708,10 @@ def _reduce(node, a: dict, x: Lowered, counts: list[int]) -> Lowered:
     over = tuple(x.labels[d] for d in axes if x.labels[d] is not None)
     if any(lab.sort == term.BATCH for lab in over):
         raise FrontendError(f"{node.target}: a lowered reduction over the batch axis, which only the objective reads")
-    labels = [None if d in axes else lab for d, lab in enumerate(x.labels) if a.get("keepdim") or d not in axes]
-    return Lowered(REDUCTIONS[packet(node.target)](over, x.term, a, counts), labels)
+    out = REDUCTIONS[packet(node.target)](over, x.term, a, counts)
+    if set(over) <= set(out.labels):        # a law normalising along its axes keeps them
+        return Lowered(out, x.labels)
+    return Lowered(out, [None if d in axes else lab for d, lab in enumerate(x.labels) if a.get("keepdim") or d not in axes])
 
 
 def result_axes(out: Lowered, read: dict, feature, singleton) -> list:

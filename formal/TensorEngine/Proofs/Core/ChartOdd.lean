@@ -166,6 +166,37 @@ lemma asinh_real : asinh.Real Real.arsinh (fun s => (Real.sqrt (1 + s ^ 2))⁻¹
   have hr : 1 ≤ Real.sqrt (1 + s ^ 2) := Real.one_le_sqrt.mpr (by nlinarith [sq_nonneg s])
   simpa [asinh, abs_of_pos (show (0:ℝ) < (Real.sqrt (1 + s ^ 2))⁻¹ by positivity)] using inv_le_one_of_one_le₀ hr
 
+/-- 1/(1 + s²) is within min(1, s²) of 1 (atan's slope). -/
+lemma atan_slope (s : ℝ) : |(1 + s ^ 2)⁻¹ - 1| ≤ min 1 (s ^ 2) := by
+  have h1 : (0 : ℝ) < 1 + s ^ 2 := by positivity
+  have hi : (1 + s ^ 2)⁻¹ ≤ 1 := inv_le_one_of_one_le₀ (by nlinarith [sq_nonneg s])
+  have hp : 0 < (1 + s ^ 2)⁻¹ := by positivity
+  have he : (1 + s ^ 2) * (1 + s ^ 2)⁻¹ = 1 := mul_inv_cancel₀ h1.ne'
+  rw [abs_of_nonpos (by linarith)]
+  exact le_min (by linarith) (by nlinarith [sq_nonneg s])
+
+lemma halfPi_mem : (157079 / 100000 : ℝ) ≤ Real.pi / 2 ∧ Real.pi / 2 ≤ 157080 / 100000 := by
+  constructor <;> linarith [Real.pi_gt_d6, Real.pi_lt_d6]
+
+lemma atan_real : atan.Real Real.arctan (fun s => (1 + s ^ 2)⁻¹) := by
+  have hlip : ∀ s : ℝ, |(1 + s ^ 2)⁻¹| ≤ 1 := fun s => by
+    rw [abs_of_pos (by positivity)]
+    exact inv_le_one_of_one_le₀ (by nlinarith [sq_nonneg s])
+  refine ⟨Real.hasDerivAt_arctan', Real.arctan_zero, Real.arctan_neg,
+    fun ht => by simpa [atan] using point_has (t := _) 1, fun s => by simpa [atan] using atan_slope s,
+    fun s => by simpa [atan] using hlip s, ?_⟩
+  intro level g h
+  simp only [atan, Option.some.injEq, Prod.mk.injEq] at h
+  obtain ⟨rfl, rfl⟩ := h
+  refine ⟨Real.pi / 2, fun ht _ => ?_, fun u hu => ?_⟩
+  · have hm := halfPi_mem
+    apply window_has ht <;> simp only [scale_zero, mul_one] <;> push_cast <;> linarith [hm.1, hm.2]
+  · have hi := Real.arctan_inv_of_pos hu
+    have hb := abs_sub_le_of_deriv Real.hasDerivAt_arctan' hlip u⁻¹ 0
+    rw [Real.arctan_zero, sub_zero, sub_zero, one_mul] at hb
+    rw [show Real.arctan u - Real.pi / 2 = -Real.arctan u⁻¹ by rw [hi]; ring, abs_neg, pow_one]
+    exact hb.trans_eq (abs_of_pos (inv_pos.mpr hu))
+
 lemma Patch.Has.erfSlope (hx : x.Has t u) (ht : 1 ≤ t) : x.erfSlope.Has t (RJ.erf1 u) := by
   obtain ⟨hc, hp, h2⟩ := erfSlope_le u
   unfold Patch.erfSlope

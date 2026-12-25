@@ -64,6 +64,7 @@ def parityOps : Ops Parity where
   erf a := a
   sin a := some a
   softplus a := some a.apply
+  atan a := some a
   abs a := some (a.mul a)
   sign a := some a
 

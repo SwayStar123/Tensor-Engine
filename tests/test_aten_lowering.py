@@ -81,7 +81,9 @@ SPOT = {
     "pow_tensors": lambda x, y: (x * x + 1) ** y, "erf": lambda x, y: x.erf(),
     "asinh": lambda x, y: x.asinh(), "log1p": lambda x, y: (x * x).log1p(), "log2": lambda x, y: (x * x + 1).log2(),
     "log10": lambda x, y: (x * x + 1).log10(), "atanh": lambda x, y: (x / 3).atanh(),
-    "acosh": lambda x, y: (x * x + 1.5).acosh(),
+    "acosh": lambda x, y: (x * x + 1.5).acosh(), "atan": lambda x, y: x.atan(),
+    "asin": lambda x, y: (x.tanh() * 0.9).asin(), "acos": lambda x, y: (x.tanh() * 0.9).acos(),
+    "_log_softmax": lambda x, y: x.log_softmax(-1),
 }
 
 
@@ -218,6 +220,18 @@ def _centred(a, dims):
 _ATEN = torch.ops.aten      # an ATen call no frontend arm reads: always lowered
 
 
+def _fold(pair, g):
+    """``pair`` folded over the trailing axis of four, kept as a singleton."""
+    picks = [g.select(-1, i) for i in range(4)]
+    return pair(pair(picks[0], picks[1]), pair(picks[2], picks[3])).unsqueeze(-1)
+
+
+def _inside(a):
+    """A value in [-1/2, 1/2] by its scalar definition."""
+    return torch.sigmoid(a) - 0.5
+
+
+
 # (lowered spelling, a spelling the shipped arms trace); each pair derives the same rules
 SAME = {
     "mean": (lambda a: a - _ATEN.mean.dim(a, [-1], True), lambda a: _centred(a, -1)),
@@ -242,6 +256,19 @@ SAME = {
     "leaky": (lambda a: torch.where(a > 0, a, 0.1 * a), lambda a: F.leaky_relu(a, 0.1)),
     "sign": (lambda a: a * torch.sign(a), lambda a: a.abs()),
     "and": (lambda a, b: a * torch.logical_and(a > 0, b > 0) + b, lambda a, b: a * (a > 0) * (b > 0) + b),
+    # a domain the chart certifies on the scalar definitions producing the input (`regions.ground`)
+    "log1p": (lambda a: torch.log1p(torch.exp(a)), lambda a: F.softplus(a)),
+    "log2": (lambda a: torch.log2(torch.sigmoid(a) + 1), lambda a: torch.log(torch.sigmoid(a) + 1) / math.log(2)),
+    "log10": (lambda a: torch.log10(a * a + 1), lambda a: torch.log(a * a + 1) / math.log(10)),
+    "atanh": (lambda a: torch.atanh(_inside(a)), lambda a: torch.atanh(-0.5 + torch.sigmoid(a))),
+    "acosh": (lambda a: torch.acosh(torch.sigmoid(a) + 1.5), lambda a: torch.acosh(1.5 + torch.sigmoid(a))),
+    "asin": (lambda a: torch.asin(_inside(a)), lambda a: math.pi / 2 - torch.acos(_inside(a))),
+    "rsqrt": (lambda a: torch.rsqrt(1 + a * a), lambda a: (1 + a * a) ** -0.5),
+    # a fold over a fixed-count axis is its pairwise law on the literal picks
+    "amax": (lambda a: (_grouped(a) - torch.amax(_grouped(a), -1, keepdim=True)).flatten(-2),
+             lambda a: (_grouped(a) - _fold(lambda u, v: (u + v + (u - v).abs()) / 2, _grouped(a))).flatten(-2)),
+    "log_softmax": (lambda a: torch.log_softmax(_grouped(a), -1).flatten(-2),
+                    lambda a: (_grouped(a) - _fold(lambda u, v: u + F.softplus(v - u), _grouped(a))).flatten(-2)),
 }
 
 
@@ -408,18 +435,24 @@ def test_a_gate_by_an_indicator_in_a_residual_stack_derives_as_relu():
 @pytest.mark.parametrize("body,reason", [
     (lambda a: a - torch.amin(a, -1, keepdim=True), r"amin .*input law's tail \(a logarithmic order statistic\)"),
     (lambda a: torch.exp(a - torch.amax(a, -1, keepdim=True)), r"amax .*input law's tail"),
-    (lambda a: torch.exp(_grouped(a) - torch.amax(_grouped(a), -1, keepdim=True)).flatten(-2),
-     r"amax .*need a max reduction moment bound and a bound on its adjoint"),
+    (lambda a: a - torch.amax(a, 1, keepdim=True), r"amax .*a maximum over a position axis"),
+    (lambda a: torch.log_softmax(a, -1), r"log_softmax .*a log-sum-exp over a count that differs between builds"),
     (lambda a: a * torch.var(a, -1, keepdim=True), r"var .*extent-dependent n / \(n - c\)"),
     (lambda a: (_grouped(a) * torch.var(_grouped(a), -1, keepdim=True)).flatten(-2),
      r"var .*need a literal represented exactly by the binary64 reference executor"),
     # x ** y is exp(y log x): log's domain needs x > 0, which the chart cannot read off a raw input
     (lambda a, b: a ** b, r"pow .*Co\(log\).*need a value and derivative in the verified scalar chart calculus"),
     (lambda a: torch.log(a), r"log .*need a value and derivative in the verified scalar chart calculus"),
-    (lambda a: torch.rsqrt(1 + a * a), r"rsqrt .*need a value and derivative in the verified scalar chart calculus"),
-    (lambda a: (1 + a * a) ** -0.5, r"pow .*need a value and derivative in the verified scalar chart calculus"),
+    # a domain is certified on the scalar definitions producing the input, never on an input law or across the
+    # engine's multiplier (a literal scale is one: its value is the derivation's)
+    (lambda a: torch.asin(a), r"asin .*Co\(sqrt\).*certified neither on this term nor on the scalar "
+                              r"definitions producing"),
+    (lambda a: torch.asin(torch.tanh(a) * 0.5), r"asin .*Co\(sqrt\).*certified neither on this term .* producing mul"),
+    (lambda a: torch.atanh(torch.tanh(a)), r"atanh .*Co\(log\).*certified neither on this term .* producing tanh"),
+    (lambda a: torch.acosh(a * a + 0.5), r"acosh .*Co\(sqrt\).*certified neither on this term .* producing add"),
+    (lambda a: torch.log(F.softplus(a) + 1), r"log .*Co\(log\).*certified neither on this term .* producing add"),
     (lambda a: 2 ** a, r"Co\(exp\).*bounded range law for a computed argument"),
-    (lambda a: torch.atan(a), r"aten\.atan\.default \(Core ATen\) has no scalar law"),
+    (lambda a: torch.tan(a), r"aten\.tan\.default \(Core ATen\) has no scalar law"),
     # where's c x + (1 - c) y is exact at finite branches only: an unselected entry outside log's or the reciprocal's
     # domain gives 0 NaN, so the safe-log and safe-divide idioms are refused by those leaves' domains
     (lambda a: torch.where(a > 0, a.log(), 0.0), r"log .*need a value and derivative in the verified scalar chart"),

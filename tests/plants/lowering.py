@@ -245,14 +245,14 @@ PLANTS = {
         lambda: _bound((term.B, _X[2], term.P)), _bound, raises=FrontendError),
     "tensor_engine.aten_lowering:_node_term": tuple(
         Plant(fault, lambda: _read(torch.expm1, _ONE), raises=FrontendError) for fault in (
-            lambda: _read(torch.atan, _ONE), lambda: _read(lambda x: torch.complex(x, x), _ONE), _listed,
+            lambda: _read(torch.tan, _ONE), lambda: _read(lambda x: torch.complex(x, x), _ONE), _listed,
             lambda: _read(lambda x: (-2.0) ** x, _ONE),      # c ** x reads log c
             lambda: _read(lambda x: x + _TABLE, _ONE),
             lambda: _read(lambda x: x.squeeze(1), ((2, 1, 6),), ((2, 3, 6),)))),      # its rank differs by build
     "tensor_engine.aten_lowering:to_term": (
         Plant(lambda: _replayed(lambda x: x.view(*x.shape[:2], 2, 3).neg()), lambda: _replayed(None),
               raises=FrontendError),
-        Plant(lambda: _read(torch.atan, _ONE), lambda: _read(torch.expm1, _ONE), raises=FrontendError),     # a law's
+        Plant(lambda: _read(torch.tan, _ONE), lambda: _read(torch.expm1, _ONE), raises=FrontendError),     # a law's
         *(Plant(fault, lambda: _read(torch.expm1, _ONE), raises=FrontendError) for fault in (
             lambda: _read(lambda x: torch.aminmax(x, dim=-1), _ONE), lambda: _read(lambda x: x.dim(), _ONE)))),
 }

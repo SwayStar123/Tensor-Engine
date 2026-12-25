@@ -119,6 +119,7 @@ def movingOps (Z : Series) (M : Ival) (box : List Ival) : Ops (Option Moving) wh
   log1p _ := none
   sin _ := none
   softplus _ := none
+  atan _ := none
   abs _ := none
   sign _ := none
 

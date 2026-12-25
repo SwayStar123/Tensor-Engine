@@ -1,8 +1,8 @@
-abs_max: Co(max)[b, p, d]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+abs_max: Co(max)[b, p, d]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget (certified neither on this term nor on the scalar definitions producing W_in)
 cumsum_mixer: Rec[b, p, d]: need a differentiated transition bound for this recurrence
 mean_abs_norm: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 powermean4: Co(mul)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
-rms_pool: Co(sqrt)[b, d]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+rms_pool: Co(sqrt)[b, d]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget (certified neither on this term nor on the scalar definitions producing probe_1)
 sigmoid_attention: Ein[b, p, d]: need a Gram law for this contraction and its two adjoint sums
 softmax_live_max: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 softmax_mean_shift: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range

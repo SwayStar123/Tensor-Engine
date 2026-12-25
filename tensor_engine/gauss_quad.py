@@ -102,6 +102,9 @@ class Program:
     def softplus(self, i: int) -> int:
         return self._push("softplus", i)
 
+    def atan(self, i: int) -> int:
+        return self._push("atan", i)
+
     def abs(self, i: int) -> int:
         return self._push("abs", i)
 
@@ -156,6 +159,7 @@ class Program:
                  "tanh": lambda: self.sub(self.rat(1), self.sq(k)),
                  "erf": lambda: self.mul(self.scaled(2, self.inv(self.sqrt(self.pi()))), self.exp(self.neg(self.sq(i)))),
                  "sin": lambda: self.sin(self.add(i, self.scaled(half, self.pi()))),
+                 "atan": lambda: self.inv(self.add(self.rat(1), self.sq(i))),
                  "softplus": lambda: self.scaled(half, self.add(self.rat(1), self.tanh(self.scaled(half, i))))}
         return self.mul(slope[op](), ti)
 
