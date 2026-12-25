@@ -24,6 +24,7 @@ from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise,
                                     Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
 from tensor_engine import contract, core
+from tensor_engine.defn import diff
 from tensor_engine.defn.memo import term_for
 from tensor_engine.defn.structure import support
 from tensor_engine.desiderata import Desideratum
@@ -35,7 +36,7 @@ from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import Reduction
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.model_zoo.models import mlp, readout_into_stack, transformer
+from tensor_engine.model_zoo.models import attention_block, mlp, readout_into_stack, transformer
 from tensor_engine.onset import DegenerateInit, onset, rows_recur
 from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets, of,
@@ -49,30 +50,21 @@ from tensor_engine.relative import LAMB
 from tensor_engine.sde import Undetermined
 from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment, UnitRMS
+from tests.defn_corpus import pools
 from tests.plants import Plant, calls, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
 from tests.test_bounds_rank import _one_use
+from tests.test_claims_positivity import _structural
+from tests.test_conformance_coverage import _narrow as _narrow_moe
 from tests.test_eps_gated import conditioned
-from tests.test_fused_slices import Attention, SwiGLU, derived, tied_halves
+from tests.test_fused_slices import MHC_FUSED, Attention, SwiGLU, derived, tied_halves
 from tests.test_frozen_reads import PURE, _final
 from tests.test_lineage import _weighted_read
 from tests.test_provenance import _copy_bias_graph, _tanh_feature_sum, undecided_reductions
 from tests.test_rank_reading import FEW, _graph as _counted
 from tests.test_routing import _rebased
-
-
-def _last(module, name: str, run):
-    """What the last call of ``module.name`` returned while ``run()`` ran (a check reached only through its caller)."""
-    seen, real = [], getattr(module, name)
-
-    def spy(*args, **kwargs):
-        seen.append(real(*args, **kwargs))
-        return seen[-1]
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(module, name, spy)
-        run()
-    return seen[-1]
+from tests.test_streammix import mhc_derivation
 
 
 def _none(verdict) -> bool:
@@ -531,7 +523,7 @@ SOLVE = {
         Plant(lambda: solve.start_independent(_at_shares(W_HALF), "its shares are not derived"),
               lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(W_HALF)))),
     "tensor_engine.solve:under_read": Plant(lambda: _under_read(True), lambda: _under_read(False), fired=_bounded,
-                                            silent=lambda v: bool(v) and not _bounded(v)),
+                                            silent=lambda v: not _bounded(v)),
 }
 
 
@@ -645,9 +637,18 @@ def _tied_muon():
     return derive_for(tied_halves(), MUON)
 
 
-def _spanned(optimizer):
-    d = _tied_muon()
-    return _last(parts, "_spanned", lambda: parts.row_block_steps(d, optimizer, parts.slices_of(d.graph)))
+@cache
+def _mhc():
+    return mhc_derivation(MUON)
+
+
+def _mhc_spanned(optimizer):
+    """`parts._spanned` of the mHC stream's fused projection under ``optimizer`` (its fan-out grows slower than its
+    fan-in: Muon's polar rows are unit)."""
+    d = _mhc()
+    found = calls(parts, "_spanned", lambda: parts.row_block_steps(d, optimizer, parts.slices_of(d.graph)))
+    args = next(args for args, _ in found if args[1] == MHC_FUSED)
+    return parts._spanned(parts.RowBlockSteps(), *args[1:])
 
 
 @cache
@@ -682,8 +683,8 @@ PARTS = {
         Plant(lambda: parts._threshold(*_row_steps(-1)), lambda: parts._threshold(*_row_steps(0)))),
     # a bracketed share; slices largest along different axes; the largest slice's gradient an envelope
     "tensor_engine.parts:_spanned": (
-        Plant(lambda: _spanned(Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))),
-              lambda: _spanned(Chain(Orthogonal(branch="linear")))),
+        Plant(lambda: _mhc_spanned(Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))),
+              lambda: _mhc_spanned(MUON)),     # the exact polar's rows are not unit: bracketed
         Plant(lambda: _spanned_over((Mono.of(depth=1), Mono.of(width=1))), _spanned_over,
               fired=lambda v: v == "no one slice is the largest in G^T G along every axis", silent=_none),
         Plant(lambda: _spanned_over((_ratio_step()[5]["q"][0], ONE)), _spanned_over,
@@ -780,6 +781,24 @@ def _support(edit=lambda op: None):
     return support(op, defn)
 
 
+def _support_of(graph: Graph, name: str):
+    """`structure.support` of the use writing ``name`` in ``graph``."""
+    op = graph.tensors[name].producer
+    return support(op, term_for(of(op), op))
+
+
+def _summed_adjoint():
+    """`structure.support` of chain()'s W, its adjoint replaced by its gradient's factor alone: no shipped use that
+    passes the box and attribute guards has an adjoint other than a product of two factors (a scan of the test
+    graphs), so the guard on it is reached only so."""
+    real = diff.adjoint
+
+    def adjoint(defn):
+        return {key: grad.args[0] if key is None else grad for key, grad in real(defn).items()}
+    with mock.patch.object(diff, "adjoint", adjoint):
+        return _support()
+
+
 def _stacked_support():
     """`structure.support` of a broadcast stack's member matrices: a slice of a larger stored parameter."""
     g = Graph()
@@ -811,12 +830,20 @@ PRIMITIVE_CHECKS = {
         Plant(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), _support, fired=_none,
               silent=lambda v: v == "full", core=True),
         Plant(_stacked_support, _support, fired=_none, silent=lambda v: v == "full", core=True),
-        Plant(lambda: _unbuilt(_support), _support, fired=_none, silent=lambda v: v == "full", core=True)),
+        Plant(lambda: _unbuilt(_support), _support, fired=_none, silent=lambda v: v == "full", core=True),
+        Plant(_summed_adjoint, _support, fired=_none, silent=lambda v: v == "full", core=True),
+        # a convolution's kernel window, not a box of a matrix's dims
+        Plant(lambda: _support_of(_structural(), "C1"), _support, fired=_none, silent=lambda v: v == "full", core=True),
+        # an overlapped pool's bias read through a gather, against a norm's gain (another use of no matrix)
+        Plant(lambda: _support_of(pools(), "overlapped"), lambda: _support_of(attention_block(), "ln"), fired=_none,
+              silent=lambda v: v == "full", core=True)),
     "tensor_engine.primitives:check_rule_sets": (
         Plant(lambda: _own_forward("act", False), lambda: check_rule_sets(PRIMITIVES), raises=TypeError),
         Plant(lambda: _own_forward("act", True), lambda: check_rule_sets(PRIMITIVES), raises=TypeError)),
     "tensor_engine.primitives:forward_homogeneity_theorem": (
-        Plant(lambda: _homogeneity(None), lambda: forward_homogeneity_theorem(_linear_op())),
+        # an op with no certified forward rule gets no theorem (None), a certified one its own
+        Plant(lambda: forward_homogeneity_theorem(_linear_op()), lambda: _homogeneity(None), fired=lambda v: v is None,
+              silent=lambda v: v is not None),
         Plant(lambda: _homogeneity("stale"), lambda: _homogeneity(None), raises=RuntimeError),
         Plant(lambda: _homogeneity("regime"), lambda: _homogeneity(None), raises=RuntimeError)),
     "tensor_engine.primitives:check_forward_homogeneity": Plant(
@@ -1060,10 +1087,19 @@ def _moe():
     return derive_for(moe_block(), ADAM)
 
 
-def _moving_w_down(width: int, granularity: int):
-    d = _moe()
-    return finite_width.moving(d, "width", {})(d.params["W_down"].mu, {"width": width, "granularity": granularity},
-                                               "W_down.lr")
+@cache
+def _narrow_law(built: tuple):
+    """`test_conformance_coverage`'s narrow MoE derivation with a P_eff declared, its law read at the build ``built``,
+    and its down-projection's lr."""
+    _, _, d, rules = _narrow_moe()
+    law = replace(effective_positions.declared(16.0, "a plant's declared P_eff"), built=built)
+    return finite_width.declare(d, ADAM, law, damping=0.0), rules["down.weight"].lr
+
+
+def _moving_down(built: tuple):
+    """`moving`'s read of the down-projection's open lr envelope at width x2, batch x2, its law read at ``built``."""
+    d, lr = _narrow_law(built)
+    return finite_width.moving(d, "width", {})(lr, {"width": 2, "granularity": 1, "batch": 2}, "down.weight.lr")
 
 
 def _counted_reads(exposures: tuple | None, ratios: dict | None = None) -> dict:
@@ -1088,7 +1124,8 @@ def _unlocated(positions) -> str | None:
 
 # W_down's lr envelope moved along width and granularity alike (its branches move alike), then along width alone with
 # no P_eff declared
-FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (4, 4), [(4, 1)],
+# fault: the law read at batch x2, not at the base build compared (the branch stays open); clean: at the base
+FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_down, ((),), [((("batch", 2.0),),)],
                                                                          OpenBranchConstants),
                 # faults: the down experts' uses at two exposures (one read, one P_eff), a build along no axis of
                 # the graph; clean: their own, at the base
