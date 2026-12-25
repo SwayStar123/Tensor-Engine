@@ -50,14 +50,30 @@ def bilinear(E):
     return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
 
 
-def attention(scale=None):
-    """One attention head over s keys and a query, read by a linear readout; ``scale`` fixes the logits' exponent."""
+def unit(E):
+    """One hidden unit: the scalar w.x through relu, which is zero half of the time."""
+    w, v = E.param("w", ("d",)), E.param("v", ())
+    x, y = E.data(("d",)), E.data()
+    f = E.own(E.mul(v, E.hom(E.mul(w, x, ("d",), "w x"), 1, "pos", "relu"), why="v relu"), "output")
+    return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
+
+
+def twice(E):
+    """A readout of W x + V x + W x: a sum that meets one draw twice."""
+    x, y = E.data(("d",)), E.data()
+    a, b = E.mul(E.param("W", ("n", "d")), x, ("d",), "W x"), E.mul(E.param("V", ("n", "d")), x, ("d",), "V x")
+    f = E.own(E.mul(E.param("w", ("n",)), E.add(E.add(a, b, "h"), a, "h + W x"), ("n",), "w h"), "output")
+    return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
+
+
+def attention(distinct=("s",)):
+    """One attention head over s keys and a query, read by a linear readout; the keys are stated ``distinct``."""
     def model(E):
-        xs, xq, y = E.data(("s", "d"), distinct=("s",)), E.data(("d",)), E.data()
+        xs, xq, y = E.data(("s", "d"), distinct=distinct), E.data(("d",)), E.data()
         q = E.mul(E.param("Wq", ("k", "d")), xq, ("d",), "Wq x")
         k = E.mul(E.param("Wk", ("k", "d")), xs, ("d",), "Wk xs")
         v = E.mul(E.param("Wv", ("v", "d")), xs, ("d",), "Wv xs")
-        z = E.mul(E.mul(q, k, ("k",), "q.k"), E.hp("scale") if scale is None else E.one(size=scale), why="logits")
+        z = E.mul(E.mul(q, k, ("k",), "q.k"), E.hp("scale"), why="logits")
         e = E.trans(z, "pos", "exp")
         p = E.mul(e, E.hom(E.sum(e, ("s",), "sum exp"), -1, why="1/sum"), why="softmax")
         f = E.own(E.mul(E.param("w", ("v",)), E.mul(p, v, ("s",), "p.v"), ("v",), "w o"), "output")
@@ -73,6 +89,9 @@ CASES = {                                                           # every mode
     "lora r ~ n": (lora, {"n": 1, "m": 1, "r": 1}),
     "residual": (residual, {"n": 1, "k": 1, "d": 0}),
     "bilinear": (bilinear, {"k": 1, "d": 0}),
+    "one unit": (unit, {"d": 1}),
+    "one draw twice": (twice, {"n": 1, "d": 0}),
+    "wide then narrow": (mlp("relu"), {"h1": 2, "h2": 1, "d": 0}),
     "attention": (attention(), {"d": 1, "k": 1, "v": 1, "s": 0}),
 }
 

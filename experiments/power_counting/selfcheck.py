@@ -1,10 +1,17 @@
-"""Regression for the calculus: one function spelled five ways gives one table, and every claim in it is proved."""
+"""Regression for the calculus: one function spelled five ways gives one proved table, every model has one stable
+table, and the checker refuses what is false (every plant below was once accepted)."""
+from fractions import Fraction as Q
+
 from balance import check, derive
-from models import ACTS, CASES, OPTS
+from calculus import NEGATIVE, Env
+from models import ACTS, CASES, OPTS, attention
 
-SQUARES = {"z**2", "z*z", "|z|**2"}
 
-for opt in OPTS:
+def proved(report, term, at):
+    return any(grounds for why, name, _, _, grounds in report["sites"] if (why, name) == (at, term))
+
+
+for opt in OPTS:                                                    # spellings
     states = {}
     for act in ACTS:
         model, dims = CASES[act]
@@ -17,8 +24,46 @@ for opt in OPTS:
             assert all(report[verdict].values()), (act, opt, verdict, report[verdict])
         grounds = [site[-1] for site in report["sites"]]
         assert all(grounds) and not any("overlap" in g for g in grounds), (act, opt, report["sites"])
-        assert (act in SQUARES or opt == "adam as written") == bool(report["premises"]), (act, opt, report["premises"])
+        named = {name for name, _ in report["premises"]}
+        assert named == (set() if act == "relu" and opt != "adam as written" else {"delocalised"}), (act, opt, named)
         states[act] = state
     assert len({tuple(sorted(s.items())) for s in states.values()}) == 1, (opt, states)
     print(opt, "  ".join(f"{v}={x}" for v, x in sorted(states["relu"].items())))
+
+reports = {}
+for name, (model, dims) in CASES.items():                           # every model: one stable table, and steps
+    for opt in ("sgd", "adam"):                                     # smaller than the table's are never proved
+        state, _, free = derive(model, OPTS[opt], dims)
+        reports[name, opt] = report = check(model, OPTS[opt], dims, state)
+        assert not free and report["stable"] and all(report["kept"].values()), (name, opt, free, report["kept"])
+        less = check(model, OPTS[opt], dims, {v: x - Q(v.startswith("lr:"), 2) for v, x in state.items()})
+        for p in less["onset"]:
+            assert not less["onset"][p] and not any(g for _, term, _, _, g in less["sites"] if term == p), (name, p)
+
+E = Env({"n": 1, "d": 1, "s": 0, "t": 0}, {"init:w": Q(-1, 2), "d:w": -1, "init:W": Q(-1, 2), "d:W": -1}, proving=True)
+u = E.mul(E.param("w", ("d",)), E.data(("d",)), ("d",))             # a scalar Gaussian
+z = E.mul(E.param("W", ("n", "d")), E.data(("d",)), ("d",))
+grid = E.data(("s", "t", "d"), distinct=("s", "t"))                 # a token plus a position: not jointly distinct
+PLANTS = {
+    "the positive part of a fixed-size Gaussian (zero half of the time)": E.hom(u, 1, "pos"),
+    "the same, repeated along a growing axis": E.sum(E.hom(E.mul(u, E.one(("n",))), 1, "pos"), ("n",)),
+    "relu(z) relu(-z)": E.mul(E.hom(z, 1, "pos"), E.hom(E.mul(z, E.one(tag=NEGATIVE)), 1, "pos")),
+    "a contraction over two spread axes at once": E.mul(grid, E.mul(E.data(("s",)), E.data(("t",))), ("s", "t")),
+}
+for claim, X in PLANTS.items():
+    assert X.lo is None, claim
+try:
+    E.data(("s",), distinct=("s",))
+except ValueError:
+    pass
+else:
+    raise AssertionError("scalar slices were stated distinct")
+
+assert not proved(reports["one unit", "sgd"], "init", "relu")       # the first plant, through the checker
+head = reports["attention", "adam"]                                 # the softmax backward is proved at init, and the
+assert all(head["onset"].values()) and proved(head, "Wq", "softmax")    # readout's small start hides it from the output
+assert not proved(head, "Wq", "output")
+model, dims = attention(distinct=()), CASES["attention"][1]         # without distinct keys there is no such proof
+state, _, _ = derive(model, OPTS["adam"], dims)
+assert not check(model, OPTS["adam"], dims, state)["onset"]["Wk"]
 print("selfcheck passed")

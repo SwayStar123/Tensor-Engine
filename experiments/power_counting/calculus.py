@@ -93,6 +93,7 @@ class V:
     spread: dict | None = None      # fixed-size axis -> grounds: no combination of the init part's slices is smaller
     varies: dict | None = None      # fixed-size axis -> grounds: along it the init part is Gaussian with full rank
     const: frozenset = frozenset()  # the axes along which the tensor is constant
+    half: frozenset = frozenset()   # sign patterns on whose positive side alone the init part is nonzero
 
     def __post_init__(self):
         self.tag = frozenset({self}) if self.tag is None else self.tag
@@ -157,6 +158,8 @@ class Env:
 
     def data(self, axes=(), distinct=()):
         """Bounded inputs; along ``distinct`` (fixed-size axes) their slices are stated to be linearly independent."""
+        if distinct and not self.size([ax for ax in axes if ax not in distinct]) > 0:
+            raise ValueError(f"slices along {distinct} can only be distinct within a growing axis")
         return V(tuple(axes), {None: (Form(0),)}, Form(0), cap=Form(0), rests=frozenset({"data"}),
                  spread={ax: frozenset({"distinct"}) for ax in distinct})
 
@@ -221,13 +224,17 @@ class Env:
             keeps = merge(*({ax: g for ax, g in X.spread.items() if ax not in summed} for X in (A, B)))
             return {"lo": both + self.size(summed) / 2, "rests": rests | {image[1]},
                     "spread" if image[2] else "varies": keeps}
-        over = [X for X, Y in ((A, B), (B, A)) if all(ax in X.spread for ax in summed)
-                and not any(ax in Y.axes for ax in X.axes if ax not in summed)]
-        if summed and not self.size(summed) and over:               # no combination along a spread axis is smaller
-            return {"lo": both, "rests": rests.union({"spread"}, *(X.spread[ax] for X in over for ax in summed))}
+        along = summed[0] if len(summed) == 1 and not self.size(summed) else None
+        over = [X for X, Y in ((A, B), (B, A)) if along in X.spread
+                and not any(ax in Y.axes for ax in X.axes if ax != along)]
+        if over:                                                    # no combination along one spread axis is smaller
+            return {"lo": both, "rests": rests.union({"spread"}, *(X.spread[along] for X in over))}
+        meet = any(ax in B.axes for ax in A.axes)
+        if meet and not (A.half <= B.half or B.half <= A.half):
+            return {}                                               # the factors may be nonzero on different entries
         if any(ax in summed for t in A.tag ^ B.tag for ax in t.axes):
             return {}                                               # summands of both signs can cancel
-        if not any(ax in B.axes for ax in A.axes) or plain(A) or plain(B):
+        if not meet or plain(A) or plain(B):
             how = set()                                             # no entry meets another: mean sizes multiply
         elif A.base is B.base and flat(A.base):
             how = {"pointwise"}                                     # functions of one flat tensor
@@ -285,6 +292,7 @@ class Env:
             if X.leaf and any(ax in X.axes for ax in summed) and (X.leaf, None) not in Y.deps else X.deps
             for X, Y in ((A, B), (B, A))))
         out = V(axes, up, **low, deps=deps, src=image[0] if image else keep,
+                half=frozenset() if summed else A.half | B.half,
                 const=frozenset(ax for ax in axes if all(ax in X.const or ax not in X.axes for X in (A, B))),
                 cap=None if A.cap is None or B.cap is None else A.cap + B.cap + self.size(summed),
                 floor=None if A.floor is None or B.floor is None else A.floor + B.floor + self.size(summed),
@@ -320,12 +328,14 @@ class Env:
                     found.append((X.lo, None, X.rests | {"independent"}, part))           # E|a + g| >= E|g|
                 elif wavy:
                     found.append((X.lo, None, X.rests.union({"varies"}, *wavy), frozenset()))   # nor can a constant
-            lo, tag, rests, src = max(found, key=lambda rule: (rule[0].c, sorted(rule[2])),
-                                      default=(None, None, frozenset(), frozenset()))
+            best = [rule for rule in found if rule[0].c == max(other[0].c for other in found)]
+            if best:                                                # every largest part's sources: no operand is first
+                lo, tag, rests = min(best, key=lambda rule: sorted(rule[2]))[:3]
+                src = frozenset().union(*(rule[3] for rule in best))
         if A.hp or B.hp:
             key = ",".join(sorted(filter(None, (A.hp, B.hp))))
             self.balances.append((key, A.up.get(None), B.up.get(None)))
-        out = V(big.axes, up, lo, tag=tag, rests=rests, src=src, deps=A.deps | B.deps,
+        out = V(big.axes, up, lo, tag=tag, rests=rests, src=src, deps=A.deps | B.deps, half=A.half & B.half,
                 cap=None if A.cap is None or B.cap is None else top(A.cap, B.cap),
                 floor=None if A.tag or B.tag else top(A.floor, B.floor),
                 base=A.base if plain(B) else B.base if plain(A) or A.base is B.base else None)
@@ -350,15 +360,18 @@ class Env:
                 up[o] = plus(c, (X.floor * (k - 1),))
             else:                                                   # Hoelder continuity: ||a|^k - |b|^k| <= |a - b|^k
                 up[o] = scale(c, k)
-        lo = None
-        if self.proving and X.lo is not None and (kind != "pos" or X.src or not X.tag):
+        lo, half = None, frozenset() if k == 0 and kind == "abs" else X.half
+        if kind == "pos" and X.tag:
+            half |= {X.tag}                                         # zero where the sign pattern is negative
+        halves = not X.tag or any(self.size(free) for _, _, free in X.src)  # signs independent along a growing axis
+        if self.proving and X.lo is not None and (kind != "pos" or halves):
             if k < 0:                                               # Jensen: the mean of x^k is at least (mean x)^k
                 lo = single(X.up[None]) * k
             elif (k >= 1 and kind != "pos") or flat(X):             # Jensen again, or a constant fraction of entries
                 lo = X.lo * k
         ends = (X.floor, X.cap) if k < 0 else (X.cap, X.floor)
         out = V(X.axes, up, lo, tag=X.tag if kind == "odd" else frozenset(), base=X.base, deps=X.deps, rests=X.rests,
-                cap=Form(0) if k == 0 else ends[0] and ends[0] * k,
+                half=half, cap=Form(0) if k == 0 else ends[0] and ends[0] * k,
                 floor=None if kind != "abs" else Form(0) if k == 0 else ends[1] and ends[1] * k)
         def back(g):
             slope = self.hom(X, k - 1, DERIVATIVE[kind], why)
@@ -382,12 +395,15 @@ class Env:
     def _bounded(self, X, kind, why):
         odd = kind == "odd"
         up, lo = dict(X.up) if odd else {**X.up, None: (Form(0),)}, None
+        small = not self.proving or single(join(*X.up.values())).c <= 0     # X is at most of order one
         if self.proving:                                            # bounded: no term is larger than order one
             up = {o: (Form(min(single(p).c, 0)),) for o, p in up.items()}
-        if self.proving and single(join(*X.up.values())).c <= 0:    # most entries of X are at most of order one
+        if self.proving and small:
             lo = Form(0) if not odd else X.lo if flat(X) else None
-        out = V(X.axes, up, lo, cap=Form(0), floor=None if odd else Form(0), tag=X.tag if odd else frozenset(),
-                base=X.base, deps=X.deps, rests=X.rests)
+        if self.proving and small and not odd and self.size(X.axes) and (X.cap is None or X.cap.c > 0):
+            self.premises.add(("delocalised", why))                 # a floor needs every entry at most of order one
+        out = V(X.axes, up, lo, cap=Form(0), floor=Form(0) if small and not odd else None, base=X.base, deps=X.deps,
+                tag=X.tag if odd else frozenset(), half=X.half if odd else frozenset(), rests=X.rests)
         return self._record(out, (X,), why, lambda g: [(X, self.mul(g, self._bounded(X, "pos", why), why=why))])
 
     def sum(self, X, axes, why="sum"):

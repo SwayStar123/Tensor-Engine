@@ -207,7 +207,7 @@ def check(model, opt, dims, state):
     for at, Z, _ in E.sites:
         names = {site[1] for site in out["sites"] if not site[4] and site[1] in grads}
         names = {name for name in names if E.cut(E.params[name], Z, loss)}
-        if names and not E.size(Z.axes) and Z in E.cot:
+        if names and out["stable"] and not E.size(Z.axes) and Z in E.cot:
             size = Form(max(val(p) for p in E.cot[Z].up.values()))
             cot = E.back(Z, V(Z.axes, {None: (size,)}, size, cap=size, rests=frozenset({"signal"}),
                               deps=frozenset({(SIGNAL, None)})))
