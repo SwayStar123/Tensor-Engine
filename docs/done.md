@@ -3279,9 +3279,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
 - **A sum over copies and zeros reads as the sum it equals (2026-12-25).** hunt-train-a's `h + h.sum(-1)` gave three
-  Adam eps tables across spellings. `FeatureReduce.index_map` now reads its summed dims whole (they read "some
-  coordinate", so the core could not prove a concat part read and eps was sized at the bound withholding it), and
-  `provenance.repeated_axes` drops sources read at boundedly many coordinates (`lineage.bounded_along`, now also a
-  repeat onto an axis of the frame axis' size): a concat or interleave of copies keeps a CLT init sum. Measured
-  (32 draws, widths 256-65536): `a.weight` gradient slope -0.08, `out.weight` -0.61 converging to -1/2, the direct
-  sum's table. Gate: the copy-sum class in `tests/generality_probes.py`.
+  Adam eps tables over `h.sum`, `0.5 * cat([h, h]).sum` and `F.pad(h, (0, d)).sum`. `FeatureReduce.index_map` now
+  reads its summed dims whole (they read "some coordinate", so the core could not prove a concat part read and eps
+  was sized at the bound withholding it), and `provenance.repeated_axes` drops sources a concat of copies reads at
+  boundedly many coordinates (`lineage.bounded_along`): the init sum stays CLT. The three traced spellings now derive
+  one rule (`test_traced_spellings_of_a_feature_sum_derive_one_rule`); measured (32 draws, widths 256-65536):
+  `a.weight` gradient slope -0.08, `out.weight` -0.61 converging to -1/2. Interleaved copies (a repeat) still read
+  coherent, the stated upper bound. Gate: the copy-sum class in `tests/generality_probes.py`.

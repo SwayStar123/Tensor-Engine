@@ -276,7 +276,7 @@ class MatrixUse(Primitive):
         for k in (end[2] for link in rules.summed_links(op) for end in link if end[0] == "in"):
             if not provenance.grows((t.dims[k],)):
                 continue
-            kept = {op.param.name} | lineage.bounded_along(read, k, t.dims[k].size)
+            kept = {op.param.name} | lineage.bounded_along(read, k)
             names = provenance.odd_sources(src, {key: v for key, v in x.items()
                                                  if key.removesuffix(provenance.OWN) in kept})
             grown.append(t.dims[k])

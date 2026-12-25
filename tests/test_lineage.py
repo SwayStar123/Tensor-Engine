@@ -2727,3 +2727,38 @@ def test_hourglass_skip_cancellation_is_stated_as_executed(skip_branch):
     t = (units.mean() / (units.std() / units.numel() ** 0.5)).item()
     beyond = abs(t) > student_t.ppf(1 - HOURGLASS_LEVEL / 2, HOURGLASS_DRAWS - 1)
     assert any(s.name == NONCANCELLING.name for s in d.stated) == beyond, t
+
+
+def _copies_sum(*parts):
+    """Lineage of ``W x`` (W: d x 8) laid out as the given parts of one summed feature axis, and the axis' tensor."""
+    from tensor_engine.graph import Dim, Graph
+    d = Dim("d", Mono.of(width=1), 8)
+    read = lineage.source("W", (d,))
+    joined = lineage.merged(lineage.placed(read, 0, at) for at in parts) if parts else read
+    t = Graph()._tensor("t", (Dim("joined", Mono.of(width=1), 8 * max(1, len(parts))),), None)
+    return joined, t, d
+
+
+def test_copies_of_one_entry_at_a_fixed_number_of_coordinates_keep_a_sum_clt():
+    """A concat of copies reads each source entry at two coordinates of the summed axis: bounded, not shared."""
+    read, t, _ = _copies_sum((Fraction(0), Fraction(1, 2)), (Fraction(1, 2), Fraction(1)))
+    assert lineage.repeated_along(read, 0, None) == ["W"]     # each entry read at two coordinates
+    assert lineage.bounded_along(read, 0) == {"W"}            # ... a fixed number of them
+    assert provenance.repeated_axes(read, t, (0,)) == ([],)
+
+
+def test_a_repeat_of_a_frame_axis_is_never_read_as_bounded():
+    """Each entry of a repeated piece is read at a count the piece does not record (a slice of its frame axis repeated
+    over a growing one reads each entry ~d times), so its source stays shared and the sum coherent."""
+    read, t, d = _copies_sum()
+    repeated = {"W": frozenset(replace(p, image=((Fraction(0), Fraction(1, 4)),), repeats=frozenset({0}))
+                               for p in read["W"])}
+    assert lineage.bounded_along(repeated, 0) == frozenset()
+    assert provenance.repeated_axes(repeated, t, (0,)) == (["W"],)
+
+
+def test_a_broadcast_entry_is_shared_along_the_summed_axis():
+    read, t, d = _copies_sum()
+    spread = lineage.spread(read, t.dims)
+    assert lineage.bounded_along(spread, 0) == frozenset()
+    assert provenance.repeated_axes(spread, t, (0,)) == (["W"],)

@@ -216,6 +216,11 @@ MISSES += (
          "undiagnosed: its r^-1/2 order cancels (copy exchangeability) and the limit decides the step-1 remainder on "
          "the draw's sampled residue",
          "todo 'TP limit: the mHC head pre-gate's step-1 gradient'"),
+    # tests/test_generality.py::test_the_feature_sum_s_readout_bias_misses_only_its_forward
+    *(Miss("feature sum readout", ("out.bias", field), "forward slope -0.58 ± 0.054 against 0 (verify_traced)",
+           "a crossover the gate does not model: the readout's n^-1/2 weight term (1.15 at width 8) leads the Θ(1) "
+           "bias (0.2) up to width ~1000 (probed at widths 8-65536), past the ratios measured",
+           "no todo item (cl-fix-sum-spelling report)") for field in ("multiplier", "init_std")),
 )
 
 

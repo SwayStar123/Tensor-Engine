@@ -3,8 +3,10 @@ from pathlib import Path
 
 import pytest
 import torch
+import torch.nn.functional as F
+from torch import nn
 
-from tensor_engine import ADAM, DerivationError, Graph, derive_for, parameterize, validate
+from tensor_engine import ADAM, DerivationError, Graph, derive_for, parameterize, trace, validate
 from tensor_engine.defn import term as t
 from tensor_engine.exponents import ONE
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -12,6 +14,7 @@ from tensor_engine.parameterization import PRODUCT_COEFFICIENTS, rule_for
 from tensor_engine.primitives.base import derived_factor
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
+from tests.known_misses import listed
 from tests.generality_probes import COPY_DIMS, COPY_SUMS, NOVEL, RESPELLINGS, TEMPERATURE_VARIANTS
 
 pytestmark = pytest.mark.usefixtures("one_thread")
@@ -176,3 +179,51 @@ def score():
 if __name__ == "__main__":
     torch.set_num_threads(1)
     score()
+
+
+class Summed(nn.Module):
+    """``h + sum of h over its features``, the sum spelled directly, over two halved copies or over zero padding."""
+    SPELLINGS = {
+        "sum": lambda h: h.sum(-1, keepdim=True),
+        "half_cat": lambda h: 0.5 * torch.cat([h, h], -1).sum(-1, keepdim=True),
+        "pad": lambda h: F.pad(h, (0, h.shape[-1])).sum(-1, keepdim=True),
+    }
+
+    def __init__(self, width, spelling):
+        super().__init__()
+        self.a, self.out, self.spelling = nn.Linear(8, width), nn.Linear(width, 4), self.SPELLINGS[spelling]
+
+    def forward(self, x):
+        h = self.a(x)
+        return self.out(h + self.spelling(h))
+
+
+def test_traced_spellings_of_a_feature_sum_derive_one_rule():
+    """hunt-train-a's case: the copies and the zeros must not change the sum's read (Adam eps differed per spelling)."""
+    def rules(spelling):
+        traced = trace(lambda width: Summed(width, spelling), lambda m: (torch.randn(3, 5, 8),), (8, 16),
+                       {"x": "BTF"}, objective=CROSS_ENTROPY)
+        result = derive_for(traced.graph, ADAM)
+        assert not result.issues and not result.unsound
+        found = parameterize(result, ADAM)
+        return {name: {field: getattr(rule_for(found, name, trainable=True), field) for field in PRODUCT_COEFFICIENTS}
+                for name in traced.graph.params}
+    direct = rules("sum")
+    assert (str(direct["a.weight"]["eps"]), str(direct["out.weight"]["eps"])) == ("1", "n^(-1/2)")
+    for spelling in ("half_cat", "pad"):
+        assert rules(spelling) == direct, spelling
+
+
+def test_the_feature_sum_s_readout_bias_misses_only_its_forward():
+    """`verify_traced` on the direct spelling fails exactly the listed cells (`tests/known_misses.py`)."""
+    def build(width):
+        return Summed(width, "sum")
+
+    def example(module):
+        return (torch.randn(3, 5, 8),)
+    traced = trace(build, example, (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    result = derive_for(traced.graph, ADAM)
+    verified = validate.verify_traced(build, example, traced, result, parameterize(result, ADAM), ADAM)
+    failed = {(name, field) for name, cells in verified.cells.items() for field, axes in cells.items()
+              if axes["width"].status.name == "FAILED"}
+    assert failed == listed("feature sum readout").keys()
