@@ -122,6 +122,45 @@ def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncanc
     assert independence is RANDOM_BACKWARD_INDEPENDENCE and upstream <= params
 
 
+def _innovated(case: str):
+    """W1's output read by Wa, a tanh and a skip (three consumers, one fresh weight): Wa's part ties the others at
+    init. ``case`` breaks one condition of `backward_scale.innovation` or of its use as a witness ("part below": Wa's
+    output scaled down)."""
+    from tensor_engine import Graph, Mono
+    base = case != "no base sizes"
+    g = Graph()
+    d_in, d_out = g.dim("in", base_size=16 if base else None), g.dim("out", base_size=4 if base else None)
+    n = g.dim("hidden", width=1, base_size=64 if base else None)
+    q = 64 if case == "Q at the fan-in" else 8
+    t = g.linear(g.input("x", d_in, encoding="dense"), n, "W1", base_uses=q)
+    a = g.linear(t, n, "Wa", base_uses=q)
+    if case == "part below":
+        a = g.scale(a, Mono.of(width="-1/2"), "a_small")
+    h = g.add(g.add(a, g.act(t, "tanh", "b"), "ab"), t, "h")
+    if case == "read twice":
+        h = g.linear(h, n, "Wa_again", shared="Wa", base_uses=q)
+    g.loss(g.linear(h, d_out, "W_out", base_uses=q))
+    if case == "not a Gaussian draw":
+        g.params["Wa"].init_law = "rescaled"
+    return g
+
+
+@pytest.mark.parametrize("case", ["innovation", "not a Gaussian draw", "read twice", "Q at the fan-in",
+                                  "no base sizes", "part below", "training"])
+def test_a_consumer_sum_is_witnessed_by_a_fresh_gaussian_innovation(case):
+    """At init a consumer sum with a part through a once-read Gaussian draw applied to the summed tensor, Q below its
+    fan-in at the base build and fixed, the part attained and at least every other on every ray, is attained with no
+    premise (`fresh_gaussian_innovation`); each broken condition leaves `consumer-sum noncancellation` stated."""
+    from tensor_engine import ADAM, Assumptions, derive_for
+    d = derive_for(_innovated(case), ADAM, Assumptions(gradient_scale="training" if case == "training" else "init"))
+    found = next((s for s in d.stated if s.name == "consumer-sum noncancellation"), None)
+    derived = [o for o in d.decided if o.name == "consumer-sum noncancellation"]
+    if case == "innovation":
+        assert found is None and "W1: Wa at Wa: a fresh Gaussian innovation (fresh_gaussian_innovation), Q = 8" in derived[0].reason
+    else:
+        assert found.reasons == ("W1: 3 consumers",) and not derived
+
+
 def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
     """A nondegenerate or non-lazy row needs a `Lowered` (`bound_types.lower`), the only maker of one, which drops an
     upper-only tagged term and refuses where a consumer requires a witness and none is left."""

@@ -1,7 +1,7 @@
 /- Proofs of the generated claim statements of area Positivity (`TensorEngine/Generated/Positivity.lean`, generated
    from `tensor_engine/claims/positivity.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Positivity.lean` checks they use no
-   `sorry`. Helper lemmas: `Proofs/Positivity/{NonCancel,Norm,Attention,Elementwise}.lean` (namespace
+   `sorry`. Helper lemmas: `Proofs/Positivity/{NonCancel,Norm,Attention,Elementwise,Innovation}.lean` (namespace
    `TensorEngine.Positivity`), built on the exact identities of the Norm, Attention, Elementwise, Sums and Limits
    areas.
 
@@ -17,6 +17,7 @@ import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Positivity.Attention
 import TensorEngine.Proofs.Positivity.Conditioning
 import TensorEngine.Proofs.Positivity.Elementwise
+import TensorEngine.Proofs.Positivity.Innovation
 import TensorEngine.Proofs.Positivity.NonCancel
 import TensorEngine.Proofs.Positivity.Norm
 import TensorEngine.Proofs.Positivity.NormalizedResidual
@@ -130,6 +131,10 @@ theorem fresh_weight_conditioning_sum_identity_holds : fresh_weight_conditioning
   intro Ω _ μ _ K m n A k c g hA hF P B
   simp only [biasAdd, sumFin_eq_sum]
   exact Positivity.fresh_sum μ m n A k c g hA hF
+
+theorem fresh_gaussian_innovation_identity_holds : fresh_gaussian_innovation_identity := by
+  intro k c σ
+  exact Positivity.gaussian_innovation k c σ
 
 /-- Non-vacuity: two fresh parts on the uniform two-point space, A = g_1 = g_2 = ±1 (nonconstant), k = c = 1: each
 part has E B_i² = 1 and E(A + B_1 + B_2)² = 3 = E A² + E B_1² + E B_2². -/

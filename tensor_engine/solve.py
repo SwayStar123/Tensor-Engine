@@ -5029,7 +5029,9 @@ def _state_consumer_sums(d: Derivation) -> None:
     """State `consumer_sum_noncancellation` on the parameters upstream of each tensor whose gradient sums several
     contributions (`_backward_sweep` reads their largest) where no witness shows the sum attained: one contribution's
     witnessed part (`bound_types.typed_run`, on an attained edge of an attained gradient) strictly above the others on
-    every axis either grows on (`_strictly_below`, `noncancel_strict_dominance`), or at init every contribution but one
+    every axis either grows on (`_strictly_below`, `noncancel_strict_dominance`); at init, one contribution's witnessed
+    part at least every other's on every ray through a fresh Gaussian innovation (`backward_scale.innovation`, a flip
+    source: `fresh_gaussian_innovation`, no premise; the parts' own reads keep theirs), or every contribution but one
     through its own fresh sign-symmetric weight (`InitStructure.flip_sources`: `fresh_weight_conditioning_sum`), which
     rests on `RANDOM_BACKWARD_INDEPENDENCE`, charged there."""
     graph, a = d.graph, d.assumptions
@@ -5058,12 +5060,17 @@ def _state_consumer_sums(d: Derivation) -> None:
     structure = _init_structure(graph, {name for name, s in d.scales.items() if s.sigma is None}, a) if init else None
 
     def witness(parts) -> str | None:
-        """How the sum of ``parts`` is shown attained: "dominance", "fresh", or None."""
+        """How the sum of ``parts`` is shown attained: "dominance", "innovation: " and its reason, "fresh", or None."""
         if any(lo is not None and all(_strictly_below(v, lo) for j, (_, v, _) in enumerate(parts) if j != i)
                for i, (_, _, lo) in enumerate(parts)):
             return "dominance"
         if not init:
             return None
+        for i, (op, _, lo) in enumerate(parts):
+            if (lo is not None and op.param is not None and op.param.name in structure.flip_sources(op)
+                    and all(v.le(lo) for j, (_, v, _) in enumerate(parts) if j != i)
+                    and (found := backward_scale.innovation(graph, op)).certified):
+                return f"innovation: {found.reason}"
         fresh = [op.param.name for op, _, _ in parts
                  if op.param is not None and op.param.name in structure.flip_sources(op)]
         return "fresh" if len(fresh) >= len(parts) - 1 and len(set(fresh)) == len(fresh) else None
@@ -5077,6 +5084,9 @@ def _state_consumer_sums(d: Derivation) -> None:
     how = {t: witness(found[graph.tensors[t]]) for t, names in upstream.items() if names}
     if fresh := [t for t, w in how.items() if w == "fresh"]:
         charge(RANDOM_BACKWARD_INDEPENDENCE, fresh)
+    for t, w in how.items():
+        if w is not None and w.startswith("innovation: "):
+            decide(d, consumer_sum_noncancellation(()), Decision.DERIVED, f"{t}: {w.removeprefix('innovation: ')}")
     if open_sums := [t for t, w in how.items() if w is None]:
         def counted(name):
             parts = found[graph.tensors[name]]

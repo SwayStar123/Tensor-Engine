@@ -96,10 +96,11 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
 def _uncertified(graph) -> tuple[Stated, ...]:
     """The regimes read for Gaussian draws only (`backward_scale`'s backward ones, the propagation split's), restated
     where a random matrix reads."""
-    from .assumptions import RANDOM_BACKWARD_INDEPENDENCE, SPLIT_DRAW_LAW, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
+    from .assumptions import (INNOVATION_DRAW_LAW, RANDOM_BACKWARD_INDEPENDENCE, SPLIT_DRAW_LAW,
+                              TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
     from .primitives import of
     drawn = any(of(op).applies_matrix(op) and not op.param.zero_init for op in graph.ops if op.param is not None)
-    regimes = (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, SPLIT_DRAW_LAW)
+    regimes = (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE, SPLIT_DRAW_LAW, INNOVATION_DRAW_LAW)
     return regimes if drawn else ()
 
 
