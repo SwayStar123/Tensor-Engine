@@ -272,7 +272,7 @@
   "tests/test_conformance.py::test_final_gain_gradient_mean_bends_its_width_slope[4]": [693.5, 1],
   "tests/test_conformance.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[joined]": [47.6, 1],
   "tests/test_conformance.py::test_first_steps_through_feature_slices_and_concats_match_the_executed_step[sliced]": [32.9, 1],
-  "tests/test_conformance.py::test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_crossover": [40.4, 1],
+  "tests/test_conformance.py::test_frontend_biased_readout_with_torch_bias_is_between_its_weight_term_and_its_bias": [40.4, 1],
   "tests/test_conformance.py::test_frontend_convolution_padding_mode_conformance[circular-1]": [16.9, 1],
   "tests/test_conformance.py::test_frontend_convolution_padding_mode_conformance[circular-2]": [9.3, 1],
   "tests/test_conformance.py::test_frontend_convolution_padding_mode_conformance[reflect-1]": [12.8, 1],

@@ -1054,16 +1054,15 @@ def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
     assert off(checks, GRAPH_SIZES) == []
 
 
-def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_crossover():
-    """Under torch's default bias the base std read from its two entries is 0.008 against W h's 0.09 at width 32, so
-    over widths 32-128 the readout's output scales as W h, the derivation's head.weight forward (n^-1/2), not as the
-    bias (n^0; the probe's -0.48 miss, findings 2026-11-07): a finite-size crossover, near width 4000."""
+def test_frontend_biased_readout_with_torch_bias_is_between_its_weight_term_and_its_bias():
+    """Torch's default bias is U(+-1/sqrt(32)) at the base, std 0.102 read from its init call, against W h's 0.09 at
+    width 32: over widths 32-128 the two are of one size, so the readout's output scales between the derivation's
+    head.weight forward (n^-1/2) and the bias (n^0), away from both: a finite-size crossover inside the widths."""
     traced, checks = _node_map_checks("index_add", **BIASED)
     (check,) = (c for c in checks if (c.quantity, c.name) == ("forward", "head.bias"))
     weight = validate.engine_slope(derive(traced.graph).forward["head.weight"], "width", (1, 2, 4))
     margin = replace(check, bound=None).margin(validate.ERROR_RATE / 2)     # the bend is two-sided, its bound not
-    assert abs(check.measured - weight) < margin, (check, weight, margin)
-    assert abs(check.measured - check.engine) > margin, (check, margin)
+    assert weight + margin < check.measured < check.engine - margin, (check, weight, margin)
 
 
 def _measured_module(build, example, traced, derivation, rules, seeds, ratios):
