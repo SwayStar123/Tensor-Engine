@@ -19,10 +19,10 @@ def graph(case: str) -> Graph:
     scaled: scores times head_dim^-1/2 (declared). unscaled: scores times 1 (declared). qknorm: RMS-normed q and k
     (no gain), derived scale. gqa: heads grow at fixed head_dim, keys and values on heads / 2 kv heads repeated.
     heads: heads grow at fixed head_dim, no grouping. rope: rotary q and k, derived scale. causal: sep under a causal
-    mask (every other case: each query sees every key)."""
+    mask (every other case: each query sees every key). headsnorm: heads with RMS-normed q and k."""
     g = Graph()
     d, m = g.dim("d_model", width=1), g.dim("classes")
-    if case in ("gqa", "heads"):
+    if case in ("gqa", "heads", "headsnorm"):
         heads, hd = g.dim("heads", width=1), g.dim("head_dim")
     else:
         heads, hd = g.dim("heads"), g.dim("head_dim", width=1)
@@ -38,7 +38,7 @@ def graph(case: str) -> Graph:
         k, v = (g.expand(g.linear(x, (kv, hd), f"W_{c}"), (heads, hd), f"{c}_rep", new=()) for c in "kv")
     else:
         q, k, v = (g.linear(x, (heads, hd), f"W_{c}") for c in "qkv")
-    if case == "qknorm":
+    if case in ("qknorm", "headsnorm"):
         q, k = (g.norm(t, f"{c}_norm", gain=False, over=(hd,)) for t, c in ((q, "q"), (k, "k")))
     if case == "rope":
         q, k = (g.rope(t, f"{c}_rope", hd) for t, c in ((q, "q"), (k, "k")))
@@ -55,7 +55,7 @@ def graph(case: str) -> Graph:
 
 def base(case: str, width: int) -> dict:
     """The shape at d_model = ``width``: 4 heads (head_dim grows) or head_dim 8 (heads grow; gqa: 2 q heads per kv)."""
-    if case in ("gqa", "heads"):
+    if case in ("gqa", "heads", "headsnorm"):
         out = {"d_model": width, "classes": CLASSES, "heads": width // 8, "head_dim": 8}
         return {**out, "kv": width // 16} if case == "gqa" else out
     out = {"d_model": width, "classes": CLASSES, "heads": 4, "head_dim": width // 4}

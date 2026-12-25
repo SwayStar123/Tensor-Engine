@@ -68,7 +68,7 @@ def forward(spec: Spec, w: dict, x: torch.Tensor):
         q = (x @ w["W_q"].T).view(b, t, spec.heads, spec.head_dim)
         k, v = ((x @ w[n].T).view(b, t, spec.kv, spec.head_dim).repeat_interleave(spec.heads // spec.kv, dim=2)
                 for n in ("W_k", "W_v"))
-    if spec.case == "qknorm":
+    if spec.case in ("qknorm", "headsnorm"):
         q, k = (z / (z.square().mean(-1, keepdim=True) + spec.norm_eps).sqrt() for z in (q, k))
     if spec.case == "rope":
         q, k = rotate(q, spec.rope_base), rotate(k, spec.rope_base)

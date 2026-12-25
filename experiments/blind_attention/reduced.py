@@ -44,7 +44,7 @@ def unit_forward(spec: Spec, q, k, v, o):
     """Units' scores (U, B, G, T, T) and contributions to y (U, B, T, m) from q (U, B, T, G, d_h), k, v (U, B, T, d_h)
     and their W_o slices (U, m, G d_h)."""
     k, v = k.unsqueeze(-2), v.unsqueeze(-2)
-    if spec.case == "qknorm":
+    if spec.case in ("qknorm", "headsnorm"):
         q, k = (z / (z.square().mean(-1, keepdim=True) + spec.norm_eps).sqrt() for z in (q, k))
     if spec.case == "rope":
         q, k = _rotate(q, spec.rope_base), _rotate(k, spec.rope_base)
