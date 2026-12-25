@@ -5100,6 +5100,7 @@ tests/test_conformance_cases.py
 tests/test_conformance_coverage.py
 tests/test_conformance_coverage_replica.py
 tests/test_conformance_se.py
+tests/test_const_gain_base.py
 tests/test_constants.py
 tests/test_constraints.py
 tests/test_consumers.py
@@ -5109,6 +5110,7 @@ tests/test_copies.py
 tests/test_copy_sum.py
 tests/test_copy_ties.py
 tests/test_core.py
+tests/test_crossover_bracket.py
 tests/test_crossovers.py
 tests/test_damped.py
 tests/test_damping.py
@@ -5274,6 +5276,7 @@ tests/test_measurable_controls.py
 tests/test_measurable_traps.py
 tests/test_measure_signals_batched.py
 tests/test_min_width.py
+tests/test_mixture_base.py
 tests/test_mlp_width.py
 tests/test_module_conformance.py
 tests/test_moving_beta_bound.py

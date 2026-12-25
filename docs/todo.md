@@ -1021,13 +1021,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     its base depth, its norms' crossovers along depth underived (unit base reading).
     Also (train v51): crossovers are located at the representative layer's forward, while an earliest-layer
     row (`solve.earliest_layer`, O24) is read at its own; derive the floored divisors' branch there too.
-    Bracket (2026-12-25, `solve._eps_crossovers`, `PastCrossover.verdict`): open are (a) the near end through an
-    eps-dominated upstream divisor (the suffix lines' lower corner needs a row-kurtosis factor, O26(b); it stays the
-    upstream region's clip); (b) the far end through sums and activations (only proportional links carry a line),
-    along a joint move, and for a floor-bound base branch; (c) the Kimi replicas' 12,000 underived lines: 7,200 on
-    the depth reads' key floor (a per-source lower base; writes behind gates have none) and 4,800 on `moe.norm`
-    along granularity (members alike given the scores is not certified through member-wise activations, and SiTU
-    has no lower base); (d) a traced AttnRes's 17,920 (its read's sources have no base value).
   - **O26 A floored norm's lower-side base value (CTO, 2026-11-24/25).** Done: base values through copies, regroups,
     streams and sums with a centred write, gated reads (`Mix.base_value`), an mHC stream under an exactly doubly
     stochastic mixing or a checked logit bound for the executed Sinkhorn, started from copies or another premised
