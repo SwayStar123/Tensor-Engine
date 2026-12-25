@@ -10,10 +10,10 @@ Master bbf02df, torch 2.16.0 (diffusers case also on 2.14.1+cpu), diffusers 0.42
 | model | outcome |
 |---|---|
 | `unet` (GroupNorm res blocks, concat skip, ConvTranspose up) | refused: `conv_transpose2d: transposed convolution is not supported` (frontend.py:122). Reason right. |
-| `unet_addskip` (same, interpolate + conv up, additive skip) | answered, 44 params, no issues. Conformance row did not finish in 1,200 s (4 vCPU box): unchecked. |
+| `unet_addskip` (same, interpolate + conv up, additive skip) | answered, 44 params, no issues. Conformance 3 widths x 3 seeds: 574 checks, **0 failing**, 439 unresolved, 22 unchecked (1,078 s). |
 | `dit` (adaLN from timestep + class label, SDPA, 2 blocks) | answered, 32 params, no issues. Conformance crashes (finding 3): unchecked. |
 | `film` (GroupNorm, FiLM gamma/beta from timestep) | answered, 14 params. Conformance 3 widths x 3 seeds: 193 checks, **0 failing**, 151 unresolved (underpowered at 3 seeds), 4 unchecked. |
-| `hourglass` (2x2 token merge, wider inner block, split, `torch.lerp` skip) | literal `reshape(B, 2, 2, 2, 2, w)` refused (frontend.py:9625, reason right and actionable); respelled from `x.shape`: answered, no issues. Conformance did not finish in 1,200 s: unchecked. |
+| `hourglass` (2x2 token merge, wider inner block, split, `torch.lerp` skip) | literal `reshape(B, 2, 2, 2, 2, w)` refused (frontend.py:9625, reason right and actionable); respelled from `x.shape`: answered, no issues. Conformance 3 widths x 3 seeds: 788 checks, **0 failing**, 640 unresolved, 22 unchecked, 18 unobservable (1,053 s). |
 | `time32` / float32-pinned sinusoid | refused (finding 1). |
 | diffusers `UNet2DModel` (corpus `diffusers_unet`) | refused (finding 2). |
 
@@ -54,5 +54,5 @@ Hand-written GroupNorm: refused (`layer_norm: does not handle non-token physical
 
 ## Not done
 
-Conformance rows for `unet_addskip`, `hourglass` and `dit`; depth axis; optimizers other than Adam; finding 2's minimal
+The `dit` conformance row (finding 3); the unresolved checks (underpowered at 3 seeds, so a passing row is weak evidence); depth axis; optimizers other than Adam; finding 2's minimal
 repro; finding 4's cause. apt initially failed until `apt-get update`.
