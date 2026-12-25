@@ -69,7 +69,6 @@ adam_batch_tanh_weighted_identity_holds 2
 adam_batch_tanh_weighted_limit_identity_holds 5
 adam_clock_bound_identity_holds 28
 adam_damping_identity_holds 1
-adam_damping_scaling_holds 2
 adam_eps0_one_step_limit_identity_holds 3
 adam_eps0_shallow_predictions_identity_holds 4
 adam_first_step_pairing_identity_holds 9

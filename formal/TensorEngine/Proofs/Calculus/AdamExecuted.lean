@@ -9,19 +9,26 @@ step by `c`; with eps fixed and small gradients the update is momentum SGD with 
 
 namespace TensorEngine
 
-/-- Positive rescaling of all gradients moves exactly into Adam's damping term. -/
-theorem adamUpdate_scale_damping (b1 b2 eps c : ℝ) (hc : 0 < c)
-    (a : ℕ → ℝ) (t : ℕ) :
-    Ops.adamUpdate b1 b2 eps (fun k => c * a k) t =
-      Ops.adamUpdate b1 b2 (eps / c) a t := by
-  rw [Ops.adamUpdate_eq, Ops.adamUpdate_eq]
+/-- The root eps is added to (`Ops.adamUpdate_eq`'s denominator) is absolutely homogeneous of degree 1 in the
+    gradients, for every b2. -/
+theorem adamRoot_scale (b2 c : ℝ) (a : ℕ → ℝ) (t : ℕ) :
+    Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * (c * a (k + 1)) ^ 2) =
+      |c| * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2) := by
   have hs : (∑ k : Fin t, Ops.emaWeights b2 t k * (c * a (k + 1)) ^ 2) =
       c ^ 2 * ∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2 := by
     rw [Finset.mul_sum]
     apply Finset.sum_congr rfl
     intro k _
     ring
-  rw [hs, Real.sqrt_mul (sq_nonneg c), Real.sqrt_sq_eq_abs, abs_of_pos hc]
+  rw [hs, Real.sqrt_mul (sq_nonneg c), Real.sqrt_sq_eq_abs]
+
+/-- Positive rescaling of all gradients moves exactly into Adam's damping term. -/
+theorem adamUpdate_scale_damping (b1 b2 eps c : ℝ) (hc : 0 < c)
+    (a : ℕ → ℝ) (t : ℕ) :
+    Ops.adamUpdate b1 b2 eps (fun k => c * a k) t =
+      Ops.adamUpdate b1 b2 (eps / c) a t := by
+  rw [Ops.adamUpdate_eq, Ops.adamUpdate_eq]
+  rw [adamRoot_scale, abs_of_pos hc]
   rw [show (∑ k : Fin t, Ops.emaWeights b1 t k * (c * a (k + 1))) =
       c * ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1) by
         rw [Finset.mul_sum]

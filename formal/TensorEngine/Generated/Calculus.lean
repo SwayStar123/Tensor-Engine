@@ -453,7 +453,7 @@ def sgd_momentum_scaling : Prop :=
       (hd_moment_update : ∀ t, m' (t + 1) = b * m' t + N ^ γ * g t),
       ∀ t : ℕ, m' t = N ^ ((1 : ℝ) * γ) * m t
 
-/-- The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised second-moment EMA v_t = b2 v + (1 - b2) g^2, is homogeneous of degree 1 in the gradient sequence: scaling every gradient by c = N^gamma scales it by c (scaling reading, exponent = the gradient's). The bias-corrected second moment under the root, v_t/(1 - b2^t), is homogeneous of degree 2 (exact, the identity), and so are the other executed estimators when eps1 scales as g^2: Adafactor's V = R C^T / sum R (R, C the EMAs of the row and column sums of g^2 + eps1; any c, V = 0 while R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1). Adafactor adds eps1 to g^2, so `Elementwise.eps` multiplies the exponent by `power` = 2 there. So eps must be of the same order as the gradient for the damped ratio to be scale-free (`adam_step_bound`'s scaling reading). On the executed update (`Ops.adamUpdate`, which `Elementwise.execute` runs) scaling every gradient by c > 0 is dividing eps by c, scaling lr and eps with c scales the step by c, and with eps fixed the update on gradients c g is (c / eps) m up to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the gradient makes Adam momentum SGD with lr / eps.
+/-- The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised second-moment EMA v_t = b2 v + (1 - b2) g^2, is homogeneous of degree 1 in the gradient sequence: scaling every gradient by c = N^gamma scales it by c (scaling reading, exponent = the gradient's), and by |c| for any real c: both stated on the root in `Ops.adamUpdate`'s denominator (`Ops.adamUpdate_eq`), whatever b2. The bias-corrected second moment under the root, v_t/(1 - b2^t), is homogeneous of degree 2 (exact, the identity), and so are the other executed estimators when eps1 scales as g^2: Adafactor's V = R C^T / sum R (R, C the EMAs of the row and column sums of g^2 + eps1; any c, V = 0 while R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1). Adafactor adds eps1 to g^2, so `Elementwise.eps` multiplies the exponent by `power` = 2 there. So eps must be of the same order as the gradient for the damped ratio to be scale-free (`adam_step_bound`'s scaling reading). On the executed update (`Ops.adamUpdate`, which `Elementwise.execute` runs) scaling every gradient by c > 0 is dividing eps by c, scaling lr and eps with c scales the step by c, and with eps fixed the update on gradients c g is (c / eps) m up to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the gradient makes Adam momentum SGD with lr / eps.
     Used by: calculus.Elementwise.eps (Adam, Adam-mini: eps is added to sqrt(v), exponent = gradient's; Adafactor: eps1 added to g^2, twice that).
     Read by (generated): calculus.Elementwise.eps. -/
 def adam_damping_identity : Prop :=
@@ -487,16 +487,16 @@ def adam_damping_identity : Prop :=
     (∀ (b1 b2 eps c : ℝ), 0 < eps → ∀ (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
       |Ops.adamUpdate b1 b2 eps (fun k => c * a k) t - (c / eps) * ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| ≤
         (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
-          Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
+          Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2)) ∧
+    (∀ (b2 c : ℝ) (a : ℕ → ℝ) (t : ℕ),
+      Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * (c * a (k + 1)) ^ 2) =
+        |c| * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
 
 /-- Exponent reading of `adam_damping_identity` (coefficients generated from the engine). -/
 def adam_damping_scaling : Prop :=
-  ∀ (b2 : ℝ), 0 ≤ b2 → b2 < 1 →
-    ∀ (N γ : ℝ) (hd_positive_rescaling : 0 < N),
-      ∀ (g v v' : ℕ → ℝ) (hd_zero_state : v 0 = 0) (hd_zero_state : v' 0 = 0)
-        (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2)
-        (hd_moment_update : ∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2),
-        ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ((1 : ℝ) * γ) * Real.sqrt (v t / (1 - b2 ^ t))
+  ∀ (N : ℝ) (hd_positive_rescaling : 0 < N) (γ b2 : ℝ) (a : ℕ → ℝ) (t : ℕ),
+    Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * (N ^ γ * a (k + 1)) ^ 2) =
+      N ^ ((1 : ℝ) * γ) * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2)
 
 /-- The executed Muon input normalisation X = G / (||G||_F + eps) is invariant under G -> c G, eps -> c eps for c > 0 (entrywise c G_ij / (||c G||_F + c eps) = G_ij / (||G||_F + eps)); ||G||_F = sqrt(sum_ij G_ij^2) is homogeneous of degree 1, so eps tracks the Frobenius norm, whose exponent is `entry_frobenius`. Scaling reading: if ||G||_F scales by N^frob and eps by N^(frob), the damped norm ||G||_F + eps scales by N^frob. About the mathematical normalisation, not an executable op (the executed `orthogonalise` also runs Newton-Schulz, a separate item).
     Used by: calculus.Orthogonal.eps (Muon: x = G / (||G||_F + eps) before Newton-Schulz, `torch_optim.orthogonalise`), calculus.Grafted.eps (the grafting damping normalises ||Q2(G)||_F), dual.Dual.eps (each block's G / (||G||_F + eps)).

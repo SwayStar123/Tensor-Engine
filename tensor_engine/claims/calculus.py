@@ -751,7 +751,8 @@ ADAM_DAMPING = Claim(
     statement=("The quantity Adam's eps is added to, sqrt(v_t/(1 - b2^t)) with the executed zero-initialised "
                "second-moment EMA v_t = b2 v + (1 - b2) g^2, is homogeneous of degree 1 in the gradient "
                "sequence: scaling every gradient by c = N^gamma scales it by c (scaling reading, exponent "
-               "= the gradient's). The bias-corrected second moment under the root, v_t/(1 - b2^t), is "
+               "= the gradient's), and by |c| for any real c: both stated on the root in `Ops.adamUpdate`'s "
+               "denominator (`Ops.adamUpdate_eq`), whatever b2. The bias-corrected second moment under the root, v_t/(1 - b2^t), is "
                "homogeneous of degree 2 (exact, the identity), and so are the other executed estimators when "
                "eps1 scales as g^2: Adafactor's V = R C^T / sum R (R, C the EMAs of the row and column sums "
                "of g^2 + eps1; any c, V = 0 while R = 0) and Adam-mini's row and column EMAs of mean(g^2 + eps1). "
@@ -763,7 +764,6 @@ ADAM_DAMPING = Claim(
                "to (c / eps)^2 |m| sqrt v, m and v the bias-corrected moments of g: an eps too large for the "
                "gradient makes Adam momentum SGD with lr / eps."),
     terms=((("grad", F(1)),),),
-    betas=(B2_RANGE,),     # of the scaling reading; the factored conjuncts hold for every b2
     lean_identity="""
 (∀ (b2 c : ℝ) (g v v' : ℕ → ℝ) (hd_zero_state : v 0 = 0) (hd_zero_state : v' 0 = 0)
     (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2)
@@ -795,15 +795,15 @@ ADAM_DAMPING = Claim(
   (∀ (b1 b2 eps c : ℝ), 0 < eps → ∀ (hd_positive_rescaling : 0 < c), ∀ (a : ℕ → ℝ) (t : ℕ),
     |Ops.adamUpdate b1 b2 eps (fun k => c * a k) t - (c / eps) * ∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| ≤
       (c ^ 2 / eps ^ 2) * |∑ k : Fin t, Ops.emaWeights b1 t k * a (k + 1)| *
-        Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
+        Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2)) ∧
+  (∀ (b2 c : ℝ) (a : ℕ → ℝ) (t : ℕ),
+    Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * (c * a (k + 1)) ^ 2) =
+      |c| * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2))
 """,
-    lean_scaling=f"""
-∀ (b2 : ℝ), {beta_hypotheses((B2_RANGE,))} →
-  ∀ (N γ : ℝ) (hd_positive_rescaling : 0 < N),
-    ∀ (g v v' : ℕ → ℝ) (hd_zero_state : v 0 = 0) (hd_zero_state : v' 0 = 0)
-      (hd_moment_update : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2)
-      (hd_moment_update : ∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (N ^ γ * g t) ^ 2),
-      ∀ t : ℕ, Real.sqrt (v' t / (1 - b2 ^ t)) = N ^ ({{c0_grad}} * γ) * Real.sqrt (v t / (1 - b2 ^ t))
+    lean_scaling="""
+∀ (N : ℝ) (hd_positive_rescaling : 0 < N) (γ b2 : ℝ) (a : ℕ → ℝ) (t : ℕ),
+  Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * (N ^ γ * a (k + 1)) ^ 2) =
+    N ^ ({c0_grad} * γ) * Real.sqrt (∑ k : Fin t, Ops.emaWeights b2 t k * a (k + 1) ^ 2)
 """,
 )
 
