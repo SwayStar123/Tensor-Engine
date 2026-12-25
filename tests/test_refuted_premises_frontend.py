@@ -41,21 +41,22 @@ def test_a_retracted_detached_slice_is_refused():
     assert "refuted premise: gradient-free slice" in "; ".join(rules["fused.weight"].refused)
 
 
+def decayed_groups(decay):
+    """The groups of the detached-slice model under ADAM with base weight decay ``decay``."""
+    d, rules, traced = _fused(lambda b: b.detach(), ADAM)
+    assert not rules["fused.weight"].refused and GRADIENT_FREE_SLICE in d.param_stated["fused.weight"]
+    return traced.param_groups(Fused(8, lambda b: b.detach()), rules, {"width": 8}, 1e-3, 1e-8,
+                               base_betas=(0.9, 0.99), optimizer=ADAM, base_weight_decay=decay, reference=traced.bases)
+
+
 @pytest.mark.parametrize("decay", [0.1, 0.0, None])
 def test_a_detached_slice_is_refused_a_nonzero_weight_decay(decay):
     """Decay would move the slice its rule keeps at init: the groups refuse a nonzero value, naming the premise."""
-    d, rules, traced = _fused(lambda b: b.detach(), ADAM)
-    assert not rules["fused.weight"].refused and GRADIENT_FREE_SLICE in d.param_stated["fused.weight"]
-
-    def groups():
-        return traced.param_groups(Fused(8, lambda b: b.detach()), rules, {"width": 8}, 1e-3, 1e-8,
-                                   base_betas=(0.9, 0.99), optimizer=ADAM, base_weight_decay=decay,
-                                   reference=traced.bases)
     if decay:
         with pytest.raises(ValueError, match="refuted premise: gradient-free slice"):
-            groups()
+            decayed_groups(decay)
     else:
-        assert any(group["name"] == "fused.weight" for group in groups())
+        assert any(group["name"] == "fused.weight" for group in decayed_groups(decay))
 
 
 @pytest.mark.parametrize("view, optimizer, stated", [

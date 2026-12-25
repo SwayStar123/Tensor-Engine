@@ -22,6 +22,7 @@ from tensor_engine.rules_data import LINKS, _load_verification, base_gains
 from tensor_engine.sde import HYBRID_LIMIT, TrainingScale, clock_bound_record, filter_record
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.verification import Level, failed
+from tests.test_refuted_premises_frontend import decayed_groups
 from tests.plants import Plant
 from tests.test_batch_duration import ranged
 from tests.test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
@@ -269,7 +270,8 @@ PLANTS = {
         Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
         Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError),
         Plant(fault=lambda: _groups(_adam()[1], ADAM, betas=(0.9, 0.0)), clean=lambda: _groups(_adam()[1], ADAM),
-              raises=DerivationError)),
+              raises=DerivationError),
+        Plant(fault=lambda: decayed_groups(0.1), clean=lambda: decayed_groups(0.0), raises=ValueError)),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (
