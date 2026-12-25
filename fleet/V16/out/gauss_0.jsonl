@@ -1,0 +1,5 @@
+{"kind": "gauss", "beta2": 0.9, "seed": 0, "steps": 20000, "M": 1.3568532184160975, "max_step_over_lr": 1.0999952000844553}
+{"kind": "gauss", "beta2": 0.99, "seed": 0, "steps": 20000, "M": 2.0841233714050866, "max_step_over_lr": 1.0032406424635432}
+{"kind": "gauss", "beta2": 0.999, "seed": 0, "steps": 20000, "M": 2.7570211231986024, "max_step_over_lr": 0.9999999923731967}
+{"kind": "gauss", "beta2": 0.9999, "seed": 0, "steps": 100000, "M": 3.3514738035394616, "max_step_over_lr": 0.9999999923731967}
+{"kind": "gauss", "beta2": 0.99999, "seed": 0, "steps": 1000000, "M": 3.88403110414034, "max_step_over_lr": 0.9999999923731967}

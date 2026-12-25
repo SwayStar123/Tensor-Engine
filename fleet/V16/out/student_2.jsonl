@@ -1,0 +1,5 @@
+{"kind": "student", "beta2": 0.9, "seed": 2, "steps": 20000, "M": 1.4028955827874043, "max_step_over_lr": 1.0845006372720605}
+{"kind": "student", "beta2": 0.99, "seed": 2, "steps": 20000, "M": 3.2042361257327343, "max_step_over_lr": 1.0047286195409766}
+{"kind": "student", "beta2": 0.999, "seed": 2, "steps": 20000, "M": 7.020431299139565, "max_step_over_lr": 1.0001475083288156}
+{"kind": "student", "beta2": 0.9999, "seed": 2, "steps": 100000, "M": 15.17125083712258, "max_step_over_lr": 0.9999999960146808}
+{"kind": "student", "beta2": 0.99999, "seed": 2, "steps": 1000000, "M": 32.79616373229085, "max_step_over_lr": 0.9999999960146808}
