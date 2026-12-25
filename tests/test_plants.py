@@ -12,7 +12,8 @@ whose own frame raised it there. A clean reading must be silent (a `CheckReading
 real bool; a verdict check needs a fault that fires by its verdict, and its faults together must leave it from every
 raise and assert of its own body. A refusal a callee raised passes only if the plant's `via` names the shipped def
 whose own raise instruction raised it. A clean case must run a line of the fault's decision (`decision`), read from
-the check's own syntax and the lines its call ran. Every return of a check read by its verdict is some case's exit."""
+the check's own syntax and the lines its call ran. Every return of a check read by its verdict is some case's exit,
+but a silent literal one whose decision a fault ran (`_passed`)."""
 from __future__ import annotations
 
 import ast
@@ -384,8 +385,9 @@ def _returned(found: Found, outcome: Outcome) -> ast.Return | None:
 def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[int]:
     """The lines that decide a call leaves by ``exit`` (a raise, assert or return of the check's own body, None for
     falling off its end, or the line a callee's refusal entered at), ``lines`` being what that call ran: the header
-    of the innermost branch around it; outside any, a computed return's own lines, else the header of the last branch
-    before it that returns or raises (a return or raise in no branch: its lines). Empty: unconditional."""
+    of the innermost branch around it (an `if` every way through which, with what follows it, raises is itself the
+    exit); outside any, a computed return's own lines, else the header of the last branch before it that returns or
+    raises (a return or raise in no branch: its lines). Empty: unconditional."""
     if isinstance(exit, int):
         return {exit}
     if isinstance(exit, ast.Assert):
@@ -396,9 +398,11 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
         while (node := parents.get(node)) is not None:
             yield node
     branch = next((node for node in above(exit) if isinstance(node, BRANCHES)), None)
+    while isinstance(branch, ast.If) and _raises(branch.body) and (_raises(branch.orelse) or _raises(_rest(
+            branch, parents))):
+        exit, branch = branch, next((node for node in above(branch) if isinstance(node, BRANCHES)), None)
     if branch is None:
-        if isinstance(exit, ast.Return) and exit.value is not None \
-                and not isinstance(exit.value, (ast.Constant, ast.JoinedStr)):
+        if isinstance(exit, ast.Return) and exit.value is not None and not _fixed(exit.value):
             return set(_span(exit))
         end = found.node.end_lineno + 1 if exit is None else exit.lineno
         before = sorted((node for node in found.own() if isinstance(node, PRECEDING) and node.end_lineno < end
@@ -409,6 +413,43 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
     return _header(branch, parents, lines)
 
 
+def _raises(block: list) -> bool:
+    """Whether every way through the statements ``block`` ends in a raise of their own."""
+    for statement in block:
+        if isinstance(statement, ast.Raise) or isinstance(statement, ast.If) and _raises(statement.body) \
+                and _raises(statement.orelse):
+            return True
+        if any(isinstance(node, (ast.Return, ast.Break, ast.Continue)) for node in (statement, *_own(statement))):
+            return False
+    return False
+
+
+def _rest(statement: ast.stmt, parents: dict) -> list:
+    """The statements after ``statement`` in its block."""
+    block = next(block for _, block in ast.iter_fields(parents[statement])
+                 if isinstance(block, list) and any(item is statement for item in block))
+    return block[next(i for i, item in enumerate(block) if item is statement) + 1:]
+
+
+def _text(value: ast.AST) -> bool:
+    """Whether ``value`` is a nonempty string by its form: a literal, an f-string, or one added to anything."""
+    match value:
+        case ast.Constant(value=str() as text):
+            return bool(text)
+        case ast.JoinedStr():
+            return True
+        case ast.BinOp(op=ast.Add()):
+            return _text(value.left) or _text(value.right)
+    return False
+
+
+def _fixed(value: ast.AST) -> bool:
+    """Whether a returned ``value``'s reading is fixed by its form, so the statements before it decide: a literal, a
+    nonempty string by its form, a nonempty tuple or list display."""
+    return isinstance(value, ast.Constant) or _text(value) or isinstance(value, (ast.Tuple, ast.List)) \
+        and bool(value.elts)
+
+
 def _header(branch: ast.AST, parents: dict, lines: list[int]) -> set[int]:
     """The lines deciding ``branch`` is entered; a handler's: the line of its try body the call ran last before it
     (never entered: last of all; none where the call ran no line of that body)."""
@@ -417,6 +458,10 @@ def _header(branch: ast.AST, parents: dict, lines: list[int]) -> set[int]:
             return set(_span(branch.test))
         case ast.For() | ast.AsyncFor():
             return set(range(branch.target.lineno, branch.iter.end_lineno + 1))
+        case ast.match_case() if branch.guard is None and _irrefutable(branch.pattern) \
+                and (cases := parents[branch].cases)[0] is not branch:     # entered when the case before fails
+            before = cases[next(i for i, case in enumerate(cases) if case is branch) - 1]
+            return set(_span(before.pattern)) | (set(_span(before.guard)) if before.guard else set())
         case ast.match_case():
             return set(_span(branch.pattern))
         case ast.Return() | ast.Raise():
@@ -433,13 +478,40 @@ def _header(branch: ast.AST, parents: dict, lines: list[int]) -> set[int]:
     return {branch.lineno}
 
 
-def _callee_problem(plant: Plant, error: BaseException, named) -> str | None:
-    """Why ``error``, not raised by the check's own raise instruction, does not count: only the own raise of the def
-    ``plant.via`` names does (``named``: the defs of a key). Its first raise is its traceback's last entry."""
+def _irrefutable(pattern: ast.pattern) -> bool:
+    return isinstance(pattern, ast.MatchAs) and pattern.pattern is None \
+        or isinstance(pattern, ast.MatchOr) and any(map(_irrefutable, pattern.patterns))
+
+
+def _refusal_call(found: Found, line: int, error: BaseException, code, via: Found) -> ast.Expr | None:
+    """The bare call statement at ``line`` by which the check called ``via`` directly, when ``via`` raises on every
+    way through its body: that call refuses as a raise at its place would (None: the call line decides)."""
+    tb, codes = error.__traceback__, []
+    while tb is not None:
+        codes.append(tb.tb_frame.f_code)
+        tb = tb.tb_next
+    if len(codes) < 2 or codes[-2] is not code or not isinstance(via.node.body, list) or not _raises(via.node.body):
+        return None
+    return next((node for node in found.own() if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call)
+                 and line in _span(node)), None)
+
+
+def _last_entry(error: BaseException):
     tb = error.__traceback__
     while tb.tb_next is not None:
         tb = tb.tb_next
-    code, offset = tb.tb_frame.f_code, tb.tb_lasti
+    return tb
+
+
+def _origin(error: BaseException):
+    """The code of the def whose frame raised ``error`` first: its traceback's last entry."""
+    return _last_entry(error).tb_frame.f_code
+
+
+def _callee_problem(plant: Plant, error: BaseException, named) -> str | None:
+    """Why ``error``, not raised by the check's own raise instruction, does not count: only the own raise of the def
+    ``plant.via`` names does (``named``: the defs of a key). Its first raise is its traceback's last entry."""
+    code, offset = _origin(error), _last_entry(error).tb_lasti
     where = f"{code.co_qualname} ({Path(code.co_filename).name})"
     if plant.via is None:
         return (f"fault's {error!r} was raised in {where}, not by the check's own raise: name it with via=<key> or "
@@ -514,11 +586,11 @@ def _read(plant: Plant, verdict, annotation: str, fire: bool) -> bool:
     return fired if type(fired) is not bool else not fired
 
 
-def problems(found: Found, code, plant: Plant, named) -> tuple[list[str], int | None, set[int]]:
+def problems(found: Found, code, plant: Plant, named) -> tuple[list[str], int | None, set[int], list[int]]:
     """What is wrong with ``plant`` (empty when its fault fires, its clean case is silent, both through the watched
     call, and the clean case reaches the fault's decision), the raise or assert of the check's own body its fault left
-    from, and the lines of the returns its cases left by."""
-    wrong, site, returned, fault, clean, callee = [], None, set(), None, None, False
+    from, the lines of the returns its cases left by, and the lines its fault ran."""
+    wrong, site, returned, fault, clean, callee, ran = [], None, set(), None, None, False, []
     for case, fire in ((plant.fault, True), (plant.clean, False)):
         role = "fault" if fire else "clean case"
         with watched(code) as watch:
@@ -531,6 +603,7 @@ def problems(found: Found, code, plant: Plant, named) -> tuple[list[str], int | 
             continue
         outcome = watch.outcomes[-1]
         kind, value = outcome.kind, outcome.value
+        ran = [line for _, line in outcome.lines] if fire else ran
         if error is not None:
             if kind != "unwind" or value is not error:
                 wrong.append(f"{role} raised {error!r}, which did not unwind from the check's last call")
@@ -547,7 +620,8 @@ def problems(found: Found, code, plant: Plant, named) -> tuple[list[str], int | 
                 if problem := _callee_problem(plant, error, named):
                     wrong.append(problem)
                 if (entry := next((line for raised, line in outcome.entered if raised is error), None)) is not None:
-                    fault = (entry, outcome.lines)
+                    via = None if problem else next(via for via in named(plant.via) if code_of(via) is _origin(error))
+                    fault = (via and _refusal_call(found, entry, error, code, via) or entry, outcome.lines)
             continue
         if kind == "return":
             left = _returned(found, outcome)
@@ -580,25 +654,37 @@ def problems(found: Found, code, plant: Plant, named) -> tuple[list[str], int | 
             and not lines & {line for _, line in clean}:
         wrong.append(f"clean case never reached the fault's decision at lines {sorted(lines)} of {found.path} "
                      f"(it left at line {_last(clean, 1)})")
-    return wrong, site, returned
+    return wrong, site, returned, ran
+
+
+def _passed(found: Found, node: ast.Return, ran: list[list[int]]) -> bool:
+    """Whether ``node`` returns a silent literal from a branch whose decision some fault ran: no case need leave by it
+    (only a clean case could, before any fault's decision), as the faults that went past check it is not taken too
+    broadly, and taking it too narrowly only refuses more."""
+    try:
+        silent = not reading(None if node.value is None else ast.literal_eval(node.value), found.annotation)
+    except (ValueError, TypeError, SyntaxError):
+        return False
+    return silent and any(decision(found, node, lines) & set(lines) for lines in ran)
 
 
 def check_problems(found: Found, plants: tuple[Plant, ...], named=shipped) -> list[str]:
     """Every plant's problems (``named``: the def a `via` key names); a verdict check without a fault that fires by its
     verdict; the raises and asserts of the check's own body no fault left from; where a plant reads a verdict, the
     returns no case left by."""
-    code, wrong, reached, returned = code_of(found), [], set(), set()
+    code, wrong, reached, returned, ran = code_of(found), [], set(), set(), []
     for plant in plants:
-        plant_wrong, site, left = problems(found, code, plant, named)
+        plant_wrong, site, left, fault = problems(found, code, plant, named)
         wrong += plant_wrong
         reached.add(site)
         returned |= left
+        ran.append(fault)
     if VERDICT.search(found.annotation) and all(plant.raises for plant in plants):
         wrong.append("a verdict check without a fault that fires by its verdict")
     sites = found.sites()
     if unplanted := sorted(set(sites.values()) - {sites.get(line) for line in reached}):
         wrong.append(f"raises and asserts at lines {unplanted} of {found.path} have no planted fault")
-    returns = {node.lineno for node in found.own() if isinstance(node, ast.Return)}
+    returns = {node.lineno for node in found.own() if isinstance(node, ast.Return) and not _passed(found, node, ran)}
     if any(plant.raises is None for plant in plants) and (unreached := sorted(returns - returned)):
         wrong.append(f"returns at lines {unreached} of {found.path} are no case's exit")
     return wrong
@@ -938,6 +1024,82 @@ def test_the_harness_fails_a_clean_case_that_leaves_before_the_fault_s_decision(
         lambda: _skipped(""): False, lambda: _skipped("x", skip=True): True}, silent=lambda v: v != "fired")
 
 
+def _refuse(why: str) -> None:
+    raise ValueError(why)
+
+
+def _maybe(x: float) -> None:
+    if x > 2:
+        raise ValueError("above two")
+
+
+def _relay(why: str) -> None:
+    _refuse(why)
+
+
+def _refuses(x: float) -> None:
+    if x > 1:
+        _refuse("above one")
+    if x < 0:
+        _maybe(-x)
+    if x == 0.25:
+        _relay("a quarter")
+
+
+def _built(x: float) -> str | None:
+    if x >= 0:
+        return None
+    return "negative: " + str(x)
+
+
+def _paired(x: float) -> tuple[str, str] | None:
+    if x >= 0:
+        return None
+    return "negative", f"{x}"
+
+
+def _natural(x: object) -> str | None:
+    match x:
+        case None:
+            return None
+        case int() if x >= 0:
+            return None
+        case wrong:
+            return f"not a natural: {wrong!r}"
+
+
+def _either(x: float) -> None:
+    if x > 0:
+        return
+    elif x < -1:
+        raise ValueError("below minus one")
+    else:
+        raise ValueError("between")
+
+
+def _parsed(text: str) -> float:
+    try:
+        return float(text)
+    except ValueError:
+        if not text:
+            raise ValueError("empty")
+        raise
+
+
+def test_the_harness_takes_the_decision_an_exit_s_own_line_cannot_make():
+    via = {"raises": ValueError, "via": "tests.test_plants:_refuse"}
+    _decides(_here(_refuses), lambda: _refuses(2.0), {lambda: _refuses(0.5): False}, **via)   # an always-raising call
+    _decides(_here(_refuses), lambda: _refuses(0.25), {lambda: _refuses(0.5): True}, **via)   # called through another
+    _decides(_here(_refuses), lambda: _refuses(-3.0), {     # a callee that decides: its call line
+        lambda: _refuses(-1.0): False, lambda: _refuses(0.5): True}, raises=ValueError, via="tests.test_plants:_maybe")
+    for fixed in (_built, _paired):      # a return that fires by its form: the branch before it decides
+        _decides(_here(fixed), lambda: fixed(-1.0), {lambda: fixed(1.0): False})
+    _decides(_here(_natural), lambda: _natural(-1), {      # an irrefutable case: the case before it decides
+        lambda: _natural(1): False, lambda: _natural(None): True})
+    _decides(_here(_either), lambda: _either(-2.0), {lambda: _either(1.0): False}, raises=ValueError)   # both arms raise
+    _decides(_here(_parsed), lambda: _parsed(""), {lambda: _parsed("1"): False}, raises=ValueError)    # then a raise
+
+
 def test_the_harness_fails_a_verdict_check_with_a_return_no_case_leaves_by():
     found = _here(_range)
     guards = tuple(Plant(fault, lambda: _range(0.0, None)) for fault in (
@@ -947,6 +1109,10 @@ def test_the_harness_fails_a_verdict_check_with_a_return_no_case_leaves_by():
     guard = Plant(lambda: _early_guard(-1.0), lambda: _early_guard(1.0), raises=ValueError)
     assert check_problems(_here(_early_guard), (guard,)) == []      # no verdict read: its returns need no case
     assert check_problems(found, (*guards, Plant(lambda: _range(0.5, 1.0, False), lambda: _range(0.5, 1.0)))) == []
+    early = _here(_early)       # its silent literal `if empty` return, which the fault went past, needs no case
+    hop = next(node.lineno for node in early.own() if isinstance(node, ast.Return) and isinstance(node.value, ast.Call))
+    assert check_problems(early, (Plant(lambda: _early(-1.0), lambda: _early(1.0)),)) == [
+        f"returns at lines [{hop}] of {early.path} are no case's exit"]
     cleaned = (Plant(lambda: _cleaned(-1.0), lambda: _cleaned(0.5)), Plant(lambda: _cleaned(2.0), lambda: _cleaned(0.5)))
     assert check_problems(_here(_cleaned), cleaned) == []       # a return's way out through a `with` and a `finally`
     one = _here(_one_line)      # falling off the end on a return's line is not that return
