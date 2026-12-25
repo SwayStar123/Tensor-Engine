@@ -26,9 +26,8 @@
    relation, block, kept, features, whole dims, passes, detached, lag, unsure, moves, covers; then keys, consumed,
    through, absent, locals), then the row count. The second returns normalization sum nodes with their direct feature
    inputs, if any. The last takes an input and a feature slot and returns its structural coverage bit. -/
-import TensorEngine.Core.ReadsDemand
-import TensorEngine.Core.Protocol
 import TensorEngine.Core.Member
+import TensorEngine.Core.ReadsDemand
 
 namespace TensorEngine.Core.ReadsApi
 

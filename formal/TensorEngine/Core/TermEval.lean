@@ -20,7 +20,6 @@
    - softplus, gelu (no `Scalar` op), hardsigmoid (float32 slope), and run.py's
      other functions (pow, reciprocal, equal, share, slope, winner, other acts).
    Division is the scalar type's: over ℝ x / 0 = 0, on Float NaN (a mean over zero rows). -/
-import TensorEngine.Core.Protocol
 import TensorEngine.Core.Term
 import TensorEngine.Ops.Elementwise
 

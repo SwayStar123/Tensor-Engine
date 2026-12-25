@@ -763,19 +763,34 @@ def test_rewritten_selection_needs_float_order_preservation(exponential):
     g, execute = _selection_probe(exponential)
     assert any("selected indices" in s.statement for s in g.stated)
 
+    dtype = torch.float32 if exponential else torch.float16
+
     def supports(a, b):
-        row = [a, b, .5, -1.] if exponential else [a, b, 2., 1.]
-        logits = torch.tensor([[row]], dtype=torch.float32 if exponential else torch.float16)
-        values = torch.tensor([[[[1.], [10.], [20.], [30.]]]], dtype=logits.dtype, requires_grad=True)
+        """Per row (a_i, b_i): whether source and emitted select the same entries, and agree in value."""
+        a, b = (torch.as_tensor(x, dtype=dtype).reshape(-1) for x in (a, b))
+        rest = (.5, -1.) if exponential else (2., 1.)
+        logits = torch.stack([a, b, *(torch.full_like(a, r) for r in rest)], -1)[None]
+        values = torch.tensor([1., 10., 20., 30.], dtype=dtype).expand(*logits.shape)[..., None].clone()
+        values.requires_grad_(True)
         source, emitted = execute(logits, values)
         u, v = (torch.autograd.grad(y.sum(), values)[0] for y in (source, emitted))
-        return torch.equal(u != 0, v != 0), torch.allclose(source, emitted)
+        return ((u != 0) == (v != 0)).flatten(2).all(-1)[0], torch.isclose(source, emitted).flatten(2).all(-1)[0]
 
-    # In fp16 the explicit sum of squares rounds before sqrt; vector_norm ties these adjacent scores.
-    near = (-0.4999999403953552, -0.5) if exponential else (1.6318359375, 1.6328125)
+    def split(a, b):
+        return any((~same & ~close).any() for same, close in (supports(a, b), supports(b, a)))
+
+    # In fp16 the explicit sum of squares rounds before sqrt; vector_norm ties these adjacent scores. exp's float32
+    # rounding is the platform's libm: adjacent pairs that one spelling ties and the other orders differ by machine,
+    # so the witness is searched among adjacent pairs (the original one first).
+    if exponential:
+        b = torch.linspace(-0.9, -0.1, 255)
+        near = (torch.cat([torch.tensor([-0.4999999403953552]), torch.nextafter(b, torch.zeros_like(b))]),
+                torch.cat([torch.tensor([-0.5]), b]))
+    else:
+        near = (1.6318359375, 1.6328125)
     separated = (-0.4, -0.5) if exponential else (1.75, 1.5)
-    assert supports(*separated) == (True, True)
-    assert (False, False) in [supports(*near), supports(*near[::-1])]
+    assert all(bool(x.all()) for x in supports(*separated))
+    assert split(*near)
 
 
 def test_selection_premise_covers_score_gradient_underflow():

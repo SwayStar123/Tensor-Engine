@@ -20,12 +20,10 @@ import TensorEngine.Core.Alternating
 import TensorEngine.Core.AxisImage
 import TensorEngine.Core.Box
 import TensorEngine.Core.Canonical
-import TensorEngine.Core.Chart
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Degree
 import TensorEngine.Core.Fold
 import TensorEngine.Core.InitMoment
-import TensorEngine.Core.MehlerApi
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
 import TensorEngine.Core.ParityApi
@@ -42,7 +40,6 @@ import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.Slots
-import TensorEngine.Core.Step
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeProgramApi
