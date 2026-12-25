@@ -4,10 +4,11 @@ and refuses a run of another identity (tree, core, selection, workers, cores). `
 from a complete file (also `python -m tests.verdicts tables PATH`); `--record-reads` adds each unit's reads.
 
 Lines: the header {"tree": `git`'s tree of a clean checkout (None otherwise: not resumable), "core": the core
-library's SHA-256, "selection", "partial", "workers", "cores"}; per segment (one pytest session) {"segment": start,
-"units": what it collected}, then per finished unit {"unit", "worker", "items", "seconds", "failed": node ids,
-"settled", "memory": [increase, retained] or None, "start_gib", "reads", "at"}, and {"end": time}. A unit's last line
-wins. A line is one append, synced to disk; a torn last line (a killed run) is cut before the next segment appends.
+library's SHA-256, "selection", "partial", "workers", "cores"}; per segment (one pytest session) {"segment": start}
+and {"units": what it collected}, then per finished unit {"unit", "worker", "items", "seconds", "failed" and "passed":
+node ids, "settled", "memory": [increase, retained] or None, "start_gib", "reads", "at"}, and {"end": time}. A unit's
+last line wins. A line is one append, synced to disk; a torn last line (a killed run) is cut before the next segment
+appends.
 """
 import hashlib
 import json
@@ -28,6 +29,7 @@ from tests.schedule import END_GIB, PEAK_GIB, START_GIB, file_of, unit_of
 ROOT = Path(__file__).resolve().parents[1]
 READS = "unit_reads"    # a user property: the unit's reads, on its last report
 WATCH = pytest.StashKey["ReadWatch"]()
+FINISHED = "verdicts_finished"      # a worker's input: the units the controller found finished at its start
 
 
 def addoption(parser):
@@ -95,19 +97,31 @@ def configure(config):
     worker = hasattr(config, "workerinput")
     if config.getoption("record_reads") and (worker or not getattr(config.option, "numprocesses", None)):
         config.stash[WATCH] = ReadWatch()       # where the units run: a worker, or a serial run
-    if path is not None and not worker:
-        config.pluginmanager.register(Verdicts(config, path), "verdicts")
+    if not worker:
+        done = {line["unit"] for line in lines(resume) if "unit" in line} if resume and resume.exists() else set()
+        config.pluginmanager.register(Finished(done), "verdicts finished")
+        if path is not None:
+            config.pluginmanager.register(Verdicts(config, path), "verdicts")
 
 
-def finished(config) -> set[str]:
-    """The units the resumed file has a verdict for."""
-    resume = config.getoption("resume_from")
-    path = config.invocation_params.dir / resume if resume else None
-    return {line["unit"] for line in lines(path) if "unit" in line} if path and path.exists() else set()
+class Finished:
+    """The units the resumed file had a verdict for when the run started (read once: the workers, a replacement for a
+    crashed one included, must collect alike)."""
+
+    def __init__(self, done: set[str]):
+        self.done = done
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_configure_node(self, node):
+        node.workerinput[FINISHED] = sorted(self.done)
 
 
 def deselect_finished(config, items):
-    if done := finished(config):
+    if hasattr(config, "workerinput"):
+        done = set(config.workerinput.get(FINISHED, ()))
+    else:
+        done = config.pluginmanager.get_plugin("verdicts finished").done
+    if done:
         dropped = [item for item in items if unit_of(item.nodeid) in done]
         items[:] = [item for item in items if unit_of(item.nodeid) not in done]
         config.hook.pytest_deselected(items=dropped)
@@ -115,7 +129,7 @@ def deselect_finished(config, items):
 
 class Unit:
     def __init__(self):
-        self.seconds, self.failed, self.worker = 0.0, set(), None
+        self.seconds, self.failed, self.passed, self.worker = 0.0, set(), set(), None
         self.settled, self.ran = True, False
         self.sizes, self.reads = {}, None
 
@@ -128,7 +142,7 @@ class Verdicts:
         self.units: dict[str, Unit] = {}
         self.pending: dict[str, set[str]] = {}
         self.items: dict[str, int] = {}
-        self.segment = False
+        self.collected = False
         if path.exists():
             text = path.read_bytes()
             with open(path, "r+b") as file:     # cut a torn last line
@@ -138,19 +152,20 @@ class Verdicts:
             temp.write_text(json.dumps(identity(config)) + "\n", encoding="utf-8")
             os.replace(temp, path)
         self.fd = os.open(path, os.O_WRONLY | os.O_APPEND)
+        self._append({"segment": time.time()})
 
     def _append(self, line: dict):
         os.write(self.fd, (json.dumps(line) + "\n").encode())
         os.fsync(self.fd)
 
     def _collected(self, ids):
-        if self.segment:
+        if self.collected:
             return
-        self.segment = True
+        self.collected = True
         for nodeid in ids:
             self.pending.setdefault(unit_of(nodeid), set()).add(nodeid)
             self.items[unit_of(nodeid)] = self.items.get(unit_of(nodeid), 0) + 1
-        self._append({"segment": time.time(), "units": sorted(self.pending)})
+        self._append({"units": sorted(self.pending)})
 
     def pytest_collection_finish(self, session):
         self._collected([item.nodeid for item in session.items])
@@ -163,7 +178,8 @@ class Verdicts:
         if report.failed:
             unit = unit_of(report.nodeid)
             self._append({"unit": unit, "worker": None, "items": 0, "seconds": 0.0, "failed": [report.nodeid],
-                          "settled": False, "memory": None, "start_gib": None, "reads": None, "at": time.time()})
+                          "passed": [], "settled": False, "memory": None, "start_gib": None, "reads": None,
+                          "at": time.time()})
 
     def pytest_runtest_logreport(self, report):
         unit = unit_of(report.nodeid)
@@ -182,6 +198,8 @@ class Verdicts:
             state.settled = False
         if report.when == "call" and (report.passed or hasattr(report, "wasxfail")):    # an expected failure ran
             state.ran = True
+        if report.when == "call" and report.passed:
+            state.passed.add(report.nodeid)
         if report.when in ("teardown", "???") and unit in self.pending:     # "???": xdist's crashed item
             self.pending[unit].discard(report.nodeid)
             if not self.pending[unit]:
@@ -193,7 +211,8 @@ class Verdicts:
         memory = [round(sizes[PEAK_GIB] - sizes[START_GIB], 2), round(sizes[END_GIB] - sizes[START_GIB], 2)] \
             if all(sizes.get(name) is not None for name in (START_GIB, END_GIB, PEAK_GIB)) else None
         self._append({"unit": unit, "worker": state.worker, "items": self.items[unit], "seconds": state.seconds,
-                      "failed": sorted(state.failed), "settled": state.settled and state.ran, "memory": memory,
+                      "failed": sorted(state.failed), "passed": sorted(state.passed - state.failed),
+                      "settled": state.settled and state.ran, "memory": memory,
                       "start_gib": sizes.get(START_GIB), "reads": state.reads, "at": time.time()})
 
     def pytest_sessionfinish(self, session):
@@ -220,8 +239,9 @@ class Record:
                 if start is not None and last is not None:
                     self.wall += last - start
                 start, last, worker_seen = line["segment"], line["segment"], set()
-                self.collected.update(line.get("units", ()))
                 self.segments += line["segment"] is not None
+            elif "units" in line:
+                self.collected.update(line["units"])
             elif "end" in line:
                 last = line["end"]
             else:
@@ -234,8 +254,9 @@ class Record:
         self.missing = self.collected - self.verdicts.keys()
         self.fresh = round(statistics.median(firsts), 2) if firsts else None
 
-    def failed(self) -> set[str]:
-        return {nodeid for line in self.verdicts.values() for nodeid in line["failed"]}
+    def nodes(self, outcome: str) -> set[str]:
+        """The node ids whose last verdict has them ``outcome`` ("failed" or "passed")."""
+        return {nodeid for line in self.verdicts.values() for nodeid in line[outcome]}
 
 
 def tables(record: Record, only=None) -> str:
@@ -300,14 +321,18 @@ class ReadWatch:
 
 
 def main():
-    """`tables PATH`: write the tables from a complete file; `summary PATH`: its state as JSON (`tools/train.py`)."""
-    if len(sys.argv) != 3 or sys.argv[1] not in ("tables", "summary"):
-        raise SystemExit("usage: python -m tests.verdicts tables|summary PATH")
+    """`tables PATH`: write the tables from a complete file; `summary PATH ROOT`: its state as JSON, ``whole`` when
+    it collected every test file of the checkout ROOT (`tools/train.py`)."""
+    if not (len(sys.argv) == 3 and sys.argv[1] == "tables" or len(sys.argv) == 4 and sys.argv[1] == "summary"):
+        raise SystemExit("usage: python -m tests.verdicts tables PATH | summary PATH ROOT")
     record = Record(Path(sys.argv[2]))
     if sys.argv[1] == "summary":
+        files = {path.relative_to(sys.argv[3]).as_posix() for path in Path(sys.argv[3]).glob("tests/test_*.py")}
         print(json.dumps({"tree": record.header["tree"], "segments": record.segments,
                           "missing": len(record.missing), "verdicts": len(record.verdicts),
-                          "failed": sorted(record.failed()), "wall": record.wall}))
+                          "whole": {file_of(unit) for unit in record.collected} >= files,
+                          "failed": sorted(record.nodes("failed")), "passed": sorted(record.nodes("passed")),
+                          "wall": record.wall}))
     elif record.missing:
         raise SystemExit(f"{sys.argv[2]} is incomplete: {len(record.missing)} units without a verdict")
     else:

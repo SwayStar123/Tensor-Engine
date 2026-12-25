@@ -59,7 +59,7 @@ ROOT = Path(__file__).parent.parent
 # whether this run freezes survivors (`module_boundary`): only if nothing was frozen when it configured
 FREEZING = pytest.StashKey[bool]()
 UNIT = pytest.StashKey[str]()      # the unit a worker runs
-PEAK = pytest.StashKey["TreePeak"]()  # the running unit's peak watch (`--record-times`)
+PEAK = pytest.StashKey["TreePeak"]()  # the running unit's peak watch (`--verdicts`)
 CLEAR_REFS = Path("/proc/self/clear_refs")
 CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 

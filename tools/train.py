@@ -43,7 +43,7 @@ KEEP = ["formal/.lake", "formal/core/.lake", "formal/core/lake-manifest.json"]
 TRAILER = re.compile(r"^(Co-Authored-By|Claude-Session|Signed-off-by):.*$", re.M | re.I)
 PHASES = ("build", "verify", "land")
 STALLS = 2      # segments in a row that add no verdict before the run counts as not finishing
-REFUSED, CRASHED = 2, 1     # exit codes (a refusal is final: the unit does not restart on it)
+REFUSED = 2     # the exit code of a refusal, which is final: the unit does not restart on it
 
 
 class Refused(Exception):
@@ -165,7 +165,10 @@ class Train:
         return code in (0, 1) or (code == 5 and any(arg.startswith("--resume-from") for arg in args))
 
     def summary(self, verdicts: Path) -> dict:
-        done = self.python("-m", "tests.verdicts", "summary", str(verdicts))
+        """Master's reading of ``verdicts`` (the runner's copy of `tests/verdicts.py`, not the train's)."""
+        runner = self.state["runner"]
+        done = run([sys.executable, "-m", "tests.verdicts", "summary", str(verdicts), str(self.tree)], Path(runner),
+                   {**os.environ, "PYTHONPATH": runner})
         if done.returncode:
             raise RuntimeError(f"tests.verdicts summary {verdicts} failed: {done.stdout}{done.stderr}")
         return json.loads(done.stdout)
@@ -184,6 +187,8 @@ class Train:
                                  "--record-reads", "tests"], log)
             summary = self.summary(self.verdicts) if self.verdicts.exists() else {"verdicts": 0, "missing": None}
             if ended and summary["missing"] == 0 and summary["segments"]:
+                if not summary["whole"]:
+                    raise Refused(f"the run left test files uncollected: see {log}")
                 break
             stalls = stalls + 1 if summary["verdicts"] == seen else 0
             seen = summary["verdicts"]
@@ -193,18 +198,20 @@ class Train:
             raise Refused(f"tree mismatch: the verdicts are of tree {summary['tree']}")
         failed = set(summary["failed"])
         reds = set() if self.state["baseline"] else known_reds(self.tree / KNOWN_REDS)
+        listed = sorted(reds - known_reds_at(self.repo, self.state["base"]))
         unlisted = sorted(failed - reds)
-        again = set(self.rerun(unlisted)) if unlisted else set()
+        passed = set(self.rerun(unlisted)) if unlisted else set()
+        again = set(unlisted) - passed
         logs = [str(self.logs / f"verify-{k}.log") for k in range(1, segment + 1)]
         self.state["verified"] = {
             "tree": summary["tree"], "wall": summary["wall"], "failed": sorted(failed), "red": sorted(again),
-            "cleared": sorted(reds - failed), "logs": logs,
-            "flaky": [[node, *logs, str(self.logs / "rerun.log")] for node in unlisted if node not in again]}
+            "cleared": sorted(reds & set(summary["passed"])), "listed": listed, "logs": logs,
+            "flaky": [[node, *logs, str(self.logs / "rerun.log")] for node in sorted(passed)]}
         if again and not self.state["baseline"]:
             raise Refused(f"red: {', '.join(sorted(again))}; see {', '.join(logs)} and {self.logs / 'rerun.log'}")
 
     def rerun(self, nodes: list[str]) -> list[str]:
-        """The ``nodes`` that fail again on one rerun at `-n 4` (all of them when it does not finish)."""
+        """The ``nodes`` that pass on one rerun at `-n 4` (none when it does not finish)."""
         verdicts, log = self.logs / "rerun.jsonl", self.logs / "rerun.log"
         verdicts.unlink(missing_ok=True)
         log.unlink(missing_ok=True)
@@ -214,15 +221,18 @@ class Train:
         ended = self.pytest(["-n", str(self.state["rerun_workers"]), f"--verdicts={verdicts}", f"@{selection}"], log)
         if not ended or not verdicts.exists() or (summary := self.summary(verdicts))["missing"] != 0 \
                 or not summary["segments"]:
-            return nodes
-        return [node for node in nodes if node in summary["failed"]]
+            return []
+        return [node for node in nodes if node in summary["passed"]]
 
     # land
 
     def land(self) -> None:
-        if self.state.get("final"):
-            if self.master() == self.state["final"]:
-                return
+        head = git(self.tree, "rev-parse", "HEAD")
+        if not self.state.get("final") and head != self.state["built"] and self.tables_only(head):
+            self.state["final"] = head      # committed, then killed before the state was saved
+        if final := self.state.get("final"):
+            if run(["git", "merge-base", "--is-ancestor", final, self.master()], self.repo).returncode == 0:
+                return      # pushed, then killed before the state was saved
         else:
             self.unmoved("moved master")
             tracked = git(self.tree, "ls-files", "--", *TABLES).split()
@@ -246,8 +256,7 @@ class Train:
             self.state["final"] = git(self.tree, "rev-parse", "HEAD")
             self.save()
         final = self.state["final"]
-        if git(self.tree, "rev-parse", "HEAD") != final or \
-                not set(git(self.tree, "diff", "--name-only", self.state["built"], final).split()) <= set(TABLES):
+        if git(self.tree, "rev-parse", "HEAD") != final or not self.tables_only(final):
             raise Refused(f"tree mismatch: {final[:10]} is not the verified tree plus the tables")
         self.unmoved("moved master")
         pushed = run(["git", "push", REMOTE, f"{final}:refs/heads/master"], self.tree)
@@ -255,6 +264,13 @@ class Train:
             self.unmoved("moved master")
             raise RuntimeError(f"push refused with master unmoved: {pushed.stderr.strip()}")
         say(self.n, f"pushed {final[:10]} to {REMOTE}/master")
+
+    def tables_only(self, commit: str) -> bool:
+        """``commit`` is the runner's commit on the built tree: its parent is built's (an amend of the generated
+        commit) or built, and it changes nothing but the tables."""
+        parents = (self.state["built"], git(self.tree, "rev-parse", f"{self.state['built']}~1"))
+        return git(self.tree, "rev-parse", f"{commit}~1") in parents[:1 + self.state["generated"]] and \
+            set(git(self.tree, "diff", "--name-only", self.state["built"], commit).split()) <= set(TABLES)
 
     def reds(self) -> None:
         """A baseline's list: the failures that failed again (flaky ones reported)."""
@@ -275,6 +291,7 @@ class Train:
             runner = [f"runner={final[:10]}"] if final != state["train"][-1][1] else []
             parts.append("landed " + " ".join(landed + runner))
             parts.append(f"cleared {len(verified['cleared'])} known reds")
+            parts += [f"listed by the train: {node}" for node in verified["listed"]]
         parts += [f"skipped {branch} ({reason})" for branch, reason in state.get("skipped", {}).items()]
         parts += [f"flaky {node} ({', '.join(logs)})" for node, *logs in verified.get("flaky", [])]
         if "wall" in verified:
@@ -315,6 +332,12 @@ def known_reds(path: Path) -> set[str]:
         return set()
     return {line.strip() for line in path.read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.startswith("#")}
+
+
+def known_reds_at(repo: Path, commit: str) -> set[str]:
+    shown = run(["git", "show", f"{commit}:{KNOWN_REDS}"], repo)
+    return {line.strip() for line in shown.stdout.splitlines() if line.strip() and not line.startswith("#")} \
+        if shown.returncode == 0 else set()
 
 
 def shrink(path: Path, cleared: set[str]) -> None:

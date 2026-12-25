@@ -47,7 +47,8 @@ def test_flaky():
     marker.write_text("")
     assert seen
 """
-# notes each run of each test; the first run of test_kill kills the pytest controller (a box stopping)
+# notes each run of each test; the first run of test_kill kills the pytest controller (a box stopping), and the first
+# run of test_zcrash after it kills its worker (an OOM kill in the resumed run)
 NOTED = """import os, pathlib, signal
 
 
@@ -59,7 +60,11 @@ def test_{name}():
         (home / "killed").write_text("")
         os.kill(os.getppid(), signal.SIGKILL)
         os._exit(1)
+    if "{name}" == "zcrash" and (home / "killed").exists() and not (home / "crashed").exists():
+        (home / "crashed").write_text("")
+        os._exit(1)
 """
+SKIPPED = "import pytest\n\n\ndef test_fake():\n    pytest.skip()\n"
 HEADER = "# known reds\n"
 # `gh api` for commit statuses: GET repos/R/commits/SHA/status, POST repos/R/statuses/SHA -f state= -f context=
 GH = """#!/usr/bin/env python3
@@ -199,12 +204,14 @@ def test_a_red_train_is_refused_and_nothing_lands(toy, fault):
 
 def test_listed_reds_are_excepted_passing_ones_cleared_and_a_flaky_failure_reported(toy):
     bare, clone, home = toy
-    listed = "tests/test_listed.py::test_fake\ntests/test_fake.py::test_fake\n"
-    on_master(clone, {"tests/test_listed.py": FAILING, "tests/known_reds.txt": HEADER + listed})
+    listed = "tests/test_listed.py::test_fake\ntests/test_fake.py::test_fake\ntests/test_skipped.py::test_fake\n"
+    on_master(clone, {"tests/test_listed.py": FAILING, "tests/test_skipped.py": SKIPPED,
+                      "tests/known_reds.txt": HEADER + listed})
     branch(clone, "flaky", {"tests/test_flaky.py": FLAKY})
     done = start(clone, home, "flaky")
     assert done.returncode == 0, done.stdout + done.stderr
-    assert git(bare, "show", "master:tests/known_reds.txt") == HEADER + "tests/test_listed.py::test_fake"
+    assert git(bare, "show", "master:tests/known_reds.txt") == \
+        HEADER + "tests/test_listed.py::test_fake\ntests/test_skipped.py::test_fake"
     line = report(home)
     assert "cleared 1 known reds" in line
     assert f"flaky tests/test_flaky.py::test_flaky ({home / '1/logs/verify-1.log'}, {home / '1/logs/rerun.log'})" \
@@ -308,13 +315,27 @@ def test_a_verdict_is_posted_only_on_the_branchs_current_head(toy, moved):
 
 
 def test_a_killed_run_resumes_without_rerunning_finished_units(toy):
+    """The resumed run reruns only the killed unit and the units after it; a worker crashing there is replaced (it
+    collects as the others: the finished units read once) and its test, passing on the rerun, is flaky."""
     bare, clone, home = toy
-    branch(clone, "one", {f"tests/test_{name}.py": NOTED.replace("{name}", name) for name in ("a", "kill", "z")})
+    names = ("a", "kill", "z", "zcrash")
+    branch(clone, "one", {f"tests/test_{name}.py": NOTED.replace("{name}", name) for name in names})
     done = start(clone, home, "one")
     assert done.returncode == 0, done.stdout + done.stderr
     runs = (home / "runs.log").read_text().split()
-    assert sorted(runs) == ["a", "kill", "kill", "z"]
+    assert (runs.count("a"), runs.count("kill"), runs.count("z")) == (1, 2, 1)
     assert json.loads((home / "1/state.json").read_text())["segments"] == 2
+    assert "flaky tests/test_zcrash.py::test_zcrash" in report(home)
+
+
+@pytest.mark.parametrize("fault", [False, True])
+def test_a_run_leaving_test_files_uncollected_is_refused(toy, fault):
+    bare, clone, home = toy
+    ignored = CONFTEST + ('\ncollect_ignore_glob = ["test_*"]\n' if fault else "")
+    branch(clone, "hide", {"tests/conftest.py": ignored, "tests/test_red.py": FAILING if fault else PASSING})
+    done = start(clone, home, "hide")
+    assert done.returncode == (2 if fault else 0), done.stdout + done.stderr
+    assert ("refused: the run left test files uncollected" in report(home)) == fault
 
 
 def test_only_masters_copy_of_the_runner_runs_a_train(toy):

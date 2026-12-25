@@ -1,7 +1,6 @@
 {
- "files": ["tensor_engine/__init__.py", "tensor_engine/activations.py", "tensor_engine/assumptions.py", "tensor_engine/aten_lowering.py", "tensor_engine/claims/credit.py", "tensor_engine/decay_reading.py", "tensor_engine/effective_positions.py", "tensor_engine/exponents.py", "tensor_engine/finite_width.py", "tensor_engine/formats.py", "tensor_engine/forward_check.py", "tensor_engine/frontend.py", "tensor_engine/fused_reference.py", "tensor_engine/fx_ops.py", "tensor_engine/fx_rewrites.py", "tensor_engine/parameterization.py", "tensor_engine/read_log.py", "tensor_engine/roundoff.py", "tensor_engine/setup_plan.py", "tensor_engine/setup_runtime.py", "tensor_engine/topk_dispatch.py", "tensor_engine/torch_bridge.py", "tensor_engine/torch_ops.py", "tensor_engine/verification.py", "tests/cached.py", "tests/child_process.py", "tests/conftest.py", "tests/derive_cache.py", "tests/disk_cache.py", "tests/lean_runner.py", "tests/primitive_leaks.py", "tests/read_stamp.py", "tests/schedule.py", "tests/test_train.py", "tests/test_verdicts.py", "tests/verdicts.py", "tools/train.py", "tools/verdict.py"],
+ "files": [],
  "units": {
-  "tests/test_train.py": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 35, 36, 37],
-  "tests/test_verdicts.py": [24, 26, 27, 30, 32, 34, 35]
+
  }
 }

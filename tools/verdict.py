@@ -55,7 +55,7 @@ def statuses(repo: Path, sha: str) -> dict[str, str]:
 
 
 def required(repo: Path, base: str, sha: str) -> list[str]:
-    changed = git(repo, "diff", "--name-only", f"{base}...{sha}").splitlines()
+    changed = git(repo, "diff", "--name-only", "--no-renames", f"{base}...{sha}").splitlines()
     return [REVIEW, *([STATEMENT] if any(path.startswith(STATEMENT_PATHS) for path in changed) else [])]
 
 
