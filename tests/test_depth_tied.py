@@ -195,6 +195,28 @@ def test_per_block_writes_of_the_same_input_stay_a_clt_sum(write):
     assert derive_for(_added_every_block(write, HALF), ADAM).issues == []
 
 
+def _pre_stream_branch(projected):
+    """A branch computed before the stream, added by every block (through a per-block projection if ``projected``)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    emb = g.linear(g.input("tokens", vocab), d, "embed")
+    branch = g.linear(g.act(g.linear(g.norm(emb, "pre", gain=False), d, "U_up"), "relu"), d, "U_down")
+    stream = g.stream(emb, "stream", depth=Mono.of(depth=1))
+    write = g.linear(branch, d, "W_p") if projected else branch
+    g.loss(g.linear(g.norm(g.residual(stream, write, "res", scale=None), "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("projected", [False, True])
+def test_a_branch_every_block_adds_sums_its_init_gradient_by_what_lies_between(projected):
+    """Each block's backward signal to the shared branch is the stream's gradient, the same in every block at init:
+    the init gradient sums coherently, L x L^-1 = L^0 (read as a CLT sum it was L^-1/2, so Adam's eps for U_down sat
+    L^1/2 below the gradient it is added to: fleet S13 F1). Behind each block's own projection it stays a CLT sum."""
+    d = derive_for(_pre_stream_branch(projected), ADAM)
+    assert d.factors["res"] == Mono.of(depth=-1) and d.params["U_down"].grad == Mono.of(width=-1)
+    assert d.params["U_down"].eps_gradient == Mono.of(width=-1, depth="-1/2" if projected else 0)
+
+
 def test_a_pretrained_per_block_gain_is_read_coherently_as_a_bound():
     """The norm's gain pretrained per block (frozen, `pretrained=True`): no longer its ones in every block, so the writes
     are not identical, but their mean over the blocks is not known: the part it carries is read coherently, the upper
