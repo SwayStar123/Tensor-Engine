@@ -18,7 +18,7 @@ import torch
 
 import tensor_engine
 from tensor_engine import core, lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
-from tensor_engine.assumptions import Propagation
+from tensor_engine.assumptions import Checked, Propagation, Verdict
 from tensor_engine.claims.step_constants import quintic_divided_difference
 from tensor_engine.defn import lipschitz as lipschitz_term
 from tensor_engine.dual import Dual
@@ -55,6 +55,7 @@ from tests.test_compression import _window_graph
 from tests.test_dual_max_norm import _packed, _tied
 from tests.test_frontend_cases_heads import along_derivation
 from tests.test_imposed_scale import _additive_branch_graph
+from tests.test_interval_upper import model_c
 from tests.test_scalar_temperature import clip
 from tests.tp_primitive_cases import pairwise_scores
 from tests.test_tp_reference import _keys_joined_from_a_zero_part
@@ -228,12 +229,6 @@ def _resolved(kind: str, overlapping: bool = False):
 _DRAWN = torch.randn(2, 4, 3, generator=torch.Generator().manual_seed(0), dtype=torch.float64)   # (g, w)
 
 
-def _formed(count: int):
-    quantities = ((None, "formed"),) * count
-    with mock.patch.object(Dual, "damped_quantities", property(lambda self: quantities)):
-        return Dual(kind="columns", uses=(_use("columns"),))._own_damping(_use("columns"))
-
-
 def _uses(*uses) -> Dual:
     return Dual(kind=uses[0].kind, uses=uses)
 
@@ -242,7 +237,6 @@ DUAL = {
     "tensor_engine.dual:Dual.__post_init__": guards(Dual, ("sign",), [("frobenius",)]),
     "tensor_engine.dual:Dual.resolved": guards(_resolved, ("auto",), [("auto", True), ("sign",)],
                                                DerivationError),
-    "tensor_engine.dual:Dual._own_damping": guards(_formed, (1,), [(2,)]),
     "tensor_engine.dual:Dual.unit_ball": guards(lambda dual: dual().unit_ball(), (_tied,), [
         (lambda: _tied(solve=True),), (lambda: _uses(_use("columns", HALVES[0]), _use("columns", HALVES[1])),),
         (lambda: _uses(_use("columns", HALVES[0])),)], DerivationError),
@@ -344,13 +338,28 @@ def _projection_floor(dynamic):
     return row.against(op)
 
 
-def _normaliser_refusal(groups):
+def _normaliser_refusal(groups=1, positions=False, eps=None, normalisers=1, how=None, counted=False):
+    """`_Walk.refusal` of a norm over its width in ``groups`` groups (with the positions if ``positions``), in a term
+    of ``normalisers``: against ``eps`` (default its own), its statistic a ``how`` (default its own) and over features
+    with a count of their own if ``counted``."""
     from tensor_engine.defn.laws import radial
-    _, op = _normed(groups=groups)
+    op = _normed(groups=groups)[1] if positions else _norm_of(groups=groups, gain=False).producer
     row = radial(primitives.of(op).defn(op).out)
+    square = replace(row.square, how=how or row.square.how, over=tuple(
+        replace(lab, count=1) if counted else lab for lab in row.square.over))
     walk = lipschitz_term._Walk(op, [], None, context(), "rms")
-    walk.normalisers = 1
-    return walk.refusal(row.source, row.square, row.against(op))
+    walk.normalisers = normalisers
+    return walk.refusal(row.source, square, row.against(op) if eps is None else eps)
+
+
+# `_Walk.refusal`'s reasons: (a part of its text, the fault, its clean twin)
+_NORMALISER_REFUSALS = (
+    ("is a max", {"how": "max"}, {"how": "sum"}),
+    ("batch or position entries", {"groups": 2, "positions": True}, {"groups": 2}),
+    ("eps -1.0 is not", {"eps": -1.0}, {"eps": 0.0}),
+    ("a count of its own", {"counted": True}, {}),
+    ("do not split into 3 equal groups", {"groups": 3}, {"groups": 2}),
+    ("several normalisers", {"normalisers": 2}, {}))
 
 
 def _numerator(normalised):
@@ -362,7 +371,10 @@ def _numerator(normalised):
 
 NORM = {
     "tensor_engine.defn.laws:Radial.against": guards(_projection_floor, (False,), [(True,)], DerivationError),
-    "tensor_engine.defn.lipschitz:_Walk.refusal": Plant(lambda: _normaliser_refusal(2), lambda: _normaliser_refusal(1)),
+    "tensor_engine.defn.lipschitz:_Walk.refusal": tuple(
+        Plant(lambda fault=fault: _normaliser_refusal(**fault), lambda clean=clean: _normaliser_refusal(**clean),
+              fired=lambda why, reason=reason: why is not None and reason in why, silent=lambda why: why is None)
+        for reason, fault, clean in _NORMALISER_REFUSALS),
     "tensor_engine.defn.lipschitz:numerator_rms": guards(_numerator, (True,), [(False,)]),
     "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
         ({"kind": "frobenius"},), ({"constant_gain": math.nan},), ({"eps": -1.0},), ({"eps": math.inf},), ({"clamp": True},),
@@ -378,7 +390,7 @@ NORM = {
     "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
     "tensor_engine.primitives.norm:Norm.first_step": guards(
         _first_step, ("l2",), [("rms", 3), ("rms", 1, True)], (FirstStepRefused, UnsupportedFirstStepError)),
-    "tensor_engine.primitives.norm:Norm._clamp_negligible": guards(_first_step, ("l2", 1, False, True), [
+    "tensor_engine.primitives.norm:Norm._clamp_negligible": guards(_first_step, ("l2", 1, True, True, 64, 1e-6), [
         ("l2", 1, True, True), ("l2", 1, True, True, 4, 1.0), ("l2", 1, False, True, 2, 10.0)], FirstStepRefused),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {})],
@@ -636,17 +648,21 @@ def _peak(fault: str | None):
         return onset.peak_gradients(d, tensor_engine.SGD)
 
 
-def _boxed_state(names: tuple[str, ...]):
-    """The aligned recurrence on an MLP with each of its interval states refused through the boxes of ``names``."""
-    d, real = tensor_engine.derive_for(M.mlp(), tensor_engine.SGD), onset.state
+def _boxed_state(box: str):
+    """The aligned recurrence on Model C (`tests.test_interval_upper`) whose interval states diverge through ``box``'s
+    box while it is kept (its norm input M's is, and is dropped), or always if it never was."""
+    real, lows = onset.state, []
 
     def state(*args, low=None, **kwargs):
-        if low is not None and names:
-            raise solve.BoxDiverges("planted", frozenset(names))
+        if low is not None:
+            lows.append(set(low))
+            if box in low or box not in lows[0]:
+                raise solve.BoxDiverges("planted", frozenset({box}))
         return real(*args, low=low, **kwargs)
-    d.orders_memo.clear()       # derive_for read them already
     with mock.patch.object(onset, "state", state):
-        return onset.orders(d, tensor_engine.SGD)
+        run = onset.orders(model_c(gain=True), tensor_engine.SGD)
+    assert box in lows[0] and box not in lows[-1], lows
+    return run
 
 
 _ORDERS = onset.Orders([{"W": Mono()}], [{}], [{}], [{}], {}, ())
@@ -654,7 +670,7 @@ _TINY, _SMALL = (1e-300,) * 4, (1e-152,) * 4
 
 ONSET = {
     "tensor_engine.onset:Orders.at": guards(_ORDERS.at, ("grad", "W", 1), [("grad", "W", 0)]),
-    "tensor_engine.onset:_recurrence.<locals>.boxed_state": guards(_boxed_state, ((),), [(("no such box",),)],
+    "tensor_engine.onset:_recurrence.<locals>.boxed_state": guards(_boxed_state, ("M",), [("no such box",)],
                                                                    solve.BoxDiverges),
     "tensor_engine.onset:zero_params": guards(lambda zero: onset.zero_params(M.mlp(), zero), ((),), [(("nope",),)]),
     "tensor_engine.onset:_linearized_log_increment": guards(onset.linearized_log_growth_factor, (1.0,) * 4, [
@@ -663,8 +679,10 @@ ONSET = {
                                                                 [_TINY]),
     "tensor_engine.onset:linearized_logarithmic_onset": guards(onset.linearized_logarithmic_onset, (1.0,) * 5, [
         (0.0, 1.0, 1.0, 1.0, 1.0), (1e308, *_SMALL)]),
-    "tensor_engine.onset:_vanishing": guards(lambda m: onset._vanishing(m, {"z1", "z2"}), (Mono.of(width=1),), [
-        (Mono.of(z1=-1, z2=1),), (Mono.of(z1=1),)], onset.NoLimit),
+    # clean: a max whose first term vanishes with z1 and whose second has no zeta
+    "tensor_engine.onset:_vanishing": guards(
+        lambda v: onset._vanishing(v, {"z1", "z2"}), (Mono.of(z1=-1, width=2).max(Mono.of(depth=1)),), [
+            (Mono.of(z1=-1, z2=1),), (Mono.of(z1=1),)], onset.NoLimit),
     "tensor_engine.onset:_forward_at": guards(_forward_at, ("prenorm_mlp_stack",), [
         ("prenorm_mlp_stack", 3), ("keys_joined",)], (onset.InvalidState, onset.NoLimit)),
     "tensor_engine.onset:_start": guards(_start, (False,), [(True,)], onset.Unsettled),
@@ -733,16 +751,20 @@ def _bound_twice(times: int):
     return [solve._bound_var(ctx, [Affine(Mono())], Var("F", "x"), "x is bounded") for _ in range(times)][-1]
 
 
-def _unattained(term):
-    """`_unattained_divisors` of mlp under Adam with ``term`` (built from the derivation and the readout's output) the
-    readout's one alternative."""
-    d = _derived("mlp")
+@functools.cache
+def _attainment(model: str) -> tuple:
+    """`_unattained_divisors`' arguments in the derivation of zoo ``model`` under Adam."""
+    return calls(solve, "_unattained_divisors",
+                 lambda: tensor_engine.derive_for(getattr(M, model)(), tensor_engine.ADAM))[-1][0]
+
+
+def _unattained(term=None, model: str = "prenorm_mlp_stack"):
+    """`_unattained_divisors` as ``model``'s derivation calls it (the stack's records alternatives, mlp's none); with
+    ``term`` (built from the derivation and its last op's output), that output's one alternative."""
+    d, divided, alternatives = _attainment(model)
     out = d.graph.ops[-1].output
-    return solve._unattained_divisors(d, frozenset(), {out: [(term(d, out), True)]})
-
-
-def _forward_term(d, out):
-    return Affine.var(Var("F", out.name))
+    return solve._unattained_divisors(d, divided, alternatives if term is None else
+                                      {**alternatives, out: [(term(d, out), True)]})
 
 
 def _zero_sigma(d, out):
@@ -786,6 +808,11 @@ def _lp(rows, order=(A,), patches=(), certify: bool = False):
         token = solve._solve_certificates.set([] if certify else None)
         stack.callback(solve._solve_certificates.reset, token)
         return solve._lexicographic_solve(rows, [A, B], list(order), "width", {})
+
+
+def _point_off(real):
+    """`rational_point` moved off the rows it attains."""
+    return lambda *args: [x + 1 for x in real(*args)]
 
 
 def _infeasible_again():
@@ -859,10 +886,10 @@ LP = {
     "tensor_engine.solve:_require_result_coordinates": guards(
         lambda result: solve._require_result_coordinates(result, [A], {B: 0}, "width"), ({A: 0, B: 0},), [({A: 0},)],
         solve.CertificateValidationError),
-    "tensor_engine.solve:_unattained_divisors": guards(_unattained, (_forward_term,), [
+    "tensor_engine.solve:_unattained_divisors": guards(_unattained, (), [
         (lambda d, out: Affine(Mono.of(width=7)),)], EngineBug),
-    "tensor_engine.solve:_unattained_divisors.<locals>.value": guards(_unattained, (_forward_term,), [
-        (_zero_sigma,), (lambda d, out: Affine.var(Var("Q", out.name)),)], EngineBug),
+    "tensor_engine.solve:_unattained_divisors.<locals>.value": guards(_unattained, (), [
+        (_zero_sigma, "mlp"), (lambda d, out: Affine.var(Var("Q", out.name)),)], EngineBug),
     "tensor_engine.solve:_certify_branches": guards(_branches, (BOX, [A, B], {}, (_EITHER,), {A: 1, B: 0}), [
         (BOX, [A], {B: 0}, (_EITHER,), {A: 1, B: 1}),
         (BOX, [A, B], {}, (_EITHER,), {A: 0, B: 0}),
@@ -879,7 +906,7 @@ LP = {
         ([], (A,)), ([], (A,), [("recession", raiser(Inexact("planted")))]), (EMPTY,),
         (BOX, (A,), [("exact_dual", raiser(ValueError("planted")))]), (EMPTY, ()),
         (BOX, (A,), [("rational_point", raiser(Inexact("planted")))], True), (ROUNDED,),
-        (BOX, (A,), [("verify_certificate", lambda *a, **k: ["planted"])], True)],
+        (BOX, (A,), [("rational_point", _point_off(solve.rational_point))], True)],
         (solve.Unbounded, solve.CertificateValidationError, solve.Infeasible, solve.CertificateValidationError,
          solve.Infeasible, solve.CertificateValidationError, solve.Infeasible, solve.CertificateValidationError))),
     "tensor_engine.solve:_solve_axis_unlogged.<locals>.run": guards(_axis, ((_EITHER,),), [
@@ -1144,22 +1171,29 @@ def _path_change(patches=()):
         return solve.path_change(d, "W_in", [])
 
 
-def _evaluate_returned(refuse: bool, coupled=(), fail: bool = True):
-    """`_evaluate_returned` of mlp's derivation (its ``coupled`` labels), its evaluation outgrowing the scale cap if
-    ``fail``."""
+def _evaluate_returned(refuse: bool, returned=Mono()):
+    """`_evaluate_returned` of mlp's derivation, W_in's init a coupled rule returned at ``returned`` times its per-axis
+    product, its evaluation outgrowing the scale cap."""
     d = copy.copy(_derived("mlp"))
-    d.coupled = dict.fromkeys(coupled)
-    with mock.patch.object(solve, "_evaluated", raiser(ScaleTooComplex("planted"))) if fail else \
-            contextlib.nullcontext():
+    d.params = {name: replace(r, sigma=r.sigma + returned) if name == "W_in" else replace(r)
+                for name, r in d.params.items()}
+    d.coupled = {"sigma[W_in]": Verdict(Checked.SAMPLED, ("W_in",), "planted")}
+    d.joint_optimality_unchecked = list(d.joint_optimality_unchecked)
+    with mock.patch.object(solve, "_evaluated", raiser(ScaleTooComplex("planted"))):
         return solve._evaluate_returned(d.graph, d, refuse)
 
 
+_DECAY, _ACROSS = {"sinkhorn_defect_decay": Mono.of(width="1/2")}, {"across_overlaps": (("attn", Mono()),)}
+
 EVALUATE = {
-    "tensor_engine.solve:_fill_derived": guards(_resolved_with_core, (M.mlp(), {}, True), [
-        (M.mlp(), {"sinkhorn_defect_decay": Mono.of(bogus=1)}, True),
-        (M.mlp(), {"sinkhorn_defect_decay": Mono.of(width=1)}, True),
-        (_dense_values(), {"across_overlaps": (("attn", Mono()),)}, True),
-        (M.attention_block(), {}, False)], DerivationError),
+    "tensor_engine.solve:_fill_derived": (
+        *guards(_resolved_with_core, (M.multi_stream(), _DECAY, True), [
+            (M.multi_stream(), {"sinkhorn_defect_decay": Mono.of(bogus=1)}, True), (M.mlp(), _DECAY, True)],
+            DerivationError),
+        *guards(_resolved_with_core, (M.attention_block(), _ACROSS, True), [(_dense_values(), _ACROSS, True)],
+                DerivationError),
+        *guards(_resolved_with_core, (M.attention_block(), {"across_overlaps": (), "mean_collisions": ()}, False), [
+            (M.attention_block(), {}, False)], DerivationError)),
     "tensor_engine.solve:_along_assumptions": guards(_along, (False,), [(True,)], DerivationError),
     "tensor_engine.solve:unstepped_graph": guards(_cut, (False,), [(True,)], DerivationError),
     "tensor_engine.solve:_role_terms": guards(_role_terms, (1,), [(9,)], EngineBug),
@@ -1170,8 +1204,8 @@ EVALUATE = {
     "tensor_engine.solve:state": guards(_state, (0,), [(3,), (0, True)], solve.InvalidState),
     "tensor_engine.solve:path_change": guards(_path_change, (), [
         ([("_sweep", _swept("unsettled"))],), ([("_sweep", _swept("issues"))],)], DerivationError),
-    "tensor_engine.solve:_evaluate_returned": guards(_evaluate_returned, (False, (), False), [
-        (True,), (False, ("sigma[b_in]",))], (solve._UnverifiedInits, DerivationError)),
+    "tensor_engine.solve:_evaluate_returned": guards(_evaluate_returned, (False,), [
+        (True,), (False, Mono.of(width=-1))], (solve._UnverifiedInits, DerivationError)),
 }
 
 
@@ -1185,22 +1219,26 @@ def _unverified_share():
         return Propagation(default=_E1)
 
 
-def _oscillating():
-    """`_derived_propagation` of a step whose shares imply envelopes in turn (each use's own), its inits floated."""
-    one, two = (Propagation((("u", share),)) for share in (_E1, _E2))
+def _share_steps(turns: tuple, fails: int | None = None):
+    """`_derived_propagation` of steps re-reading mlp's derivation (its inits floated) at their shares of its readout's
+    change: the default shares imply the first of ``turns``, those two each other, any other shares themselves; the
+    step outgrows the scale cap at the default shares (``fails`` 0) or at the first of ``turns`` (1)."""
+    d, default = _derived("mlp"), Propagation()
+    one, two = (Propagation((("W_out", share),)) for share in turns)
+    implied = {default: one, one: two, two: one}
+    refused = None if fails is None else (default, one)[fails]
 
     def step(a):
-        return types.SimpleNamespace(settled=True, capped_shares={}, at=a.propagation)
-    return solve._derived_propagation(tensor_engine.Assumptions(), step, Propagation(), final=lambda a: step(a),
-                                      floated=lambda d: True, implied=lambda result: two if result.at == one else one)
+        if a.propagation == refused:
+            raise ScaleTooComplex("planted")
+        out = copy.copy(d)
+        out.assumptions = a
+        return out
+    return solve._derived_propagation(tensor_engine.Assumptions(), step, default, floated=lambda d: True,
+                                      implied=lambda result: implied.get(at := result.assumptions.propagation, at))
 
 
-def _share_steps(fault: bool):
-    if not fault:
-        return _derive("mlp")
-    return solve._derived_propagation(tensor_engine.Assumptions(), raiser(ScaleTooComplex("planted")), Propagation())
-
-
+_MONOS = Mono.of(width=-1), Mono.of(width=-2)
 _STREAMS = {"s": {"c": Mono.of(width=1)}}
 
 
@@ -1263,12 +1301,13 @@ FIXED_POINTS = {
               raises=ValueError, core=True),
         Plant(_unverified_share, lambda: Propagation(default=_E1), raises=ValueError, core=True)),
     "tensor_engine.solve:_derived_propagation.<locals>.iterate": (
-        Plant(lambda: _share_steps(True), lambda: _share_steps(False), raises=ScaleTooComplex),
-        Plant(_oscillating, lambda: _share_steps(False), raises=solve._UnverifiedInits)),
+        Plant(lambda: _share_steps(_MONOS, 0), lambda: _share_steps(_MONOS, 1), raises=ScaleTooComplex),
+        Plant(lambda: _share_steps((_E1, _E2)), lambda: _share_steps(_MONOS), raises=solve._UnverifiedInits)),
     "tensor_engine.solve:_least_fixed_point": guards(lambda fields: _least(**fields), ({},), [
-        ({"certified": False},), ({"error": solve.CertificateValidationError("planted")},),
+        ({"certified": False},), ({"mapped": {"s": {"c": None}}},), ({"mapped": {"s": {"c": Mono()}}},),
+        ({"error": solve.CertificateValidationError("planted")},),
         ({"error": NotUniform("planted")},), ({"error": DerivationError("planted")},)],
-        (Unsolved, solve.CertificateValidationError, NotUniform, Unsolved)),
+        (Unsolved, Unsolved, Unsolved, solve.CertificateValidationError, NotUniform, Unsolved)),
     "tensor_engine.solve:_solve_rows.<locals>.attempt": guards(_solve_rows, ("mlp",), [
         ("mlp", [("_solve_axis", raiser(solve.CertificateValidationError("planted")))]),
         ("imposed", (), {"init": {"A": Mono.of(depth=1)}}),

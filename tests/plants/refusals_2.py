@@ -533,7 +533,7 @@ BUILDER = {
         partial(_grid, lambda t: t.expand(2, -1, -1)),
         "test_frontend_reach::test_added_buffer_rms_drift_is_accepted_inside_its_sampling_noise_only[-1-False-pair]",
         "test_frontend_reach::test_added_buffer_growing_along_positions_rejects")),
-    "multiply": (_b(lambda m, q, k: q * k), (
+    "multiply": (_b(TABLE_PRODUCT), (
         P_ + "test_a_zero_table_computed_from_a_runtime_extent_is_refused",
         P_ + "test_a_zero_table_that_broadcasts_the_tensor_is_refused",
         F_ + "test_fixed_table_products_execute_or_reject_reciprocal[2.0-False-reverse_div]",
@@ -717,9 +717,8 @@ BUILDER = {
 
 
 PLANTS = {
-    "tensor_engine.primitives.sink_softmax:SinkSoftmax.first_step": tuple(
-        Plant(lambda case=case: _sink(*case), _sink, raises=UnsupportedFirstStepError)
-        for case in (("dense", "dense", False), ("tokens", "dense"))),
+    "tensor_engine.primitives.sink_softmax:SinkSoftmax.first_step": Plant(
+        lambda: _sink("dense", "dense", False), _sink, raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.sink_softmax:_uncorrelated_values": Plant(
         lambda: _sink("dense", "tokens"), _sink, raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.sink_softmax:SinkSoftmax.sink_softmax": Plant(

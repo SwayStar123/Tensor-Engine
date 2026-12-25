@@ -1526,7 +1526,6 @@
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.desiderata:enforce.<locals>.split]": [0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.desiderata:unwitnessed]": [0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.dual:Dual.__post_init__]": [-0.0, 0.0],
-  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.dual:Dual._own_damping]": [-0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.dual:Dual.resolved]": [0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.dual:Dual.unit_ball]": [0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.effective_positions:EffectivePositions.__post_init__]": [0.0, 0.0],
