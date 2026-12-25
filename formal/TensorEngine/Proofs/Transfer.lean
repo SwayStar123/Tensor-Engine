@@ -1,6 +1,7 @@
 /- What the width limits are for: hyperparameter transfer. If the loss as a function of the base constants converges
    uniformly, constants tuned at one width are near-optimal at another (`transfer_regret`; at the squared rate
-   2λ²/m under quadratic growth m and an error gradient λ, `regret_le_of_quadratic_growth`) and their limit points
+   2λ²/m for an exact minimiser under quadratic growth m and an error gradient λ,
+   `regret_le_of_quadratic_growth`) and their limit points
    minimise the limit loss; on a finite grid, per-point convergence in the `CvI` rate calculus gives the same for the
    limit loss (`grid_transfer`) and between two widths (`grid_transfer_width`). A coefficient being c_q n^(e_q), an
    exponent error δ moves the optimum by exactly δ log n, so at most one exponent vector (modulo gauge) has convergent
@@ -149,11 +150,13 @@ theorem infDist_le_two_sqrt_tight {m ε : ℝ} (hm : 0 < m) (hε : 0 ≤ ε) :
     exact le_max_left _ _
   · rw [Metric.infDist_singleton, Real.dist_eq, sub_zero, abs_of_nonneg (by positivity)]
 
-/-- **Transfer regret at the quadratic rate.** Where `f` (the loss at the target width) grows quadratically from
-    `xs`, f - f xs ≥ (m/2) dist², and the error `g - f` of the loss tuned on moves by at most λ dist between `x` and
-    `xs` (an error gradient of size λ), a minimiser `x` of `g` lies within 2λ/m of `xs` and loses at most 2λ²/m on
-    `f`: the square of the error's gradient, not its size as in `transfer_regret`. With λ = O(n^(-1/2)) (one draw)
-    that is O(1/n), with λ = O(1/n) (the expected loss) O(1/n²); neither rate of λ is proved here. -/
+/-- **Transfer regret at the quadratic rate.** Where `f` (the loss at the target width) has f x - f xs ≥ (m/2) dist²
+    at an exact minimiser `x` of `g` (the loss tuned on), and the error `g - f` moves by at most λ dist between `x`
+    and `xs` (an error gradient of size λ), `x` lies within 2λ/m of `xs` and f x - f xs ≤ 2λ²/m (the regret, when
+    `xs` minimises `f`): the square of the error's gradient, not its size as in `transfer_regret`. If
+    λ = O(n^(-1/2)) in probability for one draw, that is O(1/n) in probability; if `g` is the expected width-n loss
+    with error gradient O(1/n), its minimiser has regret O(1/n²), which is not the expected regret of per-draw
+    tuning. Neither rate of λ is proved here. -/
 theorem regret_le_of_quadratic_growth [PseudoMetricSpace α] {f g : α → ℝ} {m lam : ℝ} (hm : 0 < m) (hlam : 0 ≤ lam)
     {x xs : α} (hgrow : m / 2 * dist x xs ^ 2 ≤ f x - f xs)
     (herr : (g xs - f xs) - (g x - f x) ≤ lam * dist x xs) (hmin : g x ≤ g xs) :
