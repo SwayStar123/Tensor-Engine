@@ -74,7 +74,7 @@ from .calculus import (TANGENT_STEP, Manifold, Optimizer, Stiefel, counts_declar
 from .checks import Fired, Passed
 from .errors import (REFUSALS, DerivationError, FirstStepRefused, FrontendError, OpenBranchConstants,
                      UnsupportedMeasurementError)
-from .crossover import FLOORED_DIVISOR, Crossover
+from .crossover import FLOORED_DIVISOR, SATURATED, Crossover
 from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_min, moved, search_steps_remaining
 from .graph import Dim, Graph, Op
 from .objectives import Objective
@@ -295,7 +295,10 @@ class Check:
     # its seeds pool a copy count varying along the axis (`seed_slopes`): gated at the same level, which its tails
     # exceed (`POOLED_TAILS`); shown in its message only
     pooled: bool = False
-    crossings: tuple = ()   # the crossovers an undetermined row was measured across (`Crossover`; the second sweep's)
+    crossings: tuple = ()   # the crossovers a row was measured across (`Crossover`; the second sweep's)
+    # a crossed row's derived exponent, read at the crossings' leading (capped) terms (`engine` too where decided);
+    # each jump: `Crossover.dropped` less `Crossover.leading`
+    capped: float | None = None
 
     @property
     def error(self) -> float:
@@ -2492,9 +2495,9 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         unmeasured = executed.unmeasured.get(name) if quantity == "damped" else None   # a damped row's units unread
 
         def undetermined(why: str, share: float = f.share, unresolved: frozenset = frozenset(),
-                         crossings: tuple = ()) -> Check:
+                         crossings: tuple = (), capped: float | None = None) -> Check:
             return Check(quantity, name, math.nan, f.slope, f.se, len(seeds[0]), share=share, undetermined=why,
-                         unmeasured=unmeasured, unresolved=unresolved, crossings=crossings)
+                         unmeasured=unmeasured, unresolved=unresolved, crossings=crossings, capped=capped)
         why = unread if quantity in GRADIENT_READ else unread_forward if quantity == "forward" else None
         if why is not None:
             checks.append(undetermined(why))
@@ -2557,12 +2560,16 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
                      + (own_crossed if quantity == "own" else [])
                      + (eps_crossed[name] if quantity == "damped" else []))
-        if crossings:
+        # a saturation leaves undetermined only the change rows it reaches (`crossover.SATURATED_CHANGE`); any other
+        # row keeps its record, decided at the capped exponent (a selection tail is no `Crossover`: it always crosses)
+        saturated_only = all(isinstance(c, Crossover) and c.claim == SATURATED for c in crossings)
+        if crossings and (quantity == "delta" or not saturated_only):
             checks.append(undetermined(
                 f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: "
                 + "; ".join(dict.fromkeys(finite_width.unlocated(c, d) or (
                     f"{c} under {[s.name for s in c.under]}" if c.under else str(c)) for c in crossings)),
-                unresolved=frozenset({Unresolved.CROSSOVER}), crossings=tuple(crossings)))
+                unresolved=frozenset({Unresolved.CROSSOVER}), crossings=tuple(crossings),
+                capped=engine_slope(m, axis, ratios)))
             continue
         if change_unread and (quantity == "delta" or quantity in CLASS_QUANTITIES):
             checks.append(undetermined(change_unread))
@@ -2591,8 +2598,8 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
             own_stated if quantity == "own" else ())
         checks.append(Check(quantity, name, engine, f.slope, f.se, len(seeds[0]), bound, floor,
                             stated=tuple(dict.fromkeys(stated)), share=f.share, pooled=varying, ceiling=ceiling,
-                            incomplete=incomplete,
-                            unmeasured=unmeasured))
+                            incomplete=incomplete, unmeasured=unmeasured, crossings=tuple(crossings),
+                            capped=engine if crossings else None))
     seed_count = len(next(iter(data[ratios[0]].values()), ()))
     checks += [Check(*key, math.nan, math.nan, math.nan, seed_count, undetermined=why,
                      unresolved=frozenset(filter(None, (executed.lost.get(key),))))

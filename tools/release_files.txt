@@ -206,6 +206,8 @@ experiments/route_selection_gradient.py
 experiments/routed_rstar.py
 experiments/router_change_terms.py
 experiments/router_gradient_alignment.py
+experiments/saturated_head_turn.py
+experiments/saturated_transient.py
 experiments/sde_post_filter.py
 experiments/sgd_adapter_onset.py
 experiments/sgd_onset_check.py
@@ -5378,6 +5380,7 @@ tests/test_rulecheck_differential_model.py
 tests/test_rulelang.py
 tests/test_rules_data.py
 tests/test_runtime_certificates.py
+tests/test_saturated_change.py
 tests/test_scalar_domain.py
 tests/test_scalar_temperature.py
 tests/test_scale.py
