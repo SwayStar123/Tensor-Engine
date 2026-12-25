@@ -1,0 +1,7366 @@
+{
+ "model": "deepseek_v41_headwise",
+ "optimizer": "deepseek_v41",
+ "mode": "all_bf16",
+ "derive_seconds": 351.0436635017395,
+ "norm_ops": [
+  [
+   "rms_norm",
+   "norm",
+   0.0078125
+  ],
+  [
+   "enc.0.attn.norm.weight",
+   "norm",
+   0.0078125
+  ],
+  [
+   "enc.0.attn.body.q_norm.weight",
+   "norm",
+   0.0078125
+  ],
+  [
+   "rms_norm_1",
+   "norm",
+   0.0078125
+  ],
+  [
+   "enc.0.attn.body.kv_norm.weight",
+   "norm",
+   0.0078125
+  ],
+  [
+   "enc.0.attn.body.c_norm.weight",
+   "norm",
+   0.0078125
+  ],
+  [
+   "rms_norm_2",
+   "norm",
+   0.0078125
+  ],
+  [
+   "rms_norm_3",
+   "norm",
+   0.0078125
+  ],
+  [
+   "rms_norm_4",
+   "norm",
+   0.0078125
+  ],
+  [
+   "enc.0.moe.norm.weight",
+   "norm",
+   0.0078125
+  ],
+  [
+   "rms_norm_5",
+   "norm",
+   0.0078125
+  ],
+  [
+   "enc_norm.weight",
+   "norm",
+   0.0078125
+  ],
+  [
+   "kv_global_norm.weight",
+   "norm",
+   0.0078125
+  ],
+  [
+   "rms_norm_6",
+   "norm",
+   0.0078125
+  ],
+  [
+   "dec.0.attn.norm.weight",
+   "norm",
+   0.0078125
+  ],
+  [
+   "dec.0.attn.body.q_norm.weight",
+   "norm",
+   0.0078125
+  ],
+  [
+   "rms_norm_7",
+   "norm",
+   0.0078125
+  ],
+  [
+   "dec.0.attn.body.kv_norm.weight",
+   "norm",
+   0.0078125
+  ],
+  [
+   "rms_norm_8",
+   "norm",
+   0.0078125
+  ],
+  [
+   "rms_norm_9",
+   "norm",
+   0.0078125
+  ],
+  [
+   "rms_norm_10",
+   "norm",
+   0.0078125
+  ],
+  [
+   "dec.0.moe.norm.weight",
+   "norm",
+   0.0078125
+  ],
+  [
+   "rms_norm_11",
+   "norm",
+   0.0078125
+  ],
+  [
+   "norm.weight",
+   "norm",
+   0.0078125
+  ]
+ ],
+ "crossovers": [
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 64.00000000000001,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "enc.0.attn.body.c_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "kv_global_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  },
+  {
+   "tensor": "dec.0.attn.body.kv_norm.weight",
+   "axis": "width",
+   "holds": "below",
+   "at": 0.0007117268800381547,
+   "leading": "-1",
+   "dropped": "0",
+   "kind": "identity"
+  }
+ ]
+}

@@ -1,0 +1,25 @@
+torch 2.14.1+cpu
+torch.float64   weight=None            autocast=False out=torch.float64  y=1 default eps~2.22e-16 | finfo.eps=2.22e-16, y at explicit finfo eps=1
+torch.float64   weight=None            autocast=True  out=torch.float64  y=1 default eps~2.22e-16 | finfo.eps=2.22e-16, y at explicit finfo eps=1
+torch.float64   weight=torch.float32   autocast=False out=torch.float64  y=1 default eps~2.22e-16 | finfo.eps=2.22e-16, y at explicit finfo eps=1
+torch.float64   weight=torch.float32   autocast=True  out=torch.float64  y=1 default eps~2.22e-16 | finfo.eps=2.22e-16, y at explicit finfo eps=1
+torch.float64   weight=torch.float64   autocast=False out=torch.float64  y=1 default eps~2.22e-16 | finfo.eps=2.22e-16, y at explicit finfo eps=1
+torch.float64   weight=torch.float64   autocast=True  out=torch.float64  y=1 default eps~2.22e-16 | finfo.eps=2.22e-16, y at explicit finfo eps=1
+torch.float32   weight=None            autocast=False out=torch.float32  y=0.9452 default eps~1.19e-07 | finfo.eps=1.19e-07, y at explicit finfo eps=0.9452
+torch.float32   weight=None            autocast=True  out=torch.float32  y=0.9452 default eps~1.19e-07 | finfo.eps=1.19e-07, y at explicit finfo eps=0.9452
+torch.float32   weight=torch.float32   autocast=False out=torch.float32  y=0.9452 default eps~1.19e-07 | finfo.eps=1.19e-07, y at explicit finfo eps=0.9452
+torch.float32   weight=torch.float32   autocast=True  out=torch.float32  y=0.9452 default eps~1.19e-07 | finfo.eps=1.19e-07, y at explicit finfo eps=0.9452
+torch.float32   weight=torch.float32   autocast=False out=torch.float32  y=0.9452 default eps~1.19e-07 | finfo.eps=1.19e-07, y at explicit finfo eps=0.9452
+torch.float32   weight=torch.float32   autocast=True  out=torch.float32  y=0.9452 default eps~1.19e-07 | finfo.eps=1.19e-07, y at explicit finfo eps=0.9452
+torch.bfloat16  weight=None            autocast=False out=torch.bfloat16 y=0.9453 default eps~1.19e-07 | finfo.eps=0.00781, y at explicit finfo eps=0.01129
+torch.bfloat16  weight=None            autocast=True  out=torch.bfloat16 y=0.9453 default eps~1.19e-07 | finfo.eps=0.00781, y at explicit finfo eps=0.01129
+torch.bfloat16  weight=torch.float32   autocast=False out=torch.bfloat16 y=0.9453 default eps~1.19e-07 | finfo.eps=0.00781, y at explicit finfo eps=0.01129
+torch.bfloat16  weight=torch.float32   autocast=True  out=torch.bfloat16 y=0.9453 default eps~1.19e-07 | finfo.eps=0.00781, y at explicit finfo eps=0.01129
+torch.bfloat16  weight=torch.bfloat16  autocast=False out=torch.bfloat16 y=0.9453 default eps~1.19e-07 | finfo.eps=0.00781, y at explicit finfo eps=0.01129
+torch.bfloat16  weight=torch.bfloat16  autocast=True  out=torch.bfloat16 y=0.9453 default eps~1.19e-07 | finfo.eps=0.00781, y at explicit finfo eps=0.01129
+torch.float16   weight=None            autocast=False out=torch.float16  y=0.9453 default eps~1.19e-07 | finfo.eps=0.000977, y at explicit finfo eps=0.03198
+torch.float16   weight=None            autocast=True  out=torch.float16  y=0.9453 default eps~1.19e-07 | finfo.eps=0.000977, y at explicit finfo eps=0.03198
+torch.float16   weight=torch.float32   autocast=False out=torch.float16  y=0.9453 default eps~1.19e-07 | finfo.eps=0.000977, y at explicit finfo eps=0.03198
+torch.float16   weight=torch.float32   autocast=True  out=torch.float16  y=0.9453 default eps~1.19e-07 | finfo.eps=0.000977, y at explicit finfo eps=0.03198
+torch.float16   weight=torch.float16   autocast=False out=torch.float16  y=0.9453 default eps~1.19e-07 | finfo.eps=0.000977, y at explicit finfo eps=0.03198
+torch.float16   weight=torch.float16   autocast=True  out=torch.float16  y=0.9453 default eps~1.19e-07 | finfo.eps=0.000977, y at explicit finfo eps=0.03198

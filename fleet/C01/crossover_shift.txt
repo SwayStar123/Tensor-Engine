@@ -1,0 +1,6 @@
+deepseek_v41_headwise / deepseek_v41: forward floored-divisor crossovers (ratio to base width 64)
+tensor axis holds leading dropped | at traced float32 eps -> at bfloat16 eps (counterfactual)
+dec.0.attn.body.kv_norm.weight width below -1 0 | [46.64373281018051] -> [0.0007117268800381547]
+enc.0.attn.body.c_norm.weight width below -1 0 | [46.64373281018051] -> [0.0007117268800381547]
+enc.0.attn.body.kv_norm.weight width below -1 0 | [4194304.000000001] -> [64.00000000000001]
+kv_global_norm.weight width below -1 0 | [46.64373281018051] -> [0.0007117268800381547]
