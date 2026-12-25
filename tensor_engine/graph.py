@@ -18,6 +18,8 @@ from __future__ import annotations
 import copy
 import itertools
 import math
+import os
+import sys
 import weakref
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
@@ -376,6 +378,7 @@ class Op(Editable):
 
     stream_input: int | None = None
     stream_role: str | None = None     # invariant of the term, checked against the trace declaration at binding
+    site: str | None = None     # the file:line that built it: the first frame outside this package (`_site`)
 
     @property
     def has_copies(self) -> bool:
@@ -426,6 +429,17 @@ LAW_RHO = frozenset({ONE_HOT, POSITION_INDEX})    # encodings whose law gives th
 # what a graph input is: the model's data, or one the frontend made from fixed tables (a feature map, a fixed
 # projection) whose entries a map with a cap bounds ("capped_map") or nothing derived bounds ("fixed_map")
 INPUT_ORIGINS = ("data", "capped_map", "fixed_map")
+
+
+_PACKAGE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _site() -> str | None:
+    """The file:line of the innermost caller outside this package (None: the engine built the op itself)."""
+    frame = sys._getframe(1)
+    while frame is not None and os.path.abspath(frame.f_code.co_filename).startswith(_PACKAGE + os.sep):
+        frame = frame.f_back
+    return None if frame is None else f"{os.path.basename(frame.f_code.co_filename)}:{frame.f_lineno}"
 
 
 def as_dims(d: Dim | tuple[Dim, ...]) -> tuple[Dim, ...]:
@@ -716,7 +730,7 @@ class Graph:
             )
         if param is not None and any(o.param is param for o in self.ops):
             param.tied = True
-        op = Op(kind, inputs, None, param, attrs, counts=self.counts)  # type: ignore[arg-type]
+        op = Op(kind, inputs, None, param, attrs, counts=self.counts, site=_site())  # type: ignore[arg-type]
         if param is not None and param.init_use is None:
             param.init_use = op
         op.output = self._tensor(name, dims, op)

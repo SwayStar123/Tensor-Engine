@@ -175,7 +175,8 @@ def proved : List (String × List String) :=
    ("quad.cells", interval ["cellsInt_mem"]),
    ("quad", interval ["expectRat_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"]),
-   ("solver", ["TensorEngine.Core.SolverData.answer_sound"])]
+   ("solver", ["TensorEngine.Core.SolverData.answer_sound"]),
+   ("deficit", ["TensorEngine.Core.Deficit.deficit_sound"])]
 
 /-- The quad format, integrating only between the given endpoints against the standard normal density. -/
 def cells : Protocol.Parser String := do

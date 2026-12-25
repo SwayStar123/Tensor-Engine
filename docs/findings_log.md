@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — Least deficits and minimal repairs of conflicted derivations
+
+On the real LPs (`tests/test_repair.py`):
+- **QK-norm transformer (width).** Every requirement upstream of each scores read is met; each `scores{l}` read is short
+  by n^-1/2 (certified), traded against its layer's norm non-laziness. The upper-bound reading at the returned point does
+  not show it (unshown). A one-block QK-norm attention with a literal scale is stability-infeasible; one multiplier at
+  either input of the scores contraction (n^-1) repairs stability only, the desiderata conflict stays.
+- **One-matrix residual branch.** Unmarked with init held depth-free is stability-infeasible; the MINIMUM repair is a
+  multiplier L^-1 at W's input, with the branch operand of the add equivalent (equal rules); the repaired derivation is
+  the marked graph's. With W's init given as Θ(1) a multiplier L^-1 n^-1/2 repairs it (the design's schematic NoRepair
+  is not reproduced). The alpha = 1/2 tanh stack (an imposed branch scale against W's non-laziness) has a certified
+  NoRepair.
+
 ## 2026-12-24 — AutoP differential defects fixed; a one-matrix branch's α is the non-lazy desideratum's
 
 The three defects pinned on `cl-autop-differential` now pass (`test_depth.py`, `test_transformer_width.py`,

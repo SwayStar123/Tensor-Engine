@@ -83,6 +83,7 @@ from .defn.contractions import contracts_joined_axis
 from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_paths, refresh_use_attrs, term_for
 from .primitives.route import (coherence_bands, coherence_crossovers, refresh_routed_support, selection_crossovers,
                                support_stated)
+from .deficit import Deficits, Stage, least_deficit
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
 from .claims.core import (captured_regimes, claim_reads, claims_computed, claims_used, log_regimes, regimes_read,
@@ -227,6 +228,8 @@ class DesiderataConflict:
     conflict: Conflict | None
     unnamed: str | None = None
     frozen: str = ""
+    deficits: Deficits | None = None     # the least-deficit report of the requirements (`deficit.least_deficit`)
+    weights: dict[str, Fraction] = field(default_factory=dict)       # the ray's rates
 
     def __str__(self) -> str:
         reason = _infeasible_reason(self.message, self.conflict, self.unnamed)
@@ -2100,7 +2103,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 why = f"{op.kind} op {out.name!r} has imposed scale on input {index}{suffix}"
                 witness = lower(terms, why, required=True)
                 imposed.append((op.factor.axes, Desideratum("imposed_scale", tuple(-term for term in witness.terms), why,
-                                                            witness=witness, form=Below())))
+                                                            witness=witness, form=Below(), at=out.name)))
             exact_inputs = [exact[t] for t in rules.operands(op)]
             # (a stream read in training has no exact init form: its rule's requirements are read at the bound above)
             # (a use split by its own fraction is a max of terms: no exact form)
@@ -2180,7 +2183,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 witness = lower(forward_scale + change_scale, why)
                 if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
                     desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                                  why, witness=witness, form=Below(Affine(-gain))))
+                                                  why, witness=witness, form=Below(Affine(-gain)), at=out.name,
+                                                  subject=t))
                 continue
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
@@ -2200,7 +2204,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             witness = lower(forward_scale + change_scale, why)
             if with_desiderata and "nondegenerate" in a.desiderata and witness and read.enforced:
                 desiderata.append(Desideratum("nondegenerate", tuple(Affine(-gain) - term for term in witness.terms),
-                                              why, witness=witness, form=Below(Affine(-gain))))
+                                              why, witness=witness, form=Below(Affine(-gain)), at=out.name,
+                                              subject=t.name))
         for read in primitives.of(op).regime_reads(op):
             if read.ratio_of is not None:
                 t = read.ratio_of
@@ -2269,7 +2274,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             budget = _own_budget(op, maps)
             for f in init if own else ():
                 desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - budget - o for o in own.terms), why,
-                                              witness=own, form=Below(Affine(ONE) + f - budget)))
+                                              witness=own, form=Below(Affine(ONE) + f - budget), at=out.name))
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
@@ -6778,7 +6783,11 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
 
     def conflict(error: Infeasible, axis) -> DesiderataConflict:
         requested = stability + mandatory(axis) + enforced()
-        return _conflict(error, _frozen_note(error, requested, tuple(item for item in requested if item.frozen)))
+        found = _conflict(error, _frozen_note(error, requested, tuple(item for item in requested if item.frozen)))
+        build = desiderata_build()
+        return replace(found, weights={axis: Fraction(1)} if isinstance(axis, str) else dict(axis),
+                       deficits=_deficits(graph, rows, variables, axis, pins(axis),
+                                          stability + mandatory(axis) + build.splits, build.pruning.before))
 
     abandoned: dict[str, str] = {}
     conflicts: dict[str, DesiderataConflict] = {}
@@ -7241,6 +7250,23 @@ FROZEN_MAYBE_CONFLICT = _FROZEN_NOTE.format("may rest")
 def _conflict(error: Infeasible, frozen: str) -> DesiderataConflict:
     conflict = error.conflict       # sets ``_unnamed`` when none is named
     return DesiderataConflict(error._reason, conflict, error._unnamed, frozen)
+
+
+def _deficits(graph: Graph, rows, variables: list[Var], axis, pinned: dict[Var, Fraction],
+              hard: tuple[Desideratum, ...], requirements: tuple[Desideratum, ...]) -> Deficits:
+    """`deficit.least_deficit` of a conflicted ray's requirements (the desiderata before `_pruned`) over its rows, with
+    stability's case splits and the imposed scales held."""
+    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+    index = {v: i for i, v in enumerate(variables)}
+    try:
+        return least_deficit(graph, _exact_rows([expr for expr, _ in rows], index, weights),
+                             [str(v) for v in variables], {index[v]: x for v, x in pinned.items() if v in index},
+                             [_exact_rows(item.alternatives, index, weights) for item in hard],
+                             [(item, _exact_rows(item.alternatives, index, weights)) for item in requirements])
+    except DerivationError as error:        # (a CertificateValidationError, a rejected proof, propagates)
+        if isinstance(error, CertificateValidationError):
+            raise
+        return Deficits((Stage((), None, unsettled=str(error)),))
 
 
 def _frozen_note(error: Infeasible, requested: tuple[Desideratum, ...], frozen: tuple[Desideratum, ...]) -> str:

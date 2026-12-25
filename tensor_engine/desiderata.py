@@ -126,6 +126,8 @@ class Desideratum:
     frozen: bool = False        # a stability split on `Frozen` term rows (`solve._frozen_note`)
     witness: Lowered | None = field(default=None, compare=False)    # what a `WITNESSED` family's alternatives read
     form: Callable | None = field(default=None, compare=False, repr=False)  # a witness term -> its alternatives
+    at: str | None = field(default=None, compare=False)     # the output of the op it is built at (None: stability)
+    subject: str | None = field(default=None, compare=False)    # a nondegenerate row's read tensor or parameter
 
     def __post_init__(self):
         if self.family not in WITNESSED:
@@ -232,8 +234,39 @@ class DesiderataReport:
         if self.coupled_unmet:
             result["coupled"] = dict(self.coupled_unmet)
         if self.desiderata_conflicts:
-            result["conflict"] = {ray: str(conflict) for ray, conflict in self.desiderata_conflicts.items()}
+            result["conflict"] = {ray: self._conflict_report(conflict) for ray, conflict in
+                                  self.desiderata_conflicts.items()}
         return result
+
+    def _conflict_report(self, conflict):
+        """`deficit.report` of a conflicted ray."""
+        from .deficit import Unenforced, report
+        weights = conflict.weights
+        silent = {op.output.name for op in self.graph.ops if op.attrs.get("silent")}
+        unenforced = tuple(Unenforced(t.name, "absorbs every change" if t.name in silent else
+                                      "no attained comparison: no non-lazy row applies", self._lazy_gap(t.name, weights))
+                           for t in self._learning() if t.name in set(self.exempt) | silent)
+        return report(conflict, weights, lambda member: self._upper_shortfall(member, weights), unenforced)
+
+    def _upper_shortfall(self, member: Desideratum, weights) -> Fraction | None:
+        """How far ``member``'s upper-bound reading at this derivation falls below Theta(1) along ``weights`` (None: it
+        does not, or the family has none)."""
+        if member.family == "nondegenerate":
+            read = next((r for r in self.reads if r.op == member.at and r.tensor == member.subject), None)
+            gap = None if read is None else -read.scale(self).at(weights)
+            return gap if gap is not None and gap > 0 else None
+        return self._lazy_gap(member.at, weights) if member.family == "non_lazy" else None
+
+    def _lazy_gap(self, name: str, weights) -> Fraction | None:
+        """How far ``name``'s change (total, or own with its budget, as `lazy` reads them) falls below its natural scale
+        along ``weights``; None where it does not."""
+        total, own = self.delta[name], self.own[name]
+        if total is None:
+            return None
+        natural = self.forward[name].min(ONE).at(weights)
+        gaps = [natural - total.at(weights)] + ([] if own is None else
+                                                [natural - (own + self._own_budget(name)).at(weights)])
+        return max(gaps) if max(gaps) > 0 else None
 
 
 

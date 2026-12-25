@@ -1093,6 +1093,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Least-deficit report and minimal repair, follow-ups (`deficit.py`, `repair.py`).** (a) `Op.site` is the
+  builder's caller; a traced op should carry its fx node's stack frame. (b) Repairs of size >= 2: an irredundant search
+  (IRREDUNDANT grade) needs transparency certificates; today only the saturated graph's moved multipliers (FOUND).
+  (c) The core checks a stage's level; `forced` is read from a second accepted proof without the earlier stages, not
+  from the certificate. (d) The saturated graph drops a multiplier gauge (an unbounded ray), which leaves NoRepair
+  unshown (QK-norm attention): pin one member of the gauge instead. (e) A stage's members share one slack; per-member
+  levels within a stage are not reported.
 - **Stock optimizers still refused (`stock_reading.REFUSED`).** torch Muon needs an orthogonaliser rule for its bfloat16
   `max(||M||_F, eps)` normalisation (its `adjust_lr_fn` factors are lr exponents, given in the refusal); Adamax a
   running-max step-bound claim and estimator; Adagrad, NAdam, RAdam, Adafactor step-indexed schedules (RAdam: a step-one

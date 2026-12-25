@@ -3282,3 +3282,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   free multiplier's placement-dependent tensors (`Graph.factor_interior`), a routed group's coherent member sum over its
   active members (`grouped.SPARSE_MEMBERS`), a factor a parameter absorbs maximised with its init and no step cap on
   the output between (`Graph.factor_absorbers`), every non-failed desideratum member stated.
+- **Least-deficit report and minimal repair (2026-12-25).** A conflicted ray's `unmet()["conflict"]` is a
+  `deficit.Report`: requirements (the desiderata before pruning) staged upstream first by tie class and family, each
+  stage's least shared shortfall with earlier stages held (checked by the core's `deficit` request, `deficit_sound`),
+  forced or traded (certified inequalities), proved or unshown at the returned point, unenforced tensors listed.
+  `repair.find` inserts free multipliers: size-1 repairs verified by real derivation (MINIMUM), a certified NoRepair
+  from the saturated graph, release-the-pin alternatives; `Op.site` gives each op its builder's file:line.

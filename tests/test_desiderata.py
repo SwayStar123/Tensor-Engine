@@ -401,7 +401,7 @@ def test_a_forced_laziness_is_derived_and_reported():
     unmet = d.unmet()
     assert set(unmet) == {"non_lazy", "conflict"}
     assert set(unmet["conflict"]) == {"depth=1", "depth=1, width=1"}      # an axis ray and a sampled ray
-    assert all(reason.startswith(CONFLICT) for reason in unmet["conflict"].values())
+    assert all(str(report).startswith(CONFLICT) for report in unmet["conflict"].values())
     # the activation and attention read upper_only terms alone (its Lipschitz bound, the attention's product): lazy,
     # stated failed, but `exempt` from the unmet desiderata; the matrices compare their own updates' attained terms
     # (their input change's `PROPAGATION_ROWS` aside): covered, so unmet
@@ -652,10 +652,10 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
                   "infeasible; conflicting ")
     read = "scores is Theta(1) in training (read by probs)"
     assert set(derived.unmet()["conflict"]) == {"depth=1", "depth=1, width=1"}
-    assert derived.unmet()["conflict"]["depth=1, width=1"] == (
+    assert str(derived.unmet()["conflict"]["depth=1, width=1"].conflict) == (
         f"{CONFLICT} ({every_case}desiderata: {read}, under the pinned values of alpha[scores], sigma[k_norm], "
         "sigma[q_norm])")
-    assert derived.unmet()["conflict"]["depth=1"] == str(derived.desiderata_conflicts["depth=1"]) == (
+    assert str(derived.unmet()["conflict"]["depth=1"].conflict) == str(derived.desiderata_conflicts["depth=1"]) == (
         f"{CONFLICT} ({every_case}rows: term of F[k_norm]; k_norm is O(1) at init; the exchange of k_norm, q_norm at "
         f"its midpoint, with desiderata: {read}, under the pinned values of alpha[scores])")
     recorded = derived.desiderata_conflicts["depth=1"].conflict     # structured: no prose to parse
@@ -680,7 +680,7 @@ def test_normalized_half_depth_attention_reports_the_forced_tradeoff():
     # now the scores' non-laziness, through the unit gains (q_norm's own row reads its update, whose gradient is only an
     # upper bound: no witnessed term, no row)
     assert "q_norm" in unit_gains.unattained_grads[0]
-    assert unit_gains.unmet()["conflict"]["depth=1"] == (
+    assert str(unit_gains.unmet()["conflict"]["depth=1"].conflict) == (
         f"{CONFLICT} ({every_case}rows: term of F[embed_norm]; term of F[stream]; stream stream's grown-map change is "
         "O(1) per step; term of F[W_v]; term of F[q_norm]; term of F[k_norm]; term of Dshared[scores]; "
         "term of Dshared[probs]; term of Dshared[attn]; term of Dshared[merge]; term of Dlocal[W_o]; "
@@ -858,7 +858,7 @@ def test_half_depth_attention_tradeoff_is_structural(stream, qk_norm, decisive):
     derived = derive_for(graph, ADAM)
     assert derived.forward["scores"] == Mono.of(depth=F(-1, 2))
     assert derived.delta["scores"] == Mono.of(depth=F(-1, 2))
-    assert derived.unmet()["conflict"]["depth=1"].startswith(CONFLICT)
+    assert str(derived.unmet()["conflict"]["depth=1"]).startswith(CONFLICT)
     rejected = next(c for c in derived.certificates if c.label == "depth" and not c.point)
     assert verify_certificate(rejected) == []
     leaves = list(_search_leaves(rejected.tree))
@@ -963,11 +963,19 @@ def test_half_depth_attention_result_does_not_depend_on_names():
     assert _renamed(expected.issues, tensors) == actual.issues
     assert expected.unmet().keys() == actual.unmet().keys()
     original_names = {new: old for old, new in [*params.items(), *tensors.items()]}   # conflicts name parameters too
-    for family, found in expected.unmet().items():      # renamed back: "stream stream" reads a kind and a name
-        renamed_back = _renamed(actual.unmet()[family], original_names)
+    unmet, unmet_renamed = ({family: {ray: str(r) for ray, r in found.items()} if family == "conflict" else found
+                             for family, found in d.unmet().items()} for d in (expected, actual))
+    for family, found in unmet.items():      # renamed back: "stream stream" reads a kind and a name
+        renamed_back = _renamed(unmet_renamed[family], original_names)
         assert _name_lists_unordered(found) == _name_lists_unordered(renamed_back), family
+    # a respelling moves no shortfall: each stage keeps its members, level and verdict (`deficit.least_deficit`)
+    for ray, conflict in expected.desiderata_conflicts.items():
+        stages, renamed_stages = (tuple((tuple(_renamed(m.why, names) for m in s.members), s.level, s.forced)
+                                        for s in c.desiderata_conflicts[ray].deficits.stages)
+                                  for c, names in ((expected, {}), (actual, original_names)))
+        assert stages == renamed_stages and any(s.short for s in conflict.deficits.stages), ray
     # no original name leaks into the renamed run: the only one allowed is the template's stream kind before a name
-    text = repr(actual.unmet())
+    text = repr(unmet_renamed)
     leaked = [(name, text[m.end():m.end() + 7]) for name in original_names.values()
               for m in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
     assert "value_" in text and all(item == ("stream", " value_") for item in leaked), leaked

@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
+import TensorEngine.Proofs.Core.Deficit
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
@@ -846,6 +847,12 @@ namespace TensorEngine.Core.Cert
 #print axioms certified_maximal
 
 end TensorEngine.Core.Cert
+namespace TensorEngine.Core.Deficit
+
+#print axioms deficit_sound
+
+end TensorEngine.Core.Deficit
+
 namespace TensorEngine.Core.SolverData
 
 #print axioms accepts_sound
