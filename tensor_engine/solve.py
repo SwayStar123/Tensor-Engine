@@ -4612,6 +4612,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     readouts = readout_coherence(coherent_readouts(d, optimizer))
     d.stated = tuple(dict.fromkeys(d.stated + used + read_gradients + capture_stated + readouts))
     d.param_stated = by_param
+    premise_decisions.apply(d, optimizer)
     _state_ray_limits(d)
     d.rises = _rises(graph, d, optimizer, geometry)
     _decide_product_scales(d)

@@ -883,9 +883,13 @@ class Primitive:
 
     def post_solve_premises(self, op: Op, d: Derivation,
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
-        """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
+        """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise.
+        A loaded table's unresolved drift (`attrs["buffer_drift"]`) leaves `LOADED_TABLE_ENTRIES` open."""
         from ..defn import premises
-        return premises.post_solve_premises(_out(self, op), self, op, d, readers)
+        found = premises.post_solve_premises(_out(self, op), self, op, d, readers)
+        if drift := op.attrs.get("buffer_drift"):
+            found += (Decided(LOADED_TABLE_ENTRIES.name, Decision.UNDECIDED, f"{op.output.name}: {drift}"),)
+        return found
 
     def contraction_certificate(self, op: Op):
         """A certificate bounding this op's output in a named execution dtype.
