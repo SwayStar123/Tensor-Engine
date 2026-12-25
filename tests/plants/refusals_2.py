@@ -556,8 +556,9 @@ P_ = "test_physical_layouts::"
 R_ = "test_frontend_refusals::"
 G_ = "test_frontend_gather::"
 L_ = "test_frontend_cases_layout::"
-# a `_Builder` method: a case tracing a model through it, and cases refused at its raises, or a list of such groups (tests of the repo run with
-# their refusal passed on, model bodies, or a recorded call again on an internal value the models do not produce)
+# a `_Builder` method: a case tracing a model through it, and cases refused at its raises (tests of the repo run with
+# their refusal passed on, model bodies, or a recorded call again on an internal value the models do not produce), or a
+# list of such groups
 BUILDER = {
     "materialize_layout": (_b(lambda m, q, k: q.transpose(1, 2).mean(-1)),
                            (F_ + "test_normalised_integer_ids_are_rejected",)),
@@ -747,7 +748,8 @@ BUILDER = {
             _b(lambda m, q, k: q[:, torch.arange(q.shape[1]).flip(0)]),
             _b(lambda m, q, k: torch.ones(m.width, 5) @ q),
             R_ + "test_a_matmul_with_a_fixed_left_operand_drawn_per_build_is_refused[False]")),
-        (_b(lambda m, q, k: q.new_zeros(2, 3, m.width).scatter_add(1, SEGMENTS[None, :, None].expand(2, 5, m.width), q)),
+        (_b(lambda m, q, k: q.new_zeros(2, 3, m.width).scatter_add(
+            1, SEGMENTS[None, :, None].expand(2, 5, m.width), q)),
          (_b(lambda m, q, k: torch.zeros_like(q).scatter_add(
              1, ((torch.arange(5)[None, :, None] + torch.arange(m.width)) % 5).expand(2, -1, -1), q)),))],
     "gather": (_b(GATHER), (
