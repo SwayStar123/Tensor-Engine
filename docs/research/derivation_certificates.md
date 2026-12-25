@@ -24,8 +24,10 @@ axis (a ray's rates included), assumptions (enabled desiderata included), each p
 (computed in Lean) is echoed; `check` refuses any other and a verdict set other than the solve's solved and pinned
 exponents. The lex order is the core's (`Cert.objective`: op rank, each parameter's init then update scale at first
 use, then a free multiplier; unjustified pins stay objectives), and a `var` line naming no exponent of the graph is
-refused (`Cert.varFault`). The certified value is the core's (`Report.values`); a given exponent reads `given`, echoed
-with its value by each step holding it.
+refused (`Cert.varFault`), as is a graph exponent with no `var` line (`Cert.unnumbered`, `Divisor.absent`: an absent
+variable is never read as "no term"). `point` is bound too, and `check` refuses a certified or given value
+(`Report.values`) other than the engine's; a given exponent reads `given`, echoed with its value by each step holding
+it. Whether an op's terms may cancel is the core's reading of its program (`Core/Sums.lean`).
 
 Checked: each row is rebuilt from the graph and a replay of the Lean rule model (`Rules/Model.lean`) or rejected; call
 fields come from the graph's op; a call's parameter scales and input changes are fixed by its op, direction and channel,

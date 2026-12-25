@@ -244,7 +244,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Strict: 67 of 355 (`tools/cert_whatif.py --strict`), each
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: 15 of 355 (`tools/cert_whatif.py --strict`), each
   claim a certified row reads Lean-credited (O33).
   Structure fields (`research/defn_groups.md` step 6): each is a decider on `GOp` (`Core/CertData.lean`) from the op
   line's term scalar program (`prog`, `ScalarApi.guarded`) and the graph's declared init (`law`, `mapped`), returning
@@ -348,25 +348,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - The attained guard (`Replayed.upperOn`) checks every claim a lower replay reads and every direct term's passthrough
   row (`directPremises`); what it refuses is the remaining attainment gaps above.
   → `research/derivation_certificates.md`
-- **R0a Certificate trust boundary, open (2026-12-25).** After the prefix-closed verdict (`verdict_prefix`,
-  `certified_unique`), read by review or static hunt, unverified unless said:
-  - The certified value (`Report.values`) is tied to nothing the engine ships: `point` is unbound and the Python
-    comparison is gone (both reviewers objected). Bind the shipped exponents, or have the consumer read `values`.
-  - `Cert.objective`: order within one depth is the trusted `ord`; ordered stream changes and deferred parameters are
-    not derived (such a solve is uncertified); a missing `var` line is skipped, not refused (missing mu = frozen,
-    sigma = zero init, D<channel> = no change term): derive the expected variable set from the op lines.
-  - `depths` assumes topologically ordered op lines; `call` lines are unbound, so uniqueness is per certificate.
-  - A given init reached through a product pin is not echoed (`Solved.givens`); the coherence plant's clean case is
-    another graph; a step echoes the givens it reads, not those its lex prefix reads.
-  - Verdict kinds `sufficient` / `bounded` (only after a certified prefix) and a per-entry rejection dump (`required`
-    aborts at the first refusal).
-  - One-axis replay vs multi-axis branch choice (write Python's taken arms into `call`, refuse a mismatch);
-    `factorUnknown` false in Lean vs Python's `not is_mono`; `Call.assumptions` never encoded.
-  - A stale core library loads silently (bind a source digest); `addends`, `chart_*`, exact update rank and missing op
-    fields default permissively; `lossDim` counts every loss-input entry; `capture` drops ray solves; product pins
-    accept a mismatched ray graph.
-  - 'update attained' (`Attained.structuralHolds` ports only `Premises.room`'s growing-group branch): `grpn` op field
-    and `roomAt_sound`, its own change.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** G5 necessity with zero pivots and transposes
   is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean: the
   first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is exactly

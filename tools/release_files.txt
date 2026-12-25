@@ -561,6 +561,7 @@ formal/TensorEngine/Core/SolverData.lean
 formal/TensorEngine/Core/Step.lean
 formal/TensorEngine/Core/StepBound.lean
 formal/TensorEngine/Core/Structure.lean
+formal/TensorEngine/Core/Sums.lean
 formal/TensorEngine/Core/Support.lean
 formal/TensorEngine/Core/SupportApi.lean
 formal/TensorEngine/Core/Tape.lean
@@ -4544,6 +4545,7 @@ tensor_engine/contract.py
 tensor_engine/coordinates.py
 tensor_engine/copies.py
 tensor_engine/core.py
+tensor_engine/core_sources.py
 tensor_engine/counts.py
 tensor_engine/coverage.py
 tensor_engine/crossover.py

@@ -285,6 +285,38 @@ def varEntries (c : Cert) (rs : List Replay) (ss : Scales) (i : Nat) (kind : Str
   .ok (s!"the bound of variable {i}", ⟨[(i, 1)], 0⟩) :: (List.range c.ops.length).flatMap fun j =>
     if (c.ops[j]?).any (ownedBy c · i) then (callChannels kind).flatMap (slotEntries lowerCall c rs ss i kind j) else []
 
+/-- Why op `j` rightly has no variable of capped `kind` is not shown (`none`: it has one, or its one recipe call in each
+    of the kind's channels replays to no term of it: `solve._bound_var` makes none). -/
+def absentKind (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (kind : String) : Option Rejection :=
+  if (varOf c kind g.out).isSome then Option.none else
+    (callChannels kind).findSome? fun channel => match recipeCalls c kind j channel with
+      | [] => some ⟨"missing variable",
+          s!"{g.out} has no variable {kind}, and no call of op {j} in channel {channel} shows it has no term"⟩
+      | ks => ks.findSome? fun k => match rs.getD k (.error (.other s!"no call {k}")) with
+        | .ok rp => if (inChannels (channelsOf kind) rp).isEmpty then Option.none else
+            some ⟨"missing variable", s!"call {k} has a term of {kind}[{g.out}], which is no variable"⟩
+        | .error e => some (e.prefixed s!"{g.out} has no variable {kind}; call {k}: ")
+
+/-- The variables the op lines alone show the certificate lacks: a parameter exponent (`Cert.unnumbered`), a noise
+    source's draw and the trained scales, a stream's two changes. A missing variable is a term the rows never bound, or
+    an exponent read as frozen or zero. -/
+def lacking (c : Cert) : List Rejection :=
+  (c.unnumbered.eraseDups.map fun v => ⟨"missing variable", s!"the graph's exponent {v} is no variable"⟩) ++
+  -- a noise source: its channel's rows are not rebuilt, and its draw and every trained scale are variables
+  (c.ops.flatMap fun g => g.noise.elim [] fun ch =>
+    ⟨"noise channel", s!"{g.out} injects {ch}, whose rows the checker does not rebuild"⟩ ::
+      ((("N" ++ ch, g.stream.getD g.out) :: c.ops.map fun o => ("T", o.out)).filter fun (k, o) =>
+        (varOf c k o).isNone).map fun (k, o) => ⟨"missing variable", s!"the graph's exponent {k}[{o}] is no variable"⟩) ++
+  c.ops.flatMap fun g => ["Sprop", "S"].filterMap fun kind =>
+    if g.stream.all fun s => (varOf c kind s).isSome then Option.none
+    else some ⟨"missing variable", s!"the stream of {g.out} has no variable {kind}"⟩
+
+/-- The forward scales and changes (outside a stream) the certificate lacks, by its calls (`absentKind`). -/
+def absent (c : Cert) (rs : List Replay) : List Rejection :=
+  c.ops.zipIdx.flatMap fun (g, j) =>
+    ("F" :: if g.stream.isSome then [] else ["Dshared", "Dlocal", "Dprop", "Dprop_grown"]).filterMap
+      (absentKind c rs j g)
+
 /-- A mapped parameter's step bound `mu ≤ 0` (none for a frozen one). -/
 def mappedEntries (c : Cert) (g : GOp) : List Entry :=
   g.param.toList.flatMap fun p =>
