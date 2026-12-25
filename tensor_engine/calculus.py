@@ -3496,10 +3496,28 @@ def reads_rank(transform: Transform) -> bool:
     return one is not transform and one.entry(*probe) != full.entry(*probe)
 
 
+def _valued(name: str) -> Transform | None:
+    """The executed variant given the number ``name`` carries after its own (``<variant>_<field><value>``), if that
+    transform is called exactly ``name``."""
+    for variant in executed_transforms():
+        for field in dataclasses.fields(variant):
+            stem = f"{variant.name}_{field.name}"
+            if not name.startswith(stem):
+                continue
+            try:
+                value = float(name.removeprefix(stem))
+            except ValueError:
+                continue
+            transform = dataclasses.replace(variant, **{field.name: value})
+            if transform.name == name:
+                return transform
+    return None
+
+
 def transform_named(name: str, **settings) -> Transform:
-    """The executed transform called ``name`` (`Transform.name`), with ``settings`` (`with_settings`). A name carries
-    any setting it does not default (RMSprop's alpha: ``..._beta0.9``), so such a name is unknown, not rebuilt."""
-    transform = next((t for t in executed_transforms() if t.name == name), None)
+    """The executed transform called ``name`` (`Transform.name`), with ``settings`` (`with_settings`). A name carrying
+    a given number (RMSprop's alpha, NAdam's psi: ``..._beta0.9``, ``nadam_decay0.004``) is rebuilt at it."""
+    transform = next((t for t in executed_transforms() if t.name == name), None) or _valued(name)
     if transform is None:
         known = ", ".join(t.name for t in executed_transforms())
         raise ValueError(f"unknown transform name {name!r} (known: {known})")

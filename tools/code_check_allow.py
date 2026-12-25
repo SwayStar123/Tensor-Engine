@@ -90,8 +90,6 @@ BENIGN: tuple[Site, ...] = (
          'def test_parities_of_many_slices_hash_apart', 1, COUNT_PROPERTY),
     Site('duplicate-function', 'tensor_engine/model_zoo/hdit.py', 'rotate_half', 'def rotate_half', 1, ZOO),
     Site('duplicate-function', 'tensor_engine/model_zoo/torch_models.py', 'rotate_half', 'def rotate_half', 1, ZOO),
-    Site('dynamic-import', 'tensor_engine/stock_reading.py', '<module>', "getattr(torch.optim, 'Muon', None)", 1,
-         DYNAMIC),
     Site('dynamic-import', 'tensor_engine/__init__.py', '__getattr__', "import_module(f'.{module}', __name__)", 1,
          DYNAMIC),
     Site('dynamic-import', 'tensor_engine/activations.py', 'Activation.derivative_vanishes', 'getattr(torch, dtype)', 1,
