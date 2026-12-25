@@ -600,18 +600,20 @@ namespace TensorEngine.Keystone
 
 #print axioms BasinLower.nearMin
 #print axioms BasinLower.unique
-#print axioms tuned_isMinOn
 #print axioms transferRegret_eq
 #print axioms transferRegret_eq_zero
 #print axioms transferRegret_lower
 #print axioms monotone_deadZone
 #print axioms transferRegret_deadZone
 #print axioms transferRegret_upper
+#print axioms transferRegret_eventually_ge
 #print axioms transferRegret_tendsto_atTop
 #print axioms max_regret_lower
 #print axioms bowl_lossAt
 #print axioms bowl_basin
 #print axioms bowl_transferRegret
+#print axioms bowl_deadZone
+#print axioms bowl_deadZone_pos
 #print axioms plateau_lossAt
 #print axioms plateau_basinLower
 #print axioms plateau_not_basinLower

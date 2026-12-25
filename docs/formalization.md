@@ -2505,6 +2505,14 @@ engine reads none of it. It verifies the use of the emitted coefficients c_q n^(
   witness deciders' booleans, κ ≠ 0, η > 0, ℓ′ continuous and nonzero at 0).
 - Limits: single example, full batch, the grid's shared draw; Φ is the reader's loss, not derived from ℓ′; T ≥ 3
   keeps the tape hypotheses (O34); that the limit loss varies across the grid is not proved.
+- Exponent error (`Proofs/Keystone/ExponentError.lean`, `TensorEngine.Keystone`; research credit only, verifies no
+  engine computation): the regret of constants tuned at n₀ and reused at n under an exponent error δ, with a
+  size-dependent optimum. `transferRegret_eq` (exact), `transferRegret_lower` / `_upper`, `transferRegret_deadZone`
+  (capped profile `deadZone m R`; a lower bound, positive only past the optimum's shift a (1/n₀ - 1/n), a
+  hypothesis whose O(1/n) form is fleet/V28's measurement), `transferRegret_eventually_ge` (eventually g R - ε),
+  `transferRegret_tendsto_atTop` (coercive model losses only), `max_regret_lower`; witnesses `bowl_*` (dead zone
+  with optimum b / n, `bowl_deadZone_pos`), `plateau_*`, `hinge_*`. `BasinLower` is assumed, not derived for any
+  network.
 
 ## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the
