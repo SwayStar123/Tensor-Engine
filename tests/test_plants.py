@@ -405,7 +405,7 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
         end = found.node.end_lineno + 1 if exit is None else exit.lineno
         before = sorted((node for node in found.own() if isinstance(node, PRECEDING) and node.end_lineno < end
                          and any(isinstance(inner, LEAVES) for inner in (node, *_own(node)))
-                         and not (isinstance(node, LEAVES) and any(isinstance(a, BRANCHES) for a in above(node)))),
+                         and not any(isinstance(outer, BRANCHES) for outer in above(node))),
                         key=lambda node: node.end_lineno, reverse=True)     # stable: an outer statement first
         return next(filter(None, (_header(node, parents, lines) for node in before)), set())
     return _header(branch, parents, lines)
