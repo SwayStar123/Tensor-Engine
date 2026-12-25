@@ -458,7 +458,7 @@ def test_layer_norm_forward_law_centres_an_activations_mean(fn):
     """The centred mean square of phi(z) is its variance (E phi^2 - (E phi)^2)(1 - 1/n), and two positions correlate by
     the centred kernel, both from the same Gaussian moments the activation's own law reads."""
     laws = mean_model(fn).predicted_rms(4, with_rho=True)
-    (z, rho_z), (rms, rho), (out, rho_out) = laws["W1"][0], laws["phi"][0], laws["ln"][0]
+    z, (rms, rho), (out, rho_out) = laws["W1"][0][0], laws["phi"][0], laws["ln"][0]
     mean, second = constants.act_moment(fn, 1, z), constants.act_moment(fn, 2, z)
     assert rms ** 2 == pytest.approx(second, rel=1e-9)
     variance = (second - mean ** 2) * (1 - 1 / MEAN_WIDTH)

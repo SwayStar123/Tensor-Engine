@@ -198,7 +198,9 @@ def _normalised(r, op, x, ctx, n=None):
     """``n``: the entries one statistic sums over (default: the norm op's own count)."""
     from ..primitives.norm import CENTRED_MEAN_SQUARE, reduction_count
     n, eps = reduction_count(op, ctx) if n is None else n, r.eps(ctx)
-    ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if r.centred else x.rms ** 2
+    # centring removes the entries' shared mean: its share of the mean square and of each Gram
+    shared = _mean_share(x) if r.centred else 0.0
+    ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2 * (1 - shared), n=n) if r.centred else x.rms ** 2
     total = n * ms if r.summed else ms
     if r.clamp:
         rms = math.sqrt(ms) / max(math.sqrt(total), eps) if ms else 0.0
@@ -214,7 +216,17 @@ def _normalised(r, op, x, ctx, n=None):
             rms = math.sqrt(value / (n if r.summed else 1))
         if not r.centred and gain and (op.param is None or unknown_value(op) is None):
             rows[r.dims] = Iso(n, not eps, x, r.dims, (low, high))
-    return Law(rms * abs(gain), {k: Gram(g.rho) for k, g in x.gram.items()}, rows)
+    gram = {k: Gram((g.rho - shared) / (1 - shared) if 0 < shared < 1 else g.rho) for k, g in x.gram.items()}
+    return Law(rms * abs(gain), gram, rows)
+
+
+def _mean_share(law) -> float:
+    """(E x)^2 / E x^2 of a law's entries where they share a mean: an activation image's of its Gaussian source
+    (`constants.act_moment`); 0 for any other law, read at mean zero (`_even`)."""
+    image = law.image
+    if image is None or law.rms == 0:
+        return 0.0
+    return min((image.scale * constants.act_moment(image.fn, 1, image.source.rms) / law.rms) ** 2, 1.0)
 
 
 @dataclass(frozen=True)

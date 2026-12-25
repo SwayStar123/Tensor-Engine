@@ -7,6 +7,8 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Literal, get_args
 
+import numpy as np
+
 from .. import core, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
                            LAYER_NORM_UNCORRELATED, NORMALISER_TAIL,
@@ -464,8 +466,11 @@ class Norm(Primitive):
         ctx, x = sc.ctx, xs[0]
         n = reduction_count(op, ctx)
         unit, eps, floor = _rms_form(op, ctx, n)
-        # LayerNorm's expected centred mean square (claim `centred_mean_square`); RMSNorm uses the uncentred one
-        ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2, n=n) if kind == "layer" else x.rms ** 2
+        # LayerNorm's expected centred mean square (claim `centred_mean_square`, of the entries' fluctuations about
+        # their shared mean); RMSNorm uses the uncentred one
+        mean = self._shared_mean(op, x) if kind == "layer" else 0.0
+        spread = (1 - mean) * (1 + mean)
+        ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2 * spread, n=n) if kind == "layer" else x.rms ** 2
         r = ms / (ms + eps) if ms + eps else 0.0      # a zero clamped input is refused below
         fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
         gain = next((t for t in term.walk(term_for(self, op).out) if isinstance(t, term.Param)), None)
@@ -491,6 +496,9 @@ class Norm(Primitive):
         # the statistic's degrees of freedom over Gaussian entries: n, centred n (1 - 1/n) (claim `centred_mean_square`)
         dof = n * CENTRED_MEAN_SQUARE.evaluate(ms=1.0, n=n) if kind == "layer" else n
         gaussian = x.row == GAUSSIAN_ROWS
+        if gaussian and mean:
+            raise UnsupportedFirstStepError(self.kind, op, "Gaussian rows (`Stat.row`) with a shared mean: the law of "
+                                            "its centred statistic is not derived")
         fixed = kind != "layer" and grouped and isinstance(x.row, frozenset) and x.row <= dims
         if op.attrs.get("clamp"):
             self._clamp_negligible(op, ms, n, floor, gaussian, fixed, sc)
@@ -505,8 +513,11 @@ class Norm(Primitive):
             raise UnsupportedFirstStepError(self.kind, op, f"its statistic over {dof:g} Gaussian entries (chi^2) has "
                                             "E 1/m infinite without eps, finite only through eps < E m: rare uses "
                                             "where m nears 0 set the step's moments, whose law is not derived")
+        # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
+        # 3 dof / (dof + 2) (the coordinates of a uniform direction)
+        kurt = 3 * dof / (dof + 2) if gaussian else self._centred_kurtosis(op, x, mean)
         if not (gaussian or fixed):
-            self._concentrates(op, x, dims, eps, ms, n, kind)
+            self._concentrates(op, x, dims, eps, ms, n, kind, kurt)
 
         def expected(*coefficients):
             if gaussian:
@@ -530,23 +541,70 @@ class Norm(Primitive):
             # the input gradient is orthogonal to the input at every use, up to the eps share (1 - r) of the radial
             # part; one statistic per fixed-axis group makes it orthogonal per group, which one share does not
             # represent; a zero input (r = 0) removes nothing
-            radial = None if g.radial is None or not whole else (1 - r) ** 2 * g.radial
+            # (the centred part is ``spread`` of the input's energy)
+            radial = None if g.radial is None or not whole else (1 - r) ** 2 * spread * g.radial
             return (replace(out, radial=radial, projected=g.projected or r > 0 or radial is None),)
 
-        # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
-        # 3 dof / (dof + 2) (the coordinates of a uniform direction)
-        kurt = 3 * dof / (dof + 2) if gaussian else x.kurt
+        # centring removes the mean's share of every use correlation; the forward law (`laws._normalised`) reads the
+        # moments of mean-zero entries, so a shared mean sets the output's RMS and correlations here
+        centred = self._centred_uses(op, x, mean, spread) if mean else {}
+        rho, rho_across = centred.get("correlations", (x.rho, x.rho_across))
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            xhat = Stat(unit * math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,
-                        uses=x.uses, positions=x.positions, along=along)
+            xhat = Stat(unit * math.sqrt(r), rho, kurt=kurt, rho_across=rho_across,
+                        uses=centred.get("uses", x.uses), positions=x.positions, along=along)
             multiplier = ctx.multiplier(op) * fixed_gain * map_derivative
             return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(xhat), coherence=sc.coherence(op, xhat, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
-                        row=dims if settled else None, structured=True, along=along)
+                        row=dims if settled else None, structured=True, along=along,
+                        rms=abs(gain) * math.sqrt(r) if mean else None, **centred)
+
+    def _shared_mean(self, op, x) -> float:
+        """E x / RMS of the entries a centred statistic reads (`Along.mean`), refused where it is not derived: centring
+        removes its share of the mean square, which the statistic, its backward and its output's moments all read."""
+        if x.rms == 0:
+            return 0.0
+        if x.along is None or x.along.mean is None:
+            raise UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: its entries' shared mean is not derived "
+                                            "(`Along.mean`), so neither is the mean square its centring leaves")
+        return x.along.mean
+
+    def _centred_kurtosis(self, op, x, mean: float) -> float:
+        """The kurtosis of x - E x per `Stat` moments of x (RMS 1, mean ``mean``, kurtosis k): a Gaussian law's 3; else
+        E (x - m)^4 = k - 4 m E x^3 + 6 m^2 - 3 m^4 with E x^3 = m + Cov(x, x^2) enclosed by Cauchy-Schwarz
+        (Cov^2 <= Var x Var x^2 = (1 - m^2)(k - 1)), refused where that is wider than `ENCLOSURE_TOLERANCE`."""
+        from ..step_constants import affine_gaussian_moments, enclosed_midpoint
+        spread = (1 - mean) * (1 + mean)
+        if not mean or spread <= 0:
+            return x.kurt
+        if x.abs_mean is None and math.isclose(x.kurt, affine_gaussian_moments(mean, 1.0, math.sqrt(spread))[2]):
+            return 3.0
+        centre = x.kurt + 2 * mean ** 2 - 3 * mean ** 4
+        reach = 4 * abs(mean) * math.sqrt(spread * max(x.kurt - 1, 0.0))
+        return enclosed_midpoint(f"{op.output.name}: the kurtosis of its centred entries, of an input whose law is "
+                                 f"carried only by its mean ({mean:g} RMS) and moments to order 4",
+                                 (centre - reach) / spread ** 2, (centre + reach) / spread ** 2)
+
+    def _centred_uses(self, op, x, mean: float, spread: float) -> dict:
+        """The output's use correlations where its input's entries share a mean (per RMS), as `StepRule` fields: the
+        input is the centred part (energy share ``spread``) plus a constant, so `mix_uses` inverted: each uncentred
+        correlation c becomes (c - mean^2) / spread, its spread over spread^2."""
+        from ..use_kernels import Uses
+        if spread <= 0:
+            raise UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: its entries are their shared mean, "
+                                            "which centring removes entirely")
+
+        def centre(c):
+            return (c - mean ** 2) / spread
+        out = {"correlations": (centre(x.rho), centre(x.rho if x.rho_across is None else x.rho_across))}
+        if (u := x.uses) is None:
+            return out
+        within = None if u.spread_within is None else u.spread_within / spread ** 2
+        return {**out, "uses": Uses(centre(u.within), centre(np.asarray(u.across, dtype=float)), within,
+                                    np.asarray(u.spread_across, dtype=float) / spread ** 2)}
 
     def _clamp_negligible(self, op, ms, n, floor, gaussian, fixed, sc):
         """Refuse a clamp at ``floor`` (x / max(||x||, floor)) unless its rows (n m < floor^2) change every first-step
@@ -570,9 +628,9 @@ class Norm(Primitive):
                                    f"{MOMENT_TOLERANCE:g} relative")
         sc.state(NORM_CLAMP_NEGLIGIBLE)
 
-    def _concentrates(self, op, x, dims, eps, ms, n, kind):
+    def _concentrates(self, op, x, dims, eps, ms, n, kind, kurt):
         """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an
-        atom below E m - eps, a fixed-size group)."""
+        atom below E m - eps, a fixed-size group); ``kurt``: the kurtosis of the entries the statistic squares."""
         name = op.output.name
         if x.gated:
             raise UnsupportedFirstStepError(
@@ -587,7 +645,7 @@ class Norm(Primitive):
                                             f"{floor(x.atom):.3g} below E m - eps: the statistic nears it with positive "
                                             "probability at every group size, so rare uses set E 1/(m + eps), and the "
                                             "backward shares the atom's draw; that law is not derived")
-        jensen = (x.kurt - 1) / n * (ms / (ms + eps)) ** 2
+        jensen = (kurt - 1) / n * (ms / (ms + eps)) ** 2
         row = x.row_atom
         if row is not None and row.mass > 0 and (eps + floor(row) == 0 or row.mass * ms / (eps + floor(row)) > jensen):
             raise UnsupportedFirstStepError(self.kind, op, f"{name}: its rows sit at an atom (`Stat.row_atom`) with "

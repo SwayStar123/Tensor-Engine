@@ -3278,3 +3278,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Cancelled constants and centred means decided from structure (2026-12-25, fleet S08, S10).** A sum of inputs
+  and fixed scalars (an offset, an add) whose output's exact init lineage lost a constant an input carries, the rest
+  smaller on a ray, refutes its premise (`measurable.cancelled_constant`: `offset mean not cancelled`,
+  `init sum separation`) and withholds the coefficients reading it: `(s + 1) - 1` and `(1 + s1) - (1 + s2)` no longer
+  ship a forward scale of 1. `Graph.offset(value=0)` is refused. A LayerNorm's first step reads its entries' shared
+  mean (`Along.mean`): the centred mean square is the fluctuations', its output's RMS and use correlations are
+  centred (`StepRule.correlations`), the centred kurtosis is a Gaussian's or a Cauchy-Schwarz enclosure (refused
+  where wide: sigmoid, gelu, silu, softplus into a LayerNorm), an underived mean is refused; `laws._normalised`
+  centres an activation image's mean. Without the core an offset refuses, as a LayerNorm already did.

@@ -46,6 +46,9 @@ class Offset(Primitive):
         added instead (e.g. a buffer), for an executor (not used by the derivation). ``buffer`` names a fixed buffer
         of the executor's ``physical_rank`` axes, its trailing ones in x's executed order, whose values the executor
         samples from the declared width ``family`` (`BufferFamily`)."""
+        if value == 0:
+            raise ValueError(f"{name}: x + 0 is x, which the rule would read at max(x, 1): an offset's constant is "
+                             "nonzero")
         if (buffer is None) != (family is None) or (buffer is None) != (physical_rank is None):
             raise ValueError(f"{name}: a buffer needs its name, family and physical rank together")
         # a buffer is a table: `table` marks entries that may differ between slices (`equivariant_at`, `added_table`)

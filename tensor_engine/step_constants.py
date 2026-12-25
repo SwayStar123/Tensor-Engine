@@ -1271,6 +1271,8 @@ class StepRule:
     inherit: bool = False               # its output's uses and score classes are its first input's (a position-wise map)
     positions: int | None = None        # output position extent when it is not the first input's
     rms: float | None = None            # output RMS where it depends on concrete position extents
+    # its output's (rho, rho_across) where its forward law cannot read them (a norm centring a shared mean)
+    correlations: tuple[float, float] | None = None
     classes: ScoreClasses | None = None     # its output's score classes, if not its first input's
     # the rule derives its output's `Stat.along` (``along``) and its backward's along and radial; otherwise an output or
     # input gradient is independent along its fixed axes where all it is computed from is, and not derived else
@@ -2396,7 +2398,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     along = rule.along if rule.structured else _undeclared(xs)
     inherited = inherited_atoms(xs)
     atoms = {k: inherited[k] if getattr(rule, k) is INHERITED else getattr(rule, k) for k in inherited}
-    stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
+    rho, rho_across = (y[1], y1[1]) if rule.correlations is None else rule.correlations
+    stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, rho, rule.abs_mean, rule.kurt, rho_across, uses,
                             spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
                             positions=positions, score_classes=classes, along=along,
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,

@@ -5,9 +5,11 @@ solved scales belong to the current use, not to the term.
 """
 from .. import provenance
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CONTRACTED_CONCAT_AXIS, FIXED_NORM_GROUP_ENTRIES,
-                           INPUT_PROPORTIONAL_UPDATE, JOINT_CAPTURE_INDEPENDENCE, UNCORRELATED_WRITES)
+                           INIT_SUM_SEPARATION, INPUT_PROPORTIONAL_UPDATE, JOINT_CAPTURE_INDEPENDENCE,
+                           OFFSET_MEAN_KEPT, UNCORRELATED_WRITES)
 from ..capture import Law
 from . import contractions, fold, normalise, rules, scan, selection, structure, term
+from .canonical import number
 from .contract_premises import product
 from .memo import fact
 
@@ -88,6 +90,11 @@ def post_solve_premises(out, primitive, op, d, readers):
             return refute_premise(op, d, UNCORRELATED_WRITES, reason)
         return floor_read(op, d, readers)
     match out:
+        case term.Co(fn="add", args=args) if all(isinstance(a, term.Input) or number(a) is not None for a in args):
+            from .. import measurable
+            if reason := measurable.cancelled_constant(d, op):      # a sum of inputs and fixed scalars
+                constant = any(isinstance(a, term.Const) for a in args)
+                return refute_premise(op, d, OFFSET_MEAN_KEPT if constant else INIT_SUM_SEPARATION, reason)
         case term.Co(fn="where", args=(visible, _, _)):
             nodes = term.walk(visible)
             selectors = [node for node in nodes if isinstance(node, term.Sel)]

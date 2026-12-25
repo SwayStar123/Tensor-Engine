@@ -417,7 +417,7 @@ def offset_mean(facts: Facts, op: Op) -> bool | None:
     from .primitives.base import POSITIVE, centred_write, conditional_mean, entry_ceiling, entry_floor
     x, c = op.inputs[0], op.attrs.get("value")
     grown = x.name in facts.grown
-    if c == 0 or not grown and (facts.symmetric(x) or centred_write(x) is not None):
+    if not grown and (facts.symmetric(x) or centred_write(x) is not None):
         return True
     if c is None:
         return None
@@ -427,6 +427,26 @@ def offset_mean(facts: Facts, op: Op) -> bool | None:
     if c < 0 and entry_floor(x) == POSITIVE:
         return False
     return True if (entry_floor(x) if c > 0 else entry_ceiling(x)) else None
+
+
+def cancelled_constant(d, op: Op) -> tuple[str, str | None] | None:
+    """(why, ray) where a fixed linear combination ``op`` (its caller's premise) cancels a constant of an input's exact
+    init lineage (`affine_lineage.terms`: its output has none at that size) and what is left is smaller on the ray
+    (None: nothing is left); None where no constant cancels, the rest reaches it, or the lineage stops at ``op``."""
+    from . import affine_lineage
+    held = rows(d)
+    with provenance.scoped(held.init):
+        out, *inputs = (affine_lineage.terms(t, lambda u: held.zeros[u.name]) for t in (op.output, *op.inputs))
+    if any(term.source is op.output for term in out):
+        return None
+    for x, terms in zip(op.inputs, inputs):
+        for constant in (term for term in terms if term.source is None and term not in out):
+            why = f"{x.name}: its constant at init is cancelled"
+            if not out:
+                return why, None
+            if ray := affine_lineage.smaller_ray(out, d.forward, constant.power):
+                return why + ", leaving only a smaller RMS", ray
+    return None
 
 
 def selects_once(facts: Facts, op: Op) -> Passed:

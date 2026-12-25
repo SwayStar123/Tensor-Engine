@@ -310,7 +310,8 @@ def _stat(**fields):
 
 def _concentrates(fixed: bool = False, fields=None):
     _, op = _normed(fixed=fixed)
-    return primitives.of(op)._concentrates(op, _stat(**fields or {}), frozenset(op.inputs[0].dims), 0.0, 1.0, 4, "rms")
+    stat = _stat(**fields or {})
+    return primitives.of(op)._concentrates(op, stat, frozenset(op.inputs[0].dims), 0.0, 1.0, 4, "rms", stat.kurt)
 
 
 def _radial_share(projected: bool, whole: bool = False, radial: float | None = 0.5):
