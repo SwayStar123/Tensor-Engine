@@ -1,0 +1,6 @@
+== loop sum last: REFUSED FrontendError: the builds trace to different graphs
+== sum(dim=1): REFUSED FrontendError: sum_1: growing position reduction has reachable upstream trainable parameters inp.weight, mid.weight; parameter-gradient position counts are not represented
+== cumsum last: REFUSED FrontendError: cumsum: cumsum along positions growing like seq: its rows are maximally correlated (rows q and q' share min(q, q') + 1 entries), so no reduction law downstream of it holds, and no rule reads a position covariance
+== Elman loop: REFUSED FrontendError: the builds trace to different graphs
+== residual tied loop: REFUSED FrontendError: the builds trace to different graphs
+== residual tied loop + input: REFUSED FrontendError: the builds trace to different graphs

@@ -1,0 +1,13 @@
+== cumsum: REFUSED FrontendError: cumsum: cumsum along positions growing like seq: its rows are maximally correlated (rows q and q' share min(q, q') + 1 entries), so no reduction law downstream of it holds, and no rule reads a position covariance
+== tril-buffer matmul: REFUSED FrontendError: matmul: matmul's fixed left operand grows with a scaling axis; its row counts' (degrees') law would set the exponent, and no rule reads it
+== tril-buffer einsum: REFUSED FrontendError: matmul: a fixed projection of a value computed from 'mid.weight' would become a new input of assumed O(1) scale, dropping the scale the engine derives for 'mid.weight' (and its gradient, if trained)
+== flip cumsum: REFUSED FrontendError: flip at flip lowered to Core ATen: aten.flip.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+== linear attention (mask): REFUSED FrontendError: mul: fixed table shape differs between builds [(3, 3), (3, 3), (6, 6), (3, 3), (12, 12)]; a multiplied table that grows with a scaling axis has no entry-scale rule (rotary tables are rope only in x * cos + rotate_half(x) * sin)
+== untied stack: ANSWERED
+param                shape    multiplier  init std           lr         eps   wd   1-beta1  1-beta2
+-------------------  -------  ----------  -----------------  ---------  ----  ---  -------  -------
+inp.weight+          n4 x f5  1           1                  1          n^-1  1    1        1
+blocks.0.fc.weight+  n4 x n4  1           L^(-1/2) n^(-1/2)  L^-1 n^-1  n^-1  L n  1        1
+head.weight+         f2 x n4  1           n^-1               n^-1       1     n    1        1
+== tied stack (auto): REFUSED FrontendError: stack 'blocks': the forward does not execute added block '1'
+== tied stack (stacks=): REFUSED FrontendError: stack 'blocks': the forward does not execute added block '1'

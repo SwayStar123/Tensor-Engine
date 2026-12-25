@@ -1,0 +1,40 @@
+== tied transpose readout: ANSWERED
+param        shape    multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+-----------  -------  ----------  --------  --------  --------  -------  -------  -------
+inp.weight+  n4 x f5  1           n^(-1/2)  n^(-1/2)  n^(-1/2)  n^(1/2)  1        1
+rec.weight+  n4 x n4  1           n^(-1/2)  n^-1      n^-1      n        1        1
+== untied readout: ANSWERED
+param        shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------  -------  ----------  --------  ----  ----  --  -------  -------
+inp.weight+  n4 x f5  1           1         1     n^-1  1   1        1
+rec.weight+  n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+out.weight+  f5 x n4  1           n^-1      n^-1  1     n   1        1
+== linear attention closed (mask): ANSWERED
+param         shape    multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+------------  -------  ----------  --------  --------  --------  -------  -------  -------
+inp.weight+   n4 x f5  1           1         1         n^(-3/2)  1        1        1
+q.weight+     n4 x n4  1           n^-1      n^(-3/2)  n^-1      n^(3/2)  1        1
+k.weight+     n4 x n4  1           n^-1      n^(-3/2)  n^-1      n^(3/2)  1        1
+v.weight+     n4 x n4  1           n^(-1/2)  n^-1      n^(-3/2)  n        1        1
+head.weight+  f2 x n4  1           n^-1      n^-1      n^(-1/2)  n        1        1
+== linear attention loop (matrix state): REFUSED FrontendError: S: contraction requires 2 position axes
+== linear attention loop (dot products): ANSWERED
+param         shape    multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+------------  -------  ----------  --------  --------  --------  -------  -------  -------
+inp.weight+   n4 x f5  1           1         1         n^(-3/2)  1        1        1
+q.weight+     n4 x n4  1           n^-1      n^(-3/2)  n^-1      n^(3/2)  1        1
+k.weight+     n4 x n4  1           n^-1      n^(-3/2)  n^-1      n^(3/2)  1        1
+v.weight+     n4 x n4  1           n^(-1/2)  n^-1      n^(-3/2)  n        1        1
+head.weight+  f2 x n4  1           n^-1      n^-1      n^(-1/2)  n        1        1
+== delta rule loop: REFUSED FrontendError: S: contraction requires 2 position axes
+== RWKV diag: ANSWERED
+param           shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+--------------  -------  ----------  --------  ----  ----  --  -------  -------
+inp.weight+     n4 x f5  1           1         1     n^-1  1   1        1
+recept.weight+  n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+key.weight+     n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+value.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+mix+            n4       1           1         1     n^-1  1   1        1
+decay+          n4       1           1         1     n^-1  1   1        1
+out.weight+     n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+    f2 x n4  1           n^-1      n^-1  1     n   1        1

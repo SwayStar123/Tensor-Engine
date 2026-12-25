@@ -1,0 +1,54 @@
+== nn.LSTM: REFUSED FrontendError: FX tracing failed (rnn: LSTM has no module rule and its forward does not trace (symbolically traced variables cannot be used as inputs to control flow)); torch.export tracing also failed: Unsupported function call (delayed)
+  Explanation: Dynamo determined that a graph break should occur when calling `L['self']._modules['rnn']`. Reason: Dynamo does not support RNN, GRU, or LSTM. Set torch._dynamo.config.allow_rnn=True to enable experimental support for RNN, GRU, and LSTM in Dynamo
+
+
+  Developer debug context: source: DictGetItemSource(base=AttrSource(base=UnspecializedNNModuleSource(base=Local
+== nn.GRU: REFUSED FrontendError: FX tracing failed (rnn: GRU has no module rule and its forward does not trace (symbolically traced variables cannot be used as inputs to control flow)); torch.export tracing also failed: Unsupported function call (delayed)
+  Explanation: Dynamo determined that a graph break should occur when calling `L['self']._modules['rnn']`. Reason: Dynamo does not support RNN, GRU, or LSTM. Set torch._dynamo.config.allow_rnn=True to enable experimental support for RNN, GRU, and LSTM in Dynamo
+
+
+  Developer debug context: source: DictGetItemSource(base=AttrSource(base=UnspecializedNNModuleSource(base=LocalS
+== loop Elman: ANSWERED
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+inp.weight+   n4 x f5  1           1         1     n^-1  1   1        1
+rec.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+== loop GRU: ANSWERED
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+xn.weight+    n4 x f5  1           1         1     n^-1  1   1        1
+xz.weight+    n4 x f5  1           1         1     n^-1  1   1        1
+hz.weight+    n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+xr.weight+    n4 x f5  1           1         1     n^-1  1   1        1
+hr.weight+    n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+hn.weight+    n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+== loop LSTM: ANSWERED
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+xi.weight+    n4 x f5  1           1         1     n^-1  1   1        1
+xg.weight+    n4 x f5  1           1         1     n^-1  1   1        1
+xo.weight+    n4 x f5  1           1         1     n^-1  1   1        1
+hi.weight+    n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+xf.weight+    n4 x f5  1           1         1     n^-1  1   1        1
+hf.weight+    n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+hg.weight+    n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+ho.weight+    n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+== selective scan (cumprod/cumsum): REFUSED FrontendError: truediv: division of two tensors is not supported
+== selective scan (loop): ANSWERED
+param          shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-------------  -------  ----------  --------  ----  ----  --  -------  -------
+inp.weight+    n4 x f5  1           1         1     n^-1  1   1        1
+dt.weight+     n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+bproj.weight+  n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+   f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+== RWKV time-mix: REFUSED FrontendError: prev: concatenating along a physical axis tensors with different features
+== linear attention (loop): REFUSED FrontendError: einsum_1: einsum 'bkv,bk->bv' is lowered to one matmul: one contracted label, one free label of one operand and free labels of the other (several only without batch labels); merge or add labels with a reshape first
+== delta rule (loop): REFUSED FrontendError: einsum: einsum 'bkv,bk->bv' is lowered to one matmul: one contracted label, one free label of one operand and free labels of the other (several only without batch labels); merge or add labels with a reshape first
+== linear attention (closed): REFUSED FrontendError: _VariableFunctionsClass.tril at tril lowered to Core ATen: aten.arange.start_step (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
