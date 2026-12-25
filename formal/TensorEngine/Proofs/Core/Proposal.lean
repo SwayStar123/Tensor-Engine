@@ -3,39 +3,63 @@
 
    Scope. These bound the rule model's LP, not the executed network: `Recipe` is what the generated rules state at
    the sites' Affine runs (`run`), never what `emit` returns. The network link is each rule's Lean credit and the
-   stated premises a verdict lists. Trusted, pinned by no theorem: `vars`, `order`, the binder, and `instantiate`
-   beyond `instantiate_rules`, `instantiate_inputs`, `instantiate_sound` and `bind_minVar`.
+   stated premises a verdict lists.
+
+   Trusted, pinned by no theorem:
+   - The enumeration, which is the definition of what is certified: `Recipe` is the statements at `callKeys`
+     (`recipeSites`, `siteKeys`, over the flags `Problem.cert` recomputes) and `Desired` the entries at `desiderata`.
+     No theorem ties this key set to `Cert.entries` / `Cert.required` or `solve._build_rows`: it is checked only by
+     the golden / dump comparison (the note's section 4, step 1).
+   - `vars`, `order`, the binder, and `instantiate` beyond `instantiate_rules`, `instantiate_inputs`,
+     `instantiate_sound` and `bind_minVar`: which sites it refuses, and the runs of a `lower` site
+     (`Cert.lowerReplay`: at the op's share none, some runs dropped), which `instantiate_rules` leaves out.
 
    What each verifies in the shipped engine (all on `tensor_engine.certificate.check`'s path, called from `tools/`
    and tests only; `derive` does not ask the core for its coefficients):
-   - `emit_*`: the rows replacing `Cert.required` are the rule model's, each key's or a named gap.
-   - `check_*`, `bounded_prefix`, `verdict_reads`: the verdict replacing `Cert.verdict`: prefix-closed (G02's hole),
-     pins at the Problem's values, premises and givens complete over what the bounds weigh.
-   - `attains_feasible`, `bounded_max`, `certified_lexMax`, `certified_unique`: what the four verdict kinds mean; the
-     last deletes `certificate.py`'s comparison with the engine's value (718-721).
-   - `instantiate_sound`, `bind_minVar`: the composition with design A. They are the hypotheses `hs`, `hp`, `hinj`,
-     `hfresh` of `evalG_subst_tail`, `rows_eval` and `eval_rows` (`Proofs/Core/AffineEval.lean`) at each run of a
-     site, so a site's rows are `Rules.eval`'s statement at every rational point (the real-valued link: Open 3).
+   - `emit_*`: at each key of the trusted enumeration, the entry replacing `Cert.required`'s rows is what the rule
+     model states there (`stated`), or a gap whose reason is checked where it can be (`emit_gap_reason`).
+   - `check_*`, `bounded_first`, `verdict_reads`, `meetsAll_iff`: the verdict replacing `Cert.verdict`:
+     prefix-closed (G02's hole), pins at the Problem's values, premises and givens complete over what the bounds
+     weigh, feasibility read at every entry.
+   - `attains_feasible`, `bounded_max`, `certified_lexMax`, `certified_unique`: what the four verdict kinds mean,
+     relative to the enumeration. `certified_unique` is needed, not enough, to delete `certificate.py`'s comparison
+     with the engine's value (718-721): it covers the targets of `order` only.
+   - `instantiate_sound`, `bind_minVar`: the composition with design A. They are `hs` (with the point's `capped`),
+     `hp`, `hinj` and `hfresh` of `evalG_subst_tail`, `rows_eval` and `eval_rows` (`Proofs/Core/AffineEval.lean`) at
+     each run of a site, so a site's rows are `Rules.eval`'s statement at every rational point (the real-valued
+     link: Open 3).
    Python deleted: counted in `Core/Proposal.lean`'s header.
 
    Which statement fails a trivial implementation:
-   - `emit := []`: `emit_total`, `emit_cap`. Every item a gap: `emit_cap`. A row the rule model does not state:
-     `emit_sound`; a row weaker than its statement: `emit_complete`; a row where the run refused: `emit_stated`.
+   - `emit := []`: `emit_total`, `emit_cap`. A row the rule model does not state: `emit_sound`; a row weaker than
+     its statement: `emit_complete`; a row where the run refused: `emit_stated`; a refusal reported as another gap,
+     `Gap.unsupported` or `Gap.uncovered` at a call key that states its rows, `Gap.unstated` of a premise stated for
+     the op: `emit_refusal`, `emit_gap_reason`. A given listed that no row reads: `emit_givens_exact`.
+   - `desiderata := []` with `ds` set: nothing (trusted). A desideratum key left out of `emit`: `emit_total`.
+   - `vars` without a site's `M`: `run_minVar`.
    - `checkStep := rejected`: `check_certifies`. `checkStep := certified`: `check_pins`, `certified_lexMax`,
-     `certified_unique`. (`checkStep` is a definition: these are its specification.)
+     `certified_unique`. `meetsAll := true`: `meetsAll_iff`. (Both are definitions: these are their specification.)
    - `Recipe := True`: `recipe_capped`. `Recipe := False`: `check_certifies` with `certified_lexMax`'s first part.
    - `instantiate := .ok []` or other rules: `instantiate_rules`; other inputs: `instantiate_inputs`; a size left
      off the axis, or a rule with an unknown gain, kept: `instantiate_sound`; an input read at an `M` variable of the
      site: `bind_minVar`.
-   - Not failed by any statement: `scalesAt := 0` (Open 1) and an empty `vars` or `order` (trusted).
+   - Still passing every statement:
+     - `emit` giving `Gap.undecided` or `Gap.unattained` at every call key but the caps. No presence statement is
+       true as the design stands: where a decider or attainment fails is not characterised (class D has no design;
+       until L6 every `.attained` part is such a gap), so "stated, premises stated, hence an entry" is false.
+     - `instantiate` always an error: every site is then `Gap.unsupported`, honestly.
+     - An entry listing premises nothing rests on: over-listing only costs credit, and the converse of
+       `emit_premises_complete` is false of the divisor premises (Open 7).
+     - A `Gap.undecided` / `Gap.unattained` naming the wrong decider, and any gap at a desideratum key.
+     - `scalesAt := 0` (Open 1), an empty `vars` or `order`, a wrong `desiderata` (trusted).
 
    Open (no statement here, with the reason):
    1. `exactOf_sound` (if_ab L6; sv_b's `scalesAt_exact`, the old `minimum_sound`): the exact forms `instantiate`
       reads and `scalesAt` are the network's scales from both sides. A network fact, not an LP one: it is
       `certified_attained`'s hypothesis `hexact`. `minimum_sound` is deleted: on the LP it is `emit_sound` at
-      `Key.minimum`. Until L6 `emit` gives every `.attained` part `Gap.unattained` (referee F9).
-   2. The desiderata from the rule model: `Desired` reads `emit` (their rows need the ops' exact scales, item 1).
-      No statement verifies a `nonLazy` or `nondegenerate` row.
+      `Key.minimum`. Until L6 `emit` gives every `.attained` part that states its rows `Gap.unattained` (referee F9).
+   2. The desiderata from the rule model: `Desired` reads `emit` at the trusted `desiderata` (their rows need the
+      ops' exact scales, item 1). No statement verifies a `nonLazy` or `nondegenerate` row or its gap.
    3. `Recipe` as `Rules.eval`'s statement. Stated: each run meets A's premises (`instantiate_sound`, `bind_minVar`:
       if_ab L3). Not stated: that a run's changes, parameter scales and context are the recipe's (only `xs` is
       pinned, `instantiate_inputs`); `run`'s join of a site's runs = `Rules.forward` / `Rules.delta` (L4; A's
@@ -71,7 +95,8 @@ def KeyHolds (P : Problem) (key : Key) (s y : ℕ → ℝ) : Prop :=
 /-- `y` meets the recipe at divisor scales `s`, desiderata apart. -/
 def Recipe (P : Problem) (s y : ℕ → ℝ) : Prop := ∀ key ∈ callKeys P, KeyHolds P key s y
 
-/-- The desiderata as the core emits them. Definitional (Open 2): a hypothesis on a competitor, checked of x*. -/
+/-- The desiderata as the core emits them at `desiderata`'s keys (`emit_keys`, `desiderata_keys`). Definitional
+    (Open 2): a hypothesis on a competitor, checked of x*. -/
 def Desired (P : Problem) (s y : ℕ → ℝ) : Prop :=
   ∀ key e, key.desideratum = true → (key, Except.ok e) ∈ emit P → Met P e s y
 
@@ -122,15 +147,15 @@ theorem instantiate_inputs (P : Problem) (site : Site) (g : Cert.GOp)
     ∀ r ∈ runs, r.1.xs.map some = g.ins.map (inputRead P) := by
   sorry
 
-/-- Composition (a). Every run `instantiate` returns meets design A's checked premises (`Rules.Sound`: the axis no
-    `$` name; the call's scales and every size of the op, read by the rule or not, on the axis; no gain and no
-    factor branch reading an unknown) at every point with the capped unknowns nonpositive, and its data prunes are
-    at the result: `hs` and `hp` of `evalG_subst_tail`, `rows_eval` and `eval_rows`. `b`: the site's bind, or a
-    later run's renumbering of it (`run`). -/
+/-- Composition (a). Every run `instantiate` returns meets design A's checked premises: the axis no `$` name; the
+    call's scales and every size of the op, read by the rule or not, on the axis; no gain and no factor branch
+    reading an unknown; its data prunes at the result. These are `Rules.Sound`'s fields `plain`, `along`, `gains`,
+    `flag` (its `capped` is the point's own: `recipe_capped`) and `hp` of `evalG_subst_tail`, `rows_eval` and
+    `eval_rows`. -/
 theorem instantiate_sound (P : Problem) (site : Site) (runs : List (Rules.EnvG Rules.Aff × Rules.RExpr))
-    (h : instantiate P site = .ok runs) (b : Rules.AffBind) (hb : b.capped = (bind P site).capped)
-    (x : Nat → Rat) (hx : ∀ i, b.capped i = true → x i ≤ 0) :
-    ∀ r ∈ runs, Rules.Sound P.axis b r.1 r.2 x ∧ r.2.erase.pruneTail = true := by
+    (h : instantiate P site = .ok runs) :
+    P.axis.startsWith "$" = false ∧ ∀ r ∈ runs, r.1.along P.axis = true ∧ r.2.erase.gainsKnown = true ∧
+      Rules.flagFree r.1 r.2.erase = true ∧ r.2.erase.pruneTail = true := by
   sorry
 
 /-- Composition (b). A run's exact-minimum variables are distinct, uncapped and named by no scale of the site's
@@ -144,17 +169,42 @@ theorem bind_minVar (P : Problem) (site : Site) (runs : List (Rules.EnvG Rules.A
         b.capped v = false ∧ ∀ r ∈ runs, ∀ t ∈ r.1.data, Rules.Aff.mentions v t = false := by
   sorry
 
+/-- `vars` lists an `M` for every minimum of a recipe site's run: no such run fails for a missing one. -/
+theorem run_minVar (P : Problem) (key : Key) (hk : key ∈ callKeys P) (site : Site) (hs : key.site? = some site) :
+    run P site ≠ .error (.unsupported "an exact minimum with no variable bound to it") := by
+  sorry
+
 /-! ### The emission -/
 
 theorem keys_nodup (P : Problem) : ((emit P).map (·.1)).Nodup := by
   sorry
 
-theorem emit_keys (P : Problem) (key : Key) (e : Except Gap Rows) (h : (key, e) ∈ emit P) :
-    key ∈ callKeys P ∨ key.desideratum = true := by
+theorem desiderata_keys (P : Problem) : ∀ key ∈ desiderata P, key.desideratum = true := by
   sorry
 
-/-- Total: every call key has its entry or its gap. -/
-theorem emit_total (P : Problem) (key : Key) (h : key ∈ callKeys P) : ∃ e, (key, e) ∈ emit P := by
+theorem emit_keys (P : Problem) (key : Key) (e : Except Gap Rows) (h : (key, e) ∈ emit P) :
+    key ∈ callKeys P ∨ key ∈ desiderata P := by
+  sorry
+
+/-- Total: every call key and every desideratum key has its entry or its gap. -/
+theorem emit_total (P : Problem) (key : Key) (h : key ∈ callKeys P ++ desiderata P) : ∃ e, (key, e) ∈ emit P := by
+  sorry
+
+/-- A refusal of the rule model is the key's gap, as it is. -/
+theorem emit_refusal (P : Problem) (key : Key) (hk : key ∈ callKeys P) (gap : Gap)
+    (h : stated P key = .error gap) : (key, Except.error gap) ∈ emit P := by
+  sorry
+
+/-- A call key's gap has its reason: `unsupported` is the rule model's own refusal, `unstated` names a premise not
+    stated for that op, and a key that states its rows has no other kind than those two decided ones and
+    `undecided` / `unattained`, whose conditions no statement pins. -/
+theorem emit_gap_reason (P : Problem) (key : Key) (hk : key ∈ callKeys P) (gap : Gap)
+    (h : (key, Except.error gap) ∈ emit P) :
+    match gap with
+    | .unsupported _ => stated P key = .error gap
+    | .unstated premise op => ∃ g, P.cert.ops[op]? = some g ∧ P.cert.statedFor g.out premise = false
+    | .uncovered .. => False
+    | .undecided .. | .unattained _ => ∃ rows, stated P key = .ok rows := by
   sorry
 
 /-- A cap is never a gap. -/
@@ -183,12 +233,13 @@ theorem emit_complete (P : Problem) (key : Key) (e : Rows) (h : (key, Except.ok 
   sorry
 
 /-- Every premise the claims read at the entry's site rest on, where no core decider discharges it at that op
-    (`Cert.restsOn`), is stated for the op and listed by the entry. -/
+    (`Cert.restsOn`), is stated for the op and listed by the entry at a line stated for that op or for every op. -/
 theorem emit_premises_complete (P : Problem) (key : Key) (e : Rows) (h : (key, Except.ok e) ∈ emit P)
     (hk : key ∈ callKeys P) (site : Site) (hsite : key.site? = some site) (o : Rules.Emitted)
     (ho : run P site = .ok o) (g : Cert.GOp) (hg : P.cert.ops[site.op]? = some g) (claim premise : String)
     (hr : (claim, premise) ∈ Cert.restsOn P.cert site.op key.pass o.effects.reads) :
-    P.cert.statedFor g.out premise = true ∧ ∃ i ∈ e.premises, ∃ out, P.stated[i]? = some (premise, out) := by
+    P.cert.statedFor g.out premise = true ∧
+      ∃ i ∈ e.premises, ∃ out, P.stated[i]? = some (premise, out) ∧ (out = none ∨ out = some g.out) := by
   sorry
 
 /-- Every given variable an entry's rows read is listed by the entry. -/
@@ -197,7 +248,26 @@ theorem emit_givens_complete (P : Problem) (key : Key) (e : Rows) (h : (key, Exc
     ∀ r ∈ e.alts, ∀ t ∈ r.form, ∀ q, (t.1, q) ∈ given → t.1 ∈ e.givens := by
   sorry
 
+/-- And nothing else: a listed given is a given variable one of the entry's rows reads. -/
+theorem emit_givens_exact (P : Problem) (key : Key) (e : Rows) (h : (key, Except.ok e) ∈ emit P)
+    (given : List (Nat × Rat)) (hg : pins P = some given) :
+    ∀ i ∈ e.givens, (∃ q, (i, q) ∈ given) ∧ ∃ r ∈ e.alts, ∃ t ∈ r.form, t.1 = i := by
+  sorry
+
 /-! ### The check -/
+
+def Verdict.isCertified : Verdict → Bool
+  | .certified .. => true
+  | _ => false
+
+/-- x* is shown a recipe point. -/
+def Verdict.attains : Verdict → Bool
+  | .certified .. | .sufficient .. => true
+  | _ => false
+
+def Verdict.reads : Verdict → Option (List Nat × List Nat)
+  | .certified ps gs | .sufficient ps gs | .bounded ps gs _ => some (ps, gs)
+  | .rejected _ => none
 
 /-- The positive half: a well-formed proposal whose point meets every entry, with no gap, bounds that check and no
     strict entry weighed, is certified. -/
@@ -217,9 +287,9 @@ theorem check_prefix (P : Problem) (p : Proposal) (k j : Nat) (hj : j < k)
     (h : (checkStep P p k).isCertified = true) : (checkStep P p j).isCertified = true := by
   sorry
 
-/-- Referee F8: `bounded` only over a certified prefix. With feasibility global this is step 0. -/
-theorem bounded_prefix (P : Problem) (p : Proposal) (k : Nat) (ps gs : List Nat) (gaps : List (Key × Gap))
-    (h : checkStep P p k = .bounded ps gs gaps) : ∀ j < k, (checkStep P p j).isCertified = true := by
+/-- Referee F8: `bounded` never rests on an uncertified prefix. With feasibility global it is step 0 alone. -/
+theorem bounded_first (P : Problem) (p : Proposal) (k : Nat) (ps gs : List Nat) (gaps : List (Key × Gap))
+    (h : checkStep P p k = .bounded ps gs gaps) : k = 0 := by
   sorry
 
 /-- A verdict that is not a rejection holds the givens at the Problem's values. -/
@@ -245,6 +315,13 @@ noncomputable def scalesR (P : Problem) (p : Proposal) : ℕ → ℝ := fun i =>
 def MaxAt (P : Problem) (p : Proposal) (o : List Nat) (given : List (Nat × Rat)) (j : Nat) : Prop :=
   ∀ t, o[j]? = some t → ∀ s y, CappedScales P s → Recipe P s y → Desired P s y →
     (∀ iq ∈ given, y iq.1 = (iq.2 : ℝ)) → (∀ i ∈ o.take j, y i = pointR p i) → y t ≤ pointR p t
+
+/-- The feasibility check is its specification: x*'s own scales are capped and x* meets an alternative of every
+    entry at them. -/
+theorem meetsAll_iff (P : Problem) (p : Proposal) :
+    meetsAll P p = true ↔ CappedScales P (scalesR P p) ∧
+      ∀ key e, (key, Except.ok e) ∈ emit P → Met P e (scalesR P p) (pointR p) := by
+  sorry
 
 /-- `certified` and `sufficient` (referee F4): x* is a recipe point at its own scales, and those are capped. -/
 theorem attains_feasible (P : Problem) (p : Proposal) (k : Nat) (h : (checkStep P p k).attains = true) :

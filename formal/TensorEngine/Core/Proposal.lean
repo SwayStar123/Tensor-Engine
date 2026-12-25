@@ -7,10 +7,11 @@
    the proposer fields of `Cert` (`vars`, `order`, `lp`, `calls`, `whys`, `decided`, `whatIf`). It serves
    `tensor_engine.certificate.check`, which only `tools/` and tests call: shipped `derive` never asks the `cert` op,
    so `solve._build_rows` and `_LPContext` stay.
-   Python it deletes (del_b.md, spans on master, production = `tensor_engine/`): ~209 lines (`certificate.py` ~194:
-   per-op premises 25; calls, whys, order / pin / var lines, redual, row counts and the value comparison 149;
-   what-if ~20; `roles.py` 15, only with a depth decider, which the referee's F4 withdraws), against +155..230 added
-   (reply parser, key duals, verdict kinds, conformance check): net -54..+21, about line-neutral.
+   Python it deletes (del_b.md, spans on master, production = `tensor_engine/`): ~194 lines of `certificate.py`
+   (per-op premises 25; calls, whys, order / pin / var lines, redual, row counts and the value comparison 149;
+   what-if ~20), against +155..230 added (reply parser, key duals, verdict kinds, conformance check): net
+   -39..+36, about line-neutral. `roles.py`'s 15 stay: they go only with a depth decider, which the referee's F4
+   withdraws. The value comparison (718-721) may already go with another task: then it is counted twice.
    `tools/cert_whatif.py` (159) goes with the what-if.
 
    SEAM. Declared by design A, namespace `TensorEngine.Rules`; used here, never redeclared. A's side of it is the
@@ -39,9 +40,10 @@
      inductive RExpr                                  -- `RExpr.erase : RExpr → Expr`, master's `Rules.Expr`
      structure EnvG (S : Type)                        -- `xs : List S` (read by `instantiate_inputs` only)
      Generic.evalG {S : Type} {m : Type → Type} [ScaleAlg S] [RuleMonad S m] (env : EnvG S) : RExpr → m (List S)
-   Read by the statements only: `EnvG.data`, `Aff.mentions` (`Core/AffineGuard.lean`) and
+   Read by the statements only (`Core/AffineGuard.lean`): `EnvG.data`, `Aff.mentions`, and what the fields of
    `structure Sound (axis : String) (b : AffBind) (env : EnvG Aff) (e : RExpr) (x : Nat → Rat) : Prop`
-   (`Proofs/Core/AffineEval.lean`; fields `plain`, `along`, `gains`, `flag`, `capped`).
+   (`Proofs/Core/AffineEval.lean`: `plain`, `along`, `gains`, `flag`, `capped`) and `hp` read: `EnvG.along`,
+   `Expr.gainsKnown`, `flagFree`, `Expr.pruneTail`.
    `Aff.*` is applied prefix: a `Core.Affine` value does not resolve `.row`. -/
 import TensorEngine.Core.Affine
 import TensorEngine.Core.Cert
@@ -65,7 +67,10 @@ structure Problem where
 
 /-- TRUSTED, to write: the LP's variables (kind, owner). `sigma` / `mu` / `grown` per parameter, `F` per output with
     forward terms, `D<c>` / `A<c>` per output and channel with change terms, `S` / `Sprop` per stream, `alpha` per
-    free factor, `M` per site and exact minimum of its run (owner `Site.tag:k`). -/
+    free factor, `M` per site and exact minimum of its run (owner `Site.tag:k`). `run` reads `bind`, which reads
+    this list: a site's count of minimums is taken first, from its run under a provisional numbering (any
+    injective, fresh, uncapped one: a run reads a minimum's variable through nothing else), then the `M`s are
+    listed (`run_minVar`). -/
 def vars (P : Problem) : List (String × String) := sorry
 
 /-- TRUSTED, to write (`cl-cert-trust-boundary`): the recipe's lexicographic order of the solved variables. -/
@@ -287,8 +292,13 @@ structure Rows where
 /-- Each alternative with its divisors at the cap: what a bound may weigh at any divisor scales. -/
 def Rows.relaxed (P : Problem) (e : Rows) : List Solver.Row := e.alts.map (Cert.relax P.cert e.own)
 
-/-- The emission: every call key and every desideratum row the core rebuilds, each with its entry or its gap. It
-    does not read the point and never aborts. To write; its call keys' entries are `stated`'s rows or gaps. -/
+/-- TRUSTED, to write: the desideratum members the derivation enables (`assume`'s `ds`; `Cert.assessments`), as
+    `nonLazy` / `nondegenerate` keys. Not written here: a member is indexed by its op's choices of input forms
+    (`Cert.choices`) and its runs' regime reads, which need the exact forms (Open 1, 2 of the Proofs header). -/
+def desiderata (P : Problem) : List Key := sorry
+
+/-- The emission: every call key and every key of `desiderata`, each with its entry or its gap. It does not read
+    the point and never aborts. To write; its call keys' entries are `stated`'s rows or gaps. -/
 def emit (P : Problem) : List (Key × Except Gap Rows) := sorry
 
 /-- To write: each forward variable's exact scale at a point (`Cert.scales`). -/
@@ -366,26 +376,15 @@ def meetsAll (P : Problem) (p : Proposal) : Bool :=
   ((vars P).zipIdx.all fun ((kind, _), i) => kind != "F" || decide (s i ≤ 0)) &&
     (emit P).all fun (_, e) => (e.toOption).all (meets P s p.at)
 
-/-- A step's verdict; each kind lists the stated premises and givens of the entries its prefix weighs. -/
+/-- A step's verdict; each kind lists the stated premises and givens of the entries its prefix weighs. `certified`
+    is relative to the enumeration, which is trusted: the recipe is the statements at `callKeys`, the desiderata
+    are the entries at `desiderata`'s keys. -/
 inductive Verdict
   | certified (premises givens : List Nat)         -- x* is a recipe point and the lexicographic maximum so far
   | sufficient (premises givens : List Nat)        -- x* is a recipe point; maximality open (a strict entry weighed)
   | bounded (premises givens : List Nat) (gaps : List (Key × Gap))
-                                                   -- an upper bound over a certified prefix; attainment open
+                                                   -- step 0 only: an upper bound; attainment open
   | rejected (why : Cert.Rejection)
-
-def Verdict.isCertified : Verdict → Bool
-  | .certified .. => true
-  | _ => false
-
-/-- x* is shown a recipe point. -/
-def Verdict.attains : Verdict → Bool
-  | .certified .. | .sufficient .. => true
-  | _ => false
-
-def Verdict.reads : Verdict → Option (List Nat × List Nat)
-  | .certified ps gs | .sufficient ps gs | .bounded ps gs _ => some (ps, gs)
-  | .rejected _ => none
 
 /-- Step `k`'s verdict. Any gap leaves x*'s feasibility open, so no step is then certified: step 0 is `bounded` and
     a later step, which would rest on a prefix that is not certified, is rejected (referee F8). -/

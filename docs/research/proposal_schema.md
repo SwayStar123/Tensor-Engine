@@ -45,7 +45,11 @@ rows out. 150 of C12's 322 rejected rows read `M`.
 
 **2.1 Emission is total and local.** `emit P` holds one item per key: its rows or a named `Gap`. It never aborts and
 does not read the point. Call keys are enumerated from the Problem (`callKeys`) and each one's statement is the
-site's run (`stated`), so the rule model's recipe (`Recipe`) is defined without `emit`.
+site's run (`stated`), so the rule model's recipe (`Recipe`) is defined without `emit`. The enumeration is trusted:
+`callKeys` is the definition of the recipe and `desiderata` (to write) of the desideratum members, and `certified`
+is relative to both. That they are `Cert.required`'s rows is checked only by the dump comparison (section 4, step
+1), by no theorem. A gap's reason is checked where it can be (`emit_gap_reason`); no statement says a key that
+states its rows gets an entry, since where a decider or attainment fails is not characterised.
 
 **2.2 Four verdict kinds** (referee F4, F8; `checkStep`). `certified`: x* is a recipe point and the lexicographic
 maximum so far. `sufficient`: x* is a recipe point but a bound weighs an entry stricter than the recipe (a row kept
@@ -86,8 +90,9 @@ A's statements read. A row that does not exist (off the axis, a constant that is
 that is no unknown) is `Gap.unsupported`, as is a run `runAff` refuses.
 
 The two designs compose through two statements about this side (`Proofs/Core/Proposal.lean`, each `sorry`):
-- `instantiate_sound`: every run meets A's checked premises (`Rules.Sound`: the axis no `$` name, `EnvG.along` with
-  every size `Var` and `Attr` of the op projected on the axis, `gainsKnown`, `flagFree`) and `Expr.pruneTail`. So
+- `instantiate_sound`: every run meets A's checked premises (`Rules.Sound`'s fields but the point's `capped`: the
+  axis no `$` name, `EnvG.along` with every size `Var` and `Attr` of the op projected on the axis, `gainsKnown`,
+  `flagFree`) and `Expr.pruneTail`. So
   `instantiate` refuses what A leaves out (a rule branching on `factor_unknown` at an unknown factor, a gain reading
   an unknown count): those sites are gaps.
 - `bind_minVar`: a run's `minVar` is injective, uncapped and fresh (named by no scale of the site's runs).
