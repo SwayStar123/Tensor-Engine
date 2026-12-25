@@ -5,10 +5,10 @@
    are bilinear), `clears_sound` (the decision's facts: both shapes, and the draw `Dependence.Independent` of the
    producer's inputs and of every other port) and the measure-theoretic law (`fresh_addend_null`,
    `fresh_addend_support`: D + k G with G independent of (D, k) has, off {k = 0}, no mass on a null set and mass on
-   every set of positive measure). Not proved: the composition of the three (`shape_sound` gives a `linear` producer
-   only u + g k, not u = 0 or k ≠ 0; the measure lemmas name no engine definition), that `Independent` (invariance
-   under changing the draw) is probabilistic independence, the draw's law, and k not vanishing identically (trusted,
-   `Core/ScalarSupport.lean`). -/
+   every set of positive measure). `cleared_affine` composes the first two: a cleared frame's output is u + g k in the
+   draw. Not proved: its link to the measure lemmas (they name no engine definition), that `Independent` (invariance
+   under changing the draw) is probabilistic independence, the draw's law and k not vanishing identically (stated in
+   the derivation, `onset.fresh_addends`; `Core/ScalarSupport.lean`). -/
 import TensorEngine.Core.ScalarSupport
 import TensorEngine.Proofs.Core.Dependence
 import Mathlib.Basic.Real.Basic
@@ -37,7 +37,7 @@ theorem boundary_sound (f : Frame) (a : Port) (ha : a ∈ f.ports)
     List.any_eq_true.mpr ⟨a, ha, by simp [Port.crosses, hc, hr]⟩
   simpa [decideFrame, crossed, hn, hs, List.all_eq_true] using ok
 
-/-- Debt leaves a frame with a crossing port only by the fresh additive draw or with every port known. -/
+/-- Debt leaves a frame with a crossing port only by the fresh additive draw. -/
 theorem chart_cleared (f : Frame) (a : Port) (ha : a ∈ f.ports)
     (hc : a.chart = true) (hr : a.reset = false ∨ a.direct = true) (h : (decideFrame f).chart = false) :
     ∃ d, f.addend = some d ∧ d.clears f = true := by
@@ -245,6 +245,19 @@ theorem clears_sound {f : Frame} {a : Addend} (h : a.clears f = true) :
     refine ⟨m, q, t, List.mem_of_find?_eq_some hm, ht, by simpa using List.find?_some hm, hq,
       by simpa using hne, fun u hu hup => ((fresh_facts hf).2.1 u hu hup).1, fresh_independent hf⟩
   · cases hd
+
+/-- The composition: when the decision clears a frame, its output is u + g k in any scalar g its producer's parameter
+    is affine in, the producer's value standing for the slot's port. -/
+theorem cleared_affine {ι : Type} (S : Sem ι) {f : Frame} {a : Addend} (h : a.clears f = true) {τ : ℝ → ι → ℝ} (hτ : Affine τ) :
+    Affine ((evals S (isSlot a.slot)
+      ((evals S isParam τ a.producer).getD (a.producer.nodes.length - 1) (fun _ => 0)) f.program).getD
+        (f.program.nodes.length - 1) (fun _ => 0)) := by
+  obtain ⟨-, hs, hp, -⟩ := clears_sound h
+  have producer := shape_sound S isParam a.producerClean a.producerFactors a.producer hτ
+  rw [hp] at producer
+  have frame := shape_sound S (isSlot a.slot) (f.ports.map Port.clean) a.factors f.program producer
+  rw [hs] at frame
+  exact frame
 
 section Law
 

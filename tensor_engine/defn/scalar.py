@@ -715,9 +715,10 @@ def uniform(op, defn, values, pz=None):
     sensitive = bool(leaf and (leaf.flat or leaf.parameter or _binding(defn.out) not in _KERNELS))
     flags = " ".join(str(int(x)) for x in (*ports, bool(pz), zero_start, *starts, sensitive))
     chart, pending, closed, boundary, need = core.uniform_support(f"frame {wire} {flags} 0")
-    for addend in _addends(op, nodes, values, charts, unresolved) if chart == "1" else ():
+    for draw, addend in _addends(op, nodes, values, charts, unresolved) if chart == "1" else ():
         chart, pending, closed, boundary, need = core.uniform_support(f"frame {wire} {flags} 1 {addend}")
         if chart == "0":
+            _cleared(op, draw)
             break
     if chart == "1":
         charts[op.output] = False
@@ -761,18 +762,25 @@ def uniform(op, defn, values, pz=None):
     return None
 
 
-_swept = ContextVar("swept_graph", default=None)
+_swept = ContextVar("swept_graph", default=(None, None))
 
 
 @contextmanager
-def sweeping(graph):
+def sweeping(graph, cleared=None):
     """The graph an init sweep reads (None: a later sweep, whose stepped parameters depend on every draw): its frames
-    may ask the core's fresh-draw law."""
-    token = _swept.set(graph)
+    may ask the core's fresh-draw law; ``cleared`` (a dict) receives each cleared frame's output and its draw's
+    parameter."""
+    token = _swept.set((graph, cleared))
     try:
         yield
     finally:
         _swept.reset(token)
+
+
+def _cleared(op, draw):
+    cleared = _swept.get()[1]
+    if cleared is not None:
+        cleared[op.output.name] = draw
 
 
 def _dependence(graph):
@@ -798,11 +806,11 @@ def _dependence(graph):
 
 def _addends(op, nodes, values, charts, unresolved):
     """Candidates for the core's fresh additive draw (`Core/ScalarSupport.lean`'s `Addend`), one per port of unknown
-    value whose producer holds a parameter: the port, each program's multiplier nodes, the producer's ports with no
-    chart or pending obligation, and the swept graph. The core decides; without a swept graph there is none."""
+    value whose producer holds a parameter: that parameter's name and the wire (the port, each program's multiplier
+    nodes, the producer's ports with no chart or pending obligation, and the swept graph). The core decides; without a swept graph there is none."""
     from ..primitives import of
     from .memo import term_for
-    graph = _swept.get()
+    graph = _swept.get()[0]
     if graph is None or not any(t in charts for t in op.inputs):
         return
 
@@ -822,7 +830,7 @@ def _addends(op, nodes, values, charts, unresolved):
         clean = " ".join(str(int(x not in charts and x not in unresolved)) for x in producer.inputs)
         own = "_" if op.param is None else params[op.param.name]
         ports = " ".join(tensors[x] for x in op.inputs)
-        yield f"{slot} {factors(nodes)} {produced} {factors(made)} {clean} {own} {ports} {wire}"
+        yield producer.param.name, f"{slot} {factors(nodes)} {produced} {factors(made)} {clean} {own} {ports} {wire}"
 
 
 def _onset(op, defn, nodes, wire, values):

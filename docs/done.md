@@ -3303,3 +3303,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `fresh_addend_support`); `chart_sound` and `boundary_sound` now assume no such draw. `scalar.onset`: a witness only
   for one group (`witnessed`), its premise discharged (`witnessed_sum_sound`); a nonzero value on a mask's keys
   answers `masked` and needs the hidden-key declaration; two `Draw` nodes are never one value.
+- **Fresh additive draw: composition and premises (2026-12-25).** `cleared_affine` proves a cleared frame's output
+  is u + g k in the draw (from `clears_sound` and `shape_sound`); `chart_cleared`'s docstring no longer claims known
+  ports clear debt. Derivations state `fresh additive draw` on the cleared outputs (Gaussian entries, k not
+  identically zero); `init_law.stated` refuses uniform and orthogonal init there.

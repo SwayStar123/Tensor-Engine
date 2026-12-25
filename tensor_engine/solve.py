@@ -1969,9 +1969,10 @@ def _attained_runs(op: Op, xs: list, carried: dict[Tensor, dict], ctx: _LPContex
     return found
 
 
-def _init_structure(graph: Graph, zero: set[str], a: Assumptions) -> InitStructure:
+def _init_structure(graph: Graph, zero: set[str], a: Assumptions, cleared: dict | None = None) -> InitStructure:
+    """``cleared``: as `onset.zero_at_init` takes it."""
     from .onset import zero_at_init           # (imports solve)
-    return InitStructure(graph, *zero_at_init(graph, zero), a)
+    return InitStructure(graph, *zero_at_init(graph, zero, cleared), a)
 
 
 def build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
@@ -6560,7 +6561,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     call (`_exchanged_levels`); `_derive_with`'s final coupled solves check every one (an exact exchange moves no
     stream, so the propagation steps before them need not). ``unproved``: why the held inits floated would prove
     nothing (`HeldCheck.unchecked`). ``builds`` gets the build solved."""
-    structure = _init_structure(graph, zero, assumptions)
+    cleared: dict[str, str] = {}
+    structure = _init_structure(graph, zero, assumptions, cleared)
     built = _built(graph, assumptions, known, zero, grown, structure=structure)
     if builds is not None:
         builds.append(built)
@@ -6846,6 +6848,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
                 derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
     derivation.stated += tuple(reading for reading in structure.charged() if reading not in derivation.stated)
+    from .onset import fresh_addend_stated      # (imports solve)
+    derivation.stated += fresh_addend_stated(cleared)
     failed = tuple(Decided(premise.name, Decision.FAILED, "fails from the graph at " + ", ".join(
         op.output.name for op in ops) + ": the entries resting on it read unattained") for premise, ops in
         structure.refuted().items())

@@ -221,6 +221,19 @@ def _matrices(transposed):
     return init_law.matrices(_grouped()[0], lambda dims: 2 ** len(dims), transposed)
 
 
+def _fresh_addend_law():
+    """`init_law.stated` under the uniform law on a product carrying chart debt plus a fresh draw, which clears it."""
+    from tensor_engine.defn import term as t
+    g = Graph()
+    d = g.dim("d", width=1, base_size=8)
+    h = g.linear(g.input("x", g.dim("in", base_size=4), encoding="dense"), d, "lift")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    p = g.mul(h, g.define(t.Defn(t.co("sub", x, t.co("mul", x, t.Const((), 2)))), [h], "opposite"), "product")
+    z = g.add(p, g.linear(g.tensors["x"], h.dims, "fresh"), "sum")
+    g.loss(g.linear(g.act(z, "relu", "after_sum"), g.dim("out"), "last"))
+    return init_law.stated(InitLaw.UNIFORM, g)
+
+
 def _stored(transposed):
     return _stored_update_config(ADAM, *_grouped(), "in", transposed)
 
@@ -331,6 +344,8 @@ NUMERICS = {
     "tensor_engine.precision.stagnation:stays": guards(stagnation.stays, (FP16, 1, 0), [(FP16, Fraction(1, 3), 0)]),
     "tensor_engine.gradient_spectrum:spread_exponent": guards(spread_exponent, (1,), [(-1,)]),
     "tensor_engine.init_law:matrices": guards(_matrices, (False,), [(True,)], DerivationError),
+    "tensor_engine.init_law:stated": Plant(_fresh_addend_law, lambda: init_law.stated(InitLaw.UNIFORM, mlp(2)),
+                                           raises=DerivationError, core=True),
     "tensor_engine.torch_bridge:_stored_update_config": guards(_stored, (False,), [(True,)], DerivationError),
     "tensor_engine.claims.coefficients:_smooth_readout_bracket_claim": guards(_smooth_readout_bracket_claim,
                                                                               ("gelu",), [("relu",)]),

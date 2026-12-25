@@ -182,14 +182,15 @@ def _zero_flags(values: dict) -> dict[str, bool]:
     return {t: v is not None and v.zero for t, v in values.items()}
 
 
-def _values(graph: Graph, pzero: dict[str, bool], init: bool = False) -> dict:
+def _values(graph: Graph, pzero: dict[str, bool], init: bool = False, cleared: dict | None = None) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero).
-    ``init``: no parameter has stepped, so a draw is independent of what does not read it (`scalar.sweeping`)."""
+    ``init``: no parameter has stepped, so a draw is independent of what does not read it (`scalar.sweeping`, which
+    fills ``cleared``)."""
     def rule(op, values):
         pz = pzero[op.param.name] if op.param else None
         xs = [values[t.name] for t in op.inputs]
         return of(op).forward_value(op, xs, pz)
-    with sweeping(graph if init else None):
+    with sweeping(graph if init else None, cleared):
         return forward_sweep(graph, rule, lambda name: None,
                              lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
                                  previous[r.output.name] == ZERO_VALUE for r in ops) else None)
@@ -721,10 +722,33 @@ def zero_params(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
     return provenance.zero_params(graph, dict.fromkeys(zero, "zero"))
 
 
-def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str], dict[str, bool]]:
-    """The parameters zero at init (`zero_params`) and, by tensor name, whether each tensor is identically zero."""
+def zero_at_init(graph: Graph, zero: Iterable[str] = (), cleared: dict | None = None
+                 ) -> tuple[frozenset[str], dict[str, bool]]:
+    """The parameters zero at init (`zero_params`) and, by tensor name, whether each tensor is identically zero;
+    ``cleared`` receives `fresh_addends`."""
     params = zero_params(graph, zero)
-    return params, _zeros(graph, {p: p in params for p in graph.params}, init=True)
+    return params, _zero_flags(_values(graph, {p: p in params for p in graph.params}, init=True, cleared=cleared))
+
+
+def fresh_addends(graph: Graph, zero: Iterable[str] = ()) -> dict[str, str]:
+    """By output tensor, the init frames whose chart debt the core's fresh additive draw clears
+    (`Core/ScalarSupport.lean`), with the draw's parameter."""
+    cleared: dict[str, str] = {}
+    zero_at_init(graph, zero, cleared)
+    return cleared
+
+
+def fresh_addend_stated(cleared: dict[str, str]) -> tuple[Stated, ...]:
+    """What `fresh_addends`' clearing rests on beyond the core's proof (`Scalar.Support.cleared_affine`: the output
+    is D + k G in the draw G)."""
+    if not cleared:
+        return ()
+    return (Stated("fresh additive draw", "At init each listed output is D + k G with G an entry of a fresh draw "
+                   "independent of (D, k) (`Scalar.Support.cleared_affine`, `clears_sound`); it has no atom and full "
+                   "support, clearing its uniform-input chart debt, if the draw's entries are i.i.d. Gaussian (the "
+                   "default init law; `init_law.stated` refuses the others) and k is not identically zero "
+                   "(`fresh_addend_null`, `fresh_addend_support`).", at=tuple(cleared),
+                   reasons=tuple(f"{t}: draw {p}" for t, p in cleared.items())),)
 
 
 @structural.scope()

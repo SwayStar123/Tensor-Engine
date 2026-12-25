@@ -55,10 +55,15 @@ def vector_like(graph) -> list[str]:
 
 def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
     """What the infinite-width limits and the computed constants assume of ``law`` on ``graph`` (none for ``GAUSSIAN``,
-    the law they are derived for)."""
+    the law they are derived for); refused where a fresh additive draw clears chart debt (`onset.fresh_addends`)."""
+    from .onset import fresh_addends
     law = InitLaw(law)
     if law == InitLaw.GAUSSIAN:
         return ()
+    if cleared := fresh_addends(graph):
+        raise DerivationError(f"{law} init: the fresh additive draws clearing chart debt at {', '.join(cleared)} "
+                              "(`onset.fresh_addend_stated`) are stated for i.i.d. Gaussian entries; use the "
+                              "Gaussian init law")
     vectors = vector_like(graph)
     if law == InitLaw.UNIFORM:
         cover = ("Square hidden matrices (fan-in = fan-out, one width) have the Gaussian init's limit at tests of "

@@ -187,6 +187,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.Support.chart_cleared
 #print axioms Scalar.Support.shape_sound
 #print axioms Scalar.Support.clears_sound
+#print axioms Scalar.Support.cleared_affine
 #print axioms Scalar.Support.fresh_addend_null
 #print axioms Scalar.Support.fresh_addend_support
 #print axioms Scalar.Support.join_sound
