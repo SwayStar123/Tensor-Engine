@@ -1,5 +1,6 @@
 /- Soundness of the step-law normaliser: wherever the reported premises hold, every node's normal form has the node's
-   value, for any interpretation of the leaves and functions with log 1 = 0 and exp 0 = 1. -/
+   value, for any interpretation of the leaves and functions whose `pow` is 1 at base 1 and the power at a natural
+   exponent. -/
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Core.StepLaw
 
@@ -222,11 +223,15 @@ lemma evalPoly_collect (v : Nat → ℝ) (p : Poly) : evalPoly v (collect p) = e
   have perm : ∀ {a b : Poly}, a.Perm b → evalPoly v a = evalPoly v b := fun h => (h.map _).sum_eq
   rw [collect, perm (List.mergeSort_perm _ _), evalPoly_filter, evalPoly_foldr]
 
-lemma collect_wf {n : Nat} {p : Poly} (h : ∀ x ∈ p, ∀ f ∈ x.1, f.1 < n) : PolyWF n (collect p) := by
+lemma collect_mem (p : Poly) : ∀ z ∈ collect p, z.2 ≠ 0 ∧ ∃ u ∈ p, u.1 = z.1 := by
   intro z hz
   rw [collect, List.mem_mergeSort, List.mem_filter] at hz
-  obtain ⟨u, hu, e⟩ := foldr_mem p z hz.1
-  exact ⟨by simpa using hz.2, e ▸ h u hu⟩
+  exact ⟨by simpa using hz.2, foldr_mem p z hz.1⟩
+
+lemma collect_wf {n : Nat} {p : Poly} (h : ∀ x ∈ p, ∀ f ∈ x.1, f.1 < n) : PolyWF n (collect p) := by
+  intro z hz
+  obtain ⟨h0, u, hu, e⟩ := collect_mem p z hz
+  exact ⟨h0, e ▸ h u hu⟩
 
 lemma addPoly_wf {n : Nat} {p q : Poly} (hp : PolyWF n p) (hq : PolyWF n q) : PolyWF n (addPoly p q) :=
   collect_wf fun x hx => (List.mem_append.mp hx).elim (fun h => (hp x h).2) fun h => (hq x h).2
@@ -681,21 +686,66 @@ lemma root_spec {p : Poly} {s : State} (hs : AtomsWF s.atoms.toList) (hp : PolyW
     · exact whole
   · exact whole
 
-lemma applyFn_spec (hlog : F "log" [1] = 0) (hexp : F "exp" [0] = 1) {f : String} {args : List Poly} {s : State}
-    (hs : AtomsWF s.atoms.toList) (hargs : ∀ p ∈ args, PolyWF s.atoms.size p) :
+lemma literalNat_spec {e : Poly} {n : Nat} (h : literalNat e = some n) (v : Nat → ℝ) : evalPoly v e = n := by
+  unfold literalNat at h
+  split at h
+  · cases h
+    simp
+  · next q =>
+    split at h
+    · next hq =>
+      cases h
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hq
+      have : q = (q.num.toNat : ℚ) := by
+        conv_lhs => rw [← Rat.num_div_den q, hq.1.1, Nat.cast_one, div_one]
+        exact_mod_cast (Int.toNat_of_nonneg hq.1.2).symm
+      simpa using congrArg (fun r : ℚ => (r : ℝ)) this
+    · cases h
+  · cases h
+
+lemma powNat_wf {m : Nat} {p : Poly} (hp : PolyWF m p) (n : Nat) : PolyWF m (powNat p n) := by
+  induction n with
+  | zero => simp [powNat, PolyWF]
+  | succ n ih => exact mulPoly_wf ih hp
+
+lemma good_mulPoly {v : Nat → ℝ} {p q : Poly} (hp : ∀ x ∈ p, Good v x.1) (hq : ∀ x ∈ q, Good v x.1) :
+    ∀ x ∈ mulPoly p q, Good v x.1 := by
+  intro z hz
+  obtain ⟨-, u, hu, e⟩ := collect_mem _ z hz
+  simp only [List.mem_flatMap, List.mem_map] at hu
+  obtain ⟨x, hx, y, hy, rfl⟩ := hu
+  exact e ▸ (mulMono_sound v _ _ (hp x hx) (hq y hy)).2
+
+lemma evalPoly_powNat {v : Nat → ℝ} {p : Poly} (hp : ∀ x ∈ p, Good v x.1) (n : Nat) :
+    evalPoly v (powNat p n) = evalPoly v p ^ n ∧ ∀ x ∈ powNat p n, Good v x.1 := by
+  induction n with
+  | zero => simp [powNat, Good]
+  | succ n ih =>
+    refine ⟨?_, good_mulPoly ih.2 hp⟩
+    rw [powNat, evalPoly_mulPoly v ih.2 hp, ih.1, pow_succ]
+
+lemma applyFn_spec (hone : ∀ y : ℝ, F "pow" [1, y] = 1) (hpow : ∀ (x : ℝ) (n : ℕ), F "pow" [x, (n : ℝ)] = x ^ n)
+    {f : String} {args : List Poly} {s : State} (hs : AtomsWF s.atoms.toList)
+    (hargs : ∀ p ∈ args, PolyWF s.atoms.size p) (hneg : ∀ p ∈ args, negatives p ⊆ s.nonzero) :
     Spec env F s (applyFn f args s) (fun v => F f (args.map (evalPoly v))) := by
-  unfold applyFn
-  split
-  · next h =>
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact ⟨Le.refl s, hs, by simp [PolyWF], fun v _ _ => by simp [hlog]⟩
-  split
-  · next h =>
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact ⟨Le.refl s, hs, by simp [PolyWF], fun v _ _ => by simp [hexp]⟩
-  exact intern_atom_spec env F (a := .app f args) hs hargs
+  have atom := intern_atom_spec env F (a := .app f args) hs hargs
+  by_cases hf : f = "pow" ∧ ∃ b e, args = [b, e]
+  · obtain ⟨rfl, b, e, rfl⟩ := hf
+    simp only [applyFn]
+    split
+    · next h =>
+      obtain rfl := beq_iff_eq.mp h
+      exact ⟨Le.refl s, hs, by simp [PolyWF], fun v _ _ => by simp [hone]⟩
+    · split
+      · next n hn =>
+        refine ⟨Le.refl s, hs, powNat_wf (hargs b (by simp)) n, fun v _ hP => ?_⟩
+        have good : ∀ x ∈ b, Good v x.1 := good_of_negatives fun a ha => hP.1 a (hneg b (by simp) ha)
+        simp only [(evalPoly_powNat good n).1, List.map_cons, List.map_nil, literalNat_spec hn, hpow]
+      · exact atom
+  · simp only [applyFn]
+    split
+    · exact (hf ⟨rfl, _, _, rfl⟩).elim
+    · exact atom
 
 /- The run. -/
 
@@ -728,7 +778,8 @@ lemma reads {s : State} {args : List Nat} {ps : List Poly} (h : args.mapM (fun i
     rw [List.map_cons, List.map_cons, val v vs hvs, read_val hvs hp]
 
 /-- One node's operation, before `step` checks the size and records the form. -/
-lemma step_op (hlog : F "log" [1] = 0) (hexp : F "exp" [0] = 1) {s t : State}
+lemma step_op (hone : ∀ y : ℝ, F "pow" [1, y] = 1)
+    (hpow : ∀ (x : ℝ) (n : ℕ), F "pow" [x, (n : ℝ)] = x ^ n) {s t : State}
     {n : Node} (h : step s n = some t) (hs : WF s) :
     ∃ r : Poly × State, t = { r.2 with forms := r.2.forms.push r.1, nonzero := negatives r.1 ++ r.2.nonzero } ∧
       Le s r.2 ∧ AtomsWF r.2.atoms.toList ∧ PolyWF r.2.atoms.size r.1 ∧
@@ -795,16 +846,18 @@ lemma step_op (hlog : F "log" [1] = 0) (hexp : F "exp" [0] = 1) {s t : State}
     cases Option.some.inj hr
     obtain ⟨mem, val'⟩ := reads hps
     obtain ⟨l, wf, out, val⟩ :=
-      applyFn_spec env F hlog hexp (f := f) hs.atoms fun p hp => (hs.forms p (mem p hp)).1
+      applyFn_spec env F hone hpow (f := f) hs.atoms (fun p hp => (hs.forms p (mem p hp)).1)
+        fun p hp => (hs.forms p (mem p hp)).2
     refine ⟨_, rfl, l, wf, out, fun v vs hv hP hvs => ?_⟩
     exact (val v hv hP).trans (congrArg (F f) (val' v vs hvs))
 
-lemma step_sound (hlog : F "log" [1] = 0) (hexp : F "exp" [0] = 1) {s t : State}
+lemma step_sound (hone : ∀ y : ℝ, F "pow" [1, y] = 1)
+    (hpow : ∀ (x : ℝ) (n : ℕ), F "pow" [x, (n : ℝ)] = x ^ n) {s t : State}
     {n : Node} (h : step s n = some t) (hs : WF s) :
     WF t ∧ s.atoms.toList <+: t.atoms.toList ∧ s.nonzero ⊆ t.nonzero ∧ s.nonneg ⊆ t.nonneg ∧
       ∀ v vs, Agree env F v t.atoms.toList → Premises v t → s.forms.toList.map (evalPoly v) = vs →
         t.forms.toList.map (evalPoly v) = vs ++ [nodeVal env F (vs.getD · 0) n] := by
-  obtain ⟨r, rfl, l, wf, out, val⟩ := step_op env F hlog hexp h hs
+  obtain ⟨r, rfl, l, wf, out, val⟩ := step_op env F hone hpow h hs
   refine ⟨⟨wf, ?_⟩, l.atoms, fun a ha => List.mem_append_right _ (l.nonzero ha), l.nonneg,
     fun v vs hv hP hvs => ?_⟩
   · intro p hp
@@ -818,7 +871,8 @@ lemma step_sound (hlog : F "log" [1] = 0) (hexp : F "exp" [0] = 1) {s t : State}
     simp only [Array.toList_push, List.map_append, List.map_cons, List.map_nil, l.forms, hvs]
     rw [val v vs hv hP' hvs]
 
-lemma foldlM_sound (hlog : F "log" [1] = 0) (hexp : F "exp" [0] = 1) (ns : List Node) : ∀
+lemma foldlM_sound (hone : ∀ y : ℝ, F "pow" [1, y] = 1)
+    (hpow : ∀ (x : ℝ) (n : ℕ), F "pow" [x, (n : ℝ)] = x ^ n) (ns : List Node) : ∀
     {s t : State}, ns.foldlM step s = some t → WF s →
     WF t ∧ s.atoms.toList <+: t.atoms.toList ∧ s.nonzero ⊆ t.nonzero ∧ s.nonneg ⊆ t.nonneg ∧
       ∀ v vs, Agree env F v t.atoms.toList → Premises v t → s.forms.toList.map (evalPoly v) = vs →
@@ -833,7 +887,7 @@ lemma foldlM_sound (hlog : F "log" [1] = 0) (hexp : F "exp" [0] = 1) (ns : List 
     intro s t h hs
     rw [List.foldlM_cons] at h
     obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨wu, a1, z1, g1, val1⟩ := step_sound env F hlog hexp hu hs
+    obtain ⟨wu, a1, z1, g1, val1⟩ := step_sound env F hone hpow hu hs
     obtain ⟨wt, a2, z2, g2, val2⟩ := ih h wu
     refine ⟨wt, a1.trans a2, List.Subset.trans z1 z2, List.Subset.trans g1 g2, fun v vs hv hP hvs => ?_⟩
     have hvu : Agree env F v u.atoms.toList := by
@@ -843,13 +897,14 @@ lemma foldlM_sound (hlog : F "log" [1] = 0) (hexp : F "exp" [0] = 1) (ns : List 
     exact val2 v _ hv hP (val1 v vs hvu ⟨fun a ha => hP.1 a (z2 ha), fun a ha => hP.2 a (g2 ha)⟩ hvs)
 
 /-- Under the reported premises the normal forms have the nodes' values, node by node. -/
-theorem run_sound (hlog : F "log" [1] = 0) (hexp : F "exp" [0] = 1) {ns : List Node} {s : State}
+theorem run_sound (hone : ∀ y : ℝ, F "pow" [1, y] = 1)
+    (hpow : ∀ (x : ℝ) (n : ℕ), F "pow" [x, (n : ℝ)] = x ^ n) {ns : List Node} {s : State}
     (h : run ns = some s)
     (hnz : ∀ a ∈ s.nonzero, atomValue env F s.atoms.toList a ≠ 0)
     (hnn : ∀ a ∈ s.nonneg, 0 ≤ atomValue env F s.atoms.toList a) :
     s.forms.toList.map (evalPoly (atomValue env F s.atoms.toList)) = nodeValues env F ns := by
   have h0 : WF {} := ⟨by simp [AtomsWF], by simp⟩
-  obtain ⟨wf, -, -, -, val⟩ := foldlM_sound env F hlog hexp ns h h0
+  obtain ⟨wf, -, -, -, val⟩ := foldlM_sound env F hone hpow ns h h0
   exact val _ [] (agree_atomValue env F wf.atoms) ⟨hnz, hnn⟩ rfl
 
 end

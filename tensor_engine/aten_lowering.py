@@ -50,12 +50,12 @@ def _clamp(a, low, high):
 
 
 def _power(a):
-    """x ** p at a literal p; c ** x = exp(x ln c) at a positive literal base c; x ** y = exp(y ln x), torch's value
-    on x > 0 (elsewhere the log refuses or states its domain)."""
+    """x ** p at a literal p; c ** x = exp(x ln c) at a positive literal base c; x ** y the function ``power`` of
+    both (read by an optimizer step's law; no model rule reads it)."""
     base, exponent = a["self"], a["exponent"]
     if isinstance(exponent, term.Term):
         if isinstance(base, term.Term):
-            return co("exp", co("mul", exponent, co("log", base)))
+            return co("power", base, exponent)
         return None if base <= 0 else co("exp", co("mul", exponent, literal(math.log(base))))
     return co("pow", base, literal(exponent))
 

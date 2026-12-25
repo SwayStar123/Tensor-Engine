@@ -962,6 +962,25 @@ class _Text:
                       f"The response claims under iid Gaussian innovations are not used: {why}.")
 
 
+TRUST_RATIO_SCHEDULE = Stated(
+    "trust-ratio schedule",
+    "A trust-ratio step lr s Q / RMS(Q) is its inner transform's step at the inner lr with lr_inner RMS(Q) = lr s: "
+    "the same direction and the same step RMS, so the same drift and diffusion. With s (the weight's scale) fixed "
+    "along batch and duration and RMS(Q_t), a mean over the tensor's entries, at its deterministic size (large "
+    "tensors), its lr scales as the inner's step RMS (`ScheduleExponents.update`) and its decay as the inner's "
+    "per-step decay over that; betas, eps and clocks are the inner's.")
+
+
+def _trust_ratio(inner: ScheduleExponents) -> ScheduleExponents:
+    """A trust-ratio step's schedule from its inner transform's (`TRUST_RATIO_SCHEDULE`)."""
+    decay = inner.weight_decay
+    if all(isinstance(x, Mono) for x in (decay, inner.lr, inner.update)):
+        decay = decay + inner.lr + inner.update * -1
+    elif isinstance(decay, Mono):
+        decay = inner.update
+    return replace(inner, lr=inner.update, weight_decay=decay, assumes=(*inner.assumes, TRUST_RATIO_SCHEDULE))
+
+
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              betas: tuple[float, float] | None = None, eps: float | None = None, exposure: Exposure = Exposure(),
              unit_error: str | None = None, summed: bool = False, parameter_scale: Mono | None = None,
@@ -981,6 +1000,10 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if betas is not None and len(betas) != 2:
         raise ValueError("base betas must contain two values")
     data = _rule_data(transform)
+    if data.transform.trust_ratio_of is not None:
+        own = schedule(data.transform.trust_ratio_of, scale, betas=betas, eps=eps, exposure=exposure,
+                       unit_error=unit_error, summed=summed, parameter_scale=parameter_scale, zero_init=zero_init)
+        return _trust_ratio(own)
     memory = checked_memory_class(data.transform.name, data.memory_class, data.keeps_second_moment)
     clocks = data.memory_clocks or MemoryClocks.default(memory)
     for moment, clock in (("first", clocks.first), ("second", clocks.second)):

@@ -36,9 +36,8 @@ RELATIVE_WEIGHT_SCALE = Stated(
 @dataclass(frozen=True)
 class Relative(Wrapper):
     """Weight-relative step over ``inner`` (see module docstring). ``floor`` / ``ceiling``: the clamp on RMS(W), in
-    units of RMS(W_1). Normalised, it normalises after the inner's filter, so it imposes fixed memory on the inner
-    (declare it: `Elementwise(memory_class="fixed")`) and its batch/duration factors are the underived post-filter
-    ones. The rest is the inner's: a positive scalar per tensor changes neither a step's direction nor its action
+    units of RMS(W_1). Normalised, its batch/duration schedule is the inner's at the lr whose step RMS is
+    its own (`sde.TRUST_RATIO_SCHEDULE`), on the inner's declared memory. The rest is the inner's: a positive scalar per tensor changes neither a step's direction nor its action
     ratio. Vectors run the same step over the inner's vector rule (LAMB and LARS rescale every layer)."""
     normalised: bool = True
     floor: float = 0.0
@@ -75,14 +74,28 @@ class Relative(Wrapper):
         return f"{self.inner.name}_{'trust' if self.normalised else 'relative'}"
 
     @classmethod
+    def reads(cls, law):
+        """The trust ratio ||W||_F Q / ||Q||_F (RMS(W) Q / RMS(Q)) over the one transform that reads Q's law."""
+        from .calculus import transform_classes
+        from .step_law import Read
+        inner = law.trust_ratio()
+        if inner is None:
+            return None
+        reads = [read for other in transform_classes()
+                 if other is not cls and "reads" in vars(other) and (read := other.reads(inner)) is not None]
+        if len(reads) != 1:
+            return None
+        return Read(cls(reads[0].transform), reads[0].betas, reads[0].eps)
+
+    @property
+    def trust_ratio_of(self):
+        return self.inner if self.normalised else None
+
+    @classmethod
     def variants(cls):
         from .update_norms import Clipped     # Adafactor's own update (Alg. 4) under its relative step size
         return (cls(Elementwise(memory_class=MemoryClass.FIXED)), cls(Identity(memory_class=MemoryClass.FIXED)),
                 cls(Clipped(), normalised=False))
-
-    @property
-    def imposed_memory(self):
-        return (MemoryClass.FIXED,) if self.normalised else ()
 
     @property
     def normalises_after_filter(self):

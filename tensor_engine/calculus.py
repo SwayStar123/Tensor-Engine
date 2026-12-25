@@ -604,6 +604,7 @@ class Transform:
     # (decay decoupled; `torch_bridge.param_groups`): SGD's heavy ball, Adam's per-entry step (AdamW); None: none is
     stock = None
     normalises_after_filter = False  # the direction is normalised after its momentum filter
+    trust_ratio_of = None   # the transform whose step, rescaled per tensor to a fixed RMS, this is (`relative.Relative`)
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
     # the premise that its clip of the step's RMS stays inactive (`update_norms.Clipped`), refused where the RMS grows
     # (`clip_binds`); None: no clip, or each step is divided by its own RMS (`UnitRMS` "actual", normalised `Relative`).

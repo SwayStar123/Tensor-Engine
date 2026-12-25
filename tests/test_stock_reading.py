@@ -1,5 +1,5 @@
-"""`stock_reading.read_optimizer`: each stock torch.optim class's update as the calculus's descriptor, or a refusal
-naming what no transform rule expresses."""
+"""`stock_reading.read_optimizer`: an optimizer's own traced step as the calculus's descriptor (a stock class, a
+subclass, one written by hand), or a refusal naming the law no transform executes."""
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -18,10 +18,12 @@ from tensor_engine.param_geometry import param_geometry
 from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.sde import EpsilonResponse, StationaryResponse, TrainingScale, Undetermined, parameter_schedules
 from tensor_engine.torch_bridge import param_groups
-from tensor_engine.stock_reading import READERS, REFUSED, read_optimizer
+from tensor_engine.relative import Relative
+from tensor_engine.stock_reading import read_optimizer
 from tensor_engine.filter_transforms import ScheduledNesterov
 from tensor_engine.step_schedules import Accumulated, Rectified
 from tensor_engine.update_norms import PostSecondMoment, ShapeScaled
+from tests import handwritten_optimizers as hand
 from tests.cached import cache
 from tools.coefficient_certificates import CertificateDerivation, certify
 
@@ -89,49 +91,29 @@ def test_each_read_setting_gives_its_composition_of_transforms(build, expected):
     assert _read(build) == expected
 
 
-@pytest.mark.parametrize("kind", sorted(REFUSED, key=lambda k: k.__name__), ids=lambda k: k.__name__)
-def test_each_refused_class_names_its_reason(kind):
-    """A class no transform composition executes is refused with its reason, before any setting is read."""
-    optimizer = kind.__new__(kind)
-    with pytest.raises(ValueError, match=f"torch.optim.{kind.__name__}: ") as refusal:
-        read_optimizer(optimizer, TRACED(), MLP(4))
-    assert REFUSED[kind] in str(refusal.value)
-
-
-def test_every_stock_class_is_read_or_refused():
-    """The census: every torch.optim class of this torch is either read or refused by name."""
-    stock = {c for c in vars(torch.optim).values()
-             if isinstance(c, type) and issubclass(c, torch.optim.Optimizer) and c is not torch.optim.Optimizer}
-    assert stock == set(READERS) | set(REFUSED)
-    assert not set(READERS) & set(REFUSED)
-
-
-@pytest.mark.parametrize("build, setting", [
+REFUSALS = [
+    (torch.optim.Adamax, "its state exp_inf is no linear recurrence in itself"),
+    (torch.optim.Adadelta, "its state acc_delta is no linear recurrence in itself"),
+    (torch.optim.Rprop, "passes a setting or a state entry as a number"),
+    (torch.optim.SparseAdam, "does not run on one dense gradient"),
+    (torch.optim.LBFGS, "does not run on one dense gradient .*closure"),
     (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, dampening=1.0), "transform sgd: dampening 1.0"),
-    (lambda p: torch.optim.RMSprop(p, centered=True), "centered=True"),
-    (lambda p: torch.optim.RMSprop(p, momentum=0.9), "momentum=0.9"),
-    (lambda p: torch.optim.AdamW(p, maximize=True), "maximize=True"),
-    (lambda p: torch.optim.ASGD(p), "lambd=0.0001"),
-    (lambda p: torch.optim.RAdam(p, betas=(0.9, 0.6)), r"betas\[1\]=0.6: rho_inf"),
-    (lambda p: torch.optim.Adagrad(p, lr_decay=0.01), "lr_decay=0.01"),
-    (lambda p: torch.optim.Adagrad(p, initial_accumulator_value=0.1), "initial_accumulator_value=0.1"),
-])
-def test_a_setting_no_transform_executes_is_refused_by_name(build, setting):
-    with pytest.raises(ValueError, match=f"group 0: {setting}"):
+    (lambda p: torch.optim.RMSprop(p, centered=True), r"square_avg\) \+ -1 grad_avg grad_avg.*no transform executes it"),
+    (lambda p: torch.optim.RMSprop(p, momentum=0.9), r"lr times \(momentum_buffer\): no transform executes it"),
+    (lambda p: torch.optim.AdamW(p, maximize=True), r"lr times \(-1 .*no transform executes it"),
+    (lambda p: torch.optim.ASGD(p), "lr enters .* otherwise than as one factor"),
+    (lambda p: torch.optim.RAdam(p, betas=(0.9, 0.6)), "rho_inf"),
+    (lambda p: torch.optim.Adagrad(p, lr_decay=0.01), "lr_decay.*no transform executes it"),
+    (lambda p: torch.optim.Adagrad(p, initial_accumulator_value=0.1), "no transform executes it"),
+]
+
+
+@pytest.mark.parametrize("build, law", REFUSALS)
+def test_a_step_no_transform_executes_is_refused_with_its_law(build, law):
+    """Structural refusals: a running maximum, a step sized by its own past steps, a closure, a sparse gradient, a
+    schedule fixed in steps, an ascent, a filter after a normaliser: each named by the law the trace found."""
+    with pytest.raises(ValueError, match=f"group 0: .*{law}"):
         _read(build)
-
-
-def test_an_adam_group_without_decoupled_weight_decay_is_refused_by_name():
-    """An older torch's Adam group does not say whether its decay is coupled; AdamW's class does."""
-    for kind, refused in ((torch.optim.Adam, True), (torch.optim.AdamW, False)):
-        model = MLP(4)
-        optimizer = kind(model.parameters(), weight_decay=0.1)
-        del optimizer.param_groups[0]["decoupled_weight_decay"]
-        if refused:
-            with pytest.raises(ValueError, match="holds no decoupled_weight_decay"):
-                read_optimizer(optimizer, TRACED(), model)
-        else:
-            assert read_optimizer(optimizer, TRACED(), model).optimizer == ADAM
 
 
 def test_rmsprops_name_carries_alpha_so_it_is_not_rebuilt_at_another():
@@ -143,12 +125,91 @@ def test_rmsprops_name_carries_alpha_so_it_is_not_rebuilt_at_another():
         transform_named(other.name)
 
 
-def test_a_subclass_is_refused():
-    """A subclass may override the step its base class reads."""
-    class Custom(torch.optim.AdamW):
-        pass
-    with pytest.raises(ValueError, match="not a stock torch.optim class"):
-        _read(Custom)
+class Renamed(torch.optim.AdamW):
+    """A subclass with its base's step."""
+
+
+class SignedSGD(torch.optim.SGD):
+    """A subclass whose step is another law: the sign of the gradient."""
+
+    def step(self, closure=None):
+        for group in self.param_groups:
+            for p in group["params"]:
+                p.grad.sign_()
+        return super().step(closure)
+
+
+def test_a_subclass_reads_the_step_it_executes():
+    """Nothing reads the class: a subclass with its base's step is its base's descriptor, one overriding the step is
+    read by the overriding law (a sign step no transform executes without a filter: refused, not read as SGD)."""
+    assert _read(Renamed) == ADAM
+    with pytest.raises(ValueError, match="positive.*no transform executes it"):
+        _read(lambda p: SignedSGD(p, lr=0.1))
+
+
+def _hooked(p):
+    optimizer = torch.optim.SGD(p, lr=0.1)
+
+    def sign_grads(optimizer, args, kwargs):
+        for group in optimizer.param_groups:
+            for q in group["params"]:
+                q.grad.sign_()
+    optimizer.register_step_pre_hook(sign_grads)
+    return optimizer
+
+
+def _patched(p):
+    optimizer = torch.optim.Adam(p)
+    stock = optimizer.step
+
+    def step(closure=None):
+        for group in optimizer.param_groups:
+            for q in group["params"]:
+                q.grad.mul_(q.grad.abs())
+        return stock(closure)
+    optimizer.step = step
+    return optimizer
+
+
+@pytest.mark.parametrize("build", [_hooked, _patched], ids=["step pre-hook", "instance-patched step"])
+def test_a_hook_or_a_step_replaced_on_the_instance_is_traced(build):
+    """The optimizer's own step object is traced, so what a pre-hook or a patched ``step`` does to the gradient is
+    part of the law: neither is read as the class's plain step."""
+    with pytest.raises(ValueError, match="no transform executes it"):
+        _read(build)
+
+
+def test_reading_leaves_the_optimizer_as_it_was():
+    model = MLP(4)
+    optimizer = torch.optim.Adam(model.parameters())
+    groups, state = optimizer.param_groups, optimizer.state
+    before = [p.detach().clone() for p in model.parameters()]
+    read_optimizer(optimizer, TRACED(), model)
+    assert optimizer.param_groups is groups and optimizer.state is state and not state
+    assert all(torch.equal(p, q) for p, q in zip(model.parameters(), before))
+
+
+HANDWRITTEN = [
+    (hand.HandAdamW, ADAM),
+    (lambda p: hand.HandMomentum(p, momentum=0.8), Chain(Identity())),
+    (hand.HandLion, Chain(Elementwise(damped=False))),
+    (hand.HandLARS, Chain(Relative(Identity(form=Momentum.EMA)))),
+    (hand.HandLAMB, Chain(Relative(Elementwise()))),
+]
+
+
+@pytest.mark.parametrize("build, expected", HANDWRITTEN)
+def test_a_handwritten_optimizer_reads_as_the_transform_whose_step_it_is(build, expected):
+    """A step written by hand (a Python int step count, out-of-place updates, its own state names) with a
+    transform's update law reads as that transform; a trust ratio as `Relative` over the law it normalises."""
+    assert _read(build) == expected
+
+
+def test_a_handwritten_optimizers_base_values_are_the_settings_its_law_reads():
+    model = MLP(4)
+    reading = read_optimizer(hand.HandAdamW(model.parameters(), lr=3e-4, betas=(0.8, 0.95), eps=1e-6,
+                                            weight_decay=0.05), TRACED(), model)
+    assert reading.bases == {"base_lr": 3e-4, "base_eps": 1e-6, "base_weight_decay": 0.05, "base_betas": (0.8, 0.95)}
 
 
 def _weights_and_biases(model):

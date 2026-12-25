@@ -170,8 +170,9 @@ def _run(optimizer, group, names, state_keys, reals, log):
             if state_keys is not None:
                 state.update(zip(state_keys, rest[len(names):]))
             optimizer.step()
-            return (p, *(state[key] for key in (state if state_keys is None else state_keys)
-                         if isinstance(state[key], torch.Tensor)))
+            kept = [state[key] for key in (state if state_keys is None else state_keys)]
+            return (p, *(entry if isinstance(entry, torch.Tensor) else torch.tensor(float(entry), dtype=torch.float64)
+                         for entry in kept if isinstance(entry, torch.Tensor) or _numeric(entry)))
     return step
 
 

@@ -64,9 +64,10 @@ def _read(optimizer: torch.optim.Optimizer, group: dict, shape: tuple[int, ...])
     if not reads and law.scale != 1:      # a literal factor times a transform's step
         reads, factor = _reads(law.unit()), law.scale
     if len(reads) != 1:
-        maxima = [state.name for state in law.entries if state.decay is None]
-        missing = (f"it divides by a running maximum ({', '.join(maxima)}), whose run bound no claim proves and no "
-                   "second-moment estimator executes" if maxima and not reads else
+        nonlinear = [state.name for state in law.entries if state.decay is None]
+        missing = (f"its state {', '.join(nonlinear)} is no linear recurrence in itself (a running maximum, a state "
+                   "fed by its own step): no claim bounds its run and no estimator executes it"
+                   if nonlinear and not reads else
                    "no transform executes it" if not reads else
                    f"{[read.transform.name for read in reads]} each execute it")
         raise ValueError(f"its step is lr times {law.describe()}: {missing}")

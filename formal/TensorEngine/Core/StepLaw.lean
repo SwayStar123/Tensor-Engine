@@ -1,7 +1,7 @@
 /- An optimizer step's scalar program in normal form (`tensor_engine/step_law.py` reads the law off it): sums of
    rational multiples of products of integer powers of atoms. An atom is a leaf, the root of an atom, the absolute
    value of a sum, a sum standing as one factor (the primitive part of a divisor) or any other function of normal
-   forms, read by congruence but for log 1 = 0 and exp 0 = 1. Equal values need not get equal forms; equal forms denote
+   forms, read by congruence but for two folds of `pow`. Equal values need not get equal forms; equal forms denote
    equal values wherever the reported premises hold (`Proofs/Core/StepLaw.lean`): every atom in `nonzero` is nonzero
    (it is divided by) and every atom in `nonneg` is nonnegative (a root was distributed over it).
    `steplaw <n> <node>… <k> <output>…` answers `<atoms> <forms> <nonzero> <nonneg>`, `_` past the size bound. -/
@@ -136,13 +136,28 @@ def absolute (p : Poly) (s : State) : Poly × State :=
     let (k, s) := intern (.abs (if c < 0 then scale (-1) [] p else p)) s
     (atomPoly k, s)
 
-/-- log 1 = 0 and exp 0 = 1; any other application is an atom. -/
+/-- The literal natural number, at most 8, that `p` is. -/
+def literalNat : Poly → Option Nat
+  | [] => some 0
+  | [([], q)] => if q.den == 1 && 0 ≤ q.num && q.num ≤ 8 then some q.num.toNat else none
+  | _ => none
+
+def powNat (p : Poly) : Nat → Poly
+  | 0 => [([], 1)]
+  | n + 1 => mulPoly (powNat p n) p
+
+/-- 1 ** y = 1 and x ** n is the product at a literal n ≤ 8; any other application is an atom. -/
 def applyFn (f : String) (args : List Poly) (s : State) : Poly × State :=
-  if f == "log" && args == [[([], 1)]] then ([], s)
-  else if f == "exp" && args == [[]] then ([([], 1)], s)
-  else
+  let atom : Poly × State :=
     let (k, s) := intern (.app f args) s
     (atomPoly k, s)
+  match f, args with
+  | "pow", [b, e] =>
+    if b == [([], 1)] then ([([], 1)], s)
+    else match literalNat e with
+      | some n => (powNat b n, s)
+      | none => atom
+  | _, _ => atom
 
 def termLimit := 4096
 

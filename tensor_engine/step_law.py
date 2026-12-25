@@ -22,6 +22,7 @@ from .errors import FrontendError
 from .optim_trace import GRAD, PARAM, Trace
 
 HALF = Fraction(1, 2)
+REDUCED = ("sum:", "mean:")     # a reduction's function name: how, then the labels it reduces
 _INTERNED: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
 
 
@@ -67,10 +68,10 @@ class Expr:
         return lift(other) * Expr("/", (self,))
 
     def __pow__(self, exponent):
-        """A rational power: integers by products, halves by roots; any other exponent (an expression too: x ** y =
-        exp(y log x), torch's value on x > 0) as functions read by congruence."""
+        """A rational power: integers by products, halves by roots; any other exponent (an expression too) as a
+        function, which the core reads at a literal natural exponent and at base 1."""
         if isinstance(exponent, Expr):
-            return fn("exp", exponent * fn("log", self))
+            return fn("pow", self, exponent)
         q = Fraction(exponent)
         if q < 0:
             return Expr("/", (self ** -q,))
@@ -165,6 +166,8 @@ def from_term(t: term.Term, cuts: dict[int, Expr], memo: dict | None = None) -> 
             out = args[0] / args[1]
         elif t.fn == "pow":
             out = args[0] ** t.args[1].value
+        elif t.fn == "power":
+            out = args[0] ** args[1]
         elif t.fn in UNARY:
             out = UNARY[t.fn](*args)
         else:
@@ -363,6 +366,9 @@ class Law:
     states_count: Expr | None = None        # the step count before the step (``t`` - 1 as the state holds it)
     scale: Fraction = Fraction(1)           # the direction's literal content, the factor `unit` divides out
     shape: tuple[int, ...] = ()             # the probe parameter's
+    p: Expr | None = None                   # the parameter's leaf
+    # each whole-tensor sum or mean of the parameter alone the step reads (its norm), by the leaf standing for it
+    weights: dict = field(default_factory=dict)
     _executed: dict = field(default_factory=dict, repr=False)
 
     def same(self, a, b) -> bool:
@@ -388,7 +394,7 @@ class Law:
         named = {name: e for name, (e, _) in self.settings.items()} | {"g": self.g}
         for state in self.states.values():
             named |= {state.name: state.new, f"{state.name} (before the step)": state.old}
-        return named
+        return named | {f"weight statistic {k}": e for k, e in enumerate(self.weights)}
 
     def value(self, e) -> float | None:
         """``e`` at the group's settings: exact where it is a literal or one setting, else in floats; None where it
@@ -446,6 +452,23 @@ class Law:
         return dataclasses.replace(self, direction=self.direction / self.scale, first=self.first / self.scale,
                                    scale=Fraction(1))
 
+    def trust_ratio(self) -> "Law | None":
+        """The law of Q where the direction is ||W||_F Q / ||Q||_F, ||W||_F the one weight statistic; None: it is
+        not. Checked by the core on the direction rebuilt from Q."""
+        if len(self.weights) != 1:
+            return None
+        ((weight, norm2),) = self.weights.items()
+        if not self.same(norm2, fn(norm2.name, self.p * self.p)) or norm2.name.count(",") != len(self.shape) - 1:
+            return None
+        form = self._normal((self.direction,))
+        for index, atom in enumerate(form.atoms):       # the root of a whole-tensor sum the direction divides by
+            if atom.kind != "r" or form.atoms[atom.of].kind != "f" or form.atoms[atom.of].of != norm2.name:
+                continue
+            q = self.direction * form.atom(index) / root(weight)
+            if self.same(self.direction, root(weight) * q / root(fn(norm2.name, q * q))):
+                return dataclasses.replace(self, direction=q, weights={})
+        return None
+
     def at_values(self, e: Expr, keep: Expr) -> Expr:
         """``e`` with every setting ``keep`` does not read at its value in the group."""
         kept = _leaves(keep)
@@ -491,7 +514,7 @@ def _evaluate(e: Expr, values: dict):
             return abs(args[0])
     if e.name.startswith("pow:"):
         return args[0] if args[0] in (0, 1) else float(args[0]) ** float(Fraction(e.name[4:]))
-    return {"exp": math.exp, "log": math.log}[e.name](*map(float, args))
+    return {"exp": math.exp, "log": math.log, "pow": math.pow}[e.name](*map(float, args))
 
 
 def _show(e: Expr, names: dict) -> str:
@@ -514,13 +537,17 @@ def _show(e: Expr, names: dict) -> str:
     return f"{e.name}({', '.join(args)})"
 
 
-def _leaves(e: Expr, seen: set | None = None) -> set[Expr]:
+def _subterms(e: Expr, seen: set | None = None) -> set[Expr]:
     seen = set() if seen is None else seen
     if e not in seen:
         seen.add(e)
         for a in e.args:
-            _leaves(a, seen)
-    return {x for x in seen if x.op == "l"}
+            _subterms(a, seen)
+    return seen
+
+
+def _leaves(e: Expr) -> set[Expr]:
+    return {x for x in _subterms(e) if x.op == "l"}
 
 
 @dataclass(frozen=True)
@@ -587,6 +614,10 @@ def read(trace: Trace) -> Law:
     firsts[0] = from_term(first_terms[0], {id(out): new[k] for k, out in zip(state_ids, first_terms[1:])
                                            if out.labels})
 
+    statistics = {e: leaf(next(fresh)) for e in sorted(_subterms(stepped) | _subterms(firsts[0]), key=id)
+                  if e.op == "f" and e.name.startswith(REDUCED) and _leaves(e) == {p}}
+    stepped, firsts[0] = substituted(stepped, statistics), substituted(firsts[0], statistics)
+
     def reading(coupled):
         swap = {g: effective - coupled * p} if coupled is not None else {g: effective}
         exprs = [substituted(e, swap) for e in (stepped, *nexts.values(), *firsts)]
@@ -598,15 +629,19 @@ def read(trace: Trace) -> Law:
             return None
         if p.name in form.reads(split[0]) | form.reads(split[1]) | form.reads(first_split[1]):
             return None
+        if coupled is not None and split[0] != ((Fraction(1), ()),):
+            return None       # an L2 term leaves no factor on the parameter
         return form, split, first_split, exprs
 
-    candidates = [None] + [e for name, (e, _) in settings.items() if e != lr]
+    # plain SGD's coupled L2 is its decoupled decay too: read as the L2 term the gradient carries
+    candidates = [e for name, (e, _) in settings.items() if e != lr] + [None]
     found = [(c, r) for c in candidates if (r := reading(c)) is not None]
     if not found:
-        _refuse("its step reads the parameter outside a decay factor on it and an L2 term g + c p added to the "
-                "gradient (a weight-relative or projected step is no transform's law read here)")
+        _refuse("its step reads the parameter outside a decay factor on it, an L2 term g + c p added to the "
+                "gradient and a sum over the whole parameter (its norm): no transform's law")
     coupled, (form, (factor, update), (first_factor, first_update), exprs) = found[0]
-    law = Law(effective, coupled, lr, form.expr(factor), lift(0), lift(0), None, {}, settings, shape=trace.shape)
+    law = Law(effective, coupled, lr, form.expr(factor), lift(0), lift(0), None, {}, settings, shape=trace.shape,
+              p=p, weights={own: e for e, own in statistics.items()})
     law._normal(exprs)      # records the premises
     names = {k: leaves[k].name for k in state_ids}
     entry = {k: len(out.labels) > 0 for k, out in zip(trace.state(), trace.outputs[1:])}
@@ -633,14 +668,17 @@ def read(trace: Trace) -> Law:
             law.scale = Fraction(math.gcd(*(c.numerator for c in coefficients)),
                                  math.lcm(*(c.denominator for c in coefficients)))
         setattr(law, part, -form.expr(over_lr[0]))
-    by = {state.new: state.first for state in law.states.values() if not state.entry}
+    # the first step is the step from the per-tensor state it creates and a zero per-entry state; both sides are
+    # normalised from their programs as traced, which share their shape
+    first_state = exprs[2 + len(nexts):]
+    by = {new[k]: first for k, first in zip(state_ids, first_state) if not entry[k]} | {
+        leaf(k): lift(0) for k in state_ids if entry[k]}
     if count is not None:
         by[count] = lift(0)
-    if not law.same(substituted(law.decay, by), form.expr(first_factor)):
-        _refuse("its first step's decay factor is not its later steps' at the first step's state")
-    if not law.same(substituted(law.direction, by), law.first):
+    general, first = substituted(exprs[0], by), exprs[1 + len(nexts)]
+    if not law.same(general, first):
         names = {e.name: n for n, e in law.names.items()}
-        form = law._normal((substituted(law.direction, by), law.first))
+        shown = [_show(e, names) for e in (first, general)]
         _refuse("its first step is not its later steps' law from the state the first step creates: "
-                f"{_show(form.expr(form.forms[1]), names)} is not {_show(form.expr(form.forms[0]), names)}")
+                + " is not ".join(text if len(text) <= 300 else f"{text[:300]}..." for text in shown))
     return law
