@@ -228,10 +228,11 @@ class Report:
 
     def lines(self) -> list[str]:
         found = [str(self.conflict)]
-        names = {k: "; ".join(m.why for m in stage.members) for k, (stage, _) in enumerate(self.stages)}
+        names = {k: ("[{}]" if len(stage.members) == 1 else "the worst of [{}]").format(
+            "; ".join(m.why for m in stage.members)) for k, (stage, _) in enumerate(self.stages)}
         for stage, proved in self.stages:
             what = "; ".join(m.why for m in stage.members)
-            what = what if len(stage.members) == 1 else f"the worst of [{what}]"
+            what = what if len(stage.members) <= 1 else f"the worst of [{what}]"
             if stage.unsettled:
                 found.append(f"{what or 'the requirements'}: no least shortfall found ({stage.unsettled}); later "
                              "requirements not examined")
@@ -246,7 +247,7 @@ class Report:
                        "of the other requirements")
             else:
                 how = "traded, by case of its proof: " + "; ".join(
-                    "its shortfall" + "".join(f" + {w} x that of [{names[j]}]" for j, w in trade.rates)
+                    "its shortfall" + "".join(f" + {w} x that of {names[j]}" for j, w in trade.rates)
                     + f" >= {trade.bound}" for trade in stage.trades)
             certified = {True: "level certified", None: "level uncertified (no verified core)"}[stage.certified]
             found.append(f"{what}: {reading} [{how}; {certified}]")

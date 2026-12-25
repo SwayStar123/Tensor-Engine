@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from . import core
 from .assumptions import Assumptions
-from .errors import DerivationError
+from .errors import CertificateValidationError, DerivationError
 from .exponents import ONE, Mono, Var
 from .graph import DENSE, Graph
 
@@ -54,10 +54,11 @@ class NoRepair:
     conflict: str
     dropped: tuple[Site, ...] = ()
     cored: bool = True      # the verified core checked the derivations (without it no conflict is certified)
+    proven: bool = True     # the verdict is a proved conflict (stability, `DesiderataConflict`), not abandoned enforcement
 
     @property
     def certified(self) -> bool:
-        return not self.dropped and self.cored
+        return not self.dropped and self.cored and self.proven
 
 
 SATURATED = Site("", -1)        # the key of the saturated graph's own refusal in `Report.rejected`
@@ -102,11 +103,13 @@ class Report:
         elif self.no_repair is not None:
             left = ", ".join(self._where(site) for site in self.no_repair.dropped)
             why = (f"without the sites {left} (a gauge between multipliers no constrained tensor reads)" if left else
-                   "without the verified core no conflict is certified;")
-            found.append(f"no repair found [NoRepair unshown: {why} the saturated graph still conflicts: "
+                   "its verdict is not a proved conflict" if not self.no_repair.proven else
+                   "without the verified core no conflict is certified")
+            found.append(f"no repair found [NoRepair unshown: {why}; the saturated graph does not meet the desiderata: "
                          f"{self.no_repair.conflict}]")
         if not self.repairs and self.no_repair is None:
-            found.append("no repair found [NoRepair unshown: the saturated graph derives no verdict]")
+            found.append("no repair found [NoRepair unshown: neither a single site nor the saturated graph's moved "
+                         "multipliers repair it, though the saturated graph does]")
         found += [f"release the pin: {pin} alone removes the conflict" for pin in self.released]
         found += [f"not tried: {self._tried(site)}, refused: {why}" for site, why in self.rejected.items()]
         if self.repairs or self.no_repair is not None:
@@ -177,6 +180,8 @@ def find(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(), init
     def clears(**released) -> bool:
         try:
             return derive(graph, **released)[1] is None
+        except CertificateValidationError:
+            raise
         except DerivationError:     # a refused derivation releases nothing
             return False
 
@@ -193,6 +198,8 @@ def find(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(), init
         repaired, inner = inserted(graph, [site])
         try:
             d, left = derive(repaired)
+        except CertificateValidationError:
+            raise
         except DerivationError as error:
             rejected[site] = str(error)
             continue
@@ -207,6 +214,8 @@ def find(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(), init
         repaired, inner = inserted(graph, moved)
         try:
             d, left = derive(repaired)
+        except CertificateValidationError:
+            raise
         except DerivationError as error:
             d, left = None, str(error)
             rejected[MOVED] = left
@@ -226,6 +235,8 @@ def _saturated(graph: Graph, sites: list[Site], derive):
         saturated, names = inserted(graph, kept)
         try:
             d, conflict = derive(saturated)
+        except CertificateValidationError:
+            raise
         except Unbounded as error:
             moved = [site for site in kept if Var("alpha", names[site]) in error.ray]
             if not moved:
@@ -235,5 +246,6 @@ def _saturated(graph: Graph, sites: list[Site], derive):
         except DerivationError as error:
             return None, None, {SATURATED: str(error)}
         if conflict is not None:
-            return None, NoRepair(len(kept), conflict, tuple(dropped), core.available()), {}
+            proven = d is None or bool(d.desiderata_conflicts)
+            return None, NoRepair(len(kept), conflict, tuple(dropped), core.available(), proven), {}
         return {site: d.factors[names[site]] for site in kept}, None, {}

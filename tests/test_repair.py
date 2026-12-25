@@ -121,3 +121,14 @@ def test_without_the_core_nothing_is_certified(monkeypatch):
     assert any(stage.short for stage in stages) and all(stage.certified is None for stage in stages)
     assert "uncertified (no verified core)" in str(derive_for(M.transformer(qk_norm=True, n_layers=1), ADAM).unmet()[
         "conflict"]["width=1"])
+
+
+def test_abandoned_enforcement_never_certifies_no_repair(monkeypatch):
+    """Plant: enforcement abandoned everywhere (the exact check rejects every enforced solution) proves no conflict, so
+    the saturated graph's unmet desiderata certify no NoRepair and the single-site search still finds the marked
+    multiplier."""
+    from tensor_engine import solve
+    monkeypatch.setattr(solve, "_violates", lambda *args: ("non_lazy",))
+    report = repair.find(branch(ONE), ADAM, **HELD)
+    assert report.no_repair is None and report.repairs[0].multipliers[0][1] == Mono.of(depth=-1)
+    assert not any("NoRepair" in line for line in report.lines())
