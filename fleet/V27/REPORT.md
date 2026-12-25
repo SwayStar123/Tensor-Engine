@@ -13,7 +13,7 @@ Raw output: `out/routed.json`, `out/uniform.json`, `out/analysis.txt` (`python f
 | encoder MoE, seeds 0/1/2 | 1.46 / 1.39 / 1.35 | 0.20 / 0.27 / 0.36 | [0.41, 1.42] / [0.47, 1.36] / [0.54, 1.36] |
 | decoder MoE, seeds 0/1/2 | 1.74 / 1.88 / 1.66 | 0.06 / 0.02 / 0.02 | [0.31, 1.73] / [0.18, 1.89] / [0.13, 1.70] |
 
-(max/mean ≤ 2 = k·... ceiling: share 2 means every token picks that expert.)
+(Ceiling: share = N/k = 2, every token picks that expert.)
 
 - Imbalance is present at init (step-0 max/mean 1.22-1.48, above the null q99) and grows then locks in: the
   per-expert ranking is stable from ~step 20 (drift first-50 → last-50 widens the spread, it never contracts).
