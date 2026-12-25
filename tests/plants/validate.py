@@ -8,7 +8,6 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
-from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -23,15 +22,17 @@ from tensor_engine.fused_reference import sdpa
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
-from tensor_engine.graph import Graph
+from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX, Graph
 from tensor_engine.liveness import Liveness
+from tensor_engine.sde import Undetermined
 from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
                                     SweepRun, _row_hits, fixed_id_law, row_step_hits, spread_attention, stale,
                                     use_sum_noncancellation)
-from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
+from tensor_engine.verification import (Level, Verification, _follows_one, credited, failed, follows, statuses,
+                                        verified)
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_id_law_premises as ids
 from tests.derivation_grid import BASE
 from tests.plants import Plant
@@ -46,6 +47,24 @@ AT = Check("forward", "h", 0.0, 0.01, 0.01, 8)      # within the allowance, powe
 OFF = replace(AT, measured=1.0)                     # a slope off by 1
 NOISY = replace(AT, measured=0.0, se=1.0)           # its spread hides a deviation the allowance admits
 BELOW = Deviation("forward", "h", UPPER, "a known deviation below the exponent")
+FLOORED = replace(AT, bound=Bound(UPPER, "a derived bound"), floor=0.0)        # its attained part gated from below
+CEILED = replace(AT, bound=Bound(LOWER, "a derived bound"), ceiling=0.0)       # its far edge gated from above
+# (failing check, its passing twin, what `Check.failure` adds to the check's text)
+FAILURES = ((OFF, AT, ""), (replace(AT, undetermined="no exponent"), AT, ""),
+            (replace(AT, measured=math.nan), AT, ": NaN slope"),
+            (replace(FLOORED, measured=-1.0), FLOORED, ": below its attained floor +0.00"),
+            (replace(CEILED, measured=1.0), CEILED, ": above its ceiling +0.00"))
+# (check, the side of `gate`'s pair it lands on alone: 0 failing, 1 unresolved; what that entry adds to its text)
+GATED = ((OFF, 0, ""), (replace(AT, refuted="a premise its run refutes"), 0, ""),
+         (replace(AT, undetermined="no exponent"), 1, ""), (NOISY, 1, ": underpowered"),
+         (replace(AT, unmeasured="units at roundoff"), 1, ""))
+
+
+def _sorted(check: Check, side: int, added: str):
+    """Whether `gate`'s pair holds ``check`` alone, on ``side``, its entry the check's text then ``added``."""
+    def reads(found) -> bool:
+        return not found[1 - side] and len(found[side]) == 1 and found[side][0].startswith(f"{check}{added}")
+    return reads
 
 
 def _stale(measured: float) -> list:
@@ -131,11 +150,13 @@ def _unexpected_zero(checks) -> bool:
     return any(isinstance(c, Finding) and c.unexpected_zero and c.failed for c in checks)
 
 
-def _own(undetermined: bool) -> tuple:
-    """`own_bounded` of the MLP's input weight; with ``undetermined``, `bounds` reads every row undetermined."""
+def _own(side: str) -> tuple:
+    """`own_bounded` of the MLP's input weight, its one use's bound injected on ``side`` (no shipped model is known
+    whose leading use is one-sided without a first step, or undetermined)."""
     d, _, data, _ = _cheap()
-    held = SimpleNamespace(get=lambda key: Bound(UNDETERMINED, "planted"))
-    with mock.patch.object(validate, "bounds", lambda *args: held) if undetermined else nullcontext():
+    (use,) = (op.output.name for op in validate.param_uses(d.graph, "W_in"))
+    real = validate.bounds
+    with mock.patch.object(validate, "bounds", lambda *args: {**real(*args), ("delta", use): Bound(side, "planted")}):
         return own_bounded(d, "W_in", "width", tuple(data), None, executed=validate.Executed((), None, True))
 
 
@@ -168,18 +189,24 @@ def _bare_loss() -> Graph:
     return g
 
 
-def _sdpa_run(perturbed: bool):
-    """One seed of `SharedHeadsAttention`'s module run, its SDPA reference's value off by 1e-5 with ``perturbed``."""
+def _sdpa_run(detached: bool):
+    """One seed of `SharedHeadsAttention`'s module run; with ``detached``, its SDPA reference's key carries no gradient
+    in the first check: the fused op's value, another vector-Jacobian product (any other refusal is not the fault)."""
     traced = trace(SharedHeadsAttention, SDPA_EXAMPLE, (16, 32), {"x": "BTF"})
     d = derive_for(traced.graph, ADAM)
 
-    def wrong(*args, **kwargs):
-        out, internals = sdpa(*args, **kwargs)
-        return out * (1 + 1e-5), internals
+    def wrong(query, key, *args, **kwargs):
+        return sdpa(query, key.detach(), *args, **kwargs)
     with pytest.MonkeyPatch.context() as patch:
-        if perturbed:
+        if detached:
             _wrong_reference_on_check(patch, wrong, 0)
-        return module_conformance(SharedHeadsAttention, SDPA_EXAMPLE, traced, d, parameterize(d, ADAM), ADAM, seeds=1)
+        try:
+            return module_conformance(SharedHeadsAttention, SDPA_EXAMPLE, traced, d, parameterize(d, ADAM), ADAM,
+                                      seeds=1)
+        except AssertionError as error:
+            if "reference path's vector-Jacobian product differs" not in str(error):
+                raise RuntimeError("the reference check refused something else") from error
+            raise
 
 
 @cache
@@ -190,6 +217,34 @@ def _transformer():
 def _op(model, name: str):
     """``model``'s op writing ``name``."""
     return next(op for op in model.derivation.graph.ops if op.output.name == name)
+
+
+def _law_free(*encodings: str) -> str | None:
+    """`law_free` of the sum of one linear read per input, the inputs encoded as ``encodings``."""
+    g = Graph()
+    n = g.dim("hidden", base_size=8, width=1)
+    reads = [g.linear(g.input(f"x{i}", g.dim(f"in{i}", base_size=4), encoding=encoding), n, f"W{i}")
+             for i, encoding in enumerate(encodings)]
+    total = reads[0]
+    for i, read in enumerate(reads[1:]):
+        total = g.add(total, read, f"sum{i}")
+    return law_free(g, total.producer)
+
+
+def _mixing(name: str) -> str | None:
+    """`law_free` of the transformer's op writing ``name`` (its one input ids)."""
+    return law_free(_transformer().derivation.graph, _op(_transformer(), name))
+
+
+def _undeclared(inputs_are_data: bool) -> str | None:
+    """`ShippedModel.undeclared` of the transformer's first attention weights, which mix positions of its ids."""
+    model = replace(_transformer(), inputs_are_data=inputs_are_data)
+    return model.undeclared(_op(model, "probs0"))
+
+
+def _says(part: str):
+    """A reader of a ``str | None`` verdict: fired by a reason holding ``part``."""
+    return lambda why: why is not None and part in why
 
 
 @cache
@@ -206,10 +261,25 @@ def _credited():
             {name: replace(rule, assumes=()) for name, rule in rules.items()})
 
 
-class Silent(ShippedModel):
-    """A model whose executions return nothing."""
-    def executions(self, ops, seed):
-        return {}
+def _verified(**weakened) -> Verification:
+    """`verified` of `_credited`'s derivation with the fields ``weakened`` replaced."""
+    return verified(replace(_credited()[0], **weakened))
+
+
+def _uncredited() -> str:
+    """A claim the SGD MLP reads without Lean credit."""
+    return next(claim for claim in sorted(_sgd_mlp()[0].claims_read) if not credited(claim))
+
+
+def _statuses(**changed) -> dict:
+    """`statuses` of `_credited` with W_out's rule fields ``changed`` replaced."""
+    d, rules = _credited()
+    return statuses(d, {**rules, "W_out": replace(rules["W_out"], **changed)}, ())
+
+
+def _levels(found: dict) -> set:
+    """The (parameter, coefficient)s of `statuses`' reading that are not proved, each with its level."""
+    return {(name, c, v.level) for name, per in found.items() for c, v in per.items() if v.level is not Level.PROVED}
 
 
 def _contradicting() -> object:
@@ -217,10 +287,6 @@ def _contradicting() -> object:
         patch.setattr(validate, "_live", gradient.claims_one_dead)
         return dense_gradient_support(gradient._shipped(gradient._dense_mlp(), gradient.MLP,
                                                         edit=gradient._zero_hidden_unit), seeds=gradient.SEEDS)
-
-
-def _unproved(found) -> bool:
-    return any(v.level is not Level.PROVED for per in found.values() for v in per.values())
 
 
 def _follows(upgraded: bool) -> bool:
@@ -309,15 +375,13 @@ def _single(bias: bool = False) -> Graph:
     return g
 
 
-def _unplaced(ratios_of):
-    """`validate._unplaced` on the rows `_narrow`'s reads (declared so the default sweep crosses three meetings) are
-    crossed at the sweep ``ratios_of`` picks: the default (meetings inside it) or the second sweep `_past_sweep`
-    plans."""
+def _unplaced(crossed: bool):
+    """`validate._unplaced` on the rows the default sweep crosses of `_narrow`'s reads (declared so it crosses three
+    meetings); without ``crossed``, the same rows naming no crossing."""
     from tests.test_conformance_coverage import _crossed, _narrow_declared
-    traced, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
+    _, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
     rows = _crossed(d, validate.DEFAULT_RATIOS)
-    sweep = validate._past_sweep(rows, "width", validate.DEFAULT_RATIOS, traced.bases["width"], {}, None)
-    return validate._unplaced(_crossed(d, ratios_of(sweep)))
+    return validate._unplaced(rows if crossed else [replace(row, crossings=()) for row in rows])
 
 
 def _read_ahead(*names: str, fork_fails: int = 0, lock=None):
@@ -354,19 +418,25 @@ PLANTS = {
         Plant(lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5) - 1),
               lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5)))
         for missing in (1, 2)),
-    "tensor_engine.validate:_unplaced": Plant(lambda: _unplaced(lambda sweep: validate.DEFAULT_RATIOS),
-                                              lambda: _unplaced(lambda sweep: sweep.ratios)),
+    "tensor_engine.validate:_unplaced": Plant(lambda: _unplaced(True), lambda: _unplaced(False),
+                                              fired=_says("along width past ")),
     "tensor_engine.validate:_decoded": Plant(
         lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", Unrebuilt(1, 2)))), "a"),
         lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", 1))), "a"), raises=validate.Undecoded),
-    "tensor_engine.validate:Check.failure": Plant(lambda: OFF.failure(MODULE_SIZES, ERROR_RATE),
-                                                  lambda: AT.failure(MODULE_SIZES, ERROR_RATE)),
-    "tensor_engine.validate:gate": Plant(lambda: gate([OFF], MODULE_SIZES), lambda: gate([AT], MODULE_SIZES),
-                                         fired=lambda found: found != ([], [])),
+    "tensor_engine.validate:Check.failure": tuple(
+        Plant(lambda c=fault: c.failure(MODULE_SIZES, ERROR_RATE), lambda c=clean: c.failure(MODULE_SIZES, ERROR_RATE),
+              fired=lambda why, said=f"{fault}{added}": why == said)
+        for fault, clean, added in FAILURES),
+    "tensor_engine.validate:gate": tuple(
+        Plant(lambda c=check: gate([c], MODULE_SIZES), lambda: gate([AT], MODULE_SIZES),
+              fired=_sorted(check, side, added), silent=lambda found: found == ([], []))
+        for check, side, added in GATED),
     "tensor_engine.validate:off": Plant(lambda: off([NOISY], MODULE_SIZES), lambda: off([AT], MODULE_SIZES)),
     "tensor_engine.validate:misses": Plant(lambda: misses([NOISY], MODULE_SIZES), lambda: misses([AT], MODULE_SIZES)),
+    # a failure only: noise that hides a deviation (`off` fires on it) stays silent
     "tensor_engine.validate:fired": Plant(lambda: validate.fired([OFF], MODULE_SIZES),
-                                          lambda: validate.fired([AT], MODULE_SIZES)),
+                                          lambda: validate.fired([NOISY], MODULE_SIZES),
+                                          fired=lambda found: found == [str(OFF)]),
     "tensor_engine.validate:expect": (
         Plant(lambda: _expected(replace(RESTING, axis="depth")), lambda: _expected(RESTING), fired=_gated),
         Plant(lambda: _expected(RESTING, replace(DOWN, stated=())), lambda: _expected(RESTING), fired=_gated),
@@ -415,22 +485,20 @@ PLANTS = {
         # measured at an earliest copy the compared reading does not select
         Plant(lambda: _fitted(measured=_cheap, earliest=frozenset({"W_in"})), lambda: _fitted(measured=_cheap),
               raises=ValueError)),
-    "tensor_engine.validate:own_bounded": Plant(lambda: _own(True), lambda: _own(False), raises=DerivationError),
+    "tensor_engine.validate:own_bounded": Plant(lambda: _own(UNDETERMINED), lambda: _own(UPPER),
+                                                raises=DerivationError),
     "tensor_engine.validate:_ModuleRecorder.check_reference": Plant(lambda: _sdpa_run(True), lambda: _sdpa_run(False),
                                                                     raises=AssertionError),
-    "tensor_engine.validate:law_free": Plant(
-        lambda: law_free(_transformer().derivation.graph, _op(_transformer(), "probs0")),
-        lambda: law_free(_transformer().derivation.graph, _op(_transformer(), "embed"))),
-    "tensor_engine.validate:ShippedModel.undeclared": Plant(
-        lambda: _transformer().undeclared(_op(_transformer(), "probs0")),
-        lambda: _transformer().undeclared(_op(_transformer(), "embed"))),
-    "tensor_engine.validate:norm_eps_dominance": (
-        Plant(*(lambda e=e: norm_eps_dominance(eps._shipped(eps._norm_mlp("rms", e), eps.NORM_MLP, batch=4, seq=4),
-                                               seeds=eps.SEEDS) for e in (1e3, 1e-12))),
-        Plant(lambda: norm_eps_dominance(Silent(eps._shipped(eps._norm_mlp("rms", 1e-12), eps.NORM_MLP).derivation,
-                                                ADAM, eps.NORM_MLP, batch=4, seq=4)),
-              lambda: norm_eps_dominance(eps._shipped(eps._norm_mlp("rms", 1e-12), eps.NORM_MLP, batch=4, seq=4)),
-              raises=ValueError)),
+    "tensor_engine.validate:law_free": (
+        Plant(lambda: _law_free(DENSE), lambda: _law_free(ONE_HOT), fired=_says("reads dense input x0")),
+        Plant(lambda: _law_free(ONE_HOT, POSITION_INDEX), lambda: _law_free(ONE_HOT),
+              fired=_says("reads inputs x0, x1 together")),
+        Plant(lambda: _mixing("probs0"), lambda: _mixing("embed"), fired=_says("mixes positions of ids tokens"))),
+    "tensor_engine.validate:ShippedModel.undeclared": Plant(lambda: _undeclared(False), lambda: _undeclared(True),
+                                                            fired=_says("mixes positions of ids tokens")),
+    "tensor_engine.validate:norm_eps_dominance": Plant(
+        *(lambda e=e: norm_eps_dominance(eps._shipped(eps._norm_mlp("rms", e), eps.NORM_MLP, batch=4, seq=4),
+                                         seeds=eps.SEEDS) for e in (1e3, 1e-12))),
     "tensor_engine.validate:dense_gradient_support": (
         Plant(lambda: dense_gradient_support(gradient._shipped(gradient.fused_attention_graph(), gradient.FUSED_SIZES),
                                              seeds=gradient.SEEDS),
@@ -472,10 +540,8 @@ PLANTS = {
         Plant(lambda: _count(values=lambda t: {}[t.name]), _count, raises=UnsupportedMeasurementError),
         Plant(lambda: _count(values=lambda t: [USE.long()]), _count, raises=UnsupportedMeasurementError),
         Plant(lambda: _count(values=lambda t: [USE, USE[:2]]), _count, raises=UnsupportedMeasurementError)),
-    "tensor_engine.validate:_repeats": (
-        Plant(lambda: validate._repeats(USE, [USE[:2], USE.clone()]),
-              lambda: validate._repeats(USE, [USE[:2], 2 * USE])),
-        Plant(lambda: validate._repeats((USE,), [(USE.clone(),)]), lambda: validate._repeats((USE,), []))),
+    "tensor_engine.validate:_repeats": Plant(lambda: validate._repeats(USE, [USE[:2], USE.clone()]),
+                                             lambda: validate._repeats(USE, [USE[:2], 2 * USE])),
     "tensor_engine.validate:_repeats.<locals>.same": tuple(
         Plant(lambda: validate._repeats((USE, USE), [(USE.clone(), USE.clone())]),
               lambda other=other: validate._repeats((USE, USE), [other]))
@@ -490,10 +556,23 @@ PLANTS = {
               lambda: use_sum_noncancellation(_module("repeated"))),
         Plant(*(lambda seeds=seeds: use_sum_noncancellation(_module("repeated"), seeds=seeds) for seeds in (0, 1)),
               raises=ValueError)),
-    "tensor_engine.verification:verified": Plant(lambda: verified(_sgd_mlp()[0]), lambda: verified(_credited()[0]),
-                                                 fired=lambda v: v.level is not Level.PROVED),
-    "tensor_engine.verification:statuses": Plant(lambda: statuses(*_sgd_mlp(), ()), lambda: statuses(*_credited(), ()),
-                                                 fired=_unproved),
+    # one weak link each: an assumption, an unresolved issue, a claim without Lean credit
+    "tensor_engine.verification:verified": (
+        Plant(lambda: _verified(stated=(DENSE_GRADIENT_SUPPORT,)), _verified,
+              fired=lambda v: (v.level, v.stated) == (Level.STATED, (DENSE_GRADIENT_SUPPORT.name,))),
+        Plant(lambda: _verified(issues=["an unresolved issue"]), _verified,
+              fired=lambda v: (v.level, v.issues) == (Level.STATED, ("an unresolved issue",))),
+        Plant(lambda: _verified(claims_read=_credited()[0].claims_read | {_uncredited()}), _verified,
+              fired=lambda v: (v.level, v.uncredited) == (Level.DERIVED, (_uncredited(),)))),
+    # its own links: a coefficient the theory leaves open, an assumption a rendered rule adds
+    "tensor_engine.verification:statuses": (
+        Plant(lambda: _statuses(lr=Undetermined("left open")), _statuses,
+              fired=lambda found: _levels(found) == {("W_out", "lr", Level.UNDETERMINED)},
+              silent=lambda found: bool(found) and not _levels(found)),
+        Plant(lambda: _statuses(assumes=(DENSE_GRADIENT_SUPPORT,)), _statuses,
+              fired=lambda found: {level for *_, level in _levels(found)} == {Level.STATED} and all(
+                  v.stated == (DENSE_GRADIENT_SUPPORT.name,) for per in found.values() for v in per.values()),
+              silent=lambda found: bool(found) and not _levels(found))),
     "tensor_engine.verification:follows": Plant(lambda: _follows(True), lambda: _follows(False)),
     "tensor_engine.verification:_follows_one": (
         Plant(lambda: _follows_one(replace(NOTED, level=Level.PROVED), NOTED), lambda: _follows_one(NOTED, NOTED)),

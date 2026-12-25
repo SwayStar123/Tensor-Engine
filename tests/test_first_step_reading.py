@@ -24,7 +24,7 @@ from tensor_engine.readings import reading
 from tensor_engine.sde import Undetermined
 from tensor_engine.validate import (CLASS_QUANTITIES, ERROR_RATE, SMALL_SIZES, _cotangent, _HeldObjective,
                                     engine_slope, first_scales, first_step_reading, first_updates, module_conformance,
-                                    n_tests, own_bounded, own_change, param_uses)
+                                    n_tests, own_change, param_uses)
 
 SEEDS = 12
 RATIOS = (4, 8, 16)    # widths 32 .. 128: below them the score change's slope is still steeper than its n^-1/2
@@ -214,16 +214,6 @@ def test_opposite_sides_merge_to_undetermined_along_an_axis():
     assert _merged(("delta", "y"), upper, lower, "width").side == UNDETERMINED
     with pytest.raises(DerivationError, match="both sides"):
         _merged(("delta", "y"), upper, lower)
-
-
-def test_own_refuses_a_leading_use_whose_bound_is_undetermined(monkeypatch):
-    import tensor_engine.validate as validate
-    d = _fresh()
-    (use,) = [op.output.name for op in param_uses(d.graph, "q.weight")]
-    real = validate.bounds
-    monkeypatch.setattr(validate, "bounds", lambda *args: {**real(*args), ("delta", use): Bound(UNDETERMINED, "x")})
-    with pytest.raises(DerivationError, match="undetermined"):
-        own_bounded(d, "q.weight", "width", (1, 2, 4), SGD, executed=validate.Executed((), None, True))
 
 
 def test_the_module_loss_drops_minus_infinity_entries_and_propagates_nan():

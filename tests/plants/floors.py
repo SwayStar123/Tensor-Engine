@@ -32,6 +32,14 @@ NOT_CHECKS = {
     "tensor_engine.measurable:weakest": "the weakest of row-floor level labels",
     "tensor_engine.measurable:jointly": "the joint level of row-floor level labels",
 }
+BELOW_VALUE = "stream below its premised value"
+
+
+def _fails(side: str):
+    """A reader of `sinkhorn_logit_range`: every refuted Sinkhorn failing on ``side`` alone."""
+    return lambda found: bool(found.refuted) and set(found.failures.values()) == {side}
+
+
 NONE = {"fired": lambda level: level is None, "silent": lambda level: level is not None}   # None: no floor derived
 
 
@@ -279,11 +287,11 @@ PLANTS = {
     "tensor_engine.parameterization:inherited_premises.<locals>.premises": Plant(
         lambda: _inherited(True), lambda: _inherited(False), raises=AssertionError),
     "tensor_engine.validate:sinkhorn_logit_range": (
-        Plant(_logit_range, lambda: _logit_range(logit_scale=0.05)),
-        Plant(lambda: eps._collapsed_chain(1e-3), lambda: eps._collapsed_chain(1.0)),
+        Plant(_logit_range, lambda: _logit_range(logit_scale=0.05), fired=_fails("logits past H*")),
+        Plant(lambda: eps._collapsed_chain(1e-3), lambda: eps._collapsed_chain(1.0), fired=_fails(BELOW_VALUE)),
         # a shared Sinkhorn's second stream cancelled by its last write: only its carried output shows it
         Plant(lambda: eps._collapsed_chain(0.0, shared=True, collapsed="cres"),
-              lambda: eps._collapsed_chain(1.0, shared=True, collapsed="cres"))),
+              lambda: eps._collapsed_chain(1.0, shared=True, collapsed="cres"), fired=_fails(BELOW_VALUE))),
     "tensor_engine.validate:sinkhorn_logit_range.<locals>.margin": Plant(
         lambda: eps._replayed_logits(_scaled_mhc(), math.nan), lambda: eps._replayed_logits(_scaled_mhc(), 0.0),
         raises=FloatingPointError),
