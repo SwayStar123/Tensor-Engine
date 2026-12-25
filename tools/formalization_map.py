@@ -1910,6 +1910,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "coefficient_certificate": "claims.coefficient_certificates.verify",
     "correlation_at_most_second_moment": "rules._effective_count",     # refuses K_eff < 1, i.e. c > v
     "decay_log_floor": "activations._bounded_decay_core",
+    "drawn_weight": "provenance.drawn",      # a redrawn entry: centred, at its rule's std
     "exchangeable_norm_input": "measurable._sliced",
     "exp_exponent_sign": "claims.lipschitz._growth",
     "fixed_weight_sum": "rulelang.vocabulary.fixes_sums",
@@ -1919,7 +1920,10 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "group_threshold": "fixpoint._least",
     "growing_stack": "lipschitz_growth.blocks_product",
     "homogeneous_activation": "min_width._analyse",
+    "iid_draws": "provenance.drawn",
+    "init_kurtosis": "init_law.stated",      # Gaussian and uniform proved (`ENTRY_KURTOSIS`), others stated
     "leaky_slope": "activations.member",
+    "lookup_law": "param_geometry.LookupLaw",
     "margin_exponent": "assumptions.Assumptions.__post_init__",
     "mix_weight": "filter_transforms.AdEMAMix.__post_init__",
     "monotone_ranking": "selected_updates.row_keeping_use",

@@ -2,23 +2,30 @@
    depends on. A proof is accepted iff every theorem uses only the three standard axioms (`propext`,
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
-import TensorEngine.Proofs.Linear
+import TensorEngine.Proofs.LinearFacts
 
 namespace TensorEngine
 
 #print axioms linear_init_forward_identity_holds
 #print axioms linear_init_forward_scaling_holds
+#print axioms linear_init_forward_graph_input_holds
+#print axioms linear_init_forward_iid_draws_holds
 #print axioms linear_init_coherent_identity_holds
 #print axioms linear_init_coherent_scaling_holds
+#print axioms linear_init_coherent_second_moment_holds
+#print axioms linear_init_coherent_gaussian_kurtosis_holds
+#print axioms linear_init_coherent_uniform_kurtosis_holds
 #print axioms linear_zero_init_grown_identity_holds
 #print axioms linear_zero_init_grown_scaling_holds
 #print axioms linear_lookup_identity_holds
 #print axioms linear_lookup_scaling_holds
 #print axioms linear_lookup_rows_identity_holds
 #print axioms linear_lookup_rows_scaling_holds
+#print axioms linear_lookup_rows_graph_input_holds
 #print axioms linear_backward_adjoint_identity_holds
 #print axioms linear_backward_random_identity_holds
 #print axioms linear_backward_random_scaling_holds
+#print axioms linear_backward_random_iid_draws_holds
 #print axioms linear_backward_aligned_identity_holds
 #print axioms linear_backward_aligned_scaling_holds
 #print axioms grouped_member_sum_identity_holds
