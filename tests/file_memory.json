@@ -2857,6 +2857,7 @@
   "tests/test_release_stage1.py": [0.15, 0.05],
   "tests/test_release_train.py": [0.7, 0.1],
   "tests/test_release_tree.py": [0.28, 0.0],
+  "tests/test_repair.py": [1.2, 0.0],
   "tests/test_representable_second_moment.py": [0.0, -0.0],
   "tests/test_reverse_audit.py": [0.01, -0.0],
   "tests/test_role_gates.py": [0.0, -0.0],
