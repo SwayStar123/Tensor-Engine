@@ -173,17 +173,11 @@ def _entrywise(op: Op):
 
 
 def _declared(t: Tensor) -> Interval:
-    """What the engine's own range facts say of ``t``: its producer's bounds, floor and ceiling."""
-    of = _primitive
-    from .primitives.base import NONPOSITIVE as CEILING, entry_ceiling, entry_floor
-    if t.producer is None:
+    """``t``'s producer's own declared bounds (`Primitive.value_bounds`), where finite."""
+    bounds = None if t.producer is None else _primitive(t.producer).value_bounds(t.producer)
+    if not bounds or not all(map(math.isfinite, bounds)):
         return TOP
-    found = TOP
-    if bounds := of(t.producer).value_bounds(t.producer):
-        found = Interval(Fraction(bounds[0]), Fraction(bounds[1]))
-    if entry_floor(t) is not None:
-        found = found.meet(NONNEGATIVE)
-    return found.meet(NONPOSITIVE) if entry_ceiling(t) == CEILING else found
+    return Interval(Fraction(bounds[0]), Fraction(bounds[1]))
 
 
 def _rooted(t: Tensor, r: Range, root: Tensor) -> Range:
@@ -195,16 +189,31 @@ def _rooted(t: Tensor, r: Range, root: Tensor) -> Range:
     return Range(root, r.hull, r.hull)
 
 
+def _region(t: Tensor, known) -> list[tuple[Op, object]]:
+    """The ops ``t``'s entry range reads, inputs first, with each one's interval map: its producer and, through fixed
+    entrywise maps only, theirs; short of those in ``known``."""
+    order, seen, stack = [], set(), [(t.producer, None)]
+    while stack:
+        op, read = stack.pop()
+        if read is not None:
+            order.append((op, read[0]))
+        elif op is not None and op not in seen and op not in known:
+            seen.add(op)
+            read = _entrywise(op)
+            stack.append((op, (read,)))
+            if read is not None:
+                stack.extend((x.producer, None) for x in op.inputs)
+    return order
+
+
 def value_range(t: Tensor) -> Range:
-    """``t``'s entry range at every step, each upstream op read once, inputs first."""
-    from .primitives.base import _upstream
+    """``t``'s entry range at every step, each op read once, inputs first."""
     memo = table("constancy ranges")
 
     def of_tensor(x: Tensor) -> Range:
         return memo[x.producer] if x.producer is not None else Range(None, TOP, TOP)
-    for op in _upstream(t, memo):
+    for op, read in _region(t, memo):
         own = _declared(op.output)
-        read = _entrywise(op)
         if read is None:
             memo[op] = Range(None, own, own)
             continue
@@ -220,6 +229,11 @@ def value_range(t: Tensor) -> Range:
     return of_tensor(t)
 
 
+def _fixed_lineage() -> affine_lineage._Lineage:
+    """One exact fixed-lineage reader per reading, so shared upstream ops are read once."""
+    return table("constancy lineage reader").setdefault("reader", affine_lineage._Lineage(lambda u: False, None, fixed=True))
+
+
 def _lineage_constant(t: Tensor) -> bool:
     """Whether ``t`` is a fixed linear combination whose non-constant terms cancel exactly, leaving constants. One
     whose every term cancels is zero, which `provenance.NONCANCELLING`'s decider refutes: not read here."""
@@ -227,7 +241,7 @@ def _lineage_constant(t: Tensor) -> bool:
         return False
     memo = table("constancy lineage")
     if t not in memo:
-        terms = affine_lineage._Lineage(lambda u: False, None, fixed=True).read(t)
+        terms = _fixed_lineage().read(t)
         memo[t] = bool(terms) and all(key.source is None for key in terms)
     return memo[t]
 
@@ -244,7 +258,7 @@ def _exponent(t: Tensor) -> dict | None:
         if isinstance(out, term.Co) and all(isinstance(a, term.Input) for a in out.args):
             inputs = [t.producer.inputs[a.index] for a in out.args]
             if out.fn == "exp" and len(inputs) == 1:
-                memo[t] = dict(affine_lineage._Lineage(lambda u: False, None, fixed=True).read(inputs[0]))
+                memo[t] = dict(_fixed_lineage().read(inputs[0]))
             elif out.fn == "mul" and len(inputs) == 2 and None not in (parts := [_exponent(x) for x in inputs]):
                 total = {key: parts[0].get(key, 0) + parts[1].get(key, 0) for key in {*parts[0], *parts[1]}}
                 memo[t] = {key: c for key, c in total.items() if c}
