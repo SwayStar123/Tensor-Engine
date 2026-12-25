@@ -989,10 +989,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     trained-bound lr, `attainment step undetermined`). The collapse read's fn.weight eps is n^-1 already (measured
     -0.97 .. -1.04). Three MoE rows' float32 rounding share (26 .. 48% at alpha0 = 0.01, the executed cotangent's) is
     a precision floor;
-    (d) whole-step sign steps upstream of a route's scores are read as their sign step on a dense use (`summed
-    router update`, findings 2026-12-25). Open: rms(u) bounded below past step one is the sign structure's premise,
-    not derived; a parameter with untouched entries for a reason other than a route (a lookup table's unseen rows) is
-    not detected; an aligned whole-step step needs the ||G||_F line and stays refused;
     (c) the decoder router's n^-0.43 is its own step before its sign meeting plus W0 dx (n^-1/2, no lr in it): no
     refutation, but the own step misses the declared P_eff by 2.6-8.9 SE (findings 2026-12-02). Next: land the reading
     that floors such a row at its dropped term where its own row is decided and two-sided (branch
@@ -1008,6 +1004,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     lost): 394 rows rested on its pseudo-queries' meetings, now placed at most 6.27x (O31; the reads' own rows stay
     undetermined), 6 on the dense meetings (6.25x): both inside the 8x .. 32x sweep, whose run is owed (findings
     2026-12-01).
+    (e) whole-step sign steps upstream of a route's scores are read as their sign step on a dense use (`summed
+    router update`, findings 2026-12-25). Open: rms(u) bounded below past step one is the sign structure's premise,
+    not derived; a parameter with untouched entries for a reason other than a route (a lookup table's unseen rows) is
+    not detected; an aligned whole-step step needs the ||G||_F line and stays refused;
   - **O31 A depth read's P_eff: its premise unchecked, no lower end (2026-12-01).** Derived: 1 <= P_eff <= uses x
     (sources - 1) on the rows behind its one normaliser, in the conditional Gaussian sign model, at the build its
     counts were read at (findings 2026-12-01). Open: (a) `ISOTROPIC_ACTION_COTANGENTS` (the cotangent's direction in

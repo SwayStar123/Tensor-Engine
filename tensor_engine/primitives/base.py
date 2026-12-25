@@ -1734,10 +1734,11 @@ class Primitive:
 
     def centres_targets(self, op: Op) -> bool:
         """Whether, at a uniform output, the backward annihilates a cotangent constant along the output's last axis
-        (the targets of a stream mixing): its row sums' Jacobian vanishes there. An alternating projection's does at
-        every eps and sweep count (`DOUBLY_CENTRED_MIXING`).
+        (the targets of a stream mixing): its row sums' Jacobian vanishes there. An alternating projection of fixed size
+        does at every eps and sweep count (`DOUBLY_CENTRED_MIXING`; off uniform its bound is not uniform in the size).
         Top: not taken."""
-        return alternating.read(self, op) is not None
+        projection = alternating.read(self, op)
+        return projection is not None and not projection.rows.size.powers
 
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a

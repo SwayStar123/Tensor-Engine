@@ -748,6 +748,23 @@ def test_a_centring_mixing_keeps_a_gradient_linear_step_at_its_trained_bound(mon
     assert all("attainment step undetermined" in found for found in stated.values())
 
 
+def test_a_square_mix_of_a_centring_mixing_reads_both_spreads(monkeypatch):
+    """`Mix.copy_backward` on the generic-primitive mHC stack: past the first block (whose streams are exact copies)
+    exact Sinkhorn logits' eps sits the gates' init spread below the plant's (no producer declared centring); the lr
+    is the plant's."""
+    def rules(plant):
+        if plant:
+            monkeypatch.setattr(Primitive, "centres_targets", lambda self, op: False)
+        d = derive_for(multi_stream(eps=0.0), ADAM)
+        return d, parameterize(d, ADAM)
+    d, centred = rules(False)
+    plain_d, plain = rules(True)
+    assert DOUBLY_CENTRED_MIXING in d.stated and DOUBLY_CENTRED_MIXING not in plain_d.stated
+    for name in ("W_res1", "S_res1", "W_res2", "S_res2"):
+        assert centred[name].eps == plain[name].eps + Mono.of(width="-1/2") and centred[name].lr == plain[name].lr
+    assert centred["W_res0"].eps == plain["W_res0"].eps
+
+
 @pytest.mark.parametrize("uniform", [True, False])
 def test_the_target_constant_cotangent_passes_at_the_mixings_deviation_from_uniform(uniform):
     """`copies.doubly_centred` on the conformance graph's update: a uniform mixing passes only the gradient's

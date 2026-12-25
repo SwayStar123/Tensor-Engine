@@ -98,11 +98,10 @@ RESCALED = " rescaled by the whole step"      # `_trained_uses`: a split structu
 def _trained_uses(op: Op, assumptions, routed: bool) -> Iterator[tuple[Op, Structure | str]]:
     """The trained parameters upstream of route ``op``'s scores (``routed``: of its values, the routed members' only),
     by the update structure their executed step keeps. A step rescaled by a size of the whole step
-    (`Assumptions.fraction_steps`) is dW = c u with one scalar c, so every reading linear in dW keeps u's coherent /
-    own split and only rms(u) enters: Theta(1) for a sign u on a dense use, which keeps its structure
-    (`SUMMED_ROUTER_UPDATE` states the premise). Where the step reaches only the selected members' entries (a routed member, a use carrying a selection,
-    a parameter with the route's member dim) rms(u) reads the touched share, and where u is aligned it reads the
-    gradient's size: those keep no split structure (`RESCALED`)."""
+    (`Assumptions.fraction_steps`) is dW = c u with one scalar c: every reading linear in dW keeps u's split and only
+    rms(u) enters. A sign u on a dense use keeps its structure (`SUMMED_ROUTER_UPDATE` states rms(u) = Theta(1)).
+    Where the step reaches only selected members' entries (a routed member, a carried selection, the route's member
+    dim in the parameter) rms(u) reads the touched share, and an aligned u's reads the gradient's size: `RESCALED`."""
     from ..solve import upstream_ops
     read = binding(op)
     rescaled = set(assumptions.fraction_steps)
@@ -153,8 +152,7 @@ def update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
     members = {how for use, how in _trained_uses(op, assumptions, True) if use.param.name not in refused}
     uses = list(_trained_uses(op, assumptions, False))
     router = [router_use_splits(op, use, how) for use, how in uses]
-    read = not (_fixed_selection(op) or _scores_unread(op, assumptions))      # `unsplit` refuses there
-    kept = read and any(how == Structure.SIGN and use.param.name in assumptions.fraction_steps for use, how in uses)
+    kept = not _scores_unread(op, assumptions) and any(how == Structure.SIGN and use.param.name in assumptions.fraction_steps for use, how in uses)
     return (((UNSPLIT_ROUTED_UPDATE,) if members - SPLIT_STRUCTURES else ())
             + ((SUMMED_ROUTER_UPDATE,) if split and any(router) or kept else ())
             + ((FIXED_COUNT_ROUTER_UPDATE,) if _fixed_selection(op) and not all(router) else ()))
