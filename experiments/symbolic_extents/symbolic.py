@@ -6,7 +6,6 @@ A scalar is extent-free when the verified core proves ``expr == traced value`` a
 from __future__ import annotations
 
 import itertools
-import math
 import time
 from dataclasses import dataclass, field
 
@@ -101,7 +100,8 @@ def interval(g: sympy.Basic):
     if not (a.is_Symbol and b.is_Integer):
         return None
     c = int(b)
-    return {sympy.Le: (a, None, c), sympy.Lt: (a, None, c - 1), sympy.Ge: (a, c, None), sympy.Gt: (a, c + 1, None)}[type(g)]
+    return {sympy.Le: (a, None, c), sympy.Lt: (a, None, c - 1), sympy.Ge: (a, c, None),
+            sympy.Gt: (a, c + 1, None)}[type(g)]
 
 
 def proved_on(claim: sympy.Basic, hypotheses: list) -> bool:
@@ -201,7 +201,7 @@ def symbolic(size) -> bool:
     return isinstance(size, SCALARS) and bool(size.node.expr.free_symbols)
 
 
-def tags_of(shape, like: tuple[str, ...] | None = None, sym: str = "U") -> tuple[str, ...]:
+def tags_of(shape, sym: str = "U") -> tuple[str, ...]:
     return tuple(sym if symbolic(n) else "F" for n in shape)
 
 
@@ -281,10 +281,7 @@ class Stability(TorchDispatchMode):
         if DEP in tagged:
             return DEP, next(self.reasons.get(id(t), "") for t in tensors if self.of(t) == DEP)
         if base == "arange":
-            sizes = [a for a in args if not isinstance(a, torch.Tensor)]
-            starts = sizes[:-1] if len(sizes) == 1 else [sizes[0], *sizes[2:]]
-            if len(sizes) == 1:
-                starts = []
+            starts = [] if len(args) == 1 else [args[0], *args[2:]]      # (end) or (start, end[, step])
             if any(symbolic(s) for s in starts) or symbolic(kwargs.get("step")):
                 return DEP, "arange starts or steps at a value computed from an extent"
             return Free(tags_of(out.shape, sym="I")), ""
@@ -466,6 +463,7 @@ class Run:
     fixed: dict = field(default_factory=dict)         # pinned symbol -> its traced extent
     sources: dict = field(default_factory=dict)       # guard -> the fx node op whose run recorded it
     unit: list = field(default_factory=list)          # batch and position axes traced at one entry: not symbols
+    branches: list = field(default_factory=list)      # shape branches inside torch's kernels: not semantic, dropped
     specialised: str = ""       # a pin the model does not have (it runs off it): the trace read an extent as a literal
 
     def reduced(self, expr):
@@ -491,10 +489,9 @@ class Run:
                 continue
             if self.env.simplify(g) is sympy.true:        # a coupling or pin the replacements hold
                 continue
-            if pins(g, self.hints):
+            if pins(g, self.hints, self.roles):
                 self.pinned.append(g)
-                self.fixed.update({s: self.hints[s] for s in g.free_symbols & set(self.hints) if pins(g, {s: self.hints[s]},
-                                                                                                    self.hints)})
+                self.fixed.update({s: self.hints[s] for s in g.free_symbols & set(self.hints)})
             else:
                 rest.append(g)
         for g in rest:
@@ -507,20 +504,44 @@ class Run:
                     continue
             except Unread:
                 pass
-            if g not in self.domain:
+            if not literal_read(g) and self.sources.get(str(g), "").startswith("torch:"):
+                self.branches.append(g)
+            elif g not in self.domain:
                 self.domain.append(g)
 
 
-def pins(guard: sympy.Basic, hints: dict, others: dict | None = None) -> bool:
-    """Whether ``guard`` holds at none of the falsifier's other values of one of its extents: it fixes that extent to
-    its traced value (a specialisation). Only chooses between a pin and stating the guard as the domain."""
-    at = others or hints
+def pins(guard: sympy.Basic, hints: dict, roles: dict | None = None) -> bool:
+    """Whether ``guard`` holds at none of the falsifier's other values of one of its extents, moved alone and with the
+    other extents of its role traced at its value (two inputs' batch extents move together: a coupling is no pin):
+    it fixes that extent to its traced value. Only chooses between a pin and stating the guard as the domain."""
+    def false_along(moved: set) -> bool:
+        line = [{**hints, **{t: p[s] for t in moved}} for p in points({s: hints[s]})]
+        return all(guard.xreplace({t: sympy.Integer(v) for t, v in at.items()}) is sympy.false for at in line)
+
     for s in guard.free_symbols & set(hints):
-        line = points({s: hints[s]})
-        if line and all(guard.xreplace({t: sympy.Integer(v) for t, v in {**at, **p}.items()}) is sympy.false
-                        for p in line):
+        together = {t for t in hints if roles and roles.get(t) == roles.get(s) and hints[t] == hints[s]} | {s}
+        if false_along({s}) and false_along(together):
             return True
     return False
+
+
+def source(gm: fx.GraphModule, n) -> str:
+    """``library:op`` of the fx node whose run recorded a guard: "torch" for torch's and the engine's own ops, whose
+    kernels branch on shapes without changing the function they compute; "user" for a leaf of the model's code."""
+    if n.op == "call_module":
+        kind = type(gm.get_submodule(n.target))
+        module, name = kind.__module__, kind.__name__
+    else:
+        module = "torch" if n.op != "call_function" else getattr(n.target, "__module__", None) or "torch"
+        name = str(getattr(n.target, "__name__", n.target))
+    trusted = module.split(".")[0] in ("torch", "tensor_engine", "_operator", "operator", "builtins", "math")
+    return f"{'torch' if trusted else 'user'}:{name}"
+
+
+def literal_read(guard: sympy.Basic) -> bool:
+    """A guard ``expr == number``: what ShapeEnv records when an op takes a symbolic scalar as a plain literal (an
+    eps, an integer index, a literal view size against a symbolic count), and when a shape must match a fixed one."""
+    return isinstance(guard, sympy.Eq) and any(a.is_Number for a in guard.args)
 
 
 def run(gm: fx.GraphModule, record: dict, dynamic: dict[str, dict[int, str]]) -> Run:
@@ -561,8 +582,7 @@ def run(gm: fx.GraphModule, record: dict, dynamic: dict[str, dict[int, str]]) ->
                         break
                 interpreter.env[n] = out.values[n.name] = value
                 for guard in out.env.guards[seen:]:
-                    out.sources.setdefault(str(guard.expr), str(getattr(n.target, "__name__", n.target))
-                                           if n.op != "call_module" else type(gm.get_submodule(n.target)).__name__)
+                    out.sources.setdefault(str(guard.expr), source(gm, n))
                 seen = len(out.env.guards)
         out.guards()
     except Exception as error:     # noqa: BLE001
@@ -643,8 +663,7 @@ def describe(r: Run) -> dict:
             "domain": [str(g) for g in r.domain], "pinned": [str(g) for g in r.pinned],
             "coupled": [str(g) for g in r.coupled], "fixed": {r.names[s]: n for s, n in r.fixed.items()},
             "roles": {r.names[s]: role for s, role in r.roles.items()},
-            "unit": r.unit, "specialised": r.specialised,
-            "sources": {str(g): r.sources.get(str(g), "") for g in [*r.domain, *r.pinned]}, "unruled": dict(r.stability.unruled) if r.stability else {}}
+            "unit": r.unit, "specialised": r.specialised, "branches": len(r.branches),
+            "sources": {str(g): r.sources.get(str(g), "") for g in [*r.domain, *r.pinned]},
+            "unruled": dict(r.stability.unruled) if r.stability else {}}
 
-
-__all__ = ["run", "certify", "copy_roles", "constant", "describe", "Run", "Verdict", "math"]

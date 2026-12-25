@@ -1,4 +1,4 @@
-"""Summarise a `plugin` log: ``python -m experiments.symbolic_extents.report <log dir> [--list]``."""
+"""Summarise `plugin` logs: ``python -m experiments.symbolic_extents.report <log dir>... [--list]``."""
 from __future__ import annotations
 
 import collections
@@ -8,8 +8,16 @@ import sys
 from pathlib import Path
 
 
-def load(directory: Path) -> list[dict]:
-    """The log's rows, each certificate row given the outcome of the trace it ran in."""
+def load(directories: list[Path]) -> list[dict]:
+    """The logs' rows, each certificate row given the outcome of the trace it ran in; a test a later log reran is read
+    from that log only."""
+    logs = [_load(directory) for directory in directories]
+    reran = [{row["test"] for row in log} for log in logs]
+    return [row for k, log in enumerate(logs) for row in log
+            if not any(row["test"] in later for later in reran[k + 1:])]
+
+
+def _load(directory: Path) -> list[dict]:
     rows = []
     for file in sorted(directory.glob("*.jsonl")):
         pending = []
@@ -38,7 +46,8 @@ def replay_class(row: dict) -> str:
     if text.startswith("accept"):
         return "accept"
     for key, pattern in (("extent", "computed from the runtime"), ("values", "computed from a model input's values"),
-                         ("draw", "random draw"), ("state", "not replayed exactly"), ("failed", "could not be replayed"),
+                         ("draw", "random draw"), ("state", "not replayed exactly"),
+                         ("failed", "could not be replayed"),
                          ("axis", "output axis")):
         if pattern in text:
             return f"refuse/{key}"
@@ -52,7 +61,7 @@ def table(title: str, counts: collections.Counter) -> None:
 
 
 def main() -> None:
-    rows = load(Path(sys.argv[1]))
+    rows = load([Path(a) for a in sys.argv[1:] if not a.startswith("--")])
     listing = "--list" in sys.argv
     by = collections.defaultdict(list)
     for row in rows:
@@ -103,8 +112,13 @@ def main() -> None:
         if not calls and not builds and not policies:
             continue
         specialised = any(b.get("specialised") for b in builds)
-        refuses = any(side(r["symbolic"]) == "refuse" for r in calls) or specialised \
-            or any(v.startswith("refuse") for v in policies)
+        # a Dynamo guard false above takes one run of the model there, which is the shipped check: its verdict
+        guard_refusal = any(
+            any(v.startswith(("refuse:static", "refuse:unread")) for v in r["symbolic"])
+            or r["replay"].startswith("refuse")
+            and any(v.startswith(("refuse:pinned", "domain")) for v in r["symbolic"])
+            for r in group if r["kind"] == "dynamo_guards")
+        refuses = any(side(r["symbolic"]) == "refuse" for r in calls) or specialised or guard_refusal
         stated = any(b["domain"] or b["pinned"] for b in builds) or any(v.startswith("domain") for v in policies)
         outcome = group[-1]["outcome"]
         shipped = "accept" if outcome == "ok" else "refuse (extent)" if extent_refusal.search(outcome) \
@@ -125,7 +139,7 @@ def main() -> None:
           f"an example of 2 or more): {sum(any(b.get('unit') for b in r['builds']) for r in by['run'])} of "
           f"{len(by['run'])}")
     pins = collections.Counter(v for r in by["run"] for b in r["builds"] for v in b.get("pins", {}).values())
-    table("pinned extents, by one run of the model off the pin", pins)
+    table("unproved guards of the symbolic runs, by one run of the model where the guard is false", pins)
 
     copies = by["copy_extents"]
     agreement = collections.Counter()
@@ -140,19 +154,25 @@ def main() -> None:
 
     guards = collections.Counter()
     for r in by["dynamo_guards"]:
-        policy = "refuse" if any(v.startswith("refuse") for v in r["symbolic"]) else \
-            "accept, domain stated" if any(v.startswith("domain") for v in r["symbolic"]) else "accept"
+        policy = "refuse (extent traced at 0 or 1)" if any(v.startswith("refuse:static") for v in r["symbolic"]) else \
+            "pin: one run of the model off it" if any(v.startswith("refuse:pinned") for v in r["symbolic"]) else \
+            "accept, domain stated without a run" if any(v.startswith("domain") for v in r["symbolic"]) else \
+            "accept, all guards proved or none"
         shipped = "refuse" if r["replay"].startswith("refuse") else \
             "accept, domain stated" if any(s.startswith("extent domain") for s in r["stated"]) else "accept"
         guards[(f"shipped {shipped}", f"symbolic {policy}")] += 1
-    table("Dynamo guard checks: (shipped falsify-run-retrace, symbolic prove-or-state)", guards)
+    table("Dynamo guard checks: (shipped falsify-run-retrace, symbolic prove / pin / state)", guards)
+    conjuncts = collections.Counter(v.split(" ")[0] for r in by["dynamo_guards"] for v in r["symbolic"])
+    table("Dynamo guard conjuncts over input extents", conjuncts)
 
     run_builds = [b for r in by["run"] for b in r["builds"]]
     failed = collections.Counter(re.sub(r"^[^:]*: ", "", b["error"])[:70] for b in run_builds if b["error"])
     table(f"symbolic runs that stopped early ({sum(failed.values())} of {len(run_builds)} builds)", failed)
     table("symbolic runs: guard handling", collections.Counter({
-        "guards recorded": sum(b["guards"] for b in run_builds), "proved by the core": sum(b["proved_guards"] for b in run_builds),
-        "stated domain": sum(len(b["domain"]) for b in run_builds), "pinned (refusal)": sum(len(b["pinned"]) for b in run_builds),
+        "guards recorded": sum(b["guards"] for b in run_builds),
+        "proved by the core": sum(b["proved_guards"] for b in run_builds),
+        "stated domain": sum(len(b["domain"]) for b in run_builds), "pinned": sum(len(b["pinned"]) for b in run_builds),
+        "branches inside torch kernels (dropped)": sum(b.get("branches", 0) for b in run_builds),
         "coupled input extents": sum(len(b["coupled"]) for b in run_builds)}))
     unruled = collections.Counter()
     for b in run_builds:
@@ -167,7 +187,16 @@ def main() -> None:
           f"trace time; extent_free {sum(r['seconds'] for r in free if r['outer']):.1f}, copy_extents "
           f"{sum(r['seconds'] for r in copies if r['outer']):.1f}, dynamo_guards "
           f"{sum(r['seconds'] for r in by['dynamo_guards']):.1f}); symbolic {symbolic:.1f} (runs {run_seconds:.1f}, "
-          f"{len(run_builds)} builds, {sum(r['nodes'] for r in by['run'])} fx nodes) -> x{replay / max(symbolic, 1e-9):.2f}")
+          f"{len(run_builds)} builds, {sum(r['nodes'] for r in by['run'])} fx nodes) -> "
+          f"x{replay / max(symbolic, 1e-9):.2f}")
+    for label, keep in (("community corpus", lambda t: "community_model_corpus" in t),
+                        ("frontend tests", lambda t: "community_model_corpus" not in t)):
+        part = [r for r in free + copies if keep(r["test"])]
+        guard_seconds = sum(r["seconds"] for r in by["dynamo_guards"] if keep(r["test"]))
+        print(f"  {label}: replay certificates {sum(r['seconds'] for r in part if r['outer']):.1f} s + guard checks "
+              f"{guard_seconds:.1f} s, symbolic {sum(r['symbolic_seconds'] for r in part):.1f} s over "
+              f"{sum(len(r['builds']) for r in by['run'] if keep(r['test']))} builds, traces "
+              f"{sum(t['seconds'] for t in traces if keep(t['test'])):.1f} s")
     slow = sorted(free + copies + by["dynamo_guards"], key=lambda r: -r["seconds"])[:8]
     print("slowest replay certificates: " + ", ".join(f"{r['seconds']:.1f}s {r['kind']}" for r in slow))
 

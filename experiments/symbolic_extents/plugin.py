@@ -44,7 +44,7 @@ def runs(builder) -> list[symbolic.Run]:
                 made.append(symbolic.Run(error=f"{type(error).__name__}: {str(error)[:200]}"))
         builder.__dict__["_symbolic_runs"] = made
         started = time.perf_counter()
-        pins = [pin_verdicts(builder, k, r) for k, r in enumerate(made)]
+        pins = [domain_verdicts(builder, k, r) for k, r in enumerate(made)]
         emit(kind="run", builds=[{**symbolic.describe(r), "pins": pin} for r, pin in zip(made, pins)],
              seconds=sum(r.seconds for r in made) + time.perf_counter() - started,
              pin_seconds=time.perf_counter() - started,
@@ -52,32 +52,53 @@ def runs(builder) -> list[symbolic.Run]:
     return made
 
 
-def pin_verdicts(builder, k: int, r: symbolic.Run) -> dict[str, str]:
-    """Per extent the run pins: whether the model itself fixes it (it raises one entry further, moved alone and with
-    the other axes of its role: the pin is its domain, stated) or the run specialised it (the model runs there: some op
-    read a scalar computed from the extent as a literal, `Run.specialised`, a refusal). At most two runs of the model
-    per pinned extent, the check `_Builder.dynamo_guards` makes at a guard's false point."""
+RUN_GROWTH = 256        # as `frontend.RUN_GROWTH`: the model is not run at inputs over this many times the traced size
+
+
+def domain_verdicts(builder, k: int, r: symbolic.Run) -> dict[str, str]:
+    """Per guard of the run that is false at some extent above the traced ones (a pin, or a domain bounded above): one
+    run of the model at such an extent, moved alone or with the other extents of its role. The model raises there: the
+    guard is the model's own domain, stated. It runs: an op read a scalar computed from the extent as a literal (the
+    graph still computes it, the engine would bake it), `Run.specialised`, a refusal. A guard false at no tested
+    extent above is stated without a run. The check `_Builder.dynamo_guards` makes at a guard's false point."""
     out = {}
-    if not r.fixed or not hasattr(builder, "graph_is_model"):
+    if not hasattr(builder, "graph_is_model"):
         return out
     inputs = [p for p in builder.gms[k].graph.nodes if p.op == "placeholder"]
-    where = {name: s for s, name in r.names.items()}
-    for s, n in r.fixed.items():
-        moves = [{r.names[s]}, {name for name, t in where.items() if r.roles[t] == r.roles[s] and r.hints[t] == n}]
-        verdicts = []
-        for moved in moves[:1 + (moves[1] != moves[0])]:
-            resized = [frontend._resized(x, {j: n + 1 for j in range(x.dim()) if f"{p.name}.{j}" in moved})
-                       if isinstance(x, torch.Tensor) else x for p in inputs for x in [builder.records[k][p.name]]]
-            try:
-                verdicts.append(builder.graph_is_model(k, resized))
-            except Exception:     # noqa: BLE001 - counted as the model raising
-                verdicts.append(None)
-        out[r.names[s]] = "model raises off the pin: stated domain" if all(v is None for v in verdicts) else \
-            "model runs off the pin, the graph differs: refuse" if False in verdicts else \
-            "model runs off the pin, the graph is still the model: refuse (the run specialised inside an op)"
-        if any(v is not None for v in verdicts) and not r.specialised:
-            guard = next((g for g in r.pinned if s in g.free_symbols), None)
-            r.specialised = f"{r.names[s]} = {n} is read as a literal: {guard} at {r.sources.get(str(guard), '?')}"
+    records = [builder.records[k][p.name] for p in inputs]
+    traced = sum(x.numel() for x in records if isinstance(x, torch.Tensor))
+    where = {s: name.rsplit(".", 1) for s, name in r.names.items()}
+    for guard in [*r.pinned, *r.domain]:
+        verdict = "stated: false at no tested extent above"
+        for s in sorted(guard.free_symbols & set(r.hints), key=str):
+            together = {t for t in r.hints if r.roles[t] == r.roles[s] and r.hints[t] == r.hints[s]}
+            for moved in ({s}, together):
+                above = sorted(p[s] for p in symbolic.points({s: r.hints[s]}) if p[s] > r.hints[s])
+                at = next((v for v in above if guard.xreplace(
+                    {t: symbolic.sympy.Integer(v if t in moved else n) for t, n in r.hints.items()})
+                    is symbolic.sympy.false), None)
+                if at is None:
+                    continue
+                sizes = {(where[t][0], int(where[t][1])): at for t in moved}
+                resized = [frontend._resized(x, {j: sizes[p.name, j] for j in range(x.dim()) if (p.name, j) in sizes})
+                           if isinstance(x, torch.Tensor) else x for p, x in zip(inputs, records)]
+                if sum(x.numel() for x in resized if isinstance(x, torch.Tensor)) > RUN_GROWTH * traced:
+                    verdict = "stated: the model is not run at its false extent (inputs too large)"
+                    continue
+                try:
+                    ran = builder.graph_is_model(k, resized) is not None
+                except Exception:     # noqa: BLE001 - counted as the model raising
+                    ran = False
+                if ran:
+                    verdict = "refuse: the model runs where the guard is false"
+                    if not r.specialised:
+                        r.specialised = (f"{r.names[s]} = {r.hints[s]} is read as a literal: {guard} at "
+                                         f"{r.sources.get(str(guard), '?')}")
+                    break
+                verdict = "stated: the model raises where the guard is false"
+            if verdict.startswith("refuse"):
+                break
+        out[str(guard)] = verdict
     return out
 
 
@@ -92,7 +113,8 @@ def symbolic_verdict(builder, m) -> tuple[str, float]:
 
 
 def cone(builder, m) -> list[str]:
-    return sorted({str(frontend.op_key(n) or n.op) for n in frontend._ancestors([m], inputs=frontend._certificate_inputs)})
+    nodes = frontend._ancestors([m], inputs=frontend._certificate_inputs)
+    return sorted({str(frontend.op_key(n) or n.op) for n in nodes})
 
 
 def timed(name: str, original, log):
@@ -187,7 +209,7 @@ def guard_policy(self, guards, static) -> list[str]:
                 continue
             if shape_guards.always(conjunct):
                 out.append(f"certified {conjunct}")
-            elif symbolic.pins(conjunct, hints):
+            elif symbolic.pins(conjunct, hints, {symbols[key]: role for key, role in roles.items()}):
                 out.append(f"refuse:pinned {conjunct}")
             else:
                 out.append(f"domain {conjunct}")
