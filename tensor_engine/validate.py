@@ -6014,7 +6014,8 @@ class SweepRun:
 def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_step: bool) -> CheckReading:
     """Per parameter stating the premise (`sde.row_premises`, ``per_step``), one margin per run: the least-read row's
     expected hits (p the least positive share of the model's declared law, `ShippedModel.data`, `UserModule.data_law`:
-    the token law for rows read at ids, the target law for readout rows, `sde.sparse_rows`) per step, step_tokens p
+    the token law for rows read at ids, the target law for readout rows, `sde.sparse_rows`, unmeasured unless it is
+    the one loss input's class law, `_target_law_misfit`) per step, step_tokens p
     (``per_step``), else the fewer of those within the normalising statistic's memory, step_tokens p / (1 - beta)
     (none for a step linear in the gradient, `step_degree` 1), and within the run, tokens p. Exact expectations of the
     declared law; it fires below one hit, the regime boundary. Unmeasured without a law or runs (as the generic runner
@@ -6033,6 +6034,9 @@ def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_st
             continue
         if not runs:
             unmeasured[name] = "no run declared"
+            continue
+        if sparse == "targets" and (misfit := _target_law_misfit(model, len(law))):
+            unmeasured[name] = misfit
             continue
         p = min(share for share in law if share > 0)
         r = d.params[name]
@@ -6060,6 +6064,15 @@ def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_st
                 failures[name] = f"the least-read row (share {p:.3g}) expects {least:.3g} hits within {where} of {run}"
         margins[name] = tuple(found)
     return CheckReading(margins, unmeasured, failures=failures)
+
+
+def _target_law_misfit(model: ShippedModel | UserModule, size: int) -> str | None:
+    """Why the declared target law of ``size`` classes is not the one loss input's class law, None where it is."""
+    losses = model.derivation.graph.loss_inputs
+    if len(losses) > 1:
+        return f"{len(losses)} loss inputs share one declared target law, which cannot be each one's class law"
+    classes = model.dim_size(losses[0].dims[0])
+    return None if classes == size else f"the target law has {size} classes, its loss input {classes}"
 
 
 def row_memory(model: ShippedModel | UserModule, runs: Sequence[SweepRun] = ()) -> CheckReading:

@@ -29,6 +29,7 @@ UNIFORM_LAW = (1 / VOCAB,) * VOCAB
 UNIFORM, ZIPF = DataLaw(tokens=UNIFORM_LAW), DataLaw(tokens=_zipf(VOCAB))
 DECLARED = DataLaw(_zipf(VOCAB), _zipf(VOCAB))      # targets declared too: every site measured (the plants' law)
 READ = ("embed", "W_out")       # lookup_mlp's sparse rows: the embedding's at its ids, the readout's at its targets
+SIZES = {"vocab": VOCAB, "hidden": 16, "out": VOCAB, "ctx": 8}     # lookup_mlp's base build: VOCAB classes
 
 
 def test_each_premise_is_checked_by_its_function():
@@ -68,7 +69,7 @@ def test_the_fixed_law_check_needs_two_sizes():
 
 def _memory(law, runs, optimizer=ADAM, positions=False, check=row_memory):
     d = derive_for(M.lookup_mlp(vocab_grows=False, positions=positions), optimizer)
-    return check(ShippedModel(d, optimizer, data=law), runs)
+    return check(ShippedModel(d, optimizer, SIZES, data=law), runs)
 
 
 def test_row_memory_margins_are_the_least_read_rows_expected_hits():
@@ -155,7 +156,7 @@ def test_a_cross_entropy_readouts_rows_are_as_sparse_as_lookup_rows(tied):
     readout = "embed" if tied else "W_out"
     assert ROW_MEMORY in parameterize(d, ADAM, training=TRAINING)[readout].assumes
     law = DataLaw(tokens=UNIFORM_LAW, targets=_zipf(VOCAB))
-    found = row_memory(ShippedModel(d, ADAM, data=law), (SweepRun(64, 0.5, 10 ** 9),))
+    found = row_memory(ShippedModel(d, ADAM, SIZES, data=law), (SweepRun(64, 0.5, 10 ** 9),))
     if tied:
         assert set(found.margins) == {"embed"} and not found.refuted
         return
@@ -172,3 +173,16 @@ def test_a_readout_behind_a_logit_bias_still_indexes_the_classes():
     d = derive_for(M.mlp(), ADAM)
     assert {name: sparse_rows(d, name) for name in ("W_out", "b_out", "W_h1")} == {
         "W_out": "targets", "b_out": "targets", "W_h1": None}
+
+
+def test_a_target_law_not_the_one_loss_inputs_class_law_leaves_its_readouts_unmeasured():
+    """One declared target law is no two heads' class laws, nor a law over another class count: those readouts are
+    unmeasured, not judged against it."""
+    from tests.step_constants_cases import two_heads
+    d = derive_for(two_heads(False), ADAM)
+    found = row_memory(ShippedModel(d, ADAM, data=DataLaw(targets=_zipf(VOCAB))), (SweepRun(64, 0.5, 10 ** 9),))
+    assert found.unmeasured == dict.fromkeys(("head_a", "head_b"),
+                                             "2 loss inputs share one declared target law, which cannot be each "
+                                             "one's class law")
+    found = _memory(DataLaw(_zipf(VOCAB), _zipf(VOCAB // 2)), (SweepRun(64, 0.5, 10 ** 9),))
+    assert found.unmeasured == {"W_out": f"the target law has {VOCAB // 2} classes, its loss input {VOCAB}"}

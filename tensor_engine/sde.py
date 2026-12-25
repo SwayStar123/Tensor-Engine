@@ -236,7 +236,9 @@ def step_root_moment(graph: Graph, scale: TrainingScale, scheduled: ScheduleExpo
 
 DURATION_SEPARABLE = (
     "on a loss separable as R = f(T) + tau S(T) in the clock tau and horizon T = tau D, f = F T^-pi and S = G T^sigma "
-    "(F, G > 0, pi > 0, sigma > -1, f and S independent of D: assumed, not derived; refereed) the optimum has gamma_D = "
+    "(F, G > 0, pi > 0, sigma > -1, f and S independent of D: assumed, not derived; refereed), with the effective "
+    "step lr * gain^p / Delta proportional to tau D^({shift}) at fixed batch and schedule shape (the matched lr is tau "
+    "proportional to D^-1/2) and gamma_D read as that step's D power, the optimum has gamma_D = "
     "{matched} + (1 - rho) / (2 (1 + rho)), rho = pi + sigma, in ({low}, {high}) on exact power laws, its ends reached "
     "only by non-power laws (with log factors). rho is not graph-determined (a transformer validation was negative): "
     "declare it only through an asserted gamma_D.")
@@ -244,7 +246,7 @@ DURATION_SEPARABLE = (
 
 def duration_separable(matched: Fraction) -> str:
     """The refereed separable-loss reading of gamma_D around a family's ``matched`` horizon (fleet C03)."""
-    return DURATION_SEPARABLE.format(matched=matched, low=matched - Fraction(1, 2), high=matched + Fraction(1, 2))
+    return DURATION_SEPARABLE.format(matched=matched, shift=matched + Fraction(1, 2), low=matched - Fraction(1, 2), high=matched + Fraction(1, 2))
 
 
 def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:

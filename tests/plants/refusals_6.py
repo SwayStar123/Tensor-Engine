@@ -41,7 +41,7 @@ from tensor_engine.frontend import _Builder
 from tensor_engine.primitives.dropout import drop_path
 from tensor_engine.rulelang import MaxOf, Str, UpdateGains, Var, lean
 from tensor_engine.score_clip import ScoreClip
-from tensor_engine.sde import Exposure, TrainingScale, parameter_exposures, parameter_schedules, schedule
+from tensor_engine.sde import Exposure, TrainingScale, Undetermined, parameter_exposures, parameter_schedules, schedule
 from tensor_engine import step_constants as sc_module
 from tensor_engine import action as action_module
 from tensor_engine.along import Along
@@ -178,7 +178,11 @@ SDE = {
          "scale": replace(WEAK, stationary_response="skewed", innovations=None)})) + (
              Plant(mock.patch.object(core, "schedule", mock.Mock(side_effect=core.CoreError("protocol")))(
                        _schedule),
-                   _schedule, raises=core.CoreError),),
+                   _schedule, raises=core.CoreError),
+             # a warmup held in steps refuses the rules read on the schedule's shape; none derives them
+             Plant(lambda: _schedule(AdEMAMix(warmup=100)), lambda: _schedule(AdEMAMix(warmup=0)),
+                   fired=lambda s: "warmup = 100 steps" in getattr(s.lr, "reason", ""),
+                   silent=lambda s: not isinstance(s.lr, Undetermined)),),
 }
 
 

@@ -1239,11 +1239,13 @@ ASSUMPTION_DISPOSITIONS = {
                    "Theta(table) rows; refused where a map of the tokens alone shows a cap below the table"),
     "fixed id law": ("checked on the declared token laws of the sweep's sizes (`validate.fixed_id_law`) — one id law "
                      "at every size: exponents hold for any fixed law, its per-row constants transfer"),
-    "row memory": ("checked from the declared token law (`validate.row_memory`) — every read row hit many times "
-                   "within the statistic's memory and the run, so a lookup's batch and duration factors and "
-                   "statistics follow the dense law"),
-    "row step hits": ("checked from the declared token law (`validate.row_step_hits`) — every read row hit many times "
-                      "per step, so a lookup's stored gradient follows the dense batch law"),
+    "row memory": ("checked from the declared token law at a lookup's ids, the one loss input's target law at a "
+                   "readout's classes (`validate.row_memory`) — every sparse row hit many times within the "
+                   "statistic's memory and the run, so its batch and duration factors and statistics follow the "
+                   "dense law; unmeasured without that law"),
+    "row step hits": ("checked from the declared token law at a lookup's ids, the one loss input's target law at a "
+                      "readout's classes (`validate.row_step_hits`) — every sparse row hit many times per step, so "
+                      "its stored gradient follows the dense batch law; unmeasured without that law"),
     "uniform id growth": ("conditional modelling assumption — a growing vocabulary keeps uniform ids, so a row's "
                           "share falls as 1 / vocabulary"),
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",

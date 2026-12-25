@@ -29,7 +29,7 @@ from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReadin
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
-                                    SweepRun, _row_hits, fixed_id_law, row_step_hits, spread_attention, stale,
+                                    SweepRun, _row_hits, _target_law_misfit, fixed_id_law, row_step_hits, spread_attention, stale,
                                     use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_id_law_premises as ids
@@ -39,8 +39,19 @@ from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
 from tests.test_own_rows import FORKS, Unrebuilt, failing_fork, held, reading, watchdog
 from tests.test_module_conformance import MODULE_SIZES, SDPA_EXAMPLE, SharedHeadsAttention, _wrong_reference_on_check
 from tests.test_bounds_rank import _fed, _measured
+from tests.step_constants_cases import two_heads
 from tests.test_spread_attention_check import Replayed
 from tests.test_use_sum_noncancellation import _module
+
+
+def _target_model(graph=None) -> ShippedModel:
+    graph = graph or M.lookup_mlp(vocab_grows=False)
+    return ShippedModel(derive_for(graph, ADAM), ADAM, ids.SIZES, data=ids.DECLARED)
+
+
+def _target_misfit_clean():
+    return _target_law_misfit(_target_model(), ids.VOCAB)
+
 
 AT = Check("forward", "h", 0.0, 0.01, 0.01, 8)      # within the allowance, powered
 OFF = replace(AT, measured=1.0)                     # a slope off by 1
@@ -461,6 +472,12 @@ PLANTS = {
     "tensor_engine.validate:row_step_hits": (
         Plant(lambda: ids._memory(ids.DECLARED, (SweepRun(64, 0.999, 10 ** 9),), check=row_step_hits),
               lambda: ids._memory(ids.DECLARED, (SweepRun(4096, 0.999, 10 ** 9),), check=row_step_hits)),),
+    "tensor_engine.validate:_target_law_misfit": (
+        # one target law for two heads, or over half the classes, is not the loss input's class law
+        Plant(lambda: _target_law_misfit(_target_model(two_heads(False)), ids.VOCAB), _target_misfit_clean,
+              fired=bool, silent=lambda found: found is None),
+        Plant(lambda: _target_law_misfit(_target_model(), ids.VOCAB // 2), _target_misfit_clean,
+              fired=bool, silent=lambda found: found is None)),
     "tensor_engine.validate:_verify_use_counts": (
         Plant(lambda: _use_counts(True), _use_counts, fired=bool),
         Plant(lambda: _count(expected={"W": 4}), _count, raises=ValueError),
