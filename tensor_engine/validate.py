@@ -3167,8 +3167,11 @@ class _ModuleRecorder(torch.fx.Interpreter):
                                   for out in (fused, value))
         for what, got, want in [("value", value, fused), *(("vector-Jacobian product", g, f)
                                                            for g, f in zip(grads, fused_grads))]:
-            torch.testing.assert_close(got, want, msg=lambda message, what=what: (
-                f"{node.name}: the reference path's {what} differs from the fused op's: {message}"))
+            try:
+                torch.testing.assert_close(got, want)
+            except AssertionError as error:
+                raise AssertionError(f"{node.name}: the reference path's {what} differs from the fused op's: "
+                                     f"{error}") from error
 
     def run_node(self, node) -> object:
         value = (self.run_reference(node) if self.positions[node.name] in self.reference_positions
@@ -5993,10 +5996,8 @@ def fixed_id_law(model: ShippedModel | UserModule, laws: Mapping[str, DataLaw] |
         return CheckReading({}, dict.fromkeys(ops, f"no token law declared at {', '.join(undeclared)}"))
     (base, law), *rest = laws.items()
     differs = [label for label, other in rest if other.tokens != law.tokens]
-    if not differs:
-        return CheckReading(dict.fromkeys(ops, (1.0,)), {})
-    return CheckReading(dict.fromkeys(ops, (0.0,)), {},
-                        failures=dict.fromkeys(ops, f"the token law at {', '.join(differs)} differs from {base}'s"))
+    return CheckReading(dict.fromkeys(ops, (0.0,) if differs else (1.0,)), {}, failures=dict.fromkeys(
+        ops if differs else (), f"the token law at {', '.join(differs)} differs from {base}'s"))
 
 
 fixed_id_law.checks = CHECKS[fixed_id_law.__name__]

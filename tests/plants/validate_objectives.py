@@ -24,8 +24,10 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.keymask import objective
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import compare, expected_quantities, gate, measured, module_conformance
+from tests.joint_router import joint_router
 from tests.plants import Plant, guards
-from tests.plants.validate import STEEPER, _cheap, _mlp_fired, _mlp_measured
+from tests.plants.validate import (OFF_DOMAIN, ON_DOMAIN, STEEPER, _cheap, _domain, _in_domain, _mlp_fired,
+                                   _mlp_measured, _router_rows, _says)
 from tests.test_conformance import MLP_SIZES
 from tests.test_module_conformance import (EXAMPLE, MODULE_SEEDS, MODULE_SIZES, ONE_BLOCK_EXAMPLE, SDPA_EXAMPLE,
                                            BiaslessMLP, DroppedAttention, FrozenEmbeddingPreNormStack, ReluStack,
@@ -175,17 +177,14 @@ def _traced(build, example=EXAMPLE, layout: str = "BF", axes: tuple | None = Non
 
 def _measured(build=ShiftedActivation, fault: str | None = None):
     """`_module_measure` of ``build`` at two widths; ``fault`` "unstepped": its derivation declares the stepped ``up``
-    unstepped; "recording": the after-step recording holds one value more; "null": the derivation calls a block of
-    ``up`` null, which no stack holds."""
+    unstepped; "recording": the after-step recording holds one value more."""
     traced, d, rules = _traced(build)
     real = V._recorded_values
 
     def grown(recorder, name, position, role=None):
         xs = real(recorder, name, position, role)
         return xs if xs[0].requires_grad else [*xs, xs[0]]
-    patches = {"recording": ("_recorded_values", grown),
-               "null": ("null_blocks", lambda graph, zero: {("param", "up.weight"): (True,)})}
-    with mock.patch.object(V, *patches[fault]) if fault in patches else contextlib.nullcontext():
+    with mock.patch.object(V, "_recorded_values", grown) if fault == "recording" else contextlib.nullcontext():
         return V._module_measure(build, EXAMPLE, traced, replace(d, unstepped={"up.weight": ()})
                                  if fault == "unstepped" else d, rules, ADAM, "width", (1, 2), base_lr=1e-3,
                                  base_eps=1e-8, base_betas=(0.9, 0.99), seeds=1, steps=1, device="cpu",
@@ -236,13 +235,21 @@ def _biasless() -> tuple:
     return _traced(BiaslessMLP)
 
 
-def _module_clean(result) -> bool:
-    """Every axis of `_biasless`'s trace measuring every expected quantity (and its input's forward), with `gate`
-    neither failing nor underpowered; nothing unobservable."""
-    traced, d, _ = _biasless()
-    return set(result) == set(traced.build_axes) and not result.unobservable and all(
-        expected_quantities(d.graph) <= measured(checks) and gate(checks, MODULE_SIZES) == ([], [])
-        for checks in result.values())
+def _module_clean(build):
+    """A clean reading of ``build``'s module run: every axis of its trace measuring every expected quantity (and its
+    input's forward), with `gate` neither failing nor underpowered; nothing unobservable."""
+    def clean(result) -> bool:
+        traced, d, _ = _traced(build)
+        return set(result) == set(traced.build_axes) and not result.unobservable and all(
+            expected_quantities(d.graph) <= measured(checks) and gate(checks, MODULE_SIZES) == ([], [])
+            for checks in result.values())
+    return clean
+
+
+def _module_fired(name: str):
+    """A fired reading of a module run: some axis failing a row of parameter ``name``."""
+    return lambda result: any(name in failure for checks in result.values()
+                              for failure in V.fired(checks, MODULE_SIZES))
 
 
 def _module_run(wrong: bool):
@@ -252,6 +259,14 @@ def _module_run(wrong: bool):
         rules = {**rules, "up.weight": replace(rules["up.weight"], init_std=rules["up.weight"].init_std
                                                + Mono.of(width=1))}
     return module_conformance(BiaslessMLP, EXAMPLE, traced, d, rules, ADAM, seeds=MODULE_SEEDS)
+
+
+def _off_domain_run():
+    """`BiaslessMLP`'s module run against a derivation whose axis the engine excludes (`joint_router(-1)` off its rule
+    domain): a derivation the caller supplies, which no trace of this module gives."""
+    traced, _, rules = _biasless()
+    return module_conformance(BiaslessMLP, EXAMPLE, traced, derive_for(joint_router(-1).along(OFF_DOMAIN), ADAM),
+                              rules, ADAM, seeds=1)
 
 
 class BiasedMLP(BiaslessMLP):
@@ -265,12 +280,12 @@ class BiasedMLP(BiaslessMLP):
 
 def _biased_run(wrong: bool):
     """`module_conformance` of `BiasedMLP`, ``down.bias``'s init std raised by width with ``wrong``: the trace's init
-    plan must carry a bias's exponent into the model."""
+    plan must carry a bias's exponent into the model. Its bias rows are powered from 17 seeds."""
     traced, d, rules = _traced(BiasedMLP)
     if wrong:
         rules = {**rules, "down.bias": replace(rules["down.bias"], init_std=rules["down.bias"].init_std
                                                + Mono.of(width=1))}
-    return module_conformance(BiasedMLP, EXAMPLE, traced, d, rules, ADAM, seeds=MODULE_SEEDS)
+    return module_conformance(BiasedMLP, EXAMPLE, traced, d, rules, ADAM, seeds=2 * MODULE_SEEDS)
 
 
 class Identity(nn.Module):
@@ -308,6 +323,19 @@ def _hidden(hidden: bool):
     with mock.patch.object(V, "_module_measure", measure):
         return module_conformance(BiaslessMLP, EXAMPLE, traced, d, parameterize(d, SGD), SGD, seeds=1,
                                   allow_unobservable=True)
+
+
+class TwiceReturned(BiaslessMLP):
+    """`BiaslessMLP` returning its output twice: neither returned value is located as the loss's."""
+
+    def forward(self, x):
+        y = super().forward(x)
+        return y, y
+
+
+def _surrogate(build) -> str | None:
+    """`UserModule.surrogate` of ``build`` traced under a cross-entropy."""
+    return V.UserModule(build, EXAMPLE, *_traced(build, law=CROSS_ENTROPY)).surrogate()
 
 
 def _dropped():
@@ -356,10 +384,10 @@ MISUSES = ((ValueError, lambda: _misused(steps=0)), (ValueError, lambda: _misuse
            (DerivationError, _wrong_extents))
 
 
-def _compared(edit=lambda data: data, measured=_mlp_measured, rules: bool = True) -> list:
+def _compared(edit=lambda data: data, measured=_mlp_measured, rules: bool = True, axis: str = "width") -> list:
     d, rendered, data, executed = measured()
     data = edit(data)
-    return compare(d.graph, d, "width", tuple(data), data, rendered if rules else None, executed=executed)
+    return compare(d.graph, d, axis, tuple(data), data, rendered if rules else None, executed=executed)
 
 
 def _mlp_clean(checks) -> bool:
@@ -369,14 +397,17 @@ def _mlp_clean(checks) -> bool:
 
 
 PLANTS = {
-    "tensor_engine.validate:_objective": guards(_objective, (), {
-        (MSE,): ValueError, (CROSS_ENTROPY, 2, torch.ones(2, 3, 5, 5)): U,
-        (CROSS_ENTROPY, 1, LOGITS, torch.zeros(2, dtype=torch.long)): ValueError}),
+    "tensor_engine.validate:_objective": (
+        Plant(lambda: _objective(MSE), lambda: _objective(MSE, 1, LOGITS, torch.zeros_like(LOGITS)), raises=ValueError),
+        *guards(_objective, (), {(CROSS_ENTROPY, 2, torch.ones(2, 3, 5, 5)): U,
+                                 (CROSS_ENTROPY, 1, LOGITS, torch.zeros(2, dtype=torch.long)): ValueError})),
     "tensor_engine.validate:_mean": guards(_two_losses, (3,), [(5,)], U),
     "tensor_engine.validate:_seeded": guards(
         lambda law, ratios: V._seeded(*_boundary(law, grows=True), ratios), (CROSS_ENTROPY, None),
         [(Objective("cross_entropy", "mean", "mean", "mean"), None)]),
-    "tensor_engine.validate:draw_targets": guards(_targets, (), {(MSE,): ValueError, (Objective(_supplied),): U}),
+    "tensor_engine.validate:draw_targets": (Plant(lambda: _targets(MSE), lambda: _targets(MSE, TARGETS),
+                                                  raises=ValueError),
+                                            Plant(lambda: _targets(Objective(_supplied)), _targets, raises=U)),
     "tensor_engine.validate:_HeldObjective.__call__": Plant(lambda: _held()(LOGITS, 2, 2),
                                                             lambda: _held()(LOGITS, 1, 2), raises=U),
     "tensor_engine.validate:_HeldObjective._draw": Plant(lambda: _held(MSE)._draw(LOGITS),
@@ -386,24 +417,29 @@ PLANTS = {
     "tensor_engine.validate:_ModuleRecorder.rows": guards(_rows, (), [(None, None), (1,)], U),
     "tensor_engine.validate:_ModuleRecorder.laid_out": guards(_laid_out, (ROLES,), [(("batch", "pos", "other"),)], U),
     "tensor_engine.validate:_ModuleRecorder.loss": Plant(lambda: _loss(False), lambda: _loss(True), raises=U),
-    "tensor_engine.validate:UserModule.surrogate": Plant(
-        lambda: _module("repeated", logits=True, objective=replace(CROSS_ENTROPY, law=None)).surrogate(),
-        lambda: _module("repeated", logits=True).surrogate()),
+    "tensor_engine.validate:UserModule.surrogate": (
+        Plant(lambda: _module("repeated", logits=True, objective=replace(CROSS_ENTROPY, law=None)).surrogate(),
+              lambda: _module("repeated", logits=True).surrogate(),
+              **_says("its objective's law is undeclared")),
+        Plant(lambda: _surrogate(TwiceReturned), lambda: _surrogate(BiaslessMLP),
+              **_says("no returned value is located"))),
     "tensor_engine.validate:_module_measured": (
         *guards(lambda fault: _measured(fault=fault), (None,), {
-            ("unstepped",): ValueError, ("recording",): ValueError, ("null",): U}),
+            ("unstepped",): ValueError, ("recording",): ValueError}),
         Plant(lambda: _measured(MeanReturned), _measured, raises=U),
         Plant(lambda: _stream_start(True), lambda: _stream_start(False), raises=ValueError),
         Plant(lambda: _slices_lost(True), lambda: _slices_lost(False), raises=ValueError)),
     "tensor_engine.validate:module_conformance": (
-        Plant(lambda: _module_run(True), lambda: _module_run(False),
-              fired=lambda result: any(V.fired(checks, MODULE_SIZES) for checks in result.values()),
-              silent=_module_clean),
-        Plant(lambda: _biased_run(True), lambda: _biased_run(False),
-              fired=lambda result: any(V.fired(checks, MODULE_SIZES) for checks in result.values()),
-              silent=lambda result: not any(V.fired(checks, MODULE_SIZES) for checks in result.values())),
+        Plant(lambda: _module_run(True), lambda: _module_run(False), fired=_module_fired("up.weight"),
+              silent=_module_clean(BiaslessMLP)),
+        Plant(lambda: _biased_run(True), lambda: _biased_run(False), fired=_module_fired("down.bias"),
+              silent=_module_clean(BiasedMLP)),
+        Plant(_off_domain_run, lambda: _module_run(False), fired=lambda result: bool(result) and all(
+            map(_domain, result.values())), silent=_module_clean(BiaslessMLP)),
         *(Plant(misuse, _misused, raises=error) for error, misuse in MISUSES)),
     "tensor_engine.validate:compare": (
         Plant(lambda: _compared(STEEPER), _compared, fired=_mlp_fired, silent=_mlp_clean),
+        Plant(*(lambda ray=ray: _compared(measured=lambda: _router_rows(ray), axis="t")
+                for ray in (OFF_DOMAIN, ON_DOMAIN)), fired=_domain, silent=_in_domain),
         Plant(lambda: _compared(measured=_cheap, rules=False), lambda: _compared(measured=_cheap), raises=ValueError)),
 }

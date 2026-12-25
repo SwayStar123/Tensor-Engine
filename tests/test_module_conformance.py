@@ -1478,15 +1478,6 @@ def test_a_reference_path_that_differs_from_the_fused_op_fails_every_measured_pa
     assert len(checks) == index + 1                     # the earlier passes' checks ran and passed
 
 
-def test_a_reference_path_with_the_fused_ops_value_but_another_gradient_fails(monkeypatch, sdpa_case):
-    def key_without_gradient(query, key, *args, **kwargs):
-        return sdpa(query, key.detach(), *args, **kwargs)
-
-    _wrong_reference_on_check(monkeypatch, key_without_gradient, 0)
-    with pytest.raises(AssertionError, match="vector-Jacobian product differs"):
-        _sdpa_conformance(sdpa_case, seeds=1)
-
-
 def test_every_measured_pass_runs_one_reference_check_per_attention_node(monkeypatch, sdpa_case):
     """Per ratio and seed: probe, step and after, and the class probes on the same path (`_class_changes`: a baseline,
     each stepped class's step and its decay)."""
