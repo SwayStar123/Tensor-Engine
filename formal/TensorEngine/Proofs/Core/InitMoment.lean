@@ -305,6 +305,64 @@ theorem retain_sound {w : Write} {exact bounded nn : Bool} (ok : retain w exact 
     grind
   · contradiction
 
+/-- A state of second moment `a` plus a sum of writes of moment `e`, their cross moments `cross` (one per write):
+    writes each kept whole (zero cross moment) keep the state's moment. -/
+theorem terms_sound {ks : List Kept} (ok : terms ks = .whole) {a e : ℝ} {cross : List ℝ} (he : 0 ≤ e)
+    (whole : List.Forall₂ (fun k c => k = .whole → c = 0) ks cross) :
+    a ≤ a + 2 * cross.sum + e := by
+  have all : ∀ k ∈ ks, k = .whole := by
+    unfold terms at ok
+    split at ok
+    · rename_i h
+      simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at h
+      exact h.2
+    · contradiction
+  have zero : cross.sum = 0 := by
+    clear ok
+    induction whole with
+    | nil => simp
+    | cons h _ ih =>
+      rw [List.sum_cons, h (all _ (by simp)), ih (fun k hk => all k (by simp [hk])), add_zero]
+  rw [zero]
+  linarith
+
+/-- Weights `w` over `k` entries. `value`: at uniform weights the mixture of any entries `v` is their sum over `k`.
+    `moment`: for zero-mean uncorrelated entries (`second`: the mixture's second moment is `∑ w² m`) of one common
+    second moment `m` given the weights (`alike`), weights summing to one leave at least `m / k`. -/
+theorem mixture_sound {u n c a : Bool} {k : ℕ} (hk : 0 < k) (w : Fin k → ℝ)
+    (flat : u → ∀ i, w i = 1 / k) (unit : n → ∑ i, w i = 1) :
+    (mixture u n c a = .exact → ∀ v : Fin k → ℝ, ∑ i, w i * v i = (∑ i, v i) / k) ∧
+    (mixture u n c a = .atLeast → ∀ (m out : ℝ) (ms : Fin k → ℝ), 0 ≤ m →
+      (c → out = ∑ i, w i ^ 2 * ms i) → (a → ∀ i, ms i = m) → m / k ≤ out) := by
+  have kpos : (0 : ℝ) < k := by exact_mod_cast hk
+  unfold mixture
+  constructor
+  · intro h v
+    split at h
+    · rename_i hu
+      simp only [flat hu, Finset.sum_div]
+      exact Finset.sum_congr rfl fun i _ => by ring
+    · split at h <;> contradiction
+  · intro h m out ms hm second same
+    split at h
+    · contradiction
+    split at h
+    · rename_i hall
+      simp only [Bool.and_eq_true] at hall
+      obtain ⟨⟨hn, hc⟩, ha⟩ := hall
+      have cs : (∑ i, w i) ^ 2 ≤ (k : ℝ) * ∑ i, w i ^ 2 := by
+        simpa using sq_sum_le_card_mul_sum_sq (s := Finset.univ) (f := w)
+      rw [unit hn, one_pow] at cs
+      have low : 1 / (k : ℝ) ≤ ∑ i, w i ^ 2 := by
+        rw [div_le_iff₀ kpos]
+        linarith
+      have eq : out = m * ∑ i, w i ^ 2 := by
+        rw [second hc, Finset.mul_sum]
+        exact Finset.sum_congr rfl fun i _ => by rw [same ha i]; ring
+      rw [eq, div_eq_mul_one_div]
+      exact mul_le_mul_of_nonneg_left low hm
+    · contradiction
+
 /-- If all steps keep the same spread invariant, any prefix of this
     sequence preserves it. A copy start requires no induction. -/
 theorem spread_sound {copies : Bool} {axis : Nat} {steps : List (Kept × Nat)}

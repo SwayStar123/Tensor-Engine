@@ -80,6 +80,8 @@ namespace TensorEngine.Core
 #print axioms InitMoment.pass_sound
 #print axioms InitMoment.retain_sound
 #print axioms InitMoment.spread_sound
+#print axioms InitMoment.terms_sound
+#print axioms InitMoment.mixture_sound
 #print axioms InitMoment.budget_sound
 #print axioms Alternating.check_sound
 #print axioms Term.Canonical.equivalent_sound

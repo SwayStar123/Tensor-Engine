@@ -87,6 +87,23 @@ def base_counts(op, graph, defn):
                 yield label_count(graph, "size", features, what="value coordinates ")
 
 
+def entries_bound(op, graph, slot, numerator=None):
+    """A count the entries a mixture weights along ``slot`` never exceed, as their count's scale moves from the base
+    build: the selected count where a selection's indicator is a factor of ``numerator`` (the weights before
+    normalisation), a declared dim's base size, a stream's entries' bound (`depth_read.sources_bound`). None: not
+    known."""
+    from ..primitives.depth_read import sources_bound
+    factors = numerator.args if isinstance(numerator, Co) and numerator.fn == "mul" else (numerator,)
+    selections = [n for n in factors if isinstance(n, Sel) and n.along == slot]
+    if selections:
+        k = selections[0].executed_k
+        return k if isinstance(k, int) else k.base_size
+    if slot.dim is not None:
+        return slot.dim.base_size
+    stream = graph is not None and op.param is not None and use(op).mixture is not None
+    return sources_bound(op, graph) if stream else None
+
+
 def normalised(value, labels, ctx):
     if not labels:
         return value

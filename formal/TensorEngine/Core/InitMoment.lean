@@ -131,6 +131,21 @@ def retain (w : Write) (exact bounded nonnegative : Bool) : Kept :=
   else if bounded && nonnegative then .share
   else .unknown
 
+/-- A sum of writes, each kept whole against the state on its own: the cross moment is linear in the write. -/
+def terms (ks : List Kept) : Kept :=
+  if !ks.isEmpty && ks.all (· = .whole) then .whole else .unknown
+
+inductive Mix where
+  | unknown | exact | atLeast
+  deriving DecidableEq
+
+/-- A mixture sum_e w_e v_e over k entries. Uniform weights: the entries' sum over k, exactly. Weights summing
+    to one over zero-mean uncorrelated entries alike given the weights: at least their mean square over k. -/
+def mixture (uniform normalised uncorrelated alike : Bool) : Mix :=
+  if uniform then .exact
+  else if normalised && uncorrelated && alike then .atLeast
+  else .unknown
+
 def spread (copies : Bool) (axis : Nat) (steps : List (Kept × Nat)) : Bool :=
   copies || (!steps.isEmpty && steps.all (fun s => decide (s.1 = .share) && s.2 == axis))
 
@@ -199,6 +214,15 @@ def run : Parser String := do
       | .unknown => "_"
       | .whole => "whole"
       | .share => "share"
+    | "terms" => do
+      pure <| match terms (← repeatP kept (← nat)) with
+      | .whole => "whole"
+      | _ => "_"
+    | "mixture" => do
+      pure <| match mixture (← flag) (← flag) (← flag) (← flag) with
+      | .exact => "exact"
+      | .atLeast => "least"
+      | .unknown => "_"
     | "row" => do
       pure (projected (← ids) (← ids) (← ids) (← flag) (← flag) (← flag) (← flag) (← flag)
         (← flag) (← level)).code

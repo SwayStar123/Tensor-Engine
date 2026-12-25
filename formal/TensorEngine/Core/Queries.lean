@@ -140,7 +140,7 @@ def proved : List (String × List String) :=
       "combine_sound", "events_sound", "fresh_sound", "projected_sound",
       "shift_sound", "apart_sound", "normRead_sound", "projection_sound",
       "coupling_sound", "transfer_sound", "leaf_sound", "conditioned_sound",
-      "addWrite_sound", "pass_sound", "retain_sound", "spread_sound",
+      "addWrite_sound", "pass_sound", "retain_sound", "terms_sound", "mixture_sound", "spread_sound",
       "budget_sound"]).map ("TensorEngine.Core.InitMoment." ++ ·)),
    ("fold", ["TensorEngine.Core.Fold.decide_sound"]),
    ("fold.history", ["TensorEngine.Core.Fold.history_sound"]),

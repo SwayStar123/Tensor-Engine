@@ -404,6 +404,18 @@ def most_sources(op, graph: Graph, ratios) -> int | None:
     return 1 + (blocks - 1) * len(stream_updates(start.output, graph)) + behind + (len(op.inputs) - 1)
 
 
+def sources_bound(op, graph: Graph) -> int | None:
+    """The least c with `most_sources` at most c x the stack depth's ratio at every whole build: the sources are
+    affine in the blocks, 1 - pushes + behind + partial + pushes x blocks, so their count over the blocks is largest
+    at one block (a nonnegative offset) or approached from below (a negative one). None: as `most_sources`."""
+    start = stack_start(op.inputs[0])
+    base = graph.base_depths.get(start.output.name)
+    if base is None:
+        return None
+    return base * max(len(stream_updates(start.output, graph)), most_sources(op, graph, {}) - (base - 1) * len(
+        stream_updates(start.output, graph)))
+
+
 def source_keys(values, features: tuple, eps: float = KEY_EPS):
     """Each source RMS-normalised over the feature dims (``features``: their positions in ``values``)."""
     import torch

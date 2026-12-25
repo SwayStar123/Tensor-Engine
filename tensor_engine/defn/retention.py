@@ -105,6 +105,21 @@ def transport(branch, state, *, mixing=None, coefficients=None, axis=None, depth
             return Transport(proof.axes, axis)
         case "share":
             return Transport(proof.axes, axis, source, bound)
+    # A sum no joint flip negates (a later term reads an earlier one's draw): each term against the state alone.
+    terms = summands(branch)
+    if mixing is None and len(terms) > 1:
+        kept = [core.ask(f"init.moment write {witness(x, state).kind} 1 0 0") for x in terms]
+        if core.ask(f"init.moment terms {len(kept)} {' '.join(kept)}") == "whole":
+            return Transport(frozenset(), axis)
+
+
+def summands(t):
+    """The terms of the plain sums ``t`` is built from (itself where it is none)."""
+    from ..primitives import of
+    op = t.producer
+    if op is None or op.param is not None or not of(op).sums_operands or any(x.dims != t.dims for x in op.inputs):
+        return (t,)
+    return tuple(found for x in op.inputs for found in summands(x))
 
 
 def update(op):
@@ -129,6 +144,10 @@ def _update(op, _zeros):
     # X'_k = Σ_j M_jk X_j + s c_k b. Source and target must be different
     # coordinates of the same stream dimension, not just equally sized sums.
     match y.step:
+        # An appended entry adds to the state the stack's tensor stands for (the sum of its entries).
+        case term.Move(ix=term.Cat(), args=(x, term.Move(ix=term.Bc(extent=1), args=(term.Input(index=i),)))) if (
+                x is y.stream):
+            return transport(op.inputs[i], state)
         case term.Co(fn="add", args=(term.Ein(args=(x, term.Input() as m)) as mix,
                                     term.Co(fn="mul", args=(term.Fac(), term.Co(fn="mul", args=(
                                         term.Input() as c, term.Input() as b)))))) if x is y.stream:

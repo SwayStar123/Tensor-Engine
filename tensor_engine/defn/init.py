@@ -197,6 +197,101 @@ def _pool(op, y, weights, values, slot, bases):
         return Base(low, PREMISED, low, premises=frozenset({Premise(POOL_OUTPUT_CHECK, op.output.name, low)}))
 
 
+def _vanishes(logits, op):
+    """Logits contracted with the op's parameter, zero at init: exactly zero then."""
+    def stored(x):
+        while isinstance(x, t.Move) and isinstance(x.ix, t.Bc):
+            x, = x.args
+        return isinstance(x, t.Param)
+    return (op.param is not None and provenance.zero_at_init(op.param) and not op.value_mapped
+            and isinstance(logits, t.Ein)
+            and any(map(stored, logits.args)))
+
+
+@fact
+def _weights(w, slot):
+    """How ``w`` is normalised over ``slot``: (softmax logits, None), or (None, numerator) of a quotient by its own
+    sum over ``slot`` plus a zero floor; None: neither."""
+    from .rules import softmax_parts
+    if (soft := softmax_parts(w)) and soft[1] == slot:
+        return soft[0], None
+    match w:
+        case t.Co(fn="div", args=(u, t.Co(fn="add", args=(t.Red(how="sum", over=(axis,), arg=total, groups=1),
+                                                        t.Const(value=0.0))))) if total is u and axis == slot:
+            return None, u
+    return None
+
+
+def _entries_sum(values, slot, op, bases):
+    """The base value of ``values`` summed over ``slot``, from below: a stream's entries are carried as their sum
+    (its state); a further source concatenated to them adds to it where its cross moment with the state vanishes
+    (`retention.transport`); entries along a tensor dim, zero-mean and uncorrelated along it (`Base.centred`), sum
+    in mean square."""
+    def state(x):
+        return isinstance(x, t.Input) and slot in x.labels and slot.dim is None
+
+    def one(x):
+        return isinstance(x, t.Move) and isinstance(x.ix, t.Bc) and x.ix.extent == 1 and isinstance(x.args[0], t.Input)
+    match values:
+        case t.Input(index=i) if state(values):
+            return bases[i]
+        case t.Move(ix=t.Cat(out=out, axes=(entries, _)), args=(stack, new)) if (
+                out == slot and one(new) and isinstance(stack, t.Input) and entries in stack.labels
+                and entries.dim is None):
+            i, j = stack.index, new.args[0].index
+            if retention.transport(op.inputs[j], op.inputs[i]) is not None:
+                return bases[i]
+        case t.Input(index=i) if slot.dim is not None and slot.dim.base_size is not None:
+            x = bases[i]
+            if x is not None and slot.dim in x.centred:
+                return x.scaled(math.sqrt(slot.dim.base_size))
+    return None
+
+
+def _alike(op, weights, values, slot, graph):
+    """Whether the entries of ``values`` along ``slot`` are zero-mean, uncorrelated and alike in law given the
+    weights: a certified flip slices them i.i.d. along it (`measurable.Facts.sliced_along`) and no input the weights
+    read depends on its draw."""
+    if graph is None or not isinstance(values, t.Input) or slot.dim is None:
+        return False
+    x, facts = op.inputs[values.index], measurable.analyse(graph)
+    read = [op.inputs[n.index] for n in t.walk(weights) if isinstance(n, t.Input)]
+    if any(isinstance(n, (t.Param, t.Draw)) for n in t.walk(weights)) or x.dims.count(slot.dim) != 1:
+        return False
+    flips = facts.sliced_along(x, x.dims.index(slot.dim), spread=True)
+    return any(all(facts.independent(r, flip) for r in read) for flip in flips)
+
+
+def _normalised(op, product, scale, bases, graph):
+    """A mixture sum_e w_e v_e whose weights sum to one over its entries (`Core.InitMoment.mixture`). Uniform weights
+    (zero logits at init): the entries' sum over their count k. Entries zero-mean, uncorrelated and alike given the
+    weights: at least their RMS over sqrt k (Cauchy-Schwarz: sum w^2 >= 1 / k). k: the weights' selected count,
+    else the slot's extent, from above along every axis (`bases.entries_bound`)."""
+    from .bases import entries_bound
+    axes = summed(product)
+    w, v = product.args
+    if len(axes) != 1 or product.labels != tuple(l for l in v.labels if l != axes[0]):
+        return None
+    slot, = axes
+    how = _weights(w, slot)
+    if how is None:
+        return None
+    logits, numerator = how
+    uniform = logits is not None and _vanishes(logits, op)
+    alike = not uniform and _alike(op, w, v, slot, graph)
+    k = entries_bound(op, graph, slot, None if uniform else numerator)
+    match ask(f"mixture {int(uniform)} 1 {int(alike)} {int(alike)}"):
+        case "exact":
+            x, share = _entries_sum(v, slot, op, bases), k
+        case "least":
+            x, share = bases[v.index], k and math.sqrt(k)
+        case _:
+            return None
+    if x is None or k is None or x.side not in (EXACT, AT_LEAST):
+        return None
+    return Base(scale * x.value / share, AT_LEAST)
+
+
 @fact
 def _identity(y):
     match y:
@@ -206,9 +301,44 @@ def _identity(y):
         return y.args[0].index
 
 
+def proportional(op, y):
+    """The input whose mean square the output's is a fixed multiple of, row by row in expectation over the op's own
+    draw (None: none): a value-preserving map, a fixed multiple, or a fresh matrix on it."""
+    if (i := _identity(y)) is not None:
+        return i
+    match y:
+        case t.Co(fn="mul", args=(t.Input(index=i), t.Fac())):
+            return i
+    if (p := laws.matrix(op, y)) and not (p.window or p.lookup or op.value_mapped) and fresh(op):
+        return 0
+    return None
+
+
+def floor_unread(op, y):
+    """Whether every floor of ``y`` sits in a mixture's logits that vanish at init: its output then reads none."""
+    from .normalise import sites
+    match y:
+        case t.Ein(args=(w, _)) | t.Co(fn="mul", args=(t.Ein(args=(w, _)), _)):
+            product = y if isinstance(y, t.Ein) else y.args[0]
+            axes = summed(product)
+            how = _weights(w, axes[0]) if len(axes) == 1 else None
+            if how is None or how[0] is None or not _vanishes(how[0], op):
+                return False
+            inside = set(map(id, t.walk(how[0])))
+            return bool(sites(y)) and all(id(site) in inside for site in sites(y))
+    return False
+
+
 def base_value(rule, op, y, bases, graph):
     if not core.available():
         return None
+    match y:        # a zero parameter in a mixture's logits leaves its weights uniform, not its output zero
+        case t.Ein(args=(_, _)):
+            if (found := _normalised(op, y, 1.0, bases, graph)) is not None:
+                return found
+        case t.Co(fn="mul", args=(t.Ein(args=(_, _)) as product, t.Co(fn="mul", args=(t.Const(value=c), t.Fac())))):
+            if not callable(c) and c and (found := _normalised(op, product, abs(c), bases, graph)) is not None:
+                return found
     if op.param is not None and provenance.zero_at_init(op.param) and not isinstance(y, t.Red):
         return None
     if (i := _identity(y)) is not None:
@@ -218,7 +348,7 @@ def base_value(rule, op, y, bases, graph):
     if structure.plain_sum(y) and len(op.inputs) == 2 and len(y.args) == 2:
         return _sum(op, bases)
     match y:
-        case t.Fold(stream=t.Input(index=i) as state):
+        case t.Fold(stream=(t.Input(index=i) | t.Move(ix=t.Bc(extent=1), args=(t.Input(index=i),))) as state):
             if y.step is state:
                 return retention.start(op, bases[i], graph)
             return retention.step(op, bases[i])
