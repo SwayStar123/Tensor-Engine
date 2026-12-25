@@ -107,9 +107,9 @@ GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrat
 # below the allowance (seeds 0's 0.154 is noise about it); `Check.failure` passes up to the allowance plus k se (0.06)
 # seeds giving every check of a run k se within its allowance (`validate.off`'s power rule)
 MLP_SEEDS = powered_seeds(29)       # 29 needed at 14 seeds (a relative Adafactor's damped W_in, of degree 2)
-TRANSFORMER_SEEDS = powered_seeds(18)    # 18 needed at 16 seeds (the damped q / k norm gains under the uniform law)
+TRANSFORMER_SEEDS = powered_seeds(51)    # 51 needed at 23 seeds (the power rule against the band's closed edges)
 DEPTH_SEEDS = powered_seeds(13)     # 13 needed at 12 seeds (the damped q norm gain)
-CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = 16, 3, 8
+CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = powered_seeds(28), 3, 8    # 28 needed at 16 (circular padding)
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
 GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(490)     # 487 needed at 163 (GAT's `att`), rounded up
 # the transformer width run's known misses (tests/known_misses.py), open below their exponent
