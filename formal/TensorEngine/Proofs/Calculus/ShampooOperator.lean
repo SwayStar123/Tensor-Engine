@@ -1,8 +1,14 @@
-/- Shampoo's step bound on general matrices (`shampoo_step_bound`, `calculus.Kronecker.also_reads`): the executed
-   step (L̂ + εI)^(-1/4) M̂ (R̂ + εI)^(-1/4) has ℓ² operator norm at most `adam_step_bound`'s constant for any
+/- Shampoo's step bound on general matrices (`shampoo_step_bound`, `calculus.Kronecker.also_reads`): the step
+   (L̂ + εI)^(-1/4) M̂ (R̂ + εI)^(-1/4) has ℓ² operator norm at most `adam_step_bound`'s constant for any
    (non-square, non-commuting) gradients. Each lag's gradient obeys L̂ ⪰ u G Gᵀ, R̂ ⪰ u Gᵀ G; A² ⪯ B² gives A ⪯ B
    (`posSemidef_sub_of_sq`), so u Gᵀ(L̂+ε)^(-1/2) G ⪯ (R̂+ε)^(1/2) and ‖lag‖ ≤ 1/√u; the lags sum by the triangle
-   inequality. Not yet a conjunct of `shampoo_step_bound_identity` (which states the common-basis slice). -/
+   inequality.
+   Scope, narrower than the claim's: e_left = e_right = 1/4 only (the claim reads any split with
+   e_left + e_right = 1/2); ε > 0 for the functional-calculus roots (`shampoo_step_opNorm_le`; the claim has ε ≥ 0,
+   which only `step_opNorm_le_of_roots` covers, given positive definite roots); fresh roots only, statistics and
+   roots of the same step (`every` = 1: the executed default `Kronecker.every` = 10 is not covered). Not a conjunct
+   of `shampoo_step_bound_identity` (the common-basis slice), so it carries no credit. Imported and axiom-checked by
+   `Proofs/Core/Axioms.lean`. -/
 import Mathlib.Analysis.CStarAlgebra.Matrix
 import Mathlib.Analysis.Matrix.Order
 import Mathlib.Analysis.Matrix.PosDef

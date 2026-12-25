@@ -1,5 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Calculus.ShampooOperator
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
@@ -562,6 +563,20 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.rowMap_init
 #print axioms Tape.pivot_null
 end TensorEngine.Core.Netsor
+
+namespace TensorEngine.ShampooOperator
+
+#print axioms posSemidef_sub_of_sq
+#print axioms lag_gram_le
+#print axioms lag_opNorm_le
+#print axioms ema_posSemidef
+#print axioms ema_lag_le
+#print axioms momentum_lags
+#print axioms step_opNorm_le_of_roots
+#print axioms exists_root
+#print axioms shampoo_step_opNorm_le
+
+end TensorEngine.ShampooOperator
 
 namespace TensorEngine.Programs.GenX.NonSmooth
 

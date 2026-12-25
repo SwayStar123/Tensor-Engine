@@ -1521,6 +1521,7 @@ formal/TensorEngine/Proofs/Calculus/Gram.lean
 formal/TensorEngine/Proofs/Calculus/MaxNorm.lean
 formal/TensorEngine/Proofs/Calculus/Moments.lean
 formal/TensorEngine/Proofs/Calculus/Semi.lean
+formal/TensorEngine/Proofs/Calculus/ShampooOperator.lean
 formal/TensorEngine/Proofs/Calculus/Tangent.lean
 formal/TensorEngine/Proofs/Capture.lean
 formal/TensorEngine/Proofs/CharSupport.lean
