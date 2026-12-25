@@ -18,6 +18,7 @@ import torch.nn.functional as F
 from experiments.moe_kill.model import K, SEQ, VOCAB, MoE, TinyMoE
 from experiments.tinystories import splits, windows
 from tensor_engine import ADAM, CROSS_ENTROPY, derive_for, factor_branches, format_table, parameterize, trace
+from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.torch_routing import AuxFreeBias, QuantileBalancing
 
 WIDTH, REFERENCE_EXPERTS = 64, 4
@@ -57,33 +58,34 @@ def assert_sparse_matches(model, idx):
 
 
 def engine_groups(experts, tokens, steps, balancer=("quantile", None)):
-    """The engine's AdamW groups per unit base lr at ``experts``, as {parameter: group}, and what the setup changed.
-    The trace's base build is the target at the training step's shape, so init and multipliers stay the constructed
-    model's: along experts every init rule but the router's is flat, and the router's envelope
-    min(experts^1/2 n^-1, n^-1/2) is refused between expert counts at one width (PREREGISTRATION.md). lr, eps and
-    betas move from the reference build by the derived rules; ``steps`` places the run in the selection tail."""
+    """The engine's AdamW groups per unit base lr at ``experts``, as {parameter: group}: the model traced at the
+    reference expert count and the training step's shape, set up at ``experts``. Init stays the constructed
+    model's: `init_` refuses the router's envelope min(experts^1/2 n^-1, n^-1/2) between expert counts at one width,
+    and every other init rule is flat along experts (PREREGISTRATION.md). ``steps`` places the run in the selection
+    tail."""
     build = lambda width, experts: TinyMoE(width, experts, balancer_for(balancer, experts))
     example = lambda m: (torch.randint(0, VOCAB, (tokens // SEQ, SEQ)),)
-    traced = trace(build, example, None, {"idx": "BT"},
-                   axes={"width": (WIDTH, 2 * WIDTH), "experts": (experts, 2 * experts)}, objective=CROSS_ENTROPY)
+    traced = trace(build, example, None, {"idx": "BT"}, objective=CROSS_ENTROPY,
+                   axes={"width": (WIDTH, 2 * WIDTH), "experts": (REFERENCE_EXPERTS, 2 * REFERENCE_EXPERTS)})
     derivation = derive_for(traced.graph, ADAM)
     if derivation.issues:
         raise RuntimeError(f"derivation issues: {derivation.issues}")
     rules = parameterize(derivation, ADAM)
     scale = {"width": WIDTH, "experts": experts}
-    torch.manual_seed(0)
     model = build(WIDTH, experts)
-    constructed = {name: p.detach().clone() for name, p in model.named_parameters()}
-    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation))
-    traced.init_(model, rules, scale)
     names = [name for name, _ in model.named_parameters()]
-    if names != list(constructed):
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation))
+    if names != [name for name, _ in model.named_parameters()]:
         raise RuntimeError("setup registered multipliers: the runs' constructed model is not the engine's")
-    init = {name: (p.std().item(), constructed[name].std().item()) for name, p in model.named_parameters()}
+    try:
+        traced.init_(model, rules, scale)
+        init = "applied"
+    except OpenBranchConstants as refusal:
+        init = str(refusal)
     groups = traced.param_groups(model, rules, scale, base_lr=1.0, base_eps=BASE_EPS, base_betas=BETAS, stock=True,
                                  reference={"width": WIDTH, "experts": REFERENCE_EXPERTS}, base_steps=float(steps))
     keep = ("lr", "eps", "betas", "weight_decay")
-    return {"groups": {g["name"]: {key: g[key] for key in keep} for g in groups}, "init_std": init,
+    return {"groups": {g["name"]: {key: g[key] for key in keep} for g in groups}, "init": init,
             "table": format_table(rules)}
 
 
