@@ -346,6 +346,7 @@ RULE_RECORD = {
     "decided": (lambda found: [{"name": d.name, "outcome": d.outcome.value, "reason": d.reason, "ray": d.ray}
                                for d in found], _decided),
     "past_crossover": (_none_json, tuple),
+    "checked_ranges": (_none_json, tuple),
     "verification": (lambda found: None if found is None else {c: v.level.value for c, v in found.items()},
                      _verification),
     "assumes": (lambda found: [{"name": s.name, "statement": s.statement} for s in found], _assumes),    # names read

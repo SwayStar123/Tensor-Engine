@@ -17,7 +17,7 @@ from .calculus import STOCK_CLASSES, STOCK_TRANSFORMS, STOCK_UPDATES, check_beta
 from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
-from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
+from .parameterization import STEP_FIELDS, Rule, require_branch, require_checked, rule_for
 from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, HYBRID_LIMIT, Undetermined, base_of
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
@@ -37,7 +37,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                  moving: Callable[[Scale, Mapping[str, float], str], Scale] = joint,
                  confirmed: frozenset[str] = frozenset(),
                  branch_ratios: Mapping[str, float] | None = None,
-                 branch_reference: Mapping[str, float] | None = None, stock: bool = False) -> list[dict]:
+                 branch_reference: Mapping[str, float] | None = None, stock: bool = False,
+                 sizes: tuple[Mapping[str, float], Mapping[str, float]] | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like optimizers:
     ``base_eps`` is required where the rule scales eps). Two targets, one of them asked for: with an engine
@@ -73,7 +74,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
     branches move apart). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the
     build's sizes over the derivation's base build where each branch is selected (default ``ratios``);
-    ``branch_reference``: the base values' build over it (default: the base build itself).
+    ``branch_reference``: the base values' build over it (default: the base build itself). ``sizes``: (this build's,
+    the base values' build's) absolute sizes, which must lie in each rule's `Rule.checked_ranges` (None: not known, so
+    a rule with any is refused).
     """
     if optimizer is None and not stock:
         raise ValueError("name the target: optimizer= (an engine descriptor, for EngineOptimizer) or stock=True (a "
@@ -115,6 +118,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         # before any base value is asked for
         require_branch(rule, ratios if branch_ratios is None else branch_ratios, STEP_FIELDS, confirmed,
                        branch_reference, base_steps)
+        require_checked(rule, None if sizes is None else sizes[0], "build")
+        require_checked(rule, None if sizes is None else sizes[1], "base values' build")
         lr = read("lr")
         eps = None if rule.eps is None else read("eps")
         if isinstance(rule.weight_decay, Undetermined):     # refused even unread; a determined one renders when read

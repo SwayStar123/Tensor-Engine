@@ -20,6 +20,12 @@ RANGES = (("batch", 16, 64), ("tokens", 4096, 16384))
 DECLARED = dict(stationary_mean_response=Mono(), integrated_covariance=-H)
 
 
+def _sized(batch: int) -> tuple[dict, dict]:
+    """`param_groups`' ``sizes`` for a build at ``batch`` x `RANGES`' low corner, from that corner."""
+    low = {axis: lo for axis, lo, _ in RANGES}
+    return low | {"batch": low["batch"] * batch}, low
+
+
 def _scale(**kwargs):
     """On the iso-horizon family: A ~ sigma B^-1/2 (B/D)^1/2."""
     return TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=RANGES, mean_noise_ratio=1, **kwargs)
@@ -105,8 +111,8 @@ def test_the_beta_clock_convention_is_stated_only_where_a_clock_moves():
 
 
 def test_a_growing_examples_clock_is_refused_but_the_renderer_uses_linear_gap_scaling():
-    """B grows, B/D² does not on the run cone. At fixed tokens an eightfold batch shift multiplies
-    the latter gap by eight (the linear convention, not beta^8)."""
+    """B grows, B/D² does not on the run cone. At fixed tokens a fourfold batch shift multiplies
+    the latter gap by four (the linear convention, not beta^4)."""
     batch = Mono.of(batch=1)
     optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(batch, batch))
     graph = mlp(biases=False)
@@ -117,9 +123,9 @@ def test_a_growing_examples_clock_is_refused_but_the_renderer_uses_linear_gap_sc
     rule = parameterize(derive_for(graph, optimizer), optimizer, training=_scale(**DECLARED))["W_h1"]
     assert (rule.one_minus_beta1, rule.one_minus_beta2) == (clock, clock)
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                          {"width": 1, "batch": 8, "tokens": 1}, 1.0, optimizer=optimizer, graph=graph,
-                          base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0)
-    assert groups[0]["betas"] == pytest.approx((1 - 8 * 0.01, 1 - 8 * 0.001), rel=1e-12)
+                          {"width": 1, "batch": 4, "tokens": 1}, 1.0, optimizer=optimizer, graph=graph,
+                          base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0, sizes=_sized(4))
+    assert groups[0]["betas"] == pytest.approx((1 - 4 * 0.01, 1 - 4 * 0.001), rel=1e-12)
 
 
 def test_the_executed_heavy_ball_runs_the_rendered_beta():
@@ -132,7 +138,7 @@ def test_the_executed_heavy_ball_runs_the_rendered_beta():
     ratios = {"width": 1, "batch": 4, "tokens": 1}
     weight = torch.nn.Parameter(torch.zeros(3, 3, dtype=torch.float64))
     groups = param_groups({"W_h1": weight}, {"W_h1": rule}, ratios, 0.01, optimizer=optimizer, graph=graph,
-                          base_betas=(0.9, 0.99))
+                          base_betas=(0.9, 0.99), sizes=_sized(4))
     beta = 1 - 0.1 * H.value(ratios)
     assert groups[0]["betas"][0] == pytest.approx(beta, rel=1e-15)
     lr, steps = groups[0]["lr"], 7

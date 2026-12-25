@@ -498,6 +498,14 @@ class TrainingScale:
             raise ValueError("innovations are a symmetric law; the skew certificate inputs (rho3, eps_bias) and a "
                              "skewed stationary response describe a skewed one: pass innovations=None")
 
+    @property
+    def checked_ranges(self) -> tuple[tuple[str, float, float], ...]:
+        """The axis ranges (absolute units) whose corners `dominance` checks A/sigma at: none without a ratio or where
+        every range is one point (the transferred run's side is then asserted, not checked)."""
+        if self.mean_noise_ratio is None or all(low == high for _, low, high in self.axis_ranges):
+            return ()
+        return self.axis_ranges
+
     def _dominant(self, label: str, axis: Mono):
         reply = core.dominant(self, self.token_noise, axis)
         equal = next(reply) == "true"
@@ -521,10 +529,11 @@ class TrainingScale:
             ends = "not compared (A and the step's noise share an exponent)"
         elif self.mean_noise_ratio is None or not self.axis_ranges:
             ends = "not checked (no ratio or no range stated)"
-        elif all(low == high for _, low, high in self.axis_ranges):
+        elif not self.checked_ranges:
             ends = "the ranges are one point, so only the base is checked and the transferred run's side is asserted"
         else:
-            ends = "checked at the corners of the ranges, which suffice under the stated power laws"
+            ends = ("checked at the corners of the ranges, which suffice under the stated power laws; a build or base "
+                    "outside them is refused (`Rule.checked_ranges`)")
         assumption = Stated("two-moment dominance", f"A/sigma = {relative} where every scaled axis equals 1 (absolute "
                             f"units) stays on one side of 1 over the corners of {ranges} (exact; "
                             f"near A = sigma neither regime holds, and a regime change's "
@@ -598,6 +607,8 @@ class ScheduleExponents:
     offset_certificate_status: CertificateStatus = field(default=CertificateStatus.UNCHECKED, repr=False)
     biased_drift: str | None = field(default=None, repr=False)
     augmented_state: str | None = field(default=None, repr=False)
+    # the ranges its A/sigma comparison was checked over (`TrainingScale.checked_ranges`); empty: none read
+    checked_ranges: tuple[tuple[str, float, float], ...] = field(default=(), repr=False)
 
     @property
     def axes(self) -> frozenset[str]:
@@ -1032,8 +1043,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
 
     lr, gain, damping, decay, per_step, coupled, update, diffusion = (quantity() for _ in range(8))
     assumptions, decided = [AT_LEAST_ONE_STEP, PER_SAMPLE_NOISE], []       # every answer reads K = D/B and the noise
-    offset = CertificateStatus.UNCHECKED
+    offset, compared = CertificateStatus.UNCHECKED, False
     for tag in reply:
+        compared = compared or tag == "dominance"
         if tag in _DECISIONS:
             decided.append(_DECISIONS[tag](betas))
         elif tag in _OFFSET:
@@ -1049,4 +1061,5 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                              response_source="moment dominance" if source == "dominance" else source,
                              corrector_status=scale.corrector_status, offset_certificate_status=offset,
                              biased_drift=biased_drift, augmented_state="integrated Ornstein-Uhlenbeck first moment"
-                             if orders[0] is GapOrder.SLOW else None)
+                             if orders[0] is GapOrder.SLOW else None,
+                             checked_ranges=scale.checked_ranges if compared else ())

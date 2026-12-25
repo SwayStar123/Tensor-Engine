@@ -12,7 +12,7 @@ import torch
 
 from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
                            SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
-                           Graph, derive_for, parameterize)
+                           Graph, derive_for, parameterize, trace)
 from tensor_engine import calculus, core
 from tensor_engine.symbolic_betas import Gaps
 from tensor_engine.contract import update_contract
@@ -24,11 +24,13 @@ from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MON
                                     transform_rule_data)
 from tensor_engine.claims import CLAIMS, JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, is_mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, MARK, Grade, State
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
+from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS,
@@ -55,6 +57,14 @@ WEAK = TrainingScale.noise_dominated(duration_exponent=MATCHED)    # A ~ D^-1/2,
 def ranged(A=Mono(), sigma=Mono(), duration_exponent=MATCHED, **kwargs):
     return TrainingScale(A, sigma, axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                          mean_noise_ratio=1, duration_exponent=duration_exponent, **kwargs)
+
+
+LOW = {"batch": 16, "tokens": 4096}         # `ranged`'s low corner, absolute: the base build rendered from
+
+
+def sized(**ratios) -> tuple[dict, dict]:
+    """`param_groups`' ``sizes`` for a build at ``ratios`` (batch, tokens) to `LOW`."""
+    return {axis: LOW[axis] * ratios.get(axis, 1) for axis in LOW}, LOW
 
 
 SIGNAL = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
@@ -656,9 +666,9 @@ def test_gradient_coupled_l2_reaches_parameterized_rule_and_groups():
     assert mup.weight_decay == Mono.of(tokens="-1/2", width="-1/2")
     assert unit.weight_decay == Mono.of(tokens="-1/2", width="-3/2")
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": mup},
-                          {"width": 2, "batch": 16, "tokens": 4096}, 0.1,
+                          {"width": 2, "batch": 1, "tokens": 1}, 0.1,
                           optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_weight_decay=0.01,
-                              base_betas=(0.9, 0.99))
+                          base_betas=(0.9, 0.99), sizes=sized())
     assert groups[0]["gradient_coupled_l2"] is True
 
 
@@ -675,8 +685,8 @@ def test_a_clock_bound_record_must_match_the_rendered_betas_and_eps():
 
     def groups(betas, eps):
         return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                            {"width": 2, "batch": 16, "tokens": 4096}, 0.1, optimizer=optimizer, graph=graph,
-                            base_eps=eps, base_betas=betas)
+                            {"width": 2, "batch": 1, "tokens": 1}, 0.1, optimizer=optimizer, graph=graph,
+                            base_eps=eps, base_betas=betas, sizes=sized())
     assert groups((0.9, 0.95), 1e-8)[0]["betas"]
     assert groups((0.9, 0.95), 1e-6)[0]["betas"]
     assert groups({"W_h1": (0.9, 0.95)}, {"W_h1": 1e-8})[0]["betas"]       # per engine name: its own base checked
@@ -698,7 +708,7 @@ def test_declared_clocks_reach_the_rendered_betas():
     groups = param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
                           {"width": 1, "batch": 1, "tokens": 4}, 1.0,
                           optimizer=optimizer, graph=graph, base_eps=DEFAULT_EPS, base_betas=(0.8, 0.6),
-                          base_weight_decay=0.0)
+                          base_weight_decay=0.0, sizes=sized(tokens=4))
     assert groups[0]["betas"] == pytest.approx((0.9, 0.975))
 
 
@@ -709,7 +719,7 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
     training = ranged(Mono.of(tokens="-1/2"))
     rules = [parameterize(derivation, optimizer, gauge=gauge, training=training)
              for gauge in (MultiplierFree(), UnitInit())]
-    ratios = {"width": 16, "batch": 16, "tokens": 4096}
+    ratios = {"width": 16, "batch": 4, "tokens": 4}
     effective = torch.full((4, 4), 0.25)
     effective_grad = torch.full((4, 4), 0.125)
     results = []
@@ -719,7 +729,8 @@ def test_gradient_coupled_l2_one_step_is_gauge_invariant():
         parameter = torch.nn.Parameter(effective.clone() / multiplier)
         parameter.grad = effective_grad.clone() * multiplier
         groups = param_groups({"W_h1": parameter}, {"W_h1": rule}, ratios, 0.01,
-                              optimizer=optimizer, graph=graph, base_weight_decay=0.1, base_betas=(0.9, 0.99))
+                              optimizer=optimizer, graph=graph, base_weight_decay=0.1, base_betas=(0.9, 0.99),
+                              sizes=sized(batch=4, tokens=4))
         EngineOptimizer(groups, momentum=None).step()
         results.append(parameter.detach() * multiplier)
 
@@ -2170,3 +2181,27 @@ def test_polar_steps_transmit_no_first_moment_gain():
         result = schedule(step, WEAK, eps=0)
         assert result.gain == -DRIFT and result.lr == Mono.of(batch=1, tokens="-1/2")
         assert matched_horizon(schedule(step, replace(WEAK, duration_exponent=None), eps=0).lr) == -1
+
+
+def test_a_traced_build_outside_the_ranges_a_side_was_compared_over_is_refused():
+    """#559: A/sigma compared over batch in [8, 16] only (`Rule.checked_ranges`): a build or a reference (base build)
+    at batch 32 is refused, never rendered with exponents whose side was not checked there."""
+    t = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"},
+              scale_bases={"batch": 8, "tokens": 1_000}, objective=CROSS_ENTROPY)
+    ranges = (("batch", 8, 16), ("tokens", 1_000, 1_000))
+    training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=ranges, mean_noise_ratio=100)
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM, training=training)
+    assert {r.checked_ranges for r in rules.values() if r.lr is not None} == {ranges}
+
+    def groups(batch, reference=t.bases):
+        return t.param_groups(MLP(64), rules, {"width": 64, "batch": batch, "tokens": 1_000}, base_lr=0.2,
+                              base_eps=1e-6, base_betas=(0.9, 0.99), reference=reference, stock=True)
+    assert len(groups(16)) == len(rules)
+    with pytest.raises(DerivationError, match=r"checked over batch in \[8, 16\] only; the build's batch is 32"):
+        groups(32)
+    with pytest.raises(DerivationError, match=r"the base values' build's batch is 32"):
+        groups(16, t.bases | {"batch": 32})
+    one_point = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 8, 8), ("tokens", 1_000, 1_000)),
+                              mean_noise_ratio=100)        # one point: the transferred run's side asserted, stated
+    assert all(r.checked_ranges == () for r in parameterize(derive_for(t.graph, ADAM), ADAM,
+                                                            training=one_point).values())

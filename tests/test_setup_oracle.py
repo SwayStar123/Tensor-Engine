@@ -330,7 +330,8 @@ def test_training_scaled_betas_step_alike_in_engine_optimizer_and_the_stock_clas
     for engine in (True, False):
         params = {name: torch.nn.Parameter(value.clone()) for name, value in start.items()}
         groups = bridge_groups(params, rules, ratios, LR, EPS, base_betas=BETAS, base_weight_decay=decay,
-                               optimizer=optimizer, graph=graph, stock=not engine)
+                               optimizer=optimizer, graph=graph, stock=not engine,
+                               sizes=({"batch": 32, "tokens": 16384}, {"batch": 16, "tokens": 4096}))
         moved = [g["betas"] if "betas" in g else (g["momentum"],) for g in groups]
         assert all(beta[0] != BETAS[0] for beta in moved), moved
         run = EngineOptimizer(groups) if engine else getattr(torch.optim, groups[0]["stock"])(groups)

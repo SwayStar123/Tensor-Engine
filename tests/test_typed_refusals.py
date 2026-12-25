@@ -334,10 +334,11 @@ def test_a_batch_ratio_that_renders_a_beta_below_zero_is_a_derivation_error():
     training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                              mean_noise_ratio=1, stationary_mean_response=Mono(), integrated_covariance=-horizon)
     rule = parameterize(derive_for(graph, optimizer), optimizer, training=training)["W_h1"]
-    with pytest.raises(DerivationError, match=r"W_h1: rendered beta1=-1\.0\d* is outside \[0, 1\)"):
+    low, high = {"batch": 16, "tokens": 4096}, {"batch": 64, "tokens": 16384}     # the ranges' corners: gap x 16
+    with pytest.raises(DerivationError, match=r"W_h1: rendered beta1=-0\.(6|59{6,})\d* is outside \[0, 1\)"):
         param_groups({"W_h1": nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                     {"width": 1, "batch": 1 / 200, "tokens": 1}, 1.0, optimizer=optimizer, graph=graph,
-                     base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0)
+                     {"width": 1, "batch": 1 / 4, "tokens": 1 / 4}, 1.0, optimizer=optimizer, graph=graph,
+                     base_eps=1e-8, base_betas=(0.9, 0.999), base_weight_decay=0.0, sizes=(low, high))
 
 
 def test_a_seed_with_zero_rms_has_no_log_slope(monkeypatch):

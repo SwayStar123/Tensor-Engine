@@ -1315,7 +1315,7 @@ class Traced:
                             transposed=self.transposed, base_weight_decay=spec.base_weight_decay,
                             base_betas=spec.base_betas, base_steps=base_steps,
                             member_shapes=member_shapes, moving=spec.moving, confirmed=confirmed, branch_ratios=at,
-                            branch_reference=tuned, stock=spec.stock)
+                            branch_reference=tuned, stock=spec.stock, sizes=(scale, reference))
 
     def kept_init(self) -> dict[str, str]:
         """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (a zero

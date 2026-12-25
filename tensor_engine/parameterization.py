@@ -326,6 +326,17 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
         raise DerivationError(f"{rule.param} at ratios {dict(ratios)}: {off}{remedy}")
 
 
+def require_checked(rule: Rule, sizes: Mapping[str, float] | None, build: str) -> None:
+    """Refuse rendering ``rule`` at the absolute ``sizes`` of ``build`` (named in the refusal) outside the ranges its
+    batch/duration factors were checked over (`Rule.checked_ranges`); None: sizes not known, refused where it has any."""
+    for axis, low, high in rule.checked_ranges:
+        size = None if sizes is None else sizes.get(axis)
+        if size is None or not low <= size <= high:
+            given = "not given" if size is None else f"{size:g}"
+            raise DerivationError(f"{rule.param}: its batch/duration factors' A/sigma comparison was checked over "
+                                  f"{axis} in [{low:g}, {high:g}] only; the {build}'s {axis} is {given}")
+
+
 class Status(Enum):
     """Whether a rule's parameter is stepped: frozen by the user, not stepped by the derivation
     (`Derivation.unstepped`: loss-invariant), or reached by no loss (`UNREACHED_PARAMETER`: no init either)."""
@@ -389,6 +400,9 @@ class Rule:
     decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
     # the claim of the step-one crossover its lr envelope's two branches meet at (`_lr_crossovers`; empty: none)
     lr_crossovers: tuple[str, ...] = field(default=(), kw_only=True)
+    # the axis ranges (absolute units) its batch/duration factors' A/sigma comparison was checked over
+    # (`TrainingScale.checked_ranges`): a build or base outside them is refused (`require_checked`); empty: none read
+    checked_ranges: tuple[tuple[str, float, float], ...] = field(default=(), kw_only=True)
 
 
 # the coefficients `parameterize` computes from sigma / mu / alpha (the 1 - beta clocks are not)
@@ -673,7 +687,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                            past_crossover=past_crossovers(d, name, outputs[name], inherited,
                                                            selections.get(name, ())),
                            decay_reading=reading,
-                           decay_readings=alternatives)
+                           decay_readings=alternatives,
+                           checked_ranges=() if extra is None else extra.checked_ranges)
     return {name: rules[name] for name in d.source.params if name in rules}
 
 
