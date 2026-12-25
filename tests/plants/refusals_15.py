@@ -3,6 +3,7 @@ at that site (or, where the kind declares nothing there, at one that does) witho
 from __future__ import annotations
 
 import functools
+import itertools
 from unittest import mock
 
 import torch
@@ -15,7 +16,18 @@ from tensor_engine.primitives.base import KEPT, NONPOSITIVE, POSITIVE, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.plants import Plant
-from tests.test_soundness import _corpus, _plant, _zero_times_inf_table, keyed_mix_site, plain_softmax_site
+from tests.test_soundness import _corpus, _plant, keyed_mix_site, plain_softmax_site
+
+
+def _zero_times_inf_table(self, op, step):
+    """A table's constants that miss an infinite input reaching an empty row (0 * inf)."""
+    from tensor_engine.primitives.dependence import FINITE, Known, zero_unless
+    from tensor_engine.primitives.position_reduce import _tabled
+    if op.attrs["operation"] != "table":
+        return None
+    return Known(zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape),
+                 torch.full(step.out_shape, FINITE))
+
 
 # fact -> a wrong declaration of it (kind, `Primitive` attribute, planted value)
 FAULTS = {
@@ -103,32 +115,30 @@ def _call(check, site):
         return check(site)
 
 
-def _graphs(kind: str, first=()) -> list[str]:
-    """The corpus graphs, ``first`` first, then those building ``kind``, then the rest."""
-    return list(dict.fromkeys((*first, *(name for name in _entries() if kind in _kinds(name)), *_entries())))
-
-
 @functools.cache
 def _pair(fact: str) -> tuple:
-    """``fact``'s (fault site, clean site), from the first corpus graph with sites of the planted kind its check refutes
-    under the plant: the first of them the check holds of unplanted, as both; where the unplanted kind declares
-    nothing at any (the check returns None before its statistic), the first of them and the first site of that
-    graph, then of the corpus, the check holds of."""
+    """``fact``'s (fault site, clean site): the first corpus site of the planted kind its check refutes under the plant
+    and holds of without it, as both; where the unplanted kind declares nothing at any refuted site (the check returns
+    None before its statistic), the first refuted site and the first site the check holds of, one of that kind
+    first."""
     kind, attribute, value = FAULTS[fact]
-    check, graphs = soundness.CHECKS[fact], _graphs(kind, FIRST.get(fact, ()))
-    for name in graphs:
+    check, fault = soundness.CHECKS[fact], None
+    names = dict.fromkeys((*FIRST.get(fact, ()), *(name for name in _entries() if kind in _kinds(name))))
+    for name in names:
         sites = [site for site in _built(name) if site.op.kind == kind]       # derived before the plant
         with mock.patch.object(type(PRIMITIVES[kind]), attribute, value):
             refuted = [site for site in sites if _refutes(_call(check, site))]
-        if refuted:
-            break
-    else:
-        raise AssertionError(f"{fact} on {kind}: no corpus site refutes the plant")
-    twin = next((site for site in refuted if _holds(_call(check, site))), None)
-    if twin is not None:
-        return twin, twin
-    held = (site for graph in dict.fromkeys((name, *graphs)) for site in _built(graph) if _holds(_call(check, site)))
-    return refuted[0], next(held)
+        for site in refuted:
+            if _holds(_call(check, site)):
+                return site, site
+        fault = fault or next(iter(refuted), None)
+    assert fault is not None, f"{fact} on {kind}: no corpus site refutes the plant"
+    assert (unplanted := _call(check, fault)) is None, f"{fact} on {kind}: no twin, yet probed: {unplanted}"
+
+    def held(same: bool):
+        return (site for name in names for site in _built(name)
+                if (site.op.kind == kind) is same and _holds(_call(check, site)))
+    return fault, next(itertools.chain(held(True), held(False)))
 
 
 def _planted(fact: str, check):

@@ -117,6 +117,19 @@ class Noisy(nn.Module):
         return self.b(h)
 
 
+@pytest.mark.parametrize("form, message", [
+    ("uniform", "rand_like draws uniform features on \\[0, 1\\): their mean 1/2 is not the sign-symmetric law"),
+    ("literal", "randn sizes that are not read from traced tensors' shapes"),
+    ("bernoulli", "bernoulli is a random draw the engine does not read as data .*; a dropout mask traces as "
+                  "nn.Dropout"),
+    ("mean", "normal_ with a mean or std other than \\(0, 1\\)"),
+    ("stacked", "randn_like draws inside a repeated block of stack 'blocks': a fresh draw in every block")])
+def test_a_draw_that_is_not_a_standard_data_input_is_refused_by_its_reason(form, message):
+    with pytest.raises(FrontendError, match=message):
+        trace(lambda width, depth=1: Noisy(width, depth, form), lambda _m: (torch.randn(8, DATA),), None, {"x": "BF"},
+              axes=AXES if form == "stacked" else {"width": WIDTHS})
+
+
 # ----- R17: the loss reduction ----------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("loss", ["mean", "sum"])

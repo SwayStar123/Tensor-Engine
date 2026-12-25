@@ -730,16 +730,6 @@ def _table_plant(support):
         op.attrs["operation"] == "table") else own(self, op)
 
 
-def _zero_times_inf_table(self, op, step):
-    """A table's constants that miss an infinite input reaching an empty row (0 * inf)."""
-    from tensor_engine.primitives.dependence import FINITE, Known, zero_unless
-    from tensor_engine.primitives.position_reduce import _tabled
-    if op.attrs["operation"] != "table":
-        return None
-    return Known(zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape),
-                 torch.full(step.out_shape, FINITE))
-
-
 def _low_read_finite(self, op, step):
     """A linear map's constants reading a finite-or-minus-infinity input as finite."""
     from tensor_engine.primitives.dependence import FINITE, LOW
