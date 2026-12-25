@@ -80,9 +80,6 @@ class DampingObserver:
             self.observe(group, states)
         return dict(self.latest)
 
-    def __call__(self, optimizer, args, kwargs):
-        self.sample(optimizer)
-
 
 def validate_damping_history(history, expected_groups, steps):
     """Reject an incomplete or non-observed group-by-step history."""

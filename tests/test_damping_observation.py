@@ -14,13 +14,14 @@ def test_damping_observer_bias_corrects_each_active_moment_at_its_executed_age()
     optimizer = EngineOptimizer(
         [{"optimizer": ADAM, "betas": (0.5, 0.75), "params": [first, second], "lr": 0.1, "eps": 2.0, "direction": "adam", "name": "pair"}],
     )
-    optimizer.register_step_post_hook(observer)
     first.grad = torch.tensor([3.0, 4.0])
     optimizer.step()
+    observer.sample(optimizer)
     optimizer.param_groups[0]["betas"] = (0.5, 0.25)
     first.grad = torch.tensor([1.0, 2.0])
     second.grad = torch.tensor([8.0, 4.0])
     optimizer.step()
+    observer.sample(optimizer)
 
     observation = observer.latest["pair"]
     corrected = sum((optimizer.state[p]["v"].double() /
@@ -47,10 +48,10 @@ def test_damping_observer_distinguishes_inactive_and_not_observable_groups():
         {"optimizer": mixed, "betas": (0.9, 0.99), "params": [active], "lr": 0.1, "eps": 1.0, "direction": "muon", "name": "active"},
         {"optimizer": mixed, "betas": (0.9, 0.99), "params": [inactive], "lr": 0.1, "eps": 1.0, "direction": "adam", "name": "inactive"},
     ])
-    optimizer.register_step_post_hook(observer)
     active.grad = torch.ones(2)
 
     optimizer.step()
+    observer.sample(optimizer)
 
     assert observer.latest["active"].status == "not_observable"
     assert observer.latest["inactive"].status == "inactive"
@@ -63,10 +64,10 @@ def test_zero_epsilon_is_explicitly_not_evaluated(gradient):
     optimizer = EngineOptimizer(
         [{"optimizer": ADAM, "betas": (0.0, 0.0), "params": [parameter], "lr": 0.1, "eps": 0.0, "direction": "adam", "name": "weight"}],
     )
-    optimizer.register_step_post_hook(observer)
     parameter.grad = gradient
 
     optimizer.step()
+    observer.sample(optimizer)
 
     observation = observer.latest["weight"]
     assert (observation.status, observation.ratio, observation.entries, observation.classification) == (
@@ -80,14 +81,15 @@ def test_partially_active_group_uses_only_currently_active_entries():
     optimizer = EngineOptimizer(
         [{"optimizer": ADAM, "betas": (0.0, 0.0), "params": [first, second], "lr": 0.1, "eps": 2.0, "direction": "adam", "name": "pair"}],
     )
-    optimizer.register_step_post_hook(observer)
     first.grad = torch.ones(2)
     second.grad = torch.full((2,), 1000.0)
     optimizer.step()
+    observer.sample(optimizer)
     first.grad = torch.tensor([3.0, 4.0])
     second.grad = None
 
     optimizer.step()
+    observer.sample(optimizer)
 
     observation = observer.latest["pair"]
     assert observation.ratio == pytest.approx(((9 + 16) / 2) ** 0.5 / 2)
