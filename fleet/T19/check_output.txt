@@ -1,0 +1,61 @@
+# 1. singular spectrum: Marchenko-Pastur bulk + BBP spike
+ok   bulk upper edge (3rd singular value): measured 1.4942  predicted 1.5000  tol 0.040
+ok   bulk lower edge: measured 0.5009  predicted 0.5000  tol 0.030
+ok   outlier of t=3.0: measured 3.2226  predicted 3.2059  tol 0.030
+ok   left alignment^2 of t=3.0: measured 0.9662  predicted 0.9700  tol 0.040
+ok   right alignment^2 of t=3.0: measured 0.8964  predicted 0.8972  tol 0.040
+ok   outlier of t=1.5: measured 1.8932  predicted 1.9003  tol 0.030
+ok   left alignment^2 of t=1.5: measured 0.8570  predicted 0.8556  tol 0.040
+ok   right alignment^2 of t=1.5: measured 0.6628  predicted 0.6581  tol 0.040
+ok   buried spike t=0.4: best left alignment^2: measured 0.0269  predicted 0.0000  tol 0.080
+ok   bulk E s^4 (flatness statistic): measured 1.2353  predicted 1.2500  tol 0.030
+ok   control: s_min / s_max vs MP: measured 1.0000  predicted 0.3333  tol 0.050  [negative control: must miss]
+ok   control: E s^4 vs MP: measured 1.0000  predicted 1.2500  tol 0.030  [negative control: must miss]
+# 2. polar(G): row-space share and kept signal
+ok   row-space share of v, t=0.0: measured 0.2480  predicted 0.2500  tol 0.020
+ok   row-space share of v, t=0.5: measured 0.4007  predicted 0.4000  tol 0.020
+ok   kept signal u^T polar(G) v, t=0.5: measured 0.4401  predicted 0.4344  tol 0.020
+ok   row-space share of v, t=1.0: measured 0.6304  predicted 0.6250  tol 0.020
+ok   kept signal u^T polar(G) v, t=1.0: measured 0.6959  predicted 0.6915  tol 0.020
+ok   row-space share of v, t=2.0: measured 0.8485  predicted 0.8500  tol 0.020
+ok   kept signal u^T polar(G) v, t=2.0: measured 0.8851  predicted 0.8835  tol 0.020
+ok   row-space share of v, t=4.0: measured 0.9566  predicted 0.9559  tol 0.020
+ok   kept signal u^T polar(G) v, t=4.0: measured 0.9662  predicted 0.9655  tol 0.020
+ok   sanity: int s dnu = t at t=2: measured 2.0000  predicted 2.0000  tol 0.005
+ok   control: Haar step's share vs t=2 prediction: measured 0.2236  predicted 0.8500  tol 0.100  [negative control: must miss]
+ok   control: Haar step's share is c: measured 0.2236  predicted 0.2500  tol 0.100
+# 3. Muon's quintic on the MP + spike spectrum: ||NS_5(G)||_F^2 / n
+ok   n=256 m=256 spikes=(): measured 0.8169  predicted 0.8181  tol 0.020
+ok   n=256 m=1024 spikes=(): measured 0.9121  predicted 0.9128  tol 0.020
+ok   n=256 m=1024 spikes=(6.0,): measured 0.9450  predicted 0.9447  tol 0.020
+ok   n=256 m=1024 spikes=(40.0,): measured 0.8356  predicted 0.8356  tol 0.020
+ok   n=1024 m=1024 spikes=(60.0,): measured 0.7498  predicted 0.7508  tol 0.020
+ok   flat gradient: p_5(n^-1/2)^2: measured 1.1460  predicted 1.1460  tol 0.005
+ok   control: flat gradient vs the t=40 MP prediction: measured 1.1460  predicted 0.8356  tol 0.020  [negative control: must miss]
+ok   control: flat rule (energy 1 +- 0.1) at the square hard edge: measured 0.8171  predicted 1.0000  tol 0.100  [negative control: must miss]
+# 4. SOAP at a full-rank batch (pure noise, square)
+ok   n=128: step one in the SVD basis, ||.||_op: measured 1.0000  predicted 1.0000  tol 0.000
+     n=128: step one in an eigh basis (float64), eps = 1e-8 s_typ: ||.||_op = 1.0000
+     n=128: step one in an eigh basis (float32), eps = 1e-8 s_typ: ||.||_op = 15.9540
+ok   n=512: step one in the SVD basis, ||.||_op: measured 1.0000  predicted 1.0000  tol 0.000
+     n=512: step one in an eigh basis (float64), eps = 1e-8 s_typ: ||.||_op = 1.0000
+     n=512: step one in an eigh basis (float32), eps = 1e-8 s_typ: ||.||_op = 30.4076
+     n=128: eigh basis (float64), eps = 1e-12 s_typ: excess 0.0043, C = excess eps / (u n s_max) = 0.15
+     n=128: eigh basis (float64), eps = 1e-13 s_typ: excess 0.1069, C = excess eps / (u n s_max) = 0.38
+     n=512: eigh basis (float64), eps = 1e-12 s_typ: excess 0.3101, C = excess eps / (u n s_max) = 2.72
+     n=512: eigh basis (float64), eps = 1e-13 s_typ: excess 0.5066, C = excess eps / (u n s_max) = 0.45
+ok   control: flat gradient, SVD basis: measured 1.0000  predicted 1.0000  tol 0.000
+     control: flat gradient, eigh basis (degenerate): ||.||_op = 30.05
+ok   n=128: step two ||.||_op / (2 sqrt(n) sqrt(1+b2)/(1+b1)): measured 0.9609  predicted 1.0000  tol 0.050
+ok   n=512: step two ||.||_op / (2 sqrt(n) sqrt(1+b2)/(1+b1)): measured 0.9825  predicted 1.0000  tol 0.050
+# 5. AdaMuon: Sign(G) of signal + noise is the spiked model at sqrt(2/pi) t
+ok   t=1.5: top singular value of Sign(G) / sqrt(m): measured 1.6777  predicted 1.6850  tol 0.040
+ok   t=1.5: left alignment^2: measured 0.7390  predicted 0.7449  tol 0.050
+ok   t=3.0: top singular value of Sign(G) / sqrt(m): measured 2.5850  predicted 2.6021  tol 0.040
+ok   t=3.0: left alignment^2: measured 0.9484  predicted 0.9490  tol 0.050
+ok   t=6.0: top singular value of Sign(G) / sqrt(m): measured 4.5714  predicted 4.5655  tol 0.040
+ok   t=6.0: left alignment^2: measured 0.9846  predicted 0.9872  tol 0.050
+ok   small-signal limit of the effective spike / t: measured 0.7979  predicted 0.7979  tol 0.000
+ok   control: Sign(G) outlier vs the unshrunk spike t=3: measured 2.5908  predicted 3.2059  tol 0.040  [negative control: must miss]
+ok   control: entrywise-dominant signal, stable rank of Sign(G) / n: measured 0.0018  predicted 0.4444  tol 0.050  [negative control: must miss]
+# 0 failed
