@@ -218,8 +218,11 @@ def recheck(target: str) -> dict:
 
 def isolated(target: str, mode: str = "--worker") -> dict:
     """``one(target)`` in its own process: an op that kills the interpreter is a row, not the end of the sweep."""
-    done = subprocess.run([sys.executable, "-m", "experiments.propose_certify.run_aten", mode, target],
-                          cwd=ROOT, capture_output=True, text=True)
+    try:
+        done = subprocess.run([sys.executable, "-m", "experiments.propose_certify.run_aten", mode, target],
+                              cwd=ROOT, capture_output=True, text=True, timeout=2 * TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return {"op": target, "timeout": 2 * TIMEOUT}
     lines = done.stdout.strip().splitlines()
     if done.returncode or not lines:
         return {"op": target, "error": f"the process died (exit {done.returncode})"}
@@ -245,9 +248,11 @@ def main() -> None:
             r.get(o, {}).get("proposer", {}).get("stage") == "proposed" and r[o]["engine"]["stage"] != "derived"
             for o in OPTIMIZERS)]
         out = args.out.with_name(args.out.stem + "_selfcheck.json")
+        rows = []
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
-            rows = list(pool.map(lambda t: isolated(t, "--recheck-worker"), targets))
-        out.write_text(json.dumps(rows, indent=1), encoding="utf-8")
+            for row in pool.map(lambda t: isolated(t, "--recheck-worker"), targets):
+                rows.append(row)
+                out.write_text(json.dumps(rows, indent=1), encoding="utf-8")
         print(f"{len(rows)} overloads rechecked -> {out}")
         return
     targets = args.only or list(tracker().universe())

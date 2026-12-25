@@ -1,6 +1,6 @@
 """Tables of `run_aten.py` and `run_corpus.py` results (read from `results/propose_certify/`).
 
-    python -m experiments.propose_certify.report [--aten FILE] [--corpus FILE]"""
+    python -m experiments.propose_certify.report [--aten FILE ...] [--corpus FILE]"""
 from __future__ import annotations
 
 import argparse
@@ -106,14 +106,16 @@ def corpus(rows: list[dict]) -> None:
 def main() -> None:
     base = ROOT / "results" / "propose_certify"
     parser = argparse.ArgumentParser()
-    parser.add_argument("--aten", type=Path, default=base / "aten.json")
+    parser.add_argument("--aten", type=Path, nargs="*", default=[base / "aten.json"],
+                        help="sweep files; a later file's row replaces an earlier one's for the same overload")
     parser.add_argument("--corpus", type=Path, default=base / "corpus.json")
     args = parser.parse_args()
-    if args.aten.exists():
-        aten(json.loads(args.aten.read_text(encoding="utf-8")))
-        checks = args.aten.with_name(args.aten.stem + "_selfcheck.json")
-        if checks.exists():
-            self_checks(json.loads(checks.read_text(encoding="utf-8")))
+    rows = {r["op"]: r for path in args.aten if path.exists() for r in json.loads(path.read_text(encoding="utf-8"))}
+    if rows:
+        aten(list(rows.values()))
+    checks = args.aten[-1].with_name(args.aten[-1].stem + "_selfcheck.json")
+    if checks.exists():
+        self_checks(json.loads(checks.read_text(encoding="utf-8")))
     if args.corpus.exists():
         corpus(json.loads(args.corpus.read_text(encoding="utf-8")))
 

@@ -4,7 +4,9 @@ Question: can one generic mechanism give AutoP's breadth (an answer for any trac
 by splitting the work into a proposer (generic, numeric, unverified) and a checker (the verified core)?
 
 Answer: yes for a single unknown op between known ones, no for a whole model as a black box.
-MEASURED_SUMMARY
+On the 193 Core ATen overloads (one op between two trained layers, Adam): 88 of the engine's 100 refusals get a
+proposal, the proposal equals the engine's table on all 54 overloads both answer, and the checker certifies none
+of the proposer's facts. On the 26 community models as black boxes: 0 proposals.
 
 No shipped code changes. Runs: torch 2.14.1 CPU, verified core built, 4 cores.
 
@@ -29,16 +31,72 @@ No shipped code changes. Runs: torch 2.14.1 CPU, verified core built, 4 cores.
 - `classify.py`: each op's structural class as a black box (movement, linear, pointwise, homogeneous, ...): which
   existing core decider its facts would go to.
 - `run_aten.py`, `run_corpus.py`, `report.py`: the measurements below (`results/propose_certify/`, gitignored).
+  The sweep ran in two halves plus a rerun of 33 overloads after the sum-splitting fix; `report.py --aten` merges them.
 
 No file reads an op name to decide anything (names appear in labels and in the driver's lookups only).
 
 ## Measurements
 
-MEASUREMENTS
+**193 Core ATen overloads** (the coverage tracker's probe: `right(op(left(x)))`, widths 88 to 776, 192 seeds).
+156 probed, 35 without a probe layout, 2 killed the process (`_native_batch_norm_legit.no_stats` segfault,
+`_cdist_forward` hang).
+
+| | Adam | SGD |
+|---|---|---|
+| engine derives, proposer proposes | 54, all equal | 54, all equal |
+| engine derives, proposer silent | 2 | 2 |
+| engine refuses, proposer proposes | 88 | 72 |
+| engine refuses, proposer silent | 9 | 24 |
+| engine refuses, proposer crashes | 3 | 4 |
+
+- Coefficients (Adam): 468 equal to the engine's (134 on exponents the engine's own certificate certifies), 562
+  proposed where the engine is silent, 64 refused inside a proposal (no gradient reaches the parameter, or a NaN).
+  Certified from the proposer's facts: 0. Order-free (a pin-free dual exists): 918 of 1,030 answered.
+- The 88 Adam proposals fall into 27 tables; 35 overloads (25 of them movement ops) get the table of the identity.
+  By class: movement 30 of 30 refused are proposed, linear 9 of 11, pointwise 15 of 20, scale-free 13 of 13,
+  homogeneous 6 of 9, other 15 of 16.
+- Self-check (the model rebuilt at the proposed scales, every row re-measured, tolerance 0.2): Adam 84 of 87
+  proposals pass, SGD 71 of 72. The misses: `amax`, `max.dim`, `topk` (the readout's init predicted -0.50, measured
+  -0.26: a maximum of n Gaussians grows like a logarithm and the first pass snapped it to a power) and `atanh` under
+  SGD (+1.00 against +0.73). Those four proposals are wrong or unsupported and would ship as `refused`.
+- 3-layer ReLU MLP: Adam init 0, -1/2, -1; lr 0, -1, -1; eps -1, -1, 0 (AutoP's README table and the engine's);
+  SGD lr 1, 0, -1.
+
+**Community corpus** (26 cases, widths 88 to 376, 24 seeds, the whole model as one program).
+
+- The recorder runs all 26, including the 6 the frontend refuses: 3,052 ATen calls, 62 overloads.
+- Proposals: 0. 23 have a term with no clean exponent (gpt2 +1.17, llama +0.20, whisper +0.65, each with error
+  <= 0.03), 2 crash (a float32-only grouped matmul under the float64 probe), 1 timed out (diffusers UNet).
+  Snapping every slope regardless (`PROPOSE_SLOPE_TOL=0.26`) gives infeasible row systems, not answers.
+- The engine derives 20 of the 26; its own certificate certifies 10 of their 807 exponents today.
+- Locally: 35 of the 62 overloads (1,969 calls, 65%) have a sandwich proposal above; 20 (935 calls) are names the
+  193 set does not hold (`t`, `transpose.int`, `_unsafe_view`, `detach`, `silu`, in-place variants, fused
+  attention); 6 have no probe layout (`embedding`, `index.Tensor`, `bmm`, `convolution`, `native_group_norm`,
+  `_local_scalar_dense`); `div.Tensor` is silent. No model has every overload covered.
 
 ## Where the proposer is wrong or silent
 
-CANDID
+- **A whole model is not a power law at reachable widths.** llama's first embedding term has local slopes +0.24,
+  +0.20, +0.02, +0.03 between 88 and 1,528: a crossover between two terms. AutoP-style black-box slopes at such
+  widths would snap to a wrong half-integer with a small error bar; the strict snap is why the corpus count is 0.
+- **A wrong proposal was produced and only the engine caught it.** With a skip head the output sum mixed two
+  differently scaling branches; the proposer pinned every parameter and proposed lr -3/2 where the engine derives
+  -1 (four bitwise overloads). Fixed by splitting such sums into their operands.
+  The self-check tests consistency of the measured model, not truth.
+- **Four proposals fail their own self-check** (`amax`, `max.dim`, `topk`, `atanh` under SGD): slow logarithmic
+  growth read as a power. The self-check is therefore part of the proposer, not an optional extra.
+- **Where the engine is silent nothing tells a wrong proposal from a right one.** The 562 coefficients are
+  AutoP-level: plausible, self-consistent, unverified.
+- **Silence is often correct, sometimes just noise.** `reciprocal`, `tan`, `div` (no second moment), `amin`,
+  `min.dim`, `_log_softmax` (slopes +0.13, +0.17: logarithms, not powers) have no exponent to find. Most of the 16 SGD
+  "no clean exponent" refusals of reductions sit within 0.05 of a half-integer with error 0.09 to 0.10: more seeds would
+  answer them (the update's RMS through a 1-wide readout is heavy-tailed).
+- **A proposal is about the probed arguments.** Pooling with kernel 1 and `sort` read as the identity; `sqrt` and
+  `log` see NaNs under a centred input and return partial tables; `arange` and `empty` get a table about a constant.
+- **Typical-scale statistics miss rare events** (a pad-token row, a mask that fires once per batch): the
+  interquartile mean drops them by construction.
+- Finite-size, as with the index-map probe: extents are 8p with p prime so no two axes coincide, and a degree is
+  accepted only if it holds at every width and seed (`gemma3` is refused on exactly that).
 
 ## Design: where the proposer sits
 
@@ -88,7 +146,18 @@ Fourth: the measured signature for the rest, behind `propose=True`.
 
 ## Deletions
 
-DELETIONS
+The proposer alone deletes no rule: a rule is the certified answer, a proposal is not.
+
+- With the label plumbing and `opaque`: the catch-all refusals (`aten_lowering.py:417` "has no scalar law" and its
+  siblings; 88 of 100 probed refusals) become proposals. Refusals that state a real obstruction stay.
+- With the measured signature: one generic differential (rule instance vs measured signature, every primitive,
+  prime extents) replaces the hand-written per-primitive cases of `tests/test_conformance.py` (2,972 lines) that
+  compare forward, backward and update exponents. Candidate only: its power must first be shown by the existing plant.
+- With the index-map reader and the one sum rule in the core (steps 6b, 6d): the movement and linear-reduction
+  rules become instances of two rules and their modules go: `reshape` 796, `pool` 681, `concat` 441,
+  `spatial_pool` 312, `feature_reduce` 273, `position_reduce` 252, `unfold`, `expand` (about 3,100 lines). The sweep's
+  evidence: all 30 refused movement overloads are proposed, 25 with the identity's table.
+- Not deletable by this route: `norm`, `softmax`, `attend`, `route` (their facts are per-claim, step 6e).
 
 ## Not done
 
