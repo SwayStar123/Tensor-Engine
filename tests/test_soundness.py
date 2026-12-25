@@ -743,7 +743,7 @@ _SCAN_MAP = type(PRIMITIVES["scan"]).index_map     # the declared one, for a pla
 # (fact, kind, Primitive attribute, planted value: a constant or a function of the op): wrong declarations beyond each
 # probe's own plant (`tests.plants.refusals_15.FAULTS`)
 PLANTED = [
-    ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(), Map()), None))),         # a changed count
+    ("extents", "attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
     # part maps, not gathers: a gather of the identity is a bijection, so that plant was arguably true
     ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map(("part", 0)), Map(("part", 1))), None))),
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(("block", op.output.dims[-1])),) * 2, None))),
@@ -754,6 +754,8 @@ PLANTED = [
     ("local_along", "attend", "local_along", _plant(True)),                                   # a key feeds every query
     ("applies_matrix", "linear", "applies_matrix", _plant(False)),
     ("multiplicative_inputs", "pool", "multiplicative_inputs", _plant(())),     # the default
+    ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
+    ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),              # does not execute
     ("projects_backward", "residual", "projects_backward", _plant(False)),
     ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
     ("order_preserving", "act", "order_preserving", _plant(True)),                             # relu's ties at 0

@@ -32,7 +32,7 @@ def _zero_times_inf_table(self, op, step):
 # fact -> a wrong declaration of it (kind, `Primitive` attribute, planted value)
 FAULTS = {
     "elementwise": ("softmax", "elementwise", _plant(True)),
-    "extents": ("attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
+    "extents": ("pool", "index_map", _plant(lambda op: IndexMap((Map(), Map()), None))),         # a changed count
     "local_along": ("norm", "local_along", _plant(True)),
     "copy_axes": ("linear", "copy_axes", _plant((0,))),
     "copy_flow": ("softmax", "copy_flow", _plant(lambda op: frozenset(range(len(op.output.dims))))),
@@ -43,8 +43,8 @@ FAULTS = {
     "affine": ("norm", "affine", _plant(True)),
     "rescaling": ("act", "rescaling", _plant(lambda op: rescaled(op, {0: 2}))),
     "multiplicative_inputs": ("add", "multiplicative_inputs", _plant(((0, 1),))),
-    "parameter_multiplied_inputs": ("bias", "parameter_multiplied_inputs", _plant((0,))),
-    "exchangeable_inputs": ("attend", "exchangeable_inputs", _plant((0, 1))),
+    "parameter_multiplied_inputs": ("norm", "parameter_multiplied_inputs", _plant(())),         # its gain scales it
+    "exchangeable_inputs": ("lerp", "exchangeable_inputs", _plant((0, 1))),                     # a weighted mix
     "scalar_function": ("norm", "scalar_function", _plant(())),
     "dead_entries": ("act", "dead_entries", _plant(False)),                             # relu's off piece
     "projects_backward": ("norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
@@ -136,9 +136,11 @@ def _pair(fact: str) -> tuple:
     assert (unplanted := _call(check, fault)) is None, f"{fact} on {kind}: no twin, yet probed: {unplanted}"
 
     def held(same: bool):
-        return (site for name in names for site in _built(name)
+        return (site for name in dict.fromkeys((*names, *_entries())) for site in _built(name)
                 if (site.op.kind == kind) is same and _holds(_call(check, site)))
-    return fault, next(itertools.chain(held(True), held(False)))
+    clean = next(itertools.chain(held(True), held(False)), None)
+    assert clean is not None, f"{fact}: the check holds of no corpus site"
+    return fault, clean
 
 
 def _planted(fact: str, check):
