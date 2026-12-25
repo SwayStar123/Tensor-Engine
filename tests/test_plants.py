@@ -385,9 +385,9 @@ def _returned(found: Found, outcome: Outcome) -> ast.Return | None:
 def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[int]:
     """The lines that decide a call leaves by ``exit`` (a raise, assert or return of the check's own body, None for
     falling off its end, or the line a callee's refusal entered at), ``lines`` being what that call ran: the header
-    of the innermost branch around it (an `if` every way through which, with what follows it, raises is itself the
-    exit); outside any, a computed return's own lines, else the header of the last branch before it that returns or
-    raises (a return or raise in no branch: its lines). Empty: unconditional."""
+    of the innermost branch around it (an `if`, or a handler's `try`, every way through which, with what follows it,
+    raises is itself the exit, `_always`); outside any, a computed return's own lines, else the header of the last
+    branch before it that returns or raises (a return or raise in no branch: its lines). Empty: unconditional."""
     if isinstance(exit, int):
         return {exit}
     if isinstance(exit, ast.Assert):
@@ -398,9 +398,8 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
         while (node := parents.get(node)) is not None:
             yield node
     branch = next((node for node in above(exit) if isinstance(node, BRANCHES)), None)
-    while isinstance(branch, ast.If) and _raises(branch.body) and (_raises(branch.orelse) or _raises(_rest(
-            branch, parents))):
-        exit, branch = branch, next((node for node in above(branch) if isinstance(node, BRANCHES)), None)
+    while (whole := _always(branch, parents)) is not None:
+        exit, branch = whole, next((node for node in above(whole) if isinstance(node, BRANCHES)), None)
     if branch is None:
         if isinstance(exit, ast.Return) and exit.value is not None and not _fixed(exit.value):
             return set(_span(exit))
@@ -413,11 +412,33 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
     return _header(branch, parents, lines)
 
 
+def _always(branch: ast.AST | None, parents: dict) -> ast.stmt | None:
+    """The `if` of ``branch``, or the `try` of its handler, when every way through it, with what follows it, raises:
+    it chooses only which refusal, so the branch around it decides."""
+    if isinstance(branch, ast.If) and _raises(branch.body) and (_raises(branch.orelse) or _raises(_rest(
+            branch, parents))):
+        return branch
+    if isinstance(branch, ast.ExceptHandler) and (tried := parents[branch]) and _try_raises(tried) is not False \
+            and (_try_raises(tried) or _raises(_rest(tried, parents))):
+        return tried
+    return None
+
+
+def _try_raises(statement: ast.Try) -> bool | None:
+    """Whether every way through ``statement`` raises; None where only its normal completion may not (every handler
+    raises), False where a handler or its finally may complete or leave otherwise."""
+    if not all(_raises(handler.body) for handler in statement.handlers) or any(
+            isinstance(node, (ast.Return, ast.Break, ast.Continue)) for part in statement.finalbody
+            for node in (part, *_own(part))):
+        return False
+    return True if _raises(statement.body + statement.orelse) else None
+
+
 def _raises(block: list) -> bool:
     """Whether every way through the statements ``block`` ends in a raise of their own."""
     for statement in block:
         if isinstance(statement, ast.Raise) or isinstance(statement, ast.If) and _raises(statement.body) \
-                and _raises(statement.orelse):
+                and _raises(statement.orelse) or isinstance(statement, ast.Try) and _try_raises(statement):
             return True
         if any(isinstance(node, (ast.Return, ast.Break, ast.Continue)) for node in (statement, *_own(statement))):
             return False
@@ -1096,6 +1117,16 @@ def _parsed(text: str) -> float:
         raise
 
 
+def _unbounded(x: float) -> float:
+    if x > 0:
+        try:
+            y = 1 / (x - 1.0)
+        except ZeroDivisionError:
+            raise ValueError("at one")
+        raise ValueError(f"positive: {y}")
+    return x
+
+
 def test_the_harness_takes_the_decision_an_exit_s_own_line_cannot_make():
     via = {"raises": ValueError, "via": "tests.test_plants:_refuse"}
     _decides(_here(_refuses), lambda: _refuses(2.0), {lambda: _refuses(0.5): False}, **via)   # an always-raising call
@@ -1108,6 +1139,7 @@ def test_the_harness_takes_the_decision_an_exit_s_own_line_cannot_make():
         lambda: _natural(1): False, lambda: _natural(None): True})
     _decides(_here(_either), lambda: _either(-2.0), {lambda: _either(1.0): False}, raises=ValueError)  # both arms raise
     _decides(_here(_parsed), lambda: _parsed(""), {lambda: _parsed("1"): False}, raises=ValueError)    # then a raise
+    _decides(_here(_unbounded), lambda: _unbounded(1.0), {lambda: _unbounded(-1.0): False}, raises=ValueError)  # a try
 
 
 def _notes(x: float, empty: bool = False) -> dict[str, str]:
