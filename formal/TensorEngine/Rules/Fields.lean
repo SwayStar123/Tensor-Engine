@@ -224,6 +224,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
            chartMode := str f "chart_mode", chartValue := str f "chart_value", chartSlope := str f "chart_slope",
            chartValueOuter := str f "chart_value_outer", chartSlopeOuter := str f "chart_slope_outer",
            hiddenDiagonal := ← opt f "hidden_diagonal",
+           cotangentRms := ← opt f "cotangent_rms", cotangentL1 := ← opt f "cotangent_l1",
+           cotangentPeak := ← opt f "cotangent_peak",
            slots := ← (if str f "slots" "-" == "-" then pure [] else
              ((str f "slots").splitOn "|").mapM pctDecode),
            memory := ← opt f "memory", erase := bool f "erase",

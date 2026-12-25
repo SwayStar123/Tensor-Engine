@@ -30,7 +30,7 @@ from .errors import DerivationError
 from .exponents import ONE, RESERVED_AXIS_PREFIXES, Mono, Number, is_mono
 from .id_growth import UNIFORM, IdGrowth
 from .norm_ball import NormBall, is_column_lookup
-from .objectives import Objective
+from .objectives import CotangentNorms, Objective, cotangent
 
 
 @dataclass(frozen=True)
@@ -327,6 +327,9 @@ class Tensor(Editable):
     origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
     ids: IdMap | None = None            # a lookup input's computed ids, enumerated; None: token ids or not enumerated
     growth: IdGrowth = UNIFORM          # a one-hot input's id law as its dim grows (`Graph.input`'s ``data``)
+    # a loss input read by no op: its objective's cotangent norms over its features (`objectives.cotangent`; None:
+    # dense)
+    cotangent: CotangentNorms | None = None
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
     placement: tuple | None = field(default=None, init=False, repr=False)  # axis links only, never extents
 
@@ -662,6 +665,8 @@ class Graph:
         self.loss_inputs.append(logits)
         self.objectives[logits] = objective
         read_pairs(logits)
+        if not any(logits in op.inputs for op in self.ops):
+            logits.cotangent = cotangent(objective, logits)
 
     # ----- internals ----------------------------------------------------------------
     @staticmethod
@@ -736,6 +741,8 @@ class Graph:
             from .defn.layout import result_placement
             op.output.placement = result_placement(op, definition)
         self.ops.append(op)
+        for x in inputs:
+            x.cotangent = None      # its gradient now has a part no objective bounds
         read_by(op)
         return op.output
 

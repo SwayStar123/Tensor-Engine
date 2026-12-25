@@ -185,6 +185,8 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     for key in _chart_fields(of(op).rule_set):
         f[key] = str(vocabulary.STRS[key](env))
     f["hidden_diagonal"] = opt(vocabulary.VARS["hidden_diagonal"](env) if masked else None, enc)
+    for key in ("cotangent_rms", "cotangent_l1", "cotangent_peak"):
+        f[key] = opt(vocabulary.VARS[key](env), enc)
     f["targets"] = mono(total_size(at["targets"]), enc) if at.get("targets") else "_"
     f["kernel"] = mono(at["kernel"].size, enc) if "kernel" in at else "_"
     f["group"] = opt(p.group if p else None, enc)

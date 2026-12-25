@@ -7,7 +7,7 @@ from tensor_engine.assumptions import DataLaw
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
-from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective, _count, at_shape, batch_scale, law, seed_attained
+from tensor_engine.objectives import CROSS_ENTROPY, MSE, CotangentNorms, Objective, _count, at_shape, batch_scale, law, seed_attained
 from tensor_engine.sde import sums_batch
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.solve import _at_other_scale, reading_attained, unattained_readings
@@ -79,7 +79,9 @@ PLANTS = {
         Plant(lambda: _attained(derive_for(deep_transformer(), ADAM), "q_norm"),
               lambda: _attained(derive_for(deep_transformer(), ADAM), "ln_attn"))),
     "tensor_engine.objectives:Objective.__post_init__": guards(
-        Objective, ("mse", "mean", "mean", "mean"), [("planted",), (None, "planted")]),
+        Objective, ("mse", "mean", "mean", "mean"), [("planted",), (None, "planted"),
+                                                     ("mse", "mean", "mean", "mean", CotangentNorms(0, 0))]),
+    "tensor_engine.objectives:CotangentNorms.__post_init__": guards(CotangentNorms, (0, 0), [("x", 0), (0, 1)]),
     "tensor_engine.objectives:law": guards(lambda o: _read(law, o), (CROSS_ENTROPY,), [(UNDECLARED,)]),
     "tensor_engine.objectives:_count": guards(
         lambda reduction, count: _count(reduction, count, _head(UNDECLARED).loss_inputs[0], "feature entries"),

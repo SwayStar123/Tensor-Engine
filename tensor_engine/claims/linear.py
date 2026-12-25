@@ -4,8 +4,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; pro
 `formal/TensorEngine/Proofs/Linear.lean`."""
 from __future__ import annotations
 
-from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, BACKWARD_ALIGNMENT, OWN_ROW, RANDOM_BACKWARD_INDEPENDENCE,
-                           RANDOM_FORWARD_INDEPENDENCE, UNBUILT_CHANGE_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS,
+from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, BACKWARD_ALIGNMENT, GROWN_ROW_ENVELOPE, OWN_ROW,
+                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_FORWARD_INDEPENDENCE, UNBUILT_CHANGE_INDEPENDENCE, UNCORRELATED_COPY_GRADIENTS,
                            VANISHING_Z_DOT)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 
@@ -287,6 +287,30 @@ LINEAR_BACKWARD_ALIGNED = Claim(
     rests=(BACKWARD_ALIGNMENT,),
 )
 
+LINEAR_BACKWARD_HOLDER = Claim(
+    name="linear_backward_holder",
+    bounds=Bounds.UPPER,
+    used_by=("rules.backward (linear, grown part on a loss input's sparse cotangent: its l1 norm over the fan-out, "
+             "`objectives.cotangent`, in place of the dense read)"),
+    statement=("The executed transposed linear (`Ops.linearT`) of any g through any W whose column j has entries "
+               "|W_ij| <= M obeys |(linearT k W g)_j| <= |k| M sum_i |g_i| (Hölder, l-infinity against l1). With m = "
+               "N^f outputs, g's per-entry scale N^g, its mean absolute entry N^(g + l1) and M = N^grown, the exponent "
+               "is grown + f + g + l1 + factor. An upper bound, attained where the column's signs follow g's (a sign "
+               "update's); M is the column's largest entry, read at the grown part's RMS on the stated row envelope."),
+    terms=((("grown", F(1)), ("fan_out", F(1)), ("g", F(1)), ("l1", F(1)), ("factor", F(1))),),
+    lean_identity="""
+∀ (m n : ℕ) (k M : ℝ) (W : Fin m → Fin n → ℝ) (g : Fin m → ℝ) (j : Fin n),
+  ∀ (hd_entry_envelope : ∀ i, |W i j| ≤ M),
+  |Ops.linearT k W g j| ≤ |k| * (M * ∑ i, |g i|)
+""",
+    lean_scaling="""
+∀ (N f γ c υ κ : ℝ), 0 < N →
+  N ^ κ * (N ^ υ * (N ^ f * N ^ (γ + c)))
+    = N ^ ({c0_grown} * υ + {c0_fan_out} * f + {c0_g} * γ + {c0_l1} * c + {c0_factor} * κ)
+""",
+    rests=(GROWN_ROW_ENVELOPE,),
+)
+
 LINEAR_ZERO_INIT_GROWN = Claim(
     name="linear_zero_init_grown",
     bounds=Bounds.EXACT,
@@ -404,7 +428,8 @@ GROUPED_MEMBER_SUM = Claim(
 )
 
 CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LINEAR_LOOKUP, LINEAR_LOOKUP_ROWS,
-          LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_RANDOM, LINEAR_BACKWARD_ALIGNED, GROUPED_MEMBER_SUM)
+          LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_RANDOM, LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_HOLDER,
+          GROUPED_MEMBER_SUM)
 
 # further Lean theorems whose axioms the tests check: the round-1 statements (fixed input, independent mean-zero
 # weights) as corollaries of the weakened claims (pairwise uncorrelated weights, random input)

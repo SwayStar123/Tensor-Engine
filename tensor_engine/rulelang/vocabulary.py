@@ -12,6 +12,7 @@ from ..exponents import ONE, Mono, is_mono, leading, mono_max, mono_min
 from ..graph import as_dims, total_size
 from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, lookup_growth, lookup_ids, sequence_uses
 from ..errors import DerivationError
+from ..objectives import relative_norms
 
 
 def _param_part(part: str):
@@ -222,6 +223,12 @@ VARS: dict[str, Callable] = {
     "coherent_size": lambda env: rules.coherent_size(env.op, env.a),
     # keymask: P^1/2 below the scores where it hides a self-contraction's diagonal (`keymask.hidden_diagonal`)
     "hidden_diagonal": _hidden_diagonal,
+    # a loss input's cotangent RMS and mean absolute entry relative to its seed, and a change built in its shape's
+    # largest entry over its RMS (`objectives.relative_norms`; absent: dense)
+    "cotangent_rms": lambda env: (relative_norms(env.op.output) or (None,) * 3)[0],
+    "cotangent_l1": lambda env: (relative_norms(env.op.output) or (None,) * 3)[1],
+    "cotangent_peak": lambda env: (relative_norms(env.op.output, env.op.output.name in env.a.spread_cotangents)
+                                   or (None,) * 3)[2],
 }
 ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
          "memory", "defect")

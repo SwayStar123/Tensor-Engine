@@ -1,6 +1,7 @@
 """A parameter contraction and its transpose, including the split by source of a change."""
 from .. import provenance, rules
-from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, GAUSSIAN_INIT_DRAWS, PER_BLOCK_ACTION,
+from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, GAUSSIAN_INIT_DRAWS, GROWN_ROW_ENVELOPE, PER_BLOCK_ACTION,
+                           SPREAD_COTANGENT_UPDATES,
                            POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
                            UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..param_geometry import lookup_growth, lookup_ids
@@ -122,16 +123,29 @@ def transposed_gains(fan_out: Expr, fan_in: Expr) -> Expr:
     return Under((BACKWARD_ALIGNMENT,), gains, fan_out)
 
 
+# a loss input's cotangent over its features relative to its per-entry seed G (`objectives.cotangent`; absent: dense):
+# its RMS, which CLT sums read, and its mean absolute entry, which bounds a coherent sum (Hölder)
+RMS, L1 = Else(Var("cotangent_rms"), ONE_), Var("cotangent_l1")
+G_RMS = Sum(G, RMS)
+# the output's entries are the fan-out's (no prefix), so the cotangent's norms are over the sum's own terms
+SPARSE_OVER_FAN_OUT = And(present_(L1), Le(Var("output_size"), FAN_OUT))
+HOLDER = Under((GROWN_ROW_ENVELOPE,), claim("LINEAR_BACKWARD_HOLDER", grown=GROWN, fan_out=FAN_OUT, g=G, l1=L1, factor=K))
+# Hölder below every structure's read: an aligned one (Cauchy-Schwarz over the fan-out, l1 <= sqrt(fan_out) l2), or
+# any where it is at most the CLT sum over the fan-out, which every update gain reaches (`rules.update_gains`)
+HOLDER_BELOW = Or(str_eq(STRUCTURE, "aligned"),
+                  Le(Sum(FAN_OUT, L1), Sum(RMS, Scale("LINEAR_BACKWARD_RANDOM", "fan_out", FAN_OUT, 0))))
+
 BACKWARD = Cat(
-    # random part: CLT over fan_out (claims.LINEAR_BACKWARD_RANDOM)
-    If(Absent(SIGMA), NOTHING, claim("LINEAR_BACKWARD_RANDOM", sigma=SIGMA, fan_out=FAN_OUT, g=G, factor=K)),
+    # random part: CLT over fan_out (claims.LINEAR_BACKWARD_RANDOM) of g's RMS
+    If(Absent(SIGMA), NOTHING, claim("LINEAR_BACKWARD_RANDOM", sigma=SIGMA, fan_out=FAN_OUT, g=G_RMS, factor=K)),
     # grown part: acts on g like an update acts on x, with the fans swapped; g vanishes outside the active blocks of a
-    # routed output dim (`Graph.route`)
+    # routed output dim (`Graph.route`); on a sparse cotangent, the Hölder bound where it is below that read
     If(GROWN_ACTS,
        If(present_(ROUTED), routed_grown(Attr("support"), ROUTED, Sub(FAN_OUT, ROUTED), FAN_IN),
-          If(str_eq(STRUCTURE, "aligned"),
-             claim("LINEAR_BACKWARD_ALIGNED", grown=GROWN, fan_out=FAN_OUT, g=G, factor=K),
-             Sum(G, K, GROWN, transposed_gains(FAN_OUT, FAN_IN)))),
+          If(And(SPARSE_OVER_FAN_OUT, HOLDER_BELOW), HOLDER,
+             If(str_eq(STRUCTURE, "aligned"),
+                claim("LINEAR_BACKWARD_ALIGNED", grown=GROWN, fan_out=FAN_OUT, g=G_RMS, factor=K),
+                Sum(G_RMS, K, GROWN, transposed_gains(FAN_OUT, FAN_IN))))),
        NOTHING))
 
 FORWARD = If(Absent(SIGMA),
@@ -160,10 +174,19 @@ def _into(channel: str, e: Expr) -> Expr:
     return If(str_eq(Str("channel"), channel), e, Emit(channel, e))
 
 
+# at a sparse-cotangent loss input the part built through W^T (W W^T dy) has the cotangent's shape: read at its largest
+# entry, F^(1/2 - l2) above its RMS (`objectives.relative_norms`), or in RMS under `SPREAD_COTANGENT_UPDATES`
+PEAK = Var("cotangent_peak")
+
+
+def _peak(e: Expr) -> Expr:
+    return If(Absent(PEAK), e, If(Le(PEAK, ONE_), Under((SPREAD_COTANGENT_UPDATES,), e), Sum(e, PEAK)))
+
+
 def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
     """(BUILT, CLT, SPLIT_DELTA, DELTA) with W's init action on dx read on a matrix of ``fan_out`` rows
     (claims.PROPAGATION_SPLIT): the use's own fan-out, or a broadcast stack's (`grouped.PROPAGATION_FAN_OUT`)."""
-    built = If(present_(SHARE), Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "built"), DX, K), NOTHING)
+    built = If(present_(SHARE), _peak(Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "built"), DX, K)), NOTHING)
     clt = Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "clt"), DX, K)
     # a use carrying a route's selection (``support_over``, every such use: values, gates, router): its change splits
     # into parts the route reads aligned across the members in "shared" (an update's and a grown map's coherent action,
@@ -177,7 +200,8 @@ def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
     whole = If(And(StrIn(Str("channel"), ("shared", "local")), present_(Var("support_over_size"))), split,
                Let("updates", Sum(GAINS, K),
                    # random part of W @ dx; a random W rotates a shared change into a local one
-                   Let("random", Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE), DX, K),
+                   Let("random", If(And(present_(PEAK), present_(SHARE)), Cat(built, clt),
+                                    Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE), DX, K)),
                        Do(If(SHARED, Emit("local", Ref("random")), NOTHING),
                           Acting(Cat(Sum(Var("mu"), Ref("updates"), X),                # dW @ x
                                      If(SHARED, NOTHING, Ref("random")),

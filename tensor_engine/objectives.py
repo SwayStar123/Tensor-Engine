@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from fractions import Fraction
 
 from .checks import Passed
 from .exponents import ONE, Mono
@@ -15,19 +16,53 @@ REDUCTIONS = ("sum", "mean")
 
 
 @dataclass(frozen=True)
+class CotangentNorms:
+    """The per-example cotangent's l1 and l2 norms over a boundary's F feature entries, as exponents of F: ||delta||_1
+    ~ F^l1, ||delta||_2 ~ F^l2, entries O(1). Dense (1, 1/2) is every entry Theta(1); cross-entropy's softmax - e_y is
+    (0, 0) (claims.CE_COTANGENT_NORMS: l1 = 2 (1 - p_y), l2 within a factor 2^1/2 of 1 - p_y)."""
+    l1: Fraction
+    l2: Fraction
+
+    def __post_init__(self):
+        try:
+            l1, l2 = Fraction(self.l1), Fraction(self.l2)
+        except (TypeError, ValueError):
+            raise ValueError(f"CotangentNorms: exponents must be fractions, not {self.l1!r}, {self.l2!r}") from None
+        if not (0 <= l2 <= Fraction(1, 2) and max(l2, 2 * l2) <= l1 <= min(1, l2 + Fraction(1, 2))):
+            raise ValueError(f"CotangentNorms({l1}, {l2}): bounded entries need 0 <= l2 <= 1/2 and "
+                             "max(l2, 2 l2) <= l1 <= min(1, l2 + 1/2)")
+        object.__setattr__(self, "l1", l1)
+        object.__setattr__(self, "l2", l2)
+
+    @property
+    def dense(self) -> bool:
+        return (self.l1, self.l2) == DENSE
+
+
+DENSE = (Fraction(1), Fraction(1, 2))
+LAW_NORMS = {"cross_entropy": CotangentNorms(0, 0), "mse": CotangentNorms(*DENSE), "value": CotangentNorms(*DENSE)}
+
+
+@dataclass(frozen=True)
 class Objective:
     """``law``: "cross_entropy" (over the boundary's one class dim, against class targets), "mse" (the squared error
     against real targets), "value" (the boundary's entries are the loss terms, a traced objective: derivative one) or a
     supplied cotangent law ``law(y, targets)`` -> the derivative per entry. ``features``, ``positions``, ``batch``:
-    "sum" or "mean" over each. None: undeclared. A weighted or sparse reduction is not declarable."""
+    "sum" or "mean" over each. None: undeclared. A weighted or sparse reduction is not declarable. ``norms``: a
+    supplied law's per-example cotangent norms over the features (`CotangentNorms`; None: dense); a named law has its
+    own (`LAW_NORMS`)."""
     law: str | Callable | None = None
     features: str | None = None
     positions: str | None = None
     batch: str | None = None
+    norms: CotangentNorms | None = None
 
     def __post_init__(self):
         if self.law is not None and not callable(self.law) and self.law not in LAWS:
             raise ValueError(f"objective law {self.law!r} is not one of {LAWS} or a cotangent law")
+        if self.norms is not None and not callable(self.law):
+            raise ValueError(f"objective law {self.law!r}: cotangent norms are declared for a supplied law only (a "
+                             "named law has its own, `LAW_NORMS`)")
         for axis in ("features", "positions", "batch"):
             if getattr(self, axis) not in (None, *REDUCTIONS):
                 raise ValueError(f"objective {axis} reduction {getattr(self, axis)!r} is not 'sum' or 'mean'")
@@ -35,6 +70,39 @@ class Objective:
 
 CROSS_ENTROPY = Objective("cross_entropy", "sum", "mean", "mean")     # torch's F.cross_entropy
 MSE = Objective("mse", "mean", "mean", "mean")                        # torch's MSELoss()
+
+
+def norms(objective: Objective) -> CotangentNorms:
+    """The objective's per-example cotangent norms over its boundary's features: its law's, a supplied law's declared
+    ones, else dense (an undeclared law's entries are read Theta(1) each)."""
+    if objective.norms is not None:
+        return objective.norms
+    return LAW_NORMS.get(objective.law, CotangentNorms(*DENSE)) if isinstance(objective.law, str) else CotangentNorms(*DENSE)
+
+
+def cotangent(objective: Objective, t) -> CotangentNorms | None:
+    """Loss input ``t``'s cotangent norms over its feature entries (`norms`); None where dense or not read over ``t``'s
+    dims (a cross-entropy over keys: `seed_attained`)."""
+    from .primitives.base import loss_key_count, pairwise_contractions     # cycle: primitives import objectives
+    found = norms(objective)
+    if found.dense:
+        return None
+    if objective.law == "cross_entropy":
+        key_count, keys = loss_key_count(t)
+        if keys or key_count is not None or pairwise_contractions(t):
+            return None
+    return found
+
+
+def relative_norms(t, spread: bool = False) -> tuple[Mono, Mono, Mono] | None:
+    """Loss input ``t``'s cotangent RMS and mean absolute entry relative to its per-entry seed (`seed`), F^(l2 - 1/2)
+    and F^(l1 - 1) for F its feature count (`Tensor.cotangent`), and the largest entry over the RMS of a change built
+    in its shape, F^(1/2 - l2), or one where ``spread`` (`SPREAD_COTANGENT_UPDATES`); None where all are one."""
+    count = sum((dim.size for dim in t.dims), ONE)
+    if t.cotangent is None or not count.powers:
+        return None
+    rms = count * (t.cotangent.l2 - Fraction(1, 2))
+    return rms, count * (t.cotangent.l1 - 1), ONE if spread else rms * -1
 
 
 def law(graph, t) -> str | Callable:

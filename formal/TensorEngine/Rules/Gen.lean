@@ -77,6 +77,7 @@ import TensorEngine.Rules.Claims.L2NormBackward
 import TensorEngine.Rules.Claims.L2NormOutput
 import TensorEngine.Rules.Claims.LayerNormBackward
 import TensorEngine.Rules.Claims.LinearBackwardAligned
+import TensorEngine.Rules.Claims.LinearBackwardHolder
 import TensorEngine.Rules.Claims.LinearBackwardRandom
 import TensorEngine.Rules.Claims.LinearInitCoherent
 import TensorEngine.Rules.Claims.LinearLookup
@@ -270,7 +271,7 @@ def linearFanIn : Expr :=
 
 /-- `primitives.grouped.BUILT` -/
 def groupedBuilt : Expr :=
-  (.ite (.not (.absent (.var .share))) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn groupedPropagationFanOut (.var .share) "built")) (.change 0)) (.var .factor)) .none)
+  (.ite (.not (.absent (.var .share))) (.ite (.absent (.var .cotangentPeak)) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn groupedPropagationFanOut (.var .share) "built")) (.change 0)) (.var .factor)) (.ite (.le (.var .cotangentPeak) .unit) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn groupedPropagationFanOut (.var .share) "built")) (.change 0)) (.var .factor)) (.sum (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn groupedPropagationFanOut (.var .share) "built")) (.change 0)) (.var .factor)) (.var .cotangentPeak)))) .none)
 
 /-- `primitives.grouped.CLT` -/
 def groupedClt : Expr :=
@@ -298,7 +299,7 @@ def linearGains : Expr :=
 
 /-- `primitives.grouped.DELTA` -/
 def groupedDelta : Expr :=
-  (.ite (.and (.strIn (.var .channel) ["shared", "local"]) (.not (.absent (.var .supportOverSize)))) groupedSplitDelta (.letE "updates" (.sum linearGains (.var .factor)) (.letE "random" (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn groupedPropagationFanOut (.var .share) "whole")) (.change 0)) (.var .factor)) (.seq (.ite (.strIn (.var .channel) ["shared"]) (.emit "local" (.ref "random")) .none) (.acting (.cons (.sum (.sum (.var .mu) (.ref "updates")) (.input 0)) (.cons (.ite (.strIn (.var .channel) ["shared"]) .none (.ref "random")) (.cons (.sum (.sum (.var .grown) (.ref "updates")) (.change 0)) .nil))) [1] [2] true)))))
+  (.ite (.and (.strIn (.var .channel) ["shared", "local"]) (.not (.absent (.var .supportOverSize)))) groupedSplitDelta (.letE "updates" (.sum linearGains (.var .factor)) (.letE "random" (.ite (.and (.not (.absent (.var .cotangentPeak))) (.not (.absent (.var .share)))) (.cat groupedBuilt groupedClt) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn groupedPropagationFanOut (.var .share) "whole")) (.change 0)) (.var .factor))) (.seq (.ite (.strIn (.var .channel) ["shared"]) (.emit "local" (.ref "random")) .none) (.acting (.cons (.sum (.sum (.var .mu) (.ref "updates")) (.input 0)) (.cons (.ite (.strIn (.var .channel) ["shared"]) .none (.ref "random")) (.cons (.sum (.sum (.var .grown) (.ref "updates")) (.change 0)) .nil))) [1] [2] true)))))
 
 /-- `primitives.grouped.MEMBER` -/
 def groupedMember : Expr :=
@@ -358,11 +359,11 @@ def hyperResidualDepthBound : Expr :=
 
 /-- `primitives.linear.BACKWARD` -/
 def linearBackward : Expr :=
-  (.cat (.ite (.absent (.var .sigma)) .none (.claim Claims.LINEAR_BACKWARD_RANDOM (.cons "sigma" (.var .sigma) (.cons "fan_out" linearFanOut (.cons "g" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false)) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.ite (.not (.absent (.var .routedOutput))) (.sum (.sum (.sum (.claim Claims.SPARSE_ALIGNED_SUM (.cons "active" (.attr .support) (.cons "total" (.var .routedOutput) (.cons "x" (.var .grad) .nil))) false) (.var .grown)) (.var .factor)) (.updateGains (.sub linearFanOut (.var .routedOutput)) linearFanIn (.var .structure) linearBackwardPositions (.var .rank) "whole")) (.ite (.strIn (.var .structure) ["aligned"]) (.claim Claims.LINEAR_BACKWARD_ALIGNED (.cons "grown" (.var .grown) (.cons "fan_out" linearFanOut (.cons "g" (.var .grad) (.cons "factor" (.var .factor) .nil)))) false) (.sum (.sum (.sum (.var .grad) (.var .factor)) (.var .grown)) (.updateGains linearFanOut linearFanIn (.var .structure) linearBackwardPositions (.var .rank) "whole")))) .none))
+  (.cat (.ite (.absent (.var .sigma)) .none (.claim Claims.LINEAR_BACKWARD_RANDOM (.cons "sigma" (.var .sigma) (.cons "fan_out" linearFanOut (.cons "g" (.sum (.var .grad) (.orElse (.var .cotangentRms) .unit)) (.cons "factor" (.var .factor) .nil)))) false)) (.ite (.and (.not (.absent (.var .grown))) (.or (.strIn (.var .gradientScale) ["training"]) (.absent (.var .sigma)))) (.ite (.not (.absent (.var .routedOutput))) (.sum (.sum (.sum (.claim Claims.SPARSE_ALIGNED_SUM (.cons "active" (.attr .support) (.cons "total" (.var .routedOutput) (.cons "x" (.var .grad) .nil))) false) (.var .grown)) (.var .factor)) (.updateGains (.sub linearFanOut (.var .routedOutput)) linearFanIn (.var .structure) linearBackwardPositions (.var .rank) "whole")) (.ite (.and (.and (.not (.absent (.var .cotangentL1))) (.le (.var .outputSize) linearFanOut)) (.or (.strIn (.var .structure) ["aligned"]) (.le (.sum linearFanOut (.var .cotangentL1)) (.sum (.orElse (.var .cotangentRms) .unit) (.scale Claims.LINEAR_BACKWARD_RANDOM "fan_out" (some 0) linearFanOut))))) (.claim Claims.LINEAR_BACKWARD_HOLDER (.cons "grown" (.var .grown) (.cons "fan_out" linearFanOut (.cons "g" (.var .grad) (.cons "l1" (.var .cotangentL1) (.cons "factor" (.var .factor) .nil))))) false) (.ite (.strIn (.var .structure) ["aligned"]) (.claim Claims.LINEAR_BACKWARD_ALIGNED (.cons "grown" (.var .grown) (.cons "fan_out" linearFanOut (.cons "g" (.sum (.var .grad) (.orElse (.var .cotangentRms) .unit)) (.cons "factor" (.var .factor) .nil)))) false) (.sum (.sum (.sum (.sum (.var .grad) (.orElse (.var .cotangentRms) .unit)) (.var .factor)) (.var .grown)) (.updateGains linearFanOut linearFanIn (.var .structure) linearBackwardPositions (.var .rank) "whole"))))) .none))
 
 /-- `primitives.linear.BUILT` -/
 def linearBuilt : Expr :=
-  (.ite (.not (.absent (.var .share))) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut (.var .share) "built")) (.change 0)) (.var .factor)) .none)
+  (.ite (.not (.absent (.var .share))) (.ite (.absent (.var .cotangentPeak)) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut (.var .share) "built")) (.change 0)) (.var .factor)) (.ite (.le (.var .cotangentPeak) .unit) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut (.var .share) "built")) (.change 0)) (.var .factor)) (.sum (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut (.var .share) "built")) (.change 0)) (.var .factor)) (.var .cotangentPeak)))) .none)
 
 /-- `primitives.linear.CLT` -/
 def linearClt : Expr :=
@@ -374,7 +375,7 @@ def linearSplitDelta : Expr :=
 
 /-- `primitives.linear.DELTA` -/
 def linearDelta : Expr :=
-  (.ite (.and (.strIn (.var .channel) ["shared", "local"]) (.not (.absent (.var .supportOverSize)))) linearSplitDelta (.letE "updates" (.sum linearGains (.var .factor)) (.letE "random" (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut (.var .share) "whole")) (.change 0)) (.var .factor)) (.seq (.ite (.strIn (.var .channel) ["shared"]) (.emit "local" (.ref "random")) .none) (.acting (.cons (.sum (.sum (.var .mu) (.ref "updates")) (.input 0)) (.cons (.ite (.strIn (.var .channel) ["shared"]) .none (.ref "random")) (.cons (.sum (.sum (.var .grown) (.ref "updates")) (.change 0)) .nil))) [1] [2] true)))))
+  (.ite (.and (.strIn (.var .channel) ["shared", "local"]) (.not (.absent (.var .supportOverSize)))) linearSplitDelta (.letE "updates" (.sum linearGains (.var .factor)) (.letE "random" (.ite (.and (.not (.absent (.var .cotangentPeak))) (.not (.absent (.var .share)))) (.cat linearBuilt linearClt) (.sum (.sum (.sum (.var .sigma) (.propagationGain linearFanIn linearFanOut (.var .share) "whole")) (.change 0)) (.var .factor))) (.seq (.ite (.strIn (.var .channel) ["shared"]) (.emit "local" (.ref "random")) .none) (.acting (.cons (.sum (.sum (.var .mu) (.ref "updates")) (.input 0)) (.cons (.ite (.strIn (.var .channel) ["shared"]) .none (.ref "random")) (.cons (.sum (.sum (.var .grown) (.ref "updates")) (.change 0)) .nil))) [1] [2] true)))))
 
 /-- `primitives.linear.FORWARD` -/
 def linearForward : Expr :=

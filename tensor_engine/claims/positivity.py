@@ -1204,6 +1204,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('upper_only: grown part acting on the gradient: a sum of squares k c x_j sum_i g_i^2, attained '
          'iff the alignment coefficient c != 0 (alignment assumption); '
          + GROWN_STEPS),
+    ('linear', 'backward', 'linear_backward_holder', 0, 'in0: factor+g+grown+l1'):
+        ('upper_only: grown part acting on a sparse cotangent: a Hölder bound, attained where the column\'s signs '
+         'follow the cotangent\'s at a flat envelope (a sign update); ' + GROWN_STEPS),
     ('linear', 'backward', 'linear_backward_random', 0, 'in0: factor+g+sigma'): 'exact',
     ('linear', 'backward', 'sign_update_coherence', 0, 'in0: factor+g+gain+grown'):
         ('upper_only: grown part acting on the gradient: its coherent part rests on the P_eff assumption; '

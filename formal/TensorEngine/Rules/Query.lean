@@ -59,7 +59,8 @@
      pname (the parameter's name, `_` none), pin / pout (its fan_in / fan_out, `1` without one), selects (bool:
      input 0 is a one-hot graph input, so a linear map of it is a column lookup), read_share (opt:
      `linear.read_share`, a lookup row's share of the uses), mean_collision (opt: the certified shared lookup's
-     mean-square floor), hidden_diagonal (opt: `keymask.hidden_diagonal`), transpose (bool);
+     mean-square floor), hidden_diagonal (opt: `keymask.hidden_diagonal`), cotangent_rms / cotangent_l1 / cotangent_peak (opt:
+     `objectives.cotangent`), transpose (bool);
      positions, action_positions, backward_action_positions, keys, queries, depth, size, top, memory, defect
      (opt: the attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block,
      kernel (opt: attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and

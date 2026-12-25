@@ -250,6 +250,20 @@ theorem linear_backward_aligned_scaling_holds : linear_backward_aligned_scaling 
   simp only [← Real.rpow_add hN]
   congr 1; ring
 
+theorem linear_backward_holder_scaling_holds : linear_backward_holder_scaling := by
+  intro N f γ c υ κ hN
+  simp only [← Real.rpow_add hN]
+  congr 1; ring
+
+theorem linear_backward_holder_identity_holds : linear_backward_holder_identity := by
+  intro m n k M W g j hW
+  rw [linearT_apply, abs_mul, show |k| * (M * ∑ i, |g i|) = (M * ∑ i, |g i|) * |k| from mul_comm _ _]
+  refine mul_le_mul_of_nonneg_right ?_ (abs_nonneg k)
+  rw [Finset.mul_sum]
+  refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun i _ => ?_)
+  rw [abs_mul, mul_comm]
+  exact mul_le_mul_of_nonneg_right (hW i) (abs_nonneg _)
+
 theorem linear_backward_aligned_identity_holds : linear_backward_aligned_identity := by
   intro m n k a g x c j
   have key : ∀ b : Fin m → ℝ, (∑ i, g i * (b i * x j)) * k = k * (x j * ∑ i, b i * g i) := by

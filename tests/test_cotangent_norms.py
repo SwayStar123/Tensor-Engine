@@ -1,0 +1,98 @@
+"""A loss whose per-example cotangent has bounded l1 / l2 norms along its class dim (`objectives.CotangentNorms`,
+cross-entropy's (0, 0)): the backward through the head reads them (`Tensor.cotangent`, `defn.matrix.BACKWARD`), on the
+shipped path (`trace` -> `derive_for` -> `parameterize`). The cells are the preregistered fleet runs': fleet/V05 (the
+hidden gradient behind a CE head is classes^0 at init and after 30 Adam steps, a dense plant's grows) and fleet/X09b
+(the untied readout's graph-only init is n^-1 V^0)."""
+from __future__ import annotations
+
+import warnings
+from fractions import Fraction
+from functools import cache
+
+import pytest
+import torch
+from torch import nn
+
+from tensor_engine import ADAM, CROSS_ENTROPY, SGD, Mono, Objective, derive_for, parameterize, trace
+from tensor_engine.objectives import CotangentNorms
+
+UPSTREAM = ("fc1.weight", "fc2.weight")
+
+
+class MLP(nn.Module):
+    """fleet/V05's model: two tanh layers and a bias-free head over the classes."""
+
+    def __init__(self, classes, width=32):
+        super().__init__()
+        self.fc1 = nn.Linear(8, width, bias=False)
+        self.fc2 = nn.Linear(width, width, bias=False)
+        self.head = nn.Linear(width, classes, bias=False)
+
+    def forward(self, x):
+        return self.head(torch.tanh(self.fc2(torch.tanh(self.fc1(x)))))
+
+
+class LM(nn.Module):
+    """fleet/X09b's model: an embedding, one pre-norm MLP block, a final norm and an untied bias-free readout."""
+
+    def __init__(self, width, vocab):
+        super().__init__()
+        self.emb, self.n1 = nn.Embedding(vocab, width), nn.LayerNorm(width)
+        self.fc1, self.fc2 = nn.Linear(width, width), nn.Linear(width, width)
+        self.norm = nn.LayerNorm(width)
+        self.lm = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, tokens):
+        x = self.emb(tokens)
+        return self.lm(self.norm(x + self.fc2(torch.nn.functional.gelu(self.fc1(self.n1(x))))))
+
+
+def _bce(y, targets):
+    return torch.sigmoid(y) - targets
+
+
+DENSE = Objective(_bce, "sum", None, "mean")        # fleet/V05's plant: a dense cotangent, every entry Theta(1)
+SPARSE = Objective(_bce, "sum", None, "mean", norms=CotangentNorms(0, 0))
+
+
+@cache
+def _mlp(objective: Objective):
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        x = torch.randn(32, 8)
+        return trace(MLP, lambda m: (x,), None, {"x": "BF"}, axes={"classes": (4, 8)}, objective=objective).graph
+
+
+def _classes(m: Mono) -> Fraction:
+    return m.get("classes")
+
+
+@pytest.mark.parametrize("objective", [CROSS_ENTROPY, SPARSE], ids=["cross_entropy", "declared_sparse"])
+def test_the_gradient_behind_a_sparse_cotangent_head_is_class_free(objective):
+    """fleet/V05: the hidden gradient and the upstream weights' gradients are classes^0 (was classes^1), so their
+    Adam eps is classes^0 and their SGD lr carries no inverse class power; the head's own rows keep theirs."""
+    graph = _mlp(objective)
+    adam = derive_for(graph, ADAM)
+    for name in (*UPSTREAM, "tanh_1"):
+        assert _classes(adam.grad[name]) == 0, (name, adam.grad[name])
+    rules = parameterize(adam, ADAM)
+    assert all(_classes(rules[name].eps) == 0 for name in UPSTREAM), {n: str(rules[n].eps) for n in UPSTREAM}
+    sgd = parameterize(derive_for(graph, SGD), SGD)
+    assert all(_classes(sgd[name].lr) == 0 for name in UPSTREAM), {n: str(sgd[n].lr) for n in UPSTREAM}
+
+
+def test_a_dense_cotangent_keeps_the_class_growth():
+    """fleet/V05's plant (every class's entry Theta(1)): the trained read grows with the classes, as it measured."""
+    adam = derive_for(_mlp(DENSE), ADAM)
+    assert all(_classes(adam.grad[name]) == 1 for name in UPSTREAM), {n: str(adam.grad[n]) for n in UPSTREAM}
+
+
+def test_the_untied_readout_init_is_graph_only():
+    """fleet/X09b: the readout's init is n^-1 vocab^0 from the graph alone (the shipped vocab^1/2 rests on shared
+    update directions, a premise the graph does not give)."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        traced = trace(LM, lambda m: (torch.randint(0, m.lm.out_features, (8, 8)),), None, {"tokens": "BT"},
+                       axes={"width": (16, 32), "vocab": (16, 32)}, objective=CROSS_ENTROPY)
+        rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    assert rules["lm.weight"].init_std == Mono.of(width=-1), rules["lm.weight"].init_std

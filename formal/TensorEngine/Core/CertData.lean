@@ -865,7 +865,7 @@ def sameField (k v w : String) : Bool :=
     | "insizes" | "infeat" | "vd" => parts ";" mono v w
     | "pin" | "pout" | "over" | "outsize" | "positions" | "action_positions" | "backward_action_positions"
     | "keys" | "queries" | "depth" | "size" | "top" | "rows" | "block" | "stack_depth" | "read_share"
-    | "mean_collision" | "hidden_diagonal" | "targets" | "kernel" | "group" | "support" | "support_over"
+    | "mean_collision" | "hidden_diagonal" | "cotangent_rms" | "cotangent_l1" | "cotangent_peak" | "targets" | "kernel" | "group" | "support" | "support_over"
     | "memory" | "defect" | "copy_axis_size" | "routed_output" | "prd" => mono v w
     | _ => false
 

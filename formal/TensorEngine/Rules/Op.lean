@@ -104,6 +104,9 @@ structure OpInfo where
   chartValueOuter : String := ""
   chartSlopeOuter : String := ""
   hiddenDiagonal : Option Exp := none -- keymask: P^1/2 below a hidden self-contraction diagonal (`keymask.hidden_diagonal`)
+  cotangentRms : Option Exp := none  -- a loss input's cotangent RMS over its seed (`objectives.cotangent`)
+  cotangentL1 : Option Exp := none   -- its mean absolute entry over its seed
+  cotangentPeak : Option Exp := none -- a change built in its shape: largest entry over RMS
   slots : List String := []          -- attrs["slots"], in input order
   memory : Option Exp := none        -- attrs.get("memory")
   erase : Bool := false              -- attrs.get("erase")

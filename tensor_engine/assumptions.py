@@ -1175,6 +1175,22 @@ SUM_TERM_MOMENTS = Stated(
     "gradient built from the operand it multiplies). This part binds at every count; what the terms' correlations do "
     "to the count's exponent is the counted regime's and binds only where the count grows.")
 
+GROWN_ROW_ENVELOPE = Stated(
+    "grown rows within their RMS",
+    "A grown weight part acting on a loss input's sparse cotangent (`objectives.cotangent`: its l1 norm below the "
+    "dense reading) is read through Hölder, |sum_k a_k delta_k| <= max_k |a_k| ||delta||_1 (claims.LINEAR_BACKWARD_HOLDER), "
+    "with each column's largest entry along the output within a constant of its RMS: no class's row of the grown "
+    "part outgrows the others. Rows a few targets dominate (an SGD step's first rows, a skewed target law's top rows) "
+    "can exceed it.")
+
+SPREAD_COTANGENT_UPDATES = Stated(
+    "update directions spread over the loss features",
+    "The change a fixed weight's init part builds at a sparse-cotangent loss input (W W^T dy: the cotangent's shape, "
+    "`objectives.cotangent`) is read in RMS, as if dense: each step's update direction sums the cotangents of a "
+    "number of distinct targets growing like the feature count (a batch spread over the classes). Without it the "
+    "engine reads the change's largest entry (`Assumptions.spread_cotangents`), what a step concentrated on a few "
+    "targets attains.")
+
 PER_BLOCK_ACTION = Stated(
     "per-block grown action",
     "A grown part's backward on a gradient supported on k of its N row blocks is read block by block: each active "
@@ -2996,6 +3012,8 @@ class Assumptions:
         readout's output): their zero-init writes are bounded over depth against max(init, the start's change)
         (`solve._start_change`); the stream's init scale is unchanged. None (default): derived by `derive` and
         `evaluate` from the parameterization (rule-level calls read none). A tuple overrides it.
+    spread_cotangents: loss inputs whose built change is read in RMS under `SPREAD_COTANGENT_UPDATES`; elsewhere a
+        sparse cotangent's built change is read at its largest entry (`objectives.relative_norms`).
     earliest: output names of the ops read at their stream block's earliest layer, an evaluation point as
         ``gradient_scale`` is (`solve.earliest_layer`): a stream op's blocks so far and a read's entries so far are
         O(1) there (`rulelang.vocabulary.attr`). Empty (default): the representative layer.
@@ -3082,6 +3100,7 @@ class Assumptions:
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
+    spread_cotangents: tuple[str, ...] = field(default=(), metadata={"names": "tensor"})
     earliest: tuple[str, ...] = field(default=(), metadata={"names": "tensor"})
     sinkhorn_defect_decay: Mono = field(default=Mono(), metadata=UNNAMED)
     broadcast_means: tuple[tuple[str, BroadcastMean], ...] | None = field(default=None, metadata={"names": "tensor"})

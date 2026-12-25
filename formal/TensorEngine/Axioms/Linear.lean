@@ -21,6 +21,8 @@ namespace TensorEngine
 #print axioms linear_backward_random_scaling_holds
 #print axioms linear_backward_aligned_identity_holds
 #print axioms linear_backward_aligned_scaling_holds
+#print axioms linear_backward_holder_identity_holds
+#print axioms linear_backward_holder_scaling_holds
 #print axioms grouped_member_sum_identity_holds
 #print axioms grouped_member_sum_scaling_holds
 #print axioms linear_init_forward_independent

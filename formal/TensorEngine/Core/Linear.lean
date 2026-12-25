@@ -244,6 +244,7 @@ def averagedPremised (a : Assumptions) (out : String) (sums : Bool) : Bool :=
 def Var.decided (env : Env) (own : Own) : Var → Option String
   | .readShare => some "read_share (overlap.read_share)"
   | .hiddenDiagonal => some "hidden_diagonal (keymask.hidden_diagonal)"
+  | .cotangentRms | .cotangentL1 | .cotangentPeak => some "cotangent norms (objectives.cotangent)"
   | .stackDepth => some "stack_depth (depth_stack.stack_depth, vocabulary.earliest)"
   | .rank => if own.rank then none else
     some "update rank (Assumptions.update_ranks: without an xf line, or an exact rank's value, calculus.read_rank)"
