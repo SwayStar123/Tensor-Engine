@@ -1,0 +1,46 @@
+core available: False
+DERIVED | view(split heads+back) | ops=['linear', 'bias', 'act', 'reshape', 'reshape', 'linear', 'bias', 'act', 'linear', 'bias']
+DERIVED | reshape(merge B,T) | ops=['linear', 'bias', 'act', 'linear', 'bias', 'act', 'linear', 'bias']
+DERIVED | permute(round trip) | ops=['linear', 'bias', 'act', 'linear', 'bias', 'act', 'linear', 'bias']
+DERIVED | transpose(round trip) | ops=['linear', 'bias', 'act', 'linear', 'bias', 'act', 'linear', 'bias']
+DERIVED | transpose(B<->T) | ops=['linear', 'bias', 'act', 'linear', 'bias', 'act', 'linear', 'bias', 'reshape', 'reshape']
+REFUSED-TRACE | expand(new lead axis)+mean | DerivationError: expand: verified core unavailable: cannot track broadcast copies
+DERIVED | slice(positions) | ops=['linear', 'bias', 'act', 'reshape', 'linear', 'bias', 'act', 'linear', 'bias']
+TRACED,DERIVE-FAILS DerivationError: cat: verified core unavailable: cannot track copies | slice(features, half) | ops=['linear', 'bias', 'act', 'reshape', 'reshape', 'concat', 'linear', 'bias', 'act', 'linear', 'bias']
+REFUSED-TRACE | slice(features, strided) | FrontendError: getitem: a strided slice of a feature axis is not supported
+REFUSED-TRACE | gather(positions) | FrontendError: _VariableFunctionsClass.gather at h_1 lowered to Core ATen reads expand, a fixed table whose entries are not one finite literal in every build
+DERIVED | index_select(positions) | ops=['linear', 'bias', 'act', 'reshape', 'linear', 'bias', 'act', 'linear', 'bias']
+REFUSED-TRACE | index_select(features) | FrontendError: index_select: the index table grows with a scaling axis; its row counts' (degrees') law would set the exponent, and no rule reads it
+REFUSED-TRACE | scatter(positions) | FrontendError: scatter at h_1 lowered to Core ATen reads expand, a fixed table whose entries are not one finite literal in every build
+DERIVED | scatter_add(positions) | ops=['linear', 'bias', 'act', 'position_reduce', 'linear', 'bias', 'act', 'linear', 'bias']
+TRACED,DERIVE-FAILS DerivationError: cat: verified core unavailable: cannot track copies | cat(positions) | ops=['linear', 'bias', 'act', 'concat', 'linear', 'bias', 'act', 'linear', 'bias']
+DERIVED | cat(features)+slice | ops=['linear', 'bias', 'act', 'linear', 'bias', 'act', 'linear', 'bias']
+TRACED,DERIVE-FAILS DerivationError: stack_1: verified core unavailable: cannot track copies | stack(new axis)+mean | ops=['linear', 'bias', 'act', 'reshape', 'reshape', 'concat', 'position_reduce', 'linear', 'bias', 'act', 'linear', 'bias']
+TRACED,DERIVE-FAILS DerivationError: stack_1: verified core unavailable: cannot track copies | stack(feature)+flatten | ops=['linear', 'bias', 'act', 'reshape', 'reshape', 'reshape', 'reshape', 'reshape', 'reshape', 'concat', 'reshape', 'linear', 'bias', 'act', 'linear', 'bias']
+REFUSED-TRACE | split+cat(features) | FrontendError: getitem: tuple output from getitem is not supported
+REFUSED-TRACE | chunk+cat(features) | FrontendError: getitem: tuple output from getitem is not supported
+REFUSED-TRACE | chunk(positions) | FrontendError: getitem: splitting along positions is not supported
+DERIVED | pad(positions) | ops=['linear', 'bias', 'act', 'reshape', 'spatial_transform', 'linear', 'bias', 'act', 'linear', 'bias']
+REFUSED-TRACE | pad(features)+slice | FrontendError: pad: F.pad of a feature axis by [1, 1, 1] while it has (8, 16, 32) features: a pad that is not a fixed fraction of the axis makes an extent (width + pad) that is no power law; pad a fixed fraction of the width
+DERIVED | roll(positions) | ops=['linear', 'bias', 'act', 'reshape', 'spatial_transform', 'linear', 'bias', 'act', 'linear', 'bias']
+DERIVED | roll(features) | ops=['linear', 'bias', 'act', 'reshape', 'spatial_transform', 'linear', 'bias', 'act', 'linear', 'bias']
+DERIVED | unfold(positions)+mean | ops=['linear', 'bias', 'act', 'reshape', 'unfold', 'feature_reduce', 'linear', 'bias', 'act', 'linear', 'bias']
+REFUSED-TRACE | flatten(T,F)+view back | FrontendError: flatten: flattening into features a batch axis or a position axis whose extent grows or is read at runtime is not modelled (only a fixed block of positions folds)
+REFUSED-TRACE | flatten(B,T) | FrontendError: flatten: flattening into features a batch axis or a position axis whose extent grows or is read at runtime is not modelled (only a fixed block of positions folds)
+REFUSED-TRACE | squeeze/unsqueeze | FrontendError: squeeze at squeeze lowered to Core ATen: aten.squeeze.dims (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+REFUSED-TRACE | flip(positions) | FrontendError: flip at flip lowered to Core ATen: aten.flip.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+DERIVED | narrow(positions) | ops=['linear', 'bias', 'act', 'reshape', 'linear', 'bias', 'act', 'linear', 'bias']
+REFUSED-TRACE | select(position) | FrontendError: select at select lowered to Core ATen: aten.select.int (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+REFUSED-TRACE | take_along_dim | FrontendError: _VariableFunctionsClass.take_along_dim at take_along_dim lowers to different Core ATen graphs in different builds
+REFUSED-TRACE | unbind+stack | FrontendError: getitem: splitting along positions is not supported
+REFUSED-TRACE | repeat(positions) | FrontendError: repeat: only size-1 axes can be copied into new axes
+REFUSED-TRACE | tile(positions) | FrontendError: tile at tile lowered to Core ATen: aten.repeat.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+DERIVED | movedim | ops=['linear', 'bias', 'act', 'linear', 'bias', 'act', 'linear', 'bias']
+REFUSED-TRACE | pixel_shuffle∘pixel_unshuffle | FrontendError: pixel_unshuffle: operation pixel_unshuffle does not handle non-token physical layout
+REFUSED-TRACE | pixel_unshuffle∘pixel_shuffle | FrontendError: pixel_unshuffle: operation pixel_unshuffle does not handle non-token physical layout
+DERIVED | F.unfold+F.fold(k=2,s=2) | ops=['linear', 'bias', 'act', 'unfold', 'reshape', 'reshape', 'reshape', 'reshape', 'linear', 'bias', 'act', 'linear', 'bias']
+REFUSED-TRACE | F.unfold(k=2)->view | FrontendError: view: reshape regroups a runtime position axis (traced sizes [4] into [2, 2]) into extents it does not read from the runtime extents (literal sizes, or an expression other than products and floor quotients of tensor sizes, e.g. int(T ** 0.5)); write each from the input's sizes (e.g. an unpatchify's grid as x.shape[-2] // patch)
+DERIVED | img pad(spatial) | ops=['linear', 'bias', 'act', 'spatial_transform', 'linear', 'bias', 'act', 'linear', 'bias']
+DERIVED | img roll(spatial) | ops=['linear', 'bias', 'act', 'spatial_transform', 'linear', 'bias', 'act', 'linear', 'bias']
+DERIVED | img flatten(2)+view | ops=['linear', 'bias', 'act', 'reshape', 'reshape', 'linear', 'bias', 'act', 'linear', 'bias']
+DERIVED | img permute NHWC round trip | ops=['linear', 'bias', 'act', 'reshape', 'reshape', 'linear', 'bias', 'act', 'linear', 'bias']
