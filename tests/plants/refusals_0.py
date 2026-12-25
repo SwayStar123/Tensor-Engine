@@ -1204,7 +1204,7 @@ PLANTS = {
     "tensor_engine.frontend:_fx_trace": tuple(
         Plant(fault, clean, raises=FrontendError) for fault, clean in (
             (lambda: _without_duck_shapes(lambda: _fx_trace(Branch(16), (torch.randn(2, 32),))), _exported),
-            (lambda: _fx_trace(Branch(16), (torch.randn(2, 32),)), lambda: _fx_trace(_linear())),
+            (lambda: _fx_trace(Branch(16), (torch.randn(2, 32),)), _exported),
             (lambda: _fx_trace(Branch(16)), _exported),
             (lambda: _fx_trace(_Starred(), (torch.randn(2, 4), torch.randn(2, 4)), use_export=True), _exported))),
     "tensor_engine.frontend:_fx_trace.<locals>.ModuleTracer.call_module": _faults(

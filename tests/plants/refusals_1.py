@@ -319,6 +319,9 @@ def _masked(mask):
     return _net(_attend(lambda m, x: m.mask), lambda w: _projections(w, mask=mask(w)))
 
 
+_ADDITIVE = _masked(lambda w: torch.zeros(5, 5).masked_fill(~CAUSAL, -math.inf))     # causal as 0 / -inf
+
+
 class _Windowed(nn.Module):
     """Attention under a sliding window of ``window`` keys over ``length`` positions."""
     def __init__(self, width, length, window=64):
@@ -579,8 +582,9 @@ FRONTEND = {
          _cross_window)]),
     "attention_mask": (_masked(lambda w: CAUSAL), [
         _net(_attend(lambda m, x: m.mask), lambda w: _projections(w, mask=nn.Parameter(torch.zeros(5, 5)))),
-        _masked(lambda w: torch.full((5, 5), 0.5)),
-        _masked(lambda w: torch.zeros(5, 5).index_put_((torch.tensor(0), torch.tensor(1)), torch.tensor(math.inf))),
+        *((_masked(table), _ADDITIVE) for table in (       # a float mask, against one of 0 and -inf only
+            lambda w: torch.full((5, 5), 0.5),
+            lambda w: torch.zeros(5, 5).index_put_((torch.tensor(0), torch.tensor(1)), torch.tensor(math.inf)))),
         _masked(lambda w: torch.stack([CAUSAL, torch.ones(5, 5, dtype=torch.bool)])[None]),
         _masked(lambda w: torch.ones(5, 5, dtype=torch.bool).index_fill_(0, torch.tensor(0), False)),
         (_masked(lambda w: CAUSAL.index_put((torch.tensor(3), torch.tensor(1)), torch.tensor(False))),
@@ -591,7 +595,7 @@ FRONTEND = {
             torch.ones(5, dtype=torch.bool), torch.ones(3, 3, dtype=torch.bool))),
         (functools.partial(_corrupt, "attention_mask", _masks(torch.ones(5, 5, dtype=torch.long)),
                            _masked(lambda w: CAUSAL)),
-         _masked(lambda w: torch.zeros(5, 5).masked_fill(~CAUSAL, -math.inf)))]),
+         _ADDITIVE)]),
     "reject_runtime_masks": (ATTENTION, [
         _net(_attend(lambda m, x: x[:, None, :, :1] > 0), _projections)]),
     "require_supported_causal_rows": (CAUSAL_ATTENTION, [_causal_over_no_keys]),
