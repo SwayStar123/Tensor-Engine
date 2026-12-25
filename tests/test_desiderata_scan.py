@@ -59,8 +59,37 @@ CONFLICT_ROWS = {
             "pinned values of sigma[W_down], sigma[W_up], sigma[ln]"),
     },
 }
+# Fixed heads or a qk-norm: the norms' saturated change caps scores' change at width while embed and scores stay
+# Theta(1); the tanh stack at alpha = 1/2 conflicts as the alpha = 1/2 stacks above do
+FIXED_HEADS = (
+    f"term of Dshared[embed]; {GROWN}; term of Dprop_grown[ln_attn]; term of Dprop[W_q]; term of Dprop[q_norm]; "
+    "term of F[k_norm]; term of Dprop[scores]; scores changes by O(1) per step, with desiderata: saturated change of "
+    "ln_attn; saturated change of q_norm; embed's own change is not below its init scale; scores is Theta(1) in "
+    "training (read by probs)")
+QK_NORM = (
+    "term of Dshared[embed]; term of Dshared[ln_attn0]; term of Dlocal[W_q0]; term of Dlocal[q_norm0]; term of "
+    "F[k_norm0]; term of Dlocal[scores0]; scores0 changes by O(1) per step, with desiderata: saturated change of "
+    "ln_attn0; saturated change of q_norm0; embed's own change is not below its init scale; scores0 is Theta(1) in "
+    "training (read by probs0)")
+PINNED_SCORES = ("the stated desiderata conflict with stability (no stable parameterization exists: every case of the "
+                 "stability and desiderata constraints is infeasible; conflicting desiderata: scores is Theta(1) in "
+                 "training (read by probs), under the pinned values of alpha[scores], sigma[k_norm], sigma[q_norm])")
+CONFLICT_ROWS |= {
+    "deep_transformer_fixed_heads": {"width=1": FIXED_HEADS},
+    "deep_transformer_gqa_fixed_heads": {"width=1": FIXED_HEADS},
+    "transformer_qk_norm": {"width=1": QK_NORM},
+    "prenorm_tanh_stack": {
+        "depth=1": (f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}, with desiderata: residual op "
+                    "'res' has imposed scale on input 1 (parameter 'W'); W's own change is not below its init scale"),
+        "depth=1, width=1": (f"{STREAM}; term of F[ln]; term of F[a]; term of Dshared[W]; {GROWN}, with desiderata: W's "
+                             "own change is not below its init scale, under the pinned values of sigma[W]"),
+    },
+}
 CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) for ray, witness in rays.items()}
              for model, rays in CONFLICT_ROWS.items() for optimizer in OPTIMIZERS}
+for model in ("deep_transformer_fixed_heads", "deep_transformer_gqa_fixed_heads"):
+    for optimizer in OPTIMIZERS:
+        CONFLICTS[f"model_zoo/{model}/{optimizer}"]["depth=1, width=1"] = PINNED_SCORES
 
 
 def test_shipped_derivation_desiderata_outcomes_are_stable():
