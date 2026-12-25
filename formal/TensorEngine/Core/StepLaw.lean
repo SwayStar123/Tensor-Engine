@@ -1,9 +1,9 @@
 /- An optimizer step's scalar program in normal form (`tensor_engine/step_law.py` reads the law off it): sums of
    rational multiples of products of integer powers of atoms. An atom is a leaf, the root of an atom, the absolute
    value of a sum, a sum standing as one factor (the primitive part of a divisor) or any other function of normal
-   forms, read by congruence only. Equal values need not get equal forms; equal forms denote equal values wherever
-   the reported premises hold (`Proofs/Core/StepLaw.lean`): every atom in `nonzero` is nonzero (it is divided by)
-   and every atom in `nonneg` is nonnegative (a root was distributed over it).
+   forms, read by congruence but for log 1 = 0 and exp 0 = 1. Equal values need not get equal forms; equal forms denote
+   equal values wherever the reported premises hold (`Proofs/Core/StepLaw.lean`): every atom in `nonzero` is nonzero
+   (it is divided by) and every atom in `nonneg` is nonnegative (a root was distributed over it).
    `steplaw <n> <node>… <k> <output>…` answers `<atoms> <forms> <nonzero> <nonneg>`, `_` past the size bound. -/
 import TensorEngine.Core.Protocol
 
@@ -136,6 +136,14 @@ def absolute (p : Poly) (s : State) : Poly × State :=
     let (k, s) := intern (.abs (if c < 0 then scale (-1) [] p else p)) s
     (atomPoly k, s)
 
+/-- log 1 = 0 and exp 0 = 1; any other application is an atom. -/
+def applyFn (f : String) (args : List Poly) (s : State) : Poly × State :=
+  if f == "log" && args == [[([], 1)]] then ([], s)
+  else if f == "exp" && args == [[]] then ([([], 1)], s)
+  else
+    let (k, s) := intern (.app f args) s
+    (atomPoly k, s)
+
 def termLimit := 4096
 
 def step (s : State) (n : Node) : Option State := do
@@ -148,7 +156,7 @@ def step (s : State) (n : Node) : Option State := do
     | .inv a => inverse (← read a) s
     | .sqrt a => pure (root (← read a) s)
     | .abs a => pure (absolute (← read a) s)
-    | .app f args => let (k, s) := intern (.app f (← args.mapM read)) s; pure (atomPoly k, s)
+    | .app f args => pure (applyFn f (← args.mapM read) s)
   guard (p.length ≤ termLimit)
   return { s with forms := s.forms.push p, nonzero := negatives p ++ s.nonzero }
 

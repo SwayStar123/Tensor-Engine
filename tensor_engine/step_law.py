@@ -487,6 +487,9 @@ def read(trace: Trace) -> Law:
     leaves = trace.leaves
     p, g = (leaf(next(k for k, l in enumerate(leaves) if l.kind == kind)) for kind in (PARAM, GRAD))
     settings = {l.name: (leaf(k), l.value) for k, l in enumerate(leaves) if l.kind == "setting"}
+    if "lr" not in settings:
+        _refuse("its group holds no nonzero float lr: the rules scale the group's lr")
+    lr = settings["lr"][0]
     fresh = iter(range(len(leaves), 3 * len(leaves) + 1))
     effective = leaf(next(fresh))
     state_ids = trace.state()
@@ -506,6 +509,20 @@ def read(trace: Trace) -> Law:
     state_ids = tuple(state_ids[position] for position in keep)
     nexts = {k: nexts[k] for k in state_ids}
     first_terms = (trace.first[0], *(trace.first[1 + position] for position in keep))
+    # the step count, and each per-tensor schedule (a function of the count and settings alone): read from before the
+    # step it is its recurrence one step back (at the first step too: `first` is checked against it)
+    per_tensor = [k for k, out in zip(trace.state(), trace.outputs[1:]) if k in state_ids and not out.labels]
+    scalars = normal([nexts[k] for k in per_tensor])
+    counters = [k for k, poly in zip(per_tensor, scalars.forms)
+                if scalars.affine(poly, k) == ((((Fraction(1), ()),)), ((Fraction(1), ()),))]
+    if len(counters) > 1:
+        _refuse(f"its state counts the step in {[leaves[k].name for k in counters]}: one step index is read")
+    count = leaf(counters[0]) if counters else None
+    fixed = {e.name for e, _ in settings.values()} | set(counters)
+    schedules = {leaf(k): substituted(nexts[k], {count: count - 1}) for k, poly in zip(per_tensor, scalars.forms)
+                 if counters and k not in counters and scalars.reads(poly) <= fixed}
+    stepped = substituted(stepped, schedules)
+    nexts = {k: substituted(e, schedules) for k, e in nexts.items()}
     first_memo: dict = {}
     if len(trace.first) != len(trace.outputs):
         _refuse("its first step creates other state entries than its later steps keep")
@@ -513,9 +530,6 @@ def read(trace: Trace) -> Law:
     # the first step's new parameter over its new per-entry state too, so the two directions compare unexpanded
     firsts[0] = from_term(first_terms[0], {id(out): new[k] for k, out in zip(state_ids, first_terms[1:])
                                            if out.labels})
-    if "lr" not in settings:
-        _refuse("its group holds no nonzero float lr: the rules scale the group's lr")
-    lr = settings["lr"][0]
 
     def reading(coupled):
         swap = {g: effective - coupled * p} if coupled is not None else {g: effective}
@@ -538,22 +552,15 @@ def read(trace: Trace) -> Law:
     coupled, (form, (factor, update), (first_factor, first_update), exprs) = found[0]
     law = Law(effective, coupled, lr, form.expr(factor), lift(0), lift(0), None, {}, settings)
     law._normal(exprs)      # records the premises
-    if factor != first_factor:
-        _refuse("its first step's decay factor is not its later steps'")
     names = {k: leaves[k].name for k in state_ids}
     entry = {k: len(out.labels) > 0 for k, out in zip(trace.state(), trace.outputs[1:])}
     swap = {g: effective - coupled * p} if coupled is not None else {g: effective}
-    counters = []
     for position, k in enumerate(state_ids):
         own = form.forms[1 + position]
         split = form.affine(own, k)
         decay, added = (form.expr(split[0]), form.expr(split[1])) if split else (None, None)
-        if not entry[k] and decay is not None and law.same(decay, 1) and law.same(added, 1):
-            counters.append(k)
         law.states[names[k]] = State(names[k], leaf(k), new[k], substituted(nexts[k], swap),
                                      form.expr(form.forms[2 + len(nexts) + position]), entry[k], decay, added)
-    if len(counters) > 1:
-        _refuse(f"its state counts the step in {[names[k] for k in counters]}: one step index is read")
     if counters:
         (k,) = counters
         if not law.same(law.states[names[k]].first, 1):
@@ -565,16 +572,11 @@ def read(trace: Trace) -> Law:
             _refuse("its step is not lr times a map of the gradient history: lr enters "
                     f"{_show(form.expr(poly), {e.name: n for n, e in law.names.items()})} otherwise than as one factor")
         setattr(law, part, -form.expr(over_lr[0]))
-    count = leaf(counters[0]) if counters else None
-    for state in law.states.values():       # a per-tensor schedule read from before the step: its value one step back
-        if state.old in law.reads(law.direction) and state.old != count:
-            if state.entry or count is None or (law.reads(state.next) - {count, *(e for e, _ in settings.values())}):
-                _refuse(f"its step reads {state.name} from before the step, and its value then is not a function of "
-                        "the step count alone")
-            law.direction = substituted(law.direction, {state.old: substituted(state.next, {count: count - 1})})
     by = {state.new: state.first for state in law.states.values() if not state.entry}
     if count is not None:
         by[count] = lift(0)
+    if not law.same(substituted(law.decay, by), form.expr(first_factor)):
+        _refuse("its first step's decay factor is not its later steps' at the first step's state")
     if not law.same(substituted(law.direction, by), law.first):
         names = {e.name: n for n, e in law.names.items()}
         form = law._normal((substituted(law.direction, by), law.first))
