@@ -75,7 +75,6 @@ def rests : List (String × String) := [
   ("gain_param_gradient", "uncorrelated copy gradients"),
   ("gram_eigenvalue", "eigenbasis_diagonal_gradient"),
   ("grouped_member_sum", "uncorrelated copy gradients"),
-  ("hyper_depth_bound", "mixing independent of the writes"),
   ("hyper_stream_deviation", "bounded sinkhorn logits"),
   ("keymask_attending_counts", "typical masked counts"),
   ("keymask_hidden_diagonal", "a shared input's Gram across positions"),
