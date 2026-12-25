@@ -212,8 +212,9 @@ def _limited(fail_at: int):
 
 def _kept():
     """Step 2's failure, `deferred`'s last call: kept until step 1 is complete, then raised by `measure`."""
-    with pytest.raises(_Planted):
+    with mock.patch.object(V, "_cancellations", wraps=V._cancellations) as checked, pytest.raises(_Planted):
         _limited(2)
+    assert [call.args[2][2] for call in checked.call_args_list] == [1], "step 1 was not completed first"
 
 
 def _routed_measure():
