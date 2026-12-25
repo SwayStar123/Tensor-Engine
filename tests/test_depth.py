@@ -159,11 +159,13 @@ def test_depth_coherence_recorded_reference_table_consistency():
     assert half.unresolved == [] and half.lazy()["W_down"] == Mono.of(depth="-1/2")
 
 
-@pytest.mark.parametrize("desiderata", [DESIDERATA, tuple(d for d in DESIDERATA if d != "non_lazy")],
-                         ids=["default", "without_non_lazy"])
-def test_branch_scale_is_the_same_with_and_without_the_residual_marker(desiderata):
-    """Protects the derived branch scale: it depends on the function family, not on whether `multiplier` marks it, with
-    or without the non-lazy desideratum (the marker's factor and the weight's init trade: `Graph.factor_absorbers`)."""
+@pytest.mark.parametrize("desiderata, scale", [(DESIDERATA, Mono.of(depth=-1)),
+                                               (tuple(d for d in DESIDERATA if d != "non_lazy"),
+                                                Mono.of(depth="-1/2"))], ids=["default", "without_non_lazy"])
+def test_branch_scale_is_the_same_with_and_without_the_residual_marker(desiderata, scale):
+    """Protects the derived branch scale (L^-1, L^-1/2 without the non-lazy desideratum): it depends on the function
+    family, not on whether `multiplier` marks it (the marker's factor and the weight's init trade:
+    `Graph.factor_absorbers`)."""
     width, data = 32, torch.randn(4, 8)
 
     class Block(nn.Module):
@@ -198,7 +200,7 @@ def test_branch_scale_is_the_same_with_and_without_the_residual_marker(desiderat
         init = parameterize(derivation, SGD)["blocks.0.down.weight"].init_std
         return init + derivation.factors["res"] if marked else init    # monomial product
 
-    assert branch_scale(True) == branch_scale(False)
+    assert branch_scale(True) == branch_scale(False) == scale
 
 
 class _Gained(nn.Module):
@@ -230,6 +232,19 @@ class _Gained(nn.Module):
 def _gained(mode):
     return trace(lambda **at: _Gained(at["width"], mode), lambda m: (torch.randn(4, 8),), None, {"x": "BF"},
                  axes={"width": (16, 32)}, objective=MSE).graph
+
+
+@pytest.mark.parametrize("mode, zero, pretrained, absorbed", [
+    ("plain", (), False, {"g1": ("a.weight", "a.weight")}), ("plain", ("a.weight",), False, {}),
+    ("plain", (), True, {}), ("shared", (), False, {}), ("branched", (), False, {})],
+    ids=["lone_use", "zero_init", "pretrained", "shared", "branched"])
+def test_a_free_multiplier_trades_only_with_a_lone_free_init(mode, zero, pretrained, absorbed):
+    """Protects `Graph.factor_absorbers`: a factor trades with the init of the one use it moves into, never a shared,
+    zero-init or pretrained parameter's, nor across a product it could split over."""
+    graph = _gained(mode)
+    if pretrained:
+        graph.freeze("a.weight", pretrained=True)
+    assert graph.factor_absorbers(set(zero)) == absorbed
 
 
 @pytest.mark.parametrize("mode", ["stacked", "product", "readout"])
