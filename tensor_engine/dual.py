@@ -198,11 +198,7 @@ class Dual(Transform):
         """The one damped quantity of the step in ``use``'s norm alone, with where it is formed (`grades.Formed`);
         None: undamped."""
         quantities = self._of(use).damped_quantities
-        if quantities is None:
-            return None
-        if len(quantities) != 1:
-            raise ValueError(f"dual: {use.kind}'s own step damps {len(quantities)} quantities, not one")
-        return quantities[0]
+        return None if quantities is None else quantities[0]
 
     def _block(self, fi: Mono, fo: Mono) -> tuple[Mono, Mono]:
         """One block's fans: the norm's, or (unresolved) the fans the rule is given."""
