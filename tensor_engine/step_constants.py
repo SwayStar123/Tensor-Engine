@@ -528,7 +528,8 @@ def mask_rule(sc: "StepContext", op, x: Stat, q: float, coordinate: bool) -> Ste
                                else PointMass(x.row_atom.mass, zero=x.row_atom.zero)}
     def backward(g):        # the dropped entries' gradient is 0 too, independently of g's own zeros
         return (replace(masked(g), atom=zero_product(zero_mass(g), 1.0 - q), row_atom=None),)
-    return StepRule(backward, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses, entrywise_backward=True, **atoms)
+    return StepRule(backward, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses, entrywise_backward=True,
+                    shared_scale=x.shared_scale, **atoms)
 
 
 def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
@@ -989,12 +990,15 @@ def sum_root(c: int, delta: Stat, corr: float = 0.0) -> float:
     exact mean absolute value for one (claim `step_first_order_gain`); sqrt(c) for several, with the first Edgeworth
     correction for the signals' kurtosis, 1 - (kurtosis - 3) / (24 c) (a sum of c i.i.d. symmetric terms), clipped to [1/2, 3/2];
     signals with pair correlation ``corr`` (a skewed target law, attention's mixing) have the variance of the sum scaled by
-    1 + (c - 1) corr."""
+    1 + (c - 1) corr. A scale the signals share (`Stat.shared_scale`) factors out: E S / sqrt(E S^2), the kurtosis
+    without it."""
     if c == 0:
         return 0.0
     if c == 1:
         return delta.abs / (sign_mean() * delta.rms)
-    return (math.sqrt(c * max(1.0 + (c - 1) * corr, 0.0)) * min(1.5, max(0.5, 1.0 - (delta.kurt - 3.0) / (24.0 * c))))
+    m1, m4 = delta.shared_scale or (1.0, 1.0)
+    edgeworth = min(1.5, max(0.5, 1.0 - (delta.kurt / m4 - 3.0) / (24.0 * c)))
+    return m1 * math.sqrt(c * max(1.0 + (c - 1) * corr, 0.0)) * edgeworth
 
 
 def lookup_columns(counts: Sequence[float], delta: Stat, corr: float = 0.0) -> tuple[Column, ...]:

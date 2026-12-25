@@ -312,7 +312,8 @@ def _summed(split, adjoint, t, op, xs, sc):
     x = signed(xs[source], c)
     return _through(replace(carried, abs_mean=x.abs_mean, kurt=x.kurt, inherit=source == 0, gradient=gradient,
                                  uses=None if source == 0 else x.uses, classes=None if source == 0 else x.score_classes,
-                                 structured=True, along=x.along, atom=x.atom, row_atom=x.row_atom), factors)
+                                 structured=True, along=x.along, atom=x.atom, row_atom=x.row_atom,
+                                 shared_scale=x.shared_scale), factors)
 
 
 def _product(t, adjoint, op, xs, sc):
@@ -391,7 +392,8 @@ def _masked(t, adjoint, op, xs, sc):
         return None
     x = signed(xs[i], c)
     mean, second = m.law.moments(sc.ctx)
-    rule = (StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True, entrywise_backward=True)
+    rule = (StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True, entrywise_backward=True,
+                     shared_scale=x.shared_scale)
             if second == 1.0
             else mask_rule(sc, op, x, mean * mean / second, _alike(m, t)))
     return _through(rule, [None if d is None else factor])
