@@ -8,14 +8,14 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, load_rules, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import solve
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.codegen import generate
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.frontend import multiplier, trace
-from tensor_engine.model_zoo.models import mlp, slow_stream
+from tensor_engine.model_zoo.models import mlp, readout_into_stack, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
@@ -252,6 +252,55 @@ def _gains(drop: str | None):
     return base_gains(graph, {dim.name: 8 for dim in graph.dims.values() if dim.name != drop})
 
 
+@functools.cache
+def _derived(build, optimizer, *args):
+    return derive_for(build(*args), optimizer)
+
+
+def _head(positions: Mono = Mono(), zero: bool = False):
+    """x -> W -> a readout O (``zero``: initialised at zero), ``positions`` per example."""
+    g = Graph(positions=positions)
+    d = g.dim("d", width=1)
+    g.loss(g.linear(g.linear(g.input("x", d, encoding="dense"), d, "W"), g.dim("classes"), "O", zero_init=zero),
+           CROSS_ENTROPY)
+    return g
+
+
+@functools.cache
+def _slow_muon():
+    """Muon at another momentum: the structures MUON reads, other capture data."""
+    other = MUON.with_settings(momentum=0.9)
+    other.name = "muon_slow"
+    return other
+
+
+def _refusal(build, derived_for, *rendered, args=()):
+    """`refusal` of ``build(*args)``'s derivation for ``derived_for``, rendered under ``rendered`` (an optimizer and
+    its training scale)."""
+    return refusal(_derived(build, derived_for, *args), *rendered)
+
+
+RANGE = ranged(Mono.of(tokens="-1/2"))
+# why `parameterization.refusal` refuses: (the refused rendering, its rendered twin, the error, what it says)
+REFUSALS = (
+    (lambda: _refusal(readout_into_stack, ADAM, SGD), lambda: _refusal(readout_into_stack, ADAM, ADAM), ValueError,
+     "reads streams mid at their start's change, which a step growing with the gradient does not support"),
+    (lambda: refusal(_adam()[0], SGD), lambda: refusal(_adam()[0], ADAM), ValueError,
+     "derive it again with derive_for(graph, sgd)"),
+    (lambda: _refusal(mlp, MUON, _slow_muon()), lambda: _refusal(mlp, MUON, MUON), ValueError,
+     "the derivation was derived for muon, whose transform"),
+    (lambda: refusal(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM), lambda: refusal(_adam()[0], ADAM),
+     DerivationError, "the derivation's fixed points did not settle"),
+    (lambda: _refusal(_head, ADAM, ADAM, RANGE, args=(Mono.of(batch=1),)), lambda: _refusal(_head, ADAM, ADAM, RANGE),
+     ValueError, "graph positions B grow with the training batch/tokens"),
+    (lambda: _refusal(_head, COUPLED, COUPLED), lambda: _refusal(_head, COUPLED, COUPLED, RANGE), ValueError,
+     "gradient-coupled L2 requires batch/duration training assumptions"),
+    (lambda: _refusal(_head, COUPLED, COUPLED, RANGE, args=(Mono(), True)),
+     lambda: _refusal(_head, COUPLED, COUPLED, RANGE), ValueError,
+     "O: gradient-coupled L2 requires a derived parameter scale"),
+)
+
+
 def _verification(level: str, undetermined: bool = False, **found):
     """A coefficient's loaded verification at ``level`` with the links ``found`` (each a list of names)."""
     links = {link: [] for link in LINKS} | found
@@ -278,9 +327,9 @@ PLANTS = {
         Plant(fault=lambda: _groups({name: replace(r, refused=("not derived",)) if name == "W_h1" else r
                                      for name, r in _adam()[1].items()}),
               clean=lambda: _groups(_adam()[1]), raises=DerivationError)),
-    "tensor_engine.parameterization:refusal": Plant(
-        fault=lambda: refusal(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM),
-        clean=lambda: refusal(_adam()[0], ADAM)),
+    "tensor_engine.parameterization:refusal": tuple(
+        Plant(fault, clean, fired=lambda why, error=error, says=says: type(why) is error and says in str(why),
+              silent=lambda why: why is None) for fault, clean, error, says in REFUSALS),
     "tensor_engine.parameterization:unit_rules": Plant(
         fault=lambda: unit_rules(_mixed_gauges()),
         clean=lambda: unit_rules(parameterize(_adam()[0], ADAM, gauge=UnitInit())), raises=ValueError),

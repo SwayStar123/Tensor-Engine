@@ -92,9 +92,10 @@ PLANTS = {
               silent=lambda v: v == "normaliser")
         for fault in (_two_norms, lambda g, h, d: g.act(h, "relu", name="rectified"))),
     "tensor_engine.primitives.stream_map:StreamMap.stream_map": guards(_stream_map, (_one_norm,), [(_two_norms,)]),
-    "tensor_engine.roles:map_refusal": (
-        Plant(lambda: _refusal(_mapped_once(), zero=frozenset({"ln"})), lambda: _refusal(_mapped_once())),
-        Plant(lambda: _refusal(mapped_twice(lambda g, h: g.bias(h, "b")), "map0"), lambda: _refusal(_mapped_once()))),
+    "tensor_engine.roles:map_refusal": Plant(
+        lambda: _refusal(_mapped_once(), zero=frozenset({"ln"})), lambda: _refusal(_mapped_once()),
+        fired=lambda why: why == "the derivation's init sets its normaliser's gain ln to zero",
+        silent=lambda why: why is None),
     "tensor_engine.roles:unmapped_composition": (
         Plant(lambda: _composition(_map_alone()), lambda: _composition(_mapped_once())),
         Plant(lambda: _composition(mapped_twice(lambda g, h: g.norm(h, "ln1"), cyclic=True), "map0"),

@@ -48,13 +48,15 @@ def model(*, written=False, fault=True, shrink=Mono.of(width=-1), eps=0.0, resid
     return g
 
 
-def _plant(written, reading, **clean):
+def _plant(written, reading, why, clean, **fault):
+    """``reading`` of `model` (``fault``) finds ``why``; of its ``clean`` twin, nothing."""
     def run(**kwargs):
         d = derive_for(model(written=written, **kwargs), ADAM)
         op = d.graph.tensors["y"].producer
         out = of(op).defn(op).out
         return reading(fold.projected_write(op, out), d) if written else reading(op, d, normalise.parts(out))
-    return Plant(run, lambda: run(**clean), fired=bool, silent=lambda reason: not reason)
+    return Plant(lambda: run(**fault), lambda: run(**clean), fired=lambda found: found is not None and why in found[0],
+                 silent=lambda found: found is None)
 
 
 def _ray(shrink):
@@ -87,6 +89,8 @@ def _echo(available):
         return terms(graph.tensors["echo"], lambda t: False)
 
 
+OPEN = {"wrapper": "opaque", "shrink": ONE}
+
 PLANTS = {
     "tensor_engine.affine_lineage:terms": guards(_echo, (True,), [(False,)], DerivationError),
     "tensor_engine.affine_lineage:identically_zero": (Plant(_identically_zero, lambda: _identically_zero(factor=-0.5)),
@@ -96,7 +100,13 @@ PLANTS = {
     "tensor_engine.exponents:nonnegative_ray": Plant(
         lambda: _equality_ray(ONE), lambda: _equality_ray(Mono.of(width=1, heads=1)),
         fired=bool, silent=lambda ray: ray is None),
-    "tensor_engine.defn.normalise:centred_share_failure": (_plant(False, normalise.centred_share_failure, fault=False),
-                                                       _plant(False, normalise.centred_share_failure, shrink=ONE)),
-    "tensor_engine.defn.fold:write_correlation_failure": _plant(True, fold.write_correlation_failure, fault=False),
+    "tensor_engine.defn.normalise:centred_share_failure": tuple(
+        _plant(False, normalise.centred_share_failure, "leaves only a smaller RMS", clean)
+        for clean in ({"fault": False}, {"shrink": ONE})),
+    "tensor_engine.defn.fold:write_correlation_failure": (
+        # a rectified (not fresh) remainder of the copy's size may correlate with the stream either way: unproved
+        _plant(True, fold.write_correlation_failure, "the centred remainder does not dominate it", OPEN),
+        _plant(True, fold.write_correlation_failure, "the remainder is smaller", OPEN, wrapper="opaque"),
+        # the write is the echo alone; the fresh branch alone holds no copy
+        _plant(True, fold.write_correlation_failure, "there is no remainder", {"fault": False}, residue=False)),
 }
