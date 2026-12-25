@@ -1,0 +1,3 @@
+llama 8 check_forward: ok
+llama 16 check_forward: ok
+llama 32 check_forward: ok

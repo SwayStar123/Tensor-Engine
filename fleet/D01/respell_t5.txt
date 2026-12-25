@@ -1,0 +1,30 @@
+==================== t5_mup
+param                                                                        shape     multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+---------------------------------------------------------------------------  --------  ----------  --------  --------  --------  -------  -------  -------
+model.shared.weight+                                                         n8 x f32  1           1         1         n^-1      1        1        1
+model.encoder.block.0.layer.0.layer_norm.weight+                             n8        1           1         1         n^-1      1        1        1
+model.encoder.block.0.layer.0.SelfAttention.q.linear.weight+                 n8 x n8   1           1         n^(-1/2)  n^-2      n^(1/2)  1        1
+model.encoder.block.0.layer.0.SelfAttention.k.weight+                        n8 x n8   1           n^-1      n^(-3/2)  n^-1      n^(3/2)  1        1
+model.encoder.block.0.layer.0.SelfAttention.v.weight+                        n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight+  f4 x f2   1           1         1         n^(-1/2)  1        1        1
+model.encoder.block.0.layer.0.SelfAttention.o.weight+                        n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.encoder.block.0.layer.1.layer_norm.weight+                             n8        1           1         1         n^-1      1        1        1
+model.encoder.block.0.layer.1.DenseReluDense.wi.weight+                      n16 x n8  1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.encoder.block.0.layer.1.DenseReluDense.wo.weight+                      n8 x n16  1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.encoder.final_layer_norm.weight+                                       n8        1           1         1         n^-1      1        1        1
+model.decoder.block.0.layer.0.layer_norm.weight+                             n8        1           1         1         n^-1      1        1        1
+model.decoder.block.0.layer.0.SelfAttention.q.linear.weight+                 n8 x n8   1           1         n^(-1/2)  n^-2      n^(1/2)  1        1
+model.decoder.block.0.layer.0.SelfAttention.k.weight+                        n8 x n8   1           n^-1      n^(-3/2)  n^-1      n^(3/2)  1        1
+model.decoder.block.0.layer.0.SelfAttention.v.weight+                        n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight+  f4 x f2   1           1         1         n^(-1/2)  1        1        1
+model.decoder.block.0.layer.0.SelfAttention.o.weight+                        n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.decoder.block.0.layer.1.layer_norm.weight+                             n8        1           1         1         n^(-3/2)  1        1        1
+model.decoder.block.0.layer.1.EncDecAttention.q.linear.weight+               n8 x n8   1           n^(1/2)   1         n^(-5/2)  1        1        1
+model.decoder.block.0.layer.1.EncDecAttention.k.weight+                      n8 x n8   1           n^(-3/2)  n^-2      n^(-1/2)  n^2      1        1
+model.decoder.block.0.layer.1.EncDecAttention.v.weight+                      n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.decoder.block.0.layer.1.EncDecAttention.o.weight+                      n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.decoder.block.0.layer.2.layer_norm.weight+                             n8        1           1         1         n^-1      1        1        1
+model.decoder.block.0.layer.2.DenseReluDense.wi.weight+                      n16 x n8  1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.decoder.block.0.layer.2.DenseReluDense.wo.weight+                      n8 x n16  1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.decoder.final_layer_norm.weight+                                       n8        1           n^(-1/2)  n^(-1/2)  n^(-1/2)  n^(1/2)  1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)

@@ -1,0 +1,752 @@
+ratios (1, 2, 4) seconds 182
+misses 339
+forward model.shared.weight engine +0.00 measured +0.05 se 0.013: underpowered, k se 1.14 > allowance 0.25: needs ~5 seeds
+grad    model.shared.weight engine -1.00 measured -1.32 se 0.305: underpowered, k se 26.76 > allowance 0.25: needs ~74 seeds
+grad    rms_norm         engine -1.00 measured -1.22 se 0.300: underpowered, k se 26.35 > allowance 0.25: needs ~72 seeds
+grad    normed_hidden_states engine -1.00 measured -1.22 se 0.300: underpowered, k se 26.35 > allowance 0.25: needs ~72 seeds
+forward model.encoder.block.0.layer.0.SelfAttention.q.weight engine -0.50 measured -0.49 se 0.043: underpowered, k se 3.80 > allowance 0.25: needs ~7 seeds
+grad    model.encoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.10 se 0.196: underpowered, k se 17.17 > allowance 0.25: needs ~35 seeds
+forward view             engine -0.50 measured -0.49 se 0.043: underpowered, k se 3.80 > allowance 0.25: needs ~7 seeds
+grad    view             engine -1.00 measured -1.10 se 0.196: underpowered, k se 17.17 > allowance 0.25: needs ~35 seeds
+forward model.encoder.block.0.layer.0.SelfAttention.k.weight engine -0.50 measured -0.55 se 0.081: underpowered, k se 7.12 > allowance 0.25: needs ~12 seeds
+grad    model.encoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -0.90 se 0.300: underpowered, k se 26.35 > allowance 0.25: needs ~72 seeds
+forward view_1           engine -0.50 measured -0.55 se 0.081: underpowered, k se 7.12 > allowance 0.25: needs ~12 seeds
+grad    view_1           engine -1.00 measured -0.90 se 0.300: underpowered, k se 26.35 > allowance 0.25: needs ~72 seeds
+forward model.encoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured +0.10 se 0.055: underpowered, k se 4.82 > allowance 0.25: needs ~9 seeds
+grad    model.encoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.10 se 0.178: underpowered, k se 15.58 > allowance 0.25: needs ~30 seeds
+forward view_2           engine +0.00 measured +0.10 se 0.055: underpowered, k se 4.82 > allowance 0.25: needs ~9 seeds
+grad    view_2           engine -1.00 measured -1.10 se 0.178: underpowered, k se 15.58 > allowance 0.25: needs ~30 seeds
+forward attn_output      engine +0.00 measured -0.07 se 0.018: underpowered, k se 1.60 > allowance 0.25: needs ~5 seeds
+grad    attn_output      engine -1.00 measured -1.15 se 0.166: underpowered, k se 14.53 > allowance 0.25: needs ~27 seeds
+forward reshape          engine +0.00 measured -0.07 se 0.018: underpowered, k se 1.60 > allowance 0.25: needs ~5 seeds
+grad    reshape          engine -1.00 measured -1.15 se 0.166: underpowered, k se 14.53 > allowance 0.25: needs ~27 seeds
+forward model.encoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.05 se 0.025: underpowered, k se 2.20 > allowance 0.25: needs ~6 seeds
+grad    model.encoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -1.08 se 0.184: underpowered, k se 16.14 > allowance 0.25: needs ~32 seeds
+forward attention_output engine +0.00 measured +0.01 se 0.030: underpowered, k se 2.64 > allowance 0.25: needs ~6 seeds
+grad    attention_output engine -1.00 measured -1.05 se 0.168: underpowered, k se 14.70 > allowance 0.25: needs ~28 seeds
+grad    rms_norm_1       engine -1.00 measured -0.99 se 0.273: underpowered, k se 23.94 > allowance 0.25: needs ~60 seeds
+grad    forwarded_states engine -1.00 measured -0.99 se 0.273: underpowered, k se 23.94 > allowance 0.25: needs ~60 seeds
+forward model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine +0.00 measured -0.06 se 0.028: underpowered, k se 2.42 > allowance 0.25: needs ~6 seeds
+grad    model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine -1.00 measured -1.03 se 0.227: underpowered, k se 19.95 > allowance 0.25: needs ~44 seeds
+forward hidden_states_4  engine +0.00 measured -0.02 se 0.078: underpowered, k se 6.81 > allowance 0.25: needs ~11 seeds
+grad    hidden_states_4  engine -1.00 measured -1.10 se 0.207: underpowered, k se 18.20 > allowance 0.25: needs ~38 seeds
+forward model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine +0.00 measured -0.07 se 0.053: underpowered, k se 4.62 > allowance 0.25: needs ~8 seeds
+grad    model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine -1.00 measured -1.12 se 0.166: underpowered, k se 14.57 > allowance 0.25: needs ~27 seeds
+forward hidden_states_7  engine +0.00 measured -0.03 se 0.013: underpowered, k se 1.13 > allowance 0.25: needs ~5 seeds
+grad    hidden_states_7  engine -1.00 measured -1.12 se 0.166: underpowered, k se 14.57 > allowance 0.25: needs ~27 seeds
+grad    rms_norm_2       engine -1.00 measured -1.15 se 0.248: underpowered, k se 21.74 > allowance 0.25: needs ~51 seeds
+grad    hidden_states_9  engine -1.00 measured -1.15 se 0.248: underpowered, k se 21.74 > allowance 0.25: needs ~51 seeds
+forward inputs_embeds_1  engine +0.00 measured +0.04 se 0.056: underpowered, k se 4.90 > allowance 0.25: needs ~9 seeds
+grad    inputs_embeds_1  engine -1.00 measured -1.28 se 0.167: underpowered, k se 14.66 > allowance 0.25: needs ~27 seeds
+grad    rms_norm_3       engine -1.00 measured -1.13 se 0.089: underpowered, k se 7.77 > allowance 0.25: needs ~13 seeds
+grad    normed_hidden_states_1 engine -1.00 measured -1.13 se 0.089: underpowered, k se 7.77 > allowance 0.25: needs ~13 seeds
+forward model.decoder.block.0.layer.0.SelfAttention.q.weight engine -0.50 measured -0.55 se 0.065: underpowered, k se 5.70 > allowance 0.25: needs ~10 seeds
+grad    model.decoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.05 se 0.033: underpowered, k se 2.86 > allowance 0.25: needs ~6 seeds
+forward view_3           engine -0.50 measured -0.55 se 0.065: underpowered, k se 5.70 > allowance 0.25: needs ~10 seeds
+grad    view_3           engine -1.00 measured -1.05 se 0.033: underpowered, k se 2.86 > allowance 0.25: needs ~6 seeds
+forward model.decoder.block.0.layer.0.SelfAttention.k.weight engine -0.50 measured -0.46 se 0.032: underpowered, k se 2.81 > allowance 0.25: needs ~6 seeds
+grad    model.decoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -1.11 se 0.100: underpowered, k se 8.76 > allowance 0.25: needs ~14 seeds
+forward view_4           engine -0.50 measured -0.46 se 0.032: underpowered, k se 2.81 > allowance 0.25: needs ~6 seeds
+grad    view_4           engine -1.00 measured -1.11 se 0.100: underpowered, k se 8.76 > allowance 0.25: needs ~14 seeds
+forward model.decoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.03 se 0.019: underpowered, k se 1.64 > allowance 0.25: needs ~5 seeds
+grad    model.decoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -0.99 se 0.041: underpowered, k se 3.61 > allowance 0.25: needs ~7 seeds
+forward view_5           engine +0.00 measured -0.03 se 0.019: underpowered, k se 1.64 > allowance 0.25: needs ~5 seeds
+grad    view_5           engine -1.00 measured -0.99 se 0.041: underpowered, k se 3.61 > allowance 0.25: needs ~7 seeds
+forward attn_output_4    engine +0.00 measured -0.08 se 0.062: underpowered, k se 5.45 > allowance 0.25: needs ~9 seeds
+grad    attn_output_4    engine -1.00 measured -1.05 se 0.083: underpowered, k se 7.27 > allowance 0.25: needs ~12 seeds
+forward reshape_1        engine +0.00 measured -0.08 se 0.062: underpowered, k se 5.45 > allowance 0.25: needs ~9 seeds
+grad    reshape_1        engine -1.00 measured -1.05 se 0.083: underpowered, k se 7.27 > allowance 0.25: needs ~12 seeds
+forward model.decoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.11 se 0.151: underpowered, k se 13.21 > allowance 0.25: needs ~24 seeds
+grad    model.decoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -0.96 se 0.150: underpowered, k se 13.15 > allowance 0.25: needs ~24 seeds
+forward attention_output_1 engine +0.00 measured -0.03 se 0.055: underpowered, k se 4.82 > allowance 0.25: needs ~9 seeds
+grad    attention_output_1 engine -1.00 measured -1.42 se 0.286: underpowered, k se 25.08 > allowance 0.25: needs ~66 seeds
+grad    rms_norm_4       engine -1.50 measured -1.32 se 0.330: underpowered, k se 28.93 > allowance 0.25: needs ~85 seeds
+grad    normed_hidden_states_2 engine -1.50 measured -1.32 se 0.330: underpowered, k se 28.93 > allowance 0.25: needs ~85 seeds
+forward model.decoder.block.0.layer.1.EncDecAttention.q.weight engine +0.00 measured +0.03 se 0.072: underpowered, k se 6.31 > allowance 0.25: needs ~11 seeds
+grad    model.decoder.block.0.layer.1.EncDecAttention.q.weight engine -1.50 measured -1.29 se 0.221: underpowered, k se 19.42 > allowance 0.25: needs ~42 seeds
+forward view_6           engine +0.00 measured +0.03 se 0.072: underpowered, k se 6.31 > allowance 0.25: needs ~11 seeds
+grad    view_6           engine -1.50 measured -1.29 se 0.221: underpowered, k se 19.42 > allowance 0.25: needs ~42 seeds
+forward model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -1.00 measured -0.92 se 0.031: underpowered, k se 2.70 > allowance 0.25: needs ~6 seeds
+grad    model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -0.50 measured -0.31 se 0.324: underpowered, k se 28.43 > allowance 0.25: needs ~82 seeds
+forward view_7           engine -1.00 measured -0.92 se 0.031: underpowered, k se 2.70 > allowance 0.25: needs ~6 seeds
+grad    view_7           engine -0.50 measured -0.31 se 0.324: underpowered, k se 28.43 > allowance 0.25: needs ~82 seeds
+forward model.decoder.block.0.layer.1.EncDecAttention.v.weight engine +0.00 measured +0.06 se 0.035: underpowered, k se 3.11 > allowance 0.25: needs ~7 seeds
+grad    model.decoder.block.0.layer.1.EncDecAttention.v.weight engine -1.00 measured -1.07 se 0.116: underpowered, k se 10.19 > allowance 0.25: needs ~17 seeds
+forward view_8           engine +0.00 measured +0.06 se 0.035: underpowered, k se 3.11 > allowance 0.25: needs ~7 seeds
+grad    view_8           engine -1.00 measured -1.07 se 0.116: underpowered, k se 10.19 > allowance 0.25: needs ~17 seeds
+forward attn_output_8    engine +0.00 measured -0.02 se 0.039: underpowered, k se 3.40 > allowance 0.25: needs ~7 seeds
+grad    attn_output_8    engine -1.00 measured -0.95 se 0.118: underpowered, k se 10.35 > allowance 0.25: needs ~17 seeds
+forward reshape_2        engine +0.00 measured -0.02 se 0.039: underpowered, k se 3.40 > allowance 0.25: needs ~7 seeds
+grad    reshape_2        engine -1.00 measured -0.95 se 0.118: underpowered, k se 10.35 > allowance 0.25: needs ~17 seeds
+forward model.decoder.block.0.layer.1.EncDecAttention.o.weight engine +0.00 measured -0.11 se 0.117: underpowered, k se 10.28 > allowance 0.25: needs ~17 seeds
+grad    model.decoder.block.0.layer.1.EncDecAttention.o.weight engine -1.00 measured -0.86 se 0.147: underpowered, k se 12.93 > allowance 0.25: needs ~23 seeds
+forward layer_output     engine +0.00 measured -0.11 se 0.060: underpowered, k se 5.27 > allowance 0.25: needs ~9 seeds
+grad    layer_output     engine -1.00 measured -0.80 se 0.190: underpowered, k se 16.70 > allowance 0.25: needs ~33 seeds
+grad    rms_norm_5       engine -1.00 measured -0.78 se 0.189: underpowered, k se 16.58 > allowance 0.25: needs ~33 seeds
+grad    forwarded_states_1 engine -1.00 measured -0.78 se 0.189: underpowered, k se 16.58 > allowance 0.25: needs ~33 seeds
+forward model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine +0.00 measured -0.03 se 0.053: underpowered, k se 4.68 > allowance 0.25: needs ~8 seeds
+grad    model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine -1.00 measured -0.75 se 0.179: underpowered, k se 15.71 > allowance 0.25: needs ~30 seeds
+forward hidden_states_16 engine +0.00 measured -0.02 se 0.078: underpowered, k se 6.86 > allowance 0.25: needs ~11 seeds
+grad    hidden_states_16 engine -1.00 measured -0.81 se 0.095: underpowered, k se 8.37 > allowance 0.25: needs ~14 seeds
+forward model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine +0.00 measured +0.02 se 0.099: underpowered, k se 8.70 > allowance 0.25: needs ~14 seeds
+grad    model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine -1.00 measured -0.89 se 0.105: underpowered, k se 9.18 > allowance 0.25: needs ~15 seeds
+forward hidden_states_19 engine +0.00 measured -0.15 se 0.061: underpowered, k se 5.37 > allowance 0.25: needs ~9 seeds
+grad    hidden_states_19 engine -1.00 measured -0.89 se 0.105: underpowered, k se 9.18 > allowance 0.25: needs ~15 seeds
+grad    rms_norm_6       engine -1.00 measured -1.00 se 0.045: underpowered, k se 3.99 > allowance 0.25: needs ~8 seeds
+grad    hidden_states_21 engine -0.50 measured -0.50 se 0.045: underpowered, k se 3.99 > allowance 0.25: needs ~8 seeds
+grad    sequence_output  engine +0.00 measured -0.00 se 0.045: underpowered, k se 3.99 > allowance 0.25: needs ~8 seeds
+forward lm_logits        engine +0.00 measured -0.39 se 0.028: underpowered, k se 2.46 > allowance 0.25: needs ~6 seeds
+forward attn_output_scores engine -0.50 measured -0.49 se 0.190: underpowered, k se 16.71 > allowance 0.25: needs ~33 seeds
+grad    attn_output_scores engine -0.50 measured -0.47 se 0.225: underpowered, k se 19.78 > allowance 0.25: needs ~44 seeds
+forward attn_output_probs engine +0.00 measured -0.09 se 0.027: underpowered, k se 2.36 > allowance 0.25: needs ~6 seeds
+grad    attn_output_probs engine -0.50 measured -0.53 se 0.275: underpowered, k se 24.12 > allowance 0.25: needs ~61 seeds
+forward attn_output_4_scores engine -0.50 measured -0.53 se 0.140: underpowered, k se 12.30 > allowance 0.25: needs ~22 seeds
+grad    attn_output_4_scores engine -0.50 measured -0.64 se 0.088: underpowered, k se 7.71 > allowance 0.25: needs ~13 seeds
+forward attn_output_4_probs engine +0.00 measured -0.03 se 0.012: underpowered, k se 1.02 > allowance 0.25: needs ~5 seeds
+grad    attn_output_4_probs engine -0.50 measured -0.61 se 0.060: underpowered, k se 5.25 > allowance 0.25: needs ~9 seeds
+forward attn_output_8_scores engine -0.50 measured -0.56 se 0.067: underpowered, k se 5.91 > allowance 0.25: needs ~10 seeds
+grad    attn_output_8_scores engine -0.50 measured -0.31 se 0.249: underpowered, k se 21.88 > allowance 0.25: needs ~52 seeds
+forward attn_output_8_probs engine +0.00 measured -0.10 se 0.035: underpowered, k se 3.07 > allowance 0.25: needs ~7 seeds
+grad    attn_output_8_probs engine -0.50 measured -0.39 se 0.242: underpowered, k se 21.25 > allowance 0.25: needs ~49 seeds
+param   model.shared.weight engine -1.00 measured -1.03 se 0.118: underpowered, k se 10.33 > allowance 0.25: needs ~17 seeds
+param   model.encoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.12 se 0.214: underpowered, k se 18.81 > allowance 0.25: needs ~40 seeds
+param   model.encoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -0.98 se 0.286: underpowered, k se 25.10 > allowance 0.25: needs ~66 seeds
+param   model.encoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.08 se 0.232: underpowered, k se 20.39 > allowance 0.25: needs ~46 seeds
+param   model.encoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -1.07 se 0.171: underpowered, k se 15.04 > allowance 0.25: needs ~29 seeds
+param   model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine -0.50 measured -0.39 se 0.243: underpowered, k se 21.31 > allowance 0.25: needs ~50 seeds
+param   model.encoder.block.0.layer.0.layer_norm.weight engine -1.00 measured -1.25 se 0.274: underpowered, k se 24.02 > allowance 0.25: needs ~61 seeds
+param   model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine -1.00 measured -1.03 se 0.230: underpowered, k se 20.20 > allowance 0.25: needs ~45 seeds
+param   model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine -1.00 measured -1.15 se 0.114: underpowered, k se 9.97 > allowance 0.25: needs ~17 seeds
+param   model.encoder.block.0.layer.1.layer_norm.weight engine -1.00 measured -0.88 se 0.386: underpowered, k se 33.87 > allowance 0.25: needs ~113 seeds
+param   model.encoder.final_layer_norm.weight engine -1.00 measured -1.01 se 0.102: underpowered, k se 8.96 > allowance 0.25: needs ~15 seeds
+param   model.decoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.09 se 0.063: underpowered, k se 5.48 > allowance 0.25: needs ~9 seeds
+param   model.decoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -1.22 se 0.091: underpowered, k se 8.01 > allowance 0.25: needs ~13 seeds
+param   model.decoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.02 se 0.036: underpowered, k se 3.16 > allowance 0.25: needs ~7 seeds
+param   model.decoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -0.83 se 0.040: underpowered, k se 3.50 > allowance 0.25: needs ~7 seeds
+param   model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine -0.50 measured -0.68 se 0.159: underpowered, k se 13.95 > allowance 0.25: needs ~26 seeds
+param   model.decoder.block.0.layer.0.layer_norm.weight engine -1.00 measured -1.16 se 0.166: underpowered, k se 14.58 > allowance 0.25: needs ~27 seeds
+param   model.decoder.block.0.layer.1.EncDecAttention.q.weight engine -1.50 measured -1.35 se 0.178: underpowered, k se 15.60 > allowance 0.25: needs ~30 seeds
+param   model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -0.50 measured -0.21 se 0.338: underpowered, k se 29.63 > allowance 0.25: needs ~88 seeds
+param   model.decoder.block.0.layer.1.EncDecAttention.v.weight engine -1.00 measured -1.10 se 0.090: underpowered, k se 7.92 > allowance 0.25: needs ~13 seeds
+param   model.decoder.block.0.layer.1.EncDecAttention.o.weight engine -1.00 measured -0.84 se 0.135: underpowered, k se 11.89 > allowance 0.25: needs ~21 seeds
+param   model.decoder.block.0.layer.1.layer_norm.weight engine -1.50 measured -1.30 se 0.275: underpowered, k se 24.11 > allowance 0.25: needs ~61 seeds
+param   model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine -1.00 measured -0.79 se 0.142: underpowered, k se 12.42 > allowance 0.25: needs ~22 seeds
+param   model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine -1.00 measured -0.89 se 0.172: underpowered, k se 15.10 > allowance 0.25: needs ~29 seeds
+param   model.decoder.block.0.layer.2.layer_norm.weight engine -1.00 measured -0.84 se 0.223: underpowered, k se 19.57 > allowance 0.25: needs ~43 seeds
+param   model.decoder.final_layer_norm.weight engine -0.50 measured -0.61 se 0.071: underpowered, k se 6.24 > allowance 0.25: needs ~10 seeds
+init    model.shared.weight engine +0.00 measured -0.01 se 0.010: underpowered, k se 0.89 > allowance 0.25: needs ~4 seeds
+init    model.encoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -0.95 se 0.015: underpowered, k se 1.31 > allowance 0.25: needs ~5 seeds
+init    model.encoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -1.00 se 0.034: underpowered, k se 3.01 > allowance 0.25: needs ~7 seeds
+init    model.encoder.block.0.layer.0.SelfAttention.v.weight engine -0.50 measured -0.47 se 0.056: underpowered, k se 4.88 > allowance 0.25: needs ~9 seeds
+init    model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured +0.19 se 0.029: underpowered, k se 2.51 > allowance 0.25: needs ~6 seeds
+init    model.encoder.block.0.layer.0.SelfAttention.o.weight engine -0.50 measured -0.52 se 0.031: underpowered, k se 2.76 > allowance 0.25: needs ~6 seeds
+init    model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine -0.50 measured -0.50 se 0.019: underpowered, k se 1.69 > allowance 0.25: needs ~5 seeds
+init    model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine -0.50 measured -0.49 se 0.024: underpowered, k se 2.11 > allowance 0.25: needs ~6 seeds
+init    model.decoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.07 se 0.055: underpowered, k se 4.85 > allowance 0.25: needs ~9 seeds
+init    model.decoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -0.98 se 0.011: underpowered, k se 0.96 > allowance 0.25: needs ~4 seeds
+init    model.decoder.block.0.layer.0.SelfAttention.v.weight engine -0.50 measured -0.48 se 0.031: underpowered, k se 2.69 > allowance 0.25: needs ~6 seeds
+init    model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured -0.11 se 0.167: underpowered, k se 14.65 > allowance 0.25: needs ~27 seeds
+init    model.decoder.block.0.layer.0.SelfAttention.o.weight engine -0.50 measured -0.58 se 0.019: underpowered, k se 1.64 > allowance 0.25: needs ~5 seeds
+init    model.decoder.block.0.layer.1.EncDecAttention.q.weight engine -0.50 measured -0.56 se 0.012: underpowered, k se 1.07 > allowance 0.25: needs ~5 seeds
+init    model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -1.50 measured -1.48 se 0.017: underpowered, k se 1.51 > allowance 0.25: needs ~5 seeds
+init    model.decoder.block.0.layer.1.EncDecAttention.v.weight engine -0.50 measured -0.45 se 0.049: underpowered, k se 4.27 > allowance 0.25: needs ~8 seeds
+init    model.decoder.block.0.layer.1.EncDecAttention.o.weight engine -0.50 measured -0.51 se 0.043: underpowered, k se 3.80 > allowance 0.25: needs ~7 seeds
+init    model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine -0.50 measured -0.48 se 0.025: underpowered, k se 2.18 > allowance 0.25: needs ~6 seeds
+init    model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine -0.50 measured -0.45 se 0.028: underpowered, k se 2.47 > allowance 0.25: needs ~6 seeds
+step    model.shared.weight engine +0.00 measured -0.57 se 0.180 (upper bound): underpowered, k se 11.17 > allowance 0.25: needs ~28 seeds
+own     model.shared.weight engine +0.00 measured -0.45 se 0.169: underpowered, k se 14.83 > allowance 0.25: needs ~28 seeds
+decay   model.shared.weight engine +0.00 measured -0.33 se 0.045 (upper bound): underpowered, k se 2.81 > allowance 0.25: needs ~7 seeds
+step    model.encoder.block.0.layer.0.SelfAttention.q.weight engine +0.00 measured -0.87 se 0.241 (upper bound): underpowered, k se 14.93 > allowance 0.25: needs ~45 seeds
+own     model.encoder.block.0.layer.0.SelfAttention.q.weight UNDETERMINED measured -0.75: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.14 (se 0.049), within 4.26 of the allowance 0.25: needs ~16 seeds
+decay   model.encoder.block.0.layer.0.SelfAttention.q.weight engine +0.00 measured -0.63 se 0.260 (upper bound): underpowered, k se 16.11 > allowance 0.25: needs ~51 seeds
+step    model.encoder.block.0.layer.0.SelfAttention.k.weight engine +0.00 measured -0.67 se 0.271 (upper bound): underpowered, k se 16.83 > allowance 0.25: needs ~55 seeds
+own     model.encoder.block.0.layer.0.SelfAttention.k.weight UNDETERMINED measured -0.76: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.14 (se 0.049), within 4.26 of the allowance 0.25: needs ~16 seeds
+decay   model.encoder.block.0.layer.0.SelfAttention.k.weight engine +0.00 measured -0.64 se 0.261 (upper bound): underpowered, k se 16.21 > allowance 0.25: needs ~51 seeds
+step    model.encoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.56 se 0.288 (upper bound): underpowered, k se 17.87 > allowance 0.25: needs ~61 seeds
+own     model.encoder.block.0.layer.0.SelfAttention.v.weight UNDETERMINED measured -0.25: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.14 (se 0.049), within 4.26 of the allowance 0.25: needs ~16 seeds
+decay   model.encoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.53 se 0.258 (upper bound): underpowered, k se 15.99 > allowance 0.25: needs ~50 seeds
+step    model.encoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.53 se 0.147 (upper bound): underpowered, k se 9.15 > allowance 0.25: needs ~21 seeds
+own     model.encoder.block.0.layer.0.SelfAttention.o.weight UNDETERMINED measured -0.17: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.05 (se 0.069), within 6.05 of the allowance 0.25: needs ~13 seeds
+decay   model.encoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.53 se 0.258 (upper bound): underpowered, k se 16.01 > allowance 0.25: needs ~50 seeds
+step    model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured -0.29 se 0.187 (upper bound): underpowered, k se 11.59 > allowance 0.25: needs ~30 seeds
+decay   model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured -0.05 se 0.059 (upper bound): underpowered, k se 3.63 > allowance 0.25: needs ~8 seeds
+step    model.encoder.block.0.layer.0.layer_norm.weight engine +0.00 measured -0.68 se 0.338 (upper bound): underpowered, k se 20.98 > allowance 0.25: needs ~81 seeds
+decay   model.encoder.block.0.layer.0.layer_norm.weight engine +0.00 measured -0.54 se 0.219 (upper bound): underpowered, k se 13.56 > allowance 0.25: needs ~38 seeds
+step    model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine +0.00 measured -0.48 se 0.250 (upper bound): underpowered, k se 15.48 > allowance 0.25: needs ~47 seeds
+own     model.encoder.block.0.layer.1.DenseReluDense.wi.weight UNDETERMINED measured -0.21: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.10 (se 0.055), within 4.81 of the allowance 0.25: needs ~13 seeds
+decay   model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine +0.00 measured -0.35 se 0.314 (upper bound): underpowered, k se 19.46 > allowance 0.25: needs ~71 seeds
+step    model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine +0.00 measured -0.48 se 0.180 (upper bound): underpowered, k se 11.15 > allowance 0.25: needs ~28 seeds
+own     model.encoder.block.0.layer.1.DenseReluDense.wo.weight UNDETERMINED measured -0.06: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.10 (se 0.021), within 1.80 of the allowance 0.25: needs ~7 seeds
+decay   model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine +0.00 measured -0.35 se 0.313 (upper bound): underpowered, k se 19.42 > allowance 0.25: needs ~70 seeds
+step    model.encoder.block.0.layer.1.layer_norm.weight engine +0.00 measured -0.36 se 0.437 (upper bound): underpowered, k se 27.11 > allowance 0.25: needs ~130 seeds
+decay   model.encoder.block.0.layer.1.layer_norm.weight engine +0.00 measured -0.36 se 0.316 (upper bound): underpowered, k se 19.61 > allowance 0.25: needs ~72 seeds
+step    model.encoder.final_layer_norm.weight engine +0.00 measured -0.37 se 0.159 (upper bound): underpowered, k se 9.83 > allowance 0.25: needs ~23 seeds
+decay   model.encoder.final_layer_norm.weight engine +0.00 measured -0.43 se 0.222 (upper bound): underpowered, k se 13.76 > allowance 0.25: needs ~39 seeds
+step    model.decoder.block.0.layer.0.SelfAttention.q.weight engine +0.00 measured -0.78 se 0.205 (upper bound): underpowered, k se 12.71 > allowance 0.25: needs ~34 seeds
+own     model.decoder.block.0.layer.0.SelfAttention.q.weight UNDETERMINED measured -0.66: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.033), within 2.93 of the allowance 0.25: needs ~9 seeds
+decay   model.decoder.block.0.layer.0.SelfAttention.q.weight engine +0.00 measured -0.90 se 0.018 (upper bound): underpowered, k se 1.11 > allowance 0.25: needs ~5 seeds
+step    model.decoder.block.0.layer.0.SelfAttention.k.weight engine +0.00 measured -0.83 se 0.143 (upper bound): underpowered, k se 8.89 > allowance 0.25: needs ~20 seeds
+own     model.decoder.block.0.layer.0.SelfAttention.k.weight UNDETERMINED measured -0.66: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.033), within 2.93 of the allowance 0.25: needs ~9 seeds
+decay   model.decoder.block.0.layer.0.SelfAttention.k.weight engine +0.00 measured -0.90 se 0.016 (upper bound): underpowered, k se 0.96 > allowance 0.25: needs ~5 seeds
+step    model.decoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.64 se 0.168 (upper bound): underpowered, k se 10.43 > allowance 0.25: needs ~25 seeds
+own     model.decoder.block.0.layer.0.SelfAttention.v.weight UNDETERMINED measured -0.16: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.033), within 2.93 of the allowance 0.25: needs ~9 seeds
+decay   model.decoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.56 se 0.091 (upper bound): underpowered, k se 5.62 > allowance 0.25: needs ~12 seeds
+step    model.decoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.50 se 0.138 (upper bound): underpowered, k se 8.54 > allowance 0.25: needs ~19 seeds
+own     model.decoder.block.0.layer.0.SelfAttention.o.weight UNDETERMINED measured -0.21: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.14 (se 0.090), within 7.91 of the allowance 0.25: needs ~39 seeds
+decay   model.decoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.55 se 0.091 (upper bound): underpowered, k se 5.67 > allowance 0.25: needs ~12 seeds
+step    model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured -0.54 se 0.203 (upper bound): underpowered, k se 12.57 > allowance 0.25: needs ~34 seeds
+decay   model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured -0.78 se 0.506 (upper bound): underpowered, k se 31.39 > allowance 0.25: needs ~172 seeds
+step    model.decoder.block.0.layer.0.layer_norm.weight engine +0.00 measured -0.94 se 0.164 (upper bound): underpowered, k se 10.16 > allowance 0.25: needs ~24 seeds
+decay   model.decoder.block.0.layer.0.layer_norm.weight engine +0.00 measured -0.68 se 0.111 (upper bound): underpowered, k se 6.87 > allowance 0.25: needs ~15 seeds
+step    model.decoder.block.0.layer.1.EncDecAttention.q.weight engine +0.00 measured -0.45 se 0.158 (upper bound): underpowered, k se 9.81 > allowance 0.25: needs ~23 seeds
+own     model.decoder.block.0.layer.1.EncDecAttention.q.weight UNDETERMINED measured -0.20: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.13 (se 0.022), within 1.91 of the allowance 0.25: needs ~8 seeds
+decay   model.decoder.block.0.layer.1.EncDecAttention.q.weight engine +0.00 measured -0.73 se 0.429 (upper bound): underpowered, k se 26.61 > allowance 0.25: needs ~125 seeds
+step    model.decoder.block.0.layer.1.EncDecAttention.k.weight engine +0.00 measured -0.48 se 0.383 (upper bound): underpowered, k se 23.75 > allowance 0.25: needs ~101 seeds
+own     model.decoder.block.0.layer.1.EncDecAttention.k.weight UNDETERMINED measured -1.15: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.08 (se 0.015), within 1.33 of the allowance 0.25: needs ~6 seeds
+decay   model.decoder.block.0.layer.1.EncDecAttention.k.weight engine +0.00 measured -0.74 se 0.430 (upper bound): underpowered, k se 26.68 > allowance 0.25: needs ~126 seeds
+step    model.decoder.block.0.layer.1.EncDecAttention.v.weight engine +0.00 measured -0.62 se 0.119 (upper bound): underpowered, k se 7.38 > allowance 0.25: needs ~16 seeds
+own     model.decoder.block.0.layer.1.EncDecAttention.v.weight UNDETERMINED measured -0.20: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.08 (se 0.015), within 1.33 of the allowance 0.25: needs ~6 seeds
+decay   model.decoder.block.0.layer.1.EncDecAttention.v.weight engine +0.00 measured -0.34 se 0.189 (upper bound): underpowered, k se 11.74 > allowance 0.25: needs ~30 seeds
+step    model.decoder.block.0.layer.1.EncDecAttention.o.weight engine +0.00 measured -0.29 se 0.227 (upper bound): underpowered, k se 14.09 > allowance 0.25: needs ~40 seeds
+own     model.decoder.block.0.layer.1.EncDecAttention.o.weight UNDETERMINED measured -0.09: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.06 (se 0.190), within 16.63 of the allowance 0.25: needs ~52 seeds
+decay   model.decoder.block.0.layer.1.EncDecAttention.o.weight engine +0.00 measured -0.34 se 0.189 (upper bound): underpowered, k se 11.73 > allowance 0.25: needs ~30 seeds
+step    model.decoder.block.0.layer.1.layer_norm.weight engine +0.00 measured -0.63 se 0.370 (upper bound): underpowered, k se 22.95 > allowance 0.25: needs ~95 seeds
+decay   model.decoder.block.0.layer.1.layer_norm.weight engine +0.00 measured -0.73 se 0.435 (upper bound): underpowered, k se 26.96 > allowance 0.25: needs ~129 seeds
+step    model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine +0.00 measured -0.37 se 0.124 (upper bound): underpowered, k se 7.67 > allowance 0.25: needs ~17 seeds
+own     model.decoder.block.0.layer.2.DenseReluDense.wi.weight UNDETERMINED measured -0.16: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.15 (se 0.031), within 2.69 of the allowance 0.25: needs ~12 seeds
+decay   model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine +0.00 measured -0.30 se 0.088 (upper bound): underpowered, k se 5.47 > allowance 0.25: needs ~12 seeds
+step    model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine +0.00 measured -0.39 se 0.127 (upper bound): underpowered, k se 7.88 > allowance 0.25: needs ~17 seeds
+own     model.decoder.block.0.layer.2.DenseReluDense.wo.weight UNDETERMINED measured -0.14: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.10 (se 0.053), within 4.63 of the allowance 0.25: needs ~13 seeds
+decay   model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine +0.00 measured -0.30 se 0.088 (upper bound): underpowered, k se 5.46 > allowance 0.25: needs ~12 seeds
+step    model.decoder.block.0.layer.2.layer_norm.weight engine +0.00 measured -0.29 se 0.087 (upper bound): underpowered, k se 5.38 > allowance 0.25: needs ~11 seeds
+decay   model.decoder.block.0.layer.2.layer_norm.weight engine +0.00 measured -0.30 se 0.089 (upper bound): underpowered, k se 5.52 > allowance 0.25: needs ~12 seeds
+step    model.decoder.final_layer_norm.weight engine +0.00 measured -0.44 se 0.006 (upper bound): underpowered, k se 0.40 > allowance 0.25: needs ~4 seeds
+decay   model.decoder.final_layer_norm.weight engine +0.00 measured -0.39 se 0.028 (upper bound): underpowered, k se 1.74 > allowance 0.25: needs ~6 seeds
+damped  model.shared.weight engine -1.00 measured -1.05 se 0.157: underpowered, k se 13.77 > allowance 0.25: needs ~25 seeds
+damped  model.encoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.09 se 0.197: underpowered, k se 17.25 > allowance 0.25: needs ~35 seeds
+damped  model.encoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -0.97 se 0.283: underpowered, k se 24.87 > allowance 0.25: needs ~65 seeds
+damped  model.encoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.05 se 0.182: underpowered, k se 15.98 > allowance 0.25: needs ~31 seeds
+damped  model.encoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -1.05 se 0.176: underpowered, k se 15.47 > allowance 0.25: needs ~30 seeds
+damped  model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine -0.50 measured -0.35 se 0.252: underpowered, k se 22.12 > allowance 0.25: needs ~53 seeds
+damped  model.encoder.block.0.layer.0.layer_norm.weight engine -1.00 measured -1.23 se 0.304: underpowered, k se 26.72 > allowance 0.25: needs ~73 seeds
+damped  model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine -1.00 measured -1.08 se 0.233: underpowered, k se 20.47 > allowance 0.25: needs ~46 seeds
+damped  model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine -1.00 measured -1.26 se 0.076: underpowered, k se 6.64 > allowance 0.25: needs ~11 seeds
+damped  model.encoder.block.0.layer.1.layer_norm.weight engine -1.00 measured -0.88 se 0.396: underpowered, k se 34.77 > allowance 0.25: needs ~119 seeds
+damped  model.encoder.final_layer_norm.weight engine -1.00 measured -1.06 se 0.054: underpowered, k se 4.74 > allowance 0.25: needs ~9 seeds
+damped  model.decoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.06 se 0.019: underpowered, k se 1.63 > allowance 0.25: needs ~5 seeds
+damped  model.decoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -1.26 se 0.102: underpowered, k se 8.93 > allowance 0.25: needs ~15 seeds
+damped  model.decoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.03 se 0.025: underpowered, k se 2.17 > allowance 0.25: needs ~6 seeds
+damped  model.decoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -0.81 se 0.034: underpowered, k se 2.97 > allowance 0.25: needs ~7 seeds
+damped  model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine -0.50 measured -0.73 se 0.197: underpowered, k se 17.29 > allowance 0.25: needs ~35 seeds
+damped  model.decoder.block.0.layer.0.layer_norm.weight engine -1.00 measured -1.20 se 0.175: underpowered, k se 15.35 > allowance 0.25: needs ~29 seeds
+damped  model.decoder.block.0.layer.1.EncDecAttention.q.weight engine -1.50 measured -1.40 se 0.160: underpowered, k se 14.03 > allowance 0.25: needs ~26 seeds
+damped  model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -0.50 measured -0.20 se 0.367: underpowered, k se 32.24 > allowance 0.25: needs ~103 seeds
+damped  model.decoder.block.0.layer.1.EncDecAttention.v.weight engine -1.00 measured -1.08 se 0.077: underpowered, k se 6.74 > allowance 0.25: needs ~11 seeds
+damped  model.decoder.block.0.layer.1.EncDecAttention.o.weight engine -1.00 measured -0.82 se 0.101: underpowered, k se 8.91 > allowance 0.25: needs ~15 seeds
+damped  model.decoder.block.0.layer.1.layer_norm.weight engine -1.50 measured -1.38 se 0.220: underpowered, k se 19.32 > allowance 0.25: needs ~42 seeds
+damped  model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine -1.00 measured -0.81 se 0.133: underpowered, k se 11.63 > allowance 0.25: needs ~20 seeds
+damped  model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine -1.00 measured -0.91 se 0.173: underpowered, k se 15.21 > allowance 0.25: needs ~29 seeds
+damped  model.decoder.block.0.layer.2.layer_norm.weight engine -1.00 measured -0.84 se 0.330: underpowered, k se 28.96 > allowance 0.25: needs ~85 seeds
+damped  model.decoder.final_layer_norm.weight engine -0.50 measured -0.65 se 0.073: underpowered, k se 6.37 > allowance 0.25: needs ~11 seeds
+delta   rms_norm         engine +0.00 measured -0.12 se 0.038 (upper bound): underpowered, k se 2.39 > allowance 0.25: needs ~6 seeds
+delta   normed_hidden_states engine +0.00 measured -0.04 se 0.048: underpowered, k se 4.22 > allowance 0.25: needs ~8 seeds
+delta   model.encoder.block.0.layer.0.SelfAttention.q.weight engine -0.50 measured -0.75 se 0.045: underpowered, k se 3.92 > allowance 0.25: needs ~8 seeds
+delta   view             engine -0.50 measured -0.75 se 0.045: underpowered, k se 3.92 > allowance 0.25: needs ~8 seeds
+delta   model.encoder.block.0.layer.0.SelfAttention.k.weight engine -0.50 measured -0.72 se 0.035: underpowered, k se 3.08 > allowance 0.25: needs ~7 seeds
+delta   view_1           engine -0.50 measured -0.72 se 0.035: underpowered, k se 3.08 > allowance 0.25: needs ~7 seeds
+delta   model.encoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.25 se 0.057: underpowered, k se 5.03 > allowance 0.25: needs ~9 seeds
+delta   view_2           engine +0.00 measured -0.25 se 0.057: underpowered, k se 5.03 > allowance 0.25: needs ~9 seeds
+delta   attn_output      engine +0.00 measured -0.29 se 0.057 (upper bound): underpowered, k se 3.57 > allowance 0.25: needs ~8 seeds
+delta   reshape          engine +0.00 measured -0.29 se 0.057 (upper bound): underpowered, k se 3.57 > allowance 0.25: needs ~8 seeds
+delta   model.encoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.27 se 0.091: underpowered, k se 7.98 > allowance 0.25: needs ~13 seeds
+delta   attention_output engine +0.00 measured -0.27 se 0.084: underpowered, k se 7.35 > allowance 0.25: needs ~12 seeds
+delta   rms_norm_1       engine +0.00 measured -0.35 se 0.090 (upper bound): underpowered, k se 5.57 > allowance 0.25: needs ~12 seeds
+delta   forwarded_states engine +0.00 measured -0.34 se 0.093: underpowered, k se 8.14 > allowance 0.25: needs ~13 seeds
+delta   model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine +0.00 measured -0.40 se 0.051: underpowered, k se 4.43 > allowance 0.25: needs ~8 seeds
+delta   hidden_states_4  engine +0.00 measured -0.34 se 0.005: underpowered, k se 0.45 > allowance 0.25: needs ~4 seeds
+delta   model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine +0.00 measured -0.27 se 0.044: underpowered, k se 3.89 > allowance 0.25: needs ~8 seeds
+delta   hidden_states_7  engine +0.00 measured -0.25 se 0.046: underpowered, k se 4.06 > allowance 0.25: needs ~8 seeds
+delta   rms_norm_2       engine +0.00 measured -0.28 se 0.074 (upper bound): underpowered, k se 4.61 > allowance 0.25: needs ~10 seeds
+delta   hidden_states_9  engine +0.00 measured -0.27 se 0.073: underpowered, k se 6.39 > allowance 0.25: needs ~11 seeds
+delta   rms_norm_3       engine +0.00 measured -0.07 se 0.038 (upper bound): underpowered, k se 2.34 > allowance 0.25: needs ~6 seeds
+delta   normed_hidden_states_1 engine +0.00 measured -0.09 se 0.041: underpowered, k se 3.62 > allowance 0.25: needs ~7 seeds
+delta   model.decoder.block.0.layer.0.SelfAttention.q.weight engine -0.50 measured -0.69 se 0.095: underpowered, k se 8.36 > allowance 0.25: needs ~14 seeds
+delta   view_3           engine -0.50 measured -0.69 se 0.095: underpowered, k se 8.36 > allowance 0.25: needs ~14 seeds
+delta   model.decoder.block.0.layer.0.SelfAttention.k.weight engine -0.50 measured -0.66 se 0.051: underpowered, k se 4.49 > allowance 0.25: needs ~8 seeds
+delta   view_4           engine -0.50 measured -0.66 se 0.051: underpowered, k se 4.49 > allowance 0.25: needs ~8 seeds
+delta   model.decoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.11 se 0.058: underpowered, k se 5.10 > allowance 0.25: needs ~9 seeds
+delta   view_5           engine +0.00 measured -0.11 se 0.058: underpowered, k se 5.10 > allowance 0.25: needs ~9 seeds
+delta   attn_output_4    engine +0.00 measured -0.17 se 0.129 (upper bound): underpowered, k se 7.98 > allowance 0.25: needs ~18 seeds
+delta   reshape_1        engine +0.00 measured -0.17 se 0.129 (upper bound): underpowered, k se 7.98 > allowance 0.25: needs ~18 seeds
+delta   model.decoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.24 se 0.075: underpowered, k se 6.58 > allowance 0.25: needs ~11 seeds
+delta   attention_output_1 engine +0.00 measured -0.23 se 0.073: underpowered, k se 6.37 > allowance 0.25: needs ~11 seeds
+delta   rms_norm_4       engine +0.00 measured -0.34 se 0.200 (upper bound): underpowered, k se 12.42 > allowance 0.25: needs ~33 seeds
+delta   normed_hidden_states_2 engine +0.00 measured -0.34 se 0.195: underpowered, k se 17.15 > allowance 0.25: needs ~35 seeds
+delta   model.decoder.block.0.layer.1.EncDecAttention.q.weight engine +0.00 measured -0.29 se 0.072: underpowered, k se 6.32 > allowance 0.25: needs ~11 seeds
+delta   view_6           engine +0.00 measured -0.29 se 0.072: underpowered, k se 6.32 > allowance 0.25: needs ~11 seeds
+delta   model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -1.00 measured -1.21 se 0.029: underpowered, k se 2.55 > allowance 0.25: needs ~6 seeds
+delta   view_7           engine -1.00 measured -1.21 se 0.029: underpowered, k se 2.55 > allowance 0.25: needs ~6 seeds
+delta   model.decoder.block.0.layer.1.EncDecAttention.v.weight engine +0.00 measured -0.20 se 0.099: underpowered, k se 8.70 > allowance 0.25: needs ~14 seeds
+delta   view_8           engine +0.00 measured -0.20 se 0.099: underpowered, k se 8.70 > allowance 0.25: needs ~14 seeds
+delta   attn_output_8    engine +0.00 measured -0.22 se 0.076 (upper bound): underpowered, k se 4.72 > allowance 0.25: needs ~10 seeds
+delta   reshape_2        engine +0.00 measured -0.22 se 0.076 (upper bound): underpowered, k se 4.72 > allowance 0.25: needs ~10 seeds
+delta   model.decoder.block.0.layer.1.EncDecAttention.o.weight engine +0.00 measured -0.29 se 0.160: underpowered, k se 14.07 > allowance 0.25: needs ~26 seeds
+delta   layer_output     engine +0.00 measured -0.29 se 0.107: underpowered, k se 9.37 > allowance 0.25: needs ~15 seeds
+delta   rms_norm_5       engine +0.00 measured -0.28 se 0.158 (upper bound): underpowered, k se 9.80 > allowance 0.25: needs ~23 seeds
+delta   forwarded_states_1 engine +0.00 measured -0.28 se 0.156: underpowered, k se 13.69 > allowance 0.25: needs ~25 seeds
+delta   model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine +0.00 measured -0.25 se 0.137: underpowered, k se 12.00 > allowance 0.25: needs ~21 seeds
+delta   hidden_states_16 engine +0.00 measured -0.27 se 0.102: underpowered, k se 8.95 > allowance 0.25: needs ~15 seeds
+delta   model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine +0.00 measured -0.19 se 0.033: underpowered, k se 2.93 > allowance 0.25: needs ~6 seeds
+delta   hidden_states_19 engine +0.00 measured -0.29 se 0.065: underpowered, k se 5.73 > allowance 0.25: needs ~10 seeds
+delta   rms_norm_6       engine +0.00 measured -0.36 se 0.151 (upper bound): underpowered, k se 9.38 > allowance 0.25: needs ~22 seeds
+delta   hidden_states_21 engine -0.50 measured -0.85 se 0.152: underpowered, k se 13.29 > allowance 0.25: needs ~24 seeds
+delta   sequence_output  engine -1.00 measured -1.35 se 0.152: underpowered, k se 13.29 > allowance 0.25: needs ~24 seeds
+delta   lm_logits        engine +0.00 measured -0.68 se 0.145: underpowered, k se 12.72 > allowance 0.25: needs ~23 seeds
+delta   attn_output_scores engine +0.00 measured -0.45 se 0.085 (upper bound) [`activation alignment`]: underpowered, k se 5.25 > allowance 0.25: needs ~11 seeds
+delta   attn_output_probs engine +0.00 measured -0.39 se 0.064 (upper bound): underpowered, k se 3.96 > allowance 0.25: needs ~9 seeds
+delta   attn_output_4_scores engine +0.00 measured -0.29 se 0.093 (upper bound) [`activation alignment`]: underpowered, k se 5.77 > allowance 0.25: needs ~12 seeds
+delta   attn_output_4_probs engine +0.00 measured +0.07 se 0.110 (upper bound): underpowered, k se 6.83 > allowance 0.25: needs ~15 seeds
+delta   attn_output_8_scores engine +0.00 measured -0.57 se 0.123 (upper bound) [`activation alignment`]: underpowered, k se 7.65 > allowance 0.25: needs ~17 seeds
+delta   attn_output_8_probs engine +0.00 measured -0.41 se 0.053 (upper bound) [`activation alignment`]: underpowered, k se 3.30 > allowance 0.25: needs ~8 seeds
+update  model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured -0.00 se 0.004: underpowered, k se 0.31 > allowance 0.25: needs ~4 seeds
+update  model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine -1.00 measured -0.99 se 0.018: underpowered, k se 1.56 > allowance 0.25: needs ~5 seeds
+update  model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine -1.00 measured -0.99 se 0.018: underpowered, k se 1.60 > allowance 0.25: needs ~5 seeds
+update  model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine -1.00 measured -0.99 se 0.010: underpowered, k se 0.91 > allowance 0.25: needs ~4 seeds
+update  model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine -1.00 measured -0.99 se 0.009: underpowered, k se 0.78 > allowance 0.25: needs ~4 seeds
+eps     model.shared.weight engine -1.00 measured -1.03 se 0.118: underpowered, k se 10.33 > allowance 0.25: needs ~17 seeds
+eps     model.encoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.12 se 0.214: underpowered, k se 18.81 > allowance 0.25: needs ~40 seeds
+eps     model.encoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -0.98 se 0.286: underpowered, k se 25.10 > allowance 0.25: needs ~66 seeds
+eps     model.encoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.08 se 0.232: underpowered, k se 20.39 > allowance 0.25: needs ~46 seeds
+eps     model.encoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -1.07 se 0.171: underpowered, k se 15.04 > allowance 0.25: needs ~29 seeds
+eps     model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine -0.50 measured -0.39 se 0.243: underpowered, k se 21.31 > allowance 0.25: needs ~50 seeds
+eps     model.encoder.block.0.layer.0.layer_norm.weight engine -1.00 measured -1.25 se 0.274: underpowered, k se 24.02 > allowance 0.25: needs ~61 seeds
+eps     model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine -1.00 measured -1.03 se 0.230: underpowered, k se 20.20 > allowance 0.25: needs ~45 seeds
+eps     model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine -1.00 measured -1.15 se 0.114: underpowered, k se 9.97 > allowance 0.25: needs ~17 seeds
+eps     model.encoder.block.0.layer.1.layer_norm.weight engine -1.00 measured -0.88 se 0.386: underpowered, k se 33.87 > allowance 0.25: needs ~113 seeds
+eps     model.encoder.final_layer_norm.weight engine -1.00 measured -1.01 se 0.102: underpowered, k se 8.96 > allowance 0.25: needs ~15 seeds
+eps     model.decoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.09 se 0.063: underpowered, k se 5.48 > allowance 0.25: needs ~9 seeds
+eps     model.decoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -1.22 se 0.091: underpowered, k se 8.01 > allowance 0.25: needs ~13 seeds
+eps     model.decoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.02 se 0.036: underpowered, k se 3.16 > allowance 0.25: needs ~7 seeds
+eps     model.decoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -0.83 se 0.040: underpowered, k se 3.50 > allowance 0.25: needs ~7 seeds
+eps     model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine -0.50 measured -0.68 se 0.159: underpowered, k se 13.95 > allowance 0.25: needs ~26 seeds
+eps     model.decoder.block.0.layer.0.layer_norm.weight engine -1.00 measured -1.16 se 0.166: underpowered, k se 14.58 > allowance 0.25: needs ~27 seeds
+eps     model.decoder.block.0.layer.1.EncDecAttention.q.weight engine -1.50 measured -1.35 se 0.178: underpowered, k se 15.60 > allowance 0.25: needs ~30 seeds
+eps     model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -0.50 measured -0.21 se 0.338: underpowered, k se 29.63 > allowance 0.25: needs ~88 seeds
+eps     model.decoder.block.0.layer.1.EncDecAttention.v.weight engine -1.00 measured -1.10 se 0.090: underpowered, k se 7.92 > allowance 0.25: needs ~13 seeds
+eps     model.decoder.block.0.layer.1.EncDecAttention.o.weight engine -1.00 measured -0.84 se 0.135: underpowered, k se 11.89 > allowance 0.25: needs ~21 seeds
+eps     model.decoder.block.0.layer.1.layer_norm.weight engine -1.50 measured -1.30 se 0.275: underpowered, k se 24.11 > allowance 0.25: needs ~61 seeds
+eps     model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine -1.00 measured -0.79 se 0.142: underpowered, k se 12.42 > allowance 0.25: needs ~22 seeds
+eps     model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine -1.00 measured -0.89 se 0.172: underpowered, k se 15.10 > allowance 0.25: needs ~29 seeds
+eps     model.decoder.block.0.layer.2.layer_norm.weight engine -1.00 measured -0.84 se 0.223: underpowered, k se 19.57 > allowance 0.25: needs ~43 seeds
+eps     model.decoder.final_layer_norm.weight engine -0.50 measured -0.61 se 0.071: underpowered, k se 6.24 > allowance 0.25: needs ~10 seeds
+forward model.shared.weight engine +0.00 measured +0.05 se 0.013
+grad    model.shared.weight engine -1.00 measured -1.32 se 0.305
+forward rms_norm         engine +0.00 measured +0.00 se 0.000
+grad    rms_norm         engine -1.00 measured -1.22 se 0.300
+forward normed_hidden_states engine +0.00 measured +0.00 se 0.000
+grad    normed_hidden_states engine -1.00 measured -1.22 se 0.300
+forward model.encoder.block.0.layer.0.SelfAttention.q.weight engine -0.50 measured -0.49 se 0.043
+grad    model.encoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.10 se 0.196
+forward view             engine -0.50 measured -0.49 se 0.043
+grad    view             engine -1.00 measured -1.10 se 0.196
+forward model.encoder.block.0.layer.0.SelfAttention.k.weight engine -0.50 measured -0.55 se 0.081
+grad    model.encoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -0.90 se 0.300
+forward view_1           engine -0.50 measured -0.55 se 0.081
+grad    view_1           engine -1.00 measured -0.90 se 0.300
+forward model.encoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured +0.10 se 0.055
+grad    model.encoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.10 se 0.178
+forward view_2           engine +0.00 measured +0.10 se 0.055
+grad    view_2           engine -1.00 measured -1.10 se 0.178
+forward attn_output      engine +0.00 measured -0.07 se 0.018
+grad    attn_output      engine -1.00 measured -1.15 se 0.166
+forward reshape          engine +0.00 measured -0.07 se 0.018
+grad    reshape          engine -1.00 measured -1.15 se 0.166
+forward model.encoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.05 se 0.025
+grad    model.encoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -1.08 se 0.184
+forward attention_output engine +0.00 measured +0.01 se 0.030
+grad    attention_output engine -1.00 measured -1.05 se 0.168
+forward rms_norm_1       engine +0.00 measured +0.00 se 0.000
+grad    rms_norm_1       engine -1.00 measured -0.99 se 0.273
+forward forwarded_states engine +0.00 measured +0.00 se 0.000
+grad    forwarded_states engine -1.00 measured -0.99 se 0.273
+forward model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine +0.00 measured -0.06 se 0.028
+grad    model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine -1.00 measured -1.03 se 0.227
+forward hidden_states_4  engine +0.00 measured -0.02 se 0.078
+grad    hidden_states_4  engine -1.00 measured -1.10 se 0.207
+forward model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine +0.00 measured -0.07 se 0.053
+grad    model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine -1.00 measured -1.12 se 0.166
+forward hidden_states_7  engine +0.00 measured -0.03 se 0.013
+grad    hidden_states_7  engine -1.00 measured -1.12 se 0.166
+forward rms_norm_2       engine +0.00 measured +0.00 se 0.000
+grad    rms_norm_2       engine -1.00 measured -1.15 se 0.248
+forward hidden_states_9  engine +0.00 measured +0.00 se 0.000
+grad    hidden_states_9  engine -1.00 measured -1.15 se 0.248
+forward inputs_embeds_1  engine +0.00 measured +0.04 se 0.056
+grad    inputs_embeds_1  engine -1.00 measured -1.28 se 0.167
+forward rms_norm_3       engine +0.00 measured +0.00 se 0.000
+grad    rms_norm_3       engine -1.00 measured -1.13 se 0.089
+forward normed_hidden_states_1 engine +0.00 measured +0.00 se 0.000
+grad    normed_hidden_states_1 engine -1.00 measured -1.13 se 0.089
+forward model.decoder.block.0.layer.0.SelfAttention.q.weight engine -0.50 measured -0.55 se 0.065
+grad    model.decoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.05 se 0.033
+forward view_3           engine -0.50 measured -0.55 se 0.065
+grad    view_3           engine -1.00 measured -1.05 se 0.033
+forward model.decoder.block.0.layer.0.SelfAttention.k.weight engine -0.50 measured -0.46 se 0.032
+grad    model.decoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -1.11 se 0.100
+forward view_4           engine -0.50 measured -0.46 se 0.032
+grad    view_4           engine -1.00 measured -1.11 se 0.100
+forward model.decoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.03 se 0.019
+grad    model.decoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -0.99 se 0.041
+forward view_5           engine +0.00 measured -0.03 se 0.019
+grad    view_5           engine -1.00 measured -0.99 se 0.041
+forward attn_output_4    engine +0.00 measured -0.08 se 0.062
+grad    attn_output_4    engine -1.00 measured -1.05 se 0.083
+forward reshape_1        engine +0.00 measured -0.08 se 0.062
+grad    reshape_1        engine -1.00 measured -1.05 se 0.083
+forward model.decoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.11 se 0.151
+grad    model.decoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -0.96 se 0.150
+forward attention_output_1 engine +0.00 measured -0.03 se 0.055
+grad    attention_output_1 engine -1.00 measured -1.42 se 0.286
+forward rms_norm_4       engine +0.00 measured +0.00 se 0.000
+grad    rms_norm_4       engine -1.50 measured -1.32 se 0.330
+forward normed_hidden_states_2 engine +0.00 measured +0.00 se 0.000
+grad    normed_hidden_states_2 engine -1.50 measured -1.32 se 0.330
+forward model.decoder.block.0.layer.1.EncDecAttention.q.weight engine +0.00 measured +0.03 se 0.072
+grad    model.decoder.block.0.layer.1.EncDecAttention.q.weight engine -1.50 measured -1.29 se 0.221
+forward view_6           engine +0.00 measured +0.03 se 0.072
+grad    view_6           engine -1.50 measured -1.29 se 0.221
+forward model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -1.00 measured -0.92 se 0.031
+grad    model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -0.50 measured -0.31 se 0.324
+forward view_7           engine -1.00 measured -0.92 se 0.031
+grad    view_7           engine -0.50 measured -0.31 se 0.324
+forward model.decoder.block.0.layer.1.EncDecAttention.v.weight engine +0.00 measured +0.06 se 0.035
+grad    model.decoder.block.0.layer.1.EncDecAttention.v.weight engine -1.00 measured -1.07 se 0.116
+forward view_8           engine +0.00 measured +0.06 se 0.035
+grad    view_8           engine -1.00 measured -1.07 se 0.116
+forward attn_output_8    engine +0.00 measured -0.02 se 0.039
+grad    attn_output_8    engine -1.00 measured -0.95 se 0.118
+forward reshape_2        engine +0.00 measured -0.02 se 0.039
+grad    reshape_2        engine -1.00 measured -0.95 se 0.118
+forward model.decoder.block.0.layer.1.EncDecAttention.o.weight engine +0.00 measured -0.11 se 0.117
+grad    model.decoder.block.0.layer.1.EncDecAttention.o.weight engine -1.00 measured -0.86 se 0.147
+forward layer_output     engine +0.00 measured -0.11 se 0.060
+grad    layer_output     engine -1.00 measured -0.80 se 0.190
+forward rms_norm_5       engine +0.00 measured +0.00 se 0.000
+grad    rms_norm_5       engine -1.00 measured -0.78 se 0.189
+forward forwarded_states_1 engine +0.00 measured +0.00 se 0.000
+grad    forwarded_states_1 engine -1.00 measured -0.78 se 0.189
+forward model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine +0.00 measured -0.03 se 0.053
+grad    model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine -1.00 measured -0.75 se 0.179
+forward hidden_states_16 engine +0.00 measured -0.02 se 0.078
+grad    hidden_states_16 engine -1.00 measured -0.81 se 0.095
+forward model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine +0.00 measured +0.02 se 0.099
+grad    model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine -1.00 measured -0.89 se 0.105
+forward hidden_states_19 engine +0.00 measured -0.15 se 0.061
+grad    hidden_states_19 engine -1.00 measured -0.89 se 0.105
+forward rms_norm_6       engine +0.00 measured +0.00 se 0.000
+grad    rms_norm_6       engine -1.00 measured -1.00 se 0.045
+forward hidden_states_21 engine -0.50 measured -0.50 se 0.000
+grad    hidden_states_21 engine -0.50 measured -0.50 se 0.045
+forward sequence_output  engine -1.00 measured -1.00 se 0.000
+grad    sequence_output  engine +0.00 measured -0.00 se 0.045
+forward lm_logits        engine +0.00 measured -0.39 se 0.028
+grad    lm_logits        engine +0.00 measured +0.00 se 0.000
+forward attn_output_scores engine -0.50 measured -0.49 se 0.190
+grad    attn_output_scores engine -0.50 measured -0.47 se 0.225
+forward attn_output_probs engine +0.00 measured -0.09 se 0.027
+grad    attn_output_probs engine -0.50 measured -0.53 se 0.275
+forward attn_output_4_scores engine -0.50 measured -0.53 se 0.140
+grad    attn_output_4_scores engine -0.50 measured -0.64 se 0.088
+forward attn_output_4_probs engine +0.00 measured -0.03 se 0.012
+grad    attn_output_4_probs engine -0.50 measured -0.61 se 0.060
+forward attn_output_8_scores engine -0.50 measured -0.56 se 0.067
+grad    attn_output_8_scores engine -0.50 measured -0.31 se 0.249
+forward attn_output_8_probs engine +0.00 measured -0.10 se 0.035
+grad    attn_output_8_probs engine -0.50 measured -0.39 se 0.242
+param   model.shared.weight engine -1.00 measured -1.03 se 0.118
+param   model.encoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.12 se 0.214
+param   model.encoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -0.98 se 0.286
+param   model.encoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.08 se 0.232
+param   model.encoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -1.07 se 0.171
+param   model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine -0.50 measured -0.39 se 0.243
+param   model.encoder.block.0.layer.0.layer_norm.weight engine -1.00 measured -1.25 se 0.274
+param   model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine -1.00 measured -1.03 se 0.230
+param   model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine -1.00 measured -1.15 se 0.114
+param   model.encoder.block.0.layer.1.layer_norm.weight engine -1.00 measured -0.88 se 0.386
+param   model.encoder.final_layer_norm.weight engine -1.00 measured -1.01 se 0.102
+param   model.decoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.09 se 0.063
+param   model.decoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -1.22 se 0.091
+param   model.decoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.02 se 0.036
+param   model.decoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -0.83 se 0.040
+param   model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine -0.50 measured -0.68 se 0.159
+param   model.decoder.block.0.layer.0.layer_norm.weight engine -1.00 measured -1.16 se 0.166
+param   model.decoder.block.0.layer.1.EncDecAttention.q.weight engine -1.50 measured -1.35 se 0.178
+param   model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -0.50 measured -0.21 se 0.338
+param   model.decoder.block.0.layer.1.EncDecAttention.v.weight engine -1.00 measured -1.10 se 0.090
+param   model.decoder.block.0.layer.1.EncDecAttention.o.weight engine -1.00 measured -0.84 se 0.135
+param   model.decoder.block.0.layer.1.layer_norm.weight engine -1.50 measured -1.30 se 0.275
+param   model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine -1.00 measured -0.79 se 0.142
+param   model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine -1.00 measured -0.89 se 0.172
+param   model.decoder.block.0.layer.2.layer_norm.weight engine -1.00 measured -0.84 se 0.223
+param   model.decoder.final_layer_norm.weight engine -0.50 measured -0.61 se 0.071
+init    model.shared.weight engine +0.00 measured -0.01 se 0.010
+init    model.encoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -0.95 se 0.015
+init    model.encoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -1.00 se 0.034
+init    model.encoder.block.0.layer.0.SelfAttention.v.weight engine -0.50 measured -0.47 se 0.056
+init    model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured +0.19 se 0.029
+init    model.encoder.block.0.layer.0.SelfAttention.o.weight engine -0.50 measured -0.52 se 0.031
+init    model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine -0.50 measured -0.50 se 0.019
+init    model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine -0.50 measured -0.49 se 0.024
+init    model.decoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.07 se 0.055
+init    model.decoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -0.98 se 0.011
+init    model.decoder.block.0.layer.0.SelfAttention.v.weight engine -0.50 measured -0.48 se 0.031
+init    model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured -0.11 se 0.167
+init    model.decoder.block.0.layer.0.SelfAttention.o.weight engine -0.50 measured -0.58 se 0.019
+init    model.decoder.block.0.layer.1.EncDecAttention.q.weight engine -0.50 measured -0.56 se 0.012
+init    model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -1.50 measured -1.48 se 0.017
+init    model.decoder.block.0.layer.1.EncDecAttention.v.weight engine -0.50 measured -0.45 se 0.049
+init    model.decoder.block.0.layer.1.EncDecAttention.o.weight engine -0.50 measured -0.51 se 0.043
+init    model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine -0.50 measured -0.48 se 0.025
+init    model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine -0.50 measured -0.45 se 0.028
+step    model.shared.weight engine +0.00 measured -0.57 se 0.180 (upper bound)
+own     model.shared.weight engine +0.00 measured -0.45 se 0.169
+decay   model.shared.weight engine +0.00 measured -0.33 se 0.045 (upper bound)
+step    model.encoder.block.0.layer.0.SelfAttention.q.weight engine +0.00 measured -0.87 se 0.241 (upper bound)
+own     model.encoder.block.0.layer.0.SelfAttention.q.weight UNDETERMINED measured -0.75: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.14 (se 0.049), within 4.26 of the allowance 0.25: needs ~16 seeds
+decay   model.encoder.block.0.layer.0.SelfAttention.q.weight engine +0.00 measured -0.63 se 0.260 (upper bound)
+step    model.encoder.block.0.layer.0.SelfAttention.k.weight engine +0.00 measured -0.67 se 0.271 (upper bound)
+own     model.encoder.block.0.layer.0.SelfAttention.k.weight UNDETERMINED measured -0.76: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.14 (se 0.049), within 4.26 of the allowance 0.25: needs ~16 seeds
+decay   model.encoder.block.0.layer.0.SelfAttention.k.weight engine +0.00 measured -0.64 se 0.261 (upper bound)
+step    model.encoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.56 se 0.288 (upper bound)
+own     model.encoder.block.0.layer.0.SelfAttention.v.weight UNDETERMINED measured -0.25: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.14 (se 0.049), within 4.26 of the allowance 0.25: needs ~16 seeds
+decay   model.encoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.53 se 0.258 (upper bound)
+step    model.encoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.53 se 0.147 (upper bound)
+own     model.encoder.block.0.layer.0.SelfAttention.o.weight UNDETERMINED measured -0.17: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.05 (se 0.069), within 6.05 of the allowance 0.25: needs ~13 seeds
+decay   model.encoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.53 se 0.258 (upper bound)
+step    model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured -0.29 se 0.187 (upper bound)
+decay   model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured -0.05 se 0.059 (upper bound)
+step    model.encoder.block.0.layer.0.layer_norm.weight engine +0.00 measured -0.68 se 0.338 (upper bound)
+own     model.encoder.block.0.layer.0.layer_norm.weight engine +0.00 measured -0.00 se 0.000
+decay   model.encoder.block.0.layer.0.layer_norm.weight engine +0.00 measured -0.54 se 0.219 (upper bound)
+step    model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine +0.00 measured -0.48 se 0.250 (upper bound)
+own     model.encoder.block.0.layer.1.DenseReluDense.wi.weight UNDETERMINED measured -0.21: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.10 (se 0.055), within 4.81 of the allowance 0.25: needs ~13 seeds
+decay   model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine +0.00 measured -0.35 se 0.314 (upper bound)
+step    model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine +0.00 measured -0.48 se 0.180 (upper bound)
+own     model.encoder.block.0.layer.1.DenseReluDense.wo.weight UNDETERMINED measured -0.06: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.10 (se 0.021), within 1.80 of the allowance 0.25: needs ~7 seeds
+decay   model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine +0.00 measured -0.35 se 0.313 (upper bound)
+step    model.encoder.block.0.layer.1.layer_norm.weight engine +0.00 measured -0.36 se 0.437 (upper bound)
+own     model.encoder.block.0.layer.1.layer_norm.weight engine +0.00 measured -0.00 se 0.000
+decay   model.encoder.block.0.layer.1.layer_norm.weight engine +0.00 measured -0.36 se 0.316 (upper bound)
+step    model.encoder.final_layer_norm.weight engine +0.00 measured -0.37 se 0.159 (upper bound)
+own     model.encoder.final_layer_norm.weight engine +0.00 measured +0.00 se 0.000
+decay   model.encoder.final_layer_norm.weight engine +0.00 measured -0.43 se 0.222 (upper bound)
+step    model.decoder.block.0.layer.0.SelfAttention.q.weight engine +0.00 measured -0.78 se 0.205 (upper bound)
+own     model.decoder.block.0.layer.0.SelfAttention.q.weight UNDETERMINED measured -0.66: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.033), within 2.93 of the allowance 0.25: needs ~9 seeds
+decay   model.decoder.block.0.layer.0.SelfAttention.q.weight engine +0.00 measured -0.90 se 0.018 (upper bound)
+step    model.decoder.block.0.layer.0.SelfAttention.k.weight engine +0.00 measured -0.83 se 0.143 (upper bound)
+own     model.decoder.block.0.layer.0.SelfAttention.k.weight UNDETERMINED measured -0.66: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.033), within 2.93 of the allowance 0.25: needs ~9 seeds
+decay   model.decoder.block.0.layer.0.SelfAttention.k.weight engine +0.00 measured -0.90 se 0.016 (upper bound)
+step    model.decoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.64 se 0.168 (upper bound)
+own     model.decoder.block.0.layer.0.SelfAttention.v.weight UNDETERMINED measured -0.16: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.033), within 2.93 of the allowance 0.25: needs ~9 seeds
+decay   model.decoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.56 se 0.091 (upper bound)
+step    model.decoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.50 se 0.138 (upper bound)
+own     model.decoder.block.0.layer.0.SelfAttention.o.weight UNDETERMINED measured -0.21: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.14 (se 0.090), within 7.91 of the allowance 0.25: needs ~39 seeds
+decay   model.decoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.55 se 0.091 (upper bound)
+step    model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured -0.54 se 0.203 (upper bound)
+decay   model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured -0.78 se 0.506 (upper bound)
+step    model.decoder.block.0.layer.0.layer_norm.weight engine +0.00 measured -0.94 se 0.164 (upper bound)
+own     model.decoder.block.0.layer.0.layer_norm.weight engine +0.00 measured +0.00 se 0.000
+decay   model.decoder.block.0.layer.0.layer_norm.weight engine +0.00 measured -0.68 se 0.111 (upper bound)
+step    model.decoder.block.0.layer.1.EncDecAttention.q.weight engine +0.00 measured -0.45 se 0.158 (upper bound)
+own     model.decoder.block.0.layer.1.EncDecAttention.q.weight UNDETERMINED measured -0.20: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.13 (se 0.022), within 1.91 of the allowance 0.25: needs ~8 seeds
+decay   model.decoder.block.0.layer.1.EncDecAttention.q.weight engine +0.00 measured -0.73 se 0.429 (upper bound)
+step    model.decoder.block.0.layer.1.EncDecAttention.k.weight engine +0.00 measured -0.48 se 0.383 (upper bound)
+own     model.decoder.block.0.layer.1.EncDecAttention.k.weight UNDETERMINED measured -1.15: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.08 (se 0.015), within 1.33 of the allowance 0.25: needs ~6 seeds
+decay   model.decoder.block.0.layer.1.EncDecAttention.k.weight engine +0.00 measured -0.74 se 0.430 (upper bound)
+step    model.decoder.block.0.layer.1.EncDecAttention.v.weight engine +0.00 measured -0.62 se 0.119 (upper bound)
+own     model.decoder.block.0.layer.1.EncDecAttention.v.weight UNDETERMINED measured -0.20: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.08 (se 0.015), within 1.33 of the allowance 0.25: needs ~6 seeds
+decay   model.decoder.block.0.layer.1.EncDecAttention.v.weight engine +0.00 measured -0.34 se 0.189 (upper bound)
+step    model.decoder.block.0.layer.1.EncDecAttention.o.weight engine +0.00 measured -0.29 se 0.227 (upper bound)
+own     model.decoder.block.0.layer.1.EncDecAttention.o.weight UNDETERMINED measured -0.09: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.06 (se 0.190), within 16.63 of the allowance 0.25: needs ~52 seeds
+decay   model.decoder.block.0.layer.1.EncDecAttention.o.weight engine +0.00 measured -0.34 se 0.189 (upper bound)
+step    model.decoder.block.0.layer.1.layer_norm.weight engine +0.00 measured -0.63 se 0.370 (upper bound)
+own     model.decoder.block.0.layer.1.layer_norm.weight engine +0.00 measured +0.00 se 0.000
+decay   model.decoder.block.0.layer.1.layer_norm.weight engine +0.00 measured -0.73 se 0.435 (upper bound)
+step    model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine +0.00 measured -0.37 se 0.124 (upper bound)
+own     model.decoder.block.0.layer.2.DenseReluDense.wi.weight UNDETERMINED measured -0.16: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.15 (se 0.031), within 2.69 of the allowance 0.25: needs ~12 seeds
+decay   model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine +0.00 measured -0.30 se 0.088 (upper bound)
+step    model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine +0.00 measured -0.39 se 0.127 (upper bound)
+own     model.decoder.block.0.layer.2.DenseReluDense.wo.weight UNDETERMINED measured -0.14: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.10 (se 0.053), within 4.63 of the allowance 0.25: needs ~13 seeds
+decay   model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine +0.00 measured -0.30 se 0.088 (upper bound)
+step    model.decoder.block.0.layer.2.layer_norm.weight engine +0.00 measured -0.29 se 0.087 (upper bound)
+own     model.decoder.block.0.layer.2.layer_norm.weight engine +0.00 measured -0.00 se 0.000
+decay   model.decoder.block.0.layer.2.layer_norm.weight engine +0.00 measured -0.30 se 0.089 (upper bound)
+step    model.decoder.final_layer_norm.weight engine +0.00 measured -0.44 se 0.006 (upper bound)
+own     model.decoder.final_layer_norm.weight engine -0.50 measured -0.50 se 0.000
+decay   model.decoder.final_layer_norm.weight engine +0.00 measured -0.39 se 0.028 (upper bound)
+damped  model.shared.weight engine -1.00 measured -1.05 se 0.157
+damped  model.encoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.09 se 0.197
+damped  model.encoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -0.97 se 0.283
+damped  model.encoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.05 se 0.182
+damped  model.encoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -1.05 se 0.176
+damped  model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine -0.50 measured -0.35 se 0.252
+damped  model.encoder.block.0.layer.0.layer_norm.weight engine -1.00 measured -1.23 se 0.304
+damped  model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine -1.00 measured -1.08 se 0.233
+damped  model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine -1.00 measured -1.26 se 0.076
+damped  model.encoder.block.0.layer.1.layer_norm.weight engine -1.00 measured -0.88 se 0.396
+damped  model.encoder.final_layer_norm.weight engine -1.00 measured -1.06 se 0.054
+damped  model.decoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.06 se 0.019
+damped  model.decoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -1.26 se 0.102
+damped  model.decoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.03 se 0.025
+damped  model.decoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -0.81 se 0.034
+damped  model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine -0.50 measured -0.73 se 0.197
+damped  model.decoder.block.0.layer.0.layer_norm.weight engine -1.00 measured -1.20 se 0.175
+damped  model.decoder.block.0.layer.1.EncDecAttention.q.weight engine -1.50 measured -1.40 se 0.160
+damped  model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -0.50 measured -0.20 se 0.367
+damped  model.decoder.block.0.layer.1.EncDecAttention.v.weight engine -1.00 measured -1.08 se 0.077
+damped  model.decoder.block.0.layer.1.EncDecAttention.o.weight engine -1.00 measured -0.82 se 0.101
+damped  model.decoder.block.0.layer.1.layer_norm.weight engine -1.50 measured -1.38 se 0.220
+damped  model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine -1.00 measured -0.81 se 0.133
+damped  model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine -1.00 measured -0.91 se 0.173
+damped  model.decoder.block.0.layer.2.layer_norm.weight engine -1.00 measured -0.84 se 0.330
+damped  model.decoder.final_layer_norm.weight engine -0.50 measured -0.65 se 0.073
+delta   model.shared.weight engine +0.00 measured -0.00 se 0.000
+delta   rms_norm         engine +0.00 measured -0.12 se 0.038 (upper bound)
+delta   normed_hidden_states engine +0.00 measured -0.04 se 0.048
+delta   model.encoder.block.0.layer.0.SelfAttention.q.weight engine -0.50 measured -0.75 se 0.045
+delta   view             engine -0.50 measured -0.75 se 0.045
+delta   model.encoder.block.0.layer.0.SelfAttention.k.weight engine -0.50 measured -0.72 se 0.035
+delta   view_1           engine -0.50 measured -0.72 se 0.035
+delta   model.encoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.25 se 0.057
+delta   view_2           engine +0.00 measured -0.25 se 0.057
+delta   attn_output      engine +0.00 measured -0.29 se 0.057 (upper bound)
+delta   reshape          engine +0.00 measured -0.29 se 0.057 (upper bound)
+delta   model.encoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.27 se 0.091
+delta   attention_output engine +0.00 measured -0.27 se 0.084
+delta   rms_norm_1       engine +0.00 measured -0.35 se 0.090 (upper bound)
+delta   forwarded_states engine +0.00 measured -0.34 se 0.093
+delta   model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine +0.00 measured -0.40 se 0.051
+delta   hidden_states_4  engine +0.00 measured -0.34 se 0.005
+delta   model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine +0.00 measured -0.27 se 0.044
+delta   hidden_states_7  engine +0.00 measured -0.25 se 0.046
+delta   rms_norm_2       engine +0.00 measured -0.28 se 0.074 (upper bound)
+delta   hidden_states_9  engine +0.00 measured -0.27 se 0.073
+delta   inputs_embeds_1  engine +0.00 measured +0.00 se 0.001
+delta   rms_norm_3       engine +0.00 measured -0.07 se 0.038 (upper bound)
+delta   normed_hidden_states_1 engine +0.00 measured -0.09 se 0.041
+delta   model.decoder.block.0.layer.0.SelfAttention.q.weight engine -0.50 measured -0.69 se 0.095
+delta   view_3           engine -0.50 measured -0.69 se 0.095
+delta   model.decoder.block.0.layer.0.SelfAttention.k.weight engine -0.50 measured -0.66 se 0.051
+delta   view_4           engine -0.50 measured -0.66 se 0.051
+delta   model.decoder.block.0.layer.0.SelfAttention.v.weight engine +0.00 measured -0.11 se 0.058
+delta   view_5           engine +0.00 measured -0.11 se 0.058
+delta   attn_output_4    engine +0.00 measured -0.17 se 0.129 (upper bound)
+delta   reshape_1        engine +0.00 measured -0.17 se 0.129 (upper bound)
+delta   model.decoder.block.0.layer.0.SelfAttention.o.weight engine +0.00 measured -0.24 se 0.075
+delta   attention_output_1 engine +0.00 measured -0.23 se 0.073
+delta   rms_norm_4       engine +0.00 measured -0.34 se 0.200 (upper bound)
+delta   normed_hidden_states_2 engine +0.00 measured -0.34 se 0.195
+delta   model.decoder.block.0.layer.1.EncDecAttention.q.weight engine +0.00 measured -0.29 se 0.072
+delta   view_6           engine +0.00 measured -0.29 se 0.072
+delta   model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -1.00 measured -1.21 se 0.029
+delta   view_7           engine -1.00 measured -1.21 se 0.029
+delta   model.decoder.block.0.layer.1.EncDecAttention.v.weight engine +0.00 measured -0.20 se 0.099
+delta   view_8           engine +0.00 measured -0.20 se 0.099
+delta   attn_output_8    engine +0.00 measured -0.22 se 0.076 (upper bound)
+delta   reshape_2        engine +0.00 measured -0.22 se 0.076 (upper bound)
+delta   model.decoder.block.0.layer.1.EncDecAttention.o.weight engine +0.00 measured -0.29 se 0.160
+delta   layer_output     engine +0.00 measured -0.29 se 0.107
+delta   rms_norm_5       engine +0.00 measured -0.28 se 0.158 (upper bound)
+delta   forwarded_states_1 engine +0.00 measured -0.28 se 0.156
+delta   model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine +0.00 measured -0.25 se 0.137
+delta   hidden_states_16 engine +0.00 measured -0.27 se 0.102
+delta   model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine +0.00 measured -0.19 se 0.033
+delta   hidden_states_19 engine +0.00 measured -0.29 se 0.065
+delta   rms_norm_6       engine +0.00 measured -0.36 se 0.151 (upper bound)
+delta   hidden_states_21 engine -0.50 measured -0.85 se 0.152
+delta   sequence_output  engine -1.00 measured -1.35 se 0.152
+delta   lm_logits        engine +0.00 measured -0.68 se 0.145
+delta   attn_output_scores engine +0.00 measured -0.45 se 0.085 (upper bound) [`activation alignment`]
+delta   attn_output_probs engine +0.00 measured -0.39 se 0.064 (upper bound)
+delta   attn_output_4_scores engine +0.00 measured -0.29 se 0.093 (upper bound) [`activation alignment`]
+delta   attn_output_4_probs engine +0.00 measured +0.07 se 0.110 (upper bound)
+delta   attn_output_8_scores engine +0.00 measured -0.57 se 0.123 (upper bound) [`activation alignment`]
+delta   attn_output_8_probs engine +0.00 measured -0.41 se 0.053 (upper bound) [`activation alignment`]
+update  model.decoder.block.0.layer.0.SelfAttention.k.weight engine -1.50 measured -1.50 se 0.000
+update  model.decoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -1.00 se 0.000
+update  model.decoder.block.0.layer.0.SelfAttention.q.weight engine -1.50 measured -1.50 se 0.000
+update  model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured -0.00 se 0.004
+update  model.decoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.00 se 0.000
+update  model.decoder.block.0.layer.0.layer_norm.weight engine +0.00 measured +0.00 se 0.000
+update  model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -2.00 measured -2.00 se 0.000
+update  model.decoder.block.0.layer.1.EncDecAttention.o.weight engine -1.00 measured -1.00 se 0.000
+update  model.decoder.block.0.layer.1.EncDecAttention.q.weight engine -1.00 measured -1.00 se 0.000
+update  model.decoder.block.0.layer.1.EncDecAttention.v.weight engine -1.00 measured -1.00 se 0.001
+update  model.decoder.block.0.layer.1.layer_norm.weight engine +0.00 measured +0.00 se 0.000
+update  model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine -1.00 measured -0.99 se 0.018
+update  model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine -1.00 measured -0.99 se 0.018
+update  model.decoder.block.0.layer.2.layer_norm.weight engine +0.00 measured -0.00 se 0.000
+update  model.decoder.final_layer_norm.weight engine -0.50 measured -0.50 se 0.000
+update  model.encoder.block.0.layer.0.SelfAttention.k.weight engine -1.50 measured -1.50 se 0.001
+update  model.encoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -1.00 se 0.000
+update  model.encoder.block.0.layer.0.SelfAttention.q.weight engine -1.50 measured -1.50 se 0.001
+update  model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine +0.00 measured -0.00 se 0.001
+update  model.encoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.00 se 0.000
+update  model.encoder.block.0.layer.0.layer_norm.weight engine +0.00 measured -0.00 se 0.000
+update  model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine -1.00 measured -0.99 se 0.010
+update  model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine -1.00 measured -0.99 se 0.009
+update  model.encoder.block.0.layer.1.layer_norm.weight engine +0.00 measured -0.00 se 0.000
+update  model.encoder.final_layer_norm.weight engine +0.00 measured +0.00 se 0.000
+update  model.shared.weight engine +0.00 measured +0.00 se 0.000
+eps     model.shared.weight engine -1.00 measured -1.03 se 0.118
+eps     model.encoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.12 se 0.214
+eps     model.encoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -0.98 se 0.286
+eps     model.encoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.08 se 0.232
+eps     model.encoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -1.07 se 0.171
+eps     model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine -0.50 measured -0.39 se 0.243
+eps     model.encoder.block.0.layer.0.layer_norm.weight engine -1.00 measured -1.25 se 0.274
+eps     model.encoder.block.0.layer.1.DenseReluDense.wi.weight engine -1.00 measured -1.03 se 0.230
+eps     model.encoder.block.0.layer.1.DenseReluDense.wo.weight engine -1.00 measured -1.15 se 0.114
+eps     model.encoder.block.0.layer.1.layer_norm.weight engine -1.00 measured -0.88 se 0.386
+eps     model.encoder.final_layer_norm.weight engine -1.00 measured -1.01 se 0.102
+eps     model.decoder.block.0.layer.0.SelfAttention.q.weight engine -1.00 measured -1.09 se 0.063
+eps     model.decoder.block.0.layer.0.SelfAttention.k.weight engine -1.00 measured -1.22 se 0.091
+eps     model.decoder.block.0.layer.0.SelfAttention.v.weight engine -1.00 measured -1.02 se 0.036
+eps     model.decoder.block.0.layer.0.SelfAttention.o.weight engine -1.00 measured -0.83 se 0.040
+eps     model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight engine -0.50 measured -0.68 se 0.159
+eps     model.decoder.block.0.layer.0.layer_norm.weight engine -1.00 measured -1.16 se 0.166
+eps     model.decoder.block.0.layer.1.EncDecAttention.q.weight engine -1.50 measured -1.35 se 0.178
+eps     model.decoder.block.0.layer.1.EncDecAttention.k.weight engine -0.50 measured -0.21 se 0.338
+eps     model.decoder.block.0.layer.1.EncDecAttention.v.weight engine -1.00 measured -1.10 se 0.090
+eps     model.decoder.block.0.layer.1.EncDecAttention.o.weight engine -1.00 measured -0.84 se 0.135
+eps     model.decoder.block.0.layer.1.layer_norm.weight engine -1.50 measured -1.30 se 0.275
+eps     model.decoder.block.0.layer.2.DenseReluDense.wi.weight engine -1.00 measured -0.79 se 0.142
+eps     model.decoder.block.0.layer.2.DenseReluDense.wo.weight engine -1.00 measured -0.89 se 0.172
+eps     model.decoder.block.0.layer.2.layer_norm.weight engine -1.00 measured -0.84 se 0.223
+eps     model.decoder.final_layer_norm.weight engine -0.50 measured -0.61 se 0.071
+signal  model.encoder.block.0.layer.1.DenseReluDense.wo.weight float64 / float32 gradient RMS 1
+signal  model.encoder.block.0.layer.0.SelfAttention.q.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.1.EncDecAttention.k.weight float64 / float32 gradient RMS 1
+signal  model.decoder.final_layer_norm.weight float64 / float32 gradient RMS 1
+signal  model.encoder.block.0.layer.0.layer_norm.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.0.layer_norm.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.2.DenseReluDense.wo.weight float64 / float32 gradient RMS 1
+signal  model.encoder.block.0.layer.1.DenseReluDense.wi.weight float64 / float32 gradient RMS 1
+signal  model.encoder.block.0.layer.0.SelfAttention.v.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.1.EncDecAttention.o.weight float64 / float32 gradient RMS 1
+signal  model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight float64 / float32 gradient RMS 1
+signal  model.encoder.block.0.layer.1.layer_norm.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.1.EncDecAttention.v.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.0.SelfAttention.k.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.1.layer_norm.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.0.SelfAttention.o.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.0.SelfAttention.q.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.1.EncDecAttention.q.weight float64 / float32 gradient RMS 1
+signal  model.encoder.block.0.layer.0.SelfAttention.o.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.2.layer_norm.weight float64 / float32 gradient RMS 1
+signal  model.shared.weight float64 / float32 gradient RMS 1
+signal  model.encoder.block.0.layer.0.SelfAttention.k.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.2.DenseReluDense.wi.weight float64 / float32 gradient RMS 1
+signal  model.decoder.block.0.layer.0.SelfAttention.v.weight float64 / float32 gradient RMS 1
+signal  model.encoder.final_layer_norm.weight float64 / float32 gradient RMS 1

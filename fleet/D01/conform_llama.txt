@@ -1,0 +1,440 @@
+ratios (1, 2, 4) seconds 67
+misses 204
+forward getitem_41_source_layout engine +0.00 measured -0.00 se 0.024: underpowered, k se 1.62 > allowance 0.25: needs ~5 seeds
+grad    getitem_41_source_layout engine -1.00 measured -0.65 se 0.191: underpowered, k se 12.74 > allowance 0.25: needs ~31 seeds
+forward getitem_41_source_layout_permute engine +0.00 measured -0.00 se 0.024: underpowered, k se 1.62 > allowance 0.25: needs ~5 seeds
+grad    getitem_41_source_layout_permute engine -1.00 measured -0.65 se 0.191: underpowered, k se 12.74 > allowance 0.25: needs ~31 seeds
+forward hidden_states_3_copies_source engine +0.00 measured -0.00 se 0.024: underpowered, k se 1.62 > allowance 0.25: needs ~5 seeds
+grad    hidden_states_3_copies_source engine -1.00 measured -0.65 se 0.191: underpowered, k se 12.74 > allowance 0.25: needs ~31 seeds
+forward hidden_states_3_copies_canonical engine +0.00 measured -0.00 se 0.024: underpowered, k se 1.62 > allowance 0.25: needs ~5 seeds
+grad    hidden_states_3_copies_canonical engine -1.00 measured -0.65 se 0.191: underpowered, k se 12.74 > allowance 0.25: needs ~31 seeds
+forward getitem_46_source_layout engine +0.00 measured -0.09 se 0.017: underpowered, k se 1.12 > allowance 0.25: needs ~5 seeds
+grad    getitem_46_source_layout engine -1.00 measured -1.02 se 0.047: underpowered, k se 3.12 > allowance 0.25: needs ~7 seeds
+forward getitem_46_source_layout_permute engine +0.00 measured -0.09 se 0.017: underpowered, k se 1.12 > allowance 0.25: needs ~5 seeds
+grad    getitem_46_source_layout_permute engine -1.00 measured -1.02 se 0.047: underpowered, k se 3.12 > allowance 0.25: needs ~7 seeds
+forward hidden_states_4_copies_source engine +0.00 measured -0.09 se 0.017: underpowered, k se 1.12 > allowance 0.25: needs ~5 seeds
+grad    hidden_states_4_copies_source engine -1.00 measured -1.02 se 0.047: underpowered, k se 3.12 > allowance 0.25: needs ~7 seeds
+forward hidden_states_4_copies_canonical engine +0.00 measured -0.09 se 0.017: underpowered, k se 1.12 > allowance 0.25: needs ~5 seeds
+grad    hidden_states_4_copies_canonical engine -1.00 measured -1.02 se 0.047: underpowered, k se 3.12 > allowance 0.25: needs ~7 seeds
+forward model.model.embed_tokens.weight engine +0.00 measured +0.02 se 0.035: underpowered, k se 2.31 > allowance 0.25: needs ~6 seeds
+grad    model.model.embed_tokens.weight engine -1.00 measured -1.03 se 0.065: underpowered, k se 4.35 > allowance 0.25: needs ~9 seeds
+grad    rms_norm         engine -1.00 measured -0.84 se 0.045: underpowered, k se 2.99 > allowance 0.25: needs ~7 seeds
+grad    hidden_states_2  engine -1.00 measured -0.84 se 0.045: underpowered, k se 2.99 > allowance 0.25: needs ~7 seeds
+forward model.model.layers.0.self_attn.q_proj.weight engine +0.00 measured +0.00 se 0.047: underpowered, k se 3.15 > allowance 0.25: needs ~7 seeds
+grad    model.model.layers.0.self_attn.q_proj.weight engine -1.00 measured -0.84 se 0.101: underpowered, k se 6.75 > allowance 0.25: needs ~14 seeds
+forward view             engine +0.00 measured +0.00 se 0.047: underpowered, k se 3.15 > allowance 0.25: needs ~7 seeds
+grad    view             engine -1.00 measured -0.84 se 0.101: underpowered, k se 6.75 > allowance 0.25: needs ~14 seeds
+forward model.model.layers.0.self_attn.k_proj.weight engine +0.00 measured -0.00 se 0.024: underpowered, k se 1.62 > allowance 0.25: needs ~5 seeds
+grad    model.model.layers.0.self_attn.k_proj.weight engine -1.00 measured -0.65 se 0.191: underpowered, k se 12.74 > allowance 0.25: needs ~31 seeds
+forward view_1           engine +0.00 measured -0.00 se 0.024: underpowered, k se 1.62 > allowance 0.25: needs ~5 seeds
+grad    view_1           engine -1.00 measured -0.65 se 0.191: underpowered, k se 12.74 > allowance 0.25: needs ~31 seeds
+forward model.model.layers.0.self_attn.v_proj.weight engine +0.00 measured -0.09 se 0.017: underpowered, k se 1.12 > allowance 0.25: needs ~5 seeds
+grad    model.model.layers.0.self_attn.v_proj.weight engine -1.00 measured -1.02 se 0.047: underpowered, k se 3.12 > allowance 0.25: needs ~7 seeds
+forward view_2           engine +0.00 measured -0.09 se 0.017: underpowered, k se 1.12 > allowance 0.25: needs ~5 seeds
+grad    view_2           engine -1.00 measured -1.02 se 0.047: underpowered, k se 3.12 > allowance 0.25: needs ~7 seeds
+forward q_embed          engine +0.00 measured +0.00 se 0.047: underpowered, k se 3.15 > allowance 0.25: needs ~7 seeds
+grad    q_embed          engine -1.00 measured -0.84 se 0.101: underpowered, k se 6.75 > allowance 0.25: needs ~14 seeds
+forward k_embed          engine +0.00 measured -0.00 se 0.024: underpowered, k se 1.62 > allowance 0.25: needs ~5 seeds
+grad    k_embed          engine -1.00 measured -0.65 se 0.191: underpowered, k se 12.74 > allowance 0.25: needs ~31 seeds
+forward getitem_41       engine +0.00 measured -0.00 se 0.024: underpowered, k se 1.62 > allowance 0.25: needs ~5 seeds
+grad    getitem_41       engine -1.00 measured -0.65 se 0.191: underpowered, k se 12.74 > allowance 0.25: needs ~31 seeds
+forward hidden_states_3  engine +0.00 measured -0.00 se 0.024: underpowered, k se 1.62 > allowance 0.25: needs ~5 seeds
+grad    hidden_states_3  engine -1.00 measured -0.66 se 0.138: underpowered, k se 9.19 > allowance 0.25: needs ~20 seeds
+forward key              engine +0.00 measured -0.00 se 0.024: underpowered, k se 1.62 > allowance 0.25: needs ~5 seeds
+grad    key              engine -1.00 measured -0.66 se 0.138: underpowered, k se 9.19 > allowance 0.25: needs ~20 seeds
+forward getitem_46       engine +0.00 measured -0.09 se 0.017: underpowered, k se 1.12 > allowance 0.25: needs ~5 seeds
+grad    getitem_46       engine -1.00 measured -1.02 se 0.047: underpowered, k se 3.12 > allowance 0.25: needs ~7 seeds
+forward hidden_states_4  engine +0.00 measured -0.09 se 0.017: underpowered, k se 1.12 > allowance 0.25: needs ~5 seeds
+grad    hidden_states_4  engine -1.00 measured -1.00 se 0.054: underpowered, k se 3.58 > allowance 0.25: needs ~8 seeds
+forward value            engine +0.00 measured -0.09 se 0.017: underpowered, k se 1.12 > allowance 0.25: needs ~5 seeds
+grad    value            engine -1.00 measured -1.00 se 0.054: underpowered, k se 3.58 > allowance 0.25: needs ~8 seeds
+forward attn_output      engine +0.00 measured -0.03 se 0.162: underpowered, k se 10.78 > allowance 0.25: needs ~24 seeds
+grad    attn_output      engine -1.00 measured -0.91 se 0.073: underpowered, k se 4.86 > allowance 0.25: needs ~10 seeds
+forward reshape_2        engine +0.00 measured -0.03 se 0.162: underpowered, k se 10.78 > allowance 0.25: needs ~24 seeds
+grad    reshape_2        engine -1.00 measured -0.91 se 0.073: underpowered, k se 4.86 > allowance 0.25: needs ~10 seeds
+forward model.model.layers.0.self_attn.o_proj.weight engine +0.00 measured +0.11 se 0.172: underpowered, k se 11.46 > allowance 0.25: needs ~27 seeds
+grad    model.model.layers.0.self_attn.o_proj.weight engine -1.00 measured -0.95 se 0.076: underpowered, k se 5.08 > allowance 0.25: needs ~10 seeds
+forward hidden_states_5  engine +0.00 measured +0.02 se 0.025: underpowered, k se 1.67 > allowance 0.25: needs ~5 seeds
+grad    hidden_states_5  engine -1.00 measured -1.04 se 0.238: underpowered, k se 15.86 > allowance 0.25: needs ~45 seeds
+grad    rms_norm_1       engine -1.00 measured -0.96 se 0.156: underpowered, k se 10.40 > allowance 0.25: needs ~23 seeds
+grad    hidden_states_8  engine -1.00 measured -0.96 se 0.156: underpowered, k se 10.40 > allowance 0.25: needs ~23 seeds
+forward model.model.layers.0.mlp.gate_proj.weight engine +0.00 measured +0.02 se 0.043: underpowered, k se 2.84 > allowance 0.25: needs ~7 seeds
+grad    model.model.layers.0.mlp.gate_proj.weight engine -1.00 measured -0.98 se 0.139: underpowered, k se 9.23 > allowance 0.25: needs ~20 seeds
+forward silu             engine +0.00 measured +0.02 se 0.046: underpowered, k se 3.04 > allowance 0.25: needs ~7 seeds
+grad    silu             engine -1.00 measured -0.99 se 0.140: underpowered, k se 9.32 > allowance 0.25: needs ~20 seeds
+forward model.model.layers.0.mlp.up_proj.weight engine +0.00 measured -0.01 se 0.024: underpowered, k se 1.61 > allowance 0.25: needs ~5 seeds
+grad    model.model.layers.0.mlp.up_proj.weight engine -1.00 measured -0.92 se 0.148: underpowered, k se 9.88 > allowance 0.25: needs ~22 seeds
+forward mul_11           engine +0.00 measured -0.00 se 0.080: underpowered, k se 5.34 > allowance 0.25: needs ~11 seeds
+grad    mul_11           engine -1.00 measured -0.93 se 0.092: underpowered, k se 6.14 > allowance 0.25: needs ~12 seeds
+forward model.model.layers.0.mlp.down_proj.weight engine +0.00 measured +0.06 se 0.089: underpowered, k se 5.91 > allowance 0.25: needs ~12 seeds
+grad    model.model.layers.0.mlp.down_proj.weight engine -1.00 measured -0.95 se 0.078: underpowered, k se 5.17 > allowance 0.25: needs ~11 seeds
+forward hidden_states_9  engine +0.00 measured +0.02 se 0.025: underpowered, k se 1.69 > allowance 0.25: needs ~5 seeds
+grad    hidden_states_9  engine -1.00 measured -0.95 se 0.078: underpowered, k se 5.17 > allowance 0.25: needs ~11 seeds
+grad    rms_norm_2       engine -1.00 measured -0.91 se 0.055: underpowered, k se 3.68 > allowance 0.25: needs ~8 seeds
+grad    hidden_states_12 engine -1.00 measured -0.91 se 0.055: underpowered, k se 3.68 > allowance 0.25: needs ~8 seeds
+grad    getitem_55       engine -1.00 measured -0.91 se 0.055: underpowered, k se 3.68 > allowance 0.25: needs ~8 seeds
+forward model.lm_head.weight engine -0.50 measured -0.48 se 0.030: underpowered, k se 2.01 > allowance 0.25: needs ~6 seeds
+forward attn_output_scores engine +0.00 measured -0.02 se 0.035: underpowered, k se 2.33 > allowance 0.25: needs ~6 seeds
+grad    attn_output_scores engine -1.00 measured -0.74 se 0.092: underpowered, k se 6.14 > allowance 0.25: needs ~12 seeds
+grad    attn_output_probs engine -1.00 measured -0.91 se 0.067: underpowered, k se 4.48 > allowance 0.25: needs ~9 seeds
+param   model.model.embed_tokens.weight engine -1.00 measured -0.95 se 0.038: underpowered, k se 2.55 > allowance 0.25: needs ~7 seeds
+param   model.model.layers.0.self_attn.q_proj.weight engine -1.00 measured -0.84 se 0.128: underpowered, k se 8.53 > allowance 0.25: needs ~18 seeds
+param   model.model.layers.0.self_attn.k_proj.weight engine -1.00 measured -0.65 se 0.257: underpowered, k se 17.13 > allowance 0.25: needs ~51 seeds
+param   model.model.layers.0.self_attn.v_proj.weight engine -1.00 measured -0.96 se 0.085: underpowered, k se 5.69 > allowance 0.25: needs ~12 seeds
+param   model.model.layers.0.self_attn.o_proj.weight engine -1.00 measured -0.95 se 0.126: underpowered, k se 8.39 > allowance 0.25: needs ~18 seeds
+param   model.model.layers.0.mlp.gate_proj.weight engine -1.00 measured -0.97 se 0.126: underpowered, k se 8.36 > allowance 0.25: needs ~17 seeds
+param   model.model.layers.0.mlp.up_proj.weight engine -1.00 measured -0.85 se 0.090: underpowered, k se 5.98 > allowance 0.25: needs ~12 seeds
+param   model.model.layers.0.mlp.down_proj.weight engine -1.00 measured -0.98 se 0.032: underpowered, k se 2.13 > allowance 0.25: needs ~6 seeds
+param   model.model.layers.0.input_layernorm.weight engine -1.00 measured -0.53 se 0.108: underpowered, k se 7.18 > allowance 0.25: needs ~15 seeds
+param   model.model.layers.0.post_attention_layernorm.weight engine -1.00 measured -0.94 se 0.119: underpowered, k se 7.92 > allowance 0.25: needs ~16 seeds
+param   model.model.norm.weight engine -1.00 measured -0.88 se 0.040: underpowered, k se 2.69 > allowance 0.25: needs ~7 seeds
+param   model.lm_head.weight engine +0.00 measured +0.02 se 0.027: underpowered, k se 1.79 > allowance 0.25: needs ~6 seeds
+init    model.model.embed_tokens.weight engine +0.00 measured -0.00 se 0.016: underpowered, k se 1.06 > allowance 0.25: needs ~5 seeds
+init    model.model.layers.0.self_attn.q_proj.weight engine -0.50 measured -0.46 se 0.014: underpowered, k se 0.92 > allowance 0.25: needs ~5 seeds
+init    model.model.layers.0.self_attn.k_proj.weight engine -0.50 measured -0.55 se 0.029: underpowered, k se 1.96 > allowance 0.25: needs ~6 seeds
+init    model.model.layers.0.self_attn.v_proj.weight engine -0.50 measured -0.51 se 0.042: underpowered, k se 2.82 > allowance 0.25: needs ~7 seeds
+init    model.model.layers.0.self_attn.o_proj.weight engine -0.50 measured -0.40 se 0.013: underpowered, k se 0.88 > allowance 0.25: needs ~4 seeds
+init    model.model.layers.0.mlp.gate_proj.weight engine -0.50 measured -0.51 se 0.048: underpowered, k se 3.18 > allowance 0.25: needs ~7 seeds
+init    model.model.layers.0.mlp.up_proj.weight engine -0.50 measured -0.49 se 0.052: underpowered, k se 3.44 > allowance 0.25: needs ~8 seeds
+init    model.model.layers.0.mlp.down_proj.weight engine -0.50 measured -0.47 se 0.029: underpowered, k se 1.93 > allowance 0.25: needs ~6 seeds
+init    model.lm_head.weight engine -1.00 measured -0.97 se 0.017: underpowered, k se 1.16 > allowance 0.25: needs ~5 seeds
+step    model.model.embed_tokens.weight engine +0.00 measured -0.37 se 0.042 (upper bound): underpowered, k se 1.98 > allowance 0.25: needs ~6 seeds
+decay   model.model.embed_tokens.weight engine +0.00 measured -0.41 se 0.145 (upper bound): underpowered, k se 6.81 > allowance 0.25: needs ~19 seeds
+step    model.model.layers.0.self_attn.q_proj.weight engine +0.00 measured -0.40 se 0.155 (upper bound): underpowered, k se 7.32 > allowance 0.25: needs ~21 seeds
+own     model.model.layers.0.self_attn.q_proj.weight UNDETERMINED measured -0.16: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.059), within 3.90 of the allowance 0.25: needs ~15 seeds
+decay   model.model.layers.0.self_attn.q_proj.weight engine +0.00 measured -0.34 se 0.064 (upper bound): underpowered, k se 3.02 > allowance 0.25: needs ~8 seeds
+step    model.model.layers.0.self_attn.k_proj.weight engine +0.00 measured -0.15 se 0.276 (upper bound): underpowered, k se 12.99 > allowance 0.25: needs ~52 seeds
+own     model.model.layers.0.self_attn.k_proj.weight UNDETERMINED measured -0.13: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.059), within 3.90 of the allowance 0.25: needs ~15 seeds
+decay   model.model.layers.0.self_attn.k_proj.weight engine +0.00 measured -0.32 se 0.026 (upper bound): underpowered, k se 1.21 > allowance 0.25: needs ~5 seeds
+step    model.model.layers.0.self_attn.v_proj.weight engine +0.00 measured -0.46 se 0.203 (upper bound): underpowered, k se 9.56 > allowance 0.25: needs ~31 seeds
+own     model.model.layers.0.self_attn.v_proj.weight UNDETERMINED measured -0.12: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.059), within 3.90 of the allowance 0.25: needs ~15 seeds
+decay   model.model.layers.0.self_attn.v_proj.weight engine +0.00 measured -0.37 se 0.198 (upper bound): underpowered, k se 9.31 > allowance 0.25: needs ~30 seeds
+step    model.model.layers.0.self_attn.o_proj.weight engine +0.00 measured -0.55 se 0.129 (upper bound): underpowered, k se 6.07 > allowance 0.25: needs ~16 seeds
+own     model.model.layers.0.self_attn.o_proj.weight UNDETERMINED measured -0.25: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.26 (se 0.070), within 4.65 of the allowance 0.25: needs ~7480 seeds
+decay   model.model.layers.0.self_attn.o_proj.weight engine +0.00 measured -0.37 se 0.199 (upper bound): underpowered, k se 9.37 > allowance 0.25: needs ~30 seeds
+step    model.model.layers.0.mlp.gate_proj.weight engine +0.00 measured -0.49 se 0.128 (upper bound): underpowered, k se 6.02 > allowance 0.25: needs ~16 seeds
+own     model.model.layers.0.mlp.gate_proj.weight UNDETERMINED measured -0.18: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.048), within 3.21 of the allowance 0.25: needs ~12 seeds
+decay   model.model.layers.0.mlp.gate_proj.weight engine +0.00 measured -0.49 se 0.064 (upper bound): underpowered, k se 3.03 > allowance 0.25: needs ~8 seeds
+step    model.model.layers.0.mlp.up_proj.weight engine +0.00 measured -0.40 se 0.051 (upper bound): underpowered, k se 2.39 > allowance 0.25: needs ~7 seeds
+own     model.model.layers.0.mlp.up_proj.weight UNDETERMINED measured -0.18: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.048), within 3.21 of the allowance 0.25: needs ~12 seeds
+decay   model.model.layers.0.mlp.up_proj.weight engine +0.00 measured -0.49 se 0.064 (upper bound): underpowered, k se 3.00 > allowance 0.25: needs ~8 seeds
+step    model.model.layers.0.mlp.down_proj.weight engine +0.00 measured -0.54 se 0.035 (upper bound): underpowered, k se 1.66 > allowance 0.25: needs ~6 seeds
+own     model.model.layers.0.mlp.down_proj.weight UNDETERMINED measured -0.15: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.09 (se 0.090), within 5.96 of the allowance 0.25: needs ~20 seeds
+decay   model.model.layers.0.mlp.down_proj.weight engine +0.00 measured -0.49 se 0.063 (upper bound): underpowered, k se 2.98 > allowance 0.25: needs ~8 seeds
+step    model.model.layers.0.input_layernorm.weight engine +0.00 measured -0.43 se 0.173 (upper bound): underpowered, k se 8.17 > allowance 0.25: needs ~25 seeds
+own     model.model.layers.0.input_layernorm.weight engine +0.00 measured +0.01 se 0.009: underpowered, k se 0.62 > allowance 0.25: needs ~4 seeds
+decay   model.model.layers.0.input_layernorm.weight engine +0.00 measured -0.37 se 0.198 (upper bound): underpowered, k se 9.34 > allowance 0.25: needs ~30 seeds
+step    model.model.layers.0.post_attention_layernorm.weight engine +0.00 measured -0.60 se 0.152 (upper bound): underpowered, k se 7.15 > allowance 0.25: needs ~20 seeds
+own     model.model.layers.0.post_attention_layernorm.weight engine +0.00 measured +0.01 se 0.036: underpowered, k se 2.38 > allowance 0.25: needs ~6 seeds
+decay   model.model.layers.0.post_attention_layernorm.weight engine +0.00 measured -0.49 se 0.064 (upper bound): underpowered, k se 3.02 > allowance 0.25: needs ~8 seeds
+step    model.model.norm.weight engine +0.00 measured -0.44 se 0.040 (upper bound): underpowered, k se 1.89 > allowance 0.25: needs ~6 seeds
+decay   model.model.norm.weight engine +0.00 measured -0.48 se 0.030 (upper bound): underpowered, k se 1.42 > allowance 0.25: needs ~5 seeds
+step    model.lm_head.weight engine +0.00 measured -0.18 se 0.040 (upper bound): underpowered, k se 1.89 > allowance 0.25: needs ~6 seeds
+own     model.lm_head.weight UNDETERMINED measured -0.18: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.048), within 3.20 of the allowance 0.25: needs ~12 seeds
+decay   model.lm_head.weight engine +0.00 measured -0.48 se 0.030 (upper bound): underpowered, k se 1.42 > allowance 0.25: needs ~5 seeds
+damped  model.model.embed_tokens.weight engine -1.00 measured -0.95 se 0.017: underpowered, k se 1.16 > allowance 0.25: needs ~5 seeds
+damped  model.model.layers.0.self_attn.q_proj.weight engine -1.00 measured -0.82 se 0.079: underpowered, k se 5.24 > allowance 0.25: needs ~11 seeds
+damped  model.model.layers.0.self_attn.k_proj.weight engine -1.00 measured -0.56 se 0.246 (lower bound) (incomplete: the solver derives no eps reading here): underpowered, k se 11.57 > allowance 0.25: needs ~43 seeds
+damped  model.model.layers.0.self_attn.v_proj.weight engine -1.00 measured -0.97 se 0.075: underpowered, k se 5.00 > allowance 0.25: needs ~10 seeds
+damped  model.model.layers.0.self_attn.o_proj.weight engine -1.00 measured -0.97 se 0.125: underpowered, k se 8.31 > allowance 0.25: needs ~17 seeds
+damped  model.model.layers.0.mlp.gate_proj.weight engine -1.00 measured -0.97 se 0.109: underpowered, k se 7.26 > allowance 0.25: needs ~15 seeds
+damped  model.model.layers.0.mlp.up_proj.weight engine -1.00 measured -0.82 se 0.121: underpowered, k se 8.06 > allowance 0.25: needs ~17 seeds
+damped  model.model.layers.0.mlp.down_proj.weight engine -1.00 measured -1.01 se 0.037: underpowered, k se 2.44 > allowance 0.25: needs ~6 seeds
+damped  model.model.layers.0.input_layernorm.weight engine -1.00 measured -0.53 se 0.063: underpowered, k se 4.20 > allowance 0.25: needs ~9 seeds
+damped  model.model.layers.0.post_attention_layernorm.weight engine -1.00 measured -0.97 se 0.175: underpowered, k se 11.66 > allowance 0.25: needs ~27 seeds
+damped  model.model.norm.weight engine -1.00 measured -0.91 se 0.031: underpowered, k se 2.08 > allowance 0.25: needs ~6 seeds
+damped  model.lm_head.weight engine +0.00 measured +0.02 se 0.029: underpowered, k se 1.95 > allowance 0.25: needs ~6 seeds
+delta   getitem_41_source_layout engine +0.00 measured -0.08 se 0.055: underpowered, k se 3.65 > allowance 0.25: needs ~8 seeds
+delta   getitem_41_source_layout_permute engine +0.00 measured -0.08 se 0.055: underpowered, k se 3.65 > allowance 0.25: needs ~8 seeds
+delta   hidden_states_3_copies_source engine +0.00 measured -0.08 se 0.055: underpowered, k se 3.65 > allowance 0.25: needs ~8 seeds
+delta   hidden_states_3_copies_canonical engine +0.00 measured -0.08 se 0.055: underpowered, k se 3.65 > allowance 0.25: needs ~8 seeds
+delta   getitem_46_source_layout engine +0.00 measured -0.03 se 0.061: underpowered, k se 4.06 > allowance 0.25: needs ~9 seeds
+delta   getitem_46_source_layout_permute engine +0.00 measured -0.03 se 0.061: underpowered, k se 4.06 > allowance 0.25: needs ~9 seeds
+delta   hidden_states_4_copies_source engine +0.00 measured -0.03 se 0.061: underpowered, k se 4.06 > allowance 0.25: needs ~9 seeds
+delta   hidden_states_4_copies_canonical engine +0.00 measured -0.03 se 0.061: underpowered, k se 4.06 > allowance 0.25: needs ~9 seeds
+delta   rms_norm         engine +0.00 measured -0.03 se 0.042 (upper bound): underpowered, k se 1.99 > allowance 0.25: needs ~6 seeds
+delta   hidden_states_2  engine +0.00 measured -0.03 se 0.043: underpowered, k se 2.89 > allowance 0.25: needs ~7 seeds
+delta   model.model.layers.0.self_attn.q_proj.weight engine +0.00 measured -0.00 se 0.030: underpowered, k se 2.01 > allowance 0.25: needs ~6 seeds
+delta   view             engine +0.00 measured -0.00 se 0.030: underpowered, k se 2.01 > allowance 0.25: needs ~6 seeds
+delta   model.model.layers.0.self_attn.k_proj.weight engine +0.00 measured -0.08 se 0.055: underpowered, k se 3.65 > allowance 0.25: needs ~8 seeds
+delta   view_1           engine +0.00 measured -0.08 se 0.055: underpowered, k se 3.65 > allowance 0.25: needs ~8 seeds
+delta   model.model.layers.0.self_attn.v_proj.weight engine +0.00 measured -0.03 se 0.061: underpowered, k se 4.06 > allowance 0.25: needs ~9 seeds
+delta   view_2           engine +0.00 measured -0.03 se 0.061: underpowered, k se 4.06 > allowance 0.25: needs ~9 seeds
+delta   q_embed          engine +0.00 measured -0.00 se 0.030: underpowered, k se 2.01 > allowance 0.25: needs ~6 seeds
+delta   k_embed          engine +0.00 measured -0.08 se 0.055: underpowered, k se 3.65 > allowance 0.25: needs ~8 seeds
+delta   getitem_41       engine +0.00 measured -0.08 se 0.055: underpowered, k se 3.65 > allowance 0.25: needs ~8 seeds
+delta   hidden_states_3  engine +0.00 measured -0.08 se 0.055: underpowered, k se 3.65 > allowance 0.25: needs ~8 seeds
+delta   key              engine +0.00 measured -0.08 se 0.055: underpowered, k se 3.65 > allowance 0.25: needs ~8 seeds
+delta   getitem_46       engine +0.00 measured -0.03 se 0.061: underpowered, k se 4.06 > allowance 0.25: needs ~9 seeds
+delta   hidden_states_4  engine +0.00 measured -0.03 se 0.061: underpowered, k se 4.06 > allowance 0.25: needs ~9 seeds
+delta   value            engine +0.00 measured -0.03 se 0.061: underpowered, k se 4.06 > allowance 0.25: needs ~9 seeds
+delta   attn_output      engine +0.00 measured +0.02 se 0.119 (upper bound): underpowered, k se 5.63 > allowance 0.25: needs ~15 seeds
+delta   reshape_2        engine +0.00 measured +0.02 se 0.119 (upper bound): underpowered, k se 5.63 > allowance 0.25: needs ~15 seeds
+delta   model.model.layers.0.self_attn.o_proj.weight engine +0.00 measured -0.01 se 0.059: underpowered, k se 3.93 > allowance 0.25: needs ~9 seeds
+delta   hidden_states_5  engine +0.00 measured +0.01 se 0.005: underpowered, k se 0.33 > allowance 0.25: needs ~4 seeds
+delta   rms_norm_1       engine +0.00 measured -0.07 se 0.031 (upper bound): underpowered, k se 1.46 > allowance 0.25: needs ~6 seeds
+delta   hidden_states_8  engine +0.00 measured -0.07 se 0.031: underpowered, k se 2.03 > allowance 0.25: needs ~6 seeds
+delta   model.model.layers.0.mlp.gate_proj.weight engine +0.00 measured -0.14 se 0.037: underpowered, k se 2.49 > allowance 0.25: needs ~6 seeds
+delta   silu             engine +0.00 measured -0.15 se 0.038 (upper bound): underpowered, k se 1.78 > allowance 0.25: needs ~6 seeds
+delta   model.model.layers.0.mlp.up_proj.weight engine +0.00 measured -0.12 se 0.014: underpowered, k se 0.97 > allowance 0.25: needs ~5 seeds
+delta   mul_11           engine +0.00 measured -0.06 se 0.092: underpowered, k se 6.14 > allowance 0.25: needs ~12 seeds
+delta   model.model.layers.0.mlp.down_proj.weight engine +0.00 measured +0.03 se 0.125: underpowered, k se 8.30 > allowance 0.25: needs ~17 seeds
+delta   rms_norm_2       engine +0.00 measured -0.07 se 0.030 (upper bound): underpowered, k se 1.43 > allowance 0.25: needs ~5 seeds
+delta   hidden_states_12 engine +0.00 measured -0.07 se 0.030: underpowered, k se 1.97 > allowance 0.25: needs ~6 seeds
+delta   getitem_55       engine +0.00 measured -0.07 se 0.030: underpowered, k se 1.97 > allowance 0.25: needs ~6 seeds
+delta   model.lm_head.weight engine +0.00 measured -0.18 se 0.011: underpowered, k se 0.75 > allowance 0.25: needs ~4 seeds
+delta   attn_output_scores engine +0.00 measured -0.03 se 0.029: underpowered, k se 1.96 > allowance 0.25: needs ~6 seeds
+delta   attn_output_probs engine +0.00 measured +0.07 se 0.085 (upper bound): underpowered, k se 4.01 > allowance 0.25: needs ~11 seeds
+update  model.model.embed_tokens.weight engine +0.00 measured -0.02 se 0.045: underpowered, k se 2.99 > allowance 0.25: needs ~7 seeds
+update  model.model.layers.0.input_layernorm.weight engine +0.00 measured +0.01 se 0.007: underpowered, k se 0.44 > allowance 0.25: needs ~4 seeds
+update  model.model.layers.0.mlp.down_proj.weight engine -1.00 measured -1.00 se 0.007: underpowered, k se 0.46 > allowance 0.25: needs ~4 seeds
+update  model.model.layers.0.mlp.gate_proj.weight engine -1.00 measured -1.00 se 0.006: underpowered, k se 0.43 > allowance 0.25: needs ~4 seeds
+update  model.model.layers.0.post_attention_layernorm.weight engine +0.00 measured +0.03 se 0.020: underpowered, k se 1.33 > allowance 0.25: needs ~5 seeds
+update  model.model.layers.0.self_attn.k_proj.weight engine -1.00 measured -0.95 se 0.072: underpowered, k se 4.82 > allowance 0.25: needs ~10 seeds
+update  model.model.layers.0.self_attn.q_proj.weight engine -1.00 measured -0.96 se 0.063: underpowered, k se 4.22 > allowance 0.25: needs ~9 seeds
+eps     model.model.embed_tokens.weight engine -1.00 measured -0.95 se 0.038: underpowered, k se 2.55 > allowance 0.25: needs ~7 seeds
+eps     model.model.layers.0.self_attn.q_proj.weight engine -1.00 measured -0.84 se 0.128: underpowered, k se 8.53 > allowance 0.25: needs ~18 seeds
+eps     model.model.layers.0.self_attn.k_proj.weight engine -1.00 measured -0.65 se 0.257: underpowered, k se 17.13 > allowance 0.25: needs ~51 seeds
+eps     model.model.layers.0.self_attn.v_proj.weight engine -1.00 measured -0.96 se 0.085: underpowered, k se 5.69 > allowance 0.25: needs ~12 seeds
+eps     model.model.layers.0.self_attn.o_proj.weight engine -1.00 measured -0.95 se 0.126: underpowered, k se 8.39 > allowance 0.25: needs ~18 seeds
+eps     model.model.layers.0.mlp.gate_proj.weight engine -1.00 measured -0.97 se 0.126: underpowered, k se 8.36 > allowance 0.25: needs ~17 seeds
+eps     model.model.layers.0.mlp.up_proj.weight engine -1.00 measured -0.85 se 0.090: underpowered, k se 5.98 > allowance 0.25: needs ~12 seeds
+eps     model.model.layers.0.mlp.down_proj.weight engine -1.00 measured -0.98 se 0.032: underpowered, k se 2.13 > allowance 0.25: needs ~6 seeds
+eps     model.model.layers.0.input_layernorm.weight engine -1.00 measured -0.53 se 0.108: underpowered, k se 7.18 > allowance 0.25: needs ~15 seeds
+eps     model.model.layers.0.post_attention_layernorm.weight engine -1.00 measured -0.94 se 0.119: underpowered, k se 7.92 > allowance 0.25: needs ~16 seeds
+eps     model.model.norm.weight engine -1.00 measured -0.88 se 0.040: underpowered, k se 2.69 > allowance 0.25: needs ~7 seeds
+eps     model.lm_head.weight engine +0.00 measured +0.02 se 0.027: underpowered, k se 1.79 > allowance 0.25: needs ~6 seeds
+forward getitem_41_source_layout engine +0.00 measured -0.00 se 0.024
+grad    getitem_41_source_layout engine -1.00 measured -0.65 se 0.191
+forward getitem_41_source_layout_permute engine +0.00 measured -0.00 se 0.024
+grad    getitem_41_source_layout_permute engine -1.00 measured -0.65 se 0.191
+forward hidden_states_3_copies_source engine +0.00 measured -0.00 se 0.024
+grad    hidden_states_3_copies_source engine -1.00 measured -0.65 se 0.191
+forward hidden_states_3_copies_canonical engine +0.00 measured -0.00 se 0.024
+grad    hidden_states_3_copies_canonical engine -1.00 measured -0.65 se 0.191
+forward getitem_46_source_layout engine +0.00 measured -0.09 se 0.017
+grad    getitem_46_source_layout engine -1.00 measured -1.02 se 0.047
+forward getitem_46_source_layout_permute engine +0.00 measured -0.09 se 0.017
+grad    getitem_46_source_layout_permute engine -1.00 measured -1.02 se 0.047
+forward hidden_states_4_copies_source engine +0.00 measured -0.09 se 0.017
+grad    hidden_states_4_copies_source engine -1.00 measured -1.02 se 0.047
+forward hidden_states_4_copies_canonical engine +0.00 measured -0.09 se 0.017
+grad    hidden_states_4_copies_canonical engine -1.00 measured -1.02 se 0.047
+forward model.model.embed_tokens.weight engine +0.00 measured +0.02 se 0.035
+grad    model.model.embed_tokens.weight engine -1.00 measured -1.03 se 0.065
+forward rms_norm         engine +0.00 measured +0.00 se 0.000
+grad    rms_norm         engine -1.00 measured -0.84 se 0.045
+forward hidden_states_2  engine +0.00 measured +0.00 se 0.000
+grad    hidden_states_2  engine -1.00 measured -0.84 se 0.045
+forward model.model.layers.0.self_attn.q_proj.weight engine +0.00 measured +0.00 se 0.047
+grad    model.model.layers.0.self_attn.q_proj.weight engine -1.00 measured -0.84 se 0.101
+forward view             engine +0.00 measured +0.00 se 0.047
+grad    view             engine -1.00 measured -0.84 se 0.101
+forward model.model.layers.0.self_attn.k_proj.weight engine +0.00 measured -0.00 se 0.024
+grad    model.model.layers.0.self_attn.k_proj.weight engine -1.00 measured -0.65 se 0.191
+forward view_1           engine +0.00 measured -0.00 se 0.024
+grad    view_1           engine -1.00 measured -0.65 se 0.191
+forward model.model.layers.0.self_attn.v_proj.weight engine +0.00 measured -0.09 se 0.017
+grad    model.model.layers.0.self_attn.v_proj.weight engine -1.00 measured -1.02 se 0.047
+forward view_2           engine +0.00 measured -0.09 se 0.017
+grad    view_2           engine -1.00 measured -1.02 se 0.047
+forward q_embed          engine +0.00 measured +0.00 se 0.047
+grad    q_embed          engine -1.00 measured -0.84 se 0.101
+forward k_embed          engine +0.00 measured -0.00 se 0.024
+grad    k_embed          engine -1.00 measured -0.65 se 0.191
+forward getitem_41       engine +0.00 measured -0.00 se 0.024
+grad    getitem_41       engine -1.00 measured -0.65 se 0.191
+forward hidden_states_3  engine +0.00 measured -0.00 se 0.024
+grad    hidden_states_3  engine -1.00 measured -0.66 se 0.138
+forward key              engine +0.00 measured -0.00 se 0.024
+grad    key              engine -1.00 measured -0.66 se 0.138
+forward getitem_46       engine +0.00 measured -0.09 se 0.017
+grad    getitem_46       engine -1.00 measured -1.02 se 0.047
+forward hidden_states_4  engine +0.00 measured -0.09 se 0.017
+grad    hidden_states_4  engine -1.00 measured -1.00 se 0.054
+forward value            engine +0.00 measured -0.09 se 0.017
+grad    value            engine -1.00 measured -1.00 se 0.054
+forward attn_output      engine +0.00 measured -0.03 se 0.162
+grad    attn_output      engine -1.00 measured -0.91 se 0.073
+forward reshape_2        engine +0.00 measured -0.03 se 0.162
+grad    reshape_2        engine -1.00 measured -0.91 se 0.073
+forward model.model.layers.0.self_attn.o_proj.weight engine +0.00 measured +0.11 se 0.172
+grad    model.model.layers.0.self_attn.o_proj.weight engine -1.00 measured -0.95 se 0.076
+forward hidden_states_5  engine +0.00 measured +0.02 se 0.025
+grad    hidden_states_5  engine -1.00 measured -1.04 se 0.238
+forward rms_norm_1       engine +0.00 measured +0.00 se 0.000
+grad    rms_norm_1       engine -1.00 measured -0.96 se 0.156
+forward hidden_states_8  engine +0.00 measured +0.00 se 0.000
+grad    hidden_states_8  engine -1.00 measured -0.96 se 0.156
+forward model.model.layers.0.mlp.gate_proj.weight engine +0.00 measured +0.02 se 0.043
+grad    model.model.layers.0.mlp.gate_proj.weight engine -1.00 measured -0.98 se 0.139
+forward silu             engine +0.00 measured +0.02 se 0.046
+grad    silu             engine -1.00 measured -0.99 se 0.140
+forward model.model.layers.0.mlp.up_proj.weight engine +0.00 measured -0.01 se 0.024
+grad    model.model.layers.0.mlp.up_proj.weight engine -1.00 measured -0.92 se 0.148
+forward mul_11           engine +0.00 measured -0.00 se 0.080
+grad    mul_11           engine -1.00 measured -0.93 se 0.092
+forward model.model.layers.0.mlp.down_proj.weight engine +0.00 measured +0.06 se 0.089
+grad    model.model.layers.0.mlp.down_proj.weight engine -1.00 measured -0.95 se 0.078
+forward hidden_states_9  engine +0.00 measured +0.02 se 0.025
+grad    hidden_states_9  engine -1.00 measured -0.95 se 0.078
+forward rms_norm_2       engine +0.00 measured +0.00 se 0.000
+grad    rms_norm_2       engine -1.00 measured -0.91 se 0.055
+forward hidden_states_12 engine +0.00 measured +0.00 se 0.000
+grad    hidden_states_12 engine -1.00 measured -0.91 se 0.055
+forward getitem_55       engine +0.00 measured +0.00 se 0.000
+grad    getitem_55       engine -1.00 measured -0.91 se 0.055
+forward model.lm_head.weight engine -0.50 measured -0.48 se 0.030
+grad    model.lm_head.weight engine +0.00 measured -0.00 se 0.000
+forward attn_output_scores engine +0.00 measured -0.02 se 0.035
+grad    attn_output_scores engine -1.00 measured -0.74 se 0.092
+forward attn_output_probs engine +0.00 measured +0.00 se 0.000
+grad    attn_output_probs engine -1.00 measured -0.91 se 0.067
+param   model.model.embed_tokens.weight engine -1.00 measured -0.95 se 0.038
+param   model.model.layers.0.self_attn.q_proj.weight engine -1.00 measured -0.84 se 0.128
+param   model.model.layers.0.self_attn.k_proj.weight engine -1.00 measured -0.65 se 0.257
+param   model.model.layers.0.self_attn.v_proj.weight engine -1.00 measured -0.96 se 0.085
+param   model.model.layers.0.self_attn.o_proj.weight engine -1.00 measured -0.95 se 0.126
+param   model.model.layers.0.mlp.gate_proj.weight engine -1.00 measured -0.97 se 0.126
+param   model.model.layers.0.mlp.up_proj.weight engine -1.00 measured -0.85 se 0.090
+param   model.model.layers.0.mlp.down_proj.weight engine -1.00 measured -0.98 se 0.032
+param   model.model.layers.0.input_layernorm.weight engine -1.00 measured -0.53 se 0.108
+param   model.model.layers.0.post_attention_layernorm.weight engine -1.00 measured -0.94 se 0.119
+param   model.model.norm.weight engine -1.00 measured -0.88 se 0.040
+param   model.lm_head.weight engine +0.00 measured +0.02 se 0.027
+init    model.model.embed_tokens.weight engine +0.00 measured -0.00 se 0.016
+init    model.model.layers.0.self_attn.q_proj.weight engine -0.50 measured -0.46 se 0.014
+init    model.model.layers.0.self_attn.k_proj.weight engine -0.50 measured -0.55 se 0.029
+init    model.model.layers.0.self_attn.v_proj.weight engine -0.50 measured -0.51 se 0.042
+init    model.model.layers.0.self_attn.o_proj.weight engine -0.50 measured -0.40 se 0.013
+init    model.model.layers.0.mlp.gate_proj.weight engine -0.50 measured -0.51 se 0.048
+init    model.model.layers.0.mlp.up_proj.weight engine -0.50 measured -0.49 se 0.052
+init    model.model.layers.0.mlp.down_proj.weight engine -0.50 measured -0.47 se 0.029
+init    model.lm_head.weight engine -1.00 measured -0.97 se 0.017
+step    model.model.embed_tokens.weight engine +0.00 measured -0.37 se 0.042 (upper bound)
+own     model.model.embed_tokens.weight engine +0.00 measured +0.00 se 0.000
+decay   model.model.embed_tokens.weight engine +0.00 measured -0.41 se 0.145 (upper bound)
+step    model.model.layers.0.self_attn.q_proj.weight engine +0.00 measured -0.40 se 0.155 (upper bound)
+own     model.model.layers.0.self_attn.q_proj.weight UNDETERMINED measured -0.16: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.059), within 3.90 of the allowance 0.25: needs ~15 seeds
+decay   model.model.layers.0.self_attn.q_proj.weight engine +0.00 measured -0.34 se 0.064 (upper bound)
+step    model.model.layers.0.self_attn.k_proj.weight engine +0.00 measured -0.15 se 0.276 (upper bound)
+own     model.model.layers.0.self_attn.k_proj.weight UNDETERMINED measured -0.13: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.059), within 3.90 of the allowance 0.25: needs ~15 seeds
+decay   model.model.layers.0.self_attn.k_proj.weight engine +0.00 measured -0.32 se 0.026 (upper bound)
+step    model.model.layers.0.self_attn.v_proj.weight engine +0.00 measured -0.46 se 0.203 (upper bound)
+own     model.model.layers.0.self_attn.v_proj.weight UNDETERMINED measured -0.12: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.059), within 3.90 of the allowance 0.25: needs ~15 seeds
+decay   model.model.layers.0.self_attn.v_proj.weight engine +0.00 measured -0.37 se 0.198 (upper bound)
+step    model.model.layers.0.self_attn.o_proj.weight engine +0.00 measured -0.55 se 0.129 (upper bound)
+own     model.model.layers.0.self_attn.o_proj.weight UNDETERMINED measured -0.25: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.26 (se 0.070), within 4.65 of the allowance 0.25: needs ~7480 seeds
+decay   model.model.layers.0.self_attn.o_proj.weight engine +0.00 measured -0.37 se 0.199 (upper bound)
+step    model.model.layers.0.mlp.gate_proj.weight engine +0.00 measured -0.49 se 0.128 (upper bound)
+own     model.model.layers.0.mlp.gate_proj.weight UNDETERMINED measured -0.18: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.048), within 3.21 of the allowance 0.25: needs ~12 seeds
+decay   model.model.layers.0.mlp.gate_proj.weight engine +0.00 measured -0.49 se 0.064 (upper bound)
+step    model.model.layers.0.mlp.up_proj.weight engine +0.00 measured -0.40 se 0.051 (upper bound)
+own     model.model.layers.0.mlp.up_proj.weight UNDETERMINED measured -0.18: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.048), within 3.21 of the allowance 0.25: needs ~12 seeds
+decay   model.model.layers.0.mlp.up_proj.weight engine +0.00 measured -0.49 se 0.064 (upper bound)
+step    model.model.layers.0.mlp.down_proj.weight engine +0.00 measured -0.54 se 0.035 (upper bound)
+own     model.model.layers.0.mlp.down_proj.weight UNDETERMINED measured -0.15: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.09 (se 0.090), within 5.96 of the allowance 0.25: needs ~20 seeds
+decay   model.model.layers.0.mlp.down_proj.weight engine +0.00 measured -0.49 se 0.063 (upper bound)
+step    model.model.layers.0.input_layernorm.weight engine +0.00 measured -0.43 se 0.173 (upper bound)
+own     model.model.layers.0.input_layernorm.weight engine +0.00 measured +0.01 se 0.009
+decay   model.model.layers.0.input_layernorm.weight engine +0.00 measured -0.37 se 0.198 (upper bound)
+step    model.model.layers.0.post_attention_layernorm.weight engine +0.00 measured -0.60 se 0.152 (upper bound)
+own     model.model.layers.0.post_attention_layernorm.weight engine +0.00 measured +0.01 se 0.036
+decay   model.model.layers.0.post_attention_layernorm.weight engine +0.00 measured -0.49 se 0.064 (upper bound)
+step    model.model.norm.weight engine +0.00 measured -0.44 se 0.040 (upper bound)
+own     model.model.norm.weight engine +0.00 measured -0.00 se 0.000
+decay   model.model.norm.weight engine +0.00 measured -0.48 se 0.030 (upper bound)
+step    model.lm_head.weight engine +0.00 measured -0.18 se 0.040 (upper bound)
+own     model.lm_head.weight UNDETERMINED measured -0.18: its own change reads `first-step alignment`, undecided on its first steps: its rows' overlaps move its action by -0.11 (se 0.048), within 3.20 of the allowance 0.25: needs ~12 seeds
+decay   model.lm_head.weight engine +0.00 measured -0.48 se 0.030 (upper bound)
+damped  model.model.embed_tokens.weight engine -1.00 measured -0.95 se 0.017
+damped  model.model.layers.0.self_attn.q_proj.weight engine -1.00 measured -0.82 se 0.079
+damped  model.model.layers.0.self_attn.k_proj.weight engine -1.00 measured -0.56 se 0.246 (lower bound) (incomplete: the solver derives no eps reading here)
+damped  model.model.layers.0.self_attn.v_proj.weight engine -1.00 measured -0.97 se 0.075
+damped  model.model.layers.0.self_attn.o_proj.weight engine -1.00 measured -0.97 se 0.125
+damped  model.model.layers.0.mlp.gate_proj.weight engine -1.00 measured -0.97 se 0.109
+damped  model.model.layers.0.mlp.up_proj.weight engine -1.00 measured -0.82 se 0.121
+damped  model.model.layers.0.mlp.down_proj.weight engine -1.00 measured -1.01 se 0.037
+damped  model.model.layers.0.input_layernorm.weight engine -1.00 measured -0.53 se 0.063
+damped  model.model.layers.0.post_attention_layernorm.weight engine -1.00 measured -0.97 se 0.175
+damped  model.model.norm.weight engine -1.00 measured -0.91 se 0.031
+damped  model.lm_head.weight engine +0.00 measured +0.02 se 0.029
+delta   getitem_41_source_layout engine +0.00 measured -0.08 se 0.055
+delta   getitem_41_source_layout_permute engine +0.00 measured -0.08 se 0.055
+delta   hidden_states_3_copies_source engine +0.00 measured -0.08 se 0.055
+delta   hidden_states_3_copies_canonical engine +0.00 measured -0.08 se 0.055
+delta   getitem_46_source_layout engine +0.00 measured -0.03 se 0.061
+delta   getitem_46_source_layout_permute engine +0.00 measured -0.03 se 0.061
+delta   hidden_states_4_copies_source engine +0.00 measured -0.03 se 0.061
+delta   hidden_states_4_copies_canonical engine +0.00 measured -0.03 se 0.061
+delta   model.model.embed_tokens.weight engine +0.00 measured +0.00 se 0.000
+delta   rms_norm         engine +0.00 measured -0.03 se 0.042 (upper bound)
+delta   hidden_states_2  engine +0.00 measured -0.03 se 0.043
+delta   model.model.layers.0.self_attn.q_proj.weight engine +0.00 measured -0.00 se 0.030
+delta   view             engine +0.00 measured -0.00 se 0.030
+delta   model.model.layers.0.self_attn.k_proj.weight engine +0.00 measured -0.08 se 0.055
+delta   view_1           engine +0.00 measured -0.08 se 0.055
+delta   model.model.layers.0.self_attn.v_proj.weight engine +0.00 measured -0.03 se 0.061
+delta   view_2           engine +0.00 measured -0.03 se 0.061
+delta   q_embed          engine +0.00 measured -0.00 se 0.030
+delta   k_embed          engine +0.00 measured -0.08 se 0.055
+delta   getitem_41       engine +0.00 measured -0.08 se 0.055
+delta   hidden_states_3  engine +0.00 measured -0.08 se 0.055
+delta   key              engine +0.00 measured -0.08 se 0.055
+delta   getitem_46       engine +0.00 measured -0.03 se 0.061
+delta   hidden_states_4  engine +0.00 measured -0.03 se 0.061
+delta   value            engine +0.00 measured -0.03 se 0.061
+delta   attn_output      engine +0.00 measured +0.02 se 0.119 (upper bound)
+delta   reshape_2        engine +0.00 measured +0.02 se 0.119 (upper bound)
+delta   model.model.layers.0.self_attn.o_proj.weight engine +0.00 measured -0.01 se 0.059
+delta   hidden_states_5  engine +0.00 measured +0.01 se 0.005
+delta   rms_norm_1       engine +0.00 measured -0.07 se 0.031 (upper bound)
+delta   hidden_states_8  engine +0.00 measured -0.07 se 0.031
+delta   model.model.layers.0.mlp.gate_proj.weight engine +0.00 measured -0.14 se 0.037
+delta   silu             engine +0.00 measured -0.15 se 0.038 (upper bound)
+delta   model.model.layers.0.mlp.up_proj.weight engine +0.00 measured -0.12 se 0.014
+delta   mul_11           engine +0.00 measured -0.06 se 0.092
+delta   model.model.layers.0.mlp.down_proj.weight engine +0.00 measured +0.03 se 0.125
+delta   hidden_states_9  engine +0.00 measured +0.01 se 0.003
+delta   rms_norm_2       engine +0.00 measured -0.07 se 0.030 (upper bound)
+delta   hidden_states_12 engine +0.00 measured -0.07 se 0.030
+delta   getitem_55       engine +0.00 measured -0.07 se 0.030
+delta   model.lm_head.weight engine +0.00 measured -0.18 se 0.011
+delta   attn_output_scores engine +0.00 measured -0.03 se 0.029
+delta   attn_output_probs engine +0.00 measured +0.07 se 0.085 (upper bound)
+update  model.lm_head.weight engine -1.00 measured -1.00 se 0.000
+update  model.model.embed_tokens.weight engine +0.00 measured -0.02 se 0.045
+update  model.model.layers.0.input_layernorm.weight engine +0.00 measured +0.01 se 0.007
+update  model.model.layers.0.mlp.down_proj.weight engine -1.00 measured -1.00 se 0.007
+update  model.model.layers.0.mlp.gate_proj.weight engine -1.00 measured -1.00 se 0.006
+update  model.model.layers.0.mlp.up_proj.weight engine -1.00 measured -1.00 se 0.002
+update  model.model.layers.0.post_attention_layernorm.weight engine +0.00 measured +0.03 se 0.020
+update  model.model.layers.0.self_attn.k_proj.weight engine -1.00 measured -0.95 se 0.072
+update  model.model.layers.0.self_attn.o_proj.weight engine -1.00 measured -1.00 se 0.000
+update  model.model.layers.0.self_attn.q_proj.weight engine -1.00 measured -0.96 se 0.063
+update  model.model.layers.0.self_attn.v_proj.weight engine -1.00 measured -1.00 se 0.001
+update  model.model.norm.weight engine +0.00 measured +0.00 se 0.001
+eps     model.model.embed_tokens.weight engine -1.00 measured -0.95 se 0.038
+eps     model.model.layers.0.self_attn.q_proj.weight engine -1.00 measured -0.84 se 0.128
+eps     model.model.layers.0.self_attn.k_proj.weight engine -1.00 measured -0.65 se 0.257
+eps     model.model.layers.0.self_attn.v_proj.weight engine -1.00 measured -0.96 se 0.085
+eps     model.model.layers.0.self_attn.o_proj.weight engine -1.00 measured -0.95 se 0.126
+eps     model.model.layers.0.mlp.gate_proj.weight engine -1.00 measured -0.97 se 0.126
+eps     model.model.layers.0.mlp.up_proj.weight engine -1.00 measured -0.85 se 0.090
+eps     model.model.layers.0.mlp.down_proj.weight engine -1.00 measured -0.98 se 0.032
+eps     model.model.layers.0.input_layernorm.weight engine -1.00 measured -0.53 se 0.108
+eps     model.model.layers.0.post_attention_layernorm.weight engine -1.00 measured -0.94 se 0.119
+eps     model.model.norm.weight engine -1.00 measured -0.88 se 0.040
+eps     model.lm_head.weight engine +0.00 measured +0.02 se 0.027
+signal  model.model.norm.weight float64 / float32 gradient RMS 1
+signal  model.model.layers.0.self_attn.o_proj.weight float64 / float32 gradient RMS 1
+signal  model.model.layers.0.self_attn.v_proj.weight float64 / float32 gradient RMS 1
+signal  model.model.layers.0.input_layernorm.weight float64 / float32 gradient RMS 1
+signal  model.model.layers.0.mlp.down_proj.weight float64 / float32 gradient RMS 1
+signal  model.lm_head.weight float64 / float32 gradient RMS 1
+signal  model.model.layers.0.mlp.gate_proj.weight float64 / float32 gradient RMS 1
+signal  model.model.layers.0.self_attn.q_proj.weight float64 / float32 gradient RMS 1
+signal  model.model.layers.0.post_attention_layernorm.weight float64 / float32 gradient RMS 1
+signal  model.model.embed_tokens.weight float64 / float32 gradient RMS 1
+signal  model.model.layers.0.mlp.up_proj.weight float64 / float32 gradient RMS 1
+signal  model.model.layers.0.self_attn.k_proj.weight float64 / float32 gradient RMS 1

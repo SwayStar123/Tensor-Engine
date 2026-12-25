@@ -1,0 +1,28 @@
+==================== vit_mup
+param                                                           shape          multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+--------------------------------------------------------------  -------------  ----------  --------  ----  --------  --  -------  -------
+model.model.vit.embeddings.patch_embeddings.projection.weight+  n8 x f3 x f16  1           1         1     n^-1      1   1        1
+model.model.vit.embeddings.patch_embeddings.projection.bias+    n8             1           0         1     n^-1      1   1        1
+model.model.vit.embeddings.cls_token+                           n8 x f1        1           1         1     n^-1      1   1        1
+model.model.vit.embeddings.position_embeddings+                 n8 x f5        1           1         1     n^-1      1   1        1
+model.model.vit.layers.0.layernorm_before.weight+               n8             1           1         1     n^-1      1   1        1
+model.model.vit.layers.0.layernorm_before.bias+                 n8             1           0         1     n^-1      1   1        1
+model.model.vit.layers.0.attention.q_proj.weight+               n8 x n8        1           n^(-1/2)  n^-1  n^(-3/2)  n   1        1
+model.model.vit.layers.0.attention.q_proj.bias+                 n8             1           0         1     n^(-3/2)  1   1        1
+model.model.vit.layers.0.attention.k_proj.weight+               n8 x n8        1           n^(-1/2)  n^-1  n^(-3/2)  n   1        1
+model.model.vit.layers.0.attention.k_proj.bias                  n8             1           0         -     -         -   -        -
+model.model.vit.layers.0.attention.v_proj.weight+               n8 x n8        1           n^(-1/2)  n^-1  n^-1      n   1        1
+model.model.vit.layers.0.attention.v_proj.bias+                 n8             1           0         1     n^-1      1   1        1
+model.model.vit.layers.0.attention.o_proj.weight+               n8 x n8        1           n^(-1/2)  n^-1  n^-1      n   1        1
+model.model.vit.layers.0.attention.o_proj.bias+                 n8             1           0         1     n^-1      1   1        1
+model.model.vit.layers.0.layernorm_after.weight+                n8             1           1         1     n^-1      1   1        1
+model.model.vit.layers.0.layernorm_after.bias+                  n8             1           0         1     n^-1      1   1        1
+model.model.vit.layers.0.mlp.fc1.weight+                        n16 x n8       1           n^(-1/2)  n^-1  n^-1      n   1        1
+model.model.vit.layers.0.mlp.fc1.bias+                          n16            1           0         1     n^-1      1   1        1
+model.model.vit.layers.0.mlp.fc2.weight+                        n8 x n16       1           n^(-1/2)  n^-1  n^-1      n   1        1
+model.model.vit.layers.0.mlp.fc2.bias+                          n8             1           0         1     n^-1      1   1        1
+model.model.vit.layernorm.weight+                               n8             1           1         1     n^-1      1   1        1
+model.model.vit.layernorm.bias+                                 n8             1           0         1     n^-1      1   1        1
+model.model.classifier.weight+                                  f3 x n8        1           n^-1      n^-1  1         n   1        1
+model.model.classifier.bias+                                    f3             1           0         1     1         1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)

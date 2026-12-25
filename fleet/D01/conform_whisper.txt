@@ -1,0 +1,63 @@
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1144, in check_forward
+    decided = self._check_folds(folds, placed, scale)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1217, in _check_folds
+    probes.built(models, gms, records, exact_records, [(label, point) for label, _ in folds])
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 2786, in built
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5556, in run
+    raise FrontendError(f"the builds trace differently at {group[0].name}")
+tensor_engine.errors.FrontendError: the builds trace differently at model_model_encoder_conv1
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "<frozen runpy>", line 203, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/user/Tensor-Engine/fleet/D01/conform.py", line 12, in <module>
+    result = validate.module_conformance(build, example, traced, derivation, rules, ADAM, seeds=3,
+                                         allow_unobservable=True)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/validate.py", line 4413, in module_conformance
+    data, executed, unchecked, result.signal[axis], unverified = _module_measure(
+                                                                 ~~~~~~~~~~~~~~~^
+        build, example, traced, derivation, rules, optimizer, axis, executed_ratios, base_lr=base_lr,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        base_eps=base_eps, base_betas=base_betas, seeds=seeds, first_seed=first_seed, steps=steps, device=device,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        stack_sizes=stack_sizes, init_law=init_law, seq_len=seq_len, data_law=data_law)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/validate.py", line 3433, in _module_measure
+    (out, executed, *rest), residues = _module_measured(build, example, traced, d, rules, optimizer, axis, ratios,
+                                       ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                                        seeds=seeds, first_seed=first_seed, **options)
+                                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/validate.py", line 3515, in _module_measured
+    model, inputs = _initialised(build_at(values).to(device), example, traced, run, rules, scale, device,
+                    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 init_law, seq_len)
+                                 ^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/validate.py", line 3339, in _initialised
+    traced.apply_multipliers(model, rules, scale, d.factors, branches=branches, derivation=d, seq_len=seq_len,
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                             init_law=init_law)
+                             ^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1539, in apply_multipliers
+    plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed,
+                      multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len),
+                      markers=_MULTIPLIERS)
+  File "/home/user/Tensor-Engine/tensor_engine/setup_plan.py", line 86, in setup_plan
+    _, ratios = traced._check_built_at(model, scale, frozenset())    # every section is for the traced model at scale
+                ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1110, in _check_built_at
+    self.check_forward(model, scale)
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1149, in check_forward
+    refuse(str(error))
+    ~~~~~~^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1130, in refuse
+    raise FrontendError(f"at {dict(scale)}, the target's forward is not the traced graph: {problem}; {REMEDY}")
+tensor_engine.errors.FrontendError: at {'width': 8}, the target's forward is not the traced graph: the builds trace differently at model_model_encoder_conv1; the coefficients are for the traced function: build the target with the forward the traced builds ran (e.g. a gain or size policy fixed across proxy and target), or trace and tune a proxy in the target's regime
