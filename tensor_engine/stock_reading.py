@@ -43,11 +43,12 @@ SHAPES = (optim_trace.PROBE, optim_trace.PROBE[::-1])     # a wide and a tall pr
 
 PROBED = Stated(
     "optimizer step read at probe shapes",
-    f"Each param group's step is its optimizer's own, traced on a {' and a '.join(map(str, SHAPES))} parameter and "
-    "read where the verified core proves its normal form a transform's executed step. A step that reads the "
-    "parameter's shape, rank or values in Python otherwise than these two shapes show (another law on a vector, at "
-    "another size) is not seen. Each normal form holds where the step's divisors are nonzero and its roots' "
-    "arguments nonnegative.")
+    f"Each param group's step is its optimizer's own, traced on a float64 {' and a '.join(map(str, SHAPES))} "
+    "probe parameter beside a second one and read where the verified core proves its normal form a transform's "
+    "executed step. A step that reads the parameter's shape, rank, dtype or identity in Python otherwise than these "
+    "probes show (another law on a vector, at another size, per parameter object) is not seen. Each normal form holds where, at every entry, the step's divisors are nonzero and "
+    "the roots it distributes have nonnegative arguments; a reduction or contraction is read as one function of its "
+    "argument's form (equal forms at every entry, equal results).")
 
 
 def _reads(law: step_law.Law) -> list[step_law.Read]:
@@ -79,6 +80,8 @@ def _read(optimizer: torch.optim.Optimizer, group: dict, shape: tuple[int, ...])
             raise ValueError("its step scales the parameter by a factor that is not 1 - lr * (one setting): no "
                              "decoupled weight decay")
     coupled = None if law.coupled is None else law.value(law.coupled)
+    if law.settings["lr"][1] < 0:
+        raise ValueError("its lr is negative: the step ascends")
     bases = {"base_lr": law.settings["lr"][1],
              "base_weight_decay": coupled or (law.value(wd) if wd is not None else None)}
     if read.eps is not None:
@@ -92,6 +95,11 @@ def read_group(optimizer: torch.optim.Optimizer, group: dict) -> tuple[Chain, di
     """The descriptor ``group``'s step executes and the base values it reads, the same on each of `SHAPES` up to a
     factor of the shape a `ShapeScaled` declares. Raises ValueError naming what its step is that no transform
     executes."""
+    if "initial_lr" in group:
+        raise ValueError("an lr scheduler is attached (the group holds initial_lr): its lr, and a cycled momentum, "
+                         "are points on a schedule, not base values; read the optimizer before attaching it")
+    if any(p._backward_hooks or p._post_accumulate_grad_hooks for p in group["params"]):
+        raise ValueError("a parameter of the group carries a gradient hook: the step's gradient is not the loss's")
     try:
         read = {shape: _read(optimizer, group, shape) for shape in SHAPES}
     except FrontendError as refusal:
@@ -146,9 +154,14 @@ def read_optimizer(optimizers: torch.optim.Optimizer | Sequence[torch.optim.Opti
     for torch_name, p in named:
         engine = traced.engine_name(torch_name)
         param = traced.graph.params.get(engine)
+        stepped = id(p) in read and p.requires_grad
         if param is None or not param.trainable:
+            if stepped:
+                raise ValueError(f"{name}: {torch_name} is stepped by an optimizer but "
+                                 f"{'not in the trace' if param is None else 'frozen in the trace'}: no rule is "
+                                 "derived for it")
             continue
-        if id(p) not in read or not p.requires_grad:
+        if not stepped:
             raise ValueError(f"{name}: {torch_name} is trained in the trace but by no optimizer "
                              f"({'requires_grad=False' if id(p) in read else 'in no group'}): add it, or trace it with "
                              "requires_grad=False")

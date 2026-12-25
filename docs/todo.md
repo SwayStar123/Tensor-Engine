@@ -1093,16 +1093,31 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
-- **Stock optimizers still refused (`stock_reading.REFUSED`).** Adamax a running-max step-bound claim and estimator
-  (and its window-max log factor under slow memory); Adafactor its t^-0.8 beta2 clock, rho_t = min(lr, t^-1/2) (a
-  crossing at t = lr^-2) and eps1 as a floor; ASGD (`lambd`) its crossing schedule; RMSprop's momentum a filter after a
-  normaliser (no calculus piece: the duration rule and the TP limit read the gradient's filter), `centered` an
-  SNR-sized step. Muon's `ShapeScaled` on a table stored (fan-in, fan-out) is refused: derive the stored side.
+- **Optimizer steps still refused (`stock_reading`, by law).** Adamax a running-max step-bound claim and estimator
+  (and its window-max log factor under slow memory); Adafactor does not trace (a symbolic shape in its factored
+  moments), then its t^-0.8 beta2 clock, rho_t = min(lr, t^-1/2) and eps1 as a floor; ASGD (`lambd`) its crossing
+  schedule; RMSprop's momentum a filter after a normaliser; `centered` an SNR-sized step; Rprop passes settings as
+  numbers to `clamp_`. Muon's `ShapeScaled` on a table stored (fan-in, fan-out) is refused: derive the stored side.
   RAdam's steps 2 to ~5 (lr m_hat, degree 1) are read as the steady step (stated): read them through the onset
   recurrence. Adagrad's and RMSprop's duration rules need a declared stationary response; Adagrad's hybrid class
   renders a beta2 clock it holds no setting for and rests on `HYBRID_LIMIT`'s constant rate (its rate is 1 / s).
   bf16 Muon: `capture._capture`'s diffuse branch still offers rule C to a step leaving the row space.
-  LAMB / LARS: derive the trust ratio's batch scaling (AutoP, PR #760: LAMB lr ~ B, LARS lr ~ sqrt(B)).
+- **Step reading (`optim_trace`, `step_law`).** The probe is a wide and a tall matrix: read a vector and a second
+  size, or decide shape reads from the trace's shape guards. A step's shape factor is matched to
+  `MUON_LR_ADJUSTMENTS` to float rounding: read the factor's law. `Law.same` holds only where the normal forms
+  agree syntactically (no gcd of rational functions): equal laws written differently are refused. The first step
+  assumes a zero per-entry state. Plain SGD's `weight_decay` reads as coupled L2 though it is its decoupled decay
+  too, and the two get different width rules (audit F1). The reading's premises (nonzero divisors, nonnegative
+  roots) are stated in prose (`PROBED`), not per atom. eps is read as the setting in the law's division, not yet an
+  LP row at its op. A trust ratio's decay inside the direction (LAMB's r + lambda x) is not read. Wrappers over a
+  trust ratio (`ShapeScaled(Relative)`) keep the underived schedule. `tests/test_relative.py`'s wrapper census
+  misses `ShapeScaled`, `Accumulated`, `ScheduledNesterov`, `Rectified` (failing since before the lowering).
+  Each `Transform.reads` but `Orthogonal`'s is written beside its `execute`: recognise through `Law.executed`
+  (the lowered executable) so the two cannot drift. A dead state holding a live one's term is cut in its place (a
+  false refusal). `run_sound` has no non-vacuity witness, and a root distributed over a product of nonpositive
+  atoms reports unsatisfiable premises. Reductions are read by congruence (stated, `PROBED`), not in the theorem;
+  `Normal.affine` / `reads` and the form's read-back are Python over the core's forms. A hook writing the model
+  through `.data` is refused only after the probe step ran it once.
   `validate`'s zero-state abstention (1 - beta1 scaling along batch / duration) also fires on dampened SGD, whose first
   tap is exactly G: condition it on the first step depending on the zero state.
   amsgrad's `RUN_MAX_SECOND_MOMENT` could be decided by `onset.peak_gradients` (a step g / g_peak) instead of stated.

@@ -5,8 +5,8 @@ proved equal to the program wherever its reported premises hold); everything her
 whether two expressions share one (`Law.same`), never decides an identity itself. Without the core nothing is read.
 
 `read` gives the `Law`: the effective gradient g + c p (coupled L2), the decay factor on the parameter, the direction
-per unit lr over the step's new state, each state entry's recurrence, and the first step from the empty state checked
-against the general one. A transform recognises its own law in it (`calculus.Transform.reads`)."""
+per unit lr over the step's new state, each state entry's recurrence and first value (`State.first`: the reading
+transform's to check), and the first step's direction checked as the general one over that state. A transform recognises its own law in it (`calculus.Transform.reads`)."""
 from __future__ import annotations
 
 import dataclasses
@@ -112,10 +112,6 @@ def absolute(x) -> Expr:
 def maximum(a, b) -> Expr:
     """max(a, b) as `aten_lowering` reads it: (a + b + |a - b|) / 2."""
     return (lift(a) + b + absolute(lift(a) - b)) * HALF
-
-
-def indicator(name: str, x) -> Expr:
-    return fn(name, x)
 
 
 def where(condition: Expr, x, y) -> Expr:
@@ -362,7 +358,6 @@ class Law:
     t: Expr | None
     states: dict[str, State]
     settings: dict[str, tuple[Expr, float]]
-    premises: set[str] = field(default_factory=set)
     states_count: Expr | None = None        # the step count before the step (``t`` - 1 as the state holds it)
     scale: Fraction = Fraction(1)           # the direction's literal content, the factor `unit` divides out
     shape: tuple[int, ...] = ()             # the probe parameter's
@@ -372,22 +367,14 @@ class Law:
     _executed: dict = field(default_factory=dict, repr=False)
 
     def same(self, a, b) -> bool:
-        """Whether the core gives ``a`` and ``b`` one normal form (their values then agree under `premises`)."""
-        forms = self._normal((lift(a), lift(b)))
+        """Whether the core gives ``a`` and ``b`` one normal form (their values then agree under the core's
+        reported premises, `stock_reading.PROBED`)."""
+        forms = normal((lift(a), lift(b)))
         if forms.forms[0] == forms.forms[1]:
             return True
         # a form's nested sums are as their program built them: read back and normalised again, they are their own
-        again = self._normal(tuple(forms.expr(poly) for poly in forms.forms))
+        again = normal(tuple(forms.expr(poly) for poly in forms.forms))
         return again.forms[0] == again.forms[1]
-
-    def _normal(self, exprs) -> Normal:
-        out = normal(exprs)
-        names = {e.name: name for name, e in self.names.items()}
-
-        def described(index):
-            return str(_show(out.atom(index), names))
-        self.premises |= {f"{described(a)} != 0" for a in out.nonzero} | {f"{described(a)} >= 0" for a in out.nonneg}
-        return out
 
     @property
     def names(self) -> dict[str, Expr]:
@@ -400,7 +387,7 @@ class Law:
         """``e`` at the group's settings: exact where it is a literal or one setting, else in floats; None where it
         reads anything but settings."""
         values = {leaf_.name: value for leaf_, value in self.settings.values()}
-        form = self._normal((lift(e),))
+        form = normal((lift(e),))
         (poly,) = form.forms
         if not form.reads(poly) <= values.keys():
             return None
@@ -411,7 +398,7 @@ class Law:
         return next((own for own, _ in self.settings.values() if self.same(e, own)), None)
 
     def reads(self, e) -> frozenset[Expr]:
-        form = self._normal((lift(e),))
+        form = normal((lift(e),))
         return frozenset(leaf(k) for k in form.reads(form.forms[0]))
 
     @property
@@ -460,7 +447,7 @@ class Law:
         ((weight, norm2),) = self.weights.items()
         if not self.same(norm2, fn(norm2.name, self.p * self.p)) or norm2.name.count(",") != len(self.shape) - 1:
             return None
-        form = self._normal((self.direction,))
+        form = normal((self.direction,))
         for index, atom in enumerate(form.atoms):       # the root of a whole-tensor sum the direction divides by
             if atom.kind != "r" or form.atoms[atom.of].kind != "f" or form.atoms[atom.of].of != norm2.name:
                 continue
@@ -490,7 +477,7 @@ class Law:
 
     def describe(self) -> str:
         names = {e.name: name for name, e in self.names.items()}
-        form = self._normal((self.direction,))
+        form = normal((self.direction,))
         text = _show(form.expr(form.forms[0]), names)
         return text if len(text) <= 400 else f"{text[:400]}..."
 
@@ -578,7 +565,7 @@ def read(trace: Trace) -> Law:
     state_ids = trace.state()
     new = {k: leaf(next(fresh)) for k in state_ids}
     # the parameter's new value over the states' new values: each state's output term cut where the step reads it
-    cuts = {id(out): new[k] for k, out in zip(state_ids, trace.outputs[1:])}
+    cuts = {id(out): new[k] for k, out in zip(state_ids, trace.outputs[1:]) if not isinstance(out, term.Input)}
     memo: dict = {}
     nexts = {k: from_term(out, {}, memo) for k, out in zip(state_ids, trace.outputs[1:])}
     stepped = from_term(trace.outputs[0], cuts)
@@ -612,7 +599,7 @@ def read(trace: Trace) -> Law:
     firsts = [from_term(out, {}, first_memo) for out in first_terms]
     # the first step's new parameter over its new per-entry state too, so the two directions compare unexpanded
     firsts[0] = from_term(first_terms[0], {id(out): new[k] for k, out in zip(state_ids, first_terms[1:])
-                                           if out.labels})
+                                           if out.labels and not isinstance(out, term.Input)})
 
     statistics = {e: leaf(next(fresh)) for e in sorted(_subterms(stepped) | _subterms(firsts[0]), key=id)
                   if e.op == "f" and e.name.startswith(REDUCED) and _leaves(e) == {p}}
@@ -642,7 +629,6 @@ def read(trace: Trace) -> Law:
     coupled, (form, (factor, update), (first_factor, first_update), exprs) = found[0]
     law = Law(effective, coupled, lr, form.expr(factor), lift(0), lift(0), None, {}, settings, shape=trace.shape,
               p=p, weights={own: e for e, own in statistics.items()})
-    law._normal(exprs)      # records the premises
     names = {k: leaves[k].name for k in state_ids}
     entry = {k: len(out.labels) > 0 for k, out in zip(trace.state(), trace.outputs[1:])}
     swap = {g: effective - coupled * p} if coupled is not None else {g: effective}
@@ -657,6 +643,10 @@ def read(trace: Trace) -> Law:
         if not law.same(law.states[names[k]].first, 1):
             _refuse("its step count does not start at 1")
         law.t, law.states_count = new[k], leaf(k)
+    for k in per_tensor:
+        state = law.states[names[k]]
+        if leaf(k) in schedules and not law.same(state.first, substituted(state.next, {law.states_count: lift(0)})):
+            _refuse(f"its schedule {state.name} does not start as its recurrence from step count 0")
     for part, poly in (("direction", update), ("first", first_update)):
         over_lr = form.affine(poly, lr.name)
         if over_lr is None or over_lr[1]:
@@ -671,7 +661,8 @@ def read(trace: Trace) -> Law:
     # the first step is the step from the per-tensor state it creates and a zero per-entry state; both sides are
     # normalised from their programs as traced, which share their shape
     first_state = exprs[2 + len(nexts):]
-    by = {new[k]: first for k, first in zip(state_ids, first_state) if not entry[k]} | {
+    uncut = {k for k, out in zip(state_ids, first_terms[1:]) if isinstance(out, term.Input)}
+    by = {new[k]: first for k, first in zip(state_ids, first_state) if not entry[k] or k in uncut} | {
         leaf(k): lift(0) for k in state_ids if entry[k]}
     if count is not None:
         by[count] = lift(0)

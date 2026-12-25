@@ -71,9 +71,13 @@ def _cast(a):
 
 
 def _scaled(fn):
-    """``self fn alpha * other`` (add and sub's ``alpha``)."""
-    return lambda a: co(fn, _t(a["self"]), _t(a["other"]) if a["alpha"] == 1 else co("mul", _t(a["other"]),
-                                                                                   literal(a["alpha"])))
+    """``self fn alpha * other`` (add and sub's ``alpha``); two bools add to their or, as torch's bool add does."""
+    def law(a):
+        if {"self", "other"} <= a["booleans"]:
+            return _or(a["self"], a["other"]) if fn == "add" else None
+        return co(fn, _t(a["self"]), _t(a["other"]) if a["alpha"] == 1 else co("mul", _t(a["other"]),
+                                                                              literal(a["alpha"])))
+    return law
 
 
 def _elu(a):
@@ -200,7 +204,6 @@ SCALAR = {
     "abs": _unary("abs"),
     "zeros_like": lambda a: literal(0), "ones_like": lambda a: literal(1),
     "full_like": lambda a: _t(a["fill_value"]),
-    "_local_scalar_dense": lambda a: a["self"],
     "lift_fresh_copy": lambda a: a["self"],
     "gt": _compare("positive"), "lt": _compare("negative"),
     "ge": _compare("nonnegative"), "le": _compare("nonpositive"),

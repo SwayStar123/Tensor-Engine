@@ -179,6 +179,32 @@ def test_a_hook_or_a_step_replaced_on_the_instance_is_traced(build):
         _read(build)
 
 
+def _projected(p):
+    params = list(p)
+    optimizer = torch.optim.SGD(params, lr=0.1)
+    optimizer.register_step_post_hook(lambda *_: [q.data.div_(q.norm()) for q in params])
+    return optimizer
+
+
+@pytest.mark.parametrize("build, reason", [
+    (hand.TwiceThroughViews, "a factor of the parameter's shape .*2.0"),      # read as 2 lr g, which no class executes
+    (hand.StaleView, "writes in place to memory another tensor shares"),
+    (lambda p: hand.ReversedScaled(p, c=8.0), "passes a setting or a state entry as a number"),
+    (lambda p: hand.NormBranch(p, max_norm=100.0), "branches in Python on a traced value .*grad"),
+    (hand.GroupCounter, "writes its param group"),
+    (hand.SelfCounter, "writes its own attributes"),
+    (hand.SharedState, "writes state beside its parameters'"),
+    (hand.GroupTrust, "reads the group's other parameters"),
+    (_projected, "writes the optimizer's parameters themselves"),
+], ids=lambda case: getattr(case, "__name__", None))
+def test_a_step_the_trace_of_one_parameter_does_not_carry_is_refused(build, reason):
+    """Each was read as plain SGD at its lr: a write lost through a second view, a stale view, rsub's alpha on the
+    wrong operand, a branch on the gradient baked in, memory outside the parameter's state, a norm over the group,
+    a hook projecting the model."""
+    with pytest.raises(ValueError, match=f"group 0: .*{reason}"):
+        _read(build)
+
+
 def test_reading_leaves_the_optimizer_as_it_was():
     model = MLP(4)
     optimizer = torch.optim.Adam(model.parameters())
@@ -276,6 +302,73 @@ def test_a_parameter_the_optimizer_does_not_train_or_the_model_does_not_hold_is_
     model = MLP(4)
     with pytest.raises(ValueError, match=match):
         read_optimizer(torch.optim.AdamW(model_of(model)), TRACED(), model)
+
+
+class Adapted(MLP):
+    def __init__(self, width):
+        super().__init__(width)
+        self.adapter = nn.Linear(2, 2)
+
+
+def _unfrozen():
+    model = MLP(4)
+    frozen = trace(lambda width: _freeze(MLP(width)), lambda model: (torch.randn(16, 8),), widths=(4, 8),
+                   layouts={"x": "BF"}, objective=MSE)
+    return model, frozen
+
+
+def _freeze(model):
+    model.fc1.weight.requires_grad_(False)
+    return model
+
+
+@pytest.mark.parametrize("case, match", [
+    (lambda: (Adapted(4), TRACED()), "adapter.weight is stepped by an optimizer but not in the trace"),
+    (_unfrozen, "fc1.weight is stepped by an optimizer but frozen in the trace"),
+], ids=["a module the trace lacks", "unfrozen after the trace"])
+def test_a_parameter_stepped_without_a_derived_rule_is_refused(case, match):
+    """The optimizer's trained set must be the trace's: a stepped parameter the trace holds fixed or lacks got no
+    rule and no mention."""
+    model, traced = case()
+    with pytest.raises(ValueError, match=match):
+        read_optimizer(torch.optim.AdamW(model.parameters()), traced, model)
+
+
+def _scheduled(p):
+    optimizer = torch.optim.AdamW(p, lr=0.01)
+    torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=0.1)
+    return optimizer
+
+
+def _cycled(p):
+    optimizer = torch.optim.SGD(p, lr=0.1, momentum=0.9)
+    torch.optim.lr_scheduler.OneCycleLR(optimizer, max_lr=0.1, total_steps=10)
+    return optimizer
+
+
+def _negative(p):
+    optimizer = torch.optim.SGD(p, lr=0.1)
+    optimizer.param_groups[0]["lr"] = -0.1
+    return optimizer
+
+
+def _hooked_parameter(p):
+    params = list(p)
+    params[0].register_hook(torch.sign)
+    return torch.optim.SGD(params, lr=0.1)
+
+
+@pytest.mark.parametrize("build, match", [
+    (_scheduled, "an lr scheduler is attached"),            # read base_lr 0.001 for the user's 0.01
+    (_cycled, "an lr scheduler is attached"),               # read beta1 0.95 for the user's 0.9, cycled each step
+    (_hooked_parameter, "carries a gradient hook"),         # signSGD read as SGD
+    (_negative, "lr is negative"),
+], ids=["LinearLR", "OneCycleLR momentum", "parameter hook", "negative lr"])
+def test_a_base_value_or_gradient_the_group_does_not_show_is_refused(build, match):
+    """A scheduler leaves the group's lr and momentum points on its schedule, a tensor hook changes the gradient
+    before the step, a negative lr ascends: each was read as the class's plain step at the group's values."""
+    with pytest.raises(ValueError, match=f"group 0: .*{match}"):
+        _read(build)
 
 
 def test_a_parameter_frozen_after_the_trace_is_refused():

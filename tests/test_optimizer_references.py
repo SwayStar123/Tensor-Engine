@@ -133,9 +133,10 @@ def test_normuon_lr_given_depth_mup_branches():
 
 
 def test_lamb_and_lars_batch_rules():
-    """Fixed epochs: their betas are fixed (fixed memory); LAMB's square-root lr is undetermined in the engine."""
+    """Fixed epochs: their betas are fixed (fixed memory), where a trust ratio's lr is its inner step's RMS
+    (`sde.TRUST_RATIO_SCHEDULE`): the square-root rule LAMB's experiments use [exp:7]."""
     lamb, lars = _schedule(LAMB), _schedule(LARS)
-    assert isinstance(lamb["lr"], Undetermined) and "underived" in lamb["lr"].reason
+    assert _batch(lamb["lr"], "tokens") == _batch(lars["lr"], "tokens") == _batch(_schedule(ADAM)["lr"], "tokens")
     _compare("LAMB_BATCH", {quantity: _batch(lamb[quantity], "tokens") for quantity in ref.LAMB_BATCH})
     _compare("LARS_BATCH", {"one_minus_beta1": _batch(lars["one_minus_beta1"], "tokens")})
 

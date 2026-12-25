@@ -68,6 +68,11 @@ SPOT = {
     "logical_not": lambda x, y: x * torch.logical_not(x),
     "bitwise_and": lambda x, y: x * ((x > 0) & (y > 0)), "bitwise_or": lambda x, y: x * ((x > 0) | (y > 0)),
     "bitwise_xor": lambda x, y: x * ((x > 0) ^ (y > 0)), "bitwise_not": lambda x, y: x * ~(x > y),
+    "bool_add": lambda x, y: x * ((x > 0) + (y > 0)),      # torch's bool add saturates: the or, not the count
+    "zeros_like": lambda x, y: x + torch.zeros_like(y), "ones_like": lambda x, y: x * torch.ones_like(y),
+    "full_like": lambda x, y: x * torch.full_like(y, 2.0), "copy": lambda x, y: torch.zeros_like(x).copy_(y) * x,
+    "lerp": lambda x, y: torch.lerp(x, y, 0.25), "lift_fresh_copy": lambda x, y: x * torch.tensor(2.0),
+    "sqrt": lambda x, y: x * (y * y + 1).sqrt(),
     "any": lambda x, y: x * (x > 1).any(-1, keepdim=True) + y.any(-1, keepdim=True),
 }
 
@@ -254,7 +259,7 @@ def test_a_gate_by_an_indicator_in_a_residual_stack_derives_as_relu():
     (lambda a: a * torch.var(a, -1, keepdim=True), r"var .*extent-dependent n / \(n - c\)"),
     (lambda a: (_grouped(a) * torch.var(_grouped(a), -1, keepdim=True)).flatten(-2),
      r"var .*need a literal represented exactly by the binary64 reference executor"),
-    (lambda a, b: a ** b, r"pow\.Tensor_Tensor: no scalar law for these operands"),
+    (lambda a, b: a ** b, r"pow .*Co\(power\).*need a coordinatewise value, finite-change and adjoint claim"),
     (lambda a: torch.log(a), r"log .*need a value and derivative in the verified scalar chart calculus"),
     (lambda a: torch.rsqrt(1 + a * a), r"rsqrt .*need a value and derivative in the verified scalar chart calculus"),
     (lambda a: (1 + a * a) ** -0.5, r"pow .*need a value and derivative in the verified scalar chart calculus"),

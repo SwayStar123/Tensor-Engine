@@ -84,3 +84,75 @@ class HandLAMB(_Stepped):
         v = state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
         r = (m / (1 - b1 ** state["step"])) / ((v / (1 - b2 ** state["step"])).sqrt() + group["eps"])
         p.sub_(group["lr"] * p.norm() / r.norm() * r)
+
+
+class _Plain(_Stepped):
+    def __init__(self, params, lr=0.1, **settings):
+        super().__init__(params, dict(lr=lr) | settings)
+
+
+class TwiceThroughViews(_Plain):
+    """lr g twice, each write through its own view of the parameter: 2 lr g."""
+
+    def update(self, p, g, state, group):
+        first, second = p.data, p.data
+        first.add_(g, alpha=-group["lr"])
+        second.add_(g, alpha=-group["lr"])
+
+
+class StaleView(_Plain):
+    """A row read through a view taken before the parameter's write."""
+
+    def update(self, p, g, state, group):
+        row = p[0]
+        p.add_(g, alpha=-group["lr"])
+        p.add_(row.sum() * g, alpha=-group["lr"])
+
+
+class ReversedScaled(_Plain):
+    """rsub's alpha scales its first operand: 0 - c (-g)."""
+
+    def update(self, p, g, state, group):
+        p.add_(torch.rsub(-g, torch.zeros_like(p), alpha=group["c"]), alpha=-group["lr"])
+
+
+class NormBranch(_Plain):
+    """Normalises the gradient where its norm passes a threshold: a Python branch on the gradient."""
+
+    def update(self, p, g, state, group):
+        norm = g.norm()
+        p.add_(g / norm if norm > group["max_norm"] else g, alpha=-group["lr"])
+
+
+class GroupCounter(_Plain):
+    """lr / sqrt(k) with k kept in the param group."""
+
+    def update(self, p, g, state, group):
+        group["k"] = group.get("k", 0) + 1
+        p.add_(g, alpha=-group["lr"] / group["k"] ** 0.5)
+
+
+class SelfCounter(_Plain):
+    """Switches to the sign after 100 steps counted on the optimizer."""
+
+    def update(self, p, g, state, group):
+        self.k = getattr(self, "k", 0) + 1
+        p.add_(g if self.k < 100 else g.sign(), alpha=-group["lr"])
+
+
+class SharedState(_Plain):
+    """lr / sqrt(k) with k in a state entry no parameter keys."""
+
+    def update(self, p, g, state, group):
+        shared = self.state["shared"]
+        shared["k"] = shared.get("k", 0) + 1
+        p.add_(g, alpha=-group["lr"] / shared["k"] ** 0.5)
+
+
+class GroupTrust(_Plain):
+    """A trust ratio over the whole group's norms."""
+
+    def update(self, p, g, state, group):
+        weight = sum(q.pow(2).sum() for q in group["params"]).sqrt()
+        grad = sum(q.grad.pow(2).sum() for q in group["params"]).sqrt()
+        p.add_(g * weight / grad, alpha=-group["lr"])

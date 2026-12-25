@@ -973,11 +973,9 @@ TRUST_RATIO_SCHEDULE = Stated(
 
 def _trust_ratio(inner: ScheduleExponents) -> ScheduleExponents:
     """A trust-ratio step's schedule from its inner transform's (`TRUST_RATIO_SCHEDULE`)."""
-    decay = inner.weight_decay
-    if all(isinstance(x, Mono) for x in (decay, inner.lr, inner.update)):
-        decay = decay + inner.lr + inner.update * -1
-    elif isinstance(decay, Mono):
-        decay = inner.update
+    parts = (inner.weight_decay, inner.lr, inner.update)
+    open_part = next((x for x in parts if not isinstance(x, Mono)), None)
+    decay = open_part if open_part is not None else inner.weight_decay + inner.lr + inner.update * -1
     return replace(inner, lr=inner.update, weight_decay=decay, assumes=(*inner.assumes, TRUST_RATIO_SCHEDULE))
 
 
@@ -1001,7 +999,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         raise ValueError("base betas must contain two values")
     data = _rule_data(transform)
     if data.transform.trust_ratio_of is not None:
-        own = schedule(data.transform.trust_ratio_of, scale, betas=betas, eps=eps, exposure=exposure,
+        inner = replace(transform_rule_data(data.transform.trust_ratio_of), memory_class=data.memory_class,
+                        memory_clocks=data.memory_clocks)
+        own = schedule(inner, scale, betas=betas, eps=eps, exposure=exposure,
                        unit_error=unit_error, summed=summed, parameter_scale=parameter_scale, zero_init=zero_init)
         return _trust_ratio(own)
     memory = checked_memory_class(data.transform.name, data.memory_class, data.keeps_second_moment)

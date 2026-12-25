@@ -3292,3 +3292,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Optimizer.first_steps`), Adagrad (`step_schedules.Accumulated`; `Transform.step_clock` moves the duration rule's
   base lr and eps by K^1/2: lr B^0 D^0 at the matched horizon). `read_optimizer` takes several optimizers. The TP
   limit applies dampened SGD's zero-state term. At torch 2.14.1: 8 of 15 classes derived, 7 refused with reasons.
+- **Optimizers read from their own step (2026-12-25).** `read_optimizer` traces each group's `step` on a probe
+  (`optim_trace`: symbolic settings, state and step count; hooks and instance-patched steps execute), lowers it with
+  the model's ATen reader and reads its law off the verified core's normal form (`step_law`, `Core/StepLaw.lean`,
+  `run_sound`); each transform recognises its own executed step (`Transform.reads`). The per-class readers, their
+  refusal table and the subclass refusal are deleted: the 33 stock configurations read before read identically (16
+  refusals kept, by law), subclasses and hand-written Adam / heavy ball / Lion / LARS / LAMB derive. A trust ratio's
+  schedule is its inner step's at the lr with its step RMS (`sde.TRUST_RATIO_SCHEDULE`): LARS and LAMB at fixed
+  betas lr ~ B^1/2 at fixed tokens, LAMB on Adam's horizon clock lr ~ B.

@@ -15,6 +15,7 @@ from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.exponents import Mono
 from tensor_engine.relative import RELATIVE_WEIGHT_SCALE, Relative, started_matrices
+from tensor_engine.sde import TRUST_RATIO_SCHEDULE, TrainingScale, schedule
 from tensor_engine.update_norms import Clipped, PostSecondMoment, UnitRMS
 
 BETAS = (0.9, 0.99)
@@ -68,8 +69,21 @@ def test_execution_needs_a_nonzero_weight():
         LAMB.transform.execute(g, {}, 1, BETAS, 1e-8)
     with pytest.raises(UnsupportedMeasurementError, match="zero weight"):
         LAMB.transform.execute(g, {}, 1, BETAS, 1e-8, weight=torch.zeros(3, 3))
-    with pytest.raises(ValueError, match="incompatible memory classes"):
-        Relative(Elementwise())         # a trust ratio normalises after Adam's filter: its memory must be declared fixed
+
+
+@pytest.mark.parametrize("inner", [Elementwise(), Elementwise(memory_class="fixed"), Identity(memory_class="fixed"),
+                                   Identity(form="ema")], ids=lambda t: f"{t.name}-{t.memory_class}")
+def test_a_trust_ratios_schedule_is_its_inner_steps_at_the_lr_with_its_step_rms(inner):
+    """`sde.TRUST_RATIO_SCHEDULE`: lr scales as the inner's step RMS, the per-step decay lr wd stays the inner's,
+    betas and eps are the inner's. So LARS at fixed momentum and LAMB at fixed betas take lr ~ sqrt(B) at fixed
+    tokens (SGD's and Adam's step RMS there), LAMB on Adam's horizon clock lr ~ B."""
+    scale = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
+    own, trust = (schedule(t, scale, betas=BETAS) for t in (inner, Relative(inner)))
+    assert trust.lr == own.update == trust.update
+    assert trust.lr + trust.weight_decay == own.lr + own.weight_decay
+    assert (trust.one_minus_beta1, trust.one_minus_beta2, trust.eps) == (own.one_minus_beta1, own.one_minus_beta2,
+                                                                         own.eps)
+    assert TRUST_RATIO_SCHEDULE in trust.assumes
 
 
 @pytest.mark.parametrize("optimizer", [LAMB, LARS, ADAM_RELATIVE], ids=lambda o: o.name)
