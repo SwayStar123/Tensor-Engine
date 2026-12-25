@@ -176,7 +176,8 @@ def test_the_frozen_record_holds_every_field_the_model_section_reads(monkeypatch
         behaviour_dump.model_section(live)
     frozen = next(iter(behaviour_dump._load_frozen().values()))[0]
     recorded = {Derivation: {*vars(frozen), "assumptions"},     # the model section sets the assumptions, a rule's
-                Rule: {*behaviour_dump.RULE_RECORD, "param", "contract"},       # contract (and its name is its key)
+                Rule: {*behaviour_dump.RULE_RECORD, "param", "contract",        # contract (and its name is its key)
+                       "step_limits"},      # bind only where seq moves: the cases leave it at base (next test)
                 Verification: {"level"}}        # `RULE_RECORD` freezes a rule's verification levels
     assert all(reads.values())
     assert {cls.__name__: sorted(reads[cls] - recorded[cls]) for cls in reads} == {cls.__name__: [] for cls in reads}
