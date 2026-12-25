@@ -3,6 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.Norm
+import TensorEngine.Proofs.NormAttained
 
 namespace TensorEngine
 
@@ -25,5 +26,8 @@ namespace TensorEngine
 #print axioms normalized_residual_forward_scaling_holds
 #print axioms normalized_residual_backward_identity_holds
 #print axioms normalized_residual_backward_scaling_holds
+#print axioms rms_norm_backward_attained_identity_holds
+#print axioms l2_norm_step_identity_holds
+#print axioms rms_norm_gain_change_identity_holds
 
 end TensorEngine
