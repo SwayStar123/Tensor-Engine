@@ -134,15 +134,23 @@ def test_an_adam_group_without_decoupled_weight_decay_is_refused_by_name():
             assert read_optimizer(optimizer, TRACED(), model).optimizer == ADAM
 
 
-def test_rmsprops_name_carries_alpha_so_it_is_not_rebuilt_at_another():
-    """A read group states alpha, so its name carries it and `transform_named`, which holds the ungiven one only,
-    refuses it rather than rebuilding at the default."""
-    for alpha in (0.99, 0.9):
-        read = _read(lambda p: torch.optim.RMSprop(p, alpha=alpha)).transform
-        assert read.name == f"sgd_no_momentum_entry_moment_beta{alpha}"
-        with pytest.raises(ValueError, match="unknown transform name"):
-            transform_named(read.name)
-    assert transform_named("sgd_no_momentum_entry_moment").own_beta == 0.99
+@pytest.mark.parametrize("build, name", [
+    (torch.optim.RMSprop, "sgd_no_momentum_entry_moment_beta0.99"),
+    (lambda p: torch.optim.RMSprop(p, alpha=0.9), "sgd_no_momentum_entry_moment_beta0.9"),
+    (torch.optim.NAdam, "nadam_decay0.004"),
+    (lambda p: torch.optim.NAdam(p, momentum_decay=0.002), "nadam_decay0.002"),
+])
+def test_a_read_settings_name_carries_its_value_and_is_rebuilt_at_it(build, name):
+    """A read group states alpha or psi, so its name carries it; `transform_named` rebuilds that transform, not the
+    variant at its default."""
+    read = _read(build).transform
+    assert read.name == name and transform_named(name) == read
+
+
+@pytest.mark.parametrize("name", ["nadam_decay0.0040", "nadam_decay", "nadam_psi0.004", "adam_beta0.9"])
+def test_a_name_no_transform_carries_is_refused(name):
+    with pytest.raises(ValueError, match="unknown transform name"):
+        transform_named(name)
 
 
 def test_a_subclass_is_refused():

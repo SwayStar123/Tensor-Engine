@@ -125,7 +125,7 @@ def _muon(group: dict) -> Chain:
 
 READERS = {torch.optim.SGD: _sgd, torch.optim.Adam: _adam, torch.optim.AdamW: _adamw, torch.optim.ASGD: _asgd,
            torch.optim.RMSprop: _rmsprop, torch.optim.NAdam: _nadam, torch.optim.RAdam: _radam,
-           torch.optim.Adagrad: _adagrad, **({torch.optim.Muon: _muon} if hasattr(torch.optim, "Muon") else {})}
+           torch.optim.Adagrad: _adagrad, torch.optim.Muon: _muon}
 _REFUSALS = {
     "Adamax": "it divides by u = max(beta2 u, |g| + eps), degree 0 and bounded (|m_t| <= (1 - beta1) / (1 - beta1 / "
         "beta2) u_t for beta1 < beta2, since u_t >= beta2^k |g_{t-k}|), so at fixed betas its width exponents would be "
@@ -150,8 +150,7 @@ _REFUSALS = {
 
 _SIDES = (Mono(), Mono.of(fan_in=1), Mono.of(fan_out=1))     # a gradient and two distinct sides
 # classes whose momentum setting is the descriptor's beta1
-# older torch lacks some (Muon, Adafactor)
-MOMENTUM_BETA1 = tuple(c for c in (torch.optim.SGD, getattr(torch.optim, "Muon", None)) if c)
+MOMENTUM_BETA1 = (torch.optim.SGD, torch.optim.Muon)
 REFUSED = {cls: _REFUSALS[name] for name, cls in vars(torch.optim).items() if name in _REFUSALS}
 
 
