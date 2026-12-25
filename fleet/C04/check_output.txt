@@ -1,0 +1,18 @@
+L2 max K(f(m))-K(m) over 20000 random cases: -1.192e-13
+L2 drop 'f nondecreasing' (f=m^-3): K(f)=1.6049 > K(m)=1.1111
+L2 drop 'f/m nonincreasing' (f=m^2): K(f)=1.3600 > K(m)=1.1111
+L4 mean: E M_J=4.946493409748  A0+sum b=4.946493409748
+L4 L2:   ||M_J||=7.518182 <= Q0+(1+2/n)sum beta=9.677797   (with sum b in place of sum beta: 8.967987)
+L4 isotropy only unconditional: ||M_1||=1.6008 > 1+(1+2/2)a^2=1.5000; theta=1 bound 1.7500
+L4 tied draw (e_1=e_2=xi v, |v|^2=n): E M_2=4 vs A0+sum b=2
+L5 n= 5 c=0.0: max ratio E f(x+b)/f(x) = 1.397503 at (r,s)=(0.3, 0.1)
+L5 n= 5 c=0.5: max ratio E f(x+b)/f(x) = 1.248858 at (r,s)=(10.0, 3.0)
+L5 n= 6 c=0.0: max ratio E f(x+b)/f(x) = 1.000000 at (r,s)=(3.0, 0.1)
+L5 n= 6 c=0.5: max ratio E f(x+b)/f(x) = 0.999848 at (r,s)=(10.0, 0.5)
+L5 n= 7 c=0.0: max ratio E f(x+b)/f(x) = 0.997774 at (r,s)=(3.0, 0.1)
+L5 n= 7 c=0.5: max ratio E f(x+b)/f(x) = 0.997221 at (r,s)=(3.0, 0.1)
+L5 n=12 c=0.0: max ratio E f(x+b)/f(x) = 0.986755 at (r,s)=(3.0, 0.1)
+L5 n=12 c=0.5: max ratio E f(x+b)/f(x) = 0.986789 at (r,s)=(3.0, 0.1)
+L5 n=6 c=0 closed form 1-e^-mu(1+mu) at r=3,s=1: 0.938901  series: 0.938901
+L5 n=5 c=0.5 r=3 s=1 Monte Carlo ratio: 1.0612 +- 0.0020  quadrature: 1.0609
+L5 anisotropic n=8, tr/lam_max=2.4, c=0: ratio 1.0781 +- 0.0003 (>1)
