@@ -119,11 +119,19 @@ def uniform_(p, std):
     return p.uniform_(-bound, bound)
 
 
+def _holds(p, value) -> bool:
+    """Whether ``p`` is filled with ``value``, compared at float32 or at ``p``'s own coarser precision (a build's
+    dtype need not be the trace's)."""
+    q = p.float() if p.dtype == torch.float64 else p
+    return bool((q == torch.as_tensor(value, dtype=q.dtype, device=q.device)).all())
+
+
 @torch.no_grad()
 def init_(model, plan, held, masked):
     """Re-initialise ``model``'s parameters by ``plan``'s (name, kind, value) operations in order (`SetupPlan.init`).
-    A fill runs only on a parameter holding ``held``'s constant for it (the one the trace read) or the fill's own
-    value: anything else was set after the trace, and is refused before any change. ``masked``: the (dim, indices) of the
+    A fill runs only on a parameter holding ``held``'s constant for it (the one the trace read; None: any one
+    constant, where the builder scales it) or the fill's own value: anything else was set after the trace, and is
+    refused before any change. ``masked``: the (dim, indices) of the
     slices of a redrawn parameter that the traced build zeroes, zeroed again."""
     params = _named(model, [name for name, _, _ in plan])
     own = {name: float(params[name].double().pow(2).mean().sqrt()) for name, kind, _ in plan if kind == "rescaled"}
@@ -131,8 +139,9 @@ def init_(model, plan, held, masked):
     if zero:        # checked before any change, so a refusal leaves the model as it was
         raise ValueError(f"{', '.join(zero)}: base init kept and rescaled, but the module's tensor is zero")
     fills = {name: value for name, kind, value in plan if name in held}
-    edited = [name for name, constant in held.items()
-              if not any(bool((params[name] == value).all()) for value in (constant, fills[name]))]
+    edited = [name for name, constant in held.items() if not any(
+        _holds(params[name], value)
+        for value in ((params[name].flatten()[:1],) if constant is None else (constant, fills[name])))]
     if edited:
         raise ValueError(f"{', '.join(edited)}: the trace read a constant init that this model does not hold, and the "
                          "fill would overwrite what it was set to; set it in the builder the trace reads")

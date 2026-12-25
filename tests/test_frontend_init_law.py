@@ -225,7 +225,7 @@ def test_a_draw_with_entries_the_build_zeroes_is_a_masked_draw_at_the_draws_std(
 
     laws = _laws(build)
     assert laws["padded"] == ("normal", 1.0, "24 of 32 entries normal(mean 0, std 1), 8 of 32 entries filled with 0",
-                              (0, (0,)))
+                              (0, (0,)), False)
     assert laws["rows"][::3] == ("normal", (0, (1, 2))) and laws["rows"].value == 0.5
 
 
@@ -438,7 +438,7 @@ def net(widths=(4, 8), **kw):
 def test_the_base_constant_is_the_init_calls_std_not_a_samples():
     traced, _, _, _ = net()
     assert traced.base_init["fc1.weight"] == ("normal", pytest.approx(1 / 24 ** 0.5, rel=1e-15),
-                                              "32 of 32 entries uniform(mean 0, std 0.204124)", None)
+                                              "32 of 32 entries uniform(mean 0, std 0.204124)", None, False)
     assert traced.base_init["head.weight"][:2] == ("normal", pytest.approx(1 / 12 ** 0.5, rel=1e-15))
 
 
@@ -604,6 +604,7 @@ def test_a_fill_refuses_a_parameter_set_to_something_else_after_the_trace(edit, 
         init = code.load()["init_"]
     else:
         init = lambda model: traced.init_(model, rules, scale)
+    init(build().double())      # a build of another dtype holds the same constants
     model = build()
     init(model)
     init(model)       # its own values pass
@@ -612,3 +613,16 @@ def test_a_fill_refuses_a_parameter_set_to_something_else_after_the_trace(edit, 
     with pytest.raises(ValueError, match="the trace read a constant init that this model does not hold"):
         init(model)
     assert all(torch.equal(value, before[key]) for key, value in model.state_dict().items())
+
+
+def test_a_constant_the_builder_scales_is_filled_wherever_the_model_still_holds_one_constant():
+    """8 / width: 2 at the base, 1 at the probe; the target's own value is not the trace's, and is no edit."""
+    traced, _, rules, _ = net(init=lambda m: nn.init.constant_(m.gate, 8.0 / m.fc1.weight.shape[0]))
+    assert traced.base_init["gate"][:2] == ("const", 2.0) and traced.base_init["gate"].sized
+    model = Net(64, init=lambda m: nn.init.constant_(m.gate, 8.0 / 64))
+    traced.init_(model, rules, {"width": 64})
+    assert model.gate.unique().numel() == 1
+    with torch.no_grad():
+        model.gate[0] = 3.0
+    with pytest.raises(ValueError, match="gate: the trace read a constant init that this model does not hold"):
+        traced.init_(model, rules, {"width": 64})

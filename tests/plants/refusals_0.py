@@ -20,6 +20,7 @@ from tensor_engine.calculus import Chain, Orthogonal
 from tensor_engine.capture import factor_scale, require_input_laws
 from tensor_engine.claims import act_lower
 from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.init_law import Law
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import (Axis, _activation, _apply_parameter_operation, _fx_trace,
                                     _permutation_order, _record, _third_value, _validate_gqa_heads, finite_key_count,
@@ -482,6 +483,13 @@ def _builder(case: str) -> frontend._Builder:
     """The builder of a plain block (``"block"``), of one padded by its position count (``"padded"``)."""
     padded = lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1]))[:, :4])  # noqa: E731
     return _captured({"block": _block, "padded": padded}[case])
+
+
+def _recorded_param(refused: bool):
+    """`record_param` of a parameter whose init law was read, or (``refused``) refused."""
+    builder = _builder("block")
+    builder.init_laws["ghost"] = FrontendError("ghost: no law") if refused else Law("const", 0.0)
+    return builder.record_param("ghost")
 
 
 def _padded_extent(dim: bool):
@@ -1060,8 +1068,7 @@ PLANTS = {
         lambda: _builder("block").exact_count([4, 8, 17]), lambda: _builder("block").exact_count([4, 8, 16]),
         raises=FrontendError),
     "tensor_engine.frontend:_Builder.record_param": Plant(
-        lambda: _builder("block").record_param("ghost", torch.zeros(2)),
-        lambda: _builder("block").record_param("proj.weight", torch.zeros(2)), raises=FrontendError),
+        lambda: _recorded_param(True), lambda: _recorded_param(False), raises=FrontendError),
     "tensor_engine.frontend:_Builder.extent_expression.<locals>.leaf": Plant(
         lambda: _padded_extent(True), lambda: _padded_extent(False), raises=FrontendError),
     "tensor_engine.frontend:_Builder.frequency_options": _faults(
