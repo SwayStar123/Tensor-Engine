@@ -18,7 +18,6 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.StreamMix
 import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.OpsReal.Sinkhorn
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Gram
 import TensorEngine.Proofs.Tactic.ScalingReading
 

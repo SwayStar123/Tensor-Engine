@@ -11,7 +11,6 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Sums
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.SumsBasic
 import TensorEngine.Proofs.Tactic.ScalingReading
 

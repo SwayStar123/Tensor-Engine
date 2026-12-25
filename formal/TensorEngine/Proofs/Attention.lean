@@ -18,7 +18,6 @@ import TensorEngine.Proofs.AttnCalc2.SelfContract
 import TensorEngine.Proofs.AttnCond.Gaussian
 import TensorEngine.Proofs.AttnCond.Norm
 import TensorEngine.Proofs.AttnCond.Rope
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Tactic.ScalingReading
 
 open MeasureTheory ProbabilityTheory Finset

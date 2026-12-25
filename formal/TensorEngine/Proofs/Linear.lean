@@ -7,7 +7,6 @@ import Mathlib.Analysis.Calculus.Deriv.Add
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Analysis.Calculus.Deriv.Pow
 import TensorEngine.Proofs.AttnCalc2.Grown
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.LinearAdjoint
 import TensorEngine.Proofs.LinearRows
 import TensorEngine.Proofs.SumsBasic

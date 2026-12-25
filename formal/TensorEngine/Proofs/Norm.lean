@@ -7,7 +7,6 @@ import TensorEngine.Proofs.Sphere.Quadratic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Norm
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.Tactic.ScalingReading
 

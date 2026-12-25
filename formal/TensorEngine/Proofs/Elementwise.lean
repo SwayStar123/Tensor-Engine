@@ -10,7 +10,6 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.OpsReal.Gates
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseClaims
 import TensorEngine.Proofs.Gram
 import TensorEngine.Proofs.Tactic.ScalingReading

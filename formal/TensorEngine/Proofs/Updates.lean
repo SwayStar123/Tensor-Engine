@@ -13,7 +13,6 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Updates
 import TensorEngine.Proofs.AttnCalc2.AdamTwoSided
-import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.UpdatesBasic
 import TensorEngine.Proofs.Gram
 import TensorEngine.Proofs.Tactic.ScalingReading
