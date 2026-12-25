@@ -483,6 +483,7 @@ formal/TensorEngine/Core/Coherence.lean
 formal/TensorEngine/Core/Copy.lean
 formal/TensorEngine/Core/CopyApi.lean
 formal/TensorEngine/Core/Credit.lean
+formal/TensorEngine/Core/Deficit.lean
 formal/TensorEngine/Core/Degree.lean
 formal/TensorEngine/Core/Dependence.lean
 formal/TensorEngine/Core/Divisor.lean
@@ -1579,6 +1580,7 @@ formal/TensorEngine/Proofs/Core/Coherence.lean
 formal/TensorEngine/Proofs/Core/Copy.lean
 formal/TensorEngine/Proofs/Core/Credit.lean
 formal/TensorEngine/Proofs/Core/CreditCheck.lean
+formal/TensorEngine/Proofs/Core/Deficit.lean
 formal/TensorEngine/Proofs/Core/Degree.lean
 formal/TensorEngine/Proofs/Core/Dependence.lean
 formal/TensorEngine/Proofs/Core/Divisor.lean
