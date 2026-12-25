@@ -151,8 +151,8 @@ _REFUSALS = {
 
 _SIDES = (Mono(), Mono.of(fan_in=1), Mono.of(fan_out=1))     # a gradient and two distinct sides
 # classes whose momentum setting is the descriptor's beta1
-MOMENTUM_BETA1 = tuple(c for c in (torch.optim.SGD, getattr(torch.optim, "Muon", None)) if c)
 # older torch lacks some (Muon, Adafactor)
+MOMENTUM_BETA1 = tuple(cls for name, cls in vars(torch.optim).items() if name in ("SGD", "Muon"))
 REFUSED = {cls: _REFUSALS[name] for name, cls in vars(torch.optim).items() if name in _REFUSALS}
 
 

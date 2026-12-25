@@ -554,7 +554,8 @@ def coherence_crossovers(op: Op, graph: Graph, structure) -> tuple[Crossover, ..
     fan_in = next((c for c in counts if c.input == "fan_in"), None)
     if fan_in is None:
         return ()
-    effective = {"positions": op.attrs.get("positions", ONE), "top": op.attrs["support"],
+    positions = op.attrs["positions"] if "positions" in op.attrs else ONE    # as `matrix.DENSE_POSITIONS`
+    effective = {"positions": positions, "top": op.attrs["support"],
                  "members": op.attrs["support_over"].size}
     return tuple(crossover.composed(op.output.name, "delta", claim_set.SIGN_UPDATE_COHERENCE, {"fan_in": fan_in.size},
                                     "positions", claim_set.ROUTED_EFFECTIVE_POSITIONS, effective, counts))
