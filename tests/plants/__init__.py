@@ -19,6 +19,7 @@ class Plant:
     silent: Callable[[Any], bool] | None = None
     raises: type[BaseException] | None = None
     core: bool = False        # needs the built verified core (`tools/build_core.py`; `test_core` requires it with Lean)
+    via: str | None = None    # the def ("module:qualname") whose own raise refuses a raises-fault through the check
 
 
 def merged(*areas: dict[str, Plant | tuple[Plant, ...]]) -> dict[str, tuple[Plant, ...]]:
