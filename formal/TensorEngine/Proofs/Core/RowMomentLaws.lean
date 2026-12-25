@@ -30,7 +30,7 @@ private lemma integrable_atten (hε : 0 < ε) (h0 : ∀ ω, 0 ≤ m ω) (hm : In
   linarith
 
 /-- Jensen: the mean attenuation is at most the attenuation at the mean (`assumptions._FLOOR_OUTPUT`'s upper bound
-    under every row law). -/
+    under every row law, for the `m + ε` divisor; a clamp's attenuation min(1, m/ε) is not below a/(a+ε)). -/
 theorem atten_le (hε : 0 < ε) (h0 : ∀ ω, 0 ≤ m ω) (hm : Integrable m μ) :
     ∫ ω, m ω / (m ω + ε) ∂μ ≤ (∫ ω, m ω ∂μ) / ((∫ ω, m ω ∂μ) + ε) := by
   have ha : 0 ≤ ∫ ω, m ω ∂μ := integral_nonneg h0

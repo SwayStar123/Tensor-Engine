@@ -101,3 +101,13 @@ def test_a_carried_row_below_its_fresh_write_is_derived_where_the_row_floors_ref
     (reason,) = [part for decided in d.decided if decided.name == init.name and decided.outcome is Decision.DERIVED
                  for part in decided.reason.split("; ") if part.startswith("ln: ")]
     assert d.row_moments["ln"] == 3 * GAUSS * GAUSS and "E s^2 <= 100 (E s)^2" in reason
+
+
+def test_a_norm_whose_gain_is_unknown_passes_no_bound():
+    """A pretrained gain is one unknown value per coordinate: the output row is no scalar multiple of the input's,
+    whose K it need not keep. Its own read (the statistic's row) stays bounded."""
+    def pretrained(g, x, n, vocab):
+        y = g.norm(x, "inner", eps=EPS)
+        g.freeze("inner", pretrained=True)
+        return y
+    assert _bounds(pretrained) == {"inner": GAUSS, "ln": None}
