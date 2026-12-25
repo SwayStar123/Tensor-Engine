@@ -10,7 +10,7 @@ init changes constants, not exponents". ``stated`` says what each law's limits c
 A traced parameter's base init is read from two seeded builds (`base_law`): a zero-mean draw is redrawn from the init
 law, anything else (a deterministic table, a mean, exact zeros, unequal scales, too few entries to tell) is kept and
 rescaled as a whole (`plan_stated`). Setup reads the target's own tensors the same way before it overwrites them
-(`overwritten`).
+(`overwritten`) and before it renders groups for them (`off_plan`).
 """
 from __future__ import annotations
 
@@ -225,6 +225,25 @@ def overwritten(p, kind: str) -> str:
     if kind == "const" and bool((p != p.flatten()[0]).any()):
         return "entries that differ, where the trace read a constant"
     return ""
+
+
+def off_plan(p, kind: str, value) -> str:
+    """How ``p`` differs from what its plan operation ``(kind, value)`` leaves, "" if it does not: a fill exactly, a
+    kept tensor's RMS to rounding, a draw by `structure` and its mean square (chi-squared for Gaussian entries, a
+    narrower law for the other init laws)."""
+    import torch
+    from scipy.stats import chi2
+
+    if kind in ("zero", "const"):
+        return "" if torch.equal(p, torch.full_like(p, value)) else f"is not the constant {value:g}"
+    size = rms(p)
+    if kind == "rescaled":
+        return "" if abs(size - value) <= 4 * torch.finfo(p.dtype).eps * value else f"has RMS {size:.4g}, not {value:.4g}"
+    std = value[0] if kind == "orthogonal" else value
+    statistic = p.numel() * (size / std) ** 2
+    if not chi2.ppf(ZERO_MEAN_ALPHA / 2, p.numel()) <= statistic <= chi2.isf(ZERO_MEAN_ALPHA / 2, p.numel()):
+        return f"has RMS {size:.4g}, not a draw at std {std:.4g}"
+    return structure((p,))
 
 
 def plan_stated(plan, traced) -> tuple[Stated, ...]:
