@@ -779,6 +779,8 @@ def _rank_source(rank: Mono):
     return certificate._rank_source(Assumptions(transforms=(("W", "spectral width:1/2"),), update_ranks=(("W", rank),)))
 
 
+VIA = "tensor_engine.core:decode_reply"      # relays the core's refusal of a request
+
 PLANTS = {
     "tensor_engine.certificate:_rank_source": Plant(lambda: _rank_source(Mono.of(width=1)),
                                                     lambda: _rank_source(Mono.of(width="1/2")), raises=ValueError,
@@ -789,25 +791,21 @@ PLANTS = {
         Plant(lambda: _stand_in(OK.replace("0 0 certified", "0 9 certified")), lambda: _stand_in(OK),
               raises=core.CoreError),
         Plant(lambda: _stand_in(OK + "\nsolve\n" + OK[3:]), lambda: _stand_in(OK), raises=core.CoreError),
-        # the core's parser refusals (no proof covers `Cert.parse`), raised by `core.ask`: no premise justification;
-        # the claim -> premise table is the core's, never the certificate's
-        Plant(lambda: _checked(re.sub("^why .*", "why premise what-if", "\n".join(_lines()), count=1,
-                                      flags=re.M).split("\n")),
-              _clean, raises=core.CoreError, silent=_clean_chain, core=True),
-        Plant(lambda: _checked(_lines() + ["rests add_bound what-if"]), _clean, raises=core.CoreError,
-              silent=_clean_chain, core=True),
-        # the assumptions set no call or op field and hold no unknown
-        Plant(lambda: _assume("rme=1", "rme=1 channel=noise"), _clean, raises=core.CoreError,
-              silent=_clean_chain, core=True),
-        Plant(lambda: _assume("rme=1", "rme=$0:1"), _clean, raises=core.CoreError, silent=_clean_chain, core=True),
-        # a duplicate, unparsable or parameterless `xf` line
-        *(Plant(lambda edit=edit: _xf(edit), lambda: _xf(list), raises=core.CoreError, silent=_clean_chain,
-                core=True) for edit in (_twice, _unparsable, _no_parameter)),
-        # an axis rate is a rational
-        Plant(lambda: _weighted("x"), lambda: _weighted("1"), raises=core.CoreError, silent=_clean_chain, core=True),
-        # the steps follow the bound lex order
-        Plant(lambda: _checked(_swap_steps(_lines())), _clean, raises=core.CoreError, silent=_clean_chain,
-              core=True),
+        # the core's parser refusals (no proof covers `Cert.parse`), relayed by `core.decode_reply`: no premise
+        # justification; the claim -> premise table is the core's, never the certificate's
+        *(Plant(fault, clean, raises=core.CoreError, via=VIA, silent=_clean_chain, core=True) for fault, clean in (
+            (lambda: _checked(re.sub("^why .*", "why premise what-if", "\n".join(_lines()), count=1,
+                                     flags=re.M).split("\n")), _clean),
+            (lambda: _checked(_lines() + ["rests add_bound what-if"]), _clean),
+            # the assumptions set no call or op field and hold no unknown
+            (lambda: _assume("rme=1", "rme=1 channel=noise"), _clean),
+            (lambda: _assume("rme=1", "rme=$0:1"), _clean),
+            # a duplicate, unparsable or parameterless `xf` line
+            *((lambda edit=edit: _xf(edit), lambda: _xf(list)) for edit in (_twice, _unparsable, _no_parameter)),
+            # an axis rate is a rational
+            (lambda: _weighted("x"), lambda: _weighted("1")),
+            # the steps follow the bound lex order
+            (lambda: _checked(_swap_steps(_lines())), _clean))),
     ),
     "tensor_engine.certificate:_report": (
         Plant(_control, _strict_clean, fired=lambda r: CONTROL in r.rejected.values() and
