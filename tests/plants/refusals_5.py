@@ -25,6 +25,7 @@ from tensor_engine.dual import Dual
 from tensor_engine.errors import (CertificateValidationError, DerivationError, FirstStepRefused, LimitRefusal,
                                   ScaleTooComplex, UnsupportedMeasurementError)
 from tensor_engine.exponents import ONE, Mono, leading, mono_max, mono_min
+from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.graph import Graph
 from tensor_engine.lp import FeasibleRows
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -368,6 +369,9 @@ UPDATE_NORMS = {
         (("block", SecondMoment.FACTORED),): ValueError,
         (("inner", TRANSFORMS["ademamix_adam"]), ("beta", None)): DerivationError,
         (("inner", Orthogonal(rank=Mono.of(width="1/2"))),): DerivationError}),
+    "tensor_engine.update_norms:PostSecondMoment._beta": guards(     # memory 1: its two tails' ratios round apart
+        lambda betas: PostSecondMoment(inner=AdEMAMix(memory=1.0), beta=None)._beta(betas), ((0.9, 0.999),),
+        [((0.3, 0.999),)], DerivationError),
     "tensor_engine.update_norms:PostSecondMoment.below_damping_degree": Plant(
         lambda: _corrupted(PostSecondMoment(inner=Orthogonal(orthogonaliser="exact_polar")),
                            inner=_Spread()).below_damping_degree(),

@@ -976,11 +976,12 @@ PLANTS = {
         (lambda: _block(lambda self, y: y * math.log(self.width)),
          lambda: _block(lambda self, y: y * (self.width - 8))),
         _block),
-    "tensor_engine.frontend:_Builder.extent_expression": _faults(
-        (lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[-1]))[:, :4]),
-         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] ** 2))[:, :4]),
-         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] * (self.width // 8)))[:, :4])),
-        lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, 1))[:, :4])),
+    "tensor_engine.frontend:_Builder.extent_expression": (
+        *_faults((lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[-1]))[:, :4]),),
+                 lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, 1))[:, :4])),
+        *_faults((lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] ** 2))[:, :4]),
+                  lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] * (self.width // 8)))[:, :4])),
+                 lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1]))[:, :4]))),
     "tensor_engine.frontend:_Builder.reject_runtime_literal": _faults(     # view sizes; other literals: `extent_free`
         (lambda: _block(lambda self, y: y * self.gain.view(y.shape[1] - y.shape[1] + 1, self.width), _gain()),),
         lambda: _block(lambda self, y: y * self.gain.view(y.shape[0] - y.shape[0] + 1, self.width), _gain())),
