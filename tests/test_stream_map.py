@@ -63,9 +63,9 @@ REFUSED = {
     "a clamped norm at its floor (g <= eps)": lambda g, h, d: g.norm(
         h, "ln", gain=False, kind="l2", clamp=True, constant_gain=0.5, eps=0.5),
     "a gain drawn per entry": lambda g, h, d: traced(g, "ln", "normal", g.norm, h, "ln"),
-    # above the recorded eps, below a half-precision machine eps it may execute with
-    "a gain below a dtype's machine eps (default eps)": lambda g, h, d: g.norm(
-        h, "ln", gain=False, default_eps=True, constant_gain=0.05),
+    # above the recorded eps, below the largest default eps torch may execute it with (float32's)
+    "a gain below an executed default eps": lambda g, h, d: g.norm(
+        h, "ln", gain=False, default_eps=True, constant_gain=2e-4),
     "a traced negative gain": lambda g, h, d: traced(g, "ln", ("const", -1.0), g.norm, h, "ln"),
 }
 

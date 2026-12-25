@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
+from .default_eps import largest_default_eps
 from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE, Mono
@@ -635,13 +636,12 @@ def init_gain(graph: Graph, op: Op) -> float | None:
 
 
 def _above_floor(graph: Graph, op: Op) -> bool:
-    """`init_gain` above the norm's floor at the eps it executes with: a dtype's machine eps (`default_eps`) at the
-    widest of the floating dtypes it may run in."""
-    import torch
+    """`init_gain` above the norm's floor at the eps it executes with: a default one (`default_eps`) at the largest
+    over the dtypes it may run in."""
     from .primitives.norm import _eps
     eps = _eps(op)
     if op.attrs.get("default_eps"):
-        eps = max(eps, *(torch.finfo(t).eps for t in (torch.float16, torch.bfloat16, torch.float32, torch.float64)))
+        eps = max(eps, largest_default_eps(op.attrs["norm_kind"]))
     g = init_gain(graph, op)
     return g is not None and g > 0 and (g if op.attrs.get("clamp") else g * g) > eps
 

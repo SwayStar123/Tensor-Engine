@@ -13,6 +13,7 @@ from functools import lru_cache
 
 from .. import core
 from ..activations import ACTIVATIONS
+from ..default_eps import default_eps
 from . import term
 from .memo import dependent
 
@@ -21,10 +22,13 @@ from .memo import dependent
 _KERNELS = {name: act.torch for name, act in ACTIVATIONS.items()}
 
 
-def machine_epsilon(ctx):
-    """The machine epsilon literal, resolved at execution, not at trace."""
-    import torch
-    return torch.finfo(ctx.dtype).eps
+@dataclass(frozen=True)
+class MachineEpsilon:
+    """A ``kind`` norm's default epsilon, resolved at execution (`default_eps.default_eps`), not at trace."""
+    kind: str
+
+    def __call__(self, ctx):
+        return default_eps(self.kind, ctx.dtype)
 
 
 def _function(t):
@@ -144,7 +148,7 @@ def _encode(op, out, floors, ceilings, precision):
                 return f"leaf {int(mapping.sign == 1)} {int(mapping.sign == -1)} 0 0 0"
             return f"param {len(op.inputs)} {int(fixed_gain(op))}"
         if isinstance(t, term.Const):
-            if t.value is machine_epsilon:
+            if isinstance(t.value, MachineEpsilon):
                 return "eps"
             if not isinstance(t.value, Real):
                 return table(t.value)

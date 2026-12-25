@@ -77,6 +77,7 @@ from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WI
 from .buffers import BufferFamily
 from .checks import Fired
 from .defn import term
+from .default_eps import default_eps as executed_default_eps
 from .defn.surface import numeric_args
 from .errors import DerivationError, FrontendError
 from .read_log import REGISTRIES, Reads, kind_of
@@ -6779,7 +6780,7 @@ class _Builder:
         eps = mod.eps
         default_eps = eps is None
         if default_eps:
-            eps = torch.finfo(self.records[0][n.name].dtype).eps
+            eps = executed_default_eps(kind, self.records[0][n.name].dtype)
         if batch_norm and not uses_batch_statistics:
             y = self.g.gain(x.tensor, n.name + "_gain", gain_dims, param_name=name, channel_axis=channel) if affine else x.tensor
         else:
@@ -7466,7 +7467,8 @@ class _Builder:
             eps = eps_values[0]
             default_eps = eps is None
             input_node = n1.args[0]
-            eps = torch.finfo(self.records[0][input_node.name].dtype).eps if default_eps else float(eps)
+            eps = (executed_default_eps("layer" if is_layer_norm else "rms", self.records[0][input_node.name].dtype)
+                   if default_eps else float(eps))
             constant_gain = 1.0
             if isinstance(weight, Value) and weight.kind == "const":
                 gains = [record[weight_node.name] for record in self.records]

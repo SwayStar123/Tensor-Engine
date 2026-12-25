@@ -158,8 +158,8 @@ class Radial:
         return self.count if self.summed else 1
 
     def against(self, op):
-        from .scalar import machine_epsilon
-        if not self.clamp and self.floor.value is machine_epsilon:
+        from .scalar import MachineEpsilon
+        if not self.clamp and isinstance(self.floor.value, MachineEpsilon):
             return op.attrs["eps"]
         if not self.clamp and callable(self.floor.value):
             raise DerivationError(f"{op.kind} {op.output.name}: a floor set at execution has no static value")

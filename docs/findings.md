@@ -735,6 +735,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [torch's default RMSNorm eps is float32's in half precision](findings_log.md#2026-12-25--torchs-default-rmsnorm-eps-is-float32s-in-half-precision)
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)
 - [Referee: the onset-sized router ε is not a soundness bug on master](findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master)
 - [A routed member's lr along experts keeps its limit; the MoE case's +0.27 is a located crossover](findings_log.md#2026-12-22--a-routed-members-lr-along-experts-keeps-its-limit-the-moe-cases-027-is-a-located-crossover)

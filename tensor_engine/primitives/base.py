@@ -64,6 +64,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any, Callable, Mapping, NamedTuple
 
 from .. import core, measurable, provenance, rules
+from ..default_eps import default_eps as executed_default_eps
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..param_geometry import sequence_uses
 from ..rulelang import Flag, semantics
@@ -2647,14 +2648,13 @@ def branch_stated(op: Op, d: Derivation) -> Stated | None:
 
 
 def default_eps(op: Op, dtype=None) -> float | None:
-    """``op``'s epsilon where it is a dtype's machine epsilon (attr ``default_eps``): ``dtype``'s, the traced one's
+    """``op``'s epsilon where torch's default (attr ``default_eps``): the one executed in ``dtype``, the traced one
     without; None: a fixed epsilon, the same in every run."""
     if not op.attrs.get("default_eps"):
         return None
     if dtype is None:
         return op.attrs["eps"]
-    import torch
-    return torch.finfo(dtype).eps
+    return executed_default_eps(op.attrs["norm_kind"], dtype)
 
 
 def other_eps(op: Op, d: Derivation, dtype) -> str | None:

@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — torch's default RMSNorm eps is float32's in half precision
+
+`rms_norm` / `nn.RMSNorm` with `eps=None` execute float32's eps (1.19e-7) on float16 and bfloat16 inputs, not the
+documented `finfo(input dtype).eps` (9.8e-4 / 7.8e-3); float64 executes its own (torch 2.14.1 and 2.16, CPU). The engine
+read `finfo`: a bfloat16 trace recorded 7.8e-3 and stated the floor-bound branch (predicted norm output RMS 0.066,
+executed 0.997). Now one table (`default_eps.default_eps`, per norm kind and dtype) is read by the trace, the executors,
+`validate` and the roles, measured against torch per dtype (`tests/test_default_eps.py`); a dtype or kind outside it is
+refused.
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

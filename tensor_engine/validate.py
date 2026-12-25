@@ -90,8 +90,8 @@ from .parameterization import (Gauge, MultiplierFree, Rule, at_build, factor_bra
                                parameterize)
 from .index_maps import position_map
 from .primitives import PRIMITIVES, of
-from .primitives.base import (Premise, branch_stated, floor_bound, introduced_premises, other_eps, premised_base,
-                              weights_logits)
+from .primitives.base import (Premise, branch_stated, default_eps, floor_bound, introduced_premises, other_eps,
+                              premised_base, weights_logits)
 from .primitives.softmax import plain_rows
 from .primitives.route import SelectionTail, eps_selections, selects_every_member
 from .rules import reselects, update_gains
@@ -1923,12 +1923,9 @@ class Executed:
 
 
 def executed_eps(op: Op, dtype: torch.dtype, eps: float) -> float:
-    """``eps`` (`Primitive.eps_statistic`'s, as traced) as ``op`` executes it in ``dtype``: a default epsilon is that
-    dtype's machine epsilon (squared where a clamp compares the squared norm)."""
-    if not op.attrs.get("default_eps"):
-        return eps
-    machine = torch.finfo(dtype).eps
-    return machine * machine if op.attrs.get("clamp") else machine
+    """``eps`` (`Primitive.eps_statistic`'s, as traced) as ``op`` executes it in ``dtype``: a default epsilon is the
+    one torch executes there (`primitives.base.default_eps`)."""
+    return eps if (run := default_eps(op, dtype)) is None else run
 
 
 def _moments(op: Op, recorded: Mapping[str, list]) -> list[tuple] | None:

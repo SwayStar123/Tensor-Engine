@@ -17,7 +17,8 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor
 from ..tp import MOVED_TOL
-from ..defn.scalar import machine_epsilon
+from ..default_eps import default_eps as executed_default_eps, largest_default_eps
+from ..defn.scalar import MachineEpsilon
 from ..defn import accumulate, normalise as radial, pointwise, term
 from ..defn import rules as exponents
 from .base import (Accumulation, backward_sum, gradient_formed, ANY, FEATURES, MAPS, NORMALISED, POSITION, SCALE,
@@ -84,9 +85,10 @@ def _centred_single(op, shape=None) -> bool:
 
 
 def _eps(op, ctx=None) -> float:
-    """The executed eps: the dtype's machine eps where it is the default (the traced dtype's without ``ctx``)."""
+    """The executed eps: the one torch executes in the run's dtype where it is the default (the traced dtype's without
+    ``ctx``)."""
     if op.attrs.get("default_eps") and ctx is not None:
-        return machine_epsilon(ctx)
+        return executed_default_eps(op.attrs["norm_kind"], ctx.dtype)
     return op.attrs["eps"]
 
 
@@ -269,7 +271,7 @@ class Norm(Primitive):
         source, = op.inputs
         y, over, entries, centres = _projection(source, reduction, channel, kind, op.output.name)
         labels = y.labels
-        eps = term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op))
+        eps = term.Const((), MachineEpsilon(kind) if op.attrs.get("default_eps") else _eps(op))
         square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y),
                           "mean square", reduction.groups, statistic=reduction)
         if op.attrs.get("clamp"):
@@ -338,6 +340,11 @@ class Norm(Primitive):
             raise ValueError(f"{name}: normalisation requires a finite constant gain")
         if clamp and default_eps:
             raise ValueError(f"norm {name}: a clamped norm requires an explicit epsilon")
+        if default_eps:
+            try:
+                largest_default_eps(kind)
+            except ValueError as error:
+                raise ValueError(f"norm {name}: {error}") from error
         if clamp and kind != "l2":
             raise ValueError(f"norm {name}: a clamped epsilon is defined for l2 norms only")
         if not isinstance(over, Reduction):

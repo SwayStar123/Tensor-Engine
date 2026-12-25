@@ -53,7 +53,7 @@ def matches(variant, parts_):
 
 
 def applies(op, parts_):
-    from .scalar import machine_epsilon
+    from .scalar import MachineEpsilon
     x, _, square, gain, constant, floor, clamp = parts_
     reduction = op.attrs["over"]
     first = {l: sum(m.width or 1 for m in x.labels[:k]) for k, l in enumerate(x.labels)}
@@ -64,7 +64,7 @@ def applies(op, parts_):
             and all(l in first for l in square.over) and sum((l.terms for l in square.over), ONE) == reduction.size
             and bool(op.attrs.get("clamp")) == clamp
             and (floor if clamp else floor.value) == (
-                machine_epsilon if op.attrs.get("default_eps") else op.attrs["eps"])
+                MachineEpsilon(op.attrs["norm_kind"]) if op.attrs.get("default_eps") else op.attrs["eps"])
             and (None if constant is None else constant.value) == op.attrs.get("constant_gain"))
 
 
