@@ -54,7 +54,7 @@ C0 checks the identity; N0: a random step of equal size certifies 0.15 % of the 
   solve.py:2160-2163 and 2259.
 - Noncancellation: `attained_change_uncancelled` (assumptions.py:523), `_state_uncancelled` (solve.py:1716),
   `Derivation.uncancelled_non_lazy` (solve.py:805). M1 would decide it where the tensor post-dominates.
-- Route: primitives/route.py (`selection_constant` :85, `refresh_routed_support` :465, flip term in the header);
+- Route: primitives/route.py (`selection_constant` :79, `refresh_routed_support` :465, flip term in the header);
   `ROUTER_OWN_DESCENT` (assumptions.py:1932), `ROUTER_MAXIMALITY` (:1964), `BOUNDARY_AVOIDANCE` (:1969).
 - Masks: primitives/keymask.py; `base.visible_counts` (base.py:3278), `base.read_pairs` (:3510);
   `claims.KEYMASK_RESTRICTION` (claims/compression.py:192); `AUXILIARY_SELECTOR_OBJECTIVE` (assumptions.py:1141).
