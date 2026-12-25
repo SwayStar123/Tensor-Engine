@@ -16,6 +16,7 @@ trace-only: `python -m fleet.V24.smoke`. Raw JSON in `fleet/V24/out/`.
 | ConvNeXt-tiny (timm, dims w/4..2w) | traced (360 ops) | measuring at report time | |
 | Mamba block (HF, slow path) | refused | — | fx: bare `NameError: module is not installed as a submodule` (`ACT2FN[...]` builds an nn.Module in forward); `use_export=True`: `FrontendError: conv1d ... lowers to different Core ATen graphs in different builds` |
 
+T5 and ConvNeXt were still measuring when the 75-min wall ran out (each capped at 25 min by `timeout 1500`); rerun `python -m fleet.V24.run t5|convnext_tiny` for their verdicts.
 No answered model has a miss beyond the band yet, so no known_misses lines are proposed.
 
 ## Findings (proposed tests)
