@@ -4,7 +4,8 @@
 
 Reads the measured optima (``DIR/cells.json`` of `sweep`) and the frozen ratios (`predict freeze`), runs every arm
 of `PREDICTIONS.md` on seeds 100-107 at every horizon, and writes ``arms.json``: per (model, optimizer, horizon) the
-arms' multipliers, per-seed losses, and regret against ``own`` paired by seed.
+arms' multipliers, per-seed losses, and regret against ``own`` paired by seed. ``stat_geo`` / ``stat_perm*`` (the
+`geo` / `perm` controls on the `stat_gain` ratios) are not in the frozen list.
 """
 from __future__ import annotations
 
@@ -24,11 +25,13 @@ def arms(adam: dict, own: dict, ratios: dict) -> dict[str, dict]:
     out = {"own": own, "copy": dict(adam)}
     for name in PREDICTORS:
         out[name] = {c: adam[c] * ratios[c][name] for c in common.CLASSES}
-    gain = [ratios[c]["gain"] for c in common.CLASSES]
-    geo = math.exp(sum(map(math.log, gain)) / len(gain))
-    out["geo"] = {c: adam[c] * geo for c in common.CLASSES}
-    for shift in (1, 2, 3):
-        out[f"perm{shift}"] = {c: adam[c] * gain[(i + shift) % len(gain)] for i, c in enumerate(common.CLASSES)}
+    # the controls on `gain` are the frozen ones; those on `stat_gain` were added after the MLP's frozen arms were read
+    for base, tag in (("gain", ""), ("stat_gain", "stat_")):
+        r = [ratios[c][base] for c in common.CLASSES]
+        geo = math.exp(sum(map(math.log, r)) / len(r))
+        out[f"{tag}geo"] = {c: adam[c] * geo for c in common.CLASSES}
+        for shift in (1, 2, 3):
+            out[f"{tag}perm{shift}"] = {c: adam[c] * r[(i + shift) % len(r)] for i, c in enumerate(common.CLASSES)}
     return out
 
 
