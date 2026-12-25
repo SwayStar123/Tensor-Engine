@@ -102,6 +102,7 @@ macro "scaling_reading" : tactic => `(tactic| ring1)
 @[positivity Nat.cast _]
 def evalCount : Nat := 0
 attribute [simp, bound] Nat.zero_le
+attribute [fun_prop] Continuous
 local macro "private_tac" : tactic => `(tactic| rfl)
 """
 
@@ -110,6 +111,7 @@ local macro "private_tac" : tactic => `(tactic| rfl)
     ("theorem t : True := by scaling_reading", True),            # a macro
     ("theorem t : (0 : Nat) <= 1 := by positivity", True),       # a `positivity` extension
     ("theorem t : (0 : Nat) <= 1 := by bound", True),            # an `attribute [bound]` tag
+    ("theorem t : Continuous id := by fun_prop", True),          # an `attribute [fun_prop]` registration
     ("theorem t : True := by private_tac", False),               # `local` syntax is not exported
     ("-- scaling_reading\n/- positivity -/\ntheorem t : True := trivial", False),     # only in comments
     ("theorem scaling_reading' : True := by simp [bound]", False),      # other names and simp arguments
