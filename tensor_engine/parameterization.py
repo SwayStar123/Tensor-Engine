@@ -441,7 +441,24 @@ def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
 
 def refusal(d: Derivation, optimizer: Optimizer,
             training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
-    """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
+    """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it). A
+    derivation recording no optimizer contract for a stepped parameter (`derive`'s) read none of an optimizer's
+    premises or checks, so it is refused."""
+    if d.contract is None or any(r.mu is not None and name not in d.contract for name, r in d.params.items()):
+        return ValueError(f"the derivation records no optimizer contract for its stepped parameters (derive() reads "
+                          f"no optimizer's premises or checks): derive it with derive_for(graph, {optimizer.name})")
+    if (error := _refusal(d, optimizer, training)) is not None:
+        return error
+    for name, recorded in d.contract.items():   # its capture data and premises are the recorded optimizer's
+        r = d.params[name]
+        if (why := mismatch(recorded, optimizer, r.param, r.geometry)) is not None:
+            return ValueError(f"{name}: the derivation was {why}")
+    return None
+
+
+def _refusal(d: Derivation, optimizer: Optimizer, training) -> Exception | None:
+    """`refusal` but for the optimizer contract; settledness is checked on the derivation rendered
+    (`solve.eps_sized_for`)."""
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
         streams = ", ".join(d.assumptions.grown_starts)
         return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
@@ -450,13 +467,9 @@ def refusal(d: Derivation, optimizer: Optimizer,
     if (why := row_steps_mismatch(d, optimizer) or eps_mismatch(d, optimizer)
             or structure_mismatch(d, optimizer)) is not None:
         return ValueError(f"{why}: derive it again with derive_for(graph, {optimizer.name})")
-    for name, recorded in (d.contract or {}).items():   # its capture data and premises are the recorded optimizer's
-        r = d.params[name]
-        if (why := mismatch(recorded, optimizer, r.param, r.geometry)) is not None:
-            return ValueError(f"{name}: the derivation was {why}")
-    if not d.settled:
+    if not (sized := eps_sized_for(d, optimizer)).settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
-                               + "; ".join(d.unsettled) + ")")
+                               + "; ".join(sized.unsettled) + ")")
     if training and d.graph.positions.axes & (B + D).axes:
         return ValueError(f"graph positions {d.graph.positions} grow with the training batch/tokens; they must be per "
                           "token")
@@ -501,10 +514,11 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     A frozen or unstepped parameter (`Derivation.unstepped`, with why) gets no optimizer hyperparameters (all None); a
     dropped one has no multiplier and a zero init, or no init at all if no loss reaches it (`UNREACHED_PARAMETER`);
     `Rule.status` says which.
-    A derivation whose sliced parameters' row-block steps or whose eps sizes are not ``optimizer``'s
-    (`parts.row_steps_mismatch`, `solve.eps_mismatch`), or whose fixed points did not settle (`Derivation.unsettled`:
-    its scales rest on no fixed point), is refused; one derived without an optimizer has its eps sized for this one
-    (`solve.eps_sized_for`, as ``derive(optimizer=...)`` sizes them). Each rule carries how its coefficients are
+    A derivation not made by `derive_for` (no optimizer contract), whose contract, sliced parameters' row-block steps,
+    update reads or eps sizes are not ``optimizer``'s (`contract.mismatch`, `parts.row_steps_mismatch`,
+    `solve.structure_mismatch`, `solve.eps_mismatch`), or whose fixed points did not settle (`Derivation.unsettled`:
+    its scales rest on no fixed point), is refused (`refusal`). Rules are rendered from, and verified against, ``d``
+    with its eps sized for ``optimizer`` (`solve.eps_sized_for`). Each rule carries how its coefficients are
     verified (`Rule.verification`) and the refusals naming it (`Rule.refused`).
     """
     if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
@@ -516,20 +530,24 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         for name, p in d.graph.params.items():
             step = (refused,) * 5 if p.trainable else (None,) * 5
             rules[name] = Rule(name, _shape(p), refused, refused, *step, refused=(refused.reason,),
-                               assumes=premises[name], qualified_by=premises[name], ray_limits=d.ray_limits,
+                               assumes=d.param_stated.get(name, ()), qualified_by=premises[name],
+                               ray_limits=d.ray_limits,
                                role=roles[name], stock=None,
                                status=Status.STEPPED if p.trainable else Status.FROZEN)
         for name, found in statuses(d, rules, ()).items():
             rules[name].verification = found
         return rules
     with claims_computed() as read:
+        if (error := refusal(d, optimizer, training)) is not None:
+            raise error
+        d = eps_sized_for(d, optimizer)     # the derivation rendered: its premises, issues and decisions are charged
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.ray_limits = d.ray_limits
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
-        rule.contract = (d.contract or {}).get(name)
+        rule.contract = d.contract.get(name)
     for issue in d.issues:
         for name in issue.params if isinstance(issue, NotDerived) else ():
             if name not in rules:
@@ -540,10 +558,17 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     return rules
 
 
+def compared_rules(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run) -> dict[str, Rule]:
+    """``d``'s rules under ``optimizer``, for comparing their coefficients only (`rules_data`'s provenance ablations,
+    read by `derive` under assumptions `derive_for` would override): every refusal but the optimizer contract's; they
+    carry none of the optimizer's premises, so they are never executed or exported."""
+    if (error := _refusal(d, optimizer, training)) is not None:
+        raise error
+    return _rendered(eps_sized_for(d, optimizer), optimizer, gauge, training, decay_radius, run, None)
+
+
 def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run,
               base) -> dict[str, Rule]:
-    if (error := refusal(d, optimizer, training)) is not None:
-        raise error
     radius = DecayRadius(decay_radius).value
     if run is not None and radius != DecayRadius.UPDATE.value:
         raise ValueError(f"a declared run chooses between the horizon and fixed-point readings of the update radius; "
@@ -554,7 +579,6 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     if base is not None and training is None:
         raise ValueError("base betas and eps decide only the batch / duration schedules' moving-beta step bound; "
                          "pass training")
-    d = eps_sized_for(d, optimizer)
     rules = {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()
@@ -578,7 +602,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     for name in unruled:
         status = Status.UNSTEPPED if name in d.dropped else Status.UNREACHED
         rules[name] = Rule(name, _shape(d.source.params[name]), ONE, None, None, None, None, None, None,
-                           assumes=tuple(dict.fromkeys(d.unstepped[name] + premises[name])),
+                           assumes=tuple(dict.fromkeys(d.unstepped[name] + d.param_stated.get(name, ()))),
                            qualified_by=premises[name],
                            role=source_roles[name], stock=None, status=status, unit=gauge.unit)
     for name, r in d.params.items():
@@ -588,8 +612,9 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
             status = Status.UNSTEPPED if name in d.unstepped else Status.FROZEN
             past = tuple(replace(p, fields=fields) for p in past_crossovers(d, name, outputs[name], inherited)
                          if (fields := tuple(f for f in p.fields if f not in STEP_FIELDS)))
+            own = d.unstepped.get(name, ()) + d.param_stated.get(name, ())    # its init rests on them as a step's does
             rules[name] = Rule(name, _shape(r.param), alpha, init, None, None, None, None, None,
-                               assumes=tuple(dict.fromkeys(d.unstepped.get(name, ()) + premises[name])),
+                               assumes=tuple(dict.fromkeys(own)),
                                qualified_by=premises[name], role=roles[name], stock=None,
                                status=status, unit=gauge.unit, past_crossover=past)
             continue

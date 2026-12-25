@@ -9,7 +9,7 @@ from tensor_engine.primitives import of
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.rules_data import export_rules, load_rules
-from tensor_engine.solve import derive
+from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import sinkhorn as project_logits
 
@@ -34,7 +34,7 @@ def test_sinkhorn_eps_scale_follows_composed_depth_and_executes():
 
 def test_numeric_scale_exports_and_graph_model_executes_it():
     graph = conformance_graph(eps=1e-6)
-    derivation = derive(graph)
+    derivation = derive_for(graph, ADAM)
     sinkhorn = next(op for op in graph.ops if op.kind == "sinkhorn")
     assert derivation.numeric_scales[(sinkhorn.output.name, "eps")][0] == Mono.of(depth=-1)
     rules = parameterize(derivation, ADAM)

@@ -17,7 +17,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize, solve, torch_ops
+from tensor_engine import ADAM, Assumptions, Mono, derive_for, parameterize, solve, torch_ops
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.torch_optim import EngineOptimizer
@@ -38,7 +38,7 @@ BRANCH_SCALE = {"1": None, "1/2": Mono.of(depth="-1/2")}
 @functools.lru_cache(maxsize=None)
 def _derived(qk_norm, alpha):
     graph = deep_transformer(BRANCH_SCALE[alpha], biases=False, scale_heads=False, qk_norm=qk_norm)
-    d = derive(graph, init_independent_of=("depth",))
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
     return parameterize(d, ADAM), d.factors, graph, final_values(graph, ADAM, Assumptions(), ("depth",))
 
 

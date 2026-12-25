@@ -3,7 +3,9 @@
 No narrowing to the rows a coefficient enters is proved (the LP couples them, and every row reads the scales upstream),
 so every coefficient of a derivation is charged with every claim it and the rendering computed from
 (`Derivation.claims_read`, `parameterize`), the rules of every op kind declaring no claim (`Primitive.claims`), every
-assumption the derivation and its rendering state (`charged`) and its unresolved issues.
+assumption the derivation and its rendering state (`charged`), its unresolved issues and its failed decisions
+(`Derivation.decided`: an obligation refuted or failing where it may be false is no premise, but nothing it rests on
+is shown).
 A claim is credited when Lean proves what the engine computes from it (`claims.credit`: the `rule` and `executor`
 bridges of `tools/formalization_map.py`); a claim without a credit record is not.
 """
@@ -48,7 +50,7 @@ class Verification:
     level: Level
     uncredited: tuple[str, ...] = ()    # the claims read without Lean credit; "<kind> rules": a kind declaring none
     stated: tuple[str, ...] = ()        # the `Stated` assumptions it rests on, by name
-    issues: tuple[str, ...] = ()        # the derivation's unresolved issues (`Derivation.unresolved`)
+    issues: tuple[str, ...] = ()        # the derivation's unresolved issues and failed decisions (`verified`)
     misses: tuple[str, ...] = ()        # the executed conformance misses it fails (`failed`)
     conformance: tuple[tuple[str, Outcome, str], ...] = ()     # (axis, outcome, why) on a measured model (`conformed`)
 
@@ -83,7 +85,8 @@ def verified(d, assumes: tuple = (), rendered: Iterable[str] = ()) -> Verificati
                   and claim.rests and all(r.name in decided for r in claim.rests)}
     uncredited = (*sorted(c for c in claims - discharged if not credited(c)),
                   *sorted({f"{op.kind} rules" for op in graph.ops if not of(op).claims}))
-    issues = tuple(str(issue) for issue in d.unresolved)
+    issues = (*(str(issue) for issue in d.unresolved),
+              *(f"failed: {x.name} ({x.reason})" for x in d.decided if x.outcome is Decision.FAILED))
     level = Level.STATED if stated or issues else Level.DERIVED if uncredited else Level.PROVED
     return Verification(level, uncredited, stated, issues)
 

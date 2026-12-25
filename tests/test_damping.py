@@ -13,12 +13,12 @@ import torch
 import tensor_engine
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAFACTOR, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Graph,
-                           Grafted, Kronecker, Rotated, Sphere, derive_for, exponents, fixpoint, provenance, solve,
-                           step_damping)
+                           Grafted, Kronecker, Rotated, Sphere, derive, derive_for, exponents, fixpoint, parameterize,
+                           provenance, solve, step_damping)
 from tensor_engine.solve import evaluate_resolved
 from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUNDED, MOMENTUM_NONCANCELLATION,
                                       NESTED_BUILT_SHARE, Propagation, nested_share)
-from tensor_engine.errors import UnsupportedMeasurementError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
 from tensor_engine.onset import Overstep, orders, untrained
@@ -268,6 +268,16 @@ def test_an_eps_sized_at_the_retained_gradient_takes_the_full_first_step(optimiz
         assert r.retained[p].strictly_below(r.training[p])
 
 
+def readout_behind_norms() -> Graph:
+    """A readout W_r between norms, before a zero-init unembedding."""
+    g = Graph()
+    vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
+    g.loss(g.linear(y, vocab, "unembed", zero_init=True))
+    return g
+
+
 def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
     """The reference is `Optimizer.step_gradient`: behind a zero-init readout W_r has no step-1 gradient (nothing
     retained); a normaliser makes its step-2 gradient (n^1/2) exceed its training one (1); SGD's lr is sized by that
@@ -275,11 +285,7 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
     training gradient, so with matched memory (its root refreshed every step) they are full. Reusing a root for 10
     steps (Shampoo2's default) its step is read at its window's largest gradient (Thm O10.1 (i)): that upper reading
     over-steps at step 2's n^1/2, and the derivation is unsettled."""
-    g = Graph()
-    vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
-    h = g.linear(g.input("tokens", vocab), d, "embed")
-    y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
-    g.loss(g.linear(y, vocab, "unembed", zero_init=True))
+    g = readout_behind_norms()
     with pytest.raises(Overstep, match="W_r exceeds its steady bound"):
         orders(derive_for(g, SHAMPOO2), SHAMPOO2)
     (why,) = derive_for(g, SHAMPOO2).unsettled
@@ -290,6 +296,19 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
         assert optimizer.step_gradient(r.derivation.params["W_r"]) == (HALF if optimizer is SGD else ONE)
         for p in ("embed", "W_r"):
             assert [s.deficit for s in r.steps[p]] == [None, deficit, deficit], (optimizer.name, p)
+
+
+def test_a_derivation_whose_steps_over_step_renders_no_rules():
+    """Shampoo2's over-step (`solve._steps_hold`) is checked wherever its eps are sized: `derive(optimizer=...)` is
+    unsettled as `derive_for` is, and `parameterize` refuses both (the first for reading none of Shampoo2's premises,
+    `parameterization.refusal`)."""
+    sized = derive(readout_behind_norms(), optimizer=SHAMPOO2)
+    (why,) = sized.unsettled
+    assert why.startswith("a step over-steps in the damped recurrence") and "W_r" in why
+    with pytest.raises(ValueError, match="records no optimizer contract .* derive_for\\(graph, shampoo2\\)"):
+        parameterize(sized, SHAMPOO2)
+    with pytest.raises(DerivationError, match="did not settle \\(a step over-steps in the damped recurrence"):
+        parameterize(derive_for(readout_behind_norms(), SHAMPOO2), SHAMPOO2)
 
 
 def test_a_falling_step_at_an_init_gradient_below_the_training_one_is_damped_not_enlarged():

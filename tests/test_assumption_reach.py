@@ -688,7 +688,6 @@ class _SoftmaxNormMLP(nn.Module):
 
 def _module(eps: float, inputs_are_data: bool = True) -> dict:
     """`_SoftmaxNormMLP` of norm epsilon ``eps`` as a user's module, assessed by the tool."""
-    from tensor_engine import derive
     from tensor_engine.frontend import trace
 
     def build(width):
@@ -697,7 +696,7 @@ def _module(eps: float, inputs_are_data: bool = True) -> dict:
     def example(model):
         return (torch.randn(8, 16),)
     traced = trace(build, example, (16, 32), {"x": "BF"}, objective=CROSS_ENTROPY)
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     rules = parameterize(d, ADAM)
     return _assess(d, [rules], validate.UserModule(build, example, traced, d, rules, inputs_are_data=inputs_are_data))
 

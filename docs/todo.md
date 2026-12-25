@@ -1850,6 +1850,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Joint-ray exchange midpoint.** An exchange midpoint is a mean of per-axis exponents; where a traded init is solved
   on joint rays (hand-split q / k along width and heads) the derivation is refused ("joint-ray midpoint not derived").
   Derive it as the mean of the orders' envelopes on each ray.
+- **Rays with a shrinking axis.** Every reader refuses a negative rate, and a build below the base on one axis and
+  above on another (`solve.shrinking_axes`). Where every dim still grows, read them by a joint point solve, as
+  `FaceReadings` reads admitted rays, once the rows are shown to hold there.
+- **Joint readings against the ray's own derivation.** `mlp_with_positions`' diagonal reads W_out's held init n^-1
+  (eps follows) where `derive_for(g.along(ray))` gives t^(-3/4), with no refusal: `HeldCheck.unchecked` on every
+  grid graph, so refusing unproved held inits would refuse every joint ray. Needs the held check to prove on the cone,
+  or the ray-restriction comparison as the engine's ray-admission decision (fleet D10-M1; which side is right is open).
 - **Router inits held on a work budget.** With every init whose dims cross the axes floated, the DeepSeek replicas'
   router atlas exhausts `PARAMETRIC_REGION_BUDGET` before the coupled derivation is evaluated (master evaluated it and
   it failed): same held inits and coefficients, but the reason is a budget, not a derived failure.

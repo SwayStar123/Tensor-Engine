@@ -18,7 +18,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, ADAM_MINI, LION, MUON, SGD, Assumptions, derive_for, parameterize, trace
+from tensor_engine import ADAM, ADAM_MINI, LION, MUON, SGD, Assumptions, derive, derive_for, parameterize, trace
 from tensor_engine.claims import CLAIMS
 from tensor_engine.assumptions import INIT_KINK_DENSITY, NORM_EPS_NEGLIGIBLE, RANK_STABLE_LIMIT
 from tensor_engine.claims.positivity import ATTAINS, READINGS
@@ -511,7 +511,7 @@ def test_a_restated_default_breaks_no_symmetry():
     """`structures` naming U at the update alignment it would take anyway (the default restated) changes nothing the
     solve reads: still the symmetric point."""
     restated = Assumptions(structures=(("U", Assumptions().update_alignment),))
-    d = derive_for(pair("contract", coupled=True, separate=True), ADAM, restated)
+    d = derive(pair("contract", coupled=True, separate=True), restated)       # `derive_for` reads the optimizer's
     assert [", ".join(s.at) for s in d.stated if s.name == SYMMETRIC_POINT] == ["U, W"]
 
 

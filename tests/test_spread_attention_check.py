@@ -11,7 +11,7 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, derive, derive_for, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.assumptions import SPREAD_ATTENTION, SPREAD_ATTENTION_BEYOND_SAMPLE, Rung
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
@@ -201,7 +201,7 @@ def _example(model):
 
 def test_the_module_check_confirms_and_fires_on_a_scaled_query(monkeypatch):
     traced = trace(Attention, _example, (16, 32), {"tokens": "BT"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     module = UserModule(Attention, _example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
     sites = _stating(d)
     assert spread_attention(module).margins.keys() == sites and spread_attention(module).confirmed
@@ -229,7 +229,7 @@ def _module(example=_example, edit=None):
                 edit(model)
             return stated
         traced.init_ = edited
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     return UserModule(Attention, example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
 
 
@@ -264,6 +264,6 @@ class GainedQuery(Attention):
 
 def test_scores_read_through_a_module_kept_init_are_unmeasured():
     traced = trace(GainedQuery, _example, (16, 32), {"tokens": "BT"})
-    d = derive(traced.graph)
+    d = derive_for(traced.graph, ADAM)
     found = spread_attention(UserModule(GainedQuery, _example, traced, d, parameterize(d, ADAM), inputs_are_data=True))
     assert found.unmeasured == dict.fromkeys(_stating(d), "gain: initialised to the constant 2.0 by the module")

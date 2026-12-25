@@ -201,7 +201,7 @@ def _joined(key, shared):
 def _latent_rules(join, split_first=False):
     from tensor_engine import ADAM, parameterize
     traced = trace(lambda width: _Latent(width, join, split_first), TOKENS, (16, 32), {"x": "BTF"})
-    rules = {name: (r.init_std, r.lr, r.eps) for name, r in parameterize(derive(traced.graph), ADAM).items()}
+    rules = {name: (r.init_std, r.lr, r.eps) for name, r in parameterize(derive_for(traced.graph, ADAM), ADAM).items()}
     return _kinds(traced), rules
 
 
@@ -1178,8 +1178,8 @@ class _Rotary(_Block):
 
 
 def _coefficients(traced):
-    from tensor_engine import ADAM, derive, parameterize
-    rules = parameterize(derive(traced.graph), ADAM)
+    from tensor_engine import ADAM, parameterize
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     return {name: (r.multiplier, r.init_std, r.lr, r.eps, r.weight_decay) for name, r in rules.items()}
 
 
@@ -1744,14 +1744,13 @@ class _Convolutions1d(nn.Module):
 @pytest.mark.parametrize("use_export", [False, True])
 @pytest.mark.parametrize("stride, padding", [(1, 0), (1, 1), (2, 1)])
 def test_conv1d_traces_with_a_time_axis_and_derives(stride, padding, use_export):
-    from tensor_engine import ADAM, derive, parameterize
     traced = trace(lambda width: _Convolutions1d(width, stride, padding), lambda m: (torch.randn(2, 4, 9),), (8, 16),
                    {"x": "BCT"}, use_export=use_export)
     second = next(op for op in traced.graph.ops if op.param is traced.graph.params["second.weight"])
     expected = {"kernel_size": (3,)} | ({"stride": (stride,)} if stride != 1 else {}) \
         | ({"padding": (padding,)} if padding else {})
     assert second.attrs["spatial"] == expected
-    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params)
+    assert set(parameterize(derive_for(traced.graph, ADAM), ADAM)) == set(traced.graph.params)
 
 
 class _ConvEdges(nn.Module):
@@ -1797,14 +1796,13 @@ def _second_conv(traced):
 def test_convolution_options_trace_and_derive(dim, options, spatial, groups, use_export):
     """Dilation, groups (a fixed count, or the width for a depthwise convolution), 'same' padding and no bias: each
     passes the graph-equals-model check and derives coefficients for every parameter."""
-    from tensor_engine import ADAM, derive, parameterize
     traced = _conv_edges(dim, options, use_export)
     attrs = dict(_second_conv(traced).attrs["spatial"])
     found = attrs.pop("groups", None)
     assert attrs == {"kernel_size": (3,) * dim} | spatial
     assert (found.size if found is not None else None) == groups
     assert ("second.bias" in traced.graph.params) == options(8).get("bias", True)
-    assert set(parameterize(derive(traced.graph), ADAM)) == set(traced.graph.params)
+    assert set(parameterize(derive_for(traced.graph, ADAM), ADAM)) == set(traced.graph.params)
 
 
 @pytest.mark.parametrize("mode", ["reflect", "replicate", "circular"])
@@ -2056,7 +2054,6 @@ def test_same_padded_convolution_is_live_at_its_executed_sizes(use_export):
 def test_a_pretrained_frozen_lookup_table_summed_into_a_normalised_stream_derives():
     """The table's grown part has value 1, which equals `propagation_split`'s second term; the claim has no forward
     classification for it, so the term is classified by its role, as a dense pretrained weight's is."""
-    from tensor_engine import ADAM, derive, parameterize
 
     class Positions(nn.Module):
         def __init__(self, width):
@@ -2071,7 +2068,7 @@ def test_a_pretrained_frozen_lookup_table_summed_into_a_normalised_stream_derive
             return self.out(self.norm(self.proj(x + self.table[torch.arange(x.shape[1])].unsqueeze(0))))
 
     traced = trace(Positions, TOKENS, (8, 16), {"x": "BTF"}, pretrained=True)
-    rules = parameterize(derive(traced.graph), ADAM)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
     assert set(rules) == set(traced.graph.params)
     assert rules["table"].lr is None
 

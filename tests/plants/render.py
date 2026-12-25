@@ -8,16 +8,16 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, load_rules, parameterize
-from tensor_engine import solve
+from tensor_engine import ADAM, SGD, SHAMPOO2, Mono, derive, derive_for, export_rules, load_rules, parameterize
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.codegen import generate
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.frontend import multiplier, trace
-from tensor_engine.model_zoo.models import mlp, slow_stream
+from tensor_engine.model_zoo.models import mlp
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
+from tensor_engine.parameterization import (MultiplierFree, UnitInit, _refusal, coefficient_premises, compared_rules,
+                                            factor_branches, refusal, unit_rules)
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
 from tensor_engine.sde import HYBRID_LIMIT, TrainingScale, clock_bound_record, filter_record
 from tensor_engine.torch_bridge import param_groups
@@ -25,6 +25,7 @@ from tensor_engine.verification import Level, failed
 from tests.plants import Plant
 from tests.test_batch_duration import ranged
 from tests.test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
+from tests.test_damping import readout_behind_norms
 from tests.test_frontend_refusals import TOKENS, _Stacked
 from tests.test_rules_data import _premised_export
 
@@ -39,6 +40,11 @@ COUPLED = Chain(Elementwise(), gradient_coupled_l2=True, coupled_decay=0.01)
 def _adam():
     d = derive_for(mlp(biases=False), ADAM)
     return d, parameterize(d, ADAM)
+
+
+def _compared(sized_for=None):
+    """`compared_rules` under Adam of the MLP's `derive`, its eps sized for ``sized_for``."""
+    return compared_rules(derive(mlp(biases=False), optimizer=sized_for), ADAM, MultiplierFree(), None, "update", None)
 
 
 @functools.cache
@@ -278,9 +284,17 @@ PLANTS = {
         Plant(fault=lambda: _groups({name: replace(r, refused=("not derived",)) if name == "W_h1" else r
                                      for name, r in _adam()[1].items()}),
               clean=lambda: _groups(_adam()[1]), raises=DerivationError)),
-    "tensor_engine.parameterization:refusal": Plant(
-        fault=lambda: refusal(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM),
-        clean=lambda: refusal(_adam()[0], ADAM)),
+    "tensor_engine.parameterization:refusal": (
+        Plant(fault=lambda: refusal(derive(mlp(biases=False)), ADAM), clean=lambda: refusal(_adam()[0], ADAM)),
+        Plant(fault=lambda: refusal(_adam()[0], SGD), clean=lambda: refusal(_adam()[0], ADAM))),
+    "tensor_engine.parameterization:_refusal": (
+        Plant(fault=lambda: _refusal(derive_for(readout_behind_norms(), SHAMPOO2), SHAMPOO2, None),
+              clean=lambda: _refusal(_adam()[0], ADAM, None)),
+        Plant(fault=lambda: _refusal(_adam()[0], Chain(Elementwise(), "adam with coupled l2", gradient_coupled_l2=True),
+                                     None),
+              clean=lambda: _refusal(_adam()[0], ADAM, None))),
+    "tensor_engine.parameterization:compared_rules": Plant(fault=_compared, clean=lambda: _compared(ADAM),
+                                                           raises=ValueError),
     "tensor_engine.parameterization:unit_rules": Plant(
         fault=lambda: unit_rules(_mixed_gauges()),
         clean=lambda: unit_rules(parameterize(_adam()[0], ADAM, gauge=UnitInit())), raises=ValueError),

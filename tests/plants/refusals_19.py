@@ -9,7 +9,7 @@ from fractions import Fraction
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize, parts, solve, trace
+from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize, parts, solve, trace
 from tensor_engine.assumptions import NotDerived
 from tensor_engine.calculus import Rotated
 from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT
@@ -208,6 +208,7 @@ PLANTS = {
     "tensor_engine.parameterization:parameterize": (
         *guards(_named, (None,), [(NO_RULE,)], DerivationError),
         *guards(lambda optimizer: parameterize(_mlp_derived(), optimizer), (ADAM,), [("adam",)], raises=TypeError),
+        *guards(lambda optimizer: parameterize(_mlp_derived(), optimizer), (ADAM,), [(SGD,)], raises=ValueError),
         *guards(_misfiled, (False,), [(True,)], EngineBug)),
     "tensor_engine.primitives.residual:Residual.residual": guards(_residual_layout, ("scores", "stream"),
                                                                   [("x", "scores"), ("scores", "x")], ValueError),

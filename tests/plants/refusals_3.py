@@ -128,7 +128,7 @@ def _spread_ratio(layout: str):
 def _certified():
     """An mlp's float64 model, its derivation and its certificate."""
     graph = M.mlp(depth=2)
-    d = tensor_engine.derive(graph)
+    d = tensor_engine.derive_for(graph, tensor_engine.ADAM)
     model = build(graph, derivation=d)
     return model, d, L.certify(model, SEQ)
 

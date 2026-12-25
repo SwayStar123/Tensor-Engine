@@ -143,7 +143,7 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
     running: a `LimitRefusal`, or an unsettled derivation (no rules), are out of reach; any other error is a bug and
     propagates. Growing logits are a real row. ``buffers`` supplies fixed arrays or declared joint width families
     (`LimitModel`) by graph buffer name."""
-    if derivation.row_steps is None:
+    if derivation.contract is None:
         raise ValueError("limit_reference: a derivation without an optimizer (`derive`): the limit trains under the "
                          "one its rules were derived for (`derive_for`)")
     check_robust(robust, {"virtual": virtual, "sample": sample})     # a caller's error, not a limit refusal

@@ -1312,15 +1312,14 @@ def test_a_parameters_own_gradient_reading_reaches_the_rules_upstream_of_it():
     assert checked, "no gradient-sized parameter with an own reading upstream of a stepped rule"
 
 
-@pytest.mark.parametrize("entry", ["derive_for", "derive"])      # derive given the optimizer: its eps sized
-def test_a_premise_under_an_upstream_gradient_reaches_the_rules_its_step_feeds(entry):
+def test_a_premise_under_an_upstream_gradient_reaches_the_rules_its_step_feeds():
     """On the grid's plain attention under Adam, the scores' contraction charges `CONTRACT_GRADIENT_INDEPENDENCE` on
     its backward rows only; W_v's rule reads it through the steps upstream of the scores, sized from their gradients
     (eps, the `gradient_sized` edge of `rests_on`): without those edges it does not."""
     from tensor_engine.assumptions import CONTRACT_GRADIENT_INDEPENDENCE
     from tests.derivation_grid import GRAPHS
     g = GRAPHS["attn_plain"]()
-    d = derive_for(g, ADAM) if entry == "derive_for" else derive(g, optimizer=ADAM)
+    d = derive_for(g, ADAM)
     assert CONTRACT_GRADIENT_INDEPENDENCE in parameterize(d, ADAM)["W_v"].assumes
     (scores,) = [op for op in d.graph.ops if op.kind == "contract"]
     gradient_sized = set(d.graph.params) - solve.upstream_params(list(scores.inputs))

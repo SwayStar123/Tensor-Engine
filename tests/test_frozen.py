@@ -8,7 +8,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import trace
-from tensor_engine.solve import DerivationError
+from tensor_engine.solve import DerivationError, forward_premises
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.compare import compare
@@ -87,6 +87,18 @@ def test_parameterize_gives_frozen_parameters_no_optimizer_hyperparameters():
     r = rules["W"]
     assert (r.lr, r.eps, r.weight_decay, r.one_minus_beta1, r.one_minus_beta2) == (None,) * 5
     assert r.init_std == n(width="-1/2") and r.multiplier == Mono()
+
+
+@pytest.mark.parametrize("graph,name", [(lambda: two_layer(frozen=("W_out",)), "W_out"), (lora, "W")])
+def test_a_frozen_parameters_rule_carries_every_premise_its_init_rests_on(graph, name):
+    """`Rule.assumes` of a frozen parameter: what its uses' init orders rest on (`forward_premises`) and every premise
+    the derivation gave it (`Derivation.param_stated`), not only the qualifying ones."""
+    d = derive_for(graph(), ADAM)
+    rule = parameterize(d, ADAM)[name]
+    uses = [op.output.name for op in d.graph.ops if op.param is d.graph.params[name]]
+    rests = {s for use in uses for s in forward_premises(d, use)} | set(d.param_stated.get(name, ()))
+    assert rule.lr is None and rests - set(coefficient_premises(d)[name])
+    assert rests <= set(rule.assumes)
 
 
 def _model() -> GraphModel:

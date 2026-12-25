@@ -13,11 +13,12 @@ ROLE_OF = {"W_in": "input", "W_h1": "hidden", "W_out": "output", "b_in": "bias",
 
 
 def engine_values():
-    d = derive(mlp(depth=2, zero_bias=False))      # TP5 lists the maximal (unit) bias init
+    graph = mlp(depth=2, zero_bias=False)      # TP5 lists the maximal (unit) bias init
+    d = derive_for(graph, ADAM)
     tables = {
         "adam": parameterize(d, ADAM),
-        "sgd": parameterize(d, SGD),
-        "muon": parameterize(derive_for(mlp(depth=2, zero_bias=False), MUON), MUON),
+        "sgd": parameterize(derive_for(graph, SGD), SGD),
+        "muon": parameterize(derive_for(graph, MUON), MUON),
         "unit": parameterize(d, ADAM, UnitInit()),
     }
     values = {}
@@ -83,15 +84,15 @@ def test_modula_linear():
 
 
 def test_rules_independent_of_depth_count():
-    a = parameterize(derive(mlp(depth=2)), ADAM)
-    b = parameterize(derive(mlp(depth=5)), ADAM)
+    a = parameterize(derive_for(mlp(depth=2), ADAM), ADAM)
+    b = parameterize(derive_for(mlp(depth=5), ADAM), ADAM)
     for name in ("W_in", "W_h1", "W_out"):
         assert (a[name].init_std, a[name].lr) == (b[name].init_std, b[name].lr)
 
 
 @pytest.mark.parametrize("act", ["relu", "tanh", "gelu", "identity"])
 def test_activation_does_not_change_width_rules(act):
-    assert parameterize(derive(mlp(act=act)), ADAM)["W_h1"].lr == Mono.of(width=-1)
+    assert parameterize(derive_for(mlp(act=act), ADAM), ADAM)["W_h1"].lr == Mono.of(width=-1)
 
 
 def test_audit_flags_standard_parameterization():

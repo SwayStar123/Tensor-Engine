@@ -14,8 +14,8 @@ def test_zero_init_keeps_learning_rates_and_reports_zero():
     """A zero-initialised weight is built from aligned updates; for readouts and hidden layers the
     aligned action lands on the same exponents as the random init would, so lrs are unchanged.
     (Random biases: with zero biases, two consecutive zero matrices are an exact saddle, which derive rejects.)"""
-    base = parameterize(derive(mlp(zero_bias=False)), ADAM)
-    zero = parameterize(derive(mlp(zero_bias=False), init={"W_out": "zero", "W_h1": "zero"}), ADAM)
+    base = parameterize(derive_for(mlp(zero_bias=False), ADAM), ADAM)
+    zero = parameterize(derive_for(mlp(zero_bias=False), ADAM, init={"W_out": "zero", "W_h1": "zero"}), ADAM)
     for name in ("W_out", "W_h1"):
         assert zero[name].init_std is None
         assert zero[name].lr == base[name].lr
@@ -27,14 +27,14 @@ def test_zero_init_declared_in_the_graph():
     d_in, width, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
     h = g.act(g.linear(g.input("x", d_in), width, "W_in"), "relu")
     g.loss(g.linear(h, d_out, "W_out", zero_init=True))
-    d = derive(g)
+    d = derive_for(g, ADAM)
     assert d.issues == [] and parameterize(d, ADAM)["W_out"].init_std is None
 
 
 def test_a_smaller_chosen_init_is_respected():
     """Pin a hidden layer's init below maximal: the engine keeps it, flags the vanishing features
     and still gives that layer its lr."""
-    d = derive(mlp(), init={"W_h1": n(-1)})
+    d = derive_for(mlp(), ADAM, init={"W_h1": n(-1)})
     rules = parameterize(d, ADAM)
     assert rules["W_h1"].init_std == n(-1)
     assert d.vanishing()["W_h1"] == n("-1/2")          # the layer's output (before its O(1) bias)
@@ -44,7 +44,7 @@ def test_a_smaller_chosen_init_is_respected():
 def test_pinning_one_bad_init_makes_the_engine_adapt_the_rest():
     """Unit-std hidden weights (no 1/sqrt(fan_in)): the engine keeps things stable by shrinking the
     previous layer, so the unit-std layer sees smaller inputs."""
-    d = derive(mlp(), init={"W_h1": Mono()})
+    d = derive_for(mlp(), ADAM, init={"W_h1": Mono()})
     rules = parameterize(d, ADAM)
     assert d.issues == [] and rules["W_in"].init_std == n("-1/2")
 

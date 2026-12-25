@@ -705,24 +705,20 @@ def test_sign_descent_moves_every_slice_at_the_rule():
                                                  (lambda w: Attention(w), example, {"tokens": "BT"})],
                          ids=["unequal", "balanced"])
 def test_parameterize_refuses_a_derivation_lacking_its_row_block_steps(build, inputs, dims, optimizer):
-    """A derivation made without the optimizer (or for another) renders only where the optimizer's step over its row
-    slices adds nothing to it (then as the one made with it); otherwise it is refused, naming what the step adds."""
+    """A derivation made for another optimizer is refused (`parameterization.refusal`): naming what this one's step
+    over its row slices adds to it (`parts.row_steps_mismatch`), where it adds anything, else the reads or contract
+    that differ."""
     graph = trace(build, inputs, (8, 16), dims).graph
-    plain, stepped = solve.derive(graph), solve.derive(graph, optimizer=optimizer)
+    stepped = derive_for(graph, optimizer)
     if build is Pooled:
         hidden, summed = slices(stepped, "fused.weight")
         assert stepped.grad[hidden] != stepped.grad[summed]
-    if _adds_nothing(stepped.row_steps[1], parts.RowBlockSteps(), plain):
-        assert parameterize(plain, optimizer) == parameterize(stepped, optimizer)
-    else:
-        with pytest.raises(ValueError, match=f"derived with no optimizer, .* not {optimizer.name}'s: .*derive_for"):
-            parameterize(plain, optimizer)
     other = ADAM if optimizer is MUON else MUON
-    if _adds_nothing(parts.row_block_steps(stepped, other), stepped.row_steps[1], stepped):
-        assert parameterize(stepped, other) == parameterize(solve.derive(graph, optimizer=other), other)
-    else:
-        with pytest.raises(ValueError, match=f"derived with {optimizer.name}, .* not {other.name}'s"):
-            parameterize(stepped, other)
+    adds = not _adds_nothing(parts.row_block_steps(stepped, other), stepped.row_steps[1], stepped)
+    assert (parts.row_steps_mismatch(stepped, other) is not None) == adds
+    with pytest.raises(ValueError, match=f"derived with {optimizer.name}, .* not {other.name}'s" if adds
+                       else f"derived for {optimizer.name}"):
+        parameterize(stepped, other)
 
 
 def _adds_nothing(step, held, d) -> bool:

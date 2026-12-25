@@ -5,12 +5,13 @@ from dataclasses import replace
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SHAMPOO2, Sphere, SOAP, TrainingScale, derive, derive_for, onset, parameterize, parts, solve
+from tensor_engine import (ADAM, MUON, SHAMPOO2, Sphere, SOAP, TrainingScale, derive, derive_for, onset, parameterize,
+                           parts, solve)
 from tensor_engine.assumptions import (EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, ONSET_EPS_SCHEDULE, Assumptions,
                                        GradientScale)
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
-from tensor_engine.model_zoo.models import hourglass, transformer
+from tensor_engine.model_zoo.models import hourglass, lookup_mlp, transformer
 from tensor_engine.solve import InvalidState
 from tests.test_delta_mixers_gate import mixer, smallest_readings
 from tests.test_fused_slices import Attention, derived
@@ -220,19 +221,40 @@ def test_eps_sized_for_one_optimizer_are_refused_for_another():
         parameterize(adam, SOAP)
 
 
-def test_a_derivation_without_an_optimizer_has_its_eps_sized_by_parameterize():
-    """`derive` without an optimizer sizes no eps (each sits at its gradient): `parameterize` sizes them for its
-    optimizer on a copy, as `derive(optimizer=...)` and `derive_for` size them (Adam's W_q / W_k at their smaller init
-    reading). It derives what the optimizer's sizing needs and nothing of another optimizer, so sizing is not refused."""
+def test_a_derivation_without_an_optimizer_is_refused_not_sized_by_parameterize():
+    """`derive` without an optimizer sizes no eps and records no update reads or row steps: each gate reading such a
+    record refuses it (an absent record is no pass). `derive(optimizer=...)` sizes eps as `derive_for` does (Adam's
+    W_q / W_k at their smaller init reading) but reads none of its premises, so `parameterize` refuses both."""
     plain, sized = derive(transformer()), derive_for(transformer(), ADAM)
-    lowered = sorted(n for n, r in sized.params.items() if r.eps_gradient not in (None, r.grad))
-    assert lowered
-    rules, expected = parameterize(plain, ADAM), parameterize(sized, ADAM)
-    assert {n: rules[n].eps for n in lowered} == {n: expected[n].eps for n in lowered}
     assert plain.eps_sized is None and all(r.eps_gradient is None for r in plain.params.values())
+    assert solve.eps_mismatch(plain, ADAM) == "its eps are sized for no optimizer, not adam"
+    assert solve.structure_mismatch(plain, ADAM) == ("the derivation records no optimizer it was derived for, so none "
+                                                     "of adam's reads")
+    assert parts.row_steps_mismatch(plain, ADAM) == ("derived with no optimizer's step over its sliced parameters' row "
+                                                     "slices, not adam's")
     stepped = derive(transformer(), optimizer=ADAM)
     eps_gradients = [{n: r.eps_gradient for n, r in d.params.items()} for d in (stepped, sized)]
-    assert eps_gradients[0] == eps_gradients[1] and stated(stepped) == stated(sized)
+    assert any(r.eps_gradient not in (None, r.grad) for r in sized.params.values())
+    assert eps_gradients[0] == eps_gradients[1]
+    for d in (plain, stepped):
+        with pytest.raises(ValueError, match="records no optimizer contract for its stepped parameters"):
+            parameterize(d, ADAM)
+
+
+def test_an_eps_sized_copy_shares_no_container_with_its_original():
+    """`solve.eps_sized_for`'s copy for another descriptor of the same contract (renamed) writes its own crossovers,
+    premises, eps and memo (`Derivation.orders_memo`), never its original's; `parameterize` renders and verifies it."""
+    d = derive_for(lookup_mlp(positions=True), ADAM)
+    renamed = copy.deepcopy(ADAM)
+    renamed.name = "adam_renamed"
+    crossovers, stated = dict(d.crossovers), dict(d.param_stated)
+    out = solve.eps_sized_for(d, renamed)
+    assert out is not d and out.eps_sized is renamed and ("param", "embed") in out.crossovers
+    for field in ("crossovers", "param_stated", "params", "orders_memo"):
+        assert getattr(out, field) is not getattr(d, field), field
+    assert d.crossovers == crossovers and d.param_stated == stated and d.eps_sized is ADAM
+    rules = parameterize(d, renamed)
+    assert {n: r.assumes for n, r in rules.items()} == {n: r.assumes for n, r in parameterize(d, ADAM).items()}
 
 
 def test_a_copied_derivation_keeps_the_sizes_of_its_own_optimizer():

@@ -5,7 +5,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, parameterize
+from tensor_engine import ADAM, Mono, derive_for, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models
 from tests import references as ref
@@ -109,7 +109,7 @@ for _name in ("q", "k", "v", "o", "up", "down"):
 
 def concrete_completep_rules(alpha):
     traced = concrete_completep_trace(alpha)
-    derivation = derive(traced.graph, init_independent_of=("depth",))
+    derivation = derive_for(traced.graph, ADAM, init_independent_of=("depth",))
     return traced, derivation, parameterize(derivation, ADAM)
 
 
@@ -140,7 +140,7 @@ def check_claim(reference_name, name, quantity, rules, claims):
 )
 def test_completep_adam_columns(alpha, branch_scale, reference_name):
     graph = models.completep_transformer(branch_scale)
-    derivation = derive(graph, init_independent_of=("depth",))
+    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
     rules = parameterize(derivation, ADAM)
     claims = getattr(ref, reference_name)
     assert set(claims) == COMPLETEP_TABLE_KEYS
@@ -295,7 +295,7 @@ def test_completep_embeddings_are_untied():
 def test_completep_unembedding_gauges_are_functionally_equivalent(branch_scale, reference_name):
     claims = getattr(ref, reference_name)
     graph = models.completep_transformer(branch_scale)
-    rules = parameterize(derive(graph, init_independent_of=("depth",)), ADAM)
+    rules = parameterize(derive_for(graph, ADAM, init_independent_of=("depth",)), ADAM)
     engine = rules["unembed"]
     paper_multiplier = claims[("unembed", "multiplier")]
 
