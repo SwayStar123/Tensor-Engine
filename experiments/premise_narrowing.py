@@ -4,7 +4,8 @@ three rules, from a derivation's certificate chain and the verified core's repor
     python -m experiments.premise_narrowing mlp transformer deepseek_v41 kimi_k3 llama-dense [--out DIR]
 
 Per solve, a row's reads are the premises whose knock (the stated lines dropped, `tools/derivation_certificate.py`)
-makes the strict check reject it; a rejected row and a non-vacuous disjunction read everything (unknown).
+makes the strict check reject it (`--no-shift`: found by bisection over groups); a rejected row reads none; a
+non-vacuous disjunction reads every premise whose knock changes more than rows.
   closure  the core's report today (`readsOf`): the rows the step's closure's duals weigh. Unsound for the value.
   prefix   the duals of every step up to the coefficient's. Sound only if a failed premise can only loosen its rows.
   shift    design 2: prefix, and every row with no absorber: a recession direction of the other rows that lowers
@@ -99,9 +100,34 @@ def reach(s: Solve, movable: list) -> list[int]:
     return out
 
 
+def moved(report, other, gone: set) -> bool:
+    """Whether a knock of the premises ``gone`` changes a solve's report beyond their own names."""
+    less = lambda r: (r[0], tuple(q for q in r[1] if q not in gone))       # noqa: E731
+    return (other.rejected.keys() != report.rejected.keys() or other.verdicts != report.verdicts
+            or other.covered != report.covered
+            or {v: less(r) for v, r in other.reads.items()} != {v: less(r) for v, r in report.reads.items()})
+
+
+def read_alone(emitted: list, reports: list, stated: tuple) -> dict:
+    """The knocked reports of each premise no step reports whose knock changes some report, by bisection: a group whose
+    knock changes nothing holds no premise a justified row reads (a row reading one would be rejected)."""
+    found = {}
+    reported = {p for report in reports for r in report.reads.values() for p in r[1]}      # read by a step: no knock
+    todo = [[p for p in stated if p not in reported]]
+    while todo:
+        group = todo.pop()
+        if not group or not any(moved(r, o, set(group)) for r, o in zip(reports, knocked_reports(emitted, group))):
+            continue
+        if len(group) == 1:
+            found[group[0]] = knocked_reports(emitted, group)
+        else:
+            todo += [group[:len(group) // 2], group[len(group) // 2:]]
+    return found
+
+
 def charges(emitted: list, reports: list, stated: tuple, shift: bool) -> tuple[dict, dict]:
     """By variable, under each rule, the premises charged over the chain (`WHOLE`: all); and the chain's statistics."""
-    knocked = {p: knocked_reports(emitted, [p]) for p in stated}
+    knocked = {p: knocked_reports(emitted, [p]) for p in stated} if shift else read_alone(emitted, reports, stated)
     by_var: dict = {}
     stats = Counter()
     earlier: dict = {}      # a variable's charges in the solves before, which a product pin inherits
@@ -109,13 +135,11 @@ def charges(emitted: list, reports: list, stated: tuple, shift: bool) -> tuple[d
         s = parse(e)
         reads = [set() for _ in s.rows]     # a rejected row reads nothing: no premise justifies it (counted)
         union = set()       # the premises whose knock moves more than rows: the desiderata's alternatives may read them
-        for p in stated:
+        for p in knocked:
             other = knocked[p][k]
             for i in other.rejected.keys() - report.rejected.keys():
                 reads[i].add(p)
-            less = lambda r: (r[0], tuple(q for q in r[1] if q != p))       # noqa: E731, B023
-            if (other.verdicts != report.verdicts or other.covered != report.covered
-                    or {v: less(r) for v, r in other.reads.items()} != {v: less(r) for v, r in report.reads.items()}):
+            if moved(dataclasses.replace(report, rejected=other.rejected), other, {p}):
                 union.add(p)
         reads += [union] * len(s.selected)
         product = [e.variables[i] for i in s.pins if report.justified.get(e.variables[i]) != "given"]

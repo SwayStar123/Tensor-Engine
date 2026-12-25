@@ -18,6 +18,8 @@ Not refereed, not formalised.
   it frees at most one more premise than design 1.
 - What design 1 frees is the premises no row reads: 20 of 32 on mlp, 62 of 86 on transformer. They are read outside
   the LP (gradient scales, eps, rendering), so they stay on the coefficients that read a gradient scale (eps).
+- Release: nothing moves today. The strict check certifies 0 of 78 exponents on llama dense, and the replicas'
+  chains were not emitted in the time available (numbers below).
 
 ## Setting
 
@@ -122,8 +124,7 @@ certificate, found by an LP and checked by sign.
 ## Prototype numbers
 
 Adam. A row's reads: the premises whose knock rejects it. `solve` = design 1, `shift` = design 2, `closure` = today's
-report (unsound for the value), `prefix` = loosen-only. Mean premises per narrowed coefficient; the release replicas
-ran without the absorber search.
+report (unsound for the value), `prefix` = loosen-only.
 
 | model | stated | read by a row | exponents certified | closure | prefix | shift | solve |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -138,9 +139,28 @@ row moves the step's prefix in all 233; 360 random shifts of the absorbed rows m
 |---|---:|---:|---:|---:|---|---|
 | mlp | 39 | 15 | 6 | 18 | 34 each | 15 at 14 (12 + 2 rendering), 6 at 34 |
 | transformer | 133 | 57 | 19 | 57 | 88 each | 57 at 26 (24 + 2 rendering), 19 at 88 |
-RELEASE
 
-Coefficients that read only sigma or mu (init_std, lr, weight_decay) move to the smaller set. eps reads a gradient
+Release models (`tools/formalization_map.release_rules`: 1,253 coefficients, not 3,858; the other count's source was
+not found):
+
+| model | coefficients | sigma / mu only | gradient (eps) | no exponent | stated | exponents certified |
+|---|---:|---:|---:|---:|---:|---|
+| llama dense | 273 | 117 | 39 | 117 | 185 | 0 / 78 |
+| deepseek_v41 | 565 | 229 | 83 | 253 | 440 | emission not finished |
+| kimi_k3 | 415 | 171 | 53 | 191 | 248 | emission not finished |
+
+- llama dense: 900 of 969 rows justified, no step certified; first blocker `across overlap` on all 78, then
+  `update attained`, then `other`, which no what-if accepts. Every rule here needs certified steps, so **no release
+  coefficient moves today** on it. Ceiling once its steps certify: its 117 sigma / mu coefficients.
+- The replicas' certificate emission (`certificate.graph_lines`, once per solve) did not finish on 4 cores: deepseek_v41
+  over 48 min inside its first solve's, kimi_k3 about 15 min per solve. Ceiling: 229 and 171 coefficients.
+- So the release count is bounded by 517 of 1,253 (the sigma / mu coefficients) and is 0 on the one chain checked;
+  the 175 eps coefficients need the gradient scale certified first (todo: `backward` / `param_activation` are never
+  replayed).
+
+
+On mlp and transformer the coefficients that read only sigma or mu (init_std, lr, weight_decay) move to the
+smaller set. eps reads a gradient
 scale, no solved exponent: it keeps the whole list. multiplier and the betas read no exponent; the prototype leaves
 them only the rendering's premises, which is not proved here. No coefficient reaches derived: every solve reads some
 premise.
