@@ -201,6 +201,7 @@ experiments/release/sweep.py
 experiments/release/train.py
 experiments/release_models.py
 experiments/reporting.py
+experiments/rounding_bound_kill_test.py
 experiments/route_flips.py
 experiments/route_selection_gradient.py
 experiments/routed_rstar.py

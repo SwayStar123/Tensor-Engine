@@ -1,5 +1,6 @@
 """`tensor_engine.rounding_bound` on a small residual network: recording changes no bit of a value, and the derived
-bound holds between two precisions of one program (the graph check's and the Lean runner's use of it)."""
+bound holds between two precisions of one program (the graph check's and the Lean runner's use of it); a vacuous
+bound accepts nothing; each reference program is its kernel within rounding."""
 import pytest
 import torch
 import torch.nn.functional as F
@@ -64,3 +65,66 @@ def test_a_difference_three_bounds_wide_is_refused(compared, which):
     planted.reshape(-1)[entry] = 3 * tau
     (decision,) = rounding_bound.decide([(planted, sides)])
     assert not decision.roundoff and not decision.within.reshape(-1)[entry]
+
+
+def _cancelled(scale):
+    """(recording, softmax of scores that cancel exactly): the scores' rounding term grows with ``scale``."""
+    x = torch.linspace(-1.0, 1.0, 8, dtype=torch.float64)
+    with rounding_bound.Recording() as recording:
+        scores = scale * x
+        return recording, F.softmax(scores - scores.detach(), -1)
+
+
+@pytest.mark.parametrize("scale, roundoff", [(1.0, True), (1e30, False)])
+def test_a_bound_as_large_as_the_values_accepts_nothing(scale, roundoff):
+    """Half the entry's own bound is roundoff where the bound is small; where it exceeds the values it is refused."""
+    recording, out = _cancelled(scale)
+    sides = [rounding_bound.Values(recording, out)] * 2
+    tau, _ = rounding_bound.tolerance(*(2 * term for term in sides[0].bound(0)), out.numel())
+    planted = torch.zeros_like(out)
+    planted[0] = tau / 2
+    (decision,) = rounding_bound.decide([(planted, sides)])
+    assert decision.roundoff is roundoff and (tau < float(out.max())) is roundoff
+    assert roundoff or decision.form == "vacuous"
+
+
+X = torch.linspace(-1.5, 2.0, 24, dtype=torch.float64).reshape(2, 3, 4)
+Y, GAIN, WIDE = X.flip(-1) * 0.7, torch.linspace(0.5, 1.5, 3, dtype=torch.float64), torch.linspace(0.5, 1.5, 4, dtype=torch.float64)
+# per reference: the kernel it stands for and the arguments after the differentiated operand
+KERNELS = {
+    "norm": (torch.Tensor.norm, (2, -1)), "square": (torch.square, ()), "leaky_relu": (F.leaky_relu, (0.1,)),
+    "log_sigmoid": (F.logsigmoid, ()), "var": (torch.var, (-1,)), "baddbmm": (torch.baddbmm, (Y, Y.mT)),
+    "hardsigmoid": (F.hardsigmoid, ()), "hardswish": (F.hardswish, ()), "lerp": (torch.lerp, (Y, 0.3)),
+    "batch_norm": (F.batch_norm, (None, None, GAIN, GAIN, True)), "group_norm": (F.group_norm, (3, GAIN, GAIN)),
+    "softmax": (F.softmax, (-1,)), "log_softmax": (F.log_softmax, (-1,)), "rms_norm": (F.rms_norm, ((4,), WIDE)),
+    "layer_norm": (F.layer_norm, ((4,), WIDE, WIDE)), "linalg_vector_norm": (torch.linalg.vector_norm, (3, -1)),
+    "normalize": (F.normalize, (2.0, -1)),
+    "silu": (F.silu, ()), "gelu": (F.gelu, ()), "softplus": (F.softplus, ()),
+    "scaled_dot_product_attention": (F.scaled_dot_product_attention, (Y[0], Y[0])),
+    "cross_entropy": (F.cross_entropy, (torch.tensor([[0, 3, 1], [2, 2, 0]]),)), "mse_loss": (F.mse_loss, (Y,)),
+}
+
+
+def test_every_reference_program_has_its_kernel():
+    assert set(KERNELS) == set(rounding_bound.REFERENCES)
+
+
+@pytest.mark.parametrize("name", sorted(KERNELS))
+def test_a_reference_program_is_its_kernel_within_rounding(name):
+    """The kernel's value and gradient against its reference program's, each side by its own recorded bound (the
+    kernel's is the reference's, the premise; the reference's is its primitives')."""
+    kernel, rest = KERNELS[name]
+    x = (X[0] if name == "scaled_dot_product_attention" else X.transpose(1, 2) if name == "cross_entropy" else
+         X.matmul(X.mT) if name == "baddbmm" else X).clone().requires_grad_()
+    with rounding_bound.Recording() as recording:
+        values = [kernel(x, *rest), rounding_bound.REFERENCES[name](x, *rest)]
+        gradients = [torch.autograd.grad(value.sum() if name in ("norm", "var") else (value * value).sum(), x)[0]
+                     for value in values]
+    assert [call.name for call in recording.calls if call.aux is not None][:1] == [name]
+    compared = [(got - reference, [rounding_bound.Values(recording, got), rounding_bound.Values(recording, reference)])
+                for got, reference in (values, gradients)]
+    if name == "hardsigmoid":       # torch has no derivative of its backward: its gradient has no bound
+        with pytest.raises(rounding_bound.Refusal, match="hardsigmoid_backward"):
+            rounding_bound.decide(compared[1:])
+        compared.pop()
+    assert all(decision.roundoff for decision in rounding_bound.decide(compared))

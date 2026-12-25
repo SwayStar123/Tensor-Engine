@@ -19,9 +19,10 @@ round differently from the plain pass's (silu), within the bound. A rounding int
 absolute error (`_gradual`).
 
 Premises (stated, not checked): `LIBRARY_ULPS` (each elementwise library kernel's documented error); a composite kernel
-is no less accurate than its reference program (`REFERENCES`), nor autograd's backward than the formulas `PARTIALS`
-bounds; second-order terms and discrete decisions (a tie broken differently) are outside the bound and refuse. A
-function outside `TABLE` (a decomposition, a sort) refuses every scalar it reaches (`Refusal`).
+is no less accurate than its reference program (`REFERENCES`), nor an entrywise kernel's backward than torch's own
+decomposition of its derivative (`Elementwise.backward`). Second-order terms and discrete decisions (a tie broken
+differently) are outside the bound; where it is vacuous (as large as the values compared) `decide` accepts nothing.
+A function outside `TABLE` (a decomposition, a sort) refuses every scalar it reaches (`Refusal`).
 """
 from __future__ import annotations
 
@@ -34,6 +35,8 @@ from typing import Any, Callable
 import torch
 import torch.nn.functional as F
 from scipy.stats import chi2
+from torch._decomp import core_aten_decompositions
+from torch.fx.experimental.proxy_tensor import make_fx
 from torch.overrides import TorchFunctionMode
 from torch.utils._pytree import tree_flatten, tree_leaves, tree_unflatten
 
@@ -267,29 +270,67 @@ class Contraction(Kind):
                 for count, size in zip(counts, sizes)]
 
 
-class Elementwise(Kind):
-    """An entrywise kernel within ``count`` roundings of its result: m = |v|. ``partials``: per positional operand,
-    A(x..., y) with |adjoint| A bounding its backward formula's error (`PARTIALS`, in roundings)."""
+class _Formula(torch.fx.Interpreter):
+    """A traced backward run on a recording, but for its first ``kernel`` calls: the forward kernel, whose result the
+    backward reads as given."""
 
-    def __init__(self, count: float, partials: tuple[Callable, ...]):
-        self.count, self.partials = count, partials
+    def __init__(self, module, kernel: int, recording: "Recording"):
+        super().__init__(module)
+        self.kernel, self.recording = kernel, recording
+
+    def call_function(self, target, args, kwargs):
+        self.kernel -= 1
+        return target(*args, **kwargs) if self.kernel >= 0 else self.recording.__torch_function__(target, (), args, kwargs)
+
+
+FORMULAS: dict = {}     # (kernel, shape, its other arguments) -> its traced backward and the kernel's calls in it
+
+
+class Elementwise(Kind):
+    """An entrywise kernel within ``count`` roundings of its result: m = |v|. Its backward is bounded as the program
+    torch's own derivative of it decomposes into (`core_aten_decompositions`), run forward on a recording of its own."""
+
+    def __init__(self, count: float):
+        self.count = count
 
     def forward(self, call):
         size = self.count * _gradual(call.outs[0].detach())
         return size, size * size
 
     def backward(self, call, adjoints):
-        roles = tuple(reversed(call.args[:2])) if call.reflected else call.args[:len(self.partials)]
-        values = [role.detach() if isinstance(role, torch.Tensor) else role for role in roles]
-        found, positions = [], [index for index, role in enumerate(roles) if _floating(role)]
-        if call.reflected:
-            positions = positions[::-1]     # `operands` keep the call's order
-        for operand, position in zip(call.operands, positions, strict=True):
-            adjoint = adjoints[0].abs()     # a zero adjoint contributes nothing, whatever its partial (1 / 0)
-            error = _gradual(adjoint * self.partials[position](*values, call.outs[0].detach()))
-            error = torch.where(adjoint == 0, 0, error)
-            size = error.sum_to_size(operand.shape) * torch.ones_like(error).sum_to_size(operand.shape)
-            found.append((size, size * size, size))
+        adjoint, unit = adjoints[0].detach(), _unit(call.outs[0])
+        operands = [operand.detach().expand(adjoint.shape) for operand in call.operands]
+
+        def forward(*values):
+            return call.rerun([value.clone() for value in values])[0]       # on copies: an in-place kernel
+
+        def backward(seed, *values):
+            leaves = [value.requires_grad_() for value in values]
+            return torch.autograd.grad(forward(*leaves), leaves, seed, allow_unused=True)
+
+        leaves, spec = tree_flatten((call.args, call.kwargs))
+        key = (call.func, adjoint.shape, repr(spec), *((leaf.dtype,) if isinstance(leaf, torch.Tensor)
+                                           else leaf for leaf in leaves))
+        if key not in FORMULAS or any(isinstance(leaf, torch.Tensor) and not _floating(leaf) for leaf in leaves):
+            table = core_aten_decompositions()
+            traced = make_fx(backward, table)(adjoint, *[operand.clone() for operand in operands])
+            kernel = sum(node.op == "call_function" for node in make_fx(forward, table)(*operands).graph.nodes)
+            FORMULAS[key] = traced, kernel
+        traced, kernel = FORMULAS[key]
+        formula, found = Recording(), []
+        with torch.enable_grad():
+            grads = _Formula(traced, kernel, formula).run(adjoint, *operands)
+            for operand, grad in zip(call.operands, grads, strict=True):
+                if grad is None:
+                    found.append((0.0, 0.0, torch.zeros_like(operand)))
+                    continue
+                w1, w2 = formula.entry_terms(grad)
+                # a zero adjoint contributes nothing, whatever its formula (1 / 0)
+                w1, w2, size = (torch.where(adjoint == 0, 0, value).sum_to_size(operand.shape)
+                                for value in (w1 / unit, w2 / (unit * unit), grad.detach().abs()))
+                fan = _summed(torch.ones_like(adjoint).sum_to_size(operand.shape) - 1, size)
+                found.append((w1 + fan[0], w2 + fan[1], size))
+        formula.close()
         return found
 
 
@@ -359,34 +400,6 @@ class Composite(Kind):
 
 def _lib(name: str) -> float:
     return 2.0 * LIBRARY_ULPS[name]     # an ulp is at most two unit roundoffs of the value
-
-
-def _pow_partial(x, exponent, y):
-    return (3 + _lib("pow")) * abs(exponent) * torch.as_tensor(x).abs().pow(exponent - 1)
-
-
-def _exponent_partial(x, exponent, y):
-    return (2 + _lib("pow") + _lib("log")) * (y * torch.log(torch.as_tensor(x).abs())).abs()
-
-
-# autograd's backward formula per elementwise kernel (torch's derivatives.yaml), as the bound of its error per unit of
-# |adjoint|, in roundings: every product and quotient one, a difference its operands' sizes
-PARTIALS = {
-    "exp": (lambda x, y: y.abs(),),                                             # grad * result
-    "log": (lambda x, y: 1 / x.abs(),),                                         # grad / self
-    "log1p": (lambda x, y: (1 + (x.abs() + 1) / (x + 1).abs()) / (x + 1).abs(),),   # grad / (self + 1)
-    "expm1": (lambda x, y: y.abs() + 1 + (y + 1).abs(),),                       # grad * (result + 1)
-    "tanh": (lambda x, y: y * y + 2 * (1 - y * y).abs(),),                      # grad * (1 - result^2)
-    "erf": (lambda x, y: (x * x + _lib("exp") + 3) * 2 / math.sqrt(math.pi) * torch.exp(-x * x),),
-    "sin": (lambda x, y: (1 + _lib("cos")) * torch.cos(x).abs(),),
-    "cos": (lambda x, y: (1 + _lib("sin")) * torch.sin(x).abs(),),
-    "sqrt": (lambda x, y: 1 / (2 * y.abs()),),                                  # grad / (2 result)
-    "reciprocal": (lambda x, y: 2 * y * y,),                                    # -grad * result * result
-    "div": (lambda a, b, y: 1 / abs(b), lambda a, b, y: 3 * abs(a) / (b * b)),  # grad / b; -grad * ((a / b) / b)
-    "pow": (_pow_partial, _exponent_partial),           # grad * (e * self^(e - 1)); grad * (result * log(self))
-    "sigmoid": (lambda x, y: 3 * ((1 - y) * y).abs(),),                         # grad * (1 - result) * result
-    "rsqrt": (lambda x, y: 2 * y.abs().pow(3),),                                # -0.5 * grad * result^3
-}
 
 
 def _softmax(x, dim=-1, dtype=None, **unused):
@@ -553,14 +566,14 @@ REFERENCES = {
     "baddbmm": _baddbmm, "hardsigmoid": _hardsigmoid, "hardswish": _hardswish, "lerp": _lerp,
     "batch_norm": _batch_norm, "group_norm": _group_norm,
     "softmax": _softmax, "log_softmax": _log_softmax, "rms_norm": _rms_norm, "layer_norm": _layer_norm,
-    "vector_norm": _vector_norm, "normalize": _normalize,
+    "normalize": _normalize,
     "silu": _silu, "gelu": _gelu, "softplus": _softplus, "scaled_dot_product_attention": _attention,
     "cross_entropy": _cross_entropy, "mse_loss": _mse_loss, "linalg_vector_norm": _vector_norm,
 }
 
 VIEWS = ("reshape view view_as reshape_as transpose permute unsqueeze squeeze flatten unflatten T mT t contiguous "
          "unbind movedim swapaxes chunk split narrow select diagonal clone detach_ flip roll "
-         "broadcast_to").split()
+         "broadcast_to alias").split()
 EXACT = ("getitem expand expand_as gather index_select cat stack pad where minimum maximum clamp clamp_min clamp_max "
          "relu abs neg masked_fill index_copy unique tril triu topk amax amin max min embedding one_hot repeat "
          "repeat_interleave nextafter tensor zeros ones zeros_like ones_like full full_like empty eye arange rand "
@@ -576,14 +589,13 @@ TABLE: dict[str, Kind] = {
     **{name: Contraction() for name in CONTRACTIONS}, **{name: Composite(fn) for name, fn in REFERENCES.items()},
     "add": SignedSum(), "sub": SignedSum(), "rsub": SignedSum(), "sum": Reduction(), "cumsum": Reduction(),
     "index_add": Reduction(), "scatter_add": Reduction(),
-    "mean": Mean(), **{f"adaptive_avg_pool{rank}d": AdaptiveMean() for rank in (1, 2, 3)}, "dropout": Dropout(), "linspace": Elementwise(2, ()), "addcmul": Fused(False),
+    "mean": Mean(), **{f"adaptive_avg_pool{rank}d": AdaptiveMean() for rank in (1, 2, 3)}, "dropout": Dropout(), "linspace": Elementwise(2), "addcmul": Fused(False),
     "addcdiv": Fused(True),
     # 1 / (1 + exp(-x)) and 1 / sqrt(x): their steps' roundings
-    "sigmoid": Elementwise(2 + _lib("exp"), PARTIALS["sigmoid"]), "rsqrt": Elementwise(2, PARTIALS["rsqrt"]),
+    "sigmoid": Elementwise(2 + _lib("exp")), "rsqrt": Elementwise(2),
     # correctly rounded: one rounding
-    "div": Elementwise(1, PARTIALS["div"]), "sqrt": Elementwise(1, PARTIALS["sqrt"]),
-    "reciprocal": Elementwise(1, PARTIALS["reciprocal"]),
-    **{name: Elementwise(_lib(name), PARTIALS[name]) for name in LIBRARY_ULPS},
+    "div": Elementwise(1), "sqrt": Elementwise(1), "reciprocal": Elementwise(1),
+    **{name: Elementwise(_lib(name)) for name in LIBRARY_ULPS},
 }
 
 DUNDERS = {"add": "add", "radd": "add", "iadd": "add_", "sub": "sub", "rsub": "rsub", "isub": "sub_", "mul": "mul",
@@ -596,6 +608,8 @@ REFLECTED = ("__rtruediv__", "__rdiv__", "__rpow__")
 
 def op_name(func) -> str:
     """The table name of a torch function: its own name, a dunder's operator, a property's attribute."""
+    if isinstance(func, torch._ops.OpOverload):
+        return func._schema.name.rpartition("::")[2]        # a traced formula's aten op
     name = getattr(func, "__name__", repr(func))
     if name == "__get__":
         return getattr(func.__self__, "__name__", name)
@@ -642,10 +656,21 @@ class _Sensitivity:
 def _weighted(a: torch.Tensor, w1: torch.Tensor, w2: torch.Tensor) -> tuple[float, float]:
     """(sum |a| w1, sum a^2 w2); an entry of zero sensitivity adds nothing, whatever its weight (an infinite value's)"""
     a = a.detach().to(w1.dtype)
-    if not torch.isfinite(a).all():
-        raise Refusal("a sensitivity that is not finite")
     live = a != 0
-    return (float(torch.where(live, a.abs() * w1, 0).sum()), float(torch.where(live, a * a * w2, 0).sum()))
+    det, var = float(torch.where(live, a.abs() * w1, 0).sum()), float(torch.where(live, a * a * w2, 0).sum())
+    if not torch.isfinite(a).all() or not math.isfinite(det + var):
+        raise Refusal("a sensitivity or a rounding term that is not finite")
+    return det, var
+
+
+@contextlib.contextmanager
+def _derived():
+    """A reverse pass through the program's backward: refused where torch has no derivative of a kernel's."""
+    try:
+        yield
+    except RuntimeError as error:
+        missing = "derivative for" in str(error)     # torch's words for a backward with no derivative
+        raise Refusal(f"a kernel's backward is not differentiable ({error})") if missing else error
 
 
 @contextlib.contextmanager
@@ -910,11 +935,8 @@ class Recording(TorchFunctionMode):
     def reading(self, reader, sensitive: bool):
         self.active = reader
         try:
-            with self.pause(), _sensitive() if sensitive else contextlib.nullcontext():
+            with self.pause(), _derived(), _sensitive() if sensitive else contextlib.nullcontext():
                 yield
-        except RuntimeError as error:
-            missing = "derivative for" in str(error)     # torch's words for a backward with no derivative
-            raise Refusal(f"a kernel's backward is not differentiable ({error})") if missing else error
         finally:
             self.active = None
 
@@ -933,6 +955,30 @@ class Recording(TorchFunctionMode):
                                         retain_graph=True)
         return reader.found, grads[len(inputs):]
 
+    def read(self, slot: int, a: torch.Tensor, composites: bool) -> Call | None:
+        """The call whose result a pass read at sensitivity ``a`` (None: it adds no error), refusing one of no class
+        (a composite, unless ``composites``)."""
+        call = self.slots[slot].call
+        if call.given:
+            return None
+        if call.kind.known and (composites or call.aux is None):
+            return call
+        if torch.count_nonzero(a):
+            raise Refusal(f"no rounding class for {call.name}")
+        return None
+
+    def entry_terms(self, value: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Per entry of an entrywise program's ``value``, (sum |a| u c m, sum a^2 u^2 c m^2) over its ops: one pass,
+        each op's result having the value's shape (an entry then reads one entry of each)."""
+        det, var = torch.zeros_like(value), torch.zeros_like(value)
+        if value.requires_grad:
+            for slot, a in self.sensitivities(value, (), torch.ones_like(value))[0].items():
+                call = self.read(slot, a, False)
+                weights = None if call is None else call.weights()
+                if weights is not None:
+                    det, var = det + a.abs() * weights[0], var + a * a * weights[1]
+        return det.detach(), var.detach()
+
     def forward_terms(self, sensitivities: dict) -> tuple[float, float]:
         """(sum |a| u c m, sum a^2 u^2 c m^2) over the recorded ops at their sensitivities a; a composite's are its
         reference program's, at its result's sensitivity pulled back through it."""
@@ -940,12 +986,8 @@ class Recording(TorchFunctionMode):
             raise Refusal(f"{self.untracked[0]} wrote a value outside autograd that no bound follows")
         det = var = 0.0
         for slot, a in sensitivities.items():
-            call = self.slots[slot].call
-            if call.given:
-                continue
-            if not call.kind.known:
-                if torch.count_nonzero(a):
-                    raise Refusal(f"no rounding class for {call.name}")
+            call = self.read(slot, a, True)
+            if call is None:
                 continue
             if call.aux is not None:
                 found = (0.0, 0.0)
@@ -1056,8 +1098,9 @@ def _each(noised: list, inputs: list) -> list:
     in one batched pass."""
     if not noised:
         return [None] * len(inputs)
-    return torch.autograd.grad([value for value, _ in noised], inputs, [draws for _, draws in noised],
-                               allow_unused=True, retain_graph=True, is_grads_batched=True)
+    with _derived():
+        return torch.autograd.grad([value for value, _ in noised], inputs, [draws for _, draws in noised],
+                                   allow_unused=True, retain_graph=True, is_grads_batched=True)
 
 
 def _noised(noised: list, value, deviation: torch.Tensor, generator: torch.Generator | None, count: int) -> None:
@@ -1206,7 +1249,7 @@ class Gradient:
             if not pairs:
                 continue
             zeros = list(modelled.zero.items())
-            with call.aux.pause(), torch.enable_grad():
+            with call.aux.pause(), torch.enable_grad(), _derived():
                 moved = torch.autograd.grad([output for output, _ in pairs], [zero for _, zero in zeros],
                                             [tangent for _, tangent in pairs], allow_unused=True, retain_graph=True)
             found = modelled.backward_terms({key: tangent for (key, _), tangent in zip(zeros, moved)
@@ -1262,7 +1305,8 @@ class Decision:
     """`decide`'s verdict. ``within``: per entry, whether the difference is within the bound (False: refused, or left
     undecided once another entry of the call was refused)."""
     within: torch.Tensor
-    form: str               # what decided the last entries: exact, last op, sketch, deterministic, probabilistic
+    form: str               # what decided the last entries: exact, last op, sketch, deterministic, probabilistic,
+                            # vacuous (a refusal)
     ratio: float            # the largest difference over its bound, among the entries bounded by their own pass
     bounded: int            # entries decided by their own reverse pass
 
@@ -1289,11 +1333,16 @@ def decide(comparisons: list[tuple[torch.Tensor, list]], scalars: int | None = N
     entry is within the sides' combined bound, deciding cheaply first: an exact zero; the sides' last ops' terms
     (below the bound); normal sketches of the probabilistic sum, shared by every comparison, whose chi-square lower
     limit is below the bound but for `FALSE_REFUSAL` (while a doubled round costs fewer passes than the entries
-    left); then each remaining entry by its own reverse pass. ``scalars``: how many are decided together (default:
+    left); then each remaining entry by its own reverse pass. A bound that is vacuous (not below the largest value
+    compared in the call, or not finite) accepts nothing: at such a point rounding explains any difference, so the
+    comparison has no power. ``scalars``: how many are decided together (default:
     these)."""
     flats = [difference.detach().reshape(-1).double().abs() for difference, _ in comparisons]
     scalars = scalars or max(sum(flat.numel() for flat in flats), 1)
     width = scale(scalars)
+    # a bound as large as the largest value compared tells none of them from zero: vacuous, never an acceptance
+    largest = max((float(side.value.detach().abs().max()) for _, sides in comparisons for side in sides
+                   if side.value.numel()), default=0.0)
     found = [Decision(flat == 0, "exact", 0.0, 0) for flat in flats]
     left = []       # per comparison, the entries not yet decided
     for flat, (_, sides), decision in zip(flats, comparisons, found):
@@ -1301,7 +1350,8 @@ def decide(comparisons: list[tuple[torch.Tensor, list]], scalars: int | None = N
         if pending.any():
             floors = [side.floor() for side in sides]
             det, var = sum(floor[0] for floor in floors), sum(floor[1] for floor in floors)
-            decision.within |= pending & (flat <= torch.minimum(det, width * var.sqrt()))
+            floor = torch.minimum(det, width * var.sqrt())
+            decision.within |= pending & (flat <= floor) & (floor < largest)
             decision.form = "last op"
         left.append(pending & ~decision.within)
 
@@ -1310,27 +1360,30 @@ def decide(comparisons: list[tuple[torch.Tensor, list]], scalars: int | None = N
         bounds = [side.bound(entry) for side in sides]
         tau, form = tolerance(sum(b[0] for b in bounds), sum(b[1] for b in bounds), scalars)
         decision.bounded += 1
-        decision.within[entry] = float(flat[entry]) <= tau
+        decision.within[entry] = float(flat[entry]) <= tau < largest
         left[index][entry] = False
-        if not tau or float(flat[entry]) / tau >= decision.ratio:
+        if not tau < largest:
+            decision.ratio, decision.form = float(flat[entry]) / tau, "vacuous"
+        elif not tau or float(flat[entry]) / tau >= decision.ratio:
             decision.ratio, decision.form = (float(flat[entry]) / tau if tau else math.inf), form
         return bool(decision.within[entry])
 
     # one refusal settles the call (the entries left stay undecided, not within): the largest difference left first
-    largest = max((index for index, pending in enumerate(left) if pending.any()),
-                  key=lambda index: float(flats[index][left[index]].max()), default=None)
-    if largest is not None and not bounded(largest, int(torch.where(left[largest], flats[largest], -1).argmax())):
+    first = max((index for index, pending in enumerate(left) if pending.any()),
+                key=lambda index: float(flats[index][left[index]].max()), default=None)
+    if first is not None and not bounded(first, int(torch.where(left[first], flats[first], -1).argmax())):
         return found
     squares, drawn = [torch.zeros_like(flat) for flat in flats], 0
     while drawn < SKETCHES[1] and sum(int(pending.sum()) for pending in left) > max(drawn, SKETCHES[0]):
         numbers = range(drawn, max(2 * drawn, SKETCHES[0]))
         drawn = numbers.stop
-        limit = chi2.isf(FALSE_REFUSAL / scalars, drawn)
+        limit, low = chi2.isf(FALSE_REFUSAL / scalars, drawn), chi2.ppf(FALSE_REFUSAL / scalars, drawn)
         for index, (flat, (_, sides)) in enumerate(zip(flats, comparisons)):
             if left[index].any():
                 for side in sides:      # squares summed: any dependence between the sides only narrows their law
                     squares[index] += (side.sketches(numbers.start, numbers.stop) ** 2).sum(0)
-                passed = left[index] & (flat <= (squares[index] / limit).sqrt())
+                passed = left[index] & (flat <= (squares[index] / limit).sqrt()) & (
+                    width * (squares[index] / low).sqrt() < largest)        # its upper limit: not vacuous
                 found[index].within |= passed
                 found[index].form = "sketch"
                 left[index] &= ~passed

@@ -23,6 +23,11 @@ def _bound(program):
     return rounding_bound.Values(recording, value).bound(0)
 
 
+def _sketched(program):
+    recording, value = _recorded(program)
+    return rounding_bound.Values(recording, value).sketches(0, 2)
+
+
 def _fields(program):
     """The backward terms of ``program``'s gradient."""
     recording, _ = _recorded(lambda x: torch.autograd.grad(program(x).sum(), x))
@@ -50,7 +55,7 @@ def _twice(x):
 
 def _attended_gradient(x, batch):
     """On a batch torch's CPU attention is the fused kernel, whose backward has no derivative."""
-    keys = x[batch]
+    keys = x[batch] * 0.5
     attended = torch.nn.functional.scaled_dot_product_attention(keys, keys, keys)
     return torch.autograd.grad((attended * x).sum(), x)[0]
 
@@ -70,14 +75,19 @@ PLANTS = {
         lambda: rounding_bound._cross_entropy(X, CLASSES)),
     "tensor_engine.rounding_bound:_mse_loss": _refused(
         lambda: rounding_bound._mse_loss(X, X, weight=X), lambda: rounding_bound._mse_loss(X, X)),
-    "tensor_engine.rounding_bound:_weighted": _refused(
-        lambda: rounding_bound._weighted(torch.tensor([math.inf]), torch.ones(1), torch.ones(1)),
-        lambda: rounding_bound._weighted(torch.ones(1), torch.ones(1), torch.ones(1))),
-    "tensor_engine.rounding_bound:Recording.forward_terms": tuple(
-        _refused(lambda program=program: _bound(program), lambda: _bound(torch.sum))
-        for program in (_symmetric_eigenvalues, _constant_rounded_in_place)),
-    "tensor_engine.rounding_bound:Recording.reading": _refused(
-        lambda: _bound(lambda x: _attended_gradient(x, None)), lambda: _bound(lambda x: _attended_gradient(x, ...))),
+    "tensor_engine.rounding_bound:_weighted": tuple(
+        _refused(lambda a=a, weight=weight: rounding_bound._weighted(torch.tensor([a]), torch.tensor([weight]),
+                                                                     torch.ones(1)),
+                 lambda: rounding_bound._weighted(torch.ones(1), torch.ones(1), torch.ones(1)))
+        for a, weight in ((math.inf, 1.0), (1.0, math.inf))),
+    "tensor_engine.rounding_bound:Recording.read": _refused(
+        lambda: _bound(_symmetric_eigenvalues), lambda: _bound(torch.sum)),
+    "tensor_engine.rounding_bound:Recording.forward_terms": _refused(
+        lambda: _bound(_constant_rounded_in_place), lambda: _bound(torch.sum)),
+    "tensor_engine.rounding_bound:_derived": tuple(
+        _refused(lambda read=read: read(lambda x: _attended_gradient(x, None)),
+                 lambda read=read: read(lambda x: _attended_gradient(x, ...)))
+        for read in (_bound, _sketched)),
     "tensor_engine.rounding_bound:Recording.user_gradient": _refused(
         _with_unused, lambda: _with_unused(allow_unused=True), RuntimeError),
     "tensor_engine.rounding_bound:Gradient.__init__": _refused(

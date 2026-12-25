@@ -25,7 +25,7 @@ import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.activations import ACTIVATIONS, key
-from tests.lean_runner import differs, executed_activations, floats, lean, requires_lean
+from tests.lean_runner import RECORDING, differs, executed_activations, floats, lean, requires_lean
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
@@ -248,15 +248,20 @@ def test_gate_activations_backward(lean):
     above = math.nextafter(20.0, math.inf)
     edges = torch.tensor([19.0, math.nextafter(20.0, -math.inf), 20.0, above, 20.5, 25.0, -40.0, -700.0, -745.0],
                          dtype=torch.float64)
-    cases, refs = [], []
+    cases, refs, bounded = [], [], []
     for fn in fns:
-        # sqrt_softplus not at -745: there its second derivative overflows float64, so its gradient has no bound
         for x in [*_inputs(gen), edges]:
-            x = x if fn == "softplus" else x[x != -745.0]
             dy = _randn(gen, x.numel())
             cases.append(["act_vjp", fn, str(x.numel()), *floats(dy), *floats(x)])
-            refs.append(_grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])[0])
-    _check(lean(cases), refs, "gate activations backward")
+            # sqrt_softplus at -745: its second derivative overflows float64 (no bound), so that entry is exact
+            bounded.append((x, dy, x != -745.0 if fn == "sqrt_softplus" else torch.ones_like(x, dtype=torch.bool)))
+            refs.append(_grad(lambda t: torch_ops.act(t, fn), [x[bounded[-1][2]]], dy[bounded[-1][2]], [0])[0])
+    outs = lean(cases)
+    _check([out[keep] for out, (_, _, keep) in zip(outs, bounded)], refs, "gate activations backward")
+    with RECORDING[0].pause():
+        for out, (x, dy, keep) in zip(outs, bounded):
+            exact = _grad(lambda t: torch_ops.act(t, "sqrt_softplus"), [x[~keep]], dy[~keep], [0])[0]
+            assert torch.equal(out[~keep], exact) and torch.isfinite(exact).all()
     at = torch.tensor([20.0, above], dtype=torch.float64)
     sp, sq = lean([["act_vjp", fn, "2", *floats(torch.ones(2, dtype=torch.float64)), *floats(at)] for fn in fns])
     assert sp[1].item() == 1.0 and sp[0].item() < 1.0
