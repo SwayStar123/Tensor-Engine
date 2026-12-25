@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import itertools
 import math
 from fractions import Fraction
 from functools import cache
@@ -382,11 +383,15 @@ def _in_proof(name: str, *patches, proof: bool = True):
         return _in_solve(lambda: getattr(solve, name)(*_recorded(name)), patches)
 
 
-def _backward(monomials: int):
-    """`_backward` at its recorded arguments, its scales held to ``monomials`` monomials (its first sweep forms
-    scales of one)."""
-    args = _recorded("_backward")
-    with exponents.budget(monomials):
+def _backward(capped_from: int):
+    """`_backward` at its recorded arguments, its sweeps from the ``capped_from``-th on past the scale cap (held to
+    no monomial): the first refuses, a later one is noted."""
+    args, real, sweeps = _recorded("_backward"), solve._backward_sweep, itertools.count()
+
+    def sweep(*args, **kwargs):
+        with exponents.budget(0) if next(sweeps) >= capped_from else contextlib.nullcontext():
+            return real(*args, **kwargs)
+    with mock.patch.object(solve, "_backward_sweep", sweep):
         return solve._backward(*args)
 
 
