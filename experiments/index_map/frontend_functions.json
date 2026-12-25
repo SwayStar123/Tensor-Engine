@@ -1,0 +1,4565 @@
+[
+ {
+  "name": "_spatial_tuple",
+  "lineno": 130,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "small argument/text/tuple utility"
+ },
+ {
+  "name": "_expression",
+  "lineno": 134,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "small argument/text/tuple utility"
+ },
+ {
+  "name": "multiplier",
+  "lineno": 156,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "multiplier marker and values"
+ },
+ {
+  "name": "set_multiplier_values",
+  "lineno": 164,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "multiplier marker and values"
+ },
+ {
+  "name": "Axis",
+  "lineno": 170,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "axis role/extent/lineage record"
+ },
+ {
+  "name": "position_axis",
+  "lineno": 184,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "finds innermost position axis"
+ },
+ {
+  "name": "canonical_extent",
+  "lineno": 192,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "normalizes runtime extent expressions"
+ },
+ {
+  "name": "_combined_terms",
+  "lineno": 213,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "combines extent expression terms"
+ },
+ {
+  "name": "read_at_runtime",
+  "lineno": 226,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "whether extent expression reads runtime size"
+ },
+ {
+  "name": "padded_extent",
+  "lineno": 236,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "extent after runtime pad or crop"
+ },
+ {
+  "name": "finite_key_count",
+  "lineno": 245,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "key count from position lineage"
+ },
+ {
+  "name": "checked_key_count",
+  "lineno": 257,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "key/query position extent lineage check"
+ },
+ {
+  "name": "Value",
+  "lineno": 269,
+  "category": "layout_mixed",
+  "layout_fraction": 0.35,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "value record; axes, roles, storage order"
+ },
+ {
+  "name": "ParameterMap",
+  "lineno": 318,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "dataclass of engine value or map"
+ },
+ {
+  "name": "_identity",
+  "lineno": 333,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "small argument/text/tuple utility"
+ },
+ {
+  "name": "_one_copy",
+  "lineno": 337,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "parameter map value composition"
+ },
+ {
+  "name": "_Composed",
+  "lineno": 345,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "parameter map value composition"
+ },
+ {
+  "name": "_evaluate",
+  "lineno": 354,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "evaluate and apply parameter selector specs"
+ },
+ {
+  "name": "_selected",
+  "lineno": 365,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "evaluate and apply parameter selector specs"
+ },
+ {
+  "name": "_reshaped",
+  "lineno": 378,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "evaluate and apply parameter selector specs"
+ },
+ {
+  "name": "_recorded_call",
+  "lineno": 484,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "replays nodes for check or certificates"
+ },
+ {
+  "name": "_Draws",
+  "lineno": 493,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "replays nodes for check or certificates"
+ },
+ {
+  "name": "_replay",
+  "lineno": 502,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "recomputes nodes for extent replays"
+ },
+ {
+  "name": "_resized",
+  "lineno": 533,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "resizes axes for extent replays"
+ },
+ {
+  "name": "_replayed_equal",
+  "lineno": 541,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "compares replays resized along extents"
+ },
+ {
+  "name": "_certificate_inputs",
+  "lineno": 566,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "graph dependency walking utility"
+ },
+ {
+  "name": "_unsupported",
+  "lineno": 575,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "small argument/text/tuple utility"
+ },
+ {
+  "name": "_value_inputs",
+  "lineno": 586,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "graph dependency walking utility"
+ },
+ {
+  "name": "_multiplied",
+  "lineno": 597,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "graph dependency walking utility"
+ },
+ {
+  "name": "_ancestors",
+  "lineno": 604,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "graph dependency walking utility"
+ },
+ {
+  "name": "trailing_copies",
+  "lineno": 615,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "role test for copied size-1 axis"
+ },
+ {
+  "name": "_mask_positions",
+  "lineno": 621,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "boolean position mask to kept indices"
+ },
+ {
+  "name": "_index_items",
+  "lineno": 629,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "expands Ellipsis in index"
+ },
+ {
+  "name": "_chain",
+  "lineno": 638,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "small argument/text/tuple utility"
+ },
+ {
+  "name": "_runtime_sources",
+  "lineno": 648,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "graph dependency walking utility"
+ },
+ {
+  "name": "_score_path",
+  "lineno": 653,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "attention score path and mask reason"
+ },
+ {
+  "name": "runtime_mask_reason",
+  "lineno": 677,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "attention score path and mask reason"
+ },
+ {
+  "name": "_is_pad_target",
+  "lineno": 685,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "target predicates"
+ },
+ {
+  "name": "_is_interpolate_target",
+  "lineno": 689,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "target predicates"
+ },
+ {
+  "name": "_validate_gqa_heads",
+  "lineno": 693,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "GQA head count validation"
+ },
+ {
+  "name": "_Recorder",
+  "lineno": 702,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "recording interpreter for node values/writes"
+ },
+ {
+  "name": "_view_of",
+  "lineno": 756,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "activation/parameter-map value-range analysis"
+ },
+ {
+  "name": "_activation_names",
+  "lineno": 768,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "activation/parameter-map value-range analysis"
+ },
+ {
+  "name": "_capped_node",
+  "lineno": 781,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "activation/parameter-map value-range analysis"
+ },
+ {
+  "name": "_map_sign",
+  "lineno": 791,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "activation/parameter-map value-range analysis"
+ },
+ {
+  "name": "_placeholder_view",
+  "lineno": 809,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "activation/parameter-map value-range analysis"
+ },
+ {
+  "name": "_storage_blocks",
+  "lineno": 814,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "matches stored parameter shapes at scale"
+ },
+ {
+  "name": "_singleton_placements",
+  "lineno": 840,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "matches stored parameter shapes at scale"
+ },
+ {
+  "name": "Traced._unstacked_name",
+  "lineno": 935,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "engine-name and layer lookups"
+ },
+ {
+  "name": "Traced.hold_modes",
+  "lineno": 943,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "mode holding for checks"
+ },
+ {
+  "name": "Traced.engine_name",
+  "lineno": 949,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "engine-name and layer lookups"
+ },
+ {
+  "name": "Traced.layer",
+  "lineno": 953,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "engine-name and layer lookups"
+ },
+ {
+  "name": "Traced._alias_tied_names",
+  "lineno": 958,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "engine-name and layer lookups"
+ },
+ {
+  "name": "Traced.ratios",
+  "lineno": 967,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "scale ratios and size arithmetic"
+ },
+ {
+  "name": "Traced._numel",
+  "lineno": 988,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "scale ratios and size arithmetic"
+ },
+ {
+  "name": "Traced._extent_options",
+  "lineno": 992,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "scale ratios and size arithmetic"
+ },
+ {
+  "name": "Traced._built_sizes",
+  "lineno": 999,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "checks built parameter shapes at scale"
+ },
+ {
+  "name": "Traced._rounded_base_sizes",
+  "lineno": 1032,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "checks built parameter shapes at scale"
+ },
+ {
+  "name": "Traced._block_sizes",
+  "lineno": 1044,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "checks built parameter shapes at scale"
+ },
+ {
+  "name": "Traced.built_sizes",
+  "lineno": 1069,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "checks built parameter shapes at scale"
+ },
+ {
+  "name": "Traced._check_built_at",
+  "lineno": 1074,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "checks built parameter shapes at scale"
+ },
+ {
+  "name": "Traced.check_forward",
+  "lineno": 1113,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "forward check by folds and traces"
+ },
+ {
+  "name": "Traced._folded",
+  "lineno": 1154,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "forward check by folds and traces"
+ },
+ {
+  "name": "Traced._folds",
+  "lineno": 1175,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "forward check by folds and traces"
+ },
+ {
+  "name": "Traced._check_folds",
+  "lineno": 1204,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "forward check by folds and traces"
+ },
+ {
+  "name": "Traced._fold",
+  "lineno": 1220,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "forward check by folds and traces"
+ },
+ {
+  "name": "Traced.param_groups",
+  "lineno": 1274,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "param groups, init and multipliers"
+ },
+ {
+  "name": "Traced._groups",
+  "lineno": 1297,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "param groups, init and multipliers"
+ },
+ {
+  "name": "Traced.kept_init",
+  "lineno": 1320,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "param groups, init and multipliers"
+ },
+ {
+  "name": "Traced.engine_model",
+  "lineno": 1328,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "param groups, init and multipliers"
+ },
+ {
+  "name": "Traced._engine_model",
+  "lineno": 1343,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "param groups, init and multipliers"
+ },
+ {
+  "name": "Traced._graph_model",
+  "lineno": 1351,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "param groups, init and multipliers"
+ },
+ {
+  "name": "Traced.init_",
+  "lineno": 1363,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "param groups, init and multipliers"
+ },
+ {
+  "name": "Traced.init_plan",
+  "lineno": 1381,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "param groups, init and multipliers"
+ },
+ {
+  "name": "Traced.check_multiplier",
+  "lineno": 1425,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "param groups, init and multipliers"
+ },
+ {
+  "name": "Traced.parameter_multipliers",
+  "lineno": 1439,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "param groups, init and multipliers"
+ },
+ {
+  "name": "Traced.unit_factors",
+  "lineno": 1461,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "param groups, init and multipliers"
+ },
+ {
+  "name": "Traced.reached",
+  "lineno": 1516,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "engine-name and layer lookups"
+ },
+ {
+  "name": "Traced.apply_multipliers",
+  "lineno": 1521,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "param groups, init and multipliers"
+ },
+ {
+  "name": "Traced.numeric_writes",
+  "lineno": 1544,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "numeric constant writes verified by retrace"
+ },
+ {
+  "name": "Traced.set_multipliers",
+  "lineno": 1607,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "param groups, init and multipliers"
+ },
+ {
+  "name": "_manual_seed",
+  "lineno": 1622,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "seeding utilities"
+ },
+ {
+  "name": "_fixed_rng",
+  "lineno": 1629,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "seeding utilities"
+ },
+ {
+  "name": "trace",
+  "lineno": 1638,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 8,
+  "layout_refusals": 0,
+  "why": "trace driver"
+ },
+ {
+  "name": "_block_calls",
+  "lineno": 1877,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "stack block calls and edge checks"
+ },
+ {
+  "name": "_arguments_structure",
+  "lineno": 1897,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "stack block calls and edge checks"
+ },
+ {
+  "name": "_stream_leaves",
+  "lineno": 1905,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "stack block calls and edge checks"
+ },
+ {
+  "name": "_check_stack_edges",
+  "lineno": 1922,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "stack block calls and edge checks"
+ },
+ {
+  "name": "_check_families_consumed",
+  "lineno": 1946,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "declared buffer family use check"
+ },
+ {
+  "name": "_check_batch_unsplit",
+  "lineno": 1955,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "refuses views splitting the batch"
+ },
+ {
+  "name": "_sharing_key",
+  "lineno": 1964,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "parameter sharing across builds"
+ },
+ {
+  "name": "_sharing",
+  "lineno": 1970,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "parameter sharing across builds"
+ },
+ {
+  "name": "_parameter_fact",
+  "lineno": 1983,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "parameter sharing across builds"
+ },
+ {
+  "name": "_check_parameter_sharing",
+  "lineno": 1995,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "parameter sharing across builds"
+ },
+ {
+  "name": "canonical_graph",
+  "lineno": 2014,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "canonicalisation driver"
+ },
+ {
+  "name": "_canonical",
+  "lineno": 2022,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "canonicalisation driver"
+ },
+ {
+  "name": "_state_restored",
+  "lineno": 2050,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "state restore and trace isolation"
+ },
+ {
+  "name": "owned_inputs",
+  "lineno": 2073,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "state restore and trace isolation"
+ },
+ {
+  "name": "_copied_storage",
+  "lineno": 2088,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "state restore and trace isolation"
+ },
+ {
+  "name": "_record",
+  "lineno": 2103,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "state restore and trace isolation"
+ },
+ {
+  "name": "_tables_restored",
+  "lineno": 2113,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "state restore and trace isolation"
+ },
+ {
+  "name": "_stack_layer",
+  "lineno": 2124,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "stack layer and member ordering"
+ },
+ {
+  "name": "_concrete_stack_members",
+  "lineno": 2136,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "stack layer and member ordering"
+ },
+ {
+  "name": "_stored_reshaped",
+  "lineno": 2152,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_load_check_parameters",
+  "lineno": 2160,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_load_check_buffers",
+  "lineno": 2189,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_build_check_graph",
+  "lineno": 2208,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_run_check_graph",
+  "lineno": 2231,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_engine_outputs",
+  "lineno": 2239,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_module_outputs",
+  "lineno": 2275,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_compare_check_outputs",
+  "lineno": 2290,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_flat",
+  "lineno": 2301,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "small argument/text/tuple utility"
+ },
+ {
+  "name": "_CheckRun",
+  "lineno": 2307,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_compare_check_gradients",
+  "lineno": 2343,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_compare_one_projection_gradients",
+  "lineno": 2398,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_exact_record",
+  "lineno": 2477,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_RowMajorDropout",
+  "lineno": 2492,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_FloatDtype",
+  "lineno": 2509,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_ReplayedDraws",
+  "lineno": 2555,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_check_graph",
+  "lineno": 2574,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 5,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_compare_check_constrained_parameters",
+  "lineno": 2621,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_compare_check_tensor",
+  "lineno": 2636,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "forward/gradient check machinery"
+ },
+ {
+  "name": "_testing_overrides",
+  "lineno": 2651,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "torch introspection utilities"
+ },
+ {
+  "name": "_leaf_functions",
+  "lineno": 2656,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "torch introspection utilities"
+ },
+ {
+  "name": "parameter_identity",
+  "lineno": 2667,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "torch introspection utilities"
+ },
+ {
+  "name": "_data_dependent_branch",
+  "lineno": 2678,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "torch introspection utilities"
+ },
+ {
+  "name": "_global_generators",
+  "lineno": 2695,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "RNG state tracking"
+ },
+ {
+  "name": "_fingerprint",
+  "lineno": 2705,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "RNG state tracking"
+ },
+ {
+  "name": "generator_states",
+  "lineno": 2714,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "RNG state tracking"
+ },
+ {
+  "name": "restore_generators",
+  "lineno": 2720,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "RNG state tracking"
+ },
+ {
+  "name": "drew",
+  "lineno": 2726,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "RNG state tracking"
+ },
+ {
+  "name": "_symbolic_trace",
+  "lineno": 2731,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace driver wrapper"
+ },
+ {
+  "name": "Probes",
+  "lineno": 2739,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "builder inputs container"
+ },
+ {
+  "name": "_placed",
+  "lineno": 2791,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "module copying and state digests"
+ },
+ {
+  "name": "_deep_copy",
+  "lineno": 2807,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "module copying and state digests"
+ },
+ {
+  "name": "_closures_copied",
+  "lineno": 2818,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "module copying and state digests"
+ },
+ {
+  "name": "_closure_copied",
+  "lineno": 2841,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "module copying and state digests"
+ },
+ {
+  "name": "_isolated",
+  "lineno": 2850,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "module copying and state digests"
+ },
+ {
+  "name": "_setup_writes",
+  "lineno": 2881,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "module copying and state digests"
+ },
+ {
+  "name": "_state_digest",
+  "lineno": 2889,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "module copying and state digests"
+ },
+ {
+  "name": "_refuse_hooks",
+  "lineno": 2908,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "module copying and state digests"
+ },
+ {
+  "name": "_forward_state",
+  "lineno": 2925,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "module copying and state digests"
+ },
+ {
+  "name": "_attached",
+  "lineno": 2938,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "module copying and state digests"
+ },
+ {
+  "name": "_setup_state",
+  "lineno": 2946,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "module copying and state digests"
+ },
+ {
+  "name": "_Same",
+  "lineno": 2959,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "same_form",
+  "lineno": 2980,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_alive",
+  "lineno": 2986,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_form_leaf",
+  "lineno": 2998,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "tensor_metadata",
+  "lineno": 3021,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_meta_leaf",
+  "lineno": 3030,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "trace_form",
+  "lineno": 3039,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_value_leaf",
+  "lineno": 3062,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "record_form",
+  "lineno": 3067,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "recorded_form",
+  "lineno": 3081,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "fetched",
+  "lineno": 3095,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "tensor_layout",
+  "lineno": 3105,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_groups",
+  "lineno": 3115,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "small argument/text/tuple utility"
+ },
+ {
+  "name": "graph_reads",
+  "lineno": 3123,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "input_signature",
+  "lineno": 3152,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_state",
+  "lineno": 3164,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_entries",
+  "lineno": 3194,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_names",
+  "lineno": 3210,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "small argument/text/tuple utility"
+ },
+ {
+  "name": "_cell",
+  "lineno": 3215,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "small argument/text/tuple utility"
+ },
+ {
+  "name": "_state_of",
+  "lineno": 3222,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_encoded",
+  "lineno": 3228,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_class_members",
+  "lineno": 3298,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_library_file",
+  "lineno": 3316,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_library",
+  "lineno": 3324,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_hidden_bytes",
+  "lineno": 3335,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_Unset",
+  "lineno": 3343,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_slots",
+  "lineno": 3350,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace/record form comparison and state encoding"
+ },
+ {
+  "name": "_unregistered",
+  "lineno": 3362,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace driver wrapper"
+ },
+ {
+  "name": "_UntracedForward",
+  "lineno": 3373,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "trace driver wrapper"
+ },
+ {
+  "name": "_fx_trace",
+  "lineno": 3377,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 4,
+  "layout_refusals": 0,
+  "why": "trace driver wrapper"
+ },
+ {
+  "name": "_refold_convolutions",
+  "lineno": 3469,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "value-identical graph rewrites"
+ },
+ {
+  "name": "_third_value",
+  "lineno": 3510,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "exponent reading arithmetic"
+ },
+ {
+  "name": "_exponent_reading",
+  "lineno": 3524,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "exponent reading arithmetic"
+ },
+ {
+  "name": "_rms_spread",
+  "lineno": 3530,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "exponent reading arithmetic"
+ },
+ {
+  "name": "_apply",
+  "lineno": 3536,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "apply a node call"
+ },
+ {
+  "name": "_activation",
+  "lineno": 3545,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "activation and hand-written norm matching"
+ },
+ {
+  "name": "_reduced_dims",
+  "lineno": 3559,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "activation and hand-written norm matching"
+ },
+ {
+  "name": "_centered",
+  "lineno": 3574,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "activation and hand-written norm matching"
+ },
+ {
+  "name": "_norm_statistic",
+  "lineno": 3586,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "activation and hand-written norm matching"
+ },
+ {
+  "name": "_canonical_norms",
+  "lineno": 3613,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "value-identical graph rewrites"
+ },
+ {
+  "name": "_explicit_broadcast_ranks",
+  "lineno": 3667,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "writes broadcast leading axes explicitly"
+ },
+ {
+  "name": "_piece_range",
+  "lineno": 3698,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "finds concat operand a slice selects"
+ },
+ {
+  "name": "_fixed_table",
+  "lineno": 3743,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "dependence on positions and buffers only"
+ },
+ {
+  "name": "_rotate_half_sign",
+  "lineno": 3753,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "reads entry permutation on distinct probes"
+ },
+ {
+  "name": "_power",
+  "lineno": 3791,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "exponent reading arithmetic"
+ },
+ {
+  "name": "_monomial",
+  "lineno": 3801,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "exponent reading arithmetic"
+ },
+ {
+  "name": "_log",
+  "lineno": 3807,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "exponent reading arithmetic"
+ },
+ {
+  "name": "_token_root",
+  "lineno": 3812,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "walks entry-preserving views"
+ },
+ {
+  "name": "_extracted",
+  "lineno": 3819,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "token map extraction"
+ },
+ {
+  "name": "_same_map",
+  "lineno": 3838,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "token map extraction"
+ },
+ {
+  "name": "_keeps_entries",
+  "lineno": 3843,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "whether op is entry-preserving view"
+ },
+ {
+  "name": "_view_source",
+  "lineno": 3854,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "reads back through views"
+ },
+ {
+  "name": "_literal_product",
+  "lineno": 3860,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "entry-preserving view chain"
+ },
+ {
+  "name": "_product_factors",
+  "lineno": 3872,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "entry-preserving view chain"
+ },
+ {
+  "name": "_rope_positions",
+  "lineno": 3887,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "RoPE law recognition"
+ },
+ {
+  "name": "module_buffer",
+  "lineno": 3899,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "small argument/text/tuple utility"
+ },
+ {
+  "name": "_rope_frequencies",
+  "lineno": 3905,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "RoPE law recognition"
+ },
+ {
+  "name": "_rope_law",
+  "lineno": 3923,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "RoPE law recognition"
+ },
+ {
+  "name": "_rope_tables",
+  "lineno": 3952,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "RoPE law recognition"
+ },
+ {
+  "name": "_rotary_terms",
+  "lineno": 3966,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "RoPE law recognition"
+ },
+ {
+  "name": "_rotary_match",
+  "lineno": 3978,
+  "category": "layout_mixed",
+  "layout_fraction": 0.2,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "rope match; detects table-varying axis"
+ },
+ {
+  "name": "_rotary_operands",
+  "lineno": 4006,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "RoPE law recognition"
+ },
+ {
+  "name": "_grouped_softmaxes",
+  "lineno": 4018,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "grouped softmax and exclusive-reader detection"
+ },
+ {
+  "name": "_read_only_by",
+  "lineno": 4040,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "grouped softmax and exclusive-reader detection"
+ },
+ {
+  "name": "_rotary_candidates",
+  "lineno": 4051,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "rope candidates across builds"
+ },
+ {
+  "name": "_parameter_operation",
+  "lineno": 4079,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 11,
+  "layout_refusals": 0,
+  "why": "parameter value-map classification"
+ },
+ {
+  "name": "_returned",
+  "lineno": 4186,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "small argument/text/tuple utility"
+ },
+ {
+  "name": "_leaves",
+  "lineno": 4193,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "small argument/text/tuple utility"
+ },
+ {
+  "name": "_parameter_map_signature",
+  "lineno": 4199,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "parameter value-map classification"
+ },
+ {
+  "name": "_apply_parameter_operation",
+  "lineno": 4229,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "parameter value-map classification"
+ },
+ {
+  "name": "child_path",
+  "lineno": 4257,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "small argument/text/tuple utility"
+ },
+ {
+  "name": "stack_stream",
+  "lineno": 4262,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "stack_block",
+  "lineno": 4267,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "stack_member",
+  "lineno": 4276,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "module_paths",
+  "lineno": 4282,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "node_block",
+  "lineno": 4293,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "_blocks",
+  "lineno": 4298,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "carried_chains",
+  "lineno": 4307,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "_carried",
+  "lineno": 4326,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "_signature",
+  "lineno": 4357,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "_candidates",
+  "lineno": 4364,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "stream_positions",
+  "lineno": 4384,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "stream_inputs",
+  "lineno": 4402,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "_reads",
+  "lineno": 4432,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "graph dependency walking utility"
+ },
+ {
+  "name": "_own_tensors",
+  "lineno": 4445,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "_check_stacks",
+  "lineno": 4450,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "_child_graphs",
+  "lineno": 4469,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "_renumbered",
+  "lineno": 4481,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "repeated_blocks",
+  "lineno": 4494,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 10,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "_node_operands",
+  "lineno": 4565,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "graph dependency walking utility"
+ },
+ {
+  "name": "_check_stack_connections",
+  "lineno": 4572,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 8,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "_fx_key",
+  "lineno": 4656,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "_block_graph",
+  "lineno": 4671,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stack and stream structure"
+ },
+ {
+  "name": "_numeric_sites",
+  "lineno": 4726,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "numeric constant laws and block signatures"
+ },
+ {
+  "name": "_numeric_values",
+  "lineno": 4742,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "numeric constant laws and block signatures"
+ },
+ {
+  "name": "_numeric_depths",
+  "lineno": 4751,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "numeric constant laws and block signatures"
+ },
+ {
+  "name": "_marked",
+  "lineno": 4775,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "numeric constant laws and block signatures"
+ },
+ {
+  "name": "_Numeric",
+  "lineno": 4786,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "dataclass of engine value or map"
+ },
+ {
+  "name": "_across_builds",
+  "lineno": 4792,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "numeric constant laws and block signatures"
+ },
+ {
+  "name": "_permutation_order",
+  "lineno": 4799,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 9,
+  "layout_refusals": 9,
+  "why": "parses permute/transpose/movedim order"
+ },
+ {
+  "name": "_Builder.__init__",
+  "lineno": 4860,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "builder setup and accessors"
+ },
+ {
+  "name": "_Builder.result",
+  "lineno": 4921,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "builder setup and accessors"
+ },
+ {
+  "name": "_Builder.exponents",
+  "lineno": 4925,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "scaling exponent laws from builds"
+ },
+ {
+  "name": "_Builder.law",
+  "lineno": 4928,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "scaling exponent laws from builds"
+ },
+ {
+  "name": "_Builder.observed_extent",
+  "lineno": 4947,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "scaling exponent laws from builds"
+ },
+ {
+  "name": "_Builder.probe_law",
+  "lineno": 4958,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "scaling exponent laws from builds"
+ },
+ {
+  "name": "_Builder._check_third_build",
+  "lineno": 4983,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "scaling exponent laws from builds"
+ },
+ {
+  "name": "_Builder.probe_points",
+  "lineno": 5003,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "scaling exponent laws from builds"
+ },
+ {
+  "name": "_Builder.rounded_power",
+  "lineno": 5009,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "scaling exponent laws from builds"
+ },
+ {
+  "name": "_Builder.rounded_extents",
+  "lineno": 5020,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "scaling exponent laws from builds"
+ },
+ {
+  "name": "_Builder.dim",
+  "lineno": 5042,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "scaling exponent laws from builds"
+ },
+ {
+  "name": "_Builder.extents",
+  "lineno": 5068,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "names each axis extent or dim"
+ },
+ {
+  "name": "_Builder.split_blocks",
+  "lineno": 5074,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "diagnoses non-power-law split blocks"
+ },
+ {
+  "name": "_Builder.factor",
+  "lineno": 5098,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "scaling exponent laws from builds"
+ },
+ {
+  "name": "_Builder.shapes",
+  "lineno": 5101,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "per-build shape accessors"
+ },
+ {
+  "name": "_Builder.sizes",
+  "lineno": 5104,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "per-build shape accessors"
+ },
+ {
+  "name": "_Builder.record_extent",
+  "lineno": 5107,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "records input position extent"
+ },
+ {
+  "name": "_Builder.built",
+  "lineno": 5112,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "records least built count"
+ },
+ {
+  "name": "_Builder.extent",
+  "lineno": 5116,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "position count power law"
+ },
+ {
+  "name": "_Builder.extent_entry",
+  "lineno": 5125,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "shared input extent layout entry"
+ },
+ {
+  "name": "_Builder.input_layout",
+  "lineno": 5133,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "graph input layout from axes"
+ },
+ {
+  "name": "_Builder.axes_of",
+  "lineno": 5141,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "axes of traced value"
+ },
+ {
+  "name": "_Builder.shape_axes",
+  "lineno": 5146,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "axes of shape expression"
+ },
+ {
+  "name": "_Builder.read_axis",
+  "lineno": 5158,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "axis read by scalar extent"
+ },
+ {
+  "name": "_Builder.extent_roles",
+  "lineno": 5173,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "roles an extent reads"
+ },
+ {
+  "name": "_Builder.reads_batch_arange",
+  "lineno": 5189,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "batch-extent arange reaching indices"
+ },
+ {
+  "name": "_Builder.runtime_extent",
+  "lineno": 5196,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "runtime position extent of expression"
+ },
+ {
+  "name": "_Builder.rebase_position_lineage",
+  "lineno": 5201,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "rewrites position extent lineage"
+ },
+ {
+  "name": "_Builder.depends_on_runtime_extent",
+  "lineno": 5230,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "whether value reads runtime extent"
+ },
+ {
+  "name": "_Builder.extent_expression",
+  "lineno": 5251,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 4,
+  "layout_refusals": 4,
+  "why": "runtime extent count expression replay"
+ },
+ {
+  "name": "_Builder.reject_runtime_literal",
+  "lineno": 5278,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "refuses baked runtime extents"
+ },
+ {
+  "name": "_Builder.literal",
+  "lineno": 5289,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "literal and numeric argument reading"
+ },
+ {
+  "name": "_Builder.numeric",
+  "lineno": 5305,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "literal and numeric argument reading"
+ },
+ {
+  "name": "_Builder.argument",
+  "lineno": 5318,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "builder setup and accessors"
+ },
+ {
+  "name": "_Builder.val",
+  "lineno": 5322,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "builder setup and accessors"
+ },
+ {
+  "name": "_Builder.block_of",
+  "lineno": 5331,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "builder setup and accessors"
+ },
+ {
+  "name": "_Builder.stack_of",
+  "lineno": 5334,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "builder setup and accessors"
+ },
+ {
+  "name": "_Builder.find_stream_inputs",
+  "lineno": 5338,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "residual stream handling"
+ },
+ {
+  "name": "_Builder.start_stream",
+  "lineno": 5355,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "residual stream handling"
+ },
+ {
+  "name": "_Builder.continue_streams",
+  "lineno": 5375,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stream handling"
+ },
+ {
+  "name": "_Builder.note_feedback",
+  "lineno": 5387,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stream handling"
+ },
+ {
+  "name": "_Builder.hand_on",
+  "lineno": 5393,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stream handling"
+ },
+ {
+  "name": "_Builder.refuse_other_feedback",
+  "lineno": 5405,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "residual stream handling"
+ },
+ {
+  "name": "_Builder.ancestors",
+  "lineno": 5420,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "builder setup and accessors"
+ },
+ {
+  "name": "_Builder.kept_shapes",
+  "lineno": 5425,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stream handling"
+ },
+ {
+  "name": "_Builder.stream_head",
+  "lineno": 5436,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stream handling"
+ },
+ {
+  "name": "_Builder.continuation",
+  "lineno": 5442,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "residual stream handling"
+ },
+ {
+  "name": "_Builder._updated",
+  "lineno": 5469,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stream handling"
+ },
+ {
+  "name": "_Builder.is_stream",
+  "lineno": 5473,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "residual stream handling"
+ },
+ {
+  "name": "_Builder.feat_dims",
+  "lineno": 5481,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "feature dims of axes"
+ },
+ {
+  "name": "_Builder.is_zero",
+  "lineno": 5484,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "zero-init and parameter gain checks"
+ },
+ {
+  "name": "_Builder.refuse_zero_gain",
+  "lineno": 5487,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "zero-init and parameter gain checks"
+ },
+ {
+  "name": "_Builder.record_param",
+  "lineno": 5498,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "zero-init and parameter gain checks"
+ },
+ {
+  "name": "_Builder.parameter_use",
+  "lineno": 5511,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "zero-init and parameter gain checks"
+ },
+ {
+  "name": "_Builder.use_raw_parameter_storage",
+  "lineno": 5524,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "zero-init and parameter gain checks"
+ },
+ {
+  "name": "_Builder.parameter_storage_shape",
+  "lineno": 5533,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "zero-init and parameter gain checks"
+ },
+ {
+  "name": "_Builder.preserve_scalar_storage",
+  "lineno": 5539,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "zero-init and parameter gain checks"
+ },
+ {
+  "name": "_Builder.run",
+  "lineno": 5550,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 4,
+  "layout_refusals": 0,
+  "why": "main lowering loop"
+ },
+ {
+  "name": "_Builder.tie_outside_reads",
+  "lineno": 5623,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "ties depth of outside parameters"
+ },
+ {
+  "name": "_Builder.observe",
+  "lineno": 5632,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "observability of engine tensors"
+ },
+ {
+  "name": "_Builder.hide",
+  "lineno": 5638,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "observability of engine tensors"
+ },
+ {
+  "name": "_Builder.alias_layout",
+  "lineno": 5643,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "observability of engine tensors"
+ },
+ {
+  "name": "_Builder.carries_gradient",
+  "lineno": 5662,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "observability of engine tensors"
+ },
+ {
+  "name": "_Builder.shared_source",
+  "lineno": 5669,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "observability of engine tensors"
+ },
+ {
+  "name": "_Builder.hide_shared_layout_grads",
+  "lineno": 5681,
+  "category": "check",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "observability of engine tensors"
+ },
+ {
+  "name": "_Builder.frozen",
+  "lineno": 5687,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "zero-init and parameter gain checks"
+ },
+ {
+  "name": "_Builder.dropped",
+  "lineno": 5694,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "zero-init and parameter gain checks"
+ },
+ {
+  "name": "_Builder.visit",
+  "lineno": 5698,
+  "category": "layout_mixed",
+  "layout_fraction": 0.15,
+  "refusals": 2,
+  "layout_refusals": 1,
+  "why": "dispatch; rolled ids and rope"
+ },
+ {
+  "name": "_Builder.rotary_position",
+  "lineno": 5717,
+  "category": "layout_mixed",
+  "layout_fraction": 0.8,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "checks rope axis is position"
+ },
+ {
+  "name": "_Builder.frequency_options",
+  "lineno": 5725,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "rope lowering and buffer families"
+ },
+ {
+  "name": "_Builder.declared_family",
+  "lineno": 5738,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "rope lowering and buffer families"
+ },
+ {
+  "name": "_Builder.attach_family",
+  "lineno": 5747,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "rope lowering and buffer families"
+ },
+ {
+  "name": "_Builder.rope_tensor",
+  "lineno": 5774,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "rope lowering and buffer families"
+ },
+ {
+  "name": "_Builder.rotary_rope",
+  "lineno": 5781,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "rope lowering and buffer families"
+ },
+ {
+  "name": "_Builder.handles_layout",
+  "lineno": 5795,
+  "category": "layout_mixed",
+  "layout_fraction": 0.9,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "physical layout support predicate"
+ },
+ {
+  "name": "_Builder.visit_materialized",
+  "lineno": 5805,
+  "category": "layout_mixed",
+  "layout_fraction": 0.3,
+  "refusals": 25,
+  "layout_refusals": 3,
+  "why": "dispatch; layout gating and parameter view axes"
+ },
+ {
+  "name": "_Builder.feature_input",
+  "lineno": 6161,
+  "category": "layout_mixed",
+  "layout_fraction": 0.15,
+  "refusals": 3,
+  "layout_refusals": 1,
+  "why": "dense input from feature map"
+ },
+ {
+  "name": "_Builder.rms_exponent_drift",
+  "lineno": 6191,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "table RMS drift and data replay"
+ },
+ {
+  "name": "_Builder.sampling_drift",
+  "lineno": 6202,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "table RMS drift and data replay"
+ },
+ {
+  "name": "_Builder.feature_map_on_base_data",
+  "lineno": 6218,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "table RMS drift and data replay"
+ },
+ {
+  "name": "_Builder._on_base_data",
+  "lineno": 6232,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "table RMS drift and data replay"
+ },
+ {
+  "name": "_Builder.selected_table_use",
+  "lineno": 6250,
+  "category": "layout_mixed",
+  "layout_fraction": 0.4,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "runtime-selected table view tracking"
+ },
+ {
+  "name": "_Builder.select_table",
+  "lineno": 6283,
+  "category": "layout_mixed",
+  "layout_fraction": 0.4,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "records runtime selection steps"
+ },
+ {
+  "name": "_Builder.buffer_views",
+  "lineno": 6305,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "buffer view chain"
+ },
+ {
+  "name": "_Builder.selection_step",
+  "lineno": 6311,
+  "category": "layout_mixed",
+  "layout_fraction": 0.5,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "selection step per build"
+ },
+ {
+  "name": "_Builder.unified_step",
+  "lineno": 6323,
+  "category": "layout_mixed",
+  "layout_fraction": 0.3,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "unifies selection across builds"
+ },
+ {
+  "name": "_Builder.selector_expression",
+  "lineno": 6339,
+  "category": "layout_mixed",
+  "layout_fraction": 0.9,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "runtime extent selector expression"
+ },
+ {
+  "name": "_Builder.placeholder",
+  "lineno": 6361,
+  "category": "layout_mixed",
+  "layout_fraction": 0.6,
+  "refusals": 3,
+  "layout_refusals": 3,
+  "why": "input axes from layout string"
+ },
+ {
+  "name": "_Builder.data_value",
+  "lineno": 6388,
+  "category": "layout_mixed",
+  "layout_fraction": 0.6,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "data input layout order"
+ },
+ {
+  "name": "_Builder.random_draw",
+  "lineno": 6400,
+  "category": "layout_mixed",
+  "layout_fraction": 0.15,
+  "refusals": 4,
+  "layout_refusals": 1,
+  "why": "random draws as data inputs"
+ },
+ {
+  "name": "_Builder.drawn_axes",
+  "lineno": 6424,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 3,
+  "layout_refusals": 2,
+  "why": "axes of a random draw"
+ },
+ {
+  "name": "_Builder.indexed_by_data",
+  "lineno": 6454,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "data-dependent index detection"
+ },
+ {
+  "name": "_Builder.selection_refusal",
+  "lineno": 6465,
+  "category": "layout_mixed",
+  "layout_fraction": 0.2,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "sort/topk refusal; token axis test"
+ },
+ {
+  "name": "_Builder.relabel",
+  "lineno": 6482,
+  "category": "layout_mixed",
+  "layout_fraction": 0.1,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "relabelled token ids"
+ },
+ {
+  "name": "_Builder.call_module",
+  "lineno": 6497,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "module dispatch"
+ },
+ {
+  "name": "_Builder.check_reads",
+  "lineno": 6516,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "held readings across builds"
+ },
+ {
+  "name": "_Builder.compare",
+  "lineno": 6537,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "held readings across builds"
+ },
+ {
+  "name": "_Builder.reading_nodes",
+  "lineno": 6561,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "builder setup and accessors"
+ },
+ {
+  "name": "_Builder.carry",
+  "lineno": 6567,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "held readings across builds"
+ },
+ {
+  "name": "_Builder.node_tensors",
+  "lineno": 6572,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "builder setup and accessors"
+ },
+ {
+  "name": "_Builder.embedding_module",
+  "lineno": 6576,
+  "category": "layout_mixed",
+  "layout_fraction": 0.15,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "embedding lookup lowering"
+ },
+ {
+  "name": "_Builder.linear_module",
+  "lineno": 6610,
+  "category": "layout_mixed",
+  "layout_fraction": 0.4,
+  "refusals": 3,
+  "layout_refusals": 3,
+  "why": "linear over trailing feature axis"
+ },
+ {
+  "name": "_Builder.unfold_module",
+  "lineno": 6624,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "unfold config read"
+ },
+ {
+  "name": "_Builder.convolution_module",
+  "lineno": 6635,
+  "category": "layout_mixed",
+  "layout_fraction": 0.3,
+  "refusals": 5,
+  "layout_refusals": 3,
+  "why": "conv lowering; spatial axes and extents"
+ },
+ {
+  "name": "_Builder.group_norm_module",
+  "lineno": 6715,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "group norm module wrapper"
+ },
+ {
+  "name": "_Builder.feature_norm_module",
+  "lineno": 6723,
+  "category": "layout_mixed",
+  "layout_fraction": 0.25,
+  "refusals": 6,
+  "layout_refusals": 2,
+  "why": "norm lowering; reduced axes, channel"
+ },
+ {
+  "name": "_Builder.activation_module",
+  "lineno": 6798,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "activation module lowering"
+ },
+ {
+  "name": "_Builder.activation",
+  "lineno": 6808,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "activation selection"
+ },
+ {
+  "name": "_Builder.bind_dropout",
+  "lineno": 6819,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "dropout lowering"
+ },
+ {
+  "name": "_Builder.dropout_module",
+  "lineno": 6832,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "dropout module"
+ },
+ {
+  "name": "_Builder.masks_scores",
+  "lineno": 6837,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "whether fill is score mask"
+ },
+ {
+  "name": "_Builder.score_mask",
+  "lineno": 6845,
+  "category": "layout_mixed",
+  "layout_fraction": 0.15,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "score mask; key-axis readers"
+ },
+ {
+  "name": "_Builder.softmax",
+  "lineno": 6869,
+  "category": "layout_mixed",
+  "layout_fraction": 0.6,
+  "refusals": 6,
+  "layout_refusals": 4,
+  "why": "key/query vs feature softmax by axes"
+ },
+ {
+  "name": "_Builder.group_norm",
+  "lineno": 6911,
+  "category": "layout_mixed",
+  "layout_fraction": 0.3,
+  "refusals": 3,
+  "layout_refusals": 1,
+  "why": "group norm lowering with role checks"
+ },
+ {
+  "name": "_Builder.attention",
+  "lineno": 6942,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "attention composition"
+ },
+ {
+  "name": "_Builder.attention_mask",
+  "lineno": 6982,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 10,
+  "layout_refusals": 0,
+  "why": "classifies attention mask values"
+ },
+ {
+  "name": "_Builder.reject_runtime_masks",
+  "lineno": 7049,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "data-dependent mask rejection"
+ },
+ {
+  "name": "_Builder.require_supported_causal_rows",
+  "lineno": 7086,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "causal row check"
+ },
+ {
+  "name": "_Builder.multihead_attention",
+  "lineno": 7091,
+  "category": "layout_mixed",
+  "layout_fraction": 0.25,
+  "refusals": 8,
+  "layout_refusals": 1,
+  "why": "MHA lowering with layout permutes, appends"
+ },
+ {
+  "name": "_Builder.param_linear",
+  "lineno": 7217,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "linear with tying and orientation"
+ },
+ {
+  "name": "_Builder.parameter_orientation",
+  "lineno": 7268,
+  "category": "layout_mixed",
+  "layout_fraction": 0.6,
+  "refusals": 4,
+  "layout_refusals": 4,
+  "why": "matrix axis order of parameter view"
+ },
+ {
+  "name": "_Builder.limit_lookup_rows",
+  "lineno": 7286,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "max_norm ball"
+ },
+ {
+  "name": "_Builder.parameter_uses",
+  "lineno": 7303,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "parameter use counts and ownership"
+ },
+ {
+  "name": "_Builder.use_counts",
+  "lineno": 7307,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "parameter use counts and ownership"
+ },
+ {
+  "name": "_Builder.parameter_embedding",
+  "lineno": 7313,
+  "category": "layout_mixed",
+  "layout_fraction": 0.2,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "lookup of parameter table by ids"
+ },
+ {
+  "name": "_Builder.parameter_owner",
+  "lineno": 7337,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "parameter use counts and ownership"
+ },
+ {
+  "name": "_Builder.use_name",
+  "lineno": 7345,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "parameter use counts and ownership"
+ },
+ {
+  "name": "_Builder.param_bias",
+  "lineno": 7349,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "parameter use counts and ownership"
+ },
+ {
+  "name": "_Builder.parameter_bias",
+  "lineno": 7363,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "parameter use counts and ownership"
+ },
+ {
+  "name": "_Builder.call_function",
+  "lineno": 7372,
+  "category": "layout_mixed",
+  "layout_fraction": 0.25,
+  "refusals": 27,
+  "layout_refusals": 5,
+  "why": "dispatch; unsqueeze, id expand, norm axes"
+ },
+ {
+  "name": "_Builder.lowered",
+  "lineno": 7682,
+  "category": "layout_mixed",
+  "layout_fraction": 0.1,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "ATen lowering; maps result axes"
+ },
+ {
+  "name": "_Builder.definition_name",
+  "lineno": 7721,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "unique definition name"
+ },
+ {
+  "name": "_Builder.lowered_operand",
+  "lineno": 7730,
+  "category": "layout_mixed",
+  "layout_fraction": 0.25,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "ATen operand in torch axis order"
+ },
+ {
+  "name": "_Builder.extent_free",
+  "lineno": 7752,
+  "category": "layout_mixed",
+  "layout_fraction": 0.9,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "certifies constant free of extents"
+ },
+ {
+  "name": "_Builder.value_free",
+  "lineno": 7781,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "refuses input-value-derived constants"
+ },
+ {
+  "name": "_Builder.replays",
+  "lineno": 7790,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 2,
+  "layout_refusals": 2,
+  "why": "extent replays of nodes"
+ },
+ {
+  "name": "_Builder.stand_in",
+  "lineno": 7831,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "record resized along batch/position"
+ },
+ {
+  "name": "_Builder.spatial_pad",
+  "lineno": 7876,
+  "category": "layout_mixed",
+  "layout_fraction": 0.7,
+  "refusals": 5,
+  "layout_refusals": 2,
+  "why": "pad of position axes"
+ },
+ {
+  "name": "_Builder.feature_pad",
+  "lineno": 7914,
+  "category": "layout_mixed",
+  "layout_fraction": 0.4,
+  "refusals": 4,
+  "layout_refusals": 2,
+  "why": "feature pad as zero concat"
+ },
+ {
+  "name": "_Builder.pad_positions",
+  "lineno": 7948,
+  "category": "layout_mixed",
+  "layout_fraction": 0.85,
+  "refusals": 7,
+  "layout_refusals": 5,
+  "why": "position pad extents and lineage"
+ },
+ {
+  "name": "_Builder.spatial_interpolate",
+  "lineno": 7996,
+  "category": "layout_mixed",
+  "layout_fraction": 0.55,
+  "refusals": 5,
+  "layout_refusals": 1,
+  "why": "interpolate with extent lineage"
+ },
+ {
+  "name": "_Builder.roll",
+  "lineno": 8035,
+  "category": "layout_mixed",
+  "layout_fraction": 0.4,
+  "refusals": 4,
+  "layout_refusals": 0,
+  "why": "roll axis dispatch"
+ },
+ {
+  "name": "_Builder.rolled_entries",
+  "lineno": 8056,
+  "category": "layout_mixed",
+  "layout_fraction": 0.7,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "layout for rolled entries"
+ },
+ {
+  "name": "_Builder.rolled_lookup",
+  "lineno": 8069,
+  "category": "layout_mixed",
+  "layout_fraction": 0.2,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "rolls lookup rows"
+ },
+ {
+  "name": "_Builder.ids_source",
+  "lineno": 8085,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "unrolled id node"
+ },
+ {
+  "name": "_Builder.operand_window",
+  "lineno": 8089,
+  "category": "layout_mixed",
+  "layout_fraction": 0.7,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "token offsets read by operands"
+ },
+ {
+  "name": "_Builder.window_of",
+  "lineno": 8097,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "window offsets of ids"
+ },
+ {
+  "name": "_Builder.position_axis_of",
+  "lineno": 8102,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "sole position axis of ids"
+ },
+ {
+  "name": "_Builder.window_ids",
+  "lineno": 8110,
+  "category": "layout_mixed",
+  "layout_fraction": 0.4,
+  "refusals": 4,
+  "layout_refusals": 2,
+  "why": "id arithmetic; shape and variation checks"
+ },
+ {
+  "name": "_Builder.shift_ids",
+  "lineno": 8136,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 2,
+  "layout_refusals": 2,
+  "why": "pad offsets of token windows"
+ },
+ {
+  "name": "_Builder.slice_ids",
+  "lineno": 8148,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 3,
+  "layout_refusals": 3,
+  "why": "slice offsets of token windows"
+ },
+ {
+  "name": "_Builder.window_lookup",
+  "lineno": 8166,
+  "category": "layout_mixed",
+  "layout_fraction": 0.3,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "notes computed lookup extents"
+ },
+ {
+  "name": "_Builder.token_domain",
+  "lineno": 8179,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "token row reach and count laws"
+ },
+ {
+  "name": "_Builder.reach_rows",
+  "lineno": 8187,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "token row reach and count laws"
+ },
+ {
+  "name": "_Builder.state",
+  "lineno": 8224,
+  "category": "other",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "builder setup and accessors"
+ },
+ {
+  "name": "_Builder.grows_as",
+  "lineno": 8227,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "token row reach and count laws"
+ },
+ {
+  "name": "_Builder.exact_count",
+  "lineno": 8236,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "token row reach and count laws"
+ },
+ {
+  "name": "_Builder.count_law",
+  "lineno": 8243,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "token row reach and count laws"
+ },
+ {
+  "name": "_Builder.id_maps",
+  "lineno": 8281,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "token row reach and count laws"
+ },
+ {
+  "name": "_Builder.reached",
+  "lineno": 8315,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "token row reach and count laws"
+ },
+ {
+  "name": "_Builder.time_first",
+  "lineno": 8334,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "position axis order of ids"
+ },
+ {
+  "name": "_Builder.along",
+  "lineno": 8339,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "validates permute/scan axis role"
+ },
+ {
+  "name": "_Builder.scan",
+  "lineno": 8352,
+  "category": "layout_mixed",
+  "layout_fraction": 0.3,
+  "refusals": 4,
+  "layout_refusals": 0,
+  "why": "cumsum/cumprod lowering"
+ },
+ {
+  "name": "_Builder.refuse_ids_as_data",
+  "lineno": 8371,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "ids used as data"
+ },
+ {
+  "name": "_Builder.add",
+  "lineno": 8377,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "add/sub operand combination"
+ },
+ {
+  "name": "_Builder.subtract",
+  "lineno": 8383,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "add/sub operand combination"
+ },
+ {
+  "name": "_Builder.positional_operands",
+  "lineno": 8388,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "add/sub operand combination"
+ },
+ {
+  "name": "_Builder.combination",
+  "lineno": 8392,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "add/sub operand combination"
+ },
+ {
+  "name": "_Builder.scaled",
+  "lineno": 8421,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "add/sub operand combination"
+ },
+ {
+  "name": "_Builder.addition",
+  "lineno": 8425,
+  "category": "layout_mixed",
+  "layout_fraction": 0.25,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "residual/add; broadcast handling"
+ },
+ {
+  "name": "_Builder.broadcast_result",
+  "lineno": 8449,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "result axes of elementwise broadcast"
+ },
+ {
+  "name": "_Builder.materialize_virtual_broadcast",
+  "lineno": 8463,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 2,
+  "layout_refusals": 2,
+  "why": "aligns operand layouts for broadcast"
+ },
+ {
+  "name": "_Builder.param_variation",
+  "lineno": 8495,
+  "category": "layout_mixed",
+  "layout_fraction": 0.7,
+  "refusals": 3,
+  "layout_refusals": 3,
+  "why": "axes a parameter varies along"
+ },
+ {
+  "name": "_Builder.param_tensor",
+  "lineno": 8514,
+  "category": "layout_mixed",
+  "layout_fraction": 0.45,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "parameter as embedding; position axes"
+ },
+ {
+  "name": "_Builder.add_param",
+  "lineno": 8572,
+  "category": "layout_mixed",
+  "layout_fraction": 0.35,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "parameter bias or position table"
+ },
+ {
+  "name": "_Builder.gathered_lookup",
+  "lineno": 8598,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "gathered parameter table lookup"
+ },
+ {
+  "name": "_Builder.gathered_view",
+  "lineno": 8608,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "composes gathered table reads"
+ },
+ {
+  "name": "_Builder.gathered_entries",
+  "lineno": 8623,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "probes which entries are copied"
+ },
+ {
+  "name": "_Builder.score_bias",
+  "lineno": 8645,
+  "category": "layout_mixed",
+  "layout_fraction": 0.4,
+  "refusals": 5,
+  "layout_refusals": 3,
+  "why": "learned score bias; axis matching"
+ },
+ {
+  "name": "_Builder.add_score_bias",
+  "lineno": 8711,
+  "category": "layout_mixed",
+  "layout_fraction": 0.15,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "adds score bias"
+ },
+ {
+  "name": "_Builder.add_constant",
+  "lineno": 8721,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "constant offset"
+ },
+ {
+  "name": "_Builder.added_table",
+  "lineno": 8735,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "finds added fixed table upstream"
+ },
+ {
+  "name": "_Builder.fixed_table_values",
+  "lineno": 8748,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "fixed table values equal across builds"
+ },
+ {
+  "name": "_Builder.fixed_reads",
+  "lineno": 8761,
+  "category": "layout_mixed",
+  "layout_fraction": 0.4,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "table reads no runtime extent"
+ },
+ {
+  "name": "_Builder.traced_zero",
+  "lineno": 8778,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "zero table test"
+ },
+ {
+  "name": "_Builder.input_free",
+  "lineno": 8782,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "table source and dependence"
+ },
+ {
+  "name": "_Builder.table_source",
+  "lineno": 8786,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "table source and dependence"
+ },
+ {
+  "name": "_Builder.executor_table",
+  "lineno": 8792,
+  "category": "layout_mixed",
+  "layout_fraction": 0.6,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "table permuted to executed layout"
+ },
+ {
+  "name": "_Builder.table_rows",
+  "lineno": 8814,
+  "category": "layout_mixed",
+  "layout_fraction": 0.7,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "table rows over slot axes"
+ },
+ {
+  "name": "_Builder.physical_token_order",
+  "lineno": 8825,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "batch,positions,features order"
+ },
+ {
+  "name": "_Builder.broadcast",
+  "lineno": 8833,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 4,
+  "layout_refusals": 4,
+  "why": "feature broadcast as expand"
+ },
+ {
+  "name": "_Builder.stored_rank",
+  "lineno": 8878,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "executed rank"
+ },
+ {
+  "name": "_Builder.normalize_over",
+  "lineno": 8884,
+  "category": "layout_mixed",
+  "layout_fraction": 0.7,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "l2 norm axis in executed layout"
+ },
+ {
+  "name": "_Builder.feature_softmax",
+  "lineno": 8896,
+  "category": "layout_mixed",
+  "layout_fraction": 0.6,
+  "refusals": 2,
+  "layout_refusals": 1,
+  "why": "softmax axis must be executed last"
+ },
+ {
+  "name": "_Builder.count",
+  "lineno": 8907,
+  "category": "layout_mixed",
+  "layout_fraction": 0.6,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "count of batch/position axis"
+ },
+ {
+  "name": "_Builder.record_layout",
+  "lineno": 8917,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "records executed layouts per tensor"
+ },
+ {
+  "name": "_Builder.executed_axes",
+  "lineno": 8938,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "execution position of each axis"
+ },
+ {
+  "name": "_Builder.materialize_layout",
+  "lineno": 8946,
+  "category": "layout_mixed",
+  "layout_fraction": 0.8,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "materialises permuted/metadata layout"
+ },
+ {
+  "name": "_Builder.physical_shape",
+  "lineno": 8970,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "shape with runtime position extents"
+ },
+ {
+  "name": "_Builder.add_table",
+  "lineno": 8980,
+  "category": "layout_mixed",
+  "layout_fraction": 0.3,
+  "refusals": 4,
+  "layout_refusals": 2,
+  "why": "fixed table offset; batch/broadcast checks"
+ },
+ {
+  "name": "_Builder.add_loaded_table",
+  "lineno": 9012,
+  "category": "layout_mixed",
+  "layout_fraction": 0.35,
+  "refusals": 5,
+  "layout_refusals": 2,
+  "why": "loaded buffer offset; axis growth"
+ },
+ {
+  "name": "_Builder.multiply",
+  "lineno": 9060,
+  "category": "layout_mixed",
+  "layout_fraction": 0.25,
+  "refusals": 12,
+  "layout_refusals": 4,
+  "why": "table/param/tensor products with broadcast"
+ },
+ {
+  "name": "_Builder.varied_axes",
+  "lineno": 9179,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "feature axes a parameter broadcasts"
+ },
+ {
+  "name": "_Builder.power",
+  "lineno": 9188,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "integer power as muls"
+ },
+ {
+  "name": "_Builder.lerp",
+  "lineno": 9210,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "lerp lowering"
+ },
+ {
+  "name": "_Builder.movedim",
+  "lineno": 9223,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "alias to permute"
+ },
+ {
+  "name": "_Builder.uses",
+  "lineno": 9226,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "op consumer count"
+ },
+ {
+  "name": "_Builder.traced_pair_counts",
+  "lineno": 9229,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "pair visibility counts"
+ },
+ {
+  "name": "_Builder.canonical_operand",
+  "lineno": 9234,
+  "category": "layout_mixed",
+  "layout_fraction": 0.9,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "permutes contraction operand to canonical"
+ },
+ {
+  "name": "_Builder.without_singletons",
+  "lineno": 9251,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "drops size-1 axes in execution"
+ },
+ {
+  "name": "_Builder.attention_operand",
+  "lineno": 9260,
+  "category": "layout_mixed",
+  "layout_fraction": 0.8,
+  "refusals": 2,
+  "layout_refusals": 2,
+  "why": "canonicalises attention key/value axes"
+ },
+ {
+  "name": "_Builder.matmul",
+  "lineno": 9301,
+  "category": "layout_mixed",
+  "layout_fraction": 0.4,
+  "refusals": 5,
+  "layout_refusals": 1,
+  "why": "matmul pattern recognition by axis roles"
+ },
+ {
+  "name": "_Builder.batch_scores",
+  "lineno": 9364,
+  "category": "layout_mixed",
+  "layout_fraction": 0.4,
+  "refusals": 2,
+  "layout_refusals": 2,
+  "why": "in-batch logits reshapes"
+ },
+ {
+  "name": "_Builder.broadcast_heads",
+  "lineno": 9388,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "detects broadcast head axes"
+ },
+ {
+  "name": "_Builder.sdpa",
+  "lineno": 9396,
+  "category": "layout_mixed",
+  "layout_fraction": 0.3,
+  "refusals": 4,
+  "layout_refusals": 0,
+  "why": "sdpa lowering; head singletons, GQA"
+ },
+ {
+  "name": "_Builder.reinserted",
+  "lineno": 9469,
+  "category": "layout_mixed",
+  "layout_fraction": 0.9,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "restores inserted size-1 axes"
+ },
+ {
+  "name": "_Builder.runtime_expression",
+  "lineno": 9484,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "reshape size runtime expression"
+ },
+ {
+  "name": "_Builder.reshape",
+  "lineno": 9500,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 6,
+  "layout_refusals": 6,
+  "why": "axis regrouping roles and extents"
+ },
+ {
+  "name": "_Builder.regroup_rows",
+  "lineno": 9653,
+  "category": "layout_mixed",
+  "layout_fraction": 0.85,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "positions merged into batch"
+ },
+ {
+  "name": "_Builder.regroup",
+  "lineno": 9669,
+  "category": "layout_mixed",
+  "layout_fraction": 0.8,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "emits reshape/slice for axis regroup"
+ },
+ {
+  "name": "_Builder.regroup_features",
+  "lineno": 9716,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 2,
+  "layout_refusals": 2,
+  "why": "feature regroup in recorded layout"
+ },
+ {
+  "name": "_Builder.kept_fraction",
+  "lineno": 9756,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "fixed fraction of sliced axis"
+ },
+ {
+  "name": "_Builder.standard_layout",
+  "lineno": 9769,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "batch,position,features test"
+ },
+ {
+  "name": "_Builder.permute",
+  "lineno": 9773,
+  "category": "layout_mixed",
+  "layout_fraction": 0.9,
+  "refusals": 2,
+  "layout_refusals": 2,
+  "why": "axis permutation"
+ },
+ {
+  "name": "_Builder.flatten",
+  "lineno": 9797,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "axis merge roles and lineage"
+ },
+ {
+  "name": "_Builder.fold_positions",
+  "lineno": 9820,
+  "category": "layout_mixed",
+  "layout_fraction": 0.85,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "positions folded into features"
+ },
+ {
+  "name": "_Builder.objective_reduction",
+  "lineno": 9839,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "batch reduction as objective"
+ },
+ {
+  "name": "_Builder.boundary_objective",
+  "lineno": 9849,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "objective merge"
+ },
+ {
+  "name": "_Builder.reduction",
+  "lineno": 9862,
+  "category": "layout_mixed",
+  "layout_fraction": 0.4,
+  "refusals": 6,
+  "layout_refusals": 2,
+  "why": "mean/sum; axis roles and layouts"
+ },
+ {
+  "name": "_Builder.fixed_count",
+  "lineno": 9908,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "pooled count fixed across builds"
+ },
+ {
+  "name": "_Builder.spatial_unfold",
+  "lineno": 9915,
+  "category": "layout_mixed",
+  "layout_fraction": 0.55,
+  "refusals": 4,
+  "layout_refusals": 2,
+  "why": "unfold extents and layout"
+ },
+ {
+  "name": "_Builder.tensor_unfold",
+  "lineno": 9954,
+  "category": "layout_mixed",
+  "layout_fraction": 0.6,
+  "refusals": 3,
+  "layout_refusals": 1,
+  "why": "sliding window axis extents"
+ },
+ {
+  "name": "_Builder.pooling",
+  "lineno": 9981,
+  "category": "layout_mixed",
+  "layout_fraction": 0.45,
+  "refusals": 2,
+  "layout_refusals": 1,
+  "why": "pool extents and layout"
+ },
+ {
+  "name": "_Builder.pool_config",
+  "lineno": 10036,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 3,
+  "layout_refusals": 0,
+  "why": "pool arguments"
+ },
+ {
+  "name": "_Builder.concat",
+  "lineno": 10074,
+  "category": "layout_mixed",
+  "layout_fraction": 0.7,
+  "refusals": 9,
+  "layout_refusals": 6,
+  "why": "concat over feature/position axes"
+ },
+ {
+  "name": "_Builder.position_copies",
+  "lineno": 10162,
+  "category": "layout_mixed",
+  "layout_fraction": 0.9,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "broadcast copies in concat"
+ },
+ {
+  "name": "_Builder.copy_extents",
+  "lineno": 10177,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 3,
+  "layout_refusals": 3,
+  "why": "certifies copy sizes by extent replay"
+ },
+ {
+  "name": "_Builder.check_copy_roles",
+  "lineno": 10225,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 2,
+  "layout_refusals": 2,
+  "why": "copy axis roles check"
+ },
+ {
+  "name": "_Builder.check_batch_copies",
+  "lineno": 10244,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "batch copies read as batch"
+ },
+ {
+  "name": "_Builder.repeat",
+  "lineno": 10260,
+  "category": "layout_mixed",
+  "layout_fraction": 0.8,
+  "refusals": 2,
+  "layout_refusals": 1,
+  "why": "repeat_interleave axes"
+ },
+ {
+  "name": "_Builder.copies",
+  "lineno": 10277,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 2,
+  "layout_refusals": 2,
+  "why": "expand/repeat output axes"
+ },
+ {
+  "name": "_Builder.expand_copies",
+  "lineno": 10298,
+  "category": "layout_mixed",
+  "layout_fraction": 0.85,
+  "refusals": 2,
+  "layout_refusals": 2,
+  "why": "expands singletons into feature copies"
+ },
+ {
+  "name": "_Builder.broadcast_copy",
+  "lineno": 10332,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "copy read as broadcast"
+ },
+ {
+  "name": "_Builder.implicit_broadcast",
+  "lineno": 10341,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "expand consumed only by broadcast"
+ },
+ {
+  "name": "_Builder.copy_axis",
+  "lineno": 10356,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 5,
+  "layout_refusals": 5,
+  "why": "role of a copied axis"
+ },
+ {
+  "name": "_Builder.index",
+  "lineno": 10393,
+  "category": "layout_mixed",
+  "layout_fraction": 0.85,
+  "refusals": 11,
+  "layout_refusals": 11,
+  "why": "indexing: axes, lineage, selections"
+ },
+ {
+  "name": "_Builder.feature_index",
+  "lineno": 10533,
+  "category": "layout_mixed",
+  "layout_fraction": 0.6,
+  "refusals": 3,
+  "layout_refusals": 2,
+  "why": "one entry of feature axis"
+ },
+ {
+  "name": "_Builder.position_crop",
+  "lineno": 10557,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 3,
+  "layout_refusals": 3,
+  "why": "slice as crop with extents"
+ },
+ {
+  "name": "_Builder.fixed_index_table",
+  "lineno": 10595,
+  "category": "layout_mixed",
+  "layout_fraction": 0.3,
+  "refusals": 4,
+  "layout_refusals": 1,
+  "why": "validates fixed index table"
+ },
+ {
+  "name": "_Builder.gather",
+  "lineno": 10618,
+  "category": "layout_mixed",
+  "layout_fraction": 0.5,
+  "refusals": 4,
+  "layout_refusals": 3,
+  "why": "gather over position axis"
+ },
+ {
+  "name": "_Builder.segment_base",
+  "lineno": 10642,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "segment sum zeros base"
+ },
+ {
+  "name": "_Builder.fresh_zeros",
+  "lineno": 10653,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 2,
+  "layout_refusals": 0,
+  "why": "fresh zeros check"
+ },
+ {
+  "name": "_Builder.group_softmax",
+  "lineno": 10664,
+  "category": "layout_mixed",
+  "layout_fraction": 0.3,
+  "refusals": 5,
+  "layout_refusals": 2,
+  "why": "grouped softmax over position axis"
+ },
+ {
+  "name": "_Builder.segment_sum",
+  "lineno": 10694,
+  "category": "layout_mixed",
+  "layout_fraction": 0.25,
+  "refusals": 5,
+  "layout_refusals": 2,
+  "why": "segment sum as position table"
+ },
+ {
+  "name": "_Builder.base_extent",
+  "lineno": 10728,
+  "category": "layout_mixed",
+  "layout_fraction": 0.9,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "zeros runtime extent expression"
+ },
+ {
+  "name": "_Builder.position_table",
+  "lineno": 10747,
+  "category": "layout_mixed",
+  "layout_fraction": 0.4,
+  "refusals": 3,
+  "layout_refusals": 2,
+  "why": "table over position axis"
+ },
+ {
+  "name": "_Builder.position_layout",
+  "lineno": 10767,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "materialises pending permutation"
+ },
+ {
+  "name": "_Builder.traced_layout",
+  "lineno": 10773,
+  "category": "layout_mixed",
+  "layout_fraction": 0.9,
+  "refusals": 1,
+  "layout_refusals": 1,
+  "why": "sets traced extents layout"
+ },
+ {
+  "name": "_Builder.position_shape",
+  "lineno": 10787,
+  "category": "layout",
+  "layout_fraction": 1.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "executed shape from axes"
+ },
+ {
+  "name": "_Builder.tuple_value",
+  "lineno": 10792,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 1,
+  "layout_refusals": 0,
+  "why": "tuple-output ops"
+ },
+ {
+  "name": "_Builder.concat_pieces",
+  "lineno": 10798,
+  "category": "layout_mixed",
+  "layout_fraction": 0.95,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "concat read back as operands"
+ },
+ {
+  "name": "_Builder.getitem",
+  "lineno": 10838,
+  "category": "layout_mixed",
+  "layout_fraction": 0.6,
+  "refusals": 8,
+  "layout_refusals": 3,
+  "why": "getitem dispatch; split/unbind axes"
+ },
+ {
+  "name": "_module_rule",
+  "lineno": 10926,
+  "category": "semantic",
+  "layout_fraction": 0.0,
+  "refusals": 0,
+  "layout_refusals": 0,
+  "why": "module to lowering dispatch"
+ }
+]
