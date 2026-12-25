@@ -1142,8 +1142,8 @@ UNIT_LOSS_GRADIENT = Stated(
     "(claims.CE_COTANGENT_NORMS): its norms (l1, l2) = (0, 0) over the classes (`objectives.LAW_NORMS`; a supplied "
     "law declares its own, `Objective.norms`), which the backward reads beside the per-entry seed: the RMS in a CLT "
     "sum, the l1 norm in a grown part's Hölder bound (claims.LINEAR_BACKWARD_HOLDER). Theta(1) logits keep the loss "
-    "at most ln classes + sigma^2 / 2 (claims.SOFTMAX_INIT_LOSS). The norms are carried back through ops that pass the "
-    "cotangent unchanged (a bias, an add; `defn.diff.passes`) to the linear map that sums over them; any other op "
+    "at most ln classes + sigma^2 / 2 (claims.SOFTMAX_INIT_LOSS). The norms are carried back through ops that keep the "
+    "cotangent's orders (a bias, an add, a gain; `defn.diff.passes`) to the linear map that sums over them; any other op "
     "between (a softcap) reads the seed dense, an upper bound.")
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
@@ -1176,12 +1176,19 @@ SUM_TERM_MOMENTS = Stated(
     "to the count's exponent is the counted regime's and binds only where the count grows.")
 
 GROWN_ROW_ENVELOPE = Stated(
-    "grown rows within their RMS",
+    "grown rows at the derived scale",
     "A grown weight part acting on a loss input's sparse cotangent (`objectives.cotangent`: its l1 norm below the "
     "dense reading) is read through Hölder, |sum_k a_k delta_k| <= max_k |a_k| ||delta||_1 (claims.LINEAR_BACKWARD_HOLDER), "
-    "with each column's largest entry along the output within a constant of its RMS: no class's row of the grown "
-    "part outgrows the others. Rows a few targets dominate (an SGD step's first rows, a skewed target law's top rows) "
-    "can exceed it.")
+    "with each column's largest entry within a constant of the grown scale the engine derives from the unit "
+    "largest-entry seed: the rows a step's targets hit grow at that scale, not beyond it. A step whose own cotangent "
+    "outgrows its largest entry (a supplied law's, or many steps piling onto one row) can exceed it.")
+
+BOUNDED_COTANGENT_GAIN = Stated(
+    "per-feature gains on a sparse cotangent stay within constants",
+    "A loss input's cotangent norms (`objectives.cotangent`) carried back through a learned per-feature gain "
+    "(`Graph.gain` varying along the features, ones at init; `defn.diff.passes`) keep their orders: every gain entry "
+    "stays within constants of one, above (the l1 and RMS bounds) and below (the target's entry stays the largest "
+    "up to a constant). Exact at init; a gain driven towards zero on the targets' classes breaks it.")
 
 SPREAD_COTANGENT_UPDATES = Stated(
     "update directions spread over the loss features",

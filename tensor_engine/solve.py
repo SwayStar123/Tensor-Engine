@@ -91,7 +91,8 @@ from .claims import rests as premises_table
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, role_prefix, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT, COHERENT_AVERAGE,
-                          BUILT_READ_COHERENCE, COPY_TIE_PAIRING, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR,
+                          BOUNDED_COTANGENT_GAIN, BUILT_READ_COHERENCE,
+                          COPY_TIE_PAIRING, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR,
                           DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXTENTS_AT_LEAST_ONE,
                           EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP, SUM_TERM_MOMENTS,
@@ -116,7 +117,7 @@ from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
-from .objectives import seed as objective_seed, seed_attained
+from .objectives import relative_norms, seed as objective_seed, seed_attained
 from .lp import Certificate as SolveCertificate
 from .defn import memo as structural
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
@@ -4713,6 +4714,17 @@ def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reaso
     d.decided = rest + (Decided(obligation.name, outcome, "; ".join([o.reason for o in same] + [reason]), ray),)
 
 
+def _cotangent_gain_premises(d: Derivation) -> None:
+    """State `BOUNDED_COTANGENT_GAIN` for the parameters upstream of a growing cotangent carried through a gain."""
+    carried = [t for t in d.graph.tensors.values() if t.cotangent_gains and relative_norms(t) is not None]
+    if not carried:
+        return
+    premise = (BOUNDED_COTANGENT_GAIN,)
+    d.stated = _union(d.stated, premise)
+    for name in gradient_sources(d.graph, carried):
+        d.param_stated[name] = _union(d.param_stated.get(name, ()), premise)
+
+
 def _auxiliary_loss_premises(d: Derivation) -> None:
     """Check the visible keys of non-returned loss inputs."""
     for t in d.graph.loss_inputs:
@@ -5355,6 +5367,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         for name, items in by_param.items():      # each rule rests on the statement about itself
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         _auxiliary_loss_premises(derivation)
+        _cotangent_gain_premises(derivation)
         _post_solve_premises(derivation)
         _cancelled_sums(derivation)
         _tied_updates(derivation)

@@ -296,7 +296,8 @@ LINEAR_BACKWARD_HOLDER = Claim(
                "|W_ij| <= M obeys |(linearT k W g)_j| <= |k| M sum_i |g_i| (Hölder, l-infinity against l1). With m = "
                "N^f outputs, g's per-entry scale N^g, its mean absolute entry N^(g + l1) and M = N^grown, the exponent "
                "is grown + f + g + l1 + factor. An upper bound, attained where the column's signs follow g's (a sign "
-               "update's); M is the column's largest entry, read at the grown part's RMS on the stated row envelope."),
+               "update's); M is the column's largest entry, read at the grown scale derived from the unit largest-entry "
+               "seed on the stated row envelope."),
     terms=((("grown", F(1)), ("fan_out", F(1)), ("g", F(1)), ("l1", F(1)), ("factor", F(1))),),
     lean_identity="""
 ∀ (m n : ℕ) (k M : ℝ) (W : Fin m → Fin n → ℝ) (g : Fin m → ℝ) (j : Fin n),

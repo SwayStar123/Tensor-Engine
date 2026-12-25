@@ -60,6 +60,8 @@ class Objective:
     def __post_init__(self):
         if self.law is not None and not callable(self.law) and self.law not in LAWS:
             raise ValueError(f"objective law {self.law!r} is not one of {LAWS} or a cotangent law")
+        if self.norms is not None and not isinstance(self.norms, CotangentNorms):
+            raise ValueError(f"objective norms {self.norms!r} is not a CotangentNorms")
         if self.norms is not None and not callable(self.law):
             raise ValueError(f"objective law {self.law!r}: cotangent norms are declared for a supplied law only (a "
                              "named law has its own, `LAW_NORMS`)")
@@ -83,7 +85,8 @@ def norms(objective: Objective) -> CotangentNorms:
 
 def cotangent(objective: Objective, t) -> CotangentNorms | None:
     """Loss input ``t``'s cotangent norms over its feature entries (`norms`); None where dense or not read over ``t``'s
-    dims (a cross-entropy over keys: `seed_attained`)."""
+    dims (a cross-entropy over keys: `seed_attained`). A cross-entropy over more than one growing dim refuses: its
+    norms are one softmax's over one class dim."""
     from .primitives.base import loss_key_count, pairwise_contractions     # cycle: primitives import objectives
     found = norms(objective)
     if found.dense:
@@ -92,6 +95,10 @@ def cotangent(objective: Objective, t) -> CotangentNorms | None:
         key_count, keys = loss_key_count(t)
         if keys or key_count is not None or pairwise_contractions(t):
             return None
+        grown = [dim.name for dim in t.dims if dim.size.powers]
+        if len(grown) > 1:
+            raise ValueError(f"{t.name}: cross-entropy over growing dims {grown} is not one softmax over one class dim; "
+                             "declare a supplied law with its CotangentNorms")
     return found
 
 

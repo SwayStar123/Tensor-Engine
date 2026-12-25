@@ -181,7 +181,7 @@ def linear_backward_aligned_scaling : Prop :=
     N ^ κ * (N ^ υ * (N ^ f * (N ^ γ) ^ 2))
       = N ^ ((1 : ℝ) * (υ + γ) + (1 : ℝ) * f + (1 : ℝ) * γ + (1 : ℝ) * κ)
 
-/-- The executed transposed linear (`Ops.linearT`) of any g through any W whose column j has entries |W_ij| <= M obeys |(linearT k W g)_j| <= |k| M sum_i |g_i| (Hölder, l-infinity against l1). With m = N^f outputs, g's per-entry scale N^g, its mean absolute entry N^(g + l1) and M = N^grown, the exponent is grown + f + g + l1 + factor. An upper bound, attained where the column's signs follow g's (a sign update's); M is the column's largest entry, read at the grown part's RMS on the stated row envelope.
+/-- The executed transposed linear (`Ops.linearT`) of any g through any W whose column j has entries |W_ij| <= M obeys |(linearT k W g)_j| <= |k| M sum_i |g_i| (Hölder, l-infinity against l1). With m = N^f outputs, g's per-entry scale N^g, its mean absolute entry N^(g + l1) and M = N^grown, the exponent is grown + f + g + l1 + factor. An upper bound, attained where the column's signs follow g's (a sign update's); M is the column's largest entry, read at the grown scale derived from the unit largest-entry seed on the stated row envelope.
     Used by: rules.backward (linear, grown part on a loss input's sparse cotangent: its l1 norm over the fan-out, `objectives.cotangent`, in place of the dense read).
     Read by (generated): primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.backward. -/
 def linear_backward_holder_identity : Prop :=

@@ -84,7 +84,7 @@ def rests : List (String × String) := [
   ("layer_norm_backward", "nonzero norm rows"),
   ("layer_norm_backward_adjoint", "nonzero norm rows"),
   ("linear_backward_aligned", "backward alignment"),
-  ("linear_backward_holder", "grown rows within their RMS"),
+  ("linear_backward_holder", "grown rows at the derived scale"),
   ("linear_backward_random", "random backward independence"),
   ("linear_init_coherent", "own-row readout"),
   ("linear_init_forward", "random forward independence"),

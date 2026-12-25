@@ -14,7 +14,8 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, CROSS_ENTROPY, SGD, Assumptions, Mono, Objective, derive_for, parameterize, trace
-from tensor_engine.assumptions import GROWN_ROW_ENVELOPE, SPREAD_COTANGENT_UPDATES
+from tensor_engine.assumptions import BOUNDED_COTANGENT_GAIN, GROWN_ROW_ENVELOPE, SPREAD_COTANGENT_UPDATES
+from tensor_engine.graph import Graph
 from tensor_engine.objectives import CotangentNorms
 
 UPSTREAM = ("fc1.weight", "fc2.weight")
@@ -139,3 +140,23 @@ def test_spread_update_directions_give_the_readout_vocab_half():
     init = parameterize(derivation, ADAM)["lm.weight"].init_std
     assert str(init) == "min(vocab^(1/2) n^-1, n^(-1/2))", init
     assert SPREAD_COTANGENT_UPDATES in derivation.stated
+
+
+def _scaled_readout(gain: bool) -> Graph:
+    """embed -> norm -> readout over a growing vocab, with a learned per-vocab logit scale (``gain``: nGPT's s_z)."""
+    g = Graph()
+    d, vocab = g.dim("d", width=1), g.dim("vocab", vocab=1)
+    h = g.norm(g.linear(g.input("ids", g.dim("ids", vocab=1)), d, "embed"), "ln")
+    logits = g.linear(h, vocab, "unembed")
+    g.loss(g.gain(logits, "logit_scale", dims=(vocab,)) if gain else logits, CROSS_ENTROPY)
+    return g
+
+
+def test_a_logit_scale_passes_the_cotangent_orders():
+    """A per-vocab gain on the logits keeps the readout's graph-only init n^-1 vocab^0 (it no longer blocks the carry
+    into the dense reading), resting on its entries staying within constants of one."""
+    derivation = derive_for(_scaled_readout(True), ADAM)
+    assert parameterize(derivation, ADAM)["unembed"].init_std == Mono.of(width=-1)
+    assert BOUNDED_COTANGENT_GAIN in derivation.stated
+    assert SPREAD_COTANGENT_UPDATES not in derivation.stated
+    assert BOUNDED_COTANGENT_GAIN not in derive_for(_scaled_readout(False), ADAM).stated

@@ -56,6 +56,7 @@ GUARDS = (ast.Raise, ast.Assert)
 
 # found by the rules above but deciding nothing: why (an area module adds its own `NOT_CHECKS`)
 NOT_CHECKS: dict[str, str] = {
+    "tensor_engine.defn.diff:passes": "how the cotangent reaches an input (seed, gain) or None (it does not)",
     "tensor_engine.claims.lean_credit:side": "the side a claim's Lean conclusion pins, or None (undeclared)",
     "tensor_engine.frontend:stack_block": "the stack block a path belongs to, or None",
     "tensor_engine.frontend:_Builder.stack_of": "the stack a node belongs to, or None",

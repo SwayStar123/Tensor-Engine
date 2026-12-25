@@ -331,6 +331,7 @@ class Tensor(Editable):
     # objective's cotangent norms over its features (`Graph._carry_cotangents`; None: dense)
     cotangent: CotangentNorms | None = None
     cotangent_of: str | None = None     # the loss input it is carried from
+    cotangent_gains: tuple[str, ...] = ()   # the per-feature gains it is carried through (`defn.diff.passes`)
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
     placement: tuple | None = field(default=None, init=False, repr=False)  # axis links only, never extents
 
@@ -670,7 +671,7 @@ class Graph:
 
     def _carry_cotangents(self) -> None:
         """Each unread loss input's cotangent norms (`objectives.cotangent`), carried back through every op that passes
-        its output cotangent unchanged (`defn.diff.passes`) to an input only it reads."""
+        its output cotangent with the feature orders unchanged (`defn.diff.passes`) to an input only it reads."""
         from .defn.diff import passes
         from .primitives import of
         from .primitives.base import term_for
@@ -679,18 +680,22 @@ class Graph:
             for x in dict.fromkeys(op.inputs):
                 readers.setdefault(id(x), []).append(op)
         for t in self.tensors.values():
-            t.cotangent = t.cotangent_of = None
+            t.cotangent, t.cotangent_of, t.cotangent_gains = None, None, ()
         for logits, objective in self.objectives.items():
             norms = None if id(logits) in readers else cotangent(objective, logits)
-            todo = [logits] if norms is not None else []
+            todo = [(logits, ())] if norms is not None else []
             while todo:
-                t = todo.pop()
-                t.cotangent, t.cotangent_of = norms, logits.name
+                t, gains = todo.pop()
+                t.cotangent, t.cotangent_of, t.cotangent_gains = norms, logits.name, gains
                 op = t.producer
                 definition = None if op is None else term_for(of(op), op)
-                if definition is not None:
-                    todo += [x for i, x in enumerate(op.inputs) if readers[id(x)] == [op] and x.dims == t.dims
-                             and x not in self.objectives and x.cotangent is None and passes(definition, i)]
+                if definition is None:
+                    continue
+                for i, x in enumerate(op.inputs):
+                    how = passes(definition, i)
+                    if (how is not None and readers[id(x)] == [op] and x.dims == t.dims and x not in self.objectives
+                            and x.cotangent is None):
+                        todo.append((x, gains + (op.output.name,) if how == "gain" else gains))
 
     # ----- internals ----------------------------------------------------------------
     @staticmethod

@@ -6,8 +6,8 @@ from dataclasses import dataclass, replace
 
 from ..graph import Dim
 from ..steps import STEPS
-from .term import (POSITION, Aff, Co, Const, Defn, Ein, Fold, Input, Move, Param, Rec, Red, Sel, Slot, Stop, Term,
-                   co, walk)
+from .term import (POSITION, Aff, Co, Const, Defn, Ein, Fold, Input, Move, Param, Rec, Red, Sel, Slot, Start, Stop,
+                   Term, co, walk)
 
 
 def _literal(x):
@@ -239,13 +239,23 @@ def tangent(defn: Defn, index: int | None, seed: Term | None = None, *, values: 
     return _forward((defn.out,), env, values).get(defn.out)
 
 
-def passes(defn: Defn, index: int) -> bool:
-    """Whether the output cotangent reaches input ``index`` unchanged: its adjoint is the seed, on the output's
-    labels (an add, a bias; not a reduction, a slope or a product)."""
+def passes(defn: Defn, index: int) -> str | None:
+    """How the output cotangent reaches input ``index``: "seed" where its adjoint is the seed on the output's labels
+    times one or a parameter constant along the features (an add, a bias, a scalar gain: the feature norms' orders
+    unchanged), "gain" where times a ones-initialised parameter varying along them (a per-class gain: unchanged at init,
+    after it under `BOUNDED_COTANGENT_GAIN`), else None (a reduction, a slope, a product of activations)."""
     a = adjoint(defn).get(index)
-    return (isinstance(a, Differential) and a.labels == defn.out.labels and len(a.args) == 2
-            and isinstance(a.args[0], Slot) and a.args[0].labels == defn.out.labels
-            and isinstance(a.args[1], Const) and a.args[1].value == 1 and a.args[1].scale is None)
+    if not (isinstance(a, Differential) and a.labels == defn.out.labels and len(a.args) == 2
+            and isinstance(a.args[0], Slot) and a.args[0].labels == defn.out.labels):
+        return None
+    factor = a.args[1]
+    if isinstance(factor, Const):
+        return "seed" if factor.value == 1 and factor.scale is None else None
+    if not isinstance(factor, Param):
+        return None
+    if not any(label.sort == "f" for label in factor.labels):
+        return "seed"
+    return "gain" if factor.start == Start.ONES else None
 
 
 def reads_value(defn: Defn, index: int | None) -> bool:

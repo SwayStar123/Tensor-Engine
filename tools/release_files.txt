@@ -4261,6 +4261,7 @@ formal/TensorEngine/Rules/Claims/L2NormBackward.lean
 formal/TensorEngine/Rules/Claims/L2NormOutput.lean
 formal/TensorEngine/Rules/Claims/LayerNormBackward.lean
 formal/TensorEngine/Rules/Claims/LinearBackwardAligned.lean
+formal/TensorEngine/Rules/Claims/LinearBackwardHolder.lean
 formal/TensorEngine/Rules/Claims/LinearBackwardRandom.lean
 formal/TensorEngine/Rules/Claims/LinearInitCoherent.lean
 formal/TensorEngine/Rules/Claims/LinearInitForward.lean
@@ -5124,6 +5125,7 @@ tests/test_copies.py
 tests/test_copy_sum.py
 tests/test_copy_ties.py
 tests/test_core.py
+tests/test_cotangent_norms.py
 tests/test_crossovers.py
 tests/test_damped.py
 tests/test_damping.py
