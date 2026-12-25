@@ -1,12 +1,14 @@
 """The suite's scheduling units, their recorded tables, the memory-budgeted `--dist loadfile` scheduler and its replay.
 
 `file_times.json`: per unit ``[seconds, items]``, its seconds in the suite command's run on the reference box (`WORKERS`
-workers on `REFERENCE_CORES` cores: a unit's time under that load, which no other box or worker count scales to).
+workers on `REFERENCE_CORES` cores: a unit's time under that load, which no other box or worker count scales to) and
+``wall``, that run's measured seconds (`tests.verdicts`: summed over a resumed run's segments).
 `file_memory.json`: per unit ``[increase, retained]`` in GiB (the memory the worker's process tree holds of its own,
 `conftest.tree_gib`, at its peak and end over its start: a unit's subprocesses are its own, one still running at its
 end its leftover) and ``fresh``, a worker's at its first unit in a run collecting the whole suite. File pages (Lean's
 mapped `.olean`s, disk cache entries) are page cache the tree's readers share: `MARGIN_GIB` and what the budget leaves
-unused hold them.
+unused hold them. `file_reads.json`: per unit the repository files its worker executed or opened while it ran
+(`tests.verdicts.ReadWatch`), as indices into ``files``.
 """
 import heapq
 import itertools
@@ -20,19 +22,17 @@ from types import SimpleNamespace
 import pytest
 from xdist.scheduler import LoadFileScheduling
 
-from tests.child_process import cores
-from tests.lean_runner import LEAN_SKIP_REASON
 
 ROOT = Path(__file__).parent.parent
 FILE_TIMES = Path(__file__).with_name("file_times.json")
 FILE_MEMORY = Path(__file__).with_name("file_memory.json")
+FILE_READS = Path(__file__).with_name("file_reads.json")
 START_GIB = "unit_start_gib"     # user properties: a unit's `tree_gib` on its first report, end and peak on its last
 END_GIB = "unit_end_gib"
 PEAK_GIB = "unit_peak_gib"
 UNPEAKED = pytest.StashKey[int]()   # collected units without a memory row (`Budgeted` counts the largest rows)
 WORKERS = 14                # the suite command's `-n` on its reference box, an xlarge (16 vCPU, 32 GB)
 REFERENCE_CORES = 16
-REFERENCE_GIB = 32e9 / 2**30
 MARGIN_GIB = 1.5            # `--memory-budget`'s Linux default: MemTotal less this
 SUITE_SECONDS = 3600.0      # the full suite's budget on the reference box
 ITEM = "\t"                         # the replay's item ids: unit, ITEM, index
@@ -337,106 +337,44 @@ def projected_run(times, memory, workers, budget):
     return clock[0], decisions
 
 
-class RecordTimes:
-    """The controller's (or a serial run's) `--record-times`: each report streams to LOG as it ends. A unit keeps its
-    old rows when a test of it failed, skipped for want of Lean, has no report (a crashed worker), or none of its
-    tests ran (a skip is not its cost; an expected failure is). Time rows are written only from the suite command's
-    run on the reference box."""
+def update_tables(units, collected, reference, whole, only=None, fresh=None, wall=None):
+    """Rewrite the tables from a run's ``units`` ({unit: {"seconds", "items", "memory": [increase, retained] or None,
+    "reads": [paths] or None}}, settled units only: a unit that failed, was skipped for want of Lean, did not finish or
+    ran no test keeps its old rows) and the units it ``collected``. A row per unit: a suite file's, or a part's of a
+    split file (of a file this run collected, a collected one's). Time rows (and the measured ``wall`` seconds) only
+    from a ``reference`` run; ``fresh`` only from a ``whole`` run. ``only``: "times" or "memory" (and reads) alone."""
+    ran = {file_of(unit) for unit in collected}
+    split = PER_TEST | BY_FIRST_PARAMETER
+    current = (set(suite_files()) - split) | set(collected)
 
-    def __init__(self, log, only=None):
-        self.log = open(log, "a", encoding="utf-8")
-        self.only = only
-        self.seconds, self.memory, self.first = {}, {}, {}
-        self.collected, self.reported, self.failed, self.ran = set(), set(), set(), set()
-        self.peak_reset_failed = False
+    def kept(unit):
+        # a split file that did not run keeps its parts' rows (and a `BY_FIRST_PARAMETER` file its own)
+        return unit in current or (file_of(unit) in (split - ran)
+                                   and (unit != file_of(unit) or unit in BY_FIRST_PARAMETER))
 
-    def pytest_collection_finish(self, session):
-        self.collected.update(item.nodeid for item in session.items)
-
-    @pytest.hookimpl(optionalhook=True)
-    def pytest_xdist_node_collection_finished(self, node, ids):
-        self.collected.update(ids)      # the xdist controller collects nothing itself
-
-    def pytest_runtest_logreport(self, report):
-        unit = unit_of(report.nodeid)
-        record = {"file": file_of(report.nodeid), "test": report.nodeid, "when": report.when,
-                  "seconds": report.duration}
-        sizes = self.memory.setdefault(unit, {})
-        for name, value in report.user_properties:
-            if name == PEAK_GIB and value is None:
-                self.peak_reset_failed = True
-            elif name in (START_GIB, END_GIB, PEAK_GIB):
-                sizes[name] = record[name] = value
-                self.first.setdefault(getattr(report, "node", None), value)
-        self.log.write(json.dumps(record) + "\n")
-        self.log.flush()
-        self.seconds[unit] = self.seconds.get(unit, 0.0) + report.duration
-        self.reported.add(report.nodeid)
-        if report.failed or (report.skipped and LEAN_SKIP_REASON in str(report.longrepr)):
-            self.failed.add(unit)
-        if report.when == "call" and (report.passed or hasattr(report, "wasxfail")):    # an expected failure ran
-            self.ran.add(unit)
-
-    def pytest_collectreport(self, report):
-        if report.failed:
-            self.failed.add(unit_of(report.nodeid))
-
-    def pytest_sessionfinish(self, session, exitstatus):
-        self.log.close()
-        writer = session.config.get_terminal_writer()
-        partial = [flag for flag, dest in PARTIAL_RUN_OPTIONS if getattr(session.config.option, dest, None)]
-        partial += [arg for arg in session.config.args if "::" in arg]      # a node id runs part of its file
-        if exitstatus in (pytest.ExitCode.INTERRUPTED, pytest.ExitCode.USAGE_ERROR, pytest.ExitCode.INTERNAL_ERROR):
-            partial.append(f"exit status {exitstatus!s}")
-        if partial:
-            writer.line(f"--record-times: not a run of whole files ({', '.join(partial)}), tables not written",
-                        yellow=True)
-            return
-        unsettled = (self.failed | {unit_of(nodeid) for nodeid in (self.collected - self.reported)}
-                     | (self.seconds.keys() - self.ran))
-        # a row per unit: a suite file's, or a part's of a split file (of a file this run collected, a collected one's)
-        ran = {file_of(nodeid) for nodeid in self.collected}
-        split = PER_TEST | BY_FIRST_PARAMETER
-        current = (set(suite_files()) - split) | {unit_of(nodeid) for nodeid in self.collected}
-
-        def kept(unit):
-            # a split file that did not run keeps its parts' rows (and a `BY_FIRST_PARAMETER` file its own)
-            return unit in current or (file_of(unit) in (split - ran)
-                                       and (unit != file_of(unit) or unit in BY_FIRST_PARAMETER))
-
-        def merged(old, new):
-            rows = old | {unit: row for unit, row in new.items() if unit not in unsettled}
-            return {unit: rows[unit] for unit in sorted(rows) if kept(unit)}
-        notes = []
-        option = session.config.option
-        reference = (cores() == REFERENCE_CORES and getattr(option, "numprocesses", None) == WORKERS
-                     and not getattr(option, "maxprocesses", None) and ran >= set(suite_files()))
-        if self.only != "memory" and not reference:
-            notes.append(f"time rows kept (not the whole suite on {WORKERS} workers on {REFERENCE_CORES} cores)")
-        elif self.only != "memory":
-            items = {}
-            for nodeid in self.collected:
-                items[unit_of(nodeid)] = items.get(unit_of(nodeid), 0) + 1
-            seconds = {unit: [max(round(value, 1), 0.1), items[unit]] for unit, value in self.seconds.items()
-                       if unit in items}
-            write(FILE_TIMES, {"seconds": merged(read(FILE_TIMES)["seconds"], seconds)})
-        if self.only != "times":
-            memory = read(FILE_MEMORY)
-            units = {unit: [round(sizes[PEAK_GIB] - sizes[START_GIB], 2), round(sizes[END_GIB] - sizes[START_GIB], 2)]
-                     for unit, sizes in self.memory.items() if sizes.keys() >= {START_GIB, END_GIB, PEAK_GIB}}
-            if units and ran >= set(suite_files()):   # a worker's first start holds the imports of what it collected
-                memory["fresh"] = round(statistics.median(self.first.values()), 2)
-            write(FILE_MEMORY, memory | {"units": merged(memory["units"], units)})
-        written = [table for table, wrote in (("times", self.only != "memory" and reference),
-                                              ("memory", self.only != "times")) if wrote]
-        writer.line(f"--record-times: {' and '.join(written) or 'no'} table{'s' * (len(written) != 1)} written"
-                    + (f", kept the old rows of {sorted(unsettled)}" if unsettled else "")
-                    + "".join(f"; {note}" for note in notes), yellow=True)
-
-    def pytest_terminal_summary(self, terminalreporter):
-        if self.peak_reset_failed:
-            terminalreporter.write_line("WARNING: --record-times could not reset the peak RSS "
-                                        "(no memory rows recorded for affected units)", yellow=True)
+    def merged(old, new):
+        rows = old | new
+        return {unit: rows[unit] for unit in sorted(rows) if kept(unit)}
+    written = []
+    if only != "memory" and reference:
+        seconds = {unit: [max(round(row["seconds"], 1), 0.1), row["items"]] for unit, row in units.items()}
+        write(FILE_TIMES, {"seconds": merged(read(FILE_TIMES)["seconds"], seconds), "wall": round(wall, 1)})
+        written.append("times")
+    if only != "times":
+        memory = read(FILE_MEMORY)
+        rows = {unit: row["memory"] for unit, row in units.items() if row["memory"] is not None}
+        if whole and fresh is not None:
+            memory["fresh"] = fresh
+        write(FILE_MEMORY, memory | {"units": merged(memory["units"], rows)})
+        old = read(FILE_READS)
+        reads = {unit: [old["files"][index] for index in row] for unit, row in old["units"].items()}
+        reads = merged(reads, {unit: row["reads"] for unit, row in units.items() if row["reads"] is not None})
+        files = sorted({path for paths in reads.values() for path in paths})
+        index = {path: position for position, path in enumerate(files)}
+        write(FILE_READS, {"files": files, "units": {unit: [index[path] for path in paths]
+                                                    for unit, paths in reads.items()}})
+        written += ["memory", "reads"]
+    return written
 
 
 def write(table, value):

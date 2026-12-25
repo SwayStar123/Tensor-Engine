@@ -1,6 +1,6 @@
-"""`tests/file_times.json` and `file_memory.json` (`tests/schedule.py`): the full suite fits its budget on the reference
-box under the replayed `Budgeted` scheduler, no scheduling unit is long enough to dominate that run, every collected
-unit has both rows, and the replay makes the decisions of a real xdist run."""
+"""`tests/file_times.json` and `file_memory.json` (`tests/schedule.py`): the last measured run of the full suite on the
+reference box fits its budget, no scheduling unit is long enough to dominate that run, every collected unit has both
+rows, and the replayed `Budgeted` scheduler makes the decisions of a real xdist run."""
 import json
 import os
 import subprocess
@@ -10,9 +10,9 @@ from types import SimpleNamespace
 import pytest
 from _pytest.reports import TestReport
 
-from tests import schedule
+from tests import schedule, verdicts
 from tests.child_process import cores
-from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, MARGIN_GIB, READERS, REFERENCE_GIB, ROOT, SUITE_SECONDS,
+from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, READERS, ROOT, SUITE_SECONDS,
                             WORKERS, projected_run, read, suite_files, unit_of, weights)
 
 LONGEST = SUITE_SECONDS / 3     # started first, a unit this long leaves two thirds of the run to balance the rest
@@ -30,7 +30,7 @@ from pathlib import Path
 
 import psutil
 
-from tests import conftest as suite, schedule
+from tests import conftest as suite, schedule, verdicts
 from tests.conftest import (pytest_addoption, pytest_runtest_protocol, pytest_runtest_teardown,
                             pytest_xdist_make_scheduler)
 
@@ -42,9 +42,7 @@ if os.environ.get("PLANT_CHILDLESS"):      # the planted fault: a worker's own R
 
 def pytest_configure(config):
     config.stash[suite.FREEZING] = False
-    if config.getoption("record_times") and not hasattr(config, "workerinput"):
-        recorder = schedule.RecordTimes(config.getoption("record_times"), config.getoption("record_only"))
-        config.pluginmanager.register(recorder, "record times")
+    verdicts.configure(config)
 """
 SYNTHETIC_TEST = """
 import os
@@ -79,8 +77,10 @@ def test_no_unit_takes_longer_than_its_share_of_the_run():
 
 
 def test_the_full_suite_fits_one_box_in_an_hour():
-    seconds, _ = projected_run(read(FILE_TIMES), read(FILE_MEMORY), WORKERS, REFERENCE_GIB - MARGIN_GIB)
-    assert seconds <= SUITE_SECONDS
+    """The wall time the last reference run measured (`tests.verdicts`: a train's full run records it), not a replay."""
+    wall = read(FILE_TIMES)["wall"]
+    assert wall is not None, "no measured reference run: a train's full run on the reference box records one"
+    assert wall <= SUITE_SECONDS
 
 
 def _suite_items(request):
@@ -288,6 +288,7 @@ def _real_run(tmp_path, times, memory, *options, units=SYNTHETIC, **env):
         (suite / unit).write_text(body.replace("{held}", str(held)))
     log = tmp_path / "decisions.log"
     log.unlink(missing_ok=True)
+    (tmp_path / "verdicts.jsonl").unlink(missing_ok=True)
     env = os.environ | env | {"PYTHONPATH": str(ROOT), "SCHEDULE_TIMES": str(tmp_path / "times.json"),
                               "SCHEDULE_MEMORY": str(tmp_path / "memory.json"), "SCHEDULE_LOG": str(log)}
     run = subprocess.run([sys.executable, "-m", "pytest", "-n", "2", "--dist", "loadfile", "--memory-budget", "12.25",
@@ -307,7 +308,7 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
     times = {"seconds": {unit: [seconds, tests] for unit, (seconds, tests, _, _) in SYNTHETIC.items()}}
     memory = {"fresh": 0.5, "units": {unit: [increase, held] for unit, (_, _, increase, held) in SYNTHETIC.items()}}
     _, replayed = projected_run(times, memory, 2, 12.25)
-    assert _real_run(tmp_path, times, memory, "--record-times", str(tmp_path / "record.jsonl"),
+    assert _real_run(tmp_path, times, memory, f"--verdicts={tmp_path / 'verdicts.jsonl'}", "--record-times",
                       "--record-only", "memory") == by_worker(replayed)
     recorded = read(tmp_path / "memory.json")["units"]
     assert recorded["test_e.py"][0] >= HELD - 0.1 and recorded["test_e.py"][1] >= HELD - 0.1
@@ -341,18 +342,24 @@ def test_a_worker_whose_leftover_blocks_the_next_unit_is_shut_down_in_a_real_run
                          ids=["reference", "other_workers", "part_of_the_suite"])
 def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none(tmp_path, monkeypatch, workers,
                                                                                  suite):
-    """`RecordTimes`: an expected failure ran, so it is its unit's cost; a skip is not. Time rows come only from the
-    whole suite on the reference box's workers."""
+    """`--record-times` from a verdicts file: an expected failure ran, so it is its unit's cost; a skip is not. Time
+    rows and the measured wall time come only from the whole suite on the reference box's workers."""
     monkeypatch.setattr(schedule, "REFERENCE_CORES", cores())
     monkeypatch.setattr(schedule, "suite_files", lambda: ["tests/test_xfailing.py", "tests/test_skipping.py", *suite])
-    for name, table in (("FILE_TIMES", {"seconds": {}}), ("FILE_MEMORY", {"fresh": 0.5, "units": {}})):
+    for name, table in (("FILE_TIMES", {"seconds": {}, "wall": None}), ("FILE_MEMORY", {"fresh": 0.5, "units": {}}),
+                        ("FILE_READS", {"files": [], "units": {}})):
         path = tmp_path / f"{name}.json"
         path.write_text(json.dumps(table))
         monkeypatch.setattr(schedule, name, path)
-    recorder = schedule.RecordTimes(tmp_path / "record.jsonl")
-    readings = [(schedule.START_GIB, 1.0), (schedule.END_GIB, 1.25), (schedule.PEAK_GIB, 1.5)]
-    for nodeid, setup in (("tests/test_xfailing.py::test_a", "passed"), ("tests/test_skipping.py::test_a", "skipped")):
-        recorder.collected.add(nodeid)
+    options = {"record_times": True, "record_only": None}
+    config = SimpleNamespace(option=SimpleNamespace(numprocesses=workers), args=["tests"], rootpath=tmp_path,
+                             getoption=options.get, get_terminal_writer=lambda: SimpleNamespace(line=print))
+    recorder = verdicts.Verdicts(config, tmp_path / "verdicts.jsonl")
+    nodes = ("tests/test_xfailing.py::test_a", "tests/test_skipping.py::test_a")
+    recorder.pytest_collection_finish(SimpleNamespace(items=[SimpleNamespace(nodeid=nodeid) for nodeid in nodes]))
+    readings = [(schedule.START_GIB, 1.0), (schedule.END_GIB, 1.25), (schedule.PEAK_GIB, 1.5),
+                (verdicts.READS, ["tests/test_xfailing.py"])]
+    for nodeid, setup in zip(nodes, ("passed", "skipped")):
         reports = [TestReport(nodeid, ("f", 0, "t"), {}, setup, None, "setup", duration=0.5)]
         if setup == "passed":
             reports.append(TestReport(nodeid, ("f", 0, "t"), {}, "skipped", ("f", 0, "xfail"), "call", duration=0.5,
@@ -361,13 +368,13 @@ def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none
                                   user_properties=readings))
         for report in reports:
             recorder.pytest_runtest_logreport(report)
-    writer = SimpleNamespace(line=lambda *args, **kwargs: None)
-    config = SimpleNamespace(option=SimpleNamespace(numprocesses=workers), args=["tests"],
-                             get_terminal_writer=lambda: writer)
-    recorder.pytest_sessionfinish(SimpleNamespace(config=config), pytest.ExitCode.OK)
+    recorder.pytest_sessionfinish(SimpleNamespace(config=config))
     reference = workers == WORKERS and not suite
-    assert read(schedule.FILE_TIMES)["seconds"] == ({"tests/test_xfailing.py": [1.5, 1]} if reference else {})
+    times = read(schedule.FILE_TIMES)
+    assert times["seconds"] == ({"tests/test_xfailing.py": [1.5, 1]} if reference else {})
+    assert (times["wall"] is not None) == reference
     assert read(schedule.FILE_MEMORY)["units"] == {"tests/test_xfailing.py": [0.5, 0.25]}
+    assert read(schedule.FILE_READS) == {"files": ["tests/test_xfailing.py"], "units": {"tests/test_xfailing.py": [0]}}
 
 
 def test_a_unit_building_an_entry_others_read_is_handed_out_before_longer_units():

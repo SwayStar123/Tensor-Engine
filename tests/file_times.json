@@ -3032,5 +3032,6 @@
   "tests/test_weight_decay.py": [157.3, 57],
   "tests/test_working_precision.py": [8.8, 7],
   "tests/test_zero_limit_loss.py": [25.9, 2]
- }
+ },
+ "wall": null
 }
