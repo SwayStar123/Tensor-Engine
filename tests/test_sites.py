@@ -41,3 +41,14 @@ def test_a_refusal_names_the_line_of_the_refused_op():
         trace(lambda width: Prefix(width, prefix=True), lambda model: (X,), widths=(4, 8), layouts={"x": "BF"},
               objective=MSE)
     assert str(refused.value).endswith(f"(at {_line(3)})")
+
+
+def test_a_file_with_no_relative_path_is_named_absolute(monkeypatch):
+    """Where the working directory has no relative path to the file (Windows: another drive), the site names the
+    file's absolute path and tracing goes on."""
+    def no_relative(path, start=None):
+        raise ValueError("path is on mount 'C:', start on mount 'D:'")
+    monkeypatch.setattr(os.path, "relpath", no_relative)
+    graph = trace(Prefix, lambda model: (X,), widths=(4, 8), layouts={"x": "BF"}, objective=MSE).graph
+    absolute = os.path.abspath(__file__).replace(os.sep, "/")
+    assert graph.sites["head.weight"] == f"{absolute}:{Prefix.forward.__code__.co_firstlineno + 4} (forward)"

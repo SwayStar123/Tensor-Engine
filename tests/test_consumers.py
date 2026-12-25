@@ -141,7 +141,8 @@ RECORDS = {
         "held_check", "held_maximal", "joint_optimality_unchecked", "capped_shares", "under_read", "built_changes",
         "stated", "param_stated", "decided", "attained_forward", "gradient_sized", "claims_read",
         "capture", "pretraining", "noise", "deviation", "streams", "grown_operators", "gradient_uses", "tensor_layers",
-        "derived_with", "source", "unstepped", "unreached", "given_inits", "scales", "evaluated_factors",
+        "derived_with", "given",    # derive's arguments, read again by `uniqueness` and `Derivation.check`
+        "source", "unstepped", "unreached", "given_inits", "scales", "evaluated_factors",
         "orders_memo", "eps_sized", "reads", "exempt", "enforced", "bound", "ray_binding", "coupled_unmet",
         "desiderata_conflicts", "desiderata_built", "pruning", "uniqueness_report",
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",

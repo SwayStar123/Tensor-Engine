@@ -23,8 +23,11 @@ def traced(node: fx.Node) -> tuple[str, int, str] | None:
 
 
 def text(site: tuple[str, int, str]) -> str:
-    """``file:line (function)``, the file relative to the working directory where it lies inside it, with ``/``
-    separators."""
+    """``file:line (function)``, the file relative to the working directory where it lies inside it, else absolute
+    (outside it, or on another drive), with ``/`` separators."""
     path, line, function = site
-    relative = os.path.relpath(path)
+    try:
+        relative = os.path.relpath(path)
+    except ValueError:      # Windows: no relative path between drives
+        relative = os.pardir
     return f"{(path if relative.startswith(os.pardir) else relative).replace(os.sep, '/')}:{line} ({function})"

@@ -13,6 +13,7 @@ from fractions import Fraction
 from .assumptions import Stated
 from .calculus import Optimizer
 from .desiderata import lazy_along, unwitnessed
+from .errors import DerivationError
 from .exponents import Mono, is_mono
 from .parameterization import Gauge, MultiplierFree, parameterize
 from .sde import Undetermined
@@ -41,8 +42,8 @@ class Finding:
 @dataclass(frozen=True)
 class TableCheck:
     """`Derivation.check`'s answer: the rows ``table`` misses along ``axis``, largest miss first, the cells it could
-    not read, and where its effective init or update (sigma, mu) is below the derived rule: no row's miss, but not the
-    derivation's maximum (`Derivation.uniqueness` names its trade-offs)."""
+    not read, and where its effective init or update (sigma, mu) is below the derived rule (no row's miss, but not the
+    derivation's maximum: `Derivation.uniqueness` names its trade-offs) or its weight decay below its rule's."""
     axis: str
     table: Mapping[str, Mapping[str, Fraction]]
     findings: tuple[Finding, ...]
@@ -66,6 +67,8 @@ def check(d, table: Mapping[str, Mapping[str, object]], optimizer: Optimizer, *,
     """`Derivation.check`. A cell the table omits is the rendered one; the propagation shares and grown stream starts
     derive's caller did not give are derived at each point evaluated, as `solve.evaluate` derives them."""
     from .solve import evaluate, returned_scales     # solve imports this module
+    if d.outside_domain is not None:
+        raise DerivationError(f"no rows to check a table against: {d.outside_domain.reason}")
     axes = sorted({a for r in d.params.values() for s in (r.sigma, r.mu) if s is not None for a in s.axes})
     if axis is None and len(axes) != 1:
         raise ValueError(f"the derivation scales along {axes}: name the table's axis")
@@ -73,12 +76,16 @@ def check(d, table: Mapping[str, Mapping[str, object]], optimizer: Optimizer, *,
     if axis not in axes:
         raise ValueError(f"axis {axis!r} is not one of the derivation's axes {axes}")
     rules = parameterize(d, optimizer, gauge)
-    given = _read_table(table, d)
+    given = _read_table(table, rules)
+    refused = {name for name, rule in rules.items() if rule.refused}
     derived = {name: gauge.multiplier(r) for name, r in d.params.items()}
     alphas, lrs, wanted, scales = dict(derived), {}, {}, dict(d.scales)
-    unchecked = [f"{name}: refused, its rule is not derived" for name, rule in rules.items() if rule.refused]
+    unchecked = [f"{name}: refused, its rule is not derived" for name in rules if name in refused]
+    unchecked += [f"{name}: {rules[name].status.value}, in no row" for name in given if name not in d.params]
     for name, r in d.params.items():
         rule, cells = rules[name], given.get(name, {})
+        if name in refused:         # its rows read the derivation's own scales; no finding is its
+            continue
         alphas[name] = _set(derived[name], cells.get("multiplier"), axis, f"{name} multiplier")
         init = _set(rule.init_std, cells.get("init"), axis, f"{name} init")
         sigma = None if init is None else init + alphas[name]
@@ -113,22 +120,22 @@ def check(d, table: Mapping[str, Mapping[str, object]], optimizer: Optimizer, *,
         return TableCheck(axis, given, (), tuple(unchecked), ())
     unchecked += [f"{name} lr: its rule is not determined at the table" for name in sorted(unread)]
     rows = {v.issue for v in at.violations}
-    unchecked += [f"unattributed issue at the table: {issue}" for issue in at.unresolved
-                  if issue not in rows and issue not in base.unresolved]
-    findings = _rows(at, axis) + _step_findings(optimizer, rules, given, base, at, derived, alphas, lrs, axis,
-                                                unchecked)
+    unchecked += dict.fromkeys(f"unattributed issue at the table: {issue}" for issue in at.unresolved
+                               if issue not in rows and issue not in base.unresolved)
+    steps, decay_below = _step_findings(optimizer, rules, given, base, at, derived, alphas, lrs, axis, unchecked)
+    findings = [f for f in _rows(at, axis) + steps if f.tensor not in refused]
     weights = {axis: Fraction(1)}
-    below = tuple(f"{name} {kind} by {gap}" for name in d.params for kind in ("sigma", "mu")
+    below = tuple(f"{name} {kind} by {gap}" for name in d.params if name not in refused for kind in ("sigma", "mu")
                   if (ours := getattr(d.params[name], kind)) is not None
-                  and (gap := ours.at(weights) - getattr(scales[name], kind).at(weights)) > 0)
+                  and (gap := ours.at(weights) - getattr(scales[name], kind).at(weights)) > 0) + decay_below
     return TableCheck(axis, given, tuple(sorted(findings, key=lambda f: -f.excess)), tuple(unchecked), below)
 
 
-def _read_table(table, d) -> dict[str, dict[str, Fraction]]:
+def _read_table(table, rules) -> dict[str, dict[str, Fraction]]:
     given = {}
     for name, cells in table.items():
-        if name not in d.params:
-            raise ValueError(f"{name!r} is not one of the derivation's parameters {sorted(d.params)}")
+        if name not in rules:
+            raise ValueError(f"{name!r} is not one of the derivation's parameters {sorted(rules)}")
         if unknown := set(cells) - set(COLUMNS):
             raise ValueError(f"{name}: unknown columns {sorted(unknown)}; a table's are {COLUMNS}")
         given[name] = {column: Fraction(value) for column, value in cells.items()}
@@ -178,10 +185,12 @@ def _rows(e, axis: str) -> list[Finding]:
     return found
 
 
-def _step_findings(optimizer, rules, given, base, at, derived, alphas, lrs, axis, unchecked) -> list[Finding]:
+def _step_findings(optimizer, rules, given, base, at, derived, alphas, lrs, axis,
+                   unchecked) -> tuple[list[Finding], tuple[str, ...]]:
     """Every stepped parameter's eps and weight decay (the table's, else the rendered) above their rules' readings at
-    the table: the rendered ones moved by as much as those rules' readings move from the derived point to the table's."""
-    weights, found = {axis: Fraction(1)}, []
+    the table, the rendered ones moved by as much as those rules' readings move from the derived point to the table's;
+    and each weight decay below its reading (no longer the size of the update)."""
+    weights, found, below = {axis: Fraction(1)}, [], ()
     for name in lrs:
         rule, cells = rules[name], given.get(name, {})
         for column, rendered in (("eps", rule.eps), ("wd", rule.weight_decay)):
@@ -200,9 +209,11 @@ def _step_findings(optimizer, rules, given, base, at, derived, alphas, lrs, axis
                 continue
             required = (rendered + after - before).at(weights)
             value = cells.get(column, rendered.at(weights))
+            if column == "wd" and value < required:
+                below += (f"{name} wd by {required - value}",)
             if (excess := value - required) > 0:
                 what = "damps the step below its update" if column == "eps" else "holds the weight below its scale"
                 found.append(Finding("eps" if column == "eps" else "weight decay", name, column, excess,
                                      f"{column} exponent {value} above its rule's {required}: it {what}",
                                      rule.assumes, at.graph.site(name)))
-    return found
+    return found, below

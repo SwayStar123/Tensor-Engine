@@ -1093,9 +1093,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
-- **`Derivation.check` at an unsettled update (autop-gaps review).** When a table's lr re-reading does not settle (SGD's
-  step feeds its own gradient), no row is checked: report the rows that read no update (init, forward) and eps/wd.
-  Source sites are missing on solver conflicts and on frontend errors raised outside the per-node lowering.
 - **Stock optimizers still refused (`stock_reading.REFUSED`).** torch Muon needs an orthogonaliser rule for its bfloat16
   `max(||M||_F, eps)` normalisation (its `adjust_lr_fn` factors are lr exponents, given in the refusal); Adamax a
   running-max step-bound claim and estimator; Adagrad, NAdam, RAdam, Adafactor step-indexed schedules (RAdam: a step-one

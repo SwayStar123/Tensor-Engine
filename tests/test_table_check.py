@@ -1,13 +1,17 @@
 """`Derivation.check`: a given exponent table against the derivation's own rows, by how much each missed row misses,
 with its premises and source line."""
 import os
+from dataclasses import replace
 from fractions import Fraction
 
 import pytest
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, MSE, SGD, Assumptions, Mono, Propagation, derive_for, parameterize, trace
+from tensor_engine import (ADAM, MSE, SGD, Assumptions, DerivationError, Graph, Mono, Propagation, derive_for,
+                           parameterize, trace)
+from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.sde import Undetermined
 
 X = torch.randn(32, 8)
 
@@ -111,9 +115,10 @@ def test_a_cell_written_at_its_rendered_value_changes_nothing(derived, opt):
 
 def test_an_undersized_update_meets_its_rows_and_is_named_below_the_maximum(derived):
     """A hidden lr one power below the derived one misses no row (the upstream updates still move every output by
-    Theta(1)) but is below the derivation's maximum by one."""
+    Theta(1)) but is below the derivation's maximum by one, and its rendered decay below the larger decay its rule
+    (lr * wd) now allows by one."""
     result = derived["adam"].check({"fc2.weight": {"lr": -2}}, ADAM)
-    assert not result.findings and result.below == ("fc2.weight mu by 1",)
+    assert not result.findings and result.below == ("fc2.weight mu by 1", "fc2.weight wd by 1")
 
 
 def test_the_rows_keep_the_assumptions_the_derivation_was_given():
@@ -122,6 +127,50 @@ def test_the_rows_keep_the_assumptions_the_derivation_was_given():
     given = Assumptions(propagation=Propagation(default=Mono.of(width=Fraction(-1, 2))))
     traced = trace(MLP, lambda model: (X,), widths=(4, 8), layouts={"x": "BF"}, objective=MSE)
     assert derive_for(traced.graph, ADAM, given).check({}, ADAM).meets
+
+
+def test_a_decay_below_its_rule_is_named_below_it(derived):
+    """A weight decay one power below its rule's reading misses no row but no longer matches its update: named."""
+    d = derived["adam"]
+    wd = parameterize(d, ADAM)["fc2.weight"].weight_decay.get("width")
+    assert d.check({"fc2.weight": {"wd": wd - 1}}, ADAM).below == ("fc2.weight wd by 1",)
+
+
+def test_a_refused_rule_is_unchecked_not_judged():
+    """A rule the derivation refuses (the routed readout whose selected mass vanishes) is reported unchecked and no
+    finding is its, whatever the table writes for it; an unreached parameter is unchecked too."""
+    g = Graph()
+    members = g.dim("members", base_size=4, experts=1)
+    scores = g.feature_softmax(g.input("logits", members, encoding="dense"), members, "scores")
+    values = g.input("values", (members, g.dim("hidden", width=1)), encoding="dense")
+    g.loss(g.linear(g.route(scores, values, members, g.dim("top", base_size=2), "routed", eps=0.5),
+                    g.dim("classes"), "W_out"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    assert parameterize(d, ADAM)["W_out"].refused
+    result = d.check({"W_out": {"lr": 5, "wd": 5}}, ADAM, axis="width")
+    assert result.unchecked[0] == "W_out: refused, its rule is not derived" and not result.meets
+    assert all(f.tensor != "W_out" for f in result.findings)
+
+
+def test_a_parameter_in_no_row_is_unchecked():
+    """A parameter with a rule but no rows (the key bias, which the softmax's shift cancels: not stepped) is
+    accepted in the table and reported unchecked."""
+    g = Graph()
+    vocab, d, heads, hd = g.dim("vocab"), g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    k = g.bias(g.linear(h, (heads, hd), "W_k"), "b_k")
+    scores = g.contract(g.linear(h, (heads, hd), "W_q"), k, over=hd, name="scores", scale=None, free_axes=("width",))
+    att = g.attend(g.softmax(scores, "probs"), g.linear(h, (heads, hd), "W_v"), "att")
+    g.loss(g.linear(g.reshape(att, (d,), "merge"), vocab, "unembed"))
+    derivation = derive_for(g, ADAM)
+    assert "b_k" not in derivation.params
+    assert "b_k: unstepped, in no row" in derivation.check({"b_k": {"init": 0}}, ADAM).unchecked
+
+
+def test_a_derivation_outside_its_domain_gives_its_refusal(derived):
+    refused = replace(derived["adam"], outside_domain=Undetermined("a test refusal"), params={})
+    with pytest.raises(DerivationError, match="a test refusal"):
+        refused.check({}, ADAM)
 
 
 def test_a_table_the_rows_cannot_read_is_refused(derived):

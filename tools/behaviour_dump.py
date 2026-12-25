@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from dataclasses import replace
 from fractions import Fraction
@@ -66,7 +67,15 @@ def derivation_shards() -> dict:
     extra = {"calculus": _calculus_dump, "rank_auto": _rank_auto_dump, "preconditioners": _preconditioner_dump}
     assert not (shards.keys() | replicas.keys()) & extra.keys() and not shards.keys() & replicas.keys(), (
         "a grid graph or replica shadows another shard")
-    return {**shards, **replicas, **extra}
+    return {name: _unsited(dump) for name, dump in {**shards, **replicas, **extra}.items()}
+
+
+SITE = re.compile(r" \(at [^()]+:\d+ \([^()]+\)\)")     # `Graph.site`: moves with the user's lines and working dir
+
+
+def _unsited(dump):
+    """``dump`` with the source sites (`Graph.sites`) its messages name removed."""
+    return lambda **kwargs: SITE.sub("", dump(**kwargs))
 
 
 def _graph_dump(graph: str, default_case=None) -> str:
