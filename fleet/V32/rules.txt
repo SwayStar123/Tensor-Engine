@@ -1,0 +1,22 @@
+## zero_init=True
+forward h n^(-1/2) | delta n^(-1/2)
+forward a 1 | delta 1
+forward y 1 | delta 1
+forward W_up 1 | delta 1
+forward W_down 1 | delta 1
+forward W_out n^(-1/2) | delta 1
+W_in init 1 mult 1 lr 1 eps n^-1
+W_up init 1 mult 1 lr n^(-1/2) eps n^(-3/2)
+W_down init None mult 1 lr n^-1 eps n^-1
+W_out init n^-1 mult 1 lr n^-1 eps 1
+## zero_init=False
+forward h n^(-1/2) | delta n^(-1/2)
+forward a 1 | delta 1
+forward y 1 | delta 1
+forward W_up 1 | delta 1
+forward W_down 1 | delta 1
+forward W_out n^(-1/2) | delta 1
+W_in init 1 mult 1 lr 1 eps n^-1
+W_up init 1 mult 1 lr n^(-1/2) eps n^(-3/2)
+W_down init n^(-1/2) mult 1 lr n^-1 eps n^-1
+W_out init n^-1 mult 1 lr n^-1 eps 1
