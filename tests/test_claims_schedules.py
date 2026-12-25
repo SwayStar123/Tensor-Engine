@@ -1,4 +1,6 @@
 """Schedule boundary checks. TimeForms compiles the claim terms; TimeProgram proves the row algebra."""
+import re
+
 import pytest
 
 from tensor_engine.calculus import Elementwise
@@ -8,9 +10,14 @@ from tensor_engine.sde import TrainingScale, schedule
 def test_schedules_charge_the_forms_the_core_reads():
     from tensor_engine import claim_readers
     from tensor_engine.claims.core import claims_computed
-    from tensor_engine.claims.schedules import program_forms
+    from tensor_engine.claims import FORMAL
+    from tensor_engine.claims.schedules import PROGRAM_FORMS
 
-    called = {c.name for c in program_forms()}
+    called = {c.name for c in PROGRAM_FORMS}
+    core = FORMAL / "TensorEngine" / "Core"
+    program = {f"sde_{name}" for module in ("TimeProgram.lean", "TimeProgramApi.lean")
+               for name in re.findall(r"\bForms\.(\w+)", (core / module).read_text(encoding="utf-8"))}
+    assert program == called        # a form the program drops loses its reading
     with claims_computed() as used:
         schedule(Elementwise(), TrainingScale.noise_dominated(duration_exponent=0))
     assert used == called == {n for n, sites in claim_readers.readers().items() if "core.schedule" in sites}

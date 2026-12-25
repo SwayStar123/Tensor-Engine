@@ -8,9 +8,6 @@ Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; 
 `formal/TensorEngine/Proofs/Schedules.lean`."""
 from __future__ import annotations
 
-import functools
-import re
-
 from .core import Bounds, Claim, F, PROBABILITY, claim_exports
 from ..assumptions import (AT_LEAST_ONE_STEP, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, DECAY_EQUILIBRIUM, FILTERED_RMS,
                           PER_SAMPLE_NOISE, STEP_DIFFUSION_RESPONSE)
@@ -511,21 +508,9 @@ EXTRA_THEOREMS: tuple[str, ...] = ("weight_decay_equilibrium_nonvacuous",)
 __all__ = claim_exports(globals())
 
 
+# the forms the core's schedule program calls, each naming its claim terms (`(lr := l)`), so Lean ties every argument
+# to the term of that name; tests/test_claims_schedules.py checks the program calls every one
 PROGRAM_FORMS = tuple(c for c in CLAIMS if c.terms and c.name.startswith("sde_") and c is not SDE_GRADIENT_NOISE)
-# the core modules evaluating the forms, each call naming its claim terms (`(lr := l)`), so Lean ties every argument
-# to the term of that name
-PROGRAM_MODULES = ("TimeProgram.lean", "TimeProgramApi.lean")
-
-
-@functools.cache
-def program_forms() -> tuple[Claim, ...]:
-    """The forms the core's schedule program calls (`Forms.<name>` in `PROGRAM_MODULES`): what `core.schedule` reads,
-    so a form the program drops is no longer read."""
-    from . import FORMAL
-    core = FORMAL / "TensorEngine" / "Core"
-    called = {name for module in PROGRAM_MODULES
-              for name in re.findall(r"\bForms\.(\w+)", (core / module).read_text(encoding="utf-8"))}
-    return tuple(c for c in PROGRAM_FORMS if c.name.removeprefix("sde_") in called)
 
 
 def extra_generated_files():
