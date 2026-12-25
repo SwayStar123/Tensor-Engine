@@ -5,6 +5,8 @@
    `partial def` with no equations, so this is read from the code, where `branchesAgree` itself guards it.
    `eval ... |>.run' {}` runs from an empty effect state: `eval` only appends effects and never reads the state (no
    `get` in `Rules/Lang.lean`), so its terms do not depend on it; also by inspection, not proved.
+   A broadcast sum's mean is no read where its copies do not grow: `meanFree_terms` gives the guard's facts, and
+   `specialize` drops the coherent term there, read from the code as above.
    An averaged count the engine reads coherent on its stated premise (`Cert.averagePremised`) is named nowhere
    (`averaged_read`): its entry is that count alone (`averagedPremised_entry`), its premise stated and not decided
    (`averagePremised_stated`). -/
@@ -31,6 +33,27 @@ theorem branchesAgree_pure {env : Env} {a b : Expr} (h : branchesAgree env a b =
   unfold branchesAgree at h
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
   exact h.1
+
+/-- The guard's facts for a mean-free broadcast sum: its coherent and independent terms are one same term `x`, read
+    without effects, and its mean is none or at most 1. That the larger of `x` times the mean and `x` is then `x` is
+    read off these, not proved. -/
+theorem meanFree_terms {env : Env} {t b : Expr} (h : meanFree env t b = true) :
+    t.has Expr.effect = false ∧ ∃ x m, (eval env t).run' {} = .ok [x] ∧ (eval env b).run' {} = .ok [x] ∧
+      (broadcastMeanOf env.op env.ctx.assumptions).run' {} = .ok m ∧ ∀ e ∈ m, e.le Exp.one = true := by
+  unfold meanFree at h
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨hp, hm⟩ := h
+  refine ⟨hp, ?_⟩
+  split at hm
+  · next x y m ht hb hmean =>
+    simp only [Bool.and_eq_true, beq_iff_eq, Option.all_eq_true_iff_get] at hm
+    refine ⟨x, m, ht, hm.1 ▸ hb, hmean, fun e he => ?_⟩
+    cases m with
+    | none => cases he
+    | some e' =>
+      cases he
+      exact hm.2 rfl
+  · exact absurd hm (by simp)
 
 /-- On its premise an averaged count's coherent read is named nowhere. -/
 theorem averaged_read (env : Env) (own : Own) (hp : own.averaged = true) :

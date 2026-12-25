@@ -527,6 +527,16 @@ def branchesAgree (env : Env) (a b : Expr) : Bool :=
     | .ok xs, .ok ys => xs == ys
     | _, _ => false
 
+/-- A broadcast sum's mean no result depends on: its coherent term `t` and independent term `b` are the same one term
+    (the copies do not grow) and the mean is none or at most 1 (a mean part is at most the whole), so the larger of
+    `t` times the mean and `b` is `b` at every such mean (read off the guard's facts, `meanFree_terms` in
+    `Proofs/Core/Undecided.lean`; not proved). -/
+def meanFree (env : Env) (t b : Expr) : Bool :=
+  !t.has Expr.effect &&
+    match (eval env t).run' {}, (eval env b).run' {}, (broadcastMeanOf env.op env.ctx.assumptions).run' {} with
+    | .ok [x], .ok [y], .ok m => x == y && m.all (·.le Exp.one)
+    | _, _, _ => false
+
 mutual
 /-- `e` with each branch an evaluation in `env` takes chosen (`ite`, `case`, `orElse`), decided by the model's own
     `holds`, `eval` and `Env.str`, so that `linear`, `claims` and `decided` see only what that evaluation reads; the
@@ -576,6 +586,13 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
   | .regime a b s w => return .regime (← a.specialize env own tainted) (← b.specialize env own tainted) s w
   | .scale c n t b => return .scale c n t (← b.specialize env own tainted)
   | .times b r => return .times (← b.specialize env own tainted) r
+  | .maxOf (.cat (.sum t (.var .broadcastMean)) b) => do
+    let b' ← b.specialize env own tainted
+    if meanFree env t b then
+      noteClaims env t.claims
+      noteDecided (t.decided env own)
+      return .maxOf b'
+    return .maxOf (.cat (.sum (← t.specialize env own tainted) (.var .broadcastMean)) b')
   | .maxOf b => return .maxOf (← b.specialize env own tainted)
   | .prune b => do
     -- Selecting only kept terms can erase a run that emitted all its results to another channel.

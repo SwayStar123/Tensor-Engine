@@ -109,6 +109,14 @@ class Optimizer:
         """The manifold this parameter is kept on (None: unconstrained)."""
         return None
 
+    def step_reading(self, param, geometry: ParamGeometry) -> str | None:
+        """This parameter's `Transform.step_reading` where its step is its transform's alone (None: a manifold or a
+        reading of its fans or counts reshapes it, which the core's step rules do not rebuild)."""
+        if (self.manifold_for(param, geometry) is not None or geometry.read_fan_in != param.fan_in
+                or self.first_step_reads_counts(param, geometry)):
+            return None
+        return self.transform_for(param, geometry).step_reading()
+
     def with_settings(self, moving: bool = False, **settings) -> Optimizer:
         """This optimizer with ``settings`` reaching every transform it runs (`calculus.with_settings`): e.g. a preset
         with ``rank="auto"``, its rank read off the declared counts (a conformance measurement's) instead of its
@@ -729,6 +737,31 @@ class Transform:
 
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
+
+    def step_reading(self) -> str:
+        """Its step as the verified core reads it (`Rules/Step.lean`'s `Reading`, a certificate's `sx` line): the claim
+        its entry exponent is, the claim and power of what its eps is added to (`-`: undamped), and whether its step
+        is per unit of its weight's scale. `?`: not one claim's reading of the stored gradient."""
+        probe = (Mono.of(**{"step gradient": 1}), Mono.of(**{"step fan-in": 1}), Mono.of(**{"step fan-out": 1}))
+
+        def reading(rule) -> tuple[str, Fraction]:
+            with claims_used() as read:
+                value = rule(*probe)
+            if value is None:
+                return "-", Fraction(1)
+            names = {claim.name: claim for claim in read}
+            if len(names) != 1:
+                return "?", Fraction(1)
+            (claim,) = names.values()
+            if len(claim.terms) != 1 or {name for name, _ in claim.terms[0]} != {"grad"}:
+                return "?", Fraction(1)
+            (base,) = claim.exponent(grad=probe[0])
+            power = Fraction(1) if base == ONE else frac(value.get("step gradient")) / base.get("step gradient")
+            return (claim.name if base * power == value else "?"), power
+
+        entry, power = reading(self.entry)
+        eps, eps_power = reading(self.eps)
+        return f"{entry if power == 1 else '?'} {eps} {eps_power} {int(self.weight_relative)}"
 
     def beta_domain(self) -> dict[str, tuple[BetaHypothesis, ...]]:
         """The beta hypotheses (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,

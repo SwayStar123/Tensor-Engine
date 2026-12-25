@@ -17,6 +17,7 @@ import TensorEngine.Core.SliceParity
 import TensorEngine.Core.TermEvalApi
 import TensorEngine.Generated.Rests
 import TensorEngine.Rules.Gen
+import TensorEngine.Rules.Step
 
 namespace TensorEngine.Core.Cert
 
@@ -71,6 +72,7 @@ structure GOp where
   moves : Option (List String) := none    -- the position maps its term applies (`position_moves`, `Core/Selection.lean`)
   overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
+  seed : Option Exp := none               -- a loss input's backward seed per entry (`objectives.seed`; trusted)
   sends : List Bool                       -- per input, it sends a gradient there: `GOp.decideLive` (set by `parse`)
   csum : Bool                             -- a bounded copy sum cuts its inputs' gradients (`solve.copy_cut_sites`)
   osum : Bool                             -- a bounded copy sum cuts its parameter's own gradient (likewise)
@@ -140,6 +142,8 @@ structure Cert where
   statedAt : List (String × String) := [] -- (premise, op output): stated for that op only
   decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
+  sxs : List (String × Rules.Step.Reading) := []    -- each stepped parameter's step reading (`sx`; trusted as `xf` is)
+  coefs : List (String × String × Rat) := []  -- the step coefficients the engine renders: kind, parameter, exponent
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
@@ -156,7 +160,8 @@ structure Cert where
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, an unjustified pin,
     or an unclassified refusal. -/
-def refusedFamilies : List String := ["recipe row", "infeasible", "LP", "other", "unstated premise", "pinned"]
+def refusedFamilies : List String :=
+  ["recipe row", "infeasible", "LP", "other", "unstated premise", "pinned", "backward row", "step row"]
 
 /-- Whether a what-if (`cert-whatif`) names blocker `family`; none does in the strict check. A refusal
     family accepts the rows it refuses unchecked (a row no rule justifies: `unemitted`, `relaxed desideratum`;
@@ -1000,12 +1005,15 @@ def gop (tokens : List String) : Except String GOp := do
         | "-" => some []
         | m => some (m.splitOn ";"),
       loss := Protocol.str f "loss" "0" == "1",
+      seed := ← match Protocol.str f "seed" "_" with
+        | "_" => pure none
+        | m => some <$> Protocol.parseMono m,
       sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
       osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
       ignored := Protocol.str f "ign" "0" == "1", cut,
       fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
         "split", "zero", "prog", "draw", "unk", "psum", "addends", "ov", "ovc", "ovf", "ovs", "grp", "mv",
-        "loss", "sends", "csum", "osum", "live", "ign", "cut", "selects"].contains k }
+        "loss", "seed", "sends", "csum", "osum", "live", "ign", "cut", "selects"].contains k }
   let cs ← sliceCarries f g.param.isSome g.paramZero
   pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint }
 
@@ -1056,6 +1064,14 @@ def line (c : Cert) (l : String) : Except String Cert := do
     if n == "_" then throw "an xf line of no parameter (_)"
     if c.xfs.any (·.1 == n) then throw s!"two xf lines of {n}"
     pure { c with graph := c.graph ++ [l], xfs := c.xfs ++ [(n, ← Structure.Desc.parse d)] }
+  | "sx" :: n :: d => do
+    let name ← Protocol.pctDecode n
+    if c.sxs.any (·.1 == name) then throw s!"two sx lines of {name}"
+    pure { c with graph := c.graph ++ [l], sxs := c.sxs ++ [(name, ← Rules.Step.Reading.parse rat d)] }
+  | ["coef", kind, n, q] => do
+    let entry := (kind, ← Protocol.pctDecode n, ← rat q)
+    if c.coefs.any fun e => e.1 == entry.1 && e.2.1 == entry.2.1 then throw s!"two coef lines of {kind} {n}"
+    pure { c with coefs := c.coefs ++ [entry] }
   | ["decided", n, how] =>
     let premise := (← Protocol.pctDecode n, ← Protocol.pctDecode how)
     pure { c with graph := c.graph ++ [l], decided := c.decided ++ [premise] }

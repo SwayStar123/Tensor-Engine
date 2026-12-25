@@ -25,7 +25,6 @@ theorem uncredited_sound {c : Cert} (h : c.whatIf = []) {w : Why} {read : Read} 
   have ha : c.accepts s!"credit {name}" = false := (accepts_strict h _).1
   simp only [hr, ha, Bool.or_false, Bool.false_eq_true, ite_false, Option.map_eq_none_iff] at hf
   unfold creditFault at hf
-  dsimp only at hf
   split at hf
   · rename_i cr hcr
     have hp := List.find?_some hcr

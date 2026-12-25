@@ -9,7 +9,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; 
 from __future__ import annotations
 
 from .core import Bounds, Claim, F, PROBABILITY, claim_exports
-from ..assumptions import (AT_LEAST_ONE_STEP, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, DECAY_EQUILIBRIUM, FILTERED_RMS,
+from ..assumptions import (AT_LEAST_ONE_STEP, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, DECAY_EQUILIBRIUM,
+                           DECAY_STEP_STATIONARITY, FILTERED_RMS,
                           PER_SAMPLE_NOISE, STEP_DIFFUSION_RESPONSE)
 
 AREA = "Schedules"
@@ -476,7 +477,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
     lean_scaling="""
 ∀ (N q l : ℝ), 0 < N → (N ^ q) ^ 2 / N ^ l = N ^ ({c0_ratio} * q + {c0_lr} * l)
 """,
-    rests=(DECAY_EQUILIBRIUM,),
+    rests=(DECAY_STEP_STATIONARITY, DECAY_EQUILIBRIUM),
 )
 
 CLAIMS: tuple[Claim, ...] = (

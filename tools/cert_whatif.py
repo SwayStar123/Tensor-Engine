@@ -95,13 +95,17 @@ def credit_targets(done: dict) -> list[tuple[str, tuple[int, int, int]]]:
 
 def emit(model: str) -> list[certificate.Emitted]:
     g = plain(model).graph
-    return certificate.emit(lambda: derive_for(g, ADAM))[1]
+    return certificate.emit(lambda: derive_for(g, ADAM), ADAM)[1]
 
 
-def strict(model: str) -> Counter:
-    """First blockers for one derivation, or certified."""
-    return Counter("given" if report.justified.get(v) == "given" else report.blockers.get(v, (verdict,))[0]
-                   for report in certificate.check(emit(model)) for v, verdict in report.verdicts.items())
+def strict(model: str) -> tuple[Counter, Counter]:
+    """First blockers for one derivation, or certified: of its exponents, and of its step coefficients by kind."""
+    reports = certificate.check(emit(model))
+    exponents = Counter("given" if report.justified.get(v) == "given" else report.blockers.get(v, (verdict,))[0]
+                        for report in reports for v, verdict in report.verdicts.items())
+    steps = Counter((kind, report.step_blockers.get((kind, name), (verdict,))[0])
+                    for report in reports for (kind, name), verdict in report.steps.items())
+    return exponents, steps
 
 
 def main() -> None:
@@ -112,10 +116,15 @@ def main() -> None:
     args = parser.parse_args()
     if args.strict:
         with ProcessPoolExecutor(max_workers=4) as pool:
-            counts = sum(pool.map(strict, args.models), Counter())
-        print(f"coefficients {sum(counts.values())}, certified strictly {counts['certified']}")
-        for family, n in counts.most_common():
+            exponents, steps = map(sum, zip(*pool.map(strict, args.models)), (Counter(), Counter()))
+        print(f"coefficients {sum(exponents.values())}, certified strictly {exponents['certified']}")
+        for family, n in exponents.most_common():
             print(f"  {n:4d}  {family}")
+        for kind in certificate.STEP_KINDS:
+            of_kind = Counter({family: n for (k, family), n in steps.items() if k == kind})
+            print(f"step {kind} {sum(of_kind.values())}, certified strictly {of_kind['certified']}")
+            for family, n in of_kind.most_common():
+                print(f"  {n:4d}  {family}")
         return
     emitted = {}
     for m in args.models:

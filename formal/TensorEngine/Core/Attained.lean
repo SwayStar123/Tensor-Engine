@@ -358,6 +358,15 @@ def witnesses (c : Cert) (rt : Routing) (direction : String) (taken : List Expr)
     (fun claim => attainedAt c rt.g direction claim slot rt.unchanged skip)
   pure (direct ++ claims).eraseDups
 
+/-- The (claim, premise) pairs `claims` rest on at op `j` in `pass` (`restsOn`), less a sum's premise where its count
+    does not grow: `read_under` states it only for a growing count. An unknown count still needs it. -/
+def gradientRests (c : Cert) (j : Nat) (pass : Pass) (direction : String) (env : Env) (claims : List String) :
+    List (String × String) :=
+  (restsOn c j pass claims).filter fun (claim, premise) =>
+    match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
+    | none => true
+    | some count => ((eval env count).run' {}).toOption != some [Exp.one]
+
 /-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
     (`Expr.specialize`), or, where a decided fact picks a branch, of every possible branch (`usedExpr` of `e`). -/
@@ -368,11 +377,7 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direct
   let fixed := (chosen ++ taken.decided env own false).all (c.acceptsDecided <| label ·)
   let body := if fixed then taken else e
   let claims := (if fixed then branchClaims condClaims else []) ++ (← (usedExpr env [] body).all)
-  -- `read_under` states a sum's premise only for a growing count. An unknown count still needs it.
-  let rests := (restsOn c j pass claims).filter fun (claim, premise) =>
-    match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
-    | none => true
-    | some count => ((eval env count).run' {}).toOption != some [Exp.one]
+  let rests := gradientRests c j pass direction env claims
   guard (unstated c j rests).isNone
   let ps ← witnesses c { g, channel := env.ctx.channel } direction [body] claims slot
   pure ((ps.map fun premise => ({ premise } : Source)) ++ rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)).eraseDups

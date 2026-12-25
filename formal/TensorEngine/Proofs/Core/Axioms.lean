@@ -17,8 +17,10 @@ import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
-import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.NetsorGrad
+import TensorEngine.Proofs.Core.NetsorTermPasses
+import TensorEngine.Proofs.Core.NetsorTie
+import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
@@ -28,11 +30,11 @@ import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
+import TensorEngine.Proofs.Core.ScalarDirection
 import TensorEngine.Proofs.Core.ScalarFlat
-import TensorEngine.Proofs.Core.ScalarSeries
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarRows
-import TensorEngine.Proofs.Core.ScalarDirection
+import TensorEngine.Proofs.Core.ScalarSeries
 import TensorEngine.Proofs.Core.Selection
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -40,6 +42,7 @@ import TensorEngine.Proofs.Core.Shift
 import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
+import TensorEngine.Proofs.Core.Step
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
@@ -834,6 +837,7 @@ namespace TensorEngine.Rules
 #print axioms branchesAgree_eval
 #print axioms branchesAgree_pure
 #print axioms averaged_read
+#print axioms meanFree_terms
 #print axioms averagedPremised_entry
 
 end TensorEngine.Rules
@@ -855,6 +859,22 @@ namespace TensorEngine.Core.SolverData
 #print axioms answer_sound
 
 end TensorEngine.Core.SolverData
+
+namespace TensorEngine.Core.MaxPlus
+
+#print axioms solve_holds
+#print axioms solve_least
+
+end TensorEngine.Core.MaxPlus
+
+namespace TensorEngine.Core.Cert
+
+#print axioms coefVerdict_sound
+#print axioms Derived.uncredited_sound
+#print axioms coefLines_rejected
+#print axioms sweep_least
+
+end TensorEngine.Core.Cert
 
 namespace TensorEngine.Core.Witness
 

@@ -1,7 +1,6 @@
 /- Checking a derivation in solve order: the row checker (`Core/Cert.lean`) and pin checker (`Core/Pins.lean`). -/
-import TensorEngine.Core.Cert
 import TensorEngine.Core.NetsorLimit
-import TensorEngine.Core.Pins
+import TensorEngine.Core.Step
 
 namespace TensorEngine.Core.Cert
 
@@ -48,13 +47,15 @@ def Solved.stepRead (s : Solved) (rs : List Replay) (solve : List Source) (gain 
     List String × List String × Bool :=
   s.relabelled gain (pinReads s.cert s.splits k) (readsOf s.cert rs solve k s.splits)
 
-/-- The report: each certified read relabelled by the backward route (`Solved.relabelled`). -/
+/-- The report: each certified read relabelled by the backward route (`Solved.relabelled`), then the step coefficients
+    (`stepLines`). -/
 def report (s : Solved) : List String :=
   let rs := replays s.cert
   let solve := s.solve rs
   let gain := s.gain rs solve
   s.lines (covered s.cert rs) (s.stepRead rs solve gain)
-    (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits))
+    (fun j => s.relabelled gain (s.cert.ubPins s.splits j) (readsOfUb s.cert rs solve j s.splits)) ++
+    stepLines s rs solve
 
 /-- The certificate a block's checks run on: its forward master-theorem mask (`withLimit`), then its attained updates. -/
 def prepare (c : Cert) : Cert × Lift :=

@@ -13,7 +13,7 @@ from urllib.parse import quote
 import pytest
 
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
-                           param_geometry, provenance, rules, solve)
+                           param_geometry, parameterize, provenance, rules, solve)
 from tensor_engine.assumptions import ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Structure, attained_divisors
 from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
@@ -1658,3 +1658,49 @@ def test_compile_refuses_a_readout_bias_it_cannot_train(out, edit, why):
     assert lines != emitted.text.split("\n")
     reply = core.ask("witness\n" + "\n".join(lines)).split("\n")
     assert f"compiles false: {why}" in reply, reply
+
+
+@cache
+def _stepped(optimizer=ADAM):
+    derivation, (emitted,) = certificate.emit(lambda: derive_for(M.mlp(), optimizer), optimizer)
+    return derivation, emitted
+
+
+@needs_core
+def test_step_coefficients_certify_at_the_rendered_rules_or_name_their_first_rejection():
+    """Adam's lr and weight decay rest on the step claims alone; its eps on the gradient the backward rows rebuild; a
+    lookup's gradient reads the engine's `read_share`, which no core fact checker decides."""
+    derivation, emitted = _stepped()
+    report, = certificate.check([emitted])
+    rendered = parameterize(derivation, ADAM)
+    for kind, field in zip(certificate.STEP_KINDS[1:], ("lr", "eps", "weight_decay")):
+        assert report.steps[kind, "W_h1"] == "certified"
+        assert emitted.steps[kind, "W_h1"] == getattr(rendered["W_h1"], field).get("width")
+    assert report.step_reads["lr", "W_h1"][0] == ("adam_step_bound",)
+    assert set(report.step_reads["wd", "W_h1"][0]) == {"weight_decay_equilibrium", "adam_step_bound"}
+    assert {"decay step stationarity", "decay equilibrium"} <= set(report.step_reads["wd", "W_h1"][1])
+    assert "adam_damping" in report.step_reads["eps", "W_h1"][0]
+    assert report.steps["grad", "W_h1"] == "certified"
+    assert report.step_blockers["grad", "W_in"] == ("read_share", True)
+    assert report.steps["lr", "W_in"] == "certified"
+
+
+@needs_core
+def test_plant_a_misstated_step_coefficient_is_uncertified():
+    _, emitted = _stepped()
+    stated = f"coef lr W_h1 {emitted.steps['lr', 'W_h1']}"
+    assert stated in emitted.text.split("\n")
+    report, = certificate.check([replace(emitted, text=emitted.text.replace(stated, "coef lr W_h1 5"))])
+    assert report.steps["lr", "W_h1"].startswith("uncertified: its rows give")
+    assert report.step_blockers["lr", "W_h1"] == ("step row", False)
+    assert report.steps["wd", "W_h1"] == "certified"
+
+
+@needs_core
+def test_a_gradient_scaled_step_is_certified_only_through_its_backward_rows():
+    """SGD's lr reads the stored gradient: where a backward row is not shown attained it is uncertified there."""
+    _, emitted = _stepped(SGD)
+    report, = certificate.check([emitted])
+    assert report.steps["lr", "W_out"] == "certified" and "sgd_momentum" in report.step_reads["lr", "W_out"][0]
+    assert report.step_blockers["lr", "W_h1"] == ("unattained", True)
+    assert ("eps", "W_h1") not in report.steps

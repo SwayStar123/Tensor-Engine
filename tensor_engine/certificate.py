@@ -5,7 +5,8 @@ row, including exponents pinned to inputs or to products of earlier solves.
 
 The bound lines (`op`: each op's fields, inputs, output, stream, factor and own-change budget; `stream`: the repeated
 blocks; `var`: LP variables; axis and ray rates, assumptions, each parameter's transform descriptor (`xf`,
-whose update structure and rank the core decides), lex order, pins, given values and premises) are the
+whose update structure and rank the core decides) and step reading (`sx`), lex order, pins, given values and
+premises) are the
 trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines, of the other mode, of
 other exponents than the solve's, or a certified value other than the engine's. The core rebuilds from them the rows
 the recipe imposes (`op` lines carry `unit`, `mapped` and `split` for it). Every rule call `solve.row_log` logs while the LP is
@@ -31,9 +32,10 @@ from .defn.memo import term_for
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
 from .desiderata import lazy_along
-from .exponents import Mono, Var
+from .exponents import Mono, Var, is_envelope
 from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
+from .objectives import seed as objective_seed
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
 from .provenance import local_sources
@@ -43,7 +45,8 @@ from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
 PASSES = ("forward", "backward", "gradient")    # the master theorem routes: init rows per pass, init gradients
-BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "order ", "pin ", "given ", "stated ", "decided ")
+BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "sx ", "order ", "pin ", "given ", "stated ", "decided ")
+STEP_KINDS = ("grad", "lr", "eps", "wd")     # the step coefficients a certificate states (`coef` lines, `Core/Step.lean`)
 
 
 @dataclass(frozen=True)
@@ -217,6 +220,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 **node_fields(graph, op, zeros[op.output.name], enc),
                 "addends": "1" if algebra.shift else "0",
                 "loss": "1" if op.output.name in losses else "0",
+                "seed": enc(objective_seed(graph, op.output)) if op.output.name in losses else "_",
                 **(dict(ign="1" if op.output.name in ignored else "0",
                         cut=";".join("p" if s == PARAM else str(s) for s in sorted(cuts[op.output.name], key=str)) or "-")
                    if term_for(primitives.of(op), op) is not None else
@@ -255,11 +259,13 @@ def digest(lines: list[str]) -> str:
 @dataclass(frozen=True)
 class Emitted:
     """One solve's certificate text, its variables (by index), the digest of its bound lines, the engine's value of
-    each exponent the solve solved or pinned (by index)."""
+    each exponent the solve solved or pinned (by index) and of each step coefficient it states (by kind and
+    parameter)."""
     text: str
     variables: list
     bound_digest: str
     solution: dict
+    steps: dict = field(default_factory=dict)
 
 
 def rebound(e: Emitted, lines: list[str]) -> Emitted:
@@ -308,6 +314,11 @@ class Report:
     pins: dict = field(default_factory=dict)       # per certified step, the variables held at their pinned values
     justified: dict = field(default_factory=dict)  # per certified pin: given or product
     bounds: tuple[BoundVerdict, ...] = ()          # per `ub` line, in order
+    # per stated step coefficient (kind, parameter): its verdict, a certified one's (claims, premises, variables read),
+    # an uncertified one's (family, whether a what-if may accept it)
+    steps: dict = field(default_factory=dict)
+    step_reads: dict = field(default_factory=dict)
+    step_blockers: dict = field(default_factory=dict)
 
 
 def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
@@ -337,22 +348,24 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
     return whys
 
 
-def _premise_lines(d) -> list[str]:
+def _premise_lines(d, rendered: dict | None = None) -> list[str]:
     """The `stated` lines: a premise stated at an op (`Derivation.stated_at`) is stated for those ops, one only a
-    parameter's set holds (`Derivation.param_stated`) for that parameter's uses, a premise on the whole model
-    (`Stated.whole`) and any other for the whole derivation."""
+    parameter's set holds (`Derivation.param_stated`, its rendered rule's `assumes` in ``rendered``) for that parameter's
+    uses, a premise on the whole model (`Stated.whole`) and any other for the whole derivation."""
     facts = measurable.analyse(d.graph)
     scopes: dict = {}
     for op in d.graph.ops:
         for s in d.stated_at(op, facts):
             if not s.whole:
                 scopes.setdefault(s, []).append(op.output.name)
-    for name, held in d.param_stated.items():
+    held_by = {name: (*d.param_stated.get(name, ()), *(rendered[name].assumes if rendered and name in rendered else ()))
+               for name in d.graph.params}
+    for name, held in held_by.items():
         uses = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
         for s in held:
             if s not in d.stated and not s.whole:
                 scopes.setdefault(s, []).extend(uses)
-    every = dict.fromkeys([*d.stated, *(s for ss in d.param_stated.values() for s in ss)])
+    every = dict.fromkeys([*d.stated, *(s for ss in held_by.values() for s in ss)])
     return list(dict.fromkeys(f"stated {token(s.name)}" + ("" if s not in scopes else f" {token(out)}")
                               for s in every for out in dict.fromkeys(scopes.get(s, [None]))))
 
@@ -395,8 +408,27 @@ def _decisions(d, lexes):
             yield item.name, "failed"
 
 
-def emit(run: Callable) -> tuple[object, list[Emitted]]:
-    """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`)."""
+def _step_lines(d, optimizer, rendered: dict, weights: dict) -> tuple[list[str], list[str], dict]:
+    """The step coefficients along ``weights``: each stepped parameter's step reading (`sx`, bound), then the exponent
+    of each coefficient the engine renders there as one scale (`coef`: its gradient, and ``rendered``'s lr, eps and
+    weight decay in the multiplier-free gauge), and those values by (kind, parameter)."""
+    readings, coefs, values = [], [], {}
+    for name, r in d.params.items():
+        if r.mu is None:
+            continue
+        if (reading := optimizer.step_reading(r.param, r.geometry)) is not None:
+            readings.append(f"sx {token(name)} {reading}")
+        rule = rendered[name]
+        for kind, scale in zip(STEP_KINDS, (r.grad, rule.lr, rule.eps, rule.weight_decay)):
+            if isinstance(scale, Mono) or is_envelope(scale):
+                values[kind, name] = scale.at(weights)
+                coefs.append(f"coef {kind} {token(name)} {values[kind, name]}")
+    return readings, coefs, values
+
+
+def emit(run: Callable, optimizer=None) -> tuple[object, list[Emitted]]:
+    """The derivation ``run()`` returns and a certificate per final solve (`solver_certificates.capture`); with the
+    ``optimizer`` it was derived for, each certificate also states the step coefficients (`_step_lines`)."""
     box = {}
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)
@@ -404,7 +436,9 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     _rank_source(derivation.assumptions)
     graph = derivation.graph
     zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
-    stated = _premise_lines(derivation)
+    from .parameterization import parameterize        # cycle: parameterization imports this module's users
+    rendered = None if optimizer is None else parameterize(derivation, optimizer)
+    stated = _premise_lines(derivation, rendered)
     decided = list(_decisions(derivation, lexes))
     passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
     ops = {id(op): i for i, op in enumerate(graph.ops)}
@@ -422,8 +456,10 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros)
         lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                   f"assume {_assume(derivation.assumptions, enc)}",
-                  *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms),
-                  "order " + (",".join(map(str, cert.order)) or "-")]
+                  *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms)]
+        readings, coefs, step_values = ([], [], {}) if optimizer is None else _step_lines(
+            derivation, optimizer, rendered, weights)
+        lines += [*readings, "order " + (",".join(map(str, cert.order)) or "-")]
         if isinstance(lex.axis, str):
             lines += _given(derivation, axis, enc.index)
         pins = [f"pin {i}" for i in cert.pins]
@@ -435,6 +471,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         lines.append("point " + " ".join(str(q) for q in cert.point))
         tail = [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
         tail += [f"why {w}" for w in _whys(lex, cert, build, calls)]
+        tail += coefs
         solution = {i: lex.solution[lex.variables[i]] for i in cert.pins + cert.order}
 
         space = Space(cert)
@@ -445,7 +482,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
                         for alternatives in cert.disjunctions]
         step_lines = [f"step {t} {sc.form_text(y)}" for t, y in steps]
         text = "\n".join(lines + step_lines + disjunctions + proofs + ub_lines + tail + premises)
-        out.append(Emitted(text, list(lex.variables), bound, solution))
+        out.append(Emitted(text, list(lex.variables), bound, solution, step_values))
     return derivation, redual(out)
 
 
@@ -624,7 +661,8 @@ def check(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Repor
     if not emitted:
         return []
     if not core.available():
-        return [Report(accept, None, "", (), {e.variables[i]: UNAVAILABLE for i in e.solution}) for e in emitted]
+        return [Report(accept, None, "", (), {e.variables[i]: UNAVAILABLE for i in e.solution},
+                       steps=dict.fromkeys(e.steps, UNAVAILABLE)) for e in emitted]
     request = f"cert-whatif {'|'.join(sorted(accept))}" if accept else "cert"
     separator = "\nsolve\n"
     replies = core.ask(request + "\n" + separator.join(e.text for e in emitted)).split(separator)
@@ -649,6 +687,7 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     targets = {str(i): emitted.variables[i] for i in emitted.solution}
     stated, indep, limit, covered, rejected, blocked = [], None, {}, None, {}, []
     verdicts, reads, fragment, pins, justified_pins, bounds = {}, {}, {}, {}, {}, []
+    steps, step_reads, step_blockers = {}, {}, {}
     values = bound_values(emitted.text)
     step = 0
     rational = re.compile(r"-?[0-9]+(?:/[1-9][0-9]*)?")
@@ -687,6 +726,20 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
                 continue
             case ["blocker", target, family, ("open" | "refused") as state]:
                 blocked.append((targets[target], (_decode(family), state == "open")))
+                continue
+            case ["coef", kind, name, "uncertified:", why] if (key := (kind, _decode(name))) not in steps:
+                steps[key] = "uncertified: " + _decode(why)
+                continue
+            case ["coef", kind, name, "certified", value, claims, premises, read] if (
+                    (key := (kind, _decode(name))) not in steps and rational.fullmatch(value)):
+                if Fraction(value) != emitted.steps.get(key):
+                    raise core.CoreError(f"cert: {kind} of {key[1]} certified at {value}, not the engine's value")
+                steps[key] = "certified"
+                step_reads[key] = (_names(claims), _names(premises), tuple(targets.get(i, i) for i in _names(read)))
+                continue
+            case ["cblocker", kind, name, family, ("open" | "refused") as state] if (
+                    (kind, _decode(name)) not in step_blockers):
+                step_blockers[kind, _decode(name)] = (_decode(family), state == "open")
                 continue
             case ["ub", j, "uncertified:", why] if j == str(len(bounds)):
                 bounds.append(BoundVerdict("uncertified: " + _decode(why)))
@@ -733,6 +786,10 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     blockers = dict(blocked)
     if len(blocked) != len(blockers) or blockers.keys() != uncertified:
         raise core.CoreError("cert: blocker lines not one per uncertified exponent")
+    if steps.keys() != emitted.steps.keys():
+        raise core.CoreError("cert: verdicts not of exactly the step coefficients the solve states")
+    if step_blockers.keys() != {key for key, verdict in steps.items() if verdict != "certified"}:
+        raise core.CoreError("cert: step blocker lines not one per uncertified step coefficient")
     return Report(accept, (int(justified), int(total)), _decode(assume.removeprefix("assume ")), tuple(stated),
                   verdicts, rejected, reads, fragment, blockers, covered, indep, limit, pins, justified_pins,
-                  tuple(bounds))
+                  tuple(bounds), steps, step_reads, step_blockers)

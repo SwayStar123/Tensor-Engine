@@ -36,10 +36,9 @@ def conditionFault (c : Cert) (ops premises : List String) (cr : Credit) : Optio
   (cr.conditions.find? fun cond => !(premises.contains cond && conditionStated c ops cond)).map
     fun cond => s!"conditional on {cond}, not a stated premise of the row"
 
-/-- Why claim `name`, read on `side` by row `w` resting on `premises`, is not credited (`none`: it is): some credit row
-    of the claim fits the side with all its conditions stated for the row's ops. -/
-def creditFault (c : Cert) (side : Side) (w : Why) (premises : List String) (name : String) : Option String :=
-  let ops := rowOps c w
+/-- Why claim `name`, read on `side` by a row of ops `ops` resting on `premises`, is not credited (`none`: it is): some
+    credit row of the claim fits the side with all its conditions stated for the row's ops. -/
+def creditFault (c : Cert) (side : Side) (ops premises : List String) (name : String) : Option String :=
   match credits.find? fun cr => cr.claim == name && cr.fits side && (conditionFault c ops premises cr).isNone with
   | some _ => none
   | none =>
@@ -59,7 +58,7 @@ def lowerConditions : List (String × String) :=
 def uncredited (c : Cert) (w : Why) (read : Read) : Option Rejection :=
   read.1.findSome? fun (name, pin) =>
     if readingsAt.any (·.1 == name) || c.accepts s!"credit {name}" then none
-    else (creditFault c (pin.getD (rowSide c w)) w (read.2.1.map (·.premise)) name).map fun why =>
+    else (creditFault c (pin.getD (rowSide c w)) (rowOps c w) (read.2.1.map (·.premise)) name).map fun why =>
       ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
 end TensorEngine.Core.Cert
