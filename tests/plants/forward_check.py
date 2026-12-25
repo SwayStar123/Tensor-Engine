@@ -44,24 +44,23 @@ def _checked(change: str = "none", target=None, forward: bool = True):
 
 
 class _Block(nn.Module):
-    def __init__(self, width, twice):
+    def __init__(self, width):
         super().__init__()
-        self.conv, self.twice = nn.Conv2d(width, width, 3, padding=1), twice
+        self.conv = nn.Conv2d(width, width, 3, padding=1)
 
     def forward(self, h):
-        r = torch.relu(self.conv(h))
-        return h + (torch.relu(r) if self.twice else r)
+        return h + torch.relu(self.conv(h))
 
 
 class _Stack(nn.Module):
     """A residual stack that, past one block, may differ from its first block's repeat: its forward skips its last
-    block ("idle"), its later blocks run one more operation ("longer"), or one runs after the stack ("extra")."""
+    block ("idle"), or one more operation runs after the stack ("extra")."""
 
     def __init__(self, width, depth, change="none"):
         super().__init__()
         self.change = change if depth > 1 else "none"
         self.stem, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
-        self.blocks = nn.ModuleList(_Block(width, self.change == "longer" and k > 0) for k in range(depth))
+        self.blocks = nn.ModuleList(_Block(width) for _ in range(depth))
 
     def forward(self, x):
         h = self.stem(x)
