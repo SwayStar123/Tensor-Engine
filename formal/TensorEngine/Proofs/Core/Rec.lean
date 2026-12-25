@@ -1,0 +1,90 @@
+/- A recurrence's whole run keeps what its init and one step keep.
+
+   `states_graded` is the lemma the Degree recurrence case applies: `recur_states_sound`
+   (`docs/research/multistate_rec.lean`) is `states_graded` at `S = I = Nat` (slot nodes), `V = Tensor ℝ`, with `h0`,
+   `hs`, `hx` discharged by `recur_init`, `recur_step`, `recur_streams` from `recurFact`'s pass conditions. A state or
+   stream with no degree is unconstrained, which is why the two runs take their own `x`, `x'`: a functional
+   `actIn` cannot relate a stream the scan gave no degree.
+
+   Shipped engine: none of this is read today (a `recur` node evaluates to zero, `Core/TermEval.lean:363`). It is
+   what makes the declared homogeneity records (`grades.Homogeneity`, `Transform.below_damping_degree`,
+   `calculus.py:766`) derivable from a step program. Python deleted by this file: 0 (del_c).
+
+   NEVER COMPILED: the proofs below were written without a Lean toolchain. -/
+import TensorEngine.Core.Rec
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+
+namespace TensorEngine.Core.Rec
+
+/-- The induction: two runs stay related when their inits are, their inputs are, and one step keeps the relation. -/
+theorem states_related {σ σ' ι ι' : Type} (R : σ → σ' → Prop) (Q : ι → ι' → Prop)
+    (init : σ) (init' : σ') (step : ℕ → σ → ι → σ) (step' : ℕ → σ' → ι' → σ') (x : ℕ → ι) (x' : ℕ → ι')
+    (h0 : R init init')
+    (hs : ∀ t s s' u u', R s s' → Q u u' → R (step t s u) (step' t s' u'))
+    (hx : ∀ t, Q (x t) (x' t)) :
+    ∀ t, R (states init step x t) (states init' step' x' t) := by
+  intro t
+  induction t with
+  | zero => exact h0
+  | succ t ih =>
+    show R (step t (states init step x t) (x t)) (step' t (states init' step' x' t) (x' t))
+    exact hs t _ _ _ _ ih (hx t)
+
+/-- The run commutes with an action when the init and one step do (`step'`, `init'`: the adjusted program). -/
+theorem states_equivariant {σ ι : Type} (act : σ → σ) (actIn : ι → ι) (init init' : σ)
+    (step step' : ℕ → σ → ι → σ) (x : ℕ → ι)
+    (h0 : init = act init')
+    (hs : ∀ t s u, step t (act s) (actIn u) = act (step' t s u)) :
+    ∀ t, states init step (fun k => actIn (x k)) t = act (states init' step' x t) :=
+  states_related (fun s s' => s = act s') (fun u u' => u = actIn u') init init' step step'
+    (fun k => actIn (x k)) x h0
+    (fun t s s' u u' hss hu => by
+      subst hss hu
+      exact hs t s' u')
+    (fun _ => rfl)
+
+theorem output_equivariant {σ ι ο : Type} (act : σ → σ) (actIn : ι → ι) (actOut : ο → ο) (init init' : σ)
+    (step step' : ℕ → σ → ι → σ) (out out' : ℕ → σ → ι → ο) (x : ℕ → ι)
+    (h0 : init = act init')
+    (hs : ∀ t s u, step t (act s) (actIn u) = act (step' t s u))
+    (ho : ∀ t s u, out t (act s) (actIn u) = actOut (out' t s u)) :
+    ∀ t, output init step out (fun k => actIn (x k)) t = actOut (output init' step' out' x t) := by
+  intro t
+  show out t (states init step (fun k => actIn (x k)) t) (actIn (x t)) = _
+  rw [states_equivariant act actIn init init' step step' x h0 hs t]
+  exact ho t _ _
+
+/-- The graded run: each state `s` with a degree `γ s` scales by `c ^ γ s`, given the same of the init, of one step
+    and of the streams with a degree `ω j`. -/
+theorem states_graded {S I V : Type} [SMul ℝ V] (γ : S → Option ℚ) (ω : I → Option ℚ) (c : ℝ)
+    (init init' : S → V) (step step' : ℕ → (S → V) → (I → V) → S → V) (x x' : ℕ → I → V)
+    (h0 : ∀ s d, γ s = some d → init s = c ^ (d : ℝ) • init' s)
+    (hs : ∀ t (σ σ' : S → V) (u u' : I → V),
+      (∀ s d, γ s = some d → σ s = c ^ (d : ℝ) • σ' s) →
+      (∀ j d, ω j = some d → u j = c ^ (d : ℝ) • u' j) →
+      ∀ s d, γ s = some d → step t σ u s = c ^ (d : ℝ) • step' t σ' u' s)
+    (hx : ∀ t j d, ω j = some d → x t j = c ^ (d : ℝ) • x' t j) :
+    ∀ t s d, γ s = some d → states init step x t s = c ^ (d : ℝ) • states init' step' x' t s :=
+  states_related (fun σ σ' => ∀ s d, γ s = some d → σ s = c ^ (d : ℝ) • σ' s)
+    (fun u u' => ∀ j d, ω j = some d → u j = c ^ (d : ℝ) • u' j) init init' step step' x x' h0 hs hx
+
+/-- The graded output, of degree `δ` when one output step is. -/
+theorem output_graded {S I V O : Type} [SMul ℝ V] [SMul ℝ O] (γ : S → Option ℚ) (ω : I → Option ℚ) (c : ℝ) (δ : ℚ)
+    (init init' : S → V) (step step' : ℕ → (S → V) → (I → V) → S → V)
+    (out out' : ℕ → (S → V) → (I → V) → O) (x x' : ℕ → I → V)
+    (h0 : ∀ s d, γ s = some d → init s = c ^ (d : ℝ) • init' s)
+    (hs : ∀ t (σ σ' : S → V) (u u' : I → V),
+      (∀ s d, γ s = some d → σ s = c ^ (d : ℝ) • σ' s) →
+      (∀ j d, ω j = some d → u j = c ^ (d : ℝ) • u' j) →
+      ∀ s d, γ s = some d → step t σ u s = c ^ (d : ℝ) • step' t σ' u' s)
+    (hx : ∀ t j d, ω j = some d → x t j = c ^ (d : ℝ) • x' t j)
+    (ho : ∀ t (σ σ' : S → V) (u u' : I → V),
+      (∀ s d, γ s = some d → σ s = c ^ (d : ℝ) • σ' s) →
+      (∀ j d, ω j = some d → u j = c ^ (d : ℝ) • u' j) →
+      out t σ u = c ^ (δ : ℝ) • out' t σ' u') :
+    ∀ t, output init step out x t = c ^ (δ : ℝ) • output init' step' out' x' t := by
+  intro t
+  show out t (states init step x t) (x t) = c ^ (δ : ℝ) • out' t (states init' step' x' t) (x' t)
+  exact ho t _ _ _ _ (states_graded γ ω c init init' step step' x x' h0 hs hx t) (hx t)
+
+end TensorEngine.Core.Rec
