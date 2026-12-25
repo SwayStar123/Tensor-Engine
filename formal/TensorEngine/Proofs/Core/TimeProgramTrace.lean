@@ -65,7 +65,6 @@ structure Quoted (i : Input) (r : Reading) (x : Exp) (o : Output) : Prop where
       | none => .error .bounded
     else if r.g.1 == 1 then .ok (step_diffusion l (Exp.smul r.g.2 r.b + moment_candidate i.noise i.batch) r.gain)
     else .error .nonlinear
-  trained : o.trained = trained i
 
 def Stopped (i : Input) (o : Output) (e : Reason) :=
   ∃ src ps, o = refuse i e src ps
@@ -192,7 +191,7 @@ private theorem finish_spec (hr : ReadingSpec i r) {src : Source} {ps : List Pre
         refine clip_guard hs (by simp +contextual [hp, Certified, at_mean hr]) fun hclip => ?_
       all_goals
         refine ⟨paid (x := x) hp hr src hs ?_ rfl,Or.inr ⟨hf,Or.inr ⟨x,⟨hrow,hmode,hc,dur,rel,?_,
-          ⟨hl.symm,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩, ?_⟩⟩⟩
+          ⟨hl.symm,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩, ?_⟩⟩⟩
       all_goals
         first
         | intro l e
@@ -346,7 +345,7 @@ private theorem schedule_spec (i : Input) : Authorized i (schedule i) ∧ Trace 
     · exact Or.inr (Or.inl ⟨_,hp,hr,hg,hc,stopped_append hs _ _,he⟩)
     · refine Or.inr (Or.inr ⟨r,x,⟨hx.base,hx.mode,hx.complete,hx.duration,hx.relative,hx.clip,?_⟩,hp,hr,hg,hc,?_⟩)
       · exact ⟨hx.fields.lr,hx.fields.gain,hx.fields.eps,hx.fields.decay,hx.fields.perStep,
-          hx.fields.coupled,hx.fields.update,hx.fields.diffusion,hx.fields.trained⟩
+          hx.fields.coupled,hx.fields.update,hx.fields.diffusion⟩
       · exact congrArg (fun ps => ps ++ diagnostics i r ++ unitTags i r.g (issue i r)) hrest
 
 theorem schedule_trace (i : Input) : Trace i (schedule i) := (schedule_spec i).2

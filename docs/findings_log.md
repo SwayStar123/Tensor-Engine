@@ -14,8 +14,10 @@ matched + ½) on exact power laws, its ends reached only by non-power laws (log 
 - Two referee corrections with no shipped text to change (grep): the critical-batch bracket r_s ≤ n is wrong, and "the
   lr exponent tends to 0 past B_crit" fails for the sign step.
 - Static gaps closed: an untied cross-entropy readout's rows are as sparse as lookup rows (`sde.sparse_rows`: ids or
-  class targets; `ROW_MEMORY` / `ROW_STEP_HITS`, checked on `DataLaw.targets`); the precision readers scale the trained
-  weight by the core's `trained` (Δ along batch and tokens, `ScheduleExponents.trained`); `Objective.batch` is the
+  class targets, followed back through elementwise ops such as a logit bias; `ROW_MEMORY` / `ROW_STEP_HITS`, checked
+  on `DataLaw.targets`); the precision readers' trained weight is max(init, grown · Δ), Δ the parameter's seen
+  displacement (`ScheduleExponents.displacement`; the core's `trained` is the decay reading, a size relative to the
+  init, so multiplying the whole weight by it was wrong where init and grown differ in width); `Objective.batch` is the
   step's reduction over every accumulated microbatch (`step reduction`, and the per-sample noise premise follows it);
   every schedule states `single pass over the data`; a setting held in steps (AdEMAMix's warmup) refuses a schedule
   (`Transform.step_counts`), as its fixed-fraction premise needed scaling with D/B.

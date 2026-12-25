@@ -247,7 +247,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert all(getattr(refused, field) == Undetermined(core.UNAVAILABLE.statement)
                for field in ("lr", "steps", "gain", "update", "eps", "weight_decay", "weight_decay_decoupled",
                              "weight_decay_gradient_coupled", "one_minus_beta1", "one_minus_beta2", "step_diffusion",
-                             "trained", "unit"))
+                             "unit"))
     for x, y in pairs:
         assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
         assert core.box_corner(True, x, y) is x

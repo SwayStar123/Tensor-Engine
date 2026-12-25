@@ -108,7 +108,7 @@ def answer (i : Input) : String :=
   let opt := fun x : Option Result => (x.map result).getD "_"
   " ".intercalate ([showMono (Forms.steps i.tokens i.batch), showMono (i.seen i.clocks.first),
     showMono (i.seen i.clocks.second), tag o.source, result o.lr, result o.gain, opt o.eps, result o.decay,
-    result o.decoupled, opt o.coupled, result o.update, result o.diffusion, result o.trained] ++ o.rests.map premise)
+    result o.decoupled, opt o.coupled, result o.update, result o.diffusion] ++ o.rests.map premise)
 
 def run : Parser String := do
   let reply ← match ← token with

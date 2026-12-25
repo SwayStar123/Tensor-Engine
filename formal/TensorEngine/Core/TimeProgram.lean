@@ -102,7 +102,6 @@ structure Output where
   coupled : Option Result
   update : Result
   diffusion : Result
-  trained : Result      -- the trained weight's size along batch and tokens (`trained`)
   source : Source
   rests : List Premise
 
@@ -326,7 +325,7 @@ def firstSize (i : Input) (r : Filter.Report) (k : Exp) : Result := do
 def refuse (i : Input) (r : Reason) (source : Source) (rests : List Premise) : Output :=
   let err := Except.error r
   { lr := err, gain := err, eps := i.damping.head?.map (fun _ => err), decay := err, decoupled := err
-    coupled := i.parameter.map (fun _ => err), update := err, diffusion := err, trained := err, source, rests }
+    coupled := i.parameter.map (fun _ => err), update := err, diffusion := err, source, rests }
 
 /-- The gate and row instructions share one reading of the filter and of the two states. -/
 structure Reading where
@@ -418,7 +417,7 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
   return {
     lr, gain := .ok r.gain, eps := i.damping.head?.map (fun _ => eps)
     decay := wd, decoupled := perStep, coupled := i.parameter.map (fun _ => l2)
-    update, diffusion, trained := size, source := if i.missingResponse then .underived else source, rests := ps }
+    update, diffusion, source := if i.missingResponse then .underived else source, rests := ps }
 
 def movingLimit (i : Input) (r : Reading) (l : Limit) : Premise :=
   if l == .slow then .slow

@@ -235,8 +235,8 @@ def step_root_moment(graph: Graph, scale: TrainingScale, scheduled: ScheduleExpo
 
 
 DURATION_SEPARABLE = (
-    "on a loss separable as R(tau) = F (tau D)^-pi + G tau (tau D)^sigma in the clock tau and horizon T = tau D (F, G "
-    "> 0, pi > 0, sigma > -1, f and S independent of D: assumed, not derived; refereed) the optimum has gamma_D = "
+    "on a loss separable as R = f(T) + tau S(T) in the clock tau and horizon T = tau D, f = F T^-pi and S = G T^sigma "
+    "(F, G > 0, pi > 0, sigma > -1, f and S independent of D: assumed, not derived; refereed) the optimum has gamma_D = "
     "{matched} + (1 - rho) / (2 (1 + rho)), rho = pi + sigma, in ({low}, {high}) on exact power laws, its ends reached "
     "only by non-power laws (with log factors). rho is not graph-determined (a transformer validation was negative): "
     "declare it only through an asserted gamma_D.")
@@ -580,19 +580,37 @@ class Undetermined:
         return f"undetermined ({self.reason})"
 
 
+def _class_rows(graph: Graph, gradient_uses) -> set:
+    """The parameters whose rows index a cross-entropy loss input's classes: those used by the ops that make it through
+    elementwise ops (a logit bias or scale) and by the first op that reads other coordinates (the readout's matrix,
+    as stored or transposed), at a use the gradient reaches."""
+    from .primitives import of
+    found = set()
+    for t, objective in graph.objectives.items():
+        if objective.law != "cross_entropy" or len(t.dims) != 1:
+            continue
+        classes, frontier = t.dims[0], [t]
+        while frontier:
+            op = frontier.pop().producer
+            if op is None:
+                continue
+            if op.param is not None and op.output.name in gradient_uses and classes in op.param.shape:
+                found.add(op.param)
+            if of(op).elementwise(op):
+                frontier += [x for x in op.inputs if classes in x.dims]
+    return found
+
+
 def sparse_rows(d: Derivation, name: str) -> str | None:
     """The data law parameter ``name``'s gradient rows are sparse in: "ids" where a use its gradient reaches reads
-    one-hot ids (a row sums the batch's hits of its id), "targets" where a use's output is a cross-entropy loss input
-    whose class dim indexes its rows (a row sums its class's target hits less its softmax mass, which matches them in
+    one-hot ids (a row sums the batch's hits of its id), "targets" where its rows index a cross-entropy loss input's
+    classes (`_class_rows`: a row sums its class's target hits less its softmax mass, which matches them in
     expectation), None otherwise (a position table's rows are read by every example)."""
-    graph, param = d.graph, d.params[name].param
-    uses = [op for op in graph.ops if op.param is param and op.output.name in d.gradient_uses]
-    if any(is_lookup_input(op.inputs[0]) and op.inputs[0].encoding == ONE_HOT for op in uses):
+    param = d.params[name].param
+    if any(op.param is param and op.output.name in d.gradient_uses and is_lookup_input(op.inputs[0])
+           and op.inputs[0].encoding == ONE_HOT for op in d.graph.ops):
         return "ids"
-    if any(op.output in graph.objectives and graph.objectives[op.output].law == "cross_entropy"
-           and len(op.output.dims) == 1 and op.output.dims[0] in param.out_dims for op in uses):
-        return "targets"
-    return None
+    return "targets" if param in _class_rows(d.graph, d.gradient_uses) else None
 
 
 def row_premises(d: Derivation, name: str, per_step: bool = False) -> tuple[Stated, ...]:
@@ -636,7 +654,6 @@ class ScheduleExponents:
     # Internal conversion shared with `step_root_moment`, omitted from the rendered coefficients.
     unit: Mono | Undetermined = field(repr=False)
     step_diffusion: Mono | Undetermined   # RMS lifetime displacement of one step's batch noise (SDE_STEP_DIFFUSION)
-    trained: Mono | Undetermined    # the trained weight's size factor along batch and tokens (the core's `trained`)
     assumes: tuple[Stated, ...] = field(repr=False)
     decided: tuple[Decided, ...] = field(default=(), repr=False)    # obligations decided at this use, under a guard
     response_source: str = "transform"
@@ -644,6 +661,7 @@ class ScheduleExponents:
     offset_certificate_status: CertificateStatus = field(default=CertificateStatus.UNCHECKED, repr=False)
     biased_drift: str | None = field(default=None, repr=False)
     augmented_state: str | None = field(default=None, repr=False)
+    displacement: Mono = field(default=Mono(), repr=False)    # Delta at the parameter's own batch and tokens
 
     @property
     def axes(self) -> frozenset[str]:
@@ -1015,18 +1033,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         raise ValueError("exposure must be an Exposure")
     if not core.available():
         u = Undetermined(core.UNAVAILABLE.statement)
-        return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, u, u, assumes=(core.UNAVAILABLE,),
+        return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, u, assumes=(core.UNAVAILABLE,),
+                                 displacement=exposure.seen(scale.displacement),
                                  response_source="underived", corrector_status=scale.corrector_status)
     betas = None if betas is None else tuple(betas)
     if betas is not None and len(betas) != 2:
         raise ValueError("base betas must contain two values")
     data = _rule_data(transform)
-    if data.transform.step_counts:
-        held = ", ".join(f"{name} = {steps} steps" for name, steps in data.transform.step_counts)
-        u = Undetermined(f"{data.transform.name}: {held} is held as a step count, while a batch or duration transfer "
-                         "moves the steps as D/B and no rendered rule scales it (`Transform.step_counts`): set it to 0")
-        return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, u, u, assumes=(),
-                                 response_source="underived", corrector_status=scale.corrector_status)
     memory = checked_memory_class(data.transform.name, data.memory_class, data.keeps_second_moment)
     clocks = data.memory_clocks or MemoryClocks.default(memory)
     for moment, clock in (("first", clocks.first), ("second", clocks.second)):
@@ -1086,7 +1099,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             return _unasserted_duration(core.read_mono(reply), tokens)
         return Undetermined(text.reason(tag, reply))
 
-    lr, gain, damping, decay, per_step, coupled, update, diffusion, trained = (quantity() for _ in range(9))
+    lr, gain, damping, decay, per_step, coupled, update, diffusion = (quantity() for _ in range(8))
     reduction = "sum" if summed else "mean"     # every answer reads K = D/B of fresh data and the step's noise
     assumptions, decided = [AT_LEAST_ONE_STEP, SINGLE_PASS, step_reduction(reduction), per_sample_noise(reduction)], []
     offset = CertificateStatus.UNCHECKED
@@ -1098,11 +1111,19 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             assumptions.append(premise)
         else:
             assumptions.append(text.premise(tag, reply))
+    if data.transform.step_counts:      # the steps stay D/B; every rule read on the schedule's shape is refused
+        held = ", ".join(f"{name} = {count} steps" for name, count in data.transform.step_counts)
+        u = Undetermined(f"{data.transform.name}: {held} is held as a step count, while a batch or duration transfer "
+                         "moves the steps as D/B and no rendered rule scales it (`Transform.step_counts`): set it to 0")
+        lr, gain, update, diffusion, beta1, beta2, decay, per_step = (u,) * 8
+        damping, coupled = (None if x is None else u for x in (damping, coupled))
+        assumptions, decided, source = [AT_LEAST_ONE_STEP, SINGLE_PASS], [], "underived"
+        offset = CertificateStatus.UNCHECKED
     return ScheduleExponents(steps=steps, lr=lr, update=update, gain=gain,
                              eps=damping, weight_decay=decay, weight_decay_decoupled=per_step,
                              weight_decay_gradient_coupled=coupled,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure, unit=unit,
-                             step_diffusion=diffusion, trained=trained, assumes=tuple(assumptions),
+                             step_diffusion=diffusion, displacement=scale.displacement, assumes=tuple(assumptions),
                              decided=tuple(decided),
                              response_source="moment dominance" if source == "dominance" else source,
                              corrector_status=scale.corrector_status, offset_certificate_status=offset,

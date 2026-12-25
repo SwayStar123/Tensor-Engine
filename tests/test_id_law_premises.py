@@ -162,3 +162,12 @@ def test_a_cross_entropy_readouts_rows_are_as_sparse_as_lookup_rows(tied):
     stored, _ = stored_tensors(d, ADAM, training=TRAINING)
     gradient = next(t for t in stored if t.param == readout and t.kind is Kind.GRADIENT and t.regime is Regime.TRAINED)
     assert ROW_STEP_HITS in gradient.assumes
+
+
+def test_a_readout_behind_a_logit_bias_still_indexes_the_classes():
+    """The class dim is followed back through elementwise ops: mlp's readout matrix and its logit bias both read
+    targets, its hidden layer none."""
+    from tensor_engine.sde import sparse_rows
+    d = derive_for(M.mlp(), ADAM)
+    assert {name: sparse_rows(d, name) for name in ("W_out", "b_out", "W_h1")} == {
+        "W_out": "targets", "b_out": "targets", "W_h1": None}

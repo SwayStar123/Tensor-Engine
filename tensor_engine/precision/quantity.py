@@ -7,7 +7,7 @@ from fractions import Fraction
 
 from .. import certified
 from ..errors import DerivationError
-from ..exponents import Mono, Scale, is_mono
+from ..exponents import Mono, Scale, is_mono, mono_max
 from ..sde import Undetermined
 
 
@@ -52,19 +52,14 @@ def monomial(scale: Scale | Undetermined, what: str) -> Mono | Undetermined:
     return Undetermined(f"{what} is piecewise ({scale}), not one power law")
 
 
-def weight_scale(d, name: str) -> Scale | Undetermined:
-    """Parameter ``name``'s trained stored-weight exponent (`ParamScales.trained`), or why there is none."""
-    trained = d.scales[name].trained
-    return Undetermined("no init or accumulated scale derived") if trained is None else trained
-
-
-def per_weight(factor: Mono | Undetermined, trained: Mono | Undetermined) -> Mono | Undetermined:
-    """A schedule ``factor`` over the trained weight's factor along batch and tokens (`ScheduleExponents.trained`), or
-    the first undetermined one."""
-    for part in (factor, trained):
-        if isinstance(part, Undetermined):
-            return part
-    return factor - trained
+def weight_scale(d, name: str, displacement: Mono = Mono()) -> Scale | Undetermined:
+    """Parameter ``name``'s trained stored-weight exponent, the larger of its init part and its grown part, which moves
+    with the run's ``displacement`` along batch and tokens (`ScheduleExponents.displacement`), or why there is none."""
+    scales = d.scales[name]
+    if scales.trained is None:
+        return Undetermined("no init or accumulated scale derived")
+    grown = None if scales.grown is None else scales.grown + displacement
+    return mono_max(part for part in (scales.sigma, grown) if part is not None)
 
 
 def scheduled(exponent: Scale | Undetermined, factor: Mono | Undetermined, axes: Iterable[str],

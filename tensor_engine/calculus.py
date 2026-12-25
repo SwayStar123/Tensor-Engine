@@ -600,8 +600,9 @@ class Transform:
     stock = None
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
-    # its nonzero settings held as step counts, (name, steps): a batch or duration transfer must scale them as the steps
-    # D/B, which no rendered rule does, so `sde.schedule` refuses them
+    # its nonzero settings held as step counts whose premise reads them as a fraction of the run, (name, steps): a batch
+    # or duration transfer must scale them as D/B, which no rendered rule does, so `sde.schedule` refuses them (a
+    # refresh interval, `Kronecker.every`, is a lag fixed in steps, as the step map reads it: not one)
     step_counts = ()
     # the premise that its clip of the step's RMS stays inactive (`update_norms.Clipped`), refused where the RMS grows
     # (`clip_binds`); None: no clip, or each step is divided by its own RMS (`UnitRMS` "actual", normalised `Relative`).
@@ -3147,6 +3148,10 @@ class Grafted(Transform):
     norm's shape is not executed); the lr from the norm rests on it."""
     norm: Transform
     direction: Transform
+
+    @property
+    def step_counts(self):
+        return self.norm.step_counts + self.direction.step_counts
 
     @property
     def bias_corrected(self) -> bool:

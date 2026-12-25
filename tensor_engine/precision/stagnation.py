@@ -29,7 +29,7 @@ from ..formats import FP32, Format, floor_log2
 from ..intervals import PREC, I, divide
 from ..sde import TrainingScale, Undetermined, parameter_schedules
 from ..solve import Derivation
-from .quantity import Quantity, per_weight, scheduled, weight_scale
+from .quantity import Quantity, scheduled, weight_scale
 
 INDEPENDENT_STEP = Stated("step independent of the weight",
                           "Step entries are symmetric, independent of the weight entry (no decay term), follow the "
@@ -179,16 +179,14 @@ def ratio(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping
     for name, r in d.params.items():
         if r.mu is None:
             continue
-        weight = weight_scale(d, name)
+        s = schedules.get(name)
+        weight = weight_scale(d, name) if s is None else weight_scale(d, name, s.displacement)
         if isinstance(weight, Undetermined):
             result[name] = (weight, ())
-            continue
-        step = r.mu - weight
-        if name in schedules:
-            s = schedules[name]
-            result[name] = (scheduled(step, per_weight(s.update, s.trained), s.axes), s.assumes)
+        elif s is None:
+            result[name] = (Quantity(r.mu - weight), ())
         else:
-            result[name] = (Quantity(step), ())
+            result[name] = (scheduled(r.mu - weight, s.update, s.axes), s.assumes)
     return result
 
 

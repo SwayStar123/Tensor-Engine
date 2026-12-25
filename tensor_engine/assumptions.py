@@ -3508,8 +3508,8 @@ def step_reduction(reduction: str) -> Stated:
     return Stated(
         "step reduction",
         f"The step's gradient is the {reduction} over all B examples of one optimizer step, every accumulated "
-        "microbatch included, as `Objective.batch` declares; the traced loss is one microbatch's, so a per-microbatch "
-        "mean summed over accumulation steps is their count times the step's mean and must be declared as executed.")
+        "microbatch included, as `Objective.batch` declares, not the traced microbatch loss's. A per-microbatch mean "
+        "summed over A accumulation steps is A times the step's mean, neither declarable reduction: not covered.")
 
 
 AT_LEAST_ONE_STEP = Stated(

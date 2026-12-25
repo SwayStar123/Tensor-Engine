@@ -434,20 +434,24 @@ def test_schedule_tail_matches_a_step_by_step_simulation(one_thread, fmt, name):
 
 
 def test_the_trained_weight_moves_with_a_growing_displacement_in_every_precision_reader():
-    """A displacement Delta ~ D^(1/4) above the init's scale grows the trained weight by it (the core's `trained`):
-    stagnation's step / weight ratio divides by it, rounding's weight and range's trained weight rows carry it, along
-    batch and tokens, for a random-init and a zero-init group alike."""
+    """A displacement Delta ~ D^(1/4) moves the grown part only: a zero-init group's weight grows by it, a random-init
+    one's is the larger of its init n^-1/2 and its grown n^-1 D^(1/4), piecewise; stagnation's step / weight ratio,
+    rounding's weight and range's trained weight rows all read that weight."""
+    from tensor_engine.exponents import mono_max
     from tensor_engine.precision.range import Kind, Regime, stored_tensors
     from tensor_engine.precision.rounding import rounding_noise
     d, grown = derive(mlp()), replace(WEAK, displacement=Mono.of(tokens="1/4"))
     schedules = parameter_schedules(d, ADAM, grown)
     ratios, rounding = ratio(d, ADAM, grown), rounding_noise(d, ADAM, grown, BF16)
     stored, _ = stored_tensors(d, ADAM, training=grown)
-    for name in ("W_h1", "b_in"):
-        s, weight = schedules[name], d.scales[name].trained
-        assert s.trained == Mono.of(tokens="1/4"), name
-        assert ratios[name][0].exponent == d.params[name].mu - weight + s.update - s.trained, name
-        assert rounding[name].weight.exponent == weight + s.trained, name
+    expected = {"b_in": d.scales["b_in"].grown + Mono.of(tokens="1/4"),
+                "W_h1": mono_max([Mono.of(width="-1/2"), Mono.of(width=-1, tokens="1/4")])}
+    assert expected["b_in"] == Mono.of(tokens="1/4") + d.scales["b_in"].trained
+    for name, weight in expected.items():
+        s = schedules[name]
+        assert s.displacement == Mono.of(tokens="1/4"), name
+        assert ratios[name][0].exponent == d.params[name].mu - weight + s.update, name
+        assert rounding[name].weight.exponent == weight, name
         row = next(t for t in stored if t.param == name and t.kind is Kind.EFFECTIVE_WEIGHT
                    and t.regime is Regime.TRAINED)
-        assert row.rms == weight + s.trained and row.open is None, name
+        assert row.rms == weight, name

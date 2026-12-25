@@ -406,11 +406,15 @@ def test_the_step_moment_states_the_declared_reduction():
 @pytest.mark.parametrize("warmup", [0, 100])
 def test_a_setting_held_in_steps_is_refused_under_a_transfer(warmup):
     """AdEMAMix's warmup is a step count, which a batch or duration transfer would have to scale as D/B: a nonzero one
-    refuses the whole schedule, naming it; none derives Adam's."""
+    refuses every rule read on the schedule's shape, naming it (the steps stay D/B), also inside a composite; none
+    derives Adam's."""
     found = schedule(AdEMAMix(warmup=warmup), WEAK, betas=(0.9, 0.999), eps=1e-8)
     if warmup:
         assert isinstance(found.lr, Undetermined) and "warmup = 100 steps" in found.lr.reason
+        assert found.steps == Mono.of(batch=-1, tokens=1) and found.eps == found.lr
         assert AdEMAMix(warmup=warmup, alpha=0).step_counts == ()
+        grafted = Grafted(Elementwise(), AdEMAMix(warmup=warmup))
+        assert grafted.step_counts == (("warmup", warmup),)
     else:
         assert found.lr == schedule(Elementwise(), WEAK, betas=(0.9, 0.999), eps=1e-8).lr
 

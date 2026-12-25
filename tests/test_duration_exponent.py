@@ -104,6 +104,7 @@ def test_unasserted_leaves_the_duration_factors_undetermined(scale):
         matched = matched_horizon(reason)
         assert matched == (-1 if label == "lion" else MATCHED), label
         assert f"in [{matched - Fraction(1, 2)}, {matched + Fraction(1, 2)}] as a Theta closure" in reason.reason
+        assert "F, G > 0, pi > 0, sigma > -1" in reason.reason and "rho = pi + sigma" in reason.reason
         own = "D" if tokens == D else f"({tokens})"
         effective = r.lr + r.gain * TRANSFORMS[label].output.grade.first
         assert f"~ {effective - tokens * MATCHED} {own}^gamma_D" in reason.reason
