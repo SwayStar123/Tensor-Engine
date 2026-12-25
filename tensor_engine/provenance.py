@@ -2060,6 +2060,11 @@ def along_ray(d, rates: dict[str, Fraction]) -> _Along:
     from . import solve
     if refusal := d.ray_refusal(rates):
         raise DerivationError(refusal.reason)
+    reading = d.mixed(rates)
+    if isinstance(reading, solve.Derivation):
+        return along_ray(reading, solve.ALONG)
+    if reading is not None:
+        raise DerivationError(f"{solve.ray_label(rates)} is read from a corner below both ends, not along one graph")
     with scoped(zero_set(d)):
         graph = solve.along_graph(d.graph, rates)
         assumptions = solve._along_assumptions(d.assumptions, rates, d.graph, graph)

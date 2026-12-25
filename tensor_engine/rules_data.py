@@ -1034,7 +1034,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                     if bool(limits) != any(item.name == EXCLUDED_RULE_DIRECTIONS for item in items)]:
         raise ValueError(f"factors {mismatch}: a restricted factor and its ray_limits must accompany each other")
     branches = {name: factor if isinstance(factor, Undetermined) else
-                FactorBranch(limits, tuple(map(_load_past, data["factors"][name]["past_crossover"])))
+                FactorBranch(limits, tuple(map(_load_past, data["factors"][name]["past_crossover"])), factor, None)
                 for name, factor in factors.items() if limits}
     if differ := sorted(name for name in premises.keys() & result.keys()
                         if premises[name] != result[name].qualified_by):

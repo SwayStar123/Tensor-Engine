@@ -22,7 +22,7 @@ import weakref
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, Union
 
 from .attributes import Editable
@@ -435,7 +435,12 @@ def as_dims(d: Dim | tuple[Dim, ...]) -> tuple[Dim, ...]:
 def along_scale(m: Mono, rates: dict[str, Fraction], axis: str = "t") -> Mono:
     """A scale along a direction in which the given axes grow together at these rates, as the single axis ``axis``
     (`Graph.along`; also for exponent-valued settings outside the graph, e.g. `Assumptions.update_ranks`)."""
-    return Mono.of(**{axis: m.at(rates)})
+    return onto_scale(m, {axis: rates})
+
+
+def onto_scale(m: Mono, axes: Mapping[str, Mapping[str, Fraction]]) -> Mono:
+    """`along_scale` onto several new axes, each a direction (its rates)."""
+    return Mono.from_dict({axis: m.at(rates) for axis, rates in axes.items()})
 
 
 def _unreserved(what: str, axes) -> None:
@@ -781,11 +786,19 @@ class Graph:
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to
         them) as a single axis: every scale m becomes axis^(sum of rate * m's exponents)."""
+        return self.onto({axis: rates})
+
+    def onto(self, axes: Mapping[str, Mapping[str, Fraction]]) -> "Graph":
+        """`along` onto several new axes, each a direction (its rates over the graph's axes): the graph on the cone
+        they span, an axis left out of every direction fixed."""
         from .primitives.base import rederive_positions
-        _unreserved("along", (axis,))
+        _unreserved("onto", tuple(axes))
+
+        def moved(group) -> frozenset[str]:
+            return frozenset(axis for axis, rates in axes.items() if any(rates.get(a) for a in group))
 
         def mapped(m: Mono) -> Mono:
-            return along_scale(m, rates, axis)
+            return onto_scale(m, axes)
 
         def mapped_entry(entry):
             # a layout entry: a scale, or a count expression over entries (`counts.raw_scale`), e.g. a concat's add
@@ -796,8 +809,7 @@ class Graph:
         g = copy.deepcopy(self)
         g.counts.seq = mapped(g.counts.seq)
         g.positions, g.uses, g.batch = mapped(g.positions), mapped(g.uses), mapped(g.batch)
-        g.blind_axes = (frozenset({axis}) if any(rates.get(a) for a in g.blind_axes) else frozenset()) | (
-            g.blind_axes - set(rates))
+        g.blind_axes = moved(g.blind_axes) | (g.blind_axes - {a for rates in axes.values() for a in rates})
         g.counts.position_extents = {key: (base, None if scale is None else mapped(scale))
                                      for key, (base, scale) in g.counts.position_extents.items()}
         for d in g.dims.values():
@@ -816,7 +828,7 @@ class Graph:
                 elif isinstance(value, Reduction):
                     op.attrs[key] = value.mapped(mapped)
             if op.free_axes is not None:
-                op.attrs["free_axes"] = (axis,) if any(rates.get(a) for a in op.free_axes) else ()
+                op.attrs["free_axes"] = tuple(sorted(moved(op.free_axes)))
             if op.own_pairs is not None:
                 own = op.own_pairs
                 op.own_pairs = own._replace(keys=mapped(own.keys),
@@ -890,13 +902,20 @@ class Graph:
 
     @property
     def scaling_axes(self) -> set[str]:
-        """The scaling axes any scale of the graph (dims, sequence / position / use counts, op attributes, traced input
-        extents) grows with."""
-        scales = [self.counts.seq, self.positions, self.uses, *(d.size for d in self.dims.values()),
-                  *(v for op in self.ops for v in op.attrs.values() if is_mono(v)),
-                  *(v.size for op in self.ops for v in op.attrs.values() if isinstance(v, Reduction)),
-                  *(scale for _, scale in self.counts.position_extents.values() if scale is not None)]
-        return {axis for scale in scales for axis in scale.axes}
+        """The scaling axes any scale of the graph grows with."""
+        return {axis for scale in self.scales for axis in scale.axes}
+
+    @property
+    def sizes(self) -> list[Mono]:
+        """Its counts: dims, sequence / position / use counts, reductions, traced input extents."""
+        return [self.counts.seq, self.positions, self.uses, *(d.size for d in self.dims.values()),
+                *(v.size for op in self.ops for v in op.attrs.values() if isinstance(v, Reduction)),
+                *(scale for _, scale in self.counts.position_extents.values() if scale is not None)]
+
+    @property
+    def scales(self) -> list[Mono]:
+        """`sizes` and the op attributes' scales."""
+        return [*self.sizes, *(v for op in self.ops for v in op.attrs.values() if is_mono(v))]
 
     @property
     def fixed_inits(self) -> set[str]:

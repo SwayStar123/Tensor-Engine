@@ -9,9 +9,10 @@ Exponents throughout: multiplier alpha, init std (sigma - alpha), learning rate.
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from fractions import Fraction
@@ -26,18 +27,19 @@ from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
 from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError, EngineBug
-from .graph import Tensor
+from .graph import Tensor, onto_scale
 from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
 from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
-from .exponents import ONE, Envelope, Mono, is_envelope
+from .exponents import ONE, Envelope, Mono, Scale, is_envelope, mono_max, mono_min
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure,
                   TrainingScale, Undetermined, base_of, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, RayLimit, downstream, eps_mismatch,
-                    eps_sized_for, require_ray_domain, steps_grow_with_gradient, structure_mismatch)
+                    cone_label, eps_sized_for, mixed_reading, require_ray_domain, same, steps_grow_with_gradient,
+                    structure_mismatch)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
 from .verification import Verification, statuses
@@ -223,24 +225,122 @@ def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor], inherited:
                     for tail in dict.fromkeys(selections)))
 
 
+@dataclass(eq=False)
+class MixedBuilds:
+    """Reads coefficients at a build above the base on some axes and below it on others (`solve.mixed_reading`):
+    a split reading takes each per-axis product, an envelope's only if its axes share a sign; a cone reading takes the
+    coefficients that equal, on every direction of the cone, those ``render`` gives ``derivation`` derived there
+    (`Derivation.on`); ``held``: the axes ``render``'s batch / duration factors read, which the cone does not map."""
+    derivation: Derivation
+    render: Callable[[Derivation], Mapping[tuple[str, str], Scale | Undetermined | None]]
+    held: frozenset[str] = frozenset()
+    memo: dict = field(default_factory=dict, repr=False)
+
+    def refused(self, ratios: Mapping[str, float],
+                coefficients: Mapping[tuple[str, str], Scale | Undetermined | None]) -> list[str]:
+        """Why each of ``coefficients`` ((owner, field) -> scale) has no reading at the build of ``ratios``."""
+        d = self.derivation
+        reading = mixed_reading(d.graph, d.assumptions, ratios, build=True)
+        read = {key: scale for key, scale in coefficients.items() if isinstance(scale, Mono | Envelope)}
+        if reading is None or not read:
+            return []
+        if isinstance(reading, Undetermined):
+            return [f"{', '.join(f'{owner} {name}' for owner, name in read)}: {reading.reason}"]
+        shrinking = reading.shrinking
+        if reading.cone is None:
+            growing = {axis for axis, ratio in ratios.items() if ratio > 1}
+            return [f"{at_build(owner, ratios)} {name}: the envelope {scale} reads {', '.join(sorted(shrinking))} "
+                    "below the base and another axis above it, which its corner reading does not split"
+                    for (owner, name), scale in read.items()
+                    if isinstance(scale, Envelope) and scale.axes & shrinking and scale.axes & growing]
+        cone = dict(reading.cone)
+        theirs = self._on(cone)
+        return [f"{at_build(owner, ratios)} {name}: {scale} does not hold with {', '.join(sorted(shrinking))} below "
+                f"the base (on the cone {cone_label(cone)}: {why})" for (owner, name), scale in read.items()
+                if (why := _cone_mismatch(theirs, (owner, name), scale, cone, d.graph.scaling_axes))]
+
+    def _on(self, cone: dict) -> Mapping[tuple[str, str], Scale | Undetermined | None] | Undetermined:
+        key = tuple((axis, tuple(sorted(rates.items()))) for axis, rates in sorted(cone.items()))
+        if key not in self.memo:
+            moved = {axis for rates in cone.values() for axis, rate in rates.items() if rate}
+            derived = self.derivation.on(cone)
+            if held := sorted(moved & self.held):
+                self.memo[key] = Undetermined(f"the batch / duration factors read {held}, which the cone mixes")
+            elif isinstance(derived, Undetermined):
+                self.memo[key] = derived
+            else:
+                try:
+                    self.memo[key] = self.render(derived)
+                except DerivationError as error:
+                    self.memo[key] = Undetermined(f"not rendered on the cone: {error}")
+        return self.memo[key]
+
+
+def _cone_mismatch(theirs, key: tuple[str, str], mine: Scale, cone: dict, graph_axes: set[str]) -> str:
+    """Why ``mine`` is not, mapped onto ``cone``, the cone's own reading of ``key``; empty: it is. The graph's axes off
+    the cone are at their base, the others (batch / duration) kept."""
+    if isinstance(theirs, Undetermined):
+        return theirs.reason
+    found = theirs.get(key)
+    if not isinstance(found, Mono | Envelope):
+        return f"derived there as {found}"
+    kept = {axis: {axis: Fraction(1)} for axis in (mine.axes | found.axes) - graph_axes - cone.keys()}
+    mapped = _onto(mine, cone | kept)
+    return "" if same(_onto(found, {axis: {axis: Fraction(1)} for axis in cone} | kept), mapped) else (
+        f"derived there as {found}, read as {mapped}")
+
+
+def _onto(scale: Scale, axes: Mapping[str, Mapping[str, Fraction]]) -> Scale:
+    """`graph.onto_scale` of a monomial or an envelope."""
+    if isinstance(scale, Mono):
+        return onto_scale(scale, axes)
+    return mono_max(mono_min(onto_scale(m, axes) for m in group) for group in scale.groups)
+
+
+def require_mixed(mixed: MixedBuilds | None, ratios: Mapping[str, float],
+                  coefficients: Mapping[tuple[str, str], Scale | Undetermined | None]) -> None:
+    """Refuse the ``coefficients`` with no reading at a build above the base on some axes and below it on others."""
+    below = any(ratio < 1 for ratio in ratios.values())
+    if not (below and any(ratio > 1 for ratio in ratios.values())):
+        return
+    if mixed is None and any(isinstance(scale, Mono | Envelope) for scale in coefficients.values()):
+        raise DerivationError(f"at ratios {dict(ratios)}: rules without their derivation have no reading below the "
+                              "base on some axes and above it on others")
+    if mixed is not None and (refused := mixed.refused(ratios, coefficients)):
+        raise DerivationError(f"at ratios {dict(ratios)}: " + "; ".join(refused))
+
+
 @dataclass(frozen=True)
 class FactorBranch:
-    """A factor's joint-ray domain, and any local crossovers that narrow it further."""
+    """A factor's joint-ray domain, any local crossovers that narrow it further, and its reading at builds below the
+    base on some axes and above it on others (``mixed``; None: none, loaded without its derivation)."""
     limits: tuple[RayLimit, ...]
     past: tuple[PastCrossover, ...]
+    factor: Scale | Undetermined
+    mixed: MixedBuilds | None
 
 
-def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined]:
+def factor_branches(d: Derivation) -> dict[str, FactorBranch | Undetermined]:
     """Crossovers, joint-ray domains, or an outright refusal, for `require_factor_branch`."""
     if d.outside_domain is not None:
         return dict(d.factors)
     inherited = inherited_premises(d)
+    mixed = mixed_factors(d)
     result = {}
-    for name in d.factors:
+    for name, factor in d.factors.items():
         past = _past(d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])},
                      inherited)
-        result[name] = FactorBranch(d.ray_limits, past) if d.ray_limits else past
+        result[name] = FactorBranch(d.ray_limits, past, factor, mixed)
     return result
+
+
+def mixed_factors(d: Derivation) -> MixedBuilds:
+    """`MixedBuilds` of ``d``'s factors, keyed (name, "factor")."""
+    return MixedBuilds(d, _factors_on)
+
+
+def _factors_on(d: Derivation) -> dict[tuple[str, str], Scale | Undetermined]:
+    return {(name, "factor"): factor for name, factor in d.factors.items()}
 
 
 def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: Mapping[str, float],
@@ -276,7 +376,7 @@ def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: 
     return f"; to place them pass `{kwarg}=`{build} " + " and ".join(ways)
 
 
-def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined], names,
+def require_factor_branch(branches: Mapping[str, FactorBranch | Undetermined], names,
                           ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> None:
     """Refuse a factor whose coefficient or branch does not cover the build."""
     if unknown := [name for name in names if name not in branches]:
@@ -287,10 +387,9 @@ def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | Fac
         if isinstance(branch, Undetermined):
             refused.append(f"{name}: {branch}")
             continue
-        if isinstance(branch, FactorBranch):
-            require_ray_domain(branch.limits, ratios)
-            branch = branch.past
-        found.extend((name, p) for p in branch if p.excludes(ratios, confirmed))
+        require_ray_domain(branch.limits, ratios)
+        require_mixed(branch.mixed, ratios, {(name, "factor"): branch.factor})
+        found.extend((name, p) for p in branch.past if p.excludes(ratios, confirmed))
     if refused or found:
         off = "; ".join([*refused, *(f"{name}: {p}" for name, p in found)])
         remedy = premise_remedy([p for _, p in found], confirmed, ratios)
@@ -315,8 +414,11 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     divisor's branch). ``reference``: the build the base values hold at, ``steps``: the run's steps there
     (`PastCrossover.excludes`). ``kwarg``: the caller's name for ``confirmed``, which a refusal's remedy names."""
     require_ray_domain(rule.ray_limits, ratios, rule.multiplier if isinstance(rule.multiplier, Undetermined) else None)
+    read = {(rule.param, name): getattr(rule, name) for name in fields}
+    require_mixed(rule.mixed, ratios, read)
     if reference is not None:
         require_ray_domain(rule.ray_limits, reference)
+        require_mixed(rule.mixed, reference, read)
     found = [p for p in rule.past_crossover
              if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
     if found:
@@ -363,6 +465,8 @@ class Rule:
     # the premises (of ``assumes``) qualifying its `PRODUCT_COEFFICIENTS` (`coefficient_premises`); empty: none
     qualified_by: tuple[Stated, ...] = field(default=(), kw_only=True)
     ray_limits: tuple[RayLimit, ...] = field(default=(), kw_only=True)
+    # its reading at builds below the base on some axes and above it on others; None: none (built by hand, or loaded)
+    mixed: MixedBuilds | None = field(default=None, kw_only=True, repr=False, compare=False)
     role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
     # the `torch.optim` class that executes its step from its group's scalars (`Transform.stock` of a plain step: no
     # manifold or coupled L2); None: `EngineOptimizer` only
@@ -544,8 +648,11 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
+    mixed = MixedBuilds(d, functools.partial(_coefficients_on, optimizer=optimizer, gauge=gauge, training=training,
+                                             decay_radius=decay_radius, run=run, base=base), _read_axes(training))
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
         rule.ray_limits = d.ray_limits
+        rule.mixed = mixed
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
         rule.contract = d.contract.get(name)
     for issue in d.issues:
@@ -556,6 +663,26 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if misfiled := {s.name for s in d.stated + tuple(s for r in rules.values() for s in r.assumes) if s.convention}:
         raise EngineBug(f"conventions filed as premises: {sorted(misfiled)}")
     return rules
+
+
+def _coefficients_on(d: Derivation, **arguments) -> dict[tuple[str, str], Scale | Undetermined | None]:
+    """Each (parameter, coefficient) of ``d``'s rules (`MixedBuilds.render`)."""
+    return {(name, coefficient): getattr(rule, coefficient) for name, rule in parameterize(d, **arguments).items()
+            for coefficient in COEFFICIENTS}
+
+
+def _read_axes(value) -> frozenset[str]:
+    """The axes the scales and axis ranges in ``value`` (batch / duration factors, one or by parameter) name."""
+    if isinstance(value, Mono | Envelope):
+        return frozenset(value.axes)
+    if isinstance(value, TrainingScale):
+        own = frozenset(axis for axis, *_ in value.axis_ranges)
+        return own.union(*(_read_axes(getattr(value, f.name)) for f in dataclasses.fields(value)))
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        value = tuple(getattr(value, f.name) for f in dataclasses.fields(value))
+    if isinstance(value, Mapping):
+        value = tuple(value.values())
+    return frozenset().union(*map(_read_axes, value)) if isinstance(value, tuple | list) else frozenset()
 
 
 def compared_rules(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run) -> dict[str, Rule]:

@@ -115,7 +115,7 @@ from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_r
 from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
-from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
+from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, onto_scale, total_size
 from .objectives import seed as objective_seed, seed_attained
 from .lp import Certificate as SolveCertificate
 from .defn import memo as structural
@@ -543,6 +543,8 @@ class Derivation(DesiderataReport):
     derived_with: tuple = ()
     # derive_for's (or derive's) optimizer and assumptions: what a joint ray's own derivation re-runs (`ray_refusal`)
     requested: tuple = field(default=(), repr=False, compare=False)
+    # (the derive function that made it, its optimizer), which `Derivation.on` re-runs on new axes
+    derived_by: tuple = field(default=(), repr=False, compare=False)
     # the graph `derive` was given (``graph``: its copy without the steps it does not take), and the parameters given no
     # optimizer coefficients, each with why (`unstepped_graph`): unreached (not in ``graph``), or loss-invariant (frozen
     # in ``graph``, or dropped when identically zero); parameters the user froze are not listed
@@ -661,16 +663,45 @@ class Derivation(DesiderataReport):
     def _unread_ray(self, rates: Mapping[str, Fraction]) -> Undetermined | None:
         if refusal := self.outside_domain or _domain_refusal(self.ray_limits, rates):
             return refusal
+        reading = self.mixed(rates)
+        if isinstance(reading, Derivation):
+            return reading.ray_refusal(ALONG)
+        if isinstance(reading, tuple):
+            return next(filter(None, map(self.ray_refusal, reading)), None)
+        if reading is not None:
+            return reading
         return None if self.face_readings is None else self.face_readings.skipped_refusal(rates)
 
     def _check_joint_ray(self, rates: Mapping[str, Fraction]) -> Undetermined | None:
         """Where several axes grow and a joint rule is left uncertified (`HELD_KINDS`): why the rules read on the ray
-        are no rescaling of the ray's own derivation (`uniqueness.rescaling_problems`), or why that does not derive."""
-        if sum(1 for rate in rates.values() if rate) < 2 or not any(s.name in HELD_KINDS for s in self.stated):
+        are no rescaling of the ray's own derivation (`uniqueness.rescaling_problems`), or why that does not derive.
+        A mixed ray is read by `mixed` (its own derivation, or its halves, each checked here)."""
+        if (any(rate < 0 for rate in rates.values()) or sum(1 for rate in rates.values() if rate) < 2
+                or not any(s.name in HELD_KINDS for s in self.stated)):
             return None
         key = ("joint ray", tuple(sorted(rates.items())))
         if key not in self.orders_memo:
             self.orders_memo[key] = _joint_ray_disagreement(self, dict(rates))
+        return self.orders_memo[key]
+
+    def mixed(self, rates: Mapping[str, Fraction]) -> Derivation | tuple[dict, dict] | Undetermined | None:
+        """How a ray is read (`mixed_reading`): None here (on the orthant), the ray's own derivation (its sizes grow),
+        a split's two orthant directions, or why there is none (one shrinking the sizes: read its negation)."""
+        from .sde import Undetermined
+        reading = mixed_reading(self.graph, self.assumptions, rates)
+        if isinstance(reading, MixedReading) and reading.cone is None:
+            return split_rates(rates, reading.shrinking)
+        if isinstance(reading, MixedReading) and reading.ahead:
+            return self.on({"t": rates})
+        if reading is None and all(rate >= 0 for rate in rates.values()) or isinstance(reading, Undetermined):
+            return reading
+        return Undetermined(f"{ray_label(rates)} shrinks the sizes: read from its far end, its negation")
+
+    def on(self, axes: Mapping[str, Mapping[str, Fraction]]) -> Derivation | Undetermined:
+        """Its graph derived again on new axes (`Graph.onto`), memoised: the engine's own derivation of that cone."""
+        key = ("on", tuple((axis, tuple(sorted(rates.items()))) for axis, rates in sorted(axes.items())))
+        if key not in self.orders_memo:
+            self.orders_memo[key] = _derived_on(self, axes)
         return self.orders_memo[key]
 
     def _point_along(self, rates: Mapping[str, Fraction]) -> dict[Var, Fraction] | Undetermined:
@@ -682,6 +713,11 @@ class Derivation(DesiderataReport):
     def exponent_at(self, quantity: str, name: str, rates: Mapping[str, Fraction]) -> Fraction | None | Undetermined:
         """Read a tensor exponent or a rule variable on an admitted ray, not an extrapolation from a face."""
         from .sde import Undetermined
+        reading = self.mixed(rates)
+        if isinstance(reading, Derivation):
+            return reading.exponent_at(quantity, name, ALONG)
+        if isinstance(reading, tuple):
+            return _difference(*(self.exponent_at(quantity, name, half) for half in reading))
         if quantity in ("sigma", "mu", "alpha"):
             point = self._point_along(rates)
             return point if isinstance(point, Undetermined) else self._coefficient_at(Var(quantity, name), rates, point)
@@ -699,6 +735,13 @@ class Derivation(DesiderataReport):
     def rules_along(self, rates: Mapping[str, Fraction]) -> dict[str, Fraction | None] | Undetermined:
         """The solved rule variables on an admitted ray. Face and point readings are not rendered for execution."""
         from .sde import Undetermined
+        reading = self.mixed(rates)
+        if isinstance(reading, Derivation):
+            return reading.rules_along(ALONG)
+        if isinstance(reading, tuple):
+            plus, minus = (self.rules_along(half) for half in reading)
+            refused = next((r for r in (plus, minus) if isinstance(r, Undetermined)), None)
+            return refused or {v: _difference(x, minus[v]) for v, x in plus.items()}
         point = self._point_along(rates)
         if isinstance(point, Undetermined):
             return point
@@ -712,6 +755,8 @@ class Derivation(DesiderataReport):
         differ in scale, and a reading over them mixes the first block's with the others')."""
         if refusal := self.ray_refusal(rates):
             return refusal
+        if isinstance(reading := self.mixed(rates), Derivation):
+            return reading.unsound_along(ALONG)
 
         def failing(v: Violation) -> bool:
             if v.excess.at(rates) > 0:
@@ -4004,6 +4049,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
             certify(d, optimizer, assumptions, init_independent_of, init)
     d.claims_read = frozenset(read)
     d.requested = (optimizer, assumptions)
+    d.derived_by = (derive_for, optimizer)
     return d
 
 
@@ -5389,6 +5435,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         _state_ray_limits(d)
     d.claims_read = frozenset(read)
     d.requested = (optimizer, assumptions)
+    d.derived_by = (derive, optimizer)
     return d
 
 
@@ -6567,10 +6614,6 @@ def require_ray_domain(limits: tuple[RayLimit, ...], ratios: Mapping[str, float]
     """Refuse applying the engine's rules at a build outside their joint-ray domain."""
     if refused is not None:
         raise DerivationError(str(refused))
-    if shrinking := shrinking_axes(ratios, build=True):
-        raise DerivationError(f"outside the rule domain at ratios {dict(ratios)}: {', '.join(shrinking)} below the "
-                              f"base while another axis is above it; {ORTHANT} (take each axis's base at its smallest "
-                              "size)")
     if outside := check_ray_domain(limits, ratios, build=True):
         raise DerivationError(f"outside the rule domain at ratios {dict(ratios)}: "
                               + "; ".join(limit.reason for limit in outside))
@@ -6579,24 +6622,145 @@ def require_ray_domain(limits: tuple[RayLimit, ...], ratios: Mapping[str, float]
 EXCLUDED_RULE_DIRECTIONS = "excluded rule directions"
 
 
-ORTHANT = "scales are exact on the nonnegative orthant of rates only (`exponents`)"
+@dataclass(frozen=True)
+class MixedReading:
+    """How a direction with growing and shrinking axes is read (`mixed_reading`). ``cone`` (new axis -> its rates):
+    every size grows along it (``ahead`` False: shrinks, read from the far end), so it is read from the base, on the
+    cone of such directions with its axis signs, which these generators span (`Graph.onto`). None: from the axis-wise
+    smaller corner (``shrinking`` at the direction's, the rest at the base's), below both ends in every size, along
+    each sign's own axes: a reading on the orthant at each end, their difference."""
+    shrinking: frozenset[str]
+    cone: Mapping[str, Mapping[str, Fraction]] | None
+    ahead: bool = True
 
 
-def shrinking_axes(rates: Mapping[str, Fraction | float], *, build: bool = False) -> tuple[str, ...]:
-    """The axes a direction shrinks along, outside the orthant every scale is read on; for a build (ratios to the base),
-    those below the base while another is above it (all below is the base read from the build)."""
+def mixed_reading(graph: Graph, assumptions: Assumptions, rates: Mapping[str, Fraction | float], *,
+                  build: bool = False) -> MixedReading | Undetermined | None:
+    """The one decision of how scales derived on the nonnegative orthant read a direction (for a build, ratios to the
+    base in log coordinates; None: on the orthant). Exponents are piecewise linear in the direction and the orthant's
+    LP fixes only its own pieces, so a per-axis product holds off it only where checked: on the cone a direction every
+    size grows along lies in, by the engine's own derivation there (`Derivation.on`); or, where sizes grow and shrink,
+    read from the axis-wise smaller corner, the largest build below both ends, which the orthant reaches both from
+    when no scale the derivation reads mixes a growing and a shrinking axis and each size moves with its axes (so no
+    piece switches between them). Neither: undetermined."""
+    from .sde import Undetermined
+    signs = {axis: (rate > (1 if build else 0)) - (rate < (1 if build else 0)) for axis, rate in rates.items()}
+    shrinking = frozenset(axis for axis, sign in signs.items() if sign < 0)
+    if not shrinking or len(shrinking) == sum(1 for sign in signs.values() if sign):
+        return None
+    sizes = {m: _sign_along(m, rates, build) for m in graph.sizes}
+    if len(moved := set(sizes.values()) - {0}) < 2:
+        orient = moved.pop() if moved else 1
+        oriented = {axis: sign * orient for axis, sign in signs.items() if sign}
+        return MixedReading(shrinking, {f"t{i}": ray for i, ray in enumerate(_cone_generators(oriented, sizes))},
+                            orient > 0)
+    growing = {axis for axis, sign in signs.items() if sign > 0}
+    mixed = sorted({str(m) for m in (*graph.scales, *_assumption_scales(assumptions))
+                    if m.axes & growing and m.axes & shrinking})
+    against = sorted({str(m) for m, sign in sizes.items() if sign and sign != (-1 if m.axes & shrinking else 1)}
+                     - set(mixed))
+    clauses = ([f"{', '.join(mixed)} mix a growing and a shrinking axis"] if mixed else []) + (
+        [f"{', '.join(against)} move against their axes"] if against else [])
+    if clauses:
+        where = dict(rates) if build else ray_label(rates)
+        return Undetermined(f"no reading at {where}: sizes grow and shrink, and " + "; ".join(clauses))
+    return MixedReading(shrinking, None)
+
+
+def split_rates(rates: Mapping[str, Fraction], shrinking: frozenset[str]) -> tuple[dict, dict]:
+    """A split `MixedReading`'s two orthant directions: the growing axes' rates, and the shrinking ones' negated."""
+    return ({axis: rate for axis, rate in rates.items() if axis not in shrinking},
+            {axis: -rate for axis, rate in rates.items() if axis in shrinking})
+
+
+def _sign_along(m: Mono, rates: Mapping[str, Fraction | float], build: bool) -> int:
     if not build:
-        return tuple(sorted(axis for axis, rate in rates.items() if rate < 0))
-    below = tuple(sorted(axis for axis, ratio in rates.items() if ratio < 1))
-    return below if any(ratio > 1 for ratio in rates.values()) else ()
+        return (m.at(rates) > 0) - (m.at(rates) < 0)
+    terms = [(Fraction(rates[a]), power) for a, power in m.powers if a in rates and rates[a] != 1]
+    return sign_of_product(terms) if terms else 0
+
+
+def _cone_generators(signs: Mapping[str, int], sizes: Collection[Mono]) -> list[dict[str, Fraction]]:
+    """The extreme rays of the directions with these axis signs along which no size shrinks (a pointed cone)."""
+    axes = sorted(signs)
+    rows = {tuple(Fraction(sign) * (a == axis) for a in axes) for axis, sign in signs.items()}
+    rows |= {row for m in sizes if any(row := tuple(m.get(a) for a in axes))}
+    rows = list(rows)
+    found = set()
+    for chosen in itertools.combinations(rows, len(axes) - 1):
+        ray = _null_ray(list(chosen), len(axes))
+        for candidate in (ray, None if ray is None else tuple(-x for x in ray)):
+            if candidate is not None and all(sum(r * x for r, x in zip(row, candidate)) >= 0 for row in rows):
+                scale = max(abs(x) for x in candidate)
+                found.add(tuple(x / scale for x in candidate))
+    return [{a: x for a, x in zip(axes, ray) if x} for ray in sorted(found)]
+
+
+def _null_ray(rows: list[tuple[Fraction, ...]], n: int) -> tuple[Fraction, ...] | None:
+    """The direction ``rows`` (n - 1 of them, exact) all vanish on, if they are independent."""
+    matrix = [list(row) for row in rows]
+    pivots = []
+    for column in range(n):
+        at = next((i for i in range(len(pivots), len(matrix)) if matrix[i][column]), None)
+        if at is None:
+            continue
+        matrix[len(pivots)], matrix[at] = matrix[at], matrix[len(pivots)]
+        pivot = matrix[len(pivots)]
+        pivot[:] = [x / pivot[column] for x in pivot]
+        for i, row in enumerate(matrix):
+            if i != len(pivots) and row[column]:
+                row[:] = [x - row[column] * y for x, y in zip(row, pivot)]
+        pivots.append(column)
+    if len(pivots) != n - 1:
+        return None
+    free = next(c for c in range(n) if c not in pivots)
+    ray = [Fraction(0)] * n
+    ray[free] = Fraction(1)
+    for i, column in enumerate(pivots):
+        ray[column] = -matrix[i][free]
+    return tuple(ray)
+
+
+ALONG = {"t": Fraction(1)}      # the single axis of `Graph.along`, read at rate 1
+
+
+def _difference(high, low):
+    """A split reading (`MixedReading`): its growing end's exponent less its shrinking end's (refusals, None kept)."""
+    from .sde import Undetermined
+    if refused := next((x for x in (high, low) if isinstance(x, Undetermined)), None):
+        return refused
+    return None if high is None or low is None else high - low
+
+
+def _derived_on(d: Derivation, axes: Mapping[str, Mapping[str, Fraction]]) -> Derivation | Undetermined:
+    """`Derivation.on`: ``d``'s request (graph, assumptions, inits, optimizer) mapped onto ``axes``."""
+    from .sde import Undetermined
+    if not d.derived_by:
+        return Undetermined("not derived by `derive` or `derive_for`: nothing to derive again on a mixed cone")
+    independent, init = d.derived_with or ((), {})
+    if held := sorted({axis for rates in axes.values() for axis, rate in rates.items() if rate} & set(independent)):
+        return Undetermined(f"init_independent_of {held} names an axis the cone mixes with another")
+    graph = d.source or d.graph
+    projected = graph.onto(axes)
+    assumptions = _onto_assumptions(d.assumptions, axes, graph, projected)
+    init = {name: m if isinstance(m, str) else onto_scale(m, axes) for name, m in init.items()}
+    derive_with, optimizer = d.derived_by
+    try:
+        if derive_with is derive_for:
+            return derive_for(projected, optimizer, assumptions, init=init)
+        return derive(projected, assumptions, init=init, optimizer=optimizer)
+    except DerivationError as error:
+        return Undetermined(f"no derivation on the cone {cone_label(axes)}: {error}")
+
+
+def cone_label(axes: Mapping[str, Mapping[str, Fraction]]) -> str:
+    """Each new axis of `Graph.onto` with its direction."""
+    return ", ".join(f"{axis} = {ray_label(rates)}" for axis, rates in axes.items())
 
 
 def _domain_refusal(limits, rates) -> Undetermined | None:
-    """The one decision of the rays a derivation reads: the nonnegative orthant less its excluded directions."""
+    """The excluded directions of the rays a derivation reads."""
     from .sde import Undetermined
-    if shrinking := shrinking_axes(rates):
-        return Undetermined(f"outside the rule domain along {ray_label(rates)}: {', '.join(shrinking)} shrink; "
-                            + ORTHANT)
     if found := check_ray_domain(limits, rates):
         return Undetermined(f"outside the rule domain along {ray_label(rates)}: "
                             + "; ".join(limit.reason for limit in found))
@@ -6665,14 +6829,30 @@ def _joint_ray_disagreement(d: Derivation, rates: dict[str, Fraction]) -> Undete
 
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                        graph: Graph, projected: Graph) -> Assumptions:
-    """The derivation's resolved assumptions along a sampled direction, so the ray re-runs the derivation (`_reach`):
-    exponents mapped as `Graph.along` maps the graph's scales; each broadcast mean carried (`BroadcastMean.carried`:
-    the derivation's rule reads it, `rulelang.broadcast_pick`); the entries naming a sum over copies the projection no
-    longer forms mapped onto it (`_along_coherent`)."""
+    """`_onto_assumptions` along a sampled direction, so the ray re-runs the derivation (`_reach`)."""
+    return _onto_assumptions(assumptions, {"t": rates}, graph, projected)
+
+
+def _assumption_scales(assumptions: Assumptions) -> list[Mono]:
+    """The exponents `_onto_assumptions` maps."""
+    prop, means = assumptions.propagation, assumptions.broadcast_means or ()
+    found = [*(() if prop is None else (*(m for _, m in prop.shares), prop.default)), *(m.exponent for _, m in means),
+             *(m.r if isinstance(m, ExactRank) else m for _, m in assumptions.update_ranks),
+             assumptions.sinkhorn_defect_decay,
+             *(m for entries in (assumptions.across_overlaps, assumptions.mean_collisions, assumptions.hidden_diagonals)
+               for _, m in entries or ())]
+    return [m for m in found if m is not None]
+
+
+def _onto_assumptions(assumptions: Assumptions, axes: Mapping[str, Mapping[str, Fraction]],
+                      graph: Graph, projected: Graph) -> Assumptions:
+    """The derivation's resolved assumptions on new axes: exponents mapped as `Graph.onto` maps the graph's scales;
+    each broadcast mean carried (`BroadcastMean.carried`: the derivation's rule reads it, `rulelang.broadcast_pick`);
+    the entries naming a sum over copies the projection no longer forms mapped onto it (`_along_coherent`)."""
     prop = assumptions.propagation
     if prop is not None:
         def along(m):
-            return None if m is None else along_scale(m, rates)
+            return None if m is None else onto_scale(m, axes)
         prop = Propagation(tuple((use, along(m)) for use, m in prop.shares), along(prop.default))
     coherent = assumptions.init_coherent
     if coherent is not None:
@@ -6686,18 +6866,18 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                          if (kept := _along_coherent(t.name, dims, *copies)))
     means = assumptions.broadcast_means
     if means is not None:
-        means = tuple((name, replace(m, carried=True, exponent=None if m.exponent is None else along_scale(
-            m.exponent, rates))) for name, m in means)
+        means = tuple((name, replace(m, carried=True, exponent=None if m.exponent is None else onto_scale(
+            m.exponent, axes))) for name, m in means)
     return replace(assumptions, propagation=prop, init_coherent=coherent,
-                   update_ranks=tuple((name, ExactRank(along_scale(m.r, rates)) if isinstance(m, ExactRank)
-                                      else along_scale(m, rates)) for name, m in assumptions.update_ranks),
-                   sinkhorn_defect_decay=along_scale(assumptions.sinkhorn_defect_decay, rates),
+                   update_ranks=tuple((name, ExactRank(onto_scale(m.r, axes)) if isinstance(m, ExactRank)
+                                      else onto_scale(m, axes)) for name, m in assumptions.update_ranks),
+                   sinkhorn_defect_decay=onto_scale(assumptions.sinkhorn_defect_decay, axes),
                    across_overlaps=None if assumptions.across_overlaps is None else tuple(
-                       (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps),
+                       (name, onto_scale(m, axes)) for name, m in assumptions.across_overlaps),
                    mean_collisions=None if assumptions.mean_collisions is None else tuple(
-                       (name, along_scale(m, rates)) for name, m in assumptions.mean_collisions),
+                       (name, onto_scale(m, axes)) for name, m in assumptions.mean_collisions),
                    hidden_diagonals=None if assumptions.hidden_diagonals is None else tuple(
-                       (name, along_scale(m, rates)) for name, m in assumptions.hidden_diagonals),
+                       (name, onto_scale(m, axes)) for name, m in assumptions.hidden_diagonals),
                    broadcast_means=means)
 
 
