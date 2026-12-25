@@ -11,7 +11,7 @@ split) and the rows alone do not.
     (multipliers at the leaves, Farkas certificates at empty cases, a case split over a disjunction's alternatives).
 
 (a) Priority choices. An objective is *determined* if it is at its maximum over S with only the pins fixed and every
-    other objective free: no priority order can give it a different value. Where an objective is not, the freedom is
+    other objective free: no priority order can give it a larger value. Where an objective is not, the freedom is
     one of two things.
 
     A **gauge**: a rescaling that raises a layer's sigma (and mu) while lowering those of the layer that feeds it, with
@@ -35,6 +35,14 @@ split) and the rows alone do not.
     either moved by a certified symmetry direction (`GaugeDirection`) or determined both ways by the earlier pivots
     (rigid).
 
+(c) Verdicts (`verdicts`), decided by the verified core per objective (`Core/Verdicts.lean`) from the certificates
+    found here: *greatest* / *free*, where a set R holding the objective, replaced by x*'s values, dominates every point of
+    S (every strictly monotone criterion and every priority order then gives x*'s value; greatest where R is closed);
+    *max*, at its maximum with only the pins fixed (a clean dual proves no more: another order can still lower it);
+    *dependent*, where another order's lexicographic maximum over the exact set (S with the term splits that make the
+    desiderata exact) gives another value; *exchange*, where the exchange rows hold it at its midpoint (the other
+    verdicts are then about the S holding them: the shipped point); else *open*.
+
 (b) Face uniqueness. With the pins and every objective fixed at x*, the *lexicographic optimal face* is what is left
     free (auxiliary bound variables). Each reported quantity (every sigma, mu and alpha) is bounded above and below
     over that face by dual certificates (`face`: min, max); min = max means the face does not move the rules `derive`
@@ -55,17 +63,18 @@ Nothing here is specific to a model, a layer role or an optimizer: it reads the 
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import warnings
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import combinations, islice, product
 
-from . import provenance, rule_memo, solve
+from . import core, provenance, rule_memo, solve
 from .claims import solver_certificates as sc
-from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError
+from .errors import CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning, DerivationError
 from .exponents import Mono, Var
-from .lp import (Inexact, Polyhedron, Row, bound_problems, bounding_dual, complete_point, dot, dual_value, exact_dual,
-                 infeasibility_witness, rational, rational_point, recession, residual_of, satisfies, solve_exact,
-                 vertex)
+from .lp import (Inexact, NoAlternatives, Polyhedron, Row, bound_problems, bounding_dual, carriers, complete_point,
+                 dot, dual_value, exact_dual, infeasibility_witness, rational, rational_point, recession, residual_of,
+                 satisfies, solve_exact, vertex)
 
 REPORTED = ("sigma", "mu", "alpha")     # the quantities `derive` reports per parameter / multiplier
 TOL = 1e-9
@@ -461,12 +470,134 @@ def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqu
     face, face_bounds = _face(space, call)
     lex = [sc.Bnd(unit(t), order[:k], space.prove(unit(t), tuple(order[:k]))) for k, t in enumerate(order)]
     certificate = sc.UniquenessCertificate("u", cert, lex, pivots, bounds, [sc.Gauge(p, d) for p, d in gauge.items()],
-                                           [data for _, data in choice_data], face_bounds)
+                                           [data for _, data in choice_data], face_bounds,
+                                           _verdicts(space, call, set(determined), [d.partner for _, d in choice_data]))
     objectives = set(order)
     return SolveUniqueness(
         call, cert, [names[t] for t in determined], [names[t] for t in pivots],
         [GaugeDirection(names[p], {names[i]: d[i] for i in objectives if d[i] != 0}) for p, d in gauge.items()],
         [names[p] for p in rigid], [report for report, _ in choice_data], face, certificate)
+
+
+# ----- verdict certificates (the core decides the verdicts: `Core/Verdicts.lean`) ------------------------------
+
+def _verdicts(space: Space, call: sc.LexSolve, at_max: set[int], partners: list[int]) -> sc.VerdictData:
+    replaced, pinned = _replaced(space, at_max), _pinned(space, call)
+    settled = {t for R in replaced for t in R} | {t for t, _, _ in pinned}
+    exact = _exact_rows(call)
+    seconds = [] if exact is None else _seconds(space, call, exact, partners, settled)
+    completed = _completed(space, exact or []) if seconds else []
+    return sc.VerdictData(replaced, exact or [], completed or [], seconds if completed else [], pinned)
+
+
+def _replaced(space: Space, at_max: set[int]) -> list[list[int]]:
+    """Per objective at its maximum, the least set R holding it that every row and desideratum either reads only within
+    (with the pins) or reads only negatively on variables at their maximum, kept where R's objectives are all at their
+    maximum (`Solver.dominatedOk`)."""
+    cert, x, pins = space.cert, space.x, set(space.cert.pins)
+    order = set(cert.order)
+
+    def internal(form, R):
+        return all(c == 0 or i in R or i in pins for i, c in form.items())
+
+    def safe(form, R):
+        return all(i not in R or c == 0 or (c < 0 and i in at_max) for i, c in form.items())
+
+    def reads(forms):
+        return {i for form in forms for i, c in form.items() if c != 0 and i not in pins}
+
+    found: list[list[int]] = []
+    for t in cert.order:
+        if t not in at_max or any(t in R for R in found):
+            continue
+        R = {t}
+        while True:
+            grow = reads(form for form, _ in space.rows if not internal(form, R) and not safe(form, R))
+            for alternatives in cert.disjunctions:
+                if not (any(internal(f, R) and dot(f, x) <= b for f, b in alternatives)
+                        or all(safe(f, R) for f, _ in alternatives)):
+                    grow |= reads(f for f, _ in alternatives)
+            if grow <= R:
+                break
+            R |= grow
+        if all(i in at_max for i in R & order):
+            found.append(sorted(R))
+    return found
+
+
+def _pinned(space: Space, call: sc.LexSolve) -> list[tuple[int, int, int]]:
+    """The objectives an exchange's rows (`solve.Midpoint`) hold at their value."""
+    x = space.x
+    rows = {(tuple(form.items()), bound): k for k, (form, bound) in enumerate(space.rows)
+            if k < len(call.rows) and isinstance(call.rows[k][1], solve.Midpoint)}
+    out = []
+    for t in space.cert.order:
+        upper, lower = rows.get((((t, Fraction(1)),), x[t])), rows.get((((t, Fraction(-1)),), -x[t]))
+        if upper is not None and lower is not None:
+            out.append((t, upper, lower))
+    return out
+
+
+def _exact_rows(call: sc.LexSolve) -> list[list[Row]] | None:
+    """The term splits as disjunctions over the solve's variables; None where one reads a variable the solve lacks."""
+    index = {v: i for i, v in enumerate(call.variables)}
+    weights = sc._weights(call)
+    if any(v not in index for d in call.exact for alternative in d.alternatives for v, _ in alternative.coeffs):
+        return None
+    return [[sc._row_of(alternative, index, weights) for alternative in d.alternatives] for d in call.exact]
+
+
+def _in_exact(space: Space, exact: list[list[Row]], point: list[Fraction]) -> bool:
+    return (satisfies(space.rows, point) and all(any(dot(f, point) <= b for f, b in alternatives)
+                                                 for alternatives in space.cert.disjunctions + exact))
+
+
+def _point_over(space: Space, exact: list[list[Row]], fixed: dict[int, Fraction]) -> list[Fraction] | None:
+    """A point of the exact set with ``fixed``, its other variables as small as allowed; None where none is found."""
+    try:
+        chosen = carriers(space.rows, space.n, fixed, space.cert.disjunctions + exact)
+        point = complete_point(space.rows + chosen, space.n, fixed)
+    except (NoAlternatives, CertificateValidationError, ValueError):
+        return None
+    return point if _in_exact(space, exact, point) else None
+
+
+def _completed(space: Space, exact: list[list[Row]]) -> list[Fraction] | None:
+    """x* itself if it is in the exact set, else x* completed into it (pins and objectives kept)."""
+    if _in_exact(space, exact, space.x):
+        return list(space.x)
+    return _point_over(space, exact, space.fixed(space.cert.order))
+
+
+def _seconds(space: Space, call: sc.LexSolve, exact: list[list[Row]], partners: list[int],
+             settled: set[int]) -> list[sc.SecondData]:
+    """The lexicographic maxima over the exact set of other orders (reversed; each choice's partner first; each objective
+    not ``settled`` last, while no maximum found moves it), where they move an objective and their bounds prove."""
+    cert, names = space.cert, list(call.variables)
+    order = cert.order
+    pending = tuple(d.mapped(lambda alt, shift=call.shift(level): alt + shift, frozen=False)
+                    for d, level in zip(call.desiderata, cert.levels)) + tuple(call.exact)
+    orders = [order[::-1], *([p] + [t for t in order if t != p] for p in dict.fromkeys(partners)),
+              *([u for u in order if u != t] + [t] for t in order if t not in settled)]
+    found = []
+    for other in orders:
+        if other[-1] not in settled and any(s.point[other[-1]] != space.x[other[-1]] for s in found):
+            continue
+        try:
+            values = solve._enforce(call.rows, names, [names[t] for t in other], call.axis, call.pinned, pending)
+        except DerivationError:         # unbounded, infeasible or too large a split: no second point
+            continue
+        fixed = {**space.pins, **{t: values[names[t]] for t in other}}
+        if all(fixed[t] == space.x[t] for t in order) or (point := _point_over(space, exact, fixed)) is None:
+            continue
+        at = Space(replace(cert, point=point, disjunctions=cert.disjunctions + exact))
+        try:
+            lex = [sc.Bnd({t: Fraction(1)}, other[:k], at.prove({t: Fraction(1)}, tuple(other[:k])))
+                   for k, t in enumerate(other)]
+        except (ValueError, DerivationError):       # its bounds do not prove: no verdict from it
+            continue
+        found.append(sc.SecondData(other, point, lex))
+    return found
 
 
 def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
@@ -704,6 +835,22 @@ def report(derivation) -> UniquenessReport:
                 direction = {v: value - s.call.solution[v] for v, value in t.alternative.items()}
                 t.symmetry_obstructions = symmetry_problems(derivation, s.call, direction)
     return UniquenessReport(solves)
+
+
+def verdict(s: SolveUniqueness) -> dict[Var, str]:
+    """Each objective's verdict (`Core/Verdicts.lean`: exchange, greatest, free, dependent, max, open), decided by the
+    verified core on the solve's certificates; every objective open, with a warning, where the core is not built."""
+    if not core.available():
+        warnings.warn("the verified core is not built: no verdict is decided, every objective is open",
+                      CoreUnavailableWarning, stacklevel=2)
+        return {s.call.variables[t]: "open" for t in s.lp.order}
+    reply = core.request("solver\n" + "\n".join(sc._solve_lines(s.call, s.certificate)))
+    return sc.kinds(reply, [s.call])[0]
+
+
+def verdicts(derivation) -> list[tuple[str | dict, dict[Var, str]]]:
+    """Each solve's axis (or ray) and its objectives' verdicts (`verdict`)."""
+    return [(s.call.axis, verdict(s)) for s in report(derivation).solves]
 
 
 def undetermined(derivation) -> list[Tradeoff]:

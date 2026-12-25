@@ -253,6 +253,10 @@ class Frozen(str):
     tensor's scale is a symmetry of the derivation (`derive` re-solves its fixed point) but changes these rows."""
 
 
+class Midpoint(str):
+    """The reason of a row holding an exchange's variable at its midpoint (`_order_choices`)."""
+
+
 @dataclass(frozen=True)
 class PruningStep:
     """One ordered rewrite made by `_pruned`; implications are (source, target), with None meaning everywhere."""
@@ -579,6 +583,7 @@ class Derivation(DesiderataReport):
     coupled_unmet: dict[str, str] = field(default_factory=dict)  # ray (an axis or sampled) -> why enforcement failed
     desiderata_conflicts: dict[str, DesiderataConflict] = field(default_factory=dict)  # rays stability makes infeasible
     desiderata_built: tuple[Desideratum, ...] = field(default=(), repr=False, compare=False)
+    desiderata_splits: tuple[Desideratum, ...] = field(default=(), repr=False, compare=False)    # `Build.splits`
     pruning: Pruning | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
     certificates: tuple[SolveCertificate | SearchCertificate, ...] = field(default=(), repr=False, compare=False)
@@ -2773,7 +2778,7 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
                 return
             owners = tuple(sorted({v.owner for v in mean}))
             traded = ", ".join(owners)
-            why = f"the exchange of {traded} at its midpoint"
+            why = Midpoint(f"the exchange of {traded} at its midpoint")
             found.exchanges += [row for v, m in mean.items()
                                 for row in ((Affine.var(v) - m, why), (m - Affine.var(v), why))]
             found.moved.update(mean)
@@ -6856,6 +6861,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     derivation.desiderata_conflicts.update({ray_label({axis: Fraction(1)}): why for axis, why in conflicts.items()})
     build = desiderata_build()
     derivation.desiderata_built, derivation.pruning = build.desiderata, build.pruning
+    derivation.desiderata_splits = build.splits
     derivation.carried_reads, derivation.met = build.carried_reads, build.met
     if not couplings:
         return derivation

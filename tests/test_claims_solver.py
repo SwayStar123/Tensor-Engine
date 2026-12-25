@@ -25,18 +25,22 @@ from tests.solver_corpus import (CERTIFIED, NEGATIVE_DELTA, certificates, certif
                                  uniqueness, verdict)
 
 F = Fraction
+KINDS = ("exchange", "greatest", "free", "dependent", "max", "open")
 WITH_FIXED_POINTS = ("TransformerAdam", "AttentionScaledAdam", "AttentionUnitScoresAdam")
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_core_accepts_the_certified_derivations(name):
-    """The core accepts every solve, retained search, envelope and fixed point of the derivation, and counts them."""
+    """The core accepts every solve, retained search, envelope and fixed point of the derivation, counts them and gives
+    each solve's objectives one verdict each (`solver_certificates.kinds` refuses any other count)."""
     _, derivation, calls, _ = certificates(name)
     searches = sum(isinstance(c, SearchCertificate) for c in derivation.certificates)
     envelopes = len(sc.envelope_rules(derivation, calls))
     fixed = int(bool(calls[0].fixed_point))
     assert calls
-    assert verdict(name) == f"ok solves={len(calls)} searches={searches} envelopes={envelopes} fixed={fixed}"
+    reply = verdict(name)
+    assert reply.startswith(f"ok solves={len(calls)} searches={searches} envelopes={envelopes} fixed={fixed} kinds=")
+    assert all(set(kinds) <= set(KINDS) for kinds in map(dict.values, sc.kinds(reply, calls)))
 
 
 def _mangled_request():
@@ -321,7 +325,7 @@ def test_capture_reads_the_solve_that_returned_the_derivation(monkeypatch):
         variable = next(solved)
         solve._solve_axis([], [variable], [variable], "width", {})
         return SimpleNamespace(desiderata=(), pruning=solve.Pruning((), (), ()), graph=SimpleNamespace(loss_inputs=()),
-                               reads=())
+                               reads=(), desiderata_splits=())
 
     def run():
         first = solve._solve(*(None,) * 8, couplings=True)

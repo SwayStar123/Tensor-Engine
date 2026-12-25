@@ -1,7 +1,7 @@
 """A derivation's solver data: its lexicographic solves, certified exactly, and the core's `solver` request for it."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 
 from .. import frozen_reads, solve
@@ -27,6 +27,7 @@ class LexSolve:
     parameter_reads: tuple = ()     # names of the parameters ops read so
     enforced: bool = False  # solved over the union the desiderata make (`solve._enforce`), not over the rows alone
     pruning: solve.Pruning | None = None
+    exact: tuple = ()       # the term splits that make the desiderata exact (`solve.Build.splits`)
     # the final solve's formal build and build where `frozen_reads.greatest` certified its frozen reads
     fixed_point: tuple[frozen_reads.Formal, solve.Build] | None = None
 
@@ -91,6 +92,7 @@ def capture(run, *, returned_only: bool = False) -> list[LexSolve]:
         call.desiderata = tuple(dict.fromkeys((*call.desiderata, *pruning.before)))
         call.pruning = pruning
         call.loss, call.reads, call.parameter_reads = loss, reads, parameter_reads
+        call.exact = log.derivation.desiderata_splits
         call.fixed_point = log.fixed_point
     return list(seen.values())
 
@@ -261,6 +263,26 @@ class TradeoffData:
 
 
 @dataclass
+class SecondData:
+    """Another order's lexicographic maximum over the exact set (Lean's `Solver.Second`)."""
+    order: list[int]
+    point: list[Fraction]
+    lex: list[Bnd]
+
+
+@dataclass
+class VerdictData:
+    """The certificates of one solve's verdicts (Lean's `Solver.Verdicts`): sets whose replacement by x*'s values
+    dominates S, the exact splits, x* completed into the exact set, second orders' maxima and midpoint-pinned objectives
+    (objective, upper row, lower row)."""
+    replaced: list[list[int]] = field(default_factory=list)
+    exact: list[list[Row]] = field(default_factory=list)
+    completed: list[Fraction] = field(default_factory=list)
+    seconds: list[SecondData] = field(default_factory=list)
+    pinned: list[tuple[int, int, int]] = field(default_factory=list)
+
+
+@dataclass
 class UniquenessCertificate:
     """Exact data of one solve's uniqueness analysis (field meanings as in Lean's `Solver.Uniqueness`)."""
     label: str
@@ -271,6 +293,7 @@ class UniquenessCertificate:
     gauge: list[Gauge]
     tradeoffs: list[TradeoffData]
     face: list[tuple[dict[int, Fraction], dict[int, Fraction]]]    # (form, duals): an upper bound over the face
+    verdicts: VerdictData = field(default_factory=VerdictData)
 
 
 @dataclass
@@ -502,7 +525,35 @@ def _solve_lines(call: LexSolve, u: UniquenessCertificate) -> list[str]:
     lines += [f"gauge {g.pivot} {form_text(dict(enumerate(g.dir)))}" for g in u.gauge]
     lines += [f"tradeoff {w.pivot} {w.partner} {form_text(dict(enumerate(w.point)))}" for w in u.tradeoffs]
     lines += [f"face {form_text(form)} {form_text(dual)}" for form, dual in u.face]
-    return lines + _pruning_lines(call)
+    return lines + _verdict_lines(u.verdicts) + _pruning_lines(call)
+
+
+def _verdict_lines(v: VerdictData) -> list[str]:
+    lines = [f"replaced {_nats(r)}" for r in v.replaced]
+    lines += [f"exact {_rows(alternatives)}" for alternatives in v.exact]
+    if v.seconds:
+        lines.append("completed " + " ".join(map(str, v.completed)))
+    for second in v.seconds:
+        lines.append(f"second {_nats(second.order)} {form_text(dict(enumerate(second.point)))}")
+        lines += [f"slex {form_text(b.form)} {_nats(b.extra)} {_proof(b.proof)}" for b in second.lex]
+    return lines + [f"pinned {t} {upper} {lower}" for t, upper, lower in v.pinned]
+
+
+def kinds(reply: str, calls: list[LexSolve]) -> list[dict[Var, str]]:
+    """Each solve's verdicts from the core's reply to its `solver_request`: objective -> kind (`Core/Verdicts.lean`)."""
+    if not reply.startswith("ok "):
+        raise ValueError(f"the core rejected the solver data: {reply}")
+    per_solve = reply.rsplit(" kinds=", 1)[1].split(";")
+    if len(per_solve) != len(calls):
+        raise ValueError("the core's verdicts are not one list per solve")
+    out = []
+    for call, text in zip(calls, per_solve):
+        order = [v for v in call.order if v not in call.pinned]
+        found = text.split(",") if text else []
+        if len(found) != len(order):
+            raise ValueError(f"{len(found)} verdicts for {len(order)} objectives on {call.axis}")
+        out.append(dict(zip(order, found)))
+    return out
 
 
 def _search_lines(search: SearchCertificate) -> list[str]:

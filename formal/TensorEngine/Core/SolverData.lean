@@ -6,12 +6,14 @@
    `infeasible`), `union <rows>`, its desiderata (`disj <row>*`), its uniqueness data (`lex` / `bound <form> <extra>
    <proof>`, a proof in prefix order `L <dual>`, `E <dual>`, `S <disjunction> <cases> <proof>*`; `pivots`,
    `gauge <pivot> <direction>`, `tradeoff <pivot> <partner> <point>`, `face <form> <dual>`) and its pruning (`before` /
-   `after <row>*`, one line per desideratum, `prune duplicate|alternative|always|desideratum ...`). A `search` block: its
+   `after <row>*`, one line per desideratum, `prune duplicate|alternative|always|desideratum ...`) and its verdict data
+   (`replaced <variables>`, `exact <row>*`, `completed <q>*`, `second <order> <point>` then its `slex <bound>` lines,
+   `pinned <variable> <upper row> <lower row>`). A `search` block: its
    `row`s, `pin <i> <q>`, `obj`, `disj`, `result none|<q>*`, `tree` (prefix order, `L` or `S <group> <cases>`), then a
    `leaf` block of certificate lines per `L`. An `envelope min|max` block: `piece <q>*`, `sample <solve> <variable> <q>*`.
    A `fixed` block: `row`, `split`, `bounds`, `min <variable> <substituted> <row>*`, `solved <row index|-> <row>`,
    `ssplit`, a row being four forms. -/
-import TensorEngine.Core.Solver
+import TensorEngine.Core.Verdicts
 import TensorEngine.Rules.Parse
 
 namespace TensorEngine.Core.SolverData
@@ -36,6 +38,7 @@ structure Solve where
   before : List PruningDesideratum
   after : List PruningDesideratum
   steps : List PruningStep
+  verdicts : Verdicts
 
 /-- Uniqueness is about the union's base rows of the certificate. -/
 def Solve.unique (s : Solve) : Uniqueness :=
@@ -57,7 +60,7 @@ def Solve.base (s : Solve) : List Row := s.lp.rows.take s.lp.baseRowCount
 
 def Solve.accepts (s : Solve) : Bool :=
   decide (s.lp.baseRowCount ≤ s.unionRows) && decide (s.unionRows ≤ s.lp.rows.length) &&
-    check s.lp && uniqueOk s.unique && pruningCheck s.base s.lp s.trace
+    check s.lp && uniqueOk s.unique && pruningCheck s.base s.lp s.trace && verdictsOk s.unique s.verdicts
 
 def Bundle.accepts (b : Bundle) : Bool :=
   b.solves.all Solve.accepts && b.searches.all searchCheck &&
@@ -71,6 +74,7 @@ def Bundle.diagnosis (b : Bundle) : String :=
     else if !check s.lp then some s!"solve {i}: the LP certificate is rejected"
     else if !uniqueOk s.unique then some s!"solve {i}: the uniqueness data is rejected"
     else if !pruningCheck s.base s.lp s.trace then some s!"solve {i}: the pruning trace is rejected"
+    else if !verdictsOk s.unique s.verdicts then some s!"solve {i}: the verdict data is rejected"
     else none
   let search := b.searches.zipIdx.findSome? fun (s, i) =>
     if !searchCheck s then some s!"search {i} is rejected" else none
@@ -79,8 +83,10 @@ def Bundle.diagnosis (b : Bundle) : String :=
   let fixed := b.fixed.bind fun f => if fixedPointCheck f then none else some "the fixed point is rejected"
   ((solve.orElse fun _ => search).orElse fun _ => envelope.orElse fun _ => fixed).getD "rejected"
 
+/-- The counts, then each solve's verdicts (one per objective, in its order; solves separated by `;`). -/
 def Bundle.counts (b : Bundle) : String :=
-  s!"solves={b.solves.length} searches={b.searches.length} envelopes={b.envelopes.length} fixed={b.fixed.isSome.toNat}"
+  let verdicts := ";".intercalate (b.solves.map fun s => ",".intercalate ((kinds s.unique s.verdicts).map (·.name)))
+  s!"solves={b.solves.length} searches={b.searches.length} envelopes={b.envelopes.length} fixed={b.fixed.isSome.toNat} kinds={verdicts}"
 
 /-! ### Parsing -/
 
@@ -167,7 +173,7 @@ def certLine (c : Certificate) : List String → Except String (Option Certifica
 
 def emptyLp : Certificate := ⟨[], [], 0, [], [], [], [], [], []⟩
 
-def emptySolve : Solve := ⟨emptyLp, 0, [], [], [], [], [], [], [], [], [], []⟩
+def emptySolve : Solve := ⟨emptyLp, 0, [], [], [], [], [], [], [], [], [], [], {}⟩
 
 /-- A pruning step's tokens. -/
 def pruneStep : List String → Except String PruningStep
@@ -178,7 +184,7 @@ def pruneStep : List String → Except String PruningStep
     pure (.desideratum (← nat p) (← nat s) (← nats ts) (← (ds.splitOn ";").mapM pairs))
   | _ => throw "bad pruning step"
 
-def solveSingles : List String := ["base", "union", "frozen", "loss", "point", "infeasible", "pivots"]
+def solveSingles : List String := ["base", "union", "frozen", "loss", "point", "infeasible", "pivots", "completed"]
 
 def solveLine (s : Solve) (l : List String) : Except String Solve := do
   if let some lp ← certLine s.lp l then return { s with lp }
@@ -199,6 +205,18 @@ def solveLine (s : Solve) (l : List String) : Except String Solve := do
   | "before" :: ts => do pure { s with before := s.before ++ [← rowsOf ts] }
   | "after" :: ts => do pure { s with after := s.after ++ [← rowsOf ts] }
   | "prune" :: ts => do pure { s with steps := s.steps ++ [← pruneStep ts] }
+  | ["replaced", vs] => do pure { s with verdicts.replaced := s.verdicts.replaced ++ [← nats vs] }
+  | "exact" :: ts => do pure { s with verdicts.exact := s.verdicts.exact ++ [← rowsOf ts] }
+  | "completed" :: qs => do pure { s with verdicts.completed := ← qs.mapM rat }
+  | ["second", o, p] => do
+    let entries ← pairs p
+    pure { s with verdicts.seconds := s.verdicts.seconds ++
+      [⟨← nats o, dense (entries.foldl (fun n e => max n (e.1 + 1)) 0) entries, []⟩] }
+  | "slex" :: ts => do
+    let some last := s.verdicts.seconds.getLast? | throw "a second-order bound before its order"
+    let b ← bnd ts
+    pure { s with verdicts.seconds := s.verdicts.seconds.dropLast ++ [{ last with lex := last.lex ++ [b] }] }
+  | ["pinned", t, a, c] => do pure { s with verdicts.pinned := s.verdicts.pinned ++ [⟨← nat t, ← nat a, ← nat c⟩] }
   | t => throw s!"bad solve line {t.take 2}"
 
 /-- A search under construction: the search's own fields, the prefix-order tree and the leaves so far. -/

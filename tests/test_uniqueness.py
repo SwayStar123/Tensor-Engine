@@ -451,6 +451,26 @@ def test_every_witness_is_exact():
     assert len(found) >= 8 and all(t.exact for t in found), [str(t) for t in found if not t.exact]
 
 
+def _verdicts(solves, axis) -> dict[str, str]:
+    return {str(v): kind for s in solves if s.call.axis == axis for v, kind in uq.verdict(s).items()}
+
+
+def test_the_depth_trade_is_an_order_choice_without_the_desiderata_and_settled_with_them():
+    """The residual trade (alpha 1/2 against 1, F200-G43's E4): without the desiderata another order's exact maximum
+    moves both ends (dependent); with them the depth solve's point is the greatest point (no order moves any)."""
+    pure = _verdicts(_pure_order_transformer("prenorm").uniqueness().solves, "depth")
+    assert pure["alpha[res_attn]"] == pure["mu[ln_attn]"] == "dependent"
+    assert set(_verdicts(analyses("DeepTransformerAdam"), "depth").values()) == {"greatest"}
+
+
+def test_an_exchange_is_held_at_its_midpoint():
+    """W_q and W_k trade exactly and ship at their midpoint: they are exchange verdicts, the others judged against it."""
+    from tests.test_exchange import qk
+    kinds = _verdicts(derive_for(qk(), ADAM).uniqueness().solves, "width")
+    assert {v for v, kind in kinds.items() if kind == "exchange"} == {f"{k}[W_{c}]" for k in ("sigma", "mu")
+                                                                       for c in "qk"}
+
+
 def test_pinned_sp_dropout_mlp_choice_has_an_exact_nongauge_witness():
     """The LP's unbounded choice has an exact one-unit witness which changes dropout noise and a loss read."""
     (tradeoff,) = _pinned_dropout_tradeoffs()

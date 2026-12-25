@@ -947,6 +947,9 @@ def _fixed_point(row=None):
 
 
 FIRST_CALL = lambda: certificates("MlpSgd")[2][0]      # noqa: E731
+KIND_CALL = SimpleNamespace(order=["a", "b", "c"], pinned={"c": Fraction(0)}, axis="width")   # objectives a, b
+
+
 SOLVER_CERTIFICATES = {
     "tensor_engine.claims.solver_certificates:capture": _against(
         _captured,
@@ -982,6 +985,9 @@ SOLVER_CERTIFICATES = {
         (lambda v, read: -Affine.var(v),)]),
     "tensor_engine.claims.solver_certificates:fixed_point.<locals>.row": guards(_fixed_point, (), [
         (lambda v, read: Affine(Mono.of(**{read: 1}).max(WIDE), ((v, Fraction(1)),)),)]),
+    "tensor_engine.claims.solver_certificates:kinds": guards(SC.kinds, ("ok solves=1 kinds=max,open", [KIND_CALL]), [
+        ("error solve 0: the verdict data is rejected", [KIND_CALL]), ("ok solves=2 kinds=max;open", [KIND_CALL]),
+        ("ok solves=1 kinds=max", [KIND_CALL])]),
     "tensor_engine.claims.solver_certificates:solver_request": guards(
         lambda calls: SC.solver_request(certificates("MlpSgd")[1], calls, list(uniqueness("MlpSgd"))),
         (certificates("MlpSgd")[2],), [([],)]),
