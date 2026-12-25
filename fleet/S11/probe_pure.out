@@ -1,0 +1,7 @@
+conv_extent: 1472 cases, 0 disagree []
+pool_extent: 970 cases, 0 disagree []
+windows: 1472 cases, 0 disagree []
+pool_covers_fixed: 970 cases, 0 disagree []
+pool_covers_any: 970 cases, 0 disagree []
+conv_stride1_covers: 368 cases, 24 disagree [{'n': 1, 'k': 2, 'p': 1, 'd': 2, 'unread': [0]}, {'n': 1, 'k': 2, 'p': 2, 'd': 3, 'unread': [0]}, {'n': 2, 'k': 2, 'p': 1, 'd': 3, 'unread': [0, 1]}, {'n': 3, 'k': 2, 'p': 0, 'd': 2, 'unread': [1]}, {'n': 3, 'k': 2, 'p': 1, 'd': 3, 'unread': [1]}, {'n': 3, 'k': 3, 'p': 1, 'd': 2, 'unread': [0, 2]}]
+maxpool_extent: 930 cases, 0 disagree []

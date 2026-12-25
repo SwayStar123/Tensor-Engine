@@ -1,0 +1,22 @@
+dilation 3 | torch grad of a.weight abs-sum: 0.0
+  linear     a.weight                     must=[] may=None unread=False
+  spatial_transform pad                          must=None may=None unread=False
+  reshape    b_split_groups               must=None may=None unread=False
+  grouped    b.weight                     must=None may=None unread=False
+  reshape    b_merge_groups               must=None may=None unread=False
+param      shape              multiplier  init std  lr  eps   wd  1-beta1  1-beta2
+---------  -----------------  ----------  --------  --  ----  --  -------  -------
+a.weight+  n4 x f3 x f1       1           1         1   n^-1  1   1        1
+b.weight+  n4 x f1 x f1 x f4  1           1         1   n^-1  1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy 
+dilation 1 | torch grad of a.weight abs-sum: 0.03609180822968483
+  linear     a.weight                     must=[] may=None unread=False
+  spatial_transform pad                          must=None may=None unread=False
+  reshape    b_split_groups               must=None may=None unread=False
+  grouped    b.weight                     must=None may=None unread=False
+  reshape    b_merge_groups               must=None may=None unread=False
+param      shape              multiplier  init std  lr  eps   wd  1-beta1  1-beta2
+---------  -----------------  ----------  --------  --  ----  --  -------  -------
+a.weight+  n4 x f3 x f1       1           1         1   n^-1  1   1        1
+b.weight+  n4 x f1 x f1 x f4  1           1         1   n^-1  1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy 

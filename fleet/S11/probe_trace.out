@@ -1,0 +1,48 @@
+ok      conv k3: read 25/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      conv k3 p1: read 25/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      conv k3 s2: read 25/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      conv k2 s2 n5: read 16/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      conv k2 d3 n5: read 16/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      conv k3 d2 p1 n3: read 1/9 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      conv k3 d2 p2 n5: read 25/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      conv k3 d2 n8 (covers): read 64/64 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+UNSOUND conv k2 d3 groups=w: read 16/25 must=None may=None missing=[] some=False every=False | flatHW: unsound_may=[] unsound_must=[2, 7, 10, 11, 12, 13, 14, 17, 22] ; rowsH: unsound_may=[] unsound_must=[2]
+UNSOUND conv k2 d3 groups=2: read 16/25 must=None may=None missing=[] some=False every=False | flatHW: unsound_may=[] unsound_must=[2, 7, 10, 11, 12, 13, 14, 17, 22] ; rowsH: unsound_may=[] unsound_must=[2]
+ok      conv k1 n1: read 1/1 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      avg k2 s2 n5: read 16/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      avg k2 s2 n5 ceil: read 25/25 must=None may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      avg k3 s2 p1 n5: read 25/25 must=None may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      avg k2 s3 n5: read 16/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      avg k2 s3 n5 ceil: read 16/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      avg k1 s2 n5: read 9/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      max k2 s2 n5: read 10/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      max k3 s1 d2 n5: read 4/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      adaptive avg 2: read 25/25 must=None may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      unfold k2 d3: read 16/25 must=[] may=None missing=[] some=False every=False | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      unfold k2 s2: read 16/25 must=[] may=None missing=[] some=False every=False | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      unfold k2 s2 n4: read 16/16 must=[] may=None missing=[] some=False every=False | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+REFUSED  slice [..., -1]: FrontendError: getitem: selection on multiple or nonstandard position axes
+REFUSED  slice [..., -2:]: FrontendError: getitem: a position slice whose bounds leave the axis (negative, or clamped by Python) in a build is not model
+REFUSED  slice [:, :, ::2]: FrontendError: getitem: a strided slice of a position axis outside a token layout is not modelled
+REFUSED  slice [:, :, 1::3, -4:-1:2]: FrontendError: getitem: a strided slice of a position axis outside a token layout is not modelled
+ok      flatten(-2): read 25/25 must=None may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      flatten(2).transpose(-1,-2): read 25/25 must=None may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      mean(-1): read 25/25 must=None may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      mean((-2,-1), keepdim): read 25/25 must=None may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+REFUSED  select(-2, 0): FrontendError: select: operation select does not handle non-token physical layout
+ok      narrow(-1, 1, 2): read 10/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+REFUSED  squeeze(-1) n=(5,1): FrontendError: squeeze: operation squeeze does not handle non-token physical layout
+REFUSED  unsqueeze(-1): FrontendError: graph check output differs (max abs difference inf; module shape (2, 4, 5, 5, 1), graph shape (2, 4, 5, 5))
+REFUSED  pad(1,1,0,0)[..., 1:-1]: FrontendError: getitem: a position slice whose bounds leave the axis (negative, or clamped by Python) in a build is not model
+ok      pad(-1,-1): read 15/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+ok      roll(1, -1): read 25/25 must=None may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+REFUSED  flip(-1)[..., :2]: FrontendError: flip: operation flip does not handle non-token physical layout
+REFUSED  permute(0,1,3,2)[..., 0]: FrontendError: getitem: selection on multiple or nonstandard position axes
+REFUSED  pixel_unshuffle n4: FrontendError: pixel_unshuffle: operation pixel_unshuffle does not handle non-token physical layout
+ok      interpolate x2: read 25/25 must=None may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
+REFUSED  interpolate size 3: FrontendError: interpolate: F.interpolate requires a fixed integer scale_factor, not size
+REFUSED  chunk(2,-1)[0]: FrontendError: getitem: splitting along positions is not supported
+REFUSED  split(3,-1)[1]: FrontendError: getitem: splitting along positions is not supported
+REFUSED  unbind(-1)[1]: FrontendError: getitem: splitting along positions is not supported
+REFUSED  index_select(-1,[0,3]): FrontendError: graph check could not run an engine op: index_select: sliced feature reshape requires (2, 4, 5, 4), but the in
+ok      max_pool ceil k3 s2: read 13/25 must=[] may=None missing=[] some=False every=True | flatHW: unsound_may=[] unsound_must=[] ; rowsH: unsound_may=[] unsound_must=[]
