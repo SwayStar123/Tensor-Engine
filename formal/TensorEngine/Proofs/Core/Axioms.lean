@@ -184,6 +184,11 @@ namespace TensorEngine.Core
 #print axioms Slots.Diagram.keepsSign_sound
 #print axioms Scalar.Support.chart_sound
 #print axioms Scalar.Support.boundary_sound
+#print axioms Scalar.Support.chart_cleared
+#print axioms Scalar.Support.shape_sound
+#print axioms Scalar.Support.clears_sound
+#print axioms Scalar.Support.fresh_addend_null
+#print axioms Scalar.Support.fresh_addend_support
 #print axioms Scalar.Support.join_sound
 #print axioms Scalar.Support.kernel_sound
 #print axioms Scalar.Support.consistent_sound
@@ -200,6 +205,10 @@ namespace TensorEngine.Core
 #print axioms Scalar.Onset.mixedReduce_spec
 #print axioms Scalar.Onset.mixed_sum_sound
 #print axioms Scalar.Onset.mixed_max_sound
+#print axioms Scalar.Onset.predicate_witness
+#print axioms Scalar.Onset.witnessed_spec
+#print axioms Scalar.Onset.witnessed_sum_sound
+#print axioms Scalar.Onset.witnessed_max_sound
 #print axioms Scalar.uniformMap_sound
 #print axioms Scalar.affinity_sound
 #print axioms Scalar.plain_sound

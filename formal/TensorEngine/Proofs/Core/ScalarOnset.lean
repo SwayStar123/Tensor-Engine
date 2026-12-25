@@ -1,6 +1,9 @@
 /- Soundness of the uniform-onset law (`Core/ScalarOnset`, the core's `scalar.onset`): each transfer rule maps entries
    its operands' values describe to an entry its result describes, an entry read in the reals with `none` the mask's
-   -∞; a reduction's rules hold for every group of entries its premises allow. -/
+   -∞; a reduction's rules hold for every group of entries its premises allow. The witness premise of the mixed rules
+   is discharged for the groups the core grants it to (`witnessed_sum_sound`, `witnessed_max_sound`): one group, the
+   whole left axis of `i <= j` on bare coordinates. Not proved: `transfer`, `evaluate` and `verdict` end to end over a
+   tensor semantics (the class split through entrywise ops, the axes test, `where`, `patch`). -/
 import TensorEngine.Core.ScalarOnset
 import Mathlib.Analysis.SpecialFunctions.Exp
 import Mathlib.Tactic.Linarith
@@ -427,5 +430,82 @@ theorem mixed_max_sound (x : C) (w : Bool) (b : V) (ts fs : List (Option ℝ))
     show Holds _ (emax _ none)
     cases hz : emaxl ts <;> rw [hz] at this <;> simpa [emax] using this
   · exact max2_sound (max_sound x.t ts hts ht) (max_sound x.f fs hfs hf) hc
+
+/-- The witness is granted only to `i <= j` on bare coordinates, the one relation of the program. -/
+theorem predicate_witness {p : Program} {fixed : List (Nat × Fixed)} {r : Pred}
+    (h : predicate p fixed = some (some r)) (hw : r.witness = true) :
+    ∃ i j, r.axes = some (i, j) ∧
+      p.nodes.filterMap (fun n => match n.op with | .relation o i j l r => some (o, i, j, l, r) | _ => none) =
+        [("<=", i, j, 0, 0)] := by
+  unfold predicate at h
+  dsimp only at h
+  split at h
+  · cases h
+  · rename_i o i j l r' hrel _
+    cases h
+    simp only [Bool.and_eq_true, beq_iff_eq] at hw
+    obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hw
+    exact ⟨i, j, rfl, hrel⟩
+  · cases h
+    cases hw
+  · cases h
+
+theorem witnessed_spec {r : Pred} {axes : List Nat} {groups left right : Nat}
+    (h : witnessed r axes groups left right = true) :
+    r.witness = true ∧ groups = 1 ∧ left ∈ axes ∧ right ∉ axes := by
+  simpa [witnessed, and_assoc] using h
+
+/-- The whole left axis (extent n > 0) at right coordinate j, in order: its true entries `i <= j`, then its false. -/
+private theorem group_split (n j : Nat) (e : Nat → Option ℝ) :
+    (List.range n).map e =
+      (List.range' 0 (min n (j + 1))).map e ++ (List.range' (min n (j + 1)) (n - min n (j + 1))).map e := by
+  rw [← List.map_append, List.range_eq_range']
+  congr 1
+  have := List.range'_append (s := 0) (m := min n (j + 1)) (n := n - min n (j + 1)) (step := 1)
+  simp only [Nat.one_mul, Nat.zero_add] at this
+  rw [this]
+  congr 1
+  omega
+
+private theorem group_holds {x : C} {n j : Nat} {e : Nat → Option ℝ}
+    (ht : ∀ i < n, i ≤ j → Holds x.t (e i)) (hf : ∀ i < n, ¬i ≤ j → Holds x.f (e i)) :
+    (∀ v ∈ (List.range' 0 (min n (j + 1))).map e, Holds x.t v) ∧
+      (∀ v ∈ (List.range' (min n (j + 1)) (n - min n (j + 1))).map e, Holds x.f v) := by
+  constructor
+  · intro v hv
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hv
+    have := List.mem_range'_1.mp hi
+    exact ht i (by omega) (by omega)
+  · intro v hv
+    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hv
+    have := List.mem_range'_1.mp hi
+    exact hf i (by omega) (by omega)
+
+private theorem group_true (n j : Nat) (hn : 0 < n) (e : Nat → Option ℝ) :
+    (List.range' 0 (min n (j + 1))).map e ≠ [] := by
+  have : 0 < min n (j + 1) := by omega
+  intro h
+  have := congrArg List.length h
+  simp at this
+  omega
+
+/-- A witnessed sum (`witnessed`: one group, the whole left axis of `i <= j`, extent n > 0, at right coordinate j):
+    `mixed_sum_sound` with its witness premise discharged by the entry i = 0. -/
+theorem witnessed_sum_sound (x : C) (b : V) (n j : Nat) (hn : 0 < n) (e : Nat → Option ℝ)
+    (ht : ∀ i < n, i ≤ j → Holds x.t (e i)) (hf : ∀ i < n, ¬i ≤ j → Holds x.f (e i))
+    (h : mixedReduce "sum" x true = some b) : Holds b (esum ((List.range n).map e)) := by
+  rw [group_split n j e]
+  have hne := group_true n j hn e
+  exact mixed_sum_sound x true b _ _ (group_holds ht hf).1 (group_holds ht hf).2 (fun _ => hne)
+    (by simp [hne]) h
+
+/-- A witnessed max, as `witnessed_sum_sound`. -/
+theorem witnessed_max_sound (x : C) (b : V) (n j : Nat) (hn : 0 < n) (e : Nat → Option ℝ)
+    (ht : ∀ i < n, i ≤ j → Holds x.t (e i)) (hf : ∀ i < n, ¬i ≤ j → Holds x.f (e i))
+    (h : mixedReduce "max" x true = some b) : Holds b (emaxl ((List.range n).map e)) := by
+  rw [group_split n j e]
+  have hne := group_true n j hn e
+  exact mixed_max_sound x true b _ _ (group_holds ht hf).1 (group_holds ht hf).2 (fun _ => hne)
+    (by simp [hne]) h
 
 end TensorEngine.Core.Scalar.Onset

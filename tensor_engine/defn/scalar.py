@@ -7,6 +7,8 @@ import sys
 import threading
 import weakref
 from collections import Counter
+from contextlib import contextmanager
+from contextvars import ContextVar
 from numbers import Real
 from dataclasses import dataclass
 from fractions import Fraction
@@ -712,7 +714,11 @@ def uniform(op, defn, values, pz=None):
     leaf = activation(defn.out)
     sensitive = bool(leaf and (leaf.flat or leaf.parameter or _binding(defn.out) not in _KERNELS))
     flags = " ".join(str(int(x)) for x in (*ports, bool(pz), zero_start, *starts, sensitive))
-    chart, pending, closed, boundary, need = core.uniform_support(f"frame {wire} {flags}")
+    chart, pending, closed, boundary, need = core.uniform_support(f"frame {wire} {flags} 0")
+    for addend in _addends(op, nodes, values, charts, unresolved) if chart == "1" else ():
+        chart, pending, closed, boundary, need = core.uniform_support(f"frame {wire} {flags} 1 {addend}")
+        if chart == "0":
+            break
     if chart == "1":
         charts[op.output] = False
     if pending == "1":
@@ -755,11 +761,73 @@ def uniform(op, defn, values, pz=None):
     return None
 
 
+_swept = ContextVar("swept_graph", default=None)
+
+
+@contextmanager
+def sweeping(graph):
+    """The graph a forward sweep reads: its frames may ask the core's fresh-draw law."""
+    token = _swept.set(graph)
+    try:
+        yield
+    finally:
+        _swept.reset(token)
+
+
+def _dependence(graph):
+    """The swept graph's dependence wire (`Core/Dependence.lean`'s nodes and carries) and its tensor and parameter
+    tokens."""
+    from ..graph import Graph
+    from ..primitives.base import parameter_law
+    from ..provenance import local_sources
+    from ..roles import blocks
+    tensors = {t: f"t{i}" for i, t in enumerate(graph.tensors.values())}
+    params = {name: f"p{i}" for i, name in enumerate(graph.params)}
+
+    def node(op):
+        param = "_ 0" if op.param is None else f"{params[op.param.name]} {int(parameter_law(op) == 'normal')}"
+        stream = "_" if op.stream_role is None else tensors[Graph.stream_of(op.output)]
+        return f"{tensors[op.output]} {param} {stream} {_list(tensors[t] for t in op.inputs)}"
+    carries = [f"{tensors[graph.tensors[name]]} {tensors[block.output]} "
+               f"{_list(params[q] for q in sorted(local_sources(graph, block)))} "
+               f"{_list(tensors[o.output] for o in block.ops)}" for name, block in blocks(graph).items()]
+    return tensors, params, f"{_list(map(node, graph.ops))} {_list(carries)}"
+
+
+def _addends(op, nodes, values, charts, unresolved):
+    """Candidates for the core's fresh additive draw (`Core/ScalarSupport.lean`'s `Addend`), one per port of unknown
+    value whose producer holds a parameter: the port, each program's multiplier nodes, the producer's ports with no
+    chart or pending obligation, and the swept graph. The core decides; without a swept graph there is none."""
+    from ..primitives import of
+    from .memo import term_for
+    graph = _swept.get()
+    if graph is None or not any(t in charts for t in op.inputs):
+        return
+
+    def factors(ns):
+        return " ".join(str(int(isinstance(n, term.Fac))) for n in ns)
+    dependence = None
+    for slot, (t, v) in enumerate(zip(op.inputs, values)):
+        producer = t.producer
+        if v is not None or producer is None or producer.param is None:
+            continue
+        defn = term_for(of(producer), producer)
+        if defn is None:
+            continue
+        made, produced, _ = program(producer, defn)
+        dependence = dependence or _dependence(graph)
+        tensors, params, wire = dependence
+        clean = " ".join(str(int(x not in charts and x not in unresolved)) for x in producer.inputs)
+        own = "_" if op.param is None else params[op.param.name]
+        ports = " ".join(tensors[x] for x in op.inputs)
+        yield f"{slot} {factors(nodes)} {produced} {factors(made)} {clean} {own} {ports} {wire}"
+
+
 def _onset(op, defn, nodes, wire, values):
     """The core's uniform-onset law (`scalar.onset`) through one predicate (a coordinate relation or a 0/1 table) and
-    runtime regularizers: one exact value; one value on the visible keys of a mask whose -inf entries the output
-    declares hidden (live through its mask, not one value); or every entry
-    determined and the value not identically zero, though not one rational (a count or a regularizer fixes it): not
+    runtime regularizers: one exact value; one value, or a nonzero one, on the visible keys of a mask whose -inf
+    entries the output declares hidden (live through its mask, not one value); or every entry
+    finite and the value not identically zero, though not one rational (a count or a regularizer fixes it): not
     one value, its readers' uniform paths left unresolved."""
     from .alternating import Regularizer
     from .program import require
@@ -782,13 +850,13 @@ def _onset(op, defn, nodes, wire, values):
     require(reply != "_", t, "a uniform-input onset support law for fixed data")
     if reply == "nonzero":
         return None
-    kind, exact = reply.split()
-    exact = Fraction(exact)
+    kind, *exact = reply.split()
     if kind == "masked":
         from ..primitives.base import MASKED, visible_keys
         keys = visible_keys(op.output)
         require(keys is not None and keys.hidden == MASKED, t, "the mask's -inf entries read as hidden keys")
         return None     # live through its mask even at q = 0: its reader's distribution over the visible keys
+    exact = Fraction(*exact)
     if not any(isinstance(n, term.Red) for n in nodes):
         return _uniform_image(defn, values, exact, op.attrs.get("base_factor", 1.0))
     # through a reduction the executions are not read at one scalar point: an exact zero stays refused

@@ -305,18 +305,22 @@ def test_a_kernel_with_a_missing_adjoint_cannot_bind_the_derived_program(monkeyp
 
 def test_a_summed_square_of_one_subterm_reads_the_square_sum_law_and_a_shared_source_product_refuses():
     """|x|^2 spelled three ways is a sum of nonnegative squares (its mean n E[x^2]), read under `SQUARE_KURTOSIS`
-    (`sum_of_squares`). x tanh(x) over two ports multiplies two different subterms of one source: still refused."""
+    (`sum_of_squares`): entries of n^(-1/2) sum to exactly order 1. x tanh(x) over two ports multiplies two different
+    subterms of one source: still refused."""
     from tensor_engine.assumptions import SQUARE_KURTOSIS
     for k in range(3):
         g = Graph()
         d = g.dim("d", width=1)
-        raw = g.input("x", d, encoding="dense")
+        raw = g.scale(g.input("x", d, encoding="dense"), Mono.of(width="-1/2"), "small")
         x, z = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
         dot = (t.ein((t.B, t.P), x, x), t.ein((t.B, t.P), x, z), t.red("sum", x.labels[-1:], t.co("mul", x, z)))[k]
         y = g.define(t.Defn(dot), [raw, raw], "dot")
         square = y.producer.inputs[0].producer
         assert (y.producer.kind, square.kind, square.inputs) == ("feature_reduce", "mul", (raw, raw)), k
         assert SQUARE_KURTOSIS in g.stated, k
+        g.loss(g.linear(g.expand(y, (g.dim("one", base_size=1),), "lift", new=(0,)), g.dim("out"), "head"))
+        forward = derive_for(g, ADAM).forward
+        assert (forward[square.output.name], forward["dot"]) == (Mono.of(width=-1), Mono()), k
     g = Graph()
     d = g.dim("d", width=1)
     raw = g.input("x", d, encoding="dense")

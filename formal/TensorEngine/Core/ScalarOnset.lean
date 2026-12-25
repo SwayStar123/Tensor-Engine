@@ -118,7 +118,7 @@ def Fixed.indicator : Fixed → Bool
   | _ => false
 
 /-- The single class split: a coordinate relation's left and right axes (none: a table predicate's, unknown), and
-    whether a group reduced over the left axis holds a true entry. -/
+    whether a group that is the whole left axis holds a true entry (`i <= j` on bare coordinates: i = 0). -/
 structure Pred where
   axes : Option (Nat × Nat)
   witness : Bool
@@ -133,6 +133,11 @@ def predicate (p : Program) (fixed : List (Nat × Fixed)) : Option (Option Pred)
   | [(o, i, j, l, r)], [] => some (some ⟨some (i, j), o == "<=" && l == 0 && r == 0⟩)
   | [], [_] => some (some ⟨none, false⟩)
   | _, _ => none
+
+/-- A reduction's groups each hold a true entry: the relation's witness, one group, the whole left axis at each
+    right coordinate (a block of several groups holds index 0 only in the first). -/
+def witnessed (r : Pred) (axes : List Nat) (groups left right : Nat) : Bool :=
+  r.witness && groups == 1 && axes.contains left && !axes.contains right
 
 def transfer (pred : Option Pred) (inputs : List Rat) (fixed : List (Nat × Fixed))
     (counts : List (Nat × Nat)) (st : Array C) (i : Nat) (n : Node) : Option C := do
@@ -171,7 +176,7 @@ def transfer (pred : Option Pred) (inputs : List Rat) (fixed : List (Nat × Fixe
     guard (n.args.length == 1)
     let x ← arg 0
     return ⟨← unary fn x.t, ← unary fn x.f⟩
-  | .red how axes _ _ _ nonempty =>
+  | .red how axes _ _ groups nonempty =>
     guard nonempty
     let x ← arg 0
     let count := ((counts.find? (·.1 == i)).map (·.2)).getD 0
@@ -179,7 +184,7 @@ def transfer (pred : Option Pred) (inputs : List Rat) (fixed : List (Nat × Fixe
       if x.t == x.f then none else match r.axes with
         | some (left, right) =>
           if axes.contains left || axes.contains right then
-            some (r.witness && axes.contains left && !axes.contains right)
+            some (witnessed r axes groups left right)
           else none
         | none => some false
     -- a fixed extent counts a group's entries only where the group lies in one class
@@ -198,15 +203,18 @@ def V.live : V → Bool
   | .signed _ => true
   | .ninf => false
 
-/-- `one q`: every entry is q; `masked q`: the true class's entries are q, every other the mask's -∞; `nonzero`:
-    every entry is determined and the value is not identically zero (finite nonzero everywhere, or on the true class,
-    which a witness makes nonempty, and zero or -∞ off it); `_`: no law. -/
+/-- `one q`: every entry is q; `masked q`: the true class's entries are q, every other the mask's -∞; `masked`: the
+    true class's, which a witness makes nonempty, are finite nonzero, every other -∞; `nonzero`: every entry is finite
+    and the value is not identically zero (nonzero everywhere, or on the true class, which a witness makes nonempty,
+    and zero off it); `_`: no law. -/
 def verdict (pred : Option Pred) : Option C → String
   | some ⟨.exact q, .exact r⟩ =>
     if q == r then s!"one {q.num}/{q.den}" else if q != 0 && r != 0 then "nonzero" else "_"
   | some ⟨.exact q, .ninf⟩ => s!"masked {q.num}/{q.den}"
   | some ⟨t, f⟩ =>
-    if t.live && (f.live || (f == .exact 0 || f == .ninf) && pred.any (·.witness)) then "nonzero" else "_"
+    if t.live && f.live then "nonzero"
+    else if !(t.live && pred.any (·.witness)) then "_"
+    else if f == .exact 0 then "nonzero" else if f == .ninf then "masked" else "_"
   | none => "_"
 
 def fixedFact : Parser (Nat × Fixed) := do

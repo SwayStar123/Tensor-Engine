@@ -3246,10 +3246,11 @@ class ProductSources:
 
 
 def _same_value(a, b, tensors) -> bool:
-    """Whether subterms ``a`` and ``b`` compute the same value: equal fields, ports equal when they read one tensor."""
+    """Whether subterms ``a`` and ``b`` compute the same value: equal fields, ports equal when they read one tensor;
+    two draws are independent samples whatever their fields."""
     if a is b:
         return True
-    if type(a) is not type(b):
+    if type(a) is not type(b) or isinstance(a, term.Draw):
         return False
     if isinstance(a, term.Input):
         return tensors[a.index] is tensors[b.index] and a.labels == b.labels and a.one_hot == b.one_hot
