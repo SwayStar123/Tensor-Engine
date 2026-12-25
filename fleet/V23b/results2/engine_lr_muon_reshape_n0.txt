@@ -1,0 +1,13 @@
+muon: slope of rms vs width (3 seeds); Θ(1) iff |slope| < 0.15
+  stem             init -0.00 -0.00 -0.00   delta +0.06 +0.06 +0.08   own +0.06 +0.06 +0.08  ok
+  stem_norm        init +0.00 +0.00 +0.00   delta +0.04 +0.04 +0.04  ok
+  block0.dwconv    init +0.01 +0.01 +0.00   delta -0.12 -0.13 -0.16   own -0.12 -0.13 -0.16  OFF
+  block0.pwconv1   init +0.00 -0.00 -0.00   delta +0.05 +0.03 +0.03   own +0.05 +0.03 +0.03  ok
+  block0.pwconv2   init +0.02 -0.00 -0.00   delta +0.00 +0.05 +0.04   own +0.00 +0.05 +0.04  ok
+  block0           init +0.00 +0.00 +0.00   delta +0.04 +0.04 +0.04  ok
+  down             init +0.00 +0.01 +0.01   delta -0.01 -0.03 -0.04   own -0.01 -0.03 -0.04  ok
+  block1.dwconv    init -0.00 +0.01 +0.02   delta -0.03 -0.10 -0.05   own -0.03 -0.10 -0.05  ok
+  block1.pwconv1   init +0.00 -0.00 +0.00   delta +0.01 +0.02 +0.01   own +0.01 +0.02 +0.01  ok
+  block1.pwconv2   init +0.01 +0.00 +0.02   delta +0.00 -0.02 +0.01   own +0.00 -0.02 +0.01  ok
+  block1           init +0.00 +0.01 +0.01   delta +0.06 +0.04 +0.03  ok
+  head             init -0.52 -0.53 -0.53   delta -0.02 -0.04 -0.07   own -0.02 -0.04 -0.07  ok

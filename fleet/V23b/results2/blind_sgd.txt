@@ -1,0 +1,13 @@
+sgd: slope of rms vs width (3 seeds); Θ(1) iff |slope| < 0.15
+  stem             init -0.00 -0.00 -0.00   delta -0.00 -0.03 +0.03   own -0.00 -0.03 +0.03  ok
+  stem_norm        init +0.00 +0.00 +0.00   delta -0.02 -0.04 +0.01  ok
+  block0.dwconv    init +0.01 +0.01 +0.00   delta +0.04 -0.29 +0.06   own +0.04 -0.29 +0.06  OFF
+  block0.pwconv1   init +0.00 -0.00 -0.00   delta -0.37 -0.59 -0.35   own -0.37 -0.59 -0.35  OFF
+  block0.pwconv2   init +0.02 -0.00 -0.00   delta -0.03 -0.52 -0.10   own -0.03 -0.52 -0.10  OFF
+  block0           init +0.00 +0.00 +0.00   delta -0.02 -0.04 +0.01  ok
+  down             init +0.00 +0.01 +0.01   delta -0.14 -0.13 -0.09   own -0.14 -0.13 -0.09  ok
+  block1.dwconv    init -0.00 +0.01 +0.02   delta -0.06 -0.28 -0.18   own -0.06 -0.28 -0.18  OFF
+  block1.pwconv1   init +0.00 -0.00 +0.00   delta -0.38 -0.41 -0.36   own -0.38 -0.41 -0.36  OFF
+  block1.pwconv2   init +0.01 +0.00 +0.02   delta -0.14 -0.29 -0.27   own -0.14 -0.29 -0.27  OFF
+  block1           init +0.00 +0.01 +0.01   delta -0.06 -0.07 -0.04  ok
+  head             init -0.52 -0.53 -0.53   delta -0.02 +0.04 +0.00   own -0.02 +0.04 +0.00  ok
