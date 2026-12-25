@@ -1,0 +1,34 @@
+sgd: gap 0.000e+00  bases {'base_lr': 0.1, 'base_weight_decay': None}
+sgd mom: gap 0.000e+00  bases {'base_lr': 0.1, 'base_weight_decay': None, 'base_betas': (0.9, 0.9)}
+sgd nest: gap 2.384e-07  bases {'base_lr': 0.1, 'base_weight_decay': None, 'base_betas': (0.9, 0.9)}
+sgd mom wd: gap 0.000e+00  bases {'base_lr': 0.1, 'base_weight_decay': 0.1, 'base_betas': (0.9, 0.9)}
+sgd nest wd: gap 1.192e-07  bases {'base_lr': 0.1, 'base_weight_decay': 0.1, 'base_betas': (0.9, 0.9)}
+sgd wd: DerivationError: fc1.weight: weight_decay is undetermined: gradient-coupled L2: the force balance is stated for slow and hybrid memory, not for a fixed, fast-clock or declared r
+adam: gap 5.960e-08  bases {'base_lr': 0.01, 'base_eps': 1e-08, 'base_weight_decay': None, 'base_betas': (0.9, 0.999)}
+adam wd: gap 2.980e-08  bases {'base_lr': 0.01, 'base_eps': 1e-08, 'base_weight_decay': 0.1, 'base_betas': (0.9, 0.999)}
+adamw wd: gap 2.980e-08  bases {'base_lr': 0.01, 'base_eps': 1e-08, 'base_weight_decay': 0.1, 'base_betas': (0.9, 0.999)}
+adam ams wd: gap 2.980e-08  bases {'base_lr': 0.01, 'base_eps': 1e-08, 'base_weight_decay': 0.1, 'base_betas': (0.9, 0.999)}
+adamw ams: gap 2.980e-08  bases {'base_lr': 0.01, 'base_eps': 1e-08, 'base_weight_decay': 0.1, 'base_betas': (0.9, 0.999)}
+rmsprop: DerivationError: fc1.weight: lr is undetermined: transform sgd_no_momentum_entry_moment_beta0.9 fixed-beta stationary response and integrated covariance are underived
+asgd: DerivationError: fc1.weight: weight_decay is undetermined: gradient-coupled L2: the force balance is stated for slow and hybrid memory, not for a fixed, fast-clock or declared r
+asgd t0=2: gap 0.000e+00  bases {'base_lr': 0.01, 'base_weight_decay': None}
+sgd groups lr/wd: gap 0.000e+00  bases {'base_lr': {'fc1.weight': 0.3, 'fc1.bias': 0.05, 'fc2.weight': 0.3, 'fc2.bias': 0.05}, 'base_weight_decay': {'fc1.weight': 0.1, 'fc1.bias': None, 'fc2.weight': 0.1, 'fc2.bias': None}, 'base_betas': (0.9, 0.9)}
+sgd groups mom: gap 0.000e+00  bases {'base_lr': 0.1, 'base_weight_decay': None, 'base_betas': (0.5, 0.5)}
+sgd groups mom2: gap 0.000e+00  bases {'base_lr': 0.1, 'base_weight_decay': None, 'base_betas': (0.5, 0.5)}
+adamw groups: gap 2.980e-08  bases {'base_lr': {'fc1.weight': 0.02, 'fc1.bias': 0.01, 'fc2.weight': 0.02, 'fc2.bias': 0.01}, 'base_eps': {'fc1.weight': 1e-08, 'fc1.bias': 0.001, 'fc2.weight': 1e-08, 'fc2.bias': 0.001}, 'base_weight_decay': {'fc1.weight': 0.1, 'fc1.bias': 0.01, 'fc2.weight': 0.1, 'fc2.bias': 0.01}, 'base_betas': {'fc1.weight': (0.8, 0.9), 'fc1.bias': (0.9, 0.999), 'fc2.weight': (0.8, 0.9), 'fc2.bias': (0.9, 0.999)}}
+adam groups coupled: gap 2.980e-08  bases {'base_lr': 0.01, 'base_eps': 1e-08, 'base_weight_decay': {'fc1.weight': 0.1, 'fc1.bias': 0.3, 'fc2.weight': 0.1, 'fc2.bias': 0.3}, 'base_betas': (0.9, 0.999)}
+adam groups mixed decoupled: gap 2.980e-08  bases {'base_lr': 0.01, 'base_eps': 1e-08, 'base_weight_decay': {'fc1.weight': 0.1, 'fc1.bias': 0.3, 'fc2.weight': 0.1, 'fc2.bias': 0.3}, 'base_betas': (0.9, 0.999)}
+adam fused: gap 5.960e-08  bases {'base_lr': 0.01, 'base_eps': 1e-08, 'base_weight_decay': None, 'base_betas': (0.9, 0.999)}
+adam tensor lr: gap 5.960e-08  bases {'base_lr': 0.009999999776482582, 'base_eps': 1e-08, 'base_weight_decay': None, 'base_betas': (0.9, 0.999)}
+adam tensor betas: gap 2.980e-08  bases {'base_lr': 0.01, 'base_eps': 1e-08, 'base_weight_decay': None, 'base_betas': (0.8999999761581421, 0.9900000095367432)}
+adam beta1=0: ValueError: fc1.weight: filter orders without a base require both base betas in (0, 1)
+adam eps0: gap 5.960e-08  bases {'base_lr': 0.01, 'base_eps': 0.0, 'base_weight_decay': None, 'base_betas': (0.9, 0.999)}
+sgd neg wd: gap 0.000e+00  bases {'base_lr': 0.1, 'base_weight_decay': -0.1, 'base_betas': (0.5, 0.5)}
+sgd lr0 group: gap 0.000e+00  bases {'base_lr': {'fc1.weight': 0.0, 'fc1.bias': 0.1, 'fc2.weight': 0.0, 'fc2.bias': 0.1}, 'base_weight_decay': None}
+adamw mutated coupled: gap 2.980e-08  bases {'base_lr': 0.01, 'base_eps': 1e-08, 'base_weight_decay': 0.1, 'base_betas': (0.9, 0.999)}
+sgd nesterov mom0 mutated: gap 0.000e+00  bases {'base_lr': 0.1, 'base_weight_decay': None}
+sgd dampening mutated nesterov: gap 2.384e-07  bases {'base_lr': 0.1, 'base_weight_decay': None, 'base_betas': (0.9, 0.9)}
+rmsprop stock: DerivationError: fc1.weight: lr is undetermined: transform sgd_no_momentum_entry_moment_beta0.9 fixed-beta stationary response and integrated covariance are underived
+sgd stock nest: UnsupportedMeasurementError: fc1.weight: no torch.optim class executes its update (`Rule.stock`; an engine transform, a sphere, Lion, coupled L2): pass optimizer= and use EngineOptimizer
+adam coupled stock: UnsupportedMeasurementError: fc1.weight: no torch.optim class executes its update (`Rule.stock`; an engine transform, a sphere, Lion, coupled L2): pass optimizer= and use EngineOptimizer
+adamw ams stock: UnsupportedMeasurementError: fc1.weight: no torch.optim class executes its update (`Rule.stock`; an engine transform, a sphere, Lion, coupled L2): pass optimizer= and use EngineOptimizer

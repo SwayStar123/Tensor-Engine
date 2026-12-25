@@ -1,0 +1,2 @@
+negative lr: gap 0.000e+00  bases {'base_lr': -0.1, 'base_weight_decay': None}
+momentum 1.5: ValueError: fc1.weight: filter orders without a base require both base betas in (0, 1)

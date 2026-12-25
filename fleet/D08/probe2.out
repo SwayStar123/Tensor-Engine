@@ -1,0 +1,13 @@
+step patched: True ['initial_lr']
+warmup LinearLR: READ adam bases {'base_lr': 0.001, 'base_eps': 1e-08, 'base_weight_decay': 0.01, 'base_betas': (0.9, 0.999)}
+OneCycleLR: READ adam bases {'base_lr': 0.0040000000000000036, 'base_eps': 1e-08, 'base_weight_decay': 0.01, 'base_betas': (0.95, 0.999)}
+CyclicLR sgd: READ sgd bases {'base_lr': 0.001, 'base_weight_decay': None, 'base_betas': (0.9, 0.9)}
+cosine mid-run: READ adam bases {'base_lr': 0.005, 'base_eps': 1e-08, 'base_weight_decay': 0.01, 'base_betas': (0.9, 0.999)}
+post hook: READ sgd_no_momentum bases {'base_lr': 0.1, 'base_weight_decay': None}
+tensor grad hook sign: READ sgd_no_momentum bases {'base_lr': 0.1, 'base_weight_decay': None}
+instance step override: READ sgd_no_momentum bases {'base_lr': 0.1, 'base_weight_decay': None}
+negative lr (ascent): READ sgd_no_momentum bases {'base_lr': -0.1, 'base_weight_decay': None}
+momentum 1.5: READ sgd bases {'base_lr': 0.1, 'base_weight_decay': None, 'base_betas': (1.5, 1.5)}
+trace trainable: {'fc1.weight': False, 'fc1.bias': True, 'fc2.weight': True, 'fc2.bias': True}
+trace-frozen, optimizer-trained: READ adam bases {'base_lr': 0.01, 'base_eps': 1e-08, 'base_weight_decay': 0.01, 'base_betas': (0.9, 0.999)}
+extra trained module absent from trace: READ adam bases {'base_lr': 0.01, 'base_eps': 1e-08, 'base_weight_decay': 0.01, 'base_betas': (0.9, 0.999)}
