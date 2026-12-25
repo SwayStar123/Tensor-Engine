@@ -238,7 +238,9 @@ class Env:
         """Lower exponent of (init part of A) x (init part of B) and what it rests on, where a rule gives one."""
         if A.lo is None or B.lo is None:
             return {}
-        both, rests = A.lo + B.lo, A.rests | B.rests
+        both, rests, meet = A.lo + B.lo, A.rests | B.rests, any(ax in B.axes for ax in A.axes)
+        if meet and not (A.half <= B.half or B.half <= A.half):
+            return {}                                               # the factors may be nonzero on different entries
         if image and (image[2] or not led(A, B)):                   # a Gaussian image keeps its operands' spread
             keeps = merge(*({ax: g for ax, g in X.spread.items() if ax not in summed} for X in (A, B)))
             kind = "spread" if image[2] else "varies"               # rows left: every combination; none: full rank
@@ -248,9 +250,6 @@ class Env:
                 and not any(ax in Y.axes for ax in X.axes if ax != along)]
         if over:                                                    # no combination along one spread axis is smaller
             return {"lo": both, "rests": rests.union({"spread"}, *(X.spread[along] for X in over))}
-        meet = any(ax in B.axes for ax in A.axes)
-        if meet and not (A.half <= B.half or B.half <= A.half):
-            return {}                                               # the factors may be nonzero on different entries
         if any(ax in summed for t in A.tag ^ B.tag for ax in t.axes):
             return {}                                               # summands of both signs can cancel
         if not meet or plain(A) or plain(B):

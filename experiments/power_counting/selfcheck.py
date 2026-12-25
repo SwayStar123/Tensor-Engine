@@ -46,14 +46,16 @@ W, x = E.param("W", ("n", "d")), E.data(("d",))
 u = E.mul(E.param("w", ("d",)), x, ("d",))                          # a scalar Gaussian
 z = E.mul(W, x, ("d",))
 grid = E.data(("s", "t", "d"), distinct=("s", "t"))                 # a token plus a position: not jointly distinct
+masked = E.mul(E.hom(z, 1, "pos"), E.param("M", ("n", "m")), ("m",))    # relu(z) g with g a fresh Gaussian vector
+flip = lambda t: E.hom(E.mul(t, E.one(tag=NEGATIVE)), 1, "pos")     # relu(-t)
 PLANTS = {
     "the positive part of a fixed-size Gaussian (zero half of the time)": E.hom(u, 1, "pos"),
     "the same, repeated along a growing axis": E.sum(E.hom(E.mul(u, E.one(("n",))), 1, "pos"), ("n",)),
-    "relu(z) relu(-z)": E.mul(E.hom(z, 1, "pos"), E.hom(E.mul(z, E.one(tag=NEGATIVE)), 1, "pos")),
+    "relu(z) relu(-z)": E.mul(E.hom(z, 1, "pos"), flip(z)),
     "a contraction over two spread axes at once": E.mul(grid, E.mul(E.data(("s",)), E.data(("t",))), ("s", "t")),
     "relu(z) g (relu(-z) + relu(-z)), the masks from two copies of z": E.mul(
-        E.mul(E.hom(z, 1, "pos"), E.param("M", ("n", "m")), ("m",)),
-        E.add(*(E.hom(E.mul(E.mul(W, x, ("d",)), E.one(tag=NEGATIVE)), 1, "pos") for _ in range(2)))),
+        masked, E.add(flip(E.mul(W, x, ("d",))), flip(E.mul(W, x, ("d",))))),
+    "the sum over the entries of relu(z) g relu(-z)": E.mul(masked, flip(z), ("n",)),
 }
 for claim, X in PLANTS.items():
     assert X.lo is None, claim
