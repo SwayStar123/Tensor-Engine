@@ -479,18 +479,69 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
     rests=(DECAY_EQUILIBRIUM,),
 )
 
+_SPACE = "{E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
+_K = "(1 - a ^ 2) * ‖W‖ ^ 2 / (η * ‖u‖) ^ 2"
+_SHARE = "(η * ‖u‖ / ‖W‖)"
+_RADIAL = "(inner ℝ W u / (‖W‖ * ‖u‖))"
+
+WEIGHT_DECAY_STEADY_STATE = Claim(
+    name="weight_decay_steady_state",
+    used_by=("assumptions.DECAY_EQUILIBRIUM (at a norm-steady step its K = Theta(1) needs no coherence premise where "
+             "lr wd = Theta(1), calculus.Optimizer.weight_decay's radius=\"update\" horizon reading; under "
+             "radius=\"init\" a radial share within a quarter of the step share suffices. The engine still states "
+             "the assumption)"),
+    statement=("Coupled or decoupled decay W' = a W - eta u, 0 < a = 1 - lr wd < 1, with no orthogonality or "
+               "correlation premise; (b) and (d) read one norm-steady step, (a) reads none. (a) Pathwise, for lo <= |u_t| <= U: max(|W_t|, |W_{t+1}|) >= eta lo / (1 + a) "
+               "and |W_t| <= eta U / (1 - a) + a^t |W_0| at every t. (b) Any norm-steady step |a W - eta u| = |W| has "
+               "eta |u| / (1 + a) <= |W| <= eta |u| / (1 - a), i.e. K = (1 - a^2) |W|^2 / (eta |u|)^2 in "
+               "[(1 - a) / (1 + a), (1 + a) / (1 - a)], so delta / 2 <= K <= 2 / delta whenever lr wd >= delta: "
+               "K = Theta(1) at lr wd = Theta(1), whatever that step's radial share (the vector, one-step form of "
+               "`decay_coherence_certificate` (b)). (c) The steady point itself, where "
+               "decay balances the update: W = (1 - eta wd) W - eta u iff wd W = -u, of radius |u| / |wd| (for wd > 0 the "
+               "band's top, independent of lr). (d) On the step share s = eta |u| / |W| and radial share c = <W,u> / (|W| |u|) "
+               "of a norm-steady step: 1 - a^2 = s^2 - 2 a c s exactly (`decay_radius_branches` (b) at q = s), so "
+               "c < s / (2 a), lr wd >= a (-c) s, and |c| <= s / 4 gives s^2 / 4 <= lr wd <= s^2: sufficient for the "
+               "init radius to be held by lr wd = Theta(s^2), and a negative share beyond the step share's order "
+               "excludes it (a witness in C has c = 0). (e) s, c and the recursion are unchanged under "
+               "(W, u) -> (kappa W, kappa u), kappa != 0: stored against effective weights. Not covered: that "
+               "training reaches a norm-steady state, the two-sided size of |u_t| "
+               "(assumptions.DECAY_STEP_STATIONARITY), and the radial share under radius=\"init\"."),
+    terms=(),
+    lean_identity=f"""
+(∀ {_SPACE} (a η lo U : ℝ) (W u : ℕ → E), 0 < a → a < 1 → 0 ≤ η →
+  (∀ t, W (t + 1) = a • W t - η • u t) → (∀ t, lo ≤ ‖u t‖) → (∀ t, ‖u t‖ ≤ U) →
+  ∀ t, η * lo / (1 + a) ≤ max ‖W t‖ ‖W (t + 1)‖ ∧ ‖W t‖ ≤ η * U / (1 - a) + a ^ t * ‖W 0‖) ∧
+(∀ {_SPACE} (a η : ℝ) (W u : E), 0 < a → a < 1 → 0 < η → u ≠ 0 → ‖a • W - η • u‖ = ‖W‖ →
+  η * ‖u‖ / (1 + a) ≤ ‖W‖ ∧ ‖W‖ ≤ η * ‖u‖ / (1 - a) ∧
+  (1 - a) / (1 + a) ≤ {_K} ∧ {_K} ≤ (1 + a) / (1 - a) ∧
+  ∀ δ : ℝ, 0 < δ → δ ≤ 1 - a → δ / 2 ≤ {_K} ∧ {_K} ≤ 2 / δ) ∧
+(∀ {_SPACE} (η wd : ℝ) (W u : E), η ≠ 0 →
+  (W = (1 - η * wd) • W - η • u ↔ wd • W = -u) ∧ (wd • W = -u → |wd| * ‖W‖ = ‖u‖)) ∧
+(∀ {_SPACE} (a η : ℝ) (W u : E), 0 < a → a < 1 → 0 < η → W ≠ 0 → u ≠ 0 → ‖a • W - η • u‖ = ‖W‖ →
+  1 - a ^ 2 = {_SHARE} ^ 2 - 2 * a * {_RADIAL} * {_SHARE} ∧
+  {_RADIAL} < {_SHARE} / (2 * a) ∧
+  a * -{_RADIAL} * {_SHARE} ≤ 1 - a ∧
+  (|{_RADIAL}| ≤ {_SHARE} / 4 → {_SHARE} ^ 2 / 4 ≤ 1 - a ∧ 1 - a ≤ {_SHARE} ^ 2)) ∧
+(∀ {_SPACE} (κ a η : ℝ) (W u : E), κ ≠ 0 →
+  κ • (a • W - η • u) = a • (κ • W) - η • (κ • u) ∧
+  η * ‖κ • u‖ / ‖κ • W‖ = η * ‖u‖ / ‖W‖ ∧
+  inner ℝ (κ • W) (κ • u) / (‖κ • W‖ * ‖κ • u‖) = inner ℝ W u / (‖W‖ * ‖u‖))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_MOMENT_CANDIDATE, SDE_TRANSFORM_RESPONSE,
     SDE_FIXED_MEAN_RESPONSE, SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING,
     SDE_HORIZON_RESPONSE, SDE_DECAY_DISPLACEMENT, SDE_FILTERED_NOISE, SDE_STEP_RMS, SDE_STEP_DIFFUSION,
     SDE_BETA_CLOCK,
     GRADIENT_NOISE_SCALE,
-    WEIGHT_DECAY_EQUILIBRIUM,
+    WEIGHT_DECAY_EQUILIBRIUM, WEIGHT_DECAY_STEADY_STATE,
 )
 
-# further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check; the witness is
-# part (a)'s only
-EXTRA_THEOREMS: tuple[str, ...] = ("weight_decay_equilibrium_nonvacuous",)
+# further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check; the first witness is
+# `weight_decay_equilibrium`'s part (a) only, the second both ends of `weight_decay_steady_state`'s band and an
+# orthogonal steady step
+EXTRA_THEOREMS: tuple[str, ...] = ("weight_decay_equilibrium_nonvacuous", "weight_decay_steady_state_attained")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

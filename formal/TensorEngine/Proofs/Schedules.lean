@@ -11,6 +11,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.SchedulesNoise
 import TensorEngine.Proofs.SchedulesWd
+import TensorEngine.Proofs.SchedulesWdSteady
 
 open MeasureTheory ProbabilityTheory
 
@@ -360,5 +361,7 @@ theorem gradient_noise_scale_scaling_holds : gradient_noise_scale_scaling := Sch
 theorem weight_decay_equilibrium_identity_holds : weight_decay_equilibrium_identity := SchedWd.identity
 
 theorem weight_decay_equilibrium_scaling_holds : weight_decay_equilibrium_scaling := SchedWd.scaling
+
+theorem weight_decay_steady_state_identity_holds : weight_decay_steady_state_identity := SchedWdSteady.identity
 
 end TensorEngine
