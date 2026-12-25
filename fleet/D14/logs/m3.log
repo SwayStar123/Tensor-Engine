@@ -1,0 +1,25 @@
+
+== ZeroWriter (width 64, depths (2, 4, 8), seeds (0, 1, 2)); slope = d log / d log L
+init stream rms                               slope -0.02   means 0.529 0.518 0.517
+init out rms                                  slope +0.09   means 0.229 0.214 0.26
+d stream | blocks.f.weight                    slope +0.01   means 0.0207 0.0209 0.0212
+d stream | blocks.ln.bias                     zero [0.0, 0.0, 0.0]
+d stream | blocks.ln.weight                   zero [0.0, 0.0, 0.0]
+d stream | embed.weight                       slope +0.01   means 0.0279 0.0289 0.0285
+d stream | head.weight                        zero [0.0, 0.0, 0.0]
+d stream | ln_f.bias                          zero [0.0, 0.0, 0.0]
+d stream | ln_f.weight                        zero [0.0, 0.0, 0.0]
+d stream | ALL                                slope +0.00   means 0.042 0.043 0.0422
+
+== Parallel (width 64, depths (2, 4, 8), seeds (0, 1, 2)); slope = d log / d log L
+init stream rms                               slope -0.02   means 0.559 0.535 0.542
+init out rms                                  slope +0.18   means 0.19 0.213 0.245
+d stream | blocks.f1.weight                   slope -0.08   means 0.0192 0.0182 0.0171
+d stream | blocks.f2.weight                   slope -0.03   means 0.0288 0.0285 0.0277
+d stream | blocks.ln.bias                     slope -0.31   means 0.00293 0.00244 0.0019
+d stream | blocks.ln.weight                   slope -0.41   means 0.00267 0.00194 0.00151
+d stream | embed.weight                       slope -0.09   means 0.0344 0.0314 0.0302
+d stream | head.weight                        zero [0.0, 0.0, 0.0]
+d stream | ln_f.bias                          zero [0.0, 0.0, 0.0]
+d stream | ln_f.weight                        zero [0.0, 0.0, 0.0]
+d stream | ALL                                slope -0.04   means 0.0721 0.0698 0.0681

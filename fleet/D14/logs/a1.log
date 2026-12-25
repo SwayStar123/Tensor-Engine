@@ -1,0 +1,71 @@
+
+===== PreNorm / adam
+param                 shape     multiplier  init std       lr         eps        wd   1-beta1  1-beta2
+--------------------  --------  ----------  -------------  ---------  ---------  ---  -------  -------
+embed.weight+         n8 x f8   1           1              1          n^-1       1    1        1
+blocks.0.ln.weight+   n8        1           1              1          L^-1 n^-1  1    1        1
+blocks.0.ln.bias+     n8        1           0              1          L^-1 n^-1  1    1        1
+blocks.0.f.0.weight+  n16 x n8  1           n^(-1/2)       n^-1       L^-1 n^-1  n    1        1
+blocks.0.f.2.weight+  n8 x n16  1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1       L n  1        1
+ln_f.weight+          n8        1           1              1          n^-1       1    1        1
+ln_f.bias+            n8        1           0              1          n^-1       1    1        1
+head.weight+          f4 x n8   1           n^-1           n^-1       1          n    1        1
+factors: {}
+unresolved: [] | lazy: {}
+REFUSED: TypeError 'dict' object is not callable
+[6.0s]
+
+===== PostNorm / adam
+param                 shape     multiplier  init std       lr         eps        wd   1-beta1  1-beta2
+--------------------  --------  ----------  -------------  ---------  ---------  ---  -------  -------
+embed.weight+         n8 x f8   1           1              1          n^-1       1    1        1
+blocks.0.f.0.weight+  n16 x n8  1           n^(-1/2)       n^-1       L^-1 n^-1  n    1        1
+blocks.0.f.2.weight+  n8 x n16  1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1       L n  1        1
+blocks.0.ln.weight+   n8        1           1              L^-1       n^-1       L    1        1
+blocks.0.ln.bias+     n8        1           0              L^-1       n^-1       L    1        1
+ln_f.weight+          n8        1           1              1          n^-1       1    1        1
+ln_f.bias+            n8        1           0              1          n^-1       1    1        1
+head.weight+          f4 x n8   1           n^-1           n^-1       1          n    1        1
+factors: {}
+unresolved: [] | lazy: {}
+REFUSED: TypeError 'dict' object is not callable
+[2.5s]
+
+===== NoNorm / adam
+param                 shape     multiplier  init std       lr         eps        wd   1-beta1  1-beta2
+--------------------  --------  ----------  -------------  ---------  ---------  ---  -------  -------
+embed.weight+         n8 x f8   1           1              1          n^-1       1    1        1
+blocks.0.f.0.weight+  n16 x n8  1           n^(-1/2)       n^-1       L^-1 n^-1  n    1        1
+blocks.0.f.2.weight+  n8 x n16  1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1       L n  1        1
+ln_f.weight+          n8        1           1              1          n^-1       1    1        1
+ln_f.bias+            n8        1           0              1          n^-1       1    1        1
+head.weight+          f4 x n8   1           n^-1           n^-1       1          n    1        1
+factors: {}
+unresolved: [] | lazy: {}
+REFUSED: TypeError 'dict' object is not callable
+[1.6s]
+
+===== ReZero / adam
+REFUSED: FrontendError mul: learned gain 'blocks.0.alpha' has an entry exactly zero at init (not supported: its rule reads the gain at its init scale)
+[0.1s]
+
+===== ReZeroNorm / adam
+REFUSED: FrontendError mul: learned gain 'blocks.0.alpha' has an entry exactly zero at init (not supported: its rule reads the gain at its init scale)
+[0.2s]
+
+===== LayerScale / adam
+param                 shape     multiplier  init std  lr    eps        wd  1-beta1  1-beta2
+--------------------  --------  ----------  --------  ----  ---------  --  -------  -------
+embed.weight+         n8 x f8   1           1         1     n^-1       1   1        1
+blocks.0.ln.weight+   n8        1           1         1     L^-1 n^-1  1   1        1
+blocks.0.ln.bias+     n8        1           0         1     L^-1 n^-1  1   1        1
+blocks.0.f.0.weight+  n16 x n8  1           n^(-1/2)  n^-1  L^-1 n^-1  n   1        1
+blocks.0.f.2.weight+  n8 x n16  1           n^(-1/2)  n^-1  L^-1 n^-1  n   1        1
+blocks.0.gamma+       n8        1           L^-1      L^-1  n^-1       L   1        1
+ln_f.weight+          n8        1           1         1     n^-1       1   1        1
+ln_f.bias+            n8        1           0         1     n^-1       1   1        1
+head.weight+          f4 x n8   1           n^-1      n^-1  1          n   1        1
+factors: {}
+unresolved: [] | lazy: {}
+REFUSED: TypeError 'dict' object is not callable
+[2.5s]

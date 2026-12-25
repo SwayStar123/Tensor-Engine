@@ -1,0 +1,24 @@
+
+== PreNorm (width 64, depths (2, 4, 8), seeds (0, 1, 2)); slope = d log / d log L
+init stream rms                               slope -0.03   means 0.608 0.585 0.579
+init out rms                                  slope +0.06   means 0.213 0.268 0.232
+d stream | blocks.f.weight                    slope -0.06   means 0.031 0.0313 0.0287
+d stream | blocks.ln.bias                     slope -0.30   means 0.00196 0.00161 0.0013
+d stream | blocks.ln.weight                   slope -0.43   means 0.0017 0.00129 0.000932
+d stream | embed.weight                       slope -0.03   means 0.0337 0.0325 0.0321
+d stream | head.weight                        zero [0.0, 0.0, 0.0]
+d stream | ln_f.bias                          zero [0.0, 0.0, 0.0]
+d stream | ln_f.weight                        zero [0.0, 0.0, 0.0]
+d stream | ALL                                slope -0.03   means 0.0569 0.058 0.0546
+
+== PostNorm (width 64, depths (2, 4, 8), seeds (0, 1, 2)); slope = d log / d log L
+init stream rms                               slope -0.00   means 1 1 1
+init out rms                                  slope +0.08   means 0.208 0.269 0.234
+d stream | blocks.f.weight                    slope -0.04   means 0.0302 0.0311 0.0286
+d stream | blocks.ln.bias                     slope +0.00   means 0.00975 0.0098 0.00977
+d stream | blocks.ln.weight                   slope +0.01   means 0.00944 0.00928 0.00957
+d stream | embed.weight                       slope +0.02   means 0.0544 0.0541 0.0559
+d stream | head.weight                        zero [0.0, 0.0, 0.0]
+d stream | ln_f.bias                          zero [0.0, 0.0, 0.0]
+d stream | ln_f.weight                        zero [0.0, 0.0, 0.0]
+d stream | ALL                                slope +0.01   means 0.0813 0.0842 0.0825

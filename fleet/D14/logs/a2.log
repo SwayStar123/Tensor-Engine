@@ -1,0 +1,66 @@
+
+===== TwoBranchSeq / adam
+param                  shape     multiplier  init std       lr         eps        wd   1-beta1  1-beta2
+---------------------  --------  ----------  -------------  ---------  ---------  ---  -------  -------
+embed.weight+          n8 x f8   1           1              1          n^-1       1    1        1
+blocks.0.ln1.weight+   n8        1           1              1          L^-1 n^-1  1    1        1
+blocks.0.ln1.bias+     n8        1           0              1          L^-1 n^-1  1    1        1
+blocks.0.f1.0.weight+  n8 x n8   1           n^(-1/2)       n^-1       L^-1 n^-1  n    1        1
+blocks.0.f1.2.weight+  n8 x n8   1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1       L n  1        1
+blocks.0.ln2.weight+   n8        1           1              1          L^-1 n^-1  1    1        1
+blocks.0.ln2.bias+     n8        1           0              1          L^-1 n^-1  1    1        1
+blocks.0.f2.0.weight+  n16 x n8  1           n^(-1/2)       n^-1       L^-1 n^-1  n    1        1
+blocks.0.f2.2.weight+  n8 x n16  1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1       L n  1        1
+ln_f.weight+           n8        1           1              1          n^-1       1    1        1
+ln_f.bias+             n8        1           0              1          n^-1       1    1        1
+head.weight+           f4 x n8   1           n^-1           n^-1       1          n    1        1
+factors: {}
+unresolved: [] | lazy: {}
+REFUSED: TypeError 'dict' object is not callable
+[7.5s]
+
+===== Parallel / adam
+param                  shape     multiplier  init std       lr         eps        wd   1-beta1  1-beta2
+---------------------  --------  ----------  -------------  ---------  ---------  ---  -------  -------
+embed.weight+          n8 x f8   1           1              1          n^-1       1    1        1
+blocks.0.ln.weight+    n8        1           1              1          L^-1 n^-1  1    1        1
+blocks.0.ln.bias+      n8        1           0              1          L^-1 n^-1  1    1        1
+blocks.0.f1.0.weight+  n8 x n8   1           n^(-1/2)       n^-1       L^-1 n^-1  n    1        1
+blocks.0.f1.2.weight+  n8 x n8   1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1       L n  1        1
+blocks.0.f2.0.weight+  n16 x n8  1           n^(-1/2)       n^-1       L^-1 n^-1  n    1        1
+blocks.0.f2.2.weight+  n8 x n16  1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1       L n  1        1
+ln_f.weight+           n8        1           1              1          n^-1       1    1        1
+ln_f.bias+             n8        1           0              1          n^-1       1    1        1
+head.weight+           f4 x n8   1           n^-1           n^-1       1          n    1        1
+factors: {}
+unresolved: [] | lazy: {}
+REFUSED: TypeError 'dict' object is not callable
+[2.9s]
+
+===== ParallelSum / adam
+param                  shape     multiplier  init std       lr         eps        wd   1-beta1  1-beta2
+---------------------  --------  ----------  -------------  ---------  ---------  ---  -------  -------
+embed.weight+          n8 x f8   1           1              1          n^-1       1    1        1
+blocks.0.ln.weight+    n8        1           1              1          L^-1 n^-1  1    1        1
+blocks.0.ln.bias+      n8        1           0              1          L^-1 n^-1  1    1        1
+blocks.0.f1.0.weight+  n8 x n8   1           n^(-1/2)       n^-1       L^-1 n^-1  n    1        1
+blocks.0.f1.2.weight+  n8 x n8   1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1       L n  1        1
+blocks.0.f2.0.weight+  n16 x n8  1           n^(-1/2)       n^-1       L^-1 n^-1  n    1        1
+blocks.0.f2.2.weight+  n8 x n16  1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1       L n  1        1
+blocks.0.f3.0.weight+  n8 x n8   1           n^(-1/2)       n^-1       L^-1 n^-1  n    1        1
+blocks.0.f3.2.weight+  n8 x n8   1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1       L n  1        1
+ln_f.weight+           n8        1           1              1          n^-1       1    1        1
+ln_f.bias+             n8        1           0              1          n^-1       1    1        1
+head.weight+           f4 x n8   1           n^-1           n^-1       1          n    1        1
+factors: {}
+unresolved: [] | lazy: {}
+REFUSED: TypeError 'dict' object is not callable
+[3.9s]
+
+===== Reversible / adam
+REFUSED: FrontendError no residual add found in stacks ['blocks']
+[0.1s]
+
+===== Dense / adam
+REFUSED: FrontendError stack 'blocks': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']): the base build lacks one repeated block (after a distinct first block, count only the repeated ones)
+[0.0s]

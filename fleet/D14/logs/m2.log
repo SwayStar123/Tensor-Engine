@@ -1,0 +1,26 @@
+
+== LayerScale (width 64, depths (2, 4, 8), seeds (0, 1, 2)); slope = d log / d log L
+init stream rms                               slope -0.02   means 0.558 0.547 0.546
+init out rms                                  slope +0.04   means 0.215 0.269 0.227
+d stream | blocks.f.weight                    slope +0.01   means 0.000314 0.000312 0.000317
+d stream | blocks.gamma                       slope -0.29   means 0.00161 0.00129 0.00107
+d stream | blocks.ln.bias                     slope -0.29   means 1.96e-05 1.69e-05 1.31e-05
+d stream | blocks.ln.weight                   slope -0.43   means 1.65e-05 1.26e-05 9.06e-06
+d stream | embed.weight                       slope +0.01   means 0.0305 0.0304 0.0311
+d stream | head.weight                        zero [0.0, 0.0, 0.0]
+d stream | ln_f.bias                          zero [0.0, 0.0, 0.0]
+d stream | ln_f.weight                        zero [0.0, 0.0, 0.0]
+d stream | ALL                                slope +0.01   means 0.031 0.031 0.0316
+
+== ReZeroEps (width 64, depths (2, 4, 8), seeds (0, 1, 2)); slope = d log / d log L
+init stream rms                               slope -0.02   means 0.558 0.547 0.546
+init out rms                                  slope +0.04   means 0.215 0.269 0.227
+d stream | blocks.alpha                       slope -0.47   means 0.0015 0.00113 0.00078
+d stream | blocks.f.weight                    slope +0.01   means 0.000314 0.000312 0.000317
+d stream | blocks.ln.bias                     slope -0.29   means 1.96e-05 1.69e-05 1.31e-05
+d stream | blocks.ln.weight                   slope -0.43   means 1.65e-05 1.26e-05 9.06e-06
+d stream | embed.weight                       slope +0.01   means 0.0305 0.0304 0.0311
+d stream | head.weight                        zero [0.0, 0.0, 0.0]
+d stream | ln_f.bias                          zero [0.0, 0.0, 0.0]
+d stream | ln_f.weight                        zero [0.0, 0.0, 0.0]
+d stream | ALL                                slope +0.02   means 0.0306 0.0307 0.0313

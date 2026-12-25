@@ -1,0 +1,67 @@
+
+===== DepthAttr / adam
+REFUSED: FrontendError stack 'blocks': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']): the base build lacks one repeated block (after a distinct first block, count only the repeated ones)
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/fleet/D14/derive_all.py", line 18, in <module>
+    traced = trace(ZOO[name], lambda m: (x,), None, {"x": "BF"}, axes={"width": (8, 16), "depth": (1, 2)},
+                   objective=MSE)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1745, in trace
+    repeated = repeated_blocks(built[None], built[a], concrete)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 4529, in repeated_blocks
+    raise FrontendError(f"stack {prefix!r}: added blocks do not execute the same operations as the base "
+                        f"block ({child!r} pairs with none of {sorted(blocks)}): the base build lacks one "
+                        "repeated block (after a distinct first block, count only the repeated ones)")
+tensor_engine.errors.FrontendError: stack 'blocks': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']): the base build lacks one repeated block (after a distinct first block, count only the repeated ones)
+[0.0s]
+
+===== DepthAttrOne / adam
+REFUSED: FrontendError stack 'blocks': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']): the base build lacks one repeated block (after a distinct first block, count only the repeated ones)
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/fleet/D14/derive_all.py", line 18, in <module>
+    traced = trace(ZOO[name], lambda m: (x,), None, {"x": "BF"}, axes={"width": (8, 16), "depth": (1, 2)},
+                   objective=MSE)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1745, in trace
+    repeated = repeated_blocks(built[None], built[a], concrete)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 4529, in repeated_blocks
+    raise FrontendError(f"stack {prefix!r}: added blocks do not execute the same operations as the base "
+                        f"block ({child!r} pairs with none of {sorted(blocks)}): the base build lacks one "
+                        "repeated block (after a distinct first block, count only the repeated ones)")
+tensor_engine.errors.FrontendError: stack 'blocks': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']): the base build lacks one repeated block (after a distinct first block, count only the repeated ones)
+[0.0s]
+
+===== DepthAttrTwo / adam
+REFUSED: FrontendError stack 'blocks': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']): the base build lacks one repeated block (after a distinct first block, count only the repeated ones)
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/fleet/D14/derive_all.py", line 18, in <module>
+    traced = trace(ZOO[name], lambda m: (x,), None, {"x": "BF"}, axes={"width": (8, 16), "depth": (1, 2)},
+                   objective=MSE)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1745, in trace
+    repeated = repeated_blocks(built[None], built[a], concrete)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 4529, in repeated_blocks
+    raise FrontendError(f"stack {prefix!r}: added blocks do not execute the same operations as the base "
+                        f"block ({child!r} pairs with none of {sorted(blocks)}): the base build lacks one "
+                        "repeated block (after a distinct first block, count only the repeated ones)")
+tensor_engine.errors.FrontendError: stack 'blocks': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']): the base build lacks one repeated block (after a distinct first block, count only the repeated ones)
+[0.0s]
+
+===== DepthAttrZero / adam
+param                 shape     multiplier  init std       lr         eps        wd   1-beta1  1-beta2
+--------------------  --------  ----------  -------------  ---------  ---------  ---  -------  -------
+embed.weight+         n8 x f8   1           1              1          n^-1       1    1        1
+blocks.0.ln.weight+   n8        1           1              1          L^-1 n^-1  1    1        1
+blocks.0.ln.bias+     n8        1           0              1          L^-1 n^-1  1    1        1
+blocks.0.f.0.weight+  n16 x n8  1           n^(-1/2)       n^-1       L^-1 n^-1  n    1        1
+blocks.0.f.2.weight+  n8 x n16  1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1       L n  1        1
+ln_f.weight+          n8        1           1              1          n^-1       1    1        1
+ln_f.bias+            n8        1           0              1          n^-1       1    1        1
+head.weight+          f4 x n8   1           n^-1           n^-1       1          n    1        1
+factors: {}
+unresolved: [] | lazy: {}
+stacks: {'blocks': '0'}
+[4.5s]

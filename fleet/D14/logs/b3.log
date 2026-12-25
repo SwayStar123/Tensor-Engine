@@ -1,0 +1,29 @@
+
+===== RevTwoStream / adam
+REFUSED: FrontendError stack 'blocks': repeated block connections are not sequential: block '1' reads ['add', 'add_1'] of its predecessor '0' where block '0' reads ['e1', 'e2'] (one value, the stream, is carried)
+[0.0s]
+
+===== UNetOne / adam
+param                  shape     multiplier  init std       lr         eps        wd   1-beta1  1-beta2
+---------------------  --------  ----------  -------------  ---------  ---------  ---  -------  -------
+embed.weight+!         n8 x f8   1           1              1          n^-1       1    1        1
+blocks.0.ln.weight+!   n8        1           1              1          L^-1 n^-1  1    1        1
+blocks.0.ln.bias+!     n8        1           0              1          L^-1 n^-1  1    1        1
+blocks.0.f.0.weight+!  n16 x n8  1           n^(-1/2)       n^-1       L^-1 n^-1  n    1        1
+blocks.0.f.2.weight+!  n8 x n16  1           L^-1 n^(-1/2)  L^-1 n^-1  n^-1       L n  1        1
+ln_f.weight+           n8        1           1              1          n^-1       1    1        1
+ln_f.bias+             n8        1           0              1          n^-1       1    1        1
+head.weight+           f4 x n8   1           n^-1           n^-1       1          n    1        1
+! embed.weight: not derived, not to be applied: unresolved: blocks.0.f.0.weight, blocks.0.f.2.weight, blocks.0.ln.bias, blocks.0.ln.weight, embed.weight, upstream of add_1's non-lazy row: copies of the change of parameter embed.weight meet there and may cancel (premise: change copies not cancelling)
+! blocks.0.ln.weight: not derived, not to be applied: unresolved: blocks.0.f.0.weight, blocks.0.f.2.weight, blocks.0.ln.bias, blocks.0.ln.weight, embed.weight, upstream of add_1's non-lazy row: copies of the change of parameter embed.weight meet there and may cancel (premise: change copies not cancelling)
+! blocks.0.ln.bias: not derived, not to be applied: unresolved: blocks.0.f.0.weight, blocks.0.f.2.weight, blocks.0.ln.bias, blocks.0.ln.weight, embed.weight, upstream of add_1's non-lazy row: copies of the change of parameter embed.weight meet there and may cancel (premise: change copies not cancelling)
+! blocks.0.f.0.weight: not derived, not to be applied: unresolved: blocks.0.f.0.weight, blocks.0.f.2.weight, blocks.0.ln.bias, blocks.0.ln.weight, embed.weight, upstream of add_1's non-lazy row: copies of the change of parameter embed.weight meet there and may cancel (premise: change copies not cancelling)
+! blocks.0.f.2.weight: not derived, not to be applied: unresolved: blocks.0.f.0.weight, blocks.0.f.2.weight, blocks.0.ln.bias, blocks.0.ln.weight, embed.weight, upstream of add_1's non-lazy row: copies of the change of parameter embed.weight meet there and may cancel (premise: change copies not cancelling)
+factors: {}
+unresolved: ["unresolved: blocks.0.f.0.weight, blocks.0.f.2.weight, blocks.0.ln.bias, blocks.0.ln.weight, embed.weight, upstream of add_1's non-lazy row: copies of the change of parameter embed.weight meet there and may cancel (premise: change copies not cancelling)"] | lazy: {}
+stacks: {'blocks': '0'}
+[4.3s]
+
+===== DenseFixedIn / adam
+REFUSED: FrontendError stack 'blocks': repeated block connections are not sequential: block '1' reads cat_1 (computed outside the blocks from an earlier block's output) where block '0' reads cat: a tensor per block from outside the stack (a U-Net skip) has no depth rule
+[0.0s]

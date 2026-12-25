@@ -1,0 +1,16 @@
+
+===== DepthFwd / adam
+REFUSED: FrontendError stack 'blocks': repeated block connections are not sequential: block '1' reads add (computed outside the blocks from an earlier block's output) where block '0' reads embed: a tensor per block from outside the stack (a U-Net skip) has no depth rule
+[0.0s]
+
+===== DepthFwdOne / adam
+REFUSED: FrontendError stack 'blocks': repeated block connections are not sequential: block '1' reads add (computed outside the blocks from an earlier block's output) where block '0' reads embed: a tensor per block from outside the stack (a U-Net skip) has no depth rule
+[0.0s]
+
+===== DepthFwdNeg / adam
+REFUSED: FrontendError stack 'blocks': repeated block connections are not sequential: block '1' reads add (computed outside the blocks from an earlier block's output) where block '0' reads embed: a tensor per block from outside the stack (a U-Net skip) has no depth rule
+[0.0s]
+
+===== DepthFwdTwo / adam
+REFUSED: FrontendError stack 'blocks': repeated block connections are not sequential: block '1' reads add (computed outside the blocks from an earlier block's output) where block '0' reads embed: a tensor per block from outside the stack (a U-Net skip) has no depth rule
+[0.0s]

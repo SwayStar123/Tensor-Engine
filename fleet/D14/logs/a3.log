@@ -1,0 +1,24 @@
+
+===== UNet / adam
+REFUSED: FrontendError stack 'down': repeated block connections are not sequential: add of block '0' is read by add_4 outside the next block: only the last block's output leaves a stack
+[0.0s]
+
+===== UNetCat / adam
+REFUSED: FrontendError stack 'down': repeated block connections are not sequential: add of block '0' is read by cat_1 outside the next block: only the last block's output leaves a stack
+[0.0s]
+
+===== DepthScaled / adam
+REFUSED: FrontendError stack 'blocks': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']): the base build lacks one repeated block (after a distinct first block, count only the repeated ones)
+[0.0s]
+
+===== DepthScaledOne / adam
+REFUSED: FrontendError stack 'blocks': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']): the base build lacks one repeated block (after a distinct first block, count only the repeated ones)
+[0.0s]
+
+===== BlockIndexScaled / adam
+REFUSED: FrontendError stack 'blocks': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']): the base build lacks one repeated block (after a distinct first block, count only the repeated ones)
+[0.0s]
+
+===== Unequal / adam
+REFUSED: FrontendError stack 'blocks': added blocks do not execute the same operations as the base block ('1' pairs with none of ['0']): the base build lacks one repeated block (after a distinct first block, count only the repeated ones)
+[0.0s]
