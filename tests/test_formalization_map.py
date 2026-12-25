@@ -525,8 +525,9 @@ def test_stated_links_name_claims():
     assert linked and linked <= set(CLAIMS), linked - set(CLAIMS)
 
 
-def test_every_stated_citing_a_credited_claim_is_its_premise_or_special_case():
-    """`check_citation_links` over the engine; a reviewed citation that no longer cites its claim is stale."""
+def test_every_stated_naming_a_credited_claim_as_claims_x_is_its_premise_or_special_case():
+    """`check_citation_links` over the engine (``claims.X`` citations only, not backticked names); a reviewed citation
+    that no longer cites its claim is stale."""
     from tensor_engine.claims import CLAIMS, credit
     sites, _ = fm.stated_sites()
     assert fm.check_citation_links(sites, CLAIMS, credit.BRIDGES, fm.CITED_NOT_PREMISE) == []

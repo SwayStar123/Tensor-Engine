@@ -22,7 +22,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, primitives, roles, rules,
                            rulelang)
 from tensor_engine.exponents import mono_max
-from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, TESTED_USE_NONCANCELLATION
+from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, ROW_SPACE_SHARE, TESTED_USE_NONCANCELLATION
 from tensor_engine.errors import DerivationError
 from tensor_engine.claims.depthmix import DEPTHMIX_UNIFORM_WEIGHTS
 from tensor_engine.primitives.depth_push import depth_push
@@ -314,6 +314,18 @@ def test_sign_query_reports_tested_use_noncancellation():
     primitive = primitives.of(op)
     assert TESTED_USE_NONCANCELLATION in primitive.stated(op, Assumptions(update_alignment="sign"))
     assert TESTED_USE_NONCANCELLATION not in primitive.stated(op, Assumptions(update_alignment="independent"))
+
+
+def test_a_flat_query_states_its_row_space_share_only_under_an_o1_rank_cap():
+    """A flat query update reads claims.FLAT_UPDATE_ACTION, which rests on `row-space share`; a depth read has no
+    capture certificate, so `rules.tested_use_stated` alone states it. Uncapped, the rank-one update's share
+    falls: refused."""
+    op = _small_stack(partial=False)[-1].producer
+    primitive = primitives.of(op)
+    capped = Assumptions(update_alignment="flat", update_ranks=((op.param.name, Mono()),))
+    assert ROW_SPACE_SHARE in primitive.stated(op, capped)
+    with pytest.raises(DerivationError, match="O\\(1\\) rank cap"):
+        primitive.stated(op, Assumptions(update_alignment="flat"))
 
 
 def test_backward_sends_each_source_its_weight_and_the_stack_passes_it_on():
