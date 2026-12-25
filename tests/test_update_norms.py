@@ -472,7 +472,7 @@ def test_post_moment_entries_are_order_one_and_its_damped_quantity_is_the_inner_
             entries, roots = runs[0]
             # null spread over 40 seeds: max/min of the entries <= 1.16 (a rank-one row's mean square fluctuates by
             # sqrt(2 / 32) at the smallest size), the slope's offset from the inner's <= 0.024 (finite size)
-            assert max(entries) <= (1 - t.beta) ** -0.5 and max(entries) / min(entries) < 1.25, (rank, block, entries)
+            assert max(entries) <= (1 - t.own_beta) ** -0.5 and max(entries) / min(entries) < 1.25, (rank, block, entries)
             slopes = [_slope(sizes, run[1]) for run in runs]        # independent gradient draws
             x = np.log(sizes)
             weights = np.abs(x - x.mean()) / ((x - x.mean()) ** 2).sum()
