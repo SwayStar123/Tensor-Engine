@@ -7,7 +7,7 @@ from unittest import mock
 import numpy as np
 import torch
 
-from tensor_engine import core
+from tensor_engine import core, torch_ops
 from tensor_engine.defn import counts, laws, pointwise, reads, scalar, selection, term
 from tensor_engine.defn.constants import _Abstract, _UnsupportedTerm
 from tensor_engine.errors import DerivationError, FirstStepRefused
@@ -82,11 +82,11 @@ def _stack_lead(lead: bool):
     g.depth_stack(x, "stack", depth=Mono.of(depth=1))
 
 
-def _broadcast(channel):
+def _broadcast(channel, trailing=False):
     g = Graph()
     d = g.dim("d")
     x = g.input("x", d, encoding=DENSE)
-    x.layout = ("batch", d, g.counts.seq)
+    x.layout = ("batch", g.counts.seq, d) if trailing else ("batch", d, g.counts.seq)
     return pointwise.parameter_labels(x, (d,), channel, name="gain")
 
 
@@ -126,7 +126,7 @@ def _undeclared(growing, contraction, name=None):
 
 
 def _unknown(known):
-    axis = term.Label("pos", term.POSITION, extent=3 if known else "infer")
+    axis = term.Label("pos", term.POSITION, extent=ONE if known else "infer")
     return counts.length(term.red("sum", (axis,), term.Input((term.B, axis), 0)))
 
 
@@ -179,12 +179,10 @@ def _ranked(rank, axes=(0,)):
     return Reduction((Graph().dim("d"),), axes, 1, rank)
 
 
-def _movement(ix):
-    import torch
+def _movement(ix, size=2, labels=(term.P,)):
     from tensor_engine.defn.run import interpret
-    source = term.Input((term.P,), 0)
-    out = term.move((term.P,), ix, source)
-    return interpret(term.Defn(out), None, [torch.ones(2)], None, None)
+    out = term.move(labels, ix, term.Input((term.P,), 0))
+    return interpret(term.Defn(out), None, [torch.ones(size)], None, None)
 
 
 def _multiple(width):
@@ -199,10 +197,47 @@ def _abstract_pair(node):
     return _Abstract(None, Step(None, context(), [], (), None, [], None, ()))._pair(node)
 
 
-def _extent(known):
+def _extent(dim):
+    """`_shape` of an inferred extent, of a dim or of none."""
     from tensor_engine.defn.run import _Interpreter
-    axis = term.Label("row", term.POSITION, extent=2 if known else "infer")
-    return _Interpreter(None, [], None, None)._shape(axis)
+    axis = term.Label("row", term.FEATURE, dim=Graph().dim("d") if dim else None, extent="infer")
+    return _Interpreter(None, [], None, context())._shape(axis)
+
+
+def _kernel(fn, registered=None, executed=None):
+    """`_degree_kernel` of ``fn``, the registry and the executed table also holding the given entries."""
+    with mock.patch.dict(reads.ACTIVATIONS, registered or {}), mock.patch.dict(torch_ops.ACTIVATIONS, executed or {}):
+        return reads._degree_kernel(fn)
+
+
+def _kernels():
+    """Each refusal of a family name beside a name that differs only in the refused property."""
+    relu = replace(reads.ACTIVATIONS["relu"], torch=torch.sigmoid)
+    for fault, clean, name in (
+            ({"fn": "custom", "registered": {"custom": relu}}, {"fn": "custom"}, "custom"),     # not a built-in
+            ({"fn": "relu", "registered": {"relu": relu}}, {"fn": "relu"}, "relu"),             # redefined
+            ({"fn": "relu", "executed": {"relu": torch.sigmoid}}, {"fn": "relu"}, "relu"),        # another executed fn
+            ({"fn": "leaky_relu@0.25", "executed": {"leaky_relu@0.25": torch.sigmoid}},
+             {"fn": "leaky_relu@0.25"}, "leaky_relu"),
+            ({"fn": "leaky_relu@2"}, {"fn": "leaky_relu@0.25"}, "leaky_relu")):                 # out of range
+        yield Plant(lambda fault=fault: _kernel(**fault), lambda clean=clean: _kernel(**clean),
+                    fired=lambda found: found is None, silent=lambda found, name=name: found == name)
+
+
+def _recurrent():
+    """A running sum over a fixed table."""
+    return term.recurrence((term.Const((term.P,), [1.0, 2.0]),), (), (term.P,), ONE,
+                           lambda s, v: (term.co("add", s, v), term.co("add", s, v)), "total")
+
+
+def _delta():
+    """The laws of a delta-rule read, a rank-one recurrence."""
+    g = Graph()
+    heads, k, v = g.dim("heads"), g.dim("k"), g.dim("v")
+    q, key, value = (g.input(name, (heads, d), encoding=DENSE) for name, d in (("q", k), ("key", k), ("value", v)))
+    g.delta_rule(q, key, value, None, None, "read", erase=False)
+    op = g.ops[-1]
+    return laws.evaluate(of(op).defn(op).out, op, [laws.opaque((1.0, 0.0))] * 3, context(seq_len=4))
 
 
 NOT_CHECKS = {"tensor_engine.defn.bases:_extent.<locals>.leaf":
@@ -272,9 +307,9 @@ def _keyed(x):
 
 
 def _buffered(moving: bool):
-    """The scalar program of x + a recorded buffer, held fixed or moving between steps."""
+    """The scalar program of a recorded buffer, held fixed or moving between steps."""
     op, x = _two_inputs()
-    return scalar.program(op, term.Defn(term.co("add", x, term.Buf(x.labels, recorded=[1.0, 2.0], moving=moving))))
+    return scalar.program(op, term.Defn(term.Buf(x.labels, recorded=[1.0, 2.0], moving=moving)))
 
 
 def _mul(x, y):
@@ -304,6 +339,7 @@ def _tabled(*tables):
 
 KEY_AXIS, OTHER_POSITION = term.Label("key", term.KEY, extent=4), term.Label("other", term.POSITION)
 ONES = [1.0, 2.0, 3.0, 4.0]
+TABLES = tuple(term.Const((term.P,), value=ONES) for _ in range(2))
 
 
 def _copies(twice: bool):
@@ -355,9 +391,10 @@ def _softmax_of(shift: bool):
 
 LAWS = {
     # a loaded buffer's statistics are not derived, nor a max's
-    "tensor_engine.defn.laws:evaluate.<locals>.read": guards(_product, (lambda x, y: term.co("mul", x, y),), {
-        (lambda x, y: term.co("mul", x, term.Buf(x.labels)),): FirstStepRefused,
-        (lambda x, y: term.red("max", x.labels[-1:], x),): FirstStepRefused}),
+    "tensor_engine.defn.laws:evaluate.<locals>.read": (
+        *guards(_product, (lambda x, y: term.co("mul", x, y),),
+                [(lambda x, y: term.co("mul", x, term.Buf(x.labels)),)], FirstStepRefused),
+        Plant(lambda: _product(lambda x, y: term.red("max", x.labels[-1:], x)), _delta, raises=FirstStepRefused)),
     "tensor_engine.defn.laws:_even": guards(_product, (_relu, laws.opaque((1.0, 0.0)), laws.opaque((1.0, 0.0))),
                                             [(_relu, _drawn(), laws.opaque((1.0, 0.0)))], FirstStepRefused),
     # a read atom of uneven entries needs one profiled field per axis its labels name once, over positions alone
@@ -367,7 +404,8 @@ LAWS = {
         (lambda x, y: _mul(replace(x, labels=x.labels[:1] + x.labels[2:]), y), _drawn(), laws.opaque((1.0, 0.0))),
         (_tabled(((OTHER_POSITION,), ONES)),),
         (_tabled(((term.P,), ONES), ((term.P,), ONES[:2])),)], FirstStepRefused),
-    "tensor_engine.defn.laws:_table": guards(_product, (_tabled(((term.P,), ONES)),), [
+    # tables alone: every `_table` call of the clean case reads one, whatever order its atoms come in
+    "tensor_engine.defn.laws:_table": guards(_product, (lambda x, y: term.co("mul", *TABLES),), [
         (_tabled(((term.P,), [1.0, float("nan"), 3.0, 4.0])),),
         (_tabled(((term.P,), [ONES[:2], ONES[2:]])),),
         (_tabled((lambda x: x.labels[2:], [ONES[:2], ONES[2:]])),),
@@ -427,22 +465,22 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
                                           ("frac", {"frac": STEPS["floor"]}, DerivationError),
                                           ("floor", {"floor": STEPS["positive"]}, DerivationError))),
           "tensor_engine.graph:CountContext.check_multiple": guards(_multiple, (8,), [(9,)]),
-          "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
+          "tensor_engine.defn.pointwise:parameter_labels": (
+              *guards(_broadcast, (1,), [(2,)], DerivationError),
+              *guards(_broadcast, (None, True), [(None,)], DerivationError)),
           "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,)], DerivationError),
           "tensor_engine.defn.term:_walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
-          "tensor_engine.defn.reads:_degree_kernel": Plant(
-              lambda: reads._degree_kernel("leaky_relu@2"), lambda: reads._degree_kernel("leaky_relu@0.25"),
-              fired=lambda name: name is None, silent=lambda name: name == "leaky_relu"),
+          "tensor_engine.defn.reads:_degree_kernel": tuple(_kernels()),
           "tensor_engine.defn.reads:_wire.<locals>.node": guards(
               _direction, (False,), [(True,), (None,)], raises=(DerivationError, TypeError)),
           "tensor_engine.defn.constants:_Abstract._pair": guards(
-              _abstract_pair, (term.Const((), 1),),
+              _abstract_pair, (_recurrent(),),
               [(term.Slot(()),)], _UnsupportedTerm),
           "tensor_engine.defn.run:_Interpreter._shape": guards(_extent, (True,), [(False,)]),
-          "tensor_engine.defn.run:_Interpreter._move": guards(
-              _movement, (term.Aff(term.P, term.P),),
-              [(term.Aff(term.P, term.P, kernel=(1, 1)),), (term.Aff(term.P, term.P, kernel=2),),
-               (term.Drop(term.P),)]),
+          "tensor_engine.defn.run:_Interpreter._move": (
+              *guards(_movement, (term.Aff(term.P, term.P),),
+                      [(term.Aff(term.P, term.P, kernel=(1, 1)),), (term.Aff(term.P, term.P, kernel=2),)]),
+              *guards(_movement, (term.Drop(term.P), 1, ()), [(term.Drop(term.P),)])),
           "tensor_engine.defn.run:_affine": guards(
               _movement, (term.Aff(term.P, term.P),), [(term.Aff(term.P, term.P, mode="invalid"),)]),
           "tensor_engine.defn.term:feature_order": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
@@ -459,25 +497,31 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
           # move, and fewer axes than the reduction is wide hold none
           "tensor_engine.primitives.norm:_normalise": (*guards(_normalised, (4,), [(4, "e", (2,))]),
                                                        *guards(_normalised, (5, "ef"), [(1, "ef")])),
-          "tensor_engine.primitives.norm:_labels": guards(_norm, (), [
-              ("e", "links", "e", (2,), 3), ("e", "links", "e", None, 3),
-              ("ef", True, "", ()), ("ef", True, "e"), ("ef", "split", "f", None, None), ("ef", "split", "f", None, 4),
-              ("ef", "split", "f", None, 6),
-              # rank 1 below (batch, g.counts.seq, e, f): g.counts.seq, the one size-1 entry, drops one axis at most
-              ("ef", True, "f", None, 1, "f")]),
+          "tensor_engine.primitives.norm:_labels": (
+              *guards(_norm, (), [("e", "links", "e", (2,), 3), ("e", "links", "e", None, 3), ("ef", True, "", ()),
+                                  ("ef", True, "e")]),
+              # two position runs need the rank the layout fits
+              *guards(_norm, ("ef", "split", "f", None, 5, "f"), [("ef", "split", "f", None, None)]),
+              # a rank above the layout's is absorbed by its one position run
+              *guards(_norm, ("e", True, "e", None, 4), [
+                  ("ef", "split", "f", None, 4), ("ef", "split", "f", None, 6),
+                  # rank 1 below (batch, g.counts.seq, e, f): g.counts.seq, the one size-1 entry, drops one axis at most
+                  ("ef", True, "f", None, 1, "f")])),
           # a layout of another rank than the executed one, or axes placing a dim after the one it follows or too many
           # dims, place no features
-          "tensor_engine.primitives.norm:_entries": guards(_norm, (), [("e", True), ("e", False, "ee", (2, 3)),
-                                                                       ("ef", False, "e", (2,), 3, "f"),
-                                                                       ("e", False, "e", (0,), 5),
-                                                                       ("ef", False, "e", (1,), 5, "f")]),
+          "tensor_engine.primitives.norm:_entries": (
+              *guards(_norm, (), [("e", True)]),
+              *guards(_norm, ("e", False, "e", (2,), 3), [("e", False, "ee", (2, 3)), ("ef", False, "e", (2,), 3, "f"),
+                                                          ("e", False, "e", (0,), 5),
+                                                          ("ef", False, "e", (1,), 5, "f")])),
           # a gain over dims the trailing executed axes do not hold has no labelling
           "tensor_engine.primitives.norm:_gain_labels": guards(_norm, (), [("ee", True, "e", (3,), 4, "o")]),
           # a tensor with more or fewer axes than the labels it is read with (no run among them, or two) has no reading
           "tensor_engine.defn.run:_spread": guards(_spread, (2,), [(3,), (1,), (4, 2)]),
           # reduction axes of no recorded rank, out of its range or not one per extent, or a trailing reduction wider than its
           # rank, name no executed axes
-          "tensor_engine.graph:Reduction.__post_init__": guards(_ranked, (3,), [(None,), (0,), (3, (0, 1)), (0, None)]),
+          "tensor_engine.graph:Reduction.__post_init__": (*guards(_ranked, (3,), [(None,), (0,), (3, (0, 1))]),
+                                                          *guards(_ranked, (1, None), [(0, None)])),
           # a count scaling with the batch that is not the batch's expression is no position count
           "tensor_engine.graph:Count.__post_init__": guards(Count, (Mono.of(position=1),),
                                                             [(Mono.of(batch=1),)]),
@@ -485,14 +529,14 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
           "tensor_engine.primitives.linear:MatrixUse.defn": guards(_linear, (2,), [(1,)])}
 
 
-def _product(leaf):
+def _same_factor(leaf):
     from tensor_engine.defn.canonical import canonical
     return canonical(term.co("mul", leaf(), leaf())).fn == "sq"
 
 
 PLANTS["tensor_engine.defn.canonical:same_factor"] = Plant(
-    lambda: _product(lambda: term.Draw((), None)),
-    lambda: _product(lambda: term.Input((), 0)))
+    lambda: _same_factor(lambda: term.Draw((), None)),
+    lambda: _same_factor(lambda: term.Input((), 0)))
 
 
 def _unit(y):
@@ -508,7 +552,7 @@ def _power(n):
 
 # a power past the quadrature budget has no moment certificate; x - x has one, of a second moment bounded below by 0
 PLANTS["tensor_engine.defn.regions:_unit"] = tuple(
-    Plant(lambda y=y: _unit(y), lambda twin=twin: _unit(twin), raises=DerivationError, core=True)
-    for y, twin in ((_power(2**18), _power(2)),
-                    (term.co("sub", term.Input((), 0), term.Input((), 0)),
-                     term.co("add", term.Input((), 0), term.Input((), 0)))))
+    Plant(lambda y=y: _unit(y), lambda twin=twin: _unit(twin), raises=DerivationError, core=True, via=via)
+    for y, twin, via in ((_power(2**18), _power(2), None),
+                         (term.co("sub", term.Input((), 0), term.Input((), 0)),
+                          term.co("add", term.Input((), 0), term.Input((), 0)), "tensor_engine.defn.program:require")))

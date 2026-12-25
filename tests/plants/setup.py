@@ -45,10 +45,16 @@ class _Split(nn.Module):
         return x / 2, x / 2
 
 
-def _listed(split: bool):
+class _Halved(nn.Module):
+    """A parametrization with one original."""
+
+    def forward(self, a):
+        return a / 2
+
+
+def _listed(parametrization: type):
     model = nn.Linear(2, 2)
-    if split:
-        parametrize.register_parametrization(model, "weight", _Split())
+    parametrize.register_parametrization(model, "weight", parametrization())
     return parameters(model)
 
 
@@ -248,7 +254,7 @@ NOT_CHECKS = {"tensor_engine.calculus:stock_class": "the torch.optim class execu
 
 PLANTS = {
     "tensor_engine.setup_runtime:init_": guards(_initialised, (1.0,), [(0.0,)]),
-    "tensor_engine.setup_runtime:parameters": guards(_listed, (False,), [(True,)]),
+    "tensor_engine.setup_runtime:parameters": guards(_listed, (_Halved,), [(_Split,)]),
     "tensor_engine.setup_runtime:_named": guards(lambda name: param_groups_of(nn.Linear(2, 2), [{"name": name}]),
                                                  ("weight",), [("ghost",)]),
     "tensor_engine.setup_runtime:orthogonal_": guards(lambda members: orthogonal_(torch.zeros(3, 4), 1.0, members, 1),
@@ -262,7 +268,10 @@ PLANTS = {
               _generated, raises=ValueError),
         Plant(lambda: _alias_generated((DECAY_EQUILIBRIUM,)), _alias_generated, raises=ValueError)),
     "tensor_engine.setup_plan:setup_plan": (
-        *guards(_law, ("derived",), [("squared",), ("widthwise", 1), ("derived", 3, True)], raises=FrontendError),
+        *guards(_law, ("derived",), [("derived", 3, True)], raises=FrontendError),
+        # a forward holding eps fixed is written; one moving it by another law than the derived one is refused
+        *(Plant(lambda case=case: _law(*case), _numeric, raises=FrontendError)
+          for case in (("squared",), ("widthwise", 1))),
         Plant(lambda: _numeric("held", applied=False), _numeric, raises=ValueError),
         Plant(lambda: _plan_markers(False), lambda: _plan_markers(True), raises=ValueError),
         Plant(lambda: _marked_init(128, bare=True), lambda: _marked_init(128), raises=ValueError),
