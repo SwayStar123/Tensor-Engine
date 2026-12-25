@@ -383,7 +383,7 @@ def _returned(found: Found, outcome: Outcome) -> ast.Return | None:
     return None
 
 
-def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[int | None]:
+def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[int]:
     """The lines that decide a call leaves by ``exit`` (a raise, assert or return of the check's own body, None for
     falling off its end, or the line a callee's refusal entered at), ``lines`` being what that call ran: the header
     of the innermost branch around it; outside any, a computed return's own lines, else the header of the last branch
@@ -402,13 +402,18 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
         if isinstance(exit, ast.Return) and exit.value is not None \
                 and not isinstance(exit.value, (ast.Constant, ast.JoinedStr)):
             return set(_span(exit))
-        end = found.node.end_lineno + 1 if exit is None else exit.lineno      # an outer statement comes first
-        branch = max((node for node in found.own() if isinstance(node, PRECEDING)
-                      and node.end_lineno < end and any(isinstance(inner, LEAVES) for inner in (node, *_own(node)))),
-                     key=lambda node: node.end_lineno, default=None)
+        end = found.node.end_lineno + 1 if exit is None else exit.lineno
+        before = sorted((node for node in found.own() if isinstance(node, PRECEDING) and node.end_lineno < end
+                         and any(isinstance(inner, LEAVES) for inner in (node, *_own(node)))),
+                        key=lambda node: node.end_lineno, reverse=True)     # stable: an outer statement first
+        return next(filter(None, (_header(node, parents, lines) for node in before)), set())
+    return _header(branch, parents, lines)
+
+
+def _header(branch: ast.AST, parents: dict, lines: list[int]) -> set[int]:
+    """The lines deciding ``branch`` is entered; a handler's: the line of its try body the call ran last before it
+    (never entered: last of all; none where the call ran no line of that body)."""
     match branch:
-        case None:
-            return set()
         case ast.If() | ast.While():
             return set(_span(branch.test))
         case ast.For() | ast.AsyncFor():
@@ -417,7 +422,7 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
             return set(_span(branch.pattern))
         case ast.Return() | ast.Raise():
             return set(_span(branch))
-        case ast.ExceptHandler():      # the line of the try body the call ran last before the handler
+        case ast.ExceptHandler():
             body = parents[branch].body
             tried, before, entered = range(body[0].lineno, body[-1].end_lineno + 1), None, None
             for line in lines:
@@ -425,7 +430,7 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
                     before = line
                 elif line in _span(branch):
                     entered = before
-            return {entered or before}
+            return {entered or before} - {None}
     return {branch.lineno}
 
 
@@ -570,7 +575,7 @@ def problems(found: Found, code, plant: Plant, named) -> tuple[list[str], int | 
         wrong.append(f"via {plant.via!r} is unused: no callee's refusal passed through the check")
     if fault and clean is not None and (lines := decision(found, fault[0], [line for _, line in fault[1]])) \
             and not lines & {line for _, line in clean}:
-        wrong.append(f"clean case never reached the fault's decision at lines {sorted(lines, key=str)} of {found.path} "
+        wrong.append(f"clean case never reached the fault's decision at lines {sorted(lines)} of {found.path} "
                      f"(it left at line {_last(clean, 1)})")
     return wrong, site, returned
 
@@ -828,11 +833,17 @@ def _branches(x: list, kind: str) -> str | None:
         return None
     for _ in x if kind == "for" else ():
         return "an item"
-    while kind == "while" and x:
-        return "items"
     match x if kind == "match" else None:
         case [_, *_]:
             return "a sequence"
+    return None
+
+
+def _waits(x: float, skip: bool = False) -> str | None:
+    if skip:
+        return None
+    while x > 0:
+        return "positive"
     return None
 
 
@@ -889,7 +900,8 @@ def test_the_harness_fails_a_clean_case_that_leaves_before_the_fault_s_decision(
         lambda: _asserted(1.0): False, lambda: _asserted(1.0, skip=True): True}, raises=AssertionError)
     _decides(_here(_computed), lambda: _computed(-1.0), {
         lambda: _computed(1.0): False, lambda: _computed(1.0, skip=True): True})
-    for kind in ("for", "while", "match"):
+    _decides(_here(_waits), lambda: _waits(1.0), {lambda: _waits(-1.0): False, lambda: _waits(1.0, skip=True): True})
+    for kind in ("for", "match"):
         _decides(_here(_branches), lambda: _branches([1], kind), {
             lambda: _branches([], kind): False, lambda: _branches([], "skip"): True})
     _decides(_here(_tried), lambda: _tried("x"), {lambda: _tried("1"): False, lambda: _tried("1", skip=True): True})
