@@ -1354,7 +1354,8 @@ def test_the_selector_loss_seed_uses_the_visible_count(window):
         assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
         failure, = failures
         assert failure.outcome is Decision.FAILED
-        assert "under the cross-entropy reading" in failure.reason and "seq" in failure.reason and "1/keys" in failure.reason
+        assert "under the cross_entropy reading" in failure.reason and "seq" in failure.reason
+        assert "1/keys" in failure.reason
     else:
         assert AUXILIARY_SELECTOR_OBJECTIVE in d.stated and not failures
 
@@ -1375,8 +1376,9 @@ def test_single_visible_key_refuses_the_unit_selector_loss_seed(window, top1, na
     assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
     failure, = (item for item in d.decided if item.name == AUXILIARY_SELECTOR_OBJECTIVE.name)
     assert failure.outcome is Decision.FAILED
-    assert f"{name}: a visible key count capped at one" in failure.reason
-    assert "zero gradient on nonempty rows under the cross-entropy reading" in failure.reason
+    assert f"{name} (a loss input not returned; its layout has a key axis): a visible key count capped at one" \
+        in failure.reason
+    assert "zero gradient on nonempty rows under the cross_entropy reading" in failure.reason
 
 
 @pytest.mark.parametrize("masked", [False, True], ids=["contraction", "mask"])
@@ -1396,7 +1398,9 @@ def test_the_loss_seed_detects_a_singleton_dim(masked):
     assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
     failure, = d.decided
     assert failure.name == AUXILIARY_SELECTOR_OBJECTIVE.name and failure.outcome is Decision.FAILED
-    assert f"{loss.name}: a visible key count capped at one" in failure.reason
+    assert f"{loss.name} (a loss input not returned; its layout has a key axis): a visible key count capped at " \
+        "one" in failure.reason
+    assert failure.reason.endswith("under the reading of an undeclared law")     # no objective given: no law named
 
 
 def test_a_failed_selector_seed_refuses_the_parameters_its_gradient_reaches():
@@ -1441,7 +1445,9 @@ def test_the_selector_loss_reports_an_underived_visible_count(layout):
         return
     failure, = d.decided
     assert failure.name == AUXILIARY_SELECTOR_OBJECTIVE.name
-    assert failure.outcome is Decision.FAILED and "selector: visible key count not derived" in failure.reason
+    assert failure.outcome is Decision.FAILED and failure.reason == (
+        "selector (a loss input not returned; its layout's key axis is not ruled out (`key_axis`)): visible key count "
+        "not derived")
 
 
 @pytest.mark.parametrize("shared_ranking", [True, False])

@@ -4746,23 +4746,25 @@ def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reaso
 
 
 def _auxiliary_loss_premises(d: Derivation) -> None:
-    """Check the visible keys of the selector objectives: the loss inputs not returned whose cross-entropy reads keys
+    """Check the visible keys of the selector objectives: the loss inputs not returned whose law reads keys
     (`key_axis`: a key axis, or one not ruled out); class logits are main losses (`objectives.seed_attained`). A
-    failed seed refuses the parameters its gradient reaches (`failed_obligation`)."""
+    failed seed refuses the parameters its gradient reaches (`failed_obligation`), naming the law and the layout fact
+    that made the input a selector objective."""
     for t in d.graph.loss_inputs:
-        if t in d.graph.return_inputs or key_axis(t) is False:
+        if t in d.graph.return_inputs or (keyed := key_axis(t)) is False:
             continue
         count, keys = loss_key_count(t)
         if isinstance(count, Dim):
             count = count.extent
         sources = tuple(sorted(gradient_sources(d.graph, [t])))
+        law = d.graph.objectives[t].law
+        reading = f"the {law} reading" if law is not None else "the reading of an undeclared law"
         if count == 1:
-            why = ("a visible key count capped at one gives zero gradient on nonempty rows under the cross-entropy "
-                   "reading")
+            why = f"a visible key count capped at one gives zero gradient on nonempty rows under {reading}"
         elif not keys:
             why = "visible key count not derived"
         elif any(not k.le(ONE) for k in keys):
-            why = (f"under the cross-entropy reading with spread weights and targets, the unit seed fails when visible "
+            why = (f"under {reading} with spread weights and targets, the unit seed fails when visible "
                    f"key count {mono_max(keys)} grows. Softmax and mean-target entries scale as 1/keys and the sampled "
                    "gradient has RMS 1/sqrt(keys)")
         else:
@@ -4771,7 +4773,9 @@ def _auxiliary_loss_premises(d: Derivation) -> None:
             for name in sources:
                 d.param_stated[name] = _union(d.param_stated.get(name, ()), premise)
             continue
-        decided, refusal = failed_obligation(AUXILIARY_SELECTOR_OBJECTIVE, f"{t.name}: {why}", sources)
+        layout = "its layout has a key axis" if keyed else "its layout's key axis is not ruled out (`key_axis`)"
+        decided, refusal = failed_obligation(
+            AUXILIARY_SELECTOR_OBJECTIVE, f"{t.name} (a loss input not returned; {layout}): {why}", sources)
         decide(d, decided, decided.outcome, decided.reason)
         d.issues.append(refusal)
 
