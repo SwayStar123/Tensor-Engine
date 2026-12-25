@@ -1537,20 +1537,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **Refuted premises: port the deciders to the verified core, and the cases left stated** (2026-12-25, branch
-  `cl-fix-refuted-premises`; `premise_decisions.py`). The graph deciders are Python checks of each premise's own
-  definition, with no core proof and no plant: `constancy` (entry ranges, constant lineage), `span` (gradient-rank
-  bounds), `fold._alignment` (normalised-stream writes), the erasure bound, the gradient-free slice, the run-max peak.
-  Port each to `formal/TensorEngine/Core/` and delete its tests, or give it a plant and a clean case.
-  Left stated (undecided): a gate on a float-only cap beyond the declared ranges; normalised-stream writes through a
-  learned gain, a non-monotone map or a cancelling sum, and their "held" direction; writes mean zero under gelu,
-  hard_sigmoid, hard_swish and cos; full-rank gradient through a bias, residual add, scale, convolution, lookup or
-  stream op; run-max where the readings rest on other premises; a detached slice nothing reads under decay; slices
-  the split graph cannot separate; a noisy loaded table inside its band; the integrable normalised read (log-size).
-  Review leftovers: spread ids over unbounded tokens drops ids above the table's rows (possible false refusal for
-  `tokens // k`); `RankReading.bounds` keeps span terms unlifted past step one; `fold._aligned` reads monotonicity at
-  ±10, not on the input's range (a constant composition is refused falsely); an exactly constant Θ(1) table with a
-  decaying correction is refused at trace; the spread-ids refusal has no enumerated-rows branch without a token dim.
 - **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
   kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
   read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions

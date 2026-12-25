@@ -316,21 +316,22 @@ def _key_norm(k: Tensor) -> Fraction | None:
 
 
 def erasure_contracts(inputs) -> bool | None:
-    """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: True for a key c times a
-    unit-L2 root (`_key_norm`; in exact arithmetic both executed l2 forms give ||root|| <= 1 at any eps, their rounding
-    is checked at execution, `_rounds_to_unit`) and a write strength (`Primitive.value_bounds` along held values;
-    none: 1) with c^2 beta within [0, 2]; False where c^2 beta lies wholly outside, the root at its unit norm (what the
-    derivation reads it as, under `unit_l2_over`'s premises); None: not decided."""
-    coefficient = _key_norm(inputs["k"])
-    if coefficient is None:
-        return None
+    """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: True for unit-L2 keys
+    (`_unit_key`; in exact arithmetic both executed l2 forms give ||k|| <= 1 at any eps, their rounding is checked at
+    execution, `_rounds_to_unit`) and a write strength within [0, 2] (`Primitive.value_bounds` along held values;
+    none: 1), the core's `erasure`; False for a key c times a unit-L2 root (`_key_norm`) with c^2 beta wholly outside
+    [0, 2], the root at its unit norm (what the derivation reads it as, under `unit_l2_over`'s premises); None: not
+    decided."""
     bounds = (1, 1) if "beta" not in inputs else upstream_fact(
         inputs["beta"], lambda primitive, producer: primitive.value_bounds(producer))
-    if bounds is None or not all(map(math.isfinite, bounds)):
+    if bounds is None:
+        return None
+    if _unit_key(inputs["k"]) is not None and evidence.proves("erasure", *map(evidence.number, bounds)):
+        return True
+    coefficient = _key_norm(inputs["k"])
+    if coefficient is None or not all(map(math.isfinite, bounds)):
         return None
     low, high = (Fraction(b) * coefficient ** 2 for b in bounds)
-    if evidence.proves("erasure", evidence.number(low), evidence.number(high)):
-        return True
     return False if low > 2 or high < 0 else None
 
 
@@ -339,7 +340,7 @@ def _expanding_erasures(d, statement):
     from ..primitives import of
     for op in d.graph.ops:
         if statement in of(op).stated(op, d.assumptions) and erasure_contracts(binding(op)[1]) is False:
-            yield premise_decisions.Ruling(op.output.name, False, "the graph fixes beta ||k||^2 outside [0, 2] at "
+            yield premise_decisions.Ruling(op.output.name, "the graph fixes beta ||k||^2 outside [0, 2] at "
                                            "every step (a unit-L2 key times a fixed factor), so I - beta k k^T expands")
 
 
@@ -376,7 +377,7 @@ def _decided(op, assumptions):
         return ()
     beta = "no write strength" if "beta" not in inputs else "a write strength in [0, 2]"
     return (Decided(CONTRACTION_PREMISE.name, Decision.DERIVED,
-                    f"{op.output.name}: a unit-L2 key times a fixed factor and {beta}: 0 <= beta ||k||^2 <= 2"),)
+                    f"{op.output.name}: a unit-L2 key (||k||^2 <= 1) and {beta}: 0 <= beta ||k||^2 <= 2"),)
 
 
 def unroll():

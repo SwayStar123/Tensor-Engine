@@ -31,15 +31,16 @@ def test_a_key_the_graph_makes_longer_than_the_contraction_refuses(key_map):
     _refused(derive_for(graph, ADAM), CONTRACTION_PREMISE)
 
 
-@pytest.mark.parametrize("key_map,beta", [(lambda g, k: k, None), (_times(1.0, "k1"), None),
-                                          (lambda g, k: g.add(k, k, "kk"), lambda g, b: b)],
-                         ids=["unit key", "unit factor", "k + k under a gate"])
-def test_a_contraction_the_graph_does_not_refute_is_not_refused(key_map, beta):
-    """Control: within [0, 2] derived; k + k under a sigmoid gate (beta ||k||^2 in (0, 4)) is undecided."""
+@pytest.mark.parametrize("key_map,beta,stated", [
+    (lambda g, k: k, None, False), (_times(1.0, "k1"), None, True),
+    (lambda g, k: g.add(k, k, "kk"), lambda g, b: b, True)], ids=["unit key", "unit factor", "k + k under a gate"])
+def test_a_contraction_the_graph_does_not_refute_is_not_refused(key_map, beta, stated):
+    """Control: a unit key is derived by the core; a key through a fixed factor, and k + k under a sigmoid gate
+    (beta ||k||^2 in (0, 4)), keep the premise stated."""
     graph, _ = _premise_graph(key_map=key_map, beta=beta)
     d = derive_for(graph, ADAM)
     assert not d.refuted_premises
-    assert (CONTRACTION_PREMISE in d.stated) is (beta is not None)
+    assert (CONTRACTION_PREMISE in d.stated) is stated
 
 
 def _ngpt(branch_of):

@@ -1836,7 +1836,7 @@ def _spans_below_the_counted_rank(d, statement, optimizer):
             counted = counted.min(_cap_size(cap))
         for count in _span_counts(g):
             if (ray := witness(counted, count.size)) is not None:
-                yield premise_decisions.Ruling(name, False, f"the {count.what} (growth {_growth(count.size)}) stays "
+                yield premise_decisions.Ruling(name, f"the {count.what} (growth {_growth(count.size)}) stays "
                                                f"below the counted rank {counted}", ray_label(ray))
                 break
 

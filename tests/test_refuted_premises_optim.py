@@ -38,15 +38,14 @@ def test_amsgrad_reads_the_runs_peak_where_it_is_above_the_training_gradient():
         assert RUN_MAX_SECOND_MOMENT.name not in names(rules[name].assumes)
 
 
-def test_amsgrad_without_a_peak_gap_derives_the_run_max_premise():
-    """A lone linear readout's gradient never exceeds its training scale: the premise is derived, not stated."""
+def test_amsgrad_without_a_peak_gap_keeps_the_run_max_premise_stated():
+    """A lone linear readout's gradient never exceeds its training scale: no gap, and the premise stays stated."""
     graph = Graph()
     x = graph.input("x", graph.dim("n", width=1), encoding="dense")
     graph.loss(graph.linear(x, graph.dim("out"), "down"))
     derivation = derive_for(graph, AMSGRAD)
     assert not peak_gaps(derivation)
-    assert RUN_MAX_SECOND_MOMENT.name not in names(derivation.stated)
-    assert RUN_MAX_SECOND_MOMENT.name in {d.name for d in derivation.decided}
+    assert RUN_MAX_SECOND_MOMENT.name in names(derivation.stated)
 
 
 def chain(activation=None):

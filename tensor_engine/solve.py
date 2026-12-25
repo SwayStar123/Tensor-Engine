@@ -4482,8 +4482,7 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
 def _remembered_peaks(d: Derivation, optimizer, trained: Derivation) -> None:
     """A step that does not grow with its gradient but whose size remembers the run's largest (`Optimizer.peak_memory`),
     against ``trained``'s training gradient: a recurrence reading above it is a `NotMaximal` gap and the premise unread;
-    the premise is derived where none is, both brackets of the recurrence are complete and the readings rest on no
-    premise; else it stays stated."""
+    else it stays stated."""
     from .onset import orders     # cycle: onset imports solve
     remembering = {}
     for name, r in d.params.items():
@@ -4498,7 +4497,7 @@ def _remembered_peaks(d: Derivation, optimizer, trained: Derivation) -> None:
         run = orders(d, optimizer, damping=False)
     except DerivationError:
         return
-    premised, unread = _premised_gradients(d), set()
+    unread = set()
     brackets = (run,) if run.lower is None else (run, run.lower)
     for name, (degree, premise) in remembering.items():
         r, training = d.params[name], trained.params[name].grad
@@ -4512,12 +4511,7 @@ def _remembered_peaks(d: Derivation, optimizer, trained: Derivation) -> None:
                 f"{peak})^{degree} on the rays where that ratio is below 1", (name,),
                 "a step forgetting larger gradients (normalised per step or by an EMA)"))
             decide(d, premise, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
-        elif run.bracketed and name not in premised:
-            r.grad_peak = peak
-            decide(d, premise, Decision.DERIVED, f"{name}: its run's peak is its training-scale gradient on every ray")
-        else:
-            continue
-        unread.add((name, premise.name))
+            unread.add((name, premise.name))
     premise_decisions.discharge(d, unread)
 
 

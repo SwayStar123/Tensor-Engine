@@ -996,7 +996,7 @@ def without_sources(parity: dict, names: set | frozenset) -> dict:
 @premise_decisions.decides(NONCANCELLING, implicit=True)
 def _cancelled_sums(d, statement):
     """Refuted at each op its graph makes identically zero (`Correlated.cancels`)."""
-    return [premise_decisions.Ruling(c.op, False, "a fixed linear combination whose coefficients cancel: identically "
+    return [premise_decisions.Ruling(c.op, "a fixed linear combination whose coefficients cancel: identically "
                                      "zero") for c in correlated_operands(d.graph)[0] if c.cancels]
 
 

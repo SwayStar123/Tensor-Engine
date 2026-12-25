@@ -108,8 +108,8 @@ GRADIENT_FREE_SLICE = Stated(
 
 @premise_decisions.decides(GRADIENT_FREE_SLICE, optimizer=True)
 def _gradient_free_slices(d, statement: Stated, optimizer):
-    """A slice without a gradient takes no step: derived where ``optimizer`` neither decays its parameter nor retracts
-    it across rows, refuted where it does and the forward reads the slice."""
+    """A slice without a gradient takes no step: refuted where ``optimizer`` decays its parameter or retracts it across
+    rows and the forward reads the slice."""
     read = {t.name for op in d.graph.ops for t in op.inputs} | {t.name for t in d.graph.loss_inputs}
     sides = stream_sides(d.graph)
     for name, readers in d.row_steps[1].free.items():
@@ -120,10 +120,8 @@ def _gradient_free_slices(d, statement: Stated, optimizer):
             moved.append("weight decay")
         if manifold is not None and (_whole_matrix(manifold) or sides.get(name, "in") != "in"):
             moved.append("its manifold's retraction")
-        if not moved:
-            yield Ruling(name, True, "its gradient-free slices have no decay and keep their own rows")
-        elif seen := [reader for reader in readers if reader in read]:
-            yield Ruling(name, False, f"no gradient reaches its slice {', '.join(seen)}, which the forward reads and "
+        if moved and (seen := [reader for reader in readers if reader in read]):
+            yield Ruling(name, f"no gradient reaches its slice {', '.join(seen)}, which the forward reads and "
                                       f"{' and '.join(moved)} still moves: split {name} into one parameter per slice")
 
 

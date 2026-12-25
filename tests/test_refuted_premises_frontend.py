@@ -41,13 +41,13 @@ def test_a_decayed_detached_slice_is_refused():
     assert "refuted premise: gradient-free slice" in "; ".join(rules["fused.weight"].refused)
 
 
-@pytest.mark.parametrize("view, optimizer", [(lambda b: b, ADAM), (lambda b: b.detach(), Sphere(ADAM, per="row"))],
-                         ids=["no_detach", "no_decay"])
-def test_a_fused_parameter_whose_slices_all_step_or_stay_keeps_its_rules(view, optimizer):
-    """Without a detach nothing is stated; a row sphere has no decay and keeps each row, so the premise is derived."""
+@pytest.mark.parametrize("view, optimizer, stated", [
+    (lambda b: b, ADAM, False), (lambda b: b.detach(), Sphere(ADAM, per="row"), True)], ids=["no_detach", "no_decay"])
+def test_a_fused_parameter_whose_slices_all_step_or_stay_keeps_its_rules(view, optimizer, stated):
+    """Without a detach nothing is stated; a row sphere has no decay and keeps each row: not refuted, still stated."""
     d, rules = _fused(view, optimizer)
-    assert not rules["fused.weight"].refused and GRADIENT_FREE_SLICE not in d.stated
-    assert GRADIENT_FREE_SLICE not in d.param_stated.get("fused.weight", ())
+    assert not rules["fused.weight"].refused
+    assert (GRADIENT_FREE_SLICE in d.param_stated.get("fused.weight", ())) is stated
 
 
 class Looked(nn.Module):

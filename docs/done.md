@@ -1953,8 +1953,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 ## Engine
 
 - **Premises the graph refutes are decided, not stated (2026-12-25).** One registry (`premise_decisions`: a decider
-  per premise, its own definition on the traced graph; `apply` records held as derived, withholds the coefficients on
-  a refuted one with the premise named, leaves the rest stated). Alternative branch: a tensor that cannot vary
+  per premise, its own definition on the traced graph; `apply` withholds the coefficients on a refuted one with the
+  premise named and leaves the rest stated: these Python deciders only refute, a core decision alone discharges). Alternative branch: a tensor that cannot vary
   (`constancy`) cuts its backward, so a parameter reached only through it is unstepped (consumer sum, activation
   gradient, change terms, monomial small ball); a gate whose input range misses its premised range is read as an
   upper bound; a positive-floor write (sigmoid, softplus) adds coherently over depth (L^-1, was L^-1/2 under
