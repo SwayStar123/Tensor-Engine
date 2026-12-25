@@ -4552,6 +4552,7 @@ tensor_engine/crossover.py
 tensor_engine/damped.py
 tensor_engine/dataflow.py
 tensor_engine/decay_reading.py
+tensor_engine/deficit.py
 tensor_engine/defn/__init__.py
 tensor_engine/defn/accumulate.py
 tensor_engine/defn/alternating.py
@@ -4735,6 +4736,7 @@ tensor_engine/radial.py
 tensor_engine/read_log.py
 tensor_engine/readings.py
 tensor_engine/relative.py
+tensor_engine/repair.py
 tensor_engine/rescaling.py
 tensor_engine/roles.py
 tensor_engine/roundoff.py
@@ -5354,6 +5356,7 @@ tests/test_release_seeds.py
 tests/test_release_stage1.py
 tests/test_release_train.py
 tests/test_release_tree.py
+tests/test_repair.py
 tests/test_representable_second_moment.py
 tests/test_role_gates.py
 tests/test_roles.py
