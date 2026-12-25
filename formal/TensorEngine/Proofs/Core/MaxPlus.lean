@@ -2,7 +2,7 @@
    other such values at every node (`solve_least`): the certificate's backward gradients (`Core/StepCoef.lean`, `sweep`)
    are the least the rebuilt rows allow. -/
 import TensorEngine.Core.MaxPlus
-import Mathlib.Tactic
+import Mathlib.Algebra.Order.Ring.Rat
 
 namespace TensorEngine.Core.MaxPlus
 
