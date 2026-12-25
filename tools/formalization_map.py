@@ -161,6 +161,27 @@ BRIDGE_TEXT = {
     "unreached": "none (no root uses it)",
 }
 
+# (Stated, claim): the Stated's text cites a credited claim in a role other than a premise of the claim's reading
+# (`check_citation_links`); review decisions, as below.
+CITED_NOT_PREMISE = {
+    ("finite Sinkhorn mixing", "fixed_sum_annihilation"): (
+        "the claim's decomposition is unconditional; its fixed-sum branch is met by eps = 0, proved "
+        "(sinkhorn_executed's eps_zero_column_sums_one), or decided (`fixes_sums`)"),
+    ("grown-map near identity", "column_substochastic_transport"): (
+        "cites the claim's proved l1 nonexpansiveness as a step of its own argument; the claim does not assume it"),
+    ("mixing independent of the writes", "hyper_depth_sum_coherent"): (
+        "names the reading taken instead for writes read as one vector, which does not assume fixed mixings"),
+    ("polar router rows", "selected_rms"): (
+        "the claim is the unconditional upper bound read; the Stated is only its attainment, which the one-sided "
+        "credit does not claim"),
+    ("product scale coefficient", "per_token_step0_backward"): (
+        "the claim is the band that certifies a use (`backward_scale._per_token`), with its own hypotheses; the "
+        "Stated is what is read beyond it (coefficient 1, delocalisation)"),
+    ("random depth query", "depthmix_spread_weights"): (
+        "cites the claim's weight bound as a step of its own argument; the Stated's premise is the entries' "
+        "near-orthogonality, which the claim does not assume"),
+}
+
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
 INTENTIONAL_RULE_GAPS = {
     "depth_stack": ("a depth stack's start: its rules are the identity on its input (the state's start); what the stack "
@@ -2447,14 +2468,26 @@ def _literal_names(node, constants: dict[str, str]) -> list[str]:
     return []
 
 
+CITED = re.compile(r"claims\.([A-Z][A-Z0-9_]*)\b")
+
+
+def _cited_claims(node) -> tuple[str, ...]:
+    """The claims a statement's literal text names as ``claims.X``, lower-cased."""
+    parts = [] if node is None else sorted((n.lineno, n.col_offset, n.value) for n in ast.walk(node)
+                                           if isinstance(n, ast.Constant) and isinstance(n.value, str))
+    text = "".join(value for *_, value in parts)
+    return tuple(dict.fromkeys(m.lower() for m in CITED.findall(text)))
+
+
 class _StatedCalls(ast.NodeVisitor):
     """Every ``Stated(...)`` call of a module: (names, site label, special cases, entailment claims), and
     the labels of the calls whose name is computed. A site is labelled by its enclosing definitions, or by the module or
-    class constant it is assigned to."""
+    class constant it is assigned to. ``cited``: (names, the claims its literal statement text names as ``claims.X``)."""
 
     def __init__(self, label: str, constants: dict[str, str]):
         self.scope, self.constants, self.in_function = [label], constants, False
         self.calls: list[tuple[list[str], str, tuple[str, ...], tuple[str, ...]]] = []
+        self.cited: list[tuple[list[str], tuple[str, ...]]] = []
         self.computed: list[str] = []
 
     def _enter(self, node, name: str, function: bool) -> None:
@@ -2517,6 +2550,8 @@ class _StatedCalls(ast.NodeVisitor):
                 special = self._special_cases(keywords["special_cases"]) if "special_cases" in keywords else ()
                 entails = self._entailment_claims(keywords.get("entails"))
                 self.calls.append((names, ".".join(self.scope), special, entails))
+                statement = node.args[1] if len(node.args) > 1 else keywords.get("statement")
+                self.cited.append((names, _cited_claims(statement)))
             else:
                 self.computed.append(".".join(self.scope))
         self.generic_visit(node)
@@ -2528,7 +2563,7 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
     class ``assumes`` holding one (`held_stateds`), and with the claims resting on it (`_resting`). And the sites of
     the calls whose name is computed."""
     package = ROOT / "tensor_engine"
-    computed, calls = [], []
+    computed, calls, cited = [], [], []
     for path in sorted(package.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         constants = {t.id: node.value.value for node in tree.body if isinstance(node, ast.Assign)
@@ -2538,9 +2573,10 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
         visitor.visit(tree)
         computed += visitor.computed
         calls += visitor.calls
-    sites = _sites(calls)
+        cited += visitor.cited
+    sites = _sites(calls, cited)
     for name, holders in held_stateds().items():
-        sites.setdefault(name, {"sites": [], "rests": [], "special_cases": [], "entails": []})["sites"] += holders
+        sites.setdefault(name, _site())["sites"] += holders
     for name, resting in _resting(CLAIMS.values()).items():
         sites[name]["rests"] += resting
     for info in sites.values():
@@ -2549,18 +2585,38 @@ def stated_sites() -> tuple[dict[str, dict], list[str]]:
     return sites, computed
 
 
-def _sites(calls) -> dict[str, dict]:
-    """Stated name -> its sites, special cases and entailment claims (``rests``: filled by `stated_sites`)."""
-    sites: dict[str, dict] = defaultdict(lambda: {"sites": [], "rests": [], "special_cases": [], "entails": []})
+def _site() -> dict[str, list]:
+    return {"sites": [], "rests": [], "special_cases": [], "entails": [], "cites": []}
+
+
+def _sites(calls, cited=()) -> dict[str, dict]:
+    """Stated name -> its sites, special cases, entailment claims and the claims its text cites (``rests``: filled by
+    `stated_sites`)."""
+    sites: dict[str, dict] = defaultdict(_site)
     for names, site, special, entails in calls:
         for name in names:
             sites[name]["sites"].append(site)
             sites[name]["special_cases"] += special
             sites[name]["entails"] += entails
+    for names, claims in cited:
+        for name in names:
+            sites[name]["cites"] += claims
     for info in sites.values():
-        for key in ("special_cases", "entails"):
+        for key in ("special_cases", "entails", "cites"):
             info[key] = list(dict.fromkeys(info[key]))
     return dict(sites)
+
+
+def check_citation_links(sites: dict[str, dict], claims: dict, bridges: dict[str, str],
+                         reviewed: dict[tuple[str, str], str]) -> list[str]:
+    """A `Stated` whose text cites a claim (``claims.X``) credited an engine bridge or one-sided (``bridges``) that
+    neither rests on it (`Claim.premises`, ``conditional_on``) nor is listed in its ``special_cases``: a premise the
+    claim's credit may not carry. ``reviewed``: (Stated, claim) -> why the citation names the claim in another role."""
+    return [f"{name!r} cites claims.{cited.upper()} ({bridges[cited]}), which neither rests on it nor is its special case"
+            for name, info in sorted(sites.items()) for cited in info["cites"]
+            if bridges.get(cited) in (*ENGINE, ONE_SIDED) and (name, cited) not in reviewed
+            and cited not in info["special_cases"]
+            and name not in claims[cited].premises | set(claims[cited].conditional_on)]
 
 
 def _resting(claims) -> dict[str, list[str]]:

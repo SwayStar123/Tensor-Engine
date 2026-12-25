@@ -525,6 +525,15 @@ def test_stated_links_name_claims():
     assert linked and linked <= set(CLAIMS), linked - set(CLAIMS)
 
 
+def test_every_stated_citing_a_credited_claim_is_its_premise_or_special_case():
+    """`check_citation_links` over the engine; a reviewed citation that no longer cites its claim is stale."""
+    from tensor_engine.claims import CLAIMS, credit
+    sites, _ = fm.stated_sites()
+    assert fm.check_citation_links(sites, CLAIMS, credit.BRIDGES, fm.CITED_NOT_PREMISE) == []
+    stale = [pair for pair in fm.CITED_NOT_PREMISE if pair[1] not in sites.get(pair[0], {"cites": ()})["cites"]]
+    assert not stale, stale
+
+
 def test_every_symbol_a_disposition_names_exists():
     import re
     named = {s for text in fm.ASSUMPTION_DISPOSITIONS.values() for s in re.findall(r"`([^`]+)`", text)}

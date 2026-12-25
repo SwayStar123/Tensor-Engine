@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import ALIGNED_ROW, COMMON_PART, TIES_CONDITIONAL
-from ..assumptions import (BOUNDED_LOGITS, COEFFICIENT_GRADIENT_INDEPENDENCE, COHERENT_AVERAGE, ORTHOGONAL_TERMS,
-                          STREAM_GRADIENT_INDEPENDENCE)
+from ..assumptions import (BOUNDED_LOGITS, COEFFICIENT_GRADIENT_INDEPENDENCE, COHERENT_AVERAGE, FIXED_MIXING,
+                          ORTHOGONAL_TERMS, STREAM_GRADIENT_INDEPENDENCE)
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -381,7 +381,8 @@ COLUMN_SUBSTOCHASTIC_TRANSPORT = Claim(
 
 HYPER_DEPTH_BOUND = Claim(
     name="hyper_depth_bound",
-    bounds=Bounds.LOWER,
+    bounds=Bounds.UPPER,
+    terms_kind="bound",
     used_by=("the multi-stream residual's forward (the constraint require_le(gap, ONE): the writes summed over "
              "depth stay within the stream's scale)"),
     statement=("With a depth multiplier s = c L^-alpha and per-block write moments E||c_l (x) b_l||^2 = s0^2 "
@@ -403,6 +404,7 @@ HYPER_DEPTH_BOUND = Claim(
   N ^ D * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2)) / (N ^ ς) ^ 2
     = (N ^ ({c0_factor} * φ + {c0_depth} * D + {c0_write} * ω + {c0_branch} * β + {c0_stream} * ς)) ^ 2
 """,
+    rests=(FIXED_MIXING,),
 )
 
 HYPER_DEPTH_SUM_COHERENT = Claim(

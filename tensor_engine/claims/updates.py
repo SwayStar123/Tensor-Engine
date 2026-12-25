@@ -8,7 +8,7 @@ from __future__ import annotations
 from .core import Bounds, Claim, Enclosure, F, PROBABILITY, claim_exports
 from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_STEP_ACTION,
                            CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, FLAT_SPECTRUM, ORTHOGONAL_SATURATED_BRANCH_PREMISE,
-                           UPDATE_INPUT_ALIGNMENT)
+                           ROW_SPACE_SHARE, UPDATE_INPUT_ALIGNMENT)
 
 AREA = "Updates"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Updates.lean`) and the shared
@@ -159,7 +159,8 @@ FLAT_UPDATE_ACTION = Claim(
                "r = min(R, fan_in, fan_out): rank = min(fan_in, fan_out) (componentwise) and cap = R (absent: R >= "
                "every fan, the 'full' default), and N^(-min(rank, cap)/2) = max(N^(-rank/2), N^(-cap/2)) for N >= 1, "
                "hence two terms (plus the factor's exponent, which the rule adds). R = 1 gives the aligned gain f. "
-               "An input outside the row space acts more weakly (the rule's gain is the maximum)."),
+               "An input outside the row space acts more weakly (the rule's gain is the maximum): the exact reading "
+               "rests on the row space holding a width-uniform share of the input (`ROW_SPACE_SHARE`)."),
     terms=((("update", F(1)), ("fan_in", F(1)), ("rank", F(-1, 2)), ("x", F(1))),
            (("update", F(1)), ("fan_in", F(1)), ("cap", F(-1, 2)), ("x", F(1)))),
     counts=("fan_in", "rank", "cap"),   # the rank is min(rank, cap): alternatives, not a sum
@@ -186,6 +187,7 @@ FLAT_UPDATE_ACTION = Claim(
     = max ((N ^ ({c0_update} * α + {c0_fan_in} * f + {c0_rank} * q + {c0_x} * ξ)) ^ 2)
           ((N ^ ({c1_update} * α + {c1_fan_in} * f + {c1_cap} * p + {c1_x} * ξ)) ^ 2)
 """,
+    rests=(ROW_SPACE_SHARE,),
 )
 
 NEWTON_SCHULZ_SPECTRAL = Claim(
