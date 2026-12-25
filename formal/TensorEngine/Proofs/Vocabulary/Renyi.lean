@@ -172,7 +172,9 @@ theorem zipf_renyi_exponent : zipf_renyi_exponent_identity := by
   have hV' : (0 : ℝ) < V := by exact_mod_cast hV
   refine ⟨fun a ha => ⟨rpow_le_harmonicSum hV ha.1, harmonicSum_le_of_lt_one ha.1 ha.2 V⟩, ?_,
     fun a ha => ⟨one_le_harmonicSum hV a, harmonicSum_le_of_one_lt hV ha⟩,
-    fun π θ top h0 h1 hmax hθ => renyi_sandwich hV π θ top h0 h1 hmax hθ, ?_⟩
+    fun π θ top h0 h1 hmax hθ => by
+      obtain ⟨hle, k, rfl⟩ := hmax
+      exact renyi_sandwich hV π θ k h0 h1 hle hθ, ?_⟩
   · change Real.log ((V : ℝ) + 1) ≤ harmonicSum V 1 ∧ harmonicSum V 1 ≤ 1 + Real.log (V : ℝ)
     rw [harmonicSum_one_eq]
     exact ⟨by exact_mod_cast log_add_one_le_harmonic V, harmonic_le_one_add_log V⟩

@@ -35,10 +35,10 @@ def zipf_renyi_exponent_identity : Prop :=
     (Real.log ((V : ℝ) + 1) ≤ (∑ k : Fin V, (((k : ℕ) : ℝ) + 1) ^ (-(1 : ℝ))) ∧
       (∑ k : Fin V, (((k : ℕ) : ℝ) + 1) ^ (-(1 : ℝ))) ≤ 1 + Real.log (V : ℝ)) ∧
     (∀ (a : ℝ), ∀ (hd_zipf_exponent : 1 < a), 1 ≤ (∑ k : Fin V, (((k : ℕ) : ℝ) + 1) ^ (-a)) ∧ (∑ k : Fin V, (((k : ℕ) : ℝ) + 1) ^ (-a)) ≤ a / (a - 1)) ∧
-    (∀ (π : Fin V → ℝ) (θ : ℝ) (top : Fin V),
+    (∀ (π : Fin V → ℝ) (θ top : ℝ),
       ∀ (hd_probability_range : ∀ k, 0 ≤ π k), ∀ (hd_weights_sum_to_one : ∑ k, π k = 1),
-      ∀ (hd_row_maximum : ∀ k, π k ≤ π top), ∀ (hd_renyi_order : 0 < θ),
-      (V : ℝ) ^ (-θ) ≤ (∑ k, π k ^ (1 + θ)) ∧ π top ^ (1 + θ) ≤ (∑ k, π k ^ (1 + θ)) ∧ (∑ k, π k ^ (1 + θ)) ≤ π top ^ θ) ∧
+      ∀ (hd_row_maximum : (∀ k, π k ≤ top) ∧ ∃ k, π k = top), ∀ (hd_renyi_order : 0 < θ),
+      (V : ℝ) ^ (-θ) ≤ (∑ k, π k ^ (1 + θ)) ∧ top ^ (1 + θ) ≤ (∑ k, π k ^ (1 + θ)) ∧ (∑ k, π k ^ (1 + θ)) ≤ top ^ θ) ∧
     (∀ (s θ : ℝ), ∀ (hd_zipf_exponent : 0 ≤ s ∧ s < 1), ∀ (hd_renyi_order : 0 < θ),
       let H : ℝ → ℝ := fun a => ∑ k : Fin V, (((k : ℕ) : ℝ) + 1) ^ (-a)
       let R : ℝ := ∑ k : Fin V, ((((k : ℕ) : ℝ) + 1) ^ (-s) / H s) ^ (1 + θ)
