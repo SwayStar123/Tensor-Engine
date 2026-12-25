@@ -251,7 +251,7 @@ def measure(model, groups, tokens, steps, traced, positions) -> dict:
             held.rewind()
             model.train()
             optimizer.zero_grad(set_to_none=True)
-            loss, indexer_terms = training_loss(model, model(inputs), targets)
+            loss, indexer_terms, _ = training_loss(model, model(inputs), targets)
             if len(indexer_terms) != objectives:
                 raise ValueError(f"the training loss has {len(indexer_terms)} indexer terms for the forward's "
                                  f"{objectives} objectives: a loss input of the graph would go untrained")

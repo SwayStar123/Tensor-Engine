@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — DeepSeek's published balancer balances the replica's experts only after its bias has travelled
+
+The release trainer left the MoE `balance` buffer unwritten and had no balance loss (fleet/V27: 6/6 seed-layers off
+B·a/N). With the source's bias update (speed 0.001) and sequence balance loss (weight 1e-4) in the trainer
+(`deepseek.MoE.rebalance`, `balance_loss`), V27's protocol at widths 64 and 256, 3 seeds: at 200 steps all 12
+seed-layers still fail (the bias has moved at most 0.2; the width-256 decoder's worst expert has 0.20-0.27 of its
+share, 0.03-0.16 unbalanced); at 1000 steps (post hoc) the last-50 median max/mean is 1.06-1.09 in 11 of 12 (one 1.15)
+against the uniform null's q99 of 1.088, and every expert's last-50 mean share is within 5%. Balance came later at the
+larger width (decoder: steps ~320-590 at 64, ~640-880 at 256). Single-step loads stay wider than Binomial (the constant
+sign step dithers). `BALANCED_EXPOSURE` stays stated: under this balancer it is a late-training, window-mean property,
+not one of the first steps. The balance loss is a training-loss term the traced graph does not carry. Kimi's replica
+has no balancer (no anchor in `docs/papers/kimi_k3.md`). Numbers: `fleet/V27-balancer/REPORT.md`.
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

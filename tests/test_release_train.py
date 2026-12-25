@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import torch
 import torch.distributed.checkpoint
+from experiments.models import deepseek
 from experiments.models.deepseek import Dims
 from experiments.models.llama import Llama
 from experiments.release import arms, train
@@ -223,3 +224,46 @@ def test_engine_arm_refuses_a_group_missing_an_adamw_hyperparameter(tmp_path):
     del groups[0]["eps"]
     with pytest.raises(ValueError, match=f"missing an AdamW hyperparameter.*{groups[0]['name']}"):
         arms._require_adamw_executes_rules(info["rules"], model, groups)
+
+
+def test_deepseek_balancer_updates_the_bias_against_the_load_and_adds_the_sequence_balance_loss():
+    """The trainer's MoE balancing as the source states it: the loss term is alpha sum_i f_i P_i per sequence
+    (f_i = N / (k T) selections of i, P_i the mean normalised score), the bias update after a step moves each
+    expert's bias by the speed against its load's side of the mean; a model built without the balancer has neither."""
+    torch.manual_seed(0)
+    moe = deepseek.MoE(16, 4, balancer=True, sparse_moe=True)
+    moe.balance.copy_(torch.tensor([0.3, 0.0, -0.2, 0.0]))
+    x = torch.randn(3, 8, 16)
+    moe(x)
+    scores = torch.sqrt(torch.nn.functional.softplus(moe.router(x)))
+    chosen = torch.zeros(3, 8, 4).scatter(-1, (scores + moe.balance).topk(2, dim=-1).indices, 1.0)
+    per_sequence = [sum(4 / (2 * 8) * chosen[b, :, i].sum() * (scores[b, :, i] / scores[b].sum(-1)).mean()
+                        for i in range(4)) for b in range(3)]
+    assert torch.allclose(moe.balance_loss, deepseek.BALANCE_WEIGHT * torch.stack(per_sequence).mean())
+    assert moe.balance_loss.requires_grad and train.training_loss(moe, torch.zeros(1, 1, 2),
+                                                                 torch.zeros(1, 1, dtype=torch.long))[2] == [
+        moe.balance_loss]
+    load = chosen.sum((0, 1))
+    assert moe.load.tolist() == load.tolist() and load.max() > load.min()
+    before = moe.balance.clone()
+    spread = train.rebalance(moe, 1)
+    assert spread == (float(load.max() / load.mean()), float(load.min() / load.mean()))
+    assert torch.allclose(moe.balance - before, deepseek.BIAS_SPEED * torch.sign(load.mean() - load))
+    assert moe.load is None
+    off = deepseek.MoE(16, 4, sparse_moe=True)
+    off(x)
+    assert off.load is None and off.balance_loss is None and train.rebalance(off, 1) is None
+    assert not off.balance.any()
+
+
+def test_a_deepseek_run_balances_its_experts_and_logs_their_exposure(tmp_path, monkeypatch):
+    """The trainer runs DeepSeek with its MoE balancing: every train record carries the balance loss and the step's
+    exposure spread over the MoEs (its largest max / mean load, its least expert's share)."""
+    monkeypatch.setenv("RELEASE_ROOT", str(tmp_path))
+    _write_data(tmp_path)
+    cfg, path = _tiny_config(tmp_path, "deepseek-balanced", arch="deepseek", arm="sp")
+    assert train_main(path) == 0
+    rows = _records(tmp_path, cfg.name, "train")
+    assert rows and all(row["balance_loss"] > 0 for row in rows)
+    assert all(0 <= row["exposure_worst_share"] <= 1 <= row["exposure_max_over_mean"] <= cfg.experts / 2
+               for row in rows)

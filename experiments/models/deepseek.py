@@ -18,7 +18,12 @@ single shared K = V head, compression ratios, window, top-k counts, n = 4 stream
     `headwise_muon`: the queries (the indexer's too, reading the paper's "Query" literally) as per-head stacks; every
     key projection has one head, so its split is the whole matrix;
 * MoE in every layer: router -> sqrt(softplus) scores -> top-k (normalised, x route_scale 1.5) over SwiGLU experts
-  (`grouped_linear` stacks, `route`) plus one shared expert of the same width; a non-gradient balancing bias buffer;
+  (`grouped_linear` stacks, `route`) plus one shared expert of the same width; a non-gradient balancing bias buffer
+  on the selection;
+* MoE balancing (``balancer=True``, a training-side mechanism outside the traced graph): the auxiliary-loss-free bias
+  update after each step, b_i -= `BIAS_SPEED` for an expert loaded above the step's mean load and += below it
+  (`MoE.rebalance`, called by the trainer), and the sequence-wise balance loss `BALANCE_WEIGHT` sum_i f_i P_i
+  (`MoE.balance_loss`, a term of the training loss). Without ``balancer`` the bias stays zero and nothing balances;
 * mHC: the embedding copied into 4 streams; every sublayer reads A X (`mix`), writes C (x) F and mixes the streams by
   a Sinkhorn matrix B (`sinkhorn`, `hyper_residual`); A, B, C from one projection of RMSNorm(vec X) with gates alpha
   (0.01) and static biases; the streams collapsed by a sigmoid-weighted mix before the final norm and the head.
@@ -45,6 +50,8 @@ from tensor_engine.primitives.rope import rotary
 from tensor_engine.torch_ops import hyper_residual, sinkhorn
 
 STREAMS = 4
+BIAS_SPEED = 0.001          # the balancing bias's update speed (V4 §4.2.2, V4.1 §4; V3 eq. 16's gamma)
+BALANCE_WEIGHT = 1e-4       # the sequence-wise balance loss's weight (V4 §4.2.2, V4.1 §4; V3 eq. 17's alpha)
 
 
 @dataclass(frozen=True)
@@ -100,7 +107,7 @@ class MoE(nn.Module):
     """DeepSeekMoE: sqrt(softplus) router, top-k normalised x route_scale, SwiGLU experts, one shared expert."""
 
     def __init__(self, d: int, experts: int, granularity: int = 1, k: int = 2, scale: float = 1.5,
-                 sparse_moe: bool = False):
+                 sparse_moe: bool = False, balancer: bool = False):
         super().__init__()
         active_width = d // 2
         if isinstance(granularity, bool) or not isinstance(granularity, int) or granularity <= 0:
@@ -121,9 +128,36 @@ class MoE(nn.Module):
         self.shared_down = nn.Linear(shared_ff, d, bias=False)
         self.k, self.scale = k, scale
         self.sparse_moe = sparse_moe
+        self.balancer = balancer
+        self.load = None            # each expert's tokens since the last `rebalance`
+        self.balance_loss = None
+
+    def _observe(self, scores):
+        """A training forward's part of the balancing: the expert loads of the executed selection (top-k of scores +
+        bias) added to `load`, and the sequence-wise balance loss alpha sum_i f_i P_i with f_i = N / (k T) sum_t
+        1[i selected at t] and P_i = (1 / T) sum_t s_it / sum_j s_jt (V3 eq. 17-20), averaged over the sequences
+        (scores (B, T, N))."""
+        experts = scores.shape[-1]
+        selected = (scores + self.balance).detach().topk(self.k, dim=-1).indices
+        chosen = F.one_hot(selected, experts).sum(-2)
+        counts = chosen.sum((0, 1))
+        self.load = counts if self.load is None else self.load + counts
+        frequency = chosen.float().mean(1) * (experts / self.k)
+        share = (scores.float() / scores.float().sum(-1, keepdim=True)).mean(1)
+        self.balance_loss = BALANCE_WEIGHT * (frequency * share).sum(-1).mean()
+
+    @torch.no_grad()
+    def rebalance(self):
+        """The auxiliary-loss-free bias update, after an optimizer step (V3 eq. 16's rule at V4's speed): an expert
+        loaded above the mean load of the step's tokens loses `BIAS_SPEED`, one below it gains it."""
+        load = self.load.to(self.balance.dtype)
+        self.balance += BIAS_SPEED * torch.sign(load.mean() - load)
+        self.load = None
 
     def forward(self, x):
         scores = sqrt_softplus(self.router(x))
+        if self.balancer and self.training:
+            self._observe(scores)
         if self.sparse_moe:
             routed = sparse_swiglu_route(x, scores, self.k, self.w_gate, self.w_up, self.w_down, self.scale,
                                          self.balance)
@@ -284,13 +318,14 @@ class V4Block(nn.Module):
     ``hca_moe`` the HCA layer has no MoE (the reduced replica: moe2 repeats moe1's sublayer kind)."""
 
     def __init__(self, d: int, experts: int, granularity: int, dims: Dims, sparse_moe: bool,
-                 indexer_loss: bool, hca_moe: bool = True):
+                 indexer_loss: bool, hca_moe: bool = True, balancer: bool = False):
         super().__init__()
         self.csa = Sublayer(d, CompressedAttention(d, ratio=4, topk=2, overlap=True, bias=True, dims=dims,
                                                    indexer_loss=indexer_loss))
-        self.moe1 = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe))
+        self.moe1 = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe, balancer=balancer))
         self.hca = Sublayer(d, CompressedAttention(d, ratio=16, topk=None, bias=True, dims=dims))
-        self.moe2 = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe)) if hca_moe else None
+        self.moe2 = (Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe, balancer=balancer))
+                     if hca_moe else None)
 
     def forward(self, X):
         X = self.hca(self.moe1(self.csa(X)))
@@ -314,10 +349,12 @@ class Collapse(nn.Module):
 
 class DeepSeekV4(nn.Module):
     def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, granularity: int = 1, vocab: int = 256,
-                 dims: Dims = Dims(), sparse_moe: bool = False, indexer_loss: bool = False, hca_moe: bool = True):
+                 dims: Dims = Dims(), sparse_moe: bool = False, indexer_loss: bool = False, hca_moe: bool = True,
+                 balancer: bool = False):
         super().__init__()
         self.embed = nn.Embedding(vocab, width)
-        self.blocks = nn.ModuleList([V4Block(width, experts, granularity, dims, sparse_moe, indexer_loss, hca_moe)
+        self.blocks = nn.ModuleList([V4Block(width, experts, granularity, dims, sparse_moe, indexer_loss, hca_moe,
+                                             balancer)
                                      for _ in range(depth)])
         self.collapse, self.norm = Collapse(width), nn.RMSNorm(width)
         self.head = nn.Linear(width, vocab, bias=False)
@@ -333,11 +370,11 @@ class DeepSeekV4(nn.Module):
 
 class V41EncoderBlock(nn.Module):
     def __init__(self, d: int, experts: int, granularity: int, dims: Dims, sparse_moe: bool,
-                 indexer_loss: bool, headwise_muon: bool = False):
+                 indexer_loss: bool, headwise_muon: bool = False, balancer: bool = False):
         super().__init__()
         self.attn = Sublayer(d, CompressedAttention(d, ratio=2, topk=dims.topk_encoder, index_own_keys=False,
                                                     dims=dims, indexer_loss=indexer_loss, headwise_muon=headwise_muon))
-        self.moe = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe))
+        self.moe = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe, balancer=balancer))
 
     def forward(self, X):
         return self.moe(self.attn(X))
@@ -348,12 +385,12 @@ class V41DecoderBlock(nn.Module):
     final encoder state) chosen by its own indexer query (CSA2 "Reindex")."""
 
     def __init__(self, d: int, experts: int, granularity: int, dims: Dims, sparse_moe: bool,
-                 indexer_loss: bool, headwise_muon: bool = False):
+                 indexer_loss: bool, headwise_muon: bool = False, balancer: bool = False):
         super().__init__()
         self.attn = Sublayer(d, CompressedAttention(d, ratio=1, topk=dims.topk_decoder, index_own_keys=False,
                                                     external_kv=True, dims=dims, indexer_loss=indexer_loss,
                                                     headwise_muon=headwise_muon))
-        self.moe = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe))
+        self.moe = Sublayer(d, MoE(d, experts, granularity, sparse_moe=sparse_moe, balancer=balancer))
 
     def forward(self, X, kv_global):
         return self.moe(self.attn(X, kv_global))
@@ -362,18 +399,18 @@ class V41DecoderBlock(nn.Module):
 class DeepSeekV41(nn.Module):
     def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, granularity: int = 1, vocab: int = 256,
                  dims: Dims = Dims(), sparse_moe: bool = False, indexer_loss: bool = False,
-                 headwise_muon: bool = False):
+                 headwise_muon: bool = False, balancer: bool = False):
         super().__init__()
         self.embed = nn.Embedding(vocab, width)
         self.dims = dims
         self.enc = nn.ModuleList([V41EncoderBlock(width, experts, granularity, dims, sparse_moe, indexer_loss,
-                                                  headwise_muon=headwise_muon)
+                                                  headwise_muon=headwise_muon, balancer=balancer)
                                   for _ in range(depth)])
         self.enc_collapse, self.enc_norm = Collapse(width), nn.RMSNorm(width)
         self.wkv_global = nn.Linear(width, dims.head_dim, bias=False)
         self.kv_global_norm = nn.RMSNorm(dims.head_dim)
         self.dec = nn.ModuleList([V41DecoderBlock(width, experts, granularity, dims, sparse_moe, indexer_loss,
-                                                  headwise_muon=headwise_muon)
+                                                  headwise_muon=headwise_muon, balancer=balancer)
                                   for _ in range(depth)])
         self.collapse, self.norm = Collapse(width), nn.RMSNorm(width)
         self.head = nn.Linear(width, vocab, bias=False)

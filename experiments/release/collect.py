@@ -22,7 +22,8 @@ from .train import NO_EDITS, digest, next_logged
 
 
 # The deterministic fields of a record; seconds, tokens_per_s and max_mem_gb depend on the machine, not the run.
-RESUME_KEYS = ("kind", "step", "split", "tokens", "loss", "indexer_loss", "lr_scale", "grad_norm", "clipped")
+RESUME_KEYS = ("kind", "step", "split", "tokens", "loss", "indexer_loss", "balance_loss", "exposure_max_over_mean",
+               "exposure_worst_share", "lr_scale", "grad_norm", "clipped")
 
 
 def _resume_records(run) -> list[dict]:

@@ -48,9 +48,10 @@ def _dims(cfg):
     return Dims(**cfg.dims)
 
 
-def construct(cfg, *, fast=True, indexer_loss=False):
+def construct(cfg, *, fast=True, indexer_loss=False, balancer=False):
     """``fast`` (default on): DeepSeek's training executor (its sparse MoE) in place of the traced reference path it
-    matches (`assert_fast_matches_reference`)."""
+    matches (`assert_fast_matches_reference`). ``balancer``: DeepSeek's MoE balancing (`deepseek.MoE.rebalance`, its
+    balance loss)."""
     torch.manual_seed(cfg.seed)
     if cfg.arch == "llama":
         return Llama(cfg.width, cfg.depth, cfg.vocab, cfg.seq, cfg.head_dim, cfg.qk_norm, cfg.mixers)
@@ -62,12 +63,14 @@ def construct(cfg, *, fast=True, indexer_loss=False):
         dims=_dims(cfg),
         sparse_moe=fast,
         indexer_loss=indexer_loss,
+        balancer=balancer,
     )
 
 
 def run_model(cfg):
     """``cfg``'s model as the trainer builds it (`construct`)."""
-    return construct(cfg, fast=not cfg.dense_moe_benchmark, indexer_loss=cfg.arch == "deepseek")
+    deepseek = cfg.arch == "deepseek"
+    return construct(cfg, fast=not cfg.dense_moe_benchmark, indexer_loss=deepseek, balancer=deepseek)
 
 
 def autocast(device):
@@ -129,11 +132,11 @@ def param_dtype(cfg, world, device):
 @contextlib.contextmanager
 def reference_executors(model):
     """``model`` on the traced function inside: reference paths (the fast ones rest on `assert_fast_matches_reference`)
-    and no indexer KL, a loss side term that changes no forward value (PROTOCOL.md)."""
+    and no indexer KL or MoE balancing, training-side terms that change no forward value (PROTOCOL.md)."""
     switches = [(module, switch[0], getattr(module, switch[0])) for module in model.modules()
                 if (switch := _fast_switch(module)) is not None]
-    switches += [(module, "compute_indexer_loss", module.compute_indexer_loss) for module in model.modules()
-                 if hasattr(module, "compute_indexer_loss")]
+    switches += [(module, side, getattr(module, side)) for module in model.modules()
+                 for side in ("compute_indexer_loss", "balancer") if hasattr(module, side)]
     try:
         for module, attribute, _ in switches:
             setattr(module, attribute, False)

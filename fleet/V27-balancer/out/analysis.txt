@@ -1,0 +1,72 @@
+routed_w64.json: {'steps': 200, 'B': 8, 'T': 128, 'lr': 0.00390625, 'width': 64, 'depth': 1, 'experts': 4, 'k': 2, 'expected_per_expert': 512.0, 'uniform': False, 'balancer': True}
+control: max/mean median 1.035, q99 1.088
+seed 0 layer 0: max/mean median 1.328 (first50 1.540, last50 1.186), worst share over steps 0.221 (last50 0.582); share last50 [1.059, 1.182, 0.718, 1.042]; final bias [0.008, -0.198, 0.2, -0.116]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.00802734375, 'bf16_biased': 0.0001123046875}
+seed 0 layer 1: max/mean median 1.633 (first50 1.621, last50 1.519), worst share over steps 0.070 (last50 0.514); share last50 [0.88, 0.905, 1.522, 0.693]; final bias [0.13, 0.063, -0.178, 0.192]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.00916015625, 'bf16_biased': 0.0002392578125}
+seed 0: bias |max| 0.200, balance loss 2.03e-04 -> 2.09e-04, loss 5.594 -> 2.144
+seed 1 layer 0: max/mean median 1.198 (first50 1.505, last50 1.081), worst share over steps 0.332 (last50 0.771); share last50 [0.993, 0.952, 1.037, 1.018]; final bias [-0.118, 0.16, -0.125, 0.074]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0080078125, 'bf16_biased': 0.0004443359375}
+seed 1 layer 1: max/mean median 1.312 (first50 1.776, last50 1.105), worst share over steps 0.035 (last50 0.719); share last50 [1.014, 0.892, 1.07, 1.024]; final bias [0.042, 0.188, -0.184, -0.152]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.009248046875, 'bf16_biased': 0.0008251953125}
+seed 1: bias |max| 0.188, balance loss 2.03e-04 -> 2.05e-04, loss 5.560 -> 2.209
+seed 2 layer 0: max/mean median 1.183 (first50 1.342, last50 1.070), worst share over steps 0.365 (last50 0.801); share last50 [0.99, 0.996, 1.025, 0.989]; final bias [0.106, 0.136, -0.12, -0.11]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.007705078125, 'bf16_biased': 0.000322265625}
+seed 2 layer 1: max/mean median 1.468 (first50 1.465, last50 1.281), worst share over steps 0.070 (last50 0.479); share last50 [0.944, 0.77, 1.043, 1.243]; final bias [-0.011, 0.184, -0.117, -0.168]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.00783203125, 'bf16_biased': 0.0001953125}
+seed 2: bias |max| 0.184, balance loss 2.03e-04 -> 2.05e-04, loss 5.913 -> 2.375
+verdicts per seed/layer: ['FAILS', 'FAILS', 'FAILS', 'FAILS', 'FAILS', 'FAILS']
+routed_w256.json: {'steps': 200, 'B': 8, 'T': 128, 'lr': 0.00390625, 'width': 256, 'depth': 1, 'experts': 4, 'k': 2, 'expected_per_expert': 512.0, 'uniform': False, 'balancer': True}
+control: max/mean median 1.035, q99 1.088
+seed 0 layer 0: max/mean median 1.125 (first50 1.218, last50 1.075), worst share over steps 0.459 (last50 0.816); share last50 [0.989, 1.018, 1.014, 0.979]; final bias [0.005, -0.041, 0.008, 0.042]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.004462890625, 'bf16_biased': 0.0001513671875}
+seed 0 layer 1: max/mean median 1.811 (first50 1.643, last50 1.755), worst share over steps 0.000 (last50 0.111); share last50 [0.572, 0.265, 1.745, 1.417]; final bias [0.14, 0.2, -0.194, -0.196]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.005810546875, 'bf16_biased': 0.0005615234375}
+seed 0: bias |max| 0.200, balance loss 2.02e-04 -> 2.36e-04, loss 5.797 -> 1.937
+seed 1 layer 0: max/mean median 1.210 (first50 1.396, last50 1.102), worst share over steps 0.363 (last50 0.773); share last50 [1.103, 0.983, 0.894, 1.021]; final bias [-0.188, 0.106, 0.067, 0.023]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0064599609375, 'bf16_biased': 0.000107421875}
+seed 1 layer 1: max/mean median 1.959 (first50 1.974, last50 1.928), worst share over steps 0.002 (last50 0.127); share last50 [0.251, 1.624, 1.922, 0.202]; final bias [0.186, -0.188, -0.19, 0.19]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0023095703125, 'bf16_biased': 0.00015625}
+seed 1: bias |max| 0.190, balance loss 2.04e-04 -> 2.46e-04, loss 5.590 -> 1.994
+seed 2 layer 0: max/mean median 1.297 (first50 1.372, last50 1.172), worst share over steps 0.316 (last50 0.682); share last50 [1.17, 0.926, 0.989, 0.915]; final bias [-0.2, 0.162, 0.11, 0.023]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0057080078125, 'bf16_biased': 0.0003369140625}
+seed 2 layer 1: max/mean median 1.826 (first50 1.859, last50 1.775), worst share over steps 0.000 (last50 0.096); share last50 [0.213, 1.759, 1.117, 0.911]; final bias [0.198, -0.192, -0.17, 0.158]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0031591796875, 'bf16_biased': 0.0002294921875}
+seed 2: bias |max| 0.200, balance loss 2.03e-04 -> 2.22e-04, loss 5.698 -> 2.105
+verdicts per seed/layer: ['FAILS', 'FAILS', 'FAILS', 'FAILS', 'FAILS', 'FAILS']
+off_w64.json: {'steps': 200, 'B': 8, 'T': 128, 'lr': 0.00390625, 'width': 64, 'depth': 1, 'experts': 4, 'k': 2, 'expected_per_expert': 512.0, 'uniform': False, 'balancer': False}
+control: max/mean median 1.035, q99 1.088
+seed 0 layer 0: max/mean median 1.456 (first50 1.572, last50 1.419), worst share over steps 0.203 (last50 0.336); share last50 [0.882, 1.423, 0.41, 1.285]; final bias [0.0, 0.0, 0.0, 0.0]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.008544921875, 'bf16_biased': 0.008544921875}
+seed 0 layer 1: max/mean median 1.737 (first50 1.620, last50 1.730), worst share over steps 0.059 (last50 0.207); share last50 [1.108, 0.862, 1.725, 0.305]; final bias [0.0, 0.0, 0.0, 0.0]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.00861328125, 'bf16_biased': 0.00861328125}
+seed 0: bias |max| 0.000, balance loss 0.00e+00 -> 0.00e+00, loss 5.594 -> 2.142
+seed 1 layer 0: max/mean median 1.390 (first50 1.596, last50 1.358), worst share over steps 0.266 (last50 0.383); share last50 [1.357, 0.474, 1.309, 0.86]; final bias [0.0, 0.0, 0.0, 0.0]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.009130859375, 'bf16_biased': 0.009130859375}
+seed 1 layer 1: max/mean median 1.881 (first50 1.855, last50 1.883), worst share over steps 0.021 (last50 0.117); share last50 [0.554, 0.179, 1.382, 1.885]; final bias [0.0, 0.0, 0.0, 0.0]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.007314453125, 'bf16_biased': 0.007314453125}
+seed 1: bias |max| 0.000, balance loss 0.00e+00 -> 0.00e+00, loss 5.560 -> 2.206
+seed 2 layer 0: max/mean median 1.353 (first50 1.371, last50 1.362), worst share over steps 0.357 (last50 0.412); share last50 [0.839, 0.543, 1.356, 1.262]; final bias [0.0, 0.0, 0.0, 0.0]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0092822265625, 'bf16_biased': 0.0092822265625}
+seed 2 layer 1: max/mean median 1.660 (first50 1.476, last50 1.707), worst share over steps 0.021 (last50 0.037); share last50 [1.143, 0.131, 1.03, 1.696]; final bias [0.0, 0.0, 0.0, 0.0]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.010009765625, 'bf16_biased': 0.010009765625}
+seed 2: bias |max| 0.000, balance loss 0.00e+00 -> 0.00e+00, loss 5.913 -> 2.371
+verdicts per seed/layer: ['FAILS', 'FAILS', 'FAILS', 'FAILS', 'FAILS', 'FAILS']
+off_w256.json: {'steps': 200, 'B': 8, 'T': 128, 'lr': 0.00390625, 'width': 256, 'depth': 1, 'experts': 4, 'k': 2, 'expected_per_expert': 512.0, 'uniform': False, 'balancer': False}
+control: max/mean median 1.035, q99 1.088
+seed 0 layer 0: max/mean median 1.125 (first50 1.266, last50 1.090), worst share over steps 0.408 (last50 0.824); share last50 [0.991, 0.993, 1.041, 0.974]; final bias [0.0, 0.0, 0.0, 0.0]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0062890625, 'bf16_biased': 0.0062890625}
+seed 0 layer 1: max/mean median 1.860 (first50 1.798, last50 1.912), worst share over steps 0.000 (last50 0.033); share last50 [0.174, 0.094, 1.823, 1.909]; final bias [0.0, 0.0, 0.0, 0.0]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.00619140625, 'bf16_biased': 0.00619140625}
+seed 0: bias |max| 0.000, balance loss 0.00e+00 -> 0.00e+00, loss 5.797 -> 1.918
+seed 1 layer 0: max/mean median 1.509 (first50 1.659, last50 1.489), worst share over steps 0.363 (last50 0.604); share last50 [1.476, 0.821, 0.944, 0.759]; final bias [0.0, 0.0, 0.0, 0.0]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.005400390625, 'bf16_biased': 0.005400390625}
+seed 1 layer 1: max/mean median 1.992 (first50 1.979, last50 1.994), worst share over steps 0.000 (last50 0.080); share last50 [0.267, 1.585, 1.993, 0.155]; final bias [0.0, 0.0, 0.0, 0.0]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.00361328125, 'bf16_biased': 0.00361328125}
+seed 1: bias |max| 0.000, balance loss 0.00e+00 -> 0.00e+00, loss 5.590 -> 2.010
+seed 2 layer 0: max/mean median 1.400 (first50 1.461, last50 1.361), worst share over steps 0.309 (last50 0.451); share last50 [1.365, 0.772, 0.572, 1.291]; final bias [0.0, 0.0, 0.0, 0.0]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.006376953125, 'bf16_biased': 0.006376953125}
+seed 2 layer 1: max/mean median 1.874 (first50 1.891, last50 1.843), worst share over steps 0.000 (last50 0.004); share last50 [0.026, 1.699, 1.83, 0.444]; final bias [0.0, 0.0, 0.0, 0.0]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0031884765625, 'bf16_biased': 0.0031884765625}
+seed 2: bias |max| 0.000, balance loss 0.00e+00 -> 0.00e+00, loss 5.698 -> 2.095
+verdicts per seed/layer: ['FAILS', 'FAILS', 'FAILS', 'FAILS', 'FAILS', 'FAILS']
+long_w64.json.gz: {'steps': 1000, 'B': 8, 'T': 128, 'lr': 0.00390625, 'width': 64, 'depth': 1, 'experts': 4, 'k': 2, 'expected_per_expert': 512.0, 'uniform': False, 'balancer': True}
+control: max/mean median 1.035, q99 1.088
+seed 0 layer 0: max/mean median 1.086 (first50 1.450, last50 1.076), worst share over steps 0.344 (last50 0.809); share last50 [0.997, 1.015, 0.996, 0.991]; final bias [0.028, -0.048, 0.092, -0.016]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0081328125, 'bf16_biased': 5.17578125e-05}
+seed 0 layer 1: max/mean median 1.127 (first50 1.578, last50 1.075), worst share over steps 0.031 (last50 0.807); share last50 [1.003, 1.028, 0.968, 1.001]; final bias [0.089, 0.123, -0.039, 0.098]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0075771484375, 'bf16_biased': 5.17578125e-05}
+seed 0: bias |max| 0.267, balance loss 2.03e-04 -> 2.02e-04, loss 5.594 -> 1.627
+seed 1 layer 0: max/mean median 1.092 (first50 1.531, last50 1.083), worst share over steps 0.289 (last50 0.787); share last50 [1.015, 0.994, 0.993, 0.999]; final bias [-0.016, 0.013, -0.056, 0.022]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.007912109375, 'bf16_biased': 7.6171875e-05}
+seed 1 layer 1: max/mean median 1.100 (first50 1.644, last50 1.066), worst share over steps 0.057 (last50 0.770); share last50 [0.993, 1.005, 0.986, 1.016]; final bias [-0.034, 0.145, -0.163, 0.018]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.00666015625, 'bf16_biased': 0.0001337890625}
+seed 1: bias |max| 0.206, balance loss 2.03e-04 -> 2.03e-04, loss 5.560 -> 1.879
+seed 2 layer 0: max/mean median 1.072 (first50 1.284, last50 1.055), worst share over steps 0.445 (last50 0.840); share last50 [0.997, 1.0, 1.001, 1.002]; final bias [-0.0, 0.087, -0.045, -0.099]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.00883203125, 'bf16_biased': 5.95703125e-05}
+seed 2 layer 1: max/mean median 1.129 (first50 1.626, last50 1.077), worst share over steps 0.020 (last50 0.760); share last50 [0.992, 1.033, 0.99, 0.985]; final bias [-0.19, 0.134, -0.029, -0.034]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.006119140625, 'bf16_biased': 9.08203125e-05}
+seed 2: bias |max| 0.259, balance loss 2.03e-04 -> 2.03e-04, loss 5.913 -> 1.854
+verdicts per seed/layer: ['HOLDS', 'FAILS', 'FAILS', 'FAILS', 'HOLDS', 'FAILS']
+long_w256.json.gz: {'steps': 1000, 'B': 8, 'T': 128, 'lr': 0.00390625, 'width': 256, 'depth': 1, 'experts': 4, 'k': 2, 'expected_per_expert': 512.0, 'uniform': False, 'balancer': True}
+control: max/mean median 1.035, q99 1.088
+seed 0 layer 0: max/mean median 1.096 (first50 1.247, last50 1.087), worst share over steps 0.508 (last50 0.773); share last50 [1.005, 0.991, 1.0, 1.004]; final bias [-0.072, -0.019, 0.089, -0.036]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0027333984375, 'bf16_biased': 6.34765625e-05}
+seed 0 layer 1: max/mean median 1.174 (first50 1.631, last50 1.090), worst share over steps 0.092 (last50 0.801); share last50 [1.01, 0.979, 1.014, 0.997]; final bias [0.035, -0.27, 0.214, 0.082]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0056025390625, 'bf16_biased': 0.000150390625}
+seed 0: bias |max| 0.295, balance loss 2.02e-04 -> 2.05e-04, loss 5.797 -> 1.311
+seed 1 layer 0: max/mean median 1.111 (first50 1.266, last50 1.094), worst share over steps 0.340 (last50 0.746); share last50 [1.011, 0.978, 1.053, 0.958]; final bias [-0.124, 0.1, -0.02, 0.025]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0030986328125, 'bf16_biased': 4.78515625e-05}
+seed 1 layer 1: max/mean median 1.207 (first50 1.930, last50 1.088), worst share over steps 0.035 (last50 0.756); share last50 [1.026, 1.001, 0.996, 0.977]; final bias [0.217, -0.051, 0.105, -0.208]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.004173828125, 'bf16_biased': 0.0001064453125}
+seed 1: bias |max| 0.416, balance loss 2.04e-04 -> 2.07e-04, loss 5.590 -> 1.582
+seed 2 layer 0: max/mean median 1.110 (first50 1.550, last50 1.078), worst share over steps 0.248 (last50 0.748); share last50 [0.994, 0.981, 1.012, 1.014]; final bias [0.075, 0.076, -0.12, -0.021]; tie rate {'fp32_biased': 0.0, 'bf16_unbiased': 0.0031005859375, 'bf16_biased': 3.90625e-05}
+seed 2 layer 1: max/mean median 1.315 (first50 1.960, last50 1.147), worst share over steps 0.016 (last50 0.678); share last50 [1.03, 0.97, 0.983, 1.017]; final bias [0.485, -0.506, 0.189, 0.264]; tie rate {'fp32_biased': 9.765625e-07, 'bf16_unbiased': 0.0041337890625, 'bf16_biased': 4.8828125e-05}
+seed 2: bias |max| 0.570, balance loss 2.03e-04 -> 2.00e-04, loss 5.698 -> 1.523
+verdicts per seed/layer: ['FAILS', 'FAILS', 'FAILS', 'FAILS', 'FAILS', 'FAILS']

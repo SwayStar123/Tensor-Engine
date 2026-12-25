@@ -150,11 +150,29 @@ def digest(values):
     return hashlib.sha256(np.asarray(values, dtype="<i8").tobytes()).hexdigest()
 
 
+def _side_terms(model, attribute):
+    return [term for module in model.modules() if (term := getattr(module, attribute, None)) is not None]
+
+
 def training_loss(model, logits, targets):
-    """(next-token cross entropy, the indexer KL of every attention that computed one this forward): every arm trains
-    on their sum."""
-    terms = [module.indexer_kl for module in model.modules() if getattr(module, "indexer_kl", None) is not None]
-    return F.cross_entropy(logits.flatten(0, 1), targets.flatten()), terms
+    """(next-token cross entropy, the indexer KL of every attention that computed one this forward, the balance loss
+    of every balancing MoE): every arm trains on their sum."""
+    return (F.cross_entropy(logits.flatten(0, 1), targets.flatten()), _side_terms(model, "indexer_kl"),
+            _side_terms(model, "balance_loss"))
+
+
+def rebalance(model, world):
+    """After an optimizer step: every balancing MoE's bias update from the step's expert loads, summed over the
+    micro-batches and ranks. Returns the exposure spread over those MoEs (the largest max / mean load, the smallest
+    expert's load / mean), None without one."""
+    shares = []
+    for module in model.modules():
+        if getattr(module, "balancer", False):
+            if world > 1:
+                dist.all_reduce(module.load)
+            shares.append(module.load / module.load.sum() * module.load.numel())
+            module.rebalance()
+    return (float(max(s.max() for s in shares)), float(min(s.min() for s in shares))) if shares else None
 
 
 def _batch(shards, order, indices, seq, device):
@@ -620,6 +638,7 @@ def main(path):
             local_indices = Order.rank_slice(indices, rank, world)
             losses = []
             indexer_losses = []
+            balance_losses = []
             read = reader is not None and step == 0
             for micro in range(accumulation):
                 part = local_indices[micro * cfg.micro_seqs : (micro + 1) * cfg.micro_seqs]
@@ -636,11 +655,13 @@ def main(path):
                 ):
                     with observed(reader.found) if read else nullcontext() as forward:    # the loss's reads too
                         logits = model(inputs)
-                        loss, indexer_terms = training_loss(model, logits, targets)
+                        loss, indexer_terms, balance_terms = training_loss(model, logits, targets)
                         indexer_loss = sum(indexer_terms, logits.new_zeros(()))
-                ((loss + indexer_loss) / accumulation).backward()
+                        balance_loss = sum(balance_terms, logits.new_zeros(()))
+                ((loss + indexer_loss + balance_loss) / accumulation).backward()
                 losses.append(loss.detach())
                 indexer_losses.append(indexer_loss.detach())
+                balance_losses.append(balance_loss.detach())
                 if read:
                     reader.read(forward)
             if read:    # the gate, before the first optimizer step
@@ -658,11 +679,14 @@ def main(path):
                 _compile(cfg, stacks)     # no forward is read any more
             mean_loss = torch.stack(losses).mean()
             mean_indexer_loss = torch.stack(indexer_losses).mean()
+            mean_balance_loss = torch.stack(balance_losses).mean()
             if world > 1:
                 dist.all_reduce(mean_loss)
                 dist.all_reduce(mean_indexer_loss)
+                dist.all_reduce(mean_balance_loss)
                 mean_loss /= world
                 mean_indexer_loss /= world
+                mean_balance_loss /= world
             if not torch.isfinite(mean_loss):
                 diverged = step
                 break
@@ -670,6 +694,7 @@ def main(path):
                 model.parameters(), cfg.clip if cfg.clip is not None else float("inf")
             )
             optimizer.step()
+            exposure = rebalance(model, world)
             if ema:
                 _ema_update(ema, params, decay)
             if device.type == "cuda":
@@ -709,6 +734,9 @@ def main(path):
                         "tokens": (step + 1) * cfg.batch_seqs * cfg.seq,
                         "loss": float(mean_loss),
                         "indexer_loss": float(mean_indexer_loss),
+                        "balance_loss": float(mean_balance_loss),
+                        "exposure_max_over_mean": None if exposure is None else exposure[0],
+                        "exposure_worst_share": None if exposure is None else exposure[1],
                         "lr_scale": scale,
                         "grad_norm": float(grad_norm),
                         "clipped": cfg.clip is not None and float(grad_norm) > cfg.clip,

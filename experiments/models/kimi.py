@@ -12,13 +12,15 @@ Kept from the published model (scaled down; fixed sizes stay fixed: head dim, KV
 * Stable LatentMoE (K3 Eq. 11-14): a down-projection to a latent of half the width, sigmoid router scores on the full
   width renormalised over the top-k (route_scale 1), SiTU-GLU experts in the latent (`grouped_linear`, `route`), an
   RMSNorm on the routed sum, the up-projection, plus 2 shared full-width SiTU-GLU experts; a non-gradient bias buffer
-  for the selection (Quantile Balancing sets it outside the gradient);
+  for the selection, which nothing here writes (it stays zero);
 * SiTU-GLU everywhere (beta1 = 4, beta2 = 25);
 * depth: Block Attention Residuals (``attnres=True``, `tensor_engine.primitives.depth_*`) or a plain pre-norm residual
   stream (``attnres=False``, for comparison).
 
 Left out (stated): the dense first layer (a block is repeated; the one dense layer is a constant-level difference),
-MTP, vision, QK-Clip (exponent-neutral under engine-derived rules, `score_clip`; whether K3 uses it is unknown).
+MTP, vision, QK-Clip (exponent-neutral under engine-derived rules, `score_clip`; whether K3 uses it is unknown), and
+K3's router-bias balancing: docs/papers/kimi_k3.md anchors no rule for it (docs/research/frontier_kimi_k3.md's Quantile
+Balancing note is unanchored), so the replica trains unbalanced and its experts' exposure B k / N is not established.
 """
 from __future__ import annotations
 

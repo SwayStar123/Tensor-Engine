@@ -2,7 +2,8 @@
 conformance once at 8 seeds on the derivation with every sign read's P_eff declared (`tests.coverage_replica.declared`),
 and gate every parameter's coverage cells against `tests.known_misses`' replica group: an unlisted failure fails, and so
 does a listed cell that no longer fails or a row whose coverage was lost (`gate`, `Cell.lost`). Rows an open lr reaches
-(its branches move apart along width, `open_lrs`) are read from the run past its meeting.
+(its branches move apart along width, `open_lrs`) are read from the run past its meeting. It also logs each route's
+per-member loads on the base build (`expert_loads`: logged, not gated).
 
     python -m experiments.release.replica_gate --model deepseek_v41 [--widest 16]
 
@@ -12,8 +13,12 @@ import dataclasses
 import functools
 import math
 import sys
+from statistics import NormalDist
+from unittest import mock
 
-from tensor_engine import ADAM
+import torch
+
+from tensor_engine import ADAM, torch_ops
 from tensor_engine.assumptions import BALANCED_EXPOSURE
 from tensor_engine.coverage import coverage
 from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, ISOTROPIC_ACTION_COTANGENTS, UNCORRELATED_INPUTS
@@ -177,11 +182,45 @@ def problems(model: str, widest: float | None) -> list[str]:
     return found + _open_lrs(model, result) + sweep_gate(result) + _planted(model, result)
 
 
+def balanced_band(tokens: int, members: int, top: int, level: float = 0.99) -> float:
+    """The half-width h such that, under balanced exposure, every member's load over its mean stays in 1 +- h with
+    probability ``level``: a member's load is Binomial(tokens, top / members), read at its normal quantile, Bonferroni
+    over the members."""
+    rate = top / members
+    return NormalDist().inv_cdf(1 - (1 - level) / (2 * members)) * math.sqrt((1 - rate) / (tokens * rate))
+
+
+def expert_loads(model: str) -> list[str]:
+    """One line per executed route of ``model``'s base build on its example at init: the members' loads (tokens
+    selecting each, on scores + bias as executed), max / mean, the least member's share of the mean, and the band a
+    balanced route keeps (`balanced_band`)."""
+    lines = []
+    executed = torch_ops.route
+
+    def recorded(scores, values, k, normalize=True, scale=1.0, bias=None, index=None, eps=0.0):
+        chosen = (scores if bias is None else scores + bias).topk(k, dim=-1).indices if index is None else index
+        members = scores.shape[-1]
+        loads = torch.bincount(chosen.flatten(), minlength=members)
+        shares = loads / loads.sum() * members
+        lines.append(f"route {len(lines)}: loads {loads.tolist()}, max/mean {float(shares.max()):.3f}, least share "
+                     f"{float(shares.min()):.3f}, balanced band 1 +- "
+                     f"{balanced_band(chosen[..., 0].numel(), members, k):.3f}")
+        return executed(scores, values, k, normalize, scale, bias=bias, index=index, eps=eps)
+
+    replica = _replicas()[model]
+    torch.manual_seed(0)
+    module = replica.build(**replica.defaults)
+    with torch.no_grad(), mock.patch.object(torch_ops, "route", recorded):
+        module(*_example_of(model)(module))
+    return lines
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True, choices=MODELS)
     parser.add_argument("--widest", type=float, default=16.0, help="widest second-sweep ratio built (inf: any)")
     args = parser.parse_args(argv)
+    print(*expert_loads(args.model), sep="\n")
     found = problems(args.model, None if math.isinf(args.widest) else args.widest)
     print(*(found or [f"{args.model}: every width cell is as listed"]), sep="\n")
     return int(bool(found))
