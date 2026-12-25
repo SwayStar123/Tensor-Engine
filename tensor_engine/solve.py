@@ -4617,6 +4617,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _decide_product_scales(d)
     d.contract = {name: update_contract(optimizer, r.param, r.geometry) for name, r in d.params.items()
                   if r.mu is not None}
+    premise_decisions.apply(d)          # those the export is the first to state
     return d
 
 
@@ -5299,6 +5300,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
             _size_all_eps(d, optimizer)
         _decide_product_scales(d)
         _state_ray_limits(d)
+        premise_decisions.apply(d)      # those the export is the first to state
     d.claims_read = frozenset(read)
     return d
 

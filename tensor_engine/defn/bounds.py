@@ -197,6 +197,9 @@ def noncancelling(op, out):
 
 def centred_mean(out):
     a = image(out)
+    # phi > 0 with phi(0) > 0: its mean is a share of its output at every input scale it is read at
+    if a is not None and a.positive_floor and core.available():
+        return "activations.Activation.positive_floor"
     if a is not None and a.scale == "homogeneous" and core.available():
         # Elementwise kernels may return a rank-zero array; pass its scalar to the exact encoder.
         positive, negative = (np.asarray(a.numpy(x)).item() for x in (1., -1.))

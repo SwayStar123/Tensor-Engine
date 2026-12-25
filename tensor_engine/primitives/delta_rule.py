@@ -225,7 +225,7 @@ def _short_memory(op) -> bool:
     """Whether the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of norm <= 1."""
     inputs = dict(zip(op.attrs["slots"], op.inputs))
     # Read erasure even without decay: the span's norm-1 transition needs it too.
-    erasure = not op.attrs["erase"] or scan_rules.erasure_contracts(inputs)
+    erasure = not op.attrs["erase"] or scan_rules.erasure_contracts(inputs) is True
     return "decay" in inputs and scan_rules.contraction_certificate(inputs["decay"]) is not None and erasure
 
 

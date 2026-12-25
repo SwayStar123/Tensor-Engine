@@ -1828,9 +1828,9 @@ class Primitive:
         return grads, centered(op, term_for(self, op), xs, grads, g, p, factor, a, sym)
 
     def centred_mean(self, op: Op) -> str | None:
-        """The claim by which, at init, the output of inputs mean zero given the earlier blocks has a mean that is a
-        Theta(1) share of its energy at every input scale, the same in every coordinate (`roles._op_mean`, read
-        coherently over depth); None: not derived.
+        """What gives, at init, the output of inputs mean zero given the earlier blocks a mean that is a Theta(1) share
+        of its energy at every input scale the rules admit, the same in every coordinate
+        (`roles._op_mean`, read coherently over depth); None: not derived.
         Top: None claims no mean, so the write stays unproved and stated."""
         defn = term_for(self, op)
         return None if defn is None else bounds.centred_mean(defn.out)
