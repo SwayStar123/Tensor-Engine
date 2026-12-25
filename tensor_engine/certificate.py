@@ -419,17 +419,19 @@ def _step_lines(d, optimizer, rendered: dict, weights: dict) -> tuple[list[str],
     """The step coefficients along ``weights``. Bound: each parameter's step reading where its transform has one (`sx`:
     `Optimizer.step_reading`, then whether its step is sized at its run's peak gradient and its eps at another
     gradient than the stored one) and its rendered rule's premises, for its step coefficients only (`sstated`).
-    Unbound: each parameter's gradient and ``rendered``'s lr, eps and weight decay in the multiplier-free gauge
+    Unbound: each rendered parameter's gradient and its lr, eps and weight decay in the multiplier-free gauge
     (`coef`; `-` where the engine states no one scale); those values by (kind, parameter)."""
     bound, coefs, values = [], [], {}
-    for name, r in d.params.items():
-        rule = rendered[name]
-        if r.mu is not None and (reading := optimizer.step_reading(r.param, r.geometry)) is not None:
+    for name, rule in rendered.items():
+        r = d.params.get(name)              # None: dropped or unreached (`Derivation.unstepped`), no scale stated
+        if r is not None and r.mu is not None and (
+                reading := optimizer.step_reading(r.param, r.geometry)) is not None:
             peak = optimizer.step_gradient(r) != r.grad
             sized = r.eps_gradient is not None and r.eps_gradient != r.grad
             bound.append(f"sx {token(name)} {reading} {int(peak)} {int(sized)}")
         bound += [f"sstated {token(s.name)} {token(name)}" for s in rule.assumes]
-        for kind, scale in zip(STEP_KINDS, (r.grad, rule.lr, rule.eps, rule.weight_decay)):
+        grad = None if r is None else r.grad
+        for kind, scale in zip(STEP_KINDS, (grad, rule.lr, rule.eps, rule.weight_decay)):
             one = isinstance(scale, Mono) or is_envelope(scale)
             values[kind, name] = scale.at(weights) if one else None
             coefs.append(f"coef {kind} {token(name)} {values[kind, name] if one else '-'}")
