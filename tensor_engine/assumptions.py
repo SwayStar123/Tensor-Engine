@@ -3222,7 +3222,7 @@ BETA_CLOCK_KEPT = Stated(
 FILTERED_RMS = Stated(
     "filtered step RMS",
     "One step's RMS is read (an exponent reading, not an identity: findings 2026-11-10) as lr times the transform "
-    "output at its states' RMS; the bias-corrected first moment's RMS^2 as its mean^2 plus independent per-step noise "
+    "output at its states' RMS; the bias-corrected first moment's RMS^2 as its mean^2 plus uncorrelated per-step noise "
     "times the step-scale filter's squared-weight ratio over the run, mean and noise compared "
     "at the dominance's base A/sigma; an uncorrected filter times its "
     "partial sum (heavy ball: min(steps, 1/(1 - beta))).")

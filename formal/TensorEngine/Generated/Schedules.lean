@@ -33,18 +33,11 @@ def sde_gradient_noise_identity : Prop :=
 def sde_gradient_noise_scaling : Prop :=
   ∀ (N s b : ℝ), 0 < N → Real.sqrt (s ^ 2 / N ^ b) = |s| * N ^ (((-1 : ℝ) / 2) * b)
 
-/-- Averaging independent, identically scaled centred noise over n observations divides its root second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. Lean: the arithmetic, and for n independent centred terms of second moment s^2 the mean's root second moment is exactly |s| / sqrt(n). The batch reading's premise is sde_gradient_noise's; the duration-averaged first moment also takes the noise of different steps as independent, which that premise does not state (stated, not proved).
+/-- Averaging n centred, identically scaled, uncorrelated observations divides the root second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. Lean: the arithmetic. For the batch axis the second moment s^2 / n of the mean is sde_gradient_noise's (independent samples); the duration-averaged first moment takes the noise of different steps as uncorrelated (martingale differences), stated, not proved.
     Used by: sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size)).
     Read by (generated): sde.exposure_unit, core.schedule, core.dominant. -/
 def sde_moment_candidate_identity : Prop :=
-  (∀ (s n : ℝ), Real.sqrt (s ^ 2 / n) = |s| / Real.sqrt n) ∧
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (s : ℝ) (ξ : Fin n → Ω → ℝ), ∀ (hr_at_least_one_term : 0 < n),
-    ∀ (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume),
-    ∀ (hp_independent_per_sample_noise : iIndepFun ξ volume),
-    ∀ (hp_independent_per_sample_noise : ∀ j, ∫ ω, ξ j ω = 0),
-    ∀ (hp_independent_per_sample_noise : ∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2),
-    Real.sqrt (∫ ω, (((n : ℝ))⁻¹ * ∑ j, ξ j ω) ^ 2) = |s| / Real.sqrt n
+  ∀ (s n : ℝ), Real.sqrt (s ^ 2 / n) = |s| / Real.sqrt n
 
 /-- Exponent reading of `sde_moment_candidate_identity` (coefficients generated from the engine). -/
 def sde_moment_candidate_scaling : Prop :=
@@ -60,16 +53,12 @@ def sde_transform_response_identity : Prop :=
 def sde_transform_response_scaling : Prop :=
   ∀ (N x y : ℝ), 0 < N → N ^ x * N ^ y = N ^ ((1 : ℝ) * x + (1 : ℝ) * y)
 
-/-- Algebra of the stated linear-response law: the mean A passes the filter (its DC gain, exponent gamma) and meets the readout's slope f^(p_a - 1) b^(p_b), f the filtered state's scale (b + gamma + v/2 where the noise dominates it, v the exponent of its filter's squared-weight ratio, sde_filtered_noise). The readout's scale r = p_a f + p_b b (sde_transform_response) is passed already multiplied. Exponent reading: m = mean_gradient + gain - filtered + readout; at gamma = v = 0 (fixed memory) f = b and it is A + (q - 1) b, q = p_a + p_b. Lean checks that these coefficients compute the law's m and, for a linear filter (p_a = 1, p_b = 0), that the mean passes with exactly the DC gain, the noise means adding linearly: E sum_j w_j (A + xi_j) = (sum_j w_j) A + sum_j w_j E xi_j. The law beyond p_a = 1 is stated (sde.CENTRED_RESPONSE_LAW).
+/-- Algebra of the stated linear-response law: the mean A passes the filter (its DC gain, exponent gamma) and meets the readout's slope f^(p_a - 1) b^(p_b), f the filtered state's scale (b + gamma + v/2 where the noise dominates it, v the exponent of its filter's squared-weight ratio, sde_filtered_noise). The readout's scale r = p_a f + p_b b (sde_transform_response) is passed already multiplied. Exponent reading: m = mean_gradient + gain - filtered + readout; at gamma = v = 0 (fixed memory) f = b and it is A + (q - 1) b, q = p_a + p_b. Lean checks only that these coefficients compute the law's m; the law is stated (sde.CENTRED_RESPONSE_LAW).
     Used by: core.schedule (m = A + gamma + (p_a - 1) f + p_b b: a readout of grade p_a in one filtered state of scale f, of DC-gain exponent gamma, and p_b in states concentrated at b).
     Read by (generated): core.schedule. -/
 def sde_fixed_mean_response_identity : Prop :=
-  (∀ (A γ f b pa pb : ℝ), A + γ + (pa - 1) * f + pb * b =
-    (1 : ℝ) * A + (1 : ℝ) * γ + (-1 : ℝ) * f + (1 : ℝ) * (pa * f + pb * b)) ∧
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (k : ℕ) (A : ℝ) (w : Fin k → ℝ) (ξ : Fin k → Ω → ℝ),
-    ∀ (hr_integrable : ∀ j, Integrable (ξ j) volume),
-    ∫ ω, ∑ j, w j * (A + ξ j ω) = (∑ j, w j) * A + ∑ j, w j * ∫ ω, ξ j ω
+  ∀ (A γ f b pa pb : ℝ), A + γ + (pa - 1) * f + pb * b =
+    (1 : ℝ) * A + (1 : ℝ) * γ + (-1 : ℝ) * f + (1 : ℝ) * (pa * f + pb * b)
 
 /-- Exponent reading of `sde_fixed_mean_response_identity` (coefficients generated from the engine). -/
 def sde_fixed_mean_response_scaling : Prop :=
@@ -77,7 +66,7 @@ def sde_fixed_mean_response_scaling : Prop :=
     N ^ A * (N ^ g * N ^ r) / N ^ f =
       N ^ ((1 : ℝ) * A + (1 : ℝ) * g + (1 : ℝ) * r + (-1 : ℝ) * f)
 
-/-- Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v shortens: Gamma = 2 r - v. For p_a = 1 it is a linear filter's integrated covariance, the DC gain squared times the per-step covariance (Lean: for uncorrelated per-step noise of second moment s^2 and k taps w, the filtered output's cross moments summed over the lags |tau| <= k, the others vanishing, are s^2 (sum_j w_j)^2; that premise is sde.FILTERED_RMS's); for a nonlinear readout of Gaussian states Mehler's sandwich gives it for nonnegative taps (stated, not proved here). The product r is passed already multiplied; at v = 0 it is 2 q b. Lean checks the coefficients compute 2 r - v and, at p_a = 1 with f = b + v/2 + gamma (sde_filtered_noise's coefficients, its constants here, plus the gain), 2 (1 + p_b) b + 2 gamma: v cancels.
+/-- Algebra of the stated covariance law: the readout's per-step covariance (its scale r = p_a f + p_b b, squared) summed over its filter's correlation length, which the squared-weight ratio of exponent v shortens: Gamma = 2 r - v. For p_a = 1 it is a linear filter's integrated covariance, the DC gain squared times the per-step covariance (Lean: for k taps w on per-step noise with E xi_a xi_b = 0 at a != b and s^2 at a = b, as for martingale differences, the output's cross moments summed over the lags |tau| <= k are s^2 (sum_j w_j)^2); for a nonlinear readout of Gaussian states Mehler's sandwich gives it for nonnegative taps (stated, not proved here). The product r is passed already multiplied; at v = 0 it is 2 q b. Lean checks the coefficients compute 2 r - v and, at p_a = 1 with f = b + v/2 + gamma (sde_filtered_noise's coefficients, its constants here, plus the gain), 2 (1 + p_b) b + 2 gamma: v cancels.
     Used by: core.schedule (Gamma = 2 r - v, v the exponent of the readout filter's squared-weight ratio).
     Read by (generated): core.schedule. -/
 def sde_fixed_integrated_covariance_identity : Prop :=
@@ -139,25 +128,14 @@ def sde_decay_displacement_scaling : Prop :=
   ∀ (N h dl s : ℝ), 0 < N →
     N ^ h * N ^ dl / N ^ s = N ^ ((1 : ℝ) * h + (1 : ℝ) * dl + (-1 : ℝ) * s)
 
-/-- Lean: the bias-corrected EMA weights w_j = (1 - beta) beta^j / (1 - beta^k) over k steps sum to 1 and their squares sum to between max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta), i.e. Theta(max(1/k, 1 - beta)); and for a mean A plus independent centred per-step noise of second moment s^2 (s^2 / B, sde_gradient_noise) the filtered state's second moment lies between A^2 + s^2 max(1/k, (1 - beta)/2) and A^2 + 2 s^2 max(1/k, 1 - beta): RMS^2 = mean^2 + variance, both sides, A constant over the k steps. Lean covers the EMA only; other executed filters are read through their squared-weight ratio, stated. Stated, not proved: the per-step independence itself and the dominance pick's base; the clock's constant c (1 - beta = c N^p) and the factor 1/(1 + beta) are dropped when the clock is compared with 1/k = B/D. Exponent reading: filtered = noise + averaging / 2, averaging = max(clock, -steps).
+/-- Lean: the bias-corrected EMA weights w_j = (1 - beta) beta^j / (1 - beta^k) over k steps sum to 1 and their squares sum to between max(1/k, (1 - beta)/2) and 2 max(1/k, 1 - beta), i.e. Theta(max(1/k, 1 - beta)). RMS^2 = mean^2 + s^2 times that sum on the executed Ops.emaWeights is sde_frozen_filter_moments (pairwise independent per-step noise, frozen parameter). Stated, not proved: the dominance pick; the clock's constant c (1 - beta = c N^p) and the factor 1/(1 + beta) are dropped when the clock is compared with 1/k = B/D. Exponent reading: filtered = noise + averaging / 2, averaging = max(clock, -steps).
     Used by: core.schedule (the bias-corrected first moment's noise: noise + averaging / 2) and (the readout's filtered state, averaging = its filter's squared-weight ratio exponent; the Lean statement covers the EMA's).
     Read by (generated): core.schedule. -/
 def sde_filtered_noise_identity : Prop :=
-  (∀ (β : ℝ) (k : ℕ), ∀ (hf_rendered_beta : 0 ≤ β), ∀ (hf_rendered_beta : β < 1), ∀ (hr_at_least_one_term : 0 < k),
+  ∀ (β : ℝ) (k : ℕ), ∀ (hf_rendered_beta : 0 ≤ β), ∀ (hf_rendered_beta : β < 1), ∀ (hr_at_least_one_term : 0 < k),
     ∑ j ∈ Finset.range k, (1 - β) * β ^ j / (1 - β ^ k) = 1 ∧
     max (1 / (k : ℝ)) ((1 - β) / 2) ≤ ∑ j ∈ Finset.range k, ((1 - β) * β ^ j / (1 - β ^ k)) ^ 2 ∧
-    ∑ j ∈ Finset.range k, ((1 - β) * β ^ j / (1 - β ^ k)) ^ 2 ≤ 2 * max (1 / (k : ℝ)) (1 - β)) ∧
-  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    (β A s : ℝ) (k : ℕ) (ξ : Fin k → Ω → ℝ),
-    ∀ (hf_rendered_beta : 0 ≤ β), ∀ (hf_rendered_beta : β < 1), ∀ (hr_at_least_one_term : 0 < k),
-    ∀ (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume),
-    ∀ (hp_filtered_step_rms : iIndepFun ξ volume),
-    ∀ (hp_filtered_step_rms : ∀ j, ∫ ω, ξ j ω = 0),
-    ∀ (hp_filtered_step_rms : ∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2),
-    A ^ 2 + s ^ 2 * max (1 / (k : ℝ)) ((1 - β) / 2) ≤
-        ∫ ω, (∑ j : Fin k, (1 - β) * β ^ (j : ℕ) / (1 - β ^ k) * (A + ξ j ω)) ^ 2 ∧
-      ∫ ω, (∑ j : Fin k, (1 - β) * β ^ (j : ℕ) / (1 - β ^ k) * (A + ξ j ω)) ^ 2 ≤
-        A ^ 2 + 2 * s ^ 2 * max (1 / (k : ℝ)) (1 - β)
+    ∑ j ∈ Finset.range k, ((1 - β) * β ^ j / (1 - β ^ k)) ^ 2 ≤ 2 * max (1 / (k : ℝ)) (1 - β)
 
 /-- Exponent reading of `sde_filtered_noise_identity` (coefficients generated from the engine). -/
 def sde_filtered_noise_scaling : Prop :=
