@@ -2,7 +2,7 @@ F200-R08 | DONE | on master 4, superseded 8, unique 39 (of 51)
 
 # F200-R08: open PRs last updated before 2026-12-15
 
-Master at bbf02df (2026-12-24). 55 PRs are open; 52 were last updated before 2026-12-15 (the other four, #759-#762, are from 2026-12-24).
+Master at bbf02df (2026-12-24). 55 PRs are open; 51 were last updated before 2026-12-15 (the other four, #759-#762, are from 2026-12-24).
 
 - Verdicts: on master 4, superseded 8, unique 39.
 - Recommended: close 13, rebase 33, keep 5.
