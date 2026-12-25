@@ -11,13 +11,15 @@ from pathlib import Path
 import tensor_engine
 from tensor_engine import rulelang, solve
 from tensor_engine.assumptions import GradientScale, Stated
+from tensor_engine import premise_decisions
 from tensor_engine.claims.rests import DERIVED
 
 ROOT = Path(tensor_engine.__file__).resolve().parent
-# calls whose arguments declare a reading's premises, not attach them: the rule language's nodes and builders, and a
-# `Stated`'s structure
+# calls whose arguments declare a reading's premises, not attach them: the rule language's nodes and builders, a
+# `Stated`'s structure, and a graph decider's registration (`premise_decisions.decides`: it only refutes)
 CALLS = frozenset(name for name, item in vars(rulelang).items()
-                  if getattr(item, "__module__", "").startswith(rulelang.__name__) and callable(item)) | {"Stated"}
+                  if getattr(item, "__module__", "").startswith(rulelang.__name__) and callable(item)
+                  ) | {"Stated", premise_decisions.decides.__name__}
 # keywords declaring what a claim rests on, not attaching it to a derivation
 DECLARING = frozenset({"rests", "regime", "identity_under"})
 
