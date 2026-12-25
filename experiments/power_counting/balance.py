@@ -2,7 +2,7 @@
 from fractions import Fraction as Q
 
 from calculus import Env, Sys, V, single
-from lp import Form, maximize, var
+from lp import Form, eliminate, maximize, reduce, var
 
 
 class Conflict(ValueError):
@@ -26,23 +26,56 @@ def problem(E):
     return rows, wants, ties
 
 
+def propagate(solved, groups):
+    """Reduce each group of alternative equalities by ``solved``, taking every forced one: None if one cannot hold."""
+    while True:
+        live = {}
+        for alts in groups:
+            reduced = {a.key(): a for a in (reduce(a, solved) for a in alts)}
+            if (0, ()) in reduced:
+                continue                                            # holds everywhere
+            reduced = {key: a for key, a in reduced.items() if a.t}
+            if not reduced:
+                return None
+            live[frozenset(reduced)] = list(reduced.values())
+        forced = next((alts[0] for alts in live.values() if len(alts) == 1), None)
+        if forced is None:
+            return solved, list(live.values())
+        solved, groups = eliminate(solved, forced), live.values()
+
+
 def best(f, rows, ors=()):
     """Exact maximum of f where every row <= 0 and each member of ``ors`` has an alternative equal to zero.
 
     Branch and bound over the alternatives: the value does not depend on the order anything is visited in."""
-    top, stack = None, [([a for alts in ors if len(alts) == 1 for a in alts], frozenset())]
+    top, stack = None, [(None, {}, ors)]
     while stack and top != "unbounded":
-        fixed, done = stack.pop()
-        got = maximize(f, rows, fixed)
+        bound, solved, groups = stack.pop()                         # bound: the parent's value, None if unbounded
+        if top is not None and bound is not None and bound <= top[0]:
+            continue
+        node = propagate(solved, groups)
+        if node is None:
+            continue
+        solved, groups = node
+        here, goal = [reduce(row, solved) for row in rows], reduce(f, solved)
+        got = maximize(goal, here)
         if got is None or (top is not None and got != "unbounded" and got[0] <= top[0]):
             continue
-        point = (maximize(Form(0), rows, fixed) if got == "unbounded" else got)[1]
-        rest = [i for i, alts in enumerate(ors) if len(alts) > 1 and i not in done]
-        failed = [i for i in rest if all(a.at(point) != 0 for a in ors[i])] or (rest[:1] if got == "unbounded" else [])
+        found = (maximize(Form(0), here) if got == "unbounded" else got)[1]
+        point = {v: found.get(v, Q(0)) for x in (f, *rows) for v in x.t}
+        point.update({v: found.get(v, Q(0)) for alts in ors for a in alts for v in a.t})
+        failed = [alts for alts in groups if all(a.at(point) != 0 for a in alts)]
+        if got == "unbounded":
+            failed = failed or groups
         if failed:
-            stack += [(fixed + [a], done | {failed[0]}) for a in ors[failed[0]]]
-        else:
+            split = min(failed, key=len)
+            rest = [alts for alts in groups if alts is not split]
+            value = None if got == "unbounded" else got[0]
+            stack += [(value, eliminate(solved, a), rest) for a in split]
+        elif got == "unbounded":
             top = got
+        else:
+            top = got[0], {**point, **{v: e.at(point) for v, e in solved.items()}}
     return top
 
 
@@ -120,7 +153,9 @@ def check(model, opt, dims, state):
     whole = opt(E, {name: E.total(g) for name, g in grads.items()})
     out = {"sites": [], "onset": dict.fromkeys(grads, False),
            "kept": {name: val(u.up[None]) <= state[f"d:{name}"] for name, u in whole.items()},
-           "balanced": {why: val(p) == val(q) for why, p, q in E.balances}}
+           "balanced": {}}
+    for key, p, q in E.balances:                                    # one key may stand in several sums
+        out["balanced"][key] = out["balanced"].get(key, True) and val(p) == val(q)
     pairing = {}
     for name, u in opt(E, {name: E.init(g) for name, g in grads.items() if None in g.up}).items():
         out["onset"][name] = u.lo is not None and u.lo.c == state[f"d:{name}"]
@@ -138,21 +173,23 @@ def check(model, opt, dims, state):
                 gap = v + val(cot.up[None]) + E.size(X.axes) - pairing[o].lo.c
                 proved = gap == 0 and pairing[o].rests | {"pairing"}
             out["sites"].append([why, o or "init", v, v - top, proved, X])
-    for at, Z, _ in E.sites:                                        # the same pairing, from a signal at a small cut
-        open_ = {site[1] for site in out["sites"] if not site[4] and site[1] in grads}
-        open_ = {name for name in open_ if E.cut(E.params[name], Z, loss)}
-        if open_ and not E.size(Z.axes) and Z in E.cot:
+    found = {}                                                      # the same pairing, from a signal at a small cut
+    for at, Z, _ in E.sites:
+        names = {site[1] for site in out["sites"] if not site[4] and site[1] in grads}
+        names = {name for name in names if E.cut(E.params[name], Z, loss)}
+        if names and not E.size(Z.axes) and Z in E.cot:
             size = Form(max(val(p) for p in E.cot[Z].up.values()))
             cot = E.back(Z, V(Z.axes, {None: (size,)}, size, cap=size, rests=frozenset({"signal"})))
-            seeded = {name: E.init(cot[E.params[name]]) for name in open_ if None in cot[E.params[name]].up}
+            seeded = {name: E.init(cot[E.params[name]]) for name in names if None in cot[E.params[name]].up}
             for name, u in opt(E, seeded).items():
                 pair = E.mul(seeded[name], u, seeded[name].axes, "pairing")
-                for site in out["sites"]:
-                    X = site[5]
-                    if site[1] == name and not site[4] and pair.lo is not None and E.cut(E.params[name], X, Z):
-                        if site[2] + val(cot[X].up[None]) + E.size(X.axes) == pair.lo.c:
-                            site[4] = pair.rests | {"pairing"}
-                            E.premises.add(("signal", at))
+                for i, (_, term, v, _, proved, X) in enumerate(out["sites"]):
+                    if term == name and not proved and pair.lo is not None and E.cut(E.params[name], X, Z) \
+                            and v + val(cot[X].up[None]) + E.size(X.axes) == pair.lo.c:
+                        found.setdefault(i, []).append((sorted(pair.rests | {"pairing"}), at))
+    for i, proofs in found.items():
+        out["sites"][i][4] = frozenset(min(proofs)[0])
+        E.premises.add(("signal", min(proofs)[1]))
     out["sites"] = [tuple(site[:5]) for site in out["sites"]]
     out["maximal"] = all(load == 0 for _, term, _, load, _ in out["sites"] if term != "init")
     out["premises"] = sorted(E.premises)

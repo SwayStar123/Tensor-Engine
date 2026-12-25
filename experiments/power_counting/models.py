@@ -87,4 +87,45 @@ def adam_as_written(E, name, g):
     return E.mul(E.hp(f"lr:{name}"), E.mul(g, E.hom(den, -1)))
 
 
+def adagrad(E, name, g):
+    """Adagrad / RMSprop from the accumulator's initial value: lr g / sqrt(g^2 + acc0), a bounded odd map."""
+    scaled = E.mul(g, E.hom(E.hp(f"acc0:{name}"), "-1/2"))
+    return E.mul(E.hp(f"lr:{name}"), E.trans(scaled, "odd", f"acc0:{name}"))
+
+
+def adadelta(E, name, g):
+    """lr sqrt(acc + eps) g / sqrt(g^2 + eps), where acc is the running average of the squared step."""
+    eps, acc = E.hp(f"eps:{name}"), E.hp(f"acc:{name}")
+    size = E.hom(E.add(acc, eps, f"acc+eps {name}"), "1/2")
+    step = E.mul(size, E.trans(E.mul(g, E.hom(eps, "-1/2")), "odd", f"eps:{name}"))
+    E.add(acc, E.hom(step, 2), f"average {name}")                  # the average's fixed point balances its two terms
+    return E.mul(E.hp(f"lr:{name}"), step)
+
+
+def signsgd(E, name, g):
+    return E.mul(E.hp(f"lr:{name}"), E.hom(g, 0, "odd"))
+
+
+def adamw(E, name, g):
+    """Adam with decoupled weight decay: decay and normalised gradient are summed, so they balance."""
+    step = E.trans(E.mul(g, E.hom(E.hp(f"eps:{name}"), -1)), "odd", f"eps:{name}")
+    decay = E.mul(E.hp(f"wd:{name}"), E.total(E.params[name]))
+    return E.mul(E.hp(f"lr:{name}"), E.add(step, decay, f"decay {name}"))
+
+
+def clipped(rule):
+    """``rule`` behind global-norm clipping: one threshold for all parameters."""
+    def opt(E, grads):
+        total = None
+        for g in grads.values():
+            square = E.mul(g, g, g.axes, "norm")
+            total = square if total is None else E.add(total, square, "norm")
+        clip = E.hp("clip")
+        factor = E.mul(clip, E.hom(E.add(E.hom(total, "1/2"), clip, "norm+clip"), -1))
+        return {name: rule(E, name, E.mul(g, factor)) for name, g in grads.items()}
+    return opt
+
+
 OPTS = {"sgd": each(sgd), "adam": each(adam), "adam as written": each(adam_as_written)}
+PROGRAMS = {"adagrad": each(adagrad), "adadelta": each(adadelta), "signsgd": each(signsgd), "adamw": each(adamw),
+            "clip-adam": clipped(adam), "clip-sgd": clipped(sgd)}

@@ -32,6 +32,27 @@ def var(name):
     return Form(0, {name: 1})
 
 
+def reduce(f, solved):
+    """``f`` with every solved variable replaced."""
+    c, t = f.c, {}
+    for v, a in f.t.items():
+        e = solved.get(v)
+        if e is None:
+            t[v] = t.get(v, 0) + a
+        else:
+            c += a * e.c
+            for u, b in e.t.items():
+                t[u] = t.get(u, 0) + a * b
+    return Form(c, t)
+
+
+def eliminate(solved, d):
+    """``solved`` extended by d == 0, for a reduced form d with a variable in it."""
+    v, a = max(d.t.items())
+    new = {v: (d - var(v) * a) * (-1 / a)}
+    return {**{u: reduce(e, new) for u, e in solved.items()}, **new}
+
+
 def _pivot(rows, basis, nonb, r, s):
     """Solve row r for nonbasic column s and substitute it everywhere."""
     row = rows[r]
@@ -61,10 +82,10 @@ def _simplex(rows, basis, nonb, obj):
         _pivot(rows, basis, nonb, min(leave)[2], s)
 
 
-def maximize(objective, rows, eqs=()):
-    """max objective s.t. every row <= 0 and every eq == 0: (value, point), None if infeasible, "unbounded"."""
-    names = sorted({v for f in (objective, *rows, *eqs) for v in f.t})
-    cons = list({f.key(): f for f in [*rows, *eqs, *(e * -1 for e in eqs)] if f.t or f.c > 0}.values())
+def maximize(objective, rows):
+    """max objective s.t. every row <= 0: (value, point), None if infeasible, "unbounded"."""
+    names = sorted({v for f in (objective, *rows) for v in f.t})
+    cons = list({f.key(): f for f in rows if f.t or f.c > 0}.values())
     n, m = 2 * len(names), len(cons)
     line = lambda f, sign: [sign * f.c] + [sign * s * f.t.get(v, 0) for v in names for s in (1, -1)]
     table = [line(f, -1) for f in cons] + [line(objective, 1)]        # slack_i = -c - a.x ; objective = c + a.x

@@ -7,7 +7,7 @@ from fractions import Fraction as Q
 
 from balance import check, derive
 from calculus import PREMISES
-from models import CASES, OPTS
+from models import CASES, OPTS, PROGRAMS
 
 
 def show(report, verbose):
@@ -27,8 +27,8 @@ if __name__ == "__main__":
         name, opt, *flags = spec.split(",")
         model, dims = CASES[name]
         start = time.time()
-        state, _, free = derive(model, OPTS[opt], dims)
+        state, _, free = derive(model, (OPTS | PROGRAMS)[opt], dims)
         print(f"== {spec} ({time.time() - start:.1f}s): " + "  ".join(f"{v}={x}" for v, x in sorted(state.items())))
         print(f"   free: {free or 'none'}")
         state.update({v: Q(x) for v, x in (flag.split("=") for flag in flags if "=" in flag)})
-        show(check(model, OPTS[opt], dims, state), "-v" in flags)
+        show(check(model, (OPTS | PROGRAMS)[opt], dims, state), "-v" in flags)
