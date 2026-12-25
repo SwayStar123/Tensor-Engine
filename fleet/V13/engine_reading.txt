@@ -1,0 +1,35 @@
+== P_eff = uses = seq (every position independent)
+param    shape                       multiplier  init std  lr                             eps                  wd                          1-beta1  1-beta2
+-------  --------------------------  ----------  --------  -----------------------------  -------------------  --------------------------  -------  -------
+ln       d_model                     1           1         1                              seq^(-1/2) n^-1      1                           1        1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  min(seq^(1/2) n^-1, n^(-1/2))  seq^(-1/2) n^(-3/2)  max(seq^(-1/2) n, n^(1/2))  1        1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  min(seq^(1/2) n^-1, n^(-1/2))  seq^(-1/2) n^(-3/2)  max(seq^(-1/2) n, n^(1/2))  1        1
+W_v      heads x head_dim x d_model  1           n^(-1/2)  min(seq^(1/2) n^-1, n^(-1/2))  seq^(-1/2) n^-1      max(seq^(-1/2) n, n^(1/2))  1        1
+W_o      d_model x d_model           1           n^(-1/2)  min(seq^(1/2) n^-1, n^(-1/2))  n^-1                 max(seq^(-1/2) n, n^(1/2))  1        1
+ln_f     d_model                     1           1         1                              n^-1                 1                           1        1
+unembed  vocab x d_model             1           n^-1      min(seq^(1/2) n^-1, n^(-1/2))  1                    max(seq^(-1/2) n, n^(1/2))  1        1
+W_q: its lr's branch depends on the build's sizes, which no declared input decides
+W_k: its lr's branch depends on the build's sizes, which no declared input decides
+W_v: its lr's branch depends on the build's sizes, which no declared input decides
+W_o: its lr's branch depends on the build's sizes, which no declared input decides
+unembed: its lr's branch depends on the build's sizes, which no declared input decides
+== P_eff fixed, uses = seq (saturated: T >> 1/pi)
+param    shape                       multiplier  init std  lr    eps                  wd  1-beta1  1-beta2
+-------  --------------------------  ----------  --------  ----  -------------------  --  -------  -------
+ln       d_model                     1           1         1     seq^(-1/2) n^-1      1   1        1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  n^-1  seq^(-1/2) n^(-3/2)  n   1        1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  n^-1  seq^(-1/2) n^(-3/2)  n   1        1
+W_v      heads x head_dim x d_model  1           n^(-1/2)  n^-1  seq^(-1/2) n^-1      n   1        1
+W_o      d_model x d_model           1           n^(-1/2)  n^-1  n^-1                 n   1        1
+ln_f     d_model                     1           1         1     n^-1                 1   1        1
+unembed  vocab x d_model             1           n^-1      n^-1  1                    n   1        1
+== nothing declared (the default)
+param    shape                       multiplier  init std  lr    eps                  wd  1-beta1  1-beta2
+-------  --------------------------  ----------  --------  ----  -------------------  --  -------  -------
+ln       d_model                     1           1         1     seq^(-1/2) n^-1      1   1        1
+W_q      heads x head_dim x d_model  1           n^(-1/2)  n^-1  seq^(-1/2) n^(-3/2)  n   1        1
+W_k      heads x head_dim x d_model  1           n^(-1/2)  n^-1  seq^(-1/2) n^(-3/2)  n   1        1
+W_v      heads x head_dim x d_model  1           n^(-1/2)  n^-1  seq^(-1/2) n^-1      n   1        1
+W_o      d_model x d_model           1           n^(-1/2)  n^-1  n^-1                 n   1        1
+ln_f     d_model                     1           1         1     n^-1                 1   1        1
+unembed  vocab x d_model             1           n^-1      n^-1  1                    n   1        1
