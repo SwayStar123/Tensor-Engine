@@ -146,6 +146,17 @@ def test_a_law_is_read_for_an_aten_op_only(argument):
         aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_LABELS, 0), list(_LABELS))], _dim)
 
 
+@pytest.mark.parametrize("body", [lambda x, c: c * 2, lambda x, c: x + c.sum(), lambda x, c: x + c.sum(-1, keepdim=True),
+                                  lambda x, c: x * c.mean(-1, keepdim=True)])
+def test_an_operand_whose_term_lacks_its_torch_axes_is_refused(body):
+    """A literal standing for a tensor of extents above 1 has no axes to reduce or broadcast."""
+    gm = aten_lowering.lower(body, [torch.randn(2, 3, 6), torch.full((3, 6), 2.0)])
+    operands = [aten_lowering.Lowered(term.Input(_LABELS, 0), list(_LABELS)),
+                aten_lowering.Lowered(aten_lowering.literal(2.0), [])]
+    with pytest.raises(FrontendError, match=r"labels 0 of the axes of its torch shape \[3, 6\]"):
+        aten_lowering.to_term([gm], operands, _dim)
+
+
 def test_signature_reads_a_tensor_constant_by_value():
     tables = torch.tensor([1.0, 2, 3]), torch.tensor([1.0, 2, 4])
     graphs = [aten_lowering.lower(lambda v: v + tables[k], [torch.randn(3)]) for k in range(2)]

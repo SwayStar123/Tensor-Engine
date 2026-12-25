@@ -763,6 +763,7 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered], dim=None, replays:
     for k, node in enumerate(nodes):
         if node.op == "placeholder":
             env[node] = next(placeholders)
+            _shaped(env[node], [build[k] for build in graphs])
             continue
         try:
             env[node] = _node_term(node, k, graphs, replayed, env, dim, parameters, stated)
@@ -771,11 +772,24 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered], dim=None, replays:
                 _unbound(env[m], parameters, f" ({error})")
             raise
         _unbound(env[node], parameters)
+        _shaped(env[node], [build[k] for build in graphs])
     results = output.args[0] if isinstance(output.args[0], (tuple, list)) else (output.args[0],)
     if len(results) != 1 or not isinstance(results[0], fx.Node):
         raise FrontendError(f"it returns {results!r}: a lowered call reads one tensor result")
     _unbound(env[results[0]], parameters)
     return Lowered(env[results[0]].term, env[results[0]].labels, frozenset(stated))
+
+
+def _shaped(x: Lowered, builds: list[fx.Node], reduced: bool = False) -> None:
+    """Refuse ``x`` unless it labels each torch axis of its node, None only where every build's extent is 1. A bare
+    literal is the same along every axis, so it stands for any shape except as a reduction's operand."""
+    if isinstance(x.term, term.Const) and not x.labels and not reduced:
+        return
+    for node in builds:
+        shape = list(node.meta["val"].shape)
+        if len(x.labels) != len(shape) or any(lab is None and n != 1 for lab, n in zip(x.labels, shape)):
+            raise FrontendError(f"{node.name} labels {sum(lab is not None for lab in x.labels)} of the axes of its "
+                                f"torch shape {shape}: the others' extents are not 1")
 
 
 def _unbound(x: Lowered, parameters, cause: str = "") -> None:
@@ -817,6 +831,7 @@ def _node_term(node, k: int, graphs, replayed, env, dim, parameters, stated: set
         dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(tensors[0].labels))
         counts = [math.prod(nodes[k].args[0].meta["val"].shape[d] for d in dims) for nodes in graphs]
         x = tensors[0]
+        _shaped(x, [nodes[k].args[0] for nodes in graphs], reduced=True)
         if val.dtype == torch.bool and node.args[0].meta["val"].dtype != torch.bool:
             x = Lowered(_not(_equal({"self": x.term, "other": 0})), x.labels)
         return _reduce(node, a, x, counts)
