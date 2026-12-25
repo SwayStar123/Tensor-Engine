@@ -303,8 +303,9 @@ PLANTS = {
     "tensor_engine.parameterization:require_factor_branch": guards(
         lambda names, width: require_factor_branch(factor_branches(_free()), names, {"width": width}), (("free",), 2),
         {(("free",), 100): DerivationError, (("ghost",), 2): ValueError}),
-    "tensor_engine.parameterization:inherited_premises": Plant(lambda: _inherited(True), lambda: _inherited(False),
-                                                               raises=AssertionError),
+    "tensor_engine.parameterization:inherited_premises": Plant(
+        lambda: _inherited(True), lambda: _inherited(False), raises=AssertionError,
+        via="tensor_engine.parameterization:inherited_premises.<locals>.premises"),
     "tensor_engine.parameterization:inherited_premises.<locals>.premises": Plant(
         lambda: _inherited(True), lambda: _inherited(False), raises=AssertionError),
     "tensor_engine.validate:sinkhorn_logit_range": (
