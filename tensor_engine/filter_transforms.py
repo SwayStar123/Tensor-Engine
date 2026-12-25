@@ -283,7 +283,7 @@ class ScheduledNesterov(Wrapper):
 
     @property
     def name(self):
-        return {NADAM_DECAY: "nadam"}.get(self.decay, f"nadam_decay{self.decay}")    # a non-default psi is named
+        return "nadam" if self.decay == NADAM_DECAY else f"nadam_decay{self.decay}"     # a non-default psi is named
 
     @property
     def row_blocks(self):

@@ -4191,6 +4191,4 @@ class Sphere(Assignment):
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
 # registration order: `executed_transforms`
-from . import dual, relative, update_norms, filter_transforms, step_schedules  # noqa: E402
-
-TRANSFORM_MODULES = (dual, relative, update_norms, filter_transforms, step_schedules)     # imported to register
+from . import dual, relative, update_norms, filter_transforms, step_schedules  # noqa: E402,F401
