@@ -35,6 +35,7 @@ from tensor_engine.tp.series import Floor, Series
 from tensor_engine.tp.updates import leading_common, representable
 from tensor_engine.validate import at_measurement
 from tests.plants import Plant, calls, guards
+from tests.plants.refusals_0 import _stopped
 from tests.test_dual_overdrive import _tied_head
 from tests.test_embedding_max_norm import TOKENS as VIEWED_TOKENS, ViewedTable
 from tests.test_frontend_reach import _PositionTable, _trace_positions
@@ -641,8 +642,8 @@ FRONTEND = {
         (_net(lambda m, x: torch.index_select(x, _by_width(1, 2)(m.width), m.idx), lambda w: {"idx": torch.arange(2)}),
          _net(lambda m, x: torch.index_select(x, 1, m.idx), lambda w: {"idx": torch.arange(2)})),
         (_net(lambda m, x, y: y.unsqueeze(1).expand_as(x).sum(1, keepdim=True) + x, layout="BTF,BF"),
-         # `lowered` last: the check's last call is the one read, and an accepted expand_as is followed by its use
-         _net(lambda m, x, y: torch.expm1(x + y.unsqueeze(1).expand_as(x)), layout="BTF,BF")),
+         functools.partial(_stopped, "call_function", _net(lambda m, x, y: y.unsqueeze(1).expand_as(x) + x,
+                                                           layout="BTF,BF"), "expand_as")),
         (_net(lambda m, x: F.linear(x, m.fc.weight, m.b), lambda w: {"fc": nn.Linear(w, w), "b": torch.zeros(w)}),
          FUNCTIONAL_LINEAR),
         (_net(lambda m, x: F.normalize(x, p=1.0, dim=-1)),
