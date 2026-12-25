@@ -24,7 +24,7 @@ from tensor_engine.tp.compare import compare
 from tensor_engine.tp.limits import ORTHOGONAL
 from tensor_engine.tp.finite import finite_trace, rms
 from tensor_engine.tp.gaussian import GaussianMatrix
-from tensor_engine.tp.program import LimitModel, LogitsGrow, LookupInput
+from tensor_engine.tp.program import KINK_DENSITY, LimitModel, LogitsGrow, LookupInput
 from tensor_engine.tp.series import Scalar, Series
 from tensor_engine.tp.series import WINDOW
 from tensor_engine.tp.tape import Node
@@ -1274,8 +1274,8 @@ def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
                           base_depth={"stream": 1}, other={"depth": 3.0})
     with Family() as family:
         for ratio in cmp.ratios:
-            checked = {(step, *key) for step, key in family.match(cmp, ratio, {"grad ln"}, floor=0, faults=(1 / 3,))
-                       + family.match(cmp, ratio, {"stream"}, floor=0)}
+            checked = {(step, *key) for step, key in family.match(cmp, ratio, {"grad ln"}, floor=0, faults=(1 / 3,), stated=(KINK_DENSITY,))
+                       + family.match(cmp, ratio, {"stream"}, floor=0, stated=(KINK_DENSITY,))}
             assert {(1, "stream", 0), (0, "grad ln", 0), (0, "grad ln", 1), (0, "grad ln", 2)} <= checked
 
 

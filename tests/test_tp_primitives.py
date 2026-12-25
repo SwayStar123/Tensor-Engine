@@ -29,7 +29,7 @@ from .tp_primitive_cases import (ALIBI_BASE, MHC_VIRTUAL, _alibi_attention, _buf
                                 _physical_layout_cases, _stored, pairwise_scores)
 from .tp_checks import Family, Sizing, assert_decided, data, limit_vs_finite, series_at, smooth_block
 from tensor_engine.model_zoo.models import dropout_mlp
-from tensor_engine.tp.program import NEGATIVE_RESIDUAL, ROUNDING_READ_AS_ZERO
+from tensor_engine.tp.program import KINK_DENSITY, NEGATIVE_RESIDUAL, ROUNDING_READ_AS_ZERO
 from tensor_engine.tp.select import UNTRACKED
 from tensor_engine.tp.series import UNDETERMINED
 from .tp_models import lerp_offset, shared_kv_attention
@@ -630,8 +630,8 @@ def test_position_reduce_removed_axis_limit_matches_finite_width():
     expected = {(0, "mean"), (0, "W_hidden"), (0, "grad mean"),
                 (0, "grad W_hidden"), (0, "grad W_out"), (1, "W_hidden")}
     with Family() as family:
-        assert expected <= {(step, key[0]) for step, key in family.match(cmp, 32, {name for _, name in expected},
-                                                                         stated=(NEGATIVE_RESIDUAL,))}
+        assert expected <= {(step, key[0]) for step, key in family.match(
+            cmp, 32, {name for _, name in expected}, stated=(NEGATIVE_RESIDUAL, KINK_DENSITY))}
 
 
 def test_zero_limit_has_exact_values_and_backward_runs():
@@ -1024,17 +1024,11 @@ def test_hyper_residual_limit():
                 | {(n, "change 1") for n in per(gates, "@0", "@1") | {"B@0", "B@1"}} | {(n, "change 2") for n in after}
                 | {(n, "value") for n in after | per(gates, "__0", "__1") | {
                     "an op on B@0, copies@0", "an op on B@1, res@0", "an op on C@1, W_down@1", "an op on unnamed values"}})
-    # the head's pre-gate step-1 gradient (finite width's in every seed): the limit refuses it, with what it feeds and
-    # what reaches it, in the draws that do not decide it on their sampled residue (`listed`, rate undiagnosed: with
-    # the smooth block, none of these draws)
-    head = per(("W_head_pre", "S_head_pre"), "__0")
-    missed = ({(n, "gradient") for n in head | per(("W_head_pre", "S_head_pre"), "@0") | {"head_pre@0", "xf@0"}}
-              | {(n, ph) for n in head for ph in ("update 2", "value")})
-    assert listed("tp limit hyper residual") and expected <= set(refused) <= expected | missed
+    assert set(refused) == expected
     draws = tuple(range(cmp.sizing.seeds))
     assert all(cmp.refused_in[refused[pair]] == draws for pair in expected)
-    # every draw, those that compute it (r^-1 or zero to rounding) included, leaves that gradient undetermined: the
-    # expected refusals upstream mark it, so no draw reports a value finite width would contradict
+    # the head's pre-gate step-1 gradient (finite width's in every seed) is undetermined in every draw: the expected
+    # refusals upstream mark it, so no draw reports a value finite width would contradict
     for name in ("W_head_pre", "S_head_pre", "head_pre", "xf"):
         limit, finite = cmp.partial[(1, (f"grad {name}", 0))][32]
         assert limit == [None] * len(draws) and min(finite) > 0, (name, limit, finite)
@@ -2064,7 +2058,7 @@ def test_dropout_limit(per):
     cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 2, ratios=(32,), inputs={"x": x},
                           seeds=Sizing(32, 0.17, 12), virtual=virtual)
     with Family() as family:
-        family.match(cmp, 32, names={"h0", "drop0", "h1", "drop1"}, at_least=8)
+        family.match(cmp, 32, names={"h0", "drop0", "h1", "drop1"}, at_least=8, stated=(KINK_DENSITY,))
     if per == "example":
         d = derive_for(graph, ADAM, init_independent_of=("depth",))
         saturated = LimitModel(graph, d, parameterize(d, ADAM), ADAM, base, base_lr=0.02, virtual=32, sample=256).train(
@@ -2095,7 +2089,9 @@ def test_stream_map_limit():
                           tokens, targets, 2, ratios=(32,), inputs={"x": x}, base_depth={"stream": 2},
                           seeds=Sizing(32, 0.01, 12))
     with Family() as family:
-        family.match(cmp, 32, names={"map1", "map2"}, at_least=4)
+        family.match(cmp, 32, names={"map1", "map2"}, at_least=4, stated=(KINK_DENSITY,))
+    # each relu's trained input crosses its kink: the remainder's order is stated, per layer
+    assert set(cmp.stated) == {(f"{act}@{layer}", KINK_DENSITY) for act in ("act1", "act2") for layer in (0, 1)}
     maps = [(t, key) for t, key in cmp.rows if key[0] in ("map1", "map2")]
     assert {key[0] for _, key in maps} == {"map1", "map2"}
     for t, (name, layer) in maps:

@@ -115,6 +115,17 @@ NEGATIVE_RESIDUAL = Stated(
     "negative in the sample (its in-sample odd moments exceed it) is given no fresh Gaussian part: its true residual "
     "is not determined")
 
+KINK_DENSITY = Stated(
+    "bounded density at a kink",
+    "a map whose derivative jumps is expanded as continuous, its remainder unknown at `series.kink_order`: the share "
+    "of coordinates a correction carries across the kink is the correction's size, as for an input of bounded density "
+    "there. A point mass at the kink (relu of a relu's output) moves a fixed share and breaks the bound")
+
+PARAMETER_MAP_SMOOTH = Stated(
+    "parameter map smooth",
+    "a value-changing parameter map declares its value and derivative, not its smoothness: it is expanded as smooth "
+    "at the parameter's values; a derivative jump there would leave an unknown part (`series.kink_order`)")
+
 
 def to_scalar(m, ratios: dict) -> Scalar:
     """A rule (Mono or Envelope) at width ratio r as c * r^e, other axes at their ratios. An envelope
@@ -812,6 +823,7 @@ class LimitModel:
         if not parameter_map.value_changing:        # a layout map (a view, reshape or index read): fixed and linear
             return self.tape.linear_map(value, fn, axes, name)
         undeclared(value, f"parameter map of {op.param.name!r}")
+        self.rests_on(name, PARAMETER_MAP_SMOOTH)
         return self.tape.smooth(fn, [value], [None], axes, name=name)
 
     @staticmethod
@@ -910,15 +922,19 @@ class LimitModel:
         """A smooth map of the op's one input, of its declared degree and oddness (`symmetry`); where the degree moves
         the expansion point (an input not of order 0), the value rests on what the declaration states. A map of several
         inputs' combination declares neither (`undeclared`). ``radial``: a normaliser's. A map whose derivative jumps
-        (`Primitive.kinked`) is continuous, no more: its expansion's remainder is the unknown part (`series.smooth`)."""
+        (`Primitive.kinked`) is continuous, no more: its expansion's remainder is the unknown part (`series.smooth`), at
+        an order `KINK_DENSITY` states."""
         if len(op.inputs) != 1:
             undeclared(x, name)
         degree, odd, stated = symmetry(op) if len(op.inputs) == 1 else (None, False, ())
         if x.value.top not in (None, 0):
             for premise in stated:
                 self.rests_on(name, premise)
+        kinked = of(op).kinked(op)
+        if kinked and (len(x.value.terms) > 1 or x.value.floor is not None):      # a correction crosses the kink
+            self.rests_on(name, KINK_DENSITY)
         return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial,
-                                all_orders=all_orders, smoothness=[0 if of(op).kinked(op) else None])
+                                all_orders=all_orders, smoothness=[0 if kinked else None])
 
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
         primitive = of(op)

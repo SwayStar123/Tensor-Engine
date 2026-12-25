@@ -10,7 +10,7 @@ import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.tp.gaussian import Parts
-from tensor_engine.tp.program import GrownMatrix, LimitModel
+from tensor_engine.tp.program import PARAMETER_MAP_SMOOTH, GrownMatrix, LimitModel
 from tensor_engine.tp.claim_bridge import sum_power
 from tensor_engine.provenance import Parity, source
 from tensor_engine.tp.series import UNDETERMINED, Floor, Scalar, Series, Term, bilinear as series_bilinear, smooth
@@ -62,6 +62,7 @@ def test_limit_parameter_map_runs_forward_backward_and_update():
     x = torch.tensor([[[1.0, 2.0, 3.0]]], dtype=torch.float64)
     values = model.forward(torch.zeros(1, 1, dtype=torch.long), inputs={"x": x})
     torch.testing.assert_close(values[("gain", 0)].value.coef(0), 16 * x)
+    assert model.stated == [("gain__0.map", PARAMETER_MAP_SMOOTH)]      # the map declares no smoothness
     model.backward(torch.zeros(1, 1, dtype=torch.long))
     upstream = torch.softmax(16 * x, -1)
     upstream[..., 0] -= 1
