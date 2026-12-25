@@ -45,7 +45,7 @@ At η_S = 0.128 a real no-warmup penalty exists only at batch 4, widths 16 and 3
 
 - The warmup needed to remove the penalty is 10–20 steps at width 16 and 5 steps at width 32 at both durations: it
   does not grow ×4 with K. This agrees with the steps clock (P2) and with the entrance order 3/(1 − β1) = 30 steps
-  within a factor 2–6, in two cells; lr·s_ent is within 2 SE of the tuned linear warmup in 3 of these 4 rows and
+  within a factor 1.5–6, in two cells; lr·s_ent is no worse than the tuned linear warmup (2 SE) in all 4 rows and
   better in the K = 800 rows.
 - Against P3 as I read it: the penalty at fixed base lr is not width-invariant (W = 0 costs 0.24 at width 16, 0.20
   at 32, 0.018 at 128 for K0) and is absent at batch 16 and 64. So whether a stability warmup is needed, and its
