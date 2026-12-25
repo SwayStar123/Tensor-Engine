@@ -176,33 +176,44 @@ def holding(guard: sympy.Basic, point: Mapping[sympy.Symbol, int]) -> sympy.Basi
 
 
 def decided(guard: sympy.Basic, point: Mapping[sympy.Symbol, int]) -> bool:
-    """``guard``'s truth at ``point``, false where Python raises evaluating any part of it (`_defined`: Dynamo's guard
-    does not hold there); `Unsolved` where it does not evaluate to one."""
-    if not _defined(guard, point):
+    """``guard``'s truth at ``point``, false where Python raises evaluating any part of it (`_at`: Dynamo's guard does
+    not hold there); `Unsolved` where it does not evaluate to one."""
+    try:
+        value = _at(guard, point, {})
+    except _Undefined:
         return False
-    value = guard.subs(point)
     if value not in (sympy.true, sympy.false):
         raise Unsolved(f"{guard} does not decide at {point}")
     return value is sympy.true
 
 
-def _defined(e: sympy.Basic, point: Mapping[sympy.Symbol, int]) -> bool:
-    """Whether every arithmetic subterm of ``e`` is a finite real at ``point`` (no zero divisor, no root of a
-    negative), checked term by term: sympy absorbs an undefined one (``1 / zoo`` is 0, ``Ne(zoo, 3)`` true)."""
-    if isinstance(e, sympy.logic.boolalg.Boolean):
-        return all(_defined(a, point) for a in e.args)
-    try:
-        value = e.subs(point)
-    except (ZeroDivisionError, TypeError, ValueError):     # sympy's zero modulus, comparison with zoo, with nan
-        return False
-    return (not value.is_number or bool(value.is_finite and value.is_real)) and all(_defined(a, point) for a in e.args)
+class _Undefined(Exception):
+    """An arithmetic term is no finite real at a point."""
+
+
+def _at(e: sympy.Basic, point: Mapping[sympy.Symbol, int], seen: dict) -> sympy.Basic:
+    """``e`` at ``point``, each term computed once from its arguments' values (``seen``); `_Undefined` where an
+    arithmetic term is no finite real (a zero divisor, a root of a negative): checked term by term, as sympy absorbs
+    an undefined one (``1 / zoo`` is 0, ``Ne(zoo, 3)`` true)."""
+    if e not in seen:
+        try:
+            value = e.func(*[_at(a, point, seen) for a in e.args]) if e.args else sympy.sympify(point.get(e, e))
+        except (ZeroDivisionError, TypeError, ValueError):     # sympy's zero modulus, comparison with zoo, with nan
+            raise _Undefined from None
+        if value.is_number and not (value.is_finite and value.is_real):
+            raise _Undefined
+        seen[e] = value
+    return seen[e]
 
 
 def _roots(guard: sympy.Basic, symbol: sympy.Symbol, moved: frozenset) -> set[int]:
-    """The integers next to each real root of a relation of ``guard``, ``moved`` all set to ``symbol`` (a relation
-    sympy cannot solve, through floor or Mod, gives none)."""
+    """The integers next to each real root of a relation of ``guard``, ``moved`` all set to ``symbol``; none for a
+    relation through a rounding or a remainder (not asked of sympy, which may not return on nested ones) or one sympy
+    cannot solve."""
     found = set()
     for relation in guard.atoms(sympy.core.relational.Relational):
+        if relation.has(sympy.floor, sympy.ceiling, sympy.Mod, mod, trunc):
+            continue
         try:
             roots = sympy.solve((relation.lhs - relation.rhs).subs({s: symbol for s in moved}), symbol)
         except (NotImplementedError, ValueError, TypeError):

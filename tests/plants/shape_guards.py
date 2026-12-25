@@ -37,6 +37,10 @@ PLANTS = {
     # false at the traced T = 8: misread
     "tensor_engine.shape_guards:holding": guards(shape_guards.holding, (sympy.Le(T, 64), {T: 8}),
                                                  [(sympy.Le(T, 4), {T: 8})], Unsolved),
+    # a zero modulus (sympy raises); a zero divisor (sympy gives zoo)
+    "tensor_engine.shape_guards:_at": guards(
+        shape_guards._at, (sympy.floor(T / 2), {T: 4}, {}),
+        [(shape_guards.mod(T, U), {T: 3, U: 0}, {}), (1 / T, {T: 0}, {})], shape_guards._Undefined),
     "tensor_engine.shape_guards:decided": guards(shape_guards.decided, (sympy.Eq(T, U), {T: 3, U: 3}),
                                                  [(sympy.Eq(T, U), {T: 3})], Unsolved),       # U left free
 }
