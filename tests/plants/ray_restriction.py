@@ -39,7 +39,7 @@ def _unstated_before_the_fixes():
 
 def _not_rescaled(found: dict) -> bool:
     """The ray compared, and a tensor moving by no rescaling (not a ray unread or with nothing to compare)."""
-    return any("is not rescaled" in problem for problem in found.get(tuple(sorted(*RAY)), ()))
+    return any("is not rescaled" in problem for problem in found.get(tuple(sorted(RAY[0])), ()))
 
 
 PLANTS = {

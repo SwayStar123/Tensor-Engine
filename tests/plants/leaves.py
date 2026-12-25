@@ -81,12 +81,22 @@ def _divisor(value, certify):
         return rules.instantiate(op, out, of(op).rule_set)
 
 
+def _untabled(base):
+    g, x = _input()
+    op = g.scale(x, Mono(), "scale").producer
+    op.attrs["base_factor"] = base
+    with memo.scope():
+        return bounds.known_scale(op, memo.term_for(of(op), op).out)
+
+
 PLANTS = {
     "tensor_engine.defn.program:Reading.bind.<locals>.apply": guards(_bind, (False,), [(True,)], DerivationError),
-    "tensor_engine.defn.rules:_binary": guards(
-        _product, (lambda x: x, t.Input((), 1)),
-        [(lambda x: t.co("mul", x, t.Param(())), t.Param(())),
-         (lambda x: t.co("add", x, t.Input((), 1)), t.Input((), 2))], DerivationError),
+    "tensor_engine.defn.rules:_binary": (
+        # a second parameter's action; a product of an internal sum
+        *guards(_product, (lambda x: x, t.Param(())), [(lambda x: t.co("mul", x, t.Param(())), t.Param(()))],
+                DerivationError),
+        *guards(_product, (lambda x: x, t.Input((), 1)),
+                [(lambda x: t.co("add", x, t.Input((), 1)), t.Input((), 2))], DerivationError)),
     "tensor_engine.defn.program:require": (
         *guards(_hand, (False,), [(True,)], DerivationError),
         *guards(_crop, (lambda c: c,), [
@@ -98,9 +108,14 @@ PLANTS = {
             (1., lambda a: replace(a, one_hot=not a.one_hot))], DerivationError),
         Plant(lambda: _source_product(255.953125), lambda: _source_product(2.), raises=DerivationError, core=True),
         Plant(lambda: _divisor(0., False), lambda: _divisor(2., False), raises=DerivationError, core=True)),
-    "tensor_engine.defn.bounds:fixed_scalar": Plant(
-        lambda: bounds.fixed_scalar(1e-8), lambda: bounds.fixed_scalar(2.), core=True),
-    # Nonzero at half precision but its reciprocal overflows.
-    "tensor_engine.defn.bounds:known_scale": Plant(
-        lambda: _divisor(2. ** -20, True), lambda: _divisor(2., True), core=True),
+    # rounds to zero at half precision; not finite; overflows half precision
+    "tensor_engine.defn.bounds:fixed_scalar": tuple(
+        Plant(lambda value=value: bounds.fixed_scalar(value), lambda: bounds.fixed_scalar(2.), core=True)
+        for value in (1e-8, float("inf"), 1e10)),
+    "tensor_engine.defn.bounds:known_scale": (
+        # Nonzero at half precision but its reciprocal overflows; a zero divisor, no known scale.
+        Plant(lambda: _divisor(2. ** -20, True), lambda: _divisor(2., True), core=True),
+        Plant(lambda: _divisor(0., True), lambda: _divisor(2., True), core=True),
+        # a base factor that half precision rounds to zero, with no table
+        Plant(lambda: _untabled(1e-8), lambda: _untabled(1.), core=True)),
 }

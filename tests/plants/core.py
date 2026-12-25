@@ -210,5 +210,5 @@ PLANTS = {
         Plant(lambda: index_maps._Encoder().map(_regrouped(scaled=True, fixed=True)),
               lambda: index_maps._Encoder().map(_regrouped(fixed=True)), raises=ValueError)),
     "tensor_engine.index_maps:_Encoder.rel": Plant(lambda: index_maps._Encoder().rel(("unknown", 0)),
-                                                  lambda: index_maps._Encoder().rel(("pick", 0)), raises=ValueError),
+                                                  lambda: index_maps._Encoder().rel(("table", ())), raises=ValueError),
 }

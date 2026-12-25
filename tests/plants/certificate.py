@@ -427,7 +427,6 @@ def _gate_change_refused(report) -> bool:
                for why in report.rejected.values())
 
 
-@cache
 def _cropped_change(crop: bool) -> certificate.Report:
     """A linear into the loss, through a crop (`spatial_transform`) or not: the crop's attained change is a lower replay
     of its passthrough, which its table leaves unattained."""
@@ -784,7 +783,12 @@ PLANTS = {
         Plant(lambda: _stand_in(OK.replace("0 0 certified", "0 9 certified")), lambda: _stand_in(OK),
               raises=core.CoreError),
         Plant(lambda: _stand_in(OK + "\nsolve\n" + OK[3:]), lambda: _stand_in(OK), raises=core.CoreError),
-        # the core's parser refusals of bound lines it trusts (no proof covers `Cert.parse`), raised by `core.ask`:
+        # the core's parser refusals (no proof covers `Cert.parse`), raised by `core.ask`: no premise justification;
+        # the claim -> premise table is the core's, never the certificate's
+        Plant(lambda: _checked([re.sub("^why .*", "why premise what-if", line, count=1) for line in _lines()]),
+              _clean, raises=core.CoreError, silent=_clean_chain, core=True),
+        Plant(lambda: _checked(_lines() + ["rests add_bound what-if"]), _clean, raises=core.CoreError,
+              silent=_clean_chain, core=True),
         # the assumptions set no call or op field and hold no unknown
         Plant(lambda: _assume("rme=1", "rme=1 channel=noise"), _clean, raises=core.CoreError,
               silent=_clean_chain, core=True),

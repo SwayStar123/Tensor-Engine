@@ -467,7 +467,5 @@ def tie_refuted(graph: Graph) -> Fired:
     per copy) whose copies one executed SGD step (`stepped_copies`) leaves differing: a tie the execution refutes."""
     tied = [(name, flow.axis) for flow in copies.flows(graph) if flow.tie
             for name, drawn in flow.per_copy.items() if not drawn and graph.params[name].trainable]
-    if not tied:
-        return False
-    values = stepped_copies(graph)
+    values = stepped_copies(graph) if tied else {}
     return any(copy_spread(graph, values, name, axis) != 0 for name, axis in tied)
