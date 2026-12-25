@@ -340,8 +340,8 @@ def test_a_fixed_table_varying_along_a_batch_axis_in_any_build_is_refused():
 
 
 class Pairs(nn.Module):
-    """The grid's rows (runtime extents) merged with the features into rows of 4 (``reshape(b, -1, 4)``): the inferred
-    extent is hh ww c / 4, which no runtime expression of the grid gives at every width."""
+    """The grid's rows (runtime extents) merged with the features into rows of 4 (``reshape(b, -1, 4)``): a runtime
+    position extent folded into features (the inferred extent hh ww c / 4 mixes both)."""
 
     def __init__(self, width):
         super().__init__()
@@ -354,7 +354,8 @@ class Pairs(nn.Module):
 
 
 def test_an_inferred_extent_merging_runtime_positions_with_growing_features_is_refused():
-    with pytest.raises(FrontendError, match="a ratio that differs between the traced builds"):
+    with pytest.raises(FrontendError, match="flattening into features a batch axis or a position axis whose extent is "
+                                            "read at runtime is not modelled"):
         trace(Pairs, IMAGES, (8, 16), {"x": "BCHW"})
 
 
@@ -585,7 +586,7 @@ class Pairwise(nn.Module):
         return self.readout(torch.einsum("bijc,bjcd->bicd", weights, values).flatten(2))
 
 
-def test_pairwise_permutations_link_the_copied_feature_without_recording_lengths():
+def test_pairwise_permutations_link_the_copied_feature_through_recorded_layouts():
     from tensor_engine.assumptions import Assumptions, GradientScale
     from tensor_engine.primitives import of
     from tensor_engine.provenance import copy_sums
@@ -596,7 +597,6 @@ def test_pairwise_permutations_link_the_copied_feature_without_recording_lengths
     move = restore.inputs[0].producer
     weights = move.inputs[0]
     for op in (move, restore):
-        assert op.inputs[0].physical_layout is op.output.physical_layout is None
         assert of(op).axis_links(op) == [[("out", 0), ("in", 0, 0)]]
     batch, query, key, feature = weights.placement
     assert batch == "batch" and query != key and (feature,) == weights.dims
@@ -608,6 +608,45 @@ def test_pairwise_permutations_link_the_copied_feature_without_recording_lengths
     source, = expanded.producer.inputs
     init = derive_for(graph, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
     assert init.grad[source.name] == init.grad[expanded.name] + copies.count * Fraction(1, 2)
+
+
+def test_copies_of_an_unrecorded_layout_sum_in_the_derived_gradient():
+    """An expand of a tensor no layout is recorded for: `copy_sums` finds its copies and `derive_for` reads their sum
+    at init (the copies' count over two on top of the output's gradient)."""
+    from tensor_engine import ADAM, Graph, derive_for
+    from tensor_engine.assumptions import Assumptions, GradientScale
+    from tensor_engine.provenance import copy_sums
+
+    graph = Graph()
+    width, copies = graph.dim("width", width=1), graph.dim("copies", width=1)
+    graph.input("x", graph.dim("feats"), encoding="dense").layout = None
+    h = graph.linear(graph.tensors["x"], width, "W")
+    expanded = graph.expand(h, (copies, width), "spread", new=(0,))
+    graph.loss(graph.linear(expanded, graph.dim("out"), "R"))
+    assert all(t.physical_layout is None for t in graph.tensors.values())
+    sums, = copy_sums(graph)
+    assert sums.over == (copies,) and not sums.identical and sums.bound is None
+    init = derive_for(graph, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    assert init.grad[h.name] == init.grad[expanded.name] + sums.count * Fraction(1, 2)
+
+
+def test_permutations_of_an_unrecorded_layout_link_the_feature_by_placement():
+    """Without a recorded layout (an input of placement only), a permutation moving the feature across two position
+    axes, and its inverse, link the feature's axis from the placement alone."""
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    feature = graph.dim("feature", width=1)
+    weights = graph.input("weights", (feature,))
+    weights.layout = None
+    weights.placement = ("batch", object(), object(), feature)
+    move = graph.reshape(weights, weights.dims, "move", order=(0, 3, 1, 2)).producer
+    restore = graph.reshape(move.output, weights.dims, "restore", order=(0, 2, 3, 1)).producer
+    for op in (move, restore):
+        assert op.inputs[0].physical_layout is op.output.physical_layout is None
+        assert of(op).axis_links(op) == [[("out", 0), ("in", 0, 0)]]
+    assert restore.output.placement == weights.placement
 
 
 def test_permutation_links_occurrences_of_a_repeated_feature_by_placement():
@@ -639,3 +678,21 @@ def test_permutation_refuses_a_placement_of_the_wrong_rank():
     assert move.output.placement is None
     with pytest.raises(UnlinkedAxes, match="does not permute"):
         of(move).axis_links(move)
+
+
+def test_a_positions_concat_of_channels_first_parts_joins_their_position_axis():
+    """A conv's output is placed channels-first, as torch's conv1d returns (N, C, L): a positions concat of two joins L
+    (axis 1 holds the channels), so the term binds every feature slot and executes as the torch concat along L."""
+    from tensor_engine import Graph
+    from tensor_engine.defn import reads, run, term
+    from tensor_engine.primitives import of
+    g = Graph()
+    x, n, kernel = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("kernel")
+    parts = [g.conv(x, n, kernel, f"C{i}") for i in range(2)]
+    op = g.concat(parts, (n,), "cat", along="positions").producer
+    defn = of(op).defn(op)
+    assert defn.out.ix.out.sort == term.POSITION
+    assert reads.axis_links(op, defn)
+    xs = [F.conv1d(torch.randn(2, 3, 6), torch.randn(5, 3, k)) for k in (2, 3)]
+    assert torch.equal(defn.executes_as(xs, None, None), torch.cat(xs, dim=-1))
+    assert torch.equal(run.interpret(defn, op, xs, None, None), torch.cat(xs, dim=-1))

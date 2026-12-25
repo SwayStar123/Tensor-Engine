@@ -43,12 +43,14 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import copy
+import functools
 import gc
 import importlib
 import io
 import itertools
 import pickle
 import re
+from collections import Counter
 from pathlib import Path
 from urllib.parse import quote
 from dataclasses import replace
@@ -57,10 +59,11 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.claims import core as claims_core
 from tensor_engine import (Assumptions, Graph, Mono, Propagation, claims, primitives, provenance, roles, rule_memo,
                            rulecheck_fields, rules, solve)
 from tensor_engine.activations import ACTIVATIONS
-from tensor_engine.exponents import Envelope, exact_key, sweeping
+from tensor_engine.exponents import Affine, Envelope, Var, exact_key, sweeping
 from tensor_engine.claims.core import shifted, unlogged
 from tensor_engine.assumptions import BroadcastMean, ExactRank
 from tensor_engine.calculus import ADAM, MUON, Chain, Orthogonal
@@ -96,7 +99,9 @@ from tensor_engine.primitives.unfold import conformance_graph as unfold_graph
 from tensor_engine.primitives.zero import conformance_graph as zero_graph
 from tensor_engine.primitives.scan import conformance_graph as scan_graph
 from tensor_engine import rulecheck_fields as rf
+from tensor_engine import rulelang
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
+from tensor_engine.rulelang import lean as rulelang_lean
 from tensor_engine.rulelang.lean import camel
 from tests import child_process
 from tests.lean_runner import build_exe, requires_lean, run_exe
@@ -463,6 +468,36 @@ def upstream_tails_graph() -> Graph:
     return g
 
 
+def chart_graph() -> Graph:
+    """A two-degree profile and a unit-only profile exercise both arms of the chart rules."""
+    from tensor_engine.defn import term as t
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
+    x = t.Input((t.B, t.P, *t.features(h.dims)), 0)
+    skip = t.co("add", x, t.co("pow", x, t.Const((), 3)))
+    out = g.dim("out")
+    for i, expr in enumerate((skip, t.co("exp", t.co("neg", x)))):
+        y = g.define(t.Defn(expr), [h], f"region{i}")
+        g.loss(g.linear(y, out, f"head{i}"), CROSS_ENTROPY)
+    return g
+
+
+def selections_graph() -> Graph:
+    """Selections of every index-map kind `defn.structure.repeats_positions` decides: an integer, a range, distinct
+    and repeated indices, and no table (a mask enters as its table, `frontend._mask_positions`); each is a `reshape` op
+    with `slice`, read through `select_forward`."""
+    g = Graph()
+    width, out = g.dim("width", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in"), "tanh", "act")
+    index = {"one": (1, 0), "range": (1, slice(0, 2)), "distinct": (1, [0, 2]), "repeated": (1, [0, 0, 2]),
+             "unrecorded": None}
+    parts = [g.slice(h, (width,), name, position_index=selector) for name, selector in index.items()]
+    for k, part in enumerate(parts):
+        g.loss(g.linear(part, out, f"W_{k}"))
+    return g
+
+
 def _tie_blocks(g: Graph) -> Graph:
     """``g`` with every block parameter shared across depth (`Graph.tie_depth`)."""
     g.tie_depth(*{op.param.name for block in roles.blocks(g).values() for op in block.ops if op.param is not None})
@@ -474,7 +509,7 @@ GRAPHS = {
     "frontier_stop_gradient": stop_gradient_graph,
     "frontier_keymask": keymask_graph,
     "frontier_keymask_hidden_diagonal": self_masked_attention,
-    # a self-contraction's diagonal shown (window) and value dependent (top-k): `Keymask.own_position`'s other arms
+    # a self-contraction's diagonal shown (window) and value dependent (top-k): `own_position`'s other arms
     "frontier_keymask_shown_diagonal": lambda: self_masked_attention("window"),
     "frontier_keymask_selected_diagonal": lambda: self_masked_attention("topk"),
     "frontier_keymask_kept_axis": kept_axis_self_attention,     # a contracted coordinate the map keeps: no Gram
@@ -511,6 +546,7 @@ GRAPHS = {
     "frontier_feature_reduce": feature_reduce_graph,
     "frontier_unfold": unfold_graph,
     "frontier_zero": zero_graph,
+    "frontier_chart": chart_graph,
     "frontier_scan": scan_graph,
     "frontier_layer_norm": layer_norm_graph,
     "frontier_zero_gain_norm": zero_gain_norm_graph,
@@ -528,6 +564,7 @@ GRAPHS = {
     "copy_sum_trainable": lambda: M.copy_sum(),
     "copy_sum_frozen": lambda: M.copy_sum(trainable=False),
     "structural": structural,
+    "selections": selections_graph,
     "zero_init_tied": zero_init_tied_graph,
     "act_ranges": range_graph,
     "l2_norm_gain": l2_norm_gain_graph,
@@ -610,10 +647,10 @@ class _Context:
     deviations of the op's inputs (per input, None: all absent); it records the rule's `require_le` and `emit` calls."""
 
     def __init__(self, assumptions, channel="shared", factor=None, exact=None,
-                 deviation_axis="", deviations=None, inputs=()):
+                 deviation_axis="", deviations=None, inputs=(), tied=False):
         self.assumptions, self.channel, self._factor, self._exact = assumptions, channel, factor, exact
         self.requires, self.emits = [], []
-        self.deviation_axis, self.tied = deviation_axis, False
+        self.deviation_axis, self.tied = deviation_axis, tied
         self.deviations = {}
         for t, d in zip(inputs, deviations or ()):
             assert self.deviations.setdefault(id(t), d) == d, f"two copy deviations of {t.name}"
@@ -746,19 +783,21 @@ def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviatio
     return fields
 
 
-def _call(impl: dict, fn: str, *args):
-    """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
-    return rf.query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args)
+def _call(impl: dict, fn: str, *args, tied=False):
+    """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs
+    (``tied``: in a tied parameter's copy run, which the query does not carry: it changes what is stated, no value)."""
+    return rf.query(fn, _call_fields(fn, *args)), _expected_answer(impl, fn, *args, tied=tied)
 
 
 def _expected_answer(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel,
-                     deviation_axis="", deviations=None):
+                     deviation_axis="", deviations=None, tied=False):
     """The answer of `_call`'s rule: ``ERROR`` where the rule raises, `rf.Piecewise` where a term is piecewise."""
     has_factor = "factor" in op.attrs
     try:
         # the rule runs inside `window()`: the branches taken here are the ones the comparison exercises
         if fn in ("forward", "delta"):
-            ctx = _Context(a, channel, factor if has_factor else None, exact, deviation_axis, deviations, op.inputs)
+            ctx = _Context(a, channel, factor if has_factor else None, exact, deviation_axis, deviations, op.inputs,
+                           tied)
             with _rule_window():
                 out = (impl["forward"](op, xs, p, ctx) if fn == "forward" else impl["delta"](op, xs, dxs, p, ctx))
             expected = _expected(out, ctx.requires, ctx.emits)
@@ -889,8 +928,8 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
             copies=("", None)):
-        if only is not None and only != (fn, op.kind):
-            return
+        if (only is not None and only != (fn, op.kind)) or claims_core.attribution() is not None:
+            return      # under attribution a rule's readings are tagged (`attainment.Symbolic`): not the plain rule's
 
         def compute():
             piecewise = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
@@ -1089,13 +1128,14 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
         encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
     query = rf.query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),
                              "ops": ",".join(encoded) or "-"})
-    converged = updated == streams_in
-    final = streams_in if converged else updated
+    # a pass from no change that repeats at its result skips the confirming pass the Lean model runs (`ctx.repeats`)
+    confirmed = ctx.repeats and updated != streams_in
+    converged = confirmed or updated == streams_in
     vals = ";".join("~".join([rf.mono(fwd[t]), *(rf.opt(change[t][c]) for c in rules.CHANGE_CHANNELS)])
                     for t in order) or "-"
     streams = "|".join(f"{rf.token(k)}>{rf.opt(v[rules.Channel.PROP])}~{rf.opt(v[rules.Channel.PROP_GROWN])}"
-                       for k, v in final.items()) or "-"
-    return query, ("sweep", f"ok iters={len(calls)} conv={int(converged)} vals={vals} streams={streams}")
+                       for k, v in updated.items()) or "-"
+    return query, ("sweep", f"ok iters={len(calls) + int(confirmed)} conv={int(converged)} vals={vals} streams={streams}")
 
 
 def _sweep_queries(args, calls=None) -> list[tuple[str, tuple]]:
@@ -1368,7 +1408,7 @@ def _exact_rank_unit(queries: dict) -> None:
         args = _final_evaluation(graph, Chain(Orthogonal(rank="auto")), Assumptions())
         assert any(isinstance(m, ExactRank) for _, m in args[2].update_ranks), args[2].update_ranks
         _record(args, queries)
-    # a routed linear's split delta (`linear.SPLIT_DELTA`: coherent and own update parts) at an exact rank, per channel
+    # routed split delta (`defn.matrix.SPLIT_DELTA`: coherent and own update parts) at an exact rank, per channel
     graph = routed_linear_graph()
     scales = rules.ParamScales(Mono.of(width=Fraction(-1, 2)), Mono.of(batch=Fraction(-1, 3)), Mono())
     for rank in (ExactRank(Mono.of(width=1)), ExactRank(Mono())):
@@ -1376,7 +1416,7 @@ def _exact_rank_unit(queries: dict) -> None:
         for channel in ("shared", "local"):
             queries.update(_direct_query(graph, "linear", "delta", [Mono.of(width=Fraction(-1, 4))], dxs=[None],
                                          p=scales, assumptions=a, channel=channel))
-    # its zero-init forward at a grown part, flat: the selected rows' gains (`linear._forward_gains`, #336)
+    # its zero-init forward at a grown part, flat: the selected rows' gains (`defn.matrix._forward_gains`, #336)
     queries.update(_direct_query(graph, "linear", "forward", [Mono.of(width=Fraction(-1, 4))],
                                  p=rules.ParamScales(None, None, Mono()), assumptions=Assumptions(update_alignment="flat")))
 
@@ -1505,6 +1545,7 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
     "coherent_params": ((), lambda queries: queries.update(_coherent_param_queries())),
     "coherent_members": ((), lambda queries: queries.update(_coherent_members_queries())),
     "route_flip": ((), lambda queries: queries.update(_route_flip_queries())),
+    "copy_tie": ((), lambda queries: queries.update(_copy_tie_queries())),
 }
 
 
@@ -1957,6 +1998,7 @@ def test_comparison_sees_each_depth_stack_direction_mutated(direction, monkeypat
 
 
 NEW_KIND_GRAPHS = {
+    "pointwise": chart_graph,
     "stop_gradient": stop_gradient_graph,
     "keymask": keymask_graph,
     "pool": pool_graph,
@@ -2119,24 +2161,30 @@ def test_pool_delta_sees_logits_or_bias_change_without_values_change(dxs, p, mon
     assert _mismatches(_direct_pool_queries(dxs, p, assumptions))
 
 
+@cached.cache
+def _grown(graph: Graph, rates: tuple) -> Graph:
+    """``graph`` grown along ``rates`` (`Graph.along`), once per graph and ray: direct queries of one graph share it."""
+    return graph.along(dict(rates))
+
+
 def _direct_query(graph, kind, fn, xs, *, dxs=None, p=None, assumptions=None, channel="shared",
-                  deviation_axis="", deviations=None, expected_error=False, name=None) -> dict:
+                  deviation_axis="", deviations=None, expected_error=False, name=None, tied=False) -> dict:
     """One nondegenerate primitive query, without relying on the solver's selected scales (``name``: the op's output,
     default the first op of the kind)."""
     op = next(op for op in graph.ops if op.kind == kind and name in (None, op.output.name))
     a = assumptions or Assumptions()
     g, factor, impl = Mono.of(batch=Fraction(-1, 7)), Mono.of(depth=Fraction(-1, 11)), {fn: getattr(rules, fn)}
     try:
-        calls = [_call(impl, fn, op, xs, dxs, g, p, factor, None, a, channel, deviation_axis, deviations)]
+        calls = [_call(impl, fn, op, xs, dxs, g, p, factor, None, a, channel, deviation_axis, deviations, tied=tied)]
     except rf.Piecewise:      # compared along rays (module doc), as `_record` does
         calls = []
         for rates in _rays(_axes(op, *xs, *(dxs or ()), g, factor, *((p.sigma, p.mu, p.grown) if p else ()),
                                  *(t for d in deviations or () for t in d or ()))):
-            h = graph.along(rates)
+            h = _grown(graph, tuple(sorted(rates.items())))
             calls.append(_call(impl, fn, h.ops[graph.ops.index(op)], [_along(x, rates) for x in xs],
                                dxs and [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
                                _along(factor, rates), None, solve._along_assumptions(a, rates, graph, h), channel,
-                               deviation_axis, _map_devs(deviations, lambda t: _along(t, rates))))
+                               deviation_axis, _map_devs(deviations, lambda t: _along(t, rates)), tied=tied))
     assert all((expected == ERROR) == expected_error for _, expected in calls)
     return dict(calls)
 
@@ -2233,13 +2281,14 @@ def _coherent_reduction_query() -> dict:
 
 
 def _two_axis_graph() -> Graph:
-    """A feature reduction, a contraction and a mix, each over two dims growing along different axes."""
+    """A feature reduction, a contraction, a mix and a linear map, each over two dims growing along different axes."""
     g = Graph()
     c, b, one = g.dim("c", width=1), g.dim("b", depth=1), g.dim("one", base_size=1)
     t, u = (g.input(name, (c, b), encoding="dense") for name in ("t", "u"))
     g.loss(g.feature_reduce(t, (c, b), (one, one), "summed", "sum", (2, 3), True))
     g.loss(g.contract(t, u, (c, b), "scores"))
     g.loss(g.mix(u, g.input("v", (c, b, one), encoding="dense"), (c, b), "mixed"))
+    g.loss(g.linear(t, (one,), "mapped"))
     return g
 
 
@@ -2249,11 +2298,12 @@ def _partial_coherence_queries() -> dict:
     graph = _two_axis_graph()
     xs = [Mono.of(width=Fraction(-1, 3)), Mono.of(depth=Fraction(1, 5))]
     queries = {}
-    for kind, name in (("feature_reduce", "summed"), ("contract", "scores"), ("mix", "mixed")):
+    for kind, name in (("feature_reduce", "summed"), ("contract", "scores"), ("mix", "mixed"), ("linear", "mapped")):
+        p = rules.ParamScales(Mono.of(width=Fraction(-1, 2)), None) if kind == "linear" else None
         for dims in (("c",), ("b",)):
             a = Assumptions(init_coherent=((graph.tensors[name], dims),))
             queries.update(_direct_query(graph, kind, "forward", xs[:len(graph.tensors[name].producer.inputs)],
-                                         p=None, assumptions=a))
+                                         p=p, assumptions=a))
     return queries
 
 
@@ -2282,18 +2332,33 @@ def _coherent_param_queries() -> dict:
     Theta(1) mean, which applies at init too: its sum read coherent along its copies."""
     graphs = {**GRAPHS, **NEW_KIND_GRAPHS}
     queries = {}
-    for gname, name in (("frontier_mix_fixed_sums", "S_pre"), ("frontier_attnres", "read_attn0"),
-                        ("frontier_attnres", "ln_attn0"), ("frontier_sink_softmax", "probs"),
-                        ("deep_normalized_logit", "res_attn"), ("deep_normalized_logit", "logit_scale"),
-                        ("hdit", "skip")):
-        graph = graphs[gname]()
-        op = graph.tensors[name].producer
-        xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
-        for a in (Assumptions(), Assumptions(gradient_scale="init"),
-                  Assumptions(gradient_scale="init", broadcast_means=((name, BroadcastMean(Mono())),))):
-            queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name,
-                                         assumptions=solve.resolve_assumptions(graph, a)))
+    built = {}      # a graph's uses share its rays' grown graphs (`_grown`) and, in the scope, their copy sums
+    with provenance.memoized({}):
+        for gname, name in (("frontier_mix_fixed_sums", "S_pre"), ("frontier_attnres", "read_attn0"),
+                            ("frontier_attnres", "ln_attn0"), ("frontier_sink_softmax", "probs"),
+                            ("deep_normalized_logit", "res_attn"), ("deep_normalized_logit", "logit_scale"),
+                            ("hdit", "skip")):
+            graph = built[gname] = built.get(gname) or graphs[gname]()
+            op = graph.tensors[name].producer
+            xs = [Mono.of(width=Fraction(1, 3 + i)) for i in range(len(op.inputs))]
+            for a in (Assumptions(), Assumptions(gradient_scale="init"),
+                      Assumptions(gradient_scale="init", broadcast_means=((name, BroadcastMean(Mono())),))):
+                queries.update(_direct_query(graph, op.kind, "param_activation", xs, name=name,
+                                             assumptions=solve.resolve_assumptions(graph, a)))
     return queries
+
+
+def _copy_tie_queries() -> dict:
+    """A linear's change in the deviation channel as a tied parameter's copy run reads it (`Context.tied`), at a growing
+    fan-in: the same answer as the untied run (the premise it states instead: tests/test_copy_ties.py)."""
+    graph = GRAPHS["mlp2_relu"]()
+    p = rules.ParamScales(Mono.of(width=Fraction(-1, 2)), Mono.of(width=Fraction(-1)), Mono.of(width=Fraction(-1, 2)))
+    args = dict(dxs=[Mono.of(batch=Fraction(-1, 3))], p=p, channel="deviation", deviation_axis="d", deviations=[None],
+                name="W_h1")
+    xs = [Mono.of(width=Fraction(-1, 5))]
+    tied = _direct_query(graph, "linear", "delta", xs, tied=True, **args)
+    assert tied == _direct_query(graph, "linear", "delta", xs, **args)
+    return tied
 
 
 def _frontier_variant_queries() -> dict:
@@ -2870,8 +2935,8 @@ def _instrumented(impl, fn, reads, active_reads):
     return {**impl, fn: instrument}
 
 
-def _call_with_attribute_reads(args, reads, active_reads):
-    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:])
+def _call_with_attribute_reads(args, reads, active_reads, tied=False):
+    return _call(_instrumented(args[0], args[1], reads, active_reads), *args[1:], tied=tied)
 
 
 def _replay_attribute_reads(args, reads, active_reads):
@@ -2942,11 +3007,11 @@ def _build_attribute_corpus(units=None):
             _collect_unit(unit, queries, failed)
         return queries, failed
 
-    def record(*args):
+    def record(*args, tied=False):
         reads = {}
         module._call = real       # instrument only the rule, excluding serialization's own attribute accesses
         try:
-            result = _call_with_attribute_reads(args, reads, active_reads)
+            result = _call_with_attribute_reads(args, reads, active_reads, tied)
         finally:
             module._call = record
         original = args[2]
@@ -3346,6 +3411,56 @@ def _encoding_witness(key, args, owner, values, fields):
         owner.attrs.update(saved)
 
 
+def _reading_shape(node):
+    """``node`` up to the names of the claims it reads: a claim stands for the data its exponent reading uses."""
+    if isinstance(node, rulelang.Claim):
+        c = getattr(claims, node.name)
+        data = (c.terms, c.constants, c.counts, c.terms_kind, c.power, c.term_constants)
+        return "Claim", data, node.present, _reading_shape(node.args)
+    if isinstance(node, (rulelang.Expr, rulelang.Cond, Str)):
+        return type(node).__name__, *(_reading_shape(value) for value in vars(node).values())
+    if isinstance(node, tuple):
+        return tuple(_reading_shape(value) for value in node)
+    return node
+
+
+@functools.cache
+def _equal_reading_flags(kind: str) -> frozenset[str]:
+    """The flags ``kind``'s rules (all of them: the dispatch holds its rule set) read only in `If`s whose arms have one
+    `_reading_shape`; the Lean rules are generated from these (`Rules/Gen.lean`, staleness-tested)."""
+    rs = primitives.PRIMITIVES[kind].rule_set
+    if any(rulelang_lean.dispatch()[d].get(kind) is not rs for d, roots in rs.roots() if roots):
+        return frozenset()
+    nodes = [n for _, roots in rs.roots() for root in roots for n in walk(root)]
+    read = Counter(n.name for n in nodes if isinstance(n, rulelang.Flag))
+    covered = Counter(f.name for n in nodes if isinstance(n, rulelang.If)
+                      and _reading_shape(n.then) == _reading_shape(n.orelse)
+                      for f in walk(n.cond) if isinstance(f, rulelang.Flag))
+    return frozenset(flag for flag, count in read.items() if covered[flag] == count)
+
+
+def _equal_reading_exemption(key, args, owner, values) -> bool:
+    """Whether ``key``'s attribute is encoded and decides only choices between identical readings, in this context:
+    flipping it changes the op's encoded fields (`rulecheck_fields.op_fields`), each a flag of `_equal_reading_flags`."""
+    kind, attr = key
+    op, a = args[2], args[9]
+    pair = values.get(key, values.get(attr))      # a flag's attribute has a declared pair of values
+    if owner is not op or pair is None or not _equal_reading_flags(kind):
+        return False
+    saved = op.attrs.copy()
+    encoded = []
+    try:
+        for value in pair:
+            op.attrs[attr] = value
+            encoded.append(rf.op_fields(op, a))
+    finally:
+        op.attrs.clear()
+        op.attrs.update(saved)
+    changed = {field for field in encoded[0].keys() | encoded[1].keys()
+               if encoded[0].get(field) != encoded[1].get(field)}
+    return bool(changed) and changed <= _equal_reading_flags(kind)
+
+
 def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None):
     """A witness per (kind, attribute) the rules read, restricted to ``only`` in focused mutation tests.
 
@@ -3364,6 +3479,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
         ("scan", "fn"): ("sum", "prod"),    # a prefix product reads a regime, a sum does not
         ("delta_rule", "per"): ("head", "channel"),     # a per-head decay's gradient also sums the key channels
         "eps": (0.0, 1e-3),                 # a Sinkhorn projection's column sums: fixed / not
+        "slice": (False, True),
     }
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
     # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
@@ -3371,7 +3487,7 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     fields = {"support_over": ("support_over", "routed_group", "routed_output"), "over": "over",
               "transform": "inserts_constant", "constant_gain": "zero_gain", "copy_axis": "copy_axis_size",
               "uses": "read_share", "use_batch": "read_share"}
-    witnesses = {}
+    witnesses, exempt = {}, set()
     active_reads = [None]
     with _attribute_accesses(active_reads):
         for args, owner, attr in _attribute_reads(active_reads, trust_recorded_reads=trust_recorded_reads):
@@ -3381,7 +3497,9 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
             reads[key[0]].add(attr)
             if key not in witnesses and (witness := _encoding_witness(key, args, owner, values, fields)):
                 witnesses[key] = witness
-    missing = {(kind, attr) for kind, attrs in reads.items() for attr in attrs} - witnesses.keys()
+            elif key not in witnesses and key not in exempt and _equal_reading_exemption(key, args, owner, values):
+                exempt.add(key)     # owed no differing answer: it only chooses between identical readings
+    missing = {(kind, attr) for kind, attrs in reads.items() for attr in attrs} - witnesses.keys() - exempt
     assert not missing, f"No differing Python answers for attributes: {sorted(missing)}"
     return witnesses
 
@@ -3451,6 +3569,38 @@ def test_slots_attribute_witness_encoding(monkeypatch):
     monkeypatch.setattr(rf, "op_fields", discard)
     with pytest.raises(AssertionError, match="slots"):
         _assert_attribute_encoding({key: witness})
+
+
+@pytest.mark.parametrize("mutation", (None, "different_terms", "unencoded"))
+def test_equal_reading_choices_are_exempt_only_when_checked(monkeypatch, mutation):
+    """A selection's flag chooses between claims of identical readings, so ``slice`` is owed no differing answer. Not
+    exempted: a choice between claims whose terms differ (a duplicated term: the backward's max, so its answers,
+    unchanged), or a flag the encoder drops."""
+    module = importlib.import_module(__name__)
+    op = next(op for op in selections_graph().ops if op.output.name == "repeated")
+    calls = []
+    for args in _attribute_rule_args({"forward": rules.forward, "backward": rules.backward}, op):
+        reads = {}
+        _instrument_attribute_call(args, reads)
+        calls.append((args, reads))
+    monkeypatch.setattr(module, "_attribute_calls", lambda: iter(calls))
+    monkeypatch.setattr(module, "_attribute_supplemental_calls", lambda: ([], ()))
+    if mutation == "different_terms":
+        scatter = claims.SELECT_BACKWARD_SCATTER
+        monkeypatch.setattr(claims, "SELECT_BACKWARD_SCATTER",
+                            replace(scatter, terms=scatter.terms * 2, counts=(), terms_kind="alternatives"))
+    if mutation == "unencoded":
+        real = rf.op_fields
+        monkeypatch.setattr(rf, "op_fields", lambda op, a, enc=None: {**real(op, a, enc), "selects_entries": "0"})
+    _equal_reading_flags.cache_clear()
+    try:
+        if mutation is None:
+            assert ("reshape", "slice") not in _build_attribute_encoding_witnesses()
+        else:
+            with pytest.raises(AssertionError, match=r"\('reshape', 'slice'\)"):
+                _build_attribute_encoding_witnesses()
+    finally:
+        _equal_reading_flags.cache_clear()
 
 
 @pytest.mark.parametrize("dependency", ("upstream", "current", "other"))
@@ -3611,10 +3761,24 @@ def test_attribute_snapshots_reuse_owners_across_read_sets(monkeypatch):
     assert reads[recorded_args[2]] == {"probe"}
 
 
+class _StructurePickler(_SourcePickler):
+    """Pickles each exponent value (Mono, Envelope, Var, Affine) inside ``root`` on its own: its `lru_cache`d
+    constructors share one object between equal values in a warm process only, and a pickle's memo would encode that."""
+
+    def __init__(self, file, root):
+        super().__init__(file, {})
+        self.root = root
+
+    def persistent_id(self, obj):
+        if obj is not self.root and type(obj) in (Mono, Envelope, Var, Affine):
+            return _structure(obj)
+        return super().persistent_id(obj)
+
+
 def _structure(value) -> bytes:
     """``value`` pickled with its `_TensorSource`s numbered: equal for structurally equal copies."""
     out = io.BytesIO()
-    _SourcePickler(out, {}).dump(value)
+    _StructurePickler(out, value).dump(value)
     return out.getvalue()
 
 

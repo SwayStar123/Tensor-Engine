@@ -36,7 +36,7 @@ BLOCK_DEPTH_TWO_HALF_SGD = Claim(
   ∀ (ℓ : ℝ → ℝ), Differentiable ℝ ℓ → (∀ f, |deriv ℓ f| ≤ H) →
   ∀ (u v : (N : ℕ) → BlockDepthTwo.Vec (nN N)),
   (∀ N, Programs.ResNet.nrm (u N) ≤ K) → (∀ N, Programs.ResNet.nrm (v N) ≤ K) →
-  ∀ ε : ℝ, 0 < ε →
+  ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
   Tendsto (fun N => Programs.matsLaw (2 * LN N) (nN N)
     {W | ε ≤ BlockDepthTwo.halfLossSGDGap c0 η ℓ (u N) (v N) W}) atTop (𝓝 0)
 """,
@@ -64,7 +64,7 @@ BLOCK_DEPTH_TWO_SGD_JOINT = Claim(
   ∀ (ℓ : ℝ → ℝ), Differentiable ℝ ℓ → (∀ f, |deriv ℓ f| ≤ H) →
   ∀ (u v : (N : ℕ) → BlockDepthTwo.Vec (nN N)),
   (∀ N, Programs.ResNet.nrm (u N) ≤ K) → (∀ N, Programs.ResNet.nrm (v N) ≤ K) →
-  ∀ ε : ℝ, 0 < ε →
+  ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
   Tendsto (fun N => Programs.matsLaw (2 * LN N) (nN N)
     {W | ε ≤ BlockDepthTwo.lossSGDGap c0 η ℓ (u N) (v N) W}) atTop (𝓝 0)
 """,
@@ -79,8 +79,8 @@ BLOCK_DEPTH_TWO_INIT_ENERGY = Claim(
                "expectation, not a two-sided probability bound or trained-time stability."),
     terms=(),
     lean_identity="""
-∀ (n L : ℕ), 0 < n → 0 < L → ∀ (c0 α : ℝ), 1 / 2 ≤ α →
-  ∀ (u v : BlockDepthTwo.Vec n) (k : ℕ), k ≤ L →
+∀ (n L : ℕ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hr_at_least_one_term : 0 < L), ∀ (c0 α : ℝ), 1 / 2 ≤ α →
+  ∀ (u v : BlockDepthTwo.Vec n) (k : ℕ), ∀ (hd_layer_index : k ≤ L),
   let c := c0 * (L : ℝ) ^ (-α)
   (Programs.Stab.ms u ≤ ∫ W, Programs.Stab.ms
     (BlockDepthTwo.netX c (BlockDepthTwo.gaussA W) (BlockDepthTwo.gaussB W) u k)
@@ -107,7 +107,7 @@ BLOCK_DEPTH_TWO_CORRELATION = Claim(
                "their exclusion of the two local matrices is proved, not an independence premise."),
     terms=(),
     lean_identity="""
-∀ (n L : ℕ), 0 < n → ∀ (c : ℝ) (u v : BlockDepthTwo.Vec n) (l : ℕ), l < L →
+∀ (n L : ℕ), ∀ (hr_at_least_one_term : 0 < n), ∀ (c : ℝ) (u v : BlockDepthTwo.Vec n) (l : ℕ), ∀ (hd_block_index : l < L),
   (∫ W, BlockDepthTwo.corr (BlockDepthTwo.gaussA W l) (BlockDepthTwo.gaussB W l)
     (BlockDepthTwo.netX c (BlockDepthTwo.gaussA W) (BlockDepthTwo.gaussB W) u l)
     (BlockDepthTwo.downstream c L (BlockDepthTwo.gaussA W) (BlockDepthTwo.gaussB W) v l)
@@ -140,7 +140,7 @@ BLOCK_DEPTH_TWO_HALF_SECOND_SGD = Claim(
   ∀ (ℓ : ℝ → ℝ), Differentiable ℝ ℓ → (∀ f, |deriv ℓ f| ≤ H) →
   ∀ (u v : (N : ℕ) → BlockDepthTwo.Vec (nN N)),
   (∀ N, Programs.ResNet.nrm (u N) ≤ K) → (∀ N, Programs.ResNet.nrm (v N) ≤ K) →
-  ∀ ε : ℝ, 0 < ε →
+  ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
   Tendsto (fun N => Programs.matsLaw (2 * LN N) (nN N)
     {W | ε ≤ BlockDepthTwo.halfSecondGap c0 η ℓ (u N) (v N) W}) atTop (𝓝 0)
 """,
@@ -200,7 +200,7 @@ BLOCK_DEPTH_TWO_SEPARATION = Claim(
                "explicit point; no finite-depth rate is claimed."),
     terms=(),
     lean_identity="""
-(∀ ε : ℝ, 0 < ε →
+(∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
   Tendsto (fun N => Programs.matsLaw (2 * (N + 1)) ((N + 1) ^ 4)
     {W | |BlockDepthTwo.halfSecondLinear (1 / 68719476736) 68719476736 id (fun _ => 1) (fun _ => 1) W|
         < 1 / 16384 * (1 / 68719476736) ∨

@@ -9,9 +9,8 @@ from ..netsor import MatMul
 def _linear_map(t: Tensor, sc) -> MatMul | None:
     """A linear producer summing all of its input dims, including a zero-initialised map."""
     from . import of
-    from .linear import Linear
     op = t.producer
-    if op is None or op.kind != Linear.kind:
+    if op is None or op.param is None or not op.param.is_matrix:
         return None
     m = of(op).netsor(op, sc.ctx)
     return m if isinstance(m, MatMul) and m.fan_in_dims == op.inputs[0].dims else None

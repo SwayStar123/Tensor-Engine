@@ -83,7 +83,7 @@ def test_only_a_claimed_entailment_from_a_stated_or_jointly_referenced_parent_dr
     """No other field drops a child, and a parent checkable, irreducible or referenced without the child keeps it."""
     monkeypatch.setitem(CLAIMS, DISCHARGING, replace(CLAIMS[DISCHARGING], discharges=(ATTAINED_STEP_MAGNITUDE.name,)))
     other = Stated("other", "o")
-    values = {"consequence": ("capture_frame",), "special_cases": (DISCHARGING,), "rise": len, "trained": other,
+    values = {"special_cases": (DISCHARGING,), "rise": len, "trained": other,
               "summed": other, "gradient_rank": True, "counted_rank": True, "remainder": other, "rank_floor": True,
               "references": (DISCHARGING,), "check": "norm_eps_dominance", "at": ("op",), "family": "f",
               "convention": True, "reasons": ("a reason",)}

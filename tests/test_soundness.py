@@ -39,6 +39,15 @@ def _eps_free():
     return g
 
 
+def _tiny_floor():
+    """A clamped L2 norm whose floor underflows to zero in float32."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.linear(g.input("x", d, encoding="dense"), d, "W_x")
+    g.loss(g.linear(g.norm(x, "floored", gain=False, kind="l2", eps=1e-50, clamp=True), g.dim("out"), "head"))
+    return g
+
+
 def _nonpositive():
     """Entry ceilings (`base.entry_ceiling`) no grid or conformance graph declares: a negated softplus, its product
     with a sigmoid, their sum shifted by -1, and exp of that, in (0, 1]."""
@@ -49,6 +58,26 @@ def _nonpositive():
     product = g.mul(negated, g.act(x, "sigmoid", name="gate"), "product")
     shifted = g.offset(g.add(negated, product, "summed"), "shifted", value=-1.0)
     g.loss(g.linear(g.act(shifted, "exp", name="decay"), g.dim("out"), "head"))
+    return g
+
+
+def _cumprod():
+    """A prefix product of 32 positive decays (fixed extent): underflows to zero in float32."""
+    g = Graph()
+    d, e = g.dim("d", width=1), g.dim("e")
+    h = g.linear(g.input("x", d, encoding="dense"), e, "W")
+    g.loss(g.linear(g.scan(g.act(h, "bounded_decay", name="decay"), "product", "prod", -1), g.dim("out"), "head"))
+    return g
+
+
+def _masked_linear():
+    """A linear map reading a top-k keymask's scores: finite or -inf, so its outputs may be infinite or NaN."""
+    g = Graph()
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("x", d, encoding="dense"), (heads, hd), "W")
+    selector = g.contract(h, h, over=hd, name="selector")
+    masked = g.keymask(g.contract(h, h, over=hd, name="scores"), "masked", "topk", selector=selector, count=2)
+    g.loss(g.linear(masked, g.dim("out"), "head"))
     return g
 
 
@@ -252,6 +281,7 @@ def _corpus():
         kwargs = dict(case.kwargs)
         yield f"conformance {kind}", case.graph, kwargs["base"], kwargs.get("base_depth", {}), kwargs.get("seq", 8)
     yield "eps-free norms", _eps_free, {"d": 16, "out": 8}, {}, 8
+    yield "tiny floor", _tiny_floor, {"d": 16, "out": 8}, {}, 8
     yield "nonpositive entries", _nonpositive, {"d": 16, "out": 8}, {}, 8
     yield "sinkhorn eps 0", _gated_mix, {"vocab": 16, "d": 16, "n": 4}, {}, 8
     yield "sinkhorn eps 1e-6", _sinkhorn_eps, {"d": 16, "n": 4, "out": 8}, {}, 8
@@ -261,6 +291,8 @@ def _corpus():
     yield "position table", _position_table, {"d": 8, "out": 8}, {}, 8
     yield "window rows", _window_rows, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
     yield "empty rows", _empty_rows, {"d": 8, "heads": 2, "head_dim": 4, "block": 2, "out": 8}, {}, 8
+    yield "cumulative product", _cumprod, {"d": 8, "e": 32, "out": 8}, {}, 8
+    yield "masked linear", _masked_linear, {"d": 8, "heads": 2, "head_dim": 4, "out": 8}, {}, 8
     yield "tabled offset", _tabled_offset, {"d": 8, "out": 8}, {}, 8
     yield "one-slot pool", _one_slot_pool, {"d": 8, "block": 1, "out": 8}, {}, 8
     yield "one-source read", _one_source_read, {"d": 8, "out": 8}, {}, 8
@@ -297,9 +329,9 @@ def _keyed_mix_graph(single_query=False, key_extent=None, weight_query_extent=No
         q.layout = ("batch", 1, *q.dims)
     if key_extent is not None:
         k.layout = ("batch", key_extent, *k.dims)
-    keys = ONE if key_extent is not None else g.seq
-    values = g.contract(q, k, over, "values", keys=keys, queries=ONE if single_query else g.seq,
-                        key_count=key_extent if key_extent is not None else g.seq if single_query else None)
+    keys = ONE if key_extent is not None else g.counts.seq
+    values = g.contract(q, k, over, "values", keys=keys, queries=ONE if single_query else g.counts.seq,
+                        key_count=key_extent if key_extent is not None else g.counts.seq if single_query else None)
     g.mix(w, values, heads, "mixed", keys=keys)
     return g
 
@@ -344,8 +376,8 @@ def test_window_restricts_contraction_pairs_through_keyed_mix(single_query, key_
 
     g = _keyed_mix_graph(single_query, key_extent)
     values, mixed = (g.tensors[n] for n in ("values", "mixed"))
-    keys = g.seq if key_extent is None else ONE
-    mixed.layout = ("batch", g.seq, key_extent or g.seq, *mixed.dims)
+    keys = g.counts.seq if key_extent is None else ONE
+    mixed.layout = ("batch", g.counts.seq, key_extent or g.counts.seq, *mixed.dims)
     seq = 4
     window = g.dim("window_size", base_size=seq, seq=1) if key_extent == 2 else 1
     masked = g.keymask(mixed, "window", "window", count=window)
@@ -366,9 +398,10 @@ def test_window_restricts_contraction_pairs_through_keyed_mix(single_query, key_
     support = visible.any(dim=0, keepdim=True) if single_query else visible
     assert torch.equal(dv != 0, support[None, :, :, None, None].expand_as(dv))
     assert (values.producer.attrs["keys"], values.producer.attrs["queries"]) == (keys if single_query else ONE, ONE)
-    assert contracted_pairs(mixed) == PairCounts(keys, g.seq)
-    assert position_counts(g)["mixed"].scale == g.seq
-    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.seq if key_extent == 2 else ONE)
+    assert contracted_pairs(mixed) == PairCounts(keys, g.counts.seq)
+    assert position_counts(g)["mixed"].scale == g.counts.seq
+    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (
+        ONE, g.counts.seq if key_extent == 2 else ONE)
 
 
 def keyed_mix_with_unresolved_queries():
@@ -389,12 +422,12 @@ def test_window_over_keyed_mix_with_unresolved_broadcast_queries():
         g.softmax(mixed, "probs")
 
     # The stated query scale lets the window execute without discarding the known fixed key count.
-    masked = g.keymask(mixed, "masked", "window", count=window, queries=g.seq)
+    masked = g.keymask(mixed, "masked", "window", count=window, queries=g.counts.seq)
     joined = g.concat([mixed, masked], mixed.dims, "joined", along="positions", physical_axis=2)
     assert visible_counts(joined, MASKED) == PairCounts(ONE, None)
     with pytest.raises(DerivationError, match="query scale is unresolved"):
         g.softmax(joined, "p", mask="none")
-    probs = g.softmax(joined, "p", mask="none", queries=g.seq)
+    probs = g.softmax(joined, "p", mask="none", queries=g.counts.seq)
     g.loss(masked)
     g.loss(probs)
     for seq in (4, 8):
@@ -406,8 +439,8 @@ def test_window_over_keyed_mix_with_unresolved_broadcast_queries():
         assert out.isfinite().all()
         assert p.shape[1:3] == (seq // 2, 2)
         torch.testing.assert_close(p.sum(dim=2), torch.ones_like(p[:, :, 0]))
-    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.seq)
-    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (ONE, g.seq)
+    assert (masked.producer.attrs["keys"], masked.producer.attrs["queries"]) == (ONE, g.counts.seq)
+    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (ONE, g.counts.seq)
     values = g.tensors["values"]
     assert values.producer.attrs["queries"] == ONE
 
@@ -415,9 +448,9 @@ def test_causal_softmax_counts_only_the_keys_its_queries_can_see():
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("dot", base_size=2)
     q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
-    key_extent = ("mul", g.seq, g.seq)
+    key_extent = ("mul", g.counts.seq, g.counts.seq)
     k.layout = ("batch", key_extent, d)
-    scores = g.contract(q, k, d, "scores", keys=g.seq + g.seq, key_count=key_extent)
+    scores = g.contract(q, k, d, "scores", keys=g.counts.seq + g.counts.seq, key_count=key_extent)
     probs = g.softmax(scores, "probs", mask="causal")
     g.loss(probs)
     for seq in (3, 5):
@@ -427,7 +460,7 @@ def test_causal_softmax_counts_only_the_keys_its_queries_can_see():
         (out,), _ = model(None, inputs=xs)
         assert out.shape[1:3] == (seq, seq * seq)
         assert (out != 0).sum(dim=2).tolist() == [list(range(1, seq + 1))] * 2
-    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (g.seq, g.seq)
+    assert (probs.producer.attrs["keys"], probs.producer.attrs["queries"]) == (g.counts.seq, g.counts.seq)
 
 
 @pytest.mark.parametrize("queries,keys,extent_from", [
@@ -549,10 +582,15 @@ def _all_sites():
     return [site for group in sites().values() for site in group]
 
 
+# graphs whose sites read non-finite entries, where only the derived `constants` claim anything about the output
+CONSTANTS_ONLY = {"masked linear": ("constants",)}
+
+
 @functools.cache
 def results() -> list:
     """(site, fact -> refutations or `Skipped`) for every site: the one corpus pass the tests read."""
-    return [(site, soundness.check(site)) for site in _all_sites()]
+    return [(site, soundness.check(site, CONSTANTS_ONLY.get(name))) for name, group in sites().items()
+            for site in group]
 
 
 def _skipped(found) -> bool:
@@ -562,6 +600,9 @@ def _skipped(found) -> bool:
 # declared facts the oracle refutes, by (corpus graph, kind, fact), with their refutations: each a finding
 # (docs/findings.md) or a todo, none silent
 REFUTED = {
+    # an eps of 1e-50 moves no float64 output
+    ("tiny floor", "norm", "eps_moment"): {
+        "eps_moment: norm 'floored': its output stays as its eps 1e-50 moves, declared"},
     # eps added to its Theta(1/n) entries and sums, undeclared
     ("sinkhorn eps 1e-6", "sinkhorn", "eps_moment"): {
         "eps_moment: sinkhorn 'B': its output moves as its eps 1e-06 moves, undeclared"}}
@@ -628,7 +669,6 @@ SKIPPED = {
     ("bias", "local_along"): "n names several axes",
     ("spatial_transform", "extents"): "a feature axis precedes a position axis",
     ("reshape", "extents"): "a feature axis precedes a position axis",
-    ("linear", "constant_param"): "not the use the parameter is initialised at, or a mapped parameter",
     ("grouped", "applies_matrix"): "one output row per member: reach cannot tell a matrix from a per-entry map",
     ("stream_map", "index_map"): "an input read through other ops of the graph (`Map.through`), not this op's run",
 }
@@ -693,28 +733,31 @@ def _table_plant(support):
 
 def _zero_times_inf_table(self, op, step):
     """A table's constants that miss an infinite input reaching an empty row (0 * inf)."""
-    from tensor_engine.primitives.dependence import zero_unless
+    from tensor_engine.primitives.dependence import FINITE, Known, zero_unless
     from tensor_engine.primitives.position_reduce import _tabled
     if op.attrs["operation"] != "table":
         return None
-    return zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape)
+    return Known(zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape),
+                 torch.full(step.out_shape, FINITE))
 
 
-def _zero_times_inf_attend(self, op, step):
-    """Attend's constants that miss infinite values a zero weight row multiplies (0 * inf)."""
-    from tensor_engine.primitives.attend import _factors
-    p, v = _factors(step)
-    return torch.where(((p != 0) & (v != 0)).any(2), float("nan"), 0.0).to(torch.float64)
+def _low_read_finite(self, op, step):
+    """A linear map's constants reading a finite-or-minus-infinity input as finite."""
+    from tensor_engine.primitives.dependence import FINITE, LOW
+    kinds = tuple(None if k is None else k.masked_fill(k == LOW, FINITE) for k in step.kinds)
+    return _LINEAR_CONSTANTS(self, op, replace(step, kinds=kinds))
 
 
+_LINEAR_CONSTANTS = type(PRIMITIVES["linear"]).constants
 _SCAN_MAP = type(PRIMITIVES["scan"]).index_map     # the declared one, for a plant changing feature scans alone
 
 # (fact, kind, Primitive attribute, planted value: a constant or a function of the op): each a wrong declaration
 PLANTED = [
-    ("elementwise", "softmax", "elementwise", True),
+    ("elementwise", "softmax", "elementwise", _plant(True)),
     ("extents", "attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(), Map()), None))),         # a changed count
-    ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map("gather"), Map("gather")), None))),
+    # part maps, not gathers: a gather of the identity is a bijection, so that plant was arguably true
+    ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map(("part", 0)), Map(("part", 1))), None))),
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(("block", op.output.dims[-1])),) * 2, None))),
     ("extents", "reshape", "index_map", _plant(lambda op: IndexMap((Map(("slice", slice(3, None))),), None))),
     ("extents", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(),), None))),    # a dropped axis
@@ -727,18 +770,18 @@ PLANTED = [
     ("linear_inputs", "act", "linear_inputs", _plant((0,))),
     ("applies_matrix", "gain", "applies_matrix", _plant(True)),
     ("applies_matrix", "linear", "applies_matrix", _plant(False)),
-    ("bilinear_score", "residual", "bilinear_score", True),
+    ("bilinear_score", "residual", "bilinear_score", _plant(True)),
     ("odd_slots", "act", "odd_slots", _plant((0,))),
-    ("affine", "norm", "affine", True),
+    ("affine", "norm", "affine", _plant(True)),
     ("rescaling", "act", "rescaling", _plant(lambda op: rescaled(op, {0: 2}))),
     ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
-    ("multiplicative_inputs", "pool", "multiplicative_inputs", Primitive.multiplicative_inputs),     # the default
+    ("multiplicative_inputs", "pool", "multiplicative_inputs", _plant(())),     # the default
     ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
-    ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", Primitive.parameter_multiplied_inputs),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
-    ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
-    ("projects_backward", "norm", "projects_backward", Primitive.projects_backward),      # the norm's y <y, g> / n
+    ("dead_entries", "act", "dead_entries", _plant(False)),  # The default now detects the off piece.
+    ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
+    ("projects_backward", "residual", "projects_backward", _plant(False)),
     ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
     ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
     ("noncancelling", "linear", "noncancelling", _plant(True)),
@@ -756,16 +799,14 @@ PLANTED = [
     ("flat_at", "act", "flat_at", _plant(lambda op: ([False] * len(op.inputs), False))),  # relu at -1 is flat
     ("flat_at", "linear", "flat_at", _plant(lambda op: ([True] * len(op.inputs), False))),
     ("flat_at", "depth_read", "flat_at", _plant(lambda op: ([False] * len(op.inputs), True))),  # many sources' query
-    ("normalises", "softmax", "normalises", None),                                           # the default's claim
-    ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
-    ("contracts_pairs", "contract", "contracts_pairs", False),
-    ("copy_axes", "expand", "copy_axes", Primitive.copy_axes),                               # the default's claim
-    ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
-    ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
-    ("eps_moment", "norm", "eps_moment", Primitive.eps_moment),                              # the default's claim
-    ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table
-    ("constant_param", "linear", "constant_param", True),
-    ("constant_param", "gain", "constant_param", False),                                      # the default's claim
+    ("normalises", "softmax", "normalisation", _plant(None)),
+    ("normalises", "sink_softmax", "normalisation", _plant(None)),
+    ("contracts_pairs", "contract", "contracts_pairs", _plant(False)),
+    ("copy_axes", "expand", "copy_axes", _plant(())),     # omit the broadcast: the default now derives it
+    ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),
+    ("noise_channel", "dropout", "noise_channel", _plant(None)),                           # hide a real draw
+    ("eps_moment", "norm", "eps_moment", _plant(None)),                                      # a fixed eps undeclared
+    ("added_table", "offset", "added_table", _plant(None)),                              # hide a real fixed table
     ("index_map", "stop_gradient", "index_map", _plant(lambda op: IndexMap((Map(),)))),       # its gradient reads none
     ("index_map", "softmax", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs)))),  # a key mixes
     ("index_map", "zero", "index_map", _plant(lambda op: IndexMap((Map(),)))),                # its output reads none
@@ -789,7 +830,7 @@ PLANTED = [
     ("index_map", "position_reduce", "index_map", _table_plant(
         lambda row: frozenset(j for j, e in enumerate(row) if e) or frozenset(range(len(row))))),   # an empty row
     ("constants", "position_reduce", "constants", _zero_times_inf_table),
-    ("constants", "attend", "constants", _zero_times_inf_attend),
+    ("constants", "linear", "constants", _low_read_finite),
     ("index_map", "attend", "index_map", _plant(lambda op: IndexMap((Map(keys="all"), Map("all")), None))),  # a causal
     ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) * len(op.inputs), None))),  # empty rows
     ("index_map", "pool", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0)),) * 2, None))),   # its blocks
@@ -803,9 +844,7 @@ PLANTED = [
     # a vanishing divisor (a zero pattern's: zero input, zero scores) taken as nonzero, read by every zero, constant
     # and change rule of a dividing op
     *((fact, kind, "divisor_nonzero", _plant(True)) for kind in ("norm", "route")
-      for fact in ("forward_zero", "backward_zero", "constants", "changes")),
-    # a fully masked row (`_constant_patterns`: logits all -inf) taken as having a nonzero sum
-    *(("constants", kind, "divisor_nonzero", _plant(True)) for kind in ("softmax", "feature_softmax", "pool")),
+      for fact in ("forward_zero", "backward_zero", "changes")),
     ("hidden_after", "act", "hidden_after", _plant(KEPT)),                                   # act(-inf) is finite
     ("hidden_after", "add", "hidden_after", _plant(KEPT)),                                   # 0 + y is not 0
     ("hidden_after", "dropout", "hidden_after", _plant(RELEASED)),                           # dropped zeros stay 0
@@ -829,6 +868,72 @@ def test_a_planted_wrong_declaration_is_refuted(monkeypatch, fact, kind, attribu
         f"{fact} on {kind} not refuted")
 
 
+def _unfinite_mul(real):
+    """The exact zero of a product without its other factor's finiteness (0 * -inf is NaN)."""
+    def exact(fn, a, b, va, vb):
+        return (a.zero | b.zero, 0.) if fn == "mul" else real(fn, a, b, va, vb)
+    return exact
+
+
+def _unfinite_sub(real):
+    """A difference classed finite whatever its arguments (-inf - -inf is NaN)."""
+    def unknown(fn, a, b, attr):
+        return (a.fin, ~a.fin, ~a.fin) if fn == "sub" else real(fn, a, b, attr)
+    return unknown
+
+
+def _positive_product(real):
+    """A product of finite arguments read positive (an entry's kind is checked where it is not certified)."""
+    def unknown(fn, a, b, attr):
+        fin, pos, nonneg = real(fn, a, b, attr)
+        return (fin, a.fin & b.fin, a.fin & b.fin) if fn == "mul" else (fin, pos, nonneg)
+    return unknown
+
+
+def _any_factor_row(real):
+    """A positive row entry kept through a product with a factor that may be zero (a relu router's scores)."""
+    return lambda row, factor: row if row is not None and not row.zero else real(row, factor)
+
+
+def _unexact_product(real):
+    """A product of unknown positives read positive (a prefix product of 32 decays underflows in float32)."""
+    from tensor_engine.defn.constants import BITS
+    from tensor_engine.primitives.dependence import NONNEG, POSITIVE
+
+    def summarise(v, m, how, *rest):
+        value, k = real(v, m, how, *rest)
+        if how != "prod":
+            return value, k
+        return value, torch.where(k & (1 << BITS) - 1 == NONNEG, k >> BITS << BITS | POSITIVE, k)
+    return summarise
+
+
+def _unrounded_floor(real):
+    """A clamp's floor read as positive whatever the executed dtype rounds it to (float32 rounds 1e-50 to zero)."""
+    return lambda fn, a, b, attr: real(fn, a, b, None if attr is None else torch.ones_like(attr))
+
+
+# the derived `constants` (`defn.constants`): each fault, the kind it is seen on, the function it breaks and the
+# refutation it draws
+DERIVED_FAULTS = [("_exact", _unfinite_mul, "mul", "a certified entry is not executed"),
+                  ("_unknown", _unfinite_sub, "delta_rule", "a certified entry is not executed"),
+                  ("_unknown", _unrounded_floor, "norm", "a certified entry is not executed"),
+                  ("_unknown", _positive_product, "mul", "an entry is not of its kind"),
+                  ("_summarise", _unexact_product, "scan", "an entry is not of its kind"),
+                  ("_product_row", _any_factor_row, "route", "a certified entry is not executed")]
+
+
+@pytest.mark.parametrize("name, fault, kind, refutation", DERIVED_FAULTS,
+                         ids=[f"{n}-{k}" for n, _, k, _ in DERIVED_FAULTS])
+def test_a_planted_fault_in_the_derived_constants_is_refuted(monkeypatch, name, fault, kind, refutation):
+    from tensor_engine.defn import constants
+    of_kind = [site for site in _all_sites() if site.op.kind == kind]
+    monkeypatch.setattr(constants, name, fault(getattr(constants, name)))
+    assert of_kind
+    found = [r for site in of_kind for r in soundness.check(site, ("constants",)).get("constants") or ()]
+    assert any(refutation in r for r in found), f"{name} on {kind}"
+
+
 def _inheriting(classes) -> list[str]:
     """Primitive classes subclassing another primitive's class: each would inherit facts written for another op."""
     return sorted(f"{c.__name__}({b.__name__})" for c in classes for b in classes if c is not b and issubclass(c, b))
@@ -841,17 +946,16 @@ def test_no_primitive_inherits_another_primitives_facts():
     assert _inheriting(classes + [planted]) == ["Planted(Reshape)"]
 
 
-def test_a_kind_whose_attainment_rows_differ_by_variant_declares_its_variant():
-    """`Primitive.variant` None reads every `ATTAINS` row of the kind for every op of it: a kind with variant-specific
-    rows (a role prefixed by other than an operand name) must declare the variant that selects them."""
-    import re
-    from tensor_engine.claims.attainment import input_names
+def test_variant_prefixes_match_the_executed_terms():
+    """Forward role prefixes must match each op's derived variant, not the class defining the hook."""
+    from tensor_engine.claims.attainment import role_prefix
     from tensor_engine.claims.positivity import ATTAINS
-    from tensor_engine.primitives.base import Primitive
-    operands = {(site.op.kind, f"in{name}") for site in _all_sites() for name in input_names(site.op)}  # input roles
-    prefixes = {(kind, m[1]) for kind, *_, role in ATTAINS if (m := re.match(r"(\w+): ", role))}
-    prefixed = {kind for kind, prefix in prefixes - operands}
-    assert prefixed and all(type(PRIMITIVES[kind]).variant is not Primitive.variant for kind in prefixed)
+    prefixes = {(kind, role.partition(": ")[0] + ": ") for kind, direction, *_, role in ATTAINS
+                if direction == "forward" and ": " in role}
+    kinds = {kind for kind, _ in prefixes}
+    for site in _all_sites():
+        if site.op.kind in kinds:
+            assert (site.op.kind, role_prefix(site.op)) in prefixes
 
 
 def test_a_value_read_claimed_at_a_key_no_row_shows_is_refuted(monkeypatch):
@@ -867,11 +971,11 @@ def test_a_value_read_claimed_at_a_key_no_row_shows_is_refuted(monkeypatch):
 def test_a_window_row_past_the_keys_proves_no_value_read(monkeypatch):
     """Executed: queries past a window's keys show none, their values reached by none; a key restriction calling every
     window row nonempty lets attend's values be read certain there, which the probe refutes."""
-    from tensor_engine.primitives.base import KeyRestriction, PairCounts
     (attend,) = [site for site in sites()["window rows"] if site.op.kind == "attend"]
     assert soundness.check(attend, ("index_map",))["index_map"] == []
-    monkeypatch.setattr(type(PRIMITIVES["keymask"]), "pair_restriction", lambda self, op: KeyRestriction(
-        PairCounts(op.attrs["keys"], op.attrs["queries"]), "-inf", empty=op.attrs["mode"] != "window"))
+    # A sink can empty even a visible row by underflow, so plant false certainty on the weights themselves.
+    weights = attend.op.inputs[0]
+    monkeypatch.setattr(type(of(weights.producer)), "visible_keys", _plant(replace(visible_keys(weights), empty=False)))
     assert soundness.check(attend, ("index_map",))["index_map"]
 
 
@@ -883,22 +987,27 @@ def test_a_pool_read_claimed_at_its_dropped_tail_is_refuted(monkeypatch):
     monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: IndexMap((Map("all"),) * len(op.inputs), None)))
     found = [r for site in pools for r in soundness.check_index_map(site) or ()]
     assert found and all("output position every misses input" in r and "[4]" in r for r in found), found
-def test_the_added_table_control_is_a_real_table_its_own_declaration_passes(monkeypatch):
-    """The tabled offset's own declaration names its table and is not refuted; the base default (no table) is."""
-    (site,) = [site for site in sites()["tabled offset"] if site.op.kind == "offset"]
-    assert not soundness.check(site, ("added_table",)).get("added_table")
-    monkeypatch.setattr(type(PRIMITIVES["offset"]), "added_table", Primitive.added_table)
-    found = soundness.check(site, ("added_table",))["added_table"]
-    assert isinstance(found, list) and found
+
+
+def test_input_independent_sums_must_agree_across_slices(monkeypatch):
+    """A fixed mask can give unequal column totals even when no input perturbation changes them."""
+    graph = Graph()
+    n = graph.dim("n", base_size=2)
+    op = graph.sinkhorn(graph.input("x", (n, n), encoding="dense"), n, n, "weights", eps=0).producer
+    weights = torch.full((1, 1, 2, 2), 0.5, dtype=torch.float64)
+    site = soundness.Site(None, op, 0, (torch.zeros_like(weights),), None)
+    monkeypatch.setattr(site, "run", lambda xs: weights)
+    assert soundness.check_fixed_sums(site) == []
+    weights[..., 0, 0] = 0
+    assert soundness.check_fixed_sums(site)
 
 
 def test_controls_cover_every_probe():
     assert {fact for fact, *_ in PLANTED} == set(soundness.CHECKS)
 
 
-def test_every_probed_default_has_a_control_where_the_default_is_wrong():
-    """A `Primitive` hook whose constant default is admitted as `Probed:` (`tools.code_check`, rule constant-hook) names
-    a probe, and a control has a kind rely on that default where it is false (the probe must refute it)."""
+def test_no_primitive_default_relies_on_a_probe():
+    """The last Probed: default, multiplicative_inputs, is now derived from the term's slots."""
     import ast
     import inspect
     from pathlib import Path
@@ -912,12 +1021,7 @@ def test_every_probed_default_has_a_control_where_the_default_is_wrong():
     probed |= {(n.target if isinstance(n, ast.AnnAssign) else n.targets[0]).id: m[2] for n in cls.body
                if isinstance(n, (ast.Assign, ast.AnnAssign)) and (m := code_check.JUSTIFIED.search(" ".join(
                    source.comments.get(k, "").lstrip("# ") for k in range(n.lineno, n.end_lineno + 1)))) and m[2]}
-    assert probed
-    for hook, fact in probed.items():
-        base = getattr(Primitive, hook)
-        assert fact in soundness.CHECKS, hook
-        assert any(f == fact and (value is base if attribute == hook else getattr(type(PRIMITIVES[kind]), hook) is base)
-                   for f, kind, attribute, value in PLANTED), f"no control plants {hook}'s default where it is wrong"
+    assert not probed, probed
 
 
 def test_a_violation_only_after_the_first_layer_is_refuted(monkeypatch):
@@ -959,17 +1063,11 @@ _DIVIDING = {"softmax", "log_softmax", "layer_norm", "rms_norm", "normalize", "d
 # dividing ops whose divisor cannot vanish, and why: their zero, constant and change rules need no guard
 NONVANISHING = {
     "depth_read": "a softmax over unmasked depth logits (max-subtracted: a sum of at least 1) and sqrt(ms + eps)",
-    "dropout": "1 - p, p < 1",
-    "feature_reduce": "a mean's entry count",
-    "keymask": "integer position arithmetic only",
     "position_reduce": "a mean's position count",
-    "residual": "the normalised step's sqrt(ms + eps), eps > 0",
     "rope": "constant frequencies",
-    "scale": "a fixed factor, a table refused where it holds a zero, or rsqrt(a variance + eps), eps > 0",
+    "residual": "the normalised variant divides by sqrt(ms + eps); the plain one does not divide",
     "sink_softmax": "its finite sink logit (a trained parameter) is in every row's sum",
-    "act": "registry activations: only sigmoid-like denominators, 1 + e^-x >= 1",
     "spatial_pool": "an average's window count",
-    "delta_rule": "only the executed-rounding check's constant 2 (`_rounds_to_unit`)",
 }
 
 
@@ -1022,14 +1120,24 @@ def _divides(fn, seen, owner=None) -> bool:
     return False
 
 
+def _term_divides(defn) -> bool:
+    """Whether a term divides: a division, reciprocal or reciprocal root, or a mean over its entries."""
+    from tensor_engine.defn.term import Co, Red, walk
+    return any(isinstance(t, Co) and t.fn in ("div", "reciprocal", "rsqrt") or isinstance(t, Red) and t.how == "mean"
+               for t in walk(defn.out))
+
+
 def test_every_dividing_op_guards_its_claims_or_lists_why_its_divisor_cannot_vanish(monkeypatch):
-    """A dividing op (its `run` divides or normalises, found by reading it) is listed in `NONVANISHING`, or none of its
-    zero, constant and change rules claims anything once `divisor_nonzero` proves nothing (each reads the guard, or
-    claims nothing at all, as the sinkhorn's)."""
-    dividing = {kind for kind, p in PRIMITIVES.items() if _divides(type(p).run, set(), type(p))}
+    """A dividing op (its term divides, or for a kind without one its `run` divides or normalises, found by reading
+    it) is listed in `NONVANISHING`, or none of its zero, constant and change rules claims anything once
+    `divisor_nonzero` proves nothing (each reads the guard, or claims nothing at all, as the sinkhorn's; a derived
+    constant claim is checked against execution instead)."""
+    sites = _all_sites()
+    termed = {site.op.kind for site in sites if of(site.op).defn(site.op) is not None}
+    dividing = {kind for kind, p in PRIMITIVES.items() if kind not in termed and _divides(type(p).run, set(), type(p))}
+    dividing |= {site.op.kind for site in sites if (d := of(site.op).defn(site.op)) is not None and _term_divides(d)}
     assert set(NONVANISHING) <= dividing, sorted(set(NONVANISHING) - dividing)
     guarded = dividing - set(NONVANISHING)
-    sites = _all_sites()
     for kind in guarded:
         monkeypatch.setattr(type(PRIMITIVES[kind]), "divisor_nonzero", _plant(False))
     for site in (site for site in sites if site.op.kind in guarded):
@@ -1041,7 +1149,7 @@ def test_every_dividing_op_guards_its_claims_or_lists_why_its_divisor_cannot_van
             for moved in site.free:
                 d = [i == moved for i in range(len(op.inputs))]
                 assert prim.changes(op, d, z, [a and not b for a, b in zip(z, d)], False, pz), (op.kind, z)
-        assert soundness.check(site, ("constants",)).get("constants") is None, op.kind
+        assert not soundness.check(site, ("constants",)).get("constants"), op.kind
 
 
 # ----- calibration: valid identities pass, small local violations do not ---------------------------------------------
@@ -1075,15 +1183,14 @@ def test_linearity_is_refuted_by_a_small_local_bend_only(monkeypatch, size, refu
 
 def test_an_entry_preserving_op_that_declares_nothing_hides_no_fixed_table(monkeypatch):
     """A fixed table under a stop-gradient (its input, detached: it keeps every entry): the frontend's walk reaches the
-    table; with the stop-gradient's declaration taken away (the base `keeps_entries`, unknown), the walk refuses
-    instead of reporting no table."""
+    table; with the stop-gradient's term taken away (its `keeps_entries` then unknown), the walk refuses instead of
+    reporting no table."""
     from tensor_engine.frontend import _Builder
-    from tensor_engine.primitives.base import Primitive
     graph = _tabled_offset()
     shifted = next(op.output for op in graph.ops if op.kind == "offset")
     detached = graph.stop_gradient(shifted, "detached")
     assert _Builder.added_table(detached) == "feature_table"
-    monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "keeps_entries", Primitive.keeps_entries)
+    monkeypatch.setattr(type(PRIMITIVES["stop_gradient"]), "defn", lambda self, op: None)
     assert "undeclared" in _Builder.added_table(detached)
 
 
@@ -1144,16 +1251,11 @@ def test_a_kept_or_narrowed_restriction_whose_op_moves_keys_is_refuted_at_its_he
     assert soundness.check_hidden_after(site)
 
 
-@pytest.mark.parametrize("graph, kind, old", [
-    ("window over blocks", "keymask", lambda m: ("shows_every_row", lambda op: op.attrs["mode"] == "window"
-                                                 and m._own_pairs(op.inputs[0]))),
-    ("queries joined", "concat", lambda m: ("union_restrictions", lambda parts, hidden, along_keys:
-                                            union_restrictions(parts, hidden, True)))])
-def test_masked_logits_derived_to_show_every_row_a_key_do(monkeypatch, graph, kind, old):
-    """A window over a blocks mask and a queries join inherit empty rows; the old derivations, refuted, did not."""
-    import importlib
-    module = importlib.import_module(f"tensor_engine.primitives.{kind}")
+@pytest.mark.parametrize("graph, kind", [("window over blocks", "keymask"), ("queries joined", "concat")])
+def test_masked_logits_derived_to_show_every_row_a_key_do(monkeypatch, graph, kind):
+    """The executed mask intersection and query join refute a false row witness at the codec boundary."""
     (site,) = [site for site in sites()[graph] if site.op.kind == kind and site.op.output.name in ("masked", "joined")]
-    assert visible_keys(site.op.output).empty and soundness.check_visible_keys(site) is None
-    monkeypatch.setattr(module, *old(module))
+    shown = visible_keys(site.op.output)
+    assert shown.empty and soundness.check_visible_keys(site) is None
+    monkeypatch.setattr(type(PRIMITIVES[kind]), "visible_keys", _plant(replace(shown, empty=False)))
     assert not visible_keys(site.op.output).empty and soundness.check_visible_keys(site)

@@ -9,6 +9,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; 
 from __future__ import annotations
 
 from .core import Bounds, Claim, F, PROBABILITY, claim_exports
+from ..assumptions import (AT_LEAST_ONE_STEP, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, DECAY_EQUILIBRIUM, FILTERED_RMS,
+                          PER_SAMPLE_NOISE, STEP_DIFFUSION_RESPONSE)
 
 AREA = "Schedules"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",)
@@ -16,18 +18,21 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 SDE_STEPS = Claim(
     name="sde_steps",
+    bounds=Bounds.EXACT,
     used_by="sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step)",
     statement=("The number of optimizer steps K for a budget of D training tokens at B tokens per step is "
-               "K = D / B (definition of the batch axis; the real-valued relaxation of the executed ceil(D / B), "
-               "which has "
-               "the same exponent when D >= B). Exponent reading: K = D^1 B^-1."),
+               "K = D / B (definition of the batch axis). Lean: for D >= B > 0 the executed ceil(D / B) lies between "
+               "D / B and 2 D / B, so it has the same exponent (B <= D: `sde.AT_LEAST_ONE_STEP`). Exponent reading: K = D^1 B^-1."),
     terms=((("tokens", F(1)), ("batch", F(-1))),),
     lean_identity="""
-∀ (B D : ℝ), 0 < B → D / B * B = D
+(∀ (B D : ℝ), ∀ (hr_at_least_one_term : 0 < B), D / B * B = D) ∧
+∀ (B D : ℝ), ∀ (hr_at_least_one_term : 0 < B),
+  ∀ (hp_at_least_one_full_step : B ≤ D), D / B ≤ (⌈D / B⌉ : ℝ) ∧ (⌈D / B⌉ : ℝ) ≤ 2 * (D / B)
 """,
     lean_scaling="""
 ∀ (N b d : ℝ), 0 < N → N ^ d / N ^ b = N ^ ({c0_tokens} * d + {c0_batch} * b)
 """,
+    rests=(AT_LEAST_ONE_STEP,),
 )
 
 SDE_GRADIENT_NOISE = Claim(
@@ -42,8 +47,8 @@ SDE_GRADIENT_NOISE = Claim(
                "only the exponent."),
     terms=((("batch", F(-1, 2)),),),
     lean_identity=PROBABILITY + """
-  (n : ℕ) (s : ℝ) (ξ : Fin n → Ω → ℝ), 0 < n →
-  (∀ j, MemLp (ξ j) 2) →
+  (n : ℕ) (s : ℝ) (ξ : Fin n → Ω → ℝ), ∀ (hr_at_least_one_term : 0 < n),
+  ∀ (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume),
   iIndepFun ξ →
   (∀ j, ∫ ω, ξ j ω = 0) →
   (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
@@ -56,6 +61,7 @@ SDE_GRADIENT_NOISE = Claim(
 
 SDE_MOMENT_CANDIDATE = Claim(
     name="sde_moment_candidate",
+    bounds=Bounds.EXACT,
     used_by="sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size))",
     statement=("Averaging independent, identically scaled centred noise over n observations divides its root "
                "second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. The independence "
@@ -63,11 +69,12 @@ SDE_MOMENT_CANDIDATE = Claim(
                "both the duration-averaged first moment and batch-averaged root second moment."),
     terms=((("source", F(1)), ("axis", F(-1, 2))),),
     lean_identity="""
-∀ (s n : ℝ), 0 ≤ s → 0 < n → Real.sqrt (s ^ 2 / n) = s / Real.sqrt n
+∀ (s n : ℝ), Real.sqrt (s ^ 2 / n) = |s| / Real.sqrt n
 """,
     lean_scaling="""
 ∀ (N s n : ℝ), 0 < N → N ^ s / Real.sqrt (N ^ n) = N ^ ({c0_source} * s + {c0_axis} * n)
 """,
+    rests=(PER_SAMPLE_NOISE,),
 )
 
 SDE_TRANSFORM_RESPONSE = Claim(
@@ -107,6 +114,7 @@ SDE_FIXED_MEAN_RESPONSE = Claim(
   N ^ A * (N ^ g * N ^ r) / N ^ f =
     N ^ ({c0_mean_gradient} * A + {c0_gain} * g + {c0_readout} * r + {c0_filtered} * f)
 """,
+    rests=(CENTRED_RESPONSE_LAW,),
 )
 
 SDE_FIXED_MATCHING = Claim(
@@ -184,7 +192,7 @@ SDE_FILTERED_NOISE = Claim(
                "averaging = max(clock, -steps)."),
     terms=((("noise", F(1)), ("averaging", F(1, 2))),),
     lean_identity="""
-∀ (β : ℝ) (k : ℕ), 0 ≤ β → β < 1 → 0 < k →
+∀ (β : ℝ) (k : ℕ), ∀ (hf_rendered_beta : 0 ≤ β), ∀ (hf_rendered_beta : β < 1), ∀ (hr_at_least_one_term : 0 < k),
   ∑ j ∈ Finset.range k, (1 - β) * β ^ j / (1 - β ^ k) = 1 ∧
   max (1 / (k : ℝ)) ((1 - β) / 2) ≤ ∑ j ∈ Finset.range k, ((1 - β) * β ^ j / (1 - β ^ k)) ^ 2 ∧
   ∑ j ∈ Finset.range k, ((1 - β) * β ^ j / (1 - β ^ k)) ^ 2 ≤ 2 * max (1 / (k : ℝ)) (1 - β)
@@ -192,6 +200,7 @@ SDE_FILTERED_NOISE = Claim(
     lean_scaling="""
 ∀ (N n v : ℝ), 0 < N → Real.sqrt (N ^ v * (N ^ n) ^ 2) = N ^ ({c0_noise} * n + {c0_averaging} * v)
 """,
+    rests=(FILTERED_RMS,),
 )
 
 SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
@@ -217,6 +226,7 @@ SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
     lean_scaling="""
 ∀ (N r v : ℝ), 0 < N → (N ^ r) ^ 2 / N ^ v = N ^ ({c0_readout} * r + {c0_averaging} * v)
 """,
+    rests=(CENTRED_RESPONSE_LAW,),
 )
 
 SDE_STEP_RMS = Claim(
@@ -247,6 +257,7 @@ def _filter_dc_gain(constants, *, a: float, c: float, r: float) -> float:
 
 SDE_STEP_DIFFUSION = Claim(
     name="sde_step_diffusion",
+    bounds=Bounds.EXACT,
     used_by=("sde.schedule (step_diffusion = lr + response + gain: one step's batch noise carried over its "
              "lifetime)"),
     statement=("Proved: a filter h_0 = a, h_k = c r^k (|r| < 1, `linear_filter.Filter.geometric`) carries one input to "
@@ -259,12 +270,13 @@ SDE_STEP_DIFFUSION = Claim(
     evaluator=_filter_dc_gain,
     lean_identity="""
 (∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r)) ∧
-(∀ (β : ℝ), 0 ≤ β → β < 1 → (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = 1) ∧
-(∀ (β : ℝ), 0 ≤ β → β < 1 → 1 + ∑' k : ℕ, 1 * β ^ (k + 1) = 1 / (1 - β))
+(∀ (β : ℝ), ∀ (hf_rendered_beta : 0 ≤ β), ∀ (hf_rendered_beta : β < 1), (1 - β) + ∑' k : ℕ, (1 - β) * β ^ (k + 1) = 1) ∧
+(∀ (β : ℝ), ∀ (hf_rendered_beta : 0 ≤ β), ∀ (hf_rendered_beta : β < 1), 1 + ∑' k : ℕ, 1 * β ^ (k + 1) = 1 / (1 - β))
 """,
     lean_scaling="""
 ∀ (N l r g : ℝ), 0 < N → N ^ l * N ^ r * N ^ g = N ^ ({c0_lr} * l + {c0_response} * r + {c0_gain} * g)
 """,
+    rests=(STEP_DIFFUSION_RESPONSE,),
 )
 
 SDE_BETA_CLOCK = Claim(
@@ -279,19 +291,20 @@ SDE_BETA_CLOCK = Claim(
                "beta is a fixed number in (0, 1); at beta = 0 (no memory) the rate has no clock."),
     terms=(),
     lean_identity="""
-(∀ (β : ℝ), 0 < β → 1 - β ≤ -Real.log β ∧ -Real.log β ≤ (1 - β) / β) ∧
-(∀ (β : ℕ → ℝ) (a : ℝ), (∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1) →
-  (0 < a ∨ ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K) →
-  (fun K => 1 - β K) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a)) →
+(∀ (β : ℝ), ∀ (hp_beta_clock_kept : 0 < β), 1 - β ≤ -Real.log β ∧ -Real.log β ≤ (1 - β) / β) ∧
+(∀ (β : ℕ → ℝ) (a : ℝ), ∀ (hp_beta_clock_kept : ∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1),
+  ∀ (hp_beta_clock_kept : (0 < a ∨ ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K)),
+  ∀ (hp_beta_clock_kept : (fun K => 1 - β K) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a))),
   (fun K => -Real.log (β K)) =Θ[Filter.atTop] (fun K : ℕ => (K : ℝ) ^ (-a))) ∧
-(∀ (β : ℕ → ℝ), (∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1) →
-  (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) →
+(∀ (β : ℕ → ℝ), ∀ (hp_beta_clock_kept : ∀ᶠ K in Filter.atTop, 0 < β K ∧ β K < 1),
+  ∀ (hp_beta_clock_kept : (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ))),
   ((fun K => -Real.log (β K)) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) ↔
     ∃ β₀ : ℝ, 0 < β₀ ∧ ∀ᶠ K in Filter.atTop, β₀ ≤ β K)) ∧
 (∃ β : ℕ → ℝ, (∀ K, 0 < β K ∧ β K < 1) ∧
   (fun K => 1 - β K) =Θ[Filter.atTop] (fun _ : ℕ => (1 : ℝ)) ∧
   ¬ (fun K => -Real.log (β K)) =O[Filter.atTop] (fun _ : ℕ => (1 : ℝ)))
 """,
+    rests=(BETA_CLOCK_KEPT,),
 )
 
 GRADIENT_NOISE_SCALE = Claim(
@@ -333,24 +346,26 @@ GRADIENT_NOISE_SCALE = Claim(
     lean_identity="(" + PROBABILITY + """
   (d B : ℕ) (G θ0 : Fin d → ℝ) (H C : Fin d → Fin d → ℝ) (L0 a c T : ℝ) (L : (Fin d → ℝ) → ℝ)
   (ξ : Fin B → Ω → Fin d → ℝ) (g : Ω → Fin d → ℝ),
-  0 < B →
+  ∀ (hr_at_least_one_term : 0 < B),
   (∀ θ : Fin d → ℝ, L θ = L0 + ∑ i, G i * (θ i - θ0 i) + 1 / 2 * ∑ i, ∑ j, (θ i - θ0 i) * H i j * (θ j - θ0 j)) →
-  (∀ b i, MemLp (fun ω => ξ b ω i) 2) →
+  ∀ (hr_memlp_two : ∀ b i, MemLp (fun ω => ξ b ω i) 2 volume),
   iIndepFun ξ →
   (∀ b i, ∫ ω, ξ b ω i = 0) →
   (∀ b i j, ∫ ω, ξ b ω i * ξ b ω j = C i j) →
-  (∀ ω i, g ω i = ((B : ℝ))⁻¹ * ∑ b, (G i + ξ b ω i)) →
-  a = ∑ i, G i ^ 2 → c = ∑ i, ∑ j, G i * H i j * G j → T = ∑ i, ∑ j, H i j * C j i →
+  ∀ (hd_batch_gradient : ∀ ω i, g ω i = ((B : ℝ))⁻¹ * ∑ b, (G i + ξ b ω i)),
+  ∀ (hd_quadratic_coefficients : a = ∑ i, G i ^ 2), ∀ (hd_quadratic_coefficients : c = ∑ i, ∑ j, G i * H i j * G j),
+  ∀ (hd_quadratic_coefficients : T = ∑ i, ∑ j, H i j * C j i),
   (∀ ε : ℝ, ∫ ω, (L (fun i => θ0 i - ε * g ω i) - L θ0) = -ε * a + ε ^ 2 / 2 * (c + T / B)) ∧
   (0 < c → 0 ≤ T →
-    (∀ ε : ℝ, ε ≠ a / c / (1 + T / c / B) →
+    (∀ ε : ℝ, ∀ (hd_other_step : ε ≠ a / c / (1 + T / c / B)),
       ∫ ω, (L (fun i => θ0 i - a / c / (1 + T / c / B) * g ω i) - L θ0)
         < ∫ ω, (L (fun i => θ0 i - ε * g ω i) - L θ0)) ∧
     ∫ ω, (L (fun i => θ0 i - a / c / (1 + T / c / B) * g ω i) - L θ0)
       = -(a ^ 2) / (2 * c) / (1 + T / c / B))) ∧
 ∀ (Δ pmax Bn Smin Emin : ℝ) (S : ℝ → ℝ), 0 < Δ → 0 < pmax → 0 < Bn →
-  (∀ B : ℝ, 0 < B → S B = Δ / (pmax / (1 + Bn / B))) → Smin = Δ / pmax → Emin = Bn * Smin →
-  (∀ B : ℝ, 0 < B →
+  ∀ (hd_noise_scale_curve : ∀ B : ℝ, 0 < B → S B = Δ / (pmax / (1 + Bn / B))),
+  ∀ (hd_noise_scale_curve : Smin = Δ / pmax), ∀ (hd_noise_scale_curve : Emin = Bn * Smin),
+  (∀ B : ℝ, ∀ (hr_at_least_one_term : 0 < B),
     (S B / Smin - 1) * (B * S B / Emin - 1) = 1 ∧ Smin < S B ∧ Emin < B * S B) ∧
   Filter.Tendsto S Filter.atTop (nhds Smin) ∧
   Filter.Tendsto (fun B => B * S B) (nhdsWithin 0 (Set.Ioi 0)) (nhds Emin)
@@ -419,7 +434,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
     terms=((("ratio", F(2)), ("lr", F(-1))),),
     lean_identity="""
 (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (η wd U : ℝ) (W u : ℕ → E),
-  (∀ t, W (t + 1) = (1 - η * wd) • W t - η • u t) →
+  ∀ (hd_decay_recursion : ∀ t, W (t + 1) = (1 - η * wd) • W t - η • u t),
   (∀ t, inner ℝ (W t) (u t) = 0) →
   (∀ t, ‖u t‖ = U) →
   0 < η * wd → η * wd < 2 →
@@ -427,7 +442,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
       = (1 - η * wd) ^ (2 * t) * (‖W 0‖ ^ 2 - η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2))) ∧
   Filter.Tendsto (fun t => ‖W t‖ ^ 2) Filter.atTop (nhds (η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2)))) ∧
 (∀ (η U r0 wd : ℝ), 0 < η → 0 < U → 0 < r0 → η * U < r0 →
-  wd = (1 - Real.sqrt (1 - (η * U / r0) ^ 2)) / η →
+  ∀ (hd_equilibrium_solution : wd = (1 - Real.sqrt (1 - (η * U / r0) ^ 2)) / η),
   η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2) = r0 ^ 2 ∧
   (η * U / r0) ^ 2 / 2 ≤ η * wd ∧ η * wd ≤ (η * U / r0) ^ 2 ∧ 0 < η * wd ∧ η * wd < 2) ∧
 (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (W u : E) (η wd r : ℝ),
@@ -436,7 +451,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
     = (r / ‖W - (η / (1 - η * wd)) • u‖) • (W - (η / (1 - η * wd)) • u)) ∧
 (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     (a η U : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ),
-  (∀ t, W (t + 1) = a • W t - η • u t) →
+  ∀ (hd_decay_recursion : ∀ t, W (t + 1) = a • W t - η • u t),
   (∀ j, inner ℝ (W 0) (u j) = 0) →
   (∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))) →
   ρ 0 = 1 → (∀ d, |ρ d| ≤ 1) → |a| < 1 →
@@ -450,7 +465,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
   1 + 2 * ∑' d : ℕ, a ^ (d + 1) * (κ * r ^ (d + 1)) = 1 + 2 * κ * a * r / (1 - a * r)) ∧
 (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
     (a η U κ r : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ),
-  (∀ t, W (t + 1) = a • W t - η • u t) →
+  ∀ (hd_decay_recursion : ∀ t, W (t + 1) = a • W t - η • u t),
   (∀ j, inner ℝ (W 0) (u j) = 0) →
   (∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))) →
   ρ 0 = 1 → (∀ d, |ρ d| ≤ 1) → |a| < 1 →
@@ -461,6 +476,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
     lean_scaling="""
 ∀ (N q l : ℝ), 0 < N → (N ^ q) ^ 2 / N ^ l = N ^ ({c0_ratio} * q + {c0_lr} * l)
 """,
+    rests=(DECAY_EQUILIBRIUM,),
 )
 
 CLAIMS: tuple[Claim, ...] = (

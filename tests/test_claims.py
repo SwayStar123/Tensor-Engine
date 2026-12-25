@@ -254,6 +254,7 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
                                                    "config sets; eps = 0 is outside it",
     ("per_token_step0_backward", "product scale coefficient"): "'assumed' is the coefficient and delocalisation read "
                                                                "on a certified whole-vector scale, outside this band",
+    ("adam_clock_bound", "moving-beta step bound"): "'not derived' is a step outside this corrected EMA over an EMA",
     ("projected_form", "Gaussian gate seeds"): "a deterministic identity for the statistic the Stated names; the "
                                                "Gaussian law is its consequences' hypothesis (two_cone_level, ...)",
 }
@@ -411,12 +412,13 @@ def test_new_claims_drive_their_rules(monkeypatch):
     assert rules.forward(attend, [-keys, n], None, ctx) == [n - keys / 4]   # the noise term now dominates
 
 
-def _softplus_mlp():
-    """A trained softplus MLP: its act delta reads claims.ACT_SOFTPLUS_LIPSCHITZ."""
+def _act_mlp(fn: str):
+    """A trained MLP with activation ``fn``: its act delta reads ``fn``'s change claim
+    (`Activation.lipschitz_claim`)."""
     from tensor_engine import Graph
     g = Graph()
     hidden = g.dim("hidden", width=1)
-    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "V"), "softplus")
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), hidden, "V"), fn)
     g.loss(g.linear(h, g.dim("out"), "R"))
     return g
 
@@ -461,6 +463,7 @@ def _regime_runs():
     from tensor_engine.primitives import hyper_residual
     from tensor_engine.primitives.route import moe_block
     normalized = functools.partial(deep_transformer, stream="normalized")
+    softplus, relu = (functools.partial(_act_mlp, fn) for fn in ("softplus", "relu"))
     return {"deep adam": (deep_transformer, ADAM), "deep sgd": (deep_transformer, SGD),
             "normalized adam": (normalized, ADAM), "normalized sgd": (normalized, SGD),
             "hdit adam": (hdit_graph, ADAM), "hdit sgd": (hdit_graph, SGD),
@@ -469,8 +472,9 @@ def _regime_runs():
             "hyper_residual adam": (hyper_residual.conformance_graph, ADAM),   # claims.COEFFICIENT_GRADIENT
             "attention adam": (attention_block, ADAM),    # growing keys: the contraction's backward sums grow
             "attention sgd": (attention_block, SGD),
-            "softplus adam": (_softplus_mlp, ADAM),       # act: claims.ACT_SOFTPLUS_LIPSCHITZ
-            "softplus sgd": (_softplus_mlp, SGD), "moe adam": (moe_block, ADAM), "moe sgd": (moe_block, SGD),
+            "softplus adam": (softplus, ADAM),            # act: claims.ACT_SOFTPLUS_LIPSCHITZ
+            "softplus sgd": (softplus, SGD), "relu adam": (relu, ADAM),     # act: claims.ACT_RELU_CHANGE
+            "relu sgd": (relu, SGD), "moe adam": (moe_block, ADAM), "moe sgd": (moe_block, SGD),
             "completep adam": (completep_transformer, ADAM)}      # centred norms: claims.LAYER_NORM_BACKWARD
 
 
@@ -495,22 +499,26 @@ def _read_run(name, gradient_scale):
 
 
 BACKWARD_RUNS = ("deep adam", "normalized adam", "hdit adam", "experts adam", "deep sgd", "experts sgd", "routed adam",
-                 "routed_linear adam", "hyper_residual adam", "attention adam", "softplus adam", "completep adam")
-FORWARD_RUNS = tuple(f"{graph} {optimizer}" for graph in ("deep", "normalized", "hdit", "softplus", "moe", "attention")
+                 "routed_linear adam", "hyper_residual adam", "attention adam", "softplus adam", "relu adam",
+                 "completep adam")
+FORWARD_RUNS = tuple(f"{graph} {optimizer}"
+                     for graph in ("deep", "normalized", "hdit", "softplus", "relu", "moe", "attention")
                      for optimizer in ("adam", "sgd"))
 
 
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
 def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
     """A claim whose exponent reading is conditional on a `Stated` regime (`Claim.regime`) is reported with it: for
-    each primitive that reads the claim (`claim_readers.readers`), every op of its kinds in graphs where the derivation
-    reads the claim states the regime (a backward reading: per input whose gradient reads it, on a trained parameter
-    upstream of that input; some reader has one). A reader outside the primitives, or one without such an op here,
-    fails: extend the graphs or this test."""
+    each primitive that reads the claim (`claim_readers.readers`), every op of its kinds (of a variant reading it) in
+    graphs where the derivation reads the claim states the regime (a backward reading: per input whose gradient reads
+    it, on a trained parameter upstream of that input; some reader has one). A reader outside the primitives, or one
+    without such an op here, fails: extend the graphs or this test."""
     import inspect
 
     from tensor_engine.assumptions import GradientScale
     from tensor_engine.claim_readers import readers
+    from tensor_engine.claims.attainment import role_prefix
+    from tensor_engine.claims.positivity import ATTAINS
     from tensor_engine.primitives import PRIMITIVES, of
 
     read_in = [_read_run(name, gradient_scale) for name in BACKWARD_RUNS]
@@ -541,17 +549,22 @@ def test_every_reader_of_a_regime_claim_states_the_regime(gradient_scale):
                             f"{op.output.name} reads {claim.name} for input {i} but no trained parameter upstream " \
                             f"of it states `{regime.name}`"
                 assert checked, f"no reader of {claim.name} has a trained parameter upstream ({label})"
-            else:
+            else:               # where the rule's rows name variants (`positivity.ATTAINS`): the ops of a variant
+                rule = label.rsplit(".", 1)[1]                                          # reading the claim
+                rows = [key for key in ATTAINS if key[1:3] == (rule, claim.name)]
+                # no ATTAINS row names a variant (an EXACT claim's rule lists none): every op of the kind reads it
+                ops = [entry for entry in ops if not rows or any(
+                    key[0] == entry[1].kind and key[4].startswith(role_prefix(entry[1])) for key in rows)]
+                assert ops, f"no op of {sorted(kinds)} reads {claim.name} in its {rule} rows ({label})"
                 for _, op, derivation, _ in ops:
-                    assert claim.regime in of(op).stated(op, derivation.assumptions), \
+                    stated = (*of(op).stated(op, derivation.assumptions), *derivation.op_stated.get(op.output.name, ()))
+                    assert claim.regime in stated, \
                         f"{op.output.name} ({label}) reads {claim.name} but states no `{claim.regime.name}`"
 
 
 def _inputs_reading(claim, op, derivation, scale) -> list[int]:
     """The inputs whose gradient ``op``'s backward rule computes with ``claim``'s regime read (`regimes_read`), at the
     derivation's parameter scales and gradient ``scale``, when the rule reads ``claim``."""
-    from dataclasses import replace
-
     from tensor_engine.claims.core import claims_used, regimes_read
     from tensor_engine.exponents import ONE
     p = derivation.scales[op.param.name] if op.param is not None else None
@@ -738,11 +751,32 @@ def test_other_library_proofs_are_roots_of_their_library_only():
 @requires_lean
 def test_lake_build_everything(full_build):
     """The whole Lean package (every area, the root and the primcheck executables) builds, and no declaration in it
-    uses `sorry` (lake replays the warning of an up-to-date module)."""
+    uses `sorry` among the modules lake elaborated or replayed (a module the artifact cache delivered replays no log)."""
     build = full_build
     assert build.returncode == 0, failure(build)
     warnings = [line for line in (build.stdout + build.stderr).splitlines() if _SORRY_WARNING.search(line)]
     assert not warnings, "declarations that use sorry:\n" + "\n".join(warnings[:20])
+
+
+@requires_lean
+@pytest.mark.parametrize("module", list(fm.OPEN_STATEMENTS))
+def test_an_open_statement_builds_with_its_one_sorry(module):
+    """A registered open statement (`formalization_map.OPEN_STATEMENTS`) compiles, and its only `sorry` is its
+    theorem's proof; outside the default build, so `test_lake_build_everything` keeps the rest sorry-free."""
+    theorem = fm.OPEN_STATEMENTS[module][0]
+    build = lake("build", module)
+    assert build.returncode == 0, failure(build)
+    path = module.replace(".", "/") + ".lean"
+    # Elaborated afresh: a module the artifact cache delivered replays no log, so `lake build` prints no warning of it.
+    run = lean_file(path)
+    assert run.returncode == 0, failure(run)
+    warnings = [line for line in (run.stdout + run.stderr).splitlines()
+                if _SORRY_WARNING.search(line) and path in line]
+    assert len(warnings) == 1, warnings
+    line = int(re.search(re.escape(path) + r":(\d+):", warnings[0]).group(1))
+    source = (FORMAL / path).read_text(encoding="utf-8").splitlines()
+    assert source[line - 1].startswith(f"theorem {theorem} "), source[line - 1]
+    assert module not in _reachable_default_modules()
 
 
 def test_axiom_scan_parses_lean_output():
@@ -775,6 +809,15 @@ def _reachable_lean_modules() -> set[str]:
     return reachable_project_modules(FORMAL)
 
 
+def _reachable_default_modules() -> set[str]:
+    """The project modules `lake build` compiles: those the default targets' roots import, transitively."""
+    config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
+    default = set(config["defaultTargets"])
+    roots = [r for lib in config["lean_lib"] if lib["name"] in default for r in lib.get("roots", [lib["name"]])]
+    roots += [exe["root"] for exe in config["lean_exe"] if exe["name"] in default]
+    return reachable_project_modules(FORMAL, roots)
+
+
 def test_every_lean_file_is_reachable_from_a_lake_root():
     files = {p.relative_to(FORMAL).with_suffix("").as_posix().replace("/", ".")
              for p in (FORMAL / "TensorEngine").rglob("*.lean")}
@@ -805,3 +848,66 @@ def test_the_used_by_resolver_tells_live_code_dead_code_prose_and_lean_names_apa
     assert resolves("ModuleTracer.is_leaf_module") and not resolves("ModuleTracer.gone")
     assert not resolves("sde.regime") and not resolves("rules._residual_delta") and not resolves("Norm.gone")
     assert is_lean_name("Ops.sigmoid") and not is_lean_name("sde.regime") and not is_lean_name("Norm.gone")
+
+
+def test_a_read_logs_only_the_rests_in_derived(monkeypatch):
+    """`Claim._read_rests` logs the entries of `Claim.rests` that `rests.DERIVED` names, on every kind of read
+    (`exponent`, `coef`, `value`, `evaluate`, a `ConstClaim`'s exact `value`); one stated where it is used (a `Premise`)
+    or per op kind (`Stated.kinds`) is refused until a read can derive it."""
+    from tensor_engine.assumptions import UNCORRELATED_MEMBERS
+    from tensor_engine.claims import CLAIMS, core, rests
+    from tensor_engine.claims.step_constants import STEP_GAUSSIAN_ATOMS
+    forward, centring = CLAIMS["route_forward"], CLAIMS["route_weight_change"]
+    constants, evaluated = CLAIMS["spectral_entry_scale"], CLAIMS["centred_mean_square"]
+    exact = replace(STEP_GAUSSIAN_ATOMS, rests=(UNCORRELATED_MEMBERS,))
+    reads = {
+        forward: (lambda: forward.coef(0, "weight"),
+                  lambda: forward.exponent(**{name: Mono.of() for name, _ in forward.terms[0]})),
+        constants: (lambda: constants.value(constants.constants[0][0]),),
+        evaluated: (lambda: evaluated.evaluate(ms=1.0, n=2),),
+        exact: (lambda: exact.value(exact.exact[0][0]),),
+    }
+
+    def logged(read):
+        with core.regimes_read(None) as log:
+            read()
+        return [r.name for _, r in log]
+    for claim, claim_reads in reads.items():
+        for read in claim_reads:
+            assert logged(read) == []
+        (named,) = (claim.rests[0].name,)
+        monkeypatch.setattr(rests, "DERIVED", frozenset({named}))
+        for read in claim_reads:
+            assert logged(read) == [named]
+        monkeypatch.setattr(rests, "DERIVED", frozenset())
+    monkeypatch.setattr(rests, "DERIVED", frozenset({centring.rests[0].name}))
+    with pytest.raises(NotImplementedError, match="selected-mean centering"):
+        centring.coef(0, "weight")
+    per_kind = CLAIMS["equicorrelated_sum"]
+    monkeypatch.setattr(rests, "DERIVED", frozenset({per_kind.rests[0].name}))
+    with pytest.raises(NotImplementedError, match="per op kind"):
+        per_kind.value(per_kind.constants[0][0])
+
+
+def test_a_derived_premise_stays_at_the_ops_that_read_it(monkeypatch):
+    """A premise in `rests.DERIVED` is stated at the ops whose rows' reads logged it: `solve._row_premises` places it
+    (`_export_premises`, run several times per derivation, unions what each pass found), `Derivation.stated_at` returns
+    it there and `certificate._premise_lines` scopes its line to those ops, refuted ones withheld."""
+    from tensor_engine import derive_for, measurable, solve
+    from tensor_engine.assumptions import ROUTE_MARGIN, UNCORRELATED_MEMBERS
+    from tensor_engine.certificate import _premise_lines
+    from tensor_engine.claims import rests
+    from tests.derivation_grid import GRAPHS, OPTIMIZERS
+    monkeypatch.setattr(rests, "DERIVED", frozenset({UNCORRELATED_MEMBERS.name}))
+    d = derive_for(GRAPHS["moe"](), OPTIMIZERS["sgd"])
+    route = next(op for op in d.graph.ops if op.kind == "route")
+    facts = measurable.analyse(d.graph)
+    assert d.op_stated == {route.output.name: (UNCORRELATED_MEMBERS,)}
+    assert [op.output.name for op in d.graph.ops if UNCORRELATED_MEMBERS in d.stated_at(op, facts)] == [route.output.name]
+    scoped = f"stated {UNCORRELATED_MEMBERS.name.replace(' ', '%20')} {route.output.name}"
+    assert scoped in _premise_lines(d)
+    d.op_stated = {route.output.name: (ROUTE_MARGIN,)}        # an earlier pass's find is kept by the next pass
+    solve._export_premises(d, d.gradient_sized)
+    assert d.op_stated == {route.output.name: (ROUTE_MARGIN, UNCORRELATED_MEMBERS)}
+    refuted = replace(d, refuted_premises=frozenset({(route.output.name, UNCORRELATED_MEMBERS.name)}))
+    assert UNCORRELATED_MEMBERS not in refuted.stated_at(route, facts)

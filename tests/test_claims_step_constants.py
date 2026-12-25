@@ -102,7 +102,6 @@ def test_the_engine_functions_read_the_claims_they_apply():
     assert "step_constants.sign_function_space" in found["step_function_space_sign"]
     assert "step_constants.chi_mean" in found["step_norm_mean"]
     assert any(label.startswith("primitives.softmax") for label in found["softmax_backward_second_moment"])
-    assert "step_constants.muon_rank_cap_range" in found["muon_rank_cap"]
     assert "step_constants.shared_factor" in found["step_function_space_coherent"]
 
 
@@ -282,8 +281,9 @@ def _full(u, batch):
 
 def test_the_block_algebra_of_the_uses_equals_the_explicit_matrices():
     """`use_kernels.coherence` computes with T x T blocks what the K x K matrices S (inputs), Gamma (signals), M (Jacobian Gram)
-    give: tr(Gamma S), tr(M S Gamma S) / (K tr(Gamma S)) and K tr((S M)^2) / tr(S M)^2 (no spread: deterministic correlations)."""
-    from tensor_engine.use_kernels import Uses, coherence, equicorrelated
+    give: tr(Gamma S), the uses' shares E[d^T S^2 d (d^T S d)^(p - 1)] / (K E (d^T S d)^p) at p = 1 and 0 (the
+    latter's quadrature on the K x K spectrum) and K tr((S M)^2) / tr(S M)^2 (no spread: deterministic correlations)."""
+    from tensor_engine.use_kernels import UseSpectrum, Uses, coherence, equicorrelated
     rng = np.random.default_rng(3)
     batch, t = 3, 4
 
@@ -292,14 +292,20 @@ def test_the_block_algebra_of_the_uses_equals_the_explicit_matrices():
         within = a @ a.T
         d = np.sqrt(np.diag(within))
         within = 0.8 * within / d[:, None] / d[None, :] + 0.2 * equicorrelated(t, float(rng.uniform(0.0, 0.3)))
-        return Uses(within, float(rng.uniform(0.0, 0.2)))        # unit diagonal; the algebra holds for any such pair
+        # unit diagonal, a covariance over the K uses: within - across 1 1^T stays positive semidefinite
+        return Uses(within, float(rng.uniform(0.0, np.linalg.eigvalsh(within).min() / t)))
     s, g, m = uses(), uses(), uses()
     k = batch * t
     S, G, M = _full(s, batch), _full(g, batch), _full(m, batch)
     coh = coherence(s, g, batch, mixing=m)
     effective = float((G * S).sum())
     assert coh.effective_uses == pytest.approx(effective, rel=1e-10)
-    assert coh.sign_action == pytest.approx(float(np.trace(M @ S @ G @ S)) / (k * effective), rel=1e-10)
+    assert coh.spectrum.share(1) == pytest.approx(float(np.trace(S @ G @ S)) / (k * effective), rel=1e-10)
+    lam, v = np.linalg.eigh(G)
+    root = (v * np.sqrt(lam)) @ v.T
+    lam, v = np.linalg.eigh(root @ S @ root)
+    full = UseSpectrum(lam, np.ones(k), np.diag(v.T @ root @ S @ S @ root @ v), k)
+    assert coh.spectrum.share(0) == pytest.approx(full.share(0), rel=1e-8)
     sm = S @ M
     assert coh.shared == pytest.approx(max(k * float(np.trace(sm @ sm)) / float(np.trace(sm)) ** 2, 1.0), rel=1e-10)
 
@@ -324,13 +330,13 @@ def test_uncorrelated_uses_have_no_coherence():
     coh = coherence(u, u, 2)
     assert coh.effective_uses == pytest.approx(8.0)
     assert coh.shared == pytest.approx(1.0)
-    assert coh.sign_action == pytest.approx(1.0 / 8.0)
+    assert coh.spectrum.share(1) == pytest.approx(1.0 / 8.0) and coh.spectrum.share(0) == pytest.approx(1.0 / 8.0)
 
 
 def test_the_coherent_energy_factor_reads_its_claim(monkeypatch):
     from tensor_engine.claims.step_constants import STEP_FUNCTION_SPACE_COHERENT
     from tensor_engine.use_kernels import Coherence
-    coh = Coherence(effective_uses=4.0, sign_action=0.1, shared=3.0)
+    coh = Coherence(effective_uses=4.0, shared=3.0)
     assert sc.shared_factor(coh, 0.5) == pytest.approx(1 + 0.25 * (3.0 - 1.0))
     assert sc.shared_factor(coh, 0.0) == 1.0 and sc.shared_factor(None, 1.0) == 1.0
     changed = replace(STEP_FUNCTION_SPACE_COHERENT, formula=lambda shared, share: 2 * shared)
@@ -611,27 +617,3 @@ def test_the_reported_betas_are_the_users_not_a_groups_rendered_ones():
     rendered = {tuple(group["betas"]) for group in param_groups(model, 1.0, 1e-8, optimizer=ADAM, base_betas=betas)}
     assert betas not in rendered
     assert sc.step_constants(model, ADAM, batch=4, betas=betas).betas == betas
-
-
-def test_the_rank_cap_range_reads_the_claims_constants(monkeypatch):
-    """`muon_rank_cap_range` takes delta, lo, hi and the lower bound's steps from claim `muon_rank_cap`: patched
-    constants give the bracket's closed form with the patched values (a delta between two normalised singular values
-    drops the smaller ones; more steps than executed keep only the upper bound)."""
-    from tensor_engine import MUON
-    from tensor_engine.claims import MUON_RANK_CAP
-    from tensor_engine.model_zoo.models import mlp
-    from tests.step_constants_cases import predict
-    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
-    law = next(p.law for p in predict(graph, MUON, base, {"width": 1.0}, 8, 1).params.values() if p.law.matrix)
-    s, frob = sc.gradient_spectrum(law)
-    rank = int(np.sum(s > 1e-12 * s.max()))
-    t = np.sort(s / frob)[::-1][:rank]                      # the nonzero normalised singular values
-    assert rank > 1 and t[-1] >= 1 / 500 and sc.muon_rank_cap_range(law) == pytest.approx(
-        (17 / 25 * math.sqrt(rank), 121 / 100 * math.sqrt(rank)), rel=1e-12)
-    keep = rank // 2
-    delta = Fraction((t[keep - 1] + t[keep]) / 2)
-    patch_claim(monkeypatch, sc, "MUON_RANK_CAP", with_constants(MUON_RANK_CAP, delta=delta, lo=Fraction(1, 2),
-                                                                     hi=Fraction(2)))
-    assert sc.muon_rank_cap_range(law) == pytest.approx((math.sqrt(keep) / 2, 2 * math.sqrt(rank)), rel=1e-12)
-    patch_claim(monkeypatch, sc, "MUON_RANK_CAP", with_constants(sc.MUON_RANK_CAP, steps=6))
-    assert sc.muon_rank_cap_range(law) == pytest.approx((0.0, 2 * math.sqrt(rank)), rel=1e-12)

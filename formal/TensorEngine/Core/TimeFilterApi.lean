@@ -2,9 +2,11 @@
    time.filter <mono> <mono> <base> <heads> <tails> gives Filter.Report, with refusals tagged by cause.
    Monomials use ScaleCodec. Base: two rationals or _. Heads: list of gap functions; tails: list of pairs
    (coefficient, ratio). Each function is two polynomials, each a list of (degree, degree, rational).
-   Lists start with their length. -/
+   Lists start with their length.
+   time.stepbound <g1> <g2> <numerator filter> <denominator filter> gives `bounded <c>`, `unsupported <k>`,
+   `growing <r> <rho>`, `undecided` (rationals as `<num> <den>`), or `pole` where a function has no value at the gaps. -/
 import TensorEngine.Core.ScaleCodec
-import TensorEngine.Core.TimeFilter
+import TensorEngine.Core.StepBound
 
 namespace TensorEngine.Core.TimeFilterApi
 
@@ -68,6 +70,22 @@ def run : Parser String := do
       pure none
     | _ => do pure (some (← rat, ← rat))
   return showResult showReport (Filter.report ⟨first, second, base⟩ (← filter))
+
+def showRat (q : Rat) : String := s!"{q.num} {q.den}"
+
+def showStep : StepBound → String
+  | .bounded c => "bounded " ++ showRat c
+  | .unsupported k => s!"unsupported {k}"
+  | .growing r rho => s!"growing {showRat r} {showRat rho}"
+  | .undecided => "undecided"
+
+def stepBound : Parser String := do
+  let g := (← rat, ← rat)
+  let a ← filter
+  let b ← filter
+  match a.atBase g, b.atBase g with
+  | some a, some b => return showStep (Time.stepBound a b)
+  | _, _ => return "pole"
 
 def classify : Parser String := do
   let x ← clock

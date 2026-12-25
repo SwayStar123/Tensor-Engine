@@ -23,6 +23,32 @@ def parseMono (s : String) : Except String Exp := do
     | _ => throw s!"bad monomial item '{item}' in '{s}'"
   return Exp.normalize pairs
 
+/-- `"_"` has no separator but `_`. -/
+theorem split_bar (sep : String) (hs : String.Pos.Raw.get sep 0 ≠ '_') : "_".splitOn sep = ["_"] := by
+  have h1 : String.Pos.Raw.atEnd "_" 0 = false := by decide
+  have h2 : String.Pos.Raw.get "_" 0 = '_' := by decide
+  have h3 : String.Pos.Raw.next "_" 0 = ⟨1⟩ := by decide
+  have h4 : String.Pos.Raw.atEnd "_" ⟨1⟩ = true := by decide
+  have h5 : String.Pos.Raw.extract "_" 0 ⟨1⟩ = "_" := by decide
+  simp only [String.splitOn]
+  split
+  · rfl
+  rw [String.splitOnAux]
+  simp only [h1, h2, Bool.false_eq_true, ↓reduceIte, h3]
+  have hb : ('_' == String.Pos.Raw.get sep 0) = false := beq_false_of_ne (Ne.symm hs)
+  have h6 : String.Pos.Raw.unoffsetBy (0 : String.Pos.Raw) 0 = 0 := by decide
+  rw [hb, h6, h3]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  rw [String.splitOnAux]
+  simp [h4, h5]
+
+/-- An absent monomial (`str`'s default `_`) does not parse. -/
+theorem parseMono_bar : (parseMono "_").toOption = none := by
+  have hc : "_".splitOn "," = ["_"] := split_bar "," (by decide)
+  have hd : "_".splitOn ":" = ["_"] := split_bar ":" (by decide)
+  simp [parseMono, hc, hd, throw, throwThe, MonadExceptOf.throw]
+  rfl
+
 def parseOpt (s : String) : Except String (Option Exp) :=
   if s == "_" then pure none else some <$> parseMono s
 
@@ -190,11 +216,13 @@ def opInfo (f : Fields) : Except String OpInfo := do
            coherentMembers := bool f "coherent_members",
            selectsAll := bool f "selects_all",
            subgaussianInput := bool f "subgaussian_input", nonpositiveInput := bool f "nonpositive_input",
-           floorBound := bool f "floor_bound",
+           floorBound := bool f "floor_bound", selectsEntries := bool f "selects_entries",
            insertsConstant := bool f "inserts_constant", sameInputs := bool f "same",
            inputSizes := ← list f "insizes", inFeatures := ← optList f "infeat",
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", readShare := ← opt f "read_share", meanCollision := ← opt f "mean_collision",
+           chartMode := str f "chart_mode", chartValue := str f "chart_value", chartSlope := str f "chart_slope",
+           chartValueOuter := str f "chart_value_outer", chartSlopeOuter := str f "chart_slope_outer",
            hiddenDiagonal := ← opt f "hidden_diagonal",
            slots := ← (if str f "slots" "-" == "-" then pure [] else
              ((str f "slots").splitOn "|").mapM pctDecode),

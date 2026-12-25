@@ -1,5 +1,6 @@
 /- One link records either the opening instruction of a return, or k itself at a fresh use. -/
 import TensorEngine.Proofs.DyckTracking.Active
+import TensorEngine.Proofs.DyckTracking.Scalars
 import TensorEngine.Proofs.DyckTracking.Tracking
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
@@ -12,43 +13,49 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
 open Matrix GenX
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k t : ℕ} {R : WithTop ℝ} {U : Usage C M L}
 
 local notation "outC" => U.skeleton.outputClass k
 local notation "inC" => U.skeleton.inputClass k
 
-def Link (U : Usage C M) (k t : ℕ) := (t = k ∧ U.partners k = ∅) ∨ U.Opp t k
+def Link (U : Usage C M L) (k t : ℕ) := (t = k ∧ U.partners k = ∅) ∨ U.Opp t k
 
-def feature (U : Usage C M) (k t : ℕ) (u : Row k) : ℝ :=
-  if ht : t < k then gate U t (restrRow ht.le u) else 0
+lemma Link.exists (U : Usage C M L) (k : ℕ) : ∃ t, Link U k t := by
+  rcases (U.partners k).eq_empty_or_nonempty with he | ⟨t, ht⟩
+  · exact ⟨k, .inl ⟨rfl, he⟩⟩
+  · exact ⟨t, .inr (U.mem_partners.mp ht)⟩
 
-def slope (U : Usage C M) (k t : ℕ) (n : PosProfile C) : ℝ :=
+omit [Fintype C] [DecidableEq C] [Nonempty C] in
+lemma Link.le (ht : Link U k t) : t ≤ k := by
+  rcases ht with ⟨rfl, -⟩ | ht
+  · exact le_rfl
+  · exact ht.1.le
+
+/-- The return feature of step `k` along link `t`: the gate of `t` at the scalars `θ`. -/
+def feature (U : Usage C M L) (k t : ℕ) (θ : Row L) (u : Row k) : ℝ :=
+  if ht : t < k then gate U t (restrRow ht.le u) θ else 0
+
+def slope (U : Usage C M L) (k t : ℕ) (n : PosProfile C) : ℝ :=
   if t < k then stein U n k t else 0
 
 def empiricalD (x : Sample U K R k) (t : ℕ) :=
-  emp x outC (fun u => feature U k t u ^ 2)
+  emp x outC (fun u => feature U k t (thetaHat x) u ^ 2)
 
 def slopeHat (x : Sample U K R k) (t : ℕ) :=
-  U.edgeRatio k x.i.val * emp x inC (tag t (gate U k)) / empiricalD x t
+  U.edgeRatio k x.i.val * emp x inC (tag t fun u => gate U k u (thetaHat x)) / empiricalD x t
 
-def scaleHat (x : Sample U K R k) := √(emp x inC (fun u => gate U k u ^ 2))
+def scaleHat (x : Sample U K R k) := √(emp x inC (fun u => gate U k u (thetaHat x) ^ 2))
 
 def scale (i : Region U K R) (k : ℕ) := √(pivot U i.val k)
 
 def proj (x : Sample U K R k) (t : ℕ) :=
-  project (trim (le_outerWidth x.i.val.val outC) (fun j => feature U k t (rows x j)))
+  project (trim (le_outerWidth x.i.val.val outC) (fun j => feature U k t (thetaHat x) (rows x j)))
 
 def push (x : Sample U K R k) (z : Row (Width x.i.val)) : Sample U K R (k+1) :=
   ⟨x.i,snocCol (x.e,z)⟩
 
-omit [Fintype C] [Nonempty C] [DecidableEq C] in
-lemma opp_classes (h : U.Opp t k) :
-    U.skeleton.inputClass t = outC ∧ U.skeleton.outputClass t = inC := by
-  obtain ⟨hm,ht⟩ := (cls_eq_opp_iff _ _).mp h.2
-  cases h₁ : U.skeleton.tr t <;> cases h₂ : U.skeleton.tr k <;> simp_all [inputClass_eq,outputClass_eq]
-
 omit [Fintype C] [Nonempty C] in
-lemma Link.read (ht : Link U k t) : Reads U outC (feature U k t) := by
+lemma Link.read (ht : Link U k t) (θ : Row L) : Reads U outC (feature U k t θ) := by
   intro u v huv
   rcases ht with ⟨rfl,_⟩ | ht
   · simp [feature]
@@ -58,20 +65,12 @@ lemma Link.read (ht : Link U k t) : Reads U outC (feature U k t) := by
   exact huv (Fin.castLE ht.1.le j) (hj.trans (opp_classes ht).1)
 
 lemma Link.mean (ht : Link U k t) (h : Admissible U K) (hk : k < K) (n : PosProfile C) :
-    meanAt U n k = fun u => slope U k t n * feature U k t u := by
+    meanAt U n k = fun u => slope U k t n * feature U k t (thetaStar U n k) u := by
   rcases ht with ⟨rfl,he⟩ | ht
   · simp [h.first_mean n hk he, slope]
     rfl
   funext u
-  rw [h.return_mean n hk ht,slope,ite_eq_left ht.1,feature,dite_eq_left ht.1]
-
-omit [Fintype C] [Nonempty C] in
-lemma Link.transfer (ht : Link U k t) (h : Admissible U K) (hk : k < K) (n : PosProfile C) (j) :
-    transfer U n k j = U.refocusSum n k t * touched U t j := by
-  rcases ht with ⟨rfl,he⟩ | ht
-  · have : IsEmpty (Refocusing U t t) := ⟨fun T => T.root.1.false⟩
-    simp [DyckTracking.transfer,he,Usage.refocusSum]
-  exact transfer_single n (partner_unique U h.simple hk ht) j
+  rw [h.return_mean n hk ht,slope,ite_eq_left ht.1,feature,dite_eq_left ht.1, gate_thetaStar U n ht.1.le]
 
 omit [Fintype C] [Nonempty C] in
 lemma Link.unique (ht : Link U k t) (h : Admissible U K) (hk : k < K) {j} (hj : U.Opp j k) : j = t := by
@@ -84,10 +83,10 @@ def inputCols (x : Sample U K R k) :=
 
 lemma inputCols_eq (x : Sample U K R k) {j} (hj : j ≤ k) :
     inputCols x j = block (width x.i (U.skeleton.inputClass j))
-      (fun l => gate U j (restrRow hj (rows x l))) := by
+      (fun l => gate U j (restrRow hj (rows x l)) (thetaHat x)) := by
   funext l
   unfold inputCols
-  rw [window_xin_eq _ _ _ hj,Subsingleton.elim (U.skeleton.scalarsWith _ _ _) 0]
+  rw [window_xin_eq _ _ _ hj]
   rfl
 
 lemma rows_next (x : Sample U K R k) (z : Row (Width x.i.val)) (i) :
@@ -99,8 +98,8 @@ lemma rows_next (x : Sample U K R k) (z : Row (Width x.i.val)) (i) :
 
 lemma column_link (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sample U K R k)
     (z : Row (Width x.i.val)) :
-    let Y := block (width x.i outC) (fun l => feature U k t (rows x l))
-    let g := block (width x.i inC) (fun l => gate U k (rows x l))
+    let Y := block (width x.i outC) (fun l => feature U k t (thetaHat x) (rows x l))
+    let g := block (width x.i inC) (fun l => gate U k (rows x l) (thetaHat x))
     colOf (rows (push x z)) k = (ip (colOf (rows x) t) g / ip Y Y) • Y +
       √(ip g g) • (z - (ip Y z / ip Y Y) • Y) := by
   intro Y g
@@ -135,7 +134,7 @@ lemma active_link (ht : Link U k t) (h : Admissible U K) (hk : k < K) (x : Sampl
     let hN := le_outerWidth x.i.val.val outC
     let l := Fin.castLE hN j
     rows (push x z) l = append (rows x l)
-      (slopeHat x t * feature U k t (rows x l) + scaleHat x * ((1 - proj x t) *ᵥ trim hN z) j) := by
+      (slopeHat x t * feature U k t (thetaHat x) (rows x l) + scaleHat x * ((1 - proj x t) *ᵥ trim hN z) j) := by
   intro hN l
   have hi := x.i.val.property inC
   have ho := x.i.val.property outC

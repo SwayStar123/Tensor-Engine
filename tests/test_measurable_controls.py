@@ -2,6 +2,7 @@
 for each, a graph just outside the guard where the assumption really fails, measured through the shipped ops
 (`GraphModel`), on which the engine still states it."""
 import math
+from fractions import Fraction as F
 
 import numpy as np
 import pytest
@@ -9,7 +10,10 @@ import torch
 from scipy import integrate
 
 from tensor_engine import ADAM, measurable
-from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
+from tensor_engine.assumptions import ACT_GRADIENT_INDEPENDENCE, SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
+from tensor_engine.claims import attainment
+from tensor_engine.exponents import Mono
+from tensor_engine.graph import Graph
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tensor_engine.primitives.route import SPREAD_ROUTING
@@ -59,6 +63,40 @@ def test_symmetric_input_control_a_shifted_pre_activation(fn):
         u, y = rec["shift"][0], rec["act"][0]
         assert y.pow(2).mean() < u.pow(2).mean() / 4, (fn, n, y.pow(2).mean().item(), u.pow(2).mean().item())
     assert SYMMETRIC_ACT_INPUT in derive_for(graph(), ADAM).stated
+
+
+def test_activation_gradient_control_a_pre_activation_shifted_off_relus_range():
+    """relu(n^-1/2 h - 1), h a fresh random map's output: the pre-activation is not a centred Gaussian (mean -1, spread
+    shrinking like n^-1/2), relu' = 0 on almost every entry and the input gradient's mean square is below 1e-3 of the
+    output gradient's at widths 16 and 256, against above 1/4 unshifted (the null, 1/2: relu' = 1 on half the
+    entries); the engine states the activation gradient independence its backward lower bound rests on."""
+    def graph(shift: float, n: int):
+        g = Graph()
+        h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in")
+        small = g.scale(h, Mono.of(width=F(-1, 2)), "small", base_factor=n ** -0.5)
+        g.loss(g.linear(g.act(g.offset(small, "shift", value=shift), "relu", "act"), g.dim("out"), "W_out"))
+        return g
+    for n in (16, 256):
+        ratios = {}
+        for shift in (0.0, -1.0):
+            model, inputs = build(graph(shift, n), {"in": 8, "d": n, "out": 8}, batch=16, seq=8)
+            out, rec = model(None, record=True, retain_grad=True, inputs=inputs)
+            out[0].sum().backward()           # dL/dout = 1: the incoming gradient does not depend on x
+            ratios[shift] = (rec["shift"][0].grad.pow(2).mean() / rec["act"][0].grad.pow(2).mean()).item()
+        assert ratios[-1.0] < 1e-3 and ratios[0.0] > 0.25, (n, ratios)
+    assert ACT_GRADIENT_INDEPENDENCE in derive_for(graph(-1.0, 16), ADAM).stated
+
+
+@pytest.mark.parametrize("fn", ["relu", "tanh", "hardswish", "sin", "abs"])
+def test_activation_gradient_independence_is_stated_on_a_plain_mlp(fn):
+    """The act backward row is attained by a lower-bound claim, read under the gradient independence, which a plain MLP
+    states; the symmetric input stays beside it where a bound pairs phi with its reflection (relu's backward,
+    hardswish's forward)."""
+    how, claim = attainment.attains_table()[("act", "backward", "act_backward", 0, f"{fn}: in0: g")]
+    assert (how, claim) == ("lower", "act_backward_lower")
+    stated = derive_for(M.mlp(act=fn), ADAM).stated
+    assert ACT_GRADIENT_INDEPENDENCE in stated
+    assert (SYMMETRIC_ACT_INPUT in stated) == (fn in ("relu", "hardswish"))
 
 
 def _nan_share_band(width: int, vocab: int, positions: int, tests: int) -> float:
@@ -376,3 +414,65 @@ def test_a_grown_operand_keeps_the_contraction_product_law_stated():
         assert LAW.name in {x.name for x in d.decided} and LAW.name not in {s.name for s in d.stated}
         ratio = num.mean() / den.mean()
         assert abs(ratio - 1) < bands.ratio(num, den, 1.0, tests=GROWN_BANDS), (n, ratio)
+
+
+class _OneMap(torch.nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc = torch.nn.Linear(width, 4, bias=False)
+
+    def forward(self, x):
+        return self.fc(x)
+
+
+# the bands the capture control asserts: per optimizer, the own action's null 0 and the fresh input's fall; per-seed log
+# scatter of ms(dW x_fresh) / ms(dW x_own) ~0.45 (pilot), a band leaving the null at half the theory's fall log 16 (an
+# input outside the update's row space keeps ~ batch / n of its energy)
+CAPTURE_BANDS = 4
+CAPTURE_SEEDS = bands.seeds(math.log(16) / 2, 0.45, CAPTURE_BANDS)
+
+
+def _fresh_over_own(optimizer, width: int, seeds) -> tuple:
+    """The derivation and per seed ms(dW x) and ms(dW x') / ms(dW x): dW the shipped first step (`EngineOptimizer`)
+    built on batch x, x' an independent batch."""
+    from tensor_engine import EngineOptimizer, parameterize, trace
+    from tensor_engine.objectives import MSE
+    traced = trace(_OneMap, lambda m: (torch.randn(4, m.fc.in_features),), widths=(8, 16), layouts={"x": "BF"},
+                   objective=MSE)
+    d = derive_for(traced.graph, optimizer)
+    rules, scale, own, out = parameterize(d, optimizer), {"width": width}, [], []
+    for seed in seeds:
+        torch.manual_seed(seed)
+        model = _OneMap(width).double()
+        traced.init_(model, rules, scale)
+        step = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=1e-2, base_eps=1e-8,
+                                                   base_betas=(0.9, 0.99), optimizer=optimizer, reference={"width": 8}))
+        x, fresh, y = (torch.randn(4, n, dtype=torch.float64) for n in (width, width, 4))
+        before = model.fc.weight.detach().clone()
+        (model(x) - y).square().mean().backward()
+        step.step()
+        dw = model.fc.weight.detach() - before
+        own.append((x @ dw.T).square().mean().item())
+        out.append((fresh @ dw.T).square().mean().item() / own[-1])
+    return d, np.array(own), np.array(out)
+
+
+@pytest.mark.parametrize("optimizer", ["sgd", "muon"])
+def test_an_update_acting_on_an_input_it_was_not_built_from_keeps_its_attainment_premise_stated(optimizer):
+    """An update's own action dW x is read attained on the input it was built from (`positivity.OWN_UPDATE_READINGS`):
+    SGD's aligned u (v . x) under `UPDATE_INPUT_ALIGNMENT`, Muon's flat k ||V^T x|| under `ROW_SPACE_SHARE`.
+    On the input it was built from the action is width-free, as the rules read it; on an independent input it falls
+    with width (a CLT sum, a row space of rank 4 << n), so the premise really fails there, and the derivation states
+    it on the weight."""
+    from tensor_engine import MUON, SGD
+    from tensor_engine.assumptions import ROW_SPACE_SHARE, UPDATE_INPUT_ALIGNMENT
+    from tensor_engine.claims.positivity import READINGS
+    optimizer, premise, claim = {"sgd": (SGD, UPDATE_INPUT_ALIGNMENT, "aligned_update_action"),
+                                 "muon": (MUON, ROW_SPACE_SHARE, "flat_update_action")}[optimizer]
+    assert premise in READINGS[("linear", "delta", claim, 0, "factor+gain+mu+x0")]
+    (d, own_small, small), (_, own_large, large) = (_fresh_over_own(optimizer, n, range(CAPTURE_SEEDS))
+                                                    for n in (32, 512))
+    assert premise in d.param_stated["fc.weight"]
+    assert bands.within(bands.log_ratio(own_large, own_small, tests=CAPTURE_BANDS))
+    fall = bands.log_ratio(large, small, tests=CAPTURE_BANDS)
+    assert fall[0] + fall[1] < 0, fall

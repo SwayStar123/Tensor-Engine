@@ -20,6 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/UpdateNorms.lean`
 from __future__ import annotations
 
 from .core import F, Bounds, Claim, claim_exports
+from ..assumptions import BALANCED_ROW_ENERGY, CLIP_AS_MULTIPLIER, DENSE_RANK_ONE_FACTOR
 
 AREA = "UpdateNorms"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.SpecialFunctions.Pow.Real", "Mathlib.LinearAlgebra.Matrix.Rank")
@@ -41,12 +42,14 @@ _PAIRS = f"k + {_SIGN_PAIRS}"
 
 UNIT_RMS_RESCALE = Claim(
     name="unit_rms_rescale",
+    bounds=Bounds.EXACT,
     used_by=("update_norms.UnitRMS.entry (the RMS-matched step gamma Q(G) / rho: rho = RMS(Q(G)) measured "
-             "(by='actual') or the inner transform's full-rank RMS at the shape (by='shape', the published rule))"),
+             "(by='actual') or the inner transform's full-rank RMS at the shape (by='shape'); this claim gives the "
+             "homogeneity only: by='shape' reads its ratio from the inner's own entry claims and their rank premises)"),
     statement=("The RMS of an (m x n) matrix, sqrt(sum_ij Q_ij^2 / (m n)), is homogeneous of degree one: RMS(c Q) = "
-               "c RMS(Q) for c >= 0 (exact). So the step gamma Q / rho has RMS gamma RMS(Q) / rho, and dividing by "
-               "the actual RMS (rho = RMS(Q), Q != 0) gives RMS exactly gamma for every Q. Exponent reading: with "
-               "gamma = N^gamma and RMS(Q) / rho = N^ratio the step's entry scale is gamma + ratio; the rule passes "
+               "|c| RMS(Q) (exact, any c and shape). So the step gamma Q / rho has RMS |gamma| RMS(Q) / rho, and dividing "
+               "by the actual RMS (rho = RMS(Q)) gives RMS exactly |gamma| for every Q != 0 (a zero Q stays zero). "
+               "Exponent reading: with gamma = N^gamma and RMS(Q) / rho = N^ratio the step's entry scale is gamma + ratio; the rule passes "
                "ratio = (the inner transform's entry exponent) - (the exponent of rho): 0 for by='actual', and for "
                "by='shape' the inner's entry minus its full-rank entry (0 at full rank; -min(fan_in, fan_out)/2 for "
                "Muon on a rank-one gradient, `orthogonal_full_rank_rms`). gamma is a constant (exponent 0). About "
@@ -54,10 +57,10 @@ UNIT_RMS_RESCALE = Claim(
                "tests/test_update_norms.py."),
     terms=((("gamma", F(1)), ("ratio", F(1))),),
     lean_identity="""
-∀ (m n : ℕ) (Q : Fin m → Fin n → ℝ) (c γ : ℝ), 0 < m → 0 < n → 0 ≤ c →
-  Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = c * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) ∧
-  (0 ≤ γ → ∑ i, ∑ j, Q i j ^ 2 ≠ 0 →
-    Real.sqrt ((∑ i, ∑ j, (γ / Real.sqrt ((∑ i', ∑ j', Q i' j' ^ 2) / (m * n)) * Q i j) ^ 2) / (m * n)) = γ)
+∀ (m n : ℕ) (Q : Fin m → Fin n → ℝ) (c γ : ℝ),
+  Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = |c| * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) ∧
+  Real.sqrt ((∑ i, ∑ j, (γ / Real.sqrt ((∑ i', ∑ j', Q i' j' ^ 2) / (m * n)) * Q i j) ^ 2) / (m * n))
+    = if ∑ i, ∑ j, Q i j ^ 2 = 0 then 0 else |γ|
 """,
     lean_scaling="""
 ∀ (N g r : ℝ), 0 < N → N ^ g * N ^ r = N ^ ({c0_gamma} * g + {c0_ratio} * r)
@@ -84,7 +87,8 @@ ORTHOGONAL_FULL_RANK_RMS = Claim(
     bounds=Bounds.EXACT,
     lean_identity="""
 ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
-  Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → 0 < m → 0 < n →
+  ∀ (hd_partial_isometry : Matrix.transpose U * U = 1), ∀ (hd_partial_isometry : Matrix.transpose V * V = 1),
+  ∀ (hr_at_least_one_term : 0 < m), ∀ (hr_at_least_one_term : 0 < n),
   (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) = {k_frobenius_per_rank} * r / (m * n) ∧
   (r = min m n → (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) =
     {k_frobenius_per_rank} / ((max m n : ℕ) : ℝ)) ∧
@@ -95,6 +99,7 @@ ORTHOGONAL_FULL_RANK_RMS = Claim(
 
 BALANCED_UNIT_ROWS = Claim(
     name="balanced_unit_rows",
+    rests=(BALANCED_ROW_ENERGY,),
     used_by=("update_norms.Balanced.entry (the Sinkhorn-balanced step sqrt(n) U^(K) ends with a row normalisation: "
              "every nonzero row has RMS exactly 1, whatever the gradient's scale)"),
     statement=("For any (m x n) matrix U, its row normalisation (each row divided by its l2 norm; a zero row stays "
@@ -110,17 +115,17 @@ BALANCED_UNIT_ROWS = Claim(
     lean_identity="""
 ∀ (m n : ℕ) (U : Fin m → Fin n → ℝ),
   (∀ i, ∑ j, (U i j / Real.sqrt (∑ j', U i j' ^ 2)) ^ 2 = if ∑ j', U i j' ^ 2 = 0 then 0 else 1) ∧
-  (∀ i, 0 < n → ∑ j', U i j' ^ 2 ≠ 0 →
+  (∀ i, ∀ (hr_at_least_one_term : 0 < n), ∀ (hp_balanced_row_energy : ∑ j', U i j' ^ 2 ≠ 0),
     (∑ j, (Real.sqrt n * (U i j / Real.sqrt (∑ j', U i j' ^ 2))) ^ 2) / n = 1) ∧
-  (∀ c : ℝ, 0 < c → ∀ i j,
+  (∀ c : ℝ, ∀ (hd_positive_rescaling : 0 < c), ∀ i j,
     c * U i j / Real.sqrt (∑ j', (c * U i j') ^ 2) = U i j / Real.sqrt (∑ j', U i j' ^ 2) ∧
     c * U i j / Real.sqrt (∑ i', (c * U i' j) ^ 2) = U i j / Real.sqrt (∑ i', U i' j ^ 2)) ∧
-  (∀ c τ : ℝ, 0 < c → ∀ i,
+  (∀ c τ : ℝ, ∀ (hd_positive_rescaling : 0 < c), ∀ i,
     (Real.sqrt (∑ j, (c * U i j) ^ 2) ≤ τ * (∑ i', Real.sqrt (∑ j, (c * U i' j) ^ 2)) / m ↔
       Real.sqrt (∑ j, U i j ^ 2) ≤ τ * (∑ i', Real.sqrt (∑ j, U i' j ^ 2)) / m))
 """,
     lean_scaling="""
-∀ (m n : ℕ) (U : Fin m → Fin n → ℝ) (N γ : ℝ), 0 < N → ∀ i j,
+∀ (m n : ℕ) (U : Fin m → Fin n → ℝ) (N γ : ℝ), ∀ (hd_positive_scale_base : 0 < N), ∀ i j,
   N ^ γ * U i j / Real.sqrt (∑ j', (N ^ γ * U i j') ^ 2)
     = N ^ ({c0_grad} * γ) * (U i j / Real.sqrt (∑ j', U i j' ^ 2))
 """,
@@ -186,6 +191,7 @@ BALANCED_RANK_ONE_SIGN = Claim(
   (∀ k : ℕ, ∀ i, Matrix.mulVec (Real.sqrt n • (fun U => rowN (colN U))^[{_PAIRS}] (rowN (Matrix.vecMulVec a b))) b i
       = {_SIGN.format(x='a i')} * (Real.sqrt n / Real.sqrt (∑ j', {_SIGN.format(x="b j'")} ^ 2)) * ∑ j, |b j|)
 """,
+    rests=(DENSE_RANK_ONE_FACTOR,),
 )
 
 QK_CLIP = Claim(
@@ -215,14 +221,16 @@ QK_CLIP = Claim(
 (∀ (d e : ℕ) (uc vc : Fin d → ℝ) (ur vr : Fin e → ℝ) (c η : ℝ), 0 ≤ η →
   c * (dotProduct (Real.sqrt η • uc) (Real.sqrt η • vc) + dotProduct (η • ur) vr)
     = η * (c * (dotProduct uc vc + dotProduct ur vr))) ∧
-(∀ (s M τ : ℝ), 0 < τ → 0 < M → |s| ≤ M →
-  |min 1 (τ / M) * s| ≤ τ ∧ (M ≤ τ → min 1 (τ / M) * s = s) ∧ (τ < M → |s| = M → |min 1 (τ / M) * s| = τ))
+(∀ (s M τ : ℝ), ∀ (hf_positive_clip_threshold : 0 < τ), 0 < M → ∀ (hd_clip_maximum : |s| ≤ M),
+  |min 1 (τ / M) * s| ≤ τ ∧ (∀ (hd_clip_branch : M ≤ τ), min 1 (τ / M) * s = s) ∧ (∀ (hd_clip_branch : τ < M),
+  ∀ (hd_clip_maximum : |s| = M), |min 1 (τ / M) * s| = τ))
 """,
     lean_scaling="""
-∀ (N s C τ : ℝ), 1 ≤ N → 0 < C → 0 < τ →
+∀ (N s C τ : ℝ), 1 ≤ N → 0 < C → ∀ (hf_positive_clip_threshold : 0 < τ),
   min 1 (τ / C) ≤ min 1 (τ / (C * N ^ s)) * max (N ^ ({c0_score} * s)) (N ^ ({c1_score} * s)) ∧
   min 1 (τ / (C * N ^ s)) * max (N ^ ({c0_score} * s)) (N ^ ({c1_score} * s)) ≤ max 1 (τ / C)
 """,
+    rests=(CLIP_AS_MULTIPLIER,),
 )
 
 CLAIMS = (UNIT_RMS_RESCALE, ORTHOGONAL_FULL_RANK_RMS, BALANCED_UNIT_ROWS, BALANCED_DIAGONAL, BALANCED_RANK_ONE_SIGN,

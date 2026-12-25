@@ -587,7 +587,7 @@ def _paths(readers: dict[str, list[Op]], kept: set[str], t: Tensor) -> list[list
         if _feature_slice(op):
             paths.append([op])
             continue
-        preserving = of(op).elementwise or of(op).keeps_entries(op)
+        preserving = of(op).elementwise(op) or of(op).keeps_entries(op)
         if not preserving or op.inputs != (t,) or (op.param is not None and op.param.out_dims != op.output.dims):
             return None
         below = _paths(readers, kept, op.output)
@@ -620,7 +620,9 @@ def _copy(g: Graph, op: Op, source: Tensor | None, reader: str) -> Op:
     """``op`` copied for the path to ``reader``, reading ``source`` (the previous copy; None: its own inputs)."""
     out = Tensor(f"{op.output.name}@{reader}", op.output.dims, None, op.output.encoding, op.output.layout)
     out.source = op.output.source               # a structural copy: the same random source
-    made = Op(op.kind, op.inputs if source is None else (source,), out, op.param, dict(op.attrs), op.own_pairs)
+    out.placement = op.output.placement         # splitting readers does not move any storage axis
+    inputs = op.inputs if source is None else (source,)
+    made = Op(op.kind, inputs, out, op.param, dict(op.attrs), op.own_pairs, g.counts, op.stream_input, op.stream_role)
     out.producer = made
     g.tensors[out.name] = out
     return made

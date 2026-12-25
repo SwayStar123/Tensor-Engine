@@ -7,29 +7,33 @@ Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; 
 (`EXTRA_THEOREMS`)."""
 from __future__ import annotations
 
-from ..assumptions import CONTRACT_GRADIENT_INDEPENDENCE
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW,
+                           CONTRACT_GRADIENT_INDEPENDENCE, SPREAD_ATTENTION_BEYOND_SAMPLE, VALUE_INDEPENDENCE,
+                           VALUES_GRADIENT_INDEPENDENCE)
 from .core import Bounds, Claim, F, PROBABILITY, claim_exports
 
 AREA = "Attention"
 # Lean modules the generated statements import: the area's executable ops (`Ops/Attention.lean`) and the
 # shared bridge to ℝ (`OpsReal.lean`)
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",
-                                 "TensorEngine.Ops.Attention", "TensorEngine.OpsReal")
+                                 "TensorEngine.Ops.Attention", "TensorEngine.Ops.Rope", "TensorEngine.OpsReal")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 ROPE_ROTATION = Claim(
     name="rope_rotation",
     bounds=Bounds.EXACT,
     used_by="rules.forward / rules.delta (rope)",
-    statement=("RoPE as executed (`Ops.rope`, rotate-half, angle_i = t base^(-2i/d)) at any position t and base "
-               "preserves the sum of squares, sum_j rope(x)_j^2 = sum_j x_j^2, and is linear, so a change dx "
-               "of the input changes the output by rope(dx). Deterministic. Exponent: that of its input "
-               "(for the output and for its change)."),
+    statement=("RoPE as executed (`Ops.ropeFreq`, rotate-half: pair i turned by the angle (t scale) freq_i, or by its "
+               "negative when inverse) for any inverse frequencies freq (the default base^(-2i/d) or a buffer), "
+               "position scale, direction and position t preserves the sum of squares, sum_j rope(x)_j^2 = "
+               "sum_j x_j^2, and is linear, so a change dx of the input changes the output by rope(dx). "
+               "Deterministic. Exponent: that of its input (for the output and for its change)."),
     terms=((("x", F(1)),),),
     lean_identity="""
-∀ (base : ℝ) (t h : ℕ) (x dx : Fin (h + h) → ℝ),
-  (∑ j, (Ops.rope base t h x j) ^ 2 = ∑ j, x j ^ 2) ∧
-    ∀ j, Ops.rope base t h (fun j' => x j' + dx j') j - Ops.rope base t h x j = Ops.rope base t h dx j
+∀ (h : ℕ) (freq : Fin h → ℝ) (scale : ℝ) (inverse : Bool) (t : ℕ) (x dx : Fin (h + h) → ℝ),
+  (∑ j, (Ops.ropeFreq freq scale inverse t x j) ^ 2 = ∑ j, x j ^ 2) ∧
+    ∀ j, Ops.ropeFreq freq scale inverse t (fun j' => x j' + dx j') j - Ops.ropeFreq freq scale inverse t x j =
+      Ops.ropeFreq freq scale inverse t dx j
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
@@ -40,7 +44,7 @@ ROPE_ROTATION = Claim(
 ATTEND_MEAN_PLUS_NOISE = Claim(
     name="attend_mean_plus_noise",
     bounds=Bounds.EXACT,
-    conditional_on=("value independence (the engine's beta)",),
+    conditional_on=(VALUE_INDEPENDENCE.name,),
     used_by="rules.forward (attend: weights x values summed over the keys)",
     statement=("Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k "
                "(xi_k pairwise uncorrelated, E[xi_k xi_k'] = 0 for k != k', mean zero, second moment s^2, in "
@@ -58,10 +62,10 @@ ATTEND_MEAN_PLUS_NOISE = Claim(
     term_constants=(F(1), F(1)),          # uniform weights: K^2 w^2 m^2 + K w^2 s^2
     lean_identity=PROBABILITY + """
   (T : ℕ) (p : Fin T → ℝ) (m s : ℝ) (ξ : Fin T → Ω → ℝ),
-  (∀ k, MemLp (ξ k) 2) →
-  (∀ k k', k ≠ k' → ∫ ω, ξ k ω * ξ k' ω = 0) →
-  (∀ k, ∫ ω, ξ k ω = 0) →
-  (∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2) →
+  ∀ (hr_memlp_two : ∀ k, MemLp (ξ k) 2 volume),
+  ∀ (hp_value_independence : ∀ k k', k ≠ k' → ∫ ω, ξ k ω * ξ k' ω = 0),
+  ∀ (hp_value_independence : ∀ k, ∫ ω, ξ k ω = 0),
+  ∀ (hp_value_independence : ∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2),
   ∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2 = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2
 """,
     lean_scaling="""
@@ -70,6 +74,7 @@ ATTEND_MEAN_PLUS_NOISE = Claim(
     = (N ^ ({c0_size} * k + {c0_weight} * w + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_size} * k + {c1_weight} * w + {c1_noise} * σ)) ^ 2
 """,
+    rests=(VALUE_INDEPENDENCE,),
 )
 
 # ----- contract (scores S_qk = factor * a_q . b_k) ----------------------------------------------------------
@@ -107,7 +112,7 @@ CONTRACT_INIT_FORWARD = Claim(
                "projections of an input with a Gaussian scale (`contract_init_forward_gaussian_scale`). "
                "Instantiations: q = W_q x with iid entries has conditional second-moment matrix "
                "(factor_q^2 |x|^2) I exactly (`contract_init_forward_gaussian`); a rotation within pairs "
-               "(RoPE, `Ops.rope`) keeps both conditional hypotheses exactly (`rope_isotropy`, `rope_trace`); an "
+               "(RoPE, `Ops.ropeFreq`) keeps both conditional hypotheses exactly (`rope_isotropy`, `rope_trace`); an "
                "RMS norm with a uniform gain after the Gaussian projection keeps the query row's (the row's law "
                "given x is invariant under coordinate sign flips and permutations, and the norm commutes with "
                "them: `qknorm_row_isotropy`; the key side needs only its trace); per-coordinate gains commute "
@@ -118,24 +123,26 @@ CONTRACT_INIT_FORWARD = Claim(
     lean_identity="""
 ∀ {X P Q : Type*} [MeasurableSpace X] [MeasurableSpace P] [MeasurableSpace Q]
   (μX : Measure X) (μP : Measure P) (μQ : Measure Q)
-  [IsProbabilityMeasure μX] [IsProbabilityMeasure μP] [IsProbabilityMeasure μQ]
+  [hd_probability_space : IsProbabilityMeasure μX] [hd_probability_space : IsProbabilityMeasure μP]
+  [hd_probability_space : IsProbabilityMeasure μQ]
   (Tq Tk d : ℕ) (factor : ℝ) (sa sb : X → ℝ)
   (A : X → P → Fin Tq → Fin d → ℝ) (B : X → Q → Fin Tk → Fin d → ℝ) (q : Fin Tq) (k : Fin Tk),
-  (∀ c, Measurable fun z : X × P => A z.1 z.2 q c) →
-  (∀ c, Measurable fun z : X × Q => B z.1 z.2 k c) →
-  (∀ x c, MemLp (fun p => A x p q c) 2 μP) →
-  (∀ x c, MemLp (fun w => B x w k c) 2 μQ) →
-  (∀ x c c', ∫ p, A x p q c * A x p q c' ∂μP = if c = c' then sa x ^ 2 else 0) →
-  (∀ x, ∑ c, ∫ w, B x w k c ^ 2 ∂μQ = d * sb x ^ 2) →
-  Integrable (fun x => sa x ^ 2 * sb x ^ 2) μX →
+  ∀ (hp_contraction_forward_product_law : ∀ c, Measurable fun z : X × P => A z.1 z.2 q c),
+  ∀ (hp_contraction_forward_product_law : ∀ c, Measurable fun z : X × Q => B z.1 z.2 k c),
+  ∀ (hp_contraction_forward_moments : ∀ x c, MemLp (fun p => A x p q c) 2 μP),
+  ∀ (hp_contraction_forward_moments : ∀ x c, MemLp (fun w => B x w k c) 2 μQ),
+  ∀ (hp_contraction_forward_moments : ∀ x c c', ∫ p, A x p q c * A x p q c' ∂μP = if c = c' then sa x ^ 2 else 0),
+  ∀ (hp_contraction_forward_moments : ∀ x, ∑ c, ∫ w, B x w k c ^ 2 ∂μQ = d * sb x ^ 2),
+  ∀ (hp_contraction_forward_moments : Integrable (fun x => sa x ^ 2 * sb x ^ 2) μX),
   Integrable (fun z : X × P × Q =>
       (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2)
       (μX.prod (μP.prod μQ)) ∧
     ∫ z, (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2
         ∂(μX.prod (μP.prod μQ))
       = factor ^ 2 * ((d : ℝ) * ∫ x, sa x ^ 2 * sb x ^ 2 ∂μX) ∧
-    ∀ ca Ca cb Cb : ℝ, 0 ≤ ca → 0 ≤ cb → (∀ x, ca ≤ sa x ^ 2 ∧ sa x ^ 2 ≤ Ca) →
-      (∀ x, cb ≤ sb x ^ 2 ∧ sb x ^ 2 ≤ Cb) →
+    ∀ ca Ca cb Cb : ℝ, ∀ (hp_contraction_forward_moments : 0 ≤ ca), ∀ (hp_contraction_forward_moments : 0 ≤ cb),
+      ∀ (hp_contraction_forward_moments : ∀ x, ca ≤ sa x ^ 2 ∧ sa x ^ 2 ≤ Ca),
+      ∀ (hp_contraction_forward_moments : ∀ x, cb ≤ sb x ^ 2 ∧ sb x ^ 2 ≤ Cb),
       factor ^ 2 * ((d : ℝ) * (ca * cb))
           ≤ ∫ z, (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2
               ∂(μX.prod (μP.prod μQ)) ∧
@@ -147,6 +154,7 @@ CONTRACT_INIT_FORWARD = Claim(
   (N ^ κ) ^ 2 * (N ^ t * ((N ^ α) ^ 2 * (N ^ β) ^ 2))
     = (N ^ ({c0_a} * α + {c0_b} * β + {c0_size} * t + {c0_factor} * κ)) ^ 2
 """,
+    rests=(CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS),
 )
 
 CONTRACT_SELF_DIAGONAL = Claim(
@@ -186,16 +194,16 @@ CONTRACT_SELF_DIAGONAL = Claim(
     terms=((("a", F(1)), ("b", F(1)), ("size", F(1)), ("factor", F(1))),),
     lean_identity=PROBABILITY + """
   (T d : ℕ) (factor s : ℝ) (x : Fin T → Fin d → Ω → ℝ) (q : Fin T),
-  (∀ c, Integrable (fun ω => x q c ω ^ 2)) →
+  ∀ (hr_integrable : ∀ c, Integrable (fun ω => x q c ω ^ 2) volume),
   (∀ c, ∫ ω, x q c ω ^ 2 = s ^ 2) →
   ∫ ω, Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q q = factor * ((d : ℝ) * s ^ 2) ∧
   (∀ (Tq Tk : ℕ) (a : Fin Tq → Fin d → Ω → ℝ) (b : Fin Tk → Fin d → Ω → ℝ) (q' : Fin Tq) (k : Fin Tk) (ρ : ℝ),
-    (∀ c, Integrable (fun ω => a q' c ω * b k c ω)) →
+    ∀ (hr_integrable : ∀ c, Integrable (fun ω => a q' c ω * b k c ω) volume),
     (∀ c, ∫ ω, a q' c ω * b k c ω = ρ) →
     ∫ ω, Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k = factor * ((d : ℝ) * ρ) ∧
-    (MemLp (fun ω => Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) 2 →
+    (∀ (hr_memlp_two : MemLp (fun ω => Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) 2 volume),
       (factor * ((d : ℝ) * ρ)) ^ 2 ≤ ∫ ω, (Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) ^ 2)) ∧
-  (∀ κ : ℝ, (∀ c c', Integrable (fun ω => x q c ω ^ 2 * x q c' ω ^ 2)) →
+  (∀ κ : ℝ, ∀ (hr_integrable : ∀ c c', Integrable (fun ω => x q c ω ^ 2 * x q c' ω ^ 2) volume),
     (∀ c, ∫ ω, x q c ω ^ 4 = κ * s ^ 4) →
     (∀ c c', c ≠ c' → ∫ ω, x q c ω ^ 2 * x q c' ω ^ 2 = s ^ 4) →
     ∫ ω, (Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q q) ^ 2
@@ -246,7 +254,7 @@ CONTRACT_BACKWARD_KEYS = Claim(
     lean_identity=PROBABILITY + """
   (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tk → Fin d → ℝ)
   (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (c : Fin d),
-  (∀ k, MemLp (ξ k c) 2) →
+  ∀ (hr_memlp_two : ∀ k, MemLp (ξ k c) 2 volume),
   (∀ k k', k ≠ k' → ∫ ω, ξ k c ω * ξ k' c ω = 0) →
   (∀ k, ∫ ω, ξ k c ω = 0) →
   (∀ k, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2) →
@@ -262,6 +270,7 @@ CONTRACT_BACKWARD_KEYS = Claim(
 """,
     regime=CONTRACT_GRADIENT_INDEPENDENCE,
     over="count",
+    rests=(CONTRACT_GRADIENT_INDEPENDENCE,),
 )
 
 CONTRACT_BACKWARD_QUERIES = Claim(
@@ -289,7 +298,7 @@ CONTRACT_BACKWARD_QUERIES = Claim(
     lean_identity=PROBABILITY + """
   (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
   (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
-  (∀ q, MemLp (ξ q c) 2) →
+  ∀ (hr_memlp_two : ∀ q, MemLp (ξ q c) 2 volume),
   (∀ q q', q ≠ q' → ∫ ω, ξ q c ω * ξ q' c ω = 0) →
   (∀ q, ∫ ω, ξ q c ω = 0) →
   (∀ q, ∫ ω, (ξ q c ω) ^ 2 = s ^ 2) →
@@ -305,6 +314,7 @@ CONTRACT_BACKWARD_QUERIES = Claim(
 """,
     regime=CONTRACT_GRADIENT_INDEPENDENCE,
     over="count",
+    rests=(CONTRACT_GRADIENT_INDEPENDENCE,),
 )
 
 # ----- causal softmax ------------------------------------------------------------------------------------------
@@ -331,8 +341,8 @@ SOFTMAX_UNIFORM_INIT = Claim(
   (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (k : Fin T),
     0 ≤ Ops.causalSoftmaxRow q s k ∧ Ops.causalSoftmaxRow q s k ≤ 1) ∧
   ∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (M : ℝ),
-    (∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M) →
-    ∀ k, k ≤ q →
+    ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M),
+    ∀ k, ∀ (hd_visible_index : k ≤ q),
       Real.exp (-(2 * M)) / (((q : ℕ) : ℝ) + 1) ≤ Ops.causalSoftmaxRow q s k ∧
         Ops.causalSoftmaxRow q s k ≤ Real.exp (2 * M) / (((q : ℕ) : ℝ) + 1)
 """,
@@ -340,6 +350,7 @@ SOFTMAX_UNIFORM_INIT = Claim(
 ∀ (N t : ℝ), 0 < N →
   (N ^ t)⁻¹ = N ^ ({c0_keys} * t)
 """,
+    rests=(SPREAD_ATTENTION_BEYOND_SAMPLE,),
 )
 
 SOFTMAX_DERIVATIVE = Claim(
@@ -413,15 +424,15 @@ SOFTMAX_DERIVATIVE = Claim(
     ∑ k, Ops.causalSoftmaxBackRow q (fun _ => c) dP k ^ 2
         ≤ (∑ k, if k ≤ q then dP k ^ 2 else 0) / (((q : ℕ) : ℝ) + 1) ^ 2) ∧
   (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (pmax : ℝ),
-    (∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ pmax) →
+    ∀ (hd_entry_envelope : ∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ pmax),
     ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2 ≤ pmax ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
-  (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (pmin : ℝ), 0 ≤ pmin →
-    (∀ k, k ≤ q → pmin ≤ Ops.causalSoftmaxRow q s k) →
+  (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (pmin : ℝ), ∀ (hd_entry_envelope : 0 ≤ pmin),
+    ∀ (hd_entry_envelope : ∀ k, k ≤ q → pmin ≤ Ops.causalSoftmaxRow q s k),
     pmin ^ 2 * ∑ k, (if k ≤ q then
         (dP k - (∑ j, if j ≤ q then dP j else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0)
       ≤ ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2) ∧
   (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (M : ℝ),
-    (∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M) →
+    ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M),
     ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
         ≤ Real.exp (4 * M) / (((q : ℕ) : ℝ) + 1) ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0) ∧
       Real.exp (-(4 * M)) / (((q : ℕ) : ℝ) + 1) ^ 2 * ∑ k, (if k ≤ q then
@@ -436,11 +447,11 @@ SOFTMAX_DERIVATIVE = Claim(
     ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
       ≤ 8 * (1 - Ops.causalSoftmaxRow q s k0) ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
   (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (k0 : Fin T),
-    (∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ Ops.causalSoftmaxRow q s k0) →
+    ∀ (hd_row_maximum : ∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ Ops.causalSoftmaxRow q s k0),
     ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
       ≤ 32 * (Ops.causalSoftmaxRow q s k0 * (1 - Ops.causalSoftmaxRow q s k0)) ^ 2
           * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
-  (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (k0 : Fin T), k0 ≤ q →
+  (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (k0 : Fin T), ∀ (hd_visible_index : k0 ≤ q),
     (Ops.causalSoftmaxRow q s k0 * (1 - Ops.causalSoftmaxRow q s k0)) ^ 2
       ≤ ∑ k, Ops.causalSoftmaxBackRow q s (fun j => if j = k0 then 1 else 0) k ^ 2) ∧
   ∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (c : ℝ),
@@ -452,6 +463,7 @@ SOFTMAX_DERIVATIVE = Claim(
 ∀ (N t γ : ℝ), 0 < N →
   (N ^ γ) ^ 2 / (N ^ t) ^ 2 = (N ^ ({c0_v} * γ + {c0_keys} * t)) ^ 2
 """,
+    rests=(SPREAD_ATTENTION_BEYOND_SAMPLE,),
 )
 
 # ----- attend (out_qc = sum_k p_qk v_kc) backward ------------------------------------------------------------------
@@ -481,7 +493,7 @@ ATTEND_BACKWARD_VALUES = Claim(
     lean_identity=PROBABILITY + """
   (Tq Tk d : ℕ) (s : ℝ) (p : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
   (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
-  (∀ q, MemLp (ξ q c) 2) →
+  ∀ (hr_memlp_two : ∀ q, MemLp (ξ q c) 2 volume),
   (∀ q q', q ≠ q' → ∫ ω, ξ q c ω * ξ q' c ω = 0) →
   (∀ q, ∫ ω, ξ q c ω = 0) →
   (∀ q, ∫ ω, (ξ q c ω) ^ 2 = s ^ 2) →
@@ -495,6 +507,7 @@ ATTEND_BACKWARD_VALUES = Claim(
     = (N ^ ({c0_weight} * w + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_weight} * w + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
+    rests=(VALUES_GRADIENT_INDEPENDENCE,),
 )
 
 ATTEND_BACKWARD_PROBS = Claim(
@@ -520,7 +533,7 @@ ATTEND_BACKWARD_PROBS = Claim(
     lean_identity=PROBABILITY + """
   (Tq Tk d : ℕ) (s : ℝ) (g : Fin Tq → Fin d → ℝ) (μ : Fin Tk → Fin d → ℝ)
   (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (k : Fin Tk),
-  (∀ c, MemLp (ξ k c) 2) →
+  ∀ (hr_memlp_two : ∀ c, MemLp (ξ k c) 2 volume),
   (∀ c c', c ≠ c' → ∫ ω, ξ k c ω * ξ k c' ω = 0) →
   (∀ c, ∫ ω, ξ k c ω = 0) →
   (∀ c, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2) →
@@ -534,6 +547,7 @@ ATTEND_BACKWARD_PROBS = Claim(
     = (N ^ ({c0_grad} * γ + {c0_count} * t + {c0_mean} * μ)) ^ 2
       + (N ^ ({c1_grad} * γ + {c1_count} * t + {c1_noise} * σ)) ^ 2
 """,
+    rests=(COEFFICIENT_GRADIENT_INDEPENDENCE,),
 )
 
 CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,

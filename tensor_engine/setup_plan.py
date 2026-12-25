@@ -37,12 +37,12 @@ class Multipliers:
 @dataclass(frozen=True)
 class Groups:
     """The base optimizer values the param groups are rendered from (`Traced.param_groups`)."""
-    base_lr: float
-    base_betas: tuple[float, float]
+    base_lr: float | Mapping[str, float]          # each base: one value, or one per engine name
+    base_betas: tuple[float, float] | Mapping[str, tuple[float, float]]
     reference: Mapping[str, float]
-    base_eps: float | None = None
+    base_eps: float | Mapping[str, float] | None = None
     optimizer: Optimizer | None = None
-    base_weight_decay: float | None = None
+    base_weight_decay: float | Mapping[str, float | None] | None = None
     base_steps: float | Run | tuple[float, float] | None = None
     reference_confirmed: frozenset[str] = frozenset()
     stock: bool = False         # a torch.optim class's groups (`torch_bridge.param_groups`)
@@ -95,7 +95,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             key = f"{op.output.name}.{attribute}"
             if (law := traced.numeric_laws.get((op.output.name, attribute))) is None:
                 raise FrontendError(f"{key}: the derivation scales it, but the trace read no law for it: declare it in "
-                                    f"its primitive's `numeric_args`")
+                                    f"its surface's `numeric` arguments")
             forward = Mono.from_dict(law)       # the forward's own, over the probes
             constants[key] = MappingProxyType({
                 "value": moved(factor, ratios, key, op.attrs[attribute]), "traced": op.attrs[attribute],

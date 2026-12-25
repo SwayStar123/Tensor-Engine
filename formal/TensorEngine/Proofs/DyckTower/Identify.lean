@@ -14,7 +14,7 @@ open GenX (restrRow measurable_restrRow)
 
 namespace Witness
 
-variable {C : Type} {M k r : ℕ} {U : Usage C M} (W : Witness U k r)
+variable {C : Type} {M k r : ℕ} {U : Usage C M 0} (W : Witness U k r)
 variable [Fintype C] [DecidableEq C] [Nonempty C] (n : PosProfile C) {i j : ℕ}
 
 private lemma treeTime (h : j ∈ W.tree.chain) : j < W.stop :=

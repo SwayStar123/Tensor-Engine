@@ -20,6 +20,7 @@ import tensor_engine
 from tensor_engine import core, lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
 from tensor_engine.assumptions import Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
+from tensor_engine.defn import lipschitz as lipschitz_term
 from tensor_engine.dual import Dual
 from tensor_engine.errors import (DerivationError, EngineBug, FirstStepRefused, FrontendError, LimitRefusal,
                                   ScaleTooComplex, UnsupportedMeasurementError)
@@ -40,14 +41,16 @@ from tensor_engine.primitives.base import Accumulation, UnsupportedFirstStepErro
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.shortconv import short_conv
+from tensor_engine.primitives.stop_gradient import stop_gradient
 from tensor_engine.step_constants import GAUSSIAN_ROWS, PointMass, Stat, StepContext
 from tensor_engine.tangent import normal, steepest
+from tensor_engine.torch_ops import delta_rule, sinkhorn      # bare name: fx autowrap sees module globals only
 from tensor_engine.tp.series import Series
 from tensor_engine.tp.tape import Layout, Node, Tape
 from tensor_engine.unit_ball import UnitBall
 from tests.lipschitz_harness import SEQ, build
 from tests.frontend_cases_heads import Scores
-from tests.plants import Plant, guards, raiser
+from tests.plants import Plant, calls, guards, raiser
 from tests.test_compression import _window_graph
 from tests.test_dual_max_norm import _packed, _tied
 from tests.test_frontend_cases_heads import along_derivation
@@ -109,9 +112,10 @@ def _heads(layout: str):
     heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
     q, k = (g.input(name, (heads, head_dim), encoding="dense") for name in "qk")
     scores = g.contract(q, k, over=head_dim, name="scores")
-    q.layout = k.layout = {"full": ("batch", g.seq, head_dim, heads), "partial": ("batch", g.seq, head_dim),
-                           "packed": ("batch", g.seq, ("mul", head_dim, heads)),
-                           "other": ("batch", g.seq, head_dim, g.dim("other"))}[layout]
+    seq = g.counts.seq
+    q.layout = k.layout = {"full": ("batch", seq, head_dim, heads), "partial": ("batch", seq, head_dim),
+                           "packed": ("batch", seq, ("mul", head_dim, heads)),
+                           "other": ("batch", seq, head_dim, g.dim("other"))}[layout]
     return scores.producer, q
 
 
@@ -167,7 +171,22 @@ def _blocks(depth: int):
     return G.blocks_product(L.const(1.0), stack, {"depth": Fraction(1)}, {}.__getitem__)
 
 
+@functools.cache
+def _bias_walk():
+    """The mlp certificate's `_Walk` of its hidden bias b_h1, and its term's output."""
+    model = _certified()[0]
+    seen = calls(lipschitz_term._Walk, "bound", lambda: L.certify(model, SEQ))
+    return next(args for args, _ in seen if args[0].op.output.name == "b_h1")
+
+
+def _bias_bound(norm: str):
+    """b_h1's walk in ``norm``: its bias, a column of its use's norm, has a size rule in RMS only."""
+    walk, out = _bias_walk()
+    return lipschitz_term._Walk(walk.op, walk.xs, walk.weight, walk.ctx, norm).bound(out)
+
+
 LIPSCHITZ = {
+    "tensor_engine.defn.lipschitz:_Walk.bound": guards(_bias_bound, ("rms",), [("max",)], lipschitz_term._NoNorm),
     "tensor_engine.lipschitz:Bound.__pow__": guards(lambda b: b ** 2, (L.const(2.0),), [(L.symbol("s") + 1,)]),
     "tensor_engine.lipschitz:const": guards(L.const, (1.0,), [(-1.0,)]),
     "tensor_engine.lipschitz:convert": guards(L.convert, ("rms", "max", L.const(4.0)), [
@@ -260,14 +279,15 @@ NUMERIC = {
 
 
 # ---- the norm primitive -----------------------------------------------------------------------------------------
-def _normed(kind: str = "rms", groups: int = 1, fixed: bool = False):
-    """A gainless ``kind`` norm of a dense input over its width (a fixed size-2 dim if ``fixed``), in ``groups`` groups
-    with the positions (`Reduction`) when more than one: the graph and the op."""
+def _normed(kind: str = "rms", groups: int = 1, fixed: bool = False, clamp: bool = False, size: int = 2, eps=None):
+    """A gainless ``kind`` norm of a dense input over its width (a fixed size-``size`` dim if ``fixed``), in ``groups``
+    groups with the positions (`Reduction`) when more than one: the graph and the op."""
     g = Graph()
-    width = g.dim("two", base_size=2) if fixed else g.dim("width", width=1)
+    width = g.dim("two", base_size=size) if fixed else g.dim("width", width=1)
     x = g.input("x", width, encoding="dense")
-    over = Reduction.of(g, (width, Count(g.seq)), "norm", ((2, 1), 3), groups=groups) if groups > 1 else None
-    return g, g.norm(x, "norm", gain=False, kind=kind, over=over).producer
+    over = Reduction.of(g, (width, Count(g.counts.seq)), "norm", ((2, 1), 3), groups=groups) if groups > 1 else None
+    return g, g.norm(x, "norm", gain=False, kind=kind, over=over, clamp=clamp,
+                  **({} if eps is None else {"eps": eps})).producer
 
 
 def _norm_limit(groups: int):
@@ -275,11 +295,12 @@ def _norm_limit(groups: int):
                         (1, 1, 8), virtual=2)
 
 
-def _first_step(kind: str = "rms", groups: int = 1, gaussian: bool = False):
-    """`Norm.first_step` on fixed-statistic rows, or on Gaussian rows over a fixed pair (``gaussian``)."""
-    _, op = _normed(kind, groups, fixed=gaussian)
+def _first_step(kind: str = "rms", groups: int = 1, gaussian: bool = False, clamp: bool = False, size: int = 2,
+                eps=None):
+    """`Norm.first_step` on fixed-statistic rows, or on Gaussian rows over a fixed group of ``size`` (``gaussian``)."""
+    _, op = _normed(kind, groups, fixed=gaussian, clamp=clamp, size=size, eps=eps)
     x = Stat(1.0, row=GAUSSIAN_ROWS if gaussian else frozenset(op.inputs[0].dims))
-    sc = StepContext(context(size=lambda d: 2 if gaussian else 4), 2, 4, frozenset())
+    sc = StepContext(context(size=lambda d: size if gaussian else 4), 2, 4, frozenset())
     return primitives.of(op).first_step(op, [x], None, sc)
 
 
@@ -304,22 +325,61 @@ def _profile_floor(groups: int):
 
 def _norm_of(**options):
     g = Graph()
-    return g.norm(g.input("x", g.dim("width", width=1), encoding="dense"), "norm", **options)
+    d = g.dim("width", base_size=options.pop("size")) if "size" in options else g.dim("width", width=1)
+    if "groups" in options:
+        options["over"] = Reduction.of(g, (d,), "norm", groups=options.pop("groups"))
+    return g.norm(g.input("x", d, encoding="dense"), "norm", **options)
 
 
 def _atom(floor=0.0):
     return PointMass(0.5, floor)
 
 
+def _projection_floor(dynamic):
+    from tensor_engine.defn.laws import radial
+    _, op = _normed()
+    row = radial(primitives.of(op).defn(op).out)
+    if dynamic:
+        row = replace(row, floor=replace(row.floor, value=lambda ctx: ctx.eps))
+    return row.against(op)
+
+
+def _normaliser_refusal(groups):
+    from tensor_engine.defn.laws import radial
+    _, op = _normed(groups=groups)
+    row = radial(primitives.of(op).defn(op).out)
+    walk = lipschitz_term._Walk(op, [], None, context(), "rms")
+    walk.normalisers = 1
+    return walk.refusal(row.source, row.square, row.against(op))
+
+
+def _numerator(normalised):
+    graph, op = _normed()
+    if not normalised:
+        op = graph.act(op.inputs[0], "tanh").producer
+    return lipschitz_term.numerator_rms(primitives.of(op), op, [torch.ones(2, 3, 4)], None, context())
+
+
 NORM = {
+    "tensor_engine.defn.laws:Radial.against": guards(_projection_floor, (False,), [(True,)], DerivationError),
+    "tensor_engine.defn.lipschitz:_Walk.refusal": Plant(lambda: _normaliser_refusal(2), lambda: _normaliser_refusal(1)),
+    "tensor_engine.defn.lipschitz:numerator_rms": guards(_numerator, (True,), [(False,)]),
     "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
-        ({"kind": "frobenius"},), ({"eps": -1.0},), ({"clamp": True},)]),
+        ({"kind": "frobenius"},), ({"constant_gain": math.nan},), ({"eps": -1.0},), ({"eps": math.inf},), ({"clamp": True},),
+        ({"kind": "l2", "clamp": True, "default_eps": True},),
+        ({"over": Reduction((Count(Mono(), "batch"),), (0,), rank=3)},),
+        ({"over": Reduction((Graph().dim("width", width=1),), groups=0)},),
+        ({"size": 3, "groups": 2},)]),
+    "tensor_engine.primitives.norm:_projection": guards(
+        lambda channel: _norm_of(channel_axis=channel, gain=False), (2,), [(1,)]),
     "tensor_engine.primitives.norm:Norm.predict": guards(
         lambda groups: (lambda op: primitives.of(op).predict(op, [(1.0, 0.0)], context()))(_normed(groups=groups)[1]),
         (1,), [(3,)], DerivationError),
     "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
-    "tensor_engine.primitives.norm:Norm.first_step": guards(_first_step, (), [
-        ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError)),
+    "tensor_engine.primitives.norm:Norm.first_step": guards(
+        _first_step, ("l2",), [("rms", 3), ("rms", 1, True)], (FirstStepRefused, UnsupportedFirstStepError)),
+    "tensor_engine.primitives.norm:Norm._clamp_negligible": guards(_first_step, ("l2", 1, False, True), [
+        ("l2", 1, True, True), ("l2", 1, True, True, 4, 1.0), ("l2", 1, False, True, 2, 10.0)], FirstStepRefused),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {})],
         UnsupportedFirstStepError),
@@ -380,7 +440,6 @@ SCORE_BIAS = {
     "tensor_engine.primitives.score_bias:ScoreBias.score_bias": guards(lambda o: _score_bias(**o), ({},), [
         ({"growing": True},), ({"layout": True},), ({"rows_width": 1},), ({"index": []},), ({"index": [[0, 1], [0]]},)],
         (DerivationError, DerivationError, DerivationError, ValueError, ValueError)),
-    "tensor_engine.primitives.score_bias:ScoreBias.validate_shape": guards(_validate_shape, (2,), [(1,)]),
     "tensor_engine.primitives.score_bias:ScoreBias.limit": guards(_score_bias_limit, (True,), [(False,)],
                                                                   LimitRefusal),
     "tensor_engine.primitives.grouped:Grouped.grouped": guards(_grouped, (True,), [(False,)]),
@@ -401,6 +460,7 @@ TRACED = {
     "conv": (lambda w: (w, 3), lambda w: (3, 8, w), "BTF", "weight", None),
     "conv_buffer": (lambda w: (w, 3), lambda w: (3, 8, w), "BTF", "table", None),
     "conv_layout": (lambda w: (8, 3), lambda w: (3, w, 8), "BFT", "weight", None),
+    "conv_tbf": (lambda w: (w, 3), lambda w: (8, 3, w), "TBF", "weight", None),
     "conv_split": (lambda w: (w // 2, 3), lambda w: (3, 8, 2, w // 2), "BTFF", "weight", None),
 }
 
@@ -429,12 +489,81 @@ def _traced(case: str):
                  check=False)
 
 
+class _Scan(torch.nn.Module):
+    """A delta-rule read of its inputs; ``fault``: its erase flag differs between builds, or its query is its key
+    transposed (one tensor, other axes)."""
+
+    def __init__(self, width: int, fault: str | None):
+        super().__init__()
+        self.width, self.fault = width, fault
+
+    def forward(self, q, k, v):
+        if self.fault == "transposed":
+            return delta_rule(k.transpose(1, 2), k, v)
+        return delta_rule(q, k, v, erase=self.fault == "differs" and self.width > 2)
+
+
+def _traced_scan(fault: str | None = None, layout: str = "BTFF"):
+    return trace(lambda w: _Scan(w, fault), lambda module: tuple(torch.rand(2, 3, 2, module.width) for _ in range(3)),
+                 (2, 4), dict.fromkeys("qkv", layout))
+
+
+def _surface_axes(extra: bool):
+    """`surface._axes` of a shortconv trace's own reads, its output labels one label longer at ``extra``."""
+    from tensor_engine.defn import surface, term
+    reads = surface._reads(*calls(surface, "_reads", lambda: _traced("conv"))[0][0])
+    labels, _ = reads[0]
+    return surface._axes(labels + ((term.Label("unread", term.FEATURE),) if extra else ()), reads, "conv")
+
+
+class _Projected(torch.nn.Module):
+    """x -> a fixed linear to four features -> Sinkhorn over them as 2 x 2 (``square``) or over (positions,
+    features)."""
+
+    def __init__(self, width: int, square: bool = True):
+        super().__init__()
+        self.square = square
+        self.w = torch.nn.Linear(3, 4)
+
+    def forward(self, x):
+        h = self.w(x)
+        return sinkhorn(h.view(h.size(0), h.size(1), 2, 2) if self.square else h)
+
+
+def _trace_projected(square: bool):
+    return trace(lambda width: _Projected(width, square), lambda m: (torch.randn(2, 6, 3),), (4, 8), {"x": "BTF"},
+                 check=False)
+
+
+class _Detached(torch.nn.Module):
+    """A lookup of token ids, detached after it, or before it at ``ids`` (no traced tensor: ids are not embedded)."""
+
+    def __init__(self, width: int, ids: bool):
+        super().__init__()
+        self.embed, self.ids = torch.nn.Embedding(8, width), ids
+
+    def forward(self, idx):
+        return self.embed(stop_gradient(idx)) if self.ids else stop_gradient(self.embed(idx))
+
+
+def _traced_detached(ids: bool):
+    return trace(lambda w: _Detached(w, ids), lambda module: (torch.randint(0, 8, (2, 3)),), (2, 4), {"idx": "BT"},
+                 check=False)
+
+
 TRACES = {
     "tensor_engine.primitives.grouped:Grouped.trace": guards(_traced, ("grouped",), [
         ("grouped_buffer",), ("grouped_rank4",), ("grouped_batched",), ("grouped_fan_in",), ("grouped_extra",)],
         FrontendError),
-    "tensor_engine.primitives.shortconv:ShortConv.trace": guards(_traced, ("conv",), [
-        ("conv_buffer",), ("conv_layout",), ("conv_split",)], FrontendError),
+    # Sinkhorn now binds its two feature axes through the shared surface.
+    "tensor_engine.defn.surface:trace": (*guards(_traced, ("conv",), [("conv_buffer",)], FrontendError),
+                                         *guards(_traced_scan, (), [("differs",)], FrontendError),
+                                         *guards(_trace_projected, (True,), [(False,)], FrontendError),
+                                         *guards(_traced_detached, (False,), [(True,)], FrontendError)),
+    "tensor_engine.defn.surface:_reads": (*guards(_traced, ("conv",), [("conv_layout",), ("conv_tbf",)], FrontendError),
+                                          *guards(_traced_scan, (), [("transposed",), (None, "BTTF")], FrontendError)),
+    "tensor_engine.defn.surface:_axes": guards(_surface_axes, (False,), [(True,)], FrontendError),
+    "tensor_engine.defn.surface:_check_param": guards(_traced, ("conv",), [("conv_split",)], FrontendError),
 }
 
 
@@ -1047,7 +1176,13 @@ EVALUATE = {
 
 
 # ---- the solver's fixed points and its order's solves -----------------------------------------------------------
-_E1, _E2 = Mono.of(width=1).max(Mono.of(depth=1)), Mono.of(width=2).max(Mono.of(depth=-1))
+# Incomparable envelopes, both valid shares on every ray.
+_E1, _E2 = Mono.of(width=-1).max(Mono.of(depth=-2)), Mono.of(width=-2).max(Mono.of(depth=-1))
+
+
+def _unverified_share():
+    with mock.patch.object(core, "_LIB", None):
+        return Propagation(default=_E1)
 
 
 def _oscillating():
@@ -1123,6 +1258,10 @@ _NO_ROW = (Affine(Mono.of(width=-1)), "planted: always met")
 _EMPTY_ROW = (Affine(Mono.of(width=1)), "planted: never met")
 
 FIXED_POINTS = {
+    "tensor_engine.assumptions:Propagation.__post_init__": (
+        Plant(lambda: Propagation(default=Mono.of(width=1)), lambda: Propagation(default=_E1),
+              raises=ValueError, core=True),
+        Plant(_unverified_share, lambda: Propagation(default=_E1), raises=ValueError, core=True)),
     "tensor_engine.solve:_derived_propagation.<locals>.iterate": (
         Plant(lambda: _share_steps(True), lambda: _share_steps(False), raises=ScaleTooComplex),
         Plant(_oscillating, lambda: _share_steps(False), raises=solve._UnverifiedInits)),

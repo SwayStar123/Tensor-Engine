@@ -10,25 +10,11 @@ import math
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .assumptions import Choice, Decided, Decision, Stated
+from .assumptions import Choice, DECAY_BOX, DECAY_FIXED_POINT, Decided, Decision, Stated
 from .crossover import Crossover
 from .exponents import ONE, Envelope, Mono, mono_max
 from . import rules
 from .rules import Channel, ParamScales
-
-DECAY_BOX = Stated(
-    "decay box",
-    "One copy's step is a share X^-rho < 1 of what it stores (`Rule.step_share`). Three things are kept apart: (1) the "
-    "steady-state cap: a step bound U gives |W_t - a^t W_0| <= lr U (1 - a^t) / (lr wd) (claim `decay_box`), a box "
-    "falling as X^-rho against the init under the horizon reading; (2) remnant dominance: which of the init's remnant "
-    "a^t W_0 and the learned part is larger, which the box decides only as a bound (an admissible history can have no "
-    "learned part at all); (3) loss-optimal transfer, which neither establishes. The engine's reading choice is a "
-    "conditional policy on (2) with ||W_0|| and U read at 1 in base units: the general base edge is (1 - q) / q <= wd "
-    "||W_0|| / U, q = (1 - lr wd)^steps, with U a uniform step bound (an equilibrium step RMS is not one). Past the "
-    "remnant the weight's mean is the stationary displacement lr E u / (lr wd), carrying lr's X^-rho only for a "
-    "stationary gradient above eps; a zero-mean step adds an RMS fluctuation instead.",
-    consequence=("decay_box",),
-)
 
 DECAY_EDGE = Stated(
     "decay edge at unit sizes",
@@ -41,21 +27,6 @@ DECAY_HORIZON = Stated(
     "The horizon reading (lr wd ~ X^0) holds one horizon c = lr wd steps: the init's retention and the learned part's "
     "memory are the same functions of the step at every size. It is the default objective of a group whose step "
     "share is below 1 when no run is declared (`DecayRun`); it holds no radius there (`decay box`).",
-)
-
-DECAY_FIXED_POINT = Stated(
-    "decay fixed point",
-    "The fixed-point reading (lr wd ~ step share) holds the box lr U / (lr wd) at every size because the learned part "
-    "is mean-dominated at every transferred size (Rr = |E L|^2 / E|L - E L|^2 >> 1 for the learned part "
-    "L = W_T - a^T W_0), with the mean step's share s = |E u|^2 / E|u|^2 the same at every size; it then holds "
-    "lr |E u| / (lr wd) = s^1/2 times the box, within a factor (1 + 1 / Rr)^-1/2: the user's assertion "
-    "(`DecayRun.coherent`), which must hold for every affected group at every transferred size; the engine neither "
-    "derives nor checks it. A constant step has K_a = (1 + a) / (1 - a), so this reading replaces `decay equilibrium` "
-    "(K_a = Theta(1)) for its groups. An incoherent learned part's level lr U / sqrt(lr wd) falls as "
-    "step_share^(1/2) under it; an exactly scale-invariant weight has no fixed point and never takes this reading. "
-    "The step share it scales by is the derivation's one-step reading: measured on the shipped path it holds for "
-    "residual blocks along depth, not for routed MoE members along granularity (a listed known miss).",
-    consequence=("decay_box",),
 )
 
 
@@ -107,10 +78,10 @@ class Reading:
     holds: tuple[Crossover, ...]
 
 
-def step_shares(d, capped: bool = True) -> dict:
+def step_shares(d) -> dict:
     """By stepped parameter, one copy's step relative to what it stores, read where the decay recurrence acts: its own
-    change at a use's output over its own init's contribution there (``capped``: over the larger of it and the change,
-    the stored weight including its steps); ONE for a zero init, whose stored weight is its steps. The own init
+    change at a use's output over the larger of it and its own init's contribution there (the stored weight including
+    its steps); ONE for a zero init, whose stored weight is its steps. The own init
     contribution is `own_init`'s, also where another operand leads the output (a nonzero bias added to a larger input).
     `Undetermined` where a use's forward carries no own init term or merges it with others, where no use carries its
     change, or where its uses' shares differ (one decay coefficient, unequal shares)."""
@@ -124,7 +95,7 @@ def step_shares(d, capped: bool = True) -> dict:
         if r.sigma is None:
             shares[name] = ONE
             continue
-        found = {op.output.name: _share(op, d, ctx, capped) for op in d.graph.ops if op.param is not None
+        found = {op.output.name: _share(op, d, ctx) for op in d.graph.ops if op.param is not None
                  and op.param.name == name}
         missing = [use for use, share in found.items() if isinstance(share, str)]
         distinct = set(found.values())
@@ -150,8 +121,8 @@ def own_init(op, d, ctx):
     return None if "decay_probe" in stored.axes else stored
 
 
-def _share(op, d, ctx, capped: bool):
-    """The use's own change over its own init's contribution, ``capped`` at 1 (a str: why it is not derived)."""
+def _share(op, d, ctx):
+    """The use's own change over its own init's contribution, capped at 1 (a str: why it is not derived)."""
     ctx.channel = Channel.SHARED
     ctx.emitted = {c: [] for c in Channel}
     xs = [d.forward[t.name] for t in rules.operands(op)]
@@ -161,7 +132,7 @@ def _share(op, d, ctx, capped: bool):
     stored = own_init(op, d, ctx)
     if stored is None:
         return "its forward does not carry its own init apart from other terms"
-    return own - (mono_max([stored, own]) if capped else stored)
+    return own - mono_max([stored, own])
 
 
 def holds_at(reading: DecayReading, share: float, lr: float, base_lr: float, weight_decay: float,

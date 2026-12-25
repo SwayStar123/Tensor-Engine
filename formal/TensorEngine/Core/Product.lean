@@ -51,4 +51,20 @@ def decide (ops : List Op) (cs : List Carry) : List Bool :=
   let a := analyse (ops.map (·.node)) cs
   (List.range ops.length).map (decideAt ops a)
 
+/-- A stronger test for an unconditional product moment: one cone uses only fixed graph inputs, fresh
+    parameters and its own noise. Exclude carries (the producer sweep stops at the block boundary), shared
+    ops (possibly random) and either operand grown from zero. -/
+def isolated (ops : List Op) (cs : List Carry) (fixed : List String) (x y : String) : Bool :=
+  let ns := ops.map (·.node)
+  let a := analyse ns cs
+  match producers ns x, producers ns y with
+  | some px, some py =>
+    a.grown.any (fun ts => !ts.contains x && !ts.contains y) &&
+    cs.all (fun c => !px.contains c.start && !py.contains c.start) &&
+    px.all (fun t => fixed.contains t || ns.any (·.out == t)) &&
+    ops.all fun m => !px.contains m.node.out ||
+      (!py.contains m.node.out && sideOk a px py y m &&
+        ops.all fun n => !py.contains n.node.out || m.node.param.isNone || m.node.param != n.node.param)
+  | _, _ => false
+
 end TensorEngine.Core.Product

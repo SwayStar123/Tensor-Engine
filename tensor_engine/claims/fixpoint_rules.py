@@ -7,31 +7,33 @@ AREA = "Fixpoint"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Fixpoint.Defs",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
-_GROUPS = "∀ gs : Fixpoint.Groups, (∀ g ∈ gs, ∀ p ∈ g, 0 ≤ p.1) →"
+_GROUPS = "∀ gs : Fixpoint.Groups, ∀ (hf_monotone_system : ∀ g ∈ gs, ∀ p ∈ g, 0 ≤ p.1),"
 _LEAST_CANDIDATE = _GROUPS + """
-  (∀ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k →
-      (∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k') →
-      Fixpoint.Post gs k ∧ ∀ v, Fixpoint.Pre gs v → k ≤ v) ∧
-  ((∀ k ∈ Fixpoint.candidates gs, ¬ Fixpoint.Pre gs k) → ∀ v, ¬ Fixpoint.Pre gs v)"""
-_THRESHOLD = """(∀ v, Fixpoint.Pre gs v → ∀ g ∈ gs, (∀ p ∈ g, p.1 < 1) → ∃ p ∈ g, p.2 / (1 - p.1) ≤ v)"""
+  (∀ k, ∀ (hd_candidate_index : k ∈ Fixpoint.candidates gs), ∀ (hf_candidate_search : Fixpoint.Pre gs k),
+      ∀ (hf_candidate_search : ∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k'),
+      Fixpoint.Post gs k ∧ ∀ v, ∀ (hd_prefixed_comparison : Fixpoint.Pre gs v), k ≤ v) ∧
+  (∀ (hf_candidate_search : ∀ k ∈ Fixpoint.candidates gs, ¬ Fixpoint.Pre gs k), ∀ v, ¬ Fixpoint.Pre gs v)"""
+_THRESHOLD = """(∀ v, ∀ (hd_prefixed_comparison : Fixpoint.Pre gs v),
+  ∀ g, ∀ (hd_group_index : g ∈ gs), ∀ (hf_group_threshold : ∀ p ∈ g, p.1 < 1), ∃ p ∈ g, p.2 / (1 - p.1) ≤ v)"""
 _SCALAR_SPEC = """
-  ((∀ g ∈ gs, g ≠ []) → ∀ v ≥ 0,
+  (∀ (hd_nonempty_group : ∀ g ∈ gs, g ≠ []), ∀ v, ∀ (hd_floored_domain : v ≥ 0),
     (Fixpoint.Pre gs v ↔ Fixpoint.step gs v ≤ v) ∧ (Fixpoint.Post gs v ↔ v ≤ Fixpoint.step gs v)) ∧
-  (∀ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k →
-    (∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k') →
-    Fixpoint.step gs k = k ∧ (∀ v ≥ 0, Fixpoint.step gs v = v → k ≤ v) ∧ IsLeast {v | Fixpoint.Pre gs v} k) ∧
-  ((∃ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k) →
+  (∀ k, ∀ (hd_candidate_index : k ∈ Fixpoint.candidates gs), ∀ (hf_candidate_search : Fixpoint.Pre gs k),
+    ∀ (hf_candidate_search : ∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k'),
+    Fixpoint.step gs k = k ∧ (∀ v, ∀ (hd_floored_domain : v ≥ 0),
+    ∀ (hd_prefixed_comparison : Fixpoint.step gs v = v), k ≤ v) ∧ IsLeast {v | Fixpoint.Pre gs v} k) ∧
+  (∀ (hf_candidate_search : (∃ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k)),
     ∃ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k ∧
       ∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k') ∧
   (∀ (p : ℝ × ℝ) (k : ℝ), Fixpoint.holdsPiece p k ↔ 0 ≤ k ∧ p.2 + p.1 * k ≤ k) ∧
-  (∀ decided rest : Fixpoint.Groups, (∀ g, g ∈ gs ↔ g ∈ decided ∨ g ∈ rest) →
-    (∀ g ∈ decided, g ≠ [] ∧ ∀ p ∈ g, p.1 < 1) →
+  (∀ decided rest : Fixpoint.Groups, ∀ (hd_group_partition : ∀ g, g ∈ gs ↔ g ∈ decided ∨ g ∈ rest),
+    ∀ (hf_group_threshold : ∀ g ∈ decided, g ≠ [] ∧ ∀ p ∈ g, p.1 < 1),
     let lower := Fixpoint.decidedLower decided
     (∀ g ∈ rest, ∃ p ∈ g, p.2 + p.1 * lower ≤ lower) → IsLeast {v | Fixpoint.Pre gs v} lower) ∧
-  (∀ g : List (ℝ × ℝ), (∃ p ∈ g, p.1 = 1 ∧ p.2 ≤ 0) →
-    ∀ v ≥ 0, ∃ p ∈ g, p.2 + p.1 * v ≤ v)"""
+  (∀ g : List (ℝ × ℝ), ∀ (hf_group_threshold : (∃ p ∈ g, p.1 = 1 ∧ p.2 ≤ 0)),
+    ∀ v, ∀ (hd_floored_domain : v ≥ 0), ∃ p ∈ g, p.2 + p.1 * v ≤ v)"""
 _BEKIC = """
-∀ (α β : Type) [CompleteLattice α] [CompleteLattice β] (F : α × β → α × β), Monotone F →
+∀ (α β : Type) [CompleteLattice α] [CompleteLattice β] (F : α × β → α × β), ∀ (hf_monotone_system : Monotone F),
   let x : β → α := fun w => sInf {v | (F (v, w)).1 ≤ v}
   let w : β := sInf {w | (F (x w, w)).2 ≤ w}
   sInf {p : α × β | F p ≤ p} = (x w, w) ∧

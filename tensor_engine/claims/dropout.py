@@ -16,6 +16,7 @@ op in the Lean model)."""
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from ..assumptions import MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT
 
 AREA = "Dropout"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",)
@@ -23,11 +24,11 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # the hypotheses every statement below shares: masks are {0, 1}-valued with mean q (so E[m_i^2] = q too)
 _MASKS = """
-  (0 < q) → (q ≤ 1) →
-  (∀ i, Measurable (m i)) → (∀ i, Measurable (x i)) →
-  (∀ i, MemLp (x i) 2) →
-  (∀ i ω, m i ω = 0 ∨ m i ω = 1) →
-  (∀ i, ∫ ω, m i ω = q) →"""
+  ∀ (hf_positive_drop_keep : 0 < q), ∀ (hd_probability_range : (q ≤ 1)),
+  ∀ (hr_measurable : ∀ i, Measurable (m i)), ∀ (hr_measurable : ∀ i, Measurable (x i)),
+  ∀ (hr_memlp_two : ∀ i, MemLp (x i) 2 volume),
+  ∀ (hd_bernoulli_mask : ∀ i ω, m i ω = 0 ∨ m i ω = 1),
+  ∀ (hd_bernoulli_mask : ∀ i, ∫ ω, m i ω = q),"""
 
 DROPOUT_FORWARD = Claim(
     name="dropout_forward",
@@ -40,7 +41,7 @@ DROPOUT_FORWARD = Claim(
                "the op is the same map: the gradient w.r.t. the input is m g / q, so the identity with g for x "
                "covers the backward pass only under an assumption: in a real backward pass g = dL/dy depends on "
                "the mask through the downstream computation, so independence of m and g is approximate (stated by "
-               "the dropout primitive, `primitives.dropout.MASK_INDEPENDENT_GRADIENT`). Exponent reading with "
+               "the dropout primitive, `assumptions.MASK_INDEPENDENT_GRADIENT`). Exponent reading with "
                "x = N^x and r = N^ratio: the output's scale is max(x, x + ratio): the noise adds a factor "
                "1 + r^2 to the second moment, "
                "which matters exactly when ratio >= 0 (a fixed keep probability has ratio = 0 and changes only "
@@ -50,11 +51,12 @@ DROPOUT_FORWARD = Claim(
     terms_kind="identity",
     lean_identity=PROBABILITY + """
   (q : ℝ) (m x : Ω → ℝ),
-  0 < q → q ≤ 1 →
-  Measurable m → Measurable x → MemLp x 2 →
-  (∀ ω, m ω = 0 ∨ m ω = 1) →
-  ∫ ω, m ω = q →
-  IndepFun m x →
+  ∀ (hf_positive_drop_keep : 0 < q), ∀ (hd_probability_range : q ≤ 1),
+  ∀ (hr_measurable : Measurable m), ∀ (hr_measurable : Measurable x),
+  ∀ (hr_memlp_two : MemLp x 2 volume),
+  ∀ (hd_bernoulli_mask : ∀ ω, m ω = 0 ∨ m ω = 1),
+  ∀ (hd_bernoulli_mask : ∫ ω, m ω = q),
+  ∀ (hp_fresh_masks : IndepFun m x volume),
   ∫ ω, m ω * x ω / q = ∫ ω, x ω ∧
   ∫ ω, (m ω * x ω / q) ^ 2 = (1 + (1 - q) / q) * ∫ ω, (x ω) ^ 2 ∧
   ∫ ω, (m ω * x ω / q) ^ 2 = (∫ ω, (x ω) ^ 2) / q
@@ -64,6 +66,7 @@ DROPOUT_FORWARD = Claim(
   (N ^ ξ) ^ 2 * (1 + (N ^ ρ) ^ 2)
     = (N ^ ({c0_x} * ξ)) ^ 2 + (N ^ ({c1_x} * ξ + {c1_ratio} * ρ)) ^ 2
 """,
+    rests=(MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT),
 )
 
 DROPOUT_NOISE = Claim(
@@ -84,12 +87,12 @@ DROPOUT_NOISE = Claim(
     terms=((("x", F(1)), ("ratio", F(1))),),
     lean_identity=PROBABILITY + """
   (n : ℕ) (q : ℝ) (m x : Fin n → Ω → ℝ),""" + _MASKS + """
-  (∀ i j, i ≠ j → IndepFun (m i) (m j)) →
-  IndepFun (fun ω j => m j ω) (fun ω j => x j ω) →
-  (∀ i (f : (Fin n → ℝ) → ℝ), Measurable f → (∃ C, ∀ v, |f v| ≤ C) →
+  ∀ (hp_fresh_masks : ∀ i j, i ≠ j → IndepFun (m i) (m j) volume),
+  ∀ (hp_fresh_masks : IndepFun (fun ω j => m j ω) (fun ω j => x j ω) volume),
+  (∀ i (f : (Fin n → ℝ) → ℝ), ∀ (hd_test_function : Measurable f), ∀ (hd_test_function : (∃ C, ∀ v, |f v| ≤ C)),
     ∫ ω, (m i ω * x i ω / q - x i ω) * f (fun j => x j ω) = 0) ∧
   (∀ i j, ∫ ω, (m i ω * x i ω / q - x i ω) * x j ω = 0) ∧
-  (∀ i j, i ≠ j →
+  (∀ i j, ∀ (hd_distinct_indices : i ≠ j),
     ∫ ω, (m i ω * x i ω / q - x i ω) * (m j ω * x j ω / q - x j ω) = 0) ∧
   (∀ i, ∫ ω, (m i ω * x i ω / q - x i ω) ^ 2 = (1 - q) / q * ∫ ω, (x i ω) ^ 2)
 """,
@@ -97,6 +100,7 @@ DROPOUT_NOISE = Claim(
 ∀ (N ξ ρ : ℝ), 0 < N →
   (N ^ ρ) ^ 2 * (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ + {c0_ratio} * ρ)) ^ 2
 """,
+    rests=(MASK_INDEPENDENCE,),
 )
 
 DROPOUT_NOISE_SUM = Claim(
@@ -121,11 +125,12 @@ DROPOUT_NOISE_SUM = Claim(
     terms=((("size", F(1, 2)), ("w", F(1)), ("x", F(1)), ("ratio", F(1))),),
     lean_identity=PROBABILITY + """
   (n : ℕ) (q : ℝ) (m w x : Fin n → Ω → ℝ),
-  0 < q → q ≤ 1 →
-  (∀ i, Measurable (m i)) → (∀ i, Measurable (w i)) → (∀ i, Measurable (x i)) →
-  (∀ i, MemLp (fun ω => w i ω * x i ω) 2) →
-  (∀ i ω, m i ω = 0 ∨ m i ω = 1) →
-  (∀ i, ∫ ω, m i ω = q) →
+  0 < q → ∀ (hd_probability_range : q ≤ 1),
+  ∀ (hr_measurable : ∀ i, Measurable (m i)), ∀ (hr_measurable : ∀ i, Measurable (w i)),
+  ∀ (hr_measurable : ∀ i, Measurable (x i)),
+  ∀ (hr_memlp_two : ∀ i, MemLp (fun ω => w i ω * x i ω) 2 volume),
+  ∀ (hd_bernoulli_mask : ∀ i ω, m i ω = 0 ∨ m i ω = 1),
+  ∀ (hd_bernoulli_mask : ∀ i, ∫ ω, m i ω = q),
   (∀ i j, i ≠ j → IndepFun (m i) (m j)) →
   IndepFun (fun ω j => m j ω) (fun ω j => (w j ω, x j ω)) →
   ∫ ω, (∑ i, w i ω * (m i ω * x i ω / q - x i ω)) ^ 2
@@ -157,20 +162,21 @@ DROPOUT_FRESH_PAIR = Claim(
     terms=(),
     lean_identity=PROBABILITY + """
   (n : ℕ) (q : ℝ) (m m' x x' : Fin n → Ω → ℝ),
-  0 < q → q ≤ 1 →
-  (∀ i, Measurable (m i)) → (∀ i, Measurable (m' i)) →
-  (∀ i, Measurable (x i)) → (∀ i, Measurable (x' i)) →
-  (∀ i, MemLp (x i) 2) → (∀ i, MemLp (x' i) 2) →
-  (∀ i ω, m i ω = 0 ∨ m i ω = 1) → (∀ i ω, m' i ω = 0 ∨ m' i ω = 1) →
-  (∀ i, ∫ ω, m i ω = q) → (∀ i, ∫ ω, m' i ω = q) →
-  iIndepFun (Sum.elim m m') →
-  IndepFun (fun ω (p : Fin n ⊕ Fin n) => Sum.elim m m' p ω) (fun ω j => (x j ω, x' j ω)) →
+  0 < q → ∀ (hd_probability_range : q ≤ 1),
+  ∀ (hr_measurable : ∀ i, Measurable (m i)), ∀ (hr_measurable : ∀ i, Measurable (m' i)),
+  ∀ (hr_measurable : ∀ i, Measurable (x i)), ∀ (hr_measurable : ∀ i, Measurable (x' i)),
+  ∀ (hr_memlp_two : ∀ i, MemLp (x i) 2 volume), ∀ (hr_memlp_two : ∀ i, MemLp (x' i) 2 volume),
+  ∀ (hd_bernoulli_mask : ∀ i ω, m i ω = 0 ∨ m i ω = 1), ∀ (hd_bernoulli_mask : ∀ i ω, m' i ω = 0 ∨ m' i ω = 1),
+  ∀ (hd_bernoulli_mask : ∀ i, ∫ ω, m i ω = q), ∀ (hd_bernoulli_mask : ∀ i, ∫ ω, m' i ω = q),
+  ∀ (hp_fresh_masks : iIndepFun (Sum.elim m m') volume),
+  ∀ (hp_fresh_masks : IndepFun (fun ω (p : Fin n ⊕ Fin n) => Sum.elim m m' p ω) (fun ω j => (x j ω, x' j ω)) volume),
   ∫ ω, ∑ i, (m i ω * x i ω / q) * (m' i ω * x' i ω / q) = ∫ ω, ∑ i, x i ω * x' i ω ∧
   ∫ ω, ∑ i, (m i ω * x i ω / q) ^ 2 = (1 + (1 - q) / q) * ∫ ω, ∑ i, (x i ω) ^ 2 ∧
   (∀ a b : Fin n → ℝ,
     ProbabilityTheory.variance (fun ω => ∑ i, (m i ω * a i / q) * (m' i ω * b i / q)) volume
       = ∑ i, (a i) ^ 2 * (b i) ^ 2 * (1 / q ^ 2 - 1))
 """,
+    rests=(MASK_INDEPENDENCE,),
 )
 
 CLAIMS = (DROPOUT_FORWARD, DROPOUT_NOISE, DROPOUT_NOISE_SUM, DROPOUT_FRESH_PAIR)

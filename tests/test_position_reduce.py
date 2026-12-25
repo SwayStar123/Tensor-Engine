@@ -168,7 +168,7 @@ def test_position_reduce_audit_adaptive_pool_rejects_scaling_count(kind):
     graph = Graph(seq=Mono.of(length=1))
     x = graph.input("x", graph.dim("features"), encoding="dense")
     spatial = graph.reshape(x, x.dims, "spatial")
-    spatial.producer.attrs.update(physical_shape=("batch", 1, graph.seq, 1), source_batch_axis=0)
+    spatial.producer.attrs.update(physical_shape=("batch", 1, graph.counts.seq, 1), source_batch_axis=0)
     with pytest.raises(DerivationError, match="pooled: requires a fixed pooled count"):
         graph.spatial_pool(spatial, "pooled", {"kind": kind, "output_size": 1})
     assert len(graph.ops) == 1
@@ -186,7 +186,7 @@ def test_position_reduce_audit_fixed_kernel_pool_rejects_growing_spatial_dims(ki
     graph = Graph(seq=Mono.of(length=1))
     x = graph.input("x", graph.dim("features"), encoding="dense")
     spatial = graph.reshape(x, x.dims, "spatial")
-    spatial.producer.attrs.update(physical_shape=("batch", 1, graph.seq, 1), source_batch_axis=0)
+    spatial.producer.attrs.update(physical_shape=("batch", 1, graph.counts.seq, 1), source_batch_axis=0)
     with pytest.raises(DerivationError, match="pooled: requires a fixed pooled count"):
         graph.spatial_pool(spatial, "pooled", {"kind": kind, "kernel_size": 2})
 

@@ -41,7 +41,7 @@ private lemma combine {c d e : ℝ≥0∞} {G H Q S : ℝ}
   exact ⟨h.1,h.2.1,h.2.2.trans (add_le_add le_rfl hz)⟩
 
 /-- One-sided A15 substitute: a uniform joint energy cap and a width-scaled angle estimate. -/
-lemma stable {M k r : ℕ} {U : Usage C M} (F : Derivation U k r) (hR : 0 ≤ R) (ha : 1 < α) :
+lemma stable {M k r : ℕ} {U : Usage C M 0} (F : Derivation U k r) (hR : 0 ≤ R) (ha : 1 < α) :
     ∃ c : ℝ≥0∞, 0 < c ∧ ∃ B : ℝ, 0 ≤ B ∧ ∀ᶠ N : ℕ in atTop, ∀ n : PosProfile C,
       (∀ i, N ≤ n.1 i) →
       ∀ o, U.skeleton.inputClass k = o → bounded n R F → F.weight U n ≤ B ∧ power n F ≤ B ∧

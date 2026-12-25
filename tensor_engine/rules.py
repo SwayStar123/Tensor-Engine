@@ -49,7 +49,7 @@ from .param_geometry import is_lookup_input
 class Channel(Choice):
     """Where a change per step comes from, which sets how it adds up over residual blocks (see `delta`). A use carrying
     a route's selection splits "shared" / "local" by coherence across the members instead
-    (`primitives.linear.SPLIT_DELTA`): only a route reads that split, depth reads both channels aligned."""
+    (`defn.matrix.SPLIT_DELTA`): only a route reads that split, depth reads both channels aligned."""
     SHARED = "shared"   # set directly by a parameter update: blocks share its direction
     LOCAL = "local"     # update-driven, then rotated by a random init matrix: read coherently (`depth_coherence`)
     PROP = "prop"       # inherited stream change acted on by an independent init map
@@ -128,7 +128,7 @@ class ParamScales:
     grown: entry scale of the accumulated updates, present whether or not updates are live.
     The random part acts like a random matrix (CLT / spectral gains, rotating changes into the
     "local" channel); the grown part acts like an update (aligned, keeping its channel). A use whose output a route
-    sums over its members splits them by coherence instead (`primitives.linear.SPLIT_DELTA`).
+    sums over its members splits them by coherence instead (`defn.matrix.SPLIT_DELTA`).
     """
     sigma: Any
     mu: Any
@@ -201,15 +201,6 @@ def summed_links(op: Op) -> tuple[tuple, ...]:
     components = dict.fromkeys(tuple(linked.get(axis, (axis,))) for axis in axes)
     return tuple(ends for component in components
                  if (ends := tuple(end for end in component if end[0] in ("in", "param"))))
-
-
-def summed_slots(op: Op) -> tuple[tuple[tuple[int, int], ...], ...] | None:
-    """Per summed coordinate, the (input, axis) slots it indexes (`summed_links`); None where one has none, or the op
-    also sums an unanchored dim, or a count besides coordinates."""
-    slots = tuple(tuple(end[1:] for end in ends if end[0] == "in") for ends in summed_links(op))
-    if not all(slots) or unanchored_summed_dims(op) or slots and primitives.of(op).count_dims(op):
-        return None
-    return slots
 
 
 def slot_dim(op: Op, end: tuple):
@@ -441,17 +432,16 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
 def tested_use_stated(how: Structure | str, positions: Mono, fan_in: Mono, routed: bool = False,
                       tied: bool = False) -> tuple[Stated, ...]:
     """What `update_gains`' reading of an update of structure ``how`` (over ``positions``) on its tested input rests
-    on: an aligned update's coherence with that input; a sign-like update's non-cancellation and its declared P_eff,
-    and its coherence over a routed member's M (``routed``) where M grows. All are statements about its sum over
-    ``fan_in`` (`claims.core.growing`), forward and backward alike. The declared P_eff is a declaration, stated even
+    on: an aligned update's coherence with that input, also at a width-free ``fan_in`` (its pairing's nonzero limit, which the certificate
+    cannot decide: it carries no sample configuration); a sign-like update's non-cancellation and its declared P_eff,
+    and its coherence over a routed member's M (``routed``), where ``fan_in`` (`claims.core.growing`) grows.
+    Forward and backward alike. The declared P_eff is a declaration, stated even
     at P_eff = 1. ``tied``: the update is a tied parameter's, read whole as its own copy deviation
     (`copies.trained_terms`): its aligned pairing is replaced by `COPY_TIE_PAIRING`, logged for the bound
     `solve._tied_updates` decides, never stated."""
-    if not claims.core.growing(fan_in):
-        return ()
     if how == Structure.ALIGNED:
         return (COPY_TIE_PAIRING if tied else UPDATE_INPUT_ALIGNMENT,)
-    if how != Structure.SIGN:
+    if how != Structure.SIGN or not claims.core.growing(fan_in):
         return ()
     coherent = routed and claims.core.growing(positions)
     return TESTED_USE_NONCANCELLATION, declared_positions(positions), *((ROUTED_SIGN_COHERENCE,) if coherent else ())
@@ -462,8 +452,9 @@ def grown_operator(fi: Mono, fo: Mono, how: Structure | str) -> tuple[Stated, ..
     `GROWN_MAP_NEAR_IDENTITY`. None where even its largest gain (P_eff = 1) is below the floor every normalised update's
     RMS operator norm has (claims.NORMALIZED_UPDATE_OPERATOR): refuted. Nothing where its smallest gain (P_eff = fan_in)
     reaches that claim's ceiling fan_in or the update is flat, whose gain is its operator norm
-    (claims.FLAT_UPDATE_ACTION). Otherwise the structure's reading (a str structure: a fractional coherence)."""
-    floor = mono_max(claims.NORMALIZED_UPDATE_OPERATOR.exponent(fan_in=fi, fan_out=fo))
+    (claims.FLAT_UPDATE_ACTION). Otherwise the structure's reading (a str structure: a fractional coherence).
+    The floor is capped at the ceiling on every ray: it passes it only where a fan falls below 1, which no size does."""
+    floor = mono_max(claims.NORMALIZED_UPDATE_OPERATOR.exponent(fan_in=fi, fan_out=fo)).min(fi)
     if not floor.le(mono_max(update_gains(fi, fo, how))):
         return None
     if fi.le(mono_max(update_gains(fi, fo, how, positions=fi))) or how == Structure.FLAT:
@@ -644,12 +635,21 @@ class _Emitted:
         return getattr(self._ctx, name)
 
 
-def ranking_tensor(t: Tensor) -> Tensor:
-    """Where the per-position order of ``t``'s entries along its last dim is formed: back through every map that keeps
-    that order (`Primitive.order_preserving`) to the first tensor not produced by one."""
+def ranking_maps(t: Tensor) -> list[Op]:
+    """The maps keeping the per-position order of ``t``'s entries along its last dim (`Primitive.order_preserving`),
+    from ``t``'s producer back."""
+    maps = []
     while t.producer is not None and primitives.of(t.producer).order_preserving(t.producer, t.dims[-1]):
+        maps.append(t.producer)
         t = t.producer.inputs[0]
-    return t
+    return maps
+
+
+def ranking_tensor(t: Tensor) -> Tensor:
+    """Where the per-position order of ``t``'s entries along its last dim is formed: the first tensor back not
+    produced by one of its `ranking_maps`."""
+    maps = ranking_maps(t)
+    return maps[-1].inputs[0] if maps else t
 
 
 def ranked(op: Op) -> Tensor | None:
@@ -680,7 +680,7 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     Channels differ in how they add up over the L blocks of a residual stack (`depth_coherence`): ``shared`` is the
     direct parameter update, ``local`` has crossed a random init map, and inherited stream changes are split into
     init-map ``prop`` and grown-map ``prop_grown`` channels. Below a route the members' changes split by coherence
-    across them (`primitives.linear.SPLIT_DELTA`, read by `Route.delta`).
+    across them (`defn.matrix.SPLIT_DELTA`, read by `Route.delta`).
     Parameters are live only in the "shared" call (``p.mu is None`` otherwise).
     ``xs`` and ``dxs`` are the `operands`' scales and changes; ``dxs[i] is None``: operand i has no change in this
     channel. A rule sends a term to

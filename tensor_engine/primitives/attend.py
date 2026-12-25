@@ -7,40 +7,24 @@ from functools import lru_cache
 
 import numpy as np
 
-from .. import provenance, rulelang, rules
-from ..assumptions import (ALIGNED_HEAD_CHANGE, COEFFICIENT_GRADIENT_INDEPENDENCE, GAUSSIAN_SCORE_MOMENT_REGIME,
-                           PRODUCT_CHANGE_MOMENTS,
-                           SCORE_REMAINDER, SPREAD_ATTENTION, TRAINED_GAIN_READING, HEAD_AVERAGED_SCORES,
-                           VALUES_GRADIENT_INDEPENDENCE)
+from .. import provenance, rulelang
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SPREAD_ATTENTION,
+                           UNCORRELATED_SUMMED_COORDINATES, VALUE_INDEPENDENCE, VALUES_GRADIENT_INDEPENDENCE)
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
-from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_AVERAGE, DX, G, X, Absent, Change, If, Input, Prune, Str, Sub, Sum, Under, Var,
-                        Scale, averaged_product_delta, claim, common_part, semantics, trained_common)
+                        Scale, averaged_product_delta, claim, common_part, init_under, trained_common)
 from . import softmax
 from ..defn import term
-from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead, Sums,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys, pairwise_contractions,
-                   forward_accumulation, rescaled, weights_logits)
-from .base import visible_keys
-from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
-                      visible_rows)
-
-
-def _grows_apart(grows, fixed) -> bool:
-    """Some ray grows the size ``grows`` while ``fixed`` stays fixed along it: an axis ``fixed`` lacks, or a pair it
-    grows along one of and shrinks along the other at its fixed product (heads at a fixed head_dim = width / heads),
-    the edges of the cone ``fixed`` is fixed on. Sizes only: a factor between the contraction and the softmax (a scale,
-    a per-head gain, a softcap) has entries on one scale exponent; their spread across heads is what
-    `HEAD_AVERAGED_SCORES` assumes."""
-    axes = set(grows.axes) | set(fixed.axes)
-    edges = [{axis: 1} for axis in axes if fixed.get(axis) == 0]
-    edges += [{a: -fixed.get(b), b: fixed.get(a)} for a in axes for b in axes if fixed.get(a) > 0 > fixed.get(b)]
-    return any(grows.at(edge) > 0 for edge in edges)
+from ..defn.key_sum import score_stated
+from ..defn.laws import row_note
+from .base import (MAPS, ZERO, Dependence, Primitive, Sums,
+                   UnsupportedFirstStepError, count_attrs, first_step_keys, rescaled, weights_logits)
+from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, row_law, visible_rows)
 
 
 SUMMED = Sub(Var("output_size"), Var("input_size"))     # the output has the values' dims: those the probabilities lack
@@ -49,98 +33,38 @@ OVERLAP_COMMON = Scale("EQUICORRELATED_SUM", "effective", Var("across_effective_
 ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normalized to unit average variance
 
 
+def _expression(key, query, heads, tail):
+    values = heads + tail
+    return term.ein((term.B, query, *values), term.Input((term.B, query, key, *heads), 0),
+                    term.Input((term.B, key, *values), 1), name="values")
+
+
 class Attend(Primitive):
     kind = "attend"
     sums_operands = False
-    gradient_order = first_order
-    first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
-    carries_copies = True                   # the key weights are shared by every slice of the value axes
     sums = Sums.DECLARED
-    assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)
+    # keys averaged at init; the change (claims.MUL_DELTA); the values' decomposition (claims.ATTEND_MEAN_PLUS_NOISE)
+    assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS, VALUE_INDEPENDENCE)
     unit_constant = True
 
-    def keeps_entries(self, op):
-        return False
+    def first_step_profile(self, op):
+        return MAPS     # `Stat.profile`: the values keep it, the probs sum it
 
     def defn(self, op):
         """sum over the keys a query's row shows of its weight times the value there (probs broadcast over the values'
         trailing dims)."""
         probs, v = op.inputs
-        shown = visible_keys(probs)
-        key = term.Label("k", term.KEY, count=op.attrs["keys"],
-                         shows=("all",) if shown is None else ("window", shown.empty or shown.pairs is None))
+        key = term.Label("k", term.KEY, count=op.attrs["keys"])
         query = term.position(op.attrs["queries"])
-        heads = tuple(map(term.feature, probs.dims))
-        values = heads + tuple(map(term.feature, v.dims[len(probs.dims):]))
-        out = term.ein((term.B, query, *values), term.Input((term.B, query, key, *heads), 0),
-                       term.Input((term.B, key, *values), 1), name="values",
-                       grads=("probability gradient", "value gradient"))
+        secondary = term.leading(v)[2:]
+        values = secondary + term.features(v.dims)
+        split = len(secondary) + len(probs.dims)
+        out = _expression(key, query, values[:split], values[split:])
         return term.Defn(out, lambda xs, w, ctx: attend(*xs))
 
     builders = ("attend",)
 
-    def own_stated(self, op, assumptions=None):
-        sizes = self._score_sizes(op)
-        # a retained (head) axis grows at a fixed contracted size; the statement is needed if any contraction behind
-        # the scores needs it
-        heads = sizes is not None and any(_grows_apart(sizes[2], contracted) for contracted in sizes[1])
-        values = () if assumptions is None else rules.value_change_stated(op.attrs["keys"], assumptions)
-        # the overlap read's claim regime (claims.ATTENTION_SCORE_SCALE_MOMENT)
-        overlap = assumptions is not None and op.output.name in dict(assumptions.across_overlaps or ())
-        return (self.assumes + ((HEAD_AVERAGED_SCORES,) if heads else ()) + values
-                + ((SCORE_REMAINDER, GAUSSIAN_SCORE_MOMENT_REGIME) if overlap else ()))
-
-    def multiplicative_inputs(self, op):
-        return ((1, 0),)
-
-    def convex_read(self, op, t, weights):
-        probs, values = op.inputs
-        if weights and t is probs and t is not values:
-            return ConvexRead(weights=True, key_counts=(op.attrs["keys"],), values=values)
-        return None
-
-    def overlap_carry(self, op, i):
-        # the counts its rules sum over: `softmax.VISIBLE`, `softmax.ATTENDING`, `SUMMED`
-        counts = (op.attrs["keys"], op.attrs["queries"], op.output.size - op.inputs[0].size)
-        return Carry(Role.WEIGHTS, counts=counts) if i == 0 else Carry(Role.VALUES)
-
-    @staticmethod
-    def _score_sizes(op):
-        """(scores, contracted sizes, retained size) when the scores are contractions behind a softmax, else None."""
-        softmax = softmax_of(op.inputs[0])
-        if softmax is None:
-            return None
-        scores = softmax.inputs[0]
-        contractions = pairwise_contractions(scores)
-        if not contractions:
-            return None
-        return scores, [total_size(c.attrs["over"]) for c in contractions], total_size(scores.dims)
-
-    def declared_regime_reads(self, op):
-        # covers only scores that are contractions behind a softmax; other score producers are not read
-        sizes = self._score_sizes(op)
-        if sizes is None:
-            return ()
-        scores, contracted, retained = sizes
-        # the statement is needed if any contraction behind the scores needs it
-        if not any(_grows_apart(c, retained) for c in contracted):
-            return ()       # no ray grows the contracted size while the retained (head) axes stay fixed
-        return (RegimeRead(None, "head-specific score part", False, assumes=(ALIGNED_HEAD_CHANGE,),
-                           ratio_of=scores, diagnostic=True),)
-
-    def averaging(self, op, i):
-        # the claims are about `Ops.causalSoftmaxRow`s: softmax rows over a prefix of the keys, summing to 1
-        # (`softmax_of`), i.e. the rows of a softmax's own mask (`softmax.plain_rows`); zero keys keep it
-        softmax = softmax_of(op.inputs[0])
-        if i != 1 or softmax is None or not plain_rows(softmax.inputs[0]):
-            return None
-        return Averaging(op.output.name, op.attrs["keys"], op.inputs[0].dims, ATTENTION_VALUE_WEIGHT_GRADIENT,
-                         ATTENTION_AVERAGE_ENERGY, "attended_input_correlation", "attention_conditional_law",
-                         "probabilities", "keys")
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from ..copies import bilinear_centered
-        return bilinear_centered(self, op, xs, g, p, factor, a, sym)
+    own_stated = score_stated
 
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None,
@@ -177,10 +101,11 @@ class Attend(Primitive):
         delta=averaged_product_delta(X, DX, Input(1), Change(1), softmax.VISIBLE),
         backward=(
             # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
-            # independent terms
-            Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
-                  claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
-                        mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))), SUMMED),
+            # independent terms (v's noise uncorrelated across them)
+            init_under((UNCORRELATED_SUMMED_COORDINATES,), Under(
+                (COEFFICIENT_GRADIENT_INDEPENDENCE,),
+                claim("ATTEND_BACKWARD_PROBS", grad=G, count=SUMMED, noise=Input(1),
+                      mean=Sum(Input(1), common_part(SUMMED, Str("gradient_coherence")))), SUMMED), SUMMED),
             # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
             # training, else a common part of relative size T^-beta/2 (value_independence)
             Under((VALUES_GRADIENT_INDEPENDENCE,),
@@ -189,31 +114,10 @@ class Attend(Primitive):
                   softmax.ATTENDING)),
         reads_logits=True)
     # the averaging's claims (`averaging`)
-    claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
-
-    def hidden_after(self, op, hidden):
-        return RELEASED if hidden == ZERO else None     # the weights are summed over the keys: no key axis is left
+    claims = rule_set.claims() + (ATTENTION_VALUE_WEIGHT_GRADIENT.name.upper(), ATTENTION_AVERAGE_ENERGY.name.upper())
 
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
-
-    def linear_inputs(self, op):
-        return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
-
-    def sum_rule(self, op, d):
-        """Trained readings: the values weighted over the keys each query sees; backward, a value's gradient over the
-        queries that see it and the weights' gradient over the value dims."""
-        probs, v = op.inputs
-        out, trained = op.output.name, (TRAINED_GAIN_READING,)
-        sums = [forward_accumulation(op, "values", d.trained(out) - d.trained(probs.name) - d.trained(v.name), trained)]
-        g = d.grad.get(out)
-        if g is not None and d.grad.get(v.name) is not None:
-            sums.append(Accumulation("value gradient", semantics.quantity(softmax.ATTENDING, op),
-                                     d.grad[v.name] - d.trained(probs.name) - g, trained, forward=False))
-        if g is not None and d.grad.get(probs.name) is not None:
-            sums.append(Accumulation("probability gradient", v.size - probs.size,
-                                     d.grad[probs.name] - g - d.trained(v.name), trained, forward=False))
-        return tuple(sums)
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions
@@ -226,16 +130,6 @@ class Attend(Primitive):
         keys = op.attrs["keys"]
         return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
                           logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True, means=(1,))
-
-    # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [z[1], False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (d[0] and not z1[1]) or d[1]                     # dP v1 + P0 dv
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
@@ -251,32 +145,19 @@ class Attend(Primitive):
         mass, values = p.size_in("keys_l1"), least(s * v.size_in("rms"), v.size_in("max"))
         return OpBound(("keys_l1", "rms"), (values, s * mass), mass * values, also={"max": mass * v.size_in("max")})
 
-    def spread_heads(self, op):
-        return {1: op.inputs[0].dims} if op.inputs[0].dims else {}      # a value's features per probability (head)
-
-    def constants(self, op, step):
-        import torch
-        # a term is an exact zero where a factor is, the other finite (0 * inf is NaN)
-        p, v = _factors(step)
-        reached = (p != 0) & (v != 0) | p.isinf() | v.isinf()
-        return torch.where(reached.any(2), float("nan"), 0.0).to(torch.float64)
-
-    def predict(self, op, xs, ctx):
-        score_rms, mask = ctx.notes[op.inputs[0]]
-        return attend_out(ctx.seq_len, finite_keys(op, ctx), score_rms, xs[1][0], xs[1][1], mask)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule, mixed_gaussian
         from ..use_kernels import Uses
-        score_rms, mask = sc.ctx.notes[op.inputs[0]]
+        score_rms, mask = row_note(op, 0, sc.ctx)
         t = sc.extent(xs[0])                                            # the queries
         keys = first_step_keys(op, sc, xs[1])
         visible = first_step_visibility(op, mask, t, keys, sc.seq_len)
         # the rows' classes the softmax read (`softmax.ScoreClasses`); the values' zero positions enter through their
         # covariance; the output's rms and uses follow this key-centred law, `predict` the uncentred score RMS
-        score_rms, constant = classified(op, xs[0].score_classes, score_rms, visible)
-        law = row_law(visible, score_rms, ATTEND_DEGREE, constant, mask.sink)
+        score_rms, constant, scale, common = classified(op, xs[0].score_classes, score_rms, visible, mask.sink)
+        law = row_law(visible, score_rms, ATTEND_DEGREE, constant, mask.sink, scale, common)
         probs, v = op.inputs
         d = sc.ctx.numel(v.dims[len(probs.dims):])                   # the value dims dp sums over
         ms_v = xs[1].rms ** 2
@@ -345,12 +226,6 @@ def _shared_weight_noise(op, ctx, score_rms, shared_draw: bool) -> bool:
     if scale is None:
         return True
     return not vanishes(ctx, scale) if shared_draw else any(scale.get(axis) >= 0 for axis in grows)
-
-
-def _factors(step):
-    """The weights' and values' known entries (NaN: not known) laid out as `attend` multiplies them."""
-    p, v = step.constants
-    return p.reshape(*p.shape, *[1] * (v.dim() - (p.dim() - 1))), v.unsqueeze(1)
 
 
 def attend(p, v):
@@ -434,13 +309,19 @@ def attend_overlap(law: RowLaw) -> float:
     return mean_cosine(overlap, np.diag(overlap), 0.0)
 
 
+def query_gram(queries, keys, score_rms, value_rho, mask):
+    """Output Gram per unit input power: overlap on the independent part, mass on the common part."""
+    _, overlap, mass = attend_moments(queries, keys, score_rms, mask)
+    return (1 - value_rho) * overlap + value_rho * mass
+
+
+def output_moments(value_rms, cov):
+    power = np.diag(cov)
+    return value_rms * math.sqrt(float(power.mean())), mean_cosine(cov, power, 1.0)
+
+
 def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
-    # values with a common part of share value_rho: a row's output is its own weights' noise plus the common part times
-    # its row mass (below 1 with a sink)
-    energy, overlap, mass = attend_moments(queries, keys, score_rms, mask)
-    power = (1 - value_rho) * energy + value_rho * np.diag(mass)
-    return value_rms * math.sqrt(float(power.mean())), mean_cosine((1 - value_rho) * overlap + value_rho * mass,
-                                                                     power, 1.0)
+    return output_moments(value_rms, query_gram(queries, keys, score_rms, value_rho, mask))
 
 
 def attend_across(law: RowLaw, value_across, power):

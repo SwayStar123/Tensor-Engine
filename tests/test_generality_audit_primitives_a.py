@@ -243,4 +243,4 @@ def test_weight_gradient_checks_spans_only_where_a_rule_supplies_them():
     (gradient,) = [a for a in of(op).accumulations(op, derivation) if a.what == "weight gradient"]
     assert gradient.length == Mono.of(batch=1, compression=-1)
     with pytest.raises(ValueError, match="statistic spans"):
-        weight_gradient(op, derivation, op.attrs["uses"], spans=ONE)
+        weight_gradient(op, derivation, op.attrs["uses"], spans=(ONE,))

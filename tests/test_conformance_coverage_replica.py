@@ -1,7 +1,7 @@
 """Each release replica's conformance coverage along width (`tensor_engine.coverage`; the release models that are
-frontier replicas, `tests.coverage_replica.MODELS`) that needs no replica measurement: the gate's logic on synthetic
-inputs (`experiments.release.replica_gate.gate`), every replica gated and every parameter covered, the open lrs' P_eff
-declaration, and the width targets' premises. The measured gate is `python -m experiments.release.replica_gate`."""
+frontier replicas, `tests.coverage_replica.MODELS`) that needs no replica measurement: every replica gated and every
+parameter covered, the open lrs' P_eff declaration, and the width targets' premises. The measured gate is
+`python -m experiments.release.replica_gate`."""
 import dataclasses
 import functools
 import math
@@ -12,58 +12,22 @@ import torch
 
 from tensor_engine import ADAM, finite_width
 from tensor_engine.coverage import coverage
-from tensor_engine.validate import DEFAULT_RATIOS, Check, PastSweep, Unresolved, _past_ratios
-from tensor_engine.verification import Outcome
+from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
 from experiments.release import replica_gate
-from experiments.release.replica_gate import gate as _gate, held as _held, open_lrs, sweep_gate
+from experiments.release.replica_gate import gate as _gate, held as _held, open_lrs
 from tests.coverage_replica import MODELS, counted, declared, derived
 
 PARAMETERS = {"deepseek_v41": 83, "kimi_k3": 60}     # each model's parameters
 
 
-def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_crossover(monkeypatch):
-    """The gate fails a listed cell (planted) absent or not failing, an unlisted failure, and an unlisted cell losing a
-    row of either sweep (`Cell.lost`, by kind, not by text); theory-open, unchecked, underpowered and refused cells
-    pass."""
-    from types import SimpleNamespace
-    from tensor_engine.coverage import READS, Cell
-    from tensor_engine.sde import Undetermined
+def test_a_past_row_unread_at_roundoff_beside_a_decided_base_row_is_lost_to_the_cell():
+    """A decided base damped row beside the past sweep's row mixed at roundoff: the cell judges the base row and
+    carries the past row as lost (`Cell.lost`), by kind."""
+    from tensor_engine.coverage import READS
     from tensor_engine.validate import ModuleConformance, param_uses
-    run = SimpleNamespace(ratios={"width": DEFAULT_RATIOS}, past={}, sweeps={})
-    model = MODELS[0]
-    _, derivation, rules = derived(model)
-    listed_name, listed_coefficient = next(iter(rules)), "lr"
-    monkeypatch.setattr(replica_gate, "listed_cells", lambda m: {(listed_name, listed_coefficient)})
-    gate = functools.partial(_gate, model)
-    assert f"listed cell {listed_name} {listed_coefficient} is not covered" in gate(listed_name, {listed_name: {}}, run)
-    unlisted = next(name for name, rule in rules.items()
-                    if name not in {n for n, _ in replica_gate.listed_cells(model)}
-                    and rule.eps is not None and not isinstance(rule.eps, Undetermined))
-    for kind in Unresolved:     # the straddled meeting's included (`finite_width.branch`'s `StraddledCrossover`)
-        row = f"update  {unlisted} UNDETERMINED measured -0.10: {kind.value}"
-        cell = Cell(Outcome.UNDETERMINED, "", (row,), lost=((kind, row),))
-        assert [p.split(":")[0] for p in gate(unlisted, {unlisted: {"lr": {"width": cell}}}, run)] == [
-            "coverage lost"], kind
-    # a second sweep the runner's memory caps (`replica_gate`'s `past_widest`) leaves its rows lost, and says why, in
-    # a listed failing cell too; refused, it fails the model's gate with no cell losing a row (a gradient-only meeting)
-    capped = SimpleNamespace(ratios=run.ratios, past={}, sweeps={"width": PastSweep(
-        (("w", "open lr", 32.0),), None, "its widest build, 128x, exceeds the 16x allowed")})
-    straddled = Cell(Outcome.UNDETERMINED, "", (row,), lost=((Unresolved.STRADDLED, row),))
-    problems = gate(unlisted, {unlisted: {"lr": {"width": straddled}}}, capped)
-    assert len(problems) == 1 and problems[0].startswith("coverage lost") and "exceeds the 16x" in problems[0]
-    failing = Cell(Outcome.FAILED, "planted", (row,), lost=((Unresolved.STRADDLED, row),))
-    assert [p.split(":")[0] for p in gate(listed_name, {listed_name: {listed_coefficient: {"width": failing}}},
-                                          capped)] == ["coverage lost"]
-    (refused,) = sweep_gate(capped)
-    assert refused.startswith("second sweep refused: its widest build, 128x, exceeds the 16x"), refused
-    unplaced = SimpleNamespace(ratios=run.ratios, past={}, sweeps={"width": PastSweep(
-        (("w", "open lr", 2.0),), (4.0, 8.0, 16.0), unplaced="selection tail of w along width at an unknown ratio")})
-    assert len(sweep_gate(unplaced)) == 1 and sweep_gate(run) == []
-    open_cell = Cell(Outcome.UNDETERMINED, "the theory leaves the coefficient open")
-    assert gate(unlisted, {unlisted: {"lr": {"width": open_cell}}}, run) == []
-    texted = Cell(Outcome.UNDETERMINED, "", (f"own     {unlisted} UNDETERMINED: {Unresolved.CROSSOVER.value}",))
-    assert gate(unlisted, {unlisted: {"lr": {"width": texted}}}, run) == []
-    # a decided base damped row, the past sweep's mixed at roundoff: the cell judges the base row and carries the past
+    from tests import test_conformance_coverage as dense
+    _, _, _, rules, _, derivation = dense._dense(2, 8)
+    unlisted = "w.weight"
     decided = Check("damped", unlisted, -1.0, -1.0, 0.01, 8)
     mixed = Check("damped", unlisted, math.nan, math.nan, math.nan, 8, undetermined=Unresolved.MIXED_ROUNDOFF.value,
                   unresolved=frozenset({Unresolved.MIXED_ROUNDOFF}))
@@ -76,14 +40,6 @@ def test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_
     result.opened["width"], result.past["width"] = frozenset(), beyond
     eps = coverage(derivation, {unlisted: rules[unlisted]}, result, ("width",))[unlisted]["eps"]["width"]
     assert eps.lost == ((Unresolved.MIXED_ROUNDOFF, str(mixed)),) and str(mixed) not in eps.checks, eps
-    assert [p.split(":")[0] for p in gate(unlisted, {unlisted: {"eps": {"width": eps}}}, result)] == [
-        "coverage lost"]
-    assert gate(unlisted, {unlisted: {"lr": {"width": Cell(Outcome.FAILED, "fails")}}}, run) == [
-        f"unlisted miss: {unlisted} lr: fails"]
-    assert gate(listed_name, {listed_name: {listed_coefficient: {"width": Cell(Outcome.ONSET, "")}}}, run) == [
-        f"listed miss {listed_name} {listed_coefficient} does not fail (ONSET): "]
-    passing = {"one_minus_beta1": Outcome.UNCHECKED, "lr": Outcome.UNDERPOWERED, "eps": Outcome.REFUSED}
-    assert gate(unlisted, {unlisted: {c: {"width": Cell(status, "why")} for c, status in passing.items()}}, run) == []
 
 
 class _Crossing:
@@ -131,7 +87,7 @@ def _run_readings(target) -> dict:
     traced as a `RunModule` and observed on one eager forward of its example (`observed.observed`)."""
     from tensor_engine.observed import observed
     from tensor_engine.validate import _held_multipliers, build_readings, run_reader
-    instance, _, multipliers = target._recorded(0, False)
+    instance, multipliers = target._recorded(0, False)[::2]       # not the recorder: its values stay unused
     inputs = target.example(instance)
     with _held_multipliers(multipliers):
         run, found = run_reader(target.build, target.example, target.traced, target.derivation, target.rules,

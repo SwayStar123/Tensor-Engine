@@ -7,11 +7,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from functools import partial
 
 from .assumptions import (PRODUCT_SCALE_COEFFICIENT, RANDOM_BACKWARD_INDEPENDENCE,
                           TRAINED_RANDOM_BACKWARD_INDEPENDENCE, Decided, Decision, GradientScale, Stated)
 from .claims import PER_TOKEN_STEP0_BACKWARD
+from .claims.transpose_bounds import band_eps, per_token_u
 from .errors import DerivationError
 from .exponents import ONE, Mono
 
@@ -108,7 +110,7 @@ def _tall(op) -> str | None:
 def _refusal(p, ops) -> str | None:
     """Why the source ``p`` is outside the query class whatever its sizes and counts (None: it is not)."""
     from .primitives import of
-    from .primitives.linear import drawn
+    from .provenance import drawn
     if p.pretrained or not drawn(p):
         return "its init is not a Gaussian draw"
     if p.ball is not None:
@@ -175,6 +177,8 @@ def _per_token(graph, ops, training: bool, tokens: int | None) -> tuple[float, f
         return "a grouped matrix: its stack's members share tokens"
     if use_axes(op)[0]:
         return "its use keeps a prefix of its input, read by several output entries"
+    if not core.available():
+        return "the verified core is unavailable, so token separability is not decided"
     if not all(own(op)):
         return "its use reads its input off its own token"
     for t in graph.loss_inputs:
@@ -185,7 +189,7 @@ def _per_token(graph, ops, training: bool, tokens: int | None) -> tuple[float, f
         return "its tokens per step at the base build are unknown"
     (k, out), (d, inp) = oriented(op, True)
     delta = PER_TOKEN_STEP0_BACKWARD.value("delta")
-    u = math.log(3 * tokens / delta)
+    u = per_token_u(tokens, delta)
     if (why := _outgrown(op, u, out, inp)) is not None:
         return why
     eps = float(PER_TOKEN_STEP0_BACKWARD.evaluate(n_in=d, n_out=k, tokens=tokens, delta=delta))
@@ -193,8 +197,6 @@ def _per_token(graph, ops, training: bool, tokens: int | None) -> tuple[float, f
     if family >= 1:
         return (f"eps = {family:.2f} >= 1 from the base build up (n_in = {d}, Q = {tokens}): the band bounds nothing "
                 "there")
-    if not core.available():
-        return "the verified core is unavailable, so token separability is not decided"
     if not separable(graph, op.output.name):
         return "an op downstream reads a tensor it reaches off its own token (`separable.separable`)"
     return eps, family
@@ -213,7 +215,7 @@ def _outgrown(op, u: float, out: Mono, inp: Mono) -> str | None:
         for side, fan in fans:
             if (b := fan.get(axis, 0)) < 0:
                 return f"its {side} shrinks along {axis}"
-            if a > b * u:
+            if a > b * Fraction(u):
                 return (f"its tokens per example grow along {axis} as {axis}^{a}, faster than ln(3Q / delta) = "
                         f"{u:.2f} times its {side}'s exponent {b}: eps grows along it")
     return None
@@ -223,8 +225,7 @@ def _family_eps(u: float, n_in: int, n_out: int) -> float:
     """An upper bound on `PER_TOKEN_STEP0_BACKWARD.evaluate` at every build from the base up while u / n does not
     grow (`_outgrown`): its three deviations with -1/n_in dropped and sqrt((n_in - 1) / n_in) <= 1, each then
     increasing in u / n and in 1 / n_in (the base eps alone does not bound the family: -1/n_in rises toward 0)."""
-    x, y = u / n_in, u / n_out
-    return max(1 / n_in + 2 * math.sqrt(x), 2 * math.sqrt(x) + 2 * x, 2 * math.sqrt(y) + 2 * y)
+    return band_eps(u, n_in, n_out, family=True)
 
 
 def _budget(op, queries: int | str, uses: int | None, per_token) -> Budget:

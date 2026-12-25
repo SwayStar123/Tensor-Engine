@@ -13,7 +13,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("HyperDepth.depth_scaled_stack_witness", "Hyp
 
 SINKHORN_LEAKAGE = Claim(
     name="sinkhorn_leakage",
-    used_by=("a special case of the \"Sinkhorn leakage over depth\" assumption (primitives/sinkhorn.py `_leakage`, "
+    used_by=("a special case of the \"Sinkhorn leakage over depth\" assumption (defn/alternating.py `_leakage`, "
              "iters >= 2); no rule reads it"),
     statement=("For at least two iterations and any logits, every column sum of the executed mixer is at most "
                "n/(n+eps), so each column leaks at least eps/(n+eps) of a copy-constant stream."),
@@ -26,7 +26,7 @@ SINKHORN_LEAKAGE = Claim(
 
 SINKHORN_STACK_SUP = Claim(
     name="sinkhorn_stack_sup",
-    used_by=("a special case of the \"Sinkhorn leakage over depth\" assumption (primitives/sinkhorn.py `_leakage`, "
+    used_by=("a special case of the \"Sinkhorn leakage over depth\" assumption (defn/alternating.py `_leakage`, "
              "its \"only if\"); no rule reads it"),
     statement=("Executed stack: with mixers Ops.sinkhorn iters eps Z_l (eps > 0, iters >= 2, any logits) the "
                "sup norm of the streams obeys |X_l| <= q^l |X_0| + sum_{j<l} q^(l-1-j) |write_j|, "
@@ -113,7 +113,7 @@ SINKHORN_ROW_DEFECT = Claim(
     bounds=Bounds.UPPER,
     conditional_on=("each round's step on the row sums' Hilbert distance to 1, from Birkhoff's contraction of "
                     "Hilbert's projective metric by tanh(Delta/4) (Birkhoff 1957, Bushell 1973), not formalised",),
-    used_by="primitives.sinkhorn.retention_terms, the row sums' defect delta it returns",
+    used_by="defn.alternating.retention_terms, the row sums' defect delta it returns",
     statement=("The executed Sinkhorn's row sums (`torch_ops.sinkhorn`: softmax + eps, column step, iters - 1 (row, "
                "column) rounds, + eps in each denominator) under |Z| <= H with 4 exp(8 H) eps <= 1. Softmax + eps "
                "entries' cross ratios are at most exp(4 H), so the projective diameter of the kernel, and of every "
@@ -144,7 +144,7 @@ STREAM_MEAN_RETENTION = Claim(
     conditional_on=("the averaged bounds of one block: E||mean Y||^2 from the pointwise ||mean Y|| >= r_bar ||mu|| - "
                     "delta sqrt(S / n), E S' from ||D'|| <= sqrt(n) e ||mu|| + tau sqrt(S), and the centred write's "
                     "cross terms vanishing in expectation; their pointwise parts are not formalised",),
-    used_by="primitives.sinkhorn.mean_retention, the per-block share rho it returns",
+    used_by="defn.alternating.mean_retention, the per-block share rho it returns",
     statement=("One block Y_k = sum_j M_jk X_j + s c_k b of streams X = 1 mu^T + D (S = ||D||_F^2) mixed by the "
                "executed Sinkhorn under |Z| <= H: its row sums are within delta of 1 (SINKHORN_ROW_DEFECT), its "
                "column sums in [1 - e, 1), n times its least entry alpha >= m (SINKHORN_EXECUTED), so M^T = "

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from . import rule_memo
+from . import core, rule_memo
 from .assumptions import Stated
 from .exponents import ONE
 from .graph import Graph, Op, Tensor
@@ -37,6 +37,13 @@ class Cone:
 def cones(graph: Graph) -> tuple[dict[Tensor, Cone], tuple[Tensor, ...]]:
     """The cones where two paths meet (a chain's ops read their own forward scales): those whose orders are derived,
     every exit read outside the cone only, and the sources of the others."""
+    if not core.available():
+        # A missing scalar reader cannot establish that two paths do not meet.
+        possible = {t for op in graph.ops if len(op.inputs) > 1 for t in op.inputs}
+        for op in reversed(graph.ops):
+            if op.output in possible:
+                possible.update(op.inputs)
+        return {}, tuple(t for t in graph.tensors.values() if t in possible)
     return rule_memo.once(("entrywise cones", graph), graph, lambda: _cones(graph))
 
 
@@ -49,7 +56,7 @@ def stated(sources: tuple[Tensor, ...]) -> tuple[Stated, ...]:
 
 def scalar_cone_op(op: Op) -> bool:
     """A cone op: a fixed scalar function with no growing factor (a growing one bounds the cone: its output is a source)."""
-    return (op.param is None and of(op).scalar_function(op) is not None and of(op).stream_role is None
+    return (op.param is None and of(op).scalar_function(op) is not None and op.stream_role is None
             and (not op.has_factor or op.attrs.get("factor") == ONE))
 
 
@@ -94,7 +101,7 @@ def _cone_ops(u: Tensor, readers: dict, index: dict) -> list[Op]:
     for op in sorted(reached, key=index.__getitem__):
         if all(t in pure for t in op.inputs):
             pure.add(op.output)
-        elif of(op).affine and any(t in pure or t in mixed for t in op.inputs):
+        elif of(op).affine(op) and any(t in pure or t in mixed for t in op.inputs):
             mixed.add(op.output)
         else:
             continue
@@ -111,5 +118,5 @@ def _orders(u: Tensor, ops: list[Op], exits: list[Tensor]) -> dict[Tensor, int] 
         if jet is None:
             return None
         jets[op.output] = jet
-    orders = {e: jets[e].order() for e in exits}
+    orders = {e: jets[e].order for e in exits}
     return None if None in orders.values() else orders

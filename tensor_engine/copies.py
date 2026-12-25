@@ -93,7 +93,7 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
     names = dict.fromkeys(op.output.dims[j].name for op in graph.ops for j in of(op).copy_axes(op))
     streams: dict[str, list[str]] = {}       # stream start -> its update ops' outputs (the typical layer carries them)
     for op in graph.ops:
-        if of(op).stream_role == "update":
+        if op.stream_role == "update":
             streams.setdefault(Graph.stream_of(op.output).name, []).append(op.output.name)
     out = []
     for axis in names:
@@ -156,7 +156,7 @@ def deviating_streams(graph: Graph, tensors, exact, per_copy: dict) -> frozenset
     """The streams (by start) a deviation reaches: from every op that deviates at init (on the axis, off its exact
     copies) or updates a trainable per-copy parameter, through its consumers and each stream's feedback (one of its ops
     deviating, its start does: later blocks read the earlier blocks' writes), to a fixed point."""
-    stream = {op.output.name: Graph.stream_of(op.output).name for op in graph.ops if of(op).stream_role is not None}
+    stream = {op.output.name: Graph.stream_of(op.output).name for op in graph.ops if op.stream_role is not None}
     sources = {op.output.name for op in graph.ops
                if (op.output.name in tensors and op.output.name not in exact)
                or (op.param is not None and op.param.name in per_copy and graph.params[op.param.name].trainable)}
@@ -181,7 +181,7 @@ def stream_updates(graph: Graph) -> dict[str, list[Tensor]]:
     """The residual-update outputs added to each stream."""
     residuals: dict[str, list[Tensor]] = {}
     for op in graph.ops:
-        if of(op).stream_role == "update":
+        if op.stream_role == "update":
             residuals.setdefault(Graph.stream_of(op.output).name, []).append(op.output)
     return residuals
 
@@ -376,7 +376,7 @@ def linear_in(op: Op, axis: str) -> frozenset:
     affine and homogeneous of degree one in it (so f(0) = 0); none where op's change rule has a `deviation_rule`."""
     if deviation_rule(op, axis):
         return frozenset()
-    single = (of(op).affine and op.param is None and len(rules.operands(op)) == 1
+    single = (of(op).affine(op) and op.param is None and len(rules.operands(op)) == 1
               and 0 in of(op).rescaling(op).homogeneous)
     return frozenset(of(op).linear_inputs(op)) | ({0} if single else set())
 
@@ -624,38 +624,41 @@ class Symmetry:
                           self.invariance.get(op.output.name, frozenset()))
 
 
-def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry) -> list[dict]:
-    """Return the default centered VJPs for a primitive."""
-    out = [{} for _ in op.inputs]
-    for axis in sym.out_axes:
+def jacobian(op, xs, grads, p, factor, a, sym, variation, carried_only=False):
+    """First-order centred pullback: J dg + dJ[dx] g. The latter terms come from variation."""
+    out = [{} for _ in grads]
+    for axis in frozenset().union(*sym.axes):
         part = sym.centered.get(axis)
-        passed = None if part is None else rules.backward(op, xs, part, p, factor, a)
-        dev = sym.out_dev.get(axis)
-        rho = sym.param_relative.get(axis) if primitive.affine else (None if dev is None else dev - sym.out_scale)
-        if (primitive.affine and rho is None and op.param is not None and op.param.zero_init
-                and op.param.is_matrix and axis in sym.param_relative):
-            raise DerivationError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
-                               f"{op.param.name} is undetermined before that weight has grown")
+        passed = (None if part is None or carried_only and axis not in sym.out_axes else
+                  rules.backward(op, xs, part, p, factor, a))
         for i, g in enumerate(grads):
-            if axis in sym.axes[i] and g is not None:
-                terms = ([] if passed is None else [passed[i]]) + ([] if rho is None else [g + rho])
+            if axis not in sym.axes[i]:
+                continue
+            if carried_only and axis not in sym.out_axes:
+                out[i][axis] = g
+            elif g is not None:
+                terms = [] if passed is None else [passed[i]]
+                terms.extend(variation(i, axis))
                 out[i][axis] = mono_max(terms) if terms else None
-    for i, g in enumerate(grads):
-        for axis in sym.axes[i] - sym.out_axes:
-            out[i][axis] = g
     return out
 
 
-def bilinear_centered(primitive, op: Op, xs: list, g, p, factor, a, sym: OpSymmetry):
-    """Centered VJPs for a bilinear map: ``d(J_i(other) g) = J_i(other) dg + J_i(dother) g``."""
-    grads = rules.backward(op, xs, g, p, factor, a)
-    out = [{}, {}]
-    for i, other in ((0, 1), (1, 0)):
-        for axis in sym.axes[i]:
-            part = sym.centered.get(axis)
-            terms = [] if part is None else [rules.backward(op, xs, part, p, factor, a)[i]]
-            dev = sym.devs[other].get(axis)
-            if dev is not None:
-                terms.append(grads[i] + dev - xs[other])
-            out[i][axis] = mono_max(terms) if terms else None
-    return grads, out
+def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry) -> list[dict]:
+    """A relative deviation of the coefficient on a carried axis."""
+    if primitive.parameter_jacobian(op):
+        check_weight(op, sym)
+
+    def variation(i, axis):
+        dev = sym.out_dev.get(axis)
+        plain = primitive.parameter_jacobian(op)
+        rho = sym.param_relative.get(axis) if plain else (None if dev is None else dev - sym.out_scale)
+        if rho is not None:
+            yield grads[i] + rho
+    return jacobian(op, xs, grads, p, factor, a, sym, variation, carried_only=True)
+
+
+def check_weight(op, sym):
+    if (op.param is not None and op.param.zero_init and op.param.is_matrix
+            and any(sym.param_relative[k] is None for k in sym.out_axes & sym.param_relative.keys())):
+        raise DerivationError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
+                              f"{op.param.name} is undetermined before that weight has grown")

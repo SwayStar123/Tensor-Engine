@@ -533,16 +533,17 @@ mutual
     decided items a choice reads are recorded (`own`: `Str.decided`'s). A choice that may read an unknown is refused
     (`tainted`: the let-names bound to values that may hold one): a condition that compares one, an `orElse` whose
     first operand is not `linear`. An `each` is kept whole: its body runs once per input. -/
-partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → SpecM Expr
+def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → SpecM Expr
   | .ite (.flag .floorBound) a b => do
-    let chosen ← (if env.flag .floorBound then a else b).specialize env own tainted
+    let chosen ← if env.flag .floorBound then a.specialize env own tainted else b.specialize env own tainted
     -- at its limit the branch is no read; above it the read stays, for `Expr.decided` to cover or name
     if floorExact env a b then pure chosen else pure (.ite (.flag .floorBound) chosen chosen)
   | .ite c a b => do
     if c.has Expr.effect then liftM (throw "an effect in a branch condition" : RuleM Unit)
     if !c.linear tainted then throw "a branch condition compares an unknown"
     noteClaims env c.claims
-    let (taken, other) := if ← holds env c then (a, b) else (b, a)
+    let takesA ← holds env c
+    let other := if takesA then b else a
     -- a decided choice between branches that agree is no read; the other's own reads and claims stay (unless the
     -- read is accepted: noting it is then the weaker charge)
     let read := c.decided env own
@@ -550,10 +551,10 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
       noteDecided (other.decided env own)
       noteClaims env other.claims
     else noteDecided read
-    taken.specialize env own tainted
+    if takesA then a.specialize env own tainted else b.specialize env own tainted
   | .case s cs => do
     noteDecided (s.decided env own)
-    Cases.pick (← env.str s) cs |>.specialize env own tainted
+    cs.specialize env own tainted (← env.str s)
   | .orElse a b => do
     if !a.linear tainted then throw "an orElse's first operand compares an unknown"
     noteDecided (a.decided env own)
@@ -600,13 +601,18 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
       (← share.specialize env own tainted) part
   | e => pure e
 
-partial def Args.specialize (env : Env) (own : Own) (tainted : List String) : Args → SpecM Args
+def Args.specialize (env : Env) (own : Own) (tainted : List String) : Args → SpecM Args
   | .nil => pure .nil
   | .cons n e rest => return .cons n (← e.specialize env own tainted) (← rest.specialize env own tainted)
 
-partial def Parts.specialize (env : Env) (own : Own) (tainted : List String) : Parts → SpecM Parts
+def Parts.specialize (env : Env) (own : Own) (tainted : List String) : Parts → SpecM Parts
   | .nil => pure .nil
   | .cons e rest => return .cons (← e.specialize env own tainted) (← rest.specialize env own tainted)
+
+/-- `(Cases.pick v cs).specialize`. -/
+def Cases.specialize (env : Env) (own : Own) (tainted : List String) (v : String) : Cases → SpecM Expr
+  | .nil => pure (.fail s!"no rule for '{v}'")
+  | .cons values e rest => if values.contains v then e.specialize env own tainted else rest.specialize env own tainted v
 end
 
 end TensorEngine.Rules

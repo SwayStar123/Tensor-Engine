@@ -27,6 +27,7 @@ from tensor_engine.calculus import (H, Chain, Elementwise, Kronecker, MemoryCloc
 from tensor_engine.contract import update_contract
 from tensor_engine.claims import CLAIMS
 from tensor_engine.copies import OpSymmetry
+from tensor_engine.defn.mask import channel, Inverted, probability
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, LimitRefusal, UnlinkedAxes, \
     UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
@@ -36,10 +37,13 @@ from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack, 
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.primitives import PRIMITIVES, offset as offset_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.primitives.dropout import Dropout, drop_path
+from tensor_engine.frontend import _Builder
+from tensor_engine.primitives.dropout import drop_path
 from tensor_engine.rulelang import MaxOf, Str, UpdateGains, Var, lean
+from tensor_engine.score_clip import ScoreClip
 from tensor_engine.sde import Exposure, TrainingScale, parameter_exposures, parameter_schedules, schedule
 from tensor_engine import step_constants as sc_module
+from tensor_engine import action as action_module
 from tensor_engine.along import Along
 from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule, chi2_mean, drawn_action,
                                           gradient_matrix, mix_uses, spectral_divergence, step_constants)
@@ -47,7 +51,7 @@ from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, ZeroGa
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine import torch_optim
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer, layout_item, update_config
-from tensor_engine.use_kernels import Uses, _variance
+from tensor_engine.use_kernels import Uses, _psd, _variance
 from tests.plants import Plant, calls, guards
 from tests.plants.refusals_3 import context
 from tests.step_constants_cases import TWO_HEADS_BASE, _contract_head, _law as case_law, predict, two_heads
@@ -56,9 +60,7 @@ from tests.derivation_grid import BASE as TRANSFORMER_BASE
 NOT_CHECKS = {
     f"tensor_engine.symbolic_betas:Gaps.{name}": "unplantable: a gap function refuses unconditionally, so no clean "
                                                   "case returns"
-    for name in ("__array_function__", "__bool__", "__float__", "__getattr__.<locals>.refused")} | {
-    "tensor_engine.primitives.feature_reduce:FeatureReduce.first_step": "unplantable: the primitive refuses "
-                                                                         "unconditionally, so no clean case returns"}
+    for name in ("__array_function__", "__bool__", "__float__", "__getattr__.<locals>.refused")}
 
 
 # ----- assumptions ----------------------------------------------------------------------------------------------------
@@ -259,6 +261,25 @@ RULES = {
 
 
 # ----- small modules --------------------------------------------------------------------------------------------------
+def _copy_sources(built):
+    graph = Graph()
+    d, n = graph.dim("d"), graph.dim("n")
+    x = graph.input("x", d, encoding="dense")
+    op = graph.expand(x, (n, d), "copies", new=(0,)).producer
+    with mock.patch.object(core, "_LIB", core._LIB if built else None):
+        return PRIMITIVES[op.kind].copy_axes(op)
+
+
+def _joined_copies(built):
+    """Four parts of one singleton joined: copies with no broadcast, unknown without the core."""
+    graph = Graph()
+    s, members = graph.dim("s", base_size=1), graph.dim("members", base_size=4)
+    x = graph.input("x", s, encoding="dense")
+    op = graph.concat([x] * 4, (members,), "copies").producer
+    with mock.patch.object(core, "_LIB", core._LIB if built else None):
+        return PRIMITIVES[op.kind].copy_flow(op, [frozenset()] * 4, True)
+
+
 @cache
 def _shortconv_centered_case():
     """A shortconv with a zero-initialised per-copy tap matrix, and its copy symmetry's inputs."""
@@ -289,8 +310,14 @@ SMALL = {
         _variance, (2.0, Uses(np.eye(2), 0.0), Uses(np.eye(2), 0.0), 1, "v"),
         [(-6.0, Uses(np.array([[1.0, -2.0], [-2.0, 1.0]]), 0.0), Uses(np.array([[1.0, 2.0], [2.0, 1.0]]), 0.0), 1,
           "v")]),
+    "tensor_engine.use_kernels:_psd": guards(_psd, (np.eye(2),), [(np.array([[1.0, 2.0], [2.0, 1.0]]),)],
+                                             FirstStepRefused),
     "tensor_engine.backward_scale:band": guards(band, (1, 2.0), [(1, 0.5)]),
-    "tensor_engine.copies:centered": guards(_centered, (ONE,), [(None,)], DerivationError),
+    "tensor_engine.defn.copy:broadcasts": Plant(lambda: _copy_sources(False), lambda: _copy_sources(True),
+                                               raises=DerivationError, core=True),
+    "tensor_engine.defn.copy:flow": Plant(lambda: _joined_copies(False), lambda: _joined_copies(True),
+                                         raises=DerivationError, core=True),
+    "tensor_engine.copies:check_weight": guards(_centered, (ONE,), [(None,)], DerivationError),
 }
 
 
@@ -382,7 +409,8 @@ TORCH_OPTIM = {
             ({"kind": "adam"},), ({"memory_class": "slow"},), ({"optimizer": None},), ({"optimizer": SGD},)]),
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate": (
-        *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [({"eps": None},), ({"betas": (0.9, 0.0)},)]),
+        *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [
+            ({"eps": None},), ({"betas": (0.9, 0.0)},), ({"eps": -1e-8},), ({"eps": math.nan},)]),
         Plant(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), _optimizer, raises=UnsupportedMeasurementError),
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate_contract": guards(
@@ -578,11 +606,6 @@ def _dropout_first_step(per="coordinate", noted=False):
     return PRIMITIVES["dropout"].first_step(op, [Stat(1.0)], None, sc)
 
 
-def _dropout_predict(noted):
-    op = _dropout_op()
-    return PRIMITIVES["dropout"].predict(op, [(1.0, 0.0)], context(notes={op.inputs[0]: None} if noted else {}))
-
-
 def _dropout_limit(exponent, per):
     from tensor_engine.tp.program import LimitModel
     graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per=per)
@@ -592,17 +615,20 @@ def _dropout_limit(exponent, per):
 
 
 DROPOUT = {
+    "tensor_engine.score_clip:ScoreClip.__init__": guards(
+        lambda tau: ScoreClip(SimpleNamespace(graph=Graph(), track=set()), tau), (.125,), [(-1.,), (0.,), (math.inf,)]),
+    "tensor_engine.defn.mask:probability": guards(probability, (.5, 2.**26), [(.5, 2.**27)]),
+    "tensor_engine.defn.mask:channel": guards(
+        lambda law: channel(PRIMITIVES["dropout"].defn(_dropout_op()).out, law), (Inverted,), [(None,)]),
     "tensor_engine.primitives.dropout:Dropout.dropout": guards(
         lambda kw: Graph().dropout(Graph().input("x", Graph().dim("d")), **kw), ({},), [({"per": "bogus"},),
                                                                                     ({"p": 1.0},)]),
-    "tensor_engine.primitives.dropout:Dropout.dropped": guards(
-        lambda rates, training: Dropout.dropped(None, SimpleNamespace(name="drop"), "x", rates, training, "example"),
+    "tensor_engine.frontend:_Builder.bind_dropout": guards(
+        lambda rates, training: _Builder.bind_dropout(None, SimpleNamespace(name="drop"), "x", rates, training, "example"),
         ((0.1,), (False,)), [((0.1, 0.1), (True, False)), ((1.5,), (True,))], FrontendError),
-    "tensor_engine.primitives.dropout:Dropout.first_step": guards(_dropout_first_step, (), [("example",),
+    "tensor_engine.step_constants:mask_rule": guards(_dropout_first_step, (), [("example",),
                                                                                             ("coordinate", True)],
                                                                   FirstStepRefused),
-    "tensor_engine.primitives.dropout:Dropout.predict": guards(_dropout_predict, (False,), [(True,)],
-                                                               FirstStepRefused),
     "tensor_engine.primitives.dropout:Dropout.limit": guards(_dropout_limit, (0, "coordinate"), [
         (-1, "example"), (Fraction(-1, 4), "coordinate")], LimitRefusal),
     "tensor_engine.primitives.dropout:Dropout.trace": (
@@ -633,7 +659,7 @@ def reordered_feature_reduce(ambiguous: bool, both: bool = False, retain_repeate
     d = g.dim("repeated", base_size=3)
     a = g.dim("unique", base_size=4, **({"width": 1} if retain_repeated else {}))
     x = g.input("x", (d, d, a) if ambiguous else (d, a, d), encoding="dense")
-    x.layout = ("batch", g.seq, d, a, d)
+    x.layout = ("batch", g.counts.seq, d, a, d)
     if retain_repeated:
         over, out, axes = (a,), (d, d), (3,)
     else:
@@ -646,12 +672,6 @@ def reordered_feature_reduce(ambiguous: bool, both: bool = False, retain_repeate
 def _reduce_links(ambiguous: bool):
     _, y = reordered_feature_reduce(ambiguous)
     return PRIMITIVES["feature_reduce"].axis_links(y.producer)
-
-
-def _reduce_predict(ambiguous: bool):
-    _, y = reordered_feature_reduce(ambiguous)
-    ctx = SimpleNamespace(numel=lambda dims: math.prod(d.base_size for d in dims), factor=lambda op: 1., ratios={})
-    return PRIMITIVES["feature_reduce"].predict(y.producer, [(1., 0.)], ctx)
 
 
 def _offset_op(**attrs):
@@ -693,8 +713,6 @@ def _offset_limit(value):
 OFFSETS = {
     "tensor_engine.primitives.feature_reduce:FeatureReduce.axis_links": guards(
         _reduce_links, (False,), [(True,)], UnlinkedAxes),
-    "tensor_engine.primitives.feature_reduce:FeatureReduce.predict": guards(
-        _reduce_predict, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.primitives.feature_reduce:FeatureReduce.feature_reduce": guards(_feature_reduce, (), [
         (fault,) for fault in ("operation", "none", "over", "layout", "rank", "twice", "selects", "out")]),
     "tensor_engine.primitives.offset:Offset.offset": guards(
@@ -720,8 +738,9 @@ def _duplicate_rule_set():
 
 def _aliased_parts():
     """The rule parts where the grouped map's module imports the linear map's fan-out by name."""
-    from tensor_engine.primitives import grouped, linear
-    with mock.patch.dict(vars(grouped), {"FAN_OUT_ALIAS": linear.FAN_OUT}):
+    from tensor_engine.defn import matrix
+    from tensor_engine.primitives import grouped
+    with mock.patch.dict(vars(grouped), {"FAN_OUT_ALIAS": matrix.FAN_OUT}):
         return lean.parts()
 
 
@@ -932,6 +951,13 @@ def _law(uses=8, **fields):
     return replace(case_law(uses), **fields)
 
 
+def _unselected_lookup(selected):
+    """SGD's action on a lookup's column whose selection count is ``selected`` (None: not derived)."""
+    column = sc_module.Column(4, 2.0, 1.0, 1.0, selected)
+    law = sc_module.GradientLaw(4, (column,), 1.0, Stat(0.1), 8.0, True, None)
+    return action_module._lookup(law, SGD.transform, calculus.StepMap.LINEAR)
+
+
 def _spectral(g, f=lambda t: t, normalised=True):
     return spectral_divergence(np.asarray(g, dtype=float), f, lambda t: np.ones_like(t), normalised)
 
@@ -1012,7 +1038,11 @@ STEP = {
         [(np.full((2, 2), np.inf),)], FirstStepRefused),
     "tensor_engine.step_constants:drawn_action": guards(
         lambda law: drawn_action(law, SGD.transform, DEFAULT_BETAS), (_law(),),
-        [(_law(uses=1e6),), (_law(delta=Stat(0.0)),)], FirstStepRefused),
+        [(_law(x=None),), (_law(delta=Stat(0.0)),)], FirstStepRefused),
+    "tensor_engine.step_constants:_span_action": guards(
+        lambda delta: sc_module._span_action(_law(uses=1e4, delta=delta), SGD.transform, DEFAULT_BETAS), (Stat(0.1),),
+        [(Stat(0.0),)], FirstStepRefused),
+    "tensor_engine.action:_lookup": guards(_unselected_lookup, (4.0,), [(None,)], FirstStepRefused),
     "tensor_engine.step_constants:_loss_stat": guards(lambda probs: sc_module._loss_stat(4, 1.0, 1, 1, probs),
                                                       ((0.25,) * 4,), [((0.5, 0.5),)]),
     "tensor_engine.step_constants:_profiled": guards(_profiled, ("act",), [

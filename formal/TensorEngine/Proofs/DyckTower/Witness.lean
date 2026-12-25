@@ -11,10 +11,10 @@ namespace TensorEngine.BorelFeedback.VarDim.Tower
 open Programs Programs.Measurable
 open Real VardimReal VardimReal.Forward VardimRate
 
-variable {C : Type} {M k r : ℕ} {U : Usage C M}
+variable {C : Type} {M k r : ℕ} {U : Usage C M 0}
 
 /-- A tree, followed by a nonempty clean read path up to (and including) the tested step. -/
-structure Witness (U : Usage C M) (k r : ℕ) where
+structure Witness (U : Usage C M 0) (k r : ℕ) where
   tree : Refocusing U k r
   first : ℕ
   rest : List ℕ

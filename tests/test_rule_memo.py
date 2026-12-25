@@ -156,9 +156,9 @@ def _unbounded_tied_adam():
     return graph, inputs, [derivation] + [observed(run)[1] for run in evaluations_of(inputs)]
 
 
-def _bounded_run_equals_unbounded(monkeypatch, bound_name):
-    """The restarts (bound, sizes before, sizes after) of a run with ``bound_name`` at 8, whose results equal the
-    unbounded run's."""
+def _bounded_run_equals_unbounded(monkeypatch):
+    """The restarts (sizes before, sizes after, whether `once`'s memo) of a run with `MAX_KEYS` at 8, whose results
+    equal the unbounded run's."""
     graph, inputs, unbounded = _unbounded_tied_adam()
     evaluations = _tied_depth_stack_evaluations(graph, inputs)
     restarts = []
@@ -166,25 +166,23 @@ def _bounded_run_equals_unbounded(monkeypatch, bound_name):
 
     def recording(bound, memo, *pools):
         before = len(memo), [len(pool) for pool in pools]
+        once = rule_memo._ONCE.get()
+        is_once = once is not None and memo is once.entries
         restart(bound, memo, *pools)
-        restarts.append((bound, before, (len(memo), [len(pool) for pool in pools])))
-    monkeypatch.setattr(rule_memo, bound_name, 8)
+        restarts.append((bound, before, (len(memo), [len(pool) for pool in pools]), is_once))
+    monkeypatch.setattr(rule_memo, "MAX_KEYS", 8)
     monkeypatch.setattr(rule_memo, "_restart_at", recording)
     bounded = [observed(lambda: derive_for(graph, ADAM))[1]] + [observed(run)[1] for run in evaluations]
     assert bounded == unbounded
-    return [(before, after) for bound, before, after in restarts if bound == 8]
+    return [(before, after, once) for bound, before, after, once in restarts if bound == 8]
 
 
-def test_a_memo_restarted_at_its_key_bound_changes_no_result(monkeypatch):
-    restarts = _bounded_run_equals_unbounded(monkeypatch, "MAX_KEYS")
-    assert any(before[0] >= 8 and before[1][0] > 0 and after == (0, [0]) for before, after in restarts)
-    assert all(after[0] < 8 for _, after in restarts)
-
-
-def test_a_once_memo_restarted_at_its_bound_changes_no_result(monkeypatch):
-    restarts = _bounded_run_equals_unbounded(monkeypatch, "MAX_ONCE")
-    assert any(before[0] >= 8 and after[0] == 0 for before, after in restarts)
-    assert all(after[0] < 8 for _, after in restarts)
+def test_memos_restarted_at_their_key_bound_change_no_result(monkeypatch):
+    restarts = _bounded_run_equals_unbounded(monkeypatch)
+    assert any(before[0] >= 8 and before[1] and before[1][0] > 0 and after == (0, [0])     # `_call`'s, with its pool
+               for before, after, _ in restarts)
+    assert any(once and before[0] >= 8 and after[0] == 0 for before, after, once in restarts)
+    assert all(after[0] < 8 for _, after, _ in restarts)
 
 
 def _mutated(value) -> None:
@@ -757,7 +755,7 @@ def test_along_copies_are_shared_per_graph_and_rates_within_a_scope():
 
     def described(g):
         return ([(name, str(dim.size)) for name, dim in g.dims.items()]
-                + [(op.output.name, op.kind, str(op.attrs)) for op in g.ops] + [str(g.seq), str(g.positions)])
+                + [(op.output.name, op.kind, str(op.attrs)) for op in g.ops] + [str(g.counts.seq), str(g.positions)])
     assert described(copy) == described(graph.along(rates))
 
 
@@ -849,3 +847,42 @@ def test_a_typed_replay_equals_a_fresh_run_on_a_key_differing_in_one_component(c
         else:
             with requiring():
                 assert call(L) == typed(L)
+
+
+def test_a_changed_binding_is_visible_inside_a_rule_scope():
+    """Neither an edited operation nor an edited upstream placement can leave its old term in the next reading."""
+    from tensor_engine.defn import term
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import term_for
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    op = g.act(x, "relu", "a").producer
+    act = of(op)
+    with rule_memo.scope():
+        first = term_for(act, op)
+        assert first.out.fn == "relu"
+        assert term_for(act, op) is first
+        op.attrs["fn"] = "tanh"
+        assert term_for(act, op).out.fn == "tanh"
+        x.layout = ("batch", d, 7)
+        placed = term_for(act, op)
+        assert placed.out.labels == (term.B, term.feature(d), term.P)
+        assert term_for(act, op) is placed
+    assert term_for(act, op) is not placed
+
+
+def test_a_scope_shares_entry_floors_and_sees_an_edit_between_readings():
+    """Inside one structural scope a repeated floor reading is one computation, and an edited operation changes the
+    next reading (a reader's scope, `validate.build_readings`, cannot answer from before an edit)."""
+    from tensor_engine.defn import memo
+    from tensor_engine.primitives.base import entry_floor
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    out = g.act(g.input("x", d, encoding="dense"), "relu", "a")
+    with memo.scope():
+        first = entry_floor(out)
+        assert memo.table("entry floors")[out.producer] == first
+        out.producer.attrs["fn"] = "tanh"
+        assert entry_floor(out) is None and first is not None
+

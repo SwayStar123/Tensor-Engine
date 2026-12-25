@@ -23,7 +23,7 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.solve import resolve_assumptions
 from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_FLOOR, Float32Contraction,
                                        bounded_decay)
-from tensor_engine.errors import DerivationError, FrontendError
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.graph import AVERAGED, SUMMED, Dim
 from tensor_engine.frontend import trace
@@ -272,7 +272,7 @@ def test_the_fact_producers_hold_the_path_of_a_unit_key_read_as_its_query():
 
 
 def test_an_erasure_without_a_decay_records_its_unit_key_and_write_strength():
-    """Erasing with no decay: the span's norm-1 transition rests on unit keys and beta in [0, 1] (`_erasure_contracts`),
+    """Erasing with no decay: the span's norm-1 transition rests on unit keys and beta in [0, 2] (`defn.scan.erasure_contracts`),
     read though no decay certificate makes the memory short, so their paths are fact producers."""
     g = Graph(seq=Mono())
     heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
@@ -339,7 +339,7 @@ def test_uncertified_decay_keeps_span_and_coherence_memory_distinct():
         values = torch.ones(1, length, 1)
         assert prim.run(op, [values] * 4, None, None)[0, -1, 0].item() == length
     span = next(f.length for f in prim.forward_sums(op) if f.what == "memory")
-    assert span == graph.seq and prim.count_dims(op) == (Dim(SUMMED, span),)
+    assert span == graph.counts.seq and prim.count_dims(op) == (Dim(SUMMED, span),)
     assert prim.coherence_count_dims(op) == (Dim(AVERAGED, ONE),)
     resolve_assumptions(graph, Assumptions(init_coherent=((y, (AVERAGED,)),)))
     with pytest.raises(DerivationError, match="name dims it does not sum or average over"):
@@ -544,7 +544,7 @@ def test_a_declared_envelope_memory_is_refused():
 @pytest.mark.parametrize("seq, key, erase", [(n(2), n(1), False), (Mono.of(seq=1), Mono(), True)])
 def test_without_a_decay_only_the_derived_memory_may_be_declared(seq, key, erase):
     """No decay: the memory is structural (the sequence, capped by the erasure horizon dk), so a declaration must be
-    the derived memory; next to a decay one may be declared (the decay -> 1 regime, `DeltaRule.issues`), a growing one
+    the derived memory; next to a decay one may be declared (the decay -> 1 regime, `defn.scan.issues`), a growing one
     only without erasure."""
     derived = _bare_scan(seq, key, erase=erase).producer.attrs["memory"]
     assert derived == effective_memory(seq, key, False, erase)
@@ -722,7 +722,7 @@ def _use_pairs(keys):
 def _use_declared():
     g, x = _use_graph((("d", {"width": 1}),), seq=ONE)
     h = g.linear(x, g.dim("h"), "W_in", uses=Mono.of(seq=1))
-    a = g.act(g.slice(h, h.dims, "strided", position_index=slice(None, None, 2)), "relu", "a")
+    a = g.act(g.slice(h, h.dims, "strided", position_index=(1, slice(None, None, 2))), "relu", "a")
     g.loss(g.linear(a, g.dim("out"), "W_out"))
     return g
 
@@ -783,64 +783,66 @@ def _use_broadcast_sum(fixed_first, seq=Mono.of(seq=1)):
     d = g.dim("d", width=1)
     a, b = g.input("a", d, encoding="dense"), g.input("b", d, encoding="dense")
     (a if fixed_first else b).layout = ("batch", 1, d)
-    (b if fixed_first else a).layout = ("batch", g.seq, d)
+    (b if fixed_first else a).layout = ("batch", g.counts.seq, d)
     g.loss(g.linear(g.add(a, b), g.dim("out"), "W"), CROSS_ENTROPY)
     return g
 
 
 MLP_PARAMS = {"W_in", "W_out"}
 USE_COUNTS = {   # graph -> the parameters that sum over a count per example not known to stay fixed
-    "channel-first, growing length": (lambda: _use_channels({}, lambda g: g.seq), MLP_PARAMS),
+    "channel-first, growing length": (lambda: _use_channels({}, lambda g: g.counts.seq), MLP_PARAMS),
     "channel-first, growing channels, fixed length": (lambda: _use_channels({"width": 1}, lambda g: 4), MLP_PARAMS),
     "fixed lead under a growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: (4,))), set()),
-    "growing mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", g.seq, 2),))), MLP_PARAMS),
+    "growing mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", g.counts.seq, 2),))),
+                          MLP_PARAMS),
     "fixed mul count": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("mul", 2, 3),))), set()),
     "a quotient below one times its inverse": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("floordiv", Mono.of(seq=Fraction(1, 2)), g.seq), Mono.of(seq=Fraction(1, 2))),))), set()),
+        ("mul", ("floordiv", Mono.of(seq=Fraction(1, 2)), g.counts.seq), Mono.of(seq=Fraction(1, 2))),))), set()),
     "T // (T / width)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, Mono.of(seq=1, width=-1)),))), MLP_PARAMS),
+        ("floordiv", g.counts.seq, Mono.of(seq=1, width=-1)),))), MLP_PARAMS),
     "T // (T // width)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, ("floordiv", g.seq, Mono.of(width=1))),))), MLP_PARAMS),
+        ("floordiv", g.counts.seq, ("floordiv", g.counts.seq, Mono.of(width=1))),))), MLP_PARAMS),
     "(T // width)[:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", ("floordiv", g.seq, Mono.of(width=1)), None, -1, None),))), MLP_PARAMS),
+        ("slice", ("floordiv", g.counts.seq, Mono.of(width=1)), None, -1, None),))), MLP_PARAMS),
     "T // T[::width]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, ("slice", g.seq, None, None, Mono.of(width=1))),))), MLP_PARAMS),
+        ("floordiv", g.counts.seq, ("slice", g.counts.seq, None, None, Mono.of(width=1))),))), MLP_PARAMS),
     "T[::T^2] * T (a slice keeps one position)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("slice", g.seq, None, None, Mono.of(seq=2)), g.seq),))), MLP_PARAMS),
+        ("mul", ("slice", g.counts.seq, None, None, Mono.of(seq=2)), g.counts.seq),))), MLP_PARAMS),
     "conv(T, stride T^2) * T (one position kept)": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("conv", g.seq, 1, Mono.of(seq=2), 0, 1), g.seq),))), MLP_PARAMS),
+        ("mul", ("conv", g.counts.seq, 1, Mono.of(seq=2), 0, 1), g.counts.seq),))), MLP_PARAMS),
     "pool(T, stride T^2, ceil) * T": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("mul", ("pool", g.seq, 1, Mono.of(seq=2), 0, 1, True), g.seq),))), MLP_PARAMS),
+        ("mul", ("pool", g.counts.seq, 1, Mono.of(seq=2), 0, 1, True), g.counts.seq),))), MLP_PARAMS),
     "T // T[::2]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("floordiv", g.seq, ("slice", g.seq, None, None, 2)),))), set()),
+        ("floordiv", g.counts.seq, ("slice", g.counts.seq, None, None, 2)),))), set()),
     "T[::(T + 1)]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, None, ("add", g.seq, 1)),))), set()),
+        ("slice", g.counts.seq, None, None, ("add", g.counts.seq, 1)),))), set()),
     "T[::(2 * T)]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, None, ("mul", 2, g.seq)),))), set()),
-    "slice to a stop": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, 4, None),))),
-                        set()),
-    "slice from a start": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, 1, None, None),))),
-                           MLP_PARAMS),
-    "the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -3, None, None),))), set()),
-    "all but the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, None, -3, None),))),
-                           MLP_PARAMS),
-    "from -5 to -2": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.seq, -5, -2, None),))),
+        ("slice", g.counts.seq, None, None, ("mul", 2, g.counts.seq)),))), set()),
+    "slice to a stop": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.counts.seq, None, 4, None),))), set()),
+    "slice from a start": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.counts.seq, 1, None, None),))), MLP_PARAMS),
+    "the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.counts.seq, -3, None, None),))), set()),
+    "all but the last 3": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
+        ("slice", g.counts.seq, None, -3, None),))), MLP_PARAMS),
+    "from -5 to -2": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (("slice", g.counts.seq, -5, -2, None),))),
                       MLP_PARAMS),
     "reversed to a stop: T[:4:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, 4, -1),))), MLP_PARAMS),
+        ("slice", g.counts.seq, None, 4, -1),))), MLP_PARAMS),
     "reversed from -3: T[-3::-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, -3, None, -1),))), MLP_PARAMS),
+        ("slice", g.counts.seq, -3, None, -1),))), MLP_PARAMS),
     "reversed from 5: T[5::-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, 5, None, -1),))), set()),
+        ("slice", g.counts.seq, 5, None, -1),))), set()),
     "reversed last 2: T[:-3:-1]": (lambda: _use_mlp(*_use_graph((("d", {}),), lambda g: (
-        ("slice", g.seq, None, -3, -1),))), set()),
+        ("slice", g.counts.seq, None, -3, -1),))), set()),
     "inferred batch axis, fixed counts": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",),
                                                                        seq=ONE)), MLP_PARAMS),
     "inferred batch axis, growing seq": (lambda: _use_mlp(*_use_graph((("d", {"width": 1}),), lambda g: ("infer",))),
                                          MLP_PARAMS),
     "per-op uses, then an unrecorded slice": (_use_declared, MLP_PARAMS),
     "strided slice, no layout": (lambda: _use_mlp(g := _use_graph((("d", {"width": 1}),))[0], g.slice(
-        g.tensors["x"], g.tensors["x"].dims, "strided", position_index=slice(None, None, 2))), MLP_PARAMS),
+        g.tensors["x"], g.tensors["x"].dims, "strided", position_index=(1, slice(None, None, 2)))), MLP_PARAMS),
     "growing heads": (lambda: _use_heads({"width": 1}), {"W_in"}),
     "fixed heads": (lambda: _use_heads({}), set()),
     "pool over a growing block": (_use_pool, {"W_in", "W_logits", "blocked_bias", "W_out"}),
@@ -853,7 +855,7 @@ USE_COUNTS = {   # graph -> the parameters that sum over a count per example not
     "traced conv, ceil-mode pool, reshape, linear": (lambda: _traced_pool(True), set()),
     "broadcast sum, fixed operand first": (lambda: _use_broadcast_sum(True), {"W"}),
     "broadcast sum, growing operand first": (lambda: _use_broadcast_sum(False), {"W"}),
-    "broadcast sum, fixed unrecorded layout": (lambda: _use_broadcast_sum(True, ONE), {"W"}),
+    "broadcast sum, fixed layout the sum derives": (lambda: _use_broadcast_sum(True, ONE), set()),
     "traced int slice": (lambda: _traced_slice(slice(None, 4)), set()),
     "traced slice from a start": (lambda: _traced_slice(slice(1, None)), set()),
 }
@@ -920,7 +922,7 @@ def test_use_sum_noncancellation_keeps_broadcast_feature_placement_premise(rever
 @pytest.mark.parametrize("count", ["batch", ("add", "batch", 1), ("mul", 2, ("add", "batch", 1))])
 def test_use_sum_noncancellation_preserves_batch_dependent_position_arithmetic(count):
     """Only the example axis is removed. Additional batch leaves count growing uses per example;
-    +/-1 use gradients have mean 2/P over P positions, even when graph.seq is fixed."""
+    +/-1 use gradients have mean 2/P over P positions, even when graph.counts.seq is fixed."""
     from tensor_engine import SGD
     from tensor_engine.assumptions import USE_SUM_NONCANCELLATION
     from tensor_engine.counts import count_scale, layout_lead
@@ -933,7 +935,7 @@ def test_use_sum_noncancellation_preserves_batch_dependent_position_arithmetic(c
     y = g.linear(x, g.dim("out"), "W")
     g.loss(y, CROSS_ENTROPY)
     assert layout_lead(x) == ("mul", count)
-    assert Mono.of(batch=1) in count_scale(g, layout_lead(x))
+    assert Mono.of(batch=1) in count_scale(g.counts, layout_lead(x))
     for batch in ((16, 64, 256) if count == "batch" else (15, 63, 255)):
         ctx = Context(size=lambda dim: 1, base_size=lambda dim: 1, factor=lambda op: 1.0,
                       init_scale=lambda op: 1.0, multiplier=lambda op: 1.0, base_residuals=lambda op: 1,
@@ -1004,7 +1006,7 @@ def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind
     if leaf_kind == "dimension":
         leaves = (shrinking, growing)
     else:
-        g.position_extents = {("x", 1): (64, shrinking.size), ("x", 2): (1, growing.size)}
+        g.counts.position_extents = {("x", 1): (64, shrinking.size), ("x", 2): (1, growing.size)}
         leaves = (("input", "x", 1), ("input", "x", 2))
     count = ("mul", *leaves)
     x.layout = ("batch", count, d) if leaf_kind == "dimension" else ("batch", *leaves, d)
@@ -1012,14 +1014,14 @@ def test_use_sum_noncancellation_clamps_each_extent_before_multiplying(leaf_kind
     g.loss(y, CROSS_ENTROPY)
     for leaf, dim in zip(leaves, (shrinking, growing)):
         expected = {ONE, dim.size}
-        assert set(raw_scale(g, leaf)) == expected
-        assert set(positive_count_scale(g, leaf)) == expected
+        assert set(raw_scale(g.counts, leaf)) == expected
+        assert set(positive_count_scale(g.counts, leaf)) == expected
     for r in (128, 256, 512):
         shape = Shape({name: dim.base_size for name, dim in g.dims.items()}, {"width": r}, {})
         ctx = Context(size=lambda dim: shape.size(g, dim.name), base_size=lambda dim: dim.base_size,
                       factor=lambda op: 1.0, init_scale=lambda op: 1.0, multiplier=lambda op: 1.0,
                       base_residuals=lambda op: 1, base_std={}, ratios=shape.ratios,
-                      position_extents=g.position_extents)
+                      position_extents=g.counts.position_extents)
         assert [ctx.position_count(leaf) for leaf in leaves] == [1, r]
         assert ctx.position_count(count) == r
         values = torch.ones(1, r, 1, dtype=torch.float64)
@@ -1057,8 +1059,8 @@ def test_count_products_deduplicate_before_expanding(monkeypatch, reading):
 
     with monkeypatch.context() as patch:
         patch.setattr(Mono, "__add__", bounded_add)
-        scale = (raw_scale(g, count) if reading == "upper bound"
-                 else positive_count_scale(g, count))
+        scale = (raw_scale(g.counts, count) if reading == "upper bound"
+                 else positive_count_scale(g.counts, count))
     assert set(scale) == {Mono.of(seq=power) for power in range(31)}
 
 
@@ -1104,9 +1106,9 @@ def test_nested_slice_count_analysis_visits_nodes_linearly(monkeypatch, start, r
         patch.setattr(counts_module, "positive_count_scale", bounded(counts_module.positive_count_scale))
         expected = {ONE, Mono.of(seq=1)}
         if reading == "upper bound":
-            assert set(counts_module.raw_scale(g, count)) == expected
+            assert set(counts_module.raw_scale(g.counts, count)) == expected
         elif reading == "positive scale":
-            scale = counts_module.positive_count_scale(g, count)
+            scale = counts_module.positive_count_scale(g.counts, count)
             if start == 1:
                 assert scale is None             # dropping a prefix need not leave a positive count
             else:
@@ -1156,8 +1158,8 @@ def test_use_sum_noncancellation_keeps_count_product_limit_premise():
     g = Graph()
     d = g.dim("d")
     count = ("mul", *(("add", ONE, Mono.of(seq=2 ** k)) for k in range(MAX_COUNT_TERMS.bit_length())))
-    assert raw_scale(g, count) is None
-    assert positive_count_scale(g, count) is None
+    assert raw_scale(g.counts, count) is None
+    assert positive_count_scale(g.counts, count) is None
     x = g.input("x", d, encoding="dense")
     x.layout = ("batch", count, d)
     g.loss(g.linear(x, g.dim("out"), "W"))
@@ -1372,7 +1374,7 @@ def test_an_unknown_count_atom_is_refused():
     """A count atom other than "batch", an int, a dim, a scale or an expression is refused, not read as fixed."""
     from tensor_engine.counts import count_scale
     with pytest.raises(ValueError, match="unknown count 'rows'"):
-        count_scale(Graph(), "rows")
+        count_scale(Graph().counts, "rows")
 
 
 def test_a_head_after_a_growing_position_reduction_is_refused():
@@ -1631,7 +1633,7 @@ def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_valu
     (`test_conformance`). The read over the values grows as seq."""
     graph = _ids_graph(own_values)
     d = derive_for(graph, ADAM)
-    memory = effective_memory(graph.seq, Mono.of(), False, False)
+    memory = effective_memory(graph.counts.seq, Mono.of(), False, False)
     assert coherent_average_names(d.assumptions) == ("o",)
     assert d.forward["o"] - d.forward["W_v"] == aligned_gain(memory, "aligned")
 
@@ -1649,7 +1651,7 @@ def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory(own_val
     gains the memory's whole derived count over the value's (the aligned reading), as does the init read."""
     growing = _ids_graph(own_values)
     derived = derive_for(growing, ADAM)
-    memory = effective_memory(growing.seq, Mono.of(), False, False)
+    memory = effective_memory(growing.counts.seq, Mono.of(), False, False)
     assert TRAINED_MEMORY in derived.stated
     assert derived.forward["o"] - derived.forward["W_v"] == aligned_gain(memory, "aligned")
     assert derived.delta["o"] - derived.delta["W_v"] == aligned_gain(memory, "aligned")
@@ -1829,20 +1831,6 @@ def test_kda_block_derives(kda_traced, opt):
         assert r["h.0.mix.q_conv"].lr == Mono()
 
 
-def test_frontend_refuses_a_short_conv_weight_that_is_not_a_parameter():
-    class Bad(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.embed, self.head = nn.Embedding(64, width), nn.Linear(width, 64)
-            self.register_buffer("taps", torch.randn(width, 4))
-
-        def forward(self, idx):
-            return self.head(short_conv(self.embed(idx), self.taps))
-
-    with pytest.raises(FrontendError, match="parameter"):
-        trace(Bad, TOKENS, (32, 64), {"idx": "BT"})
-
-
 @pytest.mark.parametrize("primitive", ["shortconv", "delta_rule"])
 def test_init_rms_prediction_needs_the_sequence_length(primitive):
     """No silent T = 1 for a missing extent: the prediction raises (a TypeError from the position range)."""
@@ -1918,3 +1906,89 @@ def test_biased_independent_values_do_not_satisfy_the_exported_state_cap(T):
     if T > 1:
         assert (v[:, 0, 0] * v[:, 1, 0]).mean().item() == 1
         assert out.square().mean().item() > 2 / 3
+
+
+def _premise_graph(key: str = "l2", beta=None, key_map=lambda g, k: k, stream: str | None = None):
+    """An erasing scan whose write strength is ``beta`` of a sigmoid (None: none) and whose key is ``key_map`` of a
+    ``key`` norm (or a raw linear map) over dk; ``stream``: the key or beta is a stream start ("stream key", "stream
+    beta": the scan's read written back into it, as `GraphModel` feeds a block's output to the next block), or the key
+    a depth stack's entry ("stacked key")."""
+    g = Graph(seq=Mono())
+    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
+    k = g.linear(h, (heads, dk), "W_k")
+    if key != "raw":
+        k = g.norm(k, "k", gain=key == "l2 gain", over=(dk,), kind="rms" if key == "rms" else "l2")
+    k = key_map(g, k)
+    gate = None if beta is None else beta(g, g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta"))
+    if stream == "stream key":
+        k = g.stream(k, "ks", Mono.of(depth=1))
+    elif stream == "stream beta":
+        gate = g.stream(gate, "bs", Mono.of(depth=1))
+    elif stream == "stacked key":
+        k = g.depth_stack(k, "kst", Mono.of(depth=1))
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, gate, "o")
+    read = g.reshape(o, (g.dim("hv", width=1),), "merge")
+    if stream in ("stream key", "stream beta"):
+        written = k if stream == "stream key" else gate
+        read = g.residual(written, g.linear(read, written.dims, "W_w"), "r", scale=ONE)
+        read = g.reshape(read, (g.dim("hw", width=1),), "flat") if stream == "stream key" else read
+    g.loss(g.linear(read, g.dim("out"), "W_out"))
+    return g, o.producer
+
+
+def _times(c: float, name: str):
+    return lambda g, x: g.scale(x, ONE, name, base_factor=c)
+
+
+PREMISE = "erasure within its contraction"
+SIGMOID = lambda g, b: b      # noqa: E731
+PREMISE_CASES = {
+    "no write strength": ({}, True),
+    "detached key": (dict(key_map=lambda g, k: g.stop_gradient(k, "kc")), True),
+    "aliased key": (dict(key_map=lambda g, k: g.reshape(k, k.dims, "alias")), True),
+    "identity-act key": (dict(key_map=lambda g, k: g.act(k, "identity", "kid")), True),
+    "sigmoid": (dict(beta=SIGMOID), True), "1.2 sigmoid": (dict(beta=_times(1.2, "b2")), False),
+    "shifted-mean sigmoid": (dict(beta=lambda g, b: g.act(g.bias(b.producer.inputs[0], "bb", zero_init=False),
+                                                         "sigmoid", "bs")), True),
+    "2.5 sigmoid": (dict(beta=_times(2.5, "b2")), False),
+    "softplus": (dict(beta=lambda g, b: g.act(b.producer.inputs[0], "softplus", "sp")), False),
+    "sigmoid then identity act": (dict(beta=lambda g, b: g.act(b, "identity", "bid")), True),
+    "sigmoid + sigmoid": (dict(beta=lambda g, b: g.add(b, b, "bb")), False),
+    "raw": (dict(beta=lambda g, b: b.producer.inputs[0]), False),
+    "gained key": (dict(key="l2 gain"), False), "rms key": (dict(key="rms"), False),
+    "raw key": (dict(key="raw"), False), "doubled key": (dict(key_map=_times(2.0, "k2")), False),
+    "key + key": (dict(key_map=lambda g, k: g.add(k, k, "kk")), False),
+    "stream key": (dict(stream="stream key"), False), "stacked key": (dict(stream="stacked key"), False),
+    "stream beta": (dict(beta=SIGMOID, stream="stream beta"), False),
+}
+
+
+@pytest.mark.parametrize("case", PREMISE_CASES)
+def test_the_erasure_contraction_premise_is_derived_or_stated(case):
+    """claims.DELTA_RULE_CONTRACTION needs 0 <= beta and beta ||k||^2 <= 2 at every step: derived (`Decided`) for a
+    unit-L2 key through exact maps that are not stream starts (a stream's value is its input plus the blocks' writes)
+    and a write strength a rule bounds in [0, 2] along held values, or none; else stated."""
+    kwargs, derived = PREMISE_CASES[case]
+    _, op = _premise_graph(**kwargs)
+    primitive = of(op)
+    assert (PREMISE in [s.name for s in primitive.stated(op)]) is not derived
+    assert [d.name for d in primitive.decided(op)] == ([PREMISE] if derived else [])
+
+
+@pytest.mark.parametrize("c, grows", [(2.5, True), (2.0, False)])
+def test_a_write_strength_past_two_breaks_the_contraction_through_the_shipped_ops(c, grows):
+    """Negative control: c sigmoid(z) at a saturating z with a unit key through the shipped act, l2 norm and scan: the
+    state along k is multiplied by 1 - c beta each step, so it grows geometrically for c = 2.5 and stays bounded at the
+    premise's edge c = 2; the engine states the premise for both."""
+    from tensor_engine import torch_ops
+    T, dk = 40, 4
+    raw = torch.randn(1, 1, 1, dk, dtype=DT).expand(1, T, 1, dk)
+    k = torch_ops.norm(raw, (-1,), kind="l2")
+    beta = c * torch_ops.act(torch.full((1, T, 1), 30.0, dtype=DT), "sigmoid")
+    v = torch.ones(1, T, 1, 1, dtype=DT)
+    read = delta_rule(k, k, v, beta=beta)[0, :, 0, 0].abs()
+    assert bool(read[-1] > 1e6) is grows and bool(read.max() <= c + 1e-9) is not grows
+    _, op = _premise_graph(beta=_times(c, "b2"))
+    assert PREMISE in [s.name for s in of(op).stated(op)]

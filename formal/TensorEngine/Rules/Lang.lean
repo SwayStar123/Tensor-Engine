@@ -31,13 +31,14 @@ inductive Attr
 /-- `rulelang.STRS`: string quantities. -/
 inductive StrVar
   | structure | depthHow | gradientScale | gradientCoherence | activationAlignment | valueIndependence | channel | fn | normKind
-  | per | slot | routeMarginExponent
+  | per | slot | routeMarginExponent | chartMode | chartValue | chartSlope | chartValueOuter | chartSlopeOuter
 
 /-- `rulelang.FLAGS`: boolean quantities. -/
 inductive Flag
   | hasParam | zeroGain | factorUnknown | initCoherent | depthTied | selects | transpose | normalized | normalize
   | erase | batched | copyCommon | insertsConstant | ownsParam | sameInputs | coherentAverage | privateInput
   | memberValues | heldSelection | selectsAll | subgaussianInput | coherentMembers | nonpositiveInput | floorBound
+  | selectsEntries
 
 /-- `rulelang.ITEMS`: what an `item` reads of an input. -/
 inductive ItemRead
@@ -251,6 +252,11 @@ def Env.str (env : Env) : Str → RuleM String
   | .var .valueIndependence => pure env.ctx.assumptions.valueIndependence
   | .var .per => pure env.op.per
   | .var .slot => do need (env.op.slots[← env.currentItem]?) "slot"
+  | .var .chartMode => pure env.op.chartMode
+  | .var .chartValue => pure env.op.chartValue
+  | .var .chartSlope => pure env.op.chartSlope
+  | .var .chartValueOuter => pure env.op.chartValueOuter
+  | .var .chartSlopeOuter => pure env.op.chartSlopeOuter
   | .var .routeMarginExponent => pure env.ctx.assumptions.routeMarginExponent
 
 def Env.flag (env : Env) : Flag → Bool
@@ -278,6 +284,7 @@ def Env.flag (env : Env) : Flag → Bool
   | .coherentMembers => env.op.coherentMembers
   | .nonpositiveInput => env.op.nonpositiveInput
   | .floorBound => env.op.floorBound
+  | .selectsEntries => env.op.selectsEntries
 
 /-- Every combination of one term per argument (first argument outermost); arguments without terms are left out. -/
 def combinations : List (String × List Exp) → List (List (String × Exp))

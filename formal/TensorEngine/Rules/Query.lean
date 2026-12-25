@@ -78,8 +78,8 @@
      linear / grouped use whose input is member-private), coherent_members (bool: a broadcast use whose members'
      input-gradient sum is read coherent), selects_all (bool: a route selecting every member at every
      size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`),
-     nonpositive_input (bool: `act.nonpositive_read`).
-     floor_bound (bool: `primitives.base.floor_bound`).
+     nonpositive_input (bool: `act.nonpositive_read`),
+     floor_bound (bool: `primitives.base.floor_bound`), selects_entries (bool: a reshape's attrs["slice"], a selection).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
      `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
@@ -114,7 +114,7 @@ def flagOf : String → Except String Flag
   | "coherentMembers" => pure .coherentMembers
   | "memberValues" => pure .memberValues | "heldSelection" => pure .heldSelection | "selectsAll" => pure .selectsAll
   | "subgaussianInput" => pure .subgaussianInput | "nonpositiveInput" => pure .nonpositiveInput
-  | "floorBound" => pure .floorBound
+  | "floorBound" => pure .floorBound | "selectsEntries" => pure .selectsEntries
   | n => throw s!"unknown flag '{n}'"
 
 def showOpt : Option Exp → String

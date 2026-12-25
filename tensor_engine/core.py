@@ -26,7 +26,7 @@ from functools import lru_cache, wraps
 from pathlib import Path
 
 from .assumptions import Stated, Structure
-from .errors import DerivationError
+from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import Mono, Scale, _exact, is_mono, normal, representation
 
 LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(
@@ -37,7 +37,8 @@ UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built: product comparisons and nontrivial "
                      "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
-                     "update rank, so a flat or sign-like update's coefficients can differ from the core's")
+                     "update rank, so a flat or sign-like update's coefficients can differ from the core's, and "
+                     "a normalising term outside `norm` as having no floor")
 REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 
@@ -116,6 +117,11 @@ def ask(text: str) -> str:
     return decode_reply(text, request(text))
 
 
+def equivalent(a: str, b: str) -> bool:
+    """Two valued wires in common label and leaf coordinates. Unknown is not permission."""
+    return available() and ask(f"equivalent {a} {b}") == "1"
+
+
 def decode_reply(text: str, reply: str) -> str:
     """Decode a raw core reply, live or tabled."""
     status, _, answer = reply.partition(" ")
@@ -130,6 +136,72 @@ def proved() -> dict[str, tuple[str, ...]]:
     if _LIB is None:
         return {}
     return {op: tuple(theorems) for op, *theorems in (line.split() for line in ask("proved").split("\n"))}
+
+
+@dataclass(frozen=True)
+class DegreeProfile:
+    """At scale c, factor out c**degree and evaluate on the original inputs, multiplying each add's
+    left and right terms by c**left and c**right (pairs indexed in term.walk order)."""
+    degree: Fraction
+    shifts: tuple[tuple[Fraction, Fraction], ...]
+
+
+@dataclass(frozen=True)
+class FloorDegree:
+    """Two exact factorizations, not a homogeneity claim: extract the signal or the constant at each floor."""
+    signal: DegreeProfile
+    dominant: DegreeProfile
+
+
+@dataclass(frozen=True)
+class Degrees:
+    inputs: tuple[Fraction | FloorDegree | None, ...]
+    parameter: Fraction | FloorDegree | None
+
+
+@verified(lambda op, defn: None)
+def degrees(op, defn) -> Degrees | None:
+    """Positive homogeneity of the term's value, one slot at a time; parameter occurrences scale together.
+    One linear DAG scan per slot (two for floors), excluding rational arithmetic and reply size.
+    For well-labelled programs on the declared input grid, at fixed draws, routing and context.
+    Every operand and intermediate uses finite real arithmetic (not bool or integer arithmetic).
+    Requires nonzero divisors, real roots/powers on their domains and nonempty mean/max boxes
+    in the compared programs. No derivative claim. None per undecided slot, or without the core."""
+    from .defn.reads import valued
+
+    wire, _ = valued(op, defn, "degrees")
+    tokens = iter(ask(wire).split())
+
+    def number():
+        return Fraction(int(next(tokens), 0), int(next(tokens), 0))
+
+    def profile():
+        d = number()
+        shifts = tuple((number(), number()) for _ in range(int(next(tokens))))
+        return DegreeProfile(d, shifts)
+
+    def slot():
+        token = next(tokens)
+        if token == "floor":
+            return FloorDegree(profile(), profile())
+        return None if token == "_" else Fraction(int(token, 0), int(next(tokens), 0))
+
+    return Degrees(tuple(slot() for _ in op.inputs), slot())
+
+
+@verified(lambda op, defn, slot, keep: False)
+def ray(op, defn, slot, keep) -> bool:
+    """Value invariant under independent positive dilations per fibre of keep.
+    Same domain as degrees. Only the scaled input can introduce a kept axis, so broadcasts
+    preserve these coordinates. Does not certify nonzero radii, bounds or a backward convention."""
+    from .defn.reads import valued
+
+    wire, labels = valued(op, defn, "degrees")
+    ids = {lab: i for i, lab in enumerate(labels)}
+    if slot < 0 or not all(lab in ids for lab in keep):
+        return False
+    scope = " ".join(map(str, (slot, len(keep), *(ids[lab] for lab in keep))))
+    return ask(f"ray {wire.partition(' ')[2]} {scope}") == "1"
 
 
 def _name(axis: str) -> str:
@@ -172,9 +244,12 @@ def encode(groups) -> str:
     return " ".join([str(len(groups)), *(" ".join([str(len(g)), *map(_mono, g)]) for g in groups)])
 
 
+def _read_fraction(tokens) -> Fraction:
+    return Fraction(int(next(tokens), 0), int(next(tokens), 0))
+
+
 def read_mono(tokens) -> Mono:
-    return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens), 0), int(next(tokens), 0))
-                           for _ in range(int(next(tokens)))})
+    return Mono.from_dict({_unname(next(tokens)): _read_fraction(tokens) for _ in range(int(next(tokens)))})
 
 
 def read_groups(tokens) -> tuple[tuple[Mono, ...], ...]:
@@ -216,12 +291,14 @@ def _answer(op: str, fx, fy):
 
 
 def clear_cache() -> None:
+    _action.cache_clear()
     _reply.cache_clear()
     _descriptor_reply.cache_clear()
     _sign_reply.cache_clear()
     clock_reading.__wrapped__.cache_clear()
     encode_filter.cache_clear()
     _filter_report.cache_clear()
+    _step_bound.cache_clear()
 
 
 @lru_cache(maxsize=1 << 12)
@@ -356,6 +433,35 @@ def overlaps(lines: str) -> dict[str, tuple[Mono | None, Mono | None]]:
         return None if text == "_" else _exp_mono(text, "overlap")
     return {_unname(name): (read(value), read(floor))
             for name, value, floor in (row.split(" ") for row in _overlap_reply(lines).splitlines())}
+
+
+@lru_cache(maxsize=256)
+def _passes_reply(lines: str) -> str:
+    return ask("passes\n" + lines)
+
+
+def _no_graph_facts(lines: str) -> dict:
+    """The fallback shows neither pass-throughs nor moment facts."""
+    return {}
+
+
+@verified(_no_graph_facts)
+def passes(lines: str) -> dict[str, int]:
+    """The input each op of a bound graph's lines (`certificate.overlap_lines`) equals at init by adding an exactly zero
+    parameter, by output name (`GOp.passes`, `Proofs/Core/Cert.lean`: `passes_spec`)."""
+    return {_unname(name): int(i) for name, i in (row.split(" ") for row in _passes_reply(lines).splitlines())}
+
+
+@lru_cache(maxsize=256)
+def _moment_reply(lines: str) -> str:
+    return ask("moments\n" + lines)
+
+
+@verified(_no_graph_facts)
+def moment_facts(lines: str) -> dict[str, str]:
+    """Output -> moment premise discharged by the certificate checker on these bound graph lines."""
+    return {_unname(name): _unname(premise) for name, premise in
+            (row.split(" ") for row in _moment_reply(lines).splitlines())}
 
 
 @lru_cache(maxsize=256)
@@ -549,6 +655,54 @@ def _filter_report(clocks, betas, filt):
     return answer
 
 
+@dataclass(frozen=True)
+class StepBound:
+    """Whether a step's numerator is bounded by its denominator: (sum_k a_k x_k)^2 <= constant sum_k b_k x_k^2 for every
+    history. ``verdict``: ``bounded`` (with ``constant``), ``unsupported`` (a_lag != 0 = b_lag), ``growing`` (``ratios``:
+    a numerator ratio r and the denominator's rho with r^2 >= rho), ``undecided``, ``pole`` or ``unavailable`` (no
+    compiled core)."""
+    verdict: str
+    constant: Fraction | None = None
+    lag: int | None = None
+    ratios: tuple[Fraction, Fraction] | None = None
+
+
+@verified(lambda betas, numerator, denominator: StepBound("unavailable"))
+def step_bound(betas, numerator, denominator) -> StepBound:
+    """The step bound of two symbolic filters (numerator over denominator) at base betas in [0, 1)."""
+    return _step_bound(tuple(betas), numerator, denominator)
+
+
+@lru_cache(maxsize=4096)
+def _step_bound(betas, numerator, denominator):
+    if len(betas) != 2 or not all(0 <= b < 1 for b in betas):
+        raise ValueError(f"base betas {betas} are not in [0, 1)")
+    from .symbolic_betas import NotEvaluated
+    try:
+        filters = encode_filter(numerator), encode_filter(denominator)
+    except NotEvaluated:
+        return StepBound("undecided")
+    tokens = iter(ask(" ".join(["time.stepbound", _base_gaps(betas), *filters])).split())
+
+    def fraction():
+        return Fraction(int(next(tokens)), int(next(tokens)))
+
+    match verdict := next(tokens):
+        case "bounded":
+            answer = StepBound(verdict, constant=fraction())
+        case "unsupported":
+            answer = StepBound(verdict, lag=int(next(tokens)))
+        case "growing":
+            answer = StepBound(verdict, ratios=(fraction(), fraction()))
+        case "undecided" | "pole":
+            answer = StepBound(verdict)
+        case _:
+            raise CoreError(f"time.stepbound: unexpected reply {verdict!r}")
+    if next(tokens, None) is not None:
+        raise CoreError("time.stepbound: trailing reply")
+    return answer
+
+
 def _number(x) -> str:
     return _fraction(Fraction(x))
 
@@ -579,10 +733,18 @@ def dominant(scale, noise: Mono, axis: Mono):
     return _time_reply(f"time.dominant {_demand(scale)} {_mono(noise)} {_mono(axis)}")
 
 
+def _step_bounds(data) -> tuple[tuple[str, str], ...]:
+    """The transform's step-bound pairs at symbolic betas, encoded; none where a filter has no symbolic reading."""
+    from .symbolic_betas import Gaps, NotEvaluated
+    try:
+        return tuple((encode_filter(n), encode_filter(d)) for n, d in data.transform.step_bounds(Gaps.betas()))
+    except (NotEvaluated, UnsupportedMeasurementError):
+        return ()
+
+
 def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, parameter, zero_init, output, filters,
              dominant_eps, stationary, entries, gaussian, window, sums):
     """The schedule instruction stream's reply, including the premises in order (Core/TimeProgramApi.lean)."""
-    from .calculus import StepForm
     from .claims.core import log_computed
     from .claims.schedules import PROGRAM_FORMS
 
@@ -596,15 +758,16 @@ def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, par
         return pair((g.first, g.second))
 
     t = data.transform
+    bounds = _step_bounds(data)
     damped = [g for quantity in data.damping or () for g in quantity.grades]
     skew = (scale.rho3, scale.eps_bias)
     text = " ".join([
         "time.schedule", _demand(scale), _mono(scale.token_noise), _mono(scale.displacement), _mono(batch),
         _mono(tokens), _mono(exposure.scale), _optional(unit, _mono), str(data.memory_class),
         _mono(clocks.first), _mono(clocks.second),
-        _optional(betas, _base_gaps), *filters,
+        _optional(betas, _base_gaps), *filters, str(len(bounds)), *(" ".join(pair) for pair in bounds),
         flags(t.separate_damping, data.second_moment_bias_corrected, eps == 0,
-              data.bias_corrected, t.executable, data.second_moment_sized, t.step_form is StepForm.ADAM,
+              data.bias_corrected, t.executable, data.second_moment_sized,
               eps is not None and eps > 0, data.uncorrected_damped_moment),
         grade(output.grade) if output.homogeneous else "_", str(len(damped)), *map(grade, damped),
         flags(dominant_eps), stationary or "_", _optional(scale.stationary_mean_response, _mono),
@@ -691,6 +854,157 @@ def half_line_moments(term: str) -> tuple[bool, tuple[Fraction, ...]] | None:
     return bool(first), tuple(Fraction(n, d) for n, d in zip(numbers[::2], numbers[1::2]))
 
 
+@dataclass(frozen=True)
+class Patch:
+    """Σ (c ± b) t^h for t ≥ 1 and t^gap ≥ threshold. Tail t=|x|, germ t=1/|x|."""
+    gap: Fraction
+    threshold: Fraction
+    terms: tuple[tuple[Fraction, Fraction, Fraction], ...]
+
+
+@dataclass(frozen=True)
+class Chart:
+    """The lower bound needs mass on the indicated signs; growth is the global moment half-order."""
+    exponent: Fraction
+    degree: Fraction
+    growth: Fraction
+    positive: bool
+    negative: bool
+    tail: tuple[Patch, Patch]
+    germ: tuple[Patch | None, Patch | None]
+
+
+def _patch(tokens) -> Patch | None:
+    size = next(tokens)
+    if size == "_":
+        return None
+    gap, threshold = _read_fraction(tokens), _read_fraction(tokens)
+    terms = tuple((_read_fraction(tokens), _read_fraction(tokens), _read_fraction(tokens)) for _ in range(int(size)))
+    return Patch(gap, threshold, terms)
+
+
+@verified(lambda fn: None)
+def step_leaf(fn) -> tuple[Fraction, Fraction, Fraction] | None:
+    """(slope, low, high) of step leaf ``fn``: phi(x) - slope x in [low, high] (`Core/Step.lean`); None: not one."""
+    answer = ask(f"step.leaf {_name(fn)}")
+    if answer == "_":
+        return None
+    tokens = iter(answer.split())
+    return tuple(_read_fraction(tokens) for _ in range(3))
+
+
+def chart_leaf(fn):
+    """Decoded unary vocabulary, for proposing a cut only; a profile checks the actual domain."""
+    return ask(f"chart.leaf {fn}") if available() and fn.isidentifier() else "_"
+
+
+def _chart_nodes(expr):
+    from .defn.term import Co, Const, Input, walk
+
+    nodes = walk(expr)
+    ids = {x: i for i, x in enumerate(nodes)}
+    wire = [str(len(nodes))]
+    source = None
+    for x in nodes:
+        if isinstance(x, Input) and not x.one_hot:
+            key = x.index, x.labels
+            if source is not None and source != key:
+                return None
+            source = key
+            wire.append("x")
+        elif isinstance(x, Const) and x.table is None and type(x.value) in (float, int, Fraction):
+            try:
+                wire.extend(("q", _fraction(Fraction(x.value))))
+            except (ValueError, OverflowError):
+                return None
+        elif isinstance(x, Co) and x.attr is None and x.fn.isidentifier():
+            wire.extend(("f", x.fn, str(len(x.args)), *(str(ids[a]) for a in x.args)))
+        else:
+            return None
+    return " ".join(wire)
+
+
+def chart_action(out):
+    """Exact (slope, intercept) and dilation degree, independently optional; not chart asymptotics."""
+    if not available() or (wire := _chart_nodes(out)) is None:
+        return None, None
+    return _action(wire)
+
+
+@lru_cache(maxsize=1024)
+def _action(wire):
+    tokens = iter(ask("chart.action " + wire).split())
+
+    def number():
+        n = next(tokens)
+        return None if n == "_" else Fraction(int(n, 0), int(next(tokens), 0))
+
+    slope = number()
+    line = None if slope is None else (slope, _read_fraction(tokens))
+    return line, number()
+
+
+@dataclass(frozen=True)
+class Profile:
+    mode: str
+    value: Fraction
+    slope: Fraction
+    value_outer: Fraction | None
+    slope_outer: Fraction | None
+
+
+@verified(lambda out, positive, negative, rounded=None: None)
+def chart_profile(out, positive, negative, rounded=None):
+    """The certified profile and its reverse tape. Rounded arithmetic can only veto a reply."""
+    from .defn.term import Const, co, walk
+
+    value = _chart_nodes(out)
+    veto = _chart_nodes(rounded) if rounded is not None else ""
+    if value is None or veto is None:
+        return None
+    answer = ask(f"chart.profile {int(positive)} {int(negative)} {value} {veto}".rstrip())
+    if answer == "_":
+        return None
+    tokens = iter(answer.split())
+
+    def outer():
+        n = next(tokens)
+        return None if n == "_" else Fraction(int(n, 0), int(next(tokens), 0))
+
+    result = Profile(next(tokens), _read_fraction(tokens), _read_fraction(tokens), outer(), outer())
+    slots = list(walk(out))
+    for _ in range(int(next(tokens))):
+        fn = next(tokens)
+        if fn == "q":
+            node = Const((), _read_fraction(tokens))
+        elif fn == "pow":
+            node = co(fn, slots[int(next(tokens))], Const((), _read_fraction(tokens)))
+        else:
+            node = co(fn, *(slots[int(next(tokens))] for _ in range(int(next(tokens)))))
+        slots.append(node)
+    if next(tokens, None) is not None:
+        raise CoreError("invalid scalar profile reply")
+    return result, slots[-1]
+
+
+@verified(lambda expr, s: None)
+def chart(expr, s) -> Chart | None:
+    """P494 analytic witness for one real input. No probabilistic transfer or float-rounding guarantee."""
+    nodes = _chart_nodes(expr)
+    if nodes is None:
+        return None
+    answer = ask(f"chart {_fraction(Fraction(s))} {nodes}")
+    if answer == "_":
+        return None
+    tokens = iter(answer.split())
+    result = Chart(_read_fraction(tokens), _read_fraction(tokens), _read_fraction(tokens),
+                   _truth(next(tokens)), _truth(next(tokens)),
+                   (_patch(tokens), _patch(tokens)), (_patch(tokens), _patch(tokens)))
+    if next(tokens, None) is not None or None in result.tail:
+        raise CoreError("invalid chart reply")
+    return result
+
+
 def _parse_request(text: str) -> tuple[str, Scale, Scale]:
     op, *rest = text.split()
     tokens = iter(rest)
@@ -712,7 +1026,8 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ")):
+        if text.startswith(("reads.", "fold ", "fold.", "structure ", "rank ", "time.", "unit-shift ", "sign-log ",
+                            "chart ", "chart.leaf ", "chart.action ", "chart.profile ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

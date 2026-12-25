@@ -11,6 +11,7 @@ from typing import Any, Callable
 from .. import claims as claims_package
 from .. import rules
 from ..claims.core import effect_regimes, gradient_of, held_readings, log_held, read_under, requiring
+from ..assumptions import GradientScale
 from ..errors import DerivationError, TermCount
 from ..exponents import ONE
 from . import (walk, Absent, Acting, And, Attr, Case, Cat, Change, Claim, Cond, DeviatingAlong, Deviation, Do, Each,
@@ -392,6 +393,8 @@ def _eval_Regime(node, env) -> list:
             raise DerivationError(f"{env.op.kind} op {env.op.output.name!r} declares its parameter as a regime read, "
                                   "but has none")
         operand = env.p.grown if env.p.sigma is None else env.p.sigma
+        if operand is None and env.p.mu is None:  # no init, accumulated value or live update to constrain
+            return []
     elif index is None or not 0 <= index < len(env.xs):
         raise DerivationError(f"{env.op.kind} op {env.op.output.name!r} declares the regime read of its input "
                               f"{node.input_index!r}, but has none")
@@ -425,6 +428,8 @@ def unrecorded():
 
 
 def _eval_Under(node, env) -> list:
+    if node.init_only and env.a.gradient_scale == GradientScale.TRAINING:
+        return evaluate(node.e, env)
     count = None
     if node.over is not None:
         with unrecorded():

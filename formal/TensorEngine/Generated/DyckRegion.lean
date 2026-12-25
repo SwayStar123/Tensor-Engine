@@ -13,13 +13,13 @@ namespace TensorEngine
 /-- P479 Lemma 1 on the engine's refocusing trees, for any earlier opposite use t of a return k: the closing ratio of k times the sum over the reads v of k of the path weights S_t(v) is the sum of the monomials of all refocusing trees for (k, t), at every width profile. S_t(v) sums, over chains of (return, partner) pairs linked through reads of the partners, the product of the tree sums, plus 1 at v = t. P479 defines S_t only on simple usages, where the partner is the first use; the reuse form is this generalisation.
     Used by: No rule reads it: the tree identity of P479 Lemma 1 behind the Dyck-region tracking induction. -/
 def dyck_refocusing_path_sum_identity : Prop :=
-  ∀ {C : Type} {M : ℕ} (U : Usage C M) {t k : ℕ}, U.Opp t k → ∀ n : PosProfile C,
+  ∀ {C : Type} {M L : ℕ} (U : Usage C M L) {t k : ℕ}, U.Opp t k → ∀ n : PosProfile C,
     U.edgeRatio k n * ∑ v ∈ U.reads k, U.pathWeight n t v = ∑ T : Refocusing U k t, T.monomial U n
 
 /-- P479 Lemma A15-fix, for arbitrary reuse. A primitive balanced block [a, b] of a read path v (a matched to b by opposite uses, its interior a concatenation of primitive blocks) is a refocusing tree for (v_b, v_a) whose closing instructions are the right ends of its matched pairs, so its monomial is their product.
     Used by: No rule reads it: P479's Lemma A15-fix, the block-to-tree map under Theorem 2's chain converse. -/
 def dyck_primitive_block_identity : Prop :=
-  ∀ {C : Type} {M : ℕ} {U : Usage C M} {v : ℕ → ℕ} {a b : ℕ} {zs : List ℕ},
+  ∀ {C : Type} {M L : ℕ} {U : Usage C M L} {v : ℕ → ℕ} {a b : ℕ} {zs : List ℕ},
     (∀ j, a ≤ j → j < b → v j ∈ U.reads (v (j + 1))) → U.Balanced v a b zs → U.Opp (v a) (v b) →
     ∃ T : Refocusing U (v b) (v a), T.right.Perm ((zs ++ [b]).map v) ∧
       ∀ n : PosProfile C, T.monomial U n = (((zs ++ [b]).map v).map fun j => U.edgeRatio j n).prod
@@ -27,7 +27,7 @@ def dyck_primitive_block_identity : Prop :=
 /-- P479 Lemma Z. A pivot u over earlier same-matrix, same-orientation uses B whose reads u contains. The eliminated usage keeps u with a zero gate, no reads and no readers, and every read of u becomes the reads of B. Every refocusing tree of the eliminated usage maps to one of the original with the same monomial (a block-mate `Sim` u standing in for u), so the original's Dyck region lies in the eliminated one's. If u's gate is the combination sum c_a gate_a of B's gates, then at every width, convention and matrix draw the original's G-var u is sum c_a g^a, and the eliminated run equals it in every other G-var and is zero at u. If the gates depend only on the reads, so do the eliminated gates.
     Used by: No rule reads it: P479's Lemma Z, removing structural zero pivots under Theorem 1R. -/
 def dyck_structural_pivot_identity : Prop :=
-  ∀ {C : Type} {M : ℕ} [Fintype C] [DecidableEq C] [Nonempty C] (U : Usage C M) (u : ℕ) (B : Finset ℕ)
+  ∀ {C : Type} {M : ℕ} [Fintype C] [DecidableEq C] [Nonempty C] (U : Usage C M 0) (u : ℕ) (B : Finset ℕ)
       (c : ℕ → ℝ) (h : U.Pivot u B),
     (∀ {k r : ℕ} (T' : Refocusing (U.eliminate u B c h) k r), ∃ r₀, h.Sim r r₀ ∧
       ∃ T : Refocusing U k r₀, ∀ n, T.monomial U n = T'.monomial (U.eliminate u B c h) n) ∧

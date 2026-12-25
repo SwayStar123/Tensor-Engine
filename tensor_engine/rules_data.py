@@ -28,10 +28,10 @@ from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.route import SelectionTail
 from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, RayLimit, Violation, derive,
-                    gradient_coefficients, resolve_assumptions)
+                    eps_sized_for, gradient_coefficients, resolve_assumptions)
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 37
+SCHEMA_VERSION = 38
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -95,10 +95,10 @@ def _expression(value: Mono | Envelope) -> dict:
 def _stated(item: Stated) -> dict:
     irreducible = item.irreducible and {"owner": item.irreducible.owner.__qualname__,
                                         "values": {name: value for name, value in item.irreducible.values}}
-    return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
-            "special_cases": list(item.special_cases), "references": list(item.references), "check": item.check,
-            "irreducible": irreducible, "at": list(item.at), "reasons": list(item.reasons),
-            "family": item.family, "convention": item.convention}
+    return {"name": item.name, "statement": item.statement, "special_cases": list(item.special_cases),
+            "references": list(item.references), "check": item.check, "irreducible": irreducible,
+            "at": list(item.at), "kinds": list(item.kinds), "reasons": list(item.reasons), "family": item.family,
+            "convention": item.convention}
 
 
 def _tuples(value):
@@ -110,16 +110,17 @@ def _load_stated(item, where: str) -> Stated:
     if (not isinstance(item, Mapping)
             or any(not isinstance(item.get(key), str) for key in ("name", "statement", "check"))
             or any(not isinstance(item.get(key), list) or not all(isinstance(n, str) for n in item[key])
-                   for key in ("consequence", "special_cases", "references", "at", "reasons"))
+                   for key in ("special_cases", "references", "at", "kinds", "reasons"))
             or "family" not in item or not isinstance(item["family"], str | None)
             or type(item.get("convention")) is not bool
             or "irreducible" not in item):
         raise ValueError(f"{where}: each stated premise must contain string name, statement and check, the claim-name "
-                         "lists consequence, special_cases and references, the lists at and reasons, family (a string "
-                         "or null), the bool convention, and irreducible")
-    stated = Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
+                         "lists special_cases and references, the lists at, kinds and reasons, family (a string or "
+                         "null), the bool convention, and irreducible")
+    stated = Stated(item["name"], item["statement"], special_cases=tuple(item["special_cases"]),
                     references=tuple(item["references"]), check=item["check"], at=tuple(item["at"]),
-                    reasons=tuple(item["reasons"]), family=item["family"], convention=item["convention"])
+                    kinds=tuple(item["kinds"]), reasons=tuple(item["reasons"]), family=item["family"],
+                    convention=item["convention"])
     record = item["irreducible"]
     if record is None:
         return stated
@@ -293,14 +294,13 @@ def _ablations(derivation: Derivation):
     graph = derivation.graph
     parameters = tuple(dict.fromkeys(op.param.name for op in graph.ops if op.param is not None))
     parameter_uses = tuple(op.output.name for op in graph.ops if op.param is not None)
-    from .primitives import of
     with scoped(zero_set(derivation)):       # the graph read at the derivation's zero set
         overlaps, coherent = across_overlaps(graph), coherent_at_init(graph, every=True)
     structural_items = {
         "across_overlaps": overlaps,
-        "depth_tied": tuple(op.output.name for op in graph.ops if of(op).stream_role == "update"),
+        "depth_tied": tuple(op.output.name for op in graph.ops if op.stream_role == "update"),
         "copy_common": tuple(op.output.name for op in graph.ops),
-        "grown_starts": tuple(op.output.name for op in graph.ops if of(op).stream_role == "start"),
+        "grown_starts": tuple(op.output.name for op in graph.ops if op.stream_role == "start"),
     }
     # a member's label key: across_overlaps holds (op, Mono) pairs, the rest names
     member_key = {"across_overlaps": lambda pair: pair[0]}
@@ -666,14 +666,15 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "refused": list(rule.refused),
             "entries": entries,
         }
-    rests_on = [_stated(item) for item in charged(derivation, rules)]
+    sized = eps_sized_for(derivation, optimizer)        # what the rules rest on, as `parameterize` sizes it
+    rests_on = [_stated(item) for item in charged(sized, rules)]
     numeric_scales = [{"op": op, "attribute": attribute, "expression": _mono_data(scale), "reason": reason}
                       for (op, attribute), (scale, reason) in sorted(derivation.numeric_scales.items())]
     # a factor rests on what every rule does (`statuses`, `failed`); without rules, on what the derivation read
     # its conformance is its parameter's own (`verification.conformed`): not the factor's
     shared = {replace(rule.verification["multiplier"], conformance=()) for rule in (rules or rendered).values()
               if not isinstance(rule.multiplier, Undetermined)} or {
-        verified(derivation, charged(derivation, {}))}
+        verified(sized, charged(sized, {}))}
     if len(shared) != 1:
         raise ValueError(f"the rules carry {len(shared)} verifications, not one to give the factors")
     factors = dict.fromkeys(derivation.factors, shared.pop())
@@ -687,10 +688,10 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
             "derivation_rests_on": rests_on,
-            "derivation_conventions": [_stated(item) for item in derivation.conventions],
-            "derivation_decided": [_decided(item) for item in derivation.decided],
-            "derivation_assumed": list(derivation.assumed),
-            "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
+            "derivation_conventions": [_stated(item) for item in sized.conventions],
+            "derivation_decided": [_decided(item) for item in sized.decided],
+            "derivation_assumed": list(sized.assumed),
+            "diagnostics": _diagnostics(sized), "unsound": _unsound(sized),
             "crossovers": _crossovers(derivation),
             "numeric_scales": numeric_scales, "parameters": parameters, "base_gains": gains,
             "factors": {name: {"expression": _share_data(factor),
@@ -744,8 +745,8 @@ def _load_stock(value, name: str, coupled_l2: bool, lr, eps, update: tuple[str, 
         return None
     if value not in STOCK_CLASSES:
         raise ValueError(f"{name}.stock: unsupported torch.optim class {value!r} (supported: {STOCK_CLASSES})")
-    if update != (STOCK_UPDATES[value], False):
-        raise ValueError(f"{name}.stock: torch.optim.{value} executes the {STOCK_UPDATES[value]} update on no "
+    if update not in [(executed, False) for executed in STOCK_UPDATES[value]]:
+        raise ValueError(f"{name}.stock: torch.optim.{value} executes the {' or '.join(STOCK_UPDATES[value])} update on no "
                          f"manifold, where the rule's is {update}")
     if coupled_l2 or lr is None or (eps is None) != (value == "SGD"):
         raise ValueError(f"{name}.stock: torch.optim.{value} does not execute this rule (lr {lr}, eps {eps}, "

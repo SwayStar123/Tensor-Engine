@@ -5,6 +5,7 @@ Lean: statement generated into `formal/TensorEngine/Generated/SinkhornSensitivit
 from __future__ import annotations
 
 from .core import Bounds, Claim, claim_exports
+from ..assumptions import BOUNDED_LOGITS
 
 AREA = "SinkhornSensitivity"
 LEAN_IMPORTS = (
@@ -51,6 +52,7 @@ SINKHORN_COLUMN_SENSITIVITY = Claim(
     terms=(),
     lean_identity=_LOG_AND_VALUE + " ∧" + _SENSITIVITY,
     facts={"column_sum_sensitivity": _SENSITIVITY},
+    rests=(BOUNDED_LOGITS,),
 )
 
 CLAIMS = (SINKHORN_COLUMN_SENSITIVITY,)

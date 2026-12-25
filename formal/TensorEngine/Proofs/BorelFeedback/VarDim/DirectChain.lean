@@ -12,7 +12,7 @@ set_option maxHeartbeats 800000
 open Programs Programs.Measurable VardimReal VardimReal.Forward
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ}
 
-variable (U : Usage C M)
+variable (U : Usage C M 0)
 
 /-- Linear witness gates read only the specified predecessors and are Borel with polynomial growth. -/
 lemma chain_regular (chain : List ℕ) (hchain : chain.IsChain fun a b => a ∈ U.reads b)

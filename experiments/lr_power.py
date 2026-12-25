@@ -31,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
 from tensor_engine import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SOAP, derive_for, parameterize, validate
-from tensor_engine.coverage import ON_USES, READS, TRAINED_UNCHECKED, TRAINING_READING
+from tensor_engine.coverage import ON_USES, READS, TRAINED_UNCHECKED
 from tensor_engine.exponents import Mono
 from tensor_engine.validate import SMALL_SIZES, Check
 from tensor_engine.verification import Outcome
@@ -92,7 +92,7 @@ def excluded_reason(cell, name) -> str | None:
     """None when the edited cell counts toward detection; else its status and reason, the parameter named ``it``."""
     if cell.status not in EXCLUDED:
         return None
-    reason = cell.reason.replace(TRAINED_UNCHECKED, "").replace(TRAINING_READING, "").strip("; ")
+    reason = cell.reason.replace(TRAINED_UNCHECKED, "").strip("; ")
     return f"{cell.status.value}: " + reason.replace(name, "it").replace("|", "/")[:100]
 
 

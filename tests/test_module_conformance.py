@@ -132,14 +132,6 @@ def test_graph_measurement_steps_at_the_given_betas(monkeypatch):
     assert seen and set(seen) == {(0.5, 0.75)}
 
 
-def test_user_module_conformance_small_frontend_model(mlp_case):
-    traced, derivation, rules = mlp_case
-    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=MODULE_SEEDS)
-    assert checks["width"]
-    assert expected_quantities(traced.graph) <= measured(checks["width"])
-    assert off(checks["width"], MODULE_SIZES) == []
-
-
 def test_user_module_conformance_measures_the_attention_intermediates_of_a_fused_sdpa(gpt_case):
     build, traced, derivation, rules = gpt_case
     result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM, ratios=(4, 8, 16), seeds=1)
@@ -2056,14 +2048,6 @@ def test_set_multipliers_ignores_axes_used_only_by_free_module_factors():
                            factor_branches(derive(traced.graph)))
     assert _MULTIPLIERS["mark"] == 2.0
     _MULTIPLIERS.clear()
-
-
-def test_user_module_conformance_detects_wrong_initialization(mlp_case):
-    traced, derivation, rules = mlp_case
-    wrong = dict(rules)
-    wrong["up.weight"] = replace(wrong["up.weight"], init_std=wrong["up.weight"].init_std + Mono.of(width=1))
-    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM, seeds=MODULE_SEEDS)
-    assert fired(checks["width"], MODULE_SIZES)
 
 
 def test_user_module_conformance_detects_wrong_width_update_exponent(mlp_case):

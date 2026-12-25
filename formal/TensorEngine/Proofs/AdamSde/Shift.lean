@@ -120,9 +120,9 @@ lemma integrable_prod_exp_abs (C l : ℝ) :
   simp only [Finset.mul_sum, Real.exp_sum]
 
 /-- d/dr E[F(ξ) exp(r ⟨d, ξ⟩ − r² ‖d‖²/2)] = E[F(ξ) (⟨d, ξ⟩ − r ‖d‖²) exp(r ⟨d, ξ⟩ − r² ‖d‖²/2)] for F of at
-most linear growth. -/
+most exp(Σ|x_k|) growth (polynomial growth included). -/
 lemma hasDerivAt_tilted (d : ι → ℝ) {F : (ι → ℝ) → ℝ} (hF : Measurable F) {A : ℝ}
-    (hFb : ∀ x, |F x| ≤ A * (1 + ∑ k, |x k|)) (r₀ : ℝ) :
+    (hFb : ∀ x, |F x| ≤ A * Real.exp (∑ k, |x k|)) (r₀ : ℝ) :
     HasDerivAt
       (fun r => ∫ x, F x * Real.exp (r * ∑ k, d k * x k - r ^ 2 * (∑ k, d k ^ 2) / 2)
         ∂(Measure.pi fun _ : ι => N1))
@@ -154,11 +154,7 @@ lemma hasDerivAt_tilted (d : ι → ℝ) {F : (ι → ℝ) → ℝ} (hF : Measur
   set C := |A| * (M + R * Q)
   set bound : (ι → ℝ) → ℝ := fun x => C * Real.exp ((2 + R * M) * ∑ k, |x k|)
   have hF' : ∀ x : ι → ℝ, |F x| ≤ |A| * Real.exp (∑ k, |x k|) := fun x =>
-    (hFb x).trans (by
-      calc A * (1 + ∑ k, |x k|) ≤ |A| * (1 + ∑ k, |x k|) :=
-            mul_le_mul_of_nonneg_right (le_abs_self A) (by linarith [hT0 x])
-        _ ≤ |A| * Real.exp (∑ k, |x k|) :=
-            mul_le_mul_of_nonneg_left (by linarith [Real.add_one_le_exp (∑ k, |x k|)]) (abs_nonneg A))
+    (hFb x).trans (mul_le_mul_of_nonneg_right (le_abs_self A) (Real.exp_pos _).le)
   have hbound : ∀ x : ι → ℝ, ∀ r ∈ Metric.ball r₀ 1,
       ‖F x * ((∑ k, d k * x k - r * Q) * Real.exp (r * ∑ k, d k * x k - r ^ 2 * Q / 2))‖ ≤ bound x :=
     fun x r hr => by
@@ -214,9 +210,9 @@ lemma hasDerivAt_tilted (d : ι → ℝ) {F : (ι → ℝ) → ℝ} (hF : Measur
     exact h1.sub h2
   exact (hlin.exp.const_mul (F x)).congr_deriv (by ring)
 
-/-- r ↦ E F(ξ + r d) has derivative E[F(ξ + r₀ d) ⟨d, ξ⟩] at r₀, for measurable F of at most linear growth. -/
+/-- r ↦ E F(ξ + r d) has derivative E[F(ξ + r₀ d) ⟨d, ξ⟩] at r₀, for measurable F of at most exp(Σ|x_k|) growth. -/
 lemma hasDerivAt_shift (d : ι → ℝ) {F : (ι → ℝ) → ℝ} (hF : Measurable F) {A : ℝ}
-    (hFb : ∀ x, |F x| ≤ A * (1 + ∑ k, |x k|)) (r₀ : ℝ) :
+    (hFb : ∀ x, |F x| ≤ A * Real.exp (∑ k, |x k|)) (r₀ : ℝ) :
     HasDerivAt (fun r => ∫ x, F (fun k => x k + r * d k) ∂(Measure.pi fun _ : ι => N1))
       (∫ x, F (fun k => x k + r₀ * d k) * ∑ k, d k * x k ∂(Measure.pi fun _ : ι => N1)) r₀ := by
   have hR : (fun r => ∫ x, F (fun k => x k + r * d k) ∂(Measure.pi fun _ : ι => N1)) =
@@ -256,7 +252,7 @@ lemma hasDerivAt_R (a c : Fin n → ℝ) {e : ℝ} (he : 0 < e) (r₀ : ℝ) :
       (∫ x, upd a c e (fun k => x k + r₀) * ∑ k, x k ∂γ n) r₀ := by
   have h := hasDerivAt_shift (fun _ : Fin n => (1 : ℝ)) (measurable_upd a c e (n := n))
     (A := (∑ j, |a j|) / e) (fun x => (abs_upd_le_lin a c he x).trans
-      (mul_le_mul_of_nonneg_left (by linarith) (by positivity))) r₀
+      (mul_le_mul_of_nonneg_left (Real.add_one_le_exp _ |>.trans' (by linarith)) (by positivity))) r₀
   simpa using h
 
 /-- J = R'(0) = Σ_k a_k E[ξ_k² ψ(V)]: the cross terms of E[upd(ξ) Σ ξ] vanish by sign flips. -/

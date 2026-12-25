@@ -483,3 +483,16 @@ def test_scaling_templates_are_exact_power_identities():
         assert math.isclose(N ** -a, N ** (-1 * a))                                       # weights, sink
         assert math.isclose(N ** a / N ** b, N ** (a - b))                                 # derivative, counts
         assert math.isclose(N ** (2 * a) + N ** (2 * b) / N ** k, N ** (2 * a) + N ** (2 * (b - k / 2)))   # convex
+
+
+@pytest.mark.parametrize("mode", ["window", "blocks", "topk"])
+def test_a_counting_mask_states_its_typical_counts(mode):
+    """A window or block mask reads its counts at a typical query and key (`TYPICAL_MASK_COUNTS`); top-k reads its
+    balanced exposure instead."""
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.primitives.keymask import TYPICAL_MASK_COUNTS
+    from tests.models_coverage import self_masked_attention
+    assert (TYPICAL_MASK_COUNTS in derive_for(self_masked_attention(mode), ADAM).stated) is (mode != "topk")
+    from tensor_engine.claims import CLAIMS as ALL_CLAIMS
+    assert {c.name for c in ALL_CLAIMS.values() if TYPICAL_MASK_COUNTS in c.rests} == {KEYMASK_VISIBLE_COUNTS.name,
+                                                                                    KEYMASK_ATTENDING_COUNTS.name}

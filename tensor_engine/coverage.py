@@ -13,9 +13,9 @@ from collections.abc import Mapping
 from copy import copy
 from dataclasses import dataclass, replace
 
-from .assumptions import GradientScale
 from .calculus import step_degree
 from .bounds import LOWER, UPPER
+from .defn import memo as structural
 from .exponents import Mono
 from .parameterization import COEFFICIENTS
 from .sde import Undetermined
@@ -48,9 +48,6 @@ STEP_COEFFICIENTS = ("lr", "eps", "weight_decay")     # observed at the first st
 INIT, FIRST_STEP = "init", "first step"     # the regime a coefficient's checks observe (`Cell.regime`)
 TRAINED_UNCHECKED = ("trained regime unchecked: its checks observe the first step (a gradient law that holds there and "
                      "fails once the gradient grows is not seen)")
-TRAINING_READING = ("its first-step gradient is compared with the training reading, which a first step cannot "
-                    "confirm")
-GRADIENT_CHECKS = frozenset({"param", "eps"})   # the checks comparing the measured gradient with a reading
 # the checks whose derived exponent is a coefficient's plus a reading: moved one for one by it
 DIRECT = {"param": "multiplier", "damped": "eps"}
 
@@ -226,18 +223,18 @@ def _merged_rows(keys, base: Mapping, shifts: _Shifts, past, level: float) -> tu
     return found, moved, lost
 
 
-def _at_regime(cell: Cell, stepped: bool, training: bool) -> Cell:
-    """``cell`` with the regime its checks observe: a step coefficient's, or a gradient compared with the training
-    reading, never plainly passed (`Outcome.ONSET`), saying what stays unchecked."""
+def _at_regime(cell: Cell, stepped: bool) -> Cell:
+    """``cell`` with the regime its checks observe: a step coefficient's never plainly passed (`Outcome.ONSET`), saying
+    what stays unchecked."""
     if not cell.checks:
         return cell
     notes = [cell.reason] if cell.reason else []
     notes += [TRAINED_UNCHECKED] if stepped else []
-    notes += [TRAINING_READING] if training else []
-    status = Outcome.ONSET if cell.status is Outcome.PASSED and (stepped or training) else cell.status
+    status = Outcome.ONSET if cell.status is Outcome.PASSED and stepped else cell.status
     return Cell(status, "; ".join(notes), cell.checks, FIRST_STEP if stepped else INIT)
 
 
+@structural.scope()
 def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes, refused: str = "") \
         -> dict[str, dict[str, dict[str, Cell]]]:
     """By parameter, coefficient with a value (`COEFFICIENTS`) and axis, its `Cell`. ``result``: None when conformance
@@ -281,9 +278,7 @@ def coverage(derivation, rules: Mapping, result: ModuleConformance | None, axes,
                     hidden = {(u.quantity, u.name): u.reason for u in result.unobservable if u.axis == axis}
                     why = {**structural, **hidden, **result.unchecked.get(axis, {})}
                     cell = _cell(name, coefficient, keys, found, result.level, why)
-                    training = (result.gradient_scale is GradientScale.TRAINING
-                                and GRADIENT_CHECKS & {q for q, _ in keys})
-                    cell = _at_regime(cell, coefficient in STEP_COEFFICIENTS, training)
+                    cell = _at_regime(cell, coefficient in STEP_COEFFICIENTS)
                     runs = (result, result.past[axis]) if moved else (result,)
                     executed = [b.why for run in runs if (b := run.branches.get(axis, {}).get((name, coefficient)))]
                     note = (f"rows {', '.join(f'{q} {n}' for q, n in moved)} measured at {axis} ratios "

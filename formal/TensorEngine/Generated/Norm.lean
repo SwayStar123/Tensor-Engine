@@ -9,7 +9,7 @@ namespace TensorEngine
     Used by: rules.forward / rules.delta (norm: output scale, and the saturation bound of its change).
     Read by (generated): primitives.norm.Norm.rule_set.forward, primitives.norm.Norm.rule_set.delta. -/
 def rms_norm_output_identity : Prop :=
-  ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →
+  ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps),
     Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x)
         = g ^ 2 * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)) ∧
       Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2
@@ -22,15 +22,15 @@ def rms_norm_output_scaling : Prop :=
 /-- RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) with an arbitrary, non-uniform gain g and any input x with ms = mean_j x_j^2 > 0: mean_i out_i^2 = (sum_i g_i^2 w_i) ms / (ms + eps) with the convex weights w_i = x_i^2 / sum_j x_j^2 (they sum to 1). Hence lo ms/(ms+eps) <= mean_i out_i^2 <= hi ms/(ms+eps) whenever lo <= g_i^2 <= hi for all i. Deterministic. Reading for the rule, which uses the gain's entry scale (its exponent) as the output's scale: exact when the gain entries share one scale (all g_i^2 within constants of N^(2 gain): the output's mean square is then within the same constants of N^(2 gain)), an upper bound by the largest entry otherwise, and a mean over the entries weighted by x_i^2 (not the plain RMS of g) when the gain is non-uniform and x is not flat: a gain with a few large entries on small-|x_i| coordinates has output RMS far below its own RMS. The uniform case is `rms_norm_output`. The exponent is an upper bound at every eps, as there.
     Used by: none read it: the norm rule reads the gain's entry scale through RMS_NORM_OUTPUT (norm with a learned gain); this claim states the exact non-uniform-gain mean square. -/
 def rms_norm_output_nonuniform_identity : Prop :=
-  ∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x →
+  ∀ (n : ℕ) (eps lo hi : ℝ) (g x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps), 0 < Ops.meanSquare n x →
     Ops.meanSquare n (Ops.rmsnormGain eps g x)
         = (∑ i, g i ^ 2 * (x i ^ 2 / ∑ j, x j ^ 2))
           * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)) ∧
       ∑ i, x i ^ 2 / ∑ j, x j ^ 2 = 1 ∧
-      ((∀ i, lo ≤ g i ^ 2) →
+      (∀ (hd_entry_envelope : ∀ i, lo ≤ g i ^ 2),
         lo * (Ops.meanSquare n x / (Ops.meanSquare n x + eps))
           ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x)) ∧
-      ((∀ i, g i ^ 2 ≤ hi) →
+      (∀ (hd_entry_envelope : ∀ i, g i ^ 2 ≤ hi),
         Ops.meanSquare n (Ops.rmsnormGain eps g x)
           ≤ hi * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)))
 
@@ -43,7 +43,8 @@ def rms_norm_output_nonuniform_scaling : Prop :=
     Used by: rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS).
     Read by (generated): primitives.norm.Norm.rule_set.backward. -/
 def rms_norm_backward_identity : Prop :=
-  ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 ≤ eps → 0 < Ops.meanSquare n x + eps →
+  ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
+    ∀ (hf_norm_epsilon : 0 ≤ eps), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n x + eps),
     Ops.meanSquare n (Ops.rmsnormVjp eps u x)
         = Ops.meanSquare n u / (Ops.meanSquare n x + eps)
           - (∑ j, u j * x j) ^ 2 * (2 - Ops.meanSquare n x / (Ops.meanSquare n x + eps))
@@ -51,7 +52,7 @@ def rms_norm_backward_identity : Prop :=
       Ops.meanSquare n (Ops.rmsnormVjp eps u x) ≤ Ops.meanSquare n u / (Ops.meanSquare n x + eps) ∧
       (Ops.meanSquare n (Ops.rmsnormVjp eps u x) = Ops.meanSquare n u / (Ops.meanSquare n x + eps)
         ↔ ∑ j, u j * x j = 0) ∧
-      (∀ c : ℝ, (∑ j, u j * x j) ^ 2 = c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) →
+      (∀ c : ℝ, ∀ (hd_squared_alignment : (∑ j, u j * x j) ^ 2 = c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2)),
         Ops.meanSquare n (Ops.rmsnormVjp eps u x)
           = (1 - c * (Ops.meanSquare n x / (Ops.meanSquare n x + eps))
                 * (2 - Ops.meanSquare n x / (Ops.meanSquare n x + eps)))
@@ -68,7 +69,7 @@ def rms_norm_backward_scaling : Prop :=
 /-- `Ops.rmsnormGainVjp eps g dy x` (and, without a gain, `Ops.rmsnormVjp eps dy x`) is the vector-Jacobian product of the forward op as executed: for every direction v the derivative at t = 0 of t -> <dy, rmsnormGain eps g (x + t v)> is <rmsnormGainVjp eps g dy x, v> (HasDerivAt; likewise for `Ops.rmsnorm`). Hypothesis: ms + eps > 0 (the square root is differentiable there). Deterministic. No exponent reading.
     Used by: rules.backward (norm, rms kind: `Ops.rmsnormGainVjp` / `Ops.rmsnormVjp` are the true backward maps). -/
 def rms_norm_backward_adjoint_identity : Prop :=
-  ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), 0 < Ops.meanSquare n x + eps →
+  ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n x + eps),
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.rmsnormGain eps g (fun j => x j + t * v j) i)
         (∑ j, Ops.rmsnormGainVjp eps g dy x j * v j) 0 ∧
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.rmsnorm eps (fun j => x j + t * v j) i)
@@ -78,7 +79,8 @@ def rms_norm_backward_adjoint_identity : Prop :=
     Used by: rules.backward (norm, centred (layer) kind: gradient = gain times the output gradient over the centred RMS).
     Read by (generated): primitives.norm.Norm.rule_set.backward. -/
 def layer_norm_backward_identity : Prop :=
-  ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 ≤ eps → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+  ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
+    ∀ (hf_norm_epsilon : 0 ≤ eps), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n (Ops.centre n x) + eps),
     Ops.meanSquare n (Ops.layernormVjp eps u x)
         = Ops.meanSquare n (Ops.centre n u) / (Ops.meanSquare n (Ops.centre n x) + eps)
           - (∑ j, u j * Ops.centre n x j) ^ 2
@@ -100,17 +102,18 @@ def layer_norm_backward_scaling : Prop :=
 /-- `Ops.layernormGainVjp eps g dy x` (without a gain `Ops.layernormVjp eps dy x`) is the vector-Jacobian product of `Ops.layernormGain` (`Ops.layernorm`) as executed: for every direction v the derivative at t = 0 of t -> <dy, layernormGain eps g (x + t v)> is <layernormGainVjp eps g dy x, v> (HasDerivAt). Hypotheses: n > 0, ms(centre x) + eps > 0. Deterministic. No exponent reading.
     Used by: rules.backward (norm, centred kind: `Ops.layernormGainVjp` / `Ops.layernormVjp` are the true backward maps). -/
 def layer_norm_backward_adjoint_identity : Prop :=
-  ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), 0 < n → 0 < Ops.meanSquare n (Ops.centre n x) + eps →
+  ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ),
+    ∀ (hr_at_least_one_term : 0 < n), ∀ (hp_nonzero_norm_rows : 0 < Ops.meanSquare n (Ops.centre n x) + eps),
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.layernormGain eps g (fun j => x j + t * v j) i)
         (∑ j, Ops.layernormGainVjp eps g dy x j * v j) 0 ∧
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.layernorm eps (fun j => x j + t * v j) i)
         (∑ j, Ops.layernormVjp eps dy x j * v j) 0
 
 /-- The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g, S = sum_j x_j^2, eps >= 0 inside the square root; torch_ops.norm(kind='l2'), eps = 1e-12) with a uniform gain g, for every input x: sum_i out_i^2 = g^2 S / (S + eps) <= g^2, i.e. mean_i out_i^2 = g^2 (S/(S+eps)) / n. Deterministic. So the output is a vector of L2 norm |g| (up to the factor S/(S+eps) = 1 - O(eps/S)), whose D = n entries have RMS |g| D^-1/2: exponent gain - size/2 (size = the exponent of D = the total size of the normalised dims), an upper bound at every eps; where S is at most eps at the base build the rule reads gain + x (S / (S + eps) <= S / eps).
-    Used by: primitives.norm.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation).
+    Used by: defn.normalise.L2_SHIFT (norm_kind l2: forward, delta, backward, param_activation).
     Read by (generated): primitives.norm.Norm.rule_set.forward, primitives.norm.Norm.rule_set.delta, primitives.norm.Norm.rule_set.backward, primitives.norm.Norm.rule_set.param_activation. -/
 def l2_norm_output_identity : Prop :=
-  ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), 0 ≤ eps →
+  ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps),
     ∑ i, (Ops.l2normGain eps (fun _ => g) x i) ^ 2
         = g ^ 2 * (Ops.sumSq n x / (Ops.sumSq n x + eps)) ∧
       ∑ i, (Ops.l2normGain eps (fun _ => g) x i) ^ 2 ≤ g ^ 2 ∧
@@ -126,7 +129,8 @@ def l2_norm_output_scaling : Prop :=
     Used by: rules.backward (norm, l2 kind: g + gain + L2_SHIFT - x).
     Read by (generated): primitives.norm.Norm.rule_set.backward. -/
 def l2_norm_backward_identity : Prop :=
-  ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 ≤ eps → 0 < Ops.sumSq n x + eps →
+  ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),
+    ∀ (hf_norm_epsilon : 0 ≤ eps), ∀ (hp_nonzero_norm_rows : 0 < Ops.sumSq n x + eps),
     Ops.meanSquare n (Ops.l2normVjp eps u x)
         = Ops.meanSquare n u / (Ops.sumSq n x + eps)
           - (∑ j, u j * x j) ^ 2 * (2 - Ops.sumSq n x / (Ops.sumSq n x + eps))
@@ -134,7 +138,7 @@ def l2_norm_backward_identity : Prop :=
       Ops.meanSquare n (Ops.l2normVjp eps u x) ≤ Ops.meanSquare n u / (Ops.sumSq n x + eps) ∧
       (Ops.meanSquare n (Ops.l2normVjp eps u x) = Ops.meanSquare n u / (Ops.sumSq n x + eps)
         ↔ ∑ j, u j * x j = 0) ∧
-      (∀ c : ℝ, (∑ j, u j * x j) ^ 2 = c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) →
+      (∀ c : ℝ, ∀ (hd_squared_alignment : (∑ j, u j * x j) ^ 2 = c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2)),
         Ops.meanSquare n (Ops.l2normVjp eps u x)
           = (1 - c * (Ops.sumSq n x / (Ops.sumSq n x + eps)) * (2 - Ops.sumSq n x / (Ops.sumSq n x + eps)))
             * (Ops.meanSquare n u / (Ops.sumSq n x + eps))) ∧
@@ -150,7 +154,7 @@ def l2_norm_backward_scaling : Prop :=
 /-- `Ops.l2normGainVjp eps g dy x` (without a gain, `Ops.l2normVjp eps dy x`) is the vector-Jacobian product of the executed unit-L2 norm: for every direction v the derivative at t = 0 of t -> <dy, l2normGain eps g (x + t v)> is <l2normGainVjp eps g dy x, v> (HasDerivAt; likewise for `Ops.l2norm`). Hypothesis: S + eps > 0. Deterministic. No exponent reading.
     Used by: rules.backward (norm, l2 kind: `Ops.l2normGainVjp` / `Ops.l2normVjp` are the true backward maps). -/
 def l2_norm_backward_adjoint_identity : Prop :=
-  ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), 0 < Ops.sumSq n x + eps →
+  ∀ (n : ℕ) (eps : ℝ) (g dy x v : Fin n → ℝ), ∀ (hp_nonzero_norm_rows : 0 < Ops.sumSq n x + eps),
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.l2normGain eps g (fun j => x j + t * v j) i)
         (∑ j, Ops.l2normGainVjp eps g dy x j * v j) 0 ∧
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.l2norm eps (fun j => x j + t * v j) i)
@@ -160,7 +164,7 @@ def l2_norm_backward_adjoint_identity : Prop :=
     Used by: rules.forward (residual, normalized: [ONE]: renormalised to unit RMS after every block).
     Read by (generated): primitives.residual.Residual.rule_set.forward. -/
 def normalized_residual_forward_identity : Prop :=
-  ∀ (n : ℕ) (eps factor : ℝ) (step x br : Fin n → ℝ), 0 ≤ eps →
+  ∀ (n : ℕ) (eps factor : ℝ) (step x br : Fin n → ℝ), ∀ (hf_residual_epsilon : 0 ≤ eps),
     (∀ i, Ops.normResidualMix factor step x br i
         = (1 - factor * step i) * x i + (factor * step i) * br i) ∧
     Ops.meanSquare n (Ops.normResidual eps factor step x br)
@@ -177,7 +181,7 @@ def normalized_residual_forward_scaling : Prop :=
     Read by (generated): primitives.residual.Residual.rule_set.backward. -/
 def normalized_residual_backward_identity : Prop :=
   ∀ (n : ℕ) (eps factor hi : ℝ) (step x br dy vx vb vs : Fin n → ℝ),
-    0 < Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps →
+    ∀ (hf_residual_epsilon : 0 < Ops.meanSquare n (Ops.normResidualMix factor step x br) + eps),
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.normResidual eps factor step (fun j => x j + t * vx j) br i)
         (∑ i, Ops.normResidualVjpX eps factor step x br dy i * vx i) 0 ∧
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.normResidual eps factor step x (fun j => br j + t * vb j) i)
@@ -186,7 +190,7 @@ def normalized_residual_backward_identity : Prop :=
         (∑ i, Ops.normResidualVjpStep eps factor step x br dy i * vs i) 0 ∧
       Ops.meanSquare n (Ops.normResidualVjpBranch eps factor step x br dy)
         = (∑ i, (factor * step i) ^ 2 * Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br) i ^ 2) / n ∧
-      ((∀ i, (factor * step i) ^ 2 ≤ hi) →
+      (∀ (hd_entry_envelope : ∀ i, (factor * step i) ^ 2 ≤ hi),
         Ops.meanSquare n (Ops.normResidualVjpBranch eps factor step x br dy)
           ≤ hi * Ops.meanSquare n (Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br)))
 

@@ -56,6 +56,13 @@ sys.meta_path.insert(0, NoTorch())
 from pathlib import Path
 from tools.package_check import check_library
 check_library(Path("README.md").read_text(encoding="utf-8"), torch=False)
+from tensor_engine import ADAM, Graph, Mono, derive_for
+g = Graph()
+x = g.linear(g.input("x", g.dim("features"), "dense"), g.dim("d", width=1), "lift")
+y = g.scale(x, Mono(), "factor", base_factor=.5)
+g.loss(g.linear(y, g.dim("classes"), "head"))
+d = derive_for(g, ADAM)
+assert d.forward[y.name] == d.forward[x.name]
 """
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run([sys.executable, "-c", blocker], cwd=root, check=False, capture_output=True, text=True)

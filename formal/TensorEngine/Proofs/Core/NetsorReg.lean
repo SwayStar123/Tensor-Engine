@@ -24,6 +24,28 @@ def Kernel.vjp : Kernel → ℝ → ℝ → ℝ
   | .tanh => Ops.tanhVjp
   | .silu => Ops.siluVjp
 
+def ScalarMap.fn : ScalarMap → ℝ → ℝ
+  | .rsqrt ε _ => fun x => 1 / Real.sqrt (max x 0 + (ε : ℝ))
+
+theorem ScalarMap.fn_continuous (f : ScalarMap) : Continuous f.fn := by
+  obtain ⟨ε, h⟩ := f
+  have hε : (0 : ℝ) < ε := by exact_mod_cast h
+  refine continuous_const.div (Real.continuous_sqrt.comp (continuous_id.max continuous_const |>.add continuous_const))
+    fun x => (Real.sqrt_pos.2 ?_).ne'
+  have := le_max_right x 0
+  show 0 < max x 0 + (ε : ℝ)
+  linarith
+
+theorem ScalarMap.fn_abs (f : ScalarMap) : ∃ C, ∀ x, |f.fn x| ≤ C := by
+  obtain ⟨ε, h⟩ := f
+  have hε : (0 : ℝ) < ε := by exact_mod_cast h
+  refine ⟨1 / Real.sqrt ε, fun x => ?_⟩
+  have h1 : 0 < Real.sqrt ε := Real.sqrt_pos.2 hε
+  have h2 : Real.sqrt ε ≤ Real.sqrt (max x 0 + ε) := Real.sqrt_le_sqrt (by linarith [le_max_right x 0])
+  show |1 / Real.sqrt (max x 0 + ε)| ≤ _
+  rw [abs_of_nonneg (by positivity)]
+  exact one_div_le_one_div_of_le h1 h2
+
 theorem Kernel.fn_continuous (k : Kernel) : Continuous k.fn := by
   cases k
   · exact continuous_id.max continuous_const
@@ -186,12 +208,14 @@ def Term.eval (u m : ℕ → ℝ) (r : ℕ) : Term → ℝ
   | .add a b => a.eval u m r + b.eval u m r
   | .mul a b => a.eval u m r * b.eval u m r
   | .neg a => -a.eval u m r
+  | .lit q => (q : ℝ)
+  | .smap f e => f.fn (e.eval u m r)
   | .sum e => ∑ r' : Fin μ.dOut, e.eval u m r'
   | .loss y => if h : r < μ.dOut then μ.loss (fun r' => y.eval (fun _ => 0) m r') ⟨r, h⟩ else 0
 
 /-- `e` reads a relu VJP at 0, its one discontinuity. -/
 def Term.Kinked (u m : ℕ → ℝ) (r : ℕ) : Term → Prop
-  | .act _ e | .neg e => e.Kinked u m r
+  | .act _ e | .neg e | .smap _ e => e.Kinked u m r
   | .vjp k dy x => dy.Kinked u m r ∨ x.Kinked u m r ∨ (k = .relu ∧ x.eval μ u m r = 0)
   | .add a b | .mul a b => a.Kinked u m r ∨ b.Kinked u m r
   | .sum e => ∃ r' : Fin μ.dOut, e.Kinked u m r'
@@ -250,6 +274,12 @@ theorem Term.regular (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q
     have hc := (continuous_coord (k := a) (i + r)).comp (continuous_fst (Y := Fin k → ℝ))
     exact ⟨hc.measurable, growth_mom _ p₀, fun _ _ _ => hc.continuousAt⟩
   | c q | lr q => exact ⟨measurable_const, Growth.const _ _, fun _ _ _ => continuousAt_const⟩
+  | lit q => exact ⟨measurable_const, Growth.const _ _, fun _ _ _ => continuousAt_const⟩
+  | smap f e ih =>
+    obtain ⟨h1, h2, h3⟩ := ih r
+    obtain ⟨C, hC⟩ := f.fn_abs
+    exact ⟨f.fn_continuous.measurable.comp h1, (Growth.const C p₀).of_le fun m u => (hC _).trans (le_abs_self C),
+      fun m u hk => f.fn_continuous.continuousAt.comp (h3 m u hk)⟩
   | act f e ih =>
     obtain ⟨h1, h2, h3⟩ := ih r
     refine ⟨f.fn_continuous.measurable.comp h1, ?_, fun m u hk => f.fn_continuous.continuousAt.comp (h3 m u hk)⟩
@@ -332,5 +362,36 @@ theorem Term.localRegAt (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.los
     LocalRegAt (fun m u => e.eval μ (coord u) (coord m) r) p₀ z := by
   obtain ⟨hm, hg, hc⟩ := e.regular μ hℓ p₀ r
   exact ⟨hm, by filter_upwards [hz] with ξ hξ using hc p₀ (z ξ) hξ, hg⟩
+
+theorem Kernel.vjp_mul (k : Kernel) (dy x : ℝ) : k.vjp dy x = dy * k.vjp 1 x := by
+  cases k
+  · simp only [Kernel.vjp, Ops.reluVjp_real]
+    split_ifs <;> simp
+  · simp only [Kernel.vjp, Ops.tanhVjp_real]
+    ring
+  · simp only [Kernel.vjp, Ops.siluVjp_real]
+    ring
+
+/-- Each VJP's derivative factor is nonzero on an open set holding 1. -/
+theorem Kernel.gate_open (k : Kernel) : ∃ U : Set ℝ, IsOpen U ∧ (1 : ℝ) ∈ U ∧ ∀ x ∈ U, k.vjp 1 x ≠ 0 := by
+  cases k
+  · refine ⟨Set.Ioi 0, isOpen_Ioi, by simp, fun x hx => ?_⟩
+    simp only [Kernel.vjp, Ops.reluVjp_real]
+    rw [ite_eq_left_iff.2 (fun h => absurd (show 0 < x from hx) h)]
+    exact one_ne_zero
+  · refine ⟨Set.univ, isOpen_univ, trivial, fun x _ => ?_⟩
+    simp only [Kernel.vjp, Ops.tanhVjp_real]
+    have := Real.tanh_sq_lt_one x
+    nlinarith
+  · have hc : Continuous fun x : ℝ => (Kernel.silu).vjp 1 x := by
+      simp only [Kernel.vjp, Ops.siluVjp_real]
+      exact (((continuous_const.mul _root_.continuous_sigmoid).mul
+        (continuous_const.add (continuous_id.mul (continuous_const.sub _root_.continuous_sigmoid)))))
+    refine ⟨{x | (Kernel.silu).vjp 1 x ≠ 0}, isOpen_ne_fun hc continuous_const, ?_, fun x hx => hx⟩
+    simp only [Kernel.vjp, Ops.siluVjp_real, Set.mem_ofPred_eq]
+    have h0 := Real.sigmoid_pos 1
+    have h1 := Real.sigmoid_lt_one 1
+    have : 0 < 1 * Real.sigmoid 1 * (1 + 1 * (1 - Real.sigmoid 1)) := by nlinarith
+    exact this.ne'
 
 end TensorEngine.Core.Netsor

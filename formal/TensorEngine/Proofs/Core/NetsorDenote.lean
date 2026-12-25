@@ -125,8 +125,8 @@ theorem Tape.converge {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateId
 def Term.Below (d R a : ℕ) : Term → Prop
   | .row j | .mom j => j < a
   | .rowR j | .momR j => j + R ≤ a
-  | .c _ | .lr _ => True
-  | .act _ e | .neg e => e.Below d R a
+  | .c _ | .lr _ | .lit _ => True
+  | .act _ e | .neg e | .smap _ e => e.Below d R a
   | .vjp _ x y | .add x y | .mul x y => x.Below d R a ∧ y.Below d R a
   | .sum e | .loss e => e.Below d d a
 
@@ -139,8 +139,8 @@ theorem Term.eval_congr {a : ℕ} {m m' : ℕ → ℝ} (hm : ∀ j < a, m j = m'
   | rowR j => exact fun hu h r hr => hu _ (by simp only [Term.Below] at h <;> omega)
   | mom j => exact fun _ h _ _ => hm j h
   | momR j => exact fun _ h r hr => hm _ (by simp only [Term.Below] at h <;> omega)
-  | c _ | lr _ => exact fun _ _ _ _ => rfl
-  | act k e ih | neg e ih => exact fun hu h r hr => by simp only [Term.eval, ih hu h r hr]
+  | c _ | lr _ | lit _ => exact fun _ _ _ _ => rfl
+  | act k e ih | neg e ih | smap k e ih => exact fun hu h r hr => by simp only [Term.eval, ih hu h r hr]
   | vjp k x y ihx ihy | add x y ihx ihy | mul x y ihx ihy =>
     exact fun hu h r hr => by simp only [Term.eval, ihx hu h.1 r hr, ihy hu h.2 r hr]
   | sum e ih =>
@@ -304,11 +304,20 @@ theorem Prog.ro_lt_vectors {p : Prog} {μ : Model} {r : ℕ} (hr : r < μ.dOut) 
   unfold Prog.vectors
   omega
 
-/-- Matrices: the program's square ones, one per initial vector, and the moment stages' one. -/
-def Prog.matrices : ℕ := (p.tape μ.dOut).mats + 1
+/-- Matrices: the program's square ones, one per initial vector, the moment stages' one and the readout bias's. -/
+def Prog.matrices : ℕ := p.mats.length + (p.vecs.length + μ.dOut) + p.biasRows μ.dOut + 1
+
+/-- Readout bias coordinate `r`'s draw block: past the moment block. -/
+def Prog.biasBlk (r : ℕ) : ℕ := p.mats.length + (p.vecs.length + μ.dOut) + 1 + r
+
+/-- The readout bias's value at θ, coordinate `r`: its base constant times its block's mean; 0 without a bias. -/
+def Prog.biasAt {n : ℕ} (θ : Idx (p.matrices μ) n → ℝ) (r : Fin μ.dOut) : ℝ := match p.rbias with
+  | some q => if h : p.biasBlk μ r < p.matrices μ then μ.κ (p.params.idxOf q) * (∑ i, ∑ j, θ (⟨_, h⟩, i, j)) / (n * n)
+    else 0
+  | none => 0
 
 /-- The program as a NETSOR⊤+ layout. -/
-def Prog.denote : Spec (p.matrices μ) := (p.tape μ.dOut).denote μ
+def Prog.denote (p : Prog) (z : ℕ → Bool) (μ : Model) : Spec (p.matrices μ) := (p.tape z μ.dOut).denote μ
 
 /-- `e` read at moments `m` and row `u`. -/
 def Prog.rowMap (e : Expr) {k a : ℕ} (m : Fin a → ℝ) (u : Fin k → ℝ) : ℝ :=
@@ -326,17 +335,18 @@ theorem Prog.rowMap_seed {k a : ℕ} (m : Fin a → ℝ) (u : Fin k → ℝ) : p
 /-- No map the program reads hits a relu VJP's kink under the limit law: its tape's terms and each row at the horizon.
 -/
 def Prog.NoKink : Prop :=
-  (p.tape μ.dOut).NoKink μ ∧ ∀ r ∈ p.rows, ∀ᵐ ξ ∂(stdPi (p.denote μ).K), ¬ (p.lower μ.dOut r.expr).Kinked μ
-    (coord ((p.denote μ).row (p.denote μ).K ξ)) (coord fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b) 0
+  (p.tape p.zeroVec μ.dOut).NoKink μ ∧ ∀ r ∈ p.rows, ∀ᵐ ξ ∂(stdPi (p.denote p.zeroVec μ).K), ¬ (p.lower μ.dOut r.expr).Kinked μ
+    (coord ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ)) (coord fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).mstar b) 0
 
-theorem Prog.stage_gvar (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) :
-    (p.tape μ.dOut).stages[p.gStage μ.dOut k]? = some (.gvar i.mat i.tr i.scale (p.lower μ.dOut i.input)) := by
+theorem Prog.stage_instr {z : ℕ → Bool} (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) :
+    (p.tape z μ.dOut).stages[p.gStage μ.dOut k]? = some (if i.mom then Stage.mom (p.mats.length + p.vectors μ)
+      (p.lower μ.dOut i.input) else .gvar i.mat i.tr i.scale (p.lower μ.dOut i.input)) := by
   have hkl := (List.getElem?_eq_some_iff.1 hk).1
-  simp only [Prog.tape, Prog.gStage]
+  simp only [Prog.tape, Prog.gStage, Prog.vectors]
   by_cases hkF : k < p.forward
   · rw [ite_eq_left hkF, List.append_assoc, List.append_assoc, List.getElem?_append_right (by simp),
       List.getElem?_append_left (by simp <;> omega)]
-    simp [List.getElem?_take, hkF, hk]
+    simp [hkF, hk]
   · rw [ite_eq_right hkF, List.getElem?_append_right (by simp <;> omega)]
     simp only [List.length_append, List.length_map, List.length_range, List.length_take, List.getElem?_map,
       List.getElem?_drop]
@@ -344,8 +354,20 @@ theorem Prog.stage_gvar (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Inst
       p.instrs.length + μ.dOut)) = k by omega, hk]
     rfl
 
-theorem Prog.stage_y {r : ℕ} (hr : r < μ.dOut) (hF : p.forward ≤ p.instrs.length) :
-    (p.tape μ.dOut).stages[p.yStage μ.dOut r]? = some (.mom (p.mats.length + p.vectors μ)
+theorem Prog.stage_gvar {z : ℕ → Bool} (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i)
+    (hm : i.mom = false) :
+    (p.tape z μ.dOut).stages[p.gStage μ.dOut k]? = some (.gvar i.mat i.tr i.scale (p.lower μ.dOut i.input)) := by
+  rw [Prog.stage_instr μ p hF hk, hm]
+  rfl
+
+theorem Prog.stage_mom {z : ℕ → Bool} (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i)
+    (hm : i.mom = true) :
+    (p.tape z μ.dOut).stages[p.gStage μ.dOut k]? = some (.mom (p.mats.length + p.vectors μ) (p.lower μ.dOut i.input)) := by
+  rw [Prog.stage_instr μ p hF hk, hm]
+  rfl
+
+theorem Prog.stage_y {z : ℕ → Bool} {r : ℕ} (hr : r < μ.dOut) (hF : p.forward ≤ p.instrs.length) :
+    (p.tape z μ.dOut).stages[p.yStage μ.dOut r]? = some (.mom (p.mats.length + p.vectors μ)
       (.mul (.row (p.vecs.length + r)) (p.lower μ.dOut p.readout))) := by
   simp only [Prog.tape, Prog.yStage, Prog.vectors]
   rw [List.getElem?_append_left (by simp <;> omega), List.getElem?_append_right (by simp <;> omega)]
@@ -358,41 +380,179 @@ section Layout
 
 variable {p} (d : ℕ)
 
-theorem Prog.tape_length (hF : p.forward ≤ p.instrs.length) :
-    (p.tape d).stages.length = p.vecs.length + d + p.instrs.length + d := by
+theorem Prog.tape_length {z : ℕ → Bool} (hF : p.forward ≤ p.instrs.length) :
+    (p.tape z d).stages.length = p.vecs.length + d + p.instrs.length + d := by
   simp only [Prog.tape, List.length_append, List.length_map, List.length_range, List.length_take, List.length_drop]
   omega
 
-theorem Prog.stage_vec {a : ℕ} (ha : a < p.vecs.length + d) :
-    (p.tape d).stages[a]? = some (.vec (p.mats.length + a)) := by
+theorem Prog.stage_vecs {z : ℕ → Bool} {a : ℕ} (ha : a < p.vecs.length + d) :
+    (p.tape z d).stages[a]? = some (p.vecStage z a) := by
   simp only [Prog.tape, List.append_assoc]
   rw [List.getElem?_append_left (by simpa using ha)]
   simp [List.getElem?_range ha]
 
+theorem Prog.stage_vec {z : ℕ → Bool} {a : ℕ} (ha : a < p.vecs.length + d) (hz : z a = false) :
+    (p.tape z d).stages[a]? = some (.vec (p.mats.length + a)) := by
+  rw [p.stage_vecs d ha, Prog.vecStage, hz]
+  rfl
+
+/-- A zero initial vector's stage: its matrix applied to 0. -/
+theorem Prog.stage_zero {z : ℕ → Bool} {a : ℕ} (ha : a < p.vecs.length + d) (hz : z a = true) :
+    (p.tape z d).stages[a]? = some (.gvar (p.mats.length + a) false 0 (.lit 0)) := by
+  rw [p.stage_vecs d ha, Prog.vecStage, hz]
+  rfl
+
+/-- The readout's rows are drawn: no zero vector lies past `vecs`. -/
+theorem Prog.zeroVec_lt {a : ℕ} (hz : p.zeroVec a = true) : a < p.vecs.length := by
+  by_contra h
+  simp [Prog.zeroVec, List.getElem?_eq_none (Nat.le_of_not_lt h)] at hz
+
+theorem Prog.zeroVec_ge {a : ℕ} (ha : p.vecs.length ≤ a) : p.zeroVec a = false :=
+  Bool.eq_false_iff.2 fun hz => absurd (p.zeroVec_lt hz) (by omega)
+
+theorem Prog.zeroVec_nil (h : p.zvecs = []) (a : ℕ) : p.zeroVec a = false := by
+  cases hv : p.vecs[a]? <;> simp [Prog.zeroVec, hv, h]
+
 end Layout
+
+/-! ### Rows at init with zero initial vectors -/
+
+section Init
+
+variable {p} (d : ℕ) {u m : ℕ → ℝ} {r : ℕ}
+
+theorem Prog.zcol_eval (hz : ∀ i, p.zeroVec i = true → u i = 0) {e : Expr} (h : e.zcol p.zeroVec = true) :
+    (p.lower d e).eval μ u m r = 0 := by
+  match e, h with
+  | .mul (.c _) (.v i), h => simp [Prog.lower, Term.eval, hz i h]
+
+theorem Expr.zcol_false {z : ℕ → Bool} (hz : ∀ i, z i = false) (e : Expr) : e.zcol z = false := by
+  unfold Expr.zcol
+  split <;> simp [hz]
+
+/-- With no zero vector, the init view is the identity. -/
+theorem Expr.init_id {z : ℕ → Bool} (hz : ∀ i, z i = false) : ∀ e : Expr, e.init z = e
+  | .add a b => by simp [Expr.init, Expr.zcol_false hz, Expr.init_id hz a, Expr.init_id hz b]
+  | .mul a b => by simp [Expr.init, Expr.zcol_false hz, Expr.init_id hz a, Expr.init_id hz b]
+  | .act _ e | .map _ e => by simp [Expr.init, Expr.init_id hz e]
+  | .vjp _ d x => by simp [Expr.init, Expr.init_id hz d, Expr.init_id hz x]
+  | .g _ | .v _ | .c _ | .seed | .lit _ | .mom _ => rfl
+
+/-- A row read where the zero vectors' coordinates are 0 is its init view's (`Expr.init`). -/
+theorem Prog.lower_init (hz : ∀ i, p.zeroVec i = true → u i = 0) :
+    ∀ e : Expr, (p.lower d (e.init p.zeroVec)).eval μ u m r = (p.lower d e).eval μ u m r
+  | .add a b => by
+    have ha := Prog.lower_init hz a
+    have hb := Prog.lower_init hz b
+    simp only [Expr.init]
+    split_ifs with h1 h2
+    · simp [Prog.lower, Term.eval, ha, Prog.zcol_eval μ d hz h1]
+    · simp [Prog.lower, Term.eval, hb, Prog.zcol_eval μ d hz h2]
+    · simp [Prog.lower, Term.eval, ha, hb]
+  | .mul a b => by
+    have ha := Prog.lower_init hz a
+    have hb := Prog.lower_init hz b
+    simp only [Expr.init]
+    split_ifs with h
+    · have h0 := Prog.zcol_eval μ d hz (m := m) (r := r) h
+      simp only [Prog.lower, Term.eval, ha, hb] at h0 ⊢
+      rw [h0, Rat.cast_zero]
+    · simp [Prog.lower, Term.eval, ha, hb]
+  | .act k e => by simp [Expr.init, Prog.lower, Term.eval, Prog.lower_init hz e]
+  | .vjp k dy x => by simp [Expr.init, Prog.lower, Term.eval, Prog.lower_init hz dy, Prog.lower_init hz x]
+  | .map f e => by simp [Expr.init, Prog.lower, Term.eval, Prog.lower_init hz e]
+  | .g _ | .v _ | .c _ | .seed | .lit _ | .mom _ => by simp [Expr.init]
+
+theorem Prog.rowMap_init {k a : ℕ} {mm : Fin a → ℝ} {uu : Fin k → ℝ} (hz : ∀ i, p.zeroVec i = true → coord uu i = 0)
+    (e : Expr) : p.rowMap μ (e.init p.zeroVec) mm uu = p.rowMap μ e mm uu :=
+  Prog.lower_init μ μ.dOut hz e
+
+/-- With no zero vector, the program is its init view (`Prog.atInit`). -/
+theorem Prog.atInit_nil (h : p.zvecs = []) : p.atInit = p := by
+  have hi := Expr.init_id (p.zeroVec_nil h)
+  rcases p with ⟨mats, vecs, zvecs, vecOut, params, instrs, forward, readout, scale, rows⟩
+  subst h
+  simp only [Prog.atInit, hi]
+  congr
+  · exact List.map_id'' (fun _ => rfl) _
+  · exact List.map_id'' (fun _ => rfl) _
+
+@[simp] theorem Prog.atInit_mats : p.atInit.mats = p.mats := rfl
+@[simp] theorem Prog.atInit_vecs : p.atInit.vecs = p.vecs := rfl
+@[simp] theorem Prog.atInit_params : p.atInit.params = p.params := rfl
+@[simp] theorem Prog.atInit_forward : p.atInit.forward = p.forward := rfl
+@[simp] theorem Prog.atInit_scale : p.atInit.scale = p.scale := rfl
+
+theorem Prog.atInit_instr {k : ℕ} {i : Instr} (h : p.instrs[k]? = some i) :
+    p.atInit.instrs[k]? = some { i with input := i.input.init p.zeroVec } := by
+  simp [Prog.atInit, h]
+
+/-- A row the init view finds by tensor and pass is a row's init view. -/
+theorem Prog.atInit_find {f : Row → Bool} (hf : ∀ r : Row, f { r with expr := r.expr.init p.zeroVec } = f r)
+    {r' : Row} (h : p.atInit.rows.find? f = some r') :
+    ∃ r, p.rows.find? f = some r ∧ r'.expr = r.expr.init p.zeroVec := by
+  simp only [Prog.atInit, List.find?_map, Function.comp_def, hf, Option.map_eq_some_iff] at h
+  obtain ⟨r, hr, rfl⟩ := h
+  exact ⟨r, hr, rfl⟩
+
+/-- `e` reads no zero column (`Expr.zcol`) anywhere, as an init view does (`Expr.zfree_init`). -/
+def Expr.ZFree (z : ℕ → Bool) : Expr → Prop
+  | .act _ e | .map _ e => e.ZFree z
+  | .vjp _ a b | .add a b => a.ZFree z ∧ b.ZFree z
+  | .mul a b => (Expr.mul a b).zcol z = false ∧ a.ZFree z ∧ b.ZFree z
+  | _ => True
+
+theorem Expr.zfree_init (z : ℕ → Bool) : ∀ e : Expr, (e.init z).ZFree z
+  | .add a b => by
+    simp only [Expr.init]
+    split_ifs
+    exacts [Expr.zfree_init z a, Expr.zfree_init z b, ⟨Expr.zfree_init z a, Expr.zfree_init z b⟩]
+  | .mul a b => by
+    simp only [Expr.init]
+    split_ifs with h
+    · trivial
+    · exact ⟨Bool.eq_false_iff.2 h, Expr.zfree_init z a, Expr.zfree_init z b⟩
+  | .act _ e | .map _ e => Expr.zfree_init z e
+  | .vjp _ a b => ⟨Expr.zfree_init z a, Expr.zfree_init z b⟩
+  | .g _ | .v _ | .c _ | .seed | .lit _ | .mom _ => trivial
+
+end Init
 
 variable {p μ}
 
 /-- The denoted program is in the master theorem's class. -/
 theorem Prog.classALoc (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hk : p.NoKink μ) :
-    ClassALoc (p.denote μ) :=
+    ClassALoc (p.denote p.zeroVec μ) :=
   Tape.classALoc hℓ hk.1
 
 /-- **The master theorem for a compiled program**: under the pivot premise, `NoKink` and continuity of ℓ' (`μ.loss`),
     the cross-moment of any two compiled rows at the horizon converges, at rate ideal `I`, to its limit's. -/
 theorem Prog.rows_converge {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hk : p.NoKink μ)
-    (hP : (p.denote μ).pivots I (p.denote μ).K) {r₁ r₂ : Row} (h₁ : r₁ ∈ p.rows) (h₂ : r₂ ∈ p.rows) :
+    (hP : (p.denote p.zeroVec μ).pivots I (p.denote p.zeroVec μ).K) {r₁ r₂ : Row} (h₁ : r₁ ∈ p.rows) (h₂ : r₂ ∈ p.rows) :
     CvI I (matsLaw (p.matrices μ))
-      (fun n W => (∑ i, p.rowMap μ r₁.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n
+      (fun n W => (∑ i, p.rowMap μ r₁.expr (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).moment (p.denote p.zeroVec μ).K b n
           W)
-        ((p.denote μ).rows (p.denote μ).K n W i) *
-        p.rowMap μ r₂.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
-        ((p.denote μ).rows (p.denote μ).K n W i)) / n)
-      (∫ ξ, p.rowMap μ r₁.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b)
-        ((p.denote μ).row (p.denote μ).K ξ) *
-        p.rowMap μ r₂.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b)
-        ((p.denote μ).row (p.denote μ).K ξ) ∂(stdPi (p.denote μ).K)) :=
+        ((p.denote p.zeroVec μ).rows (p.denote p.zeroVec μ).K n W i) *
+        p.rowMap μ r₂.expr (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).moment (p.denote p.zeroVec μ).K b n W)
+        ((p.denote p.zeroVec μ).rows (p.denote p.zeroVec μ).K n W i)) / n)
+      (∫ ξ, p.rowMap μ r₁.expr (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).mstar b)
+        ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) *
+        p.rowMap μ r₂.expr (fun b : Fin ((p.denote p.zeroVec μ).K + 1) => (p.denote p.zeroVec μ).mstar b)
+        ((p.denote p.zeroVec μ).row (p.denote p.zeroVec μ).K ξ) ∂(stdPi (p.denote p.zeroVec μ).K)) :=
   Tape.converge hI hℓ hk.1 hP _ _ (hk.2 r₁ h₁) (hk.2 r₂ h₂)
+
+theorem Prog.plain_instr {p : Prog} (h : p.plain = true) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) :
+    i.mom = false ∧ i.input.plain = true := by
+  simp only [Prog.plain, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h
+  exact h.1.2 i (List.mem_of_getElem? hk)
+
+theorem Prog.plain_readout {p : Prog} (h : p.plain = true) : p.readout.plain = true := by
+  simp only [Prog.plain, Bool.and_eq_true] at h
+  exact h.1.1
+
+theorem Prog.plain_row {p : Prog} (h : p.plain = true) {r : Row} (hr : r ∈ p.rows) : r.expr.plain = true := by
+  simp only [Prog.plain, Bool.and_eq_true, List.all_eq_true] at h
+  exact h.2 r hr
 
 end TensorEngine.Core.Netsor

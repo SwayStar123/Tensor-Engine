@@ -26,7 +26,7 @@ DYCK_REFOCUSING_PATH_SUM = Claim(
         "S_t only on simple usages, where the partner is the first use; the reuse form is this generalisation."),
     terms=(),
     lean_identity="""
-∀ {C : Type} {M : ℕ} (U : Usage C M) {t k : ℕ}, U.Opp t k → ∀ n : PosProfile C,
+∀ {C : Type} {M L : ℕ} (U : Usage C M L) {t k : ℕ}, U.Opp t k → ∀ n : PosProfile C,
   U.edgeRatio k n * ∑ v ∈ U.reads k, U.pathWeight n t v = ∑ T : Refocusing U k t, T.monomial U n
 """,
 )
@@ -40,7 +40,7 @@ DYCK_PRIMITIVE_BLOCK = Claim(
         "whose closing instructions are the right ends of its matched pairs, so its monomial is their product."),
     terms=(),
     lean_identity="""
-∀ {C : Type} {M : ℕ} {U : Usage C M} {v : ℕ → ℕ} {a b : ℕ} {zs : List ℕ},
+∀ {C : Type} {M L : ℕ} {U : Usage C M L} {v : ℕ → ℕ} {a b : ℕ} {zs : List ℕ},
   (∀ j, a ≤ j → j < b → v j ∈ U.reads (v (j + 1))) → U.Balanced v a b zs → U.Opp (v a) (v b) →
   ∃ T : Refocusing U (v b) (v a), T.right.Perm ((zs ++ [b]).map v) ∧
     ∀ n : PosProfile C, T.monomial U n = (((zs ++ [b]).map v).map fun j => U.edgeRatio j n).prod
@@ -60,7 +60,7 @@ DYCK_STRUCTURAL_PIVOT = Claim(
         "If the gates depend only on the reads, so do the eliminated gates."),
     terms=(),
     lean_identity="""
-∀ {C : Type} {M : ℕ} [Fintype C] [DecidableEq C] [Nonempty C] (U : Usage C M) (u : ℕ) (B : Finset ℕ)
+∀ {C : Type} {M : ℕ} [Fintype C] [DecidableEq C] [Nonempty C] (U : Usage C M 0) (u : ℕ) (B : Finset ℕ)
     (c : ℕ → ℝ) (h : U.Pivot u B),
   (∀ {k r : ℕ} (T' : Refocusing (U.eliminate u B c h) k r), ∃ r₀, h.Sim r r₀ ∧
     ∃ T : Refocusing U k r₀, ∀ n, T.monomial U n = T'.monomial (U.eliminate u B c h) n) ∧

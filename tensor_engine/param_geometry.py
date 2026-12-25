@@ -228,7 +228,8 @@ def use_norm(op) -> ParamNorm:
     """The norm one use applies its parameter (or, sliced, its slice) in: `ParamNorm` of that use alone. The norm
     `lipschitz` measures the use's weight in (`Primitive.weight_norm`)."""
     lookup = any(is_lookup_input(t) for t in op.inputs)
-    return _block_norm(op.param, *_use_read(op, lookup), f"{op.kind} {op.output.name}")
+    return dataclasses.replace(_block_norm(op.param, *_use_read(op, lookup), f"{op.kind} {op.output.name}"),
+                               slice=op.attrs.get("param_slice"))
 
 
 def contracted(op) -> Mono:
@@ -503,7 +504,7 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
                     and (t.physical_layout is None or len(t.physical_layout) != 3 + len(t.dims))}
     for op in reversed(graph.ops):
         # through a one-input elementwise tail (a bias, a softcap); a sum of two tensors is not a readout's
-        if op.output in class_logits and len(op.inputs) == 1 and of(op).elementwise and not of(op).applies_matrix(op):
+        if op.output in class_logits and len(op.inputs) == 1 and of(op).elementwise(op) and not of(op).applies_matrix(op):
             class_logits.update(t for t in op.inputs if t.dims == op.output.dims)
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
     counts: dict[str, list] = {}          # per parameter: each use's (hard outer-product terms, at the base build)

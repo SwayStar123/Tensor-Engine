@@ -27,11 +27,20 @@ def unknownKey (k : String) : Option Nat :=
   | '$' :: ds => parseNatChars ds
   | _ => none
 
+/-- The unknown `$i` as an exponent. -/
+def var (i : Nat) : Exp := [("$" ++ toString i, 1)]
+
+section Lin
+
+variable {R : Type} [Field R]
+
 /-- The value `x` gives key `k` (0 for an ordinary key). -/
-def keyValue (x : Nat → Rat) (k : String) : Rat := ((unknownKey k).map x).getD 0
+def keyValue (x : Nat → R) (k : String) : R := ((unknownKey k).map x).getD 0
 
 /-- The unknowns' part of `e` at `x`: the sum over its unknown keys `$i` of coefficient times `x i`. -/
-def lin (x : Nat → Rat) (e : Exp) : Rat := ∑ k ∈ e.axes.toFinset, keyValue x k * e.get k
+def lin (x : Nat → R) (e : Exp) : R := ∑ k ∈ e.axes.toFinset, keyValue x k * (e.get k : R)
+
+end Lin
 
 /-- `e` at the point `x`: its unknown keys removed, `lin x e` added to the `axis` coordinate. -/
 def subst (axis : String) (x : Nat → Rat) (e : Exp) : Exp :=
@@ -44,6 +53,7 @@ def Canon (e : Exp) : Prop := e.Pairwise (fun p q => p.1 < q.1) ∧ ∀ p ∈ e,
 def Plain (e : Exp) : Prop := Canon e ∧ ∀ k, (unknownKey k).isSome → e.get k = 0
 
 variable (axis : String) (x : Nat → Rat)
+variable {R : Type} [Field R]
 
 theorem nodup_eraseDups : ∀ l : List String, l.eraseDups.Nodup
   | [] => List.nodup_nil
@@ -104,38 +114,75 @@ theorem eq_of_canon : ∀ {e g : Exp}, Canon e → Canon g → (∀ k, get e k =
       exact absurd hq.symm (hg.2 q (by simp))
 
 /-- `lin` sums over any set of keys outside which `e` is zero. -/
-theorem lin_eq (e : Exp) (S : Finset String) (h : ∀ k, k ∉ S → e.get k = 0) :
-    lin x e = ∑ k ∈ S, keyValue x k * e.get k := by
+theorem lin_eq (y : Nat → R) (e : Exp) (S : Finset String) (h : ∀ k, k ∉ S → e.get k = 0) :
+    lin y e = ∑ k ∈ S, keyValue y k * (e.get k : R) := by
   unfold lin
   rw [Finset.sum_subset (Finset.subset_union_left (s₂ := S)), ← Finset.sum_subset Finset.subset_union_right]
   · intro k _ hk
-    rw [h k hk, mul_zero]
+    rw [h k hk, Rat.cast_zero, mul_zero]
   · intro k _ hk
-    rw [get_eq_zero_of_not_mem e k (by simpa using hk), mul_zero]
+    rw [get_eq_zero_of_not_mem e k (by simpa using hk), Rat.cast_zero, mul_zero]
 
-theorem lin_add (e g : Exp) : lin x (add e g) = lin x e + lin x g := by
+theorem lin_add [CharZero R] (y : Nat → R) (e g : Exp) : lin y (add e g) = lin y e + lin y g := by
   let S := (e.axes ++ g.axes).toFinset
   have he : ∀ k, k ∉ S → e.get k = 0 := fun k hk => get_eq_zero_of_not_mem e k (by simp_all [S])
   have hg : ∀ k, k ∉ S → g.get k = 0 := fun k hk => get_eq_zero_of_not_mem g k (by simp_all [S])
-  rw [lin_eq x (add e g) S (fun k hk => by simp [he k hk, hg k hk]), lin_eq x e S he, lin_eq x g S hg,
+  rw [lin_eq y (add e g) S (fun k hk => by simp [he k hk, hg k hk]), lin_eq y e S he, lin_eq y g S hg,
     ← Finset.sum_add_distrib]
   simp [mul_add]
 
-theorem lin_sub (e g : Exp) : lin x (sub e g) = lin x e - lin x g := by
+theorem lin_sub [CharZero R] (y : Nat → R) (e g : Exp) : lin y (sub e g) = lin y e - lin y g := by
   let S := (e.axes ++ g.axes).toFinset
   have he : ∀ k, k ∉ S → e.get k = 0 := fun k hk => get_eq_zero_of_not_mem e k (by simp_all [S])
   have hg : ∀ k, k ∉ S → g.get k = 0 := fun k hk => get_eq_zero_of_not_mem g k (by simp_all [S])
-  rw [lin_eq x (sub e g) S (fun k hk => by simp [he k hk, hg k hk]), lin_eq x e S he, lin_eq x g S hg,
+  rw [lin_eq y (sub e g) S (fun k hk => by simp [he k hk, hg k hk]), lin_eq y e S he, lin_eq y g S hg,
     ← Finset.sum_sub_distrib]
   simp [mul_sub]
 
-theorem lin_smul (q : Rat) (e : Exp) : lin x (smul q e) = q * lin x e := by
+theorem lin_smul [CharZero R] (y : Nat → R) (q : Rat) (e : Exp) : lin y (smul q e) = q * lin y e := by
   have he : ∀ k, k ∉ e.axes.toFinset → e.get k = 0 := fun k hk => get_eq_zero_of_not_mem e k (by simpa using hk)
-  rw [lin_eq x (smul q e) _ (fun k hk => by simp [he k hk]), lin, Finset.mul_sum]
-  simp only [get_smul]
+  rw [lin_eq y (smul q e) _ (fun k hk => by simp [he k hk]), lin, Finset.mul_sum]
+  simp only [get_smul, Rat.cast_mul]
   exact Finset.sum_congr rfl fun _ _ => by ring
 
-theorem lin_one : lin x one = 0 := rfl
+theorem lin_one (y : Nat → R) : lin y one = 0 := rfl
+
+theorem foldl_digits (n a : Nat) :
+    (Nat.toDigits 10 n).foldl (fun acc c => acc.bind fun n =>
+      if c.isDigit then some (10 * n + (c.toNat - '0'.toNat)) else none) (some a) =
+      some (a * 10 ^ (Nat.toDigits 10 n).length + n) := by
+  induction n using Nat.strong_induction_on generalizing a with
+  | _ n ih =>
+    have hd : ∀ d b : Nat, d < 10 → [Nat.digitChar d].foldl (fun acc c => acc.bind fun n =>
+        if c.isDigit then some (10 * n + (c.toNat - '0'.toNat)) else none) (some b) = some (10 * b + d) := by
+      intro d b hd
+      match d, hd with
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _ => simp [Nat.digitChar]
+    by_cases h : n < 10
+    · rw [Nat.toDigits_of_lt_base h, hd n a h]
+      simp [mul_comm]
+    · have hsplit : Nat.toDigits 10 n = Nat.toDigits 10 (n / 10) ++ [Nat.digitChar (n % 10)] := by
+        rw [← Nat.toDigits_of_lt_base (Nat.mod_lt n (by norm_num)),
+          Nat.toDigits_append_toDigits (by norm_num) (by omega) (Nat.mod_lt n (by norm_num)), Nat.div_add_mod]
+      rw [hsplit, List.foldl_append, ih (n / 10) (by omega) a, hd _ _ (Nat.mod_lt n (by norm_num))]
+      simp only [List.length_append, List.length_singleton, pow_succ, Option.some.injEq]
+      have := Nat.div_add_mod n 10
+      nlinarith
+
+theorem unknownKey_var (i : Nat) : unknownKey ("$" ++ toString i) = some i := by
+  have h : ("$" ++ toString i).toList = '$' :: Nat.toDigits 10 i := by
+    simp [Nat.toString_eq_repr, Nat.repr]
+  unfold unknownKey
+  rw [h]
+  obtain ⟨c, cs, hc⟩ := List.exists_cons_of_ne_nil (Nat.toDigits_ne_nil (b := 10) (n := i))
+  simp only [parseNatChars, hc]
+  rw [← hc, foldl_digits]
+  simp
+
+theorem lin_var (y : Nat → R) (i : Nat) : lin y (var i) = y i := by
+  have h := unknownKey_var i
+  simp only [Nat.toString_eq_repr] at h
+  simp [lin, var, axes, get, keyValue, h]
 
 theorem get_subst (e : Exp) (k : String) :
     get (subst axis x e) k = (if (unknownKey k).isSome then 0 else e.get k) + if k = axis then lin x e else 0 := by
@@ -157,7 +204,7 @@ theorem subst_sub (e g : Exp) : subst axis x (sub e g) = sub (subst axis x e) (s
 
 theorem subst_smul (q : Rat) (e : Exp) : subst axis x (smul q e) = smul q (subst axis x e) :=
   eq_of_canon (canon_subst axis x _) (canon_build _ _) fun k => by
-    simp only [get_smul, get_subst, lin_smul]
+    simp only [get_smul, get_subst, lin_smul, Rat.cast_id]
     split_ifs <;> ring
 
 theorem subst_one : subst axis x one = one :=

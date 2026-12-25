@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from .assumptions import Stated
 from .calculus import (ADAM_RESPONSE_SCOPE, Chain, Elementwise, Momentum, Orthogonal, ResponseScope, StepForm, Transform,
                        Wrapper, _inner)
-from .claims import (ADEMAMIX_SLOW_MOMENT, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
+from .claims import (ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE, ADAM_SDE_INTEGRATED_COVARIANCE,
                      ADAM_SDE_MIXTURE_COVARIANCE_EFREE, ADAM_SDE_MIXTURE_EFREE, ADAM_SDE_MIXTURE_LINEAR_RESPONSE,
                      ADAM_SDE_MIXTURE_TIE, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SCALED_LINEAR_RESPONSE,
                      ADAM_SDE_SCALED_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_SCALED_VAR_M_LOWER, ADAM_SDE_SUSCEPTIBILITY)
@@ -26,18 +26,6 @@ ADEMAMIX_CLOCK = Stated(
     "The slow EMA is a first-moment filter on the declared memory class's first-moment clock: 1 - beta3 = "
     "(1 - beta1) / memory with memory O(1) (slow: both ~ B/D; hybrid, fixed: O(1)), alpha is O(1), and the alpha / "
     "beta3 warmup spans a fixed fraction of the steps; the numerator's moment scales are then Adam's in every class.")
-ADEMAMIX_SLOW_BOUND = Stated(
-    "ademamix slow-moment bound",
-    "Entries are O(1) (degree 0) provided alpha |m2| / (sqrt(v_hat) + eps) stays O(1) for the gradients training "
-    "produces (carried for alpha > 0; alpha = 0 is Adam's step). Decided at fixed betas for the per-entry second moment "
-    "(`ademamix_slow_moment` (e), (f): bounded uniformly over time and histories iff beta3^2 < beta2; `check_betas` "
-    "refuses the rest, the paper's (0.9, 0.999, 0.9999) included). Stated, not decided: the alpha / beta3 warmup "
-    "(beta3 moving below its final value, which the refusal checks), and the factored and block estimators, whose "
-    "denominator at an entry reads other entries' history (beta3^2 < beta2 does not bound the slow term there; the "
-    "refusal applies to them unproved). On a slow clock the bound's constant grows as the gaps shrink, Adam's too "
-    "(`ADEMAMIX_CLOCK`).",
-    special_cases=("ademamix_slow_moment",),
-)
 MARS_APPROXIMATE = Stated(
     "mars approximate correction",
     "Executed: MARS-approx's c_t = g_t + gain (g_t - g_{t-1}), c_1 = g_1 (x_1 = x_0, mars main.tex:460); from step 2 "
@@ -61,15 +49,13 @@ class AdEMAMix(Wrapper):
 
     @property
     def own_assumptions(self):
-        return (ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND) if self.alpha > 0 else ()   # alpha = 0: Adam's step, no slow term
+        return (ADEMAMIX_CLOCK,) if self.alpha > 0 else ()   # alpha = 0: Adam's step, no slow term
 
     covariant = _inner("covariant")     # its numerator stays linear in the gradients
 
-    @property
-    def also_reads(self):
-        # the slow term is bounded over the run iff beta3^2 < beta2 (beta2 > 0 since beta3 >= beta1; only at memory = 1,
-        # beta1 = 0 is beta3 = 0 and the term bounded at beta2 = 0 too, so the refusal there is conservative)
-        return (ADEMAMIX_SLOW_MOMENT,) if self.alpha > 0 else ()
+    def step_bounds(self, betas):
+        # one combined numerator (`step_bound`: never above the two terms' separate bounds summed)
+        return ((self.momentum_filter(betas), self.inner.second_moment_filter(betas)),)
 
     def __post_init__(self):
         if not (isinstance(self.inner, Elementwise) and self.inner.damped):
@@ -112,6 +98,10 @@ class AdEMAMix(Wrapper):
     def unit_ball(self):
         """None: Adam's divisor, a preconditioner, not a norm."""
         return None
+
+    def step_map(self, law):
+        """The inner's: its first step is the inner's times 1 + alpha_1 (1 - beta3_1) (`first_step`)."""
+        return self.inner.step_map(law)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch

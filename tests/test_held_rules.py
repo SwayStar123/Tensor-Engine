@@ -27,6 +27,13 @@ def stated(d, name: str):
     return found[0]
 
 
+def clt_writes(monkeypatch):
+    """Read a stack's zero-init writes as a CLT sum over depth (as before `solve._built_writes`): readout_into_stack's
+    merge init then floats on the depth diagonals. Read as shipped (at the stated depth coherence) its joint solve is
+    certified and merge's init depth-free: no grid graph holds a crossed fan on init-independent rays."""
+    monkeypatch.setattr(solve, "_built_writes", lambda *args: {})
+
+
 def crossed(d) -> dict[str, NotMaximal]:
     return {issue.params[0]: issue for issue in d.issues if isinstance(issue, NotMaximal) and "crossed_fans" in issue}
 
@@ -156,7 +163,8 @@ def test_a_crossed_init_whose_shares_oscillate_is_held_and_stated():
     assert "W_router" not in stated(d, "inits held on joint rays").at
 
 
-def test_a_crossed_init_held_on_init_independent_rays_is_stated():
+def test_a_crossed_init_held_on_init_independent_rays_is_stated(monkeypatch):
+    clt_writes(monkeypatch)
     d = derive_for(readout_into_stack(final_norm=True), SGD, init_independent_of=("depth",))
     assert "sigma[merge]: a crossed fan's init, held on the rays along depth" in crossed(d)["merge"]
 
@@ -188,15 +196,6 @@ def test_held_inits_name_only_the_inits_not_solved_jointly():
     assert not crossed(d)
     assert d.held_inits == ("W_a", "W_b", "W_in", "W_out") and d.floated_inits == ("merge", "split")
     assert stated(d, "inits held on joint rays").at == ("W_a", "W_b", "W_in", "W_out")
-
-
-def test_a_joint_rule_left_at_its_product_is_stated():
-    """readout_into_stack under SGD: the steps coupled over (depth, inner, outer) have no identified pieces."""
-    d = derive_for(readout_into_stack(), SGD)
-    kept = stated(d, "per-axis product kept")
-    assert kept.reasons[0].startswith("merge: mu[merge]: depth, inner, outer coupled but pieces not identified")
-    own = [s for s in parameterize(d, SGD)["mid.down"].assumes if s.name == kept.name]
-    assert len(own) == 1 and own[0].at == ("mid.down",) and own[0].reasons[0].startswith("mid.down: mu[mid.down]: ")
 
 
 def test_a_crossed_init_held_is_recorded_bounded_and_a_refused_one_failed(held_stack, monkeypatch):

@@ -113,7 +113,7 @@ open RoutingProofs
 /-! ### route_normalizer -/
 
 theorem route_normalizer_identity_holds : route_normalizer_identity := by
-  intro k a b c s hk ha hs
+  intro k a b c s hk ⟨ha, hs⟩
   have hlo : (k : ℝ) * a ≤ ∑ j, s j := by
     have := Finset.card_nsmul_le_sum Finset.univ s a (fun j _ => (hs j).1)
     simpa [nsmul_eq_mul] using this
@@ -123,7 +123,7 @@ theorem route_normalizer_identity_holds : route_normalizer_identity := by
   have hk' : (0 : ℝ) < k := by exact_mod_cast hk
   have hS : 0 < ∑ j, s j := lt_of_lt_of_le (mul_pos hk' ha) hlo
   have hb : 0 < b := lt_of_lt_of_le ha (le_trans (hs ⟨0, hk⟩).1 (hs ⟨0, hk⟩).2)
-  refine ⟨hlo, hhi, ?_, fun j => ⟨?_, ?_⟩⟩
+  refine ⟨⟨hlo, hhi, ?_, fun j => ⟨?_, ?_⟩⟩, fun eps C ⟨heps, hC⟩ => ?_⟩
   · rw [← Finset.mul_sum, ← Finset.sum_div, div_self hS.ne', mul_one]
   · have hsj := (hs j).1
     have : 0 < s j := lt_of_lt_of_le ha hsj
@@ -131,6 +131,26 @@ theorem route_normalizer_identity_holds : route_normalizer_identity := by
   · have hsj := (hs j).2
     have : 0 < s j := lt_of_lt_of_le ha (hs j).1
     gcongr
+  · have hC0 : 0 ≤ C := by
+      by_contra h
+      push_neg at h
+      have := mul_neg_of_neg_of_pos h hS
+      linarith
+    have hSe : 0 < ∑ i, s i + eps := by linarith
+    have hup : ∑ j, s j + eps ≤ (1 + C) * ((k : ℝ) * b) := by nlinarith
+    refine ⟨by linarith, hup, ?_, ?_, fun j => ⟨?_, ?_⟩⟩
+    · rw [← Finset.sum_div, div_le_div_iff₀ (by linarith) hSe]
+      nlinarith
+    · rw [← Finset.sum_div, div_le_one hSe]
+      linarith
+    · have hsj := (hs j).1
+      have : 0 < s j := lt_of_lt_of_le ha hsj
+      have : 0 < (1 + C) * ((k : ℝ) * b) := by positivity
+      gcongr
+    · have hsj := (hs j).2
+      have : 0 < s j := lt_of_lt_of_le ha (hs j).1
+      calc s j / (∑ i, s i + eps) ≤ b / (∑ i, s i + eps) := by gcongr
+        _ ≤ b / ((k : ℝ) * a) := by gcongr; linarith
 
 theorem route_normalizer_scaling_holds : route_normalizer_scaling := by
   intro N τ σ hN
@@ -662,37 +682,61 @@ theorem sparse_aligned_sum_scaling_holds : sparse_aligned_sum_scaling := by
 
 /-! ### routed_effective_positions -/
 
+/-- `(n + 1) q · E[1/M] = 1 - (1 - q)^(n + 1)` for `M = 1 + Binomial(n, q)`: `C(n, m) / (m + 1) = C(n + 1, m + 1) / (n + 1)`
+    and the binomial theorem with its `m = 0` term split off. -/
+lemma harmonic_binomial_sum (n : ℕ) (q : ℝ) :
+    ((n : ℝ) + 1) * q * ∑ m ∈ Finset.range (n + 1), (n.choose m : ℝ) * q ^ m * (1 - q) ^ (n - m) / ((m : ℝ) + 1)
+      = 1 - (1 - q) ^ (n + 1) := by
+  have hbin := add_pow q (1 - q) (n + 1)
+  rw [Finset.sum_range_succ', add_sub_cancel, one_pow] at hbin
+  simp only [pow_zero, one_mul, Nat.choose_zero_right, Nat.cast_one, mul_one, Nat.sub_zero] at hbin
+  rw [Finset.mul_sum, eq_sub_iff_add_eq]
+  refine Eq.trans ?_ hbin.symm
+  congr 1
+  refine Finset.sum_congr rfl fun m hm => ?_
+  have hc : ((n + 1).choose (m + 1) : ℝ) * ((m : ℝ) + 1) = ((n : ℝ) + 1) * n.choose m := by
+    exact_mod_cast (Nat.add_one_mul_choose_eq n m).symm
+  have hm1 : (m : ℝ) + 1 ≠ 0 := by positivity
+  rw [Nat.succ_sub_succ]
+  calc ((n : ℝ) + 1) * q * ((n.choose m : ℝ) * q ^ m * (1 - q) ^ (n - m) / ((m : ℝ) + 1))
+      = q ^ (m + 1) * (1 - q) ^ (n - m) * (((n : ℝ) + 1) * n.choose m) / ((m : ℝ) + 1) := by ring
+    _ = q ^ (m + 1) * (1 - q) ^ (n - m) * ((n + 1).choose (m + 1) : ℝ) := by
+      rw [← hc, ← mul_assoc, mul_div_assoc, div_self hm1, mul_one]
+
 theorem routed_effective_positions_identity_holds : routed_effective_positions_identity := by
-  refine ⟨?_, ?_⟩
-  · intro Ω _ _ n q B hm h01 hq hind
-    have hbd : ∀ i ω, ‖B i ω‖ ≤ 1 := fun i ω => by
-      rcases h01 i ω with h | h <;> simp [h]
-    have hL2 : ∀ i, MemLp (B i) 2 volume := fun i =>
-      MemLp.of_bound (hm i).aestronglyMeasurable 1 (Filter.Eventually.of_forall (hbd i))
-    have hint : ∀ i, Integrable (B i) volume := fun i => (hL2 i).integrable one_le_two
-    have hsum : (fun ω => 1 + ∑ i, B i ω) = fun ω => (∑ i, B i) ω + 1 := by
-      ext ω
-      simp [Finset.sum_apply, add_comm]
-    refine ⟨?_, ?_⟩
-    · rw [integral_add (integrable_const _) (integrable_finsetSum _ fun i _ => hint i),
-        integral_finsetSum _ fun i _ => hint i]
-      simp [hq]
-    · rw [hsum, variance_add_const (Finset.aestronglyMeasurable_sum _ fun i _ => (hm i).aestronglyMeasurable),
-        IndepFun.variance_sum (fun i _ => hL2 i) (fun i _ j _ hij => hind hij)]
-      have hv : ∀ i, variance (B i) volume = q - q ^ 2 := fun i => by
-        have hsq : (B i) ^ 2 = B i := by
-          ext ω
-          rcases h01 i ω with h | h <;> simp [h]
-        rw [variance_eq_sub (hL2 i), hsq]
-        simp only [hq]
-      simp [hv]
-      ring
-  · intro n q hq0 hq1
-    have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
-    have hnq : 0 ≤ (n : ℝ) * q := mul_nonneg hn hq0
-    have hle : ((n : ℝ) + 1) * q ≤ 1 + n * q := by nlinarith
-    refine ⟨max_le (by linarith) hle, ?_⟩
-    rcases le_total 1 (((n : ℝ) + 1) * q) with h | h
+  refine ⟨fun n q hq0 _ => ?_, fun n q hq0 hq1 => ?_⟩
+  · have hpos : ((n : ℝ) + 1) * q ≠ 0 := by positivity
+    rw [eq_div_iff hpos, mul_comm, harmonic_binomial_sum]
+  have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
+  have ha0 : 0 ≤ 1 - q := by linarith
+  have hpow : (1 - q) ^ (n + 1) < 1 := pow_lt_one₀ ha0 (by linarith) (Nat.succ_ne_zero n)
+  have hden : 0 < 1 - (1 - q) ^ (n + 1) := by linarith
+  -- Bernoulli: 1 - (n + 1) q ≤ (1 - q)^(n + 1)
+  have hbern : 1 + ((n + 1 : ℕ) : ℝ) * (-q) ≤ (1 + -q) ^ (n + 1) := one_add_mul_le_pow (by linarith) (n + 1)
+  push_cast at hbern
+  rw [← sub_eq_add_neg] at hbern
+  -- (1 + n q) (1 - q)^n ≤ (1 + q)^n (1 - q)^n = (1 - q^2)^n ≤ 1
+  have hup : (1 + n * q) * (1 - q) ^ n ≤ 1 := by
+    have h1 : 1 + (n : ℝ) * q ≤ (1 + q) ^ n := one_add_mul_le_pow (by linarith) n
+    have h2 : (1 + q) ^ n * (1 - q) ^ n ≤ 1 := by
+      rw [← mul_pow]
+      exact pow_le_one₀ (by nlinarith) (by nlinarith)
+    calc (1 + n * q) * (1 - q) ^ n ≤ (1 + q) ^ n * (1 - q) ^ n :=
+          mul_le_mul_of_nonneg_right h1 (pow_nonneg ha0 n)
+      _ ≤ 1 := h2
+  have hnq : 0 ≤ (n : ℝ) * q := mul_nonneg hn hq0.le
+  refine ⟨?_, ?_, ?_⟩
+  · simp only [one_mul, mul_one]
+    refine max_le ?_ ?_
+    · rw [le_div_iff₀ hden]
+      linarith
+    · rw [le_div_iff₀ hden]
+      have := pow_nonneg ha0 (n + 1)
+      nlinarith
+  · simp only [one_mul, mul_one]
+    rw [div_le_iff₀ hden, pow_succ]
+    nlinarith [mul_le_mul_of_nonneg_right hup ha0]
+  · rcases le_total 1 (((n : ℝ) + 1) * q) with h | h
     · rw [max_eq_right h]
       nlinarith
     · rw [max_eq_left h]

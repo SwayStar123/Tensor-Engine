@@ -15,6 +15,7 @@ from fractions import Fraction
 from .claims.core import (attribution, captured_regimes, change_regimes_active, claim_reads, claims_computed,
                           claims_used, log_claim_reads, log_computed, log_regimes, reads_active, regimes_active,
                           requirement_read, shifting)
+from .defn import memo as structural
 from .exponents import _spend, _steps, exact_key, is_envelope, is_mono, maxes_hooked, unmetered
 from .rulelang import semantics
 from .rules import CHANGE_CHANNELS, operands
@@ -22,10 +23,9 @@ from .rules import CHANGE_CHANNELS, operands
 _MEMO: ContextVar[dict | None] = ContextVar("rule_memo", default=None)
 _POOL: ContextVar[dict | None] = ContextVar("rule_memo_pool", default=None)
 _ONCE: ContextVar[OnceMemo | None] = ContextVar("rule_memo_once", default=None)
-# Keys before `_call` empties the memo (real derivations stay below 12k; an unsettled sweep adds ~30 a pass)
+# Keys before `_call`, `once` or `fixpoint`'s solves empty their memo: a memory bound only (an unsettled sweep keys anew
+# each pass); `docs/research/engine_speed.md` P0.12 has the measured sizes and peak memory
 MAX_KEYS = 1 << 16
-# Entries before `once` empties its memo (performance only; `docs/research/engine_speed.md` P0.12 has the measured sizes)
-MAX_ONCE = 256
 # `_TOKENS` stays unbounded per scope (it holds the ids the keys rely on): 8 to 170 entries (deep, HDiT, MoE)
 _TOKENS: ContextVar[tuple[dict, dict] | None] = ContextVar("rule_memo_tokens", default=None)
 
@@ -39,7 +39,8 @@ def scope(fresh: bool = False):
     tokens = [(var, var.set(value)) for var, value in (
         (_MEMO, {}), (_POOL, {}), (_ONCE, OnceMemo()), (_TOKENS, ({}, {})))]
     try:
-        yield
+        with structural.scope():
+            yield
     finally:
         for var, reset in reversed(tokens):
             var.reset(reset)
@@ -144,6 +145,11 @@ def _pooled_logs(logs: "Logs") -> "Logs":
 
 def param_key(p):
     return None if p is None else (exact_key(p.sigma), exact_key(p.mu), exact_key(p.grown))
+
+
+def scales_key(scales: dict | None) -> tuple | None:
+    """Parameter scales by name, exactly."""
+    return None if scales is None else tuple((name, param_key(s)) for name, s in scales.items())
 
 
 class _View:
@@ -270,7 +276,7 @@ def must_run() -> bool:
 
 @dataclass
 class OnceMemo:
-    """A bounded memo of computations and their replayable logs."""
+    """A memo of computations and their replayable logs, bounded by `MAX_KEYS`."""
 
     entries: dict = field(default_factory=dict)
     hits: int = 0
@@ -280,7 +286,7 @@ class OnceMemo:
         self.calls += 1
         if must_run():
             return compute()
-        _restart_at(MAX_ONCE, self.entries)
+        _restart_at(MAX_KEYS, self.entries)
         entry = self.entries.get(key)
         if entry is not None:
             value, logs, _ = entry

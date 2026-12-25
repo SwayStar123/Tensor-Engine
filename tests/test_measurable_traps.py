@@ -7,9 +7,11 @@ import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, measurable
 from tensor_engine.provenance import par_mul
-from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT
+from tensor_engine.assumptions import (OFFSET_MEAN_KEPT, SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT, Decision,
+                                      attained_divisors)
 from tensor_engine.claims import attainment
-from tensor_engine.claims.positivity import READINGS, SYMMETRIC_READS, premises
+from tensor_engine.claims.positivity import READINGS, SYMMETRIC_READS
+from tensor_engine.primitives.base import parameter_law
 from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
 
 
@@ -166,9 +168,9 @@ def _discharged_reading_stated(g) -> bool:
     (`positivity.SYMMETRIC_READS`): derived with the others (the Gaussian-only pairings, stated wherever their
     activation is) not charged."""
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(attainment, "READINGS", {key: reading for key, reading in READINGS.items()
-                                               if SYMMETRIC_ACT_INPUT not in premises(reading)
-                                               or key in SYMMETRIC_READS})
+        patch.setattr(attainment, "READINGS", {key: tuple(r for r in premises if r is not SYMMETRIC_ACT_INPUT
+                                                          or key in SYMMETRIC_READS)
+                                               for key, premises in READINGS.items()})
         return SYMMETRIC_ACT_INPUT in derive_for(g, ADAM).stated
 
 
@@ -398,9 +400,9 @@ def test_an_exhausted_sweep_budget_leaves_the_block_unknown(monkeypatch):
 
 
 def _split_storage(gain_first: bool):
-    """b read outside a repeated block and inside it, not depth-tied: execution stores copy 0, drawn by b's first use,
-    and the other layers' copies, drawn by its first use in the block (`GraphModel.initial_params`). ``gain_first``: a
-    gain (ones) outside, a random bias inside; else the random bias outside and the gain inside."""
+    """b read outside a repeated block and inside it, not depth-tied: execution stores a copy per layer, each drawn by
+    b's first use's law (`Param.init_use`, `GraphModel.initial_params`). ``gain_first``: a gain (ones) outside, a bias
+    inside; else the bias (a random draw) outside and the gain inside."""
     g = Graph()
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
@@ -414,20 +416,21 @@ def _split_storage(gain_first: bool):
 
 
 @pytest.mark.parametrize("gain_first", [True, False])
-def test_each_storage_copy_is_drawn_where_execution_draws_it(gain_first):
-    """Copy 0 is the outside use's (a gain's ones, or a random draw), the other layers' the block's: b is random in some
-    copies and known in others, so it is an atom at every use (the branch depends on it) and no certified flip (its
-    copies do not share one sign-symmetric law)."""
+def test_each_storage_copy_is_drawn_by_the_first_use_law(gain_first):
+    """Every copy is drawn by b's first use's law (`parameter_law`): the gain's ones leave b known at every use (no
+    atom, no draw); a random bias makes it one sign-symmetric draw at every use (an atom the branch depends on, and a
+    certified flip)."""
     g, inside = _split_storage(gain_first)
     f = measurable.analyse(g)
-    assert "b" in f.atoms[inside.name] and not f.independent(inside, "b")
-    assert "b" not in f.draws and "b" not in f.flips
+    random = parameter_law(inside.producer, synthetic=True) == "normal"
+    assert ("b" in f.atoms[inside.name]) is random and f.independent(inside, "b") is not random
+    assert ("b" in f.draws) is random and ("b" in f.flips) is random
 
 
 def _shared_across_streams(gain_first: bool):
-    """b read in two streams' blocks, not depth-tied (a gain's ones in one, a random bias in the other; ``gain_first``:
-    the gain's stream first). Execution draws each (b, layer) key at the first use reaching it, so a deeper second stream
-    draws further copies under the second use's law (`GraphModel.initial_params`)."""
+    """b read in two streams' blocks, not depth-tied (a gain's ones in one, a bias in the other; ``gain_first``: the
+    gain's stream first). Execution draws each (b, layer) key once, every one by b's first use's law (`Param.init_use`),
+    a deeper second stream's further copies included (`GraphModel.initial_params`)."""
     g = Graph()
     d = g.dim("d", width=1)
     s1 = g.stream(g.input("x", d, encoding="dense"), "s1", Mono.of(depth=1))
@@ -441,12 +444,13 @@ def _shared_across_streams(gain_first: bool):
 
 @pytest.mark.parametrize("gain_first", [True, False])
 def test_a_deeper_stream_draws_further_copies_of_a_shared_parameter(gain_first):
-    """With s1 two blocks deep and s2 three, the first use draws b__0, b__1 and the second b__2 under its own law: b is an
-    atom at both uses (neither reads as independent of it) and no flip (its copies do not share one law)."""
+    """With s1 two blocks deep and s2 three, the second use's further copy b__2 is drawn by the first use's law too: the
+    gain's ones leave b known at both uses, a random bias makes it one sign-symmetric draw read at both (a flip)."""
     g, first, second = _shared_across_streams(gain_first)
     f = measurable.analyse(g)
-    assert all("b" in f.atoms[t.name] and not f.independent(t, "b") for t in (first, second))
-    assert "b" not in f.draws and "b" not in f.flips
+    random = parameter_law(second.producer, synthetic=True) == "normal"
+    assert all(("b" in f.atoms[t.name]) is random and f.independent(t, "b") is not random for t in (first, second))
+    assert ("b" in f.draws) is random and ("b" in f.flips) is random
 
 
 def _inside_first(gain_first: bool):
@@ -482,3 +486,38 @@ def _scanned_block():
     c = g.scan(g.linear(s, d, "W"), "c", "sum", 1)
     _finish(g, g.norm(g.residual(s, g.bias(c, "bc", zero_init=False), "r"), "n"), g.dim("vocab"))
     return g
+
+
+_OFFSETS = {"cancelled": lambda g, z: g.offset(g.act(z, "sigmoid", name="s"), "y", value=-0.5),
+            "opposed": lambda g, z: g.offset(g.act(g.act(z, "tanh", name="t"), "exp", name="s"), "y", value=-1.0),
+            "underived": lambda g, z: g.offset(g.act(z, "gelu", name="s"), "y", value=-1.0),
+            "derived": lambda g, z: g.offset(g.act(z, "sigmoid", name="s"), "y", value=1.0),
+            "centred": lambda g, z: g.offset(z, "y", value=1.0),
+            "floored": lambda g, z: g.offset(g.act(z, "relu", name="s"), "y", value=1.0)}
+
+
+def _offset(kind: str, zero: bool = False):
+    """y = an offset of z = W_z relu(W_in x) (zero-init where ``zero``: grown), read through a norm."""
+    g = Graph()
+    o = g.dim("out")
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_in"), "relu", name="h")
+    y = _OFFSETS[kind](g, g.linear(h, o, "W_z", zero_init=zero))
+    g.loss(g.linear(g.norm(y, "n"), o, "W_out"))
+    return g, y
+
+
+@pytest.mark.parametrize("kind, zero, decision", [("cancelled", False, False), ("opposed", False, False),
+                                                  ("underived", False, None), ("derived", False, True),
+                                                  ("centred", True, None), ("centred", False, True),
+                                                  ("floored", False, True)])
+def test_offset_mean_is_decided_from_its_inputs_mean(kind, zero, decision):
+    """`offset_lower`'s attained side c E[x] >= 0: a derived mean cancelled or a positive floor against c reads
+    unattained (the norm then states its divisor), an underived or grown one is stated, a centred, derived or floored
+    one on c's side discharges it."""
+    g, y = _offset(kind, zero)
+    assert measurable.offset_mean(measurable.analyse(g), y.producer) is decision
+    d = derive_for(g, ADAM)
+    assert (OFFSET_MEAN_KEPT in d.stated) is (decision is None)
+    assert any(item.name == OFFSET_MEAN_KEPT.name and item.outcome is Decision.FAILED
+               for item in d.decided) is (decision is False)
+    assert (attained_divisors("y") in d.stated) is (decision is False)

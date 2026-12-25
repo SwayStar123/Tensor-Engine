@@ -13,7 +13,7 @@ from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECO
 from tensor_engine.calculus import Elementwise
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine import sde
-from tensor_engine.sde import TrainingScale, clock_bound_record, equal_betas_record
+from tensor_engine.sde import TrainingScale, clock_bound_record
 from tensor_engine.torch_bridge import param_groups
 
 ADAM_STEP = Elementwise()
@@ -33,7 +33,7 @@ def _run(gradients, betas, eps, dtype):
 
 def _sup(t: int, betas) -> float:
     """The largest |m_hat| / sqrt(v_hat) at step t over every real gradient history, at constant betas (Cauchy-Schwarz,
-    attained by g_s proportional to (b1 / b2)^(t - s); `adam_direction_bound` (b)'s exact S_t)."""
+    attained by g_s proportional to (b1 / b2)^(t - s); `step_bound` (b)'s exact S_t)."""
     b1, b2 = betas
     r = b1 * b1 / b2
     return math.sqrt((1 - b2 ** t) / (1 - b2) * (1 - b1) ** 2 / (1 - b1 ** t) ** 2 * (1 - r ** t) / (1 - r))
@@ -97,23 +97,11 @@ def test_the_shipped_path_decides_the_bound_at_the_base_and_states_representabil
         assert group["betas"] == base.betas
     with pytest.raises(ValueError, match="decided at other betas or eps"):
         param_groups(params, stepped, ratios, 1e-3, base.eps, optimizer=ADAM, graph=graph, base_betas=(0.9, 0.99))
-
-
-def test_a_rule_decided_at_equal_base_betas_renders_only_at_that_base():
-    """Equal base betas at eps > 0 decide the bound (`adam_direction_bound` (c), an `equal_betas_record`), not drop it
-    silently: `param_groups` refuses other base betas and eps 0, at which the step is 0/0 at a zero state."""
-    graph, base = mlp(), sde.BaseHyperparameters((0.9, 0.9), 1e-8)
-    d = derive_for(graph, ADAM)
-    training = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
-    stepped = {name: rule for name, rule in parameterize(d, ADAM, training=training, base=base).items()
-               if rule.lr is not None}
-    assert stepped
-    for rule in stepped.values():
-        assert equal_betas_record(base.betas) in rule.decided and MOVING_BETA_STEP_BOUND not in rule.assumes
-    ratios = defaultdict(lambda: 1.0)
-    params = {name: torch.zeros(1, requires_grad=True) for name in stepped}
-    groups = param_groups(params, stepped, ratios, 1e-3, base.eps, optimizer=ADAM, graph=graph, base_betas=base.betas)
-    assert {group["betas"] for group in groups} == {base.betas}
-    for betas, eps in (((0.9, 0.999), base.eps), (base.betas, 0.0)):
-        with pytest.raises(ValueError, match="decided at other betas or eps"):
-            param_groups(params, stepped, ratios, 1e-3, eps, optimizer=ADAM, graph=graph, base_betas=betas)
+    # one base per parameter (a torch optimizer's groups): each rule is decided, and its group rendered, at its own
+    first = next(iter(stepped))
+    own = {name: sde.BaseHyperparameters((0.9, 0.95), 1e-8) if name == first else base for name in d.params}
+    rules = parameterize(d, ADAM, training=training, base=own)
+    assert all(clock_bound_record(own[name].betas) in rules[name].decided for name in stepped)
+    betas = {name: own[name].betas for name in stepped}
+    assert {g["name"]: g["betas"] for g in param_groups(params, {n: rules[n] for n in stepped}, ratios, 1e-3, base.eps,
+                                                         optimizer=ADAM, graph=graph, base_betas=betas)} == betas

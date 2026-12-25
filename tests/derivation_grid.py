@@ -42,6 +42,7 @@ GRAPHS = {
     ),
     "moe": lambda: moe_block(),
     "moe_unnormalized": lambda: moe_block("sqrt_softplus", shared_act="softplus", normalize=False),
+    "moe_fixed_top": lambda: moe_block(fixed_top=True),    # the built shares revisit a state: damped
     "hourglass": M.hourglass,
     "readout_stack": lambda: M.readout_into_stack(),
     "readout_stack_final_norm": lambda: M.readout_into_stack(final_norm=True),
@@ -79,6 +80,7 @@ BASE_BUILDS = {
     "deep_normalized_alpha_half": (BASE, STACK),
     "moe": (MOE_BASE, {}),
     "moe_unnormalized": (MOE_BASE, {}),
+    "moe_fixed_top": (MOE_BASE, {}),
     "hourglass": (LEVELS_BASE, {}),
     "readout_stack": (LEVELS_BASE, {"mid": 2}),
     "readout_stack_final_norm": (LEVELS_BASE, {"mid": 2}),
@@ -123,7 +125,7 @@ def format_derivation_case(label, d, rules_by_setting) -> str:
         for t, v in getattr(d, name).items():
             out.append(f"  {name} {t}: {v}")
     out.append(f"  issues={d.issues}")
-    out.append(f"  stated={[s.name for s in d.stated]}")
+    out.append(f"  stated={sorted(s.name for s in d.stated)}")
     if d.conventions:
         out.append(f"  conventions={[s.name for s in d.conventions]}")
     if d.assumed:
@@ -131,6 +133,7 @@ def format_derivation_case(label, d, rules_by_setting) -> str:
     out += [f"  own_fraction {t}: {f}" for t, f in d.own_fractions.items()]
     out += [f"  crossover {c}" for tensor, _ in sorted(d.eps_crossovers()) for c in d.crossovers["forward", tensor]
             if c.tensor == tensor and c.claim == crossover.FLOORED_DIVISOR]
+    out += [f"  band {b}" for b in d.coherence_bands()]
     out.append(f"  factors={dict(d.factors)}")
     out.append(f"  coupled={[v.text() for v in d.coupled.values()]}")
     out.append(f"  joint_optimality_unchecked={[v.text() for v in d.joint_optimality_unchecked]}")
@@ -149,12 +152,14 @@ class DefaultCase(NamedTuple):
     carried_terms_dominated: bool
     has_exchange_certificates: bool
     stated: tuple
+    unlogged: tuple[str, ...]       # the derived premises it states no row's read logged (`premise_audit.check_unlogged`)
 
 
 def derived_case(graph: Graph, name: str, optimizer: str) -> DefaultCase:
     """What the readers of grid case (``name``, ``optimizer``, default assumptions) check, derived on ``graph``."""
     from tensor_engine import derive_for, parameterize
     from tensor_engine.claims.core import claims_computed
+    from tests.premise_audit import check_unlogged
 
     opt = OPTIMIZERS[optimizer]
     with claims_computed() as computed:
@@ -164,7 +169,8 @@ def derived_case(graph: Graph, name: str, optimizer: str) -> DefaultCase:
     dominated = all(d.delta[t.name] is None or d.forward[t.name].max(d.delta[t.name]) == d.forward[t.name]
                     for op in graph.ops if op.kind in ("gain", "lerp") for t in op.inputs)
     text = format_derivation_case(f"{name} / {optimizer} / default", d, rules)
-    return DefaultCase(text, rules[0], frozenset(computed), dominated, bool(d.exchange_certificates), d.stated)
+    return DefaultCase(text, rules[0], frozenset(computed), dominated, bool(d.exchange_certificates), d.stated,
+                       tuple(check_unlogged(d)))
 
 
 def build_default_cases(name: str) -> bytes:

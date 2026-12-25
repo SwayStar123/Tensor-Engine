@@ -17,9 +17,8 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Axis, _Builder, _data_dependent_branch, checked_key_count, trace
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.parameterization import UnitInit
 from tensor_engine.torch_model import GraphModel
-from tests.plants import Plant
+from tests.plants import Plant, calls
 from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
 from tests.test_embedding_max_norm import TOKENS as TABLE_TOKENS, Table, _trace as _table_trace
 from tests.test_frontend import SCENARIOS, MaybeUnused, _tabled
@@ -28,6 +27,7 @@ from tests.test_frontend_postnorm import (DECLARED, Early, GatedBlock, LaterGate
                                          example as postnorm_example, stack)
 from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
 from tests.test_lint import _unscaled
+from tests.test_physical_layouts import IMAGES, WS, Windows
 
 
 class _Unconvertible(MLP):
@@ -133,11 +133,15 @@ def _frozen(pretrained: bool):
     traced = trace(FrozenHidden, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=pretrained,
                    check=False)
     d = derive(traced.graph)
-    return traced, d, parameterize(d, ADAM, gauge=UnitInit())
+    return traced, d, parameterize(d, ADAM)
 
 
 def _multipliers(pretrained: bool):
+    """A non-unit multiplier set by hand on the frozen ``b.weight``, a pretrained checkpoint's or kept at a fresh init.
+    UnitInit derives a non-unit b.weight multiplier, but its unit factors refuse the pretrained b.bias first
+    (unit_factors / predicted_rms)."""
     traced, d, rules = _frozen(pretrained)
+    rules = {**rules, "b.weight": replace(rules["b.weight"], multiplier=Mono.of(width=-1))}
     return traced.parameter_multipliers(FrozenHidden(64), rules, traced.ratios({"width": 64}), d, 1)
 
 
@@ -160,6 +164,24 @@ def _balled_multipliers():
 
 def _families(keys: list[str]):
     return trace(_tabled(keys), lambda _: (torch.randn(2, 3, 4),), (8, 16), {"x": "BTF"}, check=False)
+
+
+class _SplitRows(Windows):
+    """Window rows read through a view splitting them, with the batch, into (rows / 4, 4) when ``split``."""
+    def __init__(self, width, split):
+        super().__init__(width, "partition")
+        self.split = split
+
+    def forward(self, x):
+        x = self.patch(x).permute(0, 2, 3, 1)
+        b, hh, ww, c = x.shape
+        s = x.view(b, hh // WS, WS, ww // WS, WS, c).permute(0, 1, 3, 2, 4, 5).reshape(-1, WS * WS, c)
+        t = s.view(s.shape[0] // 4, 4, WS * WS, c) if self.split else s
+        return self.head(self.fc(t)).mean()
+
+
+def _split_rows(split: bool):
+    return trace(lambda width: _SplitRows(width, split), IMAGES, (8, 16), {"x": "BCHW"}, check=False)
 
 
 def _tied(tied):
@@ -405,7 +427,34 @@ def _size_scalars(eps):
 VALUE = torch.tensor([[1.0, -2.0], [3.0, 4.0]], dtype=torch.float64)
 
 
+class _ShapeRead(nn.Module):
+    """A linear map times a mask shaped like a computed tensor: its certificate sizes a stand-in for that tensor."""
+    def __init__(self, width):
+        super().__init__()
+        self.fc, self.head = nn.Linear(8, width), nn.Linear(width, 4)
+
+    def forward(self, x):
+        return self.head(self.fc(x) * torch.ones_like(torch.relu(x)).sum(-1, keepdim=True))
+
+
+@functools.cache
+def _stand_in_leaf():
+    """The leaf `_Builder.stand_in` evaluates a runtime position extent with, from a trace that sizes a stand-in."""
+    seen = calls(frontend, "count_value", lambda: trace(_ShapeRead, lambda _: (torch.randn(4, 6, 8),), (16, 32),
+                                                        {"x": "BTF"}))
+    return next(args[1] for args, _ in seen
+                if args[1].__qualname__ == "_Builder.stand_in.<locals>.extent.<locals>.leaf")
+
+
 PLANTS = {
+    "tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf": tuple(
+        Plant(fault=lambda e=e: _stand_in_leaf()(e), clean=lambda: _stand_in_leaf()(("input", "x", 1)),
+              raises=ValueError) for e in ("batch", None)),       # no input's axis: the stand-in is declined
+    "tensor_engine.frontend:_mask_positions": tuple(
+        Plant(fault=lambda mask=mask, extents=extents: frontend._mask_positions("m", mask, extents),
+              clean=lambda: frontend._mask_positions("m", [True, False, True, False], (4, 4)), raises=FrontendError)
+        for mask, extents in (([True, False, True], (4, 4)), ([True, False, True, False], (6, 6)),
+                              ([True, False, True, False], (4, 6)))),
     "tensor_engine.frontend:_check_graph": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
                                                  for fault in GRAPH_CHECK_FAULTS)
     + (Plant(lambda: _graph_checked(torch.zeros(2, 32, dtype=torch.float64)), _graph_checked,
@@ -421,6 +470,8 @@ PLANTS = {
         for fault in (lambda: _multipliers(True), _mapped_multipliers, _balled_multipliers)),
     "tensor_engine.frontend:_check_families_consumed": Plant(
         fault=lambda: _families(["table", "ghost"]), clean=lambda: _families(["table"]), raises=FrontendError),
+    "tensor_engine.frontend:_check_batch_unsplit": Plant(
+        fault=lambda: _split_rows(True), clean=lambda: _split_rows(False), raises=FrontendError),
     "tensor_engine.frontend:_check_parameter_sharing": Plant(
         fault=lambda: _tied(lambda width: width == 16), clean=lambda: _tied(lambda width: False),
         raises=FrontendError),

@@ -2,10 +2,14 @@
 import copy
 import copyreg
 import functools
+import gc
 import inspect
 from fractions import Fraction
 
 _caches = []
+# freeze each filled entry (and every survivor) out of collections until `conftest.module_boundary`: CPython <= 3.13
+# counts unfrozen objects only, so a derivation's millions would otherwise hold off the full collections fx cycles need
+freezing = False
 
 
 def cache(fn):
@@ -15,7 +19,14 @@ def cache(fn):
     variadic = [p.name for p in signature.parameters.values() if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
     if variadic:
         raise TypeError(f"{fn.__qualname__} takes {variadic}: a cached function needs named parameters to key on")
-    by_key = functools.cache(lambda key: fn(**dict(key)))
+    def filled(key):
+        value = fn(**dict(key))
+        if freezing:
+            gc.collect()
+            gc.freeze()
+        return value
+
+    by_key = functools.cache(filled)
     _caches.append(by_key)
 
     @functools.wraps(fn)

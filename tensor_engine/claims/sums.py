@@ -7,10 +7,13 @@ uncorrelated terms that the Linear and Attention proofs use)."""
 from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR,
+                           ATTAINED_SCAN_GRADIENT, ATTAINED_STEP_ACTION, ATTAINED_TRAINING_GRADIENT_SUM,
+                           INDEPENDENT_POSITIONS, LAYER_NORM_UNCORRELATED)
 
 AREA = "Sums"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",
-                                 "TensorEngine.Ops")
+                                 "TensorEngine.Ops", "TensorEngine.Serves")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 SUM_OF_MEAN_PLUS_NOISE = Claim(
@@ -27,7 +30,7 @@ SUM_OF_MEAN_PLUS_NOISE = Claim(
     term_constants=(F(1), F(1)),          # K^2 m^2 + K s^2, exactly
     lean_identity=PROBABILITY + """
   (K : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ),
-  (∀ j, MemLp (ξ j) 2) →
+  ∀ (hr_memlp_two : ∀ j, MemLp (ξ j) 2 volume),
   (∀ i j, i ≠ j → ∫ ω, ξ i ω * ξ j ω = 0) →
   (∀ j, ∫ ω, ξ j ω = 0) →
   (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
@@ -52,10 +55,11 @@ EQUICORRELATED_SUM = Claim(
                "1) v (E[X_i X_j] <= (E[X_i^2] + E[X_j^2]) / 2), so the relative correlation is at most 1. The "
                "equicorrelated case (unit second moments, every pair correlated c) is the corollary "
                "`equicorrelated_sum_uniform`; mean-plus-noise terms m + xi_j are the case c / v = m^2 / (m^2 + s^2). "
-               "For 0 <= c <= v the sum is within a factor 2 of K v + K^2 c: (K v + K^2 c)/2 <= K v + K(K-1)c <= K v + "
-               "K^2 c (the K(K-1) vs K^2 difference is a constant factor, not an exponent). The engine takes unit "
+               "The upper side holds for every c: the sum is at most K v + K^2 max(c, 0). The lower side needs 0 <= c "
+               "<= v: then (K v + K^2 c)/2 <= K v + K(K-1)c (the K(K-1) vs K^2 difference is a constant factor, "
+               "not an exponent). The engine takes unit "
                "terms (v = 1) and writes c = 1/K_eff: with K = N^size and K_eff = N^effective the sum's scale is "
-               "max(size - effective/2, size/2). The reading needs K_eff >= 1 (effective >= 0, i.e. c <= v: a genuine "
+               "max(size - effective/2, size/2). The lower reading needs K_eff >= 1 (effective >= 0, i.e. c <= v: a genuine "
                "correlation) and c >= 0 (an anti-correlated sum can cancel below K). Aligned terms (c = 1 = "
                "K^-aligned_fraction, aligned_fraction = 0) sum to exactly K^2; uncorrelated terms (c = 0) to exactly "
                "K, which the reading K_eff = K^independent_fraction (independent_fraction = 1) gives within a factor "
@@ -69,25 +73,28 @@ EQUICORRELATED_SUM = Claim(
     counts=("size",),                   # effective = 1/c: the rule's correlation, not a traced count
     terms_kind="identity",
     lean_identity=PROBABILITY + """
-  (K : ℕ) (v c : ℝ) (X : Fin K → Ω → ℝ),
-  (∀ j, MemLp (X j) 2) →
-  ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * v →
-  ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (K : ℝ) * ((K : ℝ) - 1) * c →
+  (K : ℕ) (v c : ℝ) (X : Fin K → Ω → ℝ)
+  (hr_memlp_two : ∀ j, MemLp (X j) 2 volume)
+  (hd_second_moment_average : ∑ j, ∫ ω, (X j ω) ^ 2 = (K : ℝ) * v)
+  (hd_off_diagonal_average : ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = (K : ℝ) * ((K : ℝ) - 1) * c),
   ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 = (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ∧
   (K : ℝ) * ((K : ℝ) - 1) * c ≤ (K : ℝ) * ((K : ℝ) - 1) * v ∧
-  (0 ≤ c → c ≤ v →
-    ((K : ℝ) * v + (K : ℝ) ^ 2 * c) / 2 ≤ (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ∧
-    (K : ℝ) * v + (K : ℝ) * ((K : ℝ) - 1) * c ≤ (K : ℝ) * v + (K : ℝ) ^ 2 * c) ∧
+  Serves.upper (∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 ≤ (K : ℝ) * v + (K : ℝ) ^ 2 * max c 0) ∧
+  Serves.lower (∀ (hp_summed_terms_not_anticorrelated : 0 ≤ c) (hf_correlation_at_most_second_moment : c ≤ v),
+    ((K : ℝ) * v + (K : ℝ) ^ 2 * c) / 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2) ∧
   (K : ℝ) + (K : ℝ) * ((K : ℝ) - 1) * (K : ℝ) ^ (-{k_aligned_fraction}) = (K : ℝ) ^ 2 ∧
-  (1 ≤ K →
+  ∀ (hr_at_least_one_term : 1 ≤ K),
     ((K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-{k_independent_fraction})) / 2 ≤ (K : ℝ) ∧
-    (K : ℝ) ≤ (K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-{k_independent_fraction}))
+    (K : ℝ) ≤ (K : ℝ) + (K : ℝ) ^ 2 * (K : ℝ) ^ (-{k_independent_fraction})
 """,
     lean_scaling="""
 ∀ (N k e : ℝ), 0 < N →
   (N ^ k) ^ 2 * (N ^ e)⁻¹ + N ^ k
     = (N ^ ({c0_size} * k + {c0_effective} * e)) ^ 2 + (N ^ ({c1_size} * k)) ^ 2
 """,
+    rests=(INDEPENDENT_POSITIONS, ATTAINED_STEP_ACTION, ATTAINED_ACCUMULATED_UPDATE,
+           ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_ALIGNMENT, ATTAINED_TRAINING_GRADIENT_SUM,
+           ATTAINED_SCAN_GRADIENT),
 )
 
 
@@ -102,7 +109,7 @@ CENTRED_MEAN_SQUARE = Claim(
     statement=("Centring n coordinates removes 1/n of their expected mean square when their off-diagonal products sum "
                "to zero: X_1..X_n in L^2 (any joint law) with sum_{i != j} E[X_i X_j] = 0 (e.g. pairwise uncorrelated "
                "with zero means; neither zero means nor equal second moments are needed) have, exactly, E[mean_i (X_i "
-               "- mean_j X_j)^2] = (1 - 1/n) mean_i E[X_i^2]: the quantity `norm.normalised_rms` computes, in "
+               "- mean_j X_j)^2] = (1 - 1/n) mean_i E[X_i^2]: the quantity `defn.lipschitz.numerator_rms` computes, in "
                "expectation, at the average second moment. The corollary of `equicorrelated_sum` at c = 0 (E[(sum_j "
                "X_j)^2] = n v) and mean_i (X_i - m)^2 = mean_i X_i^2 - m^2. A nonzero off-diagonal sum breaks it (an "
                "already centred input loses nothing); for X = W h at a fixed W the removed fraction is c/n with a "
@@ -111,11 +118,12 @@ CENTRED_MEAN_SQUARE = Claim(
     evaluator=_centred_mean_square,
     lean_identity=PROBABILITY + """
   (n : ℕ) (X : Fin n → Ω → ℝ),
-  (∀ j, MemLp (X j) 2) →
-  ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = 0 →
+  ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2 volume),
+  ∀ (hp_layernorm_uncorrelated_coordinates : ∑ i, ∑ j, (if i = j then 0 else ∫ ω, X i ω * X j ω) = 0),
   ∫ ω, (∑ i, (X i ω - (∑ j, X j ω) / n) ^ 2) / n
     = (1 - (1 : ℝ) / n) * ((∑ i, ∫ ω, (X i ω) ^ 2) / n)
 """,
+    rests=(LAYER_NORM_UNCORRELATED,),
 )
 
 CLAIMS = (SUM_OF_MEAN_PLUS_NOISE, EQUICORRELATED_SUM, CENTRED_MEAN_SQUARE)

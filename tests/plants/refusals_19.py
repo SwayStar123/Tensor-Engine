@@ -211,7 +211,7 @@ PLANTS = {
         *guards(_misfiled, (False,), [(True,)], EngineBug)),
     "tensor_engine.primitives.residual:Residual.residual": guards(_residual_layout, ("scores", "stream"),
                                                                   [("x", "scores"), ("scores", "x")], ValueError),
-    "tensor_engine.primitives.residual:Residual.run": guards(_residual_run, ((2, 2, 2, 5),), [
+    "tensor_engine.primitives.residual:Residual.defn.<locals>.execute": guards(_residual_run, ((2, 2, 2, 5),), [
         ((2, 2, 5),), ((2, 2, 5), (2, 2, 2, 5), "permuted scores"), ((2, 2, 2, 5), (2, 2, 5), "x", "permuted scores")],
                                                              UnsupportedMeasurementError),
     "tensor_engine.primitives.route:executed_bias": guards(_bias, (False,), [(True,)]),

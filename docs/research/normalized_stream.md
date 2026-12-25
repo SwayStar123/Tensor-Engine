@@ -168,7 +168,7 @@ walk, which no result covers for ReLU factors.
   lower bound with probability 1 − δ needs n ≥ log₂(L/δ'), δ' = −log(1−δ). It fails at fixed n as L → ∞, and so does
   the raw block average of 1/ρ (infinite with probability 1 − (1 − 2^−n)^L; p27). The floor saves it:
   1/sqrt(ms + ε_b) ≤ 1/sqrt(ε_b) deterministically. The clause is on the floored normaliser ending each branch
-  (`Residual.issues` reports a branch with none: without one the bound holds only if the branch RMS is bounded below,
+  (`defn.premises.issues` reports a branch with none: without one the bound holds only if the branch RMS is bounded below,
   which the engine does not establish).
 - **Discharge (p27, unverified until formalised).** α = ½ at fixed n needs C³ activations, ε_b > 0, finite-step Adam
   (Thm 1); α = 1 jointly in (n, L) needs globally Lipschitz activations and ε_b > 0 (Thm 8, generalised Jacobians

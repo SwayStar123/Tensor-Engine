@@ -39,7 +39,7 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.softmax import row_law
 from tensor_engine.primitives.unfold import Unfold, conformance_graph as unfold_graph
 from tensor_engine.rulelang.semantics import _op_env
-from tensor_engine.rulelang.vocabulary import _active_members, current_item
+from tensor_engine.rulelang.vocabulary import _active_members, _param_part, current_item
 from tensor_engine.step_constants import Stat, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -132,7 +132,11 @@ def _unfolded(**config):
     return replace(op, attrs={**op.attrs, "unfold": {**op.attrs["unfold"], **config}})
 
 
-TENSOR_UNFOLD = {"kind": "tensor", "dimension": 0, "size": 2, "step": 1}
+def _tensor_unfold(dimension: int):
+    g = unfold_graph()
+    x = _op(g, "unfold").inputs[0]
+    config = {"kind": "tensor", "dimension": dimension, "size": 2, "step": 1}
+    return Unfold.unfold(g, x, x.dims, "tensor_unfolded", config)
 
 
 @functools.cache
@@ -917,12 +921,10 @@ PLANTS = {
         [({"ghost": [1.0]},), ({"x": [-1.0]},), ({"x": []},)]),
     "tensor_engine.min_width:min_widths": guards(
         lambda factor, delta: min_widths(_dense_model(), factor, delta), (2.0, 0.25), [(1.0, 0.25), (2.0, 1.0)]),
-    "tensor_engine.primitives.unfold:Unfold.output_layout": Plant(
-        lambda: Unfold().output_layout(_unfolded(**TENSOR_UNFOLD)), lambda: Unfold().output_layout(_unfold()),
-        raises=DerivationError),
-    "tensor_engine.primitives.unfold:Unfold.run": Plant(
-        lambda: Unfold().run(_unfolded(kind="strided"), [torch.randn(1, 3, 2, 2)], None, None),
-        lambda: Unfold().run(_unfold(), [torch.randn(1, 3, 2, 2)], None, None), raises=ValueError),
+    "tensor_engine.primitives.unfold:Unfold.unfold": Plant(
+        lambda: _tensor_unfold(0), lambda: _tensor_unfold(2), raises=DerivationError),
+    "tensor_engine.primitives.unfold:Unfold.defn": Plant(
+        lambda: Unfold().defn(_unfolded(kind="strided")), lambda: Unfold().defn(_unfold()), raises=ValueError),
     "tensor_engine.input_set:further_uses": guards(
         further_uses, (_op(mlp(), "W_h1"),),
         [(_op(mlp(), "h1"),), (replace(_op(mlp(), "W_h1"), inputs=_op(mlp(), "W_h1").inputs * 2),)]),
@@ -936,6 +938,9 @@ PLANTS = {
         raises=DerivationError),
     "tensor_engine.rulelang.vocabulary:_active_members": guards(
         lambda name: _active_members(_op_env(_op(_moe(), name))), ("expert_up",), [("gate",)], raises=DerivationError),
+    "tensor_engine.rulelang.vocabulary:_param_part.<locals>.read": guards(
+        lambda p: _param_part("sigma")(replace(_op_env(_op(mlp(), "h1")), p=p)), (SimpleNamespace(sigma=Mono()),),
+        [(None,)], raises=DerivationError),
     "tensor_engine.rulelang.vocabulary:current_item": guards(
         lambda item: current_item(replace(_op_env(_op(mlp(), "h1")), item=item)), (0,), [(None,)]),
     "tensor_engine.norm_ball:NormBall.__post_init__": guards(
@@ -968,11 +973,18 @@ PLANTS = {
     "tensor_engine.frontend:_Builder.extent_expression": _faults(
         (lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[-1]))[:, :4]),
          lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] ** 2))[:, :4]),
-         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] * (self.width // 8)))[:, :4])),
+         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] * (self.width // 8)))[:, :4]),
+         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[0]))[:, :4])),
         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, 1))[:, :4])),
-    "tensor_engine.frontend:_Builder.reject_runtime_literal": _faults(
-        (lambda: _block(lambda self, y: F.dropout(y, 0.0 * y.shape[1])),),
-        lambda: _block(lambda self, y: F.dropout(y, 0.0))),
+    "tensor_engine.frontend:_Builder.reject_runtime_literal": _faults(     # view sizes; other literals: `extent_free`
+        (lambda: _block(lambda self, y: y * self.gain.view(y.shape[1] - y.shape[1] + 1, self.width), _gain()),
+         lambda: _block(lambda self, y: y * self.gain.reshape(y.shape[1] - y.shape[1] + 1, self.width), _gain())),
+        lambda: _block(lambda self, y: y * self.gain.view(1, self.width), _gain())),
+    "tensor_engine.frontend:_Builder.check_batch_copies": _faults(
+        (lambda: _block(lambda self, y: (y.unsqueeze(2) * self.gain.expand(y.shape[0], self.width)).sum(2), _gain()),
+         lambda: _block(lambda self, y: (y.unsqueeze(2) * self.gain.expand(torch.ones(y.shape[0], self.width).shape))
+                        .sum(2), _gain())),
+        lambda: _block(lambda self, y: y + self.gain.view(1, 1, -1).expand(y.shape[0], 1, -1), _gain())),
     "tensor_engine.frontend:_Builder.find_stream_inputs": _faults((lambda: _stack(_Plain), _unread_stack), _stack),
     "tensor_engine.frontend:_Builder.start_stream": _faults(
         (lambda: _input_stack(_early),), lambda: _input_stack(lambda width: InputReadingStackNet(width, "embedding"))),

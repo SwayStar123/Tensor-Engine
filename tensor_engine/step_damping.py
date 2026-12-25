@@ -1,11 +1,13 @@
 """Per-step damping estimates."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from functools import reduce
 
 from . import fixpoint
-from .assumptions import BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, NESTED_BUILT_SHARE, Checked, GradientScale
+from .assumptions import (BUILT_DERIVATIVE_ORDER, MOMENTUM_NONCANCELLATION, NESTED_BUILT_SHARE, PROPAGATION_START,
+                          Checked, GradientScale)
 from .errors import DerivationError
 from .onset import orders
 from .exponents import ONE, Mono, mono_max
@@ -122,7 +124,7 @@ def _gradient_reads(graph: Graph) -> tuple[dict[str, dict[str, int]], dict[str, 
         local = of(op).gradient_order(op, None)
         if local is None:
             bad = op
-        else:
+        elif local < math.inf:
             for t in set().union(*(ancestors[t.name] for t in op.inputs)):
                 read[t] = local
         orders, todo = {op.output.name: 1}, [op.output.name]
@@ -136,6 +138,8 @@ def _gradient_reads(graph: Graph) -> tuple[dict[str, dict[str, int]], dict[str, 
                 if local is None:
                     bad = bad or candidate
                     composed = order
+                elif math.isinf(local):     # its value does not read t
+                    continue
                 else:
                     composed = order * local
                 read[candidate.output.name] = min(read.get(candidate.output.name, composed), composed)
@@ -255,7 +259,7 @@ def _damping(derivation: Derivation, optimizer, steps: int) -> Damping:
             *(issue for issue in evaluated.issues if issue.startswith(UNSETTLED_SHARES)),
             *(note.reason for note in evaluated.joint_optimality_unchecked if note.kind is Checked.BOUNDED))]
         bounded_reasons += bounded
-        nested += [s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE]
+        nested += [s for s in evaluated.stated if s.name in (NESTED_BUILT_SHARE, PROPAGATION_START)]
         read = "upper_bound" if bounded else "exact"
         step = {t: Estimate(v, _worse(read, *(uncertain_updates[p] for p in update_dependencies[t]
                                                if p in uncertain_updates)))

@@ -786,13 +786,13 @@ _FAST_ZERO_LOCK = fork_held()
 
 
 def _register_shape_kernels() -> "torch.library.Library":
+    """Replace Python Meta kernels only: torch 2.16 keeps its native one for add and mul, which needs no help."""
     library = torch.library.Library("aten", "IMPL", "Meta")
     try:
         for op in (torch.ops.aten.add.Tensor, torch.ops.aten.mul.Tensor):
             reference = op.py_kernels.get(torch._C.DispatchKey.Meta)
-            if reference is None:
-                raise RuntimeError(f"torch {torch.__version__} has no Python Meta kernel for {op}")
-            library.impl(op, _shape_kernel(reference))
+            if reference is not None:
+                library.impl(op, _shape_kernel(reference))
     except BaseException:
         library._destroy()
         raise
@@ -802,7 +802,8 @@ def _register_shape_kernels() -> "torch.library.Library":
 @contextlib.contextmanager
 def _fast_zero_tangents():
     """Forward-mode AD pads a missing tangent with a zero tensor: a shape-only Meta add / mul kernel replaces torch's
-    slow Python one where it is equivalent. Process-global while active, so no other thread may run torch ops."""
+    slow Python one, if it has one, where it is equivalent. Process-global while active, so no other thread may run
+    torch ops."""
     with _FAST_ZERO_LOCK:
         if _FAST_ZERO["depth"] == 0:
             _FAST_ZERO["library"] = _register_shape_kernels()

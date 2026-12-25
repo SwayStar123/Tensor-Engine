@@ -6,7 +6,7 @@ Lean: statement generated into `formal/TensorEngine/Generated/AttentionScale.lea
 (witnesses in `Witness.lean`, `Exact.lean`)."""
 from __future__ import annotations
 
-from ..assumptions import SCORE_REMAINDER
+from ..assumptions import ATTAINED_SCORE_SCALE, SCORE_REMAINDER
 from .core import F, Bounds, PROBABILITY, Claim, claim_exports
 
 AREA = "AttentionScale"
@@ -58,7 +58,8 @@ ATTENTION_SCORE_SCALE_MOMENT = Claim(
 (∀ (T : ℕ) (t0 : Fin T) (s0 z v : Fin T → ℝ),
   HasDerivAt (fun t : ℝ => Ops.attend (Ops.causalSoftmaxRow t0 (fun k => s0 k + t * z k)) v)
     (Ops.attend (Ops.causalSoftmaxBackRow t0 s0 z) v) 0) ∧
-(∀ (T : ℕ) (t0 : Fin T) (s0 z v : Fin T → ℝ) (M : ℝ), (∀ k, k ≤ t0 → |z k| ≤ M) →
+(∀ (T : ℕ) (t0 : Fin T) (s0 z v : Fin T → ℝ) (M : ℝ)
+    (hp_score_remainder : ∀ k, k ≤ t0 → |z k| ≤ M),
   |Ops.attend (Ops.causalSoftmaxRow t0 (fun k => s0 k + z k)) v - Ops.attend (Ops.causalSoftmaxRow t0 s0) v
       - Ops.attend (Ops.causalSoftmaxBackRow t0 s0 z) v|
     ≤ 2 * Real.exp (2 * M) * M ^ 2 * ∑ k, Ops.causalSoftmaxRow t0 s0 k * |v k|) ∧
@@ -75,8 +76,9 @@ ATTENTION_SCORE_SCALE_MOMENT = Claim(
   ∫ ω, """ + _OUT + """ ^ 2
     = σv ^ 2 * (AttentionScale.meanSq h (Ops.causalSoftmaxRow t0 s0)
       + c ^ 2 * n * σq ^ 2 * σk ^ 2 * AttentionScale.gram h t0 t0 * AttentionScale.linCoef h (Ops.causalSoftmaxRow t0 s0))) ∧
-∀ (T d : ℕ) (h : Fin T → Fin d → ℝ) (w : Fin T → ℝ) (lam : ℝ),
-  (∀ s, 0 ≤ w s) → ∑ s, w s = 1 → (∀ s, ∑ a, h s a ^ 2 = d) → 0 ≤ lam →
+∀ (T d : ℕ) (h : Fin T → Fin d → ℝ) (w : Fin T → ℝ) (lam : ℝ)
+    (hd_nonnegative_weights : ∀ s, 0 ≤ w s) (hd_weights_sum_to_one : ∑ s, w s = 1),
+  (∀ s, ∑ a, h s a ^ 2 = d) → 0 ≤ lam →
   (AttentionScale.meanSq h w + lam * DeltaMemory.gramQuad h w) / (1 + 2 * lam)
       ≤ AttentionScale.meanSq h w + lam * AttentionScale.linCoef h w ∧
     AttentionScale.meanSq h w + lam * AttentionScale.linCoef h w
@@ -89,6 +91,7 @@ ATTENTION_SCORE_SCALE_MOMENT = Claim(
   (N ^ μ) ^ 2 + (N ^ ℓ) ^ 2 * (N ^ ρ) ^ 2
     = (N ^ ({c0_common} * μ)) ^ 2 + (N ^ ({c1_logits} * ℓ + {c1_overlap} * ρ)) ^ 2
 """,
+    rests=(SCORE_REMAINDER, ATTAINED_SCORE_SCALE),
 )
 
 CLAIMS = (ATTENTION_SCORE_SCALE_MOMENT,)

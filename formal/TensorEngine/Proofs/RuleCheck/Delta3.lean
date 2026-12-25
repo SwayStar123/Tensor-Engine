@@ -103,7 +103,7 @@ theorem delta_gain_eq (op : OpInfo) (hk : op.kind = "gain") (x : Exp) (xr : List
   by_cases hp : ctx.channel = "prop" <;>
   cases σ <;> cases mu <;> cases gr <;> cases dx <;>
     simp [delta, hk, hp, nth, need, Gen.gain, GAIN_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
-      sumOpt, keep, emitAll_run] <;> rfl
+      sumOpt, keep, emit_run, List.append_assoc] <;> rfl
 
 /-- `delta` of a gain: claims.GAIN_DELTA, (x + dx)(w + dw) - x w = dx w + x dw + dx dw with w = w0 + G (init part
     sigma, grown part): ms ≤ K (qw qdx + qmu qx + qG qdx), the grown part's term routed away in the prop channel
@@ -142,25 +142,24 @@ theorem delta_lerp_eq (op : OpInfo) (hk : op.kind = "lerp") (a b : Exp) (xr : Li
       modify fun s => { s with emits := s.emits ++
         (if ctx.channel = "prop_grown" then keep [termOf [σ, db], termOf [σ, da]] else []).map (fun e => ("prop", e)) ++
         (if ctx.channel = "prop" then keep [termOf [gr, db], termOf [gr, da]] else []).map fun e => ("prop_grown", e) }
-      pure (keep [termOf [da], if ctx.channel = "prop_grown" then none else termOf [σ, db],
-        if ctx.channel = "prop_grown" then none else termOf [σ, da], termOf [mu, some a], termOf [mu, some b],
+      pure (keep [da, if ctx.channel = "prop_grown" then none else termOf [σ, db],
+        if ctx.channel = "prop_grown" then none else termOf [σ, da], termOf [mu, some b], termOf [mu, some a],
         if ctx.channel = "prop" then none else termOf [gr, db], if ctx.channel = "prop" then none else termOf [gr, da]])) := by
   refine StateT.ext fun s => ?_
   by_cases hp : ctx.channel = "prop"
   · have hg : ctx.channel ≠ "prop_grown" := by rw [hp]; decide
     cases σ <;> cases mu <;> cases gr <;> cases da <;> cases db <;>
-      simp [delta, hk, hp, hg, nth, need, Gen.lerp, LERP_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
+      simp [delta, hk, hp, hg, nth, need, Gen.lerp, GAIN_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
         sumOpt, keep, emit_run, List.append_assoc] <;>
       (try simp only [bind, Except.bind, pure, Except.pure, List.append_assoc]) <;> (try rfl)
   by_cases hg : ctx.channel = "prop_grown"
   · cases σ <;> cases mu <;> cases gr <;> cases da <;> cases db <;>
-      simp [delta, hk, hp, hg, nth, need, Gen.lerp, LERP_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
+      simp [delta, hk, hp, hg, nth, need, Gen.lerp, GAIN_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
         sumOpt, keep, emit_run, List.append_assoc] <;>
       (try simp only [bind, Except.bind, pure, Except.pure, List.append_assoc]) <;> (try rfl)
   · cases σ <;> cases mu <;> cases gr <;> cases da <;> cases db <;>
-      simp [delta, hk, hp, hg, nth, need, Gen.lerp, LERP_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
-        sumOpt, keep, emit_run, List.append_assoc] <;>
-      (try simp only [bind, Except.bind, pure, Except.pure, List.append_assoc]) <;> (try rfl)
+      simp [delta, hk, hp, hg, nth, need, Gen.lerp, GAIN_DELTA, Claim.present, Claim.exponent, Claim.termValue, termOf,
+        sumOpt, keep, emit_run, List.append_assoc]
 
 /-- `delta` of `lerp`: claims.LERP_DELTA, the change (1 - w) da + w db + dw (b - a) + dw (db - da): ms ≤ 7 Σ (…),
     the init part's terms routed away in prop_grown and the grown part's in prop. -/
@@ -191,14 +190,14 @@ theorem delta_lerp_sound (op : OpInfo) (hk : op.kind = "lerp") (a b : Exp) (xr :
     split_ifs
     · exact le_refl 0
     · exact nq N hN
-  refine upperSum_keep_of (.cons ⟨optScale_termOf1 hda, nda⟩
+  refine upperSum_keep_of (.cons ⟨hda, nda⟩
     (.cons ⟨opt _ (optScale_termOf2 hw hdb nw ndb), nopt _ (nonneg_mul nw ndb)⟩
     (.cons ⟨opt _ (optScale_termOf2 hw hda nw nda), nopt _ (nonneg_mul nw nda)⟩
-    (.cons ⟨optScale_termOf2 hmu (show OptScale A r qa (some a) from ha) nmu na, nonneg_mul nmu na⟩
     (.cons ⟨optScale_termOf2 hmu (show OptScale A r qb (some b) from hb) nmu nb, nonneg_mul nmu nb⟩
+    (.cons ⟨optScale_termOf2 hmu (show OptScale A r qa (some a) from ha) nmu na, nonneg_mul nmu na⟩
     (.cons ⟨opt _ (optScale_termOf2 hG hdb nG ndb), nopt _ (nonneg_mul nG ndb)⟩
     (.cons ⟨opt _ (optScale_termOf2 hG hda nG nda), nopt _ (nonneg_mul nG nda)⟩ .nil)))))))
-    K fun N hN => by simpa [add_assoc] using hid N hN
+    K fun N hN => by simpa [add_assoc, add_comm, add_left_comm] using hid N hN
 
 /-- The bilinear change through `_product_delta` (claims.MUL_DELTA), each term shifted by the sum's gain `g`:
     ms ≤ K · G · (qda qb + qa qdb + qda qdb) with G of scale g (an absent factor is a zero quantity). -/
@@ -443,12 +442,14 @@ theorem upperSum_one_input {q qd : ℝ → ℝ} {d : Option Exp} {ts : List Exp}
   | some e =>
     exact upperSum_single (upper_of_val_eq (upper_of_single (hd : Upper A r qd e) K hid h0) (by simp))
 
-/-- `delta` of a reshape / slice: claims.RESHAPE_FORWARD applied to the change. -/
+/-- `delta` of a reshape / slice: claims.RESHAPE_FORWARD / SELECT_FORWARD applied to the change. -/
 theorem delta_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (x : Exp) (xr : List Exp) (dx : Option Exp)
     (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s')) (qz qdx : ℝ → ℝ) (hdx : OptScale A r qdx dx)
     (h0 : Nonneg qdx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * qdx N) : UpperSum A r qz ts := by
-  cases dx <;> simp [delta, hk, nth, need, Claim.present, Claim.exponent, Claim.termValue, RESHAPE_FORWARD] at h <;>
+  cases hse : op.selectsEntries <;> cases dx <;>
+    simp [delta, hk, hse, nth, need, Claim.present, Claim.exponent, Claim.termValue, RESHAPE_FORWARD,
+      SELECT_FORWARD] at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> exact upperSum_one_input hdx rfl h0 K hid
 
 /-- `delta` of `expand`: claims.EXPAND_FORWARD applied to the change. -/

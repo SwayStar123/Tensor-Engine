@@ -84,7 +84,7 @@ def test_an_init_that_consumes_rng_but_declares_a_constant_start_is_not_a_parity
     """A constant-param primitive whose initializer consumes the seeded stream and returns ones stays deterministic: the
     start is decided by the declared law, not by RNG consumption."""
     from tensor_engine.primitives import of
-    cls = next(type(of(op)) for op in deep_transformer().ops if op.param is not None and of(op).constant_param)
+    cls = next(type(of(op)) for op in deep_transformer().ops if op.param is not None and of(op).constant_param(op))
     calls, model = _init_draws(monkeypatch, [(cls, lambda self, op, shape, scale, ctx: (torch.randn(shape), torch.ones(shape))[1] * scale)])
     constant = {name for name, _, c in calls if c is cls}
     assert constant and all(not random for name, random, _ in calls if name in constant)
@@ -96,7 +96,7 @@ def test_an_init_on_another_generator_is_drawn_once_and_is_random_by_its_declare
     """A random initializer that draws from its own generator (leaving the seeded stream alone) is a parity source,
     drawn once."""
     from tensor_engine.primitives import of
-    cls = next(type(of(op)) for op in deep_transformer().ops if op.param is not None and not of(op).constant_param)
+    cls = next(type(of(op)) for op in deep_transformer().ops if op.param is not None and not of(op).constant_param(op))
     other = torch.Generator().manual_seed(7)
     calls, model = _init_draws(monkeypatch, [(cls, lambda self, op, shape, scale, ctx: torch.randn(shape, generator=other) * scale)])
     own = [name for name, _, c in calls if c is cls]
@@ -228,9 +228,11 @@ def test_nested_fast_zero_tangents_keep_the_outer_registration_until_it_exits():
     def dump():
         return [torch._C._dispatch_dump(f"aten::{op}.Tensor") for op in ("add", "mul")]
     plain = dump()
+    python_meta = [torch._C.DispatchKey.Meta in op.py_kernels for op in (torch.ops.aten.add.Tensor,
+                                                                        torch.ops.aten.mul.Tensor)]
     with _fast_zero_tangents():
         active = dump()
-        assert active != plain
+        assert [a != p for a, p in zip(active, plain)] == python_meta     # a native Meta kernel is left in place
         with _fast_zero_tangents():
             assert dump() == active
         assert dump() == active                 # the inner exit left the outer registration in place
@@ -1040,7 +1042,7 @@ def test_grouped_norm_limit_refuses_groups_that_do_not_divide_the_particle_width
     graph = Graph()
     width = graph.dim("width", width=1)
     graph.norm(graph.input("x", width, encoding="dense"), "norm", gain=False, kind="rms",
-               over=Reduction.of(graph, (width, Count(graph.seq)), "norm", ((2, 1), 3), groups=3))
+               over=Reduction.of(graph, (width, Count(graph.counts.seq)), "norm", ((2, 1), 3), groups=3))
     value = Series.of(torch.zeros(1, 1, 8, dtype=torch.float64))
     with pytest.raises(LimitRefusal, match="3 groups of width.*particle width 8"):
         norm_on_tape(graph, {"width": 4}, value, (1, 1, 8), virtual=2)
@@ -1052,7 +1054,7 @@ def test_tp_limit_trains_a_norm_over_executed_axes(kind):
     g = Graph()
     d_in, n = g.dim("in"), g.dim("hidden", width=1)
     h = g.linear(g.input("x", d_in), n, "W_in")
-    over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.seq)), "nrm", ((0, 1), 3))
+    over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.counts.seq)), "nrm", ((0, 1), 3))
     g.loss(g.linear(g.norm(h, "nrm", gain=False, kind=kind, over=over), g.dim("out"), "W_out"), CROSS_ENTROPY)
     d = derive_for(g, SGD)
     model = LimitModel(g, d, parameterize(d, SGD), SGD, MLP_BASE, base_lr=0.5, virtual=32, seed=0)
@@ -1078,13 +1080,13 @@ def test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps(kind, v
     dims = (channel, tail) if variant == "nontrailing" else (channel,)
     source = graph.input("x", dims, encoding="dense")
     if variant == "batch_positions":
-        extents, axes, shape, groups = (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), (0, 1), (3, 4, 6), 1
+        extents, axes, shape, groups = (Count(Mono.of(batch=1), "batch"), Count(graph.counts.seq)), (0, 1), (3, 4, 6), 1
     elif variant == "nontrailing":
         extents, axes, shape, groups = (channel,), (2,), (2, 3, 6, 2), 1
     else:
-        extents, axes, shape, groups = (channel, Count(graph.seq)), (2, 1), (2, 3, 6), 2
+        extents, axes, shape, groups = (channel, Count(graph.counts.seq)), (2, 1), (2, 3, 6), 2
         if variant == "channels_first":
-            source.layout = ("batch", channel, graph.seq)
+            source.layout = ("batch", channel, graph.counts.seq)
             axes, shape = (1, 2), (2, 6, 3)
     over = Reduction.of(graph, extents, "norm", (axes, len(shape)), groups=groups)
     norm_kind, clamp = ("l2", True) if kind == "clamped" else (kind, False)
@@ -1100,11 +1102,10 @@ def test_norm_limit_executed_axes_and_groups_match_torch_values_and_vjps(kind, v
                                     lambda g, ds: torch.linalg.vector_norm(g, dim=ds, keepdim=True)).flatten()
         eps = float(stats.quantile(0.5))
         assert bool((stats < eps).any()) and bool((stats > eps).any()) and not bool((stats == eps).any())
-    output = graph.norm(source, "norm", over=over, kind=norm_kind, eps=eps, clamp=clamp, constant_gain=1.7)
-    if variant == "channels_first":
-        output.producer.attrs["channel_axis"] = 1
-    elif variant == "batch_positions" and norm_kind == "layer":
-        output.producer.attrs["channel_axis"] = 2         # the executed BatchNorm kernel
+    batch_norm = variant == "batch_positions" and norm_kind == "layer"
+    channel_axis = 1 if variant == "channels_first" else 2 if batch_norm else None
+    output = graph.norm(source, "norm", over=over, kind=norm_kind, eps=eps, clamp=clamp, constant_gain=1.7,
+                        channel_axis=channel_axis)           # 2: the executed BatchNorm kernel
     weight_shape = (6, 2) if variant == "nontrailing" else (6,)
     weight = torch.randn(weight_shape, generator=gen, dtype=torch.float64)
     x, out, gain, tape = norm_on_tape(graph, {"channel": 6, "tail": 2}, Series.of(a), shape, weight=weight)
@@ -1127,7 +1128,7 @@ def test_grouped_norm_retained_series_match_executed_values_and_vjps(kind):
     graph = Graph()
     channel = graph.dim("channel", width=1 if kind == "l2" else 0)
     source = graph.input("x", channel, encoding="dense")
-    over = Reduction.of(graph, (channel, Count(graph.seq)), "norm", ((2, 1), 3), groups=2)
+    over = Reduction.of(graph, (channel, Count(graph.counts.seq)), "norm", ((2, 1), 3), groups=2)
     eps = 0.0 if kind == "l2" else 0.3
     graph.norm(source, "norm", gain=False, over=over, kind=kind, eps=eps)
     gen = torch.Generator().manual_seed(9)
@@ -1150,7 +1151,7 @@ def test_batch_position_layer_norm_joint_covariance():
     graph = Graph()
     width = graph.dim("width", width=1)
     source = graph.input("x", width, encoding="dense")
-    over = Reduction.of(graph, (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), "norm", ((0, 1), 3))
+    over = Reduction.of(graph, (Count(Mono.of(batch=1), "batch"), Count(graph.counts.seq)), "norm", ((0, 1), 3))
     graph.norm(source, "norm", gain=False, kind="layer", eps=0.0, over=over)
     gen = torch.Generator().manual_seed(5)
     samples, slots = 4096, 6
@@ -1213,9 +1214,9 @@ def test_executed_and_clamped_norm_training_matches_finite_width(variant, opt):
     width = graph.dim("width", width=1)
     h = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), width, "W_in")
     if variant == "batch_positions":
-        over = Reduction.of(graph, (Count(Mono.of(batch=1), "batch"), Count(graph.seq)), "norm", ((0, 1), 3))
+        over = Reduction.of(graph, (Count(Mono.of(batch=1), "batch"), Count(graph.counts.seq)), "norm", ((0, 1), 3))
     else:
-        over = Reduction.of(graph, (width, Count(graph.seq)), "norm", ((2, 1), 3), groups=2)
+        over = Reduction.of(graph, (width, Count(graph.counts.seq)), "norm", ((2, 1), 3), groups=2)
     if variant != "binding":
         h = graph.norm(h, "norm", kind="layer", eps=1e-5, over=over)
     y = graph.linear(h, graph.dim("out"), "W_out")
@@ -1259,7 +1260,7 @@ def test_a_grouped_norm_gain_tied_across_depth_blocks_matches_finite_width(opt):
     graph = Graph()
     d_in, d, d_ff, d_out = graph.dim("in"), graph.dim("d_model", width=1), graph.dim("d_ff", width=1), graph.dim("out")
     h = graph.stream(graph.linear(graph.input("x", d_in, encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
-    over = Reduction.of(graph, (d, Count(graph.seq)), "ln", ((2, 1), 3), groups=2)
+    over = Reduction.of(graph, (d, Count(graph.counts.seq)), "ln", ((2, 1), 3), groups=2)
     a = graph.norm(h, "ln", kind="layer", eps=1e-5, over=over)
     h = graph.residual(h, graph.linear(graph.act(graph.linear(a, d_ff, "W_a"), "relu", name="act"), d, "W_b"), "res")
     graph.loss(graph.linear(graph.norm(h, "ln_f", gain=False), d_out, "W_out"), CROSS_ENTROPY)

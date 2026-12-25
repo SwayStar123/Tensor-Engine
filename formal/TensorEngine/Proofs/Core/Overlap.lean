@@ -2,7 +2,7 @@
    bound graph, and a decided contraction the shape its Gram is read at. The weights are rows of a pairwise contraction
    over the same coordinates; its two operands and the values are maps of one norm's output over exactly the
    contracted coordinates; the three maps are distinct draws, each `Dependence.Independent` of what it is applied to
-   (across layers too); every op walked is declared (or passes its input, adding a zero parameter) and none is a stream's start. The Gram's value is the lookup law's
+   (across layers too); every op walked is declared (or equals its input at init, `GOp.passes`) and none is a stream's start. The Gram's value is the lookup law's
    max(pi, 1 / |contracted|) read from the trusted collision exponent through a lookup that is nonzero at init, or
    through a sum of such lookups of distinct fresh tables (at the largest collision, the tables named `tied`, whose
    init scales the checker finds equal at x*), or Theta(1) for a dense input of fixed size through maps that are. What is not proved: that P^1/2 is the exponent
@@ -12,9 +12,12 @@
 
    An average of softmax rows over m = Theta(1) keys per query (`averages`): the structural shape is proved
    (`averages_sound`, `lookupBuilt_sound`): softmax-row weights, three counts the first of size one, values a map of a fresh draw that neither the
-   weights nor the map's input read, and for both sides a lookup or sum of lookups behind that input. Not proved: the
-   Gram law, E_{W_v}|out|^2 = sigma_v^2 p^T G p with G = sum_k s_k B_k + O(n^-1/2), and the upper side's convex bound
-   |out_e| <= max_j |v_je|; the Gram bound p^T G p >= 1/m for p >= 0, sum p = 1 is `Orthogonal.convex_gram_lower`. -/
+   weights nor the map's input read, and for both sides a lookup or sum of lookups behind that input, or a norm of a sum
+   of lookups and maps of draws apart from them (`ledBy_sound`, `leads_sound`; their share Theta(1) at x* is
+   `Cert.ledTied`'s). Not proved: the Gram law, E_{W_v}|out|^2 = sigma_v^2 p^T G p with G = sum_k s_k B_k + O(n^-1/2)
+   (for a led input, the lookups' share of that plus a Gram, the cross terms O(n^-1/2)), and the upper side's convex
+   bound |out_e| <= max_j |v_je|; the Gram bounds p^T G p >= 1/m and >= share/m for p >= 0, sum p = 1 are
+   `Orthogonal.convex_gram_lower` and `Orthogonal.led_gram_lower`. -/
 import Mathlib.Logic.Relation
 import TensorEngine.Core.Overlap
 import TensorEngine.Proofs.Core.Dependence
@@ -278,6 +281,54 @@ theorem lookupBuilt_sound {a : Analysis} {m : MapAt} {h : String} (hb : lookupBu
     exact .inr ⟨n, x, ls, hn, hs, hx, hl⟩
   · exact .inl (Option.isSome_iff_exists.mp hb)
 
+/-- A leaf of `summands` is `t` itself or a leaf of an input of the sum (`Role.sum` on every input) behind `t`. -/
+theorem summands_spec {n : Nat} {y : String} (hy : y ∈ summands ops cs (n + 1) t) :
+    y = t ∨ ∃ o rs, behind ops cs t = some (o, rs) ∧ rs ≠ [] ∧ (∀ r ∈ rs, r = Role.sum) ∧
+      ∃ z ∈ o.node.ins, y ∈ summands ops cs n z := by
+  simp only [summands] at hy
+  split at hy
+  · rename_i o rs hb
+    split at hy
+    · rename_i hc
+      simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.all_eq_true, beq_iff_eq] at hc
+      exact .inr ⟨o, rs, hb, hc.1, hc.2, List.mem_flatMap.mp hy⟩
+    · exact .inl (List.mem_singleton.mp hy)
+  · exact .inl (List.mem_singleton.mp hy)
+
+/-- A lookup-led input is a norm over the map's coordinates of a sum (`summands`) whose leaves are accepted lookups
+    (at least one, of distinct tables; the lookups' outputs returned) or maps of draws `Independent` of their input,
+    none a table or the norm's gain: the lookups are apart from those draws, so the cross terms vanish. -/
+theorem ledBy_sound {a : Analysis} {m : MapAt} {h x : String} {outs : List String}
+    (ha : a = analyse (ops.map (·.node)) cs) (hl : ledBy a ops cs m h = some (x, outs)) :
+    ∃ n, normBehind ops cs h = some n ∧ sameAxes n.axes m.axes = true ∧ n.op.node.ins[0]? = some x ∧
+      let looks := lookupsOf a ops cs (summands ops cs ops.length x)
+      outs = looks.map (·.2) ∧ looks.map (·.1) ≠ [] ∧ (looks.map (·.1)).Nodup ∧
+      ∀ t ∈ summands ops cs ops.length x, (∃ l, lookupAt a ops cs t = some l) ∨
+        ∃ mt q, mapBehind ops cs t = some mt ∧ mt.op.node.param = some q ∧ q ∉ looks.map (·.1) ∧
+          n.op.node.param ≠ some q ∧ Independent.{u, v} (ops.map (·.node)) cs mt.op.node q := by
+  subst ha
+  simp only [ledBy, bind, Option.bind_eq_some_iff] at hl
+  obtain ⟨n, hn, x', hx, hc⟩ := hl
+  split at hc
+  · rename_i hcond
+    cases hc
+    simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, decide_eq_true_eq,
+      List.all_eq_true, Bool.or_eq_true, Option.isSome_iff_exists] at hcond
+    obtain ⟨⟨⟨hs, hne⟩, hnd⟩, hall⟩ := hcond
+    refine ⟨n, hn, hs, hx, rfl, hne, hnd, fun t ht => ?_⟩
+    rcases hall t ht with hlk | hm
+    · exact .inl hlk
+    · cases hmt : mapBehind ops cs t with
+      | none => simp [hmt] at hm
+      | some mt =>
+        cases hq : mt.op.node.param with
+        | none => simp [hmt, hq] at hm
+        | some q =>
+          simp only [hmt, hq, Option.any_some, Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq] at hm
+          obtain ⟨⟨hnt, hng⟩, hf⟩ := hm
+          exact .inr ⟨mt, q, rfl, hq, fun hq' => by simp [hq'] at hnt, hng, fresh_independent hf⟩
+  · cases hc
+
 /-- An average's values' scale is decided at a softmax-row average over a width-free keys-per-query count whose values are a map
     of a draw that neither the weights nor the map's input read; `true` (both sides) at a lookup-built input. -/
 theorem averageAt_sound {a : Analysis} {e : Bool} (ha : a = analyse (ops.map (·.node)) cs)
@@ -287,7 +338,7 @@ theorem averageAt_sound {a : Analysis} {e : Bool} (ha : a = analyse (ops.map (·
       mapBehind ops cs v = some m ∧ m.op.node.param = some p ∧ m.op.node.ins[0]? = some h0 ∧
       Independent.{u, v} (ops.map (·.node)) cs m.op.node p ∧
       Independent.{u, v} (ops.map (·.node)) cs { o.node with ins := [w] } p ∧
-      lookupBuilt a ops cs m h0 = e := by
+      (lookupBuilt a ops cs m h0 || (ledBy a ops cs m h0).isSome) = e := by
   subst ha
   simp only [averageAt, bind, Option.bind_eq_some_iff] at h
   obtain ⟨w, hw, v, hv, r, hr, m, hm, p, hp, h0, hh, hc⟩ := h
@@ -305,6 +356,25 @@ theorem averages_sound {j : Nat} {e : Bool} (h : (averages ops cs)[j]? = some (s
   simp only [averages, List.getElem?_map] at h
   obtain ⟨o, ho, h⟩ := Option.map_eq_some_iff.mp h
   exact ⟨o, ho, h⟩
+
+/-- A lead is that of an average decided from both sides, through `ledBy` and not `lookupBuilt`. -/
+theorem leads_sound {j : Nat} {x : String} {outs : List String}
+    (h : (leads ops cs)[j]? = some (some (x, outs))) :
+    ∃ o v m h0, ops[j]? = some o ∧ averageAt (analyse (ops.map (·.node)) cs) ops cs o = some true ∧
+      o.node.ins[1]? = some v ∧ mapBehind ops cs v = some m ∧ m.op.node.ins[0]? = some h0 ∧
+      lookupBuilt (analyse (ops.map (·.node)) cs) ops cs m h0 = false ∧
+      ledBy (analyse (ops.map (·.node)) cs) ops cs m h0 = some (x, outs) := by
+  simp only [leads, List.getElem?_map] at h
+  obtain ⟨o, ho, h⟩ := Option.map_eq_some_iff.mp h
+  simp only [bind, Option.bind_eq_some_iff, guard] at h
+  obtain ⟨u, hg, v, hv, m, hm, h0, hh, hc⟩ := h
+  split at hg
+  · rename_i heq
+    split at hc
+    · cases hc
+    · rename_i hb
+      exact ⟨o, v, m, h0, ho, by simpa using heq, hv, hm, hh, by simpa using hb, hc⟩
+  · cases hg
 
 /-- A contraction's operand is the first of a declared pairwise contraction, over the coordinates it sizes, none of which
     a map behind it keeps. -/

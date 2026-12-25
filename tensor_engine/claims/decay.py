@@ -10,6 +10,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Decay.lean`; proo
 from __future__ import annotations
 
 from .core import Claim, claim_exports
+from .. import assumptions
 
 AREA = "Decay"
 LEAN_IMPORTS = ("Mathlib.Analysis.InnerProductSpace.LinearMap",
@@ -187,6 +188,7 @@ DECAY_BOX = Claim(
 (∀ (d ρ K t r : ℝ), 0 < K → 0 < t → t < 1 → 0 < r → d * r ^ (-ρ) < 1 →
   ((1 - d * r ^ (-ρ)) ^ K ≤ t ↔ r ^ ρ ≤ d / (1 - t ^ (1 / K))))
 """,
+    rests=(assumptions.DECAY_BOX, assumptions.DECAY_FIXED_POINT),
 )
 
 CLAIMS = (DECAY_TANGENT_MOMENTUM, DECAY_COHERENCE_CERTIFICATE, DECAY_RADIUS_BRANCHES, DECAY_ADAM_TANGENT_ORBIT,

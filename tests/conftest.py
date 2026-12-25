@@ -3,7 +3,6 @@
     python -m pytest -n 14 --dist loadfile --basetemp=<dir>                        # the suite
     python -m pytest -n 14 --dist loadfile --basetemp=<dir> --record-times LOG tests     # and refresh the tables
     ... --record-times LOG --record-only memory tests      # only the memory rows
-    ... --record-reads tests/file_reads.json tests          # the files each file reads (`tools/affected.py`)
 
 (`tests` is named so the xdist workers load this file, which defines the options, before parsing them.)
 
@@ -88,7 +87,6 @@ def pytest_addoption(parser):
     parser.addoption("--record-times", metavar="LOG",
                      help="append each report's seconds and memory readings to LOG as the run goes; at its end, "
                           "rewrite the file_times.json and file_memory.json rows of the units it ran without a failure")
-    read_stamp.addoption(parser)
     parser.addoption("--record-only", choices=("times", "memory"),
                      help="with --record-times, rewrite only this table")
     parser.addoption("--memory-budget", type=float, metavar="GiB",
@@ -110,10 +108,8 @@ def pytest_configure(config):
         raise pytest.UsageError("--memory-budget needs a positive, finite number of GiB")
     if budget is None and sys.platform != "linux" and config.getoption("dist", None) == "loadfile":
         raise pytest.UsageError("--dist loadfile off Linux needs --memory-budget GiB (no MemTotal default)")
-    if config.getoption("record_reads") and (partial := [flag for flag, dest in schedule.PARTIAL_RUN_OPTIONS
-                                                        if getattr(config.option, dest, None)]):
-        raise pytest.UsageError(f"--record-reads records the whole suite: not with {', '.join(partial)}")
     config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
+    cached.freezing = config.stash[FREEZING]
     for line in ("corpus: needs tests/requirements-corpus.txt (aborts when missing)",
                  "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
         config.addinivalue_line("markers", line)
@@ -290,18 +286,6 @@ def memory_gib() -> float:
             if value != "max":
                 limits.append(int(value) / 2**30)
     return min(limits)
-
-
-def pytest_runtest_logreport(report):
-    read_stamp.note(report)
-
-
-def pytest_deselected(items):
-    read_stamp.deselected(items)
-
-
-def pytest_sessionfinish(session):
-    read_stamp.finish(session)
 
 
 def pytest_unconfigure(config):

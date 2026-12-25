@@ -52,7 +52,7 @@ def suffix {C : Type} [Fintype C] {K : ℕ} (f : ℕ → C) (o : C) (n : PosProf
 
 namespace Witness
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M 0}
 variable (W : Witness U k r) (n : PosProfile C) (Z : W.Array n)
 
 abbrev last := W.path.getLastD 0

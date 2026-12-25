@@ -16,6 +16,19 @@ noncomputable def powerDir (b1 b2 ε e : ℝ) (g : ℕ → ℝ) (t : ℕ) : ℝ 
 /-- Its constant against the largest gradient (β₁ < β₂^e): (1 - β₁) / ((1 - β₁/β₂^e)(1 - β₂)^e); `adamBound` at e = 1/2. -/
 noncomputable def powerBound (b1 b2 e : ℝ) : ℝ := (1 - b1) / ((1 - b1 / b2 ^ e) * (1 - b2) ^ e)
 
+/-- At β₁ = β₂ = 0 Adam's step is g / (|g| + ε) of the latest gradient. -/
+theorem adamDir_zero_zero (ε : ℝ) (g : ℕ → ℝ) {t : ℕ} (ht : 1 ≤ t) :
+    adamDir 0 0 ε g t = g (t - 1) / (|g (t - 1)| + ε) := by
+  obtain ⟨s, rfl⟩ : ∃ s, t = s + 1 := ⟨t - 1, by omega⟩
+  simp [adamDir, mom1, mom2, Real.sqrt_sq_eq_abs]
+
+/-- … so it is at most 1 (also at t = 0, where Lean reads 0 / 0 as 0): `adamBound 0 0`, for (b)'s β₂ = 0. -/
+theorem abs_adamDir_zero_le_one {ε : ℝ} (hε : 0 ≤ ε) (g : ℕ → ℝ) (t : ℕ) : |adamDir 0 0 ε g t| ≤ 1 := by
+  rcases Nat.eq_zero_or_pos t with rfl | ht
+  · simp [adamDir, mom1]
+  · rw [adamDir_zero_zero ε g ht, abs_div, abs_of_nonneg (add_nonneg (abs_nonneg _) hε)]
+    exact div_le_one_of_le₀ (le_add_of_nonneg_right hε) (add_nonneg (abs_nonneg _) hε)
+
 private theorem rpow_pow_swap {x : ℝ} (hx : 0 ≤ x) (e : ℝ) (n : ℕ) : (x ^ n) ^ e = (x ^ e) ^ n := by
   rw [← Real.rpow_natCast, ← Real.rpow_mul hx, mul_comm, Real.rpow_mul hx, Real.rpow_natCast]
 

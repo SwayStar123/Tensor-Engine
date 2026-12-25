@@ -28,7 +28,10 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.MuonBatch.Dedup",
                                  "TensorEngine.Proofs.MuonBatch.RankCap",
                                  "TensorEngine.Proofs.Programs.General.X.YLogistic",
                                  "TensorEngine.Proofs.MuonBatch.Witness", "TensorEngine.Proofs.MuonBatch.Trained")
-EXTRA_THEOREMS: tuple[str, ...] = ("Rules.Actions.RankCap.nsIter_frobenius_eq", "Rules.Actions.RankCap.card_nonzero_le_rank")
+# The rank bounds behind the saturated-branch premise, not a step-size evaluator.
+EXTRA_THEOREMS = tuple(f"Rules.Actions.RankCap.{name}" for name in (
+    "nsIter_frobenius_eq", "card_nonzero_le_rank", "orthogonalise_frobenius_le",
+    "orthogonalise_frobenius_ge_wide", "orthogonalise_frobenius_ge_tall"))
 
 
 def lean_ns(text: str) -> str:
@@ -114,7 +117,8 @@ MUON_BATCH_EXECUTED = Claim(
     terms=(),
     lean_identity=lean_ns("""
 ∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
-  (Ws : Programs.Idx (C.lay.tK + 1) n → ℝ), 0 < C.B → ∀ t ≤ C.T, ∀ b < C.B,
+  (Ws : Programs.Idx (C.lay.tK + 1) n → ℝ), ∀ (hr_at_least_one_term : 0 < C.B),
+  ∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < C.B),
   BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
       (§muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
     = §muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws (C.lay.outIdx (t * C.B + b)) ∧
@@ -137,7 +141,8 @@ MUON_BATCH_EXECUTED = Claim(
 MOM_STAR = "§muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam"
 
 # The frozen-route hypotheses: regularity, and the executed normalisation continuous at the limit Frobenius moments.
-_HYPS = lean_ns("""0 < C.B → Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
+_HYPS = lean_ns("""∀ (hr_at_least_one_term : 0 < C.B),
+  Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) →
   (∃ B, ∀ x, |dact x| ≤ B) → 0 ≤ ε0 → (0 < ε0 ∨ ∀ w < C.T, 0 < §tauB C μ (""" + MOM_STAR + """) w) →""")
 
 _HYPS_TEXT = ("Hypotheses: B ≥ 1; act, act' (dact), every ℓ'_b (dl b) Lipschitz (for every b; only b < B are read, so this "
@@ -169,16 +174,18 @@ _ZROW = lean_ns("""Programs.GenX.zG C.lay.tMat C.lay.tTr (fun _ => 1)
               (§muPsi C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam) C.lay.tK C.lay.tK) ξ""")
 
 _MLIM = lean_ns("""
-  (∀ b < C.lay.tK, ∀ (ε : ℝ), 0 < ε →
+  (∀ b (hd_program_index : b < C.lay.tK), ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
           |§muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - """ + MOM_STAR + """ b|})
         Filter.atTop (nhds 0)) ∧
-    (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤ |(∑ i, f
           (§muG C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
         - ∫ ξ, f (""" + _ZROW + """) ∂(Programs.stdPi C.lay.tK)|})
         Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
+    (∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < C.B),
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
           |BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
               (§muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
@@ -238,7 +245,8 @@ MUON_BATCH_TRAINED_AVERAGES = Claim(
     lean_identity=lean_ns("""
 ∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
   """) + _HYPS + lean_ns("""
-  ∀ t ≤ C.T, ∀ b < C.B, ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, 0 < ε →
+  ∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < C.B),
+    ∀ (k : Fin 3) (φ : ℝ → ℝ), Programs.GenX.Lip φ → ∀ ε : ℝ, ∀ (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
         |(∑ i, φ (§trainQ C μ ks act dact dl η lam ε0 Ws k t b i)) / n
           - ∫ ξ, φ (""" + TRAINED_LIMIT + """) ∂(Programs.stdPi C.lay.tK)|})
@@ -278,21 +286,23 @@ MUON_BATCH_PIVOTS = Claim(
     terms=(),
     lean_identity=lean_ns("""
 (∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ),
-  0 < C.B → §FwdCond C act dact →
+  ∀ (hr_at_least_one_term : 0 < C.B), §FwdCond C act dact →
   Programs.GenX.Lip act → Programs.GenX.Lip dact → (∀ b, Programs.GenX.Lip (dl b)) → 0 ≤ ε0 → η ≠ 0 →
   (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ b < C.B, ∀ f, dl b f ≠ 0) →
   (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
-  (∀ w < C.T, 0 < §tauB C μ (""" + MOM_STAR + """) w) ∧
-    (∀ b < C.lay.tK, ∀ (ε : ℝ), 0 < ε →
+  (∀ w (hd_step_index : w < C.T), 0 < §tauB C μ (""" + MOM_STAR + """) w) ∧
+    (∀ b (hd_program_index : b < C.lay.tK), ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
           |§muMo C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws b - """ + MOM_STAR + """ b|})
         Filter.atTop (nhds 0)) ∧
-    (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
+    (∀ (f : (Fin C.lay.tK → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p →
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤ |(∑ i, f
           (§muG C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam Ws i)) / n
         - ∫ ξ, f (""" + _ZROW + """) ∂(Programs.stdPi C.lay.tK)|})
         Filter.atTop (nhds 0)) ∧
-    (∀ t ≤ C.T, ∀ b < C.B, ∀ (ε : ℝ), 0 < ε →
+    (∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < C.B),
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
       Filter.Tendsto (fun n => Programs.matsLaw (C.lay.tK + 1) n {Ws | ε ≤
           |BatchLimit.netOut act (§muState C μ ks act dact dl η lam Ws ε0 t).2.1 (§muState C μ ks act dact dl η lam Ws ε0 t).1
               (§muState C μ ks act dact dl η lam Ws ε0 t).2.2.1 (C.x b)
@@ -321,70 +331,14 @@ MUON_BATCH_WITNESS = Claim(
                "limit variable of the theorems themselves (n : ℕ)."),
     terms=(),
     lean_identity=lean_ns("""
-∀ T B : ℕ, 0 < B → ∃ C : §Cfg, C.T = T ∧ C.B = B ∧ 0 < C.B ∧ (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 ∧
+∀ T B : ℕ, ∀ (hr_at_least_one_term : 0 < B),
+  ∃ C : §Cfg, C.T = T ∧ C.B = B ∧ 0 < C.B ∧ (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 ∧
   Programs.GenX.Lip Real.tanh ∧ Programs.GenX.Lip (fun y => 1 - Real.tanh y ^ 2) ∧
   (∀ b : ℕ, Programs.GenX.Lip ((fun _ : ℕ => Programs.GenX.dlogistic) b)) ∧ Function.Injective Real.tanh ∧
   (∀ x, 1 - Real.tanh x ^ 2 ≠ 0) ∧ (∃ y1 y2, 1 - Real.tanh y1 ^ 2 ≠ 1 - Real.tanh y2 ^ 2) ∧
   (∀ b < C.B, ∀ f, (fun _ : ℕ => Programs.GenX.dlogistic) b f ≠ 0) ∧
   (∃ B' : ℝ, ∀ x, |Real.tanh x| ≤ B') ∧ (∃ B' : ℝ, ∀ x, |1 - Real.tanh x ^ 2| ≤ B') ∧ (0 : ℝ) ≤ 1 ∧ (0 : ℝ) < 1 ∧
   (0 : ℝ) ≤ 0 ∧ (1 : ℝ) ≠ 0 ∧ (0 : ℝ) ≠ -1
-"""),
-)
-
-_RC = "Rules.Actions.RankCap."
-
-_DELTA, _LO, _HI, _STEPS = (NEWTON_SCHULZ_BAND.value(k) for k in ("delta", "lo", "hi", "steps"))
-
-MUON_RANK_CAP = Claim(
-    name="muon_rank_cap",
-    used_by=("`calculus.Orthogonal` with a rank cap (`rank=R`; `rank=\"auto\"` reads it with `calculus.read_rank`): "
-             "the entries of the flat update are "
-             "sqrt(r/(m n)), r = min(R, m, n); `muon_actions` (its rank-independent product Gq qmu) and "
-             "`flat_update_action` (the action of a rank-r orthonormal-column update)"),
-    statement=("Rank-capped Muon, exact finite-size statements about the executed direction `Ops.orthogonalise steps eps g` "
-               "(`torch_optim.orthogonalise`: Frobenius-normalise by ‖g‖_F + eps, then `steps` Newton-Schulz quintic steps; "
-               "any shape, any g, any steps, eps ≥ 0), with the constants delta, lo, hi of `newton_schulz_band` "
-               f"({_DELTA}, {_LO}, {_HI}). With X = `normalised eps g` = g/(‖g‖_F + eps): "
-               "(1) RANK CAP. If rank g ≤ R then ‖orthogonalise g‖_F² ≤ hi² R: the update's entries have mean square "
-               "at most hi² R/(m n), whatever the spectrum of g (the sum over the eigenvalues d_j of the oriented Gram "
-               "matrix of φ^steps(d_j), φ(t) = t (a + b t + c t²)², φ(0) = 0, φ^k ≤ hi² on [0, 1]; at most "
-               "rank-many d_j are nonzero). In the TP regime (R = batch x positions x momentum horizon, fixed) this is the "
-               "rank-one-like scale O(1/n) of `muon_batch_limit` (the momentum has (w + 1) B columns): entries sqrt(R)/n for "
-               "a square matrix, against the full-rank 1/sqrt(n); for R ≥ min(m, n) the bound is the vacuous-in-R "
-               f"hi² min(m, n). (2) BAND LOWER BOUND. With steps ≥ {_STEPS}, every eigenvalue d_j ≥ delta² of the "
-               "oriented Gram matrix (wide or square g: XᵀX; tall g: X Xᵀ, the executed op orthogonalises the transpose) "
-               "contributes "
-               "at least lo² to ‖orthogonalise g‖_F² (`newton_schulz_band` on sqrt(d_j)): ‖orthogonalise g‖_F² ≥ lo² "
-               "#{j : d_j ≥ delta²}. For a g of flat spectrum over r directions the normalised singular values are "
-               f"1/sqrt(r) ≥ delta iff r ≤ {int(_DELTA ** -2)}, so ‖O‖_F² ∈ [lo² r, hi² r] = [{float(_LO ** 2):.2f} r, "
-               f"{float(_HI ** 2):.2f} r] in that width-independent window: the 'r = min(R, m, n)' reading of "
-               "`Orthogonal.entry` is accurate to those constants there. Beyond it, or for a decaying spectrum, "
-               "this bound counts only the directions with d_j ≥ delta²; the smaller ones grow at least "
-               f"{NEWTON_SCHULZ_BAND.value('growth')}-fold per step (`newton_schulz_band` (2)) but need not reach "
-               "the band, and the effective rank can be smaller than min(R, m, n) (the `orthogonal_flat_spectrum` "
-               "assumption). (3) The eigendecomposition in (2) exists for every g, wide or tall (spectral "
-               "theorem on XᵀX for m ≤ n, on X Xᵀ for n < m), so the hypotheses of (2) are not vacuous. NOT shown: "
-               "that R is the hard number of per-step outer-product terms (a graph / data input, `Graph(uses=...)`), "
-               "the momentum history's lift of the rank (`calculus.LAG_LIFT`, derived from the filter and the "
-               "quintic), and anything about training dynamics."),
-    terms=(),
-    constants=(("delta", _DELTA), ("lo", _LO), ("hi", _HI), ("steps", _STEPS)),
-    lean_identity=lean_ns("""
-∀ {m n : ℕ} (steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ),
-  (∀ R : ℕ, (Matrix.of g).rank ≤ R → ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ {k_hi} ^ 2 * R) ∧
-  (m ≤ n → ∃ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 ∧
-    Matrix.transpose (""" + _RC + """normalised eps g) * """ + _RC + """normalised eps g = V * Matrix.diagonal d * Matrix.transpose V) ∧
-  (n < m → ∃ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 ∧
-    """ + _RC + """normalised eps g * Matrix.transpose (""" + _RC + """normalised eps g)
-      = V * Matrix.diagonal d * Matrix.transpose V) ∧
-  (m ≤ n → {n_steps} ≤ steps → ∀ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 →
-    Matrix.transpose (""" + _RC + """normalised eps g) * """ + _RC + """normalised eps g = V * Matrix.diagonal d * Matrix.transpose V →
-    {k_lo} ^ 2 * ((Finset.univ.filter fun j => {k_delta} ^ 2 ≤ d j).card : ℝ)
-      ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2) ∧
-  (n < m → {n_steps} ≤ steps → ∀ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 →
-    """ + _RC + """normalised eps g * Matrix.transpose (""" + _RC + """normalised eps g) = V * Matrix.diagonal d * Matrix.transpose V →
-    {k_lo} ^ 2 * ((Finset.univ.filter fun j => {k_delta} ^ 2 ≤ d j).card : ℝ)
-      ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2)
 """),
 )
 
@@ -416,22 +370,24 @@ MUON_BATCH_REPEATED = Claim(
                "trained quantities of the distinct batch transfer the same way (not formalized)."),
     terms=(),
     lean_identity=lean_ns("""
-(∀ (C : §Cfg) (B : ℕ) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl dl' : ℕ → ℝ → ℝ) (act dact : ℝ → ℝ) (hB : 0 < C.B)
-   (hle : C.B ≤ B), Programs.Agg C.B B σ s dl dl' → (∀ b < B, ∀ z, act (s b * z) = s b * act z) →
+(∀ (C : §Cfg) (B : ℕ) (σ : ℕ → ℕ) (s : ℕ → ℝ) (dl dl' : ℕ → ℝ → ℝ) (act dact : ℝ → ℝ) (hr_at_least_one_term : 0 < C.B)
+   (hd_expanded_batch : C.B ≤ B), Programs.Agg C.B B σ s dl dl' → (∀ b < B, ∀ z, act (s b * z) = s b * act z) →
    (∀ b < B, s b ≠ 0 → ∀ z, dact (s b * z) = dact z) → ∀ (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ) {n : ℕ}
    (Ws : Programs.Idx ((§expCfg C B σ s).lay.tK + 1) n → ℝ) (t : ℕ),
    §muState (§expCfg C B σ s) μ ks act dact dl η lam Ws ε0 t
-     = §muState C μ ks act dact dl' η lam (Programs.resWs (§tK_mono C σ s hle) Ws) ε0 t) ∧
-(∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) (m : ℕ), 0 < m →
+     = §muState C μ ks act dact dl' η lam (Programs.resWs (§tK_mono C σ s hd_expanded_batch) Ws) ε0 t) ∧
+(∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact : ℝ → ℝ) (dl : ℕ → ℝ → ℝ) (η lam ε0 : ℝ) (m : ℕ),
+  ∀ (hr_at_least_one_term : 0 < m),
   """ + _HYPS + """
-  ∀ t ≤ C.T, ∀ b < m * C.B, ∀ (ε : ℝ), 0 < ε →
+  ∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < m * C.B),
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw ((§repCfg m C).lay.tK + 1) n {Ws | ε ≤
         |BatchLimit.netOut act (§muState (§repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).2.1
             (§muState (§repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).1
             (§muState (§repCfg m C) μ ks act dact (fun b => dl (b / m)) η lam Ws ε0 t).2.2.1 ((§repCfg m C).x b)
           - """ + MOM_STAR + """ (C.lay.outIdx (t * C.B + b / m))|})
       Filter.atTop (nhds 0)) ∧
-(∀ T B' m : ℕ, 0 < B' → 2 ≤ m →
+(∀ T B' m : ℕ, ∀ (hr_at_least_one_term : 0 < B'), 2 ≤ m →
   (Matrix.of fun a b : Fin (§witnessCfg T B').B => (§witnessCfg T B').ker a b).det ≠ 0 ∧
   (Matrix.of fun a b : Fin (§repCfg m (§witnessCfg T B')).B => (§repCfg m (§witnessCfg T B')).ker a b).det = 0)
 """),
@@ -465,13 +421,15 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
     terms=(),
     lean_identity=lean_ns("""
 (∀ (C : §Cfg) (B : ℕ) (σ mult : ℕ → ℕ) (s ys κ : ℕ → ℝ) (μ : ℝ) (ks : ℕ) (η lam ε0 : ℝ),
-  (∀ b < B, σ b < C.B) → (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
-  (∀ u < C.B, ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u) →
-  (∀ u < C.B, 0 < mult u) → 0 < C.B → 0 ≤ ε0 →
+  ∀ (hd_batch_map : ∀ b < B, σ b < C.B),
+  (∀ b < B, s b = 1 ∨ s b = -1 ∨ s b = 0) → (∀ b < B, s b ≠ 0 → s b * ys b = κ (σ b)) →
+  ∀ (hd_multiplicity : ∀ u < C.B, ((Finset.range B).filter fun b => σ b = u ∧ s b ≠ 0).card = mult u),
+  (∀ u < C.B, 0 < mult u) → ∀ (hr_at_least_one_term : 0 < C.B), 0 ≤ ε0 →
   (0 < ε0 ∨ (∀ w < C.T, 0 < §tauB C μ (§muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) """ + _TANH + """
     (fun u f => (C.B : ℝ) * mult u / B * Programs.GenX.ylogistic (κ u) f) η lam) w) ∨
     (Programs.AdamBatch.SignDistinct C.B C.x ∧ (∀ u < C.B, κ u ≠ 0) ∧ η ≠ 0 ∧ μ ≠ -1)) →
-  ∀ t ≤ C.T, ∀ b < B, ∀ (ε : ℝ), 0 < ε →
+  ∀ t (hd_step_index : t ≤ C.T), ∀ b (hd_batch_index : b < B),
+      ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw ((§expCfg C B σ s).lay.tK + 1) n {Ws | ε ≤
         |BatchLimit.netOut Real.tanh """ + _EXP + """.2.1 """ + _EXP + """.1
             """ + _EXP + """.2.2.1 ((§expCfg C B σ s).x b)
@@ -494,6 +452,6 @@ MUON_BATCH_TANH_WEIGHTED = Claim(
 CLAIMS: tuple[Claim, ...] = (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_PIVOTS,
                              MUON_BATCH_TRAINED_AVERAGES,
                              MUON_BATCH_WITNESS,
-                             MUON_RANK_CAP, MUON_BATCH_REPEATED, MUON_BATCH_TANH_WEIGHTED)
+                             MUON_BATCH_REPEATED, MUON_BATCH_TANH_WEIGHTED)
 
 __all__ = claim_exports(globals())

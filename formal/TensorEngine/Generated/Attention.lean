@@ -2,19 +2,21 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Attention.lean. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Ops.Attention
+import TensorEngine.Ops.Rope
 import TensorEngine.OpsReal
 open MeasureTheory
 open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- RoPE as executed (`Ops.rope`, rotate-half, angle_i = t base^(-2i/d)) at any position t and base preserves the sum of squares, sum_j rope(x)_j^2 = sum_j x_j^2, and is linear, so a change dx of the input changes the output by rope(dx). Deterministic. Exponent: that of its input (for the output and for its change).
+/-- RoPE as executed (`Ops.ropeFreq`, rotate-half: pair i turned by the angle (t scale) freq_i, or by its negative when inverse) for any inverse frequencies freq (the default base^(-2i/d) or a buffer), position scale, direction and position t preserves the sum of squares, sum_j rope(x)_j^2 = sum_j x_j^2, and is linear, so a change dx of the input changes the output by rope(dx). Deterministic. Exponent: that of its input (for the output and for its change).
     Used by: rules.forward / rules.delta (rope).
     Read by (generated): primitives.rope.Rope.rule_set.forward, primitives.rope.Rope.rule_set.delta. -/
 def rope_rotation_identity : Prop :=
-  ∀ (base : ℝ) (t h : ℕ) (x dx : Fin (h + h) → ℝ),
-    (∑ j, (Ops.rope base t h x j) ^ 2 = ∑ j, x j ^ 2) ∧
-      ∀ j, Ops.rope base t h (fun j' => x j' + dx j') j - Ops.rope base t h x j = Ops.rope base t h dx j
+  ∀ (h : ℕ) (freq : Fin h → ℝ) (scale : ℝ) (inverse : Bool) (t : ℕ) (x dx : Fin (h + h) → ℝ),
+    (∑ j, (Ops.ropeFreq freq scale inverse t x j) ^ 2 = ∑ j, x j ^ 2) ∧
+      ∀ j, Ops.ropeFreq freq scale inverse t (fun j' => x j' + dx j') j - Ops.ropeFreq freq scale inverse t x j =
+        Ops.ropeFreq freq scale inverse t dx j
 
 /-- Exponent reading of `rope_rotation_identity` (coefficients generated from the engine). -/
 def rope_rotation_scaling : Prop :=
@@ -25,12 +27,12 @@ def rope_rotation_scaling : Prop :=
     Used by: rules.forward (attend: weights x values summed over the keys).
     Read by (generated): primitives.attend.Attend.rule_set.forward. -/
 def attend_mean_plus_noise_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (p : Fin T → ℝ) (m s : ℝ) (ξ : Fin T → Ω → ℝ),
-    (∀ k, MemLp (ξ k) 2) →
-    (∀ k k', k ≠ k' → ∫ ω, ξ k ω * ξ k' ω = 0) →
-    (∀ k, ∫ ω, ξ k ω = 0) →
-    (∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2) →
+    ∀ (hr_memlp_two : ∀ k, MemLp (ξ k) 2 volume),
+    ∀ (hp_value_independence : ∀ k k', k ≠ k' → ∫ ω, ξ k ω * ξ k' ω = 0),
+    ∀ (hp_value_independence : ∀ k, ∫ ω, ξ k ω = 0),
+    ∀ (hp_value_independence : ∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2),
     ∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2 = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2
 
 /-- Exponent reading of `attend_mean_plus_noise_identity` (coefficients generated from the engine). -/
@@ -40,30 +42,32 @@ def attend_mean_plus_noise_scaling : Prop :=
       = (N ^ ((1 : ℝ) * k + (1 : ℝ) * w + (1 : ℝ) * μ)) ^ 2
         + (N ^ (((1 : ℝ) / 2) * k + (1 : ℝ) * w + (1 : ℝ) * σ)) ^ 2
 
-/-- A score as executed (`Ops.contract`: S_qk = (sum_c a_qc b_kc) * factor, d contracted coordinates) at init, CONDITIONALLY on the block's input. The probability space is a product, (input x) x (randomness p of the query projection) x (randomness w of the key projection), with the product measure: the input and the two projections' weights are mutually independent. The query row is a function A(x, p), the key row a function B(x, w). Both may read the same input, so the self score (q = W_q x_i, k = W_k x_i) and any pair of rows that read the same or correlated inputs are covered: all of their dependence runs through x. Any probability space with x independent of (w_q, w_k) and w_q independent of w_k has this joint law (`contract_init_forward_of_indep`). When the rows read a common input they are NOT independent unconditionally (their squared norms move together with x), which was the round-1 hypothesis; it is kept as `contract_init_forward_unconditional`, for rows that read independent inputs. Hypotheses, for every x: the rows are in L^2 given x; the query row's conditional second-moment matrix is sa(x)^2 times the identity (E_p[A_c A_c'] = 0 for c != c' and sa(x)^2 for c = c': conditionally uncorrelated coordinates of equal second moment; independence among them and mean zero are not needed); the key row's conditional mean square is sum_c E_w[B_c^2] = d sb(x)^2 (its coordinates need not be uncorrelated, alike or centred); sa^2 sb^2 is integrable over x. Then S_qk^2 is integrable and E[S_qk^2] = factor^2 d E_x[sa(x)^2 sb(x)^2] (CLT size, exact) for every pair (q, k). Exponent reading (the third conjunct): if sa(x)^2 lies in [ca, Ca] and sb(x)^2 in [cb, Cb] for every x, then factor^2 d ca cb <= E[S^2] <= factor^2 d Ca Cb, so with sa^2 = Theta(N^(2a)) and sb^2 = Theta(N^(2b)) the exponent is a + b + d/2 + factor, two-sided. This holds for rows whose conditional mean square is bounded for every x, e.g. after an RMS norm: its output's mean square is at most gain^2 for every draw (`rms_norm_output`) and at least gain^2 / 2 for every draw whose input is above eps (`rms_norm_output_lower`). Without such bounds the exponent reading is not implied: E_x[sa^2 sb^2] can exceed E sa^2 E sb^2, by the factor 3 for the self score of Gaussian projections of an input with a Gaussian scale (`contract_init_forward_gaussian_scale`). Instantiations: q = W_q x with iid entries has conditional second-moment matrix (factor_q^2 |x|^2) I exactly (`contract_init_forward_gaussian`); a rotation within pairs (RoPE, `Ops.rope`) keeps both conditional hypotheses exactly (`rope_isotropy`, `rope_trace`); an RMS norm with a uniform gain after the Gaussian projection keeps the query row's (the row's law given x is invariant under coordinate sign flips and permutations, and the norm commutes with them: `qknorm_row_isotropy`; the key side needs only its trace); per-coordinate gains commute with sign flips but not permutations, so they can break the equality of the diagonal second moments. Not covered: operands that share one weight matrix (W_q = W_k: `contract_self_diagonal`).
+/-- A score as executed (`Ops.contract`: S_qk = (sum_c a_qc b_kc) * factor, d contracted coordinates) at init, CONDITIONALLY on the block's input. The probability space is a product, (input x) x (randomness p of the query projection) x (randomness w of the key projection), with the product measure: the input and the two projections' weights are mutually independent. The query row is a function A(x, p), the key row a function B(x, w). Both may read the same input, so the self score (q = W_q x_i, k = W_k x_i) and any pair of rows that read the same or correlated inputs are covered: all of their dependence runs through x. Any probability space with x independent of (w_q, w_k) and w_q independent of w_k has this joint law (`contract_init_forward_of_indep`). When the rows read a common input they are NOT independent unconditionally (their squared norms move together with x), which was the round-1 hypothesis; it is kept as `contract_init_forward_unconditional`, for rows that read independent inputs. Hypotheses, for every x: the rows are in L^2 given x; the query row's conditional second-moment matrix is sa(x)^2 times the identity (E_p[A_c A_c'] = 0 for c != c' and sa(x)^2 for c = c': conditionally uncorrelated coordinates of equal second moment; independence among them and mean zero are not needed); the key row's conditional mean square is sum_c E_w[B_c^2] = d sb(x)^2 (its coordinates need not be uncorrelated, alike or centred); sa^2 sb^2 is integrable over x. Then S_qk^2 is integrable and E[S_qk^2] = factor^2 d E_x[sa(x)^2 sb(x)^2] (CLT size, exact) for every pair (q, k). Exponent reading (the third conjunct): if sa(x)^2 lies in [ca, Ca] and sb(x)^2 in [cb, Cb] for every x, then factor^2 d ca cb <= E[S^2] <= factor^2 d Ca Cb, so with sa^2 = Theta(N^(2a)) and sb^2 = Theta(N^(2b)) the exponent is a + b + d/2 + factor, two-sided. This holds for rows whose conditional mean square is bounded for every x, e.g. after an RMS norm: its output's mean square is at most gain^2 for every draw (`rms_norm_output`) and at least gain^2 / 2 for every draw whose input is above eps (`rms_norm_output_lower`). Without such bounds the exponent reading is not implied: E_x[sa^2 sb^2] can exceed E sa^2 E sb^2, by the factor 3 for the self score of Gaussian projections of an input with a Gaussian scale (`contract_init_forward_gaussian_scale`). Instantiations: q = W_q x with iid entries has conditional second-moment matrix (factor_q^2 |x|^2) I exactly (`contract_init_forward_gaussian`); a rotation within pairs (RoPE, `Ops.ropeFreq`) keeps both conditional hypotheses exactly (`rope_isotropy`, `rope_trace`); an RMS norm with a uniform gain after the Gaussian projection keeps the query row's (the row's law given x is invariant under coordinate sign flips and permutations, and the norm commutes with them: `qknorm_row_isotropy`; the key side needs only its trace); per-coordinate gains commute with sign flips but not permutations, so they can break the equality of the diagonal second moments. Not covered: operands that share one weight matrix (W_q = W_k: `contract_self_diagonal`).
     Used by: rules.forward (contract of two different tensors, at init). The engine leaves the product law and conditional moment bounds stated; noncoherent sign parity does not discharge them.
     Read by (generated): primitives.contract.Contract.rule_set.forward. -/
 def contract_init_forward_identity : Prop :=
   ∀ {X P Q : Type*} [MeasurableSpace X] [MeasurableSpace P] [MeasurableSpace Q]
     (μX : Measure X) (μP : Measure P) (μQ : Measure Q)
-    [IsProbabilityMeasure μX] [IsProbabilityMeasure μP] [IsProbabilityMeasure μQ]
+    [hd_probability_space : IsProbabilityMeasure μX] [hd_probability_space : IsProbabilityMeasure μP]
+    [hd_probability_space : IsProbabilityMeasure μQ]
     (Tq Tk d : ℕ) (factor : ℝ) (sa sb : X → ℝ)
     (A : X → P → Fin Tq → Fin d → ℝ) (B : X → Q → Fin Tk → Fin d → ℝ) (q : Fin Tq) (k : Fin Tk),
-    (∀ c, Measurable fun z : X × P => A z.1 z.2 q c) →
-    (∀ c, Measurable fun z : X × Q => B z.1 z.2 k c) →
-    (∀ x c, MemLp (fun p => A x p q c) 2 μP) →
-    (∀ x c, MemLp (fun w => B x w k c) 2 μQ) →
-    (∀ x c c', ∫ p, A x p q c * A x p q c' ∂μP = if c = c' then sa x ^ 2 else 0) →
-    (∀ x, ∑ c, ∫ w, B x w k c ^ 2 ∂μQ = d * sb x ^ 2) →
-    Integrable (fun x => sa x ^ 2 * sb x ^ 2) μX →
+    ∀ (hp_contraction_forward_product_law : ∀ c, Measurable fun z : X × P => A z.1 z.2 q c),
+    ∀ (hp_contraction_forward_product_law : ∀ c, Measurable fun z : X × Q => B z.1 z.2 k c),
+    ∀ (hp_contraction_forward_moments : ∀ x c, MemLp (fun p => A x p q c) 2 μP),
+    ∀ (hp_contraction_forward_moments : ∀ x c, MemLp (fun w => B x w k c) 2 μQ),
+    ∀ (hp_contraction_forward_moments : ∀ x c c', ∫ p, A x p q c * A x p q c' ∂μP = if c = c' then sa x ^ 2 else 0),
+    ∀ (hp_contraction_forward_moments : ∀ x, ∑ c, ∫ w, B x w k c ^ 2 ∂μQ = d * sb x ^ 2),
+    ∀ (hp_contraction_forward_moments : Integrable (fun x => sa x ^ 2 * sb x ^ 2) μX),
     Integrable (fun z : X × P × Q =>
         (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2)
         (μX.prod (μP.prod μQ)) ∧
       ∫ z, (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2
           ∂(μX.prod (μP.prod μQ))
         = factor ^ 2 * ((d : ℝ) * ∫ x, sa x ^ 2 * sb x ^ 2 ∂μX) ∧
-      ∀ ca Ca cb Cb : ℝ, 0 ≤ ca → 0 ≤ cb → (∀ x, ca ≤ sa x ^ 2 ∧ sa x ^ 2 ≤ Ca) →
-        (∀ x, cb ≤ sb x ^ 2 ∧ sb x ^ 2 ≤ Cb) →
+      ∀ ca Ca cb Cb : ℝ, ∀ (hp_contraction_forward_moments : 0 ≤ ca), ∀ (hp_contraction_forward_moments : 0 ≤ cb),
+        ∀ (hp_contraction_forward_moments : ∀ x, ca ≤ sa x ^ 2 ∧ sa x ^ 2 ≤ Ca),
+        ∀ (hp_contraction_forward_moments : ∀ x, cb ≤ sb x ^ 2 ∧ sb x ^ 2 ≤ Cb),
         factor ^ 2 * ((d : ℝ) * (ca * cb))
             ≤ ∫ z, (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2
                 ∂(μX.prod (μP.prod μQ)) ∧
@@ -80,18 +84,18 @@ def contract_init_forward_scaling : Prop :=
     Used by: rules.forward (contract of a tensor with itself, or of two operands coherent at init: e.g. shared query / key projections, `provenance.init_coherence`).
     Read by (generated): primitives.contract.Contract.rule_set.forward. -/
 def contract_self_diagonal_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (T d : ℕ) (factor s : ℝ) (x : Fin T → Fin d → Ω → ℝ) (q : Fin T),
-    (∀ c, Integrable (fun ω => x q c ω ^ 2)) →
+    ∀ (hr_integrable : ∀ c, Integrable (fun ω => x q c ω ^ 2) volume),
     (∀ c, ∫ ω, x q c ω ^ 2 = s ^ 2) →
     ∫ ω, Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q q = factor * ((d : ℝ) * s ^ 2) ∧
     (∀ (Tq Tk : ℕ) (a : Fin Tq → Fin d → Ω → ℝ) (b : Fin Tk → Fin d → Ω → ℝ) (q' : Fin Tq) (k : Fin Tk) (ρ : ℝ),
-      (∀ c, Integrable (fun ω => a q' c ω * b k c ω)) →
+      ∀ (hr_integrable : ∀ c, Integrable (fun ω => a q' c ω * b k c ω) volume),
       (∀ c, ∫ ω, a q' c ω * b k c ω = ρ) →
       ∫ ω, Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k = factor * ((d : ℝ) * ρ) ∧
-      (MemLp (fun ω => Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) 2 →
+      (∀ (hr_memlp_two : MemLp (fun ω => Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) 2 volume),
         (factor * ((d : ℝ) * ρ)) ^ 2 ≤ ∫ ω, (Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) ^ 2)) ∧
-    (∀ κ : ℝ, (∀ c c', Integrable (fun ω => x q c ω ^ 2 * x q c' ω ^ 2)) →
+    (∀ κ : ℝ, ∀ (hr_integrable : ∀ c c', Integrable (fun ω => x q c ω ^ 2 * x q c' ω ^ 2) volume),
       (∀ c, ∫ ω, x q c ω ^ 4 = κ * s ^ 4) →
       (∀ c c', c ≠ c' → ∫ ω, x q c ω ^ 2 * x q c' ω ^ 2 = s ^ 4) →
       ∫ ω, (Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q q) ^ 2
@@ -112,10 +116,10 @@ def contract_self_diagonal_scaling : Prop :=
     Used by: rules.backward (contract: gradient to the first input, a sum over the keys).
     Read by (generated): primitives.contract.Contract.rule_set.backward. -/
 def contract_backward_keys_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tk → Fin d → ℝ)
     (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (c : Fin d),
-    (∀ k, MemLp (ξ k c) 2) →
+    ∀ (hr_memlp_two : ∀ k, MemLp (ξ k c) 2 volume),
     (∀ k k', k ≠ k' → ∫ ω, ξ k c ω * ξ k' c ω = 0) →
     (∀ k, ∫ ω, ξ k c ω = 0) →
     (∀ k, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2) →
@@ -135,10 +139,10 @@ def contract_backward_keys_scaling : Prop :=
     Used by: rules.backward (contract: gradient to the second input, a sum over the queries).
     Read by (generated): primitives.contract.Contract.rule_set.backward. -/
 def contract_backward_queries_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
     (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
-    (∀ q, MemLp (ξ q c) 2) →
+    ∀ (hr_memlp_two : ∀ q, MemLp (ξ q c) 2 volume),
     (∀ q q', q ≠ q' → ∫ ω, ξ q c ω * ξ q' c ω = 0) →
     (∀ q, ∫ ω, ξ q c ω = 0) →
     (∀ q, ∫ ω, (ξ q c ω) ^ 2 = s ^ 2) →
@@ -163,8 +167,8 @@ def softmax_uniform_init_identity : Prop :=
     (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (k : Fin T),
       0 ≤ Ops.causalSoftmaxRow q s k ∧ Ops.causalSoftmaxRow q s k ≤ 1) ∧
     ∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (M : ℝ),
-      (∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M) →
-      ∀ k, k ≤ q →
+      ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M),
+      ∀ k, ∀ (hd_visible_index : k ≤ q),
         Real.exp (-(2 * M)) / (((q : ℕ) : ℝ) + 1) ≤ Ops.causalSoftmaxRow q s k ∧
           Ops.causalSoftmaxRow q s k ≤ Real.exp (2 * M) / (((q : ℕ) : ℝ) + 1)
 
@@ -188,15 +192,15 @@ def softmax_derivative_identity : Prop :=
       ∑ k, Ops.causalSoftmaxBackRow q (fun _ => c) dP k ^ 2
           ≤ (∑ k, if k ≤ q then dP k ^ 2 else 0) / (((q : ℕ) : ℝ) + 1) ^ 2) ∧
     (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (pmax : ℝ),
-      (∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ pmax) →
+      ∀ (hd_entry_envelope : ∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ pmax),
       ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2 ≤ pmax ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
-    (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (pmin : ℝ), 0 ≤ pmin →
-      (∀ k, k ≤ q → pmin ≤ Ops.causalSoftmaxRow q s k) →
+    (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (pmin : ℝ), ∀ (hd_entry_envelope : 0 ≤ pmin),
+      ∀ (hd_entry_envelope : ∀ k, k ≤ q → pmin ≤ Ops.causalSoftmaxRow q s k),
       pmin ^ 2 * ∑ k, (if k ≤ q then
           (dP k - (∑ j, if j ≤ q then dP j else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0)
         ≤ ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2) ∧
     (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (M : ℝ),
-      (∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M) →
+      ∀ (hp_spread_attention_beyond_the_sample : ∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M),
       ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
           ≤ Real.exp (4 * M) / (((q : ℕ) : ℝ) + 1) ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0) ∧
         Real.exp (-(4 * M)) / (((q : ℕ) : ℝ) + 1) ^ 2 * ∑ k, (if k ≤ q then
@@ -211,11 +215,11 @@ def softmax_derivative_identity : Prop :=
       ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
         ≤ 8 * (1 - Ops.causalSoftmaxRow q s k0) ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
     (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (k0 : Fin T),
-      (∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ Ops.causalSoftmaxRow q s k0) →
+      ∀ (hd_row_maximum : ∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ Ops.causalSoftmaxRow q s k0),
       ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
         ≤ 32 * (Ops.causalSoftmaxRow q s k0 * (1 - Ops.causalSoftmaxRow q s k0)) ^ 2
             * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
-    (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (k0 : Fin T), k0 ≤ q →
+    (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (k0 : Fin T), ∀ (hd_visible_index : k0 ≤ q),
       (Ops.causalSoftmaxRow q s k0 * (1 - Ops.causalSoftmaxRow q s k0)) ^ 2
         ≤ ∑ k, Ops.causalSoftmaxBackRow q s (fun j => if j = k0 then 1 else 0) k ^ 2) ∧
     ∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (c : ℝ),
@@ -232,10 +236,10 @@ def softmax_derivative_scaling : Prop :=
     Used by: rules.backward (attend: gradient to the values, a sum over the queries).
     Read by (generated): primitives.attend.Attend.rule_set.backward. -/
 def attend_backward_values_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (Tq Tk d : ℕ) (s : ℝ) (p : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
     (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
-    (∀ q, MemLp (ξ q c) 2) →
+    ∀ (hr_memlp_two : ∀ q, MemLp (ξ q c) 2 volume),
     (∀ q q', q ≠ q' → ∫ ω, ξ q c ω * ξ q' c ω = 0) →
     (∀ q, ∫ ω, ξ q c ω = 0) →
     (∀ q, ∫ ω, (ξ q c ω) ^ 2 = s ^ 2) →
@@ -254,10 +258,10 @@ def attend_backward_values_scaling : Prop :=
     Used by: rules.backward (attend: gradient to the weights, a sum over the value dims).
     Read by (generated): primitives.attend.Attend.rule_set.backward. -/
 def attend_backward_probs_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (Tq Tk d : ℕ) (s : ℝ) (g : Fin Tq → Fin d → ℝ) (μ : Fin Tk → Fin d → ℝ)
     (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (k : Fin Tk),
-    (∀ c, MemLp (ξ k c) 2) →
+    ∀ (hr_memlp_two : ∀ c, MemLp (ξ k c) 2 volume),
     (∀ c c', c ≠ c' → ∫ ω, ξ k c ω * ξ k c' ω = 0) →
     (∀ c, ∫ ω, ξ k c ω = 0) →
     (∀ c, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2) →

@@ -3,7 +3,6 @@
    with one-coordinate slices the sum reads CLT on both sides (`exact_sound`).
    Trusted: the bound ops, blocks and draw laws. -/
 import TensorEngine.Core.Coherence
-import TensorEngine.Proofs.Core.Dependence
 import TensorEngine.Proofs.Core.Slices
 import TensorEngine.Rules.Read
 

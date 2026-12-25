@@ -1120,7 +1120,7 @@ def test_a_softmax_router_is_starved_only_under_normalised_weights(normalize):
     gradient keeps the selection: the router is starved with the experts. Unnormalised weights are not: every logit
     gets gradient at every position, so the router is dense and only the experts are starved."""
     derivation = _moe_derivation("softmax", normalize)
-    (starved,) = [f for f in lint(derivation.graph, sizes=MOE_SIZES, derivation=derivation) if f.kind == "starved"]
+    (starved,) = [f for f in lint(derivation.source, sizes=MOE_SIZES, derivation=derivation) if f.kind == "starved"]
     assert starved.params == ("W_down", "W_gate", *(("W_router",) if normalize else ()), "W_up")
 
 
@@ -1152,7 +1152,7 @@ def test_fixed_position_table_runs_at_its_traced_length():
     finds the patch projection dead (the loss reads position 0 alone) and everything else live. The one gauge
     direction: the CLS token and the table against the linear head."""
     traced = trace(PositionTable, lambda model: (torch.randn(2, 3, 8),), widths=(4, 8), layouts={"x": "BTF"})
-    assert traced.graph.position_extents == {("x", 1): (3, ONE), ("cat_cls_ids", 1): (1, ONE),
+    assert traced.graph.counts.position_extents == {("x", 1): (3, ONE), ("cat_cls_ids", 1): (1, ONE),
                                              ("add_pos_ids", 1): (4, ONE)}
     dead, gauge = lint(traced)
     assert dead.kind == "dead" and dead.params == ("patch.weight",)

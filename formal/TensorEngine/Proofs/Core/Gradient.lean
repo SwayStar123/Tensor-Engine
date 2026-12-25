@@ -1,32 +1,43 @@
-/- Each selected update witness records the premises of a path from a loss to one parameter use.
+/- Each selected update witness records the premises of a path from a loss or a direct gradient to one parameter use.
    The edge and use readings are the node's (`Core/Attained.lean`'s `gradNode`). -/
 import TensorEngine.Core.Gradient
 
 namespace TensorEngine.Core.Gradient
 
-/-- An attained gradient and the premises of the selected path. -/
-inductive Reaches (ns : List Node) : String → List String → Prop
-  | loss {n : Node} : n ∈ ns → n.loss = true → Reaches ns n.out []
-  | edge {n : Node} {t : String} {via ps : List String} :
+open TensorEngine.Rules
+
+variable {α : Type}
+
+/-- An attained gradient and the premises of the selected path: from a loss input or a direct gradient (`grad`). -/
+inductive Reaches (ns : List (Node α)) : String → List α → Prop
+  | loss {n : Node α} : n ∈ ns → n.loss = true → Reaches ns n.out []
+  | route {n : Node α} {ps : List α} : n ∈ ns → n.grad = some ps → Reaches ns n.out ps
+  | edge {n : Node α} {t : String} {via ps : List α} :
     n ∈ ns → Reaches ns n.out via → (t, some ps) ∈ n.ins.zip n.pass → Reaches ns t (via ++ ps)
 
-private theorem lookup_mem {ts : List (String × List String)} {t : String} {ps : List String}
+/-- What a norm's backward rows rely on (`structuralHolds`): its group of entries has an axis it grows on and none it
+    shrinks on. -/
+theorem grows_iff {e : Exp} : grows e = true ↔ (∃ p ∈ e, 0 < p.2) ∧ ∀ p ∈ e, 0 ≤ p.2 := by
+  simp [grows]
+
+private theorem lookup_mem {ts : List (String × List α)} {t : String} {ps : List α}
     (h : ts.lookup t = some ps) : (t, ps) ∈ ts := by
   obtain ⟨_, _, rfl, _⟩ := List.lookup_eq_some_iff.mp h
   simp
 
-theorem attained_sound {ns : List Node} {t : String} {ps : List String}
+theorem attained_sound {ns : List (Node α)} {t : String} {ps : List α}
     (h : (t, ps) ∈ attained ns) : Reaches ns t ps := by
   suffices ∀ a ∈ attained ns, Reaches ns a.1 a.2 from this _ h
   unfold attained
-  refine List.foldlRecOn (motive := fun ts : List (String × List String) => ∀ a ∈ ts, Reaches ns a.1 a.2)
+  refine List.foldlRecOn (motive := fun ts : List (String × List α) => ∀ a ∈ ts, Reaches ns a.1 a.2)
     _ _ ?_ ?_
   · intro a ha
     obtain ⟨n, hn, he⟩ := List.mem_filterMap.mp ha
     split at he
     · cases he
       exact .loss hn (by assumption)
-    · cases he
+    · obtain ⟨ps, hg, rfl⟩ := Option.map_eq_some_iff.mp he
+      exact .route hn hg
   · intro ts ih n hn a ha
     split at ha
     · rename_i via hv
@@ -38,7 +49,7 @@ theorem attained_sound {ns : List Node} {t : String} {ps : List String}
     · exact ih _ ha
 
 /-- The reported list includes both the path to the output and the parameter-use witness. -/
-theorem updateAttained_sound {ns : List Node} {p : String} {ps : List String}
+theorem updateAttained_sound {ns : List (Node α)} {p : String} {ps : List α}
     (h : updateAttained ns p = some ps) :
     ∃ n ∈ ns, n.param = some p ∧ ∃ via use, Reaches ns n.out via ∧ n.attains = some use ∧ ps = via ++ use := by
   obtain ⟨n, hn, he⟩ := List.exists_of_findSome?_eq_some h

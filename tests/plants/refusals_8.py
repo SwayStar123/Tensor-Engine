@@ -47,23 +47,23 @@ from tensor_engine.precision import stagnation
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import feature_softmax, lerp
-from tensor_engine.primitives.bias import Bias
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.route import _exposure, executed_k, route
 from tensor_engine.primitives.spatial_transform import _moved_axes
 from tensor_engine.sde import Undetermined
-from tensor_engine.softmax_mehler import BACKWARD, MehlerSeries
+from tensor_engine.softmax_moments import BACKWARD, MehlerSeries
 from tensor_engine.step_constants import Stat, StepContext, enclosed_midpoint
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_ops import _map, delta_rule, id_reads, input_ids, shared_range
+from tensor_engine.torch_ops import _map, id_reads, input_ids, shared_range
 from tensor_engine.torch_routing import AuxFreeBias
 from tensor_engine.tp.program import LimitModel, LogitsGrow, Trace, to_scalar, transform_of
 from tensor_engine.tp.series import Saturated, Series
 from tests.plants import Plant, calls, guards
 from tests.plants.engine_rest import CHOSEN, EITHER, INFEASIBLE, SYMBOLIC, UNBOUNDED, form
-from tests.plants.refusals_3 import context
+from tests.plants.refusals_3 import _validate_shape, context
+from tests.plants.refusals_5 import _concat_shape
 from tests.test_delta_rule_gate_laws import BASE as GATE_BASE, RATIO, T, graph as gated
 
 WIDE = Mono.of(width=1)
@@ -94,6 +94,13 @@ def _parameter(g, x, name, shared, *out):
     return g._param(name, out or (g.dims["d"],), (g.dims["d"],), shared=shared)
 
 
+def _traced_constant(g, x, value):
+    g.init_laws["V"] = "const"
+    if value is not None:
+        g.init_constants["V"] = value
+    return g._param("V", (g.dims["d"],), (g.dims["d"],))
+
+
 def _lookup(g, x, ball):
     y = g.linear(g.input("ids", g.dim("vocab", base_size=8)), g.dim("e", base_size=4), "E")
     g.limit_columns(y, NormBall(1.0))
@@ -107,6 +114,12 @@ def _free(g, x, pretrained):
 
 def _reduced(g, x, extents, executed=None, groups=1):
     return Reduction.of(g, tuple(g.dims["d"] if e == "d" else e for e in extents), "r", executed, groups)
+
+
+def _stream_role(hint):
+    g, x = _dense()
+    with mock.patch.object(PRIMITIVES["stream"], "stream_hint", hint):
+        return g.stream(x, "stream", depth=Mono())
 
 
 def _after_reduction(reduce: bool):
@@ -130,10 +143,12 @@ SHIFTED_IDS = SimpleNamespace(name="shifted", encoding="one_hot", dims=(VOCAB,),
     VOCAB, Mono(), 0, 8, 1, False, torch.int64, ((8, 8),), ((None, lambda t: t - 1),)))
 GRAPH = {
     "tensor_engine.graph:Dim.validate_extent": guards(Dim("d", Mono(), 4).validate_extent, (4,), [(5,)]),
-    "tensor_engine.graph:Graph._op": Plant(lambda: _after_reduction(True), lambda: _after_reduction(False),
-                                           raises=DerivationError),
-    "tensor_engine.graph:Graph._param": _graph_guard(_parameter, ("V", False), [("W", True, Dim("e", Mono(), 2)),
-                                                                              ("W", False)]),
+    "tensor_engine.graph:Graph._op": (
+        *guards(_after_reduction, (False,), [(True,)], DerivationError),
+        *guards(_stream_role, ("start",), [("update",)], AssertionError)),
+    "tensor_engine.graph:Graph._param": (
+        *_graph_guard(_parameter, ("V", False), [("W", True, Dim("e", Mono(), 2)), ("W", False)]),
+        *_graph_guard(_traced_constant, (1.0,), [(None,)])),
     "tensor_engine.graph:Graph._parameter_uses": _graph_guard(_uses, ("W",), [(None,)]),
     "tensor_engine.graph:Graph._same": _graph_guard(
         lambda g, x, same: g._same(x, g.input("y", g.dims["d"] if same else g.dim("e"))), (True,), [(False,)]),
@@ -370,6 +385,16 @@ def _mlp(fault: str | None = None, objective: Objective = CROSS_ENTROPY) -> Grap
     return g
 
 
+def _square(constant: bool) -> Graph:
+    """x -> W_in -> W (width x width, a traced constant init if ``constant``) -> W_out."""
+    g = Graph()
+    if constant:
+        g.init_laws["W"], g.init_constants["W"] = "const", 1.0
+    fixed, d, out = g.dim("in", base_size=2), g.dim("d", width=1, base_size=2), g.dim("out", base_size=2)
+    g.loss(g.linear(g.linear(g.linear(g.input("x", fixed, encoding="dense"), d, "W_in"), d, "W"), out, "W_out"))
+    return g
+
+
 def _mapped(fault: str | None = None) -> Graph:
     """A dense chain whose parameter reads go through a `ParameterMap`: valid, on a grown matrix, merging storage axes,
     or dropping a growing storage axis (`tests.test_tp_review_regressions`)."""
@@ -487,6 +512,8 @@ LIMIT = {
     "tensor_engine.tp.program:LimitModel.__init__": (
         Plant(lambda: LimitModel(_balled(), None, {}, None, {}), lambda: _limit(_mlp()), raises=LimitRefusal),
         Plant(lambda: _limit(_mlp(), momentum=0.9), lambda: _limit(_mlp()), raises=ValueError)),
+    "tensor_engine.tp.program:LimitModel._init": Plant(lambda: _limit(_square(True)), lambda: _limit(_square(False)),
+                                                       raises=LimitRefusal),
     "tensor_engine.tp.program:LimitModel.forward": (
         *_keyed(_forward, [{"fault": "grows"}], LimitRefusal),
         *_keyed(_forward, [{"inputs": None}, {"inputs": {"x": torch.ones(2, 3)}}])),
@@ -580,14 +607,13 @@ def _executed_k(fault, ratios=None, k=4):
 
 
 def _selections(fault=None):
-    """Routes over one group: of values mixed across positions (`mix` leaves locality undetermined), or two routes
-    reading the same values."""
+    """A row-major regroup mixes only part of the member axis; a second route needs a selection union."""
     g = Graph()
-    over, d, j = g.dim("experts", base_size=4), g.dim("d", base_size=2), g.dim("j", base_size=2)
+    over, d = g.dim("experts", base_size=4), g.dim("d", base_size=2)
     scores, top = g.input("s", over, encoding="dense"), g.dim("k", base_size=2)
     if fault == "mixed":
-        weights = g.act(g.input("w_in", (j, over), encoding="dense"), "tanh", "w")
-        return g.route(scores, g.mix(weights, g.input("v_in", (j, d), encoding="dense"), j, "mixed"), over, top, "r")
+        source = g.act(g.input("v_in", (d, over), encoding="dense"), "tanh", "v")
+        return g.route(scores, g.reshape(source, (over, d), "mixed"), over, top, "r")
     values = g.act(g.input("v_in", (over, d), encoding="dense"), "tanh", "v")
     g.route(scores, values, over, top, "r")
     return g.route(scores, values, over, top, "again") if fault == "twice" else g
@@ -636,8 +662,9 @@ ROUTE = {
                                                        [("r", Mono(), Dim("e", Mono(), 4), 5)]),
     "tensor_engine.primitives.route:carried_selections": _keyed(_selections, [{"fault": "mixed"}, {"fault": "twice"}],
                                                                 DerivationError),
-    "tensor_engine.primitives.route:executed_k": guards(_executed_k, (None,), [
-        ("mono",), ("mono", {"experts": 1.25}), (None, None, 5)]),
+    "tensor_engine.defn.term:ScaledCount.resolve": guards(_executed_k, ("mono", {"experts": 1}), [
+        ("mono",), ("mono", {"experts": 1.25})]),
+    "tensor_engine.primitives.route:executed_k": guards(_executed_k, (None,), [(None, None, 5)]),
     "tensor_engine.primitives.route:refresh_routed_support": _keyed(_routed, [{"fault": "declared"}],
                                                                     DerivationError),
     "tensor_engine.primitives.route:route": guards(
@@ -786,23 +813,25 @@ def _gate_law_pass(low=None):
         return model.predicted_rms(T, inputs={"c": SCALE ** 2})
 
 
+def _uneven_gate_pass():
+    """`_gate_law_pass` with every gate act's input law carrying per-coordinate moments (`laws.Coords`)."""
+    from tensor_engine.defn.laws import Coords
+    from tensor_engine.primitives import delta_rule
+    real = delta_rule.gate_atoms
+
+    def uneven(law, moments, ctx):
+        pre = law and law.act and law.act.inputs[0]
+        if ctx.moments and pre in ctx.moments:
+            law_in = ctx.moments[pre]
+            ctx = replace(ctx, moments={**ctx.moments, pre: replace(law_in, coords=Coords((), 0.0, law_in.rms ** 2))})
+        return real(law, moments, ctx)
+    with mock.patch.object(delta_rule, "gate_atoms", uneven):
+        return _gate_law_pass()
+
+
 def _predict(decay="input", erase=True, beta=(0.5, 0.9), gate=(0.3, 0.8), **fields):
     op, ctx = _gated(decay, erase)
     return PRIMITIVES["delta_rule"].predict(op, [(1.0, 0.0)] * 3 + [beta, gate], replace(ctx, **fields))
-
-
-class _Scan(nn.Module):
-    def __init__(self, width: int):
-        super().__init__()
-        self.width = width
-
-    def forward(self, q, k, v):
-        return delta_rule(q, k, v, erase=False)
-
-
-def _traced_scan(layout: str):
-    return trace(_Scan, lambda module: tuple(torch.rand(2, 3, 2, module.width) for _ in range(3)), (2, 4),
-                 dict.fromkeys("qkv", layout))
 
 
 def _rope_graph(frequencies=None, size=4) -> Graph:
@@ -820,7 +849,7 @@ def _rope(fault=None):
     hd = g.dim("hd", base_size=4)
     x = g.input("x", hd, encoding="dense")
     if fault == "positions":       # a 2-d position layout (height and width), as a traced BHWF input
-        x.layout = ("batch", g.seq, g.seq, hd)
+        x.layout = ("batch", g.counts.seq, g.counts.seq, hd)
     return g.rope(x, "r", hd, buffer="b" if fault == "both" else None,
                   frequencies=(1.0, 0.5) if fault == "both" else None)
 
@@ -885,7 +914,7 @@ def _spatial(transform, input_shape=None):
 def _spatial_run(transform, crop=False):
     op = _spatial(transform).producer
     op.attrs["crop"] = crop
-    return PRIMITIVES["spatial_transform"].run(op, [torch.ones(1, 3)], None, context())
+    return PRIMITIVES["spatial_transform"].defn(op).executes_as([torch.ones(1, 3)], None, context())
 
 
 def _bias(**how):
@@ -895,13 +924,28 @@ def _bias(**how):
 
 
 def _slice_bounds(expected: int):
-    op, e = _bias()
-    op.attrs["param_slice"] = (Fraction(0), Fraction(1, 2))
-    return Bias._slice_bounds(op, 8, expected)
+    op, _ = _bias(param_slice=(Fraction(0), Fraction(1, 2)), param_dims=(Dim("e", Mono(), 8),))
+    ctx = SimpleNamespace(size=lambda d: expected if d in op.output.dims else 8)
+    return PRIMITIVES[op.kind].validate_shape(op, ctx)
+
+
+def _crop_extent(n: int):
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    op = g.slice(x, (g.dim("half", width=1),), "cut", select={0: (0, Fraction(1, 2))}).producer
+    return PRIMITIVES[op.kind].validate_shape(op, SimpleNamespace(size=lambda dim: n))
+
+
+def _repeat_extent(want: int):
+    g = Graph()
+    d, out = g.dim("d"), g.dim("out")
+    op = g.expand(g.input("x", d, encoding="dense"), (out,), "copies", new=()).producer
+    return PRIMITIVES[op.kind].validate_shape(op, SimpleNamespace(size=lambda axis: 2 if axis == d else want))
 
 
 def _offset_first_step(c: float):
-    """`Offset.first_step` of ``x + c`` for a deterministic input x = 1 (RMS 1, mean 1 per RMS, kurtosis 1)."""
+    """The first step of the offset ``x + c`` for a deterministic input x = 1 (RMS 1, mean 1 per RMS, kurtosis 1)."""
     g, x = _dense()
     op = g.offset(x, "y", value=c).producer
     return PRIMITIVES["offset"].first_step(op, [Stat(1.0, kurt=1.0, along=Along(1.0))], None,
@@ -914,27 +958,33 @@ PRIMITIVE = {
     "tensor_engine.primitives.lerp:_root_mean": (
         Plant(lambda: lerp._root_mean(1.0, 1.0, 1e6), lambda: lerp._root_mean(1.0, 1.0, 1.0), raises=FirstStepRefused,
               core=True),),
-    "tensor_engine.primitives.offset:Offset.first_step": guards(_offset_first_step, (0.5,), [(-1.0,)],
+    "tensor_engine.step_constants:shift_rule": guards(_offset_first_step, (0.5,), [(-1.0,)],
                                                                 FirstStepRefused),
     "tensor_engine.step_constants:enclosed_midpoint": guards(
         enclosed_midpoint, ("E x", 1.0, 1.04), [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
         FirstStepRefused),
-    "tensor_engine.softmax_mehler:MehlerSeries.__init__": guards(
+    "tensor_engine.softmax_moments:MehlerSeries.__init__": guards(
         MehlerSeries, (2, 0.0, BACKWARD), [(1, 1.0, BACKWARD)], DerivationError),
     "tensor_engine.primitives.delta_rule:DeltaRule.delta_rule": (
         *_keyed(_delta, [{"fault": f} for f in ("qk", "v", "beta", "decay", "structural", "longer")]),
         *_keyed(_delta, [{"fault": "grows"}, {"fault": "envelope"}], DerivationError)),
-    "tensor_engine.primitives.delta_rule:DeltaRule.predict": _keyed(
+    "tensor_engine.defn.rec:moments": _keyed(
         _predict, [{"beta": (0.5, -0.1)}, {"erase": False, "gate": (2.0, 0.9)}], FirstStepRefused),
-    "tensor_engine.primitives.delta_rule:DeltaRule.trace": guards(_traced_scan, ("BTFF",), [("BFFF",)],
-                                                                  FrontendError),
-    "tensor_engine.primitives.delta_rule:_atoms": (
+    "tensor_engine.primitives.delta_rule:gate_atoms": (
         *_keyed(_predict, [{"decay": "bottleneck", "init_law": InitLaw.UNIFORM}, {"decay": "bottleneck"}],
                 DerivationError),
-        Plant(lambda: _gate_law_pass(0.0), _gate_law_pass, raises=DerivationError, core=True)),
+        Plant(lambda: _gate_law_pass(0.0), _gate_law_pass, raises=DerivationError, core=True),
+        Plant(_uneven_gate_pass, _gate_law_pass, raises=DerivationError, core=True)),
     "tensor_engine.primitives.rope:Rope.rope": (*_keyed(_rope, [{"fault": "both"}]),
                                                 *_keyed(_rope, [{"fault": "positions"}], DerivationError)),
-    "tensor_engine.primitives.rope:Rope.validate_shape": guards(_rope_model, (4,), [(3,)]),
+    "tensor_engine.defn.extents:crop_grid": guards(_crop_extent, (6,), [(5,)]),
+    "tensor_engine.defn.extents:validate": (
+        *guards(_crop_extent, (6,), [(5,)]),
+        *guards(_rope_model, (4,), [(3,)]),
+        *guards(_slice_bounds, (4,), [(3,)]),
+        *guards(_repeat_extent, (4,), [(3,)]),
+        *guards(_validate_shape, (2,), [(1,)]),
+        Plant(lambda: _concat_shape(both=10), _concat_shape, raises=ValueError)),
     "tensor_engine.primitives.rope:Rope.trace": (Plant(_odd_rope_trace, _rope_trace, raises=ValueError),
                                                  *_keyed(_rope_trace, [{"fault": "roles"}, {"fault": "differs"}],
                                                          FrontendError)),
@@ -947,16 +997,18 @@ PRIMITIVE = {
         *_keyed(_scan, [{"axis": 0}, {"axis": 2, "source": "wide"}, {"source": "long"}], DerivationError)),
     "tensor_engine.primitives.spatial_transform:SpatialTransform.spatial_transform": guards(
         _spatial, (("roll", (1,), (1,)), ("batch", 3, 2)), [(("roll", (1,), (1,)),)]),
-    "tensor_engine.primitives.spatial_transform:SpatialTransform.run": (
-        *guards(_spatial_run, ((("pad", (("add", -1, 0), 0), 0.0)), True), [(("pad", (("add", -5, 0), 0), 0.0),
-                                                                              True)], UnsupportedMeasurementError),
-        *guards(_spatial_run, (("pad", (1, 1), 0.0),), [(("twist",),)])),
+    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn": guards(
+        lambda transform: PRIMITIVES["spatial_transform"].defn(_spatial(transform).producer), (("pad", (1, 1), 0.0),),
+        [(("twist",),)]),
+    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn.<locals>.execute": guards(
+        _spatial_run, ((("pad", (("add", -1, 0), 0), 0.0)), True), [(("pad", (("add", -5, 0), 0), 0.0), True)],
+        UnsupportedMeasurementError),
     "tensor_engine.primitives.spatial_transform:_moved_axes": guards(_moved_axes, (("roll", (1,), (1,)), 2),
                                                                       [(("twist",), 2)]),
     "tensor_engine.primitives.bias:Bias.bias": _keyed(lambda **how: _bias(**how), [
         {"param_slice": (Fraction(0), Fraction(1, 2))},
         {"param_slice": (Fraction(1, 2), Fraction(0)), "param_dims": (Dim("e", Mono(), 8),)}]),
-    "tensor_engine.primitives.bias:Bias._slice_bounds": guards(_slice_bounds, (4,), [(3,)]),
+    "tensor_engine.defn.extents:crop_bounds": guards(_slice_bounds, (4,), [(3,)]),
 }
 
 NOT_CHECKS = {f"tensor_engine.primitives.{key}": "unplantable: it refuses unconditionally, so no clean case returns"

@@ -17,76 +17,58 @@ of a depth-alpha > 1/2 residual stack) is reported by `solve.Derivation.noise_ra
 """
 from __future__ import annotations
 
-import functools
 import math
 from dataclasses import replace
 from typing import Literal, get_args
 
-from .. import rulelang, rules
-from ..assumptions import DROPOUT_EVAL_SUPPORT, Stated
 from ..capture import averaged
-from ..errors import FirstStepRefused, LimitRefusal
+from ..errors import LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import factor, scaled
-from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
-from ..index_maps import position_wise
-from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes,
-                   weights_logits)
+from ..defn import rules as exponents
+from ..defn.mask import Inverted, masked, probability
+from ..defn import pointwise, term
+from .base import Dependence, Primitive, Sums, rescaled
 
-NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
-NOISE = StrIn(Str("channel"), tuple(c.value for c in rules.NOISE_CHANNELS))
-# the context's channel is the one the op's own mask injects its noise into (`Dropout.noise_channel`)
-OWN_CHANNEL = functools.reduce(Or, (And(str_eq(Str("per"), per), str_eq(Str("channel"), channel.value))
-                                    for per, channel in NOISE_CHANNEL.items()))
 
-MASK_INDEPENDENCE = Stated(
-    "fresh masks",
-    "a dropout mask is drawn fresh every step, independently per block and of the inputs and weights; per coordinate "
-    "(independent across coordinates, positions and examples) or per example (one value per example, shared over "
-    "its positions and features). Scales are second moments: for a growing ratio r (keep probability -> 0) the kept "
-    "entries are rare and large, and an RMS reading of 'entries O(1)' says less",
-    consequence=("dropout_forward", "dropout_noise", "dropout_fresh_pair"))
 
-MASK_INDEPENDENT_GRADIENT = Stated(
-    "mask-independent gradient",
-    "the backward rule reads the input gradient m g / q with claims.DROPOUT_FORWARD, which needs the mask independent "
-    "of the output gradient g; in a real backward pass g = dL/dy depends on the mask through the downstream "
-    "computation, so this is an approximation (exact for a loss linear in y, and asymptotically when the mask's "
-    "effect on g is spread over many coordinates)",
-    consequence=("dropout_forward",))
+def _expression(x, law):
+    draw = term.Draw(law.axes(x.labels), law)
+    return term.co("mul", x, draw)
 
 
 class Dropout(Primitive):
     kind = "dropout"
+    draw_law = Inverted
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
-    elementwise = True
-    layout_preserving = True
 
-    def keeps_entries(self, op):
-        return False
-
-    def index_map(self, op):
-        decl = position_wise(op, rows=None, origins=(0,))      # a fresh mask per entry
-        return replace(decl, inputs=tuple(replace(m, assumes=(DROPOUT_EVAL_SUPPORT,)) for m in decl.inputs))
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
-
-    def entry_floor(self, op, floors):
-        return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
-
-    def entry_ceiling(self, op, floors, ceilings):
-        return ceilings[0]
-
-    assumes = (MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT)
+    rule_set, assumes, _ = exponents.declare(kind, exponents.summary(masked, 1))
+    claims = rule_set.claims()
 
     builders = ("dropout",)
+
+    def defn(self, op):
+        x, = pointwise.inputs(op)
+        fixed = op.factor == ONE and "base_factor" not in op.attrs
+        law = self.draw_law(probability(op.attrs["p"], 1.) if fixed else op.attrs["p"],
+                            bool(op.attrs.get("attention_layout")), None if fixed else op, op.attrs["per"])
+        out = _expression(x, law)
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            if not ctx.training:
+                return xs[0]
+            x = xs[0]
+            if op.attrs.get("attention_layout") and x.ndim >= 4:
+                order = (0, *range(3, x.ndim), 1, 2)
+                inverse = tuple(order.index(i) for i in range(x.ndim))
+                return torch_ops.dropout(x.permute(order).contiguous(), rate(op, ctx)).permute(inverse)
+            return torch_ops.dropout(x, rate(op, ctx), per_example=op.attrs["per"] == "example")
+
+        return term.Defn(out, execute, origins=(0,))
 
     sums = Sums.NONE  # elementwise
 
@@ -106,36 +88,8 @@ class Dropout(Primitive):
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])             # fresh masks: a dictionary's mean stays, its finite support does not
 
-    # ----- theory: mean passes, noise of relative size r is injected -----------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "dropout",
-        # a derived ratio (an LP variable): the desideratum, noise at most the signal at the op's own output
-        forward=Do(If(Flag("factor_unknown"), Require(K, "{name}: the mask's noise is at most its signal (r = O(1))"),
-                      NOTHING),
-                   claim("DROPOUT_FORWARD", x=X, ratio=K)),
-        # input noise is masked as the input is (second moment times 1 + r^2, claims.DROPOUT_FORWARD), and the op's own
-        # channel gets the fresh noise of the input at its trained scale (which bounds its change, so this also holds
-        # the masked part of a change, r dx: noise, independent over blocks). A change: its mean passes with factor
-        # exactly 1 (a fresh mask has mean 1, claims.DROPOUT_FRESH_PAIR); its masked part is the noise above
-        delta=If(NOISE,
-                 Cat(present("DROPOUT_FORWARD", x=DX, ratio=K),
-                     If(OWN_CHANNEL, claim("DROPOUT_NOISE", x=X, ratio=K), NOTHING)),
-                 DX),
-        # m g / q: the same identity
-        backward=(claim("DROPOUT_FORWARD", x=G, ratio=K),))
-    claims = rule_set.claims()
-
-    def noise_channel(self, op):
-        return NOISE_CHANNEL[op.attrs["per"]]
-
     def rescaling(self, op):
         return rescaled(op, {0: 1})  # m x / q
-
-    def hidden_after(self, op, hidden):
-        return NARROWED if hidden == ZERO else None     # a zero weight stays 0, a dropped one joins it; -inf 0 is NaN
-
-    def linear_inputs(self, op):
-        return (0,)
 
     def carried(self, op):
         return op.inputs
@@ -143,91 +97,8 @@ class Dropout(Primitive):
     def dependence(self, op):
         return Dependence()     # a mask drawn independently of every source
 
-    def logits(self, op):
-        return weights_logits(op.inputs[0])    # the mask's departure is independent of every source
-
-    def own_gains(self, op):
-        return own_first()                  # the mask's mean is 1, independent of the rows
-
-    # ----- structural zeros: m x / q -------------------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         return xs[0]                        # odd in x; the mask is independent of every source
-
-    def constants(self, op, step):
-        return step.constants[0].where(step.constants[0] == 0, float("nan"))     # a random mask keeps zeros only
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # for one mask (the same draw at both points) m x / q scales each entry by 0 or 1 / q; eval mode: the identity
-        p0 = op.attrs["p"]                # 1 / (1 - p) = 1 + r^2, r = r0 x the factor (`rate`)
-        return scaled(xs[0], 1 + p0 / (1 - p0) * factor(ctx, op) ** 2 if ctx.training else 1.0)
-
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        if not ctx.training:
-            return xs[0]
-        x = xs[0]
-        if op.attrs.get("attention_layout") and x.ndim >= 4:
-            order = (0, *range(3, x.ndim), 1, 2)
-            inverse = tuple(order.index(i) for i in range(x.ndim))
-            return torch_ops.dropout(x.permute(order).contiguous(), rate(op, ctx)).permute(inverse)
-        return torch_ops.dropout(x, rate(op, ctx), per_example=op.attrs["per"] == "example")
-
-    def predict(self, op, xs, ctx):
-        if op.inputs[0] in ctx.notes:
-            if ctx.training:
-                raise FirstStepRefused("prediction of dropout on attention probabilities: dropped softmax weights "
-                                       "are not supported by the attention moment rules")
-            ctx.notes[op.output] = ctx.notes[op.inputs[0]]
-        x, rho = xs[0]
-        if not ctx.training:
-            return x, rho
-        q = 1 - rate(op, ctx)
-        # E[y^2] = E[x^2] / q; across positions a per-coordinate mask keeps the covariance (independent masks), a
-        # per-example mask scales it by 1 / q as well
-        return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
-
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        from ..use_kernels import Uses
-        import numpy as np
-
-        x = xs[0]
-        if not sc.ctx.training:
-            return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True)
-        if op.attrs["per"] != "coordinate":
-            raise FirstStepRefused("first-step coefficients of dropout with one mask per example: the mask scales a whole "
-                                   "example's gradient at once, so the gradient entries are not independent given the mask")
-        if op.inputs[0] in sc.ctx.notes:
-            raise FirstStepRefused("first-step coefficients of dropout on attention probabilities: attend reads the "
-                                   "softmax's weights (`ctx.notes`), not the dropped ones")
-        q = 1.0 - rate(op, sc.ctx)
-
-        def masked(stat):
-            """m x / q with independent per-coordinate masks (claim DROPOUT_FORWARD): the second moment is divided by q, the
-            fourth by q^3 (kurtosis / q), E|y| = E|x|; the covariance of two uses is unchanged, so against the variances
-            (each divided by q) it is multiplied by q, and each position's variance stays its share."""
-            u = sc.uses_of(stat)
-            within = q * u.within + (1.0 - q) * np.diag(np.diag(u.within))
-            across = q * u.across_matrix
-            return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
-                           rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
-                           uses=Uses(within, across), score_rows=None)
-        out = masked(x)
-        return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
-                        **({} if q == 1 else _dropped(xs[0], q)))
 
     def limit(self, op, model, xs, layer, name):
         """For fixed-batch per-example dropout with ``e < 0``, the no-drop path has mask ``1 + rho^2``; retain its
@@ -292,22 +163,7 @@ class Dropout(Primitive):
             if set(arg(2, "mode")) != {"row"}:
                 raise FrontendError(f"{node.name}: stochastic depth with one mask for the whole batch (mode 'batch') is "
                                     "not per-example dropout; only mode 'row' is supported")
-        return self.dropped(builder, node, args[0], rates, training, per)
-
-    @staticmethod
-    def dropped(builder, node, x, rates, training, per: str, name: str | None = None):
-        """``x`` through the dropout the call (or module) is in each build: ``rates`` and ``training`` per build, base
-        first (the op is named ``name``, default the node's). Identity when no build drops."""
-        from ..errors import FrontendError
-        if len(set(training)) != 1:
-            raise FrontendError(f"{node.name}: the training flag differs between builds")
-        if not training[0] or all(p == 0 for p in rates):
-            return x
-        if any(not 0 < p < 1 for p in rates):
-            raise FrontendError(f"{node.name}: dropout rates {rates} must all be in (0, 1) (or all 0)")
-        ratio = builder.factor(*(math.sqrt(p / (1 - p)) for p in rates))
-        return replace(x, tensor=builder.g.dropout(x.tensor, float(rates[0]), name=name or node.name, ratio=ratio,
-                                                   per=per))       # an entrywise mask keeps the layout
+        return builder.bind_dropout(node, args[0], rates, training, per)
 
     # ----- validation ------------------------------------------------------------------------------------------------
     def conformance_case(self):
@@ -346,18 +202,7 @@ def drop_path(x, p: float = 0.5, training: bool = True):
 
 def rate(op, ctx) -> float:
     """The executed dropout rate: p = r^2 / (1 + r^2) with r = r0 x the op's factor, r0 from the base rate."""
-    p0 = op.attrs["p"]
-    r = math.sqrt(p0 / (1 - p0)) * ctx.factor(op)
-    return r * r / (1 + r * r)
-
-
-def _dropped(x, kept: float) -> dict:
-    """A mask's atoms: entries at 0 on top of the input's per-entry mass, no floor; a row at its atom stays there only
-    as the zero row (floor 0)."""
-    from ..step_constants import PointMass
-    held = 0.0 if x.atom is None else x.atom.mass
-    return {"atom": PointMass(1.0 - kept * (1.0 - held), zero=x.atom is None or x.atom.zero),
-            "row_atom": None if x.row_atom is None else PointMass(x.row_atom.mass, zero=x.row_atom.zero)}
+    return probability(op.attrs["p"], ctx.factor(op))
 
 
 def _masked(model, x, mask, shape: tuple, name: str):

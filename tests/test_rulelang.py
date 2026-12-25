@@ -189,15 +189,16 @@ def test_update_gains_state_the_tested_use_only_under_tested_use(how):
 
 def test_activation_gains_state_the_alignment_over_a_growing_count_only():
     """`activation_gains` reads `Assumptions.activation_alignment` and, in a change rule read under a log
-    (`regimes_read(None)`), states `ACTIVATION_ALIGNMENT` where its count grows; Lean reads the bare sum."""
-    from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, Coherence
+    (`regimes_read(None)`), states `ACTIVATION_ALIGNMENT` where its count grows and its terms' moments at any count;
+    Lean reads the bare sum."""
+    from tensor_engine.assumptions import ACTIVATION_ALIGNMENT, SUM_TERM_MOMENTS, Coherence
     from tensor_engine.claims.core import regimes_read
     from tensor_engine.rulelang import SumGains, activation_gains
     gains = activation_gains(Input(0))
     for how in Coherence:
         ctx = _Ctx()
         ctx.assumptions = Assumptions(activation_alignment=how)
-        for x, expected in ((W, [ACTIVATION_ALIGNMENT]), (ONE, [])):
+        for x, expected in ((W, [ACTIVATION_ALIGNMENT, SUM_TERM_MOMENTS]), (ONE, [SUM_TERM_MOMENTS])):
             with regimes_read(None) as log:
                 found = run_delta(RuleSet("t", NOTHING, gains, ()), _Op(), [x], [], None, ctx)
             assert found == rules.sum_gains(x, how)
@@ -458,7 +459,8 @@ def test_a_ported_kinds_acting_init_map_decorrelates_unless_its_parameter_starts
     from tensor_engine.primitives import PRIMITIVES
     acting = [(kind, n) for kind, n in _acting_nodes() if PRIMITIVES[kind].rule_set.param_activation is not None]
     assert acting
-    assert all(n.decorrelates != PRIMITIVES[kind].constant_param for kind, n in acting)
+    from tensor_engine.claims.obligations import draws
+    assert all(n.decorrelates == (draws().get(kind) == "param") for kind, n in acting)
 
 
 def test_an_acting_input_map_is_read_as_a_fixed_matrix():

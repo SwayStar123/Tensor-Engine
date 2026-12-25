@@ -170,7 +170,8 @@ def test_a_parameter_map_that_is_not_uniform_at_init_is_a_derivation_error():
     from tensor_engine.primitives.gain import Gain
 
     op = next(op for op in _traced_gain(lambda m: m.gain + m.ramp).graph.ops if op.kind == "gain")
-    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, multiplier=lambda operation: 3.0)
+    ctx = SimpleNamespace(init_scale=lambda operation: 1.0, numel=lambda dims: 4, multiplier=lambda operation: 3.0,
+                          base_std={}, unit=False)
     with pytest.raises(DerivationError, match="uniform finite values and derivatives at initialization"):
         Gain().predict(op, [(1.0, 0.0)], ctx)
 
@@ -326,15 +327,16 @@ def test_a_batch_ratio_that_renders_a_beta_below_zero_is_a_derivation_error():
     from tensor_engine.model_zoo.models import mlp
     from tensor_engine.sde import TrainingScale
     from tensor_engine.torch_bridge import param_groups
-    batch, horizon = Mono.of(batch=1), Mono.of(batch=1, tokens=-1)
-    optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(batch, batch))
+    # a moving gap shrinks with batch and horizon (6bad609500)
+    gap, horizon = Mono.of(batch=-1, tokens=-1), Mono.of(batch=1, tokens=-1)
+    optimizer = Chain(Elementwise(), memory_clocks=MemoryClocks(gap, gap))
     graph = mlp(biases=False)
     training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
                              mean_noise_ratio=1, stationary_mean_response=Mono(), integrated_covariance=-horizon)
     rule = parameterize(derive_for(graph, optimizer), optimizer, training=training)["W_h1"]
     with pytest.raises(DerivationError, match=r"W_h1: rendered beta1=-1\.0\d* is outside \[0, 1\)"):
         param_groups({"W_h1": nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                     {"width": 1, "batch": 200, "tokens": 3}, 1.0, optimizer=optimizer, graph=graph,
+                     {"width": 1, "batch": 1 / 200, "tokens": 1}, 1.0, optimizer=optimizer, graph=graph,
                      base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0)
 
 

@@ -128,10 +128,10 @@ def test_a_crop_to_a_literal_stop_of_a_covering_convolution_keeps_a_position():
     crop = padded_extent(covering, 0, ("add", 6, ("mul", covering, -1)))
     assert crop == ("slice", covering, 0, 6, None)
     assert padded_extent(covering, 0, ("add", 6, ("mul", short, -1)))[0] == "add"
-    assert positive_count_scale(g, crop) == (ONE,)
-    assert positive_count_scale(g, covering) is not None
-    assert positive_count_scale(g, short) is None
-    assert positive_count_scale(g, ("slice", covering, 0, 0, None)) is None
+    assert positive_count_scale(g.counts, crop) == (ONE,)
+    assert positive_count_scale(g.counts, covering) is not None
+    assert positive_count_scale(g.counts, short) is None
+    assert positive_count_scale(g.counts, ("slice", covering, 0, 0, None)) is None
 
 
 def test_neox_interleaved_fused_qkv_is_the_blocked_one_and_its_slices_cover_its_rows():

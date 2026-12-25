@@ -51,7 +51,7 @@ def lazyRows (c : Cert) (g : GOp) (l : Lazy) : List (Option (List (List Row))) :
     (if a == b then [a] else [a, b]).mapM fun o => termRow c.axis ((f.sub g.budget).sub o) []
 
 /-- Each update used by an own term must have an attained gradient path. -/
-def ownPaths (c : Cert) (l : Lazy) : Option (List String) :=
+def ownPaths (c : Cert) (l : Lazy) : Option (List Source) :=
   let vars := l.own.flatMap fun (a, b) => unknowns a ++ unknowns b
   vars.eraseDups.flatMapM fun i => match c.vars[i]? with
     | some ("mu", p) => c.updated.lookup p
@@ -94,9 +94,22 @@ def lazyChoice (c : Cert) (g : GOp) (why : Option Rejection) : Option (List (Lis
       | none => entries first
 
 /-- What a justified row read: the claims, their premises and the substitution fragment bit. -/
-abbrev Read := List String × List String × Bool
+abbrev Read := List String × List Source × Bool
 
 abbrev LazyRead := Unit → Nat → GOp → Checked (List Lazy)
+
+/-- What op `j`'s non-laziness reads when its choice of the inputs' forms is `l` among `ls`: the desideratum covers
+    every choice (a covered op's row needs no member premise: `lazyAssessment`) and rests on the claims its calls
+    used. -/
+def lazyCovers (c : Cert) (replays : List Replay) (j : Nat) (g : GOp) (l : Lazy) (ls : List Lazy) : Checked Read := do
+  -- the op's rows are imposed only when every choice is covered (`lazyAssessment`)
+  if let some why := ls.findSome? (uncovered c replays g) then throw why
+  let read := l.calls.filterMap (fun k => (replays.getD k (.error (.other ""))).toOption) ++ l.reruns
+  let claims := (read.flatMap (·.used)).eraseDups
+  if let some e := unstated c j (restsOn c j .change claims) then throw e
+  let premises := (restsOn c j .change claims).map (·.2) ++ read.flatMap (·.premises)
+  pure (claims, ((premises ++ l.exactPremises).map fun premise => { premise }) ++ (ownPaths c l).getD [],
+    read.all (·.frag))
 
 /-- A listed non-lazy row must be implied by every alternative: here we require just one alternative. -/
 def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row) (family : String) :
@@ -106,7 +119,7 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
   if family != "non_lazy" then throw (Rejection.other s!"a {family} desideratum: not rebuilt by the checker")
   let atOp := lazyRead ()
   let lazy := (List.range c.ops.length).filterMap fun j => (c.ops[j]?).map fun g => (j, g, atOp j g)
-  -- one own term: an alternative of several (a union piece) is not implied by the desideratum
+  -- one own term: an alternative of several is not implied by the desideratum (`unions` gives those to proofs)
   -- every choice of the inputs' forms is imposed, so a row of any one is implied
   let found := lazy.findSome? fun (j, g, ls) => ls.toOption.bind fun ls => ls.findSome? fun l =>
     if (lazyRows c g l).any (fun | some [ts] => ts.any (sameRow r) | _ => false) then some (j, g, l, ls)
@@ -119,15 +132,39 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
     throw (match unbuilt with
       | some (out, e) => { e with text := s!"{msg} ({out}'s is not rebuilt: {e})" }
       | Option.none => Rejection.other msg)
-  -- the op's rows are imposed only when every choice is covered (`lazyAssessment`)
-  if let some why := ls.findSome? (uncovered c replays g) then throw why
-  let premise := nonLazyPremise g
-  if !statedMember c premise then
-    throw (Rejection.mk "unstated premise" s!"the desideratum rests on {premise}, not stated or decided")
-  let read := l.calls.filterMap (fun k => (replays.getD k (.error (.other ""))).toOption) ++ l.reruns
-  let claims := (read.flatMap (·.claims)).eraseDups
-  if let some e := unstated c j (restsOn c j false claims) then throw e
-  let premises := (restsOn c j false claims).map (·.2) ++ read.flatMap (·.premises)
-  pure (claims, premise :: premises ++ l.exactPremises ++ (ownPaths c l).getD [], read.all (·.frag))
+  lazyCovers c replays j g l ls
+
+/-- The disjunction of each forward term's own-change alternatives (the first row of each, a weaker row where an
+    alternative is a minimum's two), with what it reads. -/
+def alternatives (c : Cert) (g : GOp) (l : Lazy) (read : Read) : List (List Row × Read) :=
+  (lazyRows c g l).filterMap fun
+    | some alts => if alts.isEmpty then Option.none else some (alts.map (·.headD ⟨[], 0⟩), read)
+    | Option.none => Option.none
+
+/-- The covered ops' `alternatives`, with what their coverage reads (a what-if takes a refusal of a family it
+    accepts as given). One of them holds wherever the desideratum does (`Proofs/Core/Cert.lean`). -/
+def unions (lazyRead : LazyRead) (c : Cert) (replays : List Replay) : List (List Row × Read) :=
+  if !((Protocol.str c.assume "ds" "-").splitOn "|").contains "non_lazy" then [] else
+  let atOp := lazyRead ()
+  (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
+    | some g => match (if g.stream.isNone then atOp j g else .error (.other "")) with
+      | .ok ls => ls.flatMap fun l =>
+        match lazyCovers c replays j g l ls with
+        | .ok read => alternatives c g l read
+        | .error e => if c.accepts e.family then alternatives c g l ([], [], true) else []
+      | .error _ => []
+    | Option.none => []
+
+/-- Each emitted disjunction's rebuilt alternatives and what they read: the first of `unions` with the same rows
+    (`none`: not rebuilt). -/
+def matched (lazyRead : LazyRead) (c : Cert) (replays : List Replay) : List (Option (List Row × Read)) :=
+  let us := unions lazyRead c replays
+  c.disjs.map fun d => us.find? fun (e, _) =>
+    d.length == e.length && (d.zip e).all fun (a, b) => sameRow a b
+
+/-- The disjunctions a proof may split on: the rebuilt ones, and for any other the valid row `0 ≤ 0`, on which a
+    split proves nothing. -/
+def splits (lazyRead : LazyRead) (c : Cert) (replays : List Replay) : List (List Row) :=
+  (matched lazyRead c replays).map fun m => m.elim [⟨[], 0⟩] (·.1)
 
 end TensorEngine.Core.Cert

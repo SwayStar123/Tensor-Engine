@@ -102,14 +102,14 @@ def obl_keymask_step : Prop :=
 /-- `rope_step`: Hypotheses: One input with a step certificate (init certificate; change of order k with channel
     exponents e_c and constants (hi_Δ, lo_Δ, N0_Δ)), the node's order k, k ≥ 2. At init: One input of the output's
     size, no pretrained part; its entries the P N rows of h N + h N features (a bijection onto row × feature), row
-    p rotated by Ops.rope (base N) at its position t N p (rotate-half, default frequencies); any law. The same
-    positions at step t; the change's entries measurable. Conclusion: Δout = rope(Δ) rowwise (linear); each pair
-    keeps its squared norm and |a'|^k + |b'|^k ≤ (a² + b²)^(k/2) ≤ 2^(k/2−1)(|a|^k + |b|^k), both ways, so E
-    dmom_k(Δout) ∈ [2^(1−k/2), 2^(k/2−1)] E dmom_k(Δ): (2^(k/2−1) hi_Δ, 2^(1−k/2) lo_Δ when two-sided, N0_Δ) at
-    the input's channels (ROPE_ROTATION of the change); exact at k = 2. Init: Exponent ξ (ROPE_ROTATION), exact
-    per row: rotating each feature pair keeps every row's Σ x², so ms(y) = ms(x) pointwise: (lo_x, hi_x, N0_x).
-    Law: m4 = 2 M, M the input's effective m4 (u⁴ + w⁴ ≤ (a² + b²)² ≤ 2(a⁴ + b⁴)); no gmix. Deps the input's.
-    Local. -/
+    p rotated by Ops.ropeFreq (freq N) (scale N) (inverse N) at its position t N p (rotate-half, any frequencies,
+    position scale and direction); any law. The same positions at step t; the change's entries measurable.
+    Conclusion: Δout = rope(Δ) rowwise (linear); each pair keeps its squared norm and |a'|^k + |b'|^k ≤ (a² +
+    b²)^(k/2) ≤ 2^(k/2−1)(|a|^k + |b|^k), both ways, so E dmom_k(Δout) ∈ [2^(1−k/2), 2^(k/2−1)] E dmom_k(Δ):
+    (2^(k/2−1) hi_Δ, 2^(1−k/2) lo_Δ when two-sided, N0_Δ) at the input's channels (ROPE_ROTATION of the change);
+    exact at k = 2. Init: Exponent ξ (ROPE_ROTATION), exact per row: rotating each feature pair keeps every row's
+    Σ x², so ms(y) = ms(x) pointwise: (lo_x, hi_x, N0_x). Law: m4 = 2 M, M the input's effective m4 (u⁴ + w⁴ ≤ (a²
+    + b²)² ≤ 2(a⁴ + b⁴)); no gmix. Deps the input's. Local. -/
 def obl_rope_step : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     StepKindSound (Ω := Ω) "rope" Pre.ropeStep
@@ -190,16 +190,17 @@ def obl_gain_step : Prop :=
     update U of msz a.e.-measurable entries; its fourth moment declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs'
     step entries a.e.-measurable; a probability law. M: an input's init entry fourth moment (its certificate's
     effective m4; without one, or without C4, no change constants and no certificate). Conclusion: Upper only,
-    order 2, at the rule's channels (LERP_DELTA routed by actingRoutes), by Cauchy–Schwarz over the terms, the
-    entries and the draw: E dmom_2 ≤ T Σ_terms √(E ms4 a) √(E ms4 b) over the change's T terms a·b, whose scales
-    (e_c of a; σ + e_c; μ + a, μ + b shared; μ + e_c under grown + e_c) each lie in a channel. n (n_a, n_b): the
-    number of channels in which the input's change certificate is nonzero (≤ 4). The change Δa + W0 Δb − W0 Δa + U
-    b − U a + U Δb − U Δa (lerpMix = a + w (b − a)), T = 7. hi = 7 (n_a √hi_Δa + n_b √(Cw hi_Δb) + n_a √(Cw hi_Δa)
-    + √(C4 M_a) + √(C4 M_b) + n_b √(C4 hi_Δb) + n_a √(C4 hi_Δa)) beyond the max of the inputs' thresholds (init
-    and change) and N0. Init: Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Orthogonal inputs: exact, E ms = E
-    ms(a) + avg_j E w_j² (E a_j² + E b_j²); hi = (1 + sHi) hi_a + sHi hi_b, lo the sum of the terms' lo (lo_a; sLo
-    lo_b; sLo lo_a) over those componentwise ≥ all three (`termsLo`). Otherwise upper only, three times that hi
-    (lerp² ≤ 3 (a² + w² b² + w² a²)). N0 = max(N0_a, N0_b, N0_C). No law; deps p and the inputs'. Local. -/
+    order 2, at the rule's channels (composed gain changes routed by actingRoutes), by Cauchy–Schwarz over the
+    terms, the entries and the draw: E dmom_2 ≤ T Σ_terms √(E ms4 a) √(E ms4 b) over the change's T terms a·b,
+    whose scales (e_c of a; σ + e_c; μ + a, μ + b shared; μ + e_c under grown + e_c) each lie in a channel. n
+    (n_a, n_b): the number of channels in which the input's change certificate is nonzero (≤ 4). The change Δa +
+    W0 Δb − W0 Δa + U b − U a + U Δb − U Δa (lerpMix = a + w (b − a)), T = 7. hi = 7 (n_a √hi_Δa + n_b √(Cw hi_Δb)
+    + n_a √(Cw hi_Δa) + √(C4 M_a) + √(C4 M_b) + n_b √(C4 hi_Δb) + n_a √(C4 hi_Δa)) beyond the max of the inputs'
+    thresholds (init and change) and N0. Init: Exponent max(a, σ + b, σ + a) (sum of gain paths). Orthogonal
+    inputs: exact, E ms = E ms(a) + avg_j E w_j² (E a_j² + E b_j²); hi = (1 + sHi) hi_a + sHi hi_b, lo the sum of
+    the terms' lo (lo_a; sLo lo_b; sLo lo_a) over those componentwise ≥ all three (`termsLo`). Otherwise upper
+    only, three times that hi (lerp² ≤ 3 (a² + w² b² + w² a²)). N0 = max(N0_a, N0_b, N0_C). No law; deps p and the
+    inputs'. Local. -/
 def obl_lerp_step : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : DrawConsts) (Cw N0 : ℝ),
     StepKindSound (Ω := Ω) "lerp" (Pre.lerpStep C Cw N0)
@@ -212,9 +213,9 @@ def obl_lerp_step : Prop :=
     a.e.-measurable entries; its fourth moment declared (E dmom_4(U) ≤ C4 N^(4μ)); the inputs' step entries
     a.e.-measurable; a probability law. M: an input's init entry fourth moment (its certificate's effective m4;
     without one, or without C4, no change constants and no certificate). Conclusion: lerp_step's conclusion with
-    Cw = sHi² (ms4(w) ≤ sHi² N^(4σ)), N0 the init's. Init: Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Upper
-    only (lerp² ≤ 3 (a² + w² b² + w² a²) pathwise): hi = 3 (hi_a + sHi hi_b + sHi hi_a), no lo, N0 = max(N0_a,
-    N0_b, N0). No law; deps p and the inputs'. Local. -/
+    Cw = sHi² (ms4(w) ≤ sHi² N^(4σ)), N0 the init's. Init: Exponent max(a, σ + b, σ + a) (sum of gain paths).
+    Upper only (lerp² ≤ 3 (a² + w² b² + w² a²) pathwise): hi = 3 (hi_a + sHi hi_b + sHi hi_a), no lo, N0 =
+    max(N0_a, N0_b, N0). No law; deps p and the inputs'. Local. -/
 def obl_lerp_det_step : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ),
     StepKindSound (Ω := Ω) "lerp" (Pre.lerpDetStep w sHi N0)

@@ -303,11 +303,11 @@ def test_format_stated_lists_each_assumption_once_with_its_ops_and_how_to_check_
     """Per-op instances of one family merge into one line naming every op; each line says how to check it, read from
     its evidence (a validate check, claims, the user's own input, or none)."""
     law = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75)).statements()[0]
-    referenced = Stated("moving-beta step bound", "R.", references=("adam_clock_bound", "adam_horizon_bound"))
+    referenced = Stated("moving-beta step bound", "R.", references=("adam_clock_bound",))
     items = (per_op("fam", "op1", "S.", ()), FIXED_ID_LAW, per_op("fam", "op2", "S.", ()), referenced, law,
              per_op("fam", "op1", "S.", ()))
     assert format_stated(items).splitlines() == [
         "fam (at op1, op2): S. [no validate check]",
         f"fixed id law: {FIXED_ID_LAW.statement} [check: validate.fixed_id_law]",
-        "moving-beta step bound: R. [proved in a stated setting: claims adam_clock_bound, adam_horizon_bound]",
+        "moving-beta step bound: R. [proved in a stated setting: claims adam_clock_bound]",
         f"{law.name}: {law.statement} [decided by your input: DataLaw(tokens, targets)]"]

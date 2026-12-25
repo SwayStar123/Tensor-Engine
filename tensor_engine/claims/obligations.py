@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from ..assumptions import INDEPENDENT_POSITIONS, Stated
 
 ABSINT = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "AbsInt"
 
@@ -108,7 +109,8 @@ class Obligation:
     theorem showing ``pre`` satisfiable and the certificate computed on it (axiom-checked); ``related``:
     proved claims related to its mathematics, not a proof; ``named``: its kinds, or the function deriving them from
     the stage (read once the primitives are imported); ``needs``: a `FACTS` key, or empty when local; ``part``: the
-    part of the conclusion that needs it, when the rest is local; ``conditional_on``: its `Claim.conditional_on`."""
+    part of the conclusion that needs it, when the rest is local; ``conditional_on``: its `Claim.conditional_on`;
+    ``rests``: its `Claim.rests`."""
     id: str
     named: tuple[str, ...] | Callable[[str], tuple[str, ...]]
     stage: str
@@ -123,6 +125,7 @@ class Obligation:
     needs: str = ""
     part: str = ""
     conditional_on: tuple[str, ...] = ()
+    rests: tuple[Stated, ...] = ()
 
     @property
     def kinds(self) -> tuple[str, ...]:
@@ -160,26 +163,43 @@ class Obligation:
 def identity_kinds(stage: str) -> tuple[str, ...]:
     """The kinds whose generated rule is the input's (forward `input 0` at init; change `change 0` at step) and that
     have an op returning its input's values (`Primitive.value_preserving_inputs`, probed on an op of the kind without
-    attributes: the rule filter runs first, and an identity kind's declaration must not depend on attributes); at step
+    execution attributes, binding only the stream count); at step
     not a stream op (`stream_role`: the engine gives it the stream's change, not its rule's)."""
+    from ..exponents import ONE
     from ..graph import Graph, Op
     from ..primitives import PRIMITIVES
     from ..rulelang import Change, Input
     from ..rulelang.lean import dispatch
     direction, leaf = ("forward", Input) if stage == "init" else ("delta", Change)
+
+    class Probe(dict):
+        def __missing__(self, key):
+            raise KeyError(self, key)
+
+    def identity(kind):
+        primitive = PRIMITIVES[kind]
+        attrs = Probe(depth=ONE) if primitive.stream_role == "start" else Probe()
+        try:
+            return primitive.value_preserving_inputs(Op(kind, (x,), x, attrs=attrs)) == (0,)
+        except KeyError as error:
+            if not error.args or error.args[0] is not attrs:
+                raise
+            return False  # an instruction requiring extra execution attributes is not an unconditional identity
+
     graph = Graph()
     x = graph.input("x", graph.dim("d", width=1))
     return tuple(kind for kind, rs in dispatch()[direction].items()
                  if isinstance(rule := getattr(rs, direction), leaf) and rule.index == 0
-                 and PRIMITIVES[kind].value_preserving_inputs(Op(kind, (x,), x)) == (0,)
+                 and identity(kind)
                  and (stage == "init" or PRIMITIVES[kind].stream_role is None))
 
 
 def _o(stage: str, id: str, kinds: str | Callable[[str], tuple[str, ...]], module: str, hyp: str, concl: str,
        related: str = "", *, pre: str, proved_by: str, witness: str, params: tuple[str, ...] = (),
-       needs: str = "", part: str = "", conditional_on: tuple[str, ...] = ()) -> Obligation:
+       needs: str = "", part: str = "", conditional_on: tuple[str, ...] = (), rests: tuple[Stated, ...] = ()
+       ) -> Obligation:
     return Obligation(id, tuple(kinds.split()) if isinstance(kinds, str) else kinds, stage, pre, module, hyp, concl,
-                      proved_by, witness, tuple(related.split()), params, needs, part, conditional_on)
+                      proved_by, witness, tuple(related.split()), params, needs, part, conditional_on, rests)
 
 
 def _init(*args, **kwargs) -> Obligation:
@@ -247,7 +267,7 @@ INIT: tuple[Obligation, ...] = (
           "max(N0_x, N0)), conditional on the stated assumption. No law; deps the input's.",
           "sum_of_mean_plus_noise_identity_holds", pre="Pre.positionReduceOrthogonal",
           params=("(C : Pre.ReduceConsts)",), proved_by="AbsInt.positionReduce_kindSound",
-          witness="AbsInt.absint_reduce_witness", needs="cross_entry"),
+          witness="AbsInt.absint_reduce_witness", needs="cross_entry", rests=(INDEPENDENT_POSITIONS,)),
     _init("scale_constant", "scale", "Shape",
           "Ops.scaleBy by kf N with kf² ∈ [cLo, cHi] N^(2κ) beyond N0 (cLo > 0), the input's size.",
           "Exponent κ + ξ: (κ + ξ; cLo lo_x, cHi hi_x, max(N0_x, N0)). Law: m4 = cHi² M_x (x's effective m4), "
@@ -343,7 +363,7 @@ INIT: tuple[Obligation, ...] = (
           "every entry's E w_j² ∈ [sLo, sHi] N^(2σ) beyond N0_C (sLo > 0, the output nonempty); Ops.lerpMix "
           "(a + w (b − a)) of two inputs of the output's size. a, b orthogonal (`Cert.orth`) when their deps are "
           "tracked and disjoint and one has a gmix.",
-          "Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Orthogonal inputs: exact, E ms = E ms(a) + avg_j E w_j² "
+          "Exponent max(a, σ + b, σ + a) (sum of gain paths). Orthogonal inputs: exact, E ms = E ms(a) + avg_j E w_j² "
           "(E a_j² + E b_j²); hi = (1 + sHi) hi_a + sHi hi_b, lo the sum of the terms' lo (lo_a; sLo lo_b; "
           "sLo lo_a) over those componentwise ≥ all three (`termsLo`). Otherwise upper only, three times that hi "
           "(lerp² ≤ 3 (a² + w² b² + w² a²)). N0 = max(N0_a, N0_b, N0_C). No law; deps p and the inputs'.",
@@ -352,7 +372,7 @@ INIT: tuple[Obligation, ...] = (
     _init("lerp_deterministic", "lerp", "Lerp",
           "A deterministic weight w (a function of N alone), every w_j² ≤ sHi N^(2σ) beyond N0 (sHi ≥ 0), σ the "
           "parameter's declared scale; Ops.lerpMix (a + w (b − a)) of two inputs of the output's size, any law.",
-          "Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Upper only (lerp² ≤ 3 (a² + w² b² + w² a²) pathwise): hi "
+          "Exponent max(a, σ + b, σ + a) (sum of gain paths). Upper only (lerp² ≤ 3 (a² + w² b² + w² a²) pathwise): hi "
           "= 3 (hi_a + sHi hi_b + sHi hi_a), no lo, N0 = max(N0_a, N0_b, N0). No law; deps p and the inputs'.",
           "lerp_forward_identity_holds", pre="Pre.lerpDeterministic", params=("(w : ℝ → ℕ → ℝ)", "(sHi N0 : ℝ)"),
           proved_by="AbsInt.lerpDet_kindSound",
@@ -509,8 +529,8 @@ INIT: tuple[Obligation, ...] = (
           witness="AbsInt.expand_witness"),
     _init("rope_rotation", "rope", "ShapeInit",
           "One input of the output's size, no pretrained part; its entries the P N rows of h N + h N features (a "
-          "bijection onto row × feature), row p rotated by Ops.rope (base N) at its position t N p (rotate-half, "
-          "default frequencies); any law.",
+          "bijection onto row × feature), row p rotated by Ops.ropeFreq (freq N) (scale N) (inverse N) at its position "
+          "t N p (rotate-half, any frequencies, position scale and direction); any law.",
           "Exponent ξ (ROPE_ROTATION), exact per row: rotating each feature pair keeps every row's Σ x², so "
           "ms(y) = ms(x) pointwise: (lo_x, hi_x, N0_x). Law: m4 = 2 M, M the input's effective m4 (u⁴ + w⁴ ≤ "
           "(a² + b²)² ≤ 2(a⁴ + b⁴)); no gmix. Deps the input's.",
@@ -712,7 +732,7 @@ STEP: tuple[Obligation, ...] = (
           f"Two inputs a, b with step certificates. At init: {{hyp:lerp_orthogonal}} Executed as Ops.lerpMix by the "
           f"init weights W0 (of the output's size; beyond N0 a.e.-measurable, E ms4(W0) ≤ Cw N^(4σ)) at init and "
           f"by W0 + U at step t, U broadcast as in gain_step. {_PRODUCT}.",
-          _PRODUCT_CONCL.format(rule="LERP_DELTA", scales="e_c of a; σ + e_c; μ + a, μ + b shared; μ + e_c under "
+          _PRODUCT_CONCL.format(rule="composed gain changes", scales="e_c of a; σ + e_c; μ + a, μ + b shared; μ + e_c under "
                                 "grown + e_c")
           + ". The change Δa + W0 Δb − W0 Δa + U b − U a + U Δb − U Δa (lerpMix = a + w (b − a)), T = 7. hi = 7 "
           "(n_a √hi_Δa + n_b √(Cw hi_Δb) + n_a √(Cw hi_Δa) + √(C4 M_a) + √(C4 M_b) + n_b √(C4 hi_Δb) + n_a √(C4 "
@@ -794,20 +814,21 @@ def _stated_lean() -> str:
 
 def draws() -> dict[str, str]:
     """Each kind's own draw at init: "noise" for a draw that is no parameter (a primitive with a
-    `Primitive.noise_channel` of its own: a dropout mask), "param" for a parameter whose init is random unless zero
-    (`PARAM_KINDS` without `constant_param`: a matrix applied or a random bias); kinds not listed
+    declared `Primitive.draw_law`: a dropout mask), "param" for a parameter whose init is random unless zero
+    (`PARAM_KINDS` starting at `Start.DRAW`: a matrix applied or a random bias); kinds not listed
     draw nothing."""
-    from ..primitives import PARAM_KINDS, PRIMITIVES, Primitive
-    noisy = {kind for kind, p in PRIMITIVES.items() if type(p).noise_channel is not Primitive.noise_channel}
+    from ..defn.term import Start
+    from ..primitives import PARAM_KINDS, PRIMITIVES
+    noisy = {kind for kind, p in PRIMITIVES.items() if hasattr(p, "draw_law")}
     return {kind: "noise" if kind in noisy else "param" for kind, p in sorted(PRIMITIVES.items())
-            if kind in noisy or (kind in PARAM_KINDS and not p.constant_param)}
+            if kind in noisy or (kind in PARAM_KINDS and getattr(p, "initial", Start.DRAW) is Start.DRAW)}
 
 
 def _draws_lean() -> str:
     """`draws()` as `drawTable`: what `AbsInt.FOp.src` reads."""
     rows = [f"({json.dumps(kind)}, .{draw})" for kind, draw in draws().items()]
     return "\n".join([_header("the primitives (`claims.obligations.draws`: `Primitive.noise_channel`, `PARAM_KINDS`, "
-                              "`constant_param`)"), "namespace TensorEngine.AbsInt", "",
+                              "`Primitive.initial`)"), "namespace TensorEngine.AbsInt", "",
                       "/-- An op's own draw at init: its parameter's random init part (`param`) or a draw that is no "
                       "parameter\n    (`noise`: a dropout mask). -/",
                       "inductive Draw", "  | param", "  | noise", "",

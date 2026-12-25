@@ -9,46 +9,49 @@ namespace TensorEngine
     Read by (generated): fixpoint._least.
     Mentioned, not read, by (generated): fixpoint._least_candidate. -/
 def fixpoint_least_candidate_identity : Prop :=
-  ∀ gs : Fixpoint.Groups, (∀ g ∈ gs, ∀ p ∈ g, 0 ≤ p.1) →
-    (∀ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k →
-        (∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k') →
-        Fixpoint.Post gs k ∧ ∀ v, Fixpoint.Pre gs v → k ≤ v) ∧
-    ((∀ k ∈ Fixpoint.candidates gs, ¬ Fixpoint.Pre gs k) → ∀ v, ¬ Fixpoint.Pre gs v) ∧
-    (∀ v, Fixpoint.Pre gs v → ∀ g ∈ gs, (∀ p ∈ g, p.1 < 1) → ∃ p ∈ g, p.2 / (1 - p.1) ≤ v) ∧
-    ((∀ g ∈ gs, g ≠ []) → ∀ v ≥ 0,
+  ∀ gs : Fixpoint.Groups, ∀ (hf_monotone_system : ∀ g ∈ gs, ∀ p ∈ g, 0 ≤ p.1),
+    (∀ k, ∀ (hd_candidate_index : k ∈ Fixpoint.candidates gs), ∀ (hf_candidate_search : Fixpoint.Pre gs k),
+        ∀ (hf_candidate_search : ∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k'),
+        Fixpoint.Post gs k ∧ ∀ v, ∀ (hd_prefixed_comparison : Fixpoint.Pre gs v), k ≤ v) ∧
+    (∀ (hf_candidate_search : ∀ k ∈ Fixpoint.candidates gs, ¬ Fixpoint.Pre gs k), ∀ v, ¬ Fixpoint.Pre gs v) ∧
+    (∀ v, ∀ (hd_prefixed_comparison : Fixpoint.Pre gs v),
+    ∀ g, ∀ (hd_group_index : g ∈ gs), ∀ (hf_group_threshold : ∀ p ∈ g, p.1 < 1), ∃ p ∈ g, p.2 / (1 - p.1) ≤ v) ∧
+    (∀ (hd_nonempty_group : ∀ g ∈ gs, g ≠ []), ∀ v, ∀ (hd_floored_domain : v ≥ 0),
       (Fixpoint.Pre gs v ↔ Fixpoint.step gs v ≤ v) ∧ (Fixpoint.Post gs v ↔ v ≤ Fixpoint.step gs v)) ∧
-    (∀ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k →
-      (∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k') →
-      Fixpoint.step gs k = k ∧ (∀ v ≥ 0, Fixpoint.step gs v = v → k ≤ v) ∧ IsLeast {v | Fixpoint.Pre gs v} k) ∧
-    ((∃ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k) →
+    (∀ k, ∀ (hd_candidate_index : k ∈ Fixpoint.candidates gs), ∀ (hf_candidate_search : Fixpoint.Pre gs k),
+      ∀ (hf_candidate_search : ∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k'),
+      Fixpoint.step gs k = k ∧ (∀ v, ∀ (hd_floored_domain : v ≥ 0),
+      ∀ (hd_prefixed_comparison : Fixpoint.step gs v = v), k ≤ v) ∧ IsLeast {v | Fixpoint.Pre gs v} k) ∧
+    (∀ (hf_candidate_search : (∃ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k)),
       ∃ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k ∧
         ∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k') ∧
     (∀ (p : ℝ × ℝ) (k : ℝ), Fixpoint.holdsPiece p k ↔ 0 ≤ k ∧ p.2 + p.1 * k ≤ k) ∧
-    (∀ decided rest : Fixpoint.Groups, (∀ g, g ∈ gs ↔ g ∈ decided ∨ g ∈ rest) →
-      (∀ g ∈ decided, g ≠ [] ∧ ∀ p ∈ g, p.1 < 1) →
+    (∀ decided rest : Fixpoint.Groups, ∀ (hd_group_partition : ∀ g, g ∈ gs ↔ g ∈ decided ∨ g ∈ rest),
+      ∀ (hf_group_threshold : ∀ g ∈ decided, g ≠ [] ∧ ∀ p ∈ g, p.1 < 1),
       let lower := Fixpoint.decidedLower decided
       (∀ g ∈ rest, ∃ p ∈ g, p.2 + p.1 * lower ≤ lower) → IsLeast {v | Fixpoint.Pre gs v} lower) ∧
-    (∀ g : List (ℝ × ℝ), (∃ p ∈ g, p.1 = 1 ∧ p.2 ≤ 0) →
-      ∀ v ≥ 0, ∃ p ∈ g, p.2 + p.1 * v ≤ v)
+    (∀ g : List (ℝ × ℝ), ∀ (hf_group_threshold : (∃ p ∈ g, p.1 = 1 ∧ p.2 ≤ 0)),
+      ∀ v, ∀ (hd_floored_domain : v ≥ 0), ∃ p ∈ g, p.2 + p.1 * v ≤ v)
 
 /-- Consequence `least_pre_fixed_candidate` of `fixpoint_least_candidate_identity`, read by the rules. -/
 def fixpoint_least_candidate_least_pre_fixed_candidate : Prop :=
-  ∀ gs : Fixpoint.Groups, (∀ g ∈ gs, ∀ p ∈ g, 0 ≤ p.1) →
-    (∀ k ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k →
-        (∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k') →
-        Fixpoint.Post gs k ∧ ∀ v, Fixpoint.Pre gs v → k ≤ v) ∧
-    ((∀ k ∈ Fixpoint.candidates gs, ¬ Fixpoint.Pre gs k) → ∀ v, ¬ Fixpoint.Pre gs v)
+  ∀ gs : Fixpoint.Groups, ∀ (hf_monotone_system : ∀ g ∈ gs, ∀ p ∈ g, 0 ≤ p.1),
+    (∀ k, ∀ (hd_candidate_index : k ∈ Fixpoint.candidates gs), ∀ (hf_candidate_search : Fixpoint.Pre gs k),
+        ∀ (hf_candidate_search : ∀ k' ∈ Fixpoint.candidates gs, Fixpoint.Pre gs k' → k ≤ k'),
+        Fixpoint.Post gs k ∧ ∀ v, ∀ (hd_prefixed_comparison : Fixpoint.Pre gs v), k ≤ v) ∧
+    (∀ (hf_candidate_search : ∀ k ∈ Fixpoint.candidates gs, ¬ Fixpoint.Pre gs k), ∀ v, ¬ Fixpoint.Pre gs v)
 
 /-- Consequence `threshold_lower_bound` of `fixpoint_least_candidate_identity`, read by the rules. -/
 def fixpoint_least_candidate_threshold_lower_bound : Prop :=
-  ∀ gs : Fixpoint.Groups, (∀ g ∈ gs, ∀ p ∈ g, 0 ≤ p.1) →
-    (∀ v, Fixpoint.Pre gs v → ∀ g ∈ gs, (∀ p ∈ g, p.1 < 1) → ∃ p ∈ g, p.2 / (1 - p.1) ≤ v)
+  ∀ gs : Fixpoint.Groups, ∀ (hf_monotone_system : ∀ g ∈ gs, ∀ p ∈ g, 0 ≤ p.1),
+    (∀ v, ∀ (hd_prefixed_comparison : Fixpoint.Pre gs v),
+    ∀ g, ∀ (hd_group_index : g ∈ gs), ∀ (hf_group_threshold : ∀ p ∈ g, p.1 < 1), ∃ p ∈ g, p.2 / (1 - p.1) ≤ v)
 
 /-- Bekić substitution and back-substitution compute the least fixed point of a monotone product map. Back-substituting pre-fixed bounds gives a pre-fixed point above that least solution.
     Used by: `fixpoint.least_fixed_point`.
     Read by (generated): fixpoint._eliminated. -/
 def fixpoint_bekic_identity : Prop :=
-  ∀ (α β : Type) [CompleteLattice α] [CompleteLattice β] (F : α × β → α × β), Monotone F →
+  ∀ (α β : Type) [CompleteLattice α] [CompleteLattice β] (F : α × β → α × β), ∀ (hf_monotone_system : Monotone F),
     let x : β → α := fun w => sInf {v | (F (v, w)).1 ≤ v}
     let w : β := sInf {w | (F (x w, w)).2 ≤ w}
     sInf {p : α × β | F p ≤ p} = (x w, w) ∧
@@ -58,7 +61,7 @@ def fixpoint_bekic_identity : Prop :=
 
 /-- Consequence `variable_elimination` of `fixpoint_bekic_identity`, read by the rules. -/
 def fixpoint_bekic_variable_elimination : Prop :=
-  ∀ (α β : Type) [CompleteLattice α] [CompleteLattice β] (F : α × β → α × β), Monotone F →
+  ∀ (α β : Type) [CompleteLattice α] [CompleteLattice β] (F : α × β → α × β), ∀ (hf_monotone_system : Monotone F),
     let x : β → α := fun w => sInf {v | (F (v, w)).1 ≤ v}
     let w : β := sInf {w | (F (x w, w)).2 ≤ w}
     sInf {p : α × β | F p ≤ p} = (x w, w) ∧

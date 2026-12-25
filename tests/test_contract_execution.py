@@ -7,7 +7,7 @@ from unittest import mock
 import pytest
 import torch
 
-from experiments import calculus_transfer, sde_post_filter, update_gain
+from experiments import calculus_transfer
 from tensor_engine import ADAM, MUON, SGD, Sphere, calculus, derive_for, parameterize
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.calculus import Chain, with_settings
@@ -124,9 +124,10 @@ def test_a_user_transform_runs_only_under_its_recorded_key(user_transforms):
 
 
 @pytest.mark.parametrize("edit, refusal", [({"sphere": True, "step": "raw"}, "executes manifold: "),
-                                           ({"eps": None}, "carries no eps"),
+                                           ({"eps": None}, "carries no eps"), ({"eps": -1e-8}, "not ≥ 0"),
+                                           ({"eps": float("nan")}, "not ≥ 0"),
                                            ({"gradient_coupled_l2": True}, "executes coupled l2: 'True'")],
-                         ids=["manifold", "eps", "coupled l2"])
+                         ids=["manifold", "eps", "negative eps", "nan eps", "coupled l2"])
 def test_a_refused_added_group_is_not_added(edit, refusal):
     """A group refused by add_param_group leaves the optimizer as it was: its parameter in no group, unmoved by
     step()."""
@@ -276,25 +277,3 @@ def test_calculus_transfer_derives_for_the_descriptor_it_runs():
     assert all(g["transform"] == executed.transform_for(model.graph.params[g["name"].rsplit("__", 1)[0]],
                                                         param_geometry(model.graph)[g["name"].rsplit("__", 1)[0]])
                for g in groups)
-
-
-def test_running_another_optimizers_rules_is_an_explicit_control():
-    """"soap@adam" (`update_gain.build` through `calculus_transfer.foreign_rules_groups`): SOAP runs with Adam's rules,
-    and its groups carry no contract (Adam's would misdescribe them)."""
-    model, optimizer, _ = update_gain.build("soap@adam", 0.25, 1e-3, 0, device="cpu")
-    soap = calculus_transfer.configured("soap")
-    matrices = [g for g in optimizer.param_groups if g["params"][0].dim() > 1]
-    assert matrices and all(g["transform"] == soap.transform for g in matrices)
-    assert all(g["optimizer"] == soap and "contract" not in g for g in optimizer.param_groups)
-    _, adam = calculus_transfer.build("adam", 0.25, 1e-3, 0, device="cpu")
-    assert [g["lr"] for g in optimizer.param_groups] == [g["lr"] for g in adam]
-
-
-def test_the_old_beta_rule_runs_as_an_explicit_control():
-    """sde_post_filter's derived condition runs the momentum it was derived for (its contract kept); the earlier beta1
-    rule is a named control running another momentum without one."""
-    derived = sde_post_filter._condition(16, sde_post_filter.BASE_TOKENS)
-    assert derived.group["contract"] and derived.group["transform"].momentum == derived.group["betas"][0]
-    control = sde_post_filter._condition(16, sde_post_filter.BASE_TOKENS, old_beta_rule=True)
-    assert "contract" not in control.group
-    assert control.group["transform"].momentum == control.group["betas"][0] != derived.group["betas"][0]

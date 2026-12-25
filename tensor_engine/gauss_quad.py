@@ -260,7 +260,7 @@ def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: 
 
 
 def _nest_request(inner, outer, slot, *, left, right, grid, z_grid, start, blocks, box=(), shift=False):
-    # Inner tuples: (program, slot, uniform, left, right), reading x=Z and parameters (v, θ...).
+    # Inner tuples: (program, slot, uniform, left, right, ratio), reading x=Z and parameters (ratio·v, θ...).
     # Positive slope hints select affine minorants of exp; nonpositive selects zero.
     # A block (z_points, v_stops) shares the Z grid, coordinates in units of 2^-{z_grid,grid}.
 
@@ -458,8 +458,12 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
     """A certified enclosure of E g(x) g(y) / E g(x)^2, g = fn (``derivative``: fn'), for x, y ~ N(0, input_rms^2)
     with correlation ``rho``: Mehler's formula E g(x) g(y) = sum_k c_k^2 rho^k / k! over `hermite_coefficients`, its tail
     bounded by Parseval (`mehler_tail`; sum_k k^(j) a_k = E (r^j g^(j)(x))^2, the Hermite coefficients of g^(j) being
-    c_(k+j) / r^j by Stein, absent where the core refuses their programs). Those classical facts are cited, not
-    formalised: certified only given them. Exactly 1 at rho = 1, within [-1, 1]."""
+    c_(k+j) / r^j by Stein, absent where the core refuses their programs). Mehler's formula, Parseval and Stein are
+    proved (`HermiteGauss.correlation_mem_enclosure`): Mehler and Parseval need only g in L2; M_j (j >= 1) needs g
+    C^j with derivatives to order j polynomially bounded. Premises not proved: (1) the M_j programs (Python forward-mode
+    `Program.derivative`) denote E (r^j g^(j)(rZ))^2; (2) the He_k programs (Python recursion) denote He_k; (3) each
+    shipped activation's program meets the derivative hypothesis. Uncovered: a total through a derivative kink
+    (bounded_decay's M_1). Exactly 1 at rho = 1, within [-1, 1]."""
     rho = Fraction(rho)
     if not -1 <= rho <= 1:
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
@@ -480,11 +484,13 @@ def exp_slopes(rate, scale):
 
 
 @lru_cache(maxsize=256)
-def translated_grid(scale, level, peak=None):
+def translated_grid(scale, level, peak=None, kernels=None):
     """Blocks in v for kernels of scale*(Z+v). Integrate a series on each block, or for steep products use
-    the line rule with subdivisions near the predicted peak (centre, spread)."""
+    the line rule with subdivisions near the predicted peak (centre, spread). ``kernels``: the (scale, ratio) of each
+    inner kernel, a function of scale (z + ratio v) (default: one at ``scale``, ratio 1); the Gaussian points resolve each."""
     if not 1 / 32 <= scale <= 128:
         raise DerivationError(f"translated grid needs scale in [1/32, 128], got {scale}; smaller scales use a series")
+    kernels = kernels or ((scale, 1),)
     unit = 1 << 24
     if peak:
         centre, spread = peak
@@ -513,31 +519,37 @@ def translated_grid(scale, level, peak=None):
                 b += 1
             stride = max(1, round(unit * 0.001 * spread * max(1, (dist / 4) ** 2) / 2 ** level))
             stops = (*range(a + min(stride, (b - a) // 2), b, stride), b)
-        # Resolve the normal density and the two exponentials. Grade out into their flat tails.
+        # Resolve the normal density and the exponentials. Grade out into their flat tails.
         points = [-radius * unit]
         z = -radius
         while z < radius:
-            x = scale * (v + z)
             if peak:
-                dz = 0.5 if abs(z) > 8 else min(0.45, 0.8 / (abs(z) + 0.5))
+                base = 0.5 if abs(z) > 8 else min(0.45, 0.8 / (abs(z) + 0.5))
             else:
-                dz = 0.8 if abs(z) >= 7 + level else min(2 * step, 3.5 * step / (abs(z) + 0.5))
-            edge = -27 if peak else -16 - 4 * level
-            if not peak and level and abs(z) >= 9:
-                dz = 1.
-            elif x < edge:
-                dz = min(1. if peak else 2., (edge + 1 - x) / scale)
-            elif x < (4.5 if peak else 4.3):
-                dz = min(dz, (2 if peak else 1.65) * step / (scale * max(1., math.exp(x) / 5)))
-            elif peak and x < 9:
-                dz = min(dz, 0.7 / scale)
-            if far:
-                dz = max(dz, min(0.3, 0.5 / scale) if peak else min(0.5, 0.6 / scale))
+                base = 0.8 if abs(z) >= 7 + level else min(2 * step, 3.5 * step / (abs(z) + 0.5))
+            dz = min(_spacing(base, z, v, k, ratio, level, step, peak, far) for k, ratio in kernels)
             z = min(radius, z + dz)
             points.append(round(z * unit))
         blocks.append((tuple(dict.fromkeys(points)), stops))
         a = b
     return MappingProxyType(dict(left=0, grid=24, z_grid=24, start=-left << 24, blocks=tuple(blocks), shift=True))
+
+
+def _spacing(dz, z, v, scale, ratio, level, step, peak, far):
+    """The Gaussian-point spacing at z for the kernel of ``scale`` * (z + ``ratio`` v), at most ``dz``."""
+    x = scale * (z + ratio * v)
+    edge = -27 if peak else -16 - 4 * level
+    if not peak and level and abs(z) >= 9:
+        dz = 1.
+    elif x < edge:
+        dz = min(1. if peak else 2., (edge + 1 - x) / scale)
+    elif x < (4.5 if peak else 4.3):
+        dz = min(dz, (2 if peak else 1.65) * step / (scale * max(1., math.exp(x) / 5)))
+    elif peak and x < 9:
+        dz = min(dz, 0.7 / scale)
+    if far:
+        dz = max(dz, min(0.3, 0.5 / scale) if peak else min(0.5, 0.6 / scale))
+    return dz
 
 
 def integral(b: Program, slot: int, centre, spread, right, level: int, slope=0) -> Range:

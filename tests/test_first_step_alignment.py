@@ -93,10 +93,9 @@ def test_a_non_finite_reading_is_unread():
     {"kernel_size": (2, 3, 3), "stride": (1, 2, 1), "padding": (0, 1, 1)},
     {"kernel_size": (3,), "padding_mode": "reflect", "pre_padding": (1, 1)}], ids=str)
 def test_convolution_rows_are_its_executed_patches(spatial):
-    """`MatrixUse.first_step_rows` of a convolution: each row's group block, contracted with that group's flattened
+    """`validate._window_rows` of a convolution: each row's group block, contracted with that group's flattened
     weight, gives the executed convolution's output at that position (`torch_ops.convolution`)."""
     from types import SimpleNamespace
-    from tensor_engine.primitives import of
     from tensor_engine.torch_ops import convolution
     channels, out, groups = 4, 6, spatial.get("groups", 1)
     dim = SimpleNamespace(name="c")
@@ -106,22 +105,21 @@ def test_convolution_rows_are_its_executed_patches(spatial):
     x = torch.randn(2, channels, *[7] * len(spatial["kernel_size"]), generator=generator, dtype=torch.float64)
     taps = math.prod(spatial["kernel_size"])
     w = torch.randn(out, channels // groups, taps, generator=generator, dtype=torch.float64)
-    rows = of(op).first_step_rows(op, x, lambda d: channels)
+    rows = validate._window_rows(op, x, lambda d: channels)
     y = convolution(x, w, 1.0, **spatial).movedim(1, -1).reshape(-1, groups, out // groups)
     blocks = w.reshape(groups, out // groups, -1)
     assert torch.allclose(torch.einsum("rgs,gos->rgo", rows, blocks), y)
 
 
-def test_a_window_without_rows_is_refused_by_its_primitive():
+def test_a_window_without_rows_is_refused_by_validation():
     """A convolution with no recorded spatial attributes, or a layout not (batch, channels, *space), names why."""
     from types import SimpleNamespace
-    from tensor_engine.primitives import of
     dim = SimpleNamespace(name="c")
     op = SimpleNamespace(kind="linear", attrs={"kernel": dim}, inputs=[SimpleNamespace(dims=(dim,))],
                          output=SimpleNamespace(name="y"))
-    assert "no convolution's spatial attributes" in of(op).first_step_rows(op, torch.zeros(2, 4, 5), lambda d: 4)
+    assert "no convolution's spatial attributes" in validate._window_rows(op, torch.zeros(2, 4, 5), lambda d: 4)
     op.attrs["spatial"] = {"kernel_size": (3,)}
-    assert "is not laid out" in of(op).first_step_rows(op, torch.zeros(2, 5, 4), lambda d: 4)
+    assert "is not laid out" in validate._window_rows(op, torch.zeros(2, 5, 4), lambda d: 4)
 
 
 def _derived(batch):

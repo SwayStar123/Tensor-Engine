@@ -20,13 +20,14 @@ from tensor_engine.activations import ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG_
 from tensor_engine.assumptions import BroadcastMean
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import mono_max
-from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD, ACT_LIPSCHITZ,
-                                  ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD, ADD_BOUND, ADD_FORWARD,
+from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_HARDSIGMOID_FORWARD,
+                                  ACT_LIPSCHITZ, ACT_RELU_CHANGE, ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD,
+                                  ADD_BOUND, ADD_FORWARD,
                                   BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD, EXPAND_FORWARD,
-                                  GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD,
-                                  LERP_DELTA, LERP_FORWARD, MUL_BACKWARD, MUL_BACKWARD_ADJOINT, MUL_DELTA, MUL_FORWARD,
+                                  GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT,
+                                  LERP_FORWARD, MUL_BACKWARD, MUL_BACKWARD_ADJOINT, MUL_DELTA, MUL_FORWARD,
                                   NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
-                                  RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD,
+                                  RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD, SELECT_BACKWARD_SCATTER, SELECT_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.primitives.act import Act
@@ -150,11 +151,6 @@ def test_elementwise_claims_exponent_readings():
     assert RESIDUAL_BACKWARD.terms == ((("g", F(1)), ("factor", F(1))),)
     assert NORMALIZED_RESIDUAL_FORWARD.terms == ((),)
     assert NORMALIZED_RESIDUAL_BACKWARD.terms == RESIDUAL_BACKWARD.terms
-    assert [dict(t) for t in LERP_FORWARD.terms] == [{"a": 1}, {"sigma": 1, "b": 1}, {"sigma": 1, "a": 1}]
-    assert LERP_BACKWARD.terms == ((("g", F(1)), ("sigma", F(1))),)
-    assert [dict(t) for t in LERP_DELTA.terms] == [{"da": 1}, {"sigma": 1, "db": 1}, {"sigma": 1, "da": 1},
-                                                   {"mu": 1, "a": 1}, {"mu": 1, "b": 1},
-                                                   {"grown": 1, "db": 1}, {"grown": 1, "da": 1}]
     half = F(1, 2)
     assert [dict(t) for t in CONCAT_FORWARD.terms] == [{"a": 1, "size_a": half, "total": -half},
                                                        {"b": 1, "size_b": half, "total": -half}]
@@ -195,7 +191,6 @@ def test_claim_exponent_equals_rule_forward_sums_and_products():
     p = rules.ParamScales(SIGMA, MU)
     assert rules.forward(LOGIT_GAIN_OP, [X], p, _Ctx()) == GAIN_FORWARD.exponent(sigma=SIGMA, x=X)
     assert rules.forward(SCALE_OP, [X], None, _Ctx(factor=DY)) == GAIN_FORWARD.exponent(sigma=DY, x=X)
-    assert rules.forward(LERP_OP, [X, Y], p, _Ctx()) == LERP_FORWARD.exponent(a=X, b=Y, sigma=SIGMA)
 
 
 def test_claim_exponent_equals_rule_forward_structural():
@@ -231,7 +226,7 @@ def test_claim_exponent_equals_rule_delta():
         assert rules.delta(MLP_BIAS, [X], [dx], q, ctx) == present
     for dx in (DX, None):
         got = rules.delta(_act("relu"), [X], [dx], None, ctx)
-        assert got == ([] if dx is None else ACT_LIPSCHITZ.exponent(dx=dx))
+        assert got == ([] if dx is None else ACT_RELU_CHANGE.exponent(dx=dx))
         assert rules.delta(OFFSET_OP, [X], [dx], None, ctx) == got
     assert rules.delta(ADD_OP, [X, Y], [DX, DY], None, ctx) == ADD_BOUND.exponent(a=DX, b=DY)
     assert rules.delta(ADD_OP, [X, Y], [DX, None], None, ctx) == [DX]
@@ -241,13 +236,6 @@ def test_claim_exponent_equals_rule_delta():
         want = [SIGMA + dx if dx is not None else None, mu + X if mu is not None else None,
                 grown + dx if dx is not None else None]
         assert got == [t for t in want if t is not None]
-    q = rules.ParamScales(SIGMA, MU, grown)
-    got = rules.delta(LERP_OP, [X, Y], [DX, DY], q, ctx)
-    assert got == LERP_DELTA.exponent(da=DX, db=DY, sigma=SIGMA, mu=MU, a=X, b=Y, grown=grown)
-    assert rules.delta(LERP_OP, [X, Y], [DX, None], q, ctx) == [DX, SIGMA + DX, MU + X, MU + Y, grown + DX]
-    # a frozen channel (no live update): only the input changes, through the init and grown parts of the weight
-    frozen = rules.ParamScales(SIGMA, None, grown)
-    assert rules.delta(LERP_OP, [X, Y], [DX, DY], frozen, ctx) == [DX, SIGMA + DY, SIGMA + DX, grown + DY, grown + DX]
     # the product delta (mul): the three terms of the claim
     assert rules.delta(MUL_OP, [X, Y], [DX, DY], None, ctx) == MUL_DELTA.exponent(da=DX, b=Y, a=X, db=DY)
     assert rules.delta(MUL_OP, [X, Y], [DX, None], None, ctx) == [DX + Y]
@@ -272,7 +260,6 @@ def test_claim_exponent_equals_rule_backward():
     p = rules.ParamScales(SIGMA, MU)
     assert rules.backward(LOGIT_GAIN_OP, [X], G, p, None, A) == GAIN_BACKWARD.exponent(g=G, sigma=SIGMA)
     assert rules.backward(SCALE_OP, [X], G, None, DY, A) == GAIN_BACKWARD.exponent(g=G, sigma=DY)
-    assert rules.backward(LERP_OP, [X, Y], G, p, None, A) == [G, *LERP_BACKWARD.exponent(g=G, sigma=SIGMA)]
     assert rules.backward(RESIDUAL_OP, [X, Y], G, None, DY, A) == [*ADD_BACKWARD.exponent(g=G),
                                                                    *RESIDUAL_BACKWARD.exponent(g=G, factor=DY)]
     # the normalised residual: the factor is the fixed factor times the learned step
@@ -387,7 +374,7 @@ def test_bounded_decay_lean_constants_are_the_registry_ones():
 # needs rule integration
 def test_act_lipschitz_claim_drives_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "ACT_LIPSCHITZ", _scaled(ACT_LIPSCHITZ, 0, "dx", 2))
-    assert rules.delta(_act("relu"), [X], [DX], None, _Ctx()) == [DX * 2]
+    assert rules.delta(_act("abs"), [X], [DX], None, _Ctx()) == [DX * 2]
 
 
 # needs rule integration
@@ -508,20 +495,6 @@ def test_normalized_residual_forward_claim_drives_the_rule(monkeypatch):
 
 
 # needs rule integration
-def test_lerp_claims_drive_the_rule(monkeypatch):
-    p = rules.ParamScales(SIGMA, MU, MU)
-    patch_claim(monkeypatch, rules, "LERP_FORWARD", _scaled(LERP_FORWARD, 1, "sigma", 2))
-    assert rules.forward(LERP_OP, [X, Y], p, _Ctx()) == [X, SIGMA * 2 + Y, SIGMA + X]
-    patch_claim(monkeypatch, rules, "LERP_BACKWARD", _scaled(LERP_BACKWARD, 0, "sigma", 2))
-    assert rules.backward(LERP_OP, [X, Y], G, p, None, TRAINING) == [G, G + SIGMA * 2]
-    patch_claim(monkeypatch, rules, "LERP_DELTA", _scaled(LERP_DELTA, 3, "mu", 2))
-    got = rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())
-    assert got[3] == MU * 2 + X
-    patch_claim(monkeypatch, rules, "LERP_DELTA", _scaled(LERP_DELTA, 5, "db", 2))
-    assert rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())[5] == MU + DY * 2
-
-
-# needs rule integration
 def test_structural_claims_drive_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "a", 2))
     assert rules.forward(CONCAT_OP, [X, Y], None, _Ctx()) == [X * 2, Y * 2]
@@ -529,10 +502,10 @@ def test_structural_claims_drive_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "size_a", 1))
     # every part goes through the claim's first (per-part) term
     assert rules.forward(CONCAT_OP, [X, Y], None, _Ctx()) == [X + CONCAT_OP.inputs[0].size / 2, Y + CONCAT_OP.inputs[1].size / 2]
-    # concat backward: a slice of g (claims.RESHAPE_FORWARD's gather)
-    patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2))
+    # concat backward: a slice of g (claims.SELECT_FORWARD)
+    patch_claim(monkeypatch, rules, "SELECT_FORWARD", _scaled(SELECT_FORWARD, 0, "x", 2))
     assert rules.backward(CONCAT_OP, [X, X], G, None, None, INIT) == [G * 2, G * 2]
-    patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", RESHAPE_FORWARD)
+    patch_claim(monkeypatch, rules, "SELECT_FORWARD", SELECT_FORWARD)
     patch_claim(monkeypatch, rules, "EXPAND_FORWARD", _scaled(EXPAND_FORWARD, 0, "x", 2))
     assert rules.forward(EXPAND_OP, [X], None, _Ctx()) == [X * 2]
     patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2))
@@ -541,11 +514,13 @@ def test_structural_claims_drive_the_rule(monkeypatch):
     patch_claim(monkeypatch, rules, "RESHAPE_BACKWARD_SCATTER",
                 _scaled(RESHAPE_BACKWARD_SCATTER, 0, "g", 2))
     assert rules.backward(RESHAPE_OP, [X], G, None, None, TRAINING) == [G * 2]
-    patch_claim(monkeypatch, rules, "RESHAPE_BACKWARD_SCATTER",
-                _scaled(RESHAPE_BACKWARD_SCATTER, 0, "output_size", 1))
+    patch_claim(monkeypatch, rules, "SELECT_BACKWARD_SCATTER",
+                _scaled(SELECT_BACKWARD_SCATTER, 0, "output_size", 1))
     graph = Graph()
     source = graph.input("source", graph.dim("source_width", width=1))
     selection = graph.slice(source, (graph.dim("selected"),), "selected").producer
+    patch_claim(monkeypatch, rules, "SELECT_FORWARD", _scaled(SELECT_FORWARD, 0, "x", 2))
+    assert rules.forward(selection, [X], None, _Ctx()) == [X * 2]
     assert rules.backward(selection, [X], G, None, None, TRAINING) == [
         G + selection.output.size - selection.inputs[0].size / 2]
 
@@ -634,7 +609,7 @@ def test_sigmoid_output_is_order_one_numerically():
     assert rms["silu"][-1] == pytest.approx(0.5, rel=rel)
 
 
-def test_gain_and_lerp_delta_keep_second_order_terms():
+def test_gain_delta_keeps_second_order_terms():
     """Engine finding (fixed in round 2): the gain / lerp delta rules dropped the second-order change terms (dx dw;
     dw db, dw da), which the product change (claims.MUL_DELTA: mul, contract, attend) keeps. A gain of scale N^0 on an
     input of scale N^-1/2 that changes by N^0, updated by a step of scale N^1/2 (mu > sigma), changes its output by dx
@@ -644,7 +619,6 @@ def test_gain_and_lerp_delta_keep_second_order_terms():
     p = rules.ParamScales(sigma, mu, mu)          # the engine's convention: grown = mu
     terms = rules.delta(LOGIT_GAIN_OP, [x], [dx], p, _Ctx())
     assert terms == [sigma + dx, mu + x, mu + dx] and mono_max(terms) == mu + dx
-    assert len(rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())) == 7
     # measured: (x + dx)(w + dw) - x w with those sizes grows like N^1/2 (the second-order term)
     gen = torch.Generator().manual_seed(7)
     slopes = []
@@ -766,6 +740,53 @@ def test_normalized_residual_unit_rms():
 # old iIndepFun / IndepFun statements did not (they are kept as the `*_identity_of_indep` corollaries).
 
 from tensor_engine import torch_ops  # noqa: E402  (the executed ops the claims are about)
+
+def test_relu_change_floor_holds_on_symmetric_pairs_and_fails_on_the_inactive_half():
+    """ACT_RELU_CHANGE through `torch_ops.act`: Delta(x, d) - Delta(-x, -d) = d exactly; on jointly sign-symmetric pairs
+    E Delta^2 >= floor E d^2, with equality at x = -d / 2 (the floor is sharp); on entries active before and after the
+    step Delta = d; a change on the inactive half (x, x + d < 0, not symmetric) is removed, ratio 0 < floor."""
+    floor = float(ACT_RELU_CHANGE.value("relu_pairing_floor"))
+    gen = torch.Generator().manual_seed(0)
+    z, w = (torch.randn(200000, generator=gen, dtype=torch.float64) for _ in range(2))
+
+    def delta(x, d):
+        return torch_ops.act(x + d, "relu") - torch_ops.act(x, "relu")
+
+    def ratio(x, d):
+        return float(delta(x, d).pow(2).mean() / d.pow(2).mean())
+
+    assert torch.allclose(delta(z, w) - delta(-z, -w), w, rtol=0, atol=1e-15)
+    for x0, d0 in ((z, w), (-z.abs(), -0.5 * z.abs()), (-0.5 * w, w)):
+        assert ratio(torch.cat((x0, -x0)), torch.cat((d0, -d0))) >= floor - 1e-12   # an exactly symmetric sample
+    assert ratio(-0.5 * w, w) == pytest.approx(floor, abs=1e-12)
+    active = z.abs() + 0.1 * w.abs()
+    assert torch.equal(delta(active, 0.1 * w), active + 0.1 * w - active)
+    assert ratio(-z.abs(), -w.abs()) == 0.0
+
+
+@pytest.mark.parametrize("fn", ["tanh", "sigmoid"])
+def test_saturating_change_floor_holds_in_range_and_collapses_when_saturated(fn):
+    """ACT_SATURATING_CHANGE through `torch_ops.act`: 0 < c(R)^2 ms(d_R) <= ms(Delta) (R = 1, 3); with the input
+    pushed into saturation (x = s + |z|) ms(Delta) / ms(d) collapses, the case `ACT_CHANGE_IN_RANGE` excludes."""
+    gen = torch.Generator().manual_seed(0)
+    z, d = (torch.randn(200000, generator=gen, dtype=torch.float64) for _ in range(2))
+
+    def derivative(y):
+        t = torch.tanh(y) if fn == "tanh" else torch.sigmoid(y)
+        return 1 - t * t if fn == "tanh" else t * (1 - t)
+
+    def ms_delta(x):
+        return float((torch_ops.act(x + d, fn) - torch_ops.act(x, fn)).pow(2).mean())
+
+    for R in (1.0, 3.0):
+        inside = ((z.abs() <= R) & ((z + d).abs() <= R)).to(z.dtype)
+        floor = float(derivative(torch.tensor(R, dtype=torch.float64))) ** 2 * float((d * inside).pow(2).mean())
+        assert floor <= ms_delta(z) <= (1 if fn == "tanh" else 0.25) ** 2 * float(d.pow(2).mean())
+        assert floor > 0
+    ratios = [ms_delta(s + z.abs()) / float(d.pow(2).mean()) for s in (5.0, 10.0, 20.0)]
+    assert ratios[0] < 0.1 * ms_delta(z) / float(d.pow(2).mean())
+    assert ratios == sorted(ratios, reverse=True) and ratios[-1] < 1e-6
+
 
 def _uncorrelated_dependent(samples, K, seed, s=1.0):
     gen = torch.Generator().manual_seed(seed)
@@ -984,7 +1005,7 @@ def test_product_change_moments_is_stated_by_every_product():
     assert stated("mul")
     assert stated("contract")       # summed: Cauchy-Schwarz per sample, but the operands share the batch axis
     assert stated("gain")           # x dw (claims.GAIN_DELTA)
-    assert stated("lerp")           # w db, dw (b - a) (claims.LERP_DELTA)
+    assert stated("lerp")           # w db, dw (b - a)
     assert not stated("add")        # no product
 
 
@@ -1070,3 +1091,24 @@ def test_the_forward_claims_rms_conjunct_covers_every_input_the_rule_reads(fn):
             for x in (spike, half):
                 assert float((x ** 2).mean()) <= m * (1 + 1e-12)
                 assert float((phi(x) ** 2).mean()) >= floor
+
+
+def test_exact_structural_claims_state_what_their_lean_proves():
+    """`reshape_forward` is exact, so its Lean is the bijection's identity alone (a selection reads `select_forward`);
+    `concat_forward` is exact for k parts, so its Lean states k parts."""
+    assert "Injective" not in RESHAPE_FORWARD.lean_identity
+    assert "concatParts" in CONCAT_FORWARD.lean_identity
+
+
+def test_action_distributes_over_nested_signed_producers():
+    from tensor_engine.defn import rules as reader, term as t
+    from tensor_engine.rulelang import semantics
+    x, y, z = (t.Input((), i) for i in range(3))
+    added = t.co("add", x, y)
+    for operand, count in [(added, 2), (t.co("sub", added, z), 3)]:
+        program = reader.read(t.co("mul", operand, t.Param(())), local=True).transfer.rule_set("action")
+        p = rules.ParamScales(SIGMA, MU, MU)
+        terms = semantics.delta(program, LERP_OP, [X, Y, G], [DX, DY, G], p, _Ctx())
+        reference = [GAIN_DELTA.exponent(sigma=SIGMA, dx=dx, mu=MU, x=v, grown=MU)
+                     for v, dx in [(X, DX), (Y, DY), (G, G)][:count]]
+        assert terms == [term for component in zip(*reference) for term in component]

@@ -1,5 +1,4 @@
-/- Adam's and AdEMAMix's step bounds along moving β clocks (claims `adam_clock_bound`, `ademamix_slow_moment`; pro
-   answer P45, reconciled). The executed step with per-step betas (`calculus.Elementwise.execute`, bias corrections by
+/- Adam's step bound along moving β clocks (claim `adam_clock_bound`; pro answer P45, reconciled). The executed step with per-step betas (`calculus.Elementwise.execute`, bias corrections by
    the products of the betas, `calculus._bias_correction`) obeys |step| ≤ √C whenever every step's pair satisfies the
    local criterion (1 - β₁)² ≤ C (1 - β₂)(1 - β₁²/β₂) (`abs_adamDirS_le`), with no regularity of the schedule. Every
    fixed-beta, clock and box bound below is that criterion at a constant or clocked schedule; their sharpness and the
@@ -252,6 +251,18 @@ theorem adamCS_sq {b1 b2 : ℝ} (hb2 : 0 < b2) (hb2' : b2 < 1) {t : ℕ} (ht : 1
     adamCS b1 b2 t ^ 2 = ∑ k ∈ Finset.range t, adamW b1 t k ^ 2 / adamW b2 t k :=
   Real.sq_sqrt (Finset.sum_nonneg fun k _ => div_nonneg (sq_nonneg _) (adamW_pos hb2 hb2' ht k).le)
 
+theorem adamDir_eq_sum (a b ε : ℝ) (g : ℕ → ℝ) (t : ℕ) :
+    adamDir a b ε g t = (∑ k ∈ Finset.range t, adamW a t k * g k) /
+      (Real.sqrt (∑ k ∈ Finset.range t, adamW b t k * g k ^ 2) + ε) := by
+  have hm : mom1 a g t / (1 - a ^ t) = ∑ k ∈ Finset.range t, adamW a t k * g k := by
+    rw [mom1_eq, Finset.sum_div]
+    exact Finset.sum_congr rfl fun k _ => by unfold adamW; ring
+  have hv : mom2 b g t / (1 - b ^ t) = ∑ k ∈ Finset.range t, adamW b t k * g k ^ 2 := by
+    rw [mom2_eq, Finset.sum_div]
+    exact Finset.sum_congr rfl fun k _ => by unfold adamW; ring
+  unfold adamDir
+  rw [hm, hv]
+
 /-- **The extremal history** g_k = λ w_k/u_k: the step is λ S_t² / (λ S_t + ε). At ε = 0, λ = 1 it is S_t, so
     `adamCS` is the exact supremum; for ε > 0 it tends to S_t as λ → ∞. -/
 theorem adamDir_extremal {a b ε lam : ℝ} (hb0 : 0 < b) (hb1 : b < 1) (hlam : 0 ≤ lam)
@@ -259,12 +270,6 @@ theorem adamDir_extremal {a b ε lam : ℝ} (hb0 : 0 < b) (hb1 : b < 1) (hlam : 
     adamDir a b ε (fun k => lam * (adamW a t k / adamW b t k)) t
       = lam * adamCS a b t ^ 2 / (lam * adamCS a b t + ε) := by
   have hu := adamW_pos hb0 hb1 ht
-  have hm : ∀ g : ℕ → ℝ, mom1 a g t / (1 - a ^ t) = ∑ k ∈ Finset.range t, adamW a t k * g k := fun g => by
-    rw [mom1_eq, Finset.sum_div]
-    exact Finset.sum_congr rfl fun k _ => by unfold adamW; ring
-  have hv : ∀ g : ℕ → ℝ, mom2 b g t / (1 - b ^ t) = ∑ k ∈ Finset.range t, adamW b t k * g k ^ 2 := fun g => by
-    rw [mom2_eq, Finset.sum_div]
-    exact Finset.sum_congr rfl fun k _ => by unfold adamW; ring
   have hS := adamCS_sq (b1 := a) hb0 hb1 ht
   set S2 := ∑ k ∈ Finset.range t, adamW a t k ^ 2 / adamW b t k with hS2
   have hS0 : 0 ≤ S2 := Finset.sum_nonneg fun k _ => div_nonneg (sq_nonneg _) (hu k).le
@@ -274,9 +279,7 @@ theorem adamDir_extremal {a b ε lam : ℝ} (hb0 : 0 < b) (hb1 : b < 1) (hlam : 
   have e2 : ∑ k ∈ Finset.range t, adamW b t k * (lam * (adamW a t k / adamW b t k)) ^ 2 = lam ^ 2 * S2 := by
     rw [hS2, Finset.mul_sum]
     exact Finset.sum_congr rfl fun k _ => by have := (hu k).ne'; field_simp
-  unfold adamDir
-  simp only [hm, hv]
-  rw [e1, e2, Real.sqrt_mul (sq_nonneg lam), Real.sqrt_sq hlam, hS]
+  rw [adamDir_eq_sum, e1, e2, Real.sqrt_mul (sq_nonneg lam), Real.sqrt_sq hlam, hS]
   unfold adamCS
   rw [← hS2]
 
@@ -522,206 +525,5 @@ theorem monotone_warmup_counterexample (M : ℝ) :
     split_ifs <;> first | omega | norm_num
   · rwa [adamDirS_eq_adamDir (a' := 9 / 10) (b' := 1 / 2) g (fun _ _ => rfl)
       (fun i hi => by simp [hi])]
-
-/-! ### AdEMAMix's slow moment -/
-
-/-- AdEMAMix's executed step past its warmup (`filter_transforms.AdEMAMix.execute`): (m̂₁ + α m₂) / (√v̂ + ε), with the
-    uncorrected slow EMA m₂ of β₃ = c. -/
-noncomputable def ademamixDir (a c b α ε : ℝ) (g : ℕ → ℝ) (t : ℕ) : ℝ :=
-  (mom1 a g t / (1 - a ^ t) + α * mom1 c g t) / (Real.sqrt (mom2 b g t / (1 - b ^ t)) + ε)
-
-/-- Its slow term m₂ / (√v̂ + ε). -/
-noncomputable def slowDir (c b ε : ℝ) (g : ℕ → ℝ) (t : ℕ) : ℝ :=
-  mom1 c g t / (Real.sqrt (mom2 b g t / (1 - b ^ t)) + ε)
-
-theorem ademamixDir_eq (a c b α ε : ℝ) (g : ℕ → ℝ) (t : ℕ) :
-    ademamixDir a c b α ε g t = adamDir a b ε g t + α * slowDir c b ε g t := by
-  unfold ademamixDir adamDir slowDir
-  ring
-
-/-- The slow term is (1 - c^t) times Adam's step at betas (c, b): its exact constant is (1 - c^t) S_t(c, b). -/
-theorem slowDir_eq {c b ε : ℝ} (hc0 : 0 ≤ c) (hc1 : c < 1) (g : ℕ → ℝ) {t : ℕ} (ht : 1 ≤ t) :
-    slowDir c b ε g t = (1 - c ^ t) * adamDir c b ε g t := by
-  have : 1 - c ^ t ≠ 0 := (sub_pos.2 (pow_lt_one₀ hc0 hc1 (by omega))).ne'
-  have e : (1 - c ^ t) * (mom1 c g t / (1 - c ^ t)) = mom1 c g t := by field_simp
-  unfold slowDir adamDir
-  rw [mul_div_assoc', e]
-
-/-- **Slow-moment exact constant**: S3_t² = (1 - c)²(1 - b^t)/(1 - b) Σ_{j<t} (c²/b)^j bounds the slow term and is
-    attained at ε = 0. -/
-theorem slowDir_exact {c b ε : ℝ} (hc0 : 0 ≤ c) (hc1 : c < 1) (hb0 : 0 < b) (hb1 : b < 1) (hε : 0 ≤ ε) {t : ℕ}
-    (ht : 1 ≤ t) :
-    ((1 - c ^ t) * adamCS c b t) ^ 2 = (1 - c) ^ 2 * (1 - b ^ t) / (1 - b) * ∑ j ∈ Finset.range t, (c ^ 2 / b) ^ j ∧
-    (∀ g, |slowDir c b ε g t| ≤ (1 - c ^ t) * adamCS c b t) ∧
-    slowDir c b 0 (fun k => 1 * (adamW c t k / adamW b t k)) t = (1 - c ^ t) * adamCS c b t := by
-  have hct : 0 < 1 - c ^ t := sub_pos.2 (pow_lt_one₀ hc0 hc1 (by omega))
-  refine ⟨?_, fun g => ?_, ?_⟩
-  · rw [mul_pow, adamCS_sq_eq hc0 hc1 hb0 hb1 ht]
-    have h1 : (1 - b) ≠ 0 := by linarith
-    have h2 := hct.ne'
-    field_simp
-  · rw [slowDir_eq hc0 hc1 g ht, abs_mul, abs_of_pos hct]
-    exact mul_le_mul_of_nonneg_left (abs_adamDir_le_cs hc0 hc1 hb0 hb1 hε g ht) hct.le
-  · rw [slowDir_eq hc0 hc1 _ ht, adamDir_attains hb0 hb1 ht]
-
-/-- **c² < b: the slow term is at most √K(c, b) at every count and history.** -/
-theorem abs_slowDir_le_K {c b ε : ℝ} (hc0 : 0 ≤ c) (hc1 : c < 1) (hcb : c ^ 2 < b) (hb1 : b < 1) (hε : 0 ≤ ε)
-    (g : ℕ → ℝ) {t : ℕ} (ht : 1 ≤ t) : |slowDir c b ε g t| ≤ Real.sqrt (adamK c b) := by
-  have hct : 0 ≤ 1 - c ^ t := sub_nonneg.2 (pow_le_one₀ hc0 hc1.le)
-  rw [slowDir_eq hc0 hc1 g ht, abs_mul, abs_of_nonneg hct]
-  calc (1 - c ^ t) * |adamDir c b ε g t| ≤ 1 * |adamDir c b ε g t| :=
-        mul_le_mul_of_nonneg_right (by linarith [pow_nonneg hc0 t]) (abs_nonneg _)
-    _ ≤ _ := by rw [one_mul]; exact abs_adamDir_le_K hc0 hcb hb1 hε g ht
-
-/-- **b ≤ c²: the slow term is unbounded over counts and histories** (ε = 0). -/
-theorem slowDir_unbounded {c b : ℝ} (hc0 : 0 ≤ c) (hc1 : c < 1) (hb0 : 0 < b) (hb1 : b < 1) (hbc : b ≤ c ^ 2)
-    (M : ℝ) : ∃ t g, 1 ≤ t ∧ M < |slowDir c b 0 g t| := by
-  have hq : 0 < 1 - c := by linarith
-  obtain ⟨t, ht, hM⟩ := adamCS_unbounded hc0 hc1 hb0 hb1 hbc (M / (1 - c))
-  refine ⟨t, fun k => 1 * (adamW c t k / adamW b t k), ht, ?_⟩
-  have hct : 1 - c ≤ 1 - c ^ t := by linarith [pow_le_of_le_one hc0 hc1.le (show t ≠ 0 by omega)]
-  have hS0 : 0 ≤ adamCS c b t := Real.sqrt_nonneg _
-  rw [(slowDir_exact hc0 hc1 hb0 hb1 le_rfl ht).2.2, abs_of_nonneg (mul_nonneg (by linarith) hS0)]
-  rw [div_lt_iff₀ hq] at hM
-  nlinarith [mul_le_mul_of_nonneg_right hct hS0]
-
-/-- **The slow-clock threshold** on 1 - β₃ = h/μ, 1 - β₂ = κh (h ≤ μ, κh < 1): b - c² = (h/μ)(2 - μκ - h/μ). With
-    μκ < 2 and h < μ(2 - μκ) the slow term is at most √K(c, b) = √((1 - κh)/(κ(μ(2 - μκ) - h))) at every count; with
-    μκ ≥ 2 it is unbounded at every h > 0. -/
-theorem slowDir_clock {μ κ h : ℝ} (hμ : 0 < μ) (hκ : 0 < κ) (hh : 0 < h) (hhμ : h ≤ μ) (hκh : κ * h < 1) :
-    (μ * κ < 2 → h < μ * (2 - μ * κ) → ∀ ε g t, 0 ≤ ε → 1 ≤ t →
-      |slowDir (1 - h / μ) (1 - κ * h) ε g t| ≤ Real.sqrt ((1 - κ * h) / (κ * (μ * (2 - μ * κ) - h)))) ∧
-    (2 ≤ μ * κ → ∀ M, ∃ t g, 1 ≤ t ∧ M < |slowDir (1 - h / μ) (1 - κ * h) 0 g t|) := by
-  have hq : 0 < h / μ := div_pos hh hμ
-  have hq1 : h / μ ≤ 1 := (div_le_one hμ).2 hhμ
-  have hc0 : 0 ≤ 1 - h / μ := by linarith
-  have hb0 : 0 < 1 - κ * h := by linarith
-  have hb1 : 1 - κ * h < 1 := by nlinarith
-  have hμ' := hμ.ne'
-  have hgap : (1 - κ * h) - (1 - h / μ) ^ 2 = h / μ * (2 - μ * κ - h / μ) := by
-    field_simp
-    ring
-  constructor
-  · intro hμκ hst ε g t hε ht
-    have hst' : h / μ < 2 - μ * κ := by rw [div_lt_iff₀ hμ]; nlinarith
-    have hab : (1 - h / μ) ^ 2 < 1 - κ * h := by nlinarith [mul_pos hq (show 0 < 2 - μ * κ - h / μ by linarith)]
-    have hc1 : 1 - h / μ < 1 := by linarith
-    have hct : 0 ≤ 1 - (1 - h / μ) ^ t := sub_nonneg.2 (pow_le_one₀ hc0 hc1.le)
-    have hK : adamK (1 - h / μ) (1 - κ * h) = (1 - κ * h) / (κ * (μ * (2 - μ * κ) - h)) := by
-      unfold adamK
-      rw [hgap, show 1 - (1 - κ * h) = κ * h by ring, show 1 - (1 - h / μ) = h / μ by ring]
-      have h3 : μ * (2 - μ * κ) - h ≠ 0 := by linarith
-      have h4 : 2 - μ * κ - h / μ ≠ 0 := by linarith
-      have h5 := hh.ne'
-      have h6 := hκ.ne'
-      field_simp
-    rw [slowDir_eq hc0 hc1 g ht, abs_mul, abs_of_nonneg hct, ← hK]
-    calc (1 - (1 - h / μ) ^ t) * |adamDir (1 - h / μ) (1 - κ * h) ε g t|
-        ≤ 1 * |adamDir (1 - h / μ) (1 - κ * h) ε g t| :=
-          mul_le_mul_of_nonneg_right (by linarith [pow_nonneg hc0 t]) (abs_nonneg _)
-      _ ≤ _ := by rw [one_mul]; exact abs_adamDir_le_K hc0 hab hb1 hε g ht
-  · intro hμκ M
-    have hc1 : 1 - h / μ < 1 := by linarith
-    have hba : 1 - κ * h ≤ (1 - h / μ) ^ 2 := by nlinarith [mul_nonneg hq.le (show 0 ≤ μ * κ - 2 + h / μ by linarith)]
-    obtain ⟨t, ht, hM⟩ := adamCS_unbounded hc0 hc1 hb0 hb1 hba (M / (h / μ))
-    refine ⟨t, fun k => 1 * (adamW (1 - h / μ) t k / adamW (1 - κ * h) t k), ht, ?_⟩
-    have hct : h / μ ≤ 1 - (1 - h / μ) ^ t := by
-      linarith [pow_le_of_le_one hc0 hc1.le (show t ≠ 0 by omega)]
-    have hS0 : 0 ≤ adamCS (1 - h / μ) (1 - κ * h) t := Real.sqrt_nonneg _
-    rw [(slowDir_exact hc0 hc1 hb0 hb1 le_rfl ht).2.2, abs_of_nonneg (mul_nonneg (by linarith) hS0)]
-    rw [div_lt_iff₀ hq] at hM
-    nlinarith [mul_le_mul_of_nonneg_right hct (Real.sqrt_nonneg _ : (0 : ℝ) ≤ adamCS (1 - h / μ) (1 - κ * h) t)]
-
-/-- **Histories whose latest gradient is the largest are harmless** (e.g. decaying into the past,
-    g_{t-1-j} = A ρ^j with |ρ| ≤ 1): the slow term is at most (1 - b)^(-1/2), whatever c. -/
-theorem slowDir_latest_le {c b ε : ℝ} (hc0 : 0 ≤ c) (hc1 : c < 1) (hb0 : 0 < b) (hb1 : b < 1) (hε : 0 ≤ ε)
-    {g : ℕ → ℝ} {t : ℕ} (ht : 1 ≤ t) (hg : ∀ k < t, |g k| ≤ |g (t - 1)|) :
-    |slowDir c b ε g t| ≤ (Real.sqrt (1 - b))⁻¹ := by
-  set A := |g (t - 1)| with hAdef
-  have hA0 : 0 ≤ A := abs_nonneg _
-  have hm : |mom1 c g t| ≤ A := by
-    rw [mom1_eq]
-    calc |∑ k ∈ Finset.range t, (1 - c) * c ^ (t - 1 - k) * g k|
-        ≤ ∑ k ∈ Finset.range t, (1 - c) * c ^ (t - 1 - k) * A := by
-          refine (Finset.abs_sum_le_sum_abs _ _).trans (Finset.sum_le_sum fun k hk => ?_)
-          rw [abs_mul, abs_of_nonneg (mul_nonneg (by linarith) (pow_nonneg hc0 _))]
-          exact mul_le_mul_of_nonneg_left (hg k (Finset.mem_range.1 hk)) (mul_nonneg (by linarith) (pow_nonneg hc0 _))
-      _ = A * (1 - c ^ t) := by
-          rw [← Finset.sum_mul, ← Finset.mul_sum, Finset.sum_range_reflect (fun k => c ^ k) t,
-            ← geom_sum_mul_neg c t]
-          ring
-      _ ≤ A * 1 := mul_le_mul_of_nonneg_left (by linarith [pow_nonneg hc0 t]) (abs_nonneg _)
-      _ = A := mul_one A
-  have hv : (1 - b) * A ^ 2 ≤ mom2 b g t / (1 - b ^ t) := by
-    have hbt : 0 < 1 - b ^ t := sub_pos.2 (pow_lt_one₀ hb0.le hb1 (by omega))
-    rw [le_div_iff₀ hbt, mom2_eq]
-    obtain ⟨s, rfl⟩ : ∃ s, t = s + 1 := ⟨t - 1, by omega⟩
-    rw [Finset.sum_range_succ]
-    have hrest : 0 ≤ ∑ k ∈ Finset.range s, (1 - b) * b ^ (s + 1 - 1 - k) * g k ^ 2 :=
-      Finset.sum_nonneg fun k _ => mul_nonneg (mul_nonneg (by linarith) (pow_nonneg hb0.le _)) (sq_nonneg _)
-    have hA : A ^ 2 = g s ^ 2 := by rw [hAdef, sq_abs, show s + 1 - 1 = s by omega]
-    rw [hA, show s + 1 - 1 - s = 0 by omega, pow_zero, mul_one]
-    nlinarith [pow_nonneg hb0.le (s + 1), sq_nonneg (g s), mul_nonneg (sub_pos.2 hb1).le (sq_nonneg (g s)),
-      mul_nonneg (mul_nonneg (sub_pos.2 hb1).le (sq_nonneg (g s))) (pow_nonneg hb0.le (s + 1))]
-  have hs : Real.sqrt (1 - b) * A ≤ Real.sqrt (mom2 b g t / (1 - b ^ t)) := by
-    rw [← Real.sqrt_sq hA0, ← Real.sqrt_mul (by linarith : (0 : ℝ) ≤ 1 - b)]
-    exact Real.sqrt_le_sqrt hv
-  have hsb : 0 < Real.sqrt (1 - b) := Real.sqrt_pos.2 (by linarith)
-  unfold slowDir
-  have hsb' := hsb.ne'
-  rcases hA0.eq_or_lt with hA | hA
-  · have : mom1 c g t = 0 := abs_nonpos_iff.1 (by rw [← hA] at hm; exact hm)
-    rw [this, zero_div, abs_zero]
-    positivity
-  · have hd : 0 < Real.sqrt (mom2 b g t / (1 - b ^ t)) + ε := by nlinarith [mul_pos hsb hA]
-    rw [abs_div, abs_of_pos hd, div_le_iff₀ hd]
-    calc |mom1 c g t| ≤ A := hm
-      _ = (Real.sqrt (1 - b))⁻¹ * (Real.sqrt (1 - b) * A) := by field_simp
-      _ ≤ (Real.sqrt (1 - b))⁻¹ * (Real.sqrt (mom2 b g t / (1 - b ^ t)) + ε) :=
-          mul_le_mul_of_nonneg_left (by linarith) (inv_nonneg.2 hsb.le)
-
-/-- **AdEMAMix's whole step**: with a² < b and c² < b it is at most √K(a, b) + α √K(c, b) at every count; at the
-    paper's defaults (β₁, β₂, β₃, α) = (0.9, 0.999, 0.9999, 5), where β₃² > β₂, it is unbounded at ε = 0. -/
-theorem ademamixDir_bound {a c b α ε : ℝ} (ha0 : 0 ≤ a) (hc0 : 0 ≤ c) (hab : a ^ 2 < b) (hcb : c ^ 2 < b) (hb1 : b < 1)
-    (hα : 0 ≤ α) (hε : 0 ≤ ε) (g : ℕ → ℝ) {t : ℕ} (ht : 1 ≤ t) :
-    |ademamixDir a c b α ε g t| ≤ Real.sqrt (adamK a b) + α * Real.sqrt (adamK c b) := by
-  have hc1 : c < 1 := by nlinarith
-  have hct : 0 ≤ 1 - c ^ t := sub_nonneg.2 (pow_le_one₀ hc0 hc1.le)
-  rw [ademamixDir_eq, slowDir_eq hc0 hc1 g ht]
-  refine (abs_add_le _ _).trans (add_le_add (abs_adamDir_le_K ha0 hab hb1 hε g ht) ?_)
-  rw [abs_mul, abs_mul, abs_of_nonneg hα, abs_of_nonneg hct]
-  refine mul_le_mul_of_nonneg_left ?_ hα
-  calc (1 - c ^ t) * |adamDir c b ε g t| ≤ 1 * |adamDir c b ε g t| :=
-        mul_le_mul_of_nonneg_right (by linarith [pow_nonneg hc0 t]) (abs_nonneg _)
-    _ ≤ _ := by rw [one_mul]; exact abs_adamDir_le_K hc0 hcb hb1 hε g ht
-
-theorem ademamix_defaults_unbounded (M : ℝ) :
-    ∃ t g, 1 ≤ t ∧ M < |ademamixDir (9 / 10) (9999 / 10000) (999 / 1000) 5 0 g t| := by
-  obtain ⟨t, ht, hM⟩ := adamCS_unbounded (a := 9999 / 10000) (b := 999 / 1000) (by norm_num) (by norm_num)
-    (by norm_num) (by norm_num) (by norm_num) ((M + Real.sqrt (adamK (9 / 10) (999 / 1000))) / (5 * (1 / 10000)))
-  refine ⟨t, fun k => 1 * (adamW (9999 / 10000) t k / adamW (999 / 1000) t k), ht, ?_⟩
-  have hslow := (slowDir_exact (c := 9999 / 10000) (b := 999 / 1000) (ε := 0) (by norm_num) (by norm_num)
-    (by norm_num) (by norm_num) le_rfl ht).2.2
-  have hfast := abs_adamDir_le_K (a := 9 / 10) (b := 999 / 1000) (by norm_num) (by norm_num) (by norm_num) le_rfl
-    (fun k => 1 * (adamW (9999 / 10000) t k / adamW (999 / 1000) t k)) ht
-  have hct : 1 / 10000 ≤ 1 - (9999 / 10000 : ℝ) ^ t := by
-    linarith [pow_le_of_le_one (show (0 : ℝ) ≤ 9999 / 10000 by norm_num) (by norm_num) (show t ≠ 0 by omega)]
-  have hS0 : 0 ≤ adamCS (9999 / 10000) (999 / 1000) t := Real.sqrt_nonneg _
-  rw [div_lt_iff₀ (by norm_num)] at hM
-  rw [ademamixDir_eq, hslow]
-  have hlow : M < 5 * ((1 - (9999 / 10000 : ℝ) ^ t) * adamCS (9999 / 10000) (999 / 1000) t) -
-      |adamDir (9 / 10) (999 / 1000) 0 (fun k => 1 * (adamW (9999 / 10000) t k / adamW (999 / 1000) t k)) t| := by
-    nlinarith [mul_le_mul_of_nonneg_right hct hS0]
-  calc M < 5 * ((1 - (9999 / 10000 : ℝ) ^ t) * adamCS (9999 / 10000) (999 / 1000) t) -
-        |adamDir (9 / 10) (999 / 1000) 0 (fun k => 1 * (adamW (9999 / 10000) t k / adamW (999 / 1000) t k)) t| := hlow
-    _ ≤ |adamDir (9 / 10) (999 / 1000) 0 (fun k => 1 * (adamW (9999 / 10000) t k / adamW (999 / 1000) t k)) t +
-        5 * ((1 - (9999 / 10000 : ℝ) ^ t) * adamCS (9999 / 10000) (999 / 1000) t)| := by
-      have := abs_sub_abs_le_abs_sub (5 * ((1 - (9999 / 10000 : ℝ) ^ t) * adamCS (9999 / 10000) (999 / 1000) t))
-        (-adamDir (9 / 10) (999 / 1000) 0 (fun k => 1 * (adamW (9999 / 10000) t k / adamW (999 / 1000) t k)) t)
-      rw [abs_neg, sub_neg_eq_add, add_comm] at this
-      have hpos : 0 ≤ 5 * ((1 - (9999 / 10000 : ℝ) ^ t) * adamCS (9999 / 10000) (999 / 1000) t) := by
-        nlinarith [mul_le_mul_of_nonneg_right hct hS0]
-      rw [abs_of_nonneg hpos] at this
-      linarith
 
 end TensorEngine.Rules.Actions

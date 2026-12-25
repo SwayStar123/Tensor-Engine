@@ -10,10 +10,10 @@ namespace TensorEngine
 /-- Deterministic damped-Adam pairing bound for a gradient summed over positions.
     Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def position_block_pairing_identity : Prop :=
-  ∀ (m n K : ℕ) (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ) (ε : ℝ), 0 ≤ ε →
+  ∀ (m n K : ℕ) (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ) (ε : ℝ) (hf_nonnegative_eps : 0 ≤ ε),
     ∀ (G U : Fin m → Fin n → ℝ),
-    (∀ i r, G i r = ∑ k, δ k i * x k r) →
-    (∀ i r, U i r = G i r / (|G i r| + ε)) →
+    ∀ (hd_weight_gradient : (∀ i r, G i r = ∑ k, δ k i * x k r)),
+    ∀ (hd_adam_direction : (∀ i r, U i r = G i r / (|G i r| + ε))),
     0 ≤ (∑ i, ∑ r, |G i r|) - m * n * ε →
     ((∑ i, ∑ r, |G i r|) - m * n * ε) ^ 2 ≤
       (∑ k, ∑ i, δ k i ^ 2) * ∑ k, ∑ i, (∑ r, U i r * x k r) ^ 2
@@ -21,10 +21,10 @@ def position_block_pairing_identity : Prop :=
 /-- The sharper deterministic form charges epsilon only for nonzero entries of the summed gradient. Its m*n corollary is `position_block_pairing`.
     Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def position_block_pairing_nnz_identity : Prop :=
-  ∀ (m n K : ℕ) (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ) (ε : ℝ), 0 ≤ ε →
+  ∀ (m n K : ℕ) (δ : Fin K → Fin m → ℝ) (x : Fin K → Fin n → ℝ) (ε : ℝ) (hf_nonnegative_eps : 0 ≤ ε),
     ∀ (G U : Fin m → Fin n → ℝ),
-    (∀ i r, G i r = ∑ k, δ k i * x k r) →
-    (∀ i r, U i r = G i r / (|G i r| + ε)) →
+    ∀ (hd_weight_gradient : (∀ i r, G i r = ∑ k, δ k i * x k r)),
+    ∀ (hd_adam_direction : (∀ i r, U i r = G i r / (|G i r| + ε))),
     0 ≤ (∑ i, ∑ r, |G i r|) - (∑ i, ∑ r, if G i r = 0 then (0 : ℝ) else 1) * ε →
     ((∑ i, ∑ r, |G i r|) - (∑ i, ∑ r, if G i r = 0 then (0 : ℝ) else 1) * ε) ^ 2 ≤
       (∑ k, ∑ i, δ k i ^ 2) * ∑ k, ∑ i, (∑ r, U i r * x k r) ^ 2
@@ -32,14 +32,14 @@ def position_block_pairing_nnz_identity : Prop :=
 /-- A large summed gradient retains at least one quarter of the squared Adam gain.
     Used by: Adam coefficient of a gain whose gradient sums over a growing dimension such as heads; this is the pointwise step in the pending Paley--Zygmund expectation bound. -/
 def adam_gain_on_large_sum_identity : Prop :=
-  ∀ (S eps theta V : ℝ), 0 ≤ eps → 0 < theta → 0 < V →
+  ∀ (S eps theta V : ℝ) (hf_nonnegative_eps : 0 ≤ eps), 0 < theta → 0 < V →
     eps ^ 2 ≤ theta * V → theta * V ≤ S ^ 2 →
     (1 / 4 : ℝ) ≤ (S / (|S| + eps)) ^ 2
 
 /-- Expected absolute summed gradient for a fixed Gaussian row.
     Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def gaussian_row_abs_sum_identity : Prop :=
-  ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+  ∀ {Omega : Type} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
     (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s : ℝ),
     (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → (∑ k, c k * c k) ≠ 0 →
     (∫ omega, ∑ r, |∑ k, c k * (s * Z r k omega)|) =
@@ -48,18 +48,18 @@ def gaussian_row_abs_sum_identity : Prop :=
 /-- Jensen's inequality for the squared positive part.
     Used by: gaussian_fixed_delta_pairing. -/
 def positive_part_square_jensen_identity : Prop :=
-  ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
-    (Y : Omega → ℝ) (C : ℝ), Integrable Y →
-    Integrable (fun omega ↦ (max 0 (Y omega - C)) ^ 2) →
+  ∀ {Omega : Type} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
+    (Y : Omega → ℝ) (C : ℝ) (hr_integrable : Integrable Y),
+    ∀ (hr_integrable : Integrable (fun omega ↦ (max 0 (Y omega - C)) ^ 2)),
     (max 0 ((∫ omega, Y omega) - C)) ^ 2 ≤
       ∫ omega, (max 0 (Y omega - C)) ^ 2
 
 /-- Damped fixed-row Gaussian action lower bound.
     Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def gaussian_fixed_delta_pairing_identity : Prop :=
-  ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+  ∀ {Omega : Type} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
     (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s eps : ℝ),
-    (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → 0 ≤ eps → (∑ k, c k * c k) ≠ 0 →
+    (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → ∀ (hf_nonnegative_eps : 0 ≤ eps), (∑ k, c k * c k) ≠ 0 →
     n ^ 2 * (max 0 (Real.sqrt (2 / Real.pi) * s - eps / Real.sqrt (∑ k, c k * c k))) ^ 2 ≤
       ∫ omega, ∑ k, (∑ r, ((∑ q, c q * (s * Z r q omega)) /
         (|∑ q, c q * (s * Z r q omega)| + eps)) * (s * Z r k omega)) ^ 2
@@ -67,7 +67,7 @@ def gaussian_fixed_delta_pairing_identity : Prop :=
 /-- At zero damping, every fixed nonzero backward-signal row has the same positive Gaussian coherence lower bound; its magnitude cancels exactly.
     Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def gaussian_fixed_delta_pairing_zero_identity : Prop :=
-  ∀ {Omega : Type} [MeasureSpace Omega] [IsProbabilityMeasure (volume : Measure Omega)]
+  ∀ {Omega : Type} [MeasureSpace Omega] [hd_probability_space : IsProbabilityMeasure (volume : Measure Omega)]
     (n K : ℕ) (c : Fin K → ℝ) (Z : Fin n → Fin K → Omega → ℝ) (s : ℝ),
     (∀ r, AdamPositions.StdNoise (Z r)) → 0 < s → (∑ k, c k * c k) ≠ 0 →
     n ^ 2 * (2 / Real.pi) * s ^ 2 ≤
@@ -77,7 +77,7 @@ def gaussian_fixed_delta_pairing_zero_identity : Prop :=
 /-- A two-position product-Gaussian witness with two nonzero coefficients for the zero-damping bound.
     Used by: Foundation for a future first-step linear-op coefficient; not yet linked to the engine or certificate generator. -/
 def gaussian_fixed_delta_witness_identity : Prop :=
-  ∀ (n : ℕ) (s : ℝ), 0 < n → 0 < s →
+  ∀ (n : ℕ) (s : ℝ) (hr_at_least_one_term : 0 < n) (hd_witness_size : 0 < s),
     ∃ c : Fin 2 → ℝ, c 0 ≠ 0 ∧ c 1 ≠ 0 ∧
       0 < n ^ 2 * (2 / Real.pi) * s ^ 2 ∧
       n ^ 2 * (2 / Real.pi) * s ^ 2 ≤

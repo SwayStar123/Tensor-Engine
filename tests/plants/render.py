@@ -19,7 +19,7 @@ from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
-from tensor_engine.sde import HYBRID_LIMIT, TrainingScale, filter_record, horizon_bound_record
+from tensor_engine.sde import HYBRID_LIMIT, TrainingScale, clock_bound_record, filter_record
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.verification import Level, failed
 from tests.plants import Plant
@@ -73,10 +73,10 @@ def _ranged(optimizer):
 
 
 def _clocked(rule_change: dict | None = None, **change):
-    """Groups of W_h1 whose rule carries the moving-beta horizon bound decided at betas (0.9, 0.85) and eps 1e-8 (its
+    """Groups of W_h1 whose rule carries the moving-beta step bound decided at betas (0.9, 0.85) and eps 1e-8 (its
     clocks 1 - beta = batch / tokens)."""
     graph, rule = _ranged(HORIZON)
-    bound = {"decided": (horizon_bound_record((0.9, 0.85)),)}
+    bound = {"decided": (clock_bound_record((0.9, 0.85)),)}
     rule = replace(rule, **(bound | (rule_change or {})))
     call = {"ratios": {"width": 2, "batch": 2, "tokens": 1}, "base_eps": 1e-8, "base_betas": (0.9, 0.85),
             "optimizer": HORIZON, "graph": graph} | change
@@ -103,10 +103,6 @@ GROUP_FAULTS = {
     "filter at another base": ({"decided": (filter_record((0.5, 0.9)),)}, {}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
     "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 20, "tokens": 1}}, DerivationError),
-    # at batch 1 (b2 = 0.85): at batch 2, b2 = 0.7 <= b1^2 and `check_betas` refuses first
-    "a fixed beta1 under the horizon bound": ({"one_minus_beta1": Mono()},
-                                              {"ratios": {"width": 2, "batch": 1, "tokens": 1}}, DerivationError),
-    "a rendered beta below 1/2": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 1}}, DerivationError),
 }
 
 

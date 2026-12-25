@@ -82,25 +82,28 @@ theorem deltaHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {p : 
         = Ops.reindex (σ N) (DX c N ω) := by
       funext i; simp [Ops.reindex]
     rw [he, one_mul]
-    exact (reshape_forward_identity_holds (m N) (n N) (σ N) (DX c N ω)).2 (hσ N))
+    exact reshape_forward_identity_holds (m N) (n N) (σ N) (DX c N ω) (hσ N))
 
 /-- RoPE: linear, so the change is the rotated change (claims.ROPE_ROTATION), with the same mean square. -/
 theorem deltaHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option ParamScales} {ctx : Ctx}
-    {rest : List ChangeQ} (h : ℝ → ℕ) (base : ℝ) (t : ℝ → ℕ) (X : ∀ N, Ω N → Fin (h N + h N) → ℝ)
+    {rest : List ChangeQ} (h : ℝ → ℕ) (freq : ∀ N, Fin (h N) → ℝ) (scale : ℝ → ℝ) (inverse : ℝ → Bool)
+    (t : ℝ → ℕ) (X : ∀ N, Ω N → Fin (h N + h N) → ℝ)
     (DX : Fin 4 → ∀ N, Ω N → Fin (h N + h N) → ℝ) :
     DeltaHyp A r op p ctx (CQ Ω (fun N => h N + h N) X DX :: rest)
-      (CQ Ω (fun N => h N + h N) (fun N ω => Ops.rope base (t N) (h N) (X N ω)) fun c N ω =>
-        Ops.rope base (t N) (h N) (fun j => X N ω j + DX c N ω j) - Ops.rope base (t N) (h N) (X N ω)) :=
+      (CQ Ω (fun N => h N + h N) (fun N ω => Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)) fun c N ω =>
+        Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (fun j => X N ω j + DX c N ω j) -
+          Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)) :=
   DeltaHyp.passthrough (Or.inr (Or.inr (Or.inl hk))) (fun c => CQ_nonneg _ X DX c) 1 (fun c N _ => by
     simp only [chq_CQ]
     refine le_of_eq (EQ_eq_mul (n := fun N => h N + h N) (m := fun N => h N + h N) _ (DX c) (fun _ => 1) N
       (fun ω => ?_))
-    have he : Ops.rope base (t N) (h N) (fun j => X N ω j + DX c N ω j) - Ops.rope base (t N) (h N) (X N ω)
-        = Ops.rope base (t N) (h N) (DX c N ω) := by
+    have he : Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (fun j => X N ω j + DX c N ω j) -
+        Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (X N ω)
+        = Ops.ropeFreq (freq N) (scale N) (inverse N) (t N) (DX c N ω) := by
       funext j; simp only [Pi.sub_apply]
-      exact (rope_rotation_identity_holds base (t N) (h N) (X N ω) (DX c N ω)).2 j
+      exact (rope_rotation_identity_holds (h N) (freq N) (scale N) (inverse N) (t N) (X N ω) (DX c N ω)).2 j
     rw [he, one_mul, Ops.meanSquare_eq, Ops.meanSquare_eq,
-      (rope_rotation_identity_holds base (t N) (h N) (DX c N ω) 0).1])
+      (rope_rotation_identity_holds (h N) (freq N) (scale N) (inverse N) (t N) (DX c N ω) 0).1])
 
 /-- A fixed multiplier: its change is the scaled change, ms = k² ms (claims.GAIN_FORWARD). -/
 theorem deltaHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Option ParamScales} {ctx : Ctx} {k : Exp}
@@ -120,9 +123,8 @@ theorem deltaHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Opti
 
 /-- An activation claims.ACT_LIPSCHITZ covers: its change in each channel. -/
 theorem deltaHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")
-    (hf : op.fn = "relu" ∨ op.fn = "tanh" ∨ op.fn = "sigmoid" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨
-      op.fn = "identity" ∨ op.fn = "relu6" ∨ op.fn = "hardsigmoid" ∨ op.fn = "hardswish" ∨ op.fn = "gelu_tanh" ∨
-      op.fn = "sin" ∨ op.fn = "bounded_decay" ∨ op.fn = "abs")
+    (hf : op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "identity" ∨ op.fn = "relu6" ∨ op.fn = "hardsigmoid" ∨
+      op.fn = "hardswish" ∨ op.fn = "gelu_tanh" ∨ op.fn = "sin" ∨ op.fn = "bounded_decay" ∨ op.fn = "abs")
     {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) :
     DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
@@ -131,6 +133,33 @@ theorem deltaHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")
   DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) ((7 / 4) ^ 2) (fun c N _ => by
     simp only [chq_CQ]
     exact EQ_le_one _ (DX c) (hDX c) ((7 / 4) ^ 2) N (fun ω => act_change_le op.fn hf (n N) (X N ω) (DX c N ω)))
+
+/-- ReLU, from claims.ACT_RELU_CHANGE (its upper side, no premise): its change in each channel. -/
+theorem deltaHyp_act_relu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "relu")
+    {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
+    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) :
+    DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
+      (CQ Ω n (fun N ω i => actFn op.fn (X N ω i)) fun c N ω i =>
+        actFn op.fn (X N ω i + DX c N ω i) - actFn op.fn (X N ω i)) := by
+  have e : actFn op.fn = Ops.relu := by rw [hf]; unfold actFn; simp
+  refine DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) 1 (fun c N _ => ?_)
+  simp only [chq_CQ]
+  refine EQ_le_one _ (DX c) (hDX c) 1 N (fun ω => ?_)
+  have h := (act_relu_change_identity_holds.2.2.2.2 (n N) (X N ω) (DX c N ω)).2.2
+  rw [e]
+  rwa [one_pow] at h
+
+/-- tanh or sigmoid, from claims.ACT_SATURATING_CHANGE (its upper side, no premise): its change in each channel. -/
+theorem deltaHyp_act_saturating_of_claim {op : OpInfo} (hk : op.kind = "act")
+    (hf : op.fn = "tanh" ∨ op.fn = "sigmoid")
+    {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
+    (DX : Fin 4 → ∀ N, Ω N → Fin (n N) → ℝ) (hDX : ∀ c, MsInt Ω n (DX c)) :
+    DeltaHyp A r op p ctx (CQ Ω n X DX :: rest)
+      (CQ Ω n (fun N ω i => actFn op.fn (X N ω i)) fun c N ω i =>
+        actFn op.fn (X N ω i + DX c N ω i) - actFn op.fn (X N ω i)) :=
+  DeltaHyp.act hk (fun c => CQ_nonneg n X DX c) 1 (fun c N _ => by
+    simp only [chq_CQ]
+    exact EQ_le_one _ (DX c) (hDX c) 1 N (fun ω => act_saturating_change_le op.fn hf (n N) (X N ω) (DX c N ω)))
 
 /-- An activation claims.ACT_SOFTPLUS_LIPSCHITZ covers: its change in each channel, given that the expected fraction
     of entries straddling torch's threshold 20 is at most `K` times the change's expected mean square (`hs`:

@@ -47,8 +47,9 @@ def Inner.fn (g : Inner) (θ : ℕ → ℝ) (v : ℝ) := denote g.p g.k (push [v
 
 def Inner.mean (g : Inner) (θ : ℕ → ℝ) (v : ℝ) := ∫ z, g.fn θ v z ∂(gaussianReal 0 1)
 
+/-- The outer integrand at v: the inner means at `ratio * v`. -/
 def integrand (q : Request) (θ : ℕ → ℝ) (v : ℝ) :=
-  denote q.outer q.k (push (q.ins.map (·.mean θ v)) θ) v
+  denote q.outer q.k (push (q.ins.map fun g => g.mean θ (g.ratio * v)) θ) v
 
 lemma measurable_integrand (q : Request) (θ : ℕ → ℝ) : Measurable (integrand q θ) := by
   apply varying measurable_id'
@@ -61,7 +62,7 @@ lemma measurable_integrand (q : Request) (θ : ℕ → ℝ) : Measurable (integr
         rintro (_|i)
         · exact measurable_fst
         · exact measurable_const
-      exact h.stronglyMeasurable.integral_prod_right' |>.measurable
+      exact (h.stronglyMeasurable.integral_prod_right' |>.measurable).comp (measurable_const_mul (g.ratio : ℝ))
     · exact ih i
 
 variable {bs : List (ℚ × ℚ)} {θ : ℕ → ℝ} {q : Request} {g : Inner} {r : Bool} {v z : ℝ}
@@ -78,9 +79,9 @@ lemma boxes_rel (hθ : Ranges bs θ) (v z : ℝ) : ∀ i, Rel v z (θ i) (nth {}
       constructor <;> simp_all [boxes, nth, Plane.atR]
     · exact ih (θ := fun j => θ (j+1)) (fun j hj => hθ (j+1) (by simpa)) i
 
-lemma check_rel (hθ : Ranges bs θ) {t : ℚ} {b : Bound} (h : g.check bs t r = some b) (v z : ℝ) :
-    Rel v z (g.fn θ v z) b := by
-  apply bound_sound (B := nth {} (vBound :: boxes bs)) _ (affine _ (by simp [Plane.atR])) h
+lemma check_rel (hθ : Ranges bs θ) {k t : ℚ} {b : Bound} (h : g.check bs k t r = some b) (v z : ℝ) :
+    Rel v z (g.fn θ (k * v) z) b := by
+  apply bound_sound (B := nth {} (.affine { c := 0, v := k } :: boxes bs)) _ (affine _ (by simp [Plane.atR])) h
   rintro (_|i)
   · exact affine _ (by simp [Plane.atR, push])
   · exact boxes_rel hθ _ _ i
@@ -111,7 +112,7 @@ lemma gaussianTail_sound {G : ℕ} {n t : ℤ} {c : ℚ} (h : gaussianTail G c n
   · contradiction
 
 lemma avg_rel (hθ : Ranges bs θ) {b : Bound} (h : g.tail bs r = some b) (v : ℝ) :
-    Rel v 0 (g.mean θ v) b := by
+    Rel v 0 (g.mean θ (g.ratio * v)) b := by
   obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp h
   constructor <;> simp [Bound.avg]
   · intro l hl
@@ -121,8 +122,8 @@ lemma avg_rel (hθ : Ranges bs θ) {b : Bound} (h : g.tail bs r = some b) (v : �
     have hi : Integrable B (gaussianReal 0 1) := by
       rw [hB]
       exact (integrable_exp_mul_gaussianReal _).const_mul _
-    have hle : ∀ z, |g.fn θ v z| ≤ B z := fun z => (check_rel hθ ha v z).cap _ hl
-    have hf := hi.mono' (varying (B := fun _ => push [v] θ) measurable_id' (fun _ => measurable_const) g.p g.k).aestronglyMeasurable
+    have hle : ∀ z, |g.fn θ (g.ratio * v) z| ≤ B z := fun z => (check_rel hθ ha v z).cap _ hl
+    have hf := hi.mono' (varying (B := fun _ => push [g.ratio * v] θ) measurable_id' (fun _ => measurable_const) g.p g.k).aestronglyMeasurable
       (ae_of_all _ fun z => by simpa [Inner.fn] using hle z)
     refine abs_integral_le_integral_abs.trans ((integral_mono hf.abs hi hle).trans_eq ?_)
     have mg := congrFun (mgf_id_gaussianReal (μ := 0) (v := 1)) (l.z : ℝ)
@@ -131,10 +132,10 @@ lemma avg_rel (hθ : Ranges bs θ) {b : Bound} (h : g.tail bs r = some b) (v : �
     simp [Plane.avg, Plane.atR]
     ring_nf
   · intro hu
-    have hle : ∀ z, 0 ≤ g.fn θ v z ∧ g.fn θ v z ≤ 1 := fun z => (check_rel hθ ha v z).unit hu
+    have hle : ∀ z, 0 ≤ g.fn θ (g.ratio * v) z ∧ g.fn θ (g.ratio * v) z ≤ 1 := fun z => (check_rel hθ ha v z).unit hu
     refine ⟨integral_nonneg (fun z => (hle z).1), ?_⟩
-    have hi : Integrable (g.fn θ v) (gaussianReal 0 1) :=
-      (integrable_const (1 : ℝ)).mono' (varying (B := fun _ => push [v] θ) measurable_id' (fun _ => measurable_const) g.p g.k).aestronglyMeasurable
+    have hi : Integrable (g.fn θ (g.ratio * v)) (gaussianReal 0 1) :=
+      (integrable_const (1 : ℝ)).mono' (varying (B := fun _ => push [g.ratio * v] θ) measurable_id' (fun _ => measurable_const) g.p g.k).aestronglyMeasurable
         (ae_of_all _ fun z => by simpa [abs_of_nonneg (hle z).1] using (hle z).2)
     simpa [Inner.mean] using integral_mono hi (integrable_const (1 : ℝ)) (fun z => (hle z).2)
 
@@ -155,7 +156,7 @@ lemma tail_sound (hθ : Ranges q.box θ) {x : ℚ} {T : Ival} (h : tail q r x = 
   obtain rfl := Option.some.inj h
   have he : ∀ v, |integrand q θ v| ≤ Real.exp (a.c + a.v * v) := by
     intro v
-    have hgs := map_ok (g := fun g : Inner => g.mean θ v) (R := Rel v 0) hg (fun _ _ h => avg_rel hθ h v)
+    have hgs := map_ok (g := fun g : Inner => g.mean θ (g.ratio * v)) (R := Rel v 0) hg (fun _ _ h => avg_rel hθ h v)
     have hrel := bound_sound (push_rel hgs (boxes_rel hθ v 0)) (x := v) (a := vBound)
       (affine _ (by simp [Plane.atR])) hb
     simpa [Plane.atR, integrand] using hrel.cap a ha

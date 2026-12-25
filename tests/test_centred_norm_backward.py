@@ -370,7 +370,7 @@ def test_a_count_expression_with_unfixed_leaves_is_upper_only(scale):
     g = Graph()
     d = g.dim("channels", base_size=2)
     x = g.input("x", d)
-    g.position_extents[("x", 1)] = (4, scale)
+    g.counts.position_extents[("x", 1)] = (4, scale)
     over = Reduction.of(g, (d, Count(ONE, ("input", "x", 1))), "norm", executed=((2, 1), 3), groups=2)
     g.loss(g.norm(x, "norm", gain=False, kind="layer", over=over))
     assert classification(g)[0] == "upper_only"

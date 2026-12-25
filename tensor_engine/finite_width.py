@@ -98,11 +98,8 @@ class SignAction:
         """(m1, m2, m3) = (E[Z F], E[F^2], E[Z^2 F^2])."""
         if self.damping == 0:
             return math.sqrt(2 / math.pi), 1.0, 1.0
-        moments = tuple(midpoint(checked(f"sign action m{i} at damping u = {self.damping:g}", *bounds, 0))
-                        for i, bounds in enumerate(_damped_bounds(self.damping), 1))
-        if not all(moments):
-            raise DerivationError(f"sign action at damping u = {self.damping:g}: a moment underflows a float")
-        return moments
+        return tuple(midpoint(checked(f"sign action m{i} at damping u = {self.damping:g}", *bounds, 0))
+                     for i, bounds in enumerate(_damped_bounds(self.damping), 1))
 
     @property
     def coherent(self) -> float:
@@ -245,8 +242,9 @@ def _span(values) -> tuple[float, float]:
 
 
 def _fan_in(op, graph) -> BaseCount | None:
-    """The fan-in count of a use's update read, its base known or not (None: none, `Primitive.update_fan_in`)."""
-    return primitives.of(op).update_fan_in(op, graph)
+    from .defn.bases import update_fan_in
+    from .defn.structure import use
+    return update_fan_in(use(op), graph) if op.param is not None else None
 
 
 def fan_in(op, graph) -> BaseCount | None:

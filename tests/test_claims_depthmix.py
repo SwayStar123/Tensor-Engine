@@ -96,28 +96,36 @@ def _graph():
 
 
 def test_rules_compute_from_the_claims(monkeypatch):
-    """A read's forward at a zero or a random query (the state and the partial over n), its change (theirs over n) and
-    backward (each source its weight) follow the uniform weight; the stack's own rules (a residual stream's) do not
-    read it."""
+    """Only init reads at a zero query have uniform weights; bounded logits give the same exponent otherwise."""
     g, start, read, push = _graph()
     ctx, zero = _Ctx(), rules.ParamScales(None, Mono.of(width=-1), Mono.of(width=-1))
     random = rules.ParamScales(Mono.of(width=F(-1, 2)), Mono.of(width=-1), Mono.of(width=-1))
     frozen = rules.ParamScales(None, None)
     one = [Mono(), Mono()]
 
+    init = rules.Assumptions(gradient_scale="init")
+
     def read_rules():
-        return (rules.forward(read, one, zero, ctx), rules.forward(read, one, random, ctx),
-                rules.delta(read, one, one, frozen, ctx),
-                rules.backward(read, one, Mono(), zero, None, ctx.assumptions))
+        uniform = (rules.forward(read, one, zero, ctx), rules.delta(read, one, one, frozen, ctx),
+                   rules.backward(read, one, Mono(), zero, None, init))
+        spread = (rules.forward(read, one, random, ctx), rules.delta(read, one, one, random, ctx)[:2],
+                  rules.backward(read, one, Mono(), random, None, init),
+                  rules.backward(read, one, Mono(), zero, None, ctx.assumptions))
+        return uniform, spread, rules.param_activation(read, one, ctx.assumptions)
 
     def stack_rules():
         return rules.delta(push, one, [None, Mono()], None, ctx), rules.delta(start, [Mono()], [Mono()], None, ctx)
 
-    assert read_rules() == ([L(-1)] * 2,) * 4
+    gradient = Mono.of(width=1)
+    assert read_rules() == (([L(-1)] * 2,) * 3, ([L(-1)] * 2,) * 4, gradient + L(-1))
     stack = stack_rules()
     patch_claim(monkeypatch, rules, "DEPTHMIX_UNIFORM_WEIGHTS", _with_terms(
         DEPTHMIX_UNIFORM_WEIGHTS, ((("sources", F(-2)),),)))
-    assert read_rules() == ([L(-2)] * 2,) * 4
+    # Random and training reads must follow the spread claim, not the zero-query identity.
+    assert read_rules() == (([L(-2)] * 2,) * 3, ([L(-1)] * 2,) * 4, gradient + L(-1))
+    patch_claim(monkeypatch, rules, "DEPTHMIX_SPREAD_WEIGHTS", _with_terms(
+        DEPTHMIX_SPREAD_WEIGHTS, ((("dl", F(1)), ("sources", F(-3))),)))
+    assert read_rules() == (([L(-2)] * 2,) * 3, ([L(-3)] * 2,) * 4, gradient + L(-3))
     assert stack_rules() == stack
 
 

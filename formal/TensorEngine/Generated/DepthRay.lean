@@ -16,7 +16,7 @@ namespace TensorEngine
 /-- With residual factor c = c0 L^-alpha and hidden-matrix SGD lr eta_W = eta0 L^(2 alpha - 1), the depth-invariant c^2 eta_W L = c0^2 eta0 holds at alpha = 1 (exponents -1, 1) and alpha = 1/2 (exponents -1/2, 0); at alpha = 1, |c| L = |c0|, and at alpha = 1/2, c^2 L = c0^2.
     Used by: derive_for(prenorm_mlp_stack, SGD): the residual factor's and the hidden matrices' SGD lr depth exponents. -/
 def depth_ray_sgd_exponents_identity : Prop :=
-  ∀ (L c0 η0 : ℝ), 0 < L →
+  ∀ (L c0 η0 : ℝ) (hd_positive_scale_base : 0 < L),
     (c0 * L ^ (-1 : ℝ)) ^ 2 * (η0 * L ^ (1 : ℝ)) * L = c0 ^ 2 * η0 ∧
     |c0 * L ^ (-1 : ℝ)| * L = |c0| ∧
     (c0 * L ^ ((-1 : ℝ) / 2)) ^ 2 * (η0 * L ^ (0 : ℝ)) * L = c0 ^ 2 * η0 ∧
@@ -25,7 +25,8 @@ def depth_ray_sgd_exponents_identity : Prop :=
 /-- For L independent n × n standard Gaussian blocks (`Programs.matsLaw`, n > 0), every level r = t/(1 - 2a) of the a-net argument (0 < a < ½, t >= 0; per block P(‖W/√n‖ > r) <= q^n with q = (1 + 2/a)² e^(-t²/2)) and every δ > 0: with probability at least 1 - √n √(q^n)/δ, independently of L, there are R_l >= 0 with ‖W_l/√n‖ <= R_l for every block and Σ_{l<L} R_l <= (r + δ) L (blocks above r contribute their Frobenius norm, whose first moment on that event is small). Instances: a = 1/10, t = 18/5, δ = ½ gives R̄ = 5 with q = 441 e^(-6.48) ≈ 0.68; a = 1/10, t = 4, δ = 1 gives R̄ = 6 with q = 441 e^-8 ≈ 0.15; the net argument cannot go below r ≈ 4.3 (true average ≈ 2: that needs the sharp operator-norm concentration, since L = 1 is covered). This is the hypothesis of the alpha = 1 SGD theorems on every ray n -> infinity, with no width-depth relation; the bound ‖W_l/√n‖ <= r for every block at once needs a union bound that grows with L. Gaussian init blocks only: nothing about trained weights.
     Used by: the operator-norm hypothesis of `prenorm_sgd_t_steps_alpha_one` and `_rho` (per-block R_l, Σ R_l <= R̄ L), discharged for the Gaussian init of the engine's hidden matrices (the 1/√n fused into `Ops.linear`). -/
 def avg_opnorm_event_identity : Prop :=
-  ∀ (L n : ℕ) (a t δ : ℝ), 0 < n → 0 < a → 2 * a < 1 → 0 ≤ t → 0 < δ →
+  ∀ (L n : ℕ) (a t δ : ℝ) (hr_at_least_one_term : 0 < n)
+      (hd_net_radius : 0 < a) (hd_net_radius : 2 * a < 1) (hd_tail_threshold : 0 ≤ t) (hd_positive_tolerance : 0 < δ),
     Programs.matsLaw L n {Ws | ¬ ∃ R : ℕ → ℝ, (∀ l, 0 ≤ R l) ∧
         (∀ w : Fin L, Programs.Stab.OpNormLe (fun i j => Programs.blk Ws w i j / Real.sqrt n) (R w)) ∧
         ∑ l ∈ Finset.range L, R l ≤ (t / (1 - 2 * a) + δ) * L}
@@ -34,8 +35,10 @@ def avg_opnorm_event_identity : Prop :=
 /-- Network and step (`Programs.PreNorm`, `DepthRay.run`): one input, one embedding vector u, L blocks W_l with a single matrix each, a readout v, residual factor c = c0/L (`depth_ray_sgd_exponents` at alpha = 1), hidden lr η0 L, embedding and readout lr η0, and one coupled decay ω in [0, 1] on every group; ‖u‖, ‖v‖ <= U, V and the activation and loss derivative are bounded (`Bounds`). For eps > 0, on an init with ‖W_l/√n‖ <= R_l and Σ R_l <= R̄ L, at every step t <= T the executed stream moves from the init stream by at most C and the output is at most C; each block's own update moves its block output, and block l's update moves the final stream, by at most C (1 + R_l)/L; the depth sum of the own updates is at most C; C depends only on T, c0, η0, A, Bd, Bl, γ, ε, R̄, U, V, not on n or L. Exponents only: upper bounds, constants exponential in the norm's gain |γ|/√ε (vacuous at realistic eps; `_rho` reads the gain at the stream's scale); a single-matrix block, not the engine's two-matrix MLP.
     Used by: derive_for(prenorm_mlp_stack-like single-matrix graph, SGD) at alpha = 1 (residual L^-1, hidden lr L: the constants of `depth_ray_sgd_exponents`): the depth exponents of the executed stream and of each block's own update. -/
 def prenorm_sgd_t_steps_alpha_one_identity : Prop :=
-  ∀ (ε γ A Bd Bl : ℝ), 0 < ε → 0 ≤ A → 0 ≤ Bd → 0 ≤ Bl →
-    ∀ (c0 η0 Rbar U V : ℝ) (T : ℕ), 0 ≤ c0 → 0 ≤ η0 → 0 ≤ Rbar →
+  ∀ (ε γ A Bd Bl : ℝ), 0 < ε → ∀
+      (hd_bound_constant : 0 ≤ A) (hd_bound_constant : 0 ≤ Bd) (hd_bound_constant : 0 ≤ Bl),
+    ∀ (c0 η0 Rbar U V : ℝ) (T : ℕ), 0 ≤ c0 → 0 ≤ η0 →
+      ∀ (hd_norm_envelope : 0 ≤ Rbar),
     ∃ C : ℝ, 0 ≤ C ∧ ∀ (act dact dl : ℝ → ℝ) (ω : ℝ),
       Programs.ResNet.Bounds act dact dl A Bd Bl → 0 ≤ ω → ω ≤ 1 →
       ∀ (n L : ℕ), 0 < n → 0 < L → ∀ (u v : Fin n → ℝ) (W : ℕ → Fin n → Fin n → ℝ) (R : ℕ → ℝ),
@@ -53,8 +56,10 @@ def prenorm_sgd_t_steps_alpha_one_identity : Prop :=
 /-- Network and step (`Programs.PreNorm`, `DepthRay.run`): one input, one embedding vector u, L blocks W_l with a single matrix each, a readout v, residual factor c = c0/L (`depth_ray_sgd_exponents` at alpha = 1), hidden lr η0 L, embedding and readout lr η0, and one coupled decay ω in [0, 1] on every group; ‖u‖, ‖v‖ <= U, V and the activation and loss derivative are bounded (`Bounds`). As `prenorm_sgd_t_steps_alpha_one` for eps >= 0 (eps = 0 allowed) with the norm's gain read at the stream's scale: if every init stream has r(x_l) = √(ms x_l + ε) >= 2ρ, η0 <= η̄ and η0 + ω <= thetaStar (depending only on T, c0, η̄, A, Bd, Bl, γ, ρ, R̄, U, V), the norm's divisor stays >= ρ along all T steps and the five bounds hold with C independent of n, L, ω and the activation. Exponents only: with the gain |γ|/ρ the threshold is about 3e-5/T at c0 = A = Bd = Bl = |γ| = V = 1, U = 1.1, ρ = 0.45, R̄ = 2 and η̄ = η0 (about 5e-11/T at R̄ = 5, the proved average; exp(2 c0 R̄ |γ|/ρ) from the forward Gronwall and backward factors), so it does not cover engine learning rates; it is sufficient, not shown necessary; r >= 2ρ at init is a hypothesis (`stream_min_ms`); single-matrix block, one input, one decay for all groups.
     Used by: derive_for(prenorm_mlp_stack-like single-matrix graph, SGD) at alpha = 1 (residual L^-1, hidden lr L: the constants of `depth_ray_sgd_exponents`): the same exponents at the engine's eps, in terms of the stream's scale. -/
 def prenorm_sgd_t_steps_alpha_one_rho_identity : Prop :=
-  ∀ (γ A Bd Bl ρ : ℝ), 0 ≤ A → 0 ≤ Bd → 0 ≤ Bl → 0 < ρ →
-    ∀ (c0 η0 ηbar Rbar U V : ℝ) (T : ℕ), 0 ≤ c0 → 0 ≤ η0 → η0 ≤ ηbar → 0 ≤ Rbar → 0 ≤ U → 0 ≤ V →
+  ∀ (γ A Bd Bl ρ : ℝ)
+      (hd_bound_constant : 0 ≤ A) (hd_bound_constant : 0 ≤ Bd) (hd_bound_constant : 0 ≤ Bl) (hρ : 0 < ρ),
+    ∀ (c0 η0 ηbar Rbar U V : ℝ) (T : ℕ), 0 ≤ c0 → 0 ≤ η0 → η0 ≤ ηbar →
+      ∀ (hd_norm_envelope : 0 ≤ Rbar) (hd_norm_envelope : 0 ≤ U) (hd_norm_envelope : 0 ≤ V),
     ∃ C : ℝ, 0 ≤ C ∧ ∀ (act dact dl : ℝ → ℝ) (ε ω : ℝ),
       Programs.ResNet.Bounds act dact dl A Bd Bl → 0 ≤ ε → 0 ≤ ω → ω ≤ 1 →
       η0 + ω ≤ DepthRay.thetaStar c0 ηbar A Bd Bl γ ρ Rbar T U V →
@@ -74,13 +79,13 @@ def prenorm_sgd_t_steps_alpha_one_rho_identity : Prop :=
 /-- The alignment core of one SGD step at alpha = 1 (c = c0/L, hidden lr η0 L, others η0; `Programs.PreNorm`, single-matrix block): if every backward signal δ_(l+1) has inner product at least θ ‖δ_L‖² with δ_L (θ >= 0) and every own-update coefficient ⟨z⁰_l, z¹_l⟩_n is at least ζ >= 0, each block's own update has norm at least c0² η0 ζ θ ‖δ_L‖/L and their sum at least c0² η0 ζ θ ‖δ_L‖: Θ(1/L) per block and an aligned Θ(1) depth sum, matching the upper bounds of `prenorm_sgd_t_steps_alpha_one` at t = 1. The backward alignment θ and the coefficient bound ζ are hypotheses; nothing here derives them (see `prenorm_one_step_lower_alpha_one_small`) and nothing about steps t > 1.
     Used by: `rules.depth_coherence` reading the blocks' own updates (`shared`) as aligned, and the Theta(1/L) per-block exponent, on the executed single-matrix pre-norm stack at alpha = 1 (`depth_ray_sgd_exponents`), first step. -/
 def prenorm_one_step_lower_alpha_one_identity : Prop :=
-  ∀ (act dact dl : ℝ → ℝ) (ε γ : ℝ) (n L : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ), 0 < L →
-    ∀ (c0 η0 θ ζ : ℝ), 0 ≤ η0 → 0 ≤ θ → 0 ≤ ζ →
+  ∀ (act dact dl : ℝ → ℝ) (ε γ : ℝ) (n L : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ)
+      (hr_at_least_one_term : 0 < L) (c0 η0 θ ζ : ℝ), 0 ≤ η0 → 0 ≤ θ → 0 ≤ ζ →
       (∀ l < L, θ * Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L W u v 0) ^ 2
         ≤ (∑ i, Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L W u v (L - (l + 1)) i
             * Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L W u v 0 i) / n) →
       (∀ l < L, ζ ≤ DepthRay.ipBlk act dact dl ε γ (c0 / L) η0 (η0 * L) η0 L W u v l) →
-      (∀ l < L, c0 ^ 2 * η0 * ζ * θ * Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L W u v 0) / L
+      (∀ (l : ℕ) (hd_layer_index : l < L), c0 ^ 2 * η0 * ζ * θ * Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L W u v 0) / L
           ≤ Programs.ResNet.nrm (Programs.PreNorm.ownBlk act dact dl ε γ (c0 / L) η0 (η0 * L) η0 L W u v l)) ∧
       c0 ^ 2 * η0 * ζ * θ * Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L W u v 0)
         ≤ Programs.ResNet.nrm (fun i => ∑ l ∈ Finset.range L, Programs.PreNorm.ownBlk act dact dl ε γ (c0 / L) η0 (η0 * L) η0 L W u v l i)
@@ -89,14 +94,18 @@ def prenorm_one_step_lower_alpha_one_identity : Prop :=
     Used by: the same reading as `prenorm_one_step_lower_alpha_one` in the small-c0 regime: the alignment θ derived from the per-block operator norms and the stream's scale. -/
 def prenorm_one_step_lower_alpha_one_small_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (A Bd Bl ε γ ρ : ℝ) (n L : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ)
-      (R : ℕ → ℝ), 0 < L → 0 ≤ ε → Programs.ResNet.Bounds act dact dl A Bd Bl → 0 < ρ → (∀ l, 0 ≤ R l) →
+      (R : ℕ → ℝ) (hr_at_least_one_term : 0 < L) (hf_norm_epsilon : 0 ≤ ε),
+    Programs.ResNet.Bounds act dact dl A Bd Bl →
+    ∀ (hρ : 0 < ρ) (hd_norm_envelope : ∀ l, 0 ≤ R l),
     (∀ l < L, Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) (R l)) →
     ∀ (Rbar c0 η0 μ ν ζ : ℝ), ∑ l ∈ Finset.range L, R l ≤ Rbar * L → 0 ≤ c0 → 0 ≤ η0 →
       (∀ l < L, ρ ≤ Programs.PreNorm.rr ε (Programs.PreNorm.netX act ε γ (c0 / L) W u l)) →
-      c0 * Rbar * Bd * (|γ| / ρ) < Real.log 2 → 0 ≤ ν → 0 ≤ ζ →
-      μ ≤ |dl (Programs.PreNorm.netOut act ε γ (c0 / L) L W u v)| → ν ≤ Programs.ResNet.nrm v →
-      (∀ l < L, ζ ≤ DepthRay.ipBlk act dact dl ε γ (c0 / L) η0 (η0 * L) η0 L W u v l) →
-      (∀ l < L, c0 ^ 2 * η0 * ζ * (2 - Real.exp (c0 * Rbar * Bd * (|γ| / ρ))) * μ * ν / L
+      c0 * Rbar * Bd * (|γ| / ρ) < Real.log 2 →
+      ∀ (hp_zeta_mu_nu_nonvanishing : 0 ≤ ν) (hp_zeta_mu_nu_nonvanishing : 0 ≤ ζ)
+        (hp_zeta_mu_nu_nonvanishing : μ ≤ |dl (Programs.PreNorm.netOut act ε γ (c0 / L) L W u v)|)
+        (hp_zeta_mu_nu_nonvanishing : ν ≤ Programs.ResNet.nrm v)
+        (hp_zeta_mu_nu_nonvanishing : ∀ l < L, ζ ≤ DepthRay.ipBlk act dact dl ε γ (c0 / L) η0 (η0 * L) η0 L W u v l),
+      (∀ (l : ℕ) (hd_layer_index : l < L), c0 ^ 2 * η0 * ζ * (2 - Real.exp (c0 * Rbar * Bd * (|γ| / ρ))) * μ * ν / L
           ≤ Programs.ResNet.nrm (Programs.PreNorm.ownBlk act dact dl ε γ (c0 / L) η0 (η0 * L) η0 L W u v l)) ∧
       c0 ^ 2 * η0 * ζ * (2 - Real.exp (c0 * Rbar * Bd * (|γ| / ρ))) * μ * ν
         ≤ Programs.ResNet.nrm (fun i => ∑ l ∈ Finset.range L, Programs.PreNorm.ownBlk act dact dl ε γ (c0 / L) η0 (η0 * L) η0 L W u v l i)
@@ -104,59 +113,65 @@ def prenorm_one_step_lower_alpha_one_small_identity : Prop :=
 /-- `PrefixSlack S k x0 s0 v L K0 y` says mxs(Σ_{l<j} k v_l) <= K0 k² (Σ_{l<j} mxs s_l + L y) for every j <= L on the exact sublayer stack, the additive-slack form of the stated prop-channel coherence, uniform in alpha. Under it, with the own channels' depth sums at most c2, the stream displacement satisfies mxs s_j <= (4 mxs s_0 + 4 c2 + 4 K0 k² L y) exp(4 K0 k² L) (Gronwall; uniform in depth if k² L = O(1)); a ReLU prop channel is DC(2γ² K0) up to an additive 2 c3 given DC of the base maps on the moved input and an additive remainder bound c3; and at k = c0/L with mxs s_l <= M the prop sum has mxs at most K0 c0² (M + y)/L, the engine's L^-1/2 root-mean-square entry (Cauchy-Schwarz alone gives O(1)). That the predicate holds for gradient histories is NOT proved (open); K0, y, c2, c3 are hypotheses.
     Used by: `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` (the prop channel read independently over depth) as a formal predicate with additive slack; at alpha = 1 the engine's `prop` entry L^-1/2. -/
 def depth_coherence_slack_identity : Prop :=
-  (∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (c2 K0 y : ℝ) (L : ℕ), 0 < L →
-      0 ≤ K0 → 0 ≤ y →
+  (∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (c2 K0 y : ℝ) (L : ℕ)
+      (hr_at_least_one_term : 0 < L) (hd_bound_constant : 0 ≤ K0) (hd_bound_constant : 0 ≤ y),
       (∀ j ≤ L, k ^ 2 * Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subsum S k x0 s0 j 0) + k ^ 2 * Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subsum S k x0 s0 j 1) ≤ c2) →
       Rules.TrainedDeep.PrefixSlack S k x0 s0 (fun l => (S l).db (Rules.TrainedDeep.subx S k x0 s0 l) (Rules.TrainedDeep.subs S k x0 s0 l) 2) L K0 y →
-      ∀ j ≤ L, Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S k x0 s0 j) ≤ (4 * Rules.TrainedDeep.mxs T n s0 + 4 * c2 + 4 * K0 * k ^ 2 * L * y) * Real.exp (4 * K0 * k ^ 2 * L)) ∧
+      ∀ (j : ℕ) (hd_layer_index : j ≤ L), Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S k x0 s0 j) ≤ (4 * Rules.TrainedDeep.mxs T n s0 + 4 * c2 + 4 * K0 * k ^ 2 * L * y) * Real.exp (4 * K0 * k ^ 2 * L)) ∧
     (∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (k : ℝ) (x0 s0 : Fin T → Fin n → ℝ) (L : ℕ) (γ K0 y c3 : ℝ),
       Rules.TrainedDeep.PrefixSlack S k x0 s0 (Rules.TrainedDeep.initProp S k x0 s0) L K0 y →
       k ^ 2 * L * ∑ l ∈ Finset.range L, Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.remProp S k x0 s0 γ l) ≤ c3 →
-      ∀ j ≤ L, Rules.TrainedDeep.mxs T n (fun i a => ∑ l ∈ Finset.range j, k * (S l).db (Rules.TrainedDeep.subx S k x0 s0 l) (Rules.TrainedDeep.subs S k x0 s0 l) 2 i a)
+      ∀ (j : ℕ) (hd_layer_index : j ≤ L), Rules.TrainedDeep.mxs T n (fun i a => ∑ l ∈ Finset.range j, k * (S l).db (Rules.TrainedDeep.subx S k x0 s0 l) (Rules.TrainedDeep.subs S k x0 s0 l) 2 i a)
         ≤ 2 * γ ^ 2 * K0 * k ^ 2 * (∑ l ∈ Finset.range j, Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S k x0 s0 l) + L * y) + 2 * c3) ∧
-    (∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (x0 s0 : Fin T → Fin n → ℝ) (v : ℕ → Fin T → Fin n → ℝ) (L : ℕ), 0 < L →
-      ∀ (c0 K0 y M : ℝ), 0 ≤ K0 → (∀ l < L, Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S (c0 / L) x0 s0 l) ≤ M) →
+    (∀ (T n : ℕ) (S : ℕ → Rules.TrainedDeep.Sub T n) (x0 s0 : Fin T → Fin n → ℝ) (v : ℕ → Fin T → Fin n → ℝ) (L : ℕ)
+      (hr_at_least_one_term : 0 < L) (c0 K0 y M : ℝ) (hd_bound_constant : 0 ≤ K0)
+      (hd_norm_envelope : ∀ l < L, Rules.TrainedDeep.mxs T n (Rules.TrainedDeep.subs S (c0 / L) x0 s0 l) ≤ M),
       Rules.TrainedDeep.PrefixSlack S (c0 / L) x0 s0 v L K0 y →
-      ∀ j ≤ L, Rules.TrainedDeep.mxs T n (fun i a => ∑ l ∈ Finset.range j, c0 / L * v l i a) ≤ K0 * c0 ^ 2 * (M + y) / L)
+      ∀ (j : ℕ) (hd_layer_index : j ≤ L), Rules.TrainedDeep.mxs T n (fun i a => ∑ l ∈ Finset.range j, c0 / L * v l i a) ≤ K0 * c0 ^ 2 * (M + y) / L)
 
 /-- If the innovations ξ_l are pairwise orthogonal in L² with E‖ξ_l‖² <= (V/L) E d_l² for l < L, and the drifts b_l satisfy Σ_{l<j} E‖b_l‖² <= (B/L²) Σ_{l<j} E d_l² for j <= L, then E‖Σ_{l<j}(ξ_l + b_l)‖² <= (√V + √B)² / L · Σ_{l<j} E d_l² for every j <= L (the 1/L scalings of k = c0 L^-α). This is the expectation form of the predicate of `depth_coherence_slack`, with an abstract orthogonal part and an abstract drift budget: that the network's prop innovations are orthogonal and its drift obeys the budget is open.
     Used by: `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence`: the abstract martingale route to the depth-coherence predicate in expectation (the independent prop sum plus a coherent drift). -/
 def prefix_l2_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] {n L : ℕ}, 0 < L →
-    ∀ (ξ b : ℕ → Ω → EuclideanSpace ℝ (Fin n)) (d : ℕ → Ω → ℝ) (V B : ℝ), 0 ≤ V → 0 ≤ B →
-      (∀ l, MemLp (ξ l) 2 volume) → (∀ l, MemLp (b l) 2 volume) → (∀ l j, l ≠ j → ∫ ω, inner ℝ (ξ l ω) (ξ j ω) = 0) →
+  ∀ {Ω : Type*} [MeasureSpace Ω] {n L : ℕ} (hr_at_least_one_term : 0 < L)
+      (ξ b : ℕ → Ω → EuclideanSpace ℝ (Fin n)) (d : ℕ → Ω → ℝ) (V B : ℝ)
+      (hd_bound_constant : 0 ≤ V) (hd_bound_constant : 0 ≤ B)
+      (hr_memlp_two : ∀ l, MemLp (ξ l) 2 volume) (hr_memlp_two : ∀ l, MemLp (b l) 2 volume), (∀ l j, l ≠ j → ∫ ω, inner ℝ (ξ l ω) (ξ j ω) = 0) →
       (∀ l < L, ∫ ω, ‖ξ l ω‖ ^ 2 ≤ V / L * ∫ ω, d l ω ^ 2) →
       (∀ j ≤ L, ∑ l ∈ Finset.range j, ∫ ω, ‖b l ω‖ ^ 2 ≤ B / L ^ 2 * ∑ l ∈ Finset.range j, ∫ ω, d l ω ^ 2) →
-      ∀ j ≤ L, ∫ ω, ‖∑ l ∈ Finset.range j, (ξ l ω + b l ω)‖ ^ 2
+      ∀ (j : ℕ) (hd_layer_index : j ≤ L), ∫ ω, ‖∑ l ∈ Finset.range j, (ξ l ω + b l ω)‖ ^ 2
         ≤ (Real.sqrt V + Real.sqrt B) ^ 2 / L * ∑ l ∈ Finset.range j, ∫ ω, d l ω ^ 2
 
 /-- If the orthogonal part's squared partial sums ‖Σ_{l<j} ξ_l‖² form a submartingale, then for y > 0 the running maximum of ‖Σ_{l<j}(ξ_l + b_l)‖² over j <= L exceeds y with probability at most 4 (Σ E‖ξ_l‖² + L Σ E‖b_l‖²)/y (Doob plus Markov): the additive L·y slack of `PrefixSlack` is what a martingale maximal bound delivers. The orthogonal part and the drift are abstract: that the network's prop innovations form such a submartingale and its drift is small is open.
     Used by: `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence`: the abstract martingale route to the depth-coherence predicate pathwise (Doob's maximal inequality). -/
 def prefix_max_slack_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {n L : ℕ}
-      (ℱ : Filtration ℕ (inferInstance : MeasurableSpace Ω)) (ξ b : ℕ → Ω → EuclideanSpace ℝ (Fin n)),
-    (∀ l, MemLp (ξ l) 2 volume) → (∀ l, MemLp (b l) 2 volume) → (∀ l j, l ≠ j → ∫ ω, inner ℝ (ξ l ω) (ξ j ω) = 0) →
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] {n L : ℕ}
+      (ℱ : Filtration ℕ (inferInstance : MeasurableSpace Ω)) (ξ b : ℕ → Ω → EuclideanSpace ℝ (Fin n))
+      (hr_memlp_two : ∀ l, MemLp (ξ l) 2 volume) (hr_memlp_two : ∀ l, MemLp (b l) 2 volume), (∀ l j, l ≠ j → ∫ ω, inner ℝ (ξ l ω) (ξ j ω) = 0) →
     Submartingale (fun j ω => ‖∑ l ∈ Finset.range j, ξ l ω‖ ^ 2) ℱ volume →
-    ∀ (y : ℝ), 0 < y →
+    ∀ (y : ℝ) (hd_markov_threshold : 0 < y),
       volume {ω | ∃ j ≤ L, y < ‖∑ l ∈ Finset.range j, (ξ l ω + b l ω)‖ ^ 2}
         ≤ ENNReal.ofReal (4 * ((∑ l ∈ Finset.range L, ∫ ω, ‖ξ l ω‖ ^ 2) + L * ∑ l ∈ Finset.range L, ∫ ω, ‖b l ω‖ ^ 2) / y)
 
 /-- A stream x_(k+1) = x_k + c B_k y_k(x_k)/√n with fresh Gaussian blocks B_k, causal branches y_k and ms y_k <= Y has, with probability at least 1 - 4 c² L Y (ms u + c² L Y)/(n t²), ms(x_l) >= ms(u) - t for every l <= L (Kolmogorov's inequality on orthogonal increments, no depth-dependent union bound). On the engine's ray c = c0 L^-α with α >= 1/2 the bound is independent of L and tends to 0 as n -> infinity, for the single-matrix pre-norm stack (Y = A²γ²) and, with Y = 1 and no truncation, the two-matrix block with a relu branch (n >= 2, t < ms u, failure probability at most e^(c² L/(2 (ms u - t))) (4 c² L (ms u + c² L) + (13/4) c⁴ L)/(n t²)). The stream's second moment is then at least the embedding's up to t, so a norm of it is above its floor (ε below the normalising second moment) at init whenever ms u - t exceeds a multiple of ε; covered at init only (not the trained stream) and for these two block shapes.
-    Used by: the forward alpha >= 1/2 stream reading (the residual stream's RMS stays at least the embedding's at every depth) and the eps-free branch of a stream norm's rule (`primitives.norm.through_floor`) at init, on every ray. -/
+    Used by: the forward alpha >= 1/2 stream reading (the residual stream's RMS stays at least the embedding's at every depth) and the eps-free branch of a stream norm's rule (`defn.normalise.through_floor`) at init, on every ray. -/
 def stream_min_ms_identity : Prop :=
-  (∀ (L n : ℕ), 0 < n → ∀ (c Y t : ℝ), 0 < t → 0 ≤ Y → ∀ (u : Fin n → ℝ)
+  (∀ (L n : ℕ) (hr_at_least_one_term : 0 < n) (c Y t : ℝ)
+      (hd_positive_tolerance : 0 < t) (hd_norm_envelope : 0 ≤ Y) (u : Fin n → ℝ)
       (y : ℕ → (Programs.Idx (2 * L) n → ℝ) → (Fin n → ℝ) → Fin n → ℝ),
-      (∀ k, Measurable (fun p : (Programs.Idx (2 * L) n → ℝ) × (Fin n → ℝ) => y k p.1 p.2)) →
+      ∀ (hr_measurable : ∀ k, Measurable (fun p : (Programs.Idx (2 * L) n → ℝ) × (Fin n → ℝ) => y k p.1 p.2)),
       (∀ k Ws Ws' x, (∀ p : Programs.Idx (2 * L) n, ((p.1 : ℕ) < k ∨ L ≤ (p.1 : ℕ)) → Ws p = Ws' p) → y k Ws x = y k Ws' x) →
       (∀ k Ws x, Programs.Stab.ms (y k Ws x) ≤ Y) →
       Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L, Programs.Stab.ms (DepthRay.gstream c u y Ws l) < Programs.Stab.ms u - t}
         ≤ ENNReal.ofReal (4 * c ^ 2 * L * Y * (Programs.Stab.ms u + c ^ 2 * L * Y) / (n * t ^ 2))) ∧
-    (∀ (L n : ℕ), 0 < n → ∀ (act : ℝ → ℝ) (A ε γ c₀ α t : ℝ), 0 ≤ ε → 0 < t → 0 ≤ A → act 0 = 0 →
-      (∀ x y, |act x - act y| ≤ A * |x - y|) → Measurable act → 1 / 2 ≤ α → 1 ≤ L → ∀ (u : Fin n → ℝ),
+    (∀ (L n : ℕ) (hr_at_least_one_term : 0 < n) (act : ℝ → ℝ) (A ε γ c₀ α t : ℝ)
+      (hf_norm_epsilon : 0 ≤ ε) (hd_positive_tolerance : 0 < t) (hd_bound_constant : 0 ≤ A), act 0 = 0 →
+      (∀ x y, |act x - act y| ≤ A * |x - y|) → ∀ (hr_measurable : Measurable act),
+      1 / 2 ≤ α → ∀ (hr_at_least_one_term : 1 ≤ L) (u : Fin n → ℝ),
       Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L,
           Programs.Stab.ms (Programs.PreNorm.netX act ε γ (c₀ * (L : ℝ) ^ (-α)) (DepthRay.wOf Ws) u l) < Programs.Stab.ms u - t}
         ≤ ENNReal.ofReal (4 * c₀ ^ 2 * (A ^ 2 * γ ^ 2) * (Programs.Stab.ms u + c₀ ^ 2 * (A ^ 2 * γ ^ 2)) / (n * t ^ 2))) ∧
-    (∀ (L n : ℕ), 2 ≤ n → ∀ (ε c t : ℝ), 0 ≤ ε → 0 < t → ∀ (u : Fin n → ℝ), t < Programs.Stab.ms u →
+    (∀ (L n : ℕ), 2 ≤ n → ∀ (ε c t : ℝ) (hf_norm_epsilon : 0 ≤ ε)
+      (hd_positive_tolerance : 0 < t) (u : Fin n → ℝ), t < Programs.Stab.ms u →
       Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L, Programs.Stab.ms (DepthRay.gstream c u (DepthRay.yRaw ε) Ws l) < Programs.Stab.ms u - t}
         ≤ ENNReal.ofReal (Real.exp (c ^ 2 * L / (2 * (Programs.Stab.ms u - t))) *
             (4 * c ^ 2 * L * (Programs.Stab.ms u + c ^ 2 * L) + 2 * c ^ 4 * L + 5 / 4 * c ^ 4 * L) / (n * t ^ 2)))
@@ -164,9 +179,10 @@ def stream_min_ms_identity : Prop :=
 /-- For the single-matrix pre-norm network at c = c0/√L with Gaussian blocks, every executed backward signal δ_(L-k) (`PreNorm.netDk`) has root mean square at most 2 exp(c0² q² + s/2) B_ℓ ‖v‖, q = B_d |γ|/ρ, for all k at once, except on the event that some stream has r(x_l) < ρ and with probability (L+1)² 5^n exp(-n min(s²/16, L s/8)/(c0² q²)): O(1) uniformly in depth, and small whenever log L = O(n) (the (L+1)² 5^n factor). Init only: the backward signal at trained points is not covered.
     Used by: `rules.depth_coherence` at alpha = 1/2 (the init-weight prop channel read independently) and the BACK hypothesis of `oneStep_incoherent` (`Proofs/PreNormLimit/StepIncoherent.lean`): the executed backward signal of the single-matrix pre-norm stack at init. -/
 def init_backward_alpha_half_identity : Prop :=
-  ∀ (act dact dl : ℝ → ℝ) (A Bd Bl ε γ : ℝ) (n L : ℕ) (u v : Fin n → ℝ), 0 ≤ ε →
-    Programs.ResNet.Bounds act dact dl A Bd Bl → Measurable dact → 0 < n → 0 < L →
-    ∀ (c0 ρ s : ℝ), 0 < c0 → 0 < ρ → 0 ≤ s →
+  ∀ (act dact dl : ℝ → ℝ) (A Bd Bl ε γ : ℝ) (n L : ℕ) (u v : Fin n → ℝ)
+      (hf_norm_epsilon : 0 ≤ ε), Programs.ResNet.Bounds act dact dl A Bd Bl →
+    ∀ (hr_measurable : Measurable dact) (hr_at_least_one_term : 0 < n) (hr_at_least_one_term : 0 < L)
+      (c0 ρ s : ℝ), 0 < c0 → ∀ (hd_divisor_floor : 0 < ρ) (hd_tail_threshold : 0 ≤ s),
       Programs.matsLaw L n {Ws | ∃ k ≤ L,
           2 * Real.exp (c0 ^ 2 * (Bd * (|γ| / ρ)) ^ 2 + s / 2) * Bl * Programs.ResNet.nrm v
             < Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ (c0 / Real.sqrt L) L (DepthRay.wOf Ws) u v k)}
@@ -178,10 +194,11 @@ def init_backward_alpha_half_identity : Prop :=
 /-- With c = c0/√L, the stream's mean square ms(x_l) follows q(l/L) for all l <= L, q' = c0² F(q), F(M) = M/(2(M + ε)) (q(0) = ms u; the solution q is a hypothesis), up to δ with probability at least 1 - 4 exp(2 c0²/(8m)) (4 c0² (ms u + c0²) + 4 c0⁴)/(n δ²) for L >= L0(δ, c0, m), square blocks: the bound does not depend on L, so n and L may go to infinity in any order (the order-independent form that Hayou-Yang and Hayou prove for the plain relu ResNet, `docs/papers/width_depth_commute.md`, `docs/papers/commutative_width_depth.md`, here for the normalised two-matrix block). Init only; L small against 1/δ is excluded; resolving the ODE's excursion c0²/2 to δ = 0.1 at c0 = 1 needs n of order 10^5.
     Used by: the forward alpha = 1/2 exponents of `Rules.PreNorm.valsHalf` (the residual stream is Theta(1) at every depth): a joint width-depth limit at init for the engine's two-matrix relu block relu ∘ W_a ∘ rmsnorm_ε. -/
 def init_stream_ms_joint_ray_identity : Prop :=
-  ∀ (n L : ℕ), 2 ≤ n → 0 < L → ∀ (ε c₀ m δ : ℝ), 0 ≤ ε → 0 < m → 0 < δ → ∀ (u : Fin n → ℝ),
-    δ < Programs.Stab.ms u - m → ∀ (q : ℝ → ℝ), q 0 = Programs.Stab.ms u →
-    (∀ s ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt q (c₀ ^ 2 * DepthRay.reluF ε (q s)) (Set.Icc 0 1) s) →
-    2 * (c₀ ^ 4 * (1 / (8 * m)) * (1 / 2) * Real.exp (c₀ ^ 2 * (1 / (8 * m)))) ≤ δ * L →
+  ∀ (n L : ℕ), 2 ≤ n → ∀ (hr_at_least_one_term : 0 < L) (ε c₀ m δ : ℝ)
+      (hf_norm_epsilon : 0 ≤ ε) (hm : 0 < m) (hd_positive_tolerance : 0 < δ) (u : Fin n → ℝ),
+    δ < Programs.Stab.ms u - m → ∀ (q : ℝ → ℝ) (hd_ode_initial : q 0 = Programs.Stab.ms u)
+      (hd_ode_solution : ∀ s ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt q (c₀ ^ 2 * DepthRay.reluF ε (q s)) (Set.Icc 0 1) s)
+      (hL : 2 * (c₀ ^ 4 * (1 / (8 * m)) * (1 / 2) * Real.exp (c₀ ^ 2 * (1 / (8 * m)))) ≤ δ * L),
       Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L,
           δ < |Programs.Stab.ms (DepthRay.gstream (c₀ / Real.sqrt L) u (DepthRay.yRaw ε) Ws l) - q (l / L)|}
         ≤ ENNReal.ofReal (4 * Real.exp (2 * (c₀ ^ 2 * (1 / (8 * m)))) *
@@ -197,10 +214,11 @@ def prenorm_mlp_trained_alpha_one_identity : Prop :=
         = some (some (some (Rules.PreNorm.width (-1/2)), some (Rules.PreNorm.width (-1)))) ∧
       (Rules.PreNorm.ops.map fun g => g.ctx.factor)[6]? = some (some (Rules.PreNorm.depth (-1)))) ∧
     ∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [hd_probability_space : ∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
       (d0 n m D : ℝ → ℕ) (H : ℕ) (Mt : Rules.TrainedDeep.PNTf Ω d0 n m H D) (Lb : ℝ → ℕ),
     Rules.TrainedDeep.PMStack Mt Lb A r (Rules.PreNorm.width (-1)) (Rules.PreNorm.depth (-1)) 0 →
-    ∀ (Z : Rules.TrainedDeep.PMZ Ω d0 n m), Rules.TrainedDeep.PMIsGauss Mt Lb Z → Rules.TrainedDeep.PMLaw Lb Z → ∀ Cx : ℝ,
+    ∀ (Z : Rules.TrainedDeep.PMZ Ω d0 n m) (hd_scaled_draws : Rules.TrainedDeep.PMIsGauss Mt Lb Z),
+    Rules.TrainedDeep.PMLaw Lb Z → ∀ Cx : ℝ,
     (∃ S Xs B : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Rules.TrainedDeep.PMEvent Lb Z N, ∀ (T : ℕ) (X : Fin T → Fin (d0 N) → ℝ),
       (∀ i, Rules.TrainedDeep.ms (d0 N) (X i) ≤ Cx) →
       (∀ j ≤ Lb N, Rules.TrainedDeep.mxs T (n N) (Mt.mdisp N ω X j) ≤ S ∧
@@ -218,13 +236,15 @@ def ngpt_mlp_transport_identity : Prop :=
       (Wa Wa' : ℕ → Fin m → Fin n → ℝ) (Wb Wb' : ℕ → Fin n → Fin m → ℝ),
     (∀ l < L, ∀ i, |factor * step l i| ≤ A / L) → (∀ l < L, ∀ i, |factor * step' l i| ≤ A / L) →
     (∀ l < L, ∀ i, |factor * step' l i - factor * step l i| ≤ lam * S / L) →
-    0 ≤ aA → 0 ≤ aB → 0 ≤ dA → 0 ≤ dB →
+    ∀ (hd_norm_envelope : 0 ≤ aA) (hd_norm_envelope : 0 ≤ aB) (hd_bound_constant : 0 ≤ dA) (hd_bound_constant : 0 ≤ dB),
     (∀ l < L, Rules.TrainedDeep.OpG ka (Wa l) aA) → (∀ l < L, Rules.TrainedDeep.OpG ka (Wa' l) aA) →
     (∀ l < L, Rules.TrainedDeep.OpG kb (Wb' l) aB) →
     (∀ l < L, Rules.TrainedDeep.OpG ka (fun r a => Wa' l r a - Wa l r a) (lam * dA)) →
     (∀ l < L, Rules.TrainedDeep.OpG kb (fun a r => Wb' l a r - Wb l a r) (lam * dB)) →
-    0 ≤ eps → eps ≤ 1 / 4 → 0 ≤ epsB → 0 ≤ A → 32 * A ≤ L → 0 ≤ d0 → d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 →
-    0 ≤ S → 0 < β → 0 ≤ lam →
+    ∀ (hf_residual_epsilon : 0 ≤ eps) (hf_residual_epsilon : eps ≤ 1 / 4)
+      (hf_norm_epsilon : 0 ≤ epsB) (hd_bound_constant : 0 ≤ A), 32 * A ≤ L →
+      ∀ (hd_bound_constant : 0 ≤ d0), d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 →
+    ∀ (hd_bound_constant : 0 ≤ S) (hβ : 0 < β), 0 ≤ lam →
     (∀ l < L, 2 * β ≤ Programs.ResNet.nrm (DepthRay.ngptMlp ka kb (Wa l) (Wb l)
       (DepthRay.ngptStream eps epsB factor step (fun l => DepthRay.ngptMlp ka kb (Wa l) (Wb l)) x0 l))) →
     lam * ((dB * aA + aB * dA) + aB * aA * ((2 * (2 * S + A * (dB * aA + aB * dA) / β))
@@ -232,7 +252,8 @@ def ngpt_mlp_transport_identity : Prop :=
       Programs.ResNet.nrm (fun i => DepthRay.ngptStream eps epsB factor step' (fun l => DepthRay.ngptMlp ka kb (Wa' l) (Wb' l)) x0 L i
           - DepthRay.ngptStream eps epsB factor step (fun l => DepthRay.ngptMlp ka kb (Wa l) (Wb l)) x0 L i)
           ≤ lam * (2 * (2 * S + A * (dB * aA + aB * dA) / β)) * Real.exp (4 * d0 + (18 + 2 * (aB * aA) / β) * A) ∧
-        ∀ l < L, Programs.ResNet.nrm (fun i => DepthRay.ngptBlock eps epsB factor (step' l) (DepthRay.ngptMlp ka kb (Wa' l) (Wb' l))
+        ∀ (l : ℕ) (hd_layer_index : l < L),
+          Programs.ResNet.nrm (fun i => DepthRay.ngptBlock eps epsB factor (step' l) (DepthRay.ngptMlp ka kb (Wa' l) (Wb' l))
               (DepthRay.ngptStream eps epsB factor step (fun l => DepthRay.ngptMlp ka kb (Wa l) (Wb l)) x0 l) i
             - DepthRay.ngptBlock eps epsB factor (step l) (DepthRay.ngptMlp ka kb (Wa l) (Wb l))
               (DepthRay.ngptStream eps epsB factor step (fun l => DepthRay.ngptMlp ka kb (Wa l) (Wb l)) x0 l) i)
@@ -243,11 +264,12 @@ def ngpt_mlp_transport_identity : Prop :=
 def ngpt_transport_local_identity : Prop :=
   ∀ (n L : ℕ) (eps epsB factor A d0 : ℝ) (step : ℕ → Fin n → ℝ) (F : ℕ → (Fin n → ℝ) → Fin n → ℝ) (K : ℕ → ℝ)
       (x0 y0 : Fin n → ℝ),
-    0 ≤ eps → eps ≤ 1 / 4 → 0 < epsB → 0 ≤ A → 32 * A ≤ L → 0 ≤ d0 → d0 + 4 * (A / L) ≤ 1 / 8 →
+    ∀ (hf_residual_epsilon : 0 ≤ eps) (hf_residual_epsilon : eps ≤ 1 / 4),
+    0 < epsB → ∀ (hd_bound_constant : 0 ≤ A), 32 * A ≤ L → ∀ (hd_bound_constant : 0 ≤ d0), d0 + 4 * (A / L) ≤ 1 / 8 →
     DepthRay.SInv eps d0 x0 → DepthRay.SInv eps d0 y0 → (∀ l < L, ∀ i, |factor * step l i| ≤ A / L) →
-    (∀ l < L, 0 ≤ K l) →
+    ∀ (hd_bound_constant : ∀ l < L, 0 ≤ K l),
     (∀ l < L, ∀ x y, Programs.ResNet.nrm (fun i => F l x i - F l y i) ≤ K l * Programs.ResNet.nrm (fun i => x i - y i)) →
-    ∀ j m : ℕ, j ≤ m → m ≤ L →
+    ∀ (j m : ℕ) (hd_layer_index : j ≤ m) (hd_layer_index : m ≤ L),
       Programs.ResNet.nrm (fun i => DepthRay.ngptStream eps epsB factor step F x0 m i - DepthRay.ngptStream eps epsB factor step F y0 m i)
         ≤ Real.exp (4 * (d0 + 4 * (A / L)) + A / L * ∑ k ∈ Finset.Ico j m,
             (17 + K k * NormStreamJoint.branchLam epsB (F k (DepthRay.ngptStream eps epsB factor step F x0 k)) (F k (DepthRay.ngptStream eps epsB factor step F y0 k))))
@@ -256,8 +278,10 @@ def ngpt_transport_local_identity : Prop :=
 /-- On an init event of probability at least 1 - L(2 e^(-n/8) + (81 e^-8)^n) (square blocks m = n), the W_a envelope 8 and BF0 with β = 1/64 hold, so `ngpt_mlp_transport`'s bounds hold for every trained history meeting its remaining deterministic hypotheses; the failure probability tends to 0 when log L = o(n). For general m, n the branch RMS at every init state is below 1/32 with probability at most 2L e^(-min(n, m)/8). Init only; the operator-norm event is proved for square blocks only.
     Used by: the same alpha = 1 normalised-stream rows as `ngpt_mlp_transport` at a Gaussian init (iid N(0,1) blocks, the engine's 1/√n and 1/√m factors): its BF0 branch lower bound and W_a envelope hold with high probability. -/
 def ngpt_mlp_transport_init_identity : Prop :=
-  (∀ (n L : ℕ) (A d0 eps epsB factor S lam : ℝ) (step : ℕ → Fin n → ℝ) (x0 : Fin n → ℝ), 0 < n → 0 ≤ eps → eps ≤ 1 / 4 →
-      0 ≤ epsB → 0 ≤ A → 32 * A ≤ L → 0 ≤ d0 → d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 → 0 ≤ S → 0 ≤ lam →
+  (∀ (n L : ℕ) (A d0 eps epsB factor S lam : ℝ) (step : ℕ → Fin n → ℝ) (x0 : Fin n → ℝ),
+      ∀ (hr_at_least_one_term : 0 < n) (hf_residual_epsilon : 0 ≤ eps) (hf_residual_epsilon : eps ≤ 1 / 4),
+      ∀ (hf_norm_epsilon : 0 ≤ epsB) (hd_bound_constant : 0 ≤ A), 32 * A ≤ L →
+      ∀ (hd_bound_constant : 0 ≤ d0), d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 → ∀ (hd_bound_constant : 0 ≤ S), 0 ≤ lam →
       (∀ l < L, ∀ i, |factor * step l i| ≤ A / L) →
       ∃ G : Set (Fin L → DepthRay.MBlk n n),
         (Measure.pi fun _ : Fin L => DepthRay.blkLaw n n) Gᶜ
@@ -284,8 +308,11 @@ def ngpt_mlp_transport_init_identity : Prop :=
                   (DepthRay.ngptMlp (1 / Real.sqrt n) (1 / Real.sqrt n) (DepthRay.wa ω l) (DepthRay.wb ω l))
                   (DepthRay.initStream eps epsB factor (1 / Real.sqrt n) (1 / Real.sqrt n) step x0 ω l) i)
               ≤ lam * (2 * (2 * S + A * (dB * 8 + aB * dA) / (1 / 64))) / L) ∧
-    (∀ (n m L : ℕ) (A d0 eps epsB factor : ℝ) (step : ℕ → Fin n → ℝ) (x0 : Fin n → ℝ), 0 < n → 0 < m → 0 ≤ eps → eps ≤ 1 / 4 →
-      0 ≤ epsB → 0 ≤ A → 32 * A ≤ L → 0 ≤ d0 → d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 →
+    (∀ (n m L : ℕ) (A d0 eps epsB factor : ℝ) (step : ℕ → Fin n → ℝ) (x0 : Fin n → ℝ),
+      ∀ (hr_at_least_one_term : 0 < n) (hr_at_least_one_term : 0 < m)
+        (hf_residual_epsilon : 0 ≤ eps) (hf_residual_epsilon : eps ≤ 1 / 4),
+      ∀ (hf_norm_epsilon : 0 ≤ epsB) (hd_bound_constant : 0 ≤ A), 32 * A ≤ L →
+      ∀ (hd_bound_constant : 0 ≤ d0), d0 ≤ 1 / 8 → DepthRay.SInv eps d0 x0 →
       (∀ l < L, ∀ i, |factor * step l i| ≤ A / L) →
       (Measure.pi fun _ : Fin L => DepthRay.blkLaw m n)
           {ω | ∃ l < L, Programs.ResNet.nrm (DepthRay.ngptMlp (1 / Real.sqrt n) (1 / Real.sqrt m) (DepthRay.wa ω l) (DepthRay.wb ω l)
@@ -295,12 +322,15 @@ def ngpt_mlp_transport_init_identity : Prop :=
 /-- (1) At c = c0/L on the single-matrix pre-norm network, P(∃ l <= L, ms(x_l - u) >= t) <= c0² A² γ²/(L t) for every n: the init-weight channel vanishes as L -> infinity, uniformly in n and l. (2) With every W_l = 0, one SGD step with decay ω gives the stream (1 - ω) u + β_l v exactly, β_l the Euler recursion `zbeta` (step c0² η0 ℓ'(f)/L at c = c0/L, η_W = η0 L). One SGD step of the trained network is compared with it in `trained_limit_one_step_alpha_one` (on the operator-norm event, ε > 0, one input); T >= 2 steps are NOT.
     Used by: the engine's alpha = 1 `prop` entry L^-1/2 (`rules.depth_coherence`) at trajectory level at init, and the first step of the alpha = 1 limit: with the init branches removed, one SGD step is a zero-branch Euler scheme. -/
 def init_stream_limit_alpha_one_identity : Prop :=
-  (∀ (n L : ℕ), 0 < n → ∀ (act : ℝ → ℝ) (A ε γ c₀ t : ℝ), 0 ≤ ε → 0 < t → 0 ≤ A → act 0 = 0 →
-      (∀ x y, |act x - act y| ≤ A * |x - y|) → Measurable act → 0 < L → ∀ (u : Fin n → ℝ),
+  (∀ (n L : ℕ) (hr_at_least_one_term : 0 < n) (act : ℝ → ℝ) (A ε γ c₀ t : ℝ)
+      (hf_norm_epsilon : 0 ≤ ε) (hd_positive_tolerance : 0 < t) (hd_bound_constant : 0 ≤ A), act 0 = 0 →
+      (∀ x y, |act x - act y| ≤ A * |x - y|) →
+      ∀ (hr_measurable : Measurable act) (hr_at_least_one_term : 0 < L) (u : Fin n → ℝ),
       Programs.matsLaw (2 * L) n {Ws | ∃ l ≤ L, t ≤ Programs.Stab.ms
           (fun i => Programs.PreNorm.netX act ε γ (c₀ / L) (DepthRay.wOf Ws) u l i - u i)}
         ≤ ENNReal.ofReal (c₀ ^ 2 * (A ^ 2 * γ ^ 2) / (L * t))) ∧
-    (∀ (act dact dl : ℝ → ℝ) (ε γ c : ℝ) (L : ℕ) (ηu ηW ηv ω : ℝ) (n : ℕ), 0 < n → ∀ (u v : Fin n → ℝ) (l : ℕ),
+    (∀ (act dact dl : ℝ → ℝ) (ε γ c : ℝ) (L : ℕ) (ηu ηW ηv ω : ℝ) (n : ℕ)
+      (hr_at_least_one_term : 0 < n) (u v : Fin n → ℝ) (l : ℕ),
       DepthRay.xRun act dact dl ε γ c L ηu ηW ηv ω (u, fun _ _ _ => 0, v) 1 l
         = fun i => (1 - ω) * u i + DepthRay.zbeta act dl ε γ c ηu ηW ω u v l * v i)
 
@@ -308,8 +338,8 @@ def init_stream_limit_alpha_one_identity : Prop :=
     Used by: the engine's alpha = 1 `prop` entry L^-1/2 (`rules.depth_coherence`): the init-weight channel vanishes along the backward pass of the single-matrix pre-norm stack. -/
 def backward_leave_one_out_identity : Prop :=
   ∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 R V : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
-    (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 → 0 ≤ R →
-    ∃ C : ℝ, 0 ≤ C ∧ ∀ (L n : ℕ), 0 < L → 0 < n → ∀ (u v : Fin n → ℝ), Programs.ResNet.nrm v ≤ V →
+    (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 →
+    ∀ (hd_norm_envelope : 0 ≤ R), ∃ C : ℝ, 0 ≤ C ∧ ∀ (L n : ℕ), 0 < L → 0 < n → ∀ (u v : Fin n → ℝ), Programs.ResNet.nrm v ≤ V →
       ∀ (S : Finset ℕ) (m : ℕ), m ∉ S → ∀ k ≤ L,
         ∫ Ws : Programs.Idx L n → ℝ, Programs.Stab.ms (fun i =>
             Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L (DepthRay.tW R S Ws) u v k i
@@ -320,8 +350,8 @@ def backward_leave_one_out_identity : Prop :=
     Used by: `derive_for(single-matrix pre-norm, SGD)` at alpha = 1 (`depth_ray_sgd_exponents`: residual L^-1, hidden lr L): the executed one-step trained network has a depth limit, the zero-init-branch Euler scheme. -/
 def trained_limit_one_step_alpha_one_identity : Prop :=
   (∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 R U V : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
-      (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 → 0 ≤ R →
-      ∀ (ηu η0 ηv ω : ℝ), ∃ C : ℝ, 0 ≤ C ∧ ∀ (L n : ℕ), 0 < L → 0 < n → ∀ (u v : Fin n → ℝ),
+      (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 →
+      ∀ (hd_norm_envelope : 0 ≤ R) (ηu η0 ηv ω : ℝ), ∃ C : ℝ, 0 ≤ C ∧ ∀ (L n : ℕ), 0 < L → 0 < n → ∀ (u v : Fin n → ℝ),
         Programs.ResNet.nrm u ≤ U → Programs.ResNet.nrm v ≤ V → ∀ l ≤ L,
         ∫ Ws : Programs.Idx L n → ℝ, {Ws : Programs.Idx L n → ℝ | ∀ k, Programs.Stab.OpNormLe (fun i j => DepthRay.wOf
           Ws k i j / Real.sqrt n) R}.indicator (fun Ws => Programs.Stab.ms (fun i => DepthRay.xRun act dact dl ε
@@ -336,8 +366,8 @@ def trained_limit_one_step_alpha_one_identity : Prop :=
           act dact dl ε γ (c0 / L) L ηu (η0 * L) ηv ω (u, fun _ _ _ => 0, v) 1).1 (DepthRay.run act dact dl ε γ
           (c0 / L) L ηu (η0 * L) ηv ω (u, fun _ _ _ => 0, v) 1).2.2) ^ 2) Ws ∂Programs.matsLaw L n ≤ C / L) ∧
     (∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 R U V : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
-      (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 → 0 ≤ R →
-      ∀ (ηu η0 ηv ω : ℝ), ∃ C : ℝ, 0 ≤ C ∧ ∀ (L n : ℕ), 0 < L → 0 < n → ∀ (u v : Fin n → ℝ),
+      (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 →
+      ∀ (hd_norm_envelope : 0 ≤ R) (ηu η0 ηv ω : ℝ), ∃ C : ℝ, 0 ≤ C ∧ ∀ (L n : ℕ), 0 < L → 0 < n → ∀ (u v : Fin n → ℝ),
         Programs.ResNet.nrm u ≤ U → Programs.ResNet.nrm v ≤ V → ∀ l ≤ L,
         ∫ Ws : Programs.Idx L n → ℝ, {Ws : Programs.Idx L n → ℝ | ∀ k, Programs.Stab.OpNormLe (fun i j => DepthRay.wOf
           Ws k i j / Real.sqrt n) R}.indicator (fun Ws => Programs.Stab.ms (fun i => DepthRay.xRun act dact dl ε
@@ -390,15 +420,17 @@ def trained_limit_joint_ray_alpha_one_identity : Prop :=
 def trained_limit_joint_ray_nondegenerate_identity : Prop :=
   ∀ (dl : ℝ → ℝ) (Bl Bl2 ε γ c0 ηu η0 ηv ω : ℝ) (βs β0 : ℝ → ℝ),
     Programs.ResNet.Bounds id (fun _ => 1) dl 1 1 Bl → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → γ ≠ 0 → 0 < c0 →
-    ω < 1 → η0 ≠ 0 → dl 0 ≠ 0 → βs 0 = -(ηu * dl 0) → β0 0 = -(ηu * dl 0) →
-    (∀ t ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt βs (-(c0 ^ 2 * η0 * dl 0) * DepthRay.kapLim id ε γ ω (βs t)) (Set.Icc 0 1) t) →
-    (∀ t ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt β0 (-(c0 ^ 2 * 0 * dl 0) * DepthRay.kapLim id ε γ ω (β0 t)) (Set.Icc 0 1) t) →
+    ω < 1 → η0 ≠ 0 → dl 0 ≠ 0 →
+    ∀ (hd_ode_initial : βs 0 = -(ηu * dl 0)) (hd_ode_initial : β0 0 = -(ηu * dl 0))
+      (hd_ode_solution : ∀ t ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt βs (-(c0 ^ 2 * η0 * dl 0) * DepthRay.kapLim id ε γ ω (βs t)) (Set.Icc 0 1) t)
+      (hd_ode_solution : ∀ t ∈ Set.Icc (0 : ℝ) 1, HasDerivWithinAt β0 (-(c0 ^ 2 * 0 * dl 0) * DepthRay.kapLim id ε γ ω (β0 t)) (Set.Icc 0 1) t),
     η0 * dl 0 * ((1 - ω) * (βs 1 - ηv * dl 0) - (1 - ω) * (β0 1 - ηv * dl 0)) < 0
 
 /-- For the executed linear residual network (`ResNet.netX` / `netStep` with act = id, blocks W_l/√n with W_l iid N(0, 1)), the linear loss ℓ' ≡ -1 and a Gaussian readout, let δx_l be the derivative at t = 0 of the stream after one executed SGD step at rates (tη, tηE/n). At c = c0/√L the prop increments Q_l = c B_l δx_l satisfy E‖Σ_(l<j) Q_l‖² <= e^(3 c0²) c0² (5 + 3 c0²)/L · Σ_(l<j) E‖δx_l‖² for every j <= L, width n and depth L: the expectation form of `PrefixSlack` with no slack. Not covered: nonlinear blocks, several inputs, T > 1 steps, finite rates and the pathwise max-over-j form.
     Used by: `assumptions.DEPTH_COHERENCE` / `rules.depth_coherence` at alpha = 1/2 (the prop channel read independently): the prefix bound on the executed linear Gaussian residual stack. -/
 def prefix_linear_one_step_alpha_half_identity : Prop :=
-  ∀ (n L : ℕ) [NeZero n] (η ηE : ℝ) (e : Fin n → ℝ), 0 < L → ∀ (c0 ηv : ℝ), ∀ j ≤ L,
+  ∀ (n L : ℕ) [hr_at_least_one_term : NeZero n] (η ηE : ℝ) (e : Fin n → ℝ)
+      (hr_at_least_one_term : 0 < L) (c0 ηv : ℝ) (j : ℕ) (hd_layer_index : j ≤ L),
     ∫ ω : DepthRay.DriftHalf.Idx n L → ℝ, dotProduct
         (∑ l ∈ Finset.range j, (c0 / Real.sqrt L) • (DepthRay.DriftHalf.Bof (DepthRay.DriftHalf.Zof L ω) l).mulVec
           (DepthRay.DriftHalf.execDX L (c0 / Real.sqrt L) η ηE ηv e ω l))

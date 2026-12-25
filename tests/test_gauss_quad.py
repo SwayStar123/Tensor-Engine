@@ -65,7 +65,7 @@ def test_nested_laplace_integral_over_a_box(shift):
     a = Fraction(1, 4), Fraction(17, 64)
     b = Fraction(-1, 2), Fraction(-31, 64)
     zs = range(-48, 49, 2)
-    lo, hi = gauss_quad.nested([(g, inner, 0, 0, 2)], f, outer, left=0, right=0, grid=3, z_grid=3, start=-48,
+    lo, hi = gauss_quad.nested([(g, inner, 0, 0, 2, 1)], f, outer, left=0, right=0, grid=3, z_grid=3, start=-48,
                               blocks=[(zs, (i + 1, i + 2)) for i in range(-48, 56, 2)], box=(a, b), shift=shift)
     with mpmath.workdps(30):
         assert _mp(lo) <= mpmath.exp(_mp(b[0] - a[1]) + 0.5)
@@ -97,7 +97,7 @@ def test_nested_refuses_undefined_gaussian_tails(op):
     z = g.var()
     bad = g.log1p(z) if op == "log1p" else g.inv(g.sub(g.abs(z), z))
     with pytest.raises(gauss_quad.DerivationError, match="inner program lacks a certified domain"):
-        gauss_quad.nested([(g, g.tanh(bad), 0, 0, 0)], f, out, left=0, right=2, grid=1, z_grid=1,
+        gauss_quad.nested([(g, g.tanh(bad), 0, 0, 0, 1)], f, out, left=0, right=2, grid=1, z_grid=1,
                           start=-1, blocks=[([-1, 12], [1])])
 
 
@@ -371,23 +371,46 @@ def test_the_higher_totals_certify_derivative_maps_near_one(fn, r, rho):
             assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
 
 
-@pytest.mark.parametrize("lam", [Fraction(1, 2), Fraction(10), Fraction(30)])
-def test_the_mehler_tails_hold_a_poisson_series(lam):
-    """For a_k = e^-lam lam^k / k! (h(rho) = e^(lam (rho - 1)), sum_k k^(j) a_k = lam^j), truncated at d = 20 with each
-    a_k in a 1e-9 relative interval, the enclosure holds h(rho) at every rho of a grid of [-1, 1] with 1 to 4 totals,
-    and where the tail carries mass (lam >= 10) the totals past the slope narrow it at rho = 0.99 over 10-fold."""
+def _poisson(lam: Fraction, terms: int = 21):
+    """a_k = e^-lam lam^k / k! in 1e-9 relative intervals (h(rho) = e^(lam (rho - 1)), sum_k k^(j) a_k = lam^j)."""
     with mpmath.workdps(40):
-        weights = [mpmath.exp(-_mp(lam)) * _mp(lam) ** k / mpmath.factorial(k) for k in range(21)]
-        coefficients = [(Fraction(str(w * (1 - mpmath.mpf(10) ** -9))), Fraction(str(w * (1 + mpmath.mpf(10) ** -9))))
-                        for w in weights]
-        for rho in [Fraction(k, 20) for k in range(-20, 20)] + [Fraction(99, 100), Fraction(999, 1000)]:
-            widths = []
-            for count in range(1, 5):
-                lo, hi = mehler_tail.enclose(coefficients, [(lam ** j, lam ** j) for j in range(count)], rho)
-                assert _mp(lo) <= mpmath.exp(_mp(lam) * (_mp(rho) - 1)) <= _mp(hi), (lam, rho, count, float(lo))
-                widths.append(hi - lo)
-            if rho == Fraction(99, 100) and lam >= 10:
-                assert widths[3] < widths[1] / 10
+        weights = [mpmath.exp(-_mp(lam)) * _mp(lam) ** k / mpmath.factorial(k) for k in range(terms)]
+        return [(Fraction(str(w * (1 - mpmath.mpf(10) ** -9))), Fraction(str(w * (1 + mpmath.mpf(10) ** -9))))
+                for w in weights]
+
+
+def test_the_mehler_enclosure_narrows_with_the_totals_past_the_slope():
+    """Through the core, the enclosure of a Poisson series holds h(rho) at rho = -1, -1/2, 0, 0.99 and 1 - 2^-52
+    (where no interpolant's cutoff fits the core's limit, so the constants answer), and at rho = 0.99 the totals past
+    the slope narrow it over 10-fold (the search offers interpolants the core accepts; that every enclosure it
+    returns holds is `Mehler.sound`)."""
+    lam = Fraction(30)
+    coefficients = _poisson(lam)
+    for rho in (Fraction(-1), Fraction(-1, 2), Fraction(0), Fraction(99, 100), Fraction(1 - 2.0 ** -52)):
+        widths = []
+        for count in (2, 4):
+            lo, hi = mehler_tail.mehler_enclose(coefficients, [(lam ** j, lam ** j) for j in range(count)], rho)
+            with mpmath.workdps(40):
+                assert _mp(lo) <= mpmath.exp(_mp(lam) * (_mp(rho) - 1)) <= _mp(hi), (rho, count)
+            widths.append(hi - lo)
+        if rho == Fraction(99, 100):
+            assert widths[1] < widths[0] / 10
+
+
+def test_the_core_drops_failing_mehler_certificates_and_refuses_what_it_cannot_enclose():
+    """rho = 1/2, a_0 = M_0 = 1: of six certificates phi = 0 above fails at k = 1, a cutoff and a tail order past the
+    core's limits are rejected, so the enclosure is the exact [1, 1] of the other three. A side with no accepted
+    certificate, |rho| > 1 and an interval with its ends reversed are refused."""
+    def request(certificates, rho="1 2", interval="1 1 1 1"):
+        return f"mehler {rho} 1 {interval} 1 {interval} {len(certificates)} {' '.join(certificates)}"
+    kept = ["1 1 1 1 1 1", "0 1 0 1 -1 1", "0 1 0 1 0 1"]
+    dropped = ["1 1 1 1 0 1", f"1 {1 << 17} 1 1 1 1", "1 1 257 1 1 1"]
+    assert core.ask(request([kept[0], kept[1], dropped[0], dropped[1], kept[2], dropped[2]])).split() == ["0x1"] * 4
+    for refused, match in ((request([kept[0]]), "no accepted lower certificate"),
+                           (request(kept, rho="3 2"), "exceeds 1"),
+                           (request(kept, interval="2 1 1 1"), "lower end above its upper")):
+        with pytest.raises(core.CoreError, match=match):
+            core.ask(refused)
 
 
 def test_float_noise_in_the_input_rms_shares_one_request():

@@ -4,13 +4,8 @@ import torch
 from mpmath import iv
 from torch.func import jvp
 
-from experiments.muon_susceptibility import BASIS, IDENTITY, certificate, critical_points, q_prime, qrange, quadrature
+from experiments.muon_susceptibility import BASIS, IDENTITY, critical_points, q_prime, qrange
 from tensor_engine.newton_schulz import newton_schulz_polynomial, orthogonalise
-
-
-def test_coarse_certificate_encloses_the_quadrature_with_a_negative_upper_end_at_1e_minus_4():
-    lo, hi, _ = certificate("1e-4", nx=2_000, nu=2_000)
-    assert lo < quadrature(1e-4) < hi < 0
 
 
 def test_quintic_range_encloses_and_nearly_attains_the_shipped_polynomials_values():

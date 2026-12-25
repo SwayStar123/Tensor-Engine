@@ -3,12 +3,13 @@
    Single-line queries: `Core/Queries.lean`. Nested quadrature: `Core/NestApi.lean`. A `cert` request checks a
    derivation's solves (`Core/Chain.lean`), a `solver` request runs the solver checkers on them (`Core/SolverData.lean`);
    an `overlap` request decides the score-value overlaps of a bound graph's lines (`Core/Overlap.lean`), a `product`
-   request its contractions' product laws (`Core/Product.lean`).
+   request its contractions' product laws (`Core/Product.lean`), a `witness` request `end_to_end`'s hypotheses on a
+   certificate (`Core/Witness.lean`).
    `cert-whatif <family>|...` accepts those blocker families (`decided`: the engine's decisions): never a verdict. -/
-import TensorEngine.Core.Chain
-import TensorEngine.Core.Queries
 import TensorEngine.Core.NestApi
+import TensorEngine.Core.Queries
 import TensorEngine.Core.SolverData
+import TensorEngine.Core.Witness
 
 namespace TensorEngine.Core.Api
 
@@ -19,7 +20,10 @@ def call (request : String) : String :=
     | "nest-shift" :: lines => NestApi.answer true lines
     | "cert" :: certificate => Cert.answer ("\n".intercalate certificate)
     | "overlap" :: lines => Cert.overlapAnswer ("\n".intercalate lines)
+    | "passes" :: lines => Cert.passesAnswer ("\n".intercalate lines)
+    | "moments" :: lines => Cert.momentAnswer ("\n".intercalate lines)
     | "product" :: lines => Cert.productAnswer ("\n".intercalate lines)
+    | "witness" :: certificate => Witness.answer ("\n".intercalate certificate)
     | "solver" :: data => SolverData.answer ("\n".intercalate data)
     | first :: certificate => match first.dropPrefix? "cert-whatif " with
       | some families => Cert.answer ("\n".intercalate certificate) (families.toString.splitOn "|")

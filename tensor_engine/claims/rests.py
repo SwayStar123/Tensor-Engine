@@ -1,62 +1,52 @@
-"""The premises each claim's engine reading rests on (`Stated.consequence`), generated into
+"""The premises each claim's engine reading rests on (`Claim.rests`), generated into
 `formal/TensorEngine/Generated/Rests.lean` for the derivation certificate checker (`Core/CertData.lean`): every
-`Stated(name, ..., consequence=...)` call in the engine's sources whose name and consequence are literals, read
-statically (so the table does not depend on what a run imported or called); and, keyed by family, every premise stated
-per op (`assumptions.per_op`: `<family> at <op>`), from every one an activation's rules can state
-(`primitives.act.per_op_premises`); and, keyed by a rule reading no claim carries, desiderata, divisor attainment
-and floor branches (`by_reading`). A `Stated` call with a computed name or consequence, or a `per_op` call of a family
-the table lacks, is `computed`: no entry, a gap (`tests/test_derivation_certificate.py`)."""
+`Stated` or `Premise` a claim names; keyed by family, every premise stated per op (`assumptions.per_op`: `<family> at
+<op>`), from every one an activation's rules can state (`primitives.act.per_op_claims`); and, keyed by a rule reading no
+claim carries, desiderata, divisor attainment and floor branches (`by_reading`)."""
 from __future__ import annotations
 
-import ast
 from functools import cache
-from pathlib import Path
 
-PACKAGE = Path(__file__).resolve().parents[1]
+from ..assumptions import (EXP_CHANGE_MOMENTS, FLIP_JUMP_BOUNDS, INDEPENDENT_FACTORS,
+                           MONOMIAL_DOMAIN, MONOMIAL_MOMENTS, MONOMIAL_SCALES, MONOMIAL_SMALL_BALL,
+                           INIT_SUM_SEPARATION, ORTHOGONAL_ADDENDS, ROUTE_MARGIN)
 
-
-def _named(function: str) -> list[tuple[str, ast.Call]]:
-    """(source path, call) of each call of ``function`` in the engine's sources."""
-    return [(path.relative_to(PACKAGE.parent).as_posix(), node) for path in sorted(PACKAGE.rglob("*.py"))
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == function]
-
-
-def _calls() -> list[tuple[str, ast.Call]]:
-    """(source path, call) of each `Stated` call with a consequence, `per_op`'s own (a family's) aside."""
-    return [(path, node) for path, node in _named("Stated") if any(k.arg == "consequence" for k in node.keywords)
-            and not any(k.arg == "family" for k in node.keywords)]
-
-
-def _literal(node: ast.Call) -> tuple[str, tuple[str, ...]] | None:
-    """The call's name and consequence, where both are literals."""
-    name = node.args[0]
-    consequence = next(k.value for k in node.keywords if k.arg == "consequence")
-    if not (isinstance(name, ast.Constant) and isinstance(consequence, (ast.Tuple, ast.List))
-            and all(isinstance(e, ast.Constant) for e in consequence.elts)):
-        return None
-    return name.value, tuple(e.value for e in consequence.elts)
+# the premises of `Claim.rests` stated only where a read logs them (`Claim._read_rests`); every other keeps its hand
+# sites (O36)
+MOMENTS = frozenset({INDEPENDENT_FACTORS.name, ORTHOGONAL_ADDENDS.name})
+DERIVED = MOMENTS | {INIT_SUM_SEPARATION.name, ROUTE_MARGIN.name, EXP_CHANGE_MOMENTS.name, FLIP_JUMP_BOUNDS.name,
+                     MONOMIAL_DOMAIN.name, MONOMIAL_MOMENTS.name, MONOMIAL_SMALL_BALL.name, MONOMIAL_SCALES.name}
 
 
 @cache
 def pairs() -> tuple[tuple[str, str], ...]:
-    """(claim, premise), sorted."""
-    return tuple(sorted({(claim, name) for _, node in _calls() if (found := _literal(node))
-                         for name, claims in [found] for claim in claims}))
+    """(claim, premise) of a premise every op's reading rests on, sorted."""
+    from . import CLAIMS
+    return tuple(sorted({(claim.name, entry.name) for claim in CLAIMS.values() for entry in claim.rests
+                         if not getattr(entry, "kinds", ())}))
+
+
+@cache
+def by_kind() -> tuple[tuple[str, str, str], ...]:
+    """(kind, claim, premise) of a premise (`Stated.kinds`) only the readings of ops of that kind rest on, sorted."""
+    from . import CLAIMS
+    return tuple(sorted({(kind, claim.name, entry.name) for claim in CLAIMS.values() for entry in claim.rests
+                         for kind in getattr(entry, "kinds", ())}))
 
 
 @cache
 def readings() -> tuple[tuple[str, str], ...]:
     """(reading, premise): a rule reading no claim carries, resting on a premise: an averaged count read coherent."""
-    from ..provenance import AVERAGED_READING, COHERENT_AVERAGE
+    from ..assumptions import COHERENT_AVERAGE
+    from ..provenance import AVERAGED_READING
     return ((AVERAGED_READING, COHERENT_AVERAGE.name),)
 
 
 @cache
 def by_family() -> tuple[tuple[str, str], ...]:
     """(claim, family): the claim's reading at an op rests on `<family> at <op>`, sorted."""
-    from ..primitives.act import per_op_premises
-    return tuple(sorted({(claim, s.family) for s in per_op_premises("op") for claim in s.consequence}))
+    from ..primitives.act import per_op_claims
+    return per_op_claims()
 
 
 @cache
@@ -69,21 +59,16 @@ def by_reading() -> tuple[tuple[str, str], ...]:
             ("nondegenerate", nondegenerate_read("x", "op", 0, "input").family))
 
 
-def computed() -> list[tuple[str, int]]:
-    """(path, line) of each `Stated` call whose name or consequence is computed, and of each `per_op` call whose family
-    is not a literal the per-op table holds."""
-    families = {family for _, family in (*by_family(), *by_reading())}
-    return [(path, node.lineno) for path, node in _calls() if _literal(node) is None] + [
-        (path, node.lineno) for path, node in _named("per_op")
-        if not (node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value in families)]
-
-
 def _string(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
 def _table(rows: tuple[tuple[str, str], ...]) -> str:
     return ",\n".join(f"  ({_string(c)}, {_string(p)})" for c, p in rows)
+
+
+def _triples(rows: tuple[tuple[str, str, str], ...]) -> str:
+    return ",\n".join(f"  ({_string(k)}, {_string(c)}, {_string(p)})" for k, c, p in rows)
 
 
 def _gradient_counts() -> str:
@@ -105,7 +90,7 @@ def _gradient_counts() -> str:
                 claim = u.e.e.name.lower()
                 count = expr(u.over)
                 for premise in u.stated:
-                    if claim not in premise.consequence:
+                    if premise not in CLAIMS[claim].rests:
                         continue
                     # Every use of this claim in this rule must sum over the same count.
                     arg, = CLAIMS[claim].counts
@@ -119,13 +104,14 @@ def _gradient_counts() -> str:
 def lean() -> str:
     return ("/- GENERATED by `python -m tensor_engine.claims --write` from every `Stated` of `tensor_engine`\n"
             "   (`tensor_engine/claims/rests.py`): (claim, premise), the claim's engine reading resting on the\n"
-            "   premise; (claim, family), its reading at an op resting on the premise `<family> at <op>`; and\n"
-            "   (reading, family), a rule reading no claim carries, resting on that premise at its op (on a premise,\n"
-            "   in `rests`).\n"
+            "   premise; (kind, claim, premise), the same at ops of that kind only; (claim, family), its reading at an\n"
+            "   op resting on the premise `<family> at <op>`; and (reading, family), a rule reading no claim carries,\n"
+            "   resting on that premise at its op (on a premise, in `rests`).\n"
             "   Compiled into the verified core (`Core/CertData.lean`). Lean core only. -/\n\n"
             "import TensorEngine.Rules.Lang\n\n"
             "namespace TensorEngine.Generated\n\n"
             "def rests : List (String × String) := [\n" + _table(pairs() + readings()) + "\n]\n\n"
+            "def restsByKind : List (String × String × String) := [\n" + _triples(by_kind()) + "\n]\n\n"
             "def restsAt : List (String × String) := [\n" + _table(by_family()) + "\n]\n\n"
             "def readingsAt : List (String × String) := [\n" + _table(by_reading()) + "\n]\n\n"
             "/-- (kind, direction, claim, premise) and the count whose growth needs that premise. -/\n"

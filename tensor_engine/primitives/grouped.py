@@ -30,26 +30,26 @@ from ..graph import Dim, Graph, Tensor, as_dims
 from ..index_maps import IndexMap, Map, keys_of, position_wise
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
-from . import linear
-from .base import ForwardSum, first_order, declared_positions, param_axes
-from .linear import MatrixUse, _selects, covers, read_fans, spatial, summed_side
+from ..defn import matrix
+from .base import declared_positions
+from .linear import MatrixUse, covers, summed_side
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
 # W_h sum_g W_g^T dy_g = W_h W_h^T dy_h + CLT cross terms: PROPAGATION_SPLIT on the rows dy reaches (active)
-PROPAGATION_FAN_OUT = If(Flag("batched"), linear.FAN_OUT, Sum(ACTIVE, Var("param_fan_out")))
-BUILT, CLT, SPLIT_DELTA, DELTA = linear.delta(PROPAGATION_FAN_OUT)
+PROPAGATION_FAN_OUT = If(Flag("batched"), matrix.FAN_OUT, Sum(ACTIVE, Var("param_fan_out")))
+BUILT, CLT, SPLIT_DELTA, DELTA = matrix.delta(PROPAGATION_FAN_OUT)
 # the members' random parts summed over the whole group, coherent or CLT: the gradient's RMS is over all members, so
 # k active ones add to the CLT G / 2 exactly (coherent: G bounds sqrt(k G), claims.SPARSE_ALIGNED_SUM); each member's
-# grown part on its own gradient, aligned over the active members (`linear.routed_grown`). The active members are
+# grown part on its own gradient, aligned over the active members (`matrix.routed_grown`). The active members are
 # read first: a group routed over another dim is not supported.
-MEMBER = claim("LINEAR_BACKWARD_RANDOM", sigma=linear.SIGMA, fan_out=Var("param_fan_out"), g=G, factor=K)
+MEMBER = claim("LINEAR_BACKWARD_RANDOM", sigma=matrix.SIGMA, fan_out=Var("param_fan_out"), g=G, factor=K)
 MEMBER_SUM = claim("GROUPED_MEMBER_SUM", members=MEMBERS, mean=MEMBER, noise=MEMBER)
 BROADCAST_BACKWARD = Do(ACTIVE, Cat(
-    If(Absent(linear.SIGMA), NOTHING,
+    If(Absent(matrix.SIGMA), NOTHING,
        If(Flag("coherent_members"), Term(MEMBER_SUM, 0),
           Under((UNCORRELATED_COPY_GRADIENTS,), Term(MEMBER_SUM, 1), MEMBERS))),
-    If(linear.GROWN_ACTS, linear.routed_grown(ACTIVE, MEMBERS, Var("param_fan_out"), Var("param_fan_in")), NOTHING)))
+    If(matrix.GROWN_ACTS, matrix.routed_grown(ACTIVE, MEMBERS, Var("param_fan_out"), Var("param_fan_in")), NOTHING)))
 
 
 class Grouped(MatrixUse):
@@ -57,7 +57,6 @@ class Grouped(MatrixUse):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
 
     def index_map(self, op):
@@ -75,25 +74,7 @@ class Grouped(MatrixUse):
     def local_along(self, op, dim, index):
         return dim not in summed_side(op)
 
-    def forward_sums(self, op):
-        # W x over the fan-in a use reads (a grouped use's per member); a one-hot input selects a column: none
-        if _selects(op):
-            return ()
-        side = "out_dims" if self.param_transposed(op) else "in_dims"
-        return (ForwardSum("forward", read_fans(op)[0], False, tuple(param_axes(op, side))),)
-
     builders = ("grouped", "grouped_conv")
-
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        # output (group, *out); weight (group | out | in); a conv's kernel window is no axis of x
-        out = [[("out", 1 + j), ("param", "out_dims", j)] for j in range(len(op.output.dims) - 1)]
-        x = op.inputs[0].dims
-        lead = 1 if op.attrs["batched"] else 0           # batched: x (group, *in); else x (*in)
-        links = [[("out", 0), ("param", "group_dims", 0), *((("in", 0, 0),) if lead else ())]]
-        return links + [[("in", 0, lead + j), ("param", "in_dims", j)] for j in range(len(x) - lead)] + out
 
     @staticmethod
     def grouped(graph: Graph, x: Tensor, group: Dim, out: Dim | tuple[Dim, ...], name: str, zero_init: bool = False,
@@ -131,40 +112,20 @@ class Grouped(MatrixUse):
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     # ----- theory: the linear map's per member; a broadcast use's backward and change rule are the stacked matrix's -
-    propagation_fan_out = PROPAGATION_FAN_OUT
-
     rule_set = rulelang.RuleSet(
-        "grouped", forward=linear.FORWARD, delta=DELTA,
+        "grouped", forward=matrix.FORWARD, delta=DELTA,
         # batched: dx[g] = W_g^T dy[g], no sum over the members (the linear map's rule)
-        backward=(If(Flag("batched"), linear.BACKWARD, BROADCAST_BACKWARD),), param_activation=linear.PARAM_ACTIVATION)
+        backward=(If(Flag("batched"), matrix.BACKWARD, BROADCAST_BACKWARD),), param_activation=matrix.PARAM_ACTIVATION)
     claims = rule_set.claims()
 
-    def constants(self, op, step):
-        if "kernel" in op.attrs:
-            from .dependence import convolution_constants
-            return convolution_constants(step, **spatial(op, step.ctx))
-        import math
-        from .dependence import zero_unless
-        n_group, n_out, n_in = (len(d) for d in (op.param.group_dims, op.param.out_dims, op.param.in_dims))
-        G = math.prod(step.w_shape[:n_group])
-        x = step.nonzero(0)
-        lead = step.out_shape[:len(step.out_shape) - n_group - n_out]
-        if op.attrs["batched"]:     # a member's outputs are zero where its own input is
-            reached = x.reshape(*lead, G, -1).any(-1)
-        else:
-            reached = x.reshape(*lead, -1).any(-1, keepdim=True).expand(*lead, G)
-        return zero_unless(reached.reshape(*lead, *step.w_shape[:n_group], *[1] * n_out), step.out_shape)
+    def forward_zero(self, op, z, pz):
+        return z[0] or pz
 
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        if "kernel" in op.attrs:
-            from .. import torch_ops
-            attrs = spatial(op, ctx)
-            return torch_ops.convolution(xs[0], w, ctx.factor(op), **attrs)
-        from .. import torch_ops
-        p = op.param
-        return torch_ops.grouped(xs[0], w, len(p.group_dims), len(p.out_dims), len(p.in_dims),
-                                 op.attrs["batched"], ctx.factor(op))
+    def backward_zero(self, op, z, pz):
+        return [bool(pz)], z[0]
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return (dp and not z1[0]) or (not pz0 and d[0])        # dW x1 + W0 dx
 
     # ----- frontend ------------------------------------------------------------------------------------------------
     def traced(self):

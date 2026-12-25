@@ -4,7 +4,7 @@ An op reading as independent two operands computed from one tensor z by scalar f
 (`Primitive.scalar_function`: x + gelu(x), relu(u) * relu(u), tanh(a / 2) * sigmoid(a)) outputs y = F(z) entrywise.
 z must be a zero-mean Gaussian at init in the width limit with one variance at every position (`Primitive.law`: a
 random matrix's product over a growing side, plus independent Gaussian biases; GAUSSIAN_SOURCE). E[F(z)^2] and the
-correlation of F(z) across positions are then Gaussian expectations: the quadrature of `act.predict`
+correlation of F(z) across positions are then Gaussian expectations: the quadrature of `defn.laws.evaluate`
 (`constants.scalar_moments`: ~1e-12 relative for F smooth at z's scale; a sharp feature costs more, 6e-9 in the RMS
 and 5e-7 in the correlation of z tanh(100 z); act_corr's error at a kink), with F evaluated by the ops' own executors.
 A kinked op's input must be affine in z (`Primitive.affine` ops only), so its kinks pull back to z exactly. Only init
@@ -106,7 +106,7 @@ def scalar_map_of(graph: Graph, op: Op, prov: InitProvenance, stop) -> ScalarMap
     ops = tuple(o for o in graph.ops if o in found)
     affine = {source}
     for o in ops:
-        if of(o).affine and all(t in affine for t in o.inputs):
+        if of(o).affine(o) and all(t in affine for t in o.inputs):
             affine.add(o.output)
     if any(of(o).scalar_function(o) and o.inputs[0] not in affine for o in ops):
         return None

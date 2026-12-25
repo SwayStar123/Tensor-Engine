@@ -90,7 +90,7 @@ def test_certified_exchange_golden_keeps_the_execution_arithmetic_premise(defaul
     stated = ast.literal_eval(next(line.removeprefix("  stated=") for line in example.splitlines()
                                   if line.startswith("  stated=")))
     assert stated.count(EXCHANGE_EXECUTION_ARITHMETIC.name) == 1
-    assert stated == [assumption.name for assumption in derived.stated]
+    assert stated == sorted(assumption.name for assumption in derived.stated)
 
 
 @pytest.mark.parametrize("stock", [None, "SGD", "AdamW"])

@@ -38,6 +38,7 @@ from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph,
                                     _parameter_operation, _symbolic_trace, _validate_gqa_heads, multiplier,
                                     runtime_mask_reason, trace)
 from tensor_engine.primitives.keymask import keymask
+from tensor_engine.primitives.norm import _labels
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.concat import _joined_axis
 from tensor_engine.primitives.sink_softmax import sink_softmax
@@ -278,7 +279,7 @@ def test_runtime_id_comparison_is_rejected():
             return self.embed(ids) * (ids <= 2).unsqueeze(-1)
 
     examples = iter((torch.zeros(2, 4, dtype=torch.long), *(torch.full((2, 4), 3, dtype=torch.long),) * 2))
-    with pytest.raises(FrontendError, match=r"unsupported op.*le"):
+    with pytest.raises(FrontendError, match=r"le at le .*reads ids, a 'ids' value: a lowered call reads computed"):
         trace(RuntimeMask, lambda _: (next(examples),), (8, 16), {"ids": "BT"})
 
 
@@ -312,7 +313,8 @@ def test_keyword_runtime_id_comparison_is_rejected(operation, operand, all_keywo
             return self.embed(ids) * mask.unsqueeze(-1)
 
     # against a buffer the comparison is a feature map of the ids (`frontend.FEATURE_MAP_USE`)
-    reason = rf"unsupported op.*{operation}" if operand == "positions" else "only through a linear map"
+    lowered = rf"{operation} at {operation} .*a lowered call reads computed floats"
+    reason = lowered if operand == "positions" else "only through a linear map"
     with pytest.raises(FrontendError, match=reason):
         trace(RuntimeMask, lambda _: (torch.zeros(2, 4, dtype=torch.long),), (8, 16), {"ids": "BT"})
 
@@ -359,6 +361,21 @@ def test_eval_batch_norm_fixed_channels_across_two_position_axes():
             recorder.run(*inputs)
         _check_graph(traced, model, inputs, gm, recorder.values,
                      traced.ratios({"height": height, "width": width}))
+
+
+def test_eval_batch_norm_without_affine_leaves_no_channel_axis_on_its_variance_scale():
+    """The running-variance scale carries its channel in `buffer_axis`, not as a norm's `channel_axis`."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.norm = nn.BatchNorm1d(width, affine=False).eval()
+
+        def forward(self, x):
+            return self.norm(x)
+
+    traced = trace(Model, lambda model: (torch.randn(2, model.norm.num_features, 5),), (8, 16), {"x": "BCT"})
+    (scale,) = [op for op in traced.graph.ops if op.output.name.endswith("_running_var")]
+    assert "buffer_axis" in scale.attrs and "channel_axis" not in scale.attrs
 
 
 def test_eval_batch_norm_uses_each_repeated_stack_members_buffers():
@@ -1726,8 +1743,7 @@ def test_module_conformance_compares_the_live_graph_of_a_module_with_an_unused_h
     traced = _trace_head(True)
     derivation = derive_for(traced.graph, ADAM)
     result = module_conformance(lambda width: _Head(width, True), lambda m: (torch.randn(2, 8),), traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, ratios=(2, 4, 8), seeds=2,
-                                gradient_scale="init")
+                                parameterize(derivation, ADAM), ADAM, ratios=(2, 4, 8), seeds=2)
     dead = {"aux.weight", "norm.weight", "norm.bias"}
     assert dead == set(result.unstepped) and result["width"]
     assert not dead & {c.name for c in result["width"]}
@@ -2601,6 +2617,59 @@ def test_trailing_norm_executes_over_features_with_implicit_ir_positions(layout,
     trace(Norm, example, (5, 9), {"x": layout}, check=True, objective=CROSS_ENTROPY)
 
 
+@pytest.mark.parametrize("kind", ["layer", "l2"])
+def test_a_feature_norm_after_a_permute_between_position_axes_traces(kind):
+    """x: BHWC -> Linear -> (B, H, 2, W, w) by view and permute, normalised over w: the layout has two position runs, so
+    the reduction records the executed rank."""
+    class Permuted(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.p = nn.Linear(3, 2 * width, bias=False)
+            self.ln = nn.LayerNorm(width)
+
+        def forward(self, x):
+            h = self.p(x)
+            h = h.view(*h.shape[:3], 2, self.width).permute(0, 1, 3, 2, 4)
+            return self.ln(h) if kind == "layer" else F.normalize(h, dim=-1)
+
+    def example(model):
+        return (torch.randn(4, 5, 6, 3),)
+
+    traced = trace(Permuted, example, None, {"x": "BHWC"}, axes={"width": (4, 8)}, check=True,
+                   objective=CROSS_ENTROPY)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    over = norm.attrs["over"]
+    assert over.rank == 5
+    order, reduced, entries = _labels(norm.inputs[0], over, norm.attrs.get("channel_axis"), norm.output.name)
+    assert [lab.sort for lab in entries] == ["b", "p", "f", "p", "f"] and over.executed(5) == (4,)
+    assert reduced == (entries[4],) and entries[4].dim == over.extents[0]
+
+
+@pytest.mark.parametrize("make", [lambda w: nn.BatchNorm1d(w), lambda w: nn.GroupNorm(2, w)], ids=["batch", "group"])
+def test_a_norm_after_a_channel_first_conv_reduces_its_executed_axes(make):
+    """(B, C, T) with no layout: the batch norm reduces axes (0, 2), the group norm (1, 2); the channel is axis 1."""
+    class ConvNorm(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv1d(3, width, 3, padding=1)
+            self.norm = make(width)
+
+        def forward(self, x):
+            return self.norm(self.conv(x))
+
+    def example(model):
+        return (torch.randn(4, 3, 6),)
+
+    traced = trace(ConvNorm, example, (4, 8), {"x": "BCT"}, check=True, objective=CROSS_ENTROPY)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    over = norm.attrs["over"]
+    _, reduced, entries = _labels(norm.inputs[0], over, norm.attrs.get("channel_axis"), norm.output.name)
+    assert [lab.sort for lab in entries] == ["b", "f", "p"] and over.rank == 3
+    assert over.axes == ((0, 2) if over.groups == 1 else (1, 2))
+    assert reduced == ((entries[0], entries[2]) if over.groups == 1 else (entries[1], entries[2]))
+
+
 @pytest.mark.parametrize("dim", [1, 2])
 def test_l2_over_one_of_several_stored_position_axes_reduces_that_axis(dim):
     """The natural layout is unambiguous: each position axis is reduced at its own stored axis and extent."""
@@ -2791,8 +2860,9 @@ def test_step_constant_input_positions_follow_the_ratios():
 
     graph = Graph()
     x = graph.input("x", graph.dim("feature"), encoding="dense")
-    graph.position_extents[("x", 1)] = (4, Mono.of(position=1))
-    assert _input_positions(x, StepContext(_context(3, graph.position_extents, {"position": 2}), 2, 3, tracked=frozenset())) == 8
+    graph.counts.position_extents[("x", 1)] = (4, Mono.of(position=1))
+    context = _context(3, graph.counts.position_extents, {"position": 2})
+    assert _input_positions(x, StepContext(context, 2, 3, tracked=frozenset())) == 8
 
 
 def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only():
@@ -2807,15 +2877,15 @@ def test_an_input_extent_that_is_not_a_power_law_is_known_at_the_base_shape_only
 
     traced = trace(Convolution, lambda m: (torch.randn(2, 3, 2 * m.spatial + 1, 5),), None, {"x": "BCHW"},
                    axes={"spatial": (2, 4)})
-    assert traced.graph.position_extents == {("x", 2): (5, None), ("x", 3): (5, Mono())}
-    assert _context(1, traced.graph.position_extents, {"spatial": 1}).position_count(("input", "x", 2)) == 5
+    assert traced.graph.counts.position_extents == {("x", 2): (5, None), ("x", 3): (5, Mono())}
+    assert _context(1, traced.graph.counts.position_extents, {"spatial": 1}).position_count(("input", "x", 2)) == 5
     with pytest.raises(UnsupportedMeasurementError, match="'x' axis 2: its traced extents are not a power law"):
-        _context(1, traced.graph.position_extents, {"spatial": 2}).position_count(("input", "x", 2))
+        _context(1, traced.graph.counts.position_extents, {"spatial": 2}).position_count(("input", "x", 2))
 
 
 @pytest.mark.parametrize("layout", ["BTF", "TBF"])
 def test_an_input_layout_reads_its_positions_at_their_recorded_extent(layout):
-    """A dense input's layout names its position axis by its recorded extent (`Graph.position_extents`), in the
+    """A dense input's layout names its position axis by its recorded extent (`Graph.counts.position_extents`), in the
     executor's layout too: its position count, and a per-position loss's, grow as seq (not the graph's default seq)."""
     from tensor_engine.counts import Positions, position_counts
 
@@ -5079,7 +5149,7 @@ def test_gated_deltanet_decay_is_bounded_by_its_composition():
     """GDN's exp(-e^A softplus(a)) with A_log = log U(1, 16) traces as softplus, a gain through the parameter map
     -exp(A_log) (sign -1, a bounded random init: `frontend.BOUNDED_PARAMETER_MAP`) and exp read on a nonpositive input:
     capped and bounded like `bounded_decay`, floored at 0 rather than at e^-5, and with no float32 contraction gap
-    (it reaches 1 as softplus -> 0), which a delta rule's decay horizon reads (`DeltaRule._decay_issues`)."""
+    (it reaches 1 as softplus -> 0), which a delta rule's decay horizon reads (`defn.scan.issues`)."""
     decays = {"GDN": NONPOSITIVE_EXPS["GDN decay"], "bounded_decay": lambda m, h: bounded_decay(h)}
     traced = {name: trace(lambda w: Decayed(w, fn), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
               for name, fn in decays.items()}
@@ -5527,10 +5597,13 @@ def test_a_linear_map_is_sub_gaussian_only_under_its_zero_mean_init_law(zero_ini
 @pytest.mark.parametrize(("fn", "reason"), (
     (torch.sqrt, "sqrt is Lipschitz only on inputs at least a positive constant .* no positive floor for its input"),
     (lambda x: (x * x).sqrt(), "no positive floor"), (lambda x: torch.sqrt(torch.sigmoid(x)), "no positive floor"),
-    (lambda x: x.rsqrt(), "rsqrt"),
-    (lambda x: x ** 0.5, "only literal integer powers.*write x \\*\\* 0.5 as torch.sqrt"),
-    (lambda x: x ** -1, "only literal integer powers"),
-    (lambda x: x ** x, "tensor exponent"), (lambda x: 2 ** x, "literal base"),
+    (lambda x: x.rsqrt(), r"Co\(rsqrt\).*verified scalar chart calculus"),
+    (lambda x: (1 + x*x).rsqrt(), r"Co\(rsqrt\).*verified scalar chart calculus"),
+    (lambda x: (x.square() + .5)**.25, r"Co\(pow\).*verified scalar chart calculus"),
+    (lambda x: x ** 0.5, r"Co\(pow\).*verified scalar chart calculus"),
+    (lambda x: x ** -1, r"Co\(pow\).*verified scalar chart calculus"),
+    (lambda x: x ** x, "pow.Tensor_Tensor: no scalar law"),
+    (lambda x: 2 ** x, r"Co\(exp\).*bounded range law for a computed argument"),
     (lambda x: x ** x.shape[-1], r"varies with a scaling axis \(read from a shape")))
 def test_powers_without_a_scale_rule_are_refused(fn, reason):
     """A power with no rule, and sqrt of an input the graph does not floor at a positive constant (h * h is only
@@ -5541,6 +5614,7 @@ def test_powers_without_a_scale_rule_are_refused(fn, reason):
 
 @pytest.mark.parametrize("fn", [
     lambda x: torch.sqrt(x * x + 1), lambda x: (x.square() + 0.5).sqrt(),
+    lambda x: (x.square() + 1e-8).sqrt(), lambda x: (x.pow(4) + 1).sqrt(),
     lambda x: torch.sqrt(torch.sigmoid(torch.tanh(x))), lambda x: x * torch.sqrt((x * x).mean(-1, keepdim=True) + 1.0),
     lambda x: x * torch.sqrt((x * x).sum(-1, keepdim=True) + 1.0),
     lambda x: x * torch.sqrt(torch.sigmoid(torch.tanh(x)).mean(-1, keepdim=True))])
@@ -5587,8 +5661,7 @@ def test_a_one_signed_activation_floors_only_as_declared_nonnegative(monkeypatch
 
 def test_a_reduction_keeps_a_floor_only_under_a_fixed_multiplier():
     """c n^f sum_j x_j over n entries each >= m > 0 is >= c n^(1+f) m: a mean (f = -1) or a sum (f = 0) of floored
-    entries keeps the floor, a fixed shrinking multiplier (f < -1) only nonnegativity, and a freed one (derived, as
-    `rescaling` frees it) none."""
+    entries keeps the floor; a shrinking or free multiplier preserves only the sign."""
     g = Graph()
     d_in, n = g.dim("in"), g.dim("hidden", width=1)
     h = g.linear(g.input("x", d_in), n, "W")
@@ -5601,7 +5674,8 @@ def test_a_reduction_keeps_a_floor_only_under_a_fixed_multiplier():
             op.attrs["factor"] = total_size((n,)) * -2
             assert entry_floor(reduced) == NONNEGATIVE
             op.attrs["factor"] = None
-            assert entry_floor(reduced) is None
+            # derived: base_factor (1) times a Mono's positive value (`GraphModel.factor`); it may shrink
+            assert entry_floor(reduced) == NONNEGATIVE
 
 
 @pytest.mark.parametrize(("fn", "kind", "slope"), [
@@ -5657,8 +5731,8 @@ def test_a_power_of_a_non_activation_is_refused_by_its_kind():
 
 
 def test_a_shape_derived_constant_exponent_traces_as_a_product():
-    """x ** x.shape[0] at a fixed batch of 2 is x ** 2 at every build: one `mul` of x with itself."""
-    t = trace(lambda w: Elementwise(w, lambda x: x ** x.shape[0]), lambda m: (torch.randn(2, 32),), (32, 64),
+    """x ** x.ndim of a rank-2 x is x ** 2 at every build: one `mul` of x with itself."""
+    t = trace(lambda w: Elementwise(w, lambda x: x ** x.ndim), lambda m: (torch.randn(2, 32),), (32, 64),
               {"x": "BF"})
     (mul,) = [op for op in t.graph.ops if op.kind == "mul"]
     assert mul.inputs[0] is mul.inputs[1]
@@ -7650,7 +7724,9 @@ def test_functional_pool_rejects_runtime_extent_configuration():
             return F.max_pool2d(self.conv(x), x.shape[-1])
 
     examples = lambda _: (torch.randn(2, 3, 4, 4),)
-    with pytest.raises(FrontendError, match="max_pool2d: resolving a runtime position extent"):
+    with pytest.raises(FrontendError, match=(r"max_pool2d: getitem(?:_\d+)?"
+                                             r" is computed from the runtime position extent: its traced value "
+                                             r"would be baked in as Θ\(1\)")):
         trace(Model, examples, (4, 8), {"x": "BCHW"})
 
     model = Model(4)
@@ -7668,7 +7744,9 @@ def test_functional_pool_rejects_runtime_shape_slice_configuration():
             return F.avg_pool2d(y, y.shape[-2:])
 
     examples = lambda _: (torch.randn(2, 3, 4, 4),)
-    with pytest.raises(FrontendError, match="avg_pool2d: resolving a runtime position extent"):
+    with pytest.raises(FrontendError, match=(r"avg_pool2d: getitem(?:_\d+)?"
+                                             r" is computed from the runtime position extent: its traced value "
+                                             r"would be baked in as Θ\(1\)")):
         trace(Model, examples, (4, 8), {"x": "BCHW"})
 
     model = Model(4)
@@ -7686,13 +7764,62 @@ def test_scalar_literal_rejects_runtime_extent_value(extent):
             return self.proj(x) * extent(x)
 
     examples = lambda _: (torch.randn(2, 4, 3),)
-    with pytest.raises(FrontendError, match="mul: resolving a runtime position extent"):
+    with pytest.raises(FrontendError, match=(r"mul: (?:getitem|numel)(?:_\d+)?"
+                                             r" is computed from the runtime (?:position|batch) extent: its traced "
+                                             r"value would be baked in as Θ\(1\)")):
         trace(Model, examples, (4, 8), {"x": "BTF"})
 
     model = Model(4)
     x = torch.randn(2, 6, 3)
     assert torch.equal(model(x), model.proj(x) * extent(x))
 
+
+
+@pytest.mark.parametrize("layout, fan_in, folded", [
+    ("BTF", 8, lambda x, h: x.reshape(x.shape[0], -1).shape[1] // 8),    # T: (B, T * 8) as a feature axis
+    ("BF", 3, lambda x, h: h.reshape(-1).shape[0] // h.shape[-1]),        # B: (B * w) as a feature axis
+], ids=["position", "batch"])
+def test_reshape_refuses_a_runtime_extent_folded_into_features(layout, fan_in, folded):
+    """A batch or runtime position axis merged into a feature axis (whose extent the stand-in replay keeps fixed)
+    refuses, as `flatten` does: its size read back would bake the traced extent in as Θ(1)."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(fan_in, width, bias=False)
+
+        def forward(self, x):
+            h = self.proj(x)
+            return h * folded(x, h)
+
+    examples = lambda _: (torch.randn(2, 4, 8) if layout == "BTF" else torch.randn(2, 3),)
+    with pytest.raises(FrontendError, match=r"reshape(?:_\d+)?: flattening into features a batch axis or a position "
+                                            r"axis whose extent is read at runtime is not modelled"):
+        trace(Model, examples, (4, 8), {"x": layout})
+
+
+@pytest.mark.parametrize("reader, refusal", [
+    (lambda q, k, table: F.scaled_dot_product_attention(q, k, k, attn_mask=table),
+     "fixed attention mask has no derivable visible-key scaling law"),
+    (lambda q, k, table: q * table.float().sum(0)[:, None],
+     r"getitem(?:_\d+)? is computed from the runtime position extent: its traced value would be baked in as Θ\(1\)"),
+], ids=["mask", "sum"])
+def test_a_fixed_position_table_copied_along_positions_is_judged_by_its_reader(reader, refusal):
+    """A fixed table off arange(T) compared with a constant and copied along positions has no axes of its own
+    (`check_copy_roles` defers it); its reader certifies it: the mask law, or `extent_free` of the sum's T-fold count."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q = nn.Linear(3, width, bias=False)
+            self.k = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            t = x.shape[1]
+            table = (torch.arange(t, device=x.device) < 3)[None, :].expand(t, t)
+            return reader(self.q(x), self.k(x), table)
+
+    examples = lambda _: (torch.randn(2, 6, 3),)
+    with pytest.raises(FrontendError, match=refusal):
+        trace(Model, examples, (4, 8), {"x": "BTF"})
 
 def test_parameter_map_rejects_runtime_extent_operand():
     class Model(nn.Module):
@@ -7877,7 +8004,9 @@ def test_concat_over_sliced_batch_tracks_extent_and_executes_changed_batch():
     traced = trace(Model, lambda _: (torch.randn(3, 4, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
     assert concat.attrs["physical_axis"] == 0
-    assert extents(traced.graph)[concat.output].axis is None      # the batch slices' positions are not derived
+    ext = extents(traced.graph)
+    # a batch concat leaves the positions alone: the derived extent is the sliced input's
+    assert ext[concat.output].axis == ext[concat.inputs[0]].axis is not None
 
     model = Model(4)
     inputs = (torch.randn(7, 5, 3),)
@@ -7912,7 +8041,9 @@ def test_position_integer_index_rejects_runtime_extent_value():
             return self.proj(x)[:, x.shape[1] // 2]
 
     examples = lambda _: (torch.randn(2, 4, 3),)
-    with pytest.raises(FrontendError, match=r"getitem(?:_\d+)?: resolving a runtime position extent"):
+    with pytest.raises(FrontendError, match=(r"getitem(?:_\d+)?: floordiv(?:_\d+)?"
+                                             r" is computed from the runtime position extent: its traced value "
+                                             r"would be baked in as Θ\(1\)")):
         trace(Model, examples, (4, 8), {"x": "BTF"})
 
     model = Model(4)
@@ -9308,7 +9439,7 @@ def test_reduction_missing_rules_reject_precisely():
 
     with pytest.raises(FrontendError, match="mean.*dtype must equal the input dtype"):
         trace(DtypeChange, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BTF"})
-    with pytest.raises(FrontendError, match="amax.*winner-dependent reduction and backward rule"):
+    with pytest.raises(FrontendError, match=r"amax.*need a max reduction moment bound and a bound on its adjoint"):
         trace(Maximum, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BFT"})
 
 
@@ -9324,7 +9455,7 @@ def test_growing_maximum_is_rejected_without_a_stated_tail_law():
     def inputs(model):
         return (torch.randn(2, model.width, 3),)
 
-    with pytest.raises(FrontendError, match=r"amax.*depends on the input law.s tail.*no such law is stated"):
+    with pytest.raises(FrontendError, match=r"amax.*depends on the input law.s tail .*no such law is stated"):
         trace(Maximum, inputs, (4, 8), {"x": "BTF"})
 
 
@@ -9691,9 +9822,9 @@ def test_matmul_cross_attention_key_count_is_the_source_extent():
     traced = trace(Attention, lambda model: (torch.randn(2, 5, model.q.in_features),
                                              torch.randn(2, 3, model.q.in_features)),
                    (8, 16), {"x": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
-    assert traced.graph.position_extents == {("x", 1): (5, Mono()), ("source", 1): (3, Mono())}
+    assert traced.graph.counts.position_extents == {("x", 1): (5, Mono()), ("source", 1): (3, Mono())}
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
-    assert [(op.kind, _context(5, traced.graph.position_extents).position_count(op.attrs["position_count"]))
+    assert [(op.kind, _context(5, traced.graph.counts.position_extents).position_count(op.attrs["position_count"]))
             for op in attention_ops] == [("contract", 3), ("softmax", 3), ("attend", 3)]
 
 
@@ -9751,7 +9882,7 @@ def test_traced_input_extents_reach_attention_predictions_and_first_step():
         attend_out(3, 6, predicted["attn_scores"][0][0], value_rms, value_rho, Visibility("none"))[0])
     with _rejects_random_appended_keys():
         step_constants(model, ADAM, batch=2, seq_len=3, betas=DEFAULT_BETAS)
-    traced.graph.position_extents.clear()
+    traced.graph.counts.position_extents.clear()
     with pytest.raises(ValueError, match="concrete extent for input 'source' axis"):
         model.predicted_rms(3)
     traced, model = model_of(False, 3, 3)
@@ -9834,7 +9965,7 @@ def test_window_attention_scores_keep_the_stored_key_count():
                    layouts={name: "BTF" for name in ("q", "k", "v")}, objective=CROSS_ENTROPY)
     ops = {op.kind: op for op in traced.graph.ops}
     for length in (1, 2):           # the key count follows the length axis (5 per unit length)
-        ctx = _context(3 * length, traced.graph.position_extents, {"width": 1, "length": length})
+        ctx = _context(3 * length, traced.graph.counts.position_extents, {"width": 1, "length": length})
         assert [ctx.position_count(ops[kind].attrs["position_count"]) for kind in ("contract", "softmax", "attend")] \
             == [5 * length] * 3
     assert ops["keymask"].attrs["count"] == 2
@@ -9870,7 +10001,7 @@ def test_chained_matmul_cross_attention_keeps_query_lineage_and_source_key_count
                    (8, 16), {"x": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     attention_ops = [op for op in traced.graph.ops if op.kind in ("contract", "softmax", "attend")]
     assert len(attention_ops) == 6
-    assert [_context(5, traced.graph.position_extents).position_count(op.attrs["position_count"])
+    assert [_context(5, traced.graph.counts.position_extents).position_count(op.attrs["position_count"])
             for op in attention_ops] == [3] * 6
 
 

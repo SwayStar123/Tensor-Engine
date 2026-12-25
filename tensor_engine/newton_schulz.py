@@ -138,8 +138,9 @@ def orthogonal_saturated_branch() -> Stated:
     return Stated(
         "orthogonal saturated Newton-Schulz branch",
         f"Fixed-K Muon (K = {NEWTON_SCHULZ_STEPS} executed Newton-Schulz steps) reads ||O||_F^2 ~ r over its r counted "
-        "singular directions. The upper half holds for every input (||O||_F^2 <= (121/100)^2 min(m, n), `muon_rank_cap` "
-        "(1)); the lower half is stated: a Theta(1) fraction of them has the damped value t = s / (||M||_F + eps) >= "
+        "singular directions. The upper half holds for every input (||O||_F^2 <= (121/100)^2 min(m, n), "
+        "`RankCap.orthogonalise_frobenius_le`); the lower half is stated: a Theta(1) fraction of them has the "
+        "damped value t = s / (||M||_F + eps) >= "
         f"delta = {delta}, which maps into [lo, hi] = [{lo}, {hi}] (a smaller t only to >= min(({growth})^K t, lo), "
         f"below the band: the linear crossover is a^-K = {1 / NEWTON_SCHULZ_LINEAR_GAIN:.3g}). It fails past a "
         "width-independent rank window: #{t_k >= delta} delta^2 <= sum t_k^2 <= 1, so at most "
@@ -152,8 +153,7 @@ def orthogonal_saturated_branch() -> Stated:
         "fixed K beside a growing r this is a finite-range premise (polar is asymptotically exact only with K >~ "
         "log r / (2 log a)), with no universal rank cutoff: (1, r^-2, ..., r^-2) keeps a nonlinear leading direction "
         "at any rank, so the spectrum decides the branch; the linear one (`Orthogonal(branch='linear')`, "
-        "`ORTHOGONAL_LINEAR_BRANCH`) needs every value below a^-K.",
-        consequence=("newton_schulz_spectral", "newton_schulz_band", "muon_rank_cap"), special_cases=("rank_window",),
+        "`ORTHOGONAL_LINEAR_BRANCH`) needs every value below a^-K.", special_cases=("rank_window",),
         gradient_rank=True)
 
 
@@ -237,6 +237,7 @@ class OrthogonaliserRules:
     spectrum: Callable              # branch ("polar" or "linear") -> what its output spectrum rests on
     flat_spectrum: bool             # its ||O||_F^2 ~ r needs r comparable singular values (`calculus.FLAT_SPECTRUM`)
     unit_operator_bound: bool = False  # ||O(G)||_op <= 1 for every G, without rank or spectrum premises
+    polar: bool = False             # it maps every nonzero singular value to one (`calculus.StepMap.POLAR`)
     lag_energy: Callable | None = None  # u -> (A, dA/du), A(u) = p(sqrt u)^2 / u on float intervals (`LagLift`)
 
 
@@ -269,7 +270,7 @@ RULES = {
         lambda g, eps, quantity: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
         formed=Formed.FLOAT32,
-        spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False, unit_operator_bound=True),
+        spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False, unit_operator_bound=True, polar=True),
 }
 
 

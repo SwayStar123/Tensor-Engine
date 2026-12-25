@@ -40,7 +40,7 @@ from .physical_layout import factors, holds_features
 from .parameterization import Rule, Status
 from .primitives import of
 from .primitives.base import ALL, ANY, LOCAL, passes, signed
-from .primitives.dependence import Step, varying
+from .primitives.dependence import ANY as ANY_KIND, Known, Step, varying, viewed
 from .torch_model import GraphModel, Shape
 from .torch_ops import selection_chooser
 
@@ -214,13 +214,6 @@ def _part(mask: torch.Tensor, tensor) -> str:
     return "; ".join(parts) or f"{int(mask.sum())} of {mask.numel()} entries"
 
 
-def _viewed(op, w):
-    """The op's stored parameter (or its entries' labels) as the op reads it through a view (`ParameterMap`); a
-    value-changing map is the op's own to apply."""
-    view = op.attrs.get("parameter_map")
-    return w if view is None or view.value_changing else view.apply(w)
-
-
 def _isolated(fn):
     """An analysis: it draws from its own random state and holds none of the caller's top-k selections."""
     @functools.wraps(fn)
@@ -228,6 +221,30 @@ def _isolated(fn):
         with torch.random.fork_rng(), selection_chooser(None):
             return fn(*args, **kwargs)
     return run
+
+
+def forward_constants(model, tape) -> tuple[list[Step], list[Known]]:
+    """Each tape entry's `Step` and its output's structural constants (`Primitive.constants`), the graph inputs varying;
+    an op whose rule gives none varies and may be anything (`ANY`)."""
+    producer: dict[int, int] = {}
+    sources = []
+    for i, (op, layer, xs, out) in enumerate(tape):
+        sources.append([producer.get(id(x)) for x in xs])
+        producer[id(out)] = i
+    steps: list[Step] = []
+    constants: list[Known] = []
+    for (op, layer, xs, out), srcs in zip(tape, sources):
+        key = None if op.param is None else model._key(op, layer)
+        w_shape = None if key is None else tuple(model.params[key].shape)
+        ctx = replace(model.ctx, buffer=lambda name, layer=layer: model.fixed_buffer(name, layer))    # as `_run`
+        step = Step(op, ctx, [tuple(x.shape) for x in xs], tuple(out.shape), w_shape,
+                    [varying(x.shape) if src is None else constants[src].value for x, src in zip(xs, srcs)],
+                    lambda values, w, op=op, ctx=ctx: of(op).run(op, values, viewed(op, w), ctx), tuple(srcs),
+                    tuple(None if src is None else constants[src].kind for src in srcs))
+        steps.append(step)
+        known = of(op).constants(op, step)
+        constants.append(Known(varying(out.shape), torch.full(out.shape, ANY_KIND)) if known is None else known)
+    return steps, constants
 
 
 @_isolated
@@ -246,24 +263,9 @@ def liveness(model, tokens=None, inputs=None, roots: Mapping[str, object] | None
         raise Unexecuted(f"the graph does not execute at these sizes{after}: {error}") from error
     finally:
         tape, model.tape = model.tape, None
-    producer: dict[int, int] = {}
-    sources = []
-    for i, (op, layer, xs, out) in enumerate(tape):
-        sources.append([producer.get(id(x)) for x in xs])
-        producer[id(out)] = i
     graph = model.graph
-    steps: list[Step] = []
-    constants: list[torch.Tensor] = []      # per tape entry: its output's structural constants
-    for (op, layer, xs, out), srcs in zip(tape, sources):
-        key = None if op.param is None else model._key(op, layer)
-        w_shape = None if key is None else tuple(model.params[key].shape)
-        ctx = replace(model.ctx, buffer=lambda name, layer=layer: model.fixed_buffer(name, layer))    # as `_run`
-        step = Step(op, ctx, [tuple(x.shape) for x in xs], tuple(out.shape), w_shape,
-                    [varying(x.shape) if src is None else constants[src] for x, src in zip(xs, srcs)],
-                    lambda values, w, op=op, ctx=ctx: of(op).run(op, values, _viewed(op, w), ctx), tuple(srcs))
-        steps.append(step)
-        known = of(op).constants(op, step)
-        constants.append(varying(out.shape) if known is None else known)
+    steps, _ = forward_constants(model, tape)
+    sources = [step.sources for step in steps]
     seeds = [torch.zeros(step.out_shape, dtype=torch.bool) for step in steps]     # the roots' entries
     if roots is None:
         roots = {t.name: True for t in (*graph.loss_inputs, *graph.return_inputs) if t.producer is not None}
@@ -560,7 +562,7 @@ def executed(graph, sizes: Mapping[str, int] | None = None, size: int = 4, depth
             return math.prod(shape.size(graph, d.name) for d in factors(entry))
         if isinstance(entry, int):
             return entry
-        recorded = graph.position_extents.get((t.name, axis))     # (base extent, scale): every ratio here is 1
+        recorded = graph.counts.position_extents.get((t.name, axis))     # (base extent, scale): every ratio here is 1
         return seq if recorded is None else recorded[0]
 
     def axes(t) -> list[int]:

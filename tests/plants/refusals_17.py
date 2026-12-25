@@ -17,8 +17,6 @@ from tensor_engine.index_maps import extents
 from tensor_engine.graph import DENSE, Dim, _Unfixed, batch_factor, exact_count
 from tensor_engine.lp import Inexact, carriers, recession
 from tensor_engine.max_norm import Log
-from tensor_engine.primitives import of
-from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.bias import AddedParameter, Bias
 from tensor_engine.rules_data import _load_rational_data
 from tensor_engine.solve import _certify_infeasible
@@ -50,7 +48,7 @@ def _counted(layout):
 
 @functools.cache
 def _bias_lineage() -> tuple:
-    """`AddedParameter.lineage`'s arguments for a drawn bias over two dims (`derive_for`'s own call)."""
+    """`Primitive.lineage`'s arguments for a drawn bias over two dims (`derive_for`'s own call)."""
     g = Graph()
     a, b = g.dim("a", base_size=2), g.dim("b", width=1, base_size=2)
     y = g.bias(g.linear(g.input("x", g.dim("in", base_size=2), encoding="dense"), (a, b), "W"), "y", zero_init=False)
@@ -59,21 +57,12 @@ def _bias_lineage() -> tuple:
 
 
 def _lineage(unlinked: bool):
-    """`AddedParameter.lineage` of a bias, its second stored axis linked to no output axis if ``unlinked``."""
+    """`Primitive.lineage` of a bias, its second stored axis linked to no output axis if ``unlinked``."""
     bias, op, *rest = _bias_lineage()
     links = Bias.axis_links(bias, op)
     kept = [group for group in links if ("param", "out_dims", 1) not in group] if unlinked else links
     with mock.patch.object(Bias, "axis_links", lambda self, op: kept):
         return bias.lineage(op, *rest)
-
-
-def _transposed(matrix: bool):
-    """The default `Primitive.param_transposed` on a linear op (a matrix of undeclared orientation) or an act op."""
-    g = Graph()
-    y = g.linear(g.input("x", g.dim("in", base_size=2), encoding=DENSE), g.dim("h", width=1), "W")
-    g.act(y, "tanh", "z")
-    op = g.ops[0 if matrix else 1]
-    return Primitive.param_transposed(of(op), op)
 
 
 def _gauge_direction(coupling: Fraction):
@@ -113,9 +102,7 @@ PLANTS = {
     "tensor_engine.lp:recession": guards(recession, ([({0: F(1)}, F(1))], 1, {}, {0: F(-1)}),
                                          [(INFEASIBLE, 1, {}, {0: F(-1)})], Inexact),
     "tensor_engine.max_norm:Log.of": guards(Log.of, (2,), [(0,)]),
-    "tensor_engine.primitives.base:Primitive.param_transposed": guards(_transposed, (False,), [(True,)],
-                                                                       DerivationError),
-    "tensor_engine.primitives.bias:AddedParameter.lineage": guards(_lineage, (False,), [(True,)], DerivationError),
+    "tensor_engine.defn.stochastic:_shift": guards(_lineage, (False,), [(True,)], DerivationError),
     "tensor_engine.rules_data:_load_rational_data": guards(_load_rational_data, ({"numerator": 1, "denominator": 2},
                                                                                  "q"), [
         ({"numerator": 1}, "q"), ({"numerator": 1.0, "denominator": 2}, "q"),

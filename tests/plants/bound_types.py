@@ -1,14 +1,16 @@
 """Planted faults of the bound types' guards (`bound_types`, `desiderata`), the attainment reader's upper-only reading
-and slot parse, the certificates' column constants, and the consumer-sum witness."""
+and slot parse, the typing of upper-only rows, and the consumer-sum witness."""
 from __future__ import annotations
 
 import sys
 from functools import cache
 
 from tensor_engine import ADAM, Assumptions, derive_for
+from tensor_engine.assumptions import NONCANCELLING_CHANGE_TERMS
 from tensor_engine.bound_types import Divisors, Lowered, lower
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import InitStructure, Unattained, _in_slot
+from tensor_engine.claims.positivity import Typed, type_upper_only
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Affine, Mono
@@ -43,6 +45,12 @@ def _upper(claim: str, direction: str):
     return reader.upper(CLAIMS[claim], op, direction)
 
 
+def _typed(claim: str):
+    """`type_upper_only` of one `Typed` row of ``claim``."""
+    row = Typed(NONCANCELLING_CHANGE_TERMS, "product terms of a change can cancel (ties)")
+    return type_upper_only({("linear", "delta", claim, 0, "x0"): row}, CLAIMS)
+
+
 def _witnessed(graph, scale: str):
     """What the last `witness` call of the derivation's consumer-sum statement returned (a nested check, reached only
     through its caller). Its fire is a found witness (the sum is witnessed); its clean case none."""
@@ -70,6 +78,8 @@ PLANTS = {
     "tensor_engine.claims.attainment:Unattained.upper": guards(
         _upper, ("selected_rms", "forward"), (("selected_rms", "nowhere"),), DerivationError),
     "tensor_engine.claims.attainment:_in_slot": Plant(lambda: _in_slot("in0: dx0"), lambda: _in_slot("x0")),
+    # a typed row of an EXACT claim is typed; one of an upper bound is refused
+    "tensor_engine.claims.positivity:type_upper_only": guards(_typed, ("equicorrelated_sum",), (("add_bound",),)),
     "tensor_engine.desiderata:Desideratum.__post_init__": (
         Plant(lambda: _desideratum(witness=None), _desideratum, raises=DerivationError),
         Plant(lambda: _desideratum(alternatives=(WIDTH,)), _desideratum, raises=DerivationError)),

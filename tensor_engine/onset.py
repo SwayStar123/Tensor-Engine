@@ -22,19 +22,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+import functools
 import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, core, provenance, roles, rule_memo, rules
+from .defn import memo as structural
 from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, INIT_KINK_DENSITY,
                           FIXED_ID_LAW, NESTED_BUILT_SHARE, NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED,
-                          NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, ROW_MEMORY, UPDATE_INPUT_ALIGNMENT,
-                          ZERO_PRODUCTS,
+                          NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, PROPAGATION_START, ROW_MEMORY,
+                          UPDATE_INPUT_ALIGNMENT, ZERO_PRODUCTS,
                           Assumptions, Checked, GradientScale, Propagation, Stated, attained_change_uncancelled,
                           floor_attained, joint_rule)
 from .checks import Passed
 from .errors import ScaleTooComplex
-from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
+from .exponents import ONE, Mono, Scale, exact_key, is_envelope, is_mono, mono_max, normal, ray_label, witness
 from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
@@ -134,7 +136,7 @@ def _stream_ops(graph: Graph) -> dict[str, list[Op]]:
     """The ops updating each stream (by the stream-start tensor's name)."""
     out: dict[str, list[Op]] = {}
     for op in graph.ops:
-        if of(op).stream_role == "update":
+        if op.stream_role == "update":
             out.setdefault(Graph.stream_of(op.output).name, []).append(op)
     return out
 
@@ -149,7 +151,7 @@ def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> 
     for _ in range(len(graph.ops) + 2):
         for op in graph.ops:
             value = rule(op, flags)
-            if of(op).stream_role == "start" and previous:
+            if op.stream_role == "start" and previous:
                 stream_ops = residuals.get(op.output.name, ())
                 value = combine(value, previous, op, stream_ops)
             flags[op.output.name] = value
@@ -182,7 +184,9 @@ def _zero_flags(values: dict) -> dict[str, bool]:
 def _values(graph: Graph, pzero: dict[str, bool]) -> dict:
     """By tensor name, its one value at every entry where known (`Primitive.forward_value`; a stream's only if zero)."""
     def rule(op, values):
-        return of(op).forward_value(op, [values[t.name] for t in op.inputs], pzero[op.param.name] if op.param else None)
+        pz = pzero[op.param.name] if op.param else None
+        xs = [values[t.name] for t in op.inputs]
+        return of(op).forward_value(op, xs, pz)
     return forward_sweep(graph, rule, lambda name: None,
                          lambda x, previous, start, ops: x if x == ZERO_VALUE and all(
                              previous[r.output.name] == ZERO_VALUE for r in ops) else None)
@@ -280,7 +284,8 @@ def invariant_reliance(graph: Graph, copies: dict[str, frozenset[int]] | None = 
 def eps_dominated(graph: Graph, zero: Iterable[str] = ()) -> tuple[str, ...]:
     """The outputs of the ops whose input is zero at init (`zero_params`), so that a normaliser's eps sets them
     (`Primitive.eps_dominated`)."""
-    z = _zeros(graph, dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True))
+    params = dict.fromkeys(graph.params, False) | dict.fromkeys(zero_params(graph, zero), True)
+    z = _zeros(graph, params)
     return tuple(op.output.name for op in graph.ops if of(op).eps_dominated(op, [z[t.name] for t in op.inputs]))
 
 
@@ -407,18 +412,34 @@ def gradient_cut(graph: Graph) -> frozenset[str]:
     return loss_read(graph) - reached
 
 
+def gradient_cuts(graph: Graph) -> tuple[frozenset[str], dict[str, frozenset]]:
+    """What zeroes a loss gradient beyond the ops' terms (the certificate's trusted `ign` and `cut`): the tensors the
+    loss ignores (`loss_ignored`), and per op (by output name) the slots (input index, `PARAM`) whose gradient is zero
+    at any value: flat (`Primitive.flat_at`), a detached parameter use, or one the loss is invariant to in its
+    parameter (`Invariances.null_uses`)."""
+    null = invariances(graph, dominated=eps_dominated(graph)).null_uses
+
+    def cut(op):
+        flats, param_flat = of(op).flat_at(op, [None] * len(op.inputs), graph)
+        detached = bool(op.attrs.get("parameter_detached"))
+        own = op.param is not None and (param_flat or detached or op.output.name in null)
+        return frozenset([i for i, flat in enumerate(flats) if flat] + [PARAM] * own)
+    return loss_ignored(graph), {op.output.name: cut(op) for op in graph.ops}
+
+
 def gradient_reach(graph: Graph) -> tuple[frozenset[str], frozenset[str]]:
     """`gradient_free`'s reach once every zero-init parameter has grown (no ``zero`` set): the tensors whose loss
     gradient is not identically zero, neither cut by the graph's structure (`Primitive.backward_zero`) nor ignored by
     the loss (`loss_ignored`); and the parameter uses (by output name) among them passing one to their parameter
-    (`gets_gradient`), not one the loss is invariant to in it (`Invariances.null_uses`)."""
+    (`gets_gradient`) through no parameter cut (`gradient_cuts`: flat, detached or one the loss is invariant to in
+    it). The certificate's core decides both for an op with a term (`Cert.decideLives`, from `gradient_cuts`)."""
     def compute():
+        ignored, cuts = gradient_cuts(graph)
         _, gzero = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False),
-                                   ignored=loss_ignored(graph))
+                                   ignored=ignored)
         reached = frozenset(t for t, zero in gzero.items() if not zero)
-        null = invariances(graph, dominated=eps_dominated(graph)).null_uses
         return reached, frozenset(op.output.name for op in graph.ops if op.output.name in reached
-                                  and op.output.name not in null and gets_gradient(op, backward_cuts(op)[1]))
+                                  and PARAM not in cuts[op.output.name] and gets_gradient(op, backward_cuts(op)[1]))
     return rule_memo.once(("gradient reach", graph), graph, compute)
 
 
@@ -703,6 +724,7 @@ def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str]
     return params, _zeros(graph, {p: p in params for p in graph.params})
 
 
+@structural.scope()
 def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping: Collection[str] = ()) -> Onset:
     """Structural onset analysis, with the parameters `zero_params` zero at init. ``strict``: raise `DegenerateInit` on
     an exact saddle (else it is listed in ``Onset.never``). ``stepping``: the parameters whose step is nonzero on a
@@ -760,7 +782,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping:
 
 def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: dict[str, bool],
                   steps: Collection[str]) -> dict[str, bool]:
-    """Which tensors change over a step that moves the parameters ``steps``, from zero flags ``z0`` to ``z1``."""
+    """First motion on the finite trajectory assumed by ZERO_PRODUCTS, including survival of eps."""
     def rule(op, d):
         p = op.param.name if op.param else None
         return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
@@ -769,6 +791,7 @@ def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: d
                          lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
 
 
+@structural.scope()
 def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> frozenset[str]:
     """The tensors a first step moving ``param`` alone changes, every other parameter at its init (a class's own
     step, or its decay, as `validate` probes it); a zero-initialised ``param`` is nonzero after it."""
@@ -804,8 +827,9 @@ class Orders:
     # by input tensor, the premises of a box read at a raised lower corner (`_lower_corners`): they reach a parameter
     # only where the raise changes its readings (`interval_params`)
     raised: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
-    # the parameters whose readings a raised corner changes (`_raise_bears`)
-    raise_bears: set[str] = field(default_factory=set)
+    # the parameters whose readings a raised corner changes (`_raise_bears`), computed on first call: only
+    # `interval_params` reads them
+    raise_bears: Callable[[], set[str]] = set
     # by step and quantity, the names read there as an upper bound only: moved by a step read above what it attains
     # (a falling step's cap, `stepAttained`; an earlier, larger gradient, which a memoryless step does not carry),
     # so nothing is sized at them or attained there (`first`)
@@ -1238,9 +1262,12 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
     def start():
         return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, reading))
     out = _recurrence(derivation, optimizer, damping, start, peak, aligned=True)
+
+    def unraised():     # may run after `_scoped` exits: reopen its scopes
+        with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
+            return _recurrence(derivation, optimizer, damping, start, peak, aligned=True, raising=False)
     if out.raised:
-        out.raise_bears = _raise_bears(out, lambda: _recurrence(derivation, optimizer, damping, start, peak,
-                                                                aligned=True, raising=False))
+        out.raise_bears = functools.cache(lambda: _raise_bears(out, unraised))
     alignment = TRAINED_ALIGNMENT
     try:
         unaligned = _recurrence(derivation, optimizer, damping, start, peak, aligned=False)
@@ -1288,7 +1315,7 @@ def _start(derivation, reading) -> tuple:
         shares = (*(Stated("unsettled built shares", i) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
                   *(joint_rule(Checked.BOUNDED, (), (note.reason,)) for note in evaluated.joint_optimality_unchecked
                     if note.kind is Checked.BOUNDED),
-                  *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))
+                  *(s for s in evaluated.stated if s.name in (NESTED_BUILT_SHARE, PROPAGATION_START)))
     return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3]
 
 
@@ -1312,7 +1339,7 @@ def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
         for p in _moved_by(derivation.graph, upstream_params([derivation.graph.tensors[t]])) & derivation.stepped:
             drop = staircase and _sized_off_box(derivation, out, p)
             kept = tuple(s for s in stated if not (drop and s is BOX_CORNER_PEAK)
-                         and not ((drop or p not in out.raise_bears) and s in raise_only))
+                         and not ((drop or p not in out.raise_bears()) and s in raise_only))
             found[p] = tuple(dict.fromkeys((*found.get(p, ()), *kept)))
     return {p: stated for p, stated in found.items() if stated}
 
@@ -1346,12 +1373,17 @@ def _moved_by(graph, params: set[str]) -> set[str]:
 
 
 def _singular_kinks(graph) -> list[str]:
-    """The inputs of kinked ops (`Primitive.scalar_function`) that are not an affine function of one Gaussian tensor
-    (`scalar_maps.scalar_map_of`): their density at the kink is not shown bounded (`INIT_KINK_DENSITY`)."""
+    """Scalar breakpoints whose input density is not shown bounded (`INIT_KINK_DENSITY`).
+    Selection margins and norm floors are not scalar breakpoints. Without the core we cannot exclude either."""
     from .scalar_maps import scalar_map_of      # cycle: scalar_maps reads provenance, which reads solve
     prov = provenance.init_provenance(graph)
-    return list(dict.fromkeys(op.inputs[0].name for op in graph.ops if of(op).scalar_function(op)
-                              and scalar_map_of(graph, op, prov, lambda t: False) is None))
+
+    def scalar_kink(op):
+        p = of(op)
+        return p.kinked(op) and (not core.available() or p.scalar_function(op) is not None)
+
+    return list(dict.fromkeys(t.name for op in graph.ops if scalar_kink(op)
+                              and scalar_map_of(graph, op, prov, lambda t: False) is None for t in op.inputs))
 
 
 def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change: Scale | None,
@@ -1373,7 +1405,7 @@ def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change:
             found.append(floor_attained("output", t).remainder)
         else:
             rows = derivation.forward.get(t) == derivation.attained_forward.get(t) == x0
-            strict = isinstance(change, Mono) and isinstance(x0, Mono) and change.strictly_below(x0)
+            strict = is_mono(change) and is_mono(x0) and change.strictly_below(x0)
             found.extend([NORMALISER_INIT_ROWS, *forward_premises(derivation, t)] if rows and strict else
                          [s for s, missing in ((NORMALISER_INIT_ATTAINED, not rows),
                                                (NORMALISER_NO_CANCELLATION, not strict)) if missing])
@@ -1419,6 +1451,10 @@ def _lower_corners(derivation, kept: dict[str, Scale], recur: set[str], grown: d
     return corners, rests
 
 
+def _map_key(scales: dict | None) -> tuple | None:
+    return None if scales is None else tuple((t, exact_key(v)) for t, v in scales.items())
+
+
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
                 aligned: bool, raising: bool = True) -> Orders:
     """`orders`' recurrence from ``start()`` (`_start`); ``aligned`` false: every step's gradients and changes at the
@@ -1447,15 +1483,29 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     fell: dict[str, set[bool]] | None = {} if aligned else None
     dropped: dict[str, Stated] = {}
     scales = derivation.scales
+    states: dict = {}       # `solve.state` by its exact inputs, with its falls: equal steps read one state
 
-    def boxed_state(*args, **kwargs):
+    def boxed_state(at_scales, a, forward, at_early=None, **kwargs):
         """`solve.state` under the boxes kept: a box with no finite state there is dropped, its input read at its upper
-        order (N3), the reason stated."""
+        order (N3), the reason stated. ``at_early``: the (zero, live) tensors of `_forward_at` at the earliest layer."""
+        if at_early is not None:
+            kwargs["forward_at"] = lambda b, held: _forward_at(derivation, kwargs["earliest"], b, *at_early, held,
+                                                               checked=False)
         while True:
+            token = rule_memo.token(a)      # kept with the entry: its id is in the key
+            key = (rule_memo.scales_key(at_scales), rule_memo.scales_key(kwargs.get("earliest")), _map_key(forward),
+                   _map_key(low), id(token), kwargs.get("layers", True), at_early)
+            if key in states:
+                _, found, falls = states[key]
+                if fell is not None:
+                    fell.clear()
+                    fell.update((t, set(boxed)) for t, boxed in falls.items())
+                break
             if fell is not None:
                 fell.clear()        # this state's falls only, read against its own step's change
             try:
-                found = state(derivation, *args, low=low, fell=fell, **kwargs)
+                found = state(derivation, at_scales, a, forward, low=low, fell=fell, **kwargs)
+                states[key] = token, found, {t: set(boxed) for t, boxed in (fell or {}).items()}
                 break
             except BoxDiverges as error:
                 if low is None or not error.tensors & low.keys():      # not a kept box's divergence
@@ -1542,10 +1592,9 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
             raised.clear()
             raised.update(corners[1])
 
-        def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
-            return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
-        _, tensor_grad, grads, layers = boxed_state(now, before, forward, earliest=now_early,
-                                                    forward_at=None if plain and early == grown else forward_at)
+        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
+        at_early = None if plain and early == grown else (frozenset(still_zero | dormant), frozenset(nonzero))
+        _, tensor_grad, grads, layers = boxed_state(now, before, forward, at_early, earliest=now_early)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         upper = _upper_reads(graph, {p for p, _ in prev.inflated}, trained)

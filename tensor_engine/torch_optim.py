@@ -222,6 +222,9 @@ class EngineOptimizer(torch.optim.Optimizer):
         if group["transform"].damping is not None and not self._undamped_step(group) and group.get("eps") is None:
             raise ValueError(f"param group {group.get('name', '')!r}: its transform {group['transform']} is damped "
                              "and the group carries no eps")
+        eps = group.get("eps")
+        if eps is not None and not eps >= 0:   # claims.ADAM_STEP_BOUND, MAX_NORM_STEP: 0 ≤ ε
+            raise ValueError(f"param group {group.get('name', '')!r}: eps {eps} is not ≥ 0")
         self._validate_decay(group)
         self._validate_tangent(group)
 

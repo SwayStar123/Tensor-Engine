@@ -12,15 +12,25 @@ from unittest import mock
 import pytest
 
 from tensor_engine import core, index_maps, separable
-from tensor_engine.defn import reads
+from tensor_engine.calculus import Elementwise
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
-from tensor_engine.graph import DENSE, Dim, Graph
+from tensor_engine.graph import Dim
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import deep_transformer, transformer
-from tensor_engine.primitives import of
+from tensor_engine.symbolic_betas import Gaps
 from tests.conftest import check_core_built
 from tests.plants import Plant
+
+
+def _step_bound(betas, reply=None):
+    """`core._step_bound` of Adam's pair at ``betas``, the library's reply replaced by ``reply`` when given."""
+    pair = Elementwise().step_bounds(Gaps.betas())[0]
+    core._step_bound.cache_clear()
+    if reply is None:
+        return core._step_bound(betas, *pair)
+    with mock.patch.object(core, "ask", return_value=reply):
+        return core._step_bound(betas, *pair)
 
 
 class _Library:
@@ -55,14 +65,6 @@ def _asked(reply: str):
         return core.ask("le 1 0 1 0")
 
 
-def _term_reads(features: str):
-    """`defn.reads.reads` of an act op on a stand-in reply whose map relates ``features`` features."""
-    g = Graph()
-    op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
-    with mock.patch.object(reads, "ask", return_value=f"1 identity {features} 0 1 0 0 0 0 0 identity 0 1 1 1 1"):
-        return reads.reads(op, of(op).defn(op))
-
-
 def _sign(reply: str | None):
     """Compare an empty product on a stand-in library, or with none built."""
     core.clear_cache()
@@ -91,6 +93,21 @@ def _rounded(reply: str):
     """`time_round` on a stand-in core replying ``reply`` to a round that reads nothing."""
     with mock.patch.object(core, "_LIB", object()), mock.patch.object(core, "request", return_value=reply):
         return core.time_round({}, 1, {}, (), core.TimeState())
+
+
+def _profile(extra):
+    from tensor_engine.defn.term import Input
+    x = Input((), 0)
+    reply = core.ask("chart.profile 0 0 1 x") + extra
+    with mock.patch.object(core, "ask", return_value=reply):
+        return core.chart_profile(x, False, False)
+
+
+def _chart(extra):
+    from tensor_engine.defn.term import Input
+    reply = core.ask("chart 1 1 1 x") + extra
+    with mock.patch.object(core, "ask", return_value=reply):
+        return core.chart(Input((), 0), 1)
 
 
 def _moments(reply: str):
@@ -150,15 +167,22 @@ PLANTS = {
               raises=core.CoreError)),
     "tensor_engine.core:TimeState.__post_init__": Plant(
         lambda: core.TimeState("0 0 0 0 0 0 0 1"), core.TimeState, raises=core.CoreError),
+    "tensor_engine.core:chart_profile": Plant(
+        lambda: _profile(" trailing"), lambda: _profile(""), raises=core.CoreError, core=True),
+    "tensor_engine.core:chart": Plant(lambda: _chart(" trailing"), lambda: _chart(""), raises=core.CoreError, core=True),
     "tensor_engine.core:half_line_moments": Plant(
         lambda: _moments("1 3 0 1 0 1 1"), lambda: _moments("1 3 0 1 0 1 1 2"), raises=core.CoreError, core=True),
+    "tensor_engine.core:_step_bound": (
+        Plant(lambda: _step_bound((0.9, 1.0)), lambda: _step_bound((0.9, 0.99)), raises=ValueError, core=True),
+        Plant(lambda: _step_bound((0.9, 0.99), "invalid"), lambda: _step_bound((0.9, 0.99), "pole"),
+              raises=core.CoreError),
+        Plant(lambda: _step_bound((0.9, 0.99), "pole trailing"), lambda: _step_bound((0.9, 0.99), "pole"),
+              raises=core.CoreError)),
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
     "tensor_engine.core:_exp_mono": Plant(
         lambda: core._exp_mono("width", "rank"), lambda: core._exp_mono("width:1/2", "rank"), raises=core.CoreError),
     "tensor_engine.core:_truth": Plant(lambda: core._truth("maybe"), lambda: core._truth("true"),
                                       raises=core.CoreError),
-    "tensor_engine.defn.reads:reads": Plant(lambda: _term_reads("1"), lambda: _term_reads("0"),
-                                            raises=core.CoreError),
     # the last block's queries feed its attention, its MLP up projection only per-token ops: a decider ignoring the
     # `own` flags passes the first
     "tensor_engine.separable:separable": (

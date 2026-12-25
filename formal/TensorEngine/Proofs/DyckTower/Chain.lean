@@ -19,11 +19,11 @@ inductive Forest (C : Type)
 
 variable {C : Type} {M k r : ℕ}
 
-def forest {U : Usage C M} {k r : ℕ} : Derivation U k r → Forest C
+def forest {U : Usage C M 0} {k r : ℕ} : Derivation U k r → Forest C
   | .leaf _ => .leaf
   | .node (s := s) _ _ l p => .node (U.skeleton.inputClass s) (forest l) (forest p)
 
-variable {U : Usage C M} (n : PosProfile C)
+variable {U : Usage C M 0} (n : PosProfile C)
 
 lemma swapClass {i j : ℕ} (ho : U.Opp i j) : U.skeleton.inputClass i = U.skeleton.outputClass j := by
   obtain ⟨hm,htr⟩ := (cls_eq_opp_iff ..).mp ho.2

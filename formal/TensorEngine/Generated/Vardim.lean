@@ -35,46 +35,47 @@ def rectangular_master_univ_identity : Prop :=
     Blocks.BlockPL S → Blocks.BlockMomentFree S → Blocks.BlockPolySmooth S →
     ∀ (K : ℕ) (f : (Fin K → Fin D → ℝ) → ℝ),
       (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) →
-      ∀ ε > 0, Tendsto (fun m => Blocks.denseIidLaw S μ m
+      ∀ ε (hd_positive_tolerance : ε > 0), Tendsto (fun m => Blocks.denseIidLaw S μ m
         {W | ε ≤ |(∑ j, f (Blocks.bvars S m W K j)) / m - Blocks.blockLimit S K f|}) atTop (𝓝 0)
 
 /-- The typed CDC m -> d*m -> m ReLU MLP with independent Gaussian matrices A and B computes A*1, then B*ReLU(A*1), then reuses B transposed on the output cotangent 1. Its executed forward energy tends to 1/2 and its hidden cotangent energy tends to 1/d, both by netsor_master_vardim_commensurate. All matrices retain their original fan-in normalization. At d=4 this energy is 1/4: the stored up/down out/in ratios are 4 and 1/4, matching GrownMatrix.gauss.rho. Exact forward/backward execution and the directional derivative of loss=sum(output) with respect to the ReLU output are proved. This is the down-projection backward pass at initialization.
     Used by: tests/test_claims_vardim.py: rectangular ReLU graph cotangent and GrownMatrix.gauss.rho. -/
 def rectangular_relu_backprop_identity : Prop :=
-  ∀ (d : ℕ) (hd : 0 < d),
-    Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec d hd).blocks m)
-      (fun m W => Ops.meanSquare (m * 1) (Blocks.CDC.Backprop.forward d hd m W)) (1 / 2 : ℝ) ∧
-    Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec d hd).blocks m)
-      (fun m W => Ops.meanSquare (m * d) (Blocks.CDC.Backprop.backward d hd m W)) (1 / (d : ℝ))
+  ∀ (d : ℕ) (hr_at_least_one_term : 0 < d),
+    Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec d hr_at_least_one_term).blocks m)
+      (fun m W => Ops.meanSquare (m * 1) (Blocks.CDC.Backprop.forward d hr_at_least_one_term m W)) (1 / 2 : ℝ) ∧
+    Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec d hr_at_least_one_term).blocks m)
+      (fun m W => Ops.meanSquare (m * d) (Blocks.CDC.Backprop.backward d hr_at_least_one_term m W)) (1 / (d : ℝ))
 
 /-- The actual reused-weight network z=W^T(W*1/sqrt(m))/sqrt(m), W an n by m iid standard Gaussian matrix, satisfies E[(mean(z)-n/m)^2]=2*n/m^2 for n,m>0. Consequently, for any positive integer dimension sequences with m tending to infinity and n/m tending to a finite real rho, mean(z) converges in probability to rho. The dimensions need not be exact rational multiples; rho=0 is allowed and n need not diverge. This is one two-use network statistic, NOT the variable-dimension master theorem.
     Used by: Validation of the nonzero transpose correction for changing rectangular dimensions. -/
 def rectangular_transpose_limit_identity : Prop :=
-  (∀ {n m : ℕ}, 0 < n → 0 < m →
+  (∀ {n m : ℕ} (hr_at_least_one_term : 0 < n) (hr_at_least_one_term : 0 < m),
     (∫ W, (Blocks.RectangularTranspose.avg W - (n : ℝ) / m) ^ 2 ∂(Limits.weightLaw n m))
       = 2 * n / (m : ℝ) ^ 2) ∧
-  (∀ (n m : ℕ → ℕ), (∀ k, 0 < n k) → (∀ k, 0 < m k) → Tendsto m atTop atTop →
-    ∀ {ρ : ℝ}, Tendsto (fun k => (n k : ℝ) / m k) atTop (𝓝 ρ) → ∀ ε > 0,
+  (∀ (n m : ℕ → ℕ) (hr_at_least_one_term : ∀ k, 0 < n k) (hr_at_least_one_term : ∀ k, 0 < m k),
+    Tendsto m atTop atTop →
+    ∀ {ρ : ℝ}, Tendsto (fun k => (n k : ℝ) / m k) atTop (𝓝 ρ) → ∀ ε (hd_positive_tolerance : ε > 0),
     Tendsto (fun k => Limits.weightLaw (n k) (m k)
       {W | ε ≤ |Blocks.RectangularTranspose.avg W - ρ|}) atTop (𝓝 0))
 
 /-- A dense (4*m) by m matrix with independent Rademacher entries, applied forward to the all-ones input and then transposed to its own output with common factor 1/sqrt(m), has output empirical mean converging in probability to 4. All hypotheses of rectangular_master_univ are discharged, including smoothness and every entry moment.
     Used by: Nondegenerate witness for rectangular_master_univ; no rule consumes this claim. -/
 def rectangular_univ_witness_identity : Prop :=
-  ∀ ε > 0, Tendsto (fun m => Blocks.denseIidLaw (Blocks.expSpec 4 (by decide)) Programs.Univ.rademacher m
+  ∀ ε (hd_positive_tolerance : ε > 0), Tendsto (fun m => Blocks.denseIidLaw (Blocks.expSpec 4 (by decide)) Programs.Univ.rademacher m
     {W | ε ≤ |(∑ j, Blocks.expTest 4 (by decide)
       (Blocks.bvars (Blocks.expSpec 4 (by decide)) m W 2 j)) / m - 4|}) atTop (𝓝 0)
 
 /-- With m heads of fixed dimension dh>0, each head applies its independent dh by m Gaussian matrix to the same all-ones input with factor 1/sqrt(m), followed by ReLU. Merge the heads and apply an independent m by (m*dh) Gaussian down projection with factor 1/sqrt(m*dh). Reuse this down projection transposed on the output cotangent 1. Forward energy converges to 1/2 and merged head cotangent energy to 1/dh by the new CDC master theorem, transferred through exact headwise/dense execution identities. This is the down-projection backward pass of a broadcast stack, not attention backprop.
     Used by: tests/test_claims_vardim.py: growing broadcast head stacks in GraphModel and LimitModel. -/
 def stacked_relu_backprop_identity : Prop :=
-  ∀ (dh : ℕ) (hdh : 0 < dh),
-    Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec dh hdh).blocks m)
+  ∀ (dh : ℕ) (hr_at_least_one_term : 0 < dh),
+    Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec dh hr_at_least_one_term).blocks m)
       (fun m W => Ops.meanSquare (m * 1)
-        (Blocks.CDC.Backprop.Stacked.forward dh hdh m W)) (1 / 2 : ℝ) ∧
-    Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec dh hdh).blocks m)
+        (Blocks.CDC.Backprop.Stacked.forward dh hr_at_least_one_term m W)) (1 / 2 : ℝ) ∧
+    Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec dh hr_at_least_one_term).blocks m)
       (fun m W => Ops.meanSquare (m * dh)
-        (Blocks.flatIn m dh (Blocks.CDC.Backprop.Stacked.backward dh hdh m W))) (1 / (dh : ℝ))
+        (Blocks.flatIn m dh (Blocks.CDC.Backprop.Stacked.backward dh hr_at_least_one_term m W))) (1 / (dh : ℝ))
 
 /-- A coordinatewise CDC.Spec has class dimensions m*size(c), positive fixed integer sizes, scalar nonlinearities reading only histories of their own class, and scalar moments normalized by the class's actual coordinate count. If both scalar maps are jointly pseudo-Lipschitz and the embedded program is rank stable, every pseudo-Lipschitz class-coordinate empirical average converges in probability to classLimit. The latter is the existing embedded Gaussian blockLimit; scalar covariance and regression characterizations are provided by cdc_master_commensurate and cdc_plus_master_commensurate. The finite law is that of the executed dense Gaussian program, with reuse and transposes. Without moment-dependent inputs the rank hypothesis is discharged by the existing theorem.
     Used by: Typed common-dimension-class bridge for the rectangular TP limit; no rule consumes this claim. -/
@@ -103,16 +104,16 @@ def cdc_channel_factorization_identity : Prop :=
 /-- For every fixed positive integer d, the Boolean-class Gaussian CDC expansion program (class widths m and d*m) has canonicalDot=d pointwise, computed directly from its one-term canonical adjoint regression, with original input X=1. Centering the Gaussian hat gives canonical mean d, and netsor_master_vardim_commensurate gives the actual transposed class-average limit d. No old expansion block-limit theorem is used.
     Used by: Nonzero typed CDC example with all moment-free regularity conditions discharged. -/
 def cdc_expansion_witness_identity : Prop :=
-  ∀ (d : ℕ) (hd : 0 < d),
+  ∀ (d : ℕ) (hr_at_least_one_term : 0 < d),
     (∀ ξ : Fin (2 * (d * d)) → ℝ,
-      (Blocks.CDC.canonicalDot (Blocks.CDC.expansion d hd)
-        (Blocks.CDC.blockPL_of_jointPL (Blocks.CDC.expansion_jointPL d hd).1
-          (Blocks.CDC.expansion_jointPL d hd).2) (1 : Fin 2) :
+      (Blocks.CDC.canonicalDot (Blocks.CDC.expansion d hr_at_least_one_term)
+        (Blocks.CDC.blockPL_of_jointPL (Blocks.CDC.expansion_jointPL d hr_at_least_one_term).1
+          (Blocks.CDC.expansion_jointPL d hr_at_least_one_term).2) (1 : Fin 2) :
         (Fin (2 * (d * d)) → ℝ) → ℝ) ξ = (d : ℝ)) ∧
-    Programs.CvP (fun m => (Blocks.denseLaw (Blocks.CDC.expansion d hd).blocks m).map
-      (Blocks.CDC.classRows (Blocks.CDC.expansion d hd) m 2 false))
-      (fun m x => (∑ q : Fin (m * (Blocks.CDC.expansion d hd).size false), x q 1) /
-        (m * (Blocks.CDC.expansion d hd).size false : ℕ)) (d : ℝ)
+    Programs.CvP (fun m => (Blocks.denseLaw (Blocks.CDC.expansion d hr_at_least_one_term).blocks m).map
+      (Blocks.CDC.classRows (Blocks.CDC.expansion d hr_at_least_one_term) m 2 false))
+      (fun m x => (∑ q : Fin (m * (Blocks.CDC.expansion d hr_at_least_one_term).size false), x q 1) /
+        (m * (Blocks.CDC.expansion d hr_at_least_one_term).size false : ℕ)) (d : ℝ)
 
 /-- For fixed positive integer CDC sizes, scalar jointly pseudo-Lipschitz maps, moment-free inputs smooth with polynomially bounded derivatives, and any standardized iid entry law with every absolute moment finite, every pseudo-Lipschitz class-coordinate average of the executed rectangular program converges in probability to its test expectation under the Gaussian-plus-adjoint-regression representation canonicalClassRow. Regularity is imposed on the scalar program maps, not on an assumed embedded limit. The nonzero expansion witness is proved for every such entry law. Arbitrary asymptotic dimension ratios and an independently constructed scalar-law evaluator remain separate.
     Used by: Typed CDC form of rectangular iid universality; no rule consumes this claim. -/
@@ -151,7 +152,7 @@ def cdc_gaussian_kernel_identity : Prop :=
     (∀ (k : Fin K) (a : Fin D),
       (∫ ξ, Blocks.CDC.blockHat S k a ξ ∂Programs.stdPi (K * (D * D))) = 0) ∧
     (∀ (k l : Fin K) (a c : Fin D),
-      a.val < S.blocks.outD k → c.val < S.blocks.outD l →
+      ∀ (hd_output_channel : a.val < S.blocks.outD k) (hd_output_channel : c.val < S.blocks.outD l),
       (∫ ξ, Blocks.CDC.blockHat S k a ξ * Blocks.CDC.blockHat S l c ξ
         ∂Programs.stdPi (K * (D * D))) =
         if Programs.cls S.mat S.tr k = Programs.cls S.mat S.tr l ∧ a = c then
@@ -194,7 +195,8 @@ def cdc_zdot_identification_identity : Prop :=
     Programs.GenX.MomentFree S.φ → ∀ {K : ℕ} (k : Fin K),
     (∀ ξ, Blocks.blockZ S.blocks K ξ k ⟨0, S.hD⟩ =
       Blocks.CDC.canonicalRow S (Blocks.CDC.blockPL_of_jointPL hφ hψ) K ξ k) ∧
-    (∀ {i : ℕ}, i < k → Programs.cls S.mat S.tr i = Programs.oppClass S.mat S.tr k →
+    (∀ {i : ℕ} (hd_instruction_index : i < k)
+        (hd_opposite_use : Programs.cls S.mat S.tr i = Programs.oppClass S.mat S.tr k),
       Programs.GenX.l2Form (K * (D * D))
         (Blocks.CDC.regressionInput S (Blocks.CDC.blockPL_of_jointPL hφ hψ) K i)
         (Blocks.CDC.canonicalDot S (Blocks.CDC.blockPL_of_jointPL hφ hψ) k) =
@@ -272,11 +274,11 @@ def cdc_moment_feedback_witness_identity : Prop :=
 def cdc_silu_universality_witness_identity : Prop :=
   (¬ ∃ a b : ℝ, ∀ x : ℝ, Ops.silu x = a * x + b) ∧
   Programs.Univ.rademacher ≠ ProbabilityTheory.gaussianReal 0 1 ∧
-  (∀ (d : ℕ) (hd : 0 < d),
-    Programs.CvP (fun m => (Blocks.denseIidLaw (Blocks.CDC.siluExpansion d hd).blocks
-      Programs.Univ.rademacher m).map (Blocks.CDC.classRows (Blocks.CDC.siluExpansion d hd) m 2 false))
-      (fun m x => (∑ q : Fin (m * (Blocks.CDC.siluExpansion d hd).size false), x q 1) /
-        (m * (Blocks.CDC.siluExpansion d hd).size false : ℕ)) ((d : ℝ) / 2))
+  (∀ (d : ℕ) (hr_at_least_one_term : 0 < d),
+    Programs.CvP (fun m => (Blocks.denseIidLaw (Blocks.CDC.siluExpansion d hr_at_least_one_term).blocks
+      Programs.Univ.rademacher m).map (Blocks.CDC.classRows (Blocks.CDC.siluExpansion d hr_at_least_one_term) m 2 false))
+      (fun m x => (∑ q : Fin (m * (Blocks.CDC.siluExpansion d hr_at_least_one_term).size false), x q 1) /
+        (m * (Blocks.CDC.siluExpansion d hr_at_least_one_term).size false : ℕ)) ((d : ℝ) / 2))
 
 /-- For an engine CDC program (VardimReal.execute) whose first T inputs ignore the moments, with sigma_k*phi_k(0,.) l1-Lipschitz and the test psi pseudo-Lipschitz of degree 1 (|psi u - psi v| <= L (1 + |u|_inf + |v|_inf) |u - v|_inf, e.g. the energy x^2 and cross moments x_j x_l), every width sequence with n_c(m)/m -> rho_c > 0 has its class-c average of psi converge in probability to E psi(Z_rho) (VardimReal.Spec.realLimit): the real-ratio Z_VarDim recursion in which instruction k is a MatMul with hat covariance t_B E[X X'] within its oriented matrix class (t_B = rho_in / rho_source, where source is the original matrix's column class) and correction coefficients gamma_B^-1 C^+ b (gamma_B = rho_out / rho_in); initial vectors are constants (sigma_0 phi_0 of the empty history). NOT covered: products of history entries (gating, attention scores) and polynomial nonlinearities (not LipschitzProgram), pseudo-Lipschitz phi of degree >= 1 and tests of degree above 1 (netsor_master_vardim_real_pl), moment-dependent inputs (cdc_plus_master_real_ratios).
     Used by: tp/program.py LimitModel's VarDim limit from base sizes (GaussianMatrix rho = n_out / n_in, so t_B and gamma_B): its hat variances t_B E[X^2], Gram entries E[x x'] and the energies tp/series.py reads as RMS, checked at one three-instruction program at rho = (sqrt 2, 1) (float 1/sqrt 2) and (1, 1) against the claim's evaluator on the tanh, energy and cross-moment tests, with a wrong-ratio control (tests/test_claims_vardim_real.py). No rule consumes this claim. -/
@@ -298,15 +300,15 @@ def cdc_plus_master_real_ratios_identity : Prop :=
       Programs.CvP (fun m => VardimReal.law S (n m))
         (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ)
         ((S.freeze (S.alpha ρ)).realLimit ρ c ψ) ∧
-      (∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
+      (∀ b (hd_moment_index : b < T), Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
         (S.alpha ρ b)) ∧
-      ∀ r : ℕ, 1 ≤ r →
+      ∀ (r : ℕ) (hd_absolute_moment_order : 1 ≤ r),
         ((∀ᶠ m in atTop, Integrable (fun W =>
             |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
               (S.freeze (S.alpha ρ)).realLimit ρ c ψ| ^ r) (VardimReal.law S (n m))) ∧
           Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
             (S.freeze (S.alpha ρ)).realLimit ρ c ψ| ^ r ∂VardimReal.law S (n m)) atTop (𝓝 0)) ∧
-        ∀ b < T, (∀ᶠ m in atTop, Integrable (fun W => |VardimReal.outMoment S (n m) W b - S.alpha ρ b| ^ r)
+        ∀ b (hd_moment_index : b < T), (∀ᶠ m in atTop, Integrable (fun W => |VardimReal.outMoment S (n m) W b - S.alpha ρ b| ^ r)
             (VardimReal.law S (n m))) ∧
           Tendsto (fun m => ∫ W, |VardimReal.outMoment S (n m) W b - S.alpha ρ b| ^ r ∂VardimReal.law S (n m))
             atTop (𝓝 0)) ∧
@@ -327,7 +329,7 @@ def cdc_plus_real_ratio_witness_identity : Prop :=
       (fun m W => VardimReal.empiricalAverage VardimReal.feedbackSpec (n m)
         (VardimReal.execute VardimReal.feedbackSpec (n m) W 3) false fun u => u 2 ^ 2)
       (9 * (ρ true / ρ false) * Real.tanh 1 ^ 8) ∧
-    ∀ r : ℕ, 1 ≤ r → Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage VardimReal.feedbackSpec (n m)
+    ∀ (r : ℕ) (hd_absolute_moment_order : 1 ≤ r), Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage VardimReal.feedbackSpec (n m)
       (VardimReal.execute VardimReal.feedbackSpec (n m) W 3) false (fun u => u 2 ^ 4) -
         243 * (ρ true / ρ false) ^ 2 * Real.tanh 1 ^ 16| ^ r ∂VardimReal.law VardimReal.feedbackSpec (n m))
       atTop (𝓝 0)) ∧
@@ -347,11 +349,11 @@ def vardim_forward_rate_identity : Prop :=
 /-- For the forward programs of vardim_forward_rate, suppose one inverse power of the minimum width is summable. The deviation probabilities from the ratio-independent limit are summable at every positive tolerance.
     Used by: No rule consumes this claim. -/
 def vardim_complete_of_summable_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {s : ℕ}
-    (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) (ε : ℝ) (hε : 0 < ε),
+    (n : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m b, 0 < n m b) {s : ℕ}
+    (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     (∑' m, VardimReal.law S (n m) {W | ε ≤
       |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
         S.realLimit (fun _ => 1) c ψ|}) ≠ ∞
@@ -359,25 +361,25 @@ def vardim_complete_of_summable_identity : Prop :=
 /-- Under the summability hypothesis of vardim_complete_of_summable, each executed class average converges almost surely to its ratio-independent limit. This holds under every coupling of the Gaussian matrix draws.
     Used by: No rule consumes this claim. -/
 def vardim_as_of_summable_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
     (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {s : ℕ}
+    (n : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m b, 0 < n m b) {s : ℕ}
     (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
-    (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+    (hr_measurable : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
     ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) (W m ω) T) c ψ)
       atTop (𝓝 (S.realLimit (fun _ => 1) c ψ))
 
 /-- Draw once per profile in a fixed balanced box, with any coupling across profiles. For moment-free pseudo-Lipschitz forward programs, class averages converge almost surely, uniformly as the minimum width grows.
     Used by: No rule consumes this claim. -/
 def vardim_as_balanced_profiles_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
-    (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (R : ℝ) (hR : 1 ≤ R)
+    (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (R : ℝ) (hd_ratio_box_bound : 1 ≤ R)
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     (W : ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, Ω → VardimReal.WIdx S n.val → ℝ)
-    (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, μ.map (W n) = VardimReal.law S n.val),
+    (hr_measurable : ∀ n, Measurable (W n)) (hlaw : ∀ n, μ.map (W n) = VardimReal.law S n.val),
     ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ,
       ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, N ≤ VardimReal.minDim n.val →
         |VardimReal.empiricalAverage S n.val (VardimReal.execute S n.val (W n ω) T) c ψ -
@@ -411,10 +413,10 @@ def vardim_gaussian_as_of_summable_identity : Prop :=
 /-- The balanced feedback estimate gives a rate for the moment-free pseudo-Lipschitz specialization of TP3 [A:356-364], allowing transposes and matrix reuse. At each tolerance, deviations from the current profile’s prediction have probability O((min n)⁻ˢ) at every order s, uniformly on each balanced box.
     Used by: No rule consumes this claim. -/
 def vardim_balanced_rate_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
     (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-    (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ),
+    (c : C) {ε : ℝ} (hd_positive_tolerance : 0 < ε) (s : ℕ),
     ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ,
       VardimReal.Balanced n R (VardimReal.minDim n) →
       VardimReal.law S n {W | ε ≤
@@ -424,34 +426,34 @@ def vardim_balanced_rate_identity : Prop :=
 /-- On a balanced schedule, assume one inverse power of the minimum width is summable. The deviation probabilities in vardim_balanced_rate are then summable at every positive tolerance, even when the ratios oscillate.
     Used by: No rule consumes this claim. -/
 def vardim_balanced_complete_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
     (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
-    (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) {ε : ℝ} (hε : 0 < ε),
+    (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) {ε : ℝ} (hd_positive_tolerance : 0 < ε),
     (∑' m, VardimReal.law S (n m) {W | ε ≤ |VardimRate.executedAverage S (n m) c ψ W -
       S.realLimit (VardimRate.minimumRatios (n m)) c ψ|}) ≠ ⊤
 
 /-- On the summable schedules of vardim_balanced_complete, the executed average tracks the moving real-ratio expectation almost surely. This holds under every coupling of the matrix draws.
     Used by: No rule consumes this claim. -/
 def vardim_balanced_as_of_summable_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
     (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
     (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
     (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
-    (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+    (hr_measurable : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
     ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.executedAverage S (n m) c ψ (W m ω) -
       S.realLimit (VardimRate.minimumRatios (n m)) c ψ) atTop (𝓝 0)
 
 /-- For jointly pseudo-Lipschitz feedback programs (moment maps read by the inputs, transposes and matrix reuse allowed, constant initial vectors), a class average of a pseudo-Lipschitz test of the moments and the class row deviates from its moving limit (the program frozen at its limit scalars, at the profile's own ratios) with probability O((min n)^-s) at every order s, uniformly on each balanced box. Against TP3 [A:366-379] and TP2 [F:577-636]: stronger, no rank stability or ratio convergence; weaker, pseudo-Lipschitz maps, bounded ratios, constant initial vectors, a rate in probability; different, the limit moves with the ratios.
     Used by: No rule consumes this claim. -/
 def vardim_feedback_balanced_rate_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
     (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
-    (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ),
+    (c : C) {ε : ℝ} (hd_positive_tolerance : 0 < ε) (s : ℕ),
     ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
       VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -
         S.classRowLimit T (VardimRate.minimumRatios n) c f|} ≤
@@ -460,11 +462,11 @@ def vardim_feedback_balanced_rate_identity : Prop :=
 /-- For forward jointly pseudo-Lipschitz feedback programs (no transposes; moment maps read by the inputs, matrix reuse allowed, constant initial vectors), the limit scalars and the class-row limit E f(α, Z_ρ) are the same at every positive ratio vector ρ (our derivation: the frozen moment-free program of a forward program has a ratio-free limit, `realLimit_eq_one`, and induction over the moments carries this to the feedback scalars). So the moving centre of vardim_feedback_balanced_rate is the one ratio-free value classRowLimit T 1: on each balanced box the deviation from it has probability O((min n)^-s) at every order s. Against TP3's pseudo-Lipschitz NETSOR⊤⁺ VarDim theorem [A:366-379] (setup [A:311]: converging ratios n/m → ρ; rank stability): for forward programs no ratio limit and no rank stability are needed; the mode differs, a tail rate in probability on balanced boxes rather than almost-sure convergence; constant initial vectors.
     Used by: No rule consumes this claim. -/
 def vardim_feedback_forward_rate_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
     (P : VardimReal.FeedbackPLProgram S T L p) (hfw : S.Forward T) (hf : Limits.PseudoLipschitz f Lf pf) (c : C),
     (∀ ρ : C → ℝ, (∀ b, 0 < ρ b) → S.classRowLimit T ρ c f = S.classRowLimit T (fun _ => 1) c f) ∧
-    ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ,
+    ∀ {ε : ℝ} (hd_positive_tolerance : 0 < ε), ∀ s : ℕ,
     ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
       VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -
         S.classRowLimit T (fun _ => 1) c f|} ≤
@@ -473,25 +475,25 @@ def vardim_feedback_forward_rate_identity : Prop :=
 /-- On any balanced schedule with one summable inverse power of the minimum width, the class averages of vardim_feedback_balanced_rate track their moving limits almost surely under every coupling of the draws, even when the ratios oscillate. Summability is sufficient; vardim_slow_min_not_as (TP1 9a#13) shows some summability is required under the product coupling. Against TP3 and TP2: as vardim_feedback_balanced_rate, and stronger, any coupling given that summability.
     Used by: No rule consumes this claim. -/
 def vardim_feedback_as_of_summable_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
     (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
     (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
-    (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+    (hr_measurable : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
     ∀ᵐ ω ∂μ, Tendsto (fun m => ProgramsModes.classAverage S T c (n m) f (W m ω) -
       S.classRowLimit T (VardimRate.minimumRatios (n m)) c f) atTop (𝓝 0)
 
 /-- With one draw per balanced profile under any joint law, almost surely every profile of large enough minimum width has its feedback class average within any tolerance of its moving limit (no repetition or growth condition). Against TP1 [L:3771] and TP3 [A:366-379]: stronger, rank-free, feedback, any coupling, uniform over the box; weaker, pseudo-Lipschitz, balanced profiles; different, a moving limit.
     Used by: No rule consumes this claim. -/
 def vardim_feedback_as_balanced_profiles_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
     (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
-    (hR : 1 ≤ R) (c : C) {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    (hd_ratio_box_bound : 1 ≤ R) (c : C) {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     (W : ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, Ω → VardimReal.WIdx S n.val → ℝ)
-    (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, μ.map (W n) = VardimReal.law S n.val),
+    (hr_measurable : ∀ n, Measurable (W n)) (hlaw : ∀ n, μ.map (W n) = VardimReal.law S n.val),
     ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ,
       ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, N ≤ VardimReal.minDim n.val →
       |ProgramsModes.classAverage S T c n.val f (W n ω) - S.classRowLimit T (VardimRate.minimumRatios n.val) c f| < ε
@@ -499,14 +501,14 @@ def vardim_feedback_as_balanced_profiles_identity : Prop :=
 /-- If n_c / w converges to rho_c > 0 for every class and w^-s is summable for some s (no proportional schedule, no monotonicity), a feedback class average converges almost surely, under every coupling, to the class-row limit of the program frozen at its limit scalars at rho, which is continuous in rho. Summability is sufficient; vardim_slow_min_not_as (TP1 9a#13) shows some summability is required under the product coupling. Against TP3 [A:366-379] and TP2 [F:577-636]: stronger, rank-free, and any coupling given summable w^-s; weaker, pseudo-Lipschitz only; different, the limit is the frozen program's class-row limit.
     Used by: No rule consumes this claim. -/
 def vardim_feedback_as_of_ratio_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
     {T p : ℕ} {L : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
     (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
     (c : C) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) {w : ℕ → ℝ}
     (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) {s : ℕ}
     (hs : (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ∞)
     {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
-    (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+    (hr_measurable : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
     ∀ᵐ ω ∂μ, Tendsto (fun m => ProgramsModes.classAverage S T c (n m) f (W m ω)) atTop
       (𝓝 (S.classRowLimit T ρ c f))
 
@@ -515,7 +517,7 @@ def vardim_feedback_as_of_ratio_identity : Prop :=
 def vardim_feedback_balanced_witness_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
     (W : ∀ m, Ω → VardimReal.WIdx VardimReal.feedbackSpec (VardimReal.altWidths m) → ℝ)
-    (hW : ∀ m, Measurable (W m))
+    (hr_measurable : ∀ m, Measurable (W m))
     (hlaw : ∀ m, μ.map (W m) = VardimReal.law VardimReal.feedbackSpec (VardimReal.altWidths m)),
     ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage VardimReal.feedbackSpec (VardimReal.altWidths m)
       (VardimReal.execute VardimReal.feedbackSpec (VardimReal.altWidths m) (W m ω) 3) false (fun u => u 2 * u 2) -
@@ -594,11 +596,12 @@ def rms_norm_layer_norm_real_ratios_identity : Prop :=
 /-- Assume local joint pseudo-Lipschitz regularity at every normalized ratio in a balanced box. Each positive empirical absolute power of an output or scaled input is uniformly tight over the box. The local radius, constant and degree may depend on the ratio.
     Used by: Ratio-box tail bounds for locally pseudo-Lipschitz feedback. No rule consumes it. -/
 def uniform_tight_empirical_abs_power_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {R : ℝ},
-    1 ≤ R →
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {R : ℝ},
+    ∀ (hd_ratio_box_bound : 1 ≤ R),
     (∀ ρ : C → ℝ, (∀ c, 1 ≤ ρ c ∧ ρ c ≤ R) → (∃ c, ρ c = 1) →
       ∃ (r L : ℝ) (p : ℕ), VardimReal.LocalFeedbackPLProgram S T (S.alpha ρ) r L p) →
-    ∀ {k : ℕ}, k < T → ∀ {q : ℝ}, 0 < q → ∀ {δ : ENNReal}, 0 < δ →
+    ∀ {k : ℕ} (hd_program_index : k < T) {q : ℝ} (hd_absolute_moment_order : 0 < q)
+      {δ : ENNReal} (hd_positive_tolerance : 0 < δ),
       ∃ B : ℝ, ∀ N : C → ℕ, VardimReal.Balanced N R (VardimReal.minDim N) →
         VardimReal.law S N {W | B < VardimReal.empiricalAbsPower S N W k q} ≤ δ ∧
         VardimReal.law S N {W | B < VardimReal.empiricalInputAbsPower S N W k q} ≤ δ
@@ -678,12 +681,12 @@ def vardim_feedback_initial_as_of_summable_identity : Prop :=
 /-- As vardim_feedback_initial_balanced_rate (same differences), with one joint sample per balanced profile under any joint law: almost surely every profile of large minimum width is within any tolerance of its limit; no external parameters. The limit is the decoded frozen class row: TP3's Z when E.body.MomentPL T, N(mu^c, Sigma^c) under BP parity.
     Used by: No rule consumes this claim. -/
 def vardim_feedback_initial_as_balanced_profiles_identity : Prop :=
-  ∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
+  ∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_classes : Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
     (E : VardimReal.ClassSeeds S D T) {L R : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
-    1 ≤ R → ∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
+    ∀ (hd_ratio_box_bound : 1 ≤ R), ∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
     ∀ {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω)
       (q : ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, Ω → E.Sample n.val),
-      (∀ n, Measurable (q n)) → (∀ n, Pr.map (q n) = E.sampleLaw n.val) →
+      ∀ (hr_measurable : ∀ n, Measurable (q n)), (∀ n, Pr.map (q n) = E.sampleLaw n.val) →
     let lim := fun (ρ : C → ℝ) => ∫ h, f (fun b => E.encoded.alpha ρ b) (E.decode c (E.encoded.feedbackRow ρ T c h))
       ∂(E.encoded.feedbackHats ρ T)
     ∀ᵐ ω ∂Pr, ∀ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)},
@@ -692,13 +695,13 @@ def vardim_feedback_initial_as_balanced_profiles_identity : Prop :=
 /-- With n_c / w -> rho_c > 0 and summable w^-s in place of a balanced box (no proportional schedule), class averages converge almost surely under every coupling to the decoded frozen class row at rho, also for tests jointly pseudo-Lipschitz in external Theta_m -> Theta_0 a.s.; the limit is TP3's Z when E.body.MomentPL T, N(mu^c, Sigma^c) under BP parity. Differences as in vardim_feedback_initial_balanced_rate, except that the ratios converge, the limit is fixed and the conclusion is almost sure given that summability.
     Used by: No rule consumes this claim. -/
 def vardim_feedback_initial_as_of_ratio_identity : Prop :=
-  ∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
+  ∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_classes : Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
     (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
     ∀ (c : C) {ρ : C → ℝ}, (∀ c, 0 < ρ c) → ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ},
     (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
     ∀ {s : ℕ}, (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ∞ →
     ∀ {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω) (q : ∀ m, Ω → E.Sample (n m)),
-      (∀ m, Measurable (q m)) → (∀ m, Pr.map (q m) = E.sampleLaw (n m)) →
+      ∀ (hr_measurable : ∀ m, Measurable (q m)), (∀ m, Pr.map (q m) = E.sampleLaw (n m)) →
     let lim := fun (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) =>
       ∫ h, f (fun b => E.encoded.alpha ρ b) (E.decode c (E.encoded.feedbackRow ρ T c h))
         ∂(E.encoded.feedbackHats ρ T)
@@ -833,51 +836,58 @@ def vardim_shared_innovations_rate_identity : Prop :=
 /-- Forward moment-free NETSOR programs at variable widths with constant initial vectors (TP1 [L:3771] without its Gaussian inputs, which vardim_borel_gaussian_forward_rate adds): every gate σ_k φ_k is Borel and either polynomially bounded, |f(u)| ≤ A(1 + ‖u‖)^p (class 𝒫, TP3's hypothesis), or controlled, |f(u)| ≤ A e^{B‖u‖^β} with 0 < β < 2 (class 𝒞, TP1 `defn:controlled` [L:479] with exponent 2 − ε, TP1's ε read in (0, 2); bounded functions are included); the test ψ is Borel and in the same class. Borel measurability, implicit in TP1, is a hypothesis; no continuity. For every ε > 0 there is K with P(|(1/n_c) Σ_i ψ(Z_i) − ℓ| ≥ ε) ≤ K (min n)⁻ˢ for every s at every positive width profile n, with no ratio or balance condition. ℓ = E ψ(Z_c), Z ~ N(0, Σ) the ratio-free Gaussian limit of TP1's recursion `eqn:extendedMuSigmaCDC` [L:3806] (`realLimit` at unit ratios; the regression limit law is identified with it for Borel gates). Versus TP1 [L:3771] the mode is weaker: a tail of every order at every profile, not a.s. convergence as all dimensions grow (along the minimum width TP1's a.s. mode fails under its product coupling: tp1 §9a#13, vardim_slow_min_not_as); a.s. follows on schedules with Σ (min n)⁻ˢ < ∞ (vardim_borel_as_of_summable). Order s uses moments of order 4s + 4. K is not explicit.
     Used by: No rule consumes this claim. -/
 def vardim_borel_forward_rate_identity : Prop :=
-  (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [Nonempty C],
-    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [hd_nonempty_classes : Nonempty C],
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     S.Forward T → (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ → ∀ ε > (0 : ℝ),
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.PolyBounded ψ → ∀ ε (hd_positive_tolerance : ε > (0 : ℝ)),
       ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law S n
         {W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ - S.realLimit (fun _ => 1) c ψ|}) ∧
-  (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [Nonempty C],
-    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [hd_nonempty_classes : Nonempty C],
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     S.Forward T → (∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.Controlled ψ → ∀ ε > (0 : ℝ),
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.Controlled ψ → ∀ ε (hd_positive_tolerance : ε > (0 : ℝ)),
       ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law S n
         {W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ - S.realLimit (fun _ => 1) c ψ|})
 
 /-- For the programs and tests of vardim_borel_forward_rate (class 𝒫 or 𝒞) and a width schedule with Σ_m (min n_m)⁻ˢ < ∞ for some s, the class average converges almost surely to TP1's limit under every coupling of the Gaussian matrix draws (Borel–Cantelli on the order-s tail). Schedules with Σ_m (min n_m)⁻ˢ divergent for every s are not covered; along the minimum width TP1's almost-sure mode fails under its product coupling (tp1 §9a#13).
     Used by: No rule consumes this claim. -/
 def vardim_borel_as_of_summable_identity : Prop :=
-  (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [Nonempty C],
-    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [hd_nonempty_classes : Nonempty C],
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     S.Forward T → (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
-    ∀ (n : ℕ → C → ℕ), (∀ m b, 0 < n m b) → ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.PolyBounded ψ →
+    ∀ (n : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m b, 0 < n m b),
+    ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
-    (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
+    ∀ (hr_measurable : ∀ m, Measurable (W m)), (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
     ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) (W m ω) T) c ψ)
       atTop (𝓝 (S.realLimit (fun _ => 1) c ψ))) ∧
-  (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [Nonempty C],
-    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  (∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [hd_nonempty_classes : Nonempty C],
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     S.Forward T → (∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.Controlled ψ →
-    ∀ (n : ℕ → C → ℕ), (∀ m b, 0 < n m b) → ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.Controlled ψ →
+    ∀ (n : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m b, 0 < n m b),
+    ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
-    (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
+    ∀ (hr_measurable : ∀ m, Measurable (W m)), (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
     ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) (W m ω) T) c ψ)
       atTop (𝓝 (S.realLimit (fun _ => 1) c ψ)))
 
 /-- For the programs and tests of vardim_borel_forward_rate in class 𝒞 and any D, one draw per width profile with max n ≤ (min n)^D, under every coupling with exact marginals: almost surely the class average is within ε of TP1's limit at every such profile of large enough minimum width (Borel–Cantelli on the order-((D + 1)(|C| − 1) + 2) tail, polynomially many profiles per minimum width). Versus TP1 [L:3771, L:3811]: the a.s. mode holds on this polynomial-ratio sub-lattice, not on the whole lattice: there it fails under TP1's product coupling (vardim_slow_min_not_as, proved) and, for a bounded Borel test, even under shared innovations at profiles with max n ≈ e^{Θ(min n log min n)} (vardim_borel_shared_lattice_failure).
     Used by: No rule consumes this claim. -/
 def vardim_controlled_as_poly_profiles_identity : Prop :=
-  ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [Nonempty C],
-    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  ∀ {C : Type} [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} [Fintype C] [hd_nonempty_classes : Nonempty C],
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     S.Forward T → (∀ k < T, Programs.Measurable.Controlled fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.Controlled ψ →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.Controlled ψ →
     ∀ (D : ℕ) {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
       (W : ∀ n : {n : C → ℕ // 0 < VardimReal.minDim n ∧ ∀ b, n b ≤ VardimReal.minDim n ^ D}, Ω → VardimReal.WIdx S n.val → ℝ),
-    (∀ n, Measurable (W n)) → (∀ n, μ.map (W n) = VardimReal.law S n.val) →
+    ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, μ.map (W n) = VardimReal.law S n.val) →
     ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : {n : C → ℕ // 0 < VardimReal.minDim n ∧ ∀ b, n b ≤ VardimReal.minDim n ^ D}, N ≤ VardimReal.minDim n.val →
       |VardimReal.empiricalAverage S n.val (VardimReal.execute S n.val (W n ω) T) c ψ - S.realLimit (fun _ => 1) c ψ| < ε
 
@@ -885,8 +895,8 @@ def vardim_controlled_as_poly_profiles_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_gaussian_forward_rate_identity : Prop :=
   (∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
-    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ}, S.Forward T →
-    (∀ k < T, Measurable fun u => S.σ k * φ k u) → (∀ k < T, Programs.Measurable.PolyBounded fun u => S.σ k * φ k u) →
+    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [hd_nonempty_classes : Nonempty C] {T : ℕ}, S.Forward T →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u => S.σ k * φ k u), (∀ k < T, Programs.Measurable.PolyBounded fun u => S.σ k * φ k u) →
     let Z := I.limitRow S φ T
     (∀ c, ∃ B : Fin (I.d + T) → Fin (I.d + T) → ℝ, ∀ ξ, Z c ξ = Fin.append (I.classMean c) 0 + Programs.mv B ξ) ∧
     (∀ (c : C) (i j : Fin I.d), ∫ ξ, (Z c ξ (Fin.castAdd T i) - I.classMean c i) *
@@ -902,8 +912,8 @@ def vardim_borel_gaussian_forward_rate_identity : Prop :=
       Integrable (fun ξ => ψ (Z c ξ)) (Programs.stdPi (I.d + T)) ∧ ∀ ε > (0 : ℝ), ∀ s : ℕ, VardimReal.ProfileBound s fun n =>
         I.inputLaw S n {q | ε ≤ |I.inputAverage S φ n c ψ q - ∫ ξ, ψ (Z c ξ) ∂Programs.stdPi (I.d + T)|}) ∧
   (∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
-    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ}, S.Forward T →
-    (∀ k < T, Measurable fun u => S.σ k * φ k u) → (∀ k < T, Programs.Measurable.Controlled fun u => S.σ k * φ k u) →
+    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [hd_nonempty_classes : Nonempty C] {T : ℕ}, S.Forward T →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u => S.σ k * φ k u), (∀ k < T, Programs.Measurable.Controlled fun u => S.σ k * φ k u) →
     let Z := I.limitRow S φ T
     (∀ c, ∃ B : Fin (I.d + T) → Fin (I.d + T) → ℝ, ∀ ξ, Z c ξ = Fin.append (I.classMean c) 0 + Programs.mv B ξ) ∧
     (∀ (c : C) (i j : Fin I.d), ∫ ξ, (Z c ξ (Fin.castAdd T i) - I.classMean c i) *
@@ -927,12 +937,12 @@ def vardim_borel_step_witness_identity : Prop :=
     VardimRate.stepSpec.φ = (fun k _ => VardimRate.stepGate k) ∧
     VardimRate.stepGate 0 = (fun _ => 1) ∧ (∀ u : Fin 1 → ℝ, VardimRate.stepGate 1 u = if 0 < u 0 then 1 else 0) ∧
     (¬ ∃ L p, Limits.PseudoLipschitz (VardimRate.stepGate 1) L p) ∧ VardimReal.Forward.MeasProgram VardimRate.stepSpec 2 ∧
-    VardimRate.stepSpec.Forward 2 ∧ (∀ k < 2, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => VardimRate.stepSpec.σ k * VardimRate.stepSpec.φ k 0 u) ∧
+    VardimRate.stepSpec.Forward 2 ∧ (∀ k (hd_program_index : k < 2), Programs.Measurable.PolyBounded fun u : Fin k → ℝ => VardimRate.stepSpec.σ k * VardimRate.stepSpec.φ k 0 u) ∧
     Measurable (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) ∧ Programs.Measurable.PolyBounded (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) ∧
-    (∀ ε > (0 : ℝ), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law VardimRate.stepSpec n {W | ε ≤
+    (∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law VardimRate.stepSpec n {W | ε ≤
       |VardimReal.empiricalAverage VardimRate.stepSpec n (VardimReal.execute VardimRate.stepSpec n W 2) false (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0) - (1 - Ops.normCdf (Real.sqrt 2))|}) ∧
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) → ℝ),
-      (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m)) →
+      ∀ (hr_measurable : ∀ m, Measurable (W m)), (∀ m, μ.map (W m) = VardimReal.law VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m)) →
       ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m)
         (VardimReal.execute VardimRate.stepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) (W m ω) 2) false (fun u : Fin 2 → ℝ => if 1 < u 1 then (1 : ℝ) else 0)) atTop (𝓝 (1 - Ops.normCdf (Real.sqrt 2)))
 
@@ -941,15 +951,15 @@ def vardim_borel_step_witness_identity : Prop :=
 def vardim_borel_gaussian_witness_identity : Prop :=
   VardimRate.gaussStepInputs.mean ≠ 0 ∧ (VardimRate.gaussStepInputs.classLoading false).submatrix ![1, 2] ![1, 2] ≠ 0 ∧
     ((VardimRate.gaussStepInputs.classLoading false).submatrix ![1, 2] ![1, 2]).det = 0 ∧ VardimRate.gaussStepInputs.cls 0 ≠ VardimRate.gaussStepInputs.cls 1 ∧ VardimRate.gaussStepSpec.Forward 1 ∧
-    (∀ k < 1, Measurable fun u => VardimRate.gaussStepSpec.σ k * VardimRate.gaussStepGate k u) ∧
-    (∀ k < 1, Programs.Measurable.PolyBounded fun u => VardimRate.gaussStepSpec.σ k * VardimRate.gaussStepGate k u) ∧
+    (∀ k (hd_program_index : k < 1), Measurable fun u => VardimRate.gaussStepSpec.σ k * VardimRate.gaussStepGate k u) ∧
+    (∀ k (hd_program_index : k < 1), Programs.Measurable.PolyBounded fun u => VardimRate.gaussStepSpec.σ k * VardimRate.gaussStepGate k u) ∧
     Measurable VardimRate.gaussStepTest ∧ Programs.Measurable.PolyBounded VardimRate.gaussStepTest ∧ ¬ Continuous (VardimRate.gaussStepGate 0) ∧ ¬ Continuous VardimRate.gaussStepTest ∧
     ∫ ξ, VardimRate.gaussStepTest (VardimRate.gaussStepInputs.limitRow VardimRate.gaussStepSpec VardimRate.gaussStepGate 1 false ξ) ∂Programs.stdPi (VardimRate.gaussStepInputs.d + 1) = (2 - Ops.normCdf (Real.sqrt 2)) ∧
-    (∀ ε > (0 : ℝ), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimRate.gaussStepInputs.inputLaw VardimRate.gaussStepSpec n
+    (∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimRate.gaussStepInputs.inputLaw VardimRate.gaussStepSpec n
       {q | ε ≤ |VardimRate.gaussStepInputs.inputAverage VardimRate.gaussStepSpec VardimRate.gaussStepGate n false VardimRate.gaussStepTest q - (2 - Ops.normCdf (Real.sqrt 2))|}) ∧
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
       (q : ∀ m, Ω → VardimRate.gaussStepInputs.Rows ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) × (VardimReal.WIdx VardimRate.gaussStepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) → ℝ)),
-      (∀ m, Measurable (q m)) → (∀ m, μ.map (q m) = VardimRate.gaussStepInputs.inputLaw VardimRate.gaussStepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m)) →
+      ∀ (hr_measurable : ∀ m, Measurable (q m)), (∀ m, μ.map (q m) = VardimRate.gaussStepInputs.inputLaw VardimRate.gaussStepSpec ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m)) →
       ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.gaussStepInputs.inputAverage VardimRate.gaussStepSpec VardimRate.gaussStepGate ((fun (m : ℕ) (c : Bool) => if c then (m + 1) ^ 2 else m + 1) m) false VardimRate.gaussStepTest (q m ω))
         atTop (𝓝 (2 - Ops.normCdf (Real.sqrt 2)))
 
@@ -974,30 +984,33 @@ def vardim_shared_step_witness_identity : Prop :=
     Used by: No rule consumes this claim. -/
 def vardim_borel_gaussian_as_of_summable_identity : Prop :=
   (∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
-    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ}, S.Forward T →
-    (∀ k < T, Measurable fun u => S.σ k * φ k u) → (∀ k < T, Programs.Measurable.PolyBounded fun u => S.σ k * φ k u) →
-    ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
-    ∀ (n : ℕ → C → ℕ), (∀ m b, 0 < n m b) → ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
+    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [hd_nonempty_classes : Nonempty C] {T : ℕ}, S.Forward T →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u => S.σ k * φ k u), (∀ k < T, Programs.Measurable.PolyBounded fun u => S.σ k * φ k u) →
+    ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.PolyBounded ψ →
+    ∀ (n : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m b, 0 < n m b),
+    ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (q : ∀ m, Ω → I.Rows (n m) × (VardimReal.WIdx S (n m) → ℝ)),
-    (∀ m, Measurable (q m)) → (∀ m, μ.map (q m) = I.inputLaw S (n m)) →
+    ∀ (hr_measurable : ∀ m, Measurable (q m)), (∀ m, μ.map (q m) = I.inputLaw S (n m)) →
     ∀ᵐ ω ∂μ, Tendsto (fun m => I.inputAverage S φ (n m) c ψ (q m ω)) atTop (𝓝 (∫ ξ, ψ (I.limitRow S φ T c ξ) ∂Programs.stdPi (I.d + T)))) ∧
   (∀ {C : Type} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
-    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {T : ℕ}, S.Forward T →
-    (∀ k < T, Measurable fun u => S.σ k * φ k u) → (∀ k < T, Programs.Measurable.Controlled fun u => S.σ k * φ k u) →
-    ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), Measurable ψ → Programs.Measurable.Controlled ψ →
-    ∀ (n : ℕ → C → ℕ), (∀ m b, 0 < n m b) → ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
+    (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [hd_nonempty_classes : Nonempty C] {T : ℕ}, S.Forward T →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u => S.σ k * φ k u), (∀ k < T, Programs.Measurable.Controlled fun u => S.σ k * φ k u) →
+    ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.Controlled ψ →
+    ∀ (n : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m b, 0 < n m b),
+    ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (q : ∀ m, Ω → I.Rows (n m) × (VardimReal.WIdx S (n m) → ℝ)),
-    (∀ m, Measurable (q m)) → (∀ m, μ.map (q m) = I.inputLaw S (n m)) →
+    ∀ (hr_measurable : ∀ m, Measurable (q m)), (∀ m, μ.map (q m) = I.inputLaw S (n m)) →
     ∀ᵐ ω ∂μ, Tendsto (fun m => I.inputAverage S φ (n m) c ψ (q m ω)) atTop (𝓝 (∫ ξ, ψ (I.limitRow S φ T c ξ) ∂Programs.stdPi (I.d + T))))
 
 /-- Moment-free NETSOR⊤ programs at variable widths with any transposes and matrix reuse, Borel polynomially bounded gates σ_k φ_k and test ψ (no continuity); weights i.i.d. N(0, 1) with the factor 1/√n_source in both orientations. For ratios ρ ∈ (0, ∞)^C, ε > 0 and every s there are a neighbourhood U of ρ/min ρ and K ≥ 0 with P(|(1/n_c) Σ_i ψ(Z_i) − realLimit ρ c ψ| ≥ ε) ≤ K (min n)⁻ˢ at every positive profile n with n/min n ∈ U (Z_i: row i of the G-vars, other classes set to 0). realLimit is the expectation under TP3's `defn:ZVarDim` [A:321-352]: for a use B of the matrix A (B = A or Aᵀ), hats with covariance t_B E[X X'], t_B = ρ of B's fan-in class over ρ_in(A), with in and out read in A's orientation (1 for A, ρ_out(A)/ρ_in(A) for Aᵀ), and Ż = Σ a_i Y_i, a = γ_B⁻¹ C⁺ b (ZDot read as `rem:ExpectationPartialDerVarDim` [A:346-352], tp3 §9a#20). Ż can be nonzero (vardim_borel_witness), so the law need not be TP2's Gaussian N(μ, Σ). Versus TP2 [F:520-541] and TP3 [A:356-364]: not only BP-like; no input G-vars or input vectors; a tail of every order, uniform near ρ, in place of almost-sure convergence (vardim_borel_ratio_tendsto).
     Used by: No rule consumes this claim. -/
 def vardim_borel_local_rate_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
-    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
-    ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ ε > (0 : ℝ), ∀ s : ℕ,
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.PolyBounded ψ →
+    ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), ∀ s : ℕ,
     ∃ U ∈ 𝓝 fun b => ρ b / Finset.univ.inf' Finset.univ_nonempty ρ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) →
       VardimRate.minimumRatios n ∈ U →
       VardimReal.law S n {W | ε ≤ |VardimRate.executedAverage S n c ψ W - S.realLimit ρ c ψ|}
@@ -1006,11 +1019,13 @@ def vardim_borel_local_rate_identity : Prop :=
 /-- vardim_borel_local_rate made uniform on each balanced box (min n ≤ n_b ≤ R min n): one K with P(|(1/n_c) Σ_i ψ(Z_i) − realLimit (n/min n) c ψ| ≥ ε) ≤ K (min n)⁻ˢ at every profile of the box; the centre moves with the profile. Versus TP2 `thm:netsorMasterTheoremVarDim` [F:520-541] and TP3 `thm:NetsorTMasterTheoremVarDim` [A:356-364]: the same gate and test class (Borel, polynomially bounded). Stronger: not only BP-like (vs TP2), a tail of every order, no ratio convergence needed. Weaker: no input G-vars or input vectors, and a rate in probability in place of almost-sure convergence. Centre: TP3's `defn:ZVarDim` expectation at the profile's ratios, not TP2's N(μ, Σ).
     Used by: No rule consumes this claim. -/
 def vardim_borel_balanced_rate_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
-    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
-    ∀ (R ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.PolyBounded ψ →
+    ∀ (R ε : ℝ) (hd_positive_tolerance : 0 < ε), ∀ s : ℕ, ∃ K : ℝ, 0 ≤ K ∧
+      ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
       VardimReal.law S n {W | ε ≤
         |VardimRate.executedAverage S n c ψ W - S.realLimit (VardimRate.minimumRatios n) c ψ|} ≤
         ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
@@ -1018,40 +1033,43 @@ def vardim_borel_balanced_rate_identity : Prop :=
 /-- On a balanced schedule with Σ_m (min n_m)⁻ˢ < ∞ for some s, the class average of vardim_borel_balanced_rate tracks its moving centre realLimit (n_m/min n_m) almost surely under every coupling of the draws, even when the ratios oscillate. Versus vardim_borel_as_of_summable: transposes, but class 𝒫 only, balanced schedules and a moving centre (there the forward limit is ratio-free). Versus TP2 [F:520-541] and TP3 [A:356-364]: summability replaces ratio convergence; balanced schedules without summability are not covered (the slow-min failure, vardim_slow_min_not_as, is for unbalanced schedules).
     Used by: No rule consumes this claim. -/
 def vardim_borel_balanced_as_of_summable_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
-    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.PolyBounded ψ →
     ∀ (R : ℝ) (n : ℕ → C → ℕ), (∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) →
     ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
-    (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
+    ∀ (hr_measurable : ∀ m, Measurable (W m)), (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
     ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.executedAverage S (n m) c ψ (W m ω) -
       S.realLimit (VardimRate.minimumRatios (n m)) c ψ) atTop (𝓝 0)
 
 /-- For the programs and tests of vardim_borel_local_rate along any schedule with n_c/w → ρ_c > 0 for every class (any normaliser w, no monotonicity): if w → ∞ the class average converges in probability to realLimit ρ c ψ, and if Σ_m w_m⁻ˢ < ∞ for some s it converges almost surely under every coupling. This is the schedule and limit of TP2 [F:520-541] and TP3 [A:356-364] (TP3's `defn:ZVarDim` at ρ); the almost-sure mode without summability is not covered (the slow-min failure, vardim_slow_min_not_as, tp1 §9a#13, is for unbalanced schedules). No input G-vars or input vectors.
     Used by: No rule consumes this claim. -/
 def vardim_borel_ratio_tendsto_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
-    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.PolyBounded ψ →
     ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ (n : ℕ → C → ℕ) (w : ℕ → ℝ),
     (∀ b, Tendsto (fun m => (n m b : ℝ) / w m) atTop (𝓝 (ρ b))) →
     (Tendsto w atTop atTop → Programs.CvP (fun m => VardimReal.law S (n m))
       (fun m => VardimRate.executedAverage S (n m) c ψ) (S.realLimit ρ c ψ)) ∧
     ∀ s : ℕ, (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ∞ →
     ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
-    (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
+    ∀ (hr_measurable : ∀ m, Measurable (W m)), (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
     ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.executedAverage S (n m) c ψ (W m ω)) atTop (𝓝 (S.realLimit ρ c ψ))
 
 /-- For the programs and tests of vardim_borel_local_rate, ρ ↦ realLimit ρ c ψ is continuous on (0, ∞)^C although the gates and the test are only Borel: two order-one tails at one profile near ρ pin the centres together. TP2 [F:520-541] and TP3 [A:356-364] state no continuity in the ratios.
     Used by: No rule consumes this claim. -/
 def vardim_borel_reallimit_continuous_identity : Prop :=
-  ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
-    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+  ∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
+    (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
+    ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
     (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →
+    ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.PolyBounded ψ →
     ContinuousOn (fun ρ => S.realLimit ρ c ψ) {ρ | ∀ b, 0 < ρ b}
 
 /-- A Borel program outside the pseudo-Lipschitz and BP-like theorems: x⁰ = 1 on class false, g⁰ = A x⁰ on class true, g¹ = Aᵀ 1{g⁰ > 0} back on class false, one matrix in both orientations and a step gate that is not pseudo-Lipschitz; its Ż ≠ 0, so it is outside TP2's BP-like Gaussian limit. realLimit ρ of the class-false average of g¹ is (ρ_true/ρ_false)/√(2π) at every ρ > 0 (the Ż term), and on every balanced box the average is within ε of (n_true/n_false)/√(2π) except with probability ≤ K (min n)⁻ˢ. The program and test meet every hypothesis of vardim_borel_balanced_rate (moment-free, Borel, polynomially bounded), and the profiles (n_false, n_true) = (m + 1, 2(m + 1)) lie in the box R = 2 at every minimum width. The test, u ↦ u₁, is continuous; vardim_borel_step_witness carries a discontinuous test (forward only).
@@ -1062,14 +1080,15 @@ def vardim_borel_witness_identity : Prop :=
     (∀ k, VardimRate.transposeSpec.σ k = 1) ∧ VardimRate.transposeSpec.φ = (fun k _ => VardimRate.stepGate k) ∧
     VardimRate.stepGate 0 = (fun _ => 1) ∧ (∀ u : Fin 1 → ℝ, VardimRate.stepGate 1 u = if 0 < u 0 then 1 else 0) ∧
     (¬ ∃ L p, Limits.PseudoLipschitz (VardimRate.stepGate 1) L p) ∧
-    (∀ k < 2, ∀ μ μ' u, VardimRate.transposeSpec.φ k μ u = VardimRate.transposeSpec.φ k μ' u) ∧
-    (∀ k < 2, Measurable fun u : Fin k → ℝ => VardimRate.transposeSpec.σ k * VardimRate.transposeSpec.φ k 0 u) ∧
-    (∀ k < 2, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => VardimRate.transposeSpec.σ k * VardimRate.transposeSpec.φ k 0 u) ∧
+    (∀ k (hd_program_index : k < 2), ∀ μ μ' u, VardimRate.transposeSpec.φ k μ u = VardimRate.transposeSpec.φ k μ' u) ∧
+    (∀ k (hd_program_index : k < 2), Measurable fun u : Fin k → ℝ => VardimRate.transposeSpec.σ k * VardimRate.transposeSpec.φ k 0 u) ∧
+    (∀ k (hd_program_index : k < 2), Programs.Measurable.PolyBounded fun u : Fin k → ℝ => VardimRate.transposeSpec.σ k * VardimRate.transposeSpec.φ k 0 u) ∧
     Measurable (fun u : Fin 2 → ℝ => u 1) ∧ Programs.Measurable.PolyBounded (fun u : Fin 2 → ℝ => u 1) ∧
     (∀ m : ℕ, VardimReal.Balanced (fun b : Bool => if b then 2 * (m + 1) else m + 1) 2 (VardimReal.minDim (fun b : Bool => if b then 2 * (m + 1) else m + 1)) ∧ VardimReal.minDim (fun b : Bool => if b then 2 * (m + 1) else m + 1) = m + 1) ∧
     (∀ ρ : Bool → ℝ, (∀ b, 0 < ρ b) →
       VardimRate.transposeSpec.realLimit ρ false (fun u : Fin 2 → ℝ => u 1) = ρ true / ρ false / Real.sqrt (2 * Real.pi)) ∧
-    ∀ (R ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : Bool → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
+    ∀ (R ε : ℝ) (hd_positive_tolerance : 0 < ε), ∀ s : ℕ, ∃ K : ℝ, 0 ≤ K ∧
+      ∀ n : Bool → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
       VardimReal.law VardimRate.transposeSpec n {W | ε ≤ |VardimRate.executedAverage VardimRate.transposeSpec n false (fun u : Fin 2 → ℝ => u 1) W -
         (n true : ℝ) / n false / Real.sqrt (2 * Real.pi)|} ≤ ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
 
@@ -1077,12 +1096,12 @@ def vardim_borel_witness_identity : Prop :=
     Used by: No rule reads it: interpreting source-normalized companion laws. -/
 def vardim_companion_identify_identity : Prop :=
   open BorelFeedback.VarDim in
-  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
       (P : BorelFeedback.VarDim.Program C M L) (σ₀ σ : Fin M → ℝ), (∀ m, 0 < σ m) →
     (P.scalarRegular (sourceScales P σ) K ∧
       P.integrands (fun k g => Measurable g ∧
         Programs.Measurable.PolyBounded (fun u => g (u, (P.pop (sourceScales P σ) k).θ))) K) →
-    ∀ k ≤ K,
+    ∀ k (hd_prefix_length : k ≤ K),
       ((P.companion σ₀ σ).pop (companionScales P σ₀ σ) k).law.map (diagonal P σ₀ σ) =
         (P.pop (sourceScales P σ) k).law ∧
       ((P.companion σ₀ σ).pop (companionScales P σ₀ σ) k).θ = (P.pop (sourceScales P σ) k).θ
@@ -1092,7 +1111,7 @@ def vardim_companion_identify_identity : Prop :=
 def vardim_stein_direct_necessity_identity : Prop :=
   open BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
-      (U : Usage C M) {r k : ℕ}, U.Opp r k → r ∈ U.reads k →
+      (U : Usage C M 0) {r k : ℕ}, U.Opp r k → r ∈ U.reads k →
       ChainAdmissible U [r,k] k ∧
       (∀ n : PosProfile C, (matsLaw M (Width n)).map (chainMean U [r,k] k n) =
         (stdPi (n.1 (U.skeleton.inputClass k))).map (fun x =>
@@ -1109,7 +1128,7 @@ def vardim_stein_direct_necessity_identity : Prop :=
 def vardim_stein_monomial_necessity_identity : Prop :=
   open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
-      (U : Usage C M) {k r : ℕ} (T : Refocusing U k r),
+      (U : Usage C M 0) {k r : ℕ} (T : Refocusing U k r),
       ChainAdmissible U T.chain k ∧
       (∀ n : PosProfile C, Refocusing.monomial U T n ≤ ∫ W, chainMean U T.chain k n W ∂matsLaw M (Width n)) ∧
       (∀ n : PosProfile C, (1 : ℝ≥0∞) / (16 * 9 ^ (2*T.right.length-1)) ≤
@@ -1156,7 +1175,7 @@ def vardim_counterexample_6b_identity : Prop :=
     Used by: No rule reads it: why vector reads alone do not describe scalar feedback. -/
 def vardim_counterexample_76_identity : Prop :=
   open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
-      ∃ (P : BorelFeedback.VarDim.Program (Fin 2) 2 4) (U : Usage (Fin 2) 2),
+      ∃ (P : BorelFeedback.VarDim.Program (Fin 2) 2 4) (U : Usage (Fin 2) 2 0),
         U.skeleton.mat = P.mat ∧ U.skeleton.tr = P.tr ∧
         U.skeleton.source = P.source ∧ U.skeleton.target = P.target ∧
         U.reads 0 = ∅ ∧ U.reads 1 = ∅ ∧ U.reads 2 = {0} ∧

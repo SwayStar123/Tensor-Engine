@@ -7,7 +7,7 @@ namespace TensorEngine.BorelFeedback.VarDim.Tower
 open VardimReal.Forward
 
 /-- A and its transpose, then a fresh B. The first and third steps output in class 1. -/
-def slice : Usage (Fin 2) 2 where
+def slice : Usage (Fin 2) 2 0 where
   skeleton := {
     mat := fun j => if j < 2 then 0 else 1
     tr := fun j => decide (j = 1)

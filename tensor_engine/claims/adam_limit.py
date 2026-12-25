@@ -38,7 +38,7 @@ ADAM_MAP_BOUNDED_LIPSCHITZ = Claim(
                "bounded, and |N − N'| ≤ (Σ √d_r) ‖g − g'‖, giving a Lipschitz constant of order 1/ε."),
     terms=(),
     lean_identity="""
-∀ (c : Programs.AdamMlp.Cfg), 0 < c.β₂ → c.β₂ < 1 → 0 < c.ε → ∀ t : ℕ,
+∀ (c : Programs.AdamMlp.Cfg), 0 < c.β₂ → ∀ (hf_optimizer_betas : c.β₂ < 1), 0 < c.ε → ∀ t : ℕ,
   (∃ B, 0 ≤ B ∧ ∀ g : Fin t → ℝ, |Programs.AdamMlp.adS c g| ≤ B) ∧
   (∃ L, 0 ≤ L ∧ ∀ g g' : Fin t → ℝ, |Programs.AdamMlp.adS c g - Programs.AdamMlp.adS c g'| ≤ L * ‖g - g'‖)
 """,
@@ -61,7 +61,7 @@ ADAM_MLP_T_STEPS_EXECUTED = Claim(
     terms=(),
     lean_identity="""
 ∀ (c : Programs.AdamMlp.Cfg) (T : ℕ) {n : ℕ} (Ws : Programs.Idx (Programs.AdamMlp.K T + 1) n → ℝ),
-  (∀ (k : ℕ), k < Programs.AdamMlp.K T → ∀ i : Fin n,
+  (∀ (k : ℕ) (hd_program_index : k < Programs.AdamMlp.K T), ∀ i : Fin n,
     Programs.AdamMlp.aA c T Ws i k = (if Programs.AdamMlp.aTr k then
         Ops.linearT (1 / Real.sqrt n) (Programs.blk Ws (Programs.AdamMlp.aMat T k))
           (fun j => Programs.AdamMlp.phiRow c k (Programs.AdamMlp.aA c T Ws j) (Programs.AdamMlp.aZ c T Ws j))
@@ -77,7 +77,7 @@ ADAM_MLP_T_STEPS_EXECUTED = Claim(
     Programs.AdamMlp.aZ c T Ws i (3 * t + 2)
       = (∑ l, (∑ s : Fin t, Programs.AdamMlp.qW c (Programs.AdamMlp.aA c T Ws) (Programs.AdamMlp.aZ c T Ws) l i s)
           * Programs.AdamMlp.dd c (Programs.AdamMlp.aA c T Ws l) (Programs.AdamMlp.aZ c T Ws l) t) / n) ∧
-  (∀ t : ℕ, t ≤ T →
+  (∀ (t : ℕ) (hd_step_index : t ≤ T),
     Programs.GenX.netOut c.act (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).W
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).U
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).v Programs.AdamMlp.x0
@@ -94,7 +94,8 @@ ADAM_MLP_T_STEPS_EXECUTED = Claim(
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).U
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).v Programs.AdamMlp.x0 i
       = Programs.AdamMlp.dd c (Programs.AdamMlp.aA c T Ws i) (Programs.AdamMlp.aZ c T Ws i) t) ∧
-    (t < T → ∀ j, Programs.GenX.netDx1 c.act c.dact c.dl (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).W
+    (∀ (hd_step_index : t < T), ∀ j,
+      Programs.GenX.netDx1 c.act c.dact c.dl (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).W
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).U
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).v Programs.AdamMlp.x0 j
       = Programs.AdamMlp.d1 c (Programs.AdamMlp.aA c T Ws j) (Programs.AdamMlp.aZ c T Ws j) t))
@@ -124,13 +125,13 @@ ADAM_OUTER_CONSISTENT = Claim(
     terms=(),
     lean_identity="""
 ∀ (c : Programs.AdamMlp.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c → e.WF →
-  (∀ x, e.eval ![x] = c.dact x) →
+  ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x),
   Programs.AdamMlp.OuterPL (Programs.AdamMlp.Fstar c T) ∧ Programs.AdamMlp.OuterPL (Programs.AdamMlp.Gstar c T) ∧
     Programs.AdamMlp.Consistent c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T)
 """,
 )
 
-_LIMIT = """  (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
+_LIMIT = """  (∀ (t : ℕ) (hd_step_index : t ≤ T) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamMlp.K T + 1) n {Ws | ε ≤ |Programs.GenX.netOut c.act
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).W
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c T Ws) t).U
@@ -141,8 +142,8 @@ _LIMIT = """  (∀ t : ℕ, t ≤ T → ∀ ε : ℝ, 0 < ε →
             (Programs.AdamMlp.uStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ)
             (Programs.AdamMlp.zStar c T (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) ξ) t)
           ∂(Programs.stdPi (Programs.AdamMlp.K T))|}) Filter.atTop (nhds 0)) ∧
-  (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-    Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+  (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hd_step_index : ∀ d, (sel d).2 ≤ T) (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+    Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamMlp.K T + 1) n {Ws | ε ≤ |(∑ i, f fun d =>
         Programs.AdamMlp.netQ c T Ws (sel d).1 (sel d).2 i) / n
       - ∫ ξ, f (fun d => Programs.AdamMlp.trainQ c (sel d).1 (sel d).2
@@ -175,7 +176,7 @@ ADAM_MLP_PW_LIMIT = Claim(
     terms=(),
     lean_identity="""
 ∀ (c : Programs.AdamMlp.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c →
-  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → (∀ x, e.eval ![x] = c.dact x) →
+  (∃ B, ∀ x, |c.dact x| ≤ B) → e.LipWF → ∀ (hd_derivative_expression : ∀ x, e.eval ![x] = c.dact x),
   Programs.AdamMlp.KinkFree c T e (Programs.AdamMlp.Fstar c T) (Programs.AdamMlp.Gstar c T) →
 """ + _LIMIT,
 )
@@ -227,7 +228,7 @@ ADAM_TRANSPOSED_PIVOTS = Claim(
     terms=(),
     lean_identity="""
 ∀ (c : Programs.AdamMlp.Cfg) (T : ℕ), Programs.AdamMlp.Reg c → """ + PIVOT_CLASS + """
-  ∀ t < T, """ + PIVOT + "\n",
+  ∀ (t : ℕ) (hd_step_index : t < T), """ + PIVOT + "\n",
 )
 
 ADAM_MLP_TANH_LOGISTIC = Claim(
@@ -242,7 +243,7 @@ ADAM_MLP_TANH_LOGISTIC = Claim(
                "and not constant, ℓ' < 0)."),
     terms=(),
     lean_identity="""
-∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → β₂ < 1 → 0 < e0 →
+∀ (η β₁ β₂ e0 : ℝ) (T : ℕ), 0 < β₂ → ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 →
   let c := Programs.AdamMlp.Cfg.mk Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η β₁ β₂ e0
   Programs.AdamMlp.Reg c ∧ (η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → ∀ t < T, """ + PIVOT + """)
 """,
@@ -275,7 +276,7 @@ ADAM_EPS0_SIGN_STEP = Claim(
                "f_0 tanh(h2_0,i) = 0 (torch gives NaN there); the part f_0 = 0 is null (`netLawD_out0_null`)."),
     terms=(),
     lean_identity="""
-∀ (η β₁ β₂ ε : ℝ), β₁ ≠ 1 → β₂ ≠ 1 →
+∀ (η β₁ β₂ ε : ℝ) (hf_optimizer_betas : β₁ ≠ 1) (hf_optimizer_betas : β₂ ≠ 1),
   let c := Programs.AdamMlp.Cfg.mk Real.tanh (fun y => 1 - Real.tanh y ^ 2) id η β₁ β₂ ε
   ∀ {n : ℕ} (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n → ℝ) × (Fin n → ℝ)) (i : Fin n),
     (Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) 1).v i
@@ -372,35 +373,35 @@ ADAM_EPS0_ONE_STEP_LIMIT = Claim(
     terms=(),
     lean_identity="""
 (∀ (c : Programs.AdamMlp.Cfg), Programs.AdamMlp.SgReg c →
-  (∀ t : ℕ, t ≤ 1 → ∀ ε : ℝ, 0 < ε →
+  (∀ (t : ℕ) (hd_step_index : t ≤ 1) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamMlp.K 1 + 1) n {Ws | ε ≤ |Programs.GenX.netOut c.act
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c 1 Ws) t).W
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c 1 Ws) t).U
         (Programs.AdamMlp.run c (Programs.AdamMlp.init c 1 Ws) t).v Programs.AdamMlp.x0
       - Programs.AdamMlp.sgM c (Programs.AdamMlp.oI t)|}) Filter.atTop (nhds 0)) ∧
-  (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ 1) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-    Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+  (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hd_step_index : ∀ d, (sel d).2 ≤ 1) (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+    Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.matsLaw (Programs.AdamMlp.K 1 + 1) n {Ws | ε ≤ |(∑ i, f fun d =>
         Programs.AdamMlp.netQ c 1 Ws (sel d).1 (sel d).2 i) / n
       - ∫ ξ, f (fun d => """ + _E0_Q.replace("@K", "(sel d).1").replace("@T", "(sel d).2") + """)
           ∂(Programs.stdPi (Programs.AdamMlp.K 1))|}) Filter.atTop (nhds 0)) ∧
-  (∀ t : ℕ, t ≤ 1 → ∀ ε : ℝ, 0 < ε →
+  (∀ (t : ℕ) (hd_step_index : t ≤ 1) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤ |Programs.GenX.netOut c.act
         (Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) t).W
         (Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) t).U
         (Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) t).v Programs.AdamMlp.x0
       - Programs.AdamMlp.sgM c (Programs.AdamMlp.oI t)|}) Filter.atTop (nhds 0)) ∧
-  (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ 1) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
-    Limits.PseudoLipschitz f L 1 → ∀ ε : ℝ, 0 < ε →
+  (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ) (hd_step_index : ∀ d, (sel d).2 ≤ 1) (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+    Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ) (hd_positive_tolerance : 0 < ε),
     Filter.Tendsto (fun n => Programs.GenX.netLawD 2 n {θ | ε ≤ |(∑ i, f fun d => Programs.AdamMlp.stateQ c
         (Programs.AdamMlp.run c (Programs.AdamMlp.networkState θ) (sel d).2) (sel d).1 i) / n
       - ∫ ξ, f (fun d => """ + _E0_Q.replace("@K", "(sel d).1").replace("@T", "(sel d).2") + """)
           ∂(Programs.stdPi (Programs.AdamMlp.K 1))|}) Filter.atTop (nhds 0)) ∧
   Programs.AdamMlp.sgM c (Programs.AdamMlp.oI 0) = 0 ∧
-  (∀ t : ℕ, t ≤ 1 → Programs.AdamMlp.sgM c (Programs.AdamMlp.oI t)
+  (∀ (t : ℕ) (hd_step_index : t ≤ 1), Programs.AdamMlp.sgM c (Programs.AdamMlp.oI t)
     = ∫ ξ, """ + _E0_Q.replace("@K", "3").replace("@T", "t") + """
       * c.act (""" + _E0_Q.replace("@K", "2").replace("@T", "t") + """) ∂(Programs.stdPi (Programs.AdamMlp.K 1)))) ∧
-(∀ (η β₁ β₂ : ℝ), β₁ ≠ 1 → β₂ ≠ 1 → Programs.AdamMlp.SgReg
+(∀ (η β₁ β₂ : ℝ) (hf_optimizer_betas : β₁ ≠ 1) (hf_optimizer_betas : β₂ ≠ 1), Programs.AdamMlp.SgReg
   (Programs.AdamMlp.Cfg.mk Real.tanh (fun y => 1 - Real.tanh y ^ 2) Programs.GenX.dlogistic η β₁ β₂ 0))
 """,
 )

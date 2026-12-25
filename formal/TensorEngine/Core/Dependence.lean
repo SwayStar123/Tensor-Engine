@@ -18,7 +18,7 @@ structure Node where
   sums : List (List (Nat × Nat)) := []            -- per summed coordinate, the input slots' axes it indexes
   blocks : List (Nat × Nat) := []                 -- output axis ← size of the coordinate classes it mixes (absent: 1)
   regroup : List Nat := []                        -- output axes whose carry regroups an input axis's coordinates
-  joint : List (Nat × List (Nat × Nat)) := []     -- sum of one odd term per slot: output axis ← every slot's axis
+  joint : List (Nat × List (Nat × Nat)) := []     -- odd under all inputs' joint flip: output axis ← every slot's axis
 
 structure Carry where
   start : String

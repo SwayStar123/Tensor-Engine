@@ -50,7 +50,7 @@ def _reached(graph: Graph, start: Tensor, stop) -> list[Op]:
             seen.add(id(op))
             if stop(op):
                 found.append(op)
-            elif of(op).elementwise:
+            elif of(op).elementwise(op):
                 todo.append(op.output)
     return found
 

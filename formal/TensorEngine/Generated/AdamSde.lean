@@ -11,7 +11,7 @@ namespace TensorEngine
     Used by: Elementwise.response_claims, read by sde.schedule; the change of variables behind its co-scaled eps (EpsilonResponse.CO_SCALED): the step at gradients f + s ξ and ε = e s is the step at f / s + ξ and e.
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims, filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_scale_invariance_identity : Prop :=
-  ∀ (n : ℕ) (a c ξ : Fin n → ℝ) (f s e : ℝ), 0 < s →
+  ∀ (n : ℕ) (a c ξ : Fin n → ℝ) (f s e : ℝ) (hd_positive_rescaling : 0 < s),
     (∑ k, a k * (f + s * ξ k)) / (Real.sqrt (∑ k, c k * (f + s * ξ k) ^ 2) + e * s) =
       (∑ k, a k * (f / s + ξ k)) / (Real.sqrt (∑ k, c k * (f / s + ξ k) ^ 2) + e)
 
@@ -19,8 +19,8 @@ def adam_sde_scale_invariance_identity : Prop :=
     Used by: Elementwise.centring_claims and response_claims, read by sde.schedule; for stated sign-symmetric innovations (Gaussian among them), the zero offset of the fixed-memory step at every batch size, with no B vs √D condition, and the centring of the Gaussian response.
     Mentioned, not read, by (generated): calculus.Elementwise.centring_claims, filter_transforms.AdEMAMix.centring_claims. -/
 def adam_sde_centring_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (μ : Fin n → Measure ℝ) [∀ k, IsProbabilityMeasure (μ k)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (μ : Fin n → Measure ℝ) [hd_probability_space : ∀ k, IsProbabilityMeasure (μ k)]
     (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
     (∀ k, Integrable (fun y => y) (μ k)) → (∀ k, (μ k).map (fun y => -y) = μ k) →
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (μ k)) → 0 < e →
@@ -32,8 +32,8 @@ def adam_sde_centring_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule; the covariance kernel of two steps sharing innovations, behind its integrated covariance for Adam.
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims, filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_cross_covariance_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (μ : Measure ℝ) [IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a₁ c₁ a₂ c₂ : Fin n → ℝ) (e : ℝ),
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (μ : Measure ℝ) [hd_probability_space : IsProbabilityMeasure μ] (ξ : Fin n → Ω → ℝ) (a₁ c₁ a₂ c₂ : Fin n → ℝ) (e : ℝ),
     Integrable (fun y => y ^ 2) μ →
     μ.map (fun y => -y) = μ → iIndepFun ξ → (∀ k, HasLaw (ξ k) μ) → 0 < e →
     let ψ : (Fin n → ℝ) → Ω → ℝ := fun c ω => 1 / (Real.sqrt (∑ k, c k * ξ k ω ^ 2) + e)
@@ -49,7 +49,7 @@ def adam_sde_cross_covariance_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule; Adam's linear susceptibility under Gaussian innovations: R(r) = E u(r) is differentiable with R'(0) = J.
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims, filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_susceptibility_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
     let u : ℝ → Ω → ℝ := fun r ω =>
@@ -61,7 +61,7 @@ def adam_sde_susceptibility_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule; the drift remainder of Adam's linear response.
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_linear_response_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
     (∀ k, 0 ≤ c k) → (∀ k, c k = 0 → a k = 0) → ∑ k, a k = 1 → ∑ k, c k = 1 →
@@ -74,7 +74,7 @@ def adam_sde_linear_response_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule; the finite, nonzero susceptibility of Adam's response under Gaussian innovations (what CENTRED_RESPONSE_SUSCEPTIBILITY states otherwise); J = dE u/dr at 0 is adam_sde_susceptibility.
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_susceptibility_bounds_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e : ℝ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
     (∀ k, 0 ≤ a k) → (∀ k, 0 ≤ c k) → ∑ k, a k = 1 → ∑ k, c k = 1 →
@@ -86,7 +86,7 @@ def adam_sde_susceptibility_bounds_identity : Prop :=
 /-- For iid N(0, 1) innovations, a row c with Σ c = 1 and any r: V = Σ c (r + ξ)² has E(V − (1 + r²))² = (2 + 4r²) Σ c² exactly, so E(V/(1 + r²) − 1)² ≤ 2 Σ c².
     Used by: not yet consumed by the engine; the second-moment concentration that the hybrid and slow memory classes (1 − β2 → 0) rely on. -/
 def adam_sde_denominator_second_moment_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (r : ℝ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → ∑ k, c k = 1 →
     let V : Ω → ℝ := fun ω => ∑ k, c k * (r + ξ k ω) ^ 2
@@ -96,7 +96,7 @@ def adam_sde_denominator_second_moment_identity : Prop :=
 /-- For iid N(0, 1) innovations, a row c with Σ c = 1 and any r: V = Σ c (r + ξ)² has E(V − (1 + r²))⁴ = 48 (1 + 4r²) Σ c⁴ + 12 (1 + 2r²)² (Σ c²)² exactly (independence induction; κ4 = 48 (1 + 4r²)), so E(V/(1 + r²) − 1)⁴ ≤ 48 Σ c⁴ + 12 (Σ c²)².
     Used by: not yet consumed by the engine; fourth-moment concentration of v̂ (hybrid / slow memory classes). -/
 def adam_sde_denominator_fourth_moment_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (r : ℝ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → ∑ k, c k = 1 →
     let V : Ω → ℝ := fun ω => ∑ k, c k * (r + ξ k ω) ^ 2
@@ -107,10 +107,10 @@ def adam_sde_denominator_fourth_moment_identity : Prop :=
 /-- For iid N(0, 1) innovations, K rows c_t with Σ_k c_tk = 1 over a common window, any r and λ > 0: P(∃ t, |V_t/(1 + r²) − 1| ≥ λ) ≤ Σ_t (48 Σ c_t⁴ + 12 ρ_t⁴)/λ⁴ (Markov on the fourth power, union bound). Sufficient only: vanishes when Σ_t ρ_t⁴ → 0, stronger than the sharp (1 − β2) log N → 0. A window containing step 1 has ρ_1 = 1, so the bound is at least 60/λ⁴, vacuous for λ ≲ 2.8: it is meant for rows after a burn-in.
     Used by: not yet consumed by the engine; uniform denominator concentration over a window of K steps. -/
 def adam_sde_denominator_window_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n K : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin K → Fin n → ℝ) (r lam : ℝ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) →
-    (∀ t, ∑ k, c t k = 1) → 0 < lam →
+    (∀ t, ∑ k, c t k = 1) → ∀ (hd_positive_tolerance : 0 < lam),
     let V : Fin K → Ω → ℝ := fun t ω => ∑ k, c t k * (r + ξ k ω) ^ 2
     volume.real {ω | ∃ t, lam ≤ |V t ω / (1 + r ^ 2) - 1|} ≤
       ∑ t, (48 * ∑ k, c t k ^ 4 + 12 * (∑ k, c t k ^ 2) ^ 2) / lam ^ 4
@@ -119,7 +119,7 @@ def adam_sde_denominator_window_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule; at r = 0, Adam's integrated covariance (Gamma = 2qb with q = 0) is within e-dependent factors of Var M_K at every batch size.
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims, filter_transforms.AdEMAMix.response_claims. -/
 def adam_sde_integrated_covariance_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n K : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin K → Fin n → ℝ) (e : ℝ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
     (∀ t k, 0 ≤ a t k) → (∀ t k, 0 ≤ c t k) → (∀ t, ∑ k, c t k = 1) →
@@ -139,7 +139,8 @@ def adam_sde_integrated_covariance_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule; ties the AdamSde claims to the executed op Ops.adamUpdate.
     Mentioned, not read, by (generated): calculus.Elementwise.centring_claims. -/
 def adam_sde_executed_tie_identity : Prop :=
-  ∀ (K : ℕ) (b1 b2 f s e : ℝ) (ξ : ℕ → ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → 0 < s →
+  ∀ (K : ℕ) (b1 b2 f s e : ℝ) (ξ : ℕ → ℝ) (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1)
+    (hf_optimizer_betas : 0 ≤ b2) (hf_optimizer_betas : b2 < 1), 0 < s →
     let a : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let c : Fin K → Fin K → ℝ := fun t k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     (∀ t k, 0 ≤ a t k) ∧ (∀ t, ∑ k, a t k = 1) ∧ (∀ t k, 0 ≤ c t k) ∧ (∀ t, ∑ k, c t k = 1) ∧
@@ -151,13 +152,14 @@ def adam_sde_executed_tie_identity : Prop :=
 /-- For 0 ≤ β < 1, t ≥ 1: Σ_{k=1}^t emaWeight β t k² = ((1 − β)/(1 + β)) ((1 + β^t)/(1 − β^t)).
     Used by: not yet consumed by the engine; ρ_t² of the shipped β2 rows (burn-in, window conditions). -/
 def adam_sde_ema_rho_identity : Prop :=
-  ∀ (b : ℝ) (t : ℕ), 0 ≤ b → b < 1 → 1 ≤ t →
+  ∀ (b : ℝ) (t : ℕ) (hf_optimizer_betas : 0 ≤ b) (hf_optimizer_betas : b < 1) (hd_step_count : 1 ≤ t),
     ∑ k ∈ Finset.Icc 1 t, Ops.emaWeight b t k ^ 2 = (1 - b) / (1 + b) * ((1 + b ^ t) / (1 - b ^ t))
 
 /-- For the shipped bias-corrected EMA rows a = emaWeight β1, c = emaWeight β2 at step t + 1 (0 ≤ β1 < 1, 0 < β2 < 1): Σ_k a_k²/c_k = P Σ_j (β1²/β2)^j with P between (1 − β1)² and 1/(1 − β2), so Λ_t² ≤ β2/((1 − β2)(β2 − β1²)) for every t when β1² < β2, and Λ_t² ≥ (1 − β1)² (t + 1) when β2 ≤ β1²; likewise Σ_k a_k/√c_k = Q Σ_j (β1/√β2)^j with Q between 1 − β1 and 1/√(1 − β2), so it is ≤ √β2/(√(1 − β2)(√β2 − β1)) when β1 < √β2 and ≥ (1 − β1)(t + 1) when √β2 ≤ β1. Hence Λ_t is bounded in t iff β1² < β2, and Σ_k a_k/√c_k iff β1 < √β2.
     Used by: context only, no longer read: the engine's window is β2 > 0 (adam_sde_ema_linear_response), not β1² < β2; the β-dependent constants of the shipped rows in linear_response (Λ_t² = Σ a²/c) and susceptibility_bounds (Σ a/√c), uniform in t when β1² < β2. -/
 def adam_sde_ema_lambda_identity : Prop :=
-  ∀ (K : ℕ) (b1 b2 : ℝ) (t : Fin K), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 →
+  ∀ (K : ℕ) (b1 b2 : ℝ) (t : Fin K) (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1), 0 < b2 →
+    ∀ (hf_optimizer_betas : b2 < 1),
     let a : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     (b1 ^ 2 < b2 → ∑ k, a k ^ 2 / c k ≤ b2 / ((1 - b2) * (b2 - b1 ^ 2))) ∧
@@ -177,10 +179,10 @@ def adam_sde_var_m_lower_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule; the denominator input of adam_sde_linear_response_uniform (p = 1) and of adam_sde_ema_neg_moment, which adam_sde_limit_classes consumes at p = 1, 2, 3.
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_neg_moment_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (c : Fin n → ℝ) (cs r : ℝ) (m p : ℕ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) →
-    (∀ k, 0 ≤ c k) → 0 < cs → 1 ≤ p → 2 * p < m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
+    (∀ k, 0 ≤ c k) → 0 < cs → ∀ (hd_inverse_order : 1 ≤ p), 2 * p < m → m ≤ (Finset.univ.filter fun k => cs ≤ c k).card →
     let V : Ω → ℝ := fun ω => ∑ k, c k * (r + ξ k ω) ^ 2
     Integrable (fun ω => 1 / V ω ^ p) ∧
       ∫ ω, 1 / V ω ^ p ≤ 1 / ∏ j ∈ Finset.range p, (((m : ℝ) - 2 * p + 2 * j) * cs)
@@ -189,7 +191,7 @@ def adam_sde_neg_moment_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule; the β-free form of adam_sde_linear_response.
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_linear_response_uniform_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e K : ℝ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
     (∀ k, 0 ≤ a k) → (∀ k, 0 ≤ c k) → (∀ k, c k = 0 → a k = 0) → ∑ k, a k = 1 → ∑ k, c k = 1 → 0 < K →
@@ -204,10 +206,11 @@ def adam_sde_linear_response_uniform_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule; the e-dependent remainder (1/e²) of Adam's response for steps t + 1 ≥ 3, uniform in t, K and β1 for every β2 ≥ β_min > 0, so the response claims need no window beyond β2 > 0 (steps 1, 2: adam_sde_linear_response with Λ² ≤ 2/β2, the lemma lambda_sq_early). adam_sde_limit_classes uses the e-free form instead (adam_sde_ema_linear_response_efree).
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_ema_linear_response_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (K : ℕ) (b1 b2 bmin e : ℝ) (t : Fin K),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
-    0 ≤ b1 → b1 < 1 → 0 < bmin → bmin ≤ b2 → b2 < 1 → 0 < e → 2 ≤ (t : ℕ) →
+    ∀ (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1), 0 < bmin → bmin ≤ b2 → ∀ (hf_optimizer_betas : b2 < 1),
+      0 < e → 2 ≤ (t : ℕ) →
     let a : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b1 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let c : Fin K → ℝ := fun k => if k ≤ t then Ops.emaWeight b2 ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let KV := 3 * Real.exp (1 / bmin) / bmin ^ 2
@@ -222,10 +225,10 @@ def adam_sde_ema_linear_response_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it at p = 1, 2, 3 (the denominator moments of the e-free remainder, susceptibility and integrated covariance of the shipped rows).
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_ema_neg_moment_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b2 : ℕ → ℝ) (bmin : ℝ) (p : ℕ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) →
-    0 < bmin → (∀ K, bmin ≤ b2 K ∧ b2 K < 1) → 1 ≤ p →
+    0 < bmin → (∀ K, bmin ≤ b2 K ∧ b2 K < 1) → ∀ (hd_inverse_order : 1 ≤ p),
     let c : (K : ℕ) → Fin K → Fin K → ℝ := fun K t k =>
       if k ≤ t then Ops.emaWeight (b2 K) ((t : ℕ) + 1) ((k : ℕ) + 1) else 0
     let Kp := ((2 * p + 1) * Real.exp (1 / bmin) / bmin ^ (2 * p)) ^ p / ∏ i ∈ Finset.range p, (2 * (i : ℝ) + 1)
@@ -236,7 +239,7 @@ def adam_sde_ema_neg_moment_identity : Prop :=
 /-- For iid N(0, 1) innovations, rows a, c ≥ 0 with unit sums, c_k = 0 ⇒ a_k = 0, e > 0, and E[1/V(s)] ≤ K₁, E[1/V(s)³] ≤ K₃ (integrable) for V(s) = Σ c (s + ξ)², |s| ≤ 1: J ≤ √(3K₁) and |E u(r) − J r| ≤ (K₁ + 2√(2K₃)) r² for |r| ≤ 1, with no power of e. J: x_k² ψ ≤ x_k²/√V and AM–GM with E ξ⁴ = 3. Remainder: along the line the pathwise |u''| ≤ 2/(√V + e)² + 4|m|/(√V (√V + e)²) (the fundamental theorem of calculus off the one point where V may vanish), ≤ 2/V + 4|m|/V^{3/2} where V > 0, which holds a.s.; Tonelli and AM–GM E|m|/V^{3/2} ≤ √(E m² · E[1/V³]) with E m² ≤ 1 + s² ≤ 2.
     Used by: the general-rows form of adam_sde_ema_linear_response_efree (J and the remainder without a power of e), consumed through it by adam_sde_limit_classes. -/
 def adam_sde_linear_response_efree_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin n → ℝ) (e K₁ K₃ : ℝ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) → 0 < e →
     (∀ k, 0 ≤ a k) → (∀ k, 0 ≤ c k) → (∀ k, c k = 0 → a k = 0) → ∑ k, a k = 1 → ∑ k, c k = 1 → 0 < K₁ → 0 < K₃ →
@@ -253,7 +256,7 @@ def adam_sde_linear_response_efree_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it (the e-free form of adam_sde_ema_linear_response: its drift at the shipped e = ε/s).
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_ema_linear_response_efree_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 : ℕ → ℝ) (bmin e : ℝ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) → 0 < e → 0 < bmin →
     (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1) →
@@ -274,7 +277,7 @@ def adam_sde_ema_linear_response_efree_identity : Prop :=
 /-- For iid N(0, 1) innovations, K rows a ≥ 0, c ≥ 0 over a common window with c_tk = 0 ⇒ a_tk = 0, e > 0, and E[1/V_t²] ≤ K₂ (integrable, V_t = Σ_k c_tk ξ_k²) for the rows t ≥ t₀: at r = 0, S ∈ L² and √Var S ≤ (3K₂)^{1/4} √(Σ_k W_k²) + √(Σ_k (Σ_{t < t₀} a_tk/√c_tk)²), with no power of e. Var S = Σ_k E[ξ_k² B_k²], B_k = Σ_t a_tk ψ_t (adam_sde_cross_covariance); E[ξ_k² ψ_t²] ≤ √(3K₂) for t ≥ t₀ (ψ² ≤ 1/V, AM–GM, E ξ⁴ = 3) and ≤ 1/c_tk for t < t₀ (|ξ_k| ψ_t ≤ 1/√c_tk), then E(Σ_t a_tk |ξ_k| ψ_t)² ≤ (Σ_t a_tk β_t)² (weighted Cauchy–Schwarz) and Minkowski over k.
     Used by: the general-rows form of adam_sde_ema_integrated_covariance_efree (the diffusion upper bound without a power of e), consumed through it by adam_sde_limit_classes. -/
 def adam_sde_integrated_covariance_efree_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (n K : ℕ) (ξ : Fin n → Ω → ℝ) (a c : Fin K → Fin n → ℝ) (e K₂ : ℝ) (t₀ : ℕ),
     iIndepFun ξ → (∀ k, HasLaw (ξ k) (gaussianReal 0 1)) →
     0 < e → 0 < K₂ → (∀ t k, 0 ≤ a t k) → (∀ t k, 0 ≤ c t k) → (∀ t k, c t k = 0 → a t k = 0) →
@@ -290,7 +293,7 @@ def adam_sde_integrated_covariance_efree_identity : Prop :=
     Used by: Elementwise.response_claims, read by sde.schedule through adam_sde_limit_classes, which consumes it (the e-free form of adam_sde_integrated_covariance's Var S ≤ Var M/e², at r = 0).
     Mentioned, not read, by (generated): calculus.Elementwise.response_claims. -/
 def adam_sde_ema_integrated_covariance_efree_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (ξ : ℕ → Ω → ℝ) (b1 b2 : ℕ → ℝ) (bmin e : ℝ),
     iIndepFun ξ → (∀ j, HasLaw (ξ j) (gaussianReal 0 1)) → 0 < e → 0 < bmin →
     (∀ K, 0 ≤ b1 K ∧ b1 K < 1 ∧ bmin ≤ b2 K ∧ b2 K < 1) →

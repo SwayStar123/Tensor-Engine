@@ -16,10 +16,13 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   functions (dotted paths) and tensor-method names, called with exactly the non-default ``options`` (e.g. GELU's
   ``approximate="tanh"``; a module's options are its attributes). ``formulas``: torch functions of one tensor that
   compute it elementwise (e.g. a hand-written GELU); the frontend reads a subgraph equal to one as the activation.
-* ``odd``: phi(-x) = -phi(x), so it keeps an input's parity under a sign flip of a random source (`provenance`).
-* ``monotone`` / ``one_signed``: phi is monotone / never changes sign, which keeps a readout's coherence coefficient
-  (`assumptions.readout_coherence`) at every base constant when it is also odd or one-signed (`Act.coherence_sign`).
+* ``odd`` (the core's parity of ``program``): phi(-x) = -phi(x), so it keeps an input's parity under a sign flip of a
+  random source (`provenance`).
+* ``monotone`` / ``one_signed``: paired slopes have the same sign / any two values have nonnegative product.
+  A trained matrix's own term needs the latter, not oddness (`assumptions.readout_coherence`).
   ``strictly_monotone``: phi has no flat piece, so it keeps (or reverses) its inputs' order (`Act.order_preserving`).
+* ``ordered_below``: the input up to which the executed function keeps that order (torch's softplus steps down
+  above its threshold); inf: everywhere.
 * ``nonnegative``: phi(x) >= 0 at every input (one-signed of that sign), the floor `primitives.base.entry_floor` reads.
 * ``zero_at_zero``: phi(0) == 0 for the executed function, which the structural-zero analysis reads (`onset`).
 * ``derivative_at_zero``: the derivative selected by the executed torch autograd at its non-smooth points, used for
@@ -74,7 +77,7 @@ import importlib
 import math
 from dataclasses import dataclass, field
 from fractions import Fraction as F
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from typing import Any, Callable
 
 import numpy as np
@@ -365,9 +368,9 @@ class Activation:
     methods: tuple[str, ...] = ()
     options: tuple[tuple[str, Any], ...] = ()
     formulas: tuple[Callable, ...] = ()
-    odd: bool = False
     monotone: bool = False
     strictly_monotone: bool = False
+    ordered_below: float = math.inf
     one_signed: bool = False
     nonnegative: bool = False
     forward_claim: str | None = None
@@ -400,6 +403,18 @@ class Activation:
     program: Callable | None = None          # (b, x) -> slot: phi in `gauss_quad.Program` (None: floored)
     program_excess: float = 0.0              # sup (program - executed) >= 0 (softplus: torch's threshold)
     _float32_contraction: Float32Contraction | None = field(init=False, repr=False, default=None)
+
+    @cached_property
+    def odd(self) -> bool:
+        """phi(-x) = -phi(x): the core's parity of `program` (`gauss_quad.parities`, `Core/Parity.lean`'s
+        `parity_sound`); False without a program, or without the core (`parities`' `UNKNOWN` fallback; the derivation
+        then states `core.UNAVAILABLE`)."""
+        from .gauss_quad import ODD, Program, parities
+        if self.program is None:
+            return False
+        b = Program()
+        out = self.program(b, b.var())
+        return parities(tuple(b.instructions), (out,)) == (ODD,)
 
     def __post_init__(self):
         if self.scale not in SCALE_CLASSES:
@@ -520,7 +535,7 @@ def member(fn: str, options: dict) -> tuple[str, dict]:
 
 
 ACTIVATIONS: dict[str, Activation] = _Registry({
-    "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True,
+    "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",),
                            monotone=True, strictly_monotone=True, preserves_values=True, lipschitz=1.0,
                            derivative=IDENTITY.derivative(), gaussian=IDENTITY,
                            magnitude=(0.0, 1.0, None), taylor=(F(0), F(1), *[F(0)] * 6), program=lambda b, x: x),
@@ -529,7 +544,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        methods=("relu",), monotone=True, one_signed=True, nonnegative=True,
                        forward_claim="ACT_RELU_FORWARD", derivative_at_zero=0.0,
                        term="relu", derivative=RELU.derivative(), gaussian=RELU,
-                       homogeneity_claim="ACT_RELU_FORWARD", breakpoints=(0.0,), flat=((-math.inf, 0.0),),
+                       homogeneity_claim="ACT_RELU_FORWARD", lipschitz_claim="ACT_RELU_CHANGE",
+                       breakpoints=(0.0,), flat=((-math.inf, 0.0),),
                        gaussian_mean_nonzero=True,
                        lipschitz=1.0, magnitude=(0.0, 1.0, None), program=lambda b, x: _leaky_relu_program(b, x, 0)),
     "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
@@ -554,9 +570,10 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                             flat=((-math.inf, -3.0),), gaussian_mean_nonzero=True, lipschitz=1.5,
                             magnitude=(0.0, 1.0, None), program=lambda b, x: b.mul(x, _hardsigmoid_program(b, x))),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
-                       functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True, monotone=True,
+                       functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), monotone=True,
                        strictly_monotone=True, taylor=(F(0), F(1), F(0), F(-1, 3), F(0), F(2, 15), F(0), F(-17, 315)),
-                       forward_claim="ACT_BOUNDED_FORWARD", derivative=_tanh_derivative, lipschitz=1.0,
+                       forward_claim="ACT_BOUNDED_FORWARD", lipschitz_claim="ACT_SATURATING_CHANGE",
+                       derivative=_tanh_derivative, lipschitz=1.0,
                        magnitude=(0.0, 1.0, 1.0), program=lambda b, x: b.tanh(x)),
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
@@ -587,7 +604,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",), monotone=True, strictly_monotone=True, one_signed=True,
-                          nonnegative=True, forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False,
+                          nonnegative=True, forward_claim="ACT_SIGMOID_FORWARD",
+                          lipschitz_claim="ACT_SATURATING_CHANGE", zero_at_zero=False,
                           derivative_at_zero=0.25, positive_floor="bounded_input", strictly_positive=True,
                           derivative=_sigmoid_derivative,
                           taylor=(F(1, 2), F(1, 4), F(0), F(-1, 48), F(0), F(1, 480), F(0), F(-17, 80640)),
@@ -621,7 +639,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # input, 1-Lipschitz, derivative O(1)); for a large input it is not even monotone, hence the O(1)-input requirement.
     # No forward claim (output ~ input); on z ~ N(0, v), E sin(z)^2 = (1 - e^(-2v))/2 is in [v/4, v] for v <= 1
     # (claims.ACT_SIN_LOWER).
-    "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True,
+    "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",),
                       taylor=(F(0), F(1), F(0), F(-1, 6), F(0), F(1, 120), F(0), F(-1, 5040)),
                       derivative=np.cos, gaussian=Sin, lipschitz=1.0, magnitude=(0.0, 1.0, 1.0),
                       program=lambda b, x: b.sin(x)),
@@ -639,6 +657,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
     # log(1 + e^-20) ~ 2e-9 there: ACT_SOFTPLUS_LIPSCHITZ)
     "softplus": Activation("bounded_input", "torch.nn.functional.softplus", _softplus,
                            functions=("torch.nn.functional.softplus",), monotone=True, strictly_monotone=True,
+                           ordered_below=SOFTPLUS_THRESHOLD,
                            one_signed=True, nonnegative=True, forward_claim="ACT_SOFTPLUS_FORWARD",
                            zero_at_zero=False, derivative_at_zero=0.5, derivative=_softplus_derivative,
                            lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
@@ -648,6 +667,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                            program_excess=SOFTPLUS_THRESHOLD_GAP),
     "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
                                 functions=("tensor_engine.activations.sqrt_softplus",), monotone=True,
+                                ordered_below=SOFTPLUS_THRESHOLD,
                                 strictly_monotone=True, one_signed=True, nonnegative=True,
                                 forward_claim="ACT_SOFTPLUS_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=0.25 / math.sqrt(math.log(2)), derivative=_sqrt_softplus_derivative,

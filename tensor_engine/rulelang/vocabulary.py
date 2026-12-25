@@ -17,7 +17,7 @@ from ..errors import DerivationError
 def _param_part(part: str):
     def read(env):
         if env.p is None:
-            raise AttributeError(f"{env.op.kind} {env.op.output.name}: no parameter scales ({part})")
+            raise DerivationError(f"{env.op.kind} {env.op.output.name}: no parameter scales ({part})")
         return getattr(env.p, part)
     return read
 
@@ -80,6 +80,14 @@ def _inserts_constant(env):
 def _subgaussian_input(env):
     from ..primitives.act import subgaussian_read
     return subgaussian_read(env.op)
+
+
+def _chart(env):
+    from ..defn.regions import profile
+    from ..defn.memo import term_for
+    from ..primitives import of
+    x, = env.op.inputs
+    return profile(term_for(of(env.op), env.op).out, x)
 
 
 def _nonpositive_input(env):
@@ -224,6 +232,11 @@ STRS: dict[str, Callable] = {
     "activation_alignment": lambda env: rules.activation_alignment(env.op, env.a),
     "value_independence": lambda env: env.a.value_independence,
     "channel": lambda env: env.ctx.channel,
+    "chart_mode": lambda env: _chart(env).mode,
+    "chart_value": lambda env: _chart(env).value or "flat",
+    "chart_slope": lambda env: _chart(env).slope or "flat",
+    "chart_value_outer": lambda env: _chart(env).value_outer or "same",
+    "chart_slope_outer": lambda env: _chart(env).slope_outer or "same",
     "fn": lambda env: env.op.attrs["fn"],
     "norm_kind": lambda env: env.op.attrs.get("norm_kind"),
     "per": lambda env: env.op.attrs["per"],
@@ -249,6 +262,8 @@ FLAGS: dict[str, Callable] = {
     "depth_tied": lambda env: rules.stream_depth_tied(env.op, env.a),
     "selects": lambda env: is_lookup_input(env.op.inputs[0]),
     "transpose": lambda env: bool(env.op.attrs.get("transpose")),
+    # reshape: a selection of entries (`Reshape.slice`: a slice or gather), not a bijection
+    "selects_entries": lambda env: bool(env.op.attrs.get("slice")),
     # residual: the stream is normalised (nGPT)
     "normalized": lambda env: bool(env.op.attrs.get("normalized")),
     "erase": lambda env: bool(env.op.attrs.get("erase")),

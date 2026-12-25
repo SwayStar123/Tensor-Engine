@@ -2379,3 +2379,18 @@ def test_a_clt_reading_states_the_premise_of_its_route(build, op, premise, cases
         assert bool(record.clt) == (_premise(premise) in stated), (case, record)
         read.append(bool(record.clt))
     assert read == [True, False]
+
+
+@pytest.mark.parametrize("factor, cancels", [(-1.0, True), (-0.5, False)], ids=["exact", "partial"])
+def test_a_sum_its_graph_makes_identically_zero_refutes_noncancellation(factor, cancels):
+    """norm(h - h) is zero at every step: "correlated operands do not cancel" is decided failed there and the
+    coefficients reading it refused, never stated; a partial cancellation keeps it stated."""
+    from tensor_engine.assumptions import Decision, NotDerived
+    from tests.plants.premise_violations import cancelled
+    d = derive_for(cancelled(factor=factor), ADAM)
+    name = provenance.NONCANCELLING.name
+    failed = [o for o in d.decided if o.name == name and o.outcome is Decision.FAILED]
+    refused = {p for issue in d.issues if isinstance(issue, NotDerived) and name in str(issue) for p in issue.params}
+    stated = {op for s in d.stated if s.name == name for op in s.at}
+    assert (bool(failed), refused, stated) == ((True, {"W", "head", "wte"}, set()) if cancels else
+                                               (False, set(), {"diff"}))

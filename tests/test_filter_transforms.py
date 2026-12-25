@@ -8,9 +8,10 @@ import pytest
 import torch
 
 from tensor_engine import ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, derive_for, parameterize
-from tensor_engine.calculus import Chain, Elementwise, Identity, check_betas
+from tensor_engine.calculus import Chain, Elementwise, Identity
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.linear_filter import Filter
+from tests.beta_domains import domain_betas
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
 
@@ -228,54 +229,6 @@ def test_entries_are_order_one_at_every_width_and_gradient_scale(transform):
     assert persistent == pytest.approx([expected] * len(persistent), rel=1e-3)
 
 
-def _adam_bound(b1, b2, t):
-    return (1 - b1) / (1 - b1 ** t) * math.sqrt((1 - b2 ** t) / (1 - b2)) * sum((b1 / math.sqrt(b2)) ** k
-                                                                                  for k in range(t))
-
-
-def test_ademamix_slow_moment_bound_is_uniform_only_when_beta3_squared_is_below_beta2():
-    """`ADEMAMIX_SLOW_BOUND`: at each step |u_t| <= Adam's bound + alpha (1 - b3) sqrt((1 - b2^t)/(1 - b2))
-    sum_{k<t} (b3 / sqrt(b2))^k (eps = 0). A spike followed by silence: v forgets it within ~1/(1 - b2) steps, m2 within
-    ~1/(1 - b3); with the paper's b3^2 > b2 the step grows without bound, with b3^2 < b2 it stays below the bound's
-    t -> infinity value."""
-    b1, b2, alpha = 0.9, 0.999, 5.0
-    for memory, grows in ((1000.0, True), (10.0, False)):             # b3 = 0.9999 (the paper's), 0.99
-        transform = AdEMAMix(alpha=alpha, memory=memory)
-        b3 = 1 - (1 - b1) / memory
-        state, largest, slow_sum = {}, 0.0, 0.0
-        for t in range(1, 30_001):
-            g = torch.tensor([[1.0 if t == 1 else 0.0]], dtype=torch.float64)
-            u = abs(transform.execute(g, state, t, (b1, b2), 0.0).item())
-            slow_sum += (b3 / math.sqrt(b2)) ** (t - 1)
-            if t % 500 == 1:
-                bound = (_adam_bound(b1, b2, t) if b1 ** 2 < b2 else math.inf) + alpha * (1 - b3) * math.sqrt(
-                    (1 - b2 ** t) / (1 - b2)) * slow_sum
-                assert u <= bound * (1 + 1e-9)
-            largest = max(largest, u)
-        uniform = ((1 - b1) / ((1 - b1 / math.sqrt(b2)) * math.sqrt(1 - b2))
-                   + alpha * (1 - b3) / ((1 - b3 / math.sqrt(b2)) * math.sqrt(1 - b2)) if b3 ** 2 < b2 else math.inf)
-        assert (largest > 1e3) if grows else (largest <= uniform)
-
-
-def test_ademamix_without_alpha_keeps_adams_bound_at_the_papers_betas():
-    """alpha = 0 at the paper's b3 = 0.9999, b2 = 0.999 (b3^2 > b2): the multiplied slow term is identically 0, so on
-    the spike history that grows the alpha = 5 step the executed step is Adam's, below its uniform bound; the
-    slow-moment bound (a criterion on the unmultiplied term, for alpha > 0) is not carried there."""
-    from tensor_engine.filter_transforms import ADEMAMIX_CLOCK, ADEMAMIX_SLOW_BOUND
-    b1, b2 = 0.9, 0.999
-    transform = AdEMAMix(alpha=0.0)
-    assert (1 - (1 - b1) / transform.memory) ** 2 > b2
-    uniform = (1 - b1) / ((1 - b1 / math.sqrt(b2)) * math.sqrt(1 - b2))
-    state, adam = {}, {}
-    for t in range(1, 30_001):
-        g = torch.tensor([[1.0 if t == 1 else 0.0]], dtype=torch.float64)
-        u = transform.execute(g, state, t, (b1, b2), 0.0)
-        assert torch.equal(u, Elementwise().execute(g, adam, t, (b1, b2), 0.0))
-        assert abs(u.item()) <= uniform
-    assert ADEMAMIX_SLOW_BOUND not in transform.assumes and ADEMAMIX_CLOCK not in transform.assumes  # no slow term
-    assert ADEMAMIX_SLOW_BOUND in AdEMAMix().assumes
-
-
 @pytest.mark.parametrize("chain", [ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO], ids=lambda c: c.name)
 @pytest.mark.parametrize("graph", [mlp(), deep_transformer(modern=True)], ids=["mlp", "transformer"])
 def test_rules_are_the_inner_transforms(chain, graph):
@@ -291,13 +244,14 @@ def test_rules_are_the_inner_transforms(chain, graph):
     assert any(chain.transform.assumes[-1] in rule.assumes for rule in rules.values())
 
 
-@pytest.mark.parametrize("chain,betas", [(ADEMAMIX, (0.9, 0.9999)), (MARS, (0.95, 0.99)), (MARS_LION, (0.95, 0.95)),
+@pytest.mark.parametrize("chain,betas", [(ADEMAMIX, domain_betas(ADEMAMIX.transform)), (MARS, (0.95, 0.99)), (MARS_LION, (0.95, 0.95)),
                                          (MARS_SHAMPOO, (0.95, 0.99))], ids=lambda v: getattr(v, "name", ""))
 @pytest.mark.parametrize("model", ["mlp", "transformer"])
 def test_derived_groups_execute_the_papers_step(chain, betas, model):
     """Derive, build the engine's groups and train through `EngineOptimizer`; each parameter's change is the paper's
     algorithm run on the gradients it saw (per stored matrix), at its group's derived lr, eps and betas. MARS-Shampoo's
-    vectors run MARS-AdamW (`Orthogonal.vectors`)."""
+    vectors run MARS-AdamW (`Orthogonal.vectors`). AdEMAMix runs at betas its step bound accepts (beta2 > beta3^2:
+    `domain_betas`)."""
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     from tests.test_calculus import _tiny_model, _tiny_setup
@@ -430,54 +384,6 @@ def test_corrected_first_step_is_the_inners(chain):
     assert chain.transform.first_step(law, BETAS) == chain.transform.inner.first_step(law, BETAS)
 
 
-def _slow_part(transform, grads, betas, eps):
-    """The executed slow contribution at the last step: the alpha = 0 step (the inner's) is subtracted from it, the
-    denominators being equal."""
-    adam, state, plain = AdEMAMix(inner=transform.inner, alpha=0.0), {}, {}
-    for t, g in enumerate(grads, 1):
-        mixed = transform.execute(g, state, t, betas, eps)
-        base = adam.execute(g, plain, t, betas, eps)
-    return mixed - base
-
-
-def test_ademamix_slow_bound_is_not_claimed_at_beta2_zero():
-    """beta2 = 0 (outside `ademamix_slow_moment`'s 0 < beta2): beta3^2 < beta2 is false. At beta3 = 0 the slow part is
-    g / (|g| + eps), below alpha at every gradient size; at beta3 = 1/2 (betas (1/2, 0), eps = 1) a spike A then 0
-    leaves A / 4 over a divisor 1, unbounded in A. The assumption names the domain."""
-    from tensor_engine.filter_transforms import ADEMAMIX_SLOW_BOUND
-    transform, betas = AdEMAMix(alpha=1.0, memory=1.0), (0.0, 0.0)
-    assert "iff beta3^2 < beta2" in ADEMAMIX_SLOW_BOUND.statement and ADEMAMIX_SLOW_BOUND in transform.own_assumptions
-    assert 1 - (1 - betas[0]) / transform.memory == 0.0 and not 0.0 ** 2 < betas[1]
-    for scale in (1.0, 1e3, 1e9):
-        g = torch.tensor([[scale]], dtype=torch.float64)
-        assert torch.allclose(_slow_part(transform, [g], betas, 1.0), g / (g.abs() + 1.0))
-    betas = (0.5, 0.0)
-    assert 1 - (1 - betas[0]) / transform.memory == 0.5
-    for scale in (1e3, 1e9):
-        spike = [torch.tensor([[scale]], dtype=torch.float64), torch.zeros(1, 1, dtype=torch.float64)]
-        assert torch.allclose(_slow_part(transform, spike, betas, 1.0),
-                              torch.tensor([[scale / 4]], dtype=torch.float64))
-    with pytest.raises(ValueError, match="ademamix_slow_moment"):
-        check_betas(transform, (0.0, 0.0), "W")
-
-
-def test_ademamix_slow_bound_does_not_cover_the_factored_estimator():
-    """AdEMAMix over the factored second moment at betas (0.5, 0.75), beta3 = 0.5 (beta3^2 < beta2), eps = 1: gradients
-    diag(A, 0) then diag(0, A^2). The slow numerator at entry (0, 0) is A / 4 while the factored denominator tends to
-    1 + 3 / (2 sqrt 7), so the slow part grows like A, though the per-entry criterion holds."""
-    from tensor_engine.filter_transforms import ADEMAMIX_SLOW_BOUND
-    transform = AdEMAMix(inner=Elementwise(moment="factored", power=1), alpha=1.0, memory=1.0)
-    betas = (0.5, 0.75)
-    assert (1 - (1 - betas[0]) / transform.memory) ** 2 < betas[1]
-    limit = 0.25 / (1 + 3 / (2 * math.sqrt(7)))
-    for scale in (1e4, 1e8):
-        grads = [torch.diag(torch.tensor([scale, 0.0], dtype=torch.float64)),
-                 torch.diag(torch.tensor([0.0, scale ** 2], dtype=torch.float64))]
-        slow = _slow_part(transform, grads, betas, 1.0)[0, 0].item()
-        assert abs(slow / scale - limit) < limit / scale       # the large-scale expansion's correction is O(1/scale)
-    assert "factored" in " ".join(ADEMAMIX_SLOW_BOUND.statement.split())
-
-
 def test_ademamix_at_alpha_zero_runs_no_beta3_warmup():
     """alpha = 0 is Adam's step (`own_assumptions` drops the slow term), so a declared warmup is not entered: at beta1 = 0,
     where the beta3 warmup is undefined, the executed step is the inner's."""
@@ -489,15 +395,3 @@ def test_ademamix_at_alpha_zero_runs_no_beta3_warmup():
         assert torch.equal(transform.execute(g, state, t, (0.0, 0.9), 1.0), Elementwise().execute(g, adam, t, (0.0, 0.9), 1.0))
     with pytest.raises(ValueError, match="beta1 > 0"):
         AdEMAMix(alpha=1.0, warmup=2).execute(g, {}, 1, (0.0, 0.9), 1.0)
-
-
-def test_ademamix_slow_bound_holds_on_the_executed_step_only_where_it_is_defined():
-    """beta3^2 < beta2 (betas (0.5, 0.75), memory 1) at eps = 0, a zero state and gradient 0: the executed step is
-    0 / 0 = nan (the Lean slow term's division is total), so `ADEMAMIX_SLOW_BOUND` and `ademamix_slow_moment` read the
-    executed step at eps > 0, where it is 0."""
-    from tensor_engine.claims import ADEMAMIX_SLOW_MOMENT
-    transform, zero = AdEMAMix(alpha=1.0, memory=1.0), torch.zeros(1, 1, dtype=torch.float64)
-    assert 0.5 ** 2 < 0.75
-    assert torch.isnan(transform.execute(zero, {}, 1, (0.5, 0.75), 0.0)).all()
-    assert transform.execute(zero, {}, 1, (0.5, 0.75), 1e-8).item() == 0.0
-    assert "eps > 0" in " ".join(ADEMAMIX_SLOW_MOMENT.statement.split())

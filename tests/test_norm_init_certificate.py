@@ -330,12 +330,7 @@ def test_the_gradient_side_has_no_certificate():
     assert all(floor_certificate(op, d, "gradient") is None for op in d.graph.ops)
 
 
-def test_row_levels_combine_as_conditional_and_as_joint_events():
-    assert measurable.weakest(EVERY, SOME, SOME) == SOME and measurable.weakest(EVERY, None) is None
-    assert measurable.jointly(EVERY, SOME) == SOME and measurable.jointly(SOME, SOME) is None
-    assert measurable.jointly(EVERY, EVERY) == EVERY
-
-
+# Conditional and joint row-level composition is proved by Core.InitMoment.combine_sound.
 # ----- the release Llama (slow: its traces alone take 10-60 s each) ---------------------------------------------------
 
 def _llama(mixers: tuple, axes: dict, **held):

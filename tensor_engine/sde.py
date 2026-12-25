@@ -7,12 +7,13 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
-from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, LIMITING_MEMBER_TAIL, MOVING_BETA_STEP_BOUND,
-                          REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY, ROW_STEP_HITS, RUN_WITHIN_STEPS,
-                          Choice, Decided, Decision, GradientScale, Stated)
+from .assumptions import (AT_LEAST_ONE_STEP, BATCH_COUPLED_STATISTICS, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, Choice,
+                          Decided, Decision, FILTERED_RMS, GradientScale, IN_BATCH_SCORES, LIMITING_MEMBER_TAIL,
+                          MOVING_BETA_STEP_BOUND, PER_SAMPLE_NOISE, REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY,
+                          ROW_STEP_HITS, STEP_DIFFUSION_RESPONSE, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, Transform, TransformRuleData, checked_memory_class, transform_rule_data)
-from .claims import ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND, SDE_MOMENT_CANDIDATE
+from .claims import ADAM_CLOCK_BOUND, SDE_MOMENT_CANDIDATE
 from . import certified, core
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono
@@ -123,12 +124,23 @@ class BaseHyperparameters:
             raise ValueError(f"base eps must be finite and >= 0, got {self.eps}")
 
 
+def base_of(value, name: str, setting: str):
+    """``name``'s own base ``setting`` value: ``value`` itself, one for every parameter, or its entry where ``value``
+    maps engine names to their own (a torch optimizer's groups, `stock_reading.read_optimizer`)."""
+    if not isinstance(value, Mapping):
+        return value
+    if name not in value:
+        raise ValueError(f"{name}: {setting} gives no base value for it")
+    return value[name]
+
+
 def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingScale | Mapping[str, TrainingScale],
                         parameter_scales: Mapping[str, Mono] | None = None,
-                        base: BaseHyperparameters | None = None) -> dict[str, ScheduleExponents]:
+                        base: BaseHyperparameters | Mapping[str, BaseHyperparameters] | None = None
+                        ) -> dict[str, ScheduleExponents]:
     """Each stepped parameter's `schedule` at its exposure, under ``training`` (one scale, or one per parameter);
     ``parameter_scales``: the stored scales gradient-coupled L2 holds (`schedule`'s ``parameter_scale``); ``base``: the
-    groups' base betas and eps (None: not given, so nothing is decided at them); each carries
+    groups' base betas and eps, one or one per parameter (None: not given, so nothing is decided at them); each carries
     `BATCH_COUPLED_STATISTICS` where the derivation states it."""
     if IN_BATCH_SCORES in d.stated:
         raise DerivationError("batch and duration rules are not derived, even at the identity TrainingScale (its "
@@ -148,9 +160,10 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
             raise DerivationError(f"{name}: transform {data.transform} counts a rank R under {data.memory_class.value} "
                              "memory: past step one R is lifted by its lag count (`calculus.LAG_LIFT`), which moves "
                              "with the memory clocks along batch and duration, and the schedule does not derive it")
+        own = base_of(base, name, "base")
         try:
-            scheduled = schedule(data, group, betas=None if base is None else base.betas,
-                                 eps=None if base is None else base.eps, exposure=exposures[name],
+            scheduled = schedule(data, group, betas=None if own is None else own.betas,
+                                 eps=None if own is None else own.eps, exposure=exposures[name],
                                  unit_error=unit_errors.get(name), summed=summed,
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
         except (ValueError, DerivationError) as error:
@@ -337,26 +350,6 @@ CENTRED_RESPONSE_SUSCEPTIBILITY = Stated(
     "Adam (e > 0) has J >= e / (tau + e)^2, tau^2 = E X^2, under sign-symmetric scalar innovations, and J > 0 at "
     "beta1 = beta2 (on paper, not yet formalised).",
 )
-CENTRED_RESPONSE_LAW = Stated(
-    "centred fixed-memory response law",
-    "Conditional exponent algebra, assumed: the readout's homogeneity does not imply it (a centred degree-0 readout "
-    "can respond cubically, E cos(3 arg(Z + r e1)) = E|Z|^3 r^3 / 48 + O(r^5), on paper). If its mean response is "
-    "linear in the force with nonzero susceptibility at its states' scales, its integrated covariance is nonzero at "
-    "the scale below and the limit theorem holds, then a readout of grade p_a in its filtered state f = b + gamma + "
-    "v/2 (gamma its filter's DC-gain exponent, v its squared-weight ratio's) and p_b in states at b has m = A + gamma "
-    "+ (p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, Gamma = 2 q b), and "
-    "matching requires 2m - Gamma = h.",
-    consequence=("sde_fixed_mean_response", "sde_fixed_integrated_covariance"),
-)
-BETA_CLOCK_KEPT = Stated(
-    "beta clock kept",
-    "The clock is a chosen convention, not a model fact, stated because it sets the transferred betas: each 1 - beta "
-    "transfers by its clock's factor r'/r, keeping heavy ball's gain 1/(1 - beta) exactly and the memory rate -log "
-    "beta to within a factor 1/beta (claim sde_beta_clock); beta^(r'/r) (not verified) would keep the rate exactly "
-    "instead. Neither is proved to give the same nonlinear limit, at any rate (findings 2026-11-10). The rate follows "
-    "the clock's exponent while beta stays off 0 (automatic on a moving clock); at beta = 0 the rate has no clock.",
-    consequence=("sde_beta_clock",),
-)
 HYBRID_LIMIT = Stated(
     "hybrid two-moment limit",
     "The first-moment filter has fixed memory and is read linearly, the bias-corrected running second moment has a "
@@ -364,23 +357,6 @@ HYBRID_LIMIT = Stated(
     "V) dt, Q = 1 / (sqrt(V / g2) + e), g2 = 1 - exp(-c2 t): the fixed filter's DC gain 1 adds no correction drift "
     "(on paper, not yet formalised). A nonlinear readout of the fixed filter is a fast-state readout instead.",
 )
-STEP_DIFFUSION_RESPONSE = Stated(
-    "linear step-diffusion response",
-    "One step's batch noise moves the parameter over the rest of the run by lr times the update's response in law "
-    "(not its pathwise derivative) times its filter's lifetime weight, truncated at the run's end (claim "
-    "sde_step_diffusion); an update linear in its first moment (slow, hybrid) reads the batch noise times the second "
-    "moment's factor and a bias-corrected EMA's weight as one (a log factor for steps inside the first filter "
-    "memory); a fixed or declared response reads the root of its integrated covariance, which already sums the filter "
-    "(findings 2026-11-10).",
-)
-FILTERED_RMS = Stated(
-    "filtered step RMS",
-    "One step's RMS is read (an exponent reading, not an identity: findings 2026-11-10) as lr times the transform "
-    "output at its states' RMS; the bias-corrected first moment's RMS^2 as its mean^2 plus independent per-step noise "
-    "times the step-scale filter's squared-weight ratio over the run, mean and noise compared "
-    "at the dominance's base A/sigma; an uncorrected filter times its "
-    "partial sum (heavy ball: min(steps, 1/(1 - beta))).",
-    consequence=("sde_filtered_noise",))
 FAST_STATE_DIFFUSION_LIMIT = Stated(
     "fast-state diffusion limit",
     "A readout of a filter faster than the run (fixed memory, or a clock between fixed and B/D) converges jointly with "
@@ -728,31 +704,12 @@ def filter_record(betas) -> Decided:
 
 
 def clock_bound_record(betas: tuple[float, float]) -> Decided:
-    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` at base ``betas`` and positive eps (`adam_clock_bound`), which
-    `torch_bridge.param_groups` requires its rendered base betas to match and eps to be positive."""
+    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` for a bias-corrected EMA over an EMA (claim `adam_clock_bound`
+    (d)), which `torch_bridge.param_groups` requires its rendered base betas to match and eps to be positive."""
     return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{ADAM_CLOCK_BOUND.name}: Adam's step on one clock from base betas {betas[0]} < {betas[1]} and "
-                   "eps > 0")
-
-
-def equal_betas_record(betas: tuple[float, float]) -> Decided:
-    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` at equal base betas on one clock (`adam_direction_bound` (c)),
-    which `torch_bridge.param_groups` requires its rendered base betas to match and eps to be positive."""
-    return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{ADAM_DIRECTION_BOUND.name} (c): Adam's step is at most 1 (S_t = 1) at equal base betas "
-                   f"{betas[0]} = {betas[1]} on one clock and eps > 0")
-
-
-def horizon_bound_record(betas: tuple[float, float]) -> Decided:
-    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` on the run's step clock (`adam_horizon_bound`), under
-    `RUN_WITHIN_STEPS`; the core requires base b1^2 < b2, rendering matching base betas, positive eps and rendered
-    betas in [1/2, 1)."""
-    return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{ADAM_HORIZON_BOUND.name}: Adam's step through the run's D/B steps, both betas on the step "
-                   f"clock from base betas {betas[0]}, {betas[1]} in [1/2, 1) and eps > 0: |step| <= "
-                   "(1 + c1) e^(c2), c_i = (1 - beta_i) x steps, a constant (possibly astronomical) at every size whose "
-                   "rendered betas stay >= 1/2, at b1^2 < b2 (at b2 <= b1^2 the worst case itself grows like "
-                   "e^((c2 - 2 c1)/2) and `check_betas` refuses), under `run within its declared steps`")
+                   f"{ADAM_CLOCK_BOUND.name} (d): the corrected EMA over an EMA on one clock from base betas "
+                   f"{betas[0]}, {betas[1]} and eps > 0, bounded over every gradient history while the gaps stay at most "
+                   "the base's, in the base's ratio (renders below the base are covered by the box h <= h0 only)")
 
 
 def _symbolic(data, orders, betas):
@@ -795,7 +752,7 @@ _PREMISES = {
         "linear hybrid theorem."),
     "units": EXPOSURE_UNITS, "ownBatch": OWN_BATCH, "customLimit": CUSTOM_LIMIT,
     "iso": ISO_HORIZON, "forgetting": FORGETTING_CONDITION, "displacement": DISPLACEMENT_READING,
-    "kept": BETA_CLOCK_KEPT, "moving": MOVING_BETA_STEP_BOUND, "within": RUN_WITHIN_STEPS,
+    "kept": BETA_CLOCK_KEPT, "moving": MOVING_BETA_STEP_BOUND,
     "representable": REPRESENTABLE_SECOND_MOMENT, "filter": DECLARED_MOMENTUM_FILTER,
     "fixed": FIXED_MEMORY_RESPONSE, "declared": DECLARED_RESPONSE, "slow": SLOW_MEMORY_RESPONSE,
     "hybrid": HYBRID_LIMIT, "fast": FAST_STATE_DIFFUSION_LIMIT, "law": CENTRED_RESPONSE_LAW,
@@ -806,8 +763,7 @@ _PREMISES = {
                       "The user states that the fixed-memory stationary response is centred."),
 }
 BASE_RECORDS = {
-    MOVING_BETA_STEP_BOUND.name: {"clock": clock_bound_record, "run": horizon_bound_record,
-                                  "equal": equal_betas_record},
+    MOVING_BETA_STEP_BOUND.name: {"clock": clock_bound_record},
     FILTER_BASE.name: {"filterBase": filter_record},
 }
 _DECISIONS = {tag: record for choices in BASE_RECORDS.values() for tag, record in choices.items()}
@@ -1075,7 +1031,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         return Undetermined(text.reason(tag, reply))
 
     lr, gain, damping, decay, per_step, coupled, update, diffusion = (quantity() for _ in range(8))
-    assumptions, decided = [], []
+    assumptions, decided = [AT_LEAST_ONE_STEP, PER_SAMPLE_NOISE], []       # every answer reads K = D/B and the noise
     offset = CertificateStatus.UNCHECKED
     for tag in reply:
         if tag in _DECISIONS:

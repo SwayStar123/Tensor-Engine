@@ -15,7 +15,7 @@ _USE = "Limits of the TP calculator’s moving-centre prediction for transposes,
 
 _TREE = """
 open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs VardimReal VardimReal.Forward VardimRate in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M}
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M k r : ℕ} {U : Usage C M 0}
   (W : Witness U k r)"""
 _PROGRAM = """
 open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs Programs.Measurable in

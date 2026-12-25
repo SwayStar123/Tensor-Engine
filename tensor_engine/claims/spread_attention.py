@@ -9,6 +9,7 @@ that assumption; score comparison and concentration describe transfer from a lim
 from __future__ import annotations
 
 from .core import Claim, claim_exports
+from ..assumptions import SPREAD_ATTENTION_BEYOND_SAMPLE
 
 AREA = "SpreadAttention"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Attention", "TensorEngine.OpsReal")
@@ -96,6 +97,7 @@ SOFTMAX_DERIVATIVE_NONCANCELLATION = Claim(
       ∑ k, Ops.causalSoftmaxBackRow q {_TWO} {_SIGN} k ^ 2
         < (c / {_K}) ^ 2 * ∑ k, (if k ≤ q then {_SIGN} k ^ 2 else 0)
 """,
+    rests=(SPREAD_ATTENTION_BEYOND_SAMPLE,),
 )
 
 _PW = "Ops.causalSoftmaxRow q s"

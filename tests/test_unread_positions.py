@@ -19,7 +19,8 @@ from tensor_engine.graph import count_value
 from tensor_engine.index_maps import (ALL, EVENTUALLY, FREE, SOME, TOP, Input, Map, Reads, _Bound, _Count,
                                       _eventually, _reads_at, _seed, certified_from, exactly, join, pulled, reads,
                                       transfer)
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.errors import FrontendError
+from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.primitives.keymask import keymask, objective
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import SMALL_SIZES
@@ -1059,9 +1060,9 @@ def _fitted(read: str):
     """A dense input's values and logits pooled over blocks growing along compression (``exact``: of `EXACT_BLOCK`),
     the loss reading a readout of: the pool (``direct``, ``exact``); a branch of the stream the pool starts, its update
     unread, so the pool reaches the loss through the branch read `position_reads` cuts only (``branched``); there, a
-    regrouping of the stream beside one of the input, an underived extent whose floor is bounded from the pool's
-    (``regrouped``), or of a second pool's stream, pooling the first (``chained``); the input, the pool reaching no loss
-    (``unread``)."""
+    slice of the stream beside a regrouping of the input, an underived extent, their sum's floor bounded from the
+    pool's (``regrouped``), or a slice of a second pool's stream, pooling the first (``chained``); the input, the pool
+    reaching no loss (``unread``)."""
     g = Graph()
     feats, d = g.dim("feats"), g.dim("d", width=1)
     h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
@@ -1121,12 +1122,113 @@ def test_a_free_blocks_reads_rest_on_blocks_fit(monkeypatch):
 
 @pytest.mark.parametrize("read", ["regrouped", "chained"])
 def test_a_floor_bounded_from_a_fitted_ones_rests_on_its_block(read):
-    """A regroup's underived extent has at least one position of the pool's (``min``), at least as many as its inputs'
-    (``max``): the readout's floor nests the last pool's, and rests on that block alone (a chained pool's floor is its
-    own, not bounded from its input pool's)."""
+    """A regroup's underived extent has at least one position of its input's (``min``), a sum at least as many as its
+    inputs' (``max``); the stream's same-feature slice keeps its recorded extent and so the pool's floor: the readout's
+    floor nests the last pool's, and rests on that block alone (a chained pool's floor is its own, not bounded from its
+    input pool's)."""
     g = _fitted(read)
     based = index_maps._floors(g, index_maps._spans(g))
     pool = g.tensors["pooled2" if read == "chained" else "pooled"]
-    regrouped = ("min", based[pool][0], 1)
-    floor = ("max", regrouped, ("min", based[g.tensors["W_h"]][0], 1)) if read == "regrouped" else regrouped
+    floor = based[pool][0]
+    if read == "regrouped":
+        floor = ("max", floor, ("min", based[g.tensors["W_h"]][0], 1))
     assert based[g.tensors["W_out"]] == (floor, frozenset({pool}))
+
+
+# ----- reads against the gradient support of compositions (no kind's term) -----
+
+class _Reads(nn.Module):
+    """A position-wise map of the input (B, 6, 4) through ``lins`` matrices, then ``body`` of their outputs (kept, in
+    call order, as ``kept``): the graph-level reads of each against the gradient support of its torch tensor."""
+    positions, features = 6, 4
+
+    def __init__(self, width, lins=1):
+        super().__init__()
+        self.lins = nn.ModuleList(nn.Linear(self.features, width) for _ in range(lins))
+        self.kept = None
+
+    def probing(self):
+        self.kept = []
+        return self
+
+    def forward(self, x):
+        kept = [lin(x) for lin in self.lins]
+        if self.kept is not None:       # a probe run, not a trace: keep each output's gradient
+            self.kept[:] = kept
+            for h in kept:
+                h.retain_grad()
+        return self.body(*kept)
+
+
+def _cat_halves(h, k):
+    return torch.cat([h, k], 1)[:, :6].mean(1) + torch.cat([h, k], 1)[:, 6:8].mean(1)
+
+
+def _regroup(h):
+    regrouped = h.reshape(h.shape[0], 3, 2, h.shape[-1]).transpose(1, 2).reshape(h.shape[0], 6, h.shape[-1])
+    return regrouped[:, 1].sum(-1, keepdim=True)
+
+
+READS = {"cat_then_a_slice_of_each_half": (2, _cat_halves),
+         "roll_then_one_channel": (1, lambda h: torch.roll(h, 1, 1)[:, 0][..., :h.shape[-1] // 2]),
+         "negative_pad_crop": (1, lambda h: F.pad(h, (-2, -1)).sum(-1, keepdim=True)),
+         "adaptive_average_pool": (1, lambda h: nn.functional.adaptive_avg_pool1d(h.transpose(1, 2), 2)[..., 0]),
+         "halves_after_a_reshape": (1, lambda h: h.reshape(h.shape[0], 6, 2, h.shape[-1] // 2)[:, :, 0]
+                                    .sum(-1, keepdim=True)),
+         "opposite_stack_slices": (2, lambda h, k: torch.stack([h, k], 2)[:, :, 0].mean(1)),
+         "patch_regroup_then_one_row": (1, _regroup)}
+REFUSED = ("negative_pad_crop", "adaptive_average_pool", "opposite_stack_slices", "patch_regroup_then_one_row")
+"""name -> (matrices, body of their outputs): compositions whose reads are not one kind's term, and those of them the
+frontend refuses to trace."""
+
+
+def reads_case(name: str):
+    """``(traced graph, a call returning the gradients of the module's kept tensors)`` of a `READS` case."""
+    lins, body = READS[name]
+    module = type("Case", (_Reads,), {"body": staticmethod(body)})
+    traced = trace(lambda width: module(width, lins), lambda m: (torch.randn(2, module.positions, module.features),),
+                   None, {"x": "BTF"}, axes={"width": (16, 32)}, objective=MSE)
+    return traced.graph, lambda: _run_case(module(8, lins).double().probing())
+
+
+def _run_case(model):
+    x = torch.randn(3, model.positions, model.features, dtype=torch.float64, generator=torch.Generator().manual_seed(5),
+                    requires_grad=True)
+    y = model(x)
+    cotangent = torch.randn(y.shape, dtype=torch.float64, generator=torch.Generator().manual_seed(6))
+    (y * cotangent).sum().backward()
+    return [h.grad for h in model.kept]
+
+
+def _resolved(index, length: int) -> set[int]:
+    return set(range(length)) if index is None else {i % length for i in index}
+
+
+@pytest.mark.parametrize("name", REFUSED)
+def test_the_frontend_refuses_a_composition_whose_reads_it_does_not_model(name):
+    with pytest.raises(FrontendError):
+        reads_case(name)
+
+
+@pytest.mark.parametrize("name", [name for name in READS if name not in REFUSED])
+def test_derived_reads_match_the_gradient_support_of_compositions(name):
+    """Through the shipped path (a traced module, `index_maps.reads`): a position a tensor's read says unread has
+    exactly zero gradient, one it must read has some; a feature outside the parts read has none."""
+    graph, run = reads_case(name)
+    found = reads(graph)[0]
+    grads = run()
+    lins = [op.output for op in graph.ops if op.kind == "linear"]
+    for tensor, grad in zip(lins, grads):
+        read = found[tensor]
+        length, width = grad.shape[1], grad.shape[-1]
+        by_position, by_feature = (grad.abs().sum(a) > 0 for a in ((0, 2), (0, 1)))
+        may = _resolved(read.may, length)
+        must = _resolved(read.must, length) - _resolved(read.missing, length) if read.must is None else \
+            _resolved(read.must, length)
+        live = {p for p in range(length) if by_position[p]}
+        assert live <= may, f"{name}: {tensor.name} has a gradient at an unread position"
+        assert must <= live, f"{name}: {tensor.name} reads a position of zero gradient"
+        for _, parts in read.features:
+            kept = {f for f in range(width) if any(lo * width <= f < hi * width for lo, hi in parts)}
+            live_features = {f for f in range(width) if by_feature[f]}
+            assert live_features <= kept, f"{name}: {tensor.name} has a gradient at an unread feature"

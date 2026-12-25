@@ -25,13 +25,11 @@ open Ops Matrix Polynomial
 
 /-! ### Frobenius norms -/
 
-theorem rank_one_frobenius_identity_holds : rank_one_frobenius_identity := by
-  intro m n a b α β ha hb
-  simp only [Matrix.vecMulVec_apply, mul_pow]
-  rw [← Finset.sum_mul_sum, ha, hb]
-  ring
+theorem entry_frobenius_identity_holds : entry_frobenius_identity := by
+  intro m n G ρ h
+  rw [h, Real.sqrt_mul (by positivity), Real.sqrt_sq_eq_abs]
 
-theorem rank_one_frobenius_scaling_holds : rank_one_frobenius_scaling := by
+theorem entry_frobenius_scaling_holds : entry_frobenius_scaling := by
   intro N g fi fo hN
   rw [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_add hN, Real.sqrt_eq_rpow, ← Real.rpow_mul hN.le]
   congr 1
@@ -65,8 +63,21 @@ theorem spectral_entry_scale_scaling_holds : spectral_entry_scale_scaling := by
 
 
 
-theorem dual_step_identity_holds : dual_step_identity := by
-  intro m n r U V s hm hn hU hV
+/-- One block's steepest descent in the RMS to RMS ball (the first conjunct of `dual_step_identity`). -/
+theorem dual_block_step (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (s : Fin r → ℝ)
+    (hm : 0 < m) (hn : 0 < n) (hU : Matrix.transpose U * U = 1) (hV : Matrix.transpose V * V = 1) :
+    (∀ x : Fin n → ℝ,
+      (∑ i, ((Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)).mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) ∧
+    (∀ y : Fin r → ℝ,
+      (∑ i, ((Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)).mulVec (V.mulVec y) i) ^ 2) / m
+        = (∑ j, (V.mulVec y j) ^ 2) / n) ∧
+    ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j
+        * (Real.sqrt ((m : ℝ) / n) • (U * Matrix.transpose V)) i j
+      = Real.sqrt ((m : ℝ) / n) * ∑ k, s k ∧
+    ∀ D : Matrix (Fin m) (Fin n) ℝ, (∀ k, 0 ≤ s k) →
+      (∀ x : Fin n → ℝ, (∑ i, (D.mulVec x i) ^ 2) / m ≤ (∑ j, x j ^ 2) / n) →
+      ∑ i, ∑ j, (U * Matrix.diagonal s * Matrix.transpose V) i j * D i j
+        ≤ Real.sqrt ((m : ℝ) / n) * ∑ k, s k := by
   have hc : Real.sqrt ((m : ℝ) / n) ^ 2 = (m : ℝ) / n := Real.sq_sqrt (by positivity)
   have hcpos : 0 < Real.sqrt ((m : ℝ) / n) := Real.sqrt_pos.2 (by positivity)
   have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
@@ -94,6 +105,13 @@ theorem dual_step_identity_holds : dual_step_identity := by
     rw [div_le_div_iff₀ hmpos hnpos] at h
     rw [hc, div_mul_eq_mul_div, le_div_iff₀ hnpos]
     linarith
+
+theorem dual_step_identity_holds : dual_step_identity :=
+  ⟨fun m n r U V s hm hn hU hV => dual_block_step m n r U V s hm hn hU hV,
+   fun B m n r U V s hr hd =>
+    have hb := fun b => dual_block_step (m b) (n b) (r b) (U b) (V b) (s b) (hr b).1 (hr b).2 (hd b).1 (hd b).2
+    ⟨fun b x => (hb b).1 x, Finset.sum_congr rfl fun b _ => (hb b).2.2.1,
+      fun D hs hD => Finset.sum_le_sum fun b _ => (hb b).2.2.2 (D b) (hs b) (hD b)⟩⟩
 
 theorem dual_step_scaling_holds : dual_step_scaling := by
   intro N fo fi hN
@@ -138,7 +156,8 @@ theorem max_norm_step_identity_holds : max_norm_step_identity := by
     exact Finset.single_le_sum (f := fun i' => M i' j ^ 2) (fun _ _ => sq_nonneg _) (Finset.mem_univ i)
   · intro m n w e he M
     exact ⟨fun c hM x => submatrix_op_le e he M c hM x,
-      fun b hb => submatrix_rows_le e he M b hb, fun b hb j' => hb (e j'), fun a ha i j' => ha i (e j')⟩
+      fun b hb => submatrix_rows_le e he M b hb, fun b hb j' => hb (e j'), fun a ha i j' => ha i (e j'),
+      pad_bounds e he M⟩
   · intro m n b hm hn _
     exact witness_columns m n b hm hn
   · intro m n b hn _
@@ -366,7 +385,7 @@ theorem sgd_momentum_scaling_holds : sgd_momentum_scaling := by
 
 theorem adam_damping_identity_holds : adam_damping_identity := by
   refine ⟨?_, ?_, ?_, adamUpdate_scale_damping, adamStep_scale, adamUpdate_small_gradient⟩
-  · intro b2 hb2 hb2' c hc g v v' hv0 hv0' hv hv' t
+  · intro b2 c g v v' hv0 hv0' hv hv' t
     rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
   · intro b2 m n c e g R R' C C' hR0 hR0' hC0 hC0' hR hR' hC hC' t i j
     have hr : ∀ i, R' t i = c ^ 2 * R t i := fun i =>
@@ -520,7 +539,7 @@ theorem sign_step_scaling_holds : sign_step_scaling := by
 /-! ### Damping -/
 
 theorem orthogonal_damping_identity_holds : orthogonal_damping_identity := by
-  intro m n G c ε hc hε i j
+  intro m n G c ε hc i j
   have : ∑ i', ∑ j', (c * G i' j') ^ 2 = c ^ 2 * ∑ i', ∑ j', G i' j' ^ 2 := by
     simp only [mul_pow, ← Finset.mul_sum]
   rw [this, sqrt_sq_mul hc, ← mul_add, mul_div_mul_left _ _ hc.ne']
@@ -531,8 +550,8 @@ theorem orthogonal_damping_scaling_holds : orthogonal_damping_scaling := by
   ring
 
 theorem kronecker_damping_identity_holds : kronecker_damping_identity := by
-  intro c lam ε e hc hlam hε
-  rw [← mul_add, Real.mul_rpow (sq_nonneg c) (add_nonneg hlam hε)]
+  intro c lam ε e hz
+  rw [← mul_add, Real.mul_rpow (sq_nonneg c) hz.le]
 
 theorem kronecker_damping_scaling_holds : kronecker_damping_scaling := by
   intro N ℓ x ε₀ hN
@@ -543,7 +562,11 @@ theorem kronecker_damping_scaling_holds : kronecker_damping_scaling := by
 /-! ### Grafting -/
 
 theorem graft_norm_identity_holds : graft_norm_identity := by
-  intro m n A B hB
+  intro m n A B hB'
+  rcases hB' with hB | hA
+  swap
+  · simp only [hA, Real.sqrt_zero, zero_div, zero_mul]
+    simp
   have hBnn : 0 ≤ ∑ i, ∑ j, B i j ^ 2 :=
     Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun j _ => sq_nonneg _
   have hAnn : 0 ≤ ∑ i, ∑ j, A i j ^ 2 :=

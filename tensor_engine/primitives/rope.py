@@ -6,14 +6,15 @@ from fractions import Fraction
 
 import numpy as np
 
-from .. import lineage, rulelang
+from ..defn import term
+from .. import rulelang
 from ..capture import Law
 from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
 from ..index_maps import IndexMap, Map
-from .base import first_order, MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled, same_axes
+from .base import first_order, MAPS, Dependence, Primitive, Sums, UnsupportedFirstStepError, own_first, rescaled
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -32,12 +33,11 @@ class Rope(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = MAPS  # `Stat.profile`: carried where each rotated pair has one scale
 
     builders = ("rope",)
 
-    def keeps_entries(self, op):
-        return False
+    def first_step_profile(self, op):
+        return MAPS     # `Stat.profile`: carried where each rotated pair has one scale
 
     def index_map(self, op):
         # a rotation by each position's angle: each feature and its pair partner, the identity at the first position
@@ -48,16 +48,7 @@ class Rope(Primitive):
     def vanishing_order(self, op, orders, n):
         return orders.of(op.inputs[0], n)     # rotates pairs: |y_S| over whole pairs is |x_S|, a split pair is stated
 
-    def axis_links(self, op):
-        return same_axes(op, [0])
-
     sums = Sums.NONE  # rotates pairs: two-term sums
-
-    def local_along(self, op, dim, index):
-        return dim != op.attrs["over"]          # rotates pairs within ``over``
-
-    def output_layout(self, op):
-        return op.inputs[0].physical_layout
 
     @staticmethod
     def rope(graph: Graph, x: Tensor, name: str, over: Dim, inverse: bool = False,
@@ -92,11 +83,6 @@ class Rope(Primitive):
     def traced(self):
         return (rotary,)
 
-    def validate_shape(self, op, ctx) -> None:
-        size = ctx.size(op.attrs["over"])
-        if size % 2:
-            raise ValueError(f"rope {op.output.name!r}: rotary feature dimension must be even, got {size}")
-
     def trace(self, builder, node, args):
         from ..errors import FrontendError
         from ..frontend import Value
@@ -130,29 +116,8 @@ class Rope(Primitive):
         "rope", forward=claim("ROPE_ROTATION", x=X), delta=present("ROPE_ROTATION", x=DX), backward=(G,))
     claims = rule_set.claims()
 
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from .. import rules
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}]
-        rotary_axis = op.attrs["over"].name
-        for axis in sym.axes[0]:
-            if axis == rotary_axis or axis not in sym.out_axes:
-                centered[0][axis] = grads[0]
-            else:
-                part = sym.centered.get(axis)
-                centered[0][axis] = None if part is None else rules.backward(
-                    op, xs, part, p, factor, a)[0]
-        return grads, centered
-
     def rescaling(self, op):
         return rescaled(op, {0: 1})  # a rotation
-
-    def linear_inputs(self, op):
-        return (0,)
-
-    def coordinate_scale_input(self, op, dims):
-        return 0 if op.attrs["over"] not in dims else None
 
     def carried(self, op):
         return op.inputs
@@ -160,20 +125,11 @@ class Rope(Primitive):
     def dependence(self, op):
         return Dependence()     # an orthogonal map of its one input at each position
 
-    def lineage(self, op, ins, sweep):
-        return lineage.paired(ins[0], len(op.output.dims) - 1)     # i reads i +- d/2 of ``over`` (the last axis)
-
     def own_gains(self, op):
         return own_first("a rotation mixes its coordinate pairs")
 
     def forward_zero(self, op, z, pz):
         return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
@@ -184,20 +140,42 @@ class Rope(Primitive):
         x = xs[0]
         return OpBound(("rms",), (const(1.0),), x.size_in("rms"), also={"max": math.sqrt(2) * x.size_in("max")})
 
-    def constants(self, op, step):
-        import torch
-        from .dependence import zero_unless
-        first, second = (step.constants[0] != 0).chunk(2, -1)
-        pair = first | second
-        return zero_unless(torch.cat([pair, pair], -1), step.out_shape)
+    def defn(self, op):
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            position_axis = op.attrs.get("position_axis", 1)
+            value = xs[0].movedim(position_axis, 1)
+            value = torch_ops.rope(value, value.dim() - 3, op.attrs.get("base", ROPE_BASE),
+                                   op.attrs.get("inverse", False),
+                                   op.attrs.get("position_scale", 1), _frequencies(op, ctx))
+            return value.movedim(1, position_axis)
 
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        position_axis = op.attrs.get("position_axis", 1)
-        value = xs[0].movedim(position_axis, 1)
-        value = torch_ops.rope(value, value.dim() - 3, op.attrs.get("base", ROPE_BASE), op.attrs.get("inverse", False),
-                               op.attrs.get("position_scale", 1), _frequencies(op, ctx))
-        return value.movedim(1, position_axis)
+        labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims))
+        x = term.Input(labels, 0)
+        position = labels[op.attrs.get("position_axis", 1)]
+        d = next(lab for lab in reversed(labels) if lab != position)
+        half = ("floordiv", d, 2)
+        swap = term.Mod(d, d, shift=half)
+        if op.attrs.get("position_scale", 1) == 0:
+            return term.Defn(x, execute, domain=(swap,))
+        pair = term.Label("pair", term.FEATURE, extent=half)
+        if "buffer" in op.attrs:
+            freq = term.Buf((pair,), lambda ctx: _frequencies(op, ctx))
+        elif "frequencies" in op.attrs:
+            freq = term.Const((pair,), op.attrs["frequencies"])
+        else:
+            power = term.co("div", term.co("neg", term.coord(pair)), term.size(pair))
+            freq = term.co("pow", term.Const((), op.attrs.get("base", ROPE_BASE)), power)
+        tiled = term.move((d,), term.Mod(pair, d, extent=d), freq)
+        time = term.co("mul", term.coord(position), term.Const((), op.attrs.get("position_scale", 1)))
+        angle = term.co("mul", time, tiled)
+        sine = term.co("sin", angle)
+        first = term.pred(("<", d, ("floordiv", ("size", d), 2)))
+        signed = term.co("where", first, term.co("neg", sine), sine)
+        other = term.move(labels, swap, x)
+        out = term.co("sub" if op.attrs.get("inverse") else "add",
+                      term.co("mul", x, term.co("cos", angle)), term.co("mul", other, signed))
+        return term.Defn(out, execute)
 
     def predict(self, op, xs, ctx):
         # a copy two positions share (ids' collisions, a shared mean) keeps each plane's energy and turns by the planes'

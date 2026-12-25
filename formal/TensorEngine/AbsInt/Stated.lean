@@ -5,7 +5,7 @@ namespace TensorEngine.AbsInt
 
 /-- The stated assumptions each kind's primitive declares (a kind not listed declares none). -/
 def statedTable : List (String × List String) :=
-  [("attend", ["spread attention", "product change moments"]),
+  [("attend", ["spread attention", "product change moments", "value independence"]),
    ("concat", ["input-proportional consumer update"]),
    ("contract", ["product change moments"]),
    ("delta_rule", ["uncorrelated scores", "effective memory", "first-order change", "integrable normalised read"]),
@@ -16,17 +16,19 @@ def statedTable : List (String × List String) :=
    ("gain", ["product change moments", "multiplier scale bounds"]),
    ("hyper_residual", ["mixing independent of the writes", "product change moments"]),
    ("keymask", ["selection fixed over a step", "balanced exposure"]),
-   ("lerp", ["product change moments"]),
+   ("lerp", ["product change moments", "multiplier scale bounds", "independent drawn action"]),
    ("mix", ["product change moments"]),
    ("mul", ["product change moments"]),
    ("norm", ["bounded radial share"]),
+   ("pointwise", ["scalar chart law"]),
    ("pool", ["spread pooling", "product change moments"]),
    ("position_reduce", ["position-reduction initialization independence and trained-change coherence"]),
    ("route", ["uncorrelated selected members", "balanced exposure", "product change moments"]),
    ("scan", ["prefix-product rows at the first factor's scale"]),
    ("sink_softmax", ["spread attention"]),
    ("sinkhorn", ["bounded sinkhorn logits"]),
-   ("softmax", ["spread attention"])]
+   ("softmax", ["spread attention"]),
+   ("step", ["step leaf attainment"])]
 
 /-- The stated assumptions kind `kind`'s rules rest on. -/
 def statedOf (kind : String) : List String := (statedTable.lookup kind).getD []

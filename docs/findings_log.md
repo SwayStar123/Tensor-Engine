@@ -3,6 +3,246 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
+
+`solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the
+router's trained gradient (moe golden: ε = experts^-1/2 granularity^-1 n^-1/2 against grad experts^-1/2 granularity^-1).
+Master asserts no trained top-k limit: `TWO_SCALE_SELECTION` is only stated (`defn/selection.py`), its joint-convergence
+hypothesis is the one P441's R-regular counterexamples violate, and the proved init limit (`moe_topk_limit`) reads no ε.
+Stability and maximality admit every γ >= 0, so the coefficient is not wrong; γ = 0 (ε at the trained gradient) is the
+choice with a limit theorem (B5/B6, not on master) and would move every ε sized below its trained gradient, not only the
+router's. The owner's call (branch `cl-eps-trained-scale`, unverified).
+## 2026-12-22 — The d6 finite-depth law is cut from the engine
+
+Owner decision 2026-12-01: `depth_factors` (Q(L)^-1/2 at a run-stated rho) is removed: it failed long-horizon tests; research continues privately.
+## 2026-12-22 — A routed member's lr along experts keeps its limit; the MoE case's +0.27 is a located crossover
+
+Referee #586 (`docs/research/routed_lr_regimes.md`). The sign law A²/lr² = n (1 + (2/π)(n − 1) E[1/M]) averages the
+coherence over M = 1 + Binomial(P − 1, k/N), so P_eff is the harmonic count 1/E[1/M] = P q / (1 − (1 − q)^P), not the
+claim's former E M (same exponents, constants up to 1.30x; `effective_positions.routed` already computed it). Along
+experts it has two crossovers, now recorded per routed member (`route.coherence_crossovers`): P_eff's own at P k / N = 1
+and, below it, the sign gain's onset where P k / N falls to (2/π) n, at N₁ = (π/2) P k / n of the member's own fan-in
+(the referee note's (2/π) P k / n inverts the constant; its numbers use that form). Between them the lr's local exponent
+tends to −1/2; the coefficient stays the limit's experts^0 (experts^−1/2 is 5.3x too small at release scale, where
+P q ≫ n puts every member in the incoherent regime). The MoE case (n = 32, P = 32, k = 2, N = 4–16) straddles N₂ = 64
+from below: the law's slope is +0.35 against the measured +0.27 ± 0.02, now a derived offset gated at the case's band,
+not a capped miss. ε is unchanged (E[G²] ∝ q / P exactly).
+
+## 2026-12-18 — A bias with a nonzero constant draw was read as a zero-mean draw (now refused)
+
+The old `Bias.first_step` read a constant c != 0 bias (`bias_init` set) as a zero-mean random draw of std c. The derived
+rule (`linear_step._shifted`) reads only a zero-mean draw independent of x, certified by `measurable.independent_of_weight`
+(a tied or reread bias is refused), so such a bias now refuses until a deterministic-summand rule reads it.
+Under a positioned lead axis the derived gradient's K counted the lead copies (2.2x the measured bias response); both
+bias and gain refuse there (observed over 30 seeds, not proved).
+## 2026-12-18 — A floored norm keeps shared input scale
+
+Two independent growing Gaussian projections of the same scalar x, each RMS-normalised with ε = 1, were read
+as independent: lineage dropped x. Their conditional powers both converge to x²/(x²+1), so the product power
+exceeds the independent reading by the variance of that ratio. Drop a norm-only read only for a common scale
+and a homogeneous divisor (`Core.InitMoment.coupling_sound`; `test_lineage.py`).
+
+Repeating the scalar across a growing fan still gives exactly x² as its mean square. Growth alone cannot
+drop that source. The projection reading now checks for an index without broadcast sources and states
+conditional concentration and the row estimates it needs (`PROJECTION_MOMENTS`; `test_init_moment.py`).
+
+## 2026-12-18 — Which propagation fallbacks real graphs reach
+
+Follows up 2026-12-17's "untested". Traced: ~880 graph × optimizer (× assumption set) runs over MoE, top-k MoE,
+hourglass-like levels, readout stacks and stacks (fixed-top MoE with 1–2 layers under all 5 optimizers and assumption
+sets), plus the grid, the 27-model zoo and the replicas.
+
+| mechanism | reached by |
+|---|---|
+| damping | `moe_block(fixed_top=True)`, Adam and nGPT (grid: `moe_fixed_top`) |
+| flat-piece shortcut | entered only by `moe_block(shared_act=None, fixed_top=True, layers=2)`, Adam and nGPT, where its candidate is no fixed point: the damped envelope shares cycle (period ~6), extrapolation skips envelopes, the shares are read as the whole change built (reported) |
+| extrapolation | called there, returns None (envelopes); its success path nowhere |
+| scale-cap / search-budget pins | any graph past the bound (tractability: a cheap grid case cannot be); tests lower the bound |
+| `bounded` via `ScaleTooComplex` | a graph past the bound after a non-ascending iterate |
+| `under_read` pins, `bounded` at the iteration limit, restart | none found; not shown unreachable |
+
+None is dead (each is a sound fallback reachable in principle), so none is deleted; their synthetic tests stay
+(`tests/test_propagation.py`).
+
+## 2026-12-17 — No coefficient moved with the propagation iteration's path on the goldens (observed, not proved)
+
+Every `_derived_propagation` iteration of the 28 grid shards and 9 release replicas traced, then rerun with the path
+changed (step from the default only, on every grid shard; final step from the default or the step's starts, no cheap
+step, one use updated per iterate, on the 5 non-monotone shards; final step from the default and no cheap step, on the 4
+DeepSeek replicas): every run reproduces the golden bytes.
+- Replicas: Kimi K3 is fixed at the default shares on its first evaluation (its held inits come from a failed
+  evaluation there); DeepSeek V4.1 has only the default start and descends once.
+- Grid: hourglass, moe, moe_unnormalized and both readout stacks iterate non-monotonically (41 of 45 iterations: from
+  nothing built the step rises, then falls or moves to an incomparable point). In 15 of them moe's coupled map with
+  floated crossed inits cycles (granularity^-1/2 ↔ min(1, granularity^-1/2 n^1/2)) on all tried paths and is refused
+  before damping (the held verdict); the held retry converges.
+- Over every point a path reached, each converging map has one fixed point and moe's floated maps none, so every tried
+  path ends there or at the refusal. Damping, extrapolation, the flat-piece shortcut, pins and `bounded` fire on no
+  golden case (varying them changed no path): untested.
+
+## 2026-12-16 — A sum's CLT term needs its terms not anticorrelated (fixed)
+
+`equicorrelated_sum` gives E[S²] = K v + K(K−1) c; its CLT term K v is attained only for c ≥ 0, which 33 `exact` ATTAINS
+rows read unstated (attend / contract / mix / pool / delta_rule changes, depth_read, feature reductions; a position
+reduction's `INDEPENDENT_POSITIONS` already implied it).
+A layer norm's coordinates sum to exactly 0, so LN(W x) → feature mean measures ~1e-17 at widths 64–1024 (float64,
+three seeds) against the attained n^-1/2 reading; W x → mean measures slope −0.53. Now `summed terms not anticorrelated` is stated on those rows. Its forward rows are decided held where each summed
+axis is uncorrelated (all axes sliced together), failed (rows read unattained) over a gainless layer norm's axis
+(`Norm.fixed_sums`); delta and backward rows (dv, dw, g are not init-uncorrelated) and a position reduction (no
+summed axis declared) stay stated (`experiments/premises/anticorrelated_sum.py`).
+
+## 2026-12-16 — An exactly cancelling sum was read under a noncancellation premise
+
+gpt-certificate audit: in norm((H + (-1)·H) + mean(Q)) the sum H - H is identically zero, yet the engine stated
+"correlated operands do not cancel" for it and read y at Θ(1); measured n^-1/2 (the mean's). The graph decides the
+premise false (fixed multiples of one tensor, coefficients summing to 0): it is now decided failed and the
+coefficients reading it refused. Partial cancellation, and shared-weight copies (W a - W' a, W' tied to W), are not
+detected: the premise stays stated there.
+## 2026-12-16 — Non-lazy premises on readout_stack hold only past a width-growing horizon (open); step-1 gradient rows two-sided
+
+Conformance now compares every first-pass gradient and parameter row two-sided with `onset.init_reading`, whatever
+`gradient_scale` (which reads only rows measured after a step); the earlier `bounds._init_gradients` interval from the
+init floor to the steady exponent passed any slope between them. Planted: readout_stack/SGD's stream gradient at
+outer^-1/5 fails on data at the init slope (`test_first_step_changes`). The shipped allowance (`SMALL_SIZES` 0.25)
+still hides it at the conformance run's sizes, where tanh' at split lifts the measured slope to -0.39 (error -0.19);
+only the experiment's band (finite-size term plus calibrated null, 0.010) resolves it. Where the init reading does not
+settle (readout_into_stack/Adam, `EPS_DAMPED_ONSET`) every row read off the first gradient (grad, param, update, own,
+damped) is undetermined: the theory leaves it open; a refusal would drop the forward and change rows it can read, a
+listed miss needs a measured contradiction, and the training reading is not what the run measures.
+
+Non-lazy: over the 125 default derivation-grid cases, only readout_stack (SGD, Adam, nGPT, Muon; not HyperP) states
+non-lazy tensors whose change `onset.orders` never brings to its steady order at a fixed step (`Orders.first` None):
+fixed point min(1, inner^1/2 outer^-1/2) against 1 for W_a, W_out, merge, split (also W_in, mid.down under SGD and
+Muon). Coefficients rest on them: dropping the non_lazy desideratum moves lr, init_std, eps or weight_decay of every
+readout_stack parameter under each optimizer. They hold only once the deficit closes after a number of steps growing
+with the width (linearised onset: ~log n), which no premise states (`attainment step undetermined` covers orders on
+trained alignment, not these); measured steps 1-5 at ratios up to 16 have not closed it. Release models: none
+(Llama dense 78, DeepSeek V4.1 235, Kimi K3 80 stated, all at their steady order from step 2).
+
+The coord experiments compare the change after 10 Adam steps with the steady `Derivation.delta` without consulting
+onset. Release coord: the engine arms' rows reach steady by step 2 (Llama 2 rows, DeepSeek 5; none differs); the SP
+and muP arms' recurrences refuse (streams over scale along depth at init; DeepSeek's SP evaluation does not settle). HDiT (`coord_check_axes`): the recurrence
+refuses (invalid forward where width_outer outgrows width_mid, the conditions the experiment already refuses), so
+nothing derives its 10-step reading.
+
+## 2026-12-16 — Four Lean hypotheses no declared premise covers at a shipped read (open)
+
+Credited claims' Lean hypotheses (`formalization_map`'s dump) against their declared premises: 307 claims, 1,151
+non-regularity hypotheses. Of the 507 read by shipped rules, an Opus triage left 11 unstated and a referee confirmed
+four (unfixed):
+- `add_forward`'s attained lower side (`positivity.py` `offset_lower`) needs c·E[X] ≥ 0 or Var X comparable to E X²:
+  an offset cancelling a concentrating mean is read Θ(1).
+- `attend_backward_probs` and `coefficient_gradient` (mix, hyper_residual) read the INIT count/2 under noise
+  uncorrelated across the summed coordinates, which `coefficient-gradient independence` does not say.
+- `weighted_sum_orthogonal` at the hyper_residual backward reads `orthogonal mixed terms` unstated; the certificate
+  checker rejects the row (uncertified, INIT only).
+The referee rejected two (`linear_init_coherent`'s `IndepFun`; the sink logit's range, bounded by
+`Regime("sink logit")`). Five LOW items (kurtosis, E z = 0, uniform Lipschitz constant, top-k ties) are unrefereed.
+## 2026-12-16 — readout_stack/SGD joint ray: the stream-gradient miss was a step-1 row read at the steady scale
+
+`experiments/readout_stack_joint_ray.py` read its step-1 rows at the steady exponents (`exponent_at`), as does
+`validate.conformance` at its default training scale. The step-1 readings (`gradient_reading(d, "init", True)`,
+`first_step_reading`) give the stream gradient min(inner^-1, (inner outer)^-1/2), t^-1/2 on the ray (steady t^0);
+W_in / W_a's gradients t^-3/2 (the -1.0 against -1.44 of 2026-12-15's ray audit); mid.down's change t^-1/2; the
+write / stream ratio 0. The onset recurrence keeps t^-1/2 at every step. A blind derivation agrees: E G^2 ∝
+min(n_i^-2, (n_o n_i)^-1) B(v) (1 + O(1/n_o)), L-free at init, B the tanh'(split) factor; after k fixed steps (m, g)
+grow by a width-free factor per step, so the larger order needs ~ln t steps. No branch crosses on t >= 1.
+
+The rest is finite size: tanh' at split, whose input RMS falls from 0.49 at the base; shipped theory
+(`act_derivative_rms` at `predicted_rms`) adds +0.035 over ratios 1-64. Measured (96 seeds, outer 32-2048, L 2-128):
+stream gradient -0.457 ± 0.005 against -0.465, residual +0.008 (band 0.010); ratio +0.051 ± 0.008 against +0.035
+(band 0.017); local -0.32, -0.47, -0.46, -0.45, -0.505, -0.515. delta mid.down misses its band by 0.002 (+0.017 /
+0.015). One-off runs, not kept: a plain-torch replica (20000 seeds) gives -0.453 over 1-64, so the factor's dropped
+O(1/n_o) terms carry 0.012 of that; with identity for that tanh it is -0.500 at every pair (minimal graph: a stream
+of fixed width and vanishing RMS read by a tanh behind a fan-out-n_o linear into a muP readout); steps 1-5 stay at
+-0.44 (288 seeds, 1-16); the pure outer axis shows the same (-0.445, 1-32). delta mid.res (-0.635) adds the blocks'
+summed writes (t^-1, equal to the start's t^-1/2 change at the base; the layer-averaged sum (L + 1) / 2 c delta
+mid.down with the executed c reproduces it at t = 1 and 16).
+
+No rule moves, but stated premises fail on rays where outer outgrows inner: under the peak-sized rules the stream
+start's change stays at its init order at every fixed step (answering 2026-12-14's open entry on the measured side),
+so "non-lazy tensor at merge / mid.down / W_a" are false there, as the onset recurrence shows, yet stay stated. Shipped fix:
+`bounds._init_gradients` makes a first-pass gradient row compared at the training scale an upper bound floored at its
+init reading where that is lower along the axis (shipped conformance read this row two-sided at 0, measured -0.39).
+
+## 2026-12-14 — Zero-init writes add as L over depth; joint-ray rules lazy by the stream gradient's miss
+
+The residual forward rule read a zero-init writer's trained write under claims.RESIDUAL_DEPTH_BOUND's independent-draw
+hypothesis (√L). That write is what the blocks' updates build, all along the stream's gradient at step 1, so it adds at
+the stated depth coherence, L when aligned (`solve._built_writes`). Against master, readout_stack / sgd (final norm or
+not) keeps lr ∝ L over depth and gains certified min branches in inner and outer (merge / split init, mid.up / mid.down
+lr; on inner = outer = n mid.up's lr goes from L n^1/2 to L, mid.down's from L n^-1/2 to L); a blind derivation agrees
+on every moved factor. On the joint ray depth = outer (inner fixed) the two-axis rules (mid.res multiplier t^-1,
+mid.down lr t^1/2) are the ray graph's own (t^-3/2, t^3/2) up to SGD's rescaling (multiplier c, lr c^-2, mid.down zero
+at init): `tests/ray_restriction_audit.py` finds no difference on any diagonal, and the joint solve now equals the
+per-axis product on every sampled ray (master's `per-axis product kept` at mid.down, merge and split is gone). Executed
+(`experiments/readout_stack_joint_ray.py`, 96 seeds, outer 32-512, L 2-32) the two arms' stream gradient and change
+agree within 4.4e-7 (relative). Against each arm's own derivation (band: null quantities within 0.006 of their predicted
+-1/2 and 0, plus 2 SE): the write change over the stream misses by -0.431 ± 0.014 in both (two-axis predicted 0,
+measured -0.431; ray predicted +1/2, measured +0.069), and the stream gradient, predicted flat by both, falls as
+t^-0.431 ± 0.008 (locally -0.32, -0.47, -0.46, -0.45, SE 0.03): the whole miss, to 0.00 ± 0.02. So the rules are stable
+and lazy on this ray by the stream gradient's width factor, which both derivations read as inner^-1 where the blind
+derivation gives min(inner^-1, inner^-1/2 outer^-1/2) (open, pre-existing; master's rules are the same on this ray). The
+raw ratio is gauge dependent: earlier slopes read from it against a fixed 0 (-0.41 against +0.09 for the √L rules)
+compared gauges. The inner branches are not executed (inner fixed). Not covered: a write mixing an init part with a
+grown part still reads its grown part as a CLT sum (an under-read, so too large an lr); and where an update has a built
+write beside a write that is not, that write is read coherently too (an over-read). No grid graph has either.
+
+## 2026-12-14 — The attained re-run's dropped roles move non-lazy members to stated (open)
+
+The attained re-run now drops each change role the core's lower replay drops. No verdict certified at master is lost
+across the scanned grid graphs (hourglass / sgd gains 11 of 12), but the goldens' `stated=` lists gain 1165 `non-lazy
+tensor at ...` premises (a norm whose change keeps no attained role no longer shows its output non-lazy), lose 56
+`nondegenerate read` and gain 8 `previous-solve fixed point`. The Python re-run still differs from the core in places:
+`Attributed.routed` names only claim readings (the core's `directRoutes` gives no route to other leaves either, and
+`dropRoles` keeps nothing of a let-bound sum with a gone role), and `Unattained.gaps` does not check that a reached
+row's premises are stated for the op; so some emitted attained changes are still refused (moe's Alocal[W_down], also at
+master; the new Ashared of ln, ln_attn0, b_in under sgd). Open: decide these from the core itself, which would also give
+back the shown non-lazy members.
+
+## 2026-12-14 — A stream's start change capped by its init where outer outgrows inner (open)
+
+Under SGD the stream start's change is upper_only, so the norm reading the stack is held to the start's init scale
+s0 = min(1, (inner / outer)^1/2), which bounds the blocks' writes (mid.down mu = s0 / inner). Read the same way, s0
+would cap the start's own Θ(1) change (W_a's and merge's maximal updates) where outer outgrows inner, which the
+derivation does not impose. Which reading is right (the linearised norm, or a bounded norm output) is open.
+
+## 2026-12-14 — readout_stack/SGD: the per-axis product of a zero-init writer's step is n_o^1/2 below the ray's
+
+Along outer = depth = t, mid.down's lr is L outer^-1/2 per axis (t^1/2) and t on the ray. A blind hand derivation gives
+mid.down's lr L^(2a-1), no n_o factor: SGD suppresses the init stream and the init gradient by the same factor. At
+a = 1 that is t: the ray's rule is maximal, the per-axis product stable but lazy. Execution (`measure` along t, base
+32, ratios 1-8, 3 seeds): the ray rule's delta[mid.down] -0.42 ± 0.07 (predicted -1/2, inside the band); the
+product's lower by exactly 1/2, its update check failing. The joint values jump across the cone, so no min / max of
+monomials fits (`_envelope` returns none): the product is kept and stated (`mu[mid.down]: ... pieces not identified`).
+mid.up's lr (L outer^1/2) rests on it through its gradient but carries no premise (open, todo).
+
+## 2026-12-13 — One step bound decides every degree-0 optimizer step
+
+todo B1 C4. A step dividing a filter of the gradients by the root of a running second moment has worst case sqrt S, S
+= Σ a_k²/b_k (`step_bound` (a), (b)); the core decides S finite iff every numerator lag has denominator weight and r²
+< ρ for the slowest ratios, and (e) proves the step unbounded otherwise (on Adam's executed step,
+`Core.Time.stepBound_adam_unbounded`). At (0.9, 0.99) S = 5.5 for Adam, factored Adam, Adam-mini, SOAP and Shampoo at
+e = 1/2; 52.86 at (0.9, 0.999); a post second moment of its own beta gives 1/(1 - beta) (Muon's 20). Clipped,
+trust-ratio and post-normalised steps fix their own size and owe no bound. Steps of gradient degree != 0 (Kronecker at
+e != 1/2) are bounded against the history's scale and stay `power_direction_bound`'s: the (e) witness at (0.9, 0.8), e
+= 1/4 has step / M^(1-2e) at 0.2, 2e-4, 3e-17 for t = 50, 200, 800, so refusing there was wrong. AdEMAMix is now the
+general claim on its combined numerator over the inner's moment: the same region as `ademamix_slow_moment` (beta3² >=
+b2 or b1² >= b2: 165 grid cases, no mismatch); its refusal reads (e) on AdEMAMix's weights; the executed-step proof
+(`slowDir_unbounded`, eps = 0) is deleted, so it is not Lean-checked on `execute`. Non-entrywise moments are refused
+on a one-entry gradient (stated in the message); accepted, their O(1) stays `FACTORED_SECOND_MOMENT` /
+`BLOCK_SECOND_MOMENT`'s. On one clock `adam_clock_bound` (d) covers b2 < b1 with (1 - b1)² < 1 - b2, so the run-length
+premise is gone. Release rules unchanged.
+## 2026-12-14 — Sinkhorn's small-sigma moments do not reduce to interval evaluation of the executed map
+
+A Cauchy-estimate route (Taylor part exact, tail from M = sup |B| on a complex polydisc) would replace P474's majorant
+only with a certified M. Complex interval (acb) evaluation of the executed n = 4 map diverges for T >= 5 at every
+R in [0.05, 0.65] and every eps in {0, 1e-6, 1e-3}; the sub-box half-width keeping it finite shrinks ~10^(-0.65 T)
+(1e-13 at T = 20), so subdivision is out, and a mean-value form fails the same way. The true sup is ~0.6 up to
+R = 0.65 (sampled), so the blow-up is the wrapping of the normalisers' sums, not the map. Even an ideal M reaches only
+sigma ~ 0.05 at 1e-4, P474's range. Sinkhorn moments leave the per-op module only through a contraction-aware complex
+majorant (new theory), not through the generic evaluator. Probe scripts were scratch (not kept).
+
 ## 2026-12-13 — A row-count reading of the readout's sign gain waits on Linear's population part
 
 The lookup readout's Adam gain (V = 64, K = 8) stays 1.323 (SE 0.009) high, from its one-hot cotangent's row scale

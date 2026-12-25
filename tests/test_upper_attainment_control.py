@@ -1,12 +1,13 @@
 """Executed negative controls for the attainment guard (`attainment.Unattained`): a frozen pretrained bias
 (`Graph.freeze`) that puts every pre-activation where the activation's derivative vanishes (relu6 below 0, the decay
 gate on its cap) kills the gradient reaching the layer upstream, far below the exponent a two-sided reading would
-predict. The engine must list those parameters as one-sided, or state the premise the attained reading rests on."""
+predict. The engine must list those parameters as one-sided, or state the premise the attained reading rests on (a
+centred Gaussian pre-activation for relu6, the gate's attained gradient for the decay gate)."""
 import numpy as np
 import torch
 
 from tensor_engine import ADAM, Graph, derive_for, parameterize
-from tensor_engine.assumptions import ATTAINED_GATE_GRADIENT
+from tensor_engine.assumptions import ACT_GRADIENT_INDEPENDENCE, ATTAINED_GATE_GRADIENT
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.torch_model import GraphModel, Shape
 from tests.slope_null import SETS, Mean, log_slope
@@ -47,14 +48,13 @@ def grad_rms(graph, derivation, width: int, shift: float | None, seed: int = 0) 
     return {name.split(".")[1].split("__")[0]: p.grad.pow(2).mean().sqrt().item() for name, p in model.named_parameters() if p.grad is not None}
 
 
-def test_the_engine_flags_the_gradients_a_vanishing_derivative_kills():
+def test_relu6s_attained_backward_rests_on_the_centred_input_the_shift_breaks():
+    """relu6's [g] term is attained (`act_backward_lower`) only under `activation gradient independence` (a centred
+    Gaussian pre-activation), which the derivation must state; the shifted input breaks it and kills W's gradient."""
     g = relu6_net()
     d = derive_for(g, ADAM)
-    assert attains_table()[("act", "backward", "act_backward", 0, "relu6: in0: g")][0] == "upper_only"
-    flagged = d.unattained_grads[0]
-    assert "W" in flagged and "W_out" not in flagged
-    stated = [s for s in d.stated if s.name == "one-sided gradient coefficients"]
-    assert stated and "W" in stated[0].at and any(why.startswith("W: ") for why in stated[0].reasons)
+    assert attains_table()[("act", "backward", "act_backward", 0, "relu6: in0: g")] == ("lower", "act_backward_lower")
+    assert ACT_GRADIENT_INDEPENDENCE in d.stated and "W" not in d.unattained_grads[0]
     reference = {w: grad_rms(g, d, w, None) for w in WIDTHS}
     killed = {w: grad_rms(g, d, w, SHIFT) for w in WIDTHS}
     for name in ("W",):

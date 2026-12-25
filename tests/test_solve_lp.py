@@ -1520,7 +1520,7 @@ def test_a_split_accepts_a_feasible_piece_only_with_an_exact_point():
 
 @pytest.mark.parametrize("admitted", [False, True])
 def test_the_coupling_certificate_requires_the_whole_cone_to_be_admitted(admitted):
-    from tests.softmax_change_audit import joint_router
+    from tests.joint_router import joint_router
 
     graph = joint_router(-1)
     # The equal-rate diagonal is admitted even in the cone where faster width growth is refused.
@@ -1540,7 +1540,7 @@ def test_the_coupling_certificate_requires_the_whole_cone_to_be_admitted(admitte
 
 
 def test_coupled_admitted_faces_survive_an_excluded_enclosing_cone():
-    from tests.softmax_change_audit import joint_router
+    from tests.joint_router import joint_router
 
     limits = solve._growth_limits(joint_router())
     var = Var("mu", "independent")
@@ -1567,7 +1567,7 @@ def test_coupled_admitted_faces_survive_an_excluded_enclosing_cone():
 @pytest.mark.parametrize("with_split", [False, True])
 def test_an_admitted_noncoordinate_ray_is_solved_without_extending_the_face_maps(monkeypatch, with_split):
     from tensor_engine.sde import Undetermined
-    from tests.softmax_change_audit import joint_router
+    from tests.joint_router import joint_router
 
     graph = joint_router(-1)  # width / experts is fixed at equal growth, so the three-axis ray is admitted.
     axes = ["width", "experts", "z"]
@@ -1600,7 +1600,7 @@ def test_an_admitted_noncoordinate_ray_is_solved_without_extending_the_face_maps
 
 
 def test_admitted_component_atlases_are_not_composed_across_an_exclusion():
-    from tests.softmax_change_audit import joint_router
+    from tests.joint_router import joint_router
 
     graph = joint_router()
     axes = ["width", "u", "experts", "v"]
@@ -1620,7 +1620,7 @@ def test_admitted_component_atlases_are_not_composed_across_an_exclusion():
 
 def test_an_excluded_diagonal_does_not_certify_the_product_on_an_admitted_oblique_ray():
     from tensor_engine.sde import Undetermined
-    from tests.softmax_change_audit import joint_router
+    from tests.joint_router import joint_router
 
     graph = joint_router(F(-1, 2))  # the member count grows, but the fan-in is fixed on the oblique ray
     limits = solve._growth_limits(graph)

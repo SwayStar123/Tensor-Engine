@@ -14,7 +14,7 @@ open GenX
 
 namespace Witness
 
-variable {C : Type} {M k r : ℕ} {U : Usage C M} (W : Witness U k r)
+variable {C : Type} {M k r : ℕ} {U : Usage C M 0} (W : Witness U k r)
 
 variable {a j i : ℕ}
 

@@ -431,7 +431,7 @@ def test_module_conformance_measures_the_declared_reduction():
     measured, not the sum's n^0."""
     traced, derivation, rules = _derived(_Regressor, objective=MSE)
     checks = validate.module_conformance(_Regressor, _Regressor.example, traced, derivation, rules, SGD,
-                                         ratios=(1, 4, 16), seeds=24, gradient_scale="init", data_law=TARGETS)["width"]
+                                         ratios=(1, 4, 16), seeds=24, data_law=TARGETS)["width"]
     grads = {c.name: c.engine for c in checks if c.quantity == "grad"}
     assert grads == pytest.approx({"fc1.weight": -1, "tanh": -1, "fc2.weight": -1}), grads
     assert not validate.misses(checks, validate.SMALL_SIZES)

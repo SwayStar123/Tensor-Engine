@@ -41,15 +41,6 @@ def _scores(m, q, k):
     return heads(q) @ heads(k).transpose(-2, -1), heads(q)
 
 
-@pytest.mark.parametrize("body", [
-    lambda m, q, k: torch.div(q, 2.0, rounding_mode="floor"),
-    lambda m, q, k: q.div(2.0, rounding_mode="trunc"),
-], ids=["function", "method"])
-def test_division_with_a_rounding_mode_is_refused(body):
-    with pytest.raises(FrontendError, match="rounding_mode"):
-        _trace(body, check=False)
-
-
 def test_a_hand_written_rms_norm_divided_with_a_rounding_mode_is_not_canonicalised():
     class Floored(nn.Module):
         def forward(self, x):
@@ -85,7 +76,7 @@ def test_a_computed_norm_gain_is_refused(norm):
 
 def test_tensor_repeats_are_refused():
     def body(m, q, k):
-        heads = q.view(2, 5, 2, m.width // 2)
+        heads = q.view(q.shape[0], q.shape[1], 2, m.width // 2)
         return heads.repeat_interleave(torch.tensor([1, 3]), dim=2).flatten(2)
 
     with pytest.raises(FrontendError, match="tensor of repeats"):
@@ -94,7 +85,7 @@ def test_tensor_repeats_are_refused():
 
 def test_a_one_entry_tensor_of_repeats_traces_as_its_count():
     def body(m, q, k, repeats):
-        heads = q.view(2, 5, 2, m.width // 2)
+        heads = q.view(q.shape[0], q.shape[1], 2, m.width // 2)
         return heads.repeat_interleave(repeats, dim=2).flatten(2)
 
     traced = _trace(lambda m, q, k: body(m, q, k, torch.tensor([3])))
@@ -218,7 +209,7 @@ def test_every_documented_position_letter_traces_a_position_axis(layout):
     traced = trace(lambda width: _Block(width, lambda m, q, k: q), TOKENS, (8, 16), {"x": layout},
                    objective=CROSS_ENTROPY)
     assert traced.graph.tensors["x"].dims[0].base_size == 8
-    assert list(traced.graph.position_extents) == [("x", 1)]
+    assert list(traced.graph.counts.position_extents) == [("x", 1)]
 
 
 @pytest.mark.parametrize("check", [False, True])

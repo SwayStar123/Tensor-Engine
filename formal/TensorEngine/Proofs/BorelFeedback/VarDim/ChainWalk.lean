@@ -46,7 +46,7 @@ private lemma predecessor {a k : ℕ} (s t : List ℕ)
     exact (ite_eq_right hne).trans he
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
-variable (U : Usage C M) (n : PosProfile C)
+variable (U : Usage C M 0) (n : PosProfile C)
 
 abbrev WalkRow (M : ℕ) (n : PosProfile C) := Fin (Width n) → Draw M n → ℝ
 

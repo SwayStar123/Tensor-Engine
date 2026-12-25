@@ -66,7 +66,7 @@ lemma extractOne (o : C) {i : ℕ} (hi : i < K) (b : Bool) :
   refine ⟨(standardLaw _ _).comp hm, fun x y h => ?_⟩
   exact congrArg (standardize b) (funext fun j => h (ι j) (by simp [ι]))
 
-variable {M k r : ℕ} {U : Usage C M}
+variable {M k r : ℕ} {U : Usage C M 0}
 
 lemma extractPack {i j : ℕ} (D : Derivation U j i) (o : C) (h : D.chain.Nodup)
     (ht : ∀ a ∈ D.chain, a < K) :

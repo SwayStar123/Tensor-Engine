@@ -22,9 +22,8 @@ from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MON
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms,
                                     transform_rule_data)
-from tensor_engine.claims import JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
+from tensor_engine.claims import CLAIMS, JOINT_CLOCK_ALGEBRA, SDE_STEP_DIFFUSION
 from tensor_engine.dual import Dual
-from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, is_mono
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.grades import CONSTANT, MARK, Grade, State
@@ -32,8 +31,9 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.relative import Relative
-from tensor_engine.sde import (CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS, DOMINANT_EPS,
-                               NO_JOINT_DRIFT_DIFFUSION_SCALING, EXPOSURE_UNITS, EpsilonResponse,
+from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS,
+                               DOMINANT_EPS, PER_SAMPLE_NOISE, NO_JOINT_DRIFT_DIFFUSION_SCALING, EXPOSURE_UNITS,
+                               EpsilonResponse,
                                FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
                                HYBRID_LIMIT, ISO_HORIZON,
                                NO_ISO_HORIZON_FAMILY, NONDEGENERATE_INNOVATIONS, NORM_GRADIENT_SUSCEPTIBILITY,
@@ -370,6 +370,20 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
     assert "trajectory-matching choice" in ISO_HORIZON.statement
 
 
+def test_a_schedule_reading_d_over_b_steps_states_at_least_one_full_step():
+    """`sde_steps` pins ceil(D/B) to [D/B, 2D/B] only for B <= D, which no size ratio decides: the read states it."""
+    assert AT_LEAST_ONE_STEP in schedule(Elementwise(), ranged()).assumes
+    assert AT_LEAST_ONE_STEP in CLAIMS["sde_steps"].rests
+
+
+def test_a_schedule_averaging_noise_states_independent_per_sample_noise():
+    """`sde_moment_candidate`'s sigma / sqrt(n) reading rests on independent per-sample noise: the read states it."""
+    from tensor_engine.claims.credit import BRIDGES
+    assert PER_SAMPLE_NOISE in schedule(Elementwise(), ranged()).assumes
+    assert PER_SAMPLE_NOISE in CLAIMS["sde_moment_candidate"].rests
+    assert BRIDGES["sde_moment_candidate"] == "conditional"
+
+
 def test_optimum_transfer_is_stated_exactly_where_the_schedule_determines_the_lr():
     """A determined SDE lr factor transfers a tuned optimum only under the uniform terminal-risk assumption; a rule
     without one (no training scale, or an undetermined schedule) does not state it."""
@@ -665,35 +679,10 @@ def test_a_clock_bound_record_must_match_the_rendered_betas_and_eps():
                             base_eps=eps, base_betas=betas)
     assert groups((0.9, 0.95), 1e-8)[0]["betas"]
     assert groups((0.9, 0.95), 1e-6)[0]["betas"]
-    for betas, eps in (((0.9, 0.99), 1e-8), ((0.9, 0.95), 0.0)):
+    assert groups({"W_h1": (0.9, 0.95)}, {"W_h1": 1e-8})[0]["betas"]       # per engine name: its own base checked
+    for betas, eps in (((0.9, 0.99), 1e-8), ((0.9, 0.95), 0.0), ({"W_h1": (0.9, 0.99)}, 1e-8)):
         with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
             groups(betas, eps)
-
-
-def test_a_horizon_bound_record_needs_its_betas_eps_and_rendered_betas_above_half():
-    """A rule carrying `sde.horizon_bound_record` certifies its base betas and eps, both clocks on B/D, and only the
-    sizes whose rendered betas stay in [1/2, 1) (`adam_horizon_bound`: c_i h <= 1/2): `param_groups` refuses the rest."""
-    from tensor_engine.sde import horizon_bound_record
-    optimizer = Chain(Elementwise())
-    graph = mlp(biases=False)
-    rule = parameterize(derive_for(graph, optimizer), optimizer, training=ranged(Mono.of(tokens="-1/2")))["W_h1"]
-    assert rule.one_minus_beta1 == rule.one_minus_beta2 == Mono.of(batch=1, tokens=-1)
-    rule = replace(rule, decided=(horizon_bound_record((0.9, 0.85)),))
-
-    def groups(betas, eps, batch):
-        return param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
-                            {"width": 2, "batch": batch, "tokens": 1}, 0.1, optimizer=optimizer, graph=graph,
-                            base_eps=eps, base_betas=betas)
-    assert groups((0.9, 0.85), 1e-8, 2)[0]["betas"] == pytest.approx((0.8, 0.7))
-    assert groups((0.9, 0.85), 1e-6, 2)[0]["betas"] == pytest.approx((0.8, 0.7))
-    with pytest.raises(DerivationError, match="needs rendered betas >= 1/2"):
-        groups((0.9, 0.85), 1e-8, 4)        # a 4x shorter run: 1 - beta2 = 0.6
-    for betas, eps in (((0.9, 0.8), 1e-8), ((0.9, 0.85), 0.0)):
-        with pytest.raises(ValueError, match="moving-beta step bound was decided at other betas or eps"):
-            groups(betas, eps, 2)
-    rule = replace(rule, one_minus_beta1=Mono())        # a fixed b1: c1 grows with the run
-    with pytest.raises(DerivationError, match="needs both beta clocks on the run's step clock"):
-        groups((0.9, 0.85), 1e-8, 1)        # at batch 2, b2 = 0.7 <= b1^2: `check_betas` refuses first
 
 
 def test_declared_clocks_reach_the_rendered_betas():

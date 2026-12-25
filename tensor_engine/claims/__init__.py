@@ -37,8 +37,8 @@ from pathlib import Path
 
 from . import rests
 from . import (act_lower, adam_limit, attention, calculus, coefficients, composition, elementwise, gaussian, limits,
-               linear, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules, solver,
-               stability, steps, sums, updates)
+               linear, monomial, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules,
+               solver, stability, steps, sums, updates)
 from . import dropout
 from . import gate_level
 from . import recurrence
@@ -130,6 +130,8 @@ from . import zero_pivot_nogo
 from . import dyck_converse
 from . import dyck_tower
 from . import dyck_tracking
+from . import chart
+from .chart import CHART_TRANSFER as CHART_TRANSFER
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -140,6 +142,7 @@ from .elementwise import *        # noqa: F401,F403
 from .gaussian import *           # noqa: F401,F403
 from .limits import *             # noqa: F401,F403
 from .linear import *             # noqa: F401,F403
+from .monomial import *           # noqa: F401,F403
 from .muon_limit import *        # noqa: F401,F403
 from .nonsmooth import *         # noqa: F401,F403
 from .norm import *               # noqa: F401,F403
@@ -273,9 +276,12 @@ from .dyck_converse import (
     VARDIM_STEIN_INNER_CONVERSE as VARDIM_STEIN_INNER_CONVERSE,
     VARDIM_STEIN_INNER_VARIANCE as VARDIM_STEIN_INNER_VARIANCE,
     VARDIM_STEIN_MOVING_CENTRE_CONVERSE as VARDIM_STEIN_MOVING_CENTRE_CONVERSE)
-from .dyck_tower import *  # noqa: F401,F403
+from .dyck_tower import (
+    VARDIM_BOREL_PIVOT_FLOOR as VARDIM_BOREL_PIVOT_FLOOR, VARDIM_BOREL_SLICE as VARDIM_BOREL_SLICE,
+    VARDIM_BOREL_TOWER as VARDIM_BOREL_TOWER, VARDIM_POLYNOMIAL_PIVOT_FLOOR as VARDIM_POLYNOMIAL_PIVOT_FLOOR,
+    VARDIM_SHIFTED_VARIANCE as VARDIM_SHIFTED_VARIANCE, VARDIM_TOWER_WINDOW as VARDIM_TOWER_WINDOW)
 from .dyck_tracking import (DYCK_POPULATION as DYCK_POPULATION,
-                            DYCK_PROFILE_RATE as DYCK_PROFILE_RATE,
+                            DYCK_FEEDBACK_RATE as DYCK_FEEDBACK_RATE,
                             DYCK_PROJECTED_CUBE as DYCK_PROJECTED_CUBE,
                             DYCK_PROJECTED_EXPONENTIAL as DYCK_PROJECTED_EXPONENTIAL,
                             DYCK_PROJECTED_FLOOR as DYCK_PROJECTED_FLOOR,
@@ -286,7 +292,7 @@ from .dyck_tracking import (DYCK_POPULATION as DYCK_POPULATION,
                             VARDIM_DYCK_MOMENT_FREE_RATE as VARDIM_DYCK_MOMENT_FREE_RATE)
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
-AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
+AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, monomial, updates, calculus, schedules, solver,
                              composition, steps, gaussian, limits, programs, rulecheck, positivity, act_lower, pairing,
                              coefficients, stability, adam_limit, muon_limit, nonsmooth, rates, dropout,
                              batch_limit, adam_batch, muon_batch, adam_relu, attention_adam, norm_limit, norm_adam, residual_limit,
@@ -306,17 +312,23 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, sign_flip, fixpoint_rules,
                              tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot,
                              vardim_modes, vardim_stretched, char_support, dyck_region, width_region, zero_pivot_exec,
-                             zero_pivot_nogo, dyck_converse, dyck_tower, dyck_tracking)}
+                             zero_pivot_nogo, dyck_converse, dyck_tower, dyck_tracking, chart)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
     positivity.ATTAINS.update(getattr(_m, "ATTAINS_ENTRIES", {}))
-    positivity.READINGS.update(positivity.tie_readings(getattr(_m, "ATTAINS_ENTRIES", {})))
-    positivity.READINGS.update(getattr(_m, "READINGS", {}))
+    positivity.add_readings(positivity.tie_readings(getattr(_m, "ATTAINS_ENTRIES", {})))
+    if _m is not positivity:     # its own READINGS is the table `add_readings` extends
+        positivity.add_readings(getattr(_m, "READINGS", {}))
     positivity.STRUCTURAL.update(getattr(_m, "STRUCTURAL", {}))
-positivity.READINGS.update(positivity.gradient_independence_readings(positivity.ATTAINS, positivity.READINGS))
+positivity.add_readings(positivity.gradient_readings())
+positivity.add_readings(positivity.gaussian_readings())
+positivity.add_readings(positivity.sum_term_readings())
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
+for _key, (_premise, _reason) in positivity.type_upper_only(positivity.ATTAINS, CLAIMS).items():
+    positivity.add_readings({_key: _premise})
+    positivity.TYPED[_key] = _premise, _reason
 
 FORMAL = Path(__file__).resolve().parents[2] / "formal"
 LEAN_DIR = FORMAL / "TensorEngine"

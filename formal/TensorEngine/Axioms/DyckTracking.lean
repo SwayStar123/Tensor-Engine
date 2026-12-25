@@ -11,10 +11,18 @@ namespace TensorEngine
 #print axioms dyck_projected_cube_identity_holds
 #print axioms dyck_projected_floor_identity_holds
 #print axioms dyck_population_identity_holds
+#print axioms dyck_reuse_population_identity_holds
+#print axioms dyck_reuse_region_identity_holds
 #print axioms dyck_source_obstruction_identity_holds
-#print axioms dyck_profile_rate_identity_holds
+#print axioms dyck_rate_uniform_identity_holds
+#print axioms dyck_rate_subpoly_identity_holds
+#print axioms dyck_feedback_rate_identity_holds
 #print axioms vardim_dyck_moment_free_rate_identity_holds
 #print axioms dyck_schedule_as_identity_holds
 #print axioms dyck_region_unbounded_witness_identity_holds
+#print axioms dyck_feedback_witness_identity_holds
+#print axioms dyck_cont_map_witness_identity_holds
+#print axioms dyck_local_jet_witness_identity_holds
+#print axioms dyck_reuse_witness_identity_holds
 
 end TensorEngine

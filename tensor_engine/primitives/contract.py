@@ -4,25 +4,22 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from fractions import Fraction
 
 import numpy as np
 
-from .. import certified, provenance, rulelang, rules
-from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
-                           TRAINED_GAIN_READING, Coherence, Stated)
+from .. import provenance, rulelang
+from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS, Stated)
 from ..claims import KEY_POSITION_NULL
+from ..defn import contractions, term
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
-from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
-                        SumGains, Var, activation_gain, claim, present, semantics, trained_common)
+                        SumGains, Var, activation_gain, claim, present, trained_common)
 from ..index_maps import IndexMap, Map
-from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
-                   count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
-                   forward_accumulation)
-from .base import ForwardSum, coherent_sum
+from .base import (first_order, KEYS, POSITION, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
+                   count_attrs, first_step_keys, grown_attr_axes, key_position_count, passes, rescaled)
+from .base import coherent_sum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
 from .softmax import ScoreClasses
@@ -56,15 +53,8 @@ class Contract(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    carries_copies = True                   # every free axis's slices take the same inner products over ``over``
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
-    contracts_pairs = True
-    output_factor = True
-    bilinear_score = True
-
-    def keeps_entries(self, op):
-        return False
 
     def index_map(self, op):
         # A visible query under a key restriction witnesses some key, not which one.
@@ -72,20 +62,21 @@ class Contract(Primitive):
         over = tuple(op.attrs["over"])      # summed in full; the other dims pass by coordinate
         return IndexMap((Map(passes=True, whole=over), replace(keys, passes=True, whole=over)), None)
 
-    def axis_links(self, op):
-        free = len(op.output.dims)                       # a, b: (*free, *over); the output: free
-        over = len(op.inputs[0].dims) - free
-        return (same_axes(op, [0, 1])
-                + [[("in", 0, free + j), ("in", 1, free + j), ("attr", "over", j)] for j in range(over)])
+    def defn(self, op):
+        query = term.position(op.attrs["queries"])
+        key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=key_position_count(op))
+        free = term.leading(op.inputs[0])[2:] + term.features(op.output.dims)
+        dims = free + tuple(term.feature(d, f"/over{i}", attr=("over", i)) for i, d in enumerate(op.attrs["over"]))
+        q = term.Input((term.B, query, *dims), 0)
+        k = term.Input((term.B, key, *dims), 1)
+        scores = term.ein((term.B, query, key, *free), q, k, name="contraction")
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            return torch_ops.contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op))
+        return term.Defn(term.co("mul", scores, term.Fac()), execute, normalise=contractions.summed(scores))
 
     builders = ("contract",)
-
-    def local_along(self, op, dim, index):
-        return index == 0 and dim not in op.attrs["over"]       # a key position feeds every query
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from ..copies import bilinear_centered
-        return bilinear_centered(self, op, xs, g, p, factor, a, sym)
 
     @staticmethod
     def contract(graph: Graph, a: Tensor, b: Tensor, over: Dim | tuple[Dim, ...], name: str,
@@ -103,8 +94,8 @@ class Contract(Primitive):
         graph._same(a, b)
         over = graph._suffix(a, as_dims(over))
         return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
-                         factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys,
-                         queries=graph.seq if queries is None else queries, **count_attrs(key_count))
+                         factor=scale, free_axes=free_axes, keys=graph.counts.seq if keys is None else keys,
+                         queries=graph.counts.seq if queries is None else queries, **count_attrs(key_count))
 
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
@@ -140,48 +131,11 @@ class Contract(Primitive):
             return super().own_stated(op, assumptions)
         return super().own_stated(op, assumptions) + (CONTRACT_FORWARD_PRODUCT_LAW, CONTRACT_FORWARD_MOMENTS)
 
-    def certificates(self, op):
-        return {CONTRACT_FORWARD_PRODUCT_LAW: lambda facts, op: op.output.name in facts.product_laws}
-
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # bilinear, times a fixed factor
 
-    def linear_inputs(self, op):
-        return (0, 1)
-
-    def exchangeable_inputs(self, op):
-        """Exchanging the operands transposes the (query, key) pairs: the rules read them alike where the keys and the
-        queries are counted alike."""
-        pairs = op.own_pairs
-        alike = (op.attrs["keys"] == op.attrs["queries"] and "position_count" not in op.attrs
-                 and (pairs is None or pairs.keys == pairs.queries))
-        return (0, 1) if alike else ()
-
-    def forward_sums(self, op):
-        axes = tuple(("attr", "over", k) for k in range(len(op.attrs["over"])))
-        return (ForwardSum("contraction", semantics.quantity(OVER, op), False, axes),)
-
-    def sum_rule(self, op, d):
-        """Trained readings: the inner product over ``over``; backward, a query's gradient over the keys it sees and a
-        key's over the queries that see it, as the backward rule reads them."""
-        (a, b), out, factor = op.inputs, op.output.name, derived_factor(op, d)
-        trained = (TRAINED_GAIN_READING,)
-        sums = [forward_accumulation(op, "contraction", d.trained(out) - factor - d.trained(a.name) - d.trained(b.name),
-                                     trained)]
-        g = d.grad.get(out)
-        if g is not None and d.grad.get(a.name) is not None and d.grad.get(b.name) is not None:
-            da, db = self.backward(op, [d.trained(a.name), d.trained(b.name)], g, None, factor, d.assumptions)
-            keys, queries = (semantics.quantity(e, op) for e in (softmax.VISIBLE, softmax.ATTENDING))
-            sums += [Accumulation("query gradient", keys, da - g - factor - d.trained(b.name), trained, forward=False),
-                     Accumulation("key gradient", queries, db - g - factor - d.trained(a.name), trained, forward=False)]
-        return tuple(sums)
-
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)
-
-    def overlap_carry(self, op, i):
-        free = len(op.output.dims)
-        return Carry((Role.QUERIES, Role.KEYS)[i], tuple(range(free, len(op.inputs[i].dims))))
 
     def dependence(self, op):
         # `predict`'s CLT sum of products of independent operands, E[a_i^2 b_i^2] = E[a^2] E[b^2] (a coherent sum over a
@@ -198,15 +152,6 @@ class Contract(Primitive):
         # along the keys (operand 1 is the keys', as in `backward`)
         shifted = KEYS in out and "contract_key_shift" in KEY_POSITION_NULL.facts
         return [passes(out), passes(out) | ({POSITION} if shifted else set())]
-
-    def forward_zero(self, op, z, pz):
-        return z[0] or z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [z[1], z[0]], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (d[0] and not z1[1]) or (not z0[0] and d[1])     # da b1 + a0 db
 
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
@@ -240,15 +185,6 @@ class Contract(Primitive):
                                                              reason, a is b, lineage=True, diluted=diluted))
         return provenance.own_mixed(provenance.par_mul(xs[0], xs[1]))
 
-    def change_coherence(self, op, trained, assumptions, zero):
-        if not provenance.grows(op.attrs["over"]):
-            return None
-        q, k = op.inputs
-        derived = Coherence.ALIGNED if (trained[q.name] or trained[k.name]) else Coherence.INDEPENDENT
-        reason = "dq ~ sum_k dS k, dk ~ sum_q dS q" if derived == Coherence.ALIGNED else "operands not trained"
-        return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
-                                          rules.activation_alignment(op, assumptions), reason)
-
     def lipschitz(self, op, xs, weight, ctx):
         # per score entry |c a_h . b_h| <= |c| ||a_h|| ||b_h|| (Cauchy-Schwarz over the n contracted features; a head's
         # l2 norm is at most the slot's, sqrt(N) RMS, s sqrt(n) RMS under the spread premise, or sqrt(n) max);
@@ -258,32 +194,6 @@ class Contract(Primitive):
         a, b = (least(head * x.size_in("rms"), n * x.size_in("max")) for x in xs)
         return OpBound(("rms", "rms"), (c * head * b, c * head * a), c * a * b, "max", keys=key_count(op, ctx))
 
-    def spread_heads(self, op):
-        over = op.attrs["over"]
-        heads = {i: tuple(d for d in t.dims if d not in over) for i, t in enumerate(op.inputs)}
-        return heads if any(heads.values()) else {}
-
-    def constants(self, op, step):
-        import torch
-        from .dependence import einsum
-        n = len(op.attrs["over"])
-        q, k = (step.nonzero(i).flatten(-n) if n > 1 else step.nonzero(i) for i in (0, 1))
-        return torch.where(einsum("bq...d,bk...d->bqk...", q, k), float("nan"), 0.0).to(torch.float64)
-
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        return torch_ops.contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op))
-
-    def predict(self, op, xs, ctx):
-        # the output's positions are operand 0's rows (the layout, `constants`), two of which read one key:
-        # E[z_ts z_t's] = rho_0 E z^2 for independent operands, the premise of the RMS's CLT product too
-        return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), xs[0][1]
-
-    def base_factor(self, op, value, ctx):
-        """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
-        size = math.prod(ctx.base_size(d) for d in op.attrs["over"])
-        return certified.times(value, [(Fraction(size), Fraction(-1, 2))])
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):

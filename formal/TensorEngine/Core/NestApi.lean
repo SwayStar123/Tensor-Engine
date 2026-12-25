@@ -1,6 +1,7 @@
-/- nest\n<box> <m> (<program> <slot> <uniform> <left> <right>)… <program> <slot> <left> <right> <G> <Z> <start>
+/- nest\n<box> <m> (<program> <slot> <uniform> <left> <right> <ratio>)… <program> <slot> <left> <right> <G> <Z> <start>
    followed by lines <nz> <z points> <nv> <v stops>. Each line shares a Gaussian grid.
-   nest-shift uses one exponent (G = Z) and shares a translated expansion per line.
+   An inner program's first parameter is its ratio times the outer variable (plain nest: ratio 1).
+   nest-shift uses one exponent (G = Z) and shares a translated expansion per line and inner.
    The outer grid must straddle zero. At most 2^24 stops × points × inner programs (summed over blocks).
    A nest-shift header line can carry multiple headers separated by |, all with the same grid.
    Slopes are rationals; the grid units are 2^-G in v and 2^-Z in z. -/
@@ -15,7 +16,7 @@ def header : Parser (Request × Nat × Nat × Int) := do
   let bs ← box
   let gs ← boundedList (do
     let p ← program (bs.length + 1)
-    return (⟨p, ← slot p, ← rat, ← rat, ← rat⟩ : Inner))
+    return (⟨p, ← slot p, ← rat, ← rat, ← rat, ← rat⟩ : Inner))
   let p ← program (gs.length + bs.length)
   let q : Request := ⟨bs, gs, p, ← slot p, ← rat, ← rat⟩
   let g ← nat

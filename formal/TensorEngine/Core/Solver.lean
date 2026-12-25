@@ -227,58 +227,14 @@ those. No all-orders conclusion follows from the absence of a reported trade-off
 the lexicographic optimal face (the pins and every objective fixed at `x*`), two per reported quantity (its form and the negation): min = max
 there. Soundness: `uniqueness_certificate_identity_holds` (Proofs/Solver.lean). -/
 
-/-- An upper bound on a linear form, certified by dual multipliers (row index, `y_r ≥ 0`). -/
-structure Bound where
-  form : Form
-  dual : List (Nat × Rat)
-
 /-- A point given as a list, as a function of the variable index. -/
 def pointAt (p : List Rat) (i : Nat) : Rat := p.getD i 0
-
-/-- `Σ y_r row_r - form` vanishes off `fixed`, and the resulting bound on the form is at most its value at `x`. -/
-def boundOk (rows : List Row) (fixed : List Nat) (x : Nat → Rat) (b : Bound) : Bool :=
-  let f := normalize (combine rows b.dual ++ b.form.map fun e => (e.1, -e.2))
-  b.dual.all (fun d => decide (0 ≤ d.2)) &&
-    f.all (fun e => fixed.contains e.1 || e.2 == 0) &&
-    decide (dualBound rows b.dual - eval f x ≤ eval b.form x)
 
 /-- The row holds at the rational point `x`. -/
 def holdsAt (r : Row) (x : Nat → Rat) : Bool := decide (eval r.form x ≤ r.bound)
 
 /-- Some alternative of every disjunction holds at `x`. -/
 def disjOk (ds : List (List Row)) (x : Nat → Rat) : Bool := ds.all fun d => d.any (holdsAt · x)
-
-/-- A bound proof: multipliers over the rows reached so far (`leaf`), an inconsistency of them (`empty`: the case
-is impossible), or a case split over the alternatives of a disjunction (`split`: one child per alternative, each with
-that alternative's row added). -/
-inductive Proof where
-  | leaf (dual : List (Nat × Rat))
-  | empty (dual : List (Nat × Rat))
-  | split (disj : Nat) (children : List Proof)
-
-/-- `Σ y_r row_r` has zero coefficients off `fixed` and its bound is below its value at `x`: no point of the rows
-agrees with `x` on `fixed`. -/
-def emptyOk (rows : List Row) (fixed : List Nat) (x : Nat → Rat) (dual : List (Nat × Rat)) : Bool :=
-  let f := normalize (combine rows dual)
-  dual.all (fun d => decide (0 ≤ d.2)) &&
-    f.all (fun e => fixed.contains e.1 || e.2 == 0) &&
-    decide (dualBound rows dual - eval f x < 0)
-
-/-- The proof bounds ``form`` by its value at `x` over the points of the rows (grown by the alternatives the
-splits chose) that agree with `x` on `fixed`, with ``fuel`` levels of splits. -/
-def proofOk (ds : List (List Row)) (x : Nat → Rat) (fixed : List Nat) (form : Form) :
-    Nat → List Row → Proof → Bool
-  | 0, _, _ => false
-  | _ + 1, rows, .leaf dual => boundOk rows fixed x ⟨form, dual⟩
-  | _ + 1, rows, .empty dual => emptyOk rows fixed x dual
-  | fuel + 1, rows, .split d children =>
-    match ds[d]? with
-    | none => false
-    | some alts => children.length == alts.length &&
-        (List.range alts.length).all fun i =>
-          match alts[i]?, children[i]? with
-          | some a, some c => proofOk ds x fixed form fuel (rows ++ [a]) c
-          | _, _ => false
 
 /-- Over the points of `S` that agree with `x*` on the pins and `extra`, `form` is at most its value at `x*`. -/
 structure Bnd where

@@ -9,12 +9,12 @@ namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs VardimReal VardimReal.Forward
 
-variable {C : Type} {M : ℕ}
+variable {C : Type} {M L : ℕ}
 
 /-- A non-crossing matching of a read path `v`: the positions strictly between `a` and `e` form a
 concatenation of primitive blocks `[α, c]` (`α` matched to `c` by opposite uses, interior again
 balanced), and `ys` lists the right ends of the matched pairs. -/
-inductive Usage.Balanced (U : Usage C M) (v : ℕ → ℕ) : ℕ → ℕ → List ℕ → Prop
+inductive Usage.Balanced (U : Usage C M L) (v : ℕ → ℕ) : ℕ → ℕ → List ℕ → Prop
   | empty (a : ℕ) : Usage.Balanced U v a (a + 1) []
   | snoc {a α c : ℕ} {ys zs : List ℕ} : a < α → α < c → U.Opp (v α) (v c) →
       Usage.Balanced U v a α ys → Usage.Balanced U v α c zs →
@@ -22,7 +22,7 @@ inductive Usage.Balanced (U : Usage C M) (v : ℕ → ℕ) : ℕ → ℕ → Lis
 
 /-- Lemma (★) of the A15 fix: a balanced concatenation is a derivation, with the matched right ends
 as its closing instructions. -/
-lemma Usage.Balanced.derivation {U : Usage C M} {v : ℕ → ℕ} {a e : ℕ} {ys : List ℕ}
+lemma Usage.Balanced.derivation {U : Usage C M L} {v : ℕ → ℕ} {a e : ℕ} {ys : List ℕ}
     (h : U.Balanced v a e ys) :
     (∀ j, a ≤ j → j < e → v j ∈ U.reads (v (j + 1))) →
       ∃ D : Derivation U (v e) (v a), D.right.Perm (ys.map v) := by
@@ -41,7 +41,7 @@ lemma Usage.Balanced.derivation {U : Usage C M} {v : ℕ → ℕ} {a e : ℕ} {y
 
 /-- Lemma A15-fix: a primitive balanced block on a read path is a valid refocusing tree, with weight
 the product of the closing ratios of its matched pairs; no simplicity of the usage is used. -/
-theorem primitive_block_refocusing {U : Usage C M} {v : ℕ → ℕ} {a b : ℕ} {zs : List ℕ}
+theorem primitive_block_refocusing {U : Usage C M L} {v : ℕ → ℕ} {a b : ℕ} {zs : List ℕ}
     (hpath : ∀ j, a ≤ j → j < b → v j ∈ U.reads (v (j + 1))) (hint : U.Balanced v a b zs)
     (hopp : U.Opp (v a) (v b)) :
     ∃ T : Refocusing U (v b) (v a), T.right.Perm ((zs ++ [b]).map v) ∧

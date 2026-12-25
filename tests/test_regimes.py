@@ -21,8 +21,6 @@ from tensor_engine.exponents import ONE
 from tensor_engine.claims.attainment import attains_table
 from tensor_engine.claims.positivity import READINGS
 from tensor_engine.primitives import PRIMITIVES
-from tensor_engine.primitives.base import Primitive
-from tensor_engine import rules
 from tensor_engine.rules import ParamScales
 from tensor_engine.solve import evaluate
 
@@ -204,14 +202,15 @@ def test_an_l2_norm_reads_the_length(scale, ray):
 
 
 def test_an_unattained_theta_1_change_makes_a_vanishing_forward_unknown():
-    """An O(1) change upper bound prevents proving vanishing but cannot establish a nonvanishing trained read: a tanh
-    between W_in and the norm passes W_in's Theta(1) change through its Lipschitz bound, upper_only in ATTAINS."""
+    """An O(1) change upper bound prevents proving vanishing but cannot establish a nonvanishing trained read: a
+    gelu_tanh between W_in and the norm passes W_in's Theta(1) change through its Lipschitz bound, upper_only in
+    ATTAINS."""
     g = Graph()
     fixed, width = g.dim("fixed"), g.dim("width", width=1)
     x = g.linear(g.input("x", fixed), width, "W_in")
-    g.loss(g.linear(g.norm(g.act(x, "tanh", "act"), "ln"), fixed, "W_out"))
+    g.loss(g.linear(g.norm(g.act(x, "gelu_tanh", "act"), "ln"), fixed, "W_out"))
     late = evaluate(g, {"W_in": ParamScales(-N, ONE), "ln": ParamScales(ONE, ONE), "W_out": ParamScales(-N, -N)})
-    assert attains_table()[("act", "delta", "act_lipschitz", 0, "tanh: dx0")][0] == "upper_only"
+    assert attains_table()[("act", "delta", "act_lipschitz", 0, "gelu_tanh: dx0")][0] == "upper_only"
     (read,) = [r for r in late.reads if r.op == "ln"]
     assert late.forward["act"] == -N and late.delta["act"] == ONE and late.attained_delta.get("act") is None
     assert (read.forward is not None, read.change is not None) == (True, False)
@@ -300,7 +299,7 @@ def _parameter_read_cut(kind, d) -> bool:
     how = attains_table()[_PARAMETER_READ_CUTS[kind]][0]
     assert how in ("upper_only", "conditional")
     if how == "conditional":
-        assert READINGS[_PARAMETER_READ_CUTS[kind]] in d.stated
+        assert set(READINGS[_PARAMETER_READ_CUTS[kind]]) <= set(d.stated)
     return how == "upper_only"
 
 
@@ -350,11 +349,11 @@ def test_a_pretrained_zero_init_parameter_is_read_at_its_grown_size(kind, what):
 
 
 def test_a_biased_pool_cannot_be_evaluated_with_its_scale_entry_missing():
-    """The op owns a parameter its rule reads as a regime read: a call without that parameter's scales is malformed."""
+    """The op owns a parameter its rule reads (the live-bias guard, f0228b13e2): a call without its scales is malformed."""
     from tensor_engine.errors import DerivationError
     g = PRIMITIVES["pool"].conformance_case().graph()
     scales = {name: s for name, s in derive_for(g, ADAM).scales.items() if name != "pooled_bias"}
-    with pytest.raises(DerivationError, match="declares its parameter as a regime read, but has none"):
+    with pytest.raises(DerivationError, match=r"pool pooled: no parameter scales \(sigma\)"):
         evaluate(g, scales)
 
 
@@ -392,23 +391,6 @@ def test_a_rule_sets_out_of_range_input_read_is_an_error():
     probe = RuleSet("probe", Do(Regime(1, "input"), NOTHING), NOTHING, ())
     with pytest.raises(DerivationError, match="act op .* declares the regime read of its input 1, but has none"):
         forward(probe, op, [ONE], None, None)
-
-
-def test_identical_operand_scales_keep_the_declared_input():
-    from tensor_engine.assumptions import Assumptions
-    from tensor_engine.solve import _LPContext
-    g = Graph()
-    fixed = g.dim("fixed")
-    x = g.input("x", fixed)
-    first = g.scale(x, ONE, "first")
-    second = g.scale(x, ONE, "second")
-    op = g.add(first, second, "sum").producer
-    scales = (ONE, ONE)
-    assert scales[0] is scales[1]
-    ctx = _LPContext(Assumptions(), {})
-    ctx.operands = op.inputs
-    rules._regime(ctx, op, scales[0], 0, "first")
-    assert ctx.reads == [(first, "first", True, ONE)]
 
 
 def test_duplicate_tensor_reads_keep_each_op_identity():
@@ -498,7 +480,8 @@ def test_attained_changes_stop_where_the_gradient_is_unattained(monkeypatch):
     """mHC's logits W_res x + S_res sit where the gradient is unattained (the Sinkhorn annihilates it): the attained
     parts upstream rest there on updates that gradient drives (W_res's grown part, the part of x's change built through
     W_res^T), so they do not pass into S_res (`solve._carries_attained`) and the Sinkhorn read stays unknown; so does
-    x's change, the hyper-residual stream's sum of writes (`solve._accumulation_checked`). Carried, with that sum read
+    x's change, the hyper-residual stream's sum of writes (`solve._accumulation_checked`), and the norm reading the
+    stream, whose change keeps no attained role (`solve._role_gaps`). Carried, with that sum and those roles read
     attained, the read would be marked reached (measured on an ungated build, S_res's change falls like width^-0.31:
     `tests/test_conformance_cases.py::test_primitive_case[hyper_residual-width-adam]`)."""
     from tensor_engine import solve
@@ -514,6 +497,9 @@ def test_attained_changes_stop_where_the_gradient_is_unattained(monkeypatch):
     read, regime = sinkhorn()
     assert not read.attained and regime == "unknown"        # the stream's sum still witnesses nothing
     monkeypatch.setattr(solve, "_accumulation_checked", lambda graph, stream: True)
+    read, regime = sinkhorn()
+    assert not read.attained and regime == "unknown"        # the norm xh's change keeps no attained role
+    monkeypatch.setattr(solve, "_role_gaps", lambda readings: False)
     read, regime = sinkhorn()
     assert read.attained and regime is None
 
@@ -615,14 +601,10 @@ def test_a_wholly_unattained_change_does_not_borrow_the_larger_unattained_term(m
 def test_a_primitive_declares_only_diagnostic_reads():
     """The reads a forward applies are `Regime` effects of its rule set; what a primitive declares by hand is a
     diagnostic (`ratio_of`), which no forward applies."""
-    # a graph where the kind's diagnostic read exists
-    graphs = {"attend": attention_graph(scale_heads=False)}
-    for kind, primitive in PRIMITIVES.items():
-        if type(primitive).declared_regime_reads is not Primitive.declared_regime_reads:
-            assert kind in graphs, f"{kind}: declares reads; add a graph where they exist"
-            declared = [read for op in graphs[kind].ops if op.kind == kind
-                        for read in primitive.declared_regime_reads(op)]
-            assert declared and all(read.ratio_of is not None for read in declared), kind
+    graph = attention_graph(scale_heads=False)      # a graph where attend's diagnostic read exists
+    declared = [(op, PRIMITIVES[op.kind].declared_regime_reads(op)) for op in graph.ops]
+    assert any(reads for op, reads in declared if op.kind == "attend")
+    assert all(read.ratio_of is not None for _, reads in declared for read in reads)
 
 
 def _planted_in(monkeypatch, sweep) -> Stated:

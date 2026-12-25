@@ -29,10 +29,10 @@ def weighted_sum_coherent_scaling : Prop :=
     Used by: the mix primitive's forward when the sum is not coherent at init (the products w_i x_i are odd under some random source, so E[w_i x_i] = 0: `provenance`), and the multi-stream residual's branch gradient at init (CLT over the streams).
     Read by (generated): primitives.mix.Mix.rule_set.forward, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
 def weighted_sum_orthogonal_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ),
-    (∀ i, MemLp (u i) 2) →
-    (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (s : ℝ) (u : Fin n → Ω → ℝ)
+    (hr_memlp_two : ∀ i, MemLp (u i) 2 volume)
+    (hp_orthogonal_mixed_terms : ∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0),
     ∫ ω, (s * ∑ i, u i ω) ^ 2 = s ^ 2 * ∑ i, ∫ ω, (u i ω) ^ 2
 
 /-- Exponent reading of `weighted_sum_orthogonal_identity` (coefficients generated from the engine). -/
@@ -44,11 +44,11 @@ def weighted_sum_orthogonal_scaling : Prop :=
 /-- The gradient of a coefficient that multiplies a vector, d = s sum_c g_c v_c over K coordinates, for a fixed output gradient g and v_c = mu_c + xi_c (xi_c in L^2, pairwise uncorrelated, mean zero, second moment sigma^2): E[d^2] = s^2 ((sum_c g_c mu_c)^2 + (sum_c g_c^2) sigma^2) exactly, and (sum_c g_c mu_c)^2 <= (sum_c g_c^2)(sum_c mu_c^2) (Cauchy-Schwarz, equality iff aligned). Exponent reading (upper bound) with K = N^count, g = N^grad, mu = N^mean, xi = N^noise, s = N^factor: max(grad + count + mean + factor, grad + count/2 + noise + factor). The rule's training case is the aligned one (mean = v's scale: an LLN sum), its init case independent terms (+ count/2). Taking g fixed (independent of v's noise) is the gradient-independence approximation.
     Used by: the mix primitive's weight gradient (dw_i = s sum_r g_r x_ir over the values' other coordinates, and the keys for pair-valued values) and the multi-stream residual's mixing and write gradients (dM_jk = sum_r g_kr X_jr, dc_k = s sum_r g_kr b_r over the stream's feature coordinates).
     Read by (generated): primitives.hyper_residual.HyperResidual.copy_backward, primitives.mix.Mix.copy_backward, primitives.mix.Mix.rule_set.backward, primitives.hyper_residual.HyperResidual.rule_set.backward.
-    Mentioned, not read, by (generated): primitives.hyper_residual.HyperResidual.unattained_inputs, primitives.mix.Mix.unattained_inputs. -/
+    Mentioned, not read, by (generated): defn.contract_premises.unattained_inputs. -/
 def coefficient_gradient_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (s σ : ℝ) (g μ : Fin K → ℝ) (ξ : Fin K → Ω → ℝ),
-    (∀ c, MemLp (ξ c) 2) →
+    ∀ (hr_memlp_two : ∀ c, MemLp (ξ c) 2 volume),
     (∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0) →
     (∀ c, ∫ ω, ξ c ω = 0) →
     (∀ c, ∫ ω, (ξ c ω) ^ 2 = σ ^ 2) →
@@ -79,16 +79,18 @@ def weighted_sum_vjp_scaling : Prop :=
   ∀ (N κ a γ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ a) ^ 2 * (N ^ γ) ^ 2) = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * a + (1 : ℝ) * κ)) ^ 2
 
-/-- One executed Sinkhorn step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, a row or a column) along any curve with relative derivative w has dy_i = y_i (w_i - sum_k x_k w_k / (sum_k x_k + eps)) (HasDerivAt); eps = 0 gives y_i (w_i - m), m = sum_k y_k w_k. For weights y_k >= 0 summing to 1 with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= 2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n (`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the same: exponent v - size, an upper bound (the composition's constant is not optimised, and the lower bound is not proved). The first step's softmax is the same map with x = exp(logits).
+/-- One executed Sinkhorn step y_i = x_i / (sum_k x_k + eps) (positive x, eps >= 0, a row or a column) along any curve with relative derivative w has dy_i = y_i (w_i - sum_k x_k w_k / (sum_k x_k + eps)) (HasDerivAt), i.e. y_i (w_i - m) with m = sum_k y_k w_k. For weights y_k >= 0 summing to at most 1 (the step's sum is 1 - eps / (sum_k x_k + eps)) with y_k <= ymax, deterministically sum_i (w_i - m)^2 <= 2 (1 + n ymax) sum_i w_i^2 and sum_i (y_i (w_i - m))^2 <= ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= (sum_k y_k) sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). With entries ymax <= kappa^2 / n (`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the same: exponent v - size, an upper bound (the composition's constant is not optimised, and the lower bound is not proved). The first step's softmax is the same map with x = exp(logits).
     Used by: the sinkhorn primitive's backward and change rules (derivative ~ v / n).
     Read by (generated): primitives.sinkhorn.Sinkhorn.rule_set.delta, primitives.sinkhorn.Sinkhorn.rule_set.backward. -/
 def sinkhorn_step_derivative_identity : Prop :=
   (∀ (n : ℕ) (ε t₀ : ℝ) (x : ℝ → Fin n → ℝ) (w : Fin n → ℝ) (i : Fin n),
-      0 ≤ ε → (∀ k, 0 < x t₀ k) → (∀ k, HasDerivAt (fun t => x t k) (x t₀ k * w k) t₀) →
+      ∀ (hf_sinkhorn_epsilon : 0 ≤ ε), ∀ (hd_sinkhorn_positive : ∀ k, 0 < x t₀ k),
+      ∀ (hd_relative_velocity : ∀ k, HasDerivAt (fun t => x t k) (x t₀ k * w k) t₀),
       HasDerivAt (fun t : ℝ => x t i / ((∑ k, x t k) + ε))
         ((x t₀ i / ((∑ k, x t₀ k) + ε)) * (w i - (∑ k, x t₀ k * w k) / ((∑ k, x t₀ k) + ε))) t₀) ∧
     ∀ (n : ℕ) (ymax : ℝ) (y w : Fin n → ℝ),
-      (∀ k, 0 ≤ y k) → (∀ k, y k ≤ ymax) → ∑ k, y k = 1 →
+      ∀ (hd_subprobability_row : ∀ k, 0 ≤ y k), ∀ (hd_entry_envelope : ∀ k, y k ≤ ymax),
+      ∀ (hd_subprobability_row : ∑ k, y k ≤ 1),
       ∑ i, (w i - ∑ k, y k * w k) ^ 2 ≤ 2 * (1 + n * ymax) * ∑ i, w i ^ 2 ∧
         ∑ i, (y i * (w i - ∑ k, y k * w k)) ^ 2 ≤ ymax ^ 2 * (2 * (1 + n * ymax) * ∑ i, w i ^ 2)
 
@@ -99,66 +101,70 @@ def sinkhorn_step_derivative_scaling : Prop :=
 
 /-- The executed Sinkhorn (`torch_ops.sinkhorn`, the Lean `Ops.sinkhorn` checked against it) is positive with every column sum at most 1 - eps / (n (1 + n eps) + eps), for every iters and eps >= 0 and eps = 0 gives unit column sums. If |Z_ij| <= H and 4 exp(8 H) eps <= 1, every entry is between 1 / (4 exp(8 H) n) and 2 exp(8 H) / n, uniformly in the iteration count (with n = N^size, the entries' two-sided exponent is -size). Thus the deviation contraction is at most 1 - 1 / (4 exp(8 H)). If every pre-final column sum is at least m = 1 / (4 exp(8 H)), each defect lies between eps / (T + eps) and eps / (m + eps), hence is Theta(eps) when n eps = O(1) (in particular for fixed n). The final column-sum map is eps / m^2-Lipschitz on [m, infinity). A row or column normalization doubles any symmetric entrywise log-ratio bound between positive inputs. A pointwise v logit perturbation changes softmax-plus-eps entries by at most exp(+-2 v); each complete row/column round quadruples that log-ratio bound. After the initial column normalization and r further rounds, the bound is exp(+-4^(r+1) v); consequently each column sum changes by at most its original value times exp(4^(r+1) v) - 1. Under the bounded-logit assumptions, every pre-final column sum is at least 1 / (4 exp(8 H)). For two bounded-logit inputs, the next final column step has column-defect change at most eps / m^2 times the pre-final column-sum change, with the latter bounded by s_j (exp(2 * 4^(r+1) v) - 1). For a matrix size constant along every declared scaling axis, the resulting source-constant cotangent bound has exponent eps + cotangent; no growing-size dimension factor is claimed.
     Used by: the sinkhorn primitive's forward and fixed-size column-defect sensitivity rules, and the hyper_residual deviation rule.
-    Read by (generated): primitives.sinkhorn.Sinkhorn.fixed_sums, primitives.sinkhorn.Sinkhorn.mixing_bound, primitives.sinkhorn.Sinkhorn._source_constant, primitives.sinkhorn.Sinkhorn.rule_set.forward. -/
+    Read by (generated): defn.alternating.checked, defn.alternating._source_constant, defn.alternating.mixing_bound, primitives.sinkhorn.Sinkhorn.rule_set.forward.
+    Mentioned, not read, by (generated): defn.alternating.premises. -/
 def sinkhorn_executed_identity : Prop :=
   ∀ (n : ℕ) (κ ε ρlo ρhi T m : ℝ) (K : Fin n → Fin n → ℝ) (a b : Fin n → ℝ),
-    (∀ i j, 0 < K i j) → (∀ i j k l, K i j ≤ κ * K k l) → (∀ i, 0 < a i) → (∀ j, 0 < b j) → 0 ≤ ε →
-    0 < ρlo → (∀ i, ρlo ≤ ∑ j, a i * K i j * b j) → (∀ i, ∑ j, a i * K i j * b j ≤ ρhi) →
-    0 < m → (∀ j, m ≤ ∑ i, a i * K i j * b j) →
-    (∑ i, ∑ j, a i * K i j * b j ≤ T) →
+    ∀ (hd_sinkhorn_positive : ∀ i j, 0 < K i j), (∀ i j k l, K i j ≤ κ * K k l) →
+    ∀ (hd_sinkhorn_positive : ∀ i, 0 < a i), ∀ (hd_sinkhorn_positive : ∀ j, 0 < b j), ∀ (hf_sinkhorn_epsilon : 0 ≤ ε),
+    ∀ (hd_sinkhorn_mass : 0 < ρlo), ∀ (hd_sinkhorn_mass : ∀ i, ρlo ≤ ∑ j, a i * K i j * b j), ∀ (hd_sinkhorn_mass : ∀ i,
+    ∑ j, a i * K i j * b j ≤ ρhi),
+    ∀ (hd_sinkhorn_mass : 0 < m), ∀ (hd_sinkhorn_mass : ∀ j, m ≤ ∑ i, a i * K i j * b j),
+    ∀ (hd_sinkhorn_mass : (∑ i, ∑ j, a i * K i j * b j ≤ T)),
     (∀ j, ∑ i, (a i * K i j * b j) / (∑ k, a k * K k j * b j + ε)
         = (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε)) ∧
     (∀ i j, (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε) * (ρlo / (n * κ ^ 2 * ρhi))
         ≤ (a i * K i j * b j) / (∑ k, a k * K k j * b j + ε)) ∧
     (∀ j, ε / (T + ε) ≤ 1 - (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε)) ∧
     (∀ j, 1 - (∑ k, a k * K k j * b j) / (∑ k, a k * K k j * b j + ε) ≤ ε / (m + ε)) ∧
-    (∀ (s : ℝ → ℝ) (s' t : ℝ), HasDerivAt s s' t → m ≤ s t →
+    (∀ (s : ℝ → ℝ) (s' t : ℝ), ∀ (hd_curve_derivative : HasDerivAt s s' t), ∀ (hd_sinkhorn_mass : m ≤ s t),
       HasDerivAt (fun u => s u / (s u + ε)) (ε * s' / (s t + ε) ^ 2) t ∧
         ε / (s t + ε) ^ 2 ≤ ε / m ^ 2) ∧
-    (∀ s s' : ℝ, m ≤ s → m ≤ s' →
+    (∀ s s' : ℝ, ∀ (hd_sinkhorn_mass : m ≤ s), ∀ (hd_sinkhorn_mass : m ≤ s'),
       |s / (s + ε) - s' / (s' + ε)| ≤ (ε / m ^ 2) * |s - s'|) ∧
-    (∀ (d : ℝ) (A B : Fin n → Fin n → ℝ), 0 ≤ d →
-      (∀ i j, 0 < A i j) → (∀ i j, 0 < B i j) →
-      (∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j) →
+    (∀ (d : ℝ) (A B : Fin n → Fin n → ℝ), ∀ (hd_perturbation_radius : 0 ≤ d),
+      ∀ (hd_sinkhorn_positive : ∀ i j, 0 < A i j), ∀ (hd_sinkhorn_positive : ∀ i j, 0 < B i j),
+      ∀ (hd_perturbation_radius : ∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j),
       (∀ i j, Real.exp (-2 * d) * Ops.sinkhornRows ε A i j ≤ Ops.sinkhornRows ε B i j ∧
         Ops.sinkhornRows ε B i j ≤ Real.exp (2 * d) * Ops.sinkhornRows ε A i j) ∧
       (∀ i j, Real.exp (-2 * d) * Ops.sinkhornCols ε A i j ≤ Ops.sinkhornCols ε B i j ∧
         Ops.sinkhornCols ε B i j ≤ Real.exp (2 * d) * Ops.sinkhornCols ε A i j)) ∧
     (∀ (v : ℝ) (Z Z' : Fin n → Fin n → ℝ),
-      (∀ i j, |Z i j - Z' i j| ≤ v) →
+      ∀ (hd_perturbation_radius : ∀ i j, |Z i j - Z' i j| ≤ v),
       ∀ i j, Real.exp (-2 * v) * Ops.sinkhornSoftmax ε Z i j ≤ Ops.sinkhornSoftmax ε Z' i j ∧
         Ops.sinkhornSoftmax ε Z' i j ≤ Real.exp (2 * v) * Ops.sinkhornSoftmax ε Z i j) ∧
-    (∀ (r : ℕ) (d : ℝ) (A B : Fin n → Fin n → ℝ), 0 ≤ d →
-      (∀ i j, 0 < A i j) → (∀ i j, 0 < B i j) →
-      (∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j) →
+    (∀ (r : ℕ) (d : ℝ) (A B : Fin n → Fin n → ℝ), ∀ (hd_perturbation_radius : 0 ≤ d),
+      ∀ (hd_sinkhorn_positive : ∀ i j, 0 < A i j), ∀ (hd_sinkhorn_positive : ∀ i j, 0 < B i j),
+      ∀ (hd_perturbation_radius : ∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j),
       ∀ i j, Real.exp (-((4 : ℝ) ^ r * d)) * Ops.sinkhornRounds ε r A i j ≤ Ops.sinkhornRounds ε r B i j ∧
         Ops.sinkhornRounds ε r B i j ≤ Real.exp ((4 : ℝ) ^ r * d) * Ops.sinkhornRounds ε r A i j) ∧
     (∀ (r : ℕ) (v : ℝ) (Z Z' : Fin n → Fin n → ℝ),
-      (∀ i j, |Z i j - Z' i j| ≤ v) →
+      ∀ (hd_perturbation_radius : ∀ i j, |Z i j - Z' i j| ≤ v),
       ∀ i j, Real.exp (-((4 : ℝ) ^ (r + 1) * v)) *
           Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z)) i j ≤
         Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z')) i j ∧
         Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z')) i j ≤
           Real.exp ((4 : ℝ) ^ (r + 1) * v) *
             Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z)) i j) ∧
-    (∀ (d : ℝ) (A B : Fin n → Fin n → ℝ), 0 ≤ d → (∀ i j, 0 ≤ A i j) →
-      (∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j) →
+    (∀ (d : ℝ) (A B : Fin n → Fin n → ℝ), ∀ (hd_perturbation_radius : 0 ≤ d), (∀ i j, 0 ≤ A i j) →
+      ∀ (hd_perturbation_radius : ∀ i j, Real.exp (-d) * A i j ≤ B i j ∧ B i j ≤ Real.exp d * A i j),
       ∀ j, |(∑ i, A i j) - ∑ i, B i j| ≤ (Real.exp d - 1) * ∑ i, A i j) ∧
     (∀ (iters : ℕ) (Z : Fin n → Fin n → ℝ),
       (∀ i j, 0 < Ops.sinkhorn iters ε Z i j) ∧
       (∀ j, ∑ i, Ops.sinkhorn iters ε Z i j ≤ 1 - ε / (n * (1 + n * ε) + ε)) ∧
-      (ε = 0 → ∀ j, ∑ i, Ops.sinkhorn iters ε Z i j = 1)) ∧
-    (∀ (iters : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n →
-      (∀ i j, |Z i j| ≤ H) → 4 * Real.exp (8 * H) * ε ≤ 1 →
+      (∀ (hf_unit_sinkhorn_columns : ε = 0), ∀ j, ∑ i, Ops.sinkhorn iters ε Z i j = 1)) ∧
+    (∀ (iters : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), ∀ (hr_at_least_one_term : 1 ≤ n),
+      ∀ (hp_bounded_sinkhorn_logits : ∀ i j, |Z i j| ≤ H), ∀ (hp_bounded_sinkhorn_logits : 4 * Real.exp (8 * H) * ε ≤ 1),
       ∀ i j, 1 / (4 * Real.exp (8 * H) * n) ≤ Ops.sinkhorn iters ε Z i j ∧
         Ops.sinkhorn iters ε Z i j ≤ 2 * Real.exp (8 * H) / n) ∧
-    (∀ (r : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), 1 ≤ n →
-      (∀ i j, |Z i j| ≤ H) → 4 * Real.exp (8 * H) * ε ≤ 1 →
+    (∀ (r : ℕ) (H : ℝ) (Z : Fin n → Fin n → ℝ), ∀ (hr_at_least_one_term : 1 ≤ n),
+      ∀ (hp_bounded_sinkhorn_logits : ∀ i j, |Z i j| ≤ H), ∀ (hp_bounded_sinkhorn_logits : 4 * Real.exp (8 * H) * ε ≤ 1),
       ∀ j, 1 / (4 * Real.exp (8 * H)) ≤ ∑ i, Ops.sinkhornRows ε
         (Ops.sinkhornRounds ε r (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z))) i j) ∧
-    ∀ (r : ℕ) (H v : ℝ) (Z Z' : Fin n → Fin n → ℝ), 1 ≤ n →
-      (∀ i j, |Z i j| ≤ H) → (∀ i j, |Z' i j| ≤ H) →
-      (∀ i j, |Z i j - Z' i j| ≤ v) → 4 * Real.exp (8 * H) * ε ≤ 1 →
+    ∀ (r : ℕ) (H v : ℝ) (Z Z' : Fin n → Fin n → ℝ), ∀ (hr_at_least_one_term : 1 ≤ n),
+      ∀ (hp_bounded_sinkhorn_logits : ∀ i j, |Z i j| ≤ H), ∀ (hp_bounded_sinkhorn_logits : ∀ i j, |Z' i j| ≤ H),
+      ∀ (hd_perturbation_radius : ∀ i j, |Z i j - Z' i j| ≤ v),
+      ∀ (hp_bounded_sinkhorn_logits : 4 * Real.exp (8 * H) * ε ≤ 1),
       let A := Ops.sinkhornRows ε (Ops.sinkhornRounds ε r
         (Ops.sinkhornCols ε (Ops.sinkhornSoftmax ε Z)))
       let B := Ops.sinkhornRows ε (Ops.sinkhornRounds ε r
@@ -183,7 +189,7 @@ def sinkhorn_executed_eps_zero_column_sums_one : Prop :=
 def fixed_sum_annihilation_identity : Prop :=
   ∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
     (∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r) + (∑ j, D j k) * m r) ∧
-      ((∀ k, ∑ j, D j k = 0) → ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r))
+      (∀ (hf_fixed_weight_sum : ∀ k, ∑ j, D j k = 0), ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r))
 
 /-- Exponent reading of `fixed_sum_annihilation_identity` (coefficients generated from the engine). -/
 def fixed_sum_annihilation_scaling : Prop :=
@@ -195,9 +201,11 @@ def fixed_sum_annihilation_scaling : Prop :=
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.delta. -/
 def hyper_stream_deviation_identity : Prop :=
   ∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (delta etaLo etaHi R : ℝ) (v : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
-      0 ≤ delta → 0 ≤ R → (∀ j k, delta ≤ M j k) →
-      (∀ k, 1 - etaHi ≤ ∑ j, M j k) → (∀ k, ∑ j, M j k ≤ 1 - etaLo) →
-      (∀ j r, |v j r - m r| ≤ R) →
+      ∀ (hp_bounded_sinkhorn_logits : 0 ≤ delta) (hd_entry_envelope : 0 ≤ R)
+        (hp_bounded_sinkhorn_logits : ∀ j k, delta ≤ M j k)
+        (hp_bounded_sinkhorn_logits : ∀ k, 1 - etaHi ≤ ∑ j, M j k)
+        (hp_bounded_sinkhorn_logits : ∀ k, ∑ j, M j k ≤ 1 - etaLo),
+      ∀ (hd_entry_envelope : ∀ j r, |v j r - m r| ≤ R),
       ∀ k r, |(∑ j, M j k * v j r) - (delta * ∑ j, v j r + (1 - n * delta - etaLo) * m r)|
         ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r|
 
@@ -211,13 +219,15 @@ def hyper_stream_deviation_scaling : Prop :=
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
 def column_substochastic_transport_identity : Prop :=
   (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (v : Fin n → Fin d → ℝ) (B : ℝ),
-      (∀ j k, 0 ≤ M j k) → (∀ k, ∑ j, M j k ≤ 1) → 0 ≤ B → (∀ j r, |v j r| ≤ B) →
+      ∀ (hd_substochastic : ∀ j k, 0 ≤ M j k), ∀ (hd_substochastic : ∀ k, ∑ j, M j k ≤ 1), ∀ (hd_entry_envelope : 0 ≤ B),
+      ∀ (hd_entry_envelope : ∀ j r, |v j r| ≤ B),
       ∀ k r, |∑ j, M j k * v j r| ≤ B) ∧
     (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (g : Fin n → Fin d → ℝ),
-      (∀ j k, 0 ≤ M j k) → (∀ k, ∑ j, M j k ≤ 1) →
+      ∀ (hd_substochastic : ∀ j k, 0 ≤ M j k), ∀ (hd_substochastic : ∀ k, ∑ j, M j k ≤ 1),
       ∀ r, ∑ j, |∑ k, M j k * g k r| ≤ ∑ k, |g k r|) ∧
     ∀ (n : ℕ) (P Q : Fin n → Fin n → ℝ) (a b : ℝ),
-      0 ≤ a → 0 ≤ b → (∀ i j, 0 ≤ P i j) → (∀ j, ∑ i, P i j ≤ a) → (∀ i j, 0 ≤ Q i j) → (∀ j, ∑ i, Q i j ≤ b) →
+      ∀ (hd_column_mass : 0 ≤ a), ∀ (hd_column_mass : 0 ≤ b), (∀ i j, 0 ≤ P i j) → ∀ (hd_column_mass : ∀ j,
+      ∑ i, P i j ≤ a), (∀ i j, 0 ≤ Q i j) → ∀ (hd_column_mass : ∀ j, ∑ i, Q i j ≤ b),
       (∀ i j, 0 ≤ ∑ k, P i k * Q k j) ∧ ∀ j, ∑ i, ∑ k, P i k * Q k j ≤ a * b
 
 /-- Exponent reading of `column_substochastic_transport_identity` (coefficients generated from the engine). -/
@@ -229,7 +239,7 @@ def column_substochastic_transport_scaling : Prop :=
     Used by: the multi-stream residual's forward (the constraint require_le(gap, ONE): the writes summed over depth stay within the stream's scale).
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.forward. -/
 def hyper_depth_bound_identity : Prop :=
-  (∀ (L : ℕ) (c α s : ℝ), 1 ≤ L → 1 / 2 ≤ α →
+  (∀ (L : ℕ) (c α s : ℝ), ∀ (hr_at_least_one_term : 1 ≤ L), 1 / 2 ≤ α →
       (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2) ≤ c ^ 2 * s ^ 2) ∧
     ∀ (c α s M : ℝ), α < 1 / 2 → c * s ≠ 0 → ∃ L0 : ℕ, ∀ L : ℕ, L0 ≤ L →
       M < (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2)
@@ -246,15 +256,16 @@ def hyper_depth_bound_scaling : Prop :=
 def hyper_depth_sum_coherent_identity : Prop :=
   (∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
       (X Y : ℕ → Fin n → Fin d → ℝ),
-      (∀ l j k, 0 ≤ M l j k) → (∀ l k, ∑ j, M l j k ≤ 1) → Y 0 = X 0 →
-      (∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (c l) (b l)) →
-      (∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (c l) (b l)) →
+      ∀ (hd_substochastic : ∀ l j k, 0 ≤ M l j k), ∀ (hd_substochastic : ∀ l k, ∑ j, M l j k ≤ 1),
+      ∀ (hd_stream_trajectory : Y 0 = X 0),
+      ∀ (hd_stream_trajectory : ∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (c l) (b l)),
+      ∀ (hd_stream_trajectory : ∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (c l) (b l)),
       ∑ k, ∑ r, (X L k r - Y L k r) ^ 2
         ≤ (n : ℝ) * L * s ^ 2 * ∑ l ∈ Finset.range L, (∑ k, c l k ^ 2) * ∑ r, b l r ^ 2) ∧
     ∀ (L n d : ℕ) (s : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (b : Fin d → ℝ) (X Y : ℕ → Fin n → Fin d → ℝ),
-      (∀ l k, ∑ j, M l j k = 1) → Y 0 = X 0 →
-      (∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (fun _ => 1) b) →
-      (∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (fun _ => 1) b) →
+      ∀ (hf_unit_sinkhorn_columns : ∀ l k, ∑ j, M l j k = 1), ∀ (hd_stream_trajectory : Y 0 = X 0),
+      ∀ (hd_stream_trajectory : ∀ l, X (l + 1) = Ops.hyperUpdate s (X l) (M l) (fun _ => 1) b),
+      ∀ (hd_stream_trajectory : ∀ l, Y (l + 1) = Ops.hyperUpdate 0 (Y l) (M l) (fun _ => 1) b),
       ∀ k r, X L k r - Y L k r = s * L * b r
 
 /-- Exponent reading of `hyper_depth_sum_coherent_identity` (coefficients generated from the engine). -/

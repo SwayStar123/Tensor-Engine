@@ -9,14 +9,16 @@ the pairs per row are constants at the traced length (they are not a law over a 
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..objectives import CROSS_ENTROPY
 from ..errors import DerivationError, LimitRefusal
+from ..defn import term
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..index_maps import IndexMap, Map
-from .base import (first_order, ZERO, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std, param_axes, same_axes,
-                   suffix_axes)
-from .bias import AddedParameter
+from .base import ALL, KEYS, POSITION, SHIFTS, mix, passes, use_positions, weight_gradient, weight_std
+from .bias import AddedParameter, shifted_parameter, Bias
 
 
 # finite-size allowance (`validate.off`): d_model 32-512 (ratios to 16) with fixed scores over SEQ positions, whose
@@ -28,27 +30,38 @@ SEQ = 5                                     # the conformance graph's (query, ke
 class ScoreBias(AddedParameter):
     kind = "score_bias"
     assumes = ()
+    rule_set = replace(Bias.rule_set, name="score_bias", source=None)   # a bias's rules as written: no term yet (todo R10)
+    claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     builders = ("score_bias",)
     first_step_excluded = ("its rows are read by unequal numbers of (query, key) pairs, and a random table makes the "
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 
-    def keeps_entries(self, op):
-        return False
+    def defn(self, op):
+        index = op.attrs["index_table"]
+        query, key = term.P, term.Label("k", term.KEY)
+        features = term.features(op.inputs[0].dims)
+        scores = term.Input(term.pair(op.inputs[0], query, key), 0)
+        rows, *dims = op.param.out_dims
+        row = term.feature(rows, "#row")
+        suffix = features[len(features) - len(dims):]
+        table = term.Param((row, *suffix), tuple(("out_dims", k) for k in range(len(op.param.out_dims))))
+        selected = term.pred(("=", row, ("table", index, query, key)))
+        bias = term.ein((query, key, *suffix), selected, table)
 
-    def axis_links(self, op):
-        dims = param_axes(op, "out_dims")[1:]           # stored (rows, *dims), dims a suffix of x's
-        return same_axes(op, [0]) + suffix_axes(len(op.inputs[0].dims), dims)
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            return torch_ops.indexed_bias(xs[0], w, index)
+
+        return term.Defn(shifted_parameter(scores, bias), execute)
+
+    def sum_rule(self, op, d):       # the base's term reading refuses a gradient read through the table's Pred
+        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
+        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
     def index_map(self, op):
         return IndexMap((Map(),), None, indexed=True)
-
-    def hidden_after(self, op, hidden):
-        if hidden == ZERO and any(row < 0 for keys in op.attrs["index_table"] for row in keys):
-            return None         # released where a row is added, held at a -1 pair: underived
-        return super().hidden_after(op, hidden)
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],
@@ -56,9 +69,9 @@ class ScoreBias(AddedParameter):
         """Add the learned table, stored (``rows``, *``dims``), ``dims`` a suffix of the pairwise ``x``'s (none: shared
         by every dim). ``rows`` is a fixed dim; the queries and keys are fixed counts (a table over growing positions
         needs its row-exposure law) in the canonical (batch, query, key, *dims) layout."""
-        if graph.seq.powers or graph.positions.powers:
+        if graph.counts.seq.powers or graph.positions.powers:
             raise DerivationError(f"score bias {name}: a fixed index table over growing positions ({graph.positions} "
-                                  f"queries, {graph.seq} keys) needs its row-exposure law")
+                                  f"queries, {graph.counts.seq} keys) needs its row-exposure law")
         if x.physical_layout is not None:
             raise DerivationError(f"score bias {name}: scores in the physical layout {x.physical_layout}")
         if rows.size.powers:
@@ -77,15 +90,6 @@ class ScoreBias(AddedParameter):
                          index_table=tuple(tuple(int(row) for row in keys) for keys in index),
                          uses=graph._parameter_uses(x, dims, name=name))
 
-    def validate_shape(self, op, ctx) -> None:
-        if max(row for keys in op.attrs["index_table"] for row in keys) >= ctx.size(op.param.out_dims[0]):
-            raise ValueError(f"score bias {op.output.name}: its index table reads beyond the {op.param.out_dims[0]} "
-                             "rows")
-
-    def law(self, op, ins, sweep):
-        # a bias's, but a random table read at some pairs only (-1: none) leaves a different variance at the others
-        skips = any(row < 0 for keys in op.attrs["index_table"] for row in keys)
-        return None if skips and op.param.name not in sweep.out.zero else super().law(op, ins, sweep)
 
     def predict(self, op, xs, ctx):
         """x plus the table entry its pair reads (independent of x): two queries share it at a key where they read one
@@ -106,10 +110,6 @@ class ScoreBias(AddedParameter):
         # read counts; RMS(b) is its norm (its stored axes all written: one column, `param_geometry.ParamNorm`)
         rows = extent(ctx, op.param.out_dims[:1]) ** 0.5
         return OpBound(("rms",), (const(1.0),), xs[0].size_in("rms") + rows * weight, weight=rows)
-
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        return torch_ops.indexed_bias(xs[0], w, op.attrs["index_table"])
 
     # `capture_law`, `coherence_sign`: not derived for a table row shared by several pairs (Primitive's top)
 

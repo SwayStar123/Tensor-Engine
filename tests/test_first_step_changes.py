@@ -3,6 +3,7 @@ fixed-rank bottleneck's SGD step is sized by its init-scale gradient (a CLT back
 transpose), below the training-scale one its lr is set for. The random-architecture fuzzer's fixed-rank bottleneck
 buckets (#464, seeds 557 and 591), shrunk."""
 from dataclasses import replace
+from fractions import Fraction
 from functools import cache
 
 import numpy as np
@@ -13,7 +14,7 @@ from torch import nn
 import pytest
 
 from tensor_engine import ADAFACTOR, ADAM, LION, SGD, derive, derive_for, parameterize, trace, validate
-from tensor_engine.exponents import mono_max
+from tensor_engine.exponents import Mono, mono_max
 from tensor_engine.model_zoo.models import readout_into_stack
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, engine_slope, first_step_reading, first_updates,
                                     module_conformance, n_tests, own_change, param_uses)
@@ -123,3 +124,48 @@ def test_a_first_step_its_eps_damps_leaves_the_changes_it_moves_undetermined():
     assert derived and found == derived
     clean = derive(trace(_TokenGate, lambda model: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"}).graph)
     assert _eps_undetermined(clean, ADAM, "width") == (set(), set())
+
+
+def test_a_gradient_measured_at_init_whose_init_reading_does_not_settle_is_undetermined():
+    """readout_into_stack/Adam's init reading does not settle (`EPS_DAMPED_ONSET`): the theory leaves the init gradient
+    open, so every first-pass row read off it (gradient, parameter gradient, first update) is undetermined, at either
+    gradient scale, not compared with the training reading it does not measure."""
+    graph = validate.at_measurement(readout_into_stack(final_norm=True), {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
+                                    {"mid": 2}, batch=validate.BATCH, seq=validate.SEQ)
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rows = [("grad", "mid.res"), *((quantity, name) for name in d.params for quantity in ("param", "update"))]
+    data = {r: {key: tuple(r ** (-0.5 + 0.004 * (k - 3.5)) for k in range(8)) for key in rows} for r in RATIOS}
+    for scale in ("init", "training"):
+        reading, _, unread = validate.gradient_reading(d, scale, True)
+        executed = validate.Executed(tuple(np.log(RATIOS)), ADAM, True, stepped=ADAM,
+                                     earliest=validate.earliest_on(reading, "inner", RATIOS))
+        checks = validate._checks(d.graph, d, parameterize(d, ADAM), "inner", RATIOS, data, scale, executed, step=1)
+        assert {(c.quantity, c.name) for c in checks} == set(rows)
+        assert all(c.undetermined == unread for c in checks) and unread.startswith("measured at init, where")
+
+
+def test_a_gradient_measured_at_init_is_compared_two_sided_with_its_init_reading(monkeypatch):
+    """readout_into_stack/SGD's stream gradient reads inner^-1 at its own (training) scale and min(inner^-1, (inner
+    outer)^-1/2) at init, which a step-1 measurement attains (findings_log 2026-12-16): its first-pass row is compared
+    two-sided with the init reading. Clean: an RMS at that slope passes. Fault: a step-1 rule at outer^-1/5, between
+    the init and steady readings, fails on it. mid.norm's rows are given above its eps, as `measure` records them."""
+    d = derive_for(readout_into_stack(), SGD)
+    ratios = (1, 4, 16, 64)
+    at_init = engine_slope(validate.init_reading(d).grad["mid.res"], "outer", ratios)
+    data = {r: {("grad", "mid.res"): tuple(r ** (at_init + 0.004 * (k - 3.5)) for k in range(8))} for r in ratios}
+    earliest = validate.earliest_on(validate.gradient_reading(d, d.assumptions.gradient_scale, True)[0], "outer",
+                                    ratios)
+    executed = validate.Executed(tuple(np.log(ratios)), None, True, earliest=earliest,
+                                 on_branch=frozenset({"mid.norm"}), above_eps=frozenset({"mid.norm"}))
+    (clean,) = validate.compare(d.graph, d, "outer", ratios, data, executed=executed)
+    assert at_init < engine_slope(d.grad["mid.res"], "outer", ratios)
+    assert (clean.engine, clean.side) == (at_init, None) and clean.failure(SMALL_SIZES, ERROR_RATE) is None
+    reading, wrong = validate.init_reading, Mono.of(inner=-1, outer=Fraction(-1, 5))
+
+    def planted(derivation, *scale):
+        found = reading(derivation, *scale)
+        return replace(found, grad={**found.grad, "mid.res": wrong})
+    monkeypatch.setattr(validate, "init_reading", planted)
+    (fired,) = validate.compare(d.graph, d, "outer", ratios, data, executed=executed)
+    assert (fired.engine, fired.side) == (engine_slope(wrong, "outer", ratios), None)
+    assert fired.failure(SMALL_SIZES, ERROR_RATE) is not None

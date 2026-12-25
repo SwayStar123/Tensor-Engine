@@ -122,7 +122,7 @@ def _between(op: Op, i: int) -> str | None:
     """Why ``op`` cannot sit between a pair's factors on its input ``i`` (None: it can)."""
     if backward_cuts(op)[0][i]:
         return "stops the gradient"
-    if of(op).stream_role is not None:
+    if op.stream_role is not None:
         return "enters the depth-repeated stream, whose other blocks feed back into the mode"
     return "trains" if op.param is not None and op.param.trainable else None
 
@@ -182,7 +182,7 @@ def _curved(op: Op, i: int) -> bool:
     frozen on the path), not returning it unchanged (`value_preserving_inputs`), and not linear in it
     (`linear_inputs`: a GLU's up branch, attention's values, dropout, a rotation)."""
     p = of(op)
-    return not (p.affine or i in p.linear_inputs(op) or i in p.value_preserving_inputs(op))
+    return not (p.affine(op) or i in p.linear_inputs(op) or i in p.value_preserving_inputs(op))
 
 
 def blocks(d: Derivation, optimizer, left: str, right: str,
@@ -299,7 +299,7 @@ def path_reductions(graph: Graph, left: str, right: str) -> dict[str, Mono]:
     expand's copies). Raises for any other op (a norm, a softmax): its internal sums are declared by no rule."""
     found = {}
     for op, i in pair_path(graph, left, right):
-        if not (of(op).affine or of(op).elementwise):
+        if not (of(op).affine(op) or of(op).elementwise(op)):
             raise DerivationError(f"the seed is undetermined: {op.output.name} ({op.kind}) between {left} and {right} "
                              "sums internally over lengths no primitive rule declares")
         if of(op).applies_matrix(op):
@@ -348,7 +348,7 @@ def symmetric_pairs(d: Derivation) -> list[tuple[str, str, str]]:
             if first.param is None or last.param is None or first.param is last.param or not all(
                     op.param.name in stepped for op in (first, last)):
                 continue
-            equal = d.params[last.param.name].sigma is None or of(last).constant_param
+            equal = d.params[last.param.name].sigma is None or of(last).constant_param(last)
             axes = param_spaces(union, first.param) & param_spaces(union, last.param)
             axes -= spaces(last.output, range(len(last.output.dims))).keys()
             candidates = spaces(first.output, copied.get(first.output.name, ())) if equal else {}

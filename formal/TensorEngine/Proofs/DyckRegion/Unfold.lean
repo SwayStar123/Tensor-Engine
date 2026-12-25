@@ -9,8 +9,8 @@ namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs
 
-variable {C : Type} {M : ℕ}
-variable (U : Usage C M)
+variable {C : Type} {M L : ℕ}
+variable (U : Usage C M L)
 
 /-- The earlier opposite uses of an instruction. -/
 def Usage.partners (s : ℕ) : Finset ℕ := (range s).filter (U.Opp · s)

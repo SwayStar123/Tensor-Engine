@@ -7,10 +7,12 @@ from fractions import Fraction
 import pytest
 import torch
 
+from experiments.precision_emulation import recursive_sum
 from tensor_engine import ADAM, Graph, Mono, Precision, derive, derive_for, lint
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, ROUTED_SELECTION,
-                                       FIXED_ID_LAW, TRAINED_GAIN_READING, UNIFORM_GROWTH, Assumptions)
+from tensor_engine.assumptions import (ACTIVATION_ALIGNMENT, NORMALIZED_STREAM_TRANSPORT, PRODUCT_CHANGE_MOMENTS,
+                                       ROUTED_SELECTION, FIXED_ID_LAW, SWAMPING_AT_RMS_VALUES, TRAINED_GAIN_READING,
+                                       UNIFORM_GROWTH, Assumptions)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.formats import BF16
 from tensor_engine.frontend import trace
@@ -27,11 +29,13 @@ from tensor_engine.assumptions import ALIGNED_MEMBERS, SPREAD_POOLING
 from tensor_engine.primitives.hyper_residual import FIXED_MIXING, conformance_graph as hyper_graph
 from tensor_engine.primitives.mix import ORTHOGONAL_TERMS
 from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
-from tensor_engine.primitives.residual import UNCORRELATED_WRITES, _normalized as residual_normalized
+from tensor_engine.assumptions import UNCORRELATED_WRITES
+from tensor_engine.primitives.residual import _normalized as residual_normalized
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tests import bands
+from tests.derivation_grid import GRAPHS
 from tests.cached import cache, copied
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
@@ -495,11 +499,11 @@ CASES = {
     ("contract", "contraction"): ("block", "scores", "width", _contraction, ()),
     ("softmax", "denominator"): ("block", "probs", "seq", _denominator, ()),
     ("attend", "values"): ("block", "attn", "seq", _values, ()),
-    ("attend", "value gradient"): ("block", "attn", "seq", _value_gradient, ("attn", "W_v")),
-    ("attend", "probability gradient"): ("block", "attn", "width", _probability_gradient, ("attn", "probs")),
-    ("softmax", "weighted gradient"): ("block", "probs", "seq", _weighted_gradient, ("probs", "scores")),
-    ("contract", "query gradient"): ("block", "scores", "seq", _query_gradient, ("scores", "W_q")),
-    ("contract", "key gradient"): ("block", "scores", "seq", _key_gradient, ("scores", "W_k")),
+    ("attend", "input 1 gradient"): ("block", "attn", "seq", _value_gradient, ("attn", "W_v")),
+    ("attend", "input 0 gradient"): ("block", "attn", "width", _probability_gradient, ("attn", "probs")),
+    ("softmax", "denominator gradient"): ("block", "probs", "seq", _weighted_gradient, ("probs", "scores")),
+    ("contract", "input 0 gradient"): ("block", "scores", "seq", _query_gradient, ("scores", "W_q")),
+    ("contract", "input 1 gradient"): ("block", "scores", "seq", _key_gradient, ("scores", "W_k")),
     ("norm", "radial gradient"): ("stack", "ln", "width", _radial_gradient("ln"), ("ln",)),
     ("norm", "mean gradient"): ("block", "ln_f", "width", _mean_gradient, ("ln_f",)),
     ("residual", "depth gradient"): ("stack", "res", "depth", _depth_gradient, ("stream", "res", "ln")),
@@ -513,7 +517,7 @@ CASES = {
     ("feature_reduce", "reduction"): ("reductions", "mean", "width", _feature_reduction, ()),
     ("pool", "denominator"): ("pooled", "pooled", "compression", _pool_denominator, ()),
     ("pool", "pooled values"): ("pooled", "pooled", "compression", _pooled_values, ()),
-    ("pool", "weighted gradient"): ("pooled", "pooled", "compression", _pool_weighted_gradient, ("pooled", "W_z")),
+    ("pool", "denominator gradient"): ("pooled", "pooled", "compression", _pool_weighted_gradient, ("pooled", "W_z")),
     ("pool", "weight gradient"): ("pooled", "pooled", "compression", _pool_bias_gradient, ("pooled",)),
     ("grouped", "forward"): ("grouped", "W_q", "width", _grouped_forward, ()),
     ("grouped", "input gradient"): ("grouped", "W_q", "groups", _grouped_input_gradient, ("W_q", "W_in")),
@@ -521,7 +525,7 @@ CASES = {
         "W_q", lambda rec, w: rec["W_q"].grad[..., None] * rec["W_in"][..., None, None, :]), ("W_q",)),
     ("mix", "forward"): ("mixed", "mix", "width", _mix_forward, ()),
     ("sink_softmax", "denominator"): ("sink", "probs", "seq", _sink_denominator, ()),
-    ("sink_softmax", "weighted gradient"): ("sink", "probs", "seq", _sink_weighted_gradient, ("probs", "scores")),
+    ("sink_softmax", "denominator gradient"): ("sink", "probs", "seq", _sink_weighted_gradient, ("probs", "scores")),
     ("sink_softmax", "weight gradient"): ("sink", "probs", "batch", _parameter_gradient(
         "probs", _sink_logit_gradient), ("probs",)),
     ("depth_read", "denominator"): ("depth reads", "read_out", "depth", _depth_denominator, ()),
@@ -536,13 +540,13 @@ CASES = {
 # Declared gains that are trained readings (`TRAINED_GAIN_READING`), which init cannot show. Measured after training:
 # the linear forward's (`test_trained_readout_forward_gain`) and the residual depth's
 # (`test_trained_depth_gain_is_an_upper_bound`); the others are unvalidated.
-TRAINED_GAINS = {("contract", "contraction"), ("contract", "query gradient"), ("contract", "key gradient"),
-                 ("attend", "values"), ("attend", "value gradient"), ("attend", "probability gradient"),
-                 ("softmax", "weighted gradient"), ("norm", "radial gradient"), ("norm", "mean gradient"),
+TRAINED_GAINS = {("contract", "contraction"), ("contract", "input 0 gradient"), ("contract", "input 1 gradient"),
+                 ("attend", "values"), ("attend", "input 1 gradient"), ("attend", "input 0 gradient"),
+                 ("softmax", "denominator gradient"), ("norm", "radial gradient"), ("norm", "mean gradient"),
                  ("residual", "depth"), ("residual", "depth gradient"), ("expand", "copies gradient"),
-                 ("feature_reduce", "reduction"), ("pool", "pooled values"), ("pool", "weighted gradient"),
+                 ("feature_reduce", "reduction"), ("pool", "pooled values"), ("pool", "denominator gradient"),
                  ("grouped", "forward"), ("grouped", "input gradient"),
-                 ("mix", "forward"), ("sink_softmax", "weighted gradient"), ("depth_read", "mixture")}
+                 ("mix", "forward"), ("sink_softmax", "denominator gradient"), ("depth_read", "mixture")}
 # Trained readings whose terms are independent at init: measured there at K / 2, which the reading must not undercut
 # (width, seq, batch, depth, other axes' ratios); compression: blocks of 8 to 128 of 128 positions
 def declared(setup: str, name: str, what: str) -> Accumulation:
@@ -555,8 +559,8 @@ def declared(setup: str, name: str, what: str) -> Accumulation:
 # 2 SETS - 1 (`_gated(case, SETS)`): `tests/known_misses.py`
 def test_every_primitive_states_its_sums():
     """Every primitive states its sums: the ones not declared yet (a str: it raises), ``Sums.NONE`` (the base rule
-    returns none), or ``Sums.DECLARED`` (its own `sum_rule`, with numerical conformance cases or hand-derived
-    declarations, `HAND`). Every sum the setups' graphs declare is one of those."""
+    returns none), or ``Sums.DECLARED`` (its term's sums or its own `sum_rule`, with numerical conformance cases or
+    hand-derived declarations, `HAND`). Every sum the setups' graphs declare is one of those."""
     undeclared = {kind for kind, p in PRIMITIVES.items() if isinstance(p.sums, str)}
     sum_free = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.NONE}
     declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
@@ -565,7 +569,6 @@ def test_every_primitive_states_its_sums():
         with pytest.raises(UndeclaredSums, match="not declared"):
             PRIMITIVES[kind].accumulations(None, None)
     assert all(PRIMITIVES[kind].accumulations(None, None) == () for kind in sum_free)
-    assert all(type(PRIMITIVES[kind]).sum_rule is not Primitive.sum_rule for kind in declaring)
     assert declaring == {kind for kind, *_ in CASES} | {kind for kind, *_ in HAND.values()}
     for case in TRAINED_GAINS:                       # an unmeasurable gain is one the rule states as a trained reading
         setup, name, *_ = CASES[case]
@@ -591,10 +594,10 @@ def _derived(graph, scale):
 
 def _scan_declared(op):
     """A scan's declared memory: its read memory where the whole transition contracts, else its span."""
-    from tensor_engine.primitives.delta_rule import _contraction_certificate, _erasure_contracts
+    from tensor_engine.defn.scan import contraction_certificate, erasure_contracts
     slots = op.attrs["slots"]
-    certified = ("decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None
-                 and (not op.attrs["erase"] or _erasure_contracts(op)))
+    certified = ("decay" in slots and contraction_certificate(op.inputs[slots.index("decay")]) is not None
+                 and (not op.attrs["erase"] or erasure_contracts(dict(zip(slots, op.inputs)))))
     return op.attrs["memory" if certified else "span"]
 
 
@@ -657,10 +660,24 @@ N = Mono.of(experts=1, granularity=1)
 # N: the experts (experts x granularity).
 TR, STRUCTURAL = (TRAINED_GAIN_READING,), ()
 NORMALISED = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
+MIXED = (PRODUCT_CHANGE_MOMENTS, ORTHOGONAL_TERMS)      # stated at the mix, which its gains are read off
+def copied_hidden(how):
+    """x -> W_in -> its hidden h copied over n (width) -> the copies' sum or mean -> W_out."""
+    g = Graph()
+    n, d = g.dim("n", width=1), g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    copies = g.expand(h, (n, d), "copies", new=(0,))
+    g.loss(g.linear(g.feature_reduce(copies, n, d, how, how, (-2,), False), g.dim("out"), "W_out"))
+    return g
+
+
 HAND = {
+    "expand-init": ("expand", lambda: copied_hidden("sum"), "copies", "init", [("copies gradient", W, W, STRUCTURAL)]),
+    "expand-init, mean": ("expand", lambda: copied_hidden("mean"), "copies", "init",
+                          [("copies gradient", W, W, STRUCTURAL)]),
     "mix": ("mix", mixed, "mix", "training", [
-        ("forward", W, W, (ORTHOGONAL_TERMS,) + TR), ("weights gradient", ONE, ONE, TR),
-        ("values gradient", ONE, ONE, TR)]),
+        ("forward", W, W, MIXED + TR), ("input 0 gradient", ONE, ONE, MIXED + TR),
+        ("input 1 gradient", ONE, ONE, MIXED + TR)]),
     "route": ("route", moe_block, "routed", "training", [
         ("forward", G, G, (UNCORRELATED_MEMBERS,) + TR), ("normaliser", G, G, (SPREAD_ROUTING,)),
         ("score gradient", W, W, TR), ("normaliser gradient", G, G, TR)]),
@@ -668,12 +685,12 @@ HAND = {
                    "init", [("forward", G, G, (UNCORRELATED_MEMBERS,) + TR), ("normaliser", G, G, (SPREAD_ROUTING,)),
                             ("score gradient", ONE, ONE, STRUCTURAL), ("normaliser gradient", G, G / 2, STRUCTURAL)]),
     "feature_softmax": ("feature_softmax", lambda: moe_block("softmax"), "scores", "training", [
-        ("denominator", N, N, STRUCTURAL), ("weighted gradient", N, N, TR)]),
+        ("denominator", N, N, STRUCTURAL), ("denominator gradient", N, N, TR)]),
     "feature_softmax-init": ("feature_softmax", lambda: moe_block("softmax"), "scores", "init", [
-        ("denominator", N, N, STRUCTURAL), ("weighted gradient", N, N / 2, STRUCTURAL)]),
+        ("denominator", N, N, STRUCTURAL), ("denominator gradient", N, N / 2, STRUCTURAL)]),
     "score_bias": ("score_bias", score_bias_graph, "biased", "training", [("weight gradient", B, B / 2, STRUCTURAL)]),
     "sink_softmax": ("sink_softmax", sink_attention, "probs", "training", [
-        ("denominator", T, T, STRUCTURAL), ("weighted gradient", T, T, TR),
+        ("denominator", T, T, STRUCTURAL), ("denominator gradient", T, T, TR),
         ("weight gradient", B + T, (B + T) / 2, STRUCTURAL)]),
     "shortconv": ("shortconv", shortconv_graph, "conv", "training", [
         ("window", ONE, ONE, (TAP_INDEPENDENCE,) + TR), ("window gradient", ONE, ONE, TR),
@@ -697,12 +714,12 @@ HAND = {
     "depth_read": ("depth_read", attnres_graph, "read_attn0", "training", [
         ("key mean square", W, W, STRUCTURAL), ("logits", W, W, TR), ("denominator", L, L, STRUCTURAL),
         ("mixture", L, ONE, TR), ("mixing-weight gradient", W, W, TR),
-        ("weighted gradient", L, L, TR), ("key radial gradient", W, W, TR),
+        ("denominator gradient", L, L, TR), ("key radial gradient", W, W, TR),
         ("query gradient", L, L, TR), ("weight gradient", B, B / 2, STRUCTURAL)]),
     "depth_read-init": ("depth_read", attnres_graph, "read_attn0", "init", [
         ("key mean square", W, W, STRUCTURAL), ("logits", W, W, TR), ("denominator", L, L, STRUCTURAL),
         ("mixture", L, ONE, TR), ("mixing-weight gradient", W, W / 2, STRUCTURAL),
-        ("weighted gradient", L, L / 2, STRUCTURAL), ("key radial gradient", W, W / 2, STRUCTURAL),
+        ("denominator gradient", L, L / 2, STRUCTURAL), ("key radial gradient", W, W / 2, STRUCTURAL),
         ("query gradient", L, L / 2, STRUCTURAL), ("weight gradient", B, B / 2, STRUCTURAL)]),
     "depth_push": ("depth_push", attnres_graph, "push", "training", [("stack gradient", L, L, TR)]),
     "depth_push-init": ("depth_push", attnres_graph, "push", "init", [("stack gradient", L, L / 2, STRUCTURAL)]),
@@ -722,6 +739,8 @@ def test_declared_sums_by_hand(case):
     """Each declared sum's K, gain and the assumptions it rests on, derived by hand (exponents; `rules.sum_gains`:
     K / 2 independent, K aligned; a forward product sum's gain is the output's trained scale over a term's):
 
+    * expand at init: h's copies are identical, so their gradients, each the cotangent's entry, add coherently over
+      the n copies (K), whether the copies are summed or averaged.
     * mix: sum_i w_i x_i over n (grows): the trained output n^(1/2) w x over a term w x gives n (its init reading,
       orthogonal terms from different random maps, is K / 2); the weights' gradient sums g x over the values' rest m
       (fixed), the values' gradient sum_k w_ik g_k over the k targets (fixed).
@@ -735,7 +754,7 @@ def test_declared_sums_by_hand(case):
     * feature_softmax (the router's softmax over the N experts): the denominator, N positive exponentials (K); its
       backward sum_e p_e g_e over them (K in training, K / 2 at init), as softmax's (`softmax_sums`).
     * score_bias (a fixed (bucket, head) table read at fixed (query, key) pairs): its rows' gradient sums the batch
-      and a fixed count of pairs, independent: B^(1/2), as `Bias.sum_rule`.
+      and a fixed count of pairs, independent: B^(1/2), a bias's `weight_gradient`.
     * sink_softmax: the denominator, positive exponentials over T causal keys (K); sum_k p_k g_k over them (K in
       training); the sink's gradient over its B T uses, every position independent (P_eff = T): (B T)^(1/2).
     * shortconv: 4 fixed taps, so the window and its transpose are fixed sums (K = gain = 1); the taps' gradient over
@@ -769,6 +788,19 @@ def test_declared_sums_by_hand(case):
         assert d.trained(op.inputs[0].name) == d.trained(op.inputs[1].name) == ONE
     expected = [(what, length, gain(d) if callable(gain) else gain, assumes) for what, length, gain, assumes in expected]
     assert [(s.what, s.length, s.gain, s.assumes) for s in of(op).accumulations(op, d)] == expected
+
+
+@pytest.mark.parametrize("name", sorted(GRAPHS))
+def test_term_read_gains_lie_between_independent_and_aligned(name):
+    """On the grid's graphs, at the training and the init gradient scale, every sum of a kind whose sums its term
+    declares (`Primitive.sum_rule`) has K / 2 <= gain <= K."""
+    for scale in ("training", "init"):
+        d = _derived(GRAPHS[name](), scale)
+        for op in d.graph.ops:
+            if of(op).sums is not Sums.DECLARED or type(of(op)).sum_rule is not Primitive.sum_rule:
+                continue
+            for s in of(op).accumulations(op, d):
+                assert (s.length / 2).le(s.gain) and s.gain.le(s.length), (scale, op.output.name, s)
 
 
 @copied
@@ -906,7 +938,7 @@ def test_declared_lengths_and_gains():
       summed with gain n/2 at init, n for the change): trained 1, factor n^-1, gain 1 - (-n) - 0 = n, a trained reading.
     - pool over c slots: the normaliser's positive terms add aligned, c; the values (Theta(1)) times weights c^-1 give
       an output whose change w dv adds aligned (c^-1 c = 1): gain 1 - (-c) - 0 = c, read with `SPREAD_POOLING`; the
-      weighted gradient at the training scale: aligned, c. The positional bias's slot j sums the logits' gradients
+      denominator gradient at the training scale: aligned, c. The positional bias's slot j sums the logits' gradients
       at its slot of the B x T / r blocks (uses fixed): K = B c^-1, independent blocks (P_eff = positions / r = K / B):
       (B c^-1)^1/2.
     - grouped W_q (broadcast, fan-in n, G members of head_dim fixed): the stacked (G head_dim x n) matrix's crossed
@@ -951,7 +983,7 @@ def test_declared_lengths_and_gains():
     assert sums("reductions", "pooled") == {"reduction": (seq, seq * half, (INDEPENDENT_POSITIONS,))}
     assert sums("reductions", "mean") == {"reduction": (n, n, (ALIGNED_CHANGES, trained))}
     assert sums("pooled", "pooled") == {"denominator": (c, c, ()), "pooled values": (c, c, (SPREAD_POOLING, trained)),
-                                        "weighted gradient": (c, c, (trained,)),
+                                        "denominator gradient": (c, c, (trained,)),
                                         "weight gradient": (b - c, (b - c) * half, ())}
     assert sums("grouped", "W_q") == {"forward": (n, mono_max((n - groups * half, n * half)), (trained,)),
                                       "input gradient": (groups, mono_max((groups * half, groups - n * half)),
@@ -976,23 +1008,23 @@ def test_records_exponents_assumptions_and_crossings():
     width = Mono.of(width=1)
     assert (square.error.exponent, square.worst.exponent, square.swamping.exponent) == (width / 2, width, width)
     assert forward.swamping.exponent == width / 2
-    assert {s.name for s in square.stated} == {"bounded partial sums", "mean-independent rounding"}
+    assert {s.name for s in square.stated} == {"bounded partial sums", "mean-independent rounding",
+                                               "swamping read at RMS values"}
     assert {s.name for s in stochastic[("ln", "mean square")].stated} == {"bounded partial sums"}
     assert stochastic[("ln", "mean square")].swamping is None
     assert stochastic[("ln", "mean square")].worst.base == 2 * square.worst.base == 2 * 2 ** -8 * 32
     # bf16 u = 2^-8, K = 32 r at width ratio r: the aligned mean square stagnates at u K = 1 (r = 8), the independent
-    # forward sum at u sqrt(K) = 1 (r = 2048); the forward error bound u sqrt(K) reaches 0.1 first, at
-    # r = (0.1 / u)^2 / 32
-    assert square.breaks(1.0, "width", 1.0) == pytest.approx(8.0)
+    # forward sum at u sqrt(K) = 1 (r = 2048); the forward error u sqrt(K) reaches 0.1 at r = (0.1 / u)^2 / 32
+    assert square.swamping.crossing(1.0, "width", 1.0) == pytest.approx(8.0)
     assert forward.swamping.crossing(1.0, "width", 1.0) == pytest.approx(2048.0)
-    assert forward.breaks(0.1, "width", 1.0) == pytest.approx((0.1 / 2 ** -8) ** 2 / 32)
+    assert forward.error.crossing(0.1, "width", 1.0) == pytest.approx((0.1 / 2 ** -8) ** 2 / 32)
     # the weight gradient sums over batch x positions: its gain B^(1/2) seq^(1/2) is a power of K, so the swamping
     # value at the base is u K0^(1/2)
     gradient = nearest[("W_o", "weight gradient")]
     assert gradient.sum.length == Mono.of(batch=1, seq=1)
     assert gradient.swamping.base == pytest.approx(2 ** -8 * 512 ** 0.5) and gradient.why is None
     assert nearest[("W_o", "input gradient")].error.base is None           # no base length: nothing evaluated
-    assert nearest[("W_o", "input gradient")].breaks(0.1, "width", 1.0) is None
+    assert nearest[("W_o", "input gradient")].error.crossing(0.1, "width", 1.0) is None
 
 
 def test_unevaluated_swamping_says_why():
@@ -1000,6 +1032,20 @@ def test_unevaluated_swamping_says_why():
     fixed = {e.sum.what: e for e in accumulation_errors(d, BF16, "nearest", {("unembed", "input gradient"): 64})
              if e.op == "unembed"}["input gradient"]
     assert fixed.swamping.base is None and "fixed-size" in fixed.why
+
+
+def test_swamping_reading_fails_for_terms_below_their_rms():
+    """`SWAMPING_AT_RMS_VALUES` reads every term at its RMS. The engine's bf16 mean square of 32 r terms first lets a
+    typical term be absorbed at r = 8 (K = 256); at K = 64 (r = 2) it reads none absorbed, yet one term of 2^10
+    before 63 ones loses every one (bf16's spacing at 1024 is 8). Equal terms, where the reading holds, all move."""
+    _, d, *_ = _setup("block")
+    square = {(e.op, e.sum.what): e
+              for e in accumulation_errors(d, BF16, "nearest", {("ln", "mean square"): 32})}[("ln", "mean square")]
+    assert SWAMPING_AT_RMS_VALUES in square.stated
+    assert square.swamping.crossing(1.0, "width", 1.0) == pytest.approx(8.0)
+    skewed = torch.tensor([[2.0 ** 10] + [1.0] * 63], dtype=torch.float64)
+    assert recursive_sum(skewed, torch.bfloat16).item() == 2.0 ** 10
+    assert recursive_sum(torch.ones(1, 64, dtype=torch.float64), torch.bfloat16).item() == 64
 
 
 def test_cancellation_beyond_independent_is_rejected(monkeypatch):

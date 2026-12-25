@@ -21,7 +21,7 @@ from tensor_engine.claims import SIGN_UPDATE_COHERENCE
 from tensor_engine.effective_positions import declared, routed
 from tensor_engine.exponents import is_envelope, mono_max, mono_min
 from tensor_engine.coverage import (ALTERNATIVE, FIRST_STEP, INIT, STEP_COEFFICIENTS, TRAINED_UNCHECKED,
-                                    TRAINING_READING, UNREAD, _cell, _merged_rows, _outcome, _Shifts, coverage, identified)
+                                    UNREAD, _cell, _merged_rows, _outcome, _Shifts, coverage, identified)
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.model_zoo import torch_models as zoo
 from tensor_engine.parameterization import COEFFICIENTS, format_table
@@ -637,59 +637,52 @@ def _grouped():
 
 
 @cache
-def _grouped_measured(gradient_scale):
+def _grouped_measured():
     traced, derivation, rules = _grouped()
-    return module_conformance(GroupedQuery, GROUPED_EXAMPLE, traced, derivation, rules, ADAM, seeds=GROUPED_SEEDS,
-                              gradient_scale=gradient_scale)
+    return module_conformance(GroupedQuery, GROUPED_EXAMPLE, traced, derivation, rules, ADAM, seeds=GROUPED_SEEDS)
 
 
 def test_first_step_gradients_are_compared_with_the_init_reading():
     """Grouped keys and values start below their trained size, so the training reading of the q / k gradients sits
-    above the first step's (the zoo Llama's failed cell). At the default (init) reading the powered gradient and eps
-    checks agree, the eps two-sided; the same observations compared through the training reading fail."""
+    above the first step's (the zoo Llama's failed cell). Read at init the powered gradient and eps checks agree, the
+    eps two-sided; the observation has the power to reject the training exponent (a check at it fails)."""
     _, derivation, rules = _grouped()
     init = derive_for(derivation.graph, ADAM, replace(derivation.assumptions, gradient_scale="init")).params
-    default, training = (_grouped_measured(scale)["width"] for scale in ("init", "training"))
+    default = _grouped_measured()["width"]
     level = ERROR_RATE / n_tests(default)
     for name in ("q.weight", "k.weight"):
         first, trained = (engine_slope(rules[name].multiplier + r[name].grad, "width", (1, 2, 4))
                           for r in (init, derivation.params))
         assert trained > first
-        by_key, trained_by_key = ({(c.quantity, c.name): c for c in checks} for checks in (default, training))
+        by_key = {(c.quantity, c.name): c for c in default}
         check, eps = by_key["param", name], by_key["eps", name]
         assert check.engine == first and derivation.params[name].eps_gradient == init[name].grad
         for agreed in (check, eps):
             assert agreed.side is None and agreed.failure(SMALL_SIZES, level) is None, agreed
             assert agreed.seeds_needed(SMALL_SIZES, level) is None, agreed
-        missed = trained_by_key["param", name]
-        assert missed.engine == trained and missed.measured == check.measured
-        assert missed.failure(SMALL_SIZES, ERROR_RATE / n_tests(training)) is not None, missed
+        missed = replace(check, engine=trained)
+        assert missed.failure(SMALL_SIZES, level) is not None, missed
 
 
 def test_coverage_names_the_regime_and_never_passes_a_step_coefficient_plainly():
     """Every check observes the init or the first step: an init or multiplier cell covers the init; an lr, eps or
-    decay cell is at best passed at its onset, saying its trained regime is unchecked; a gradient compared with the
-    training reading says that reading is not confirmed, and its multiplier cell is not plainly passed either."""
+    decay cell is at best passed at its onset, saying its trained regime is unchecked."""
     traced, derivation, rules = _grouped()
-    for scale in ("init", "training"):
-        cells = coverage(derivation, rules, _grouped_measured(scale), traced.build_axes)
-        for name, by_coefficient in cells.items():
-            for coefficient, by_axis in by_coefficient.items():
-                cell = by_axis["width"]
-                if coefficient in UNREAD:       # no check reads it (a moment clock): no regime
-                    continue
-                if not cell.checks:
-                    assert cell.regime == "" and cell.status in (Outcome.UNCHECKED, Outcome.REFUSED,
-                                                                 Outcome.UNDETERMINED), (name, coefficient, cell)
-                    continue
-                stepped = coefficient in STEP_COEFFICIENTS
-                assert cell.regime == (FIRST_STEP if stepped else INIT), (name, coefficient, cell)
-                assert (TRAINED_UNCHECKED in cell.reason) == stepped
-                unconfirmed = scale == "training" and coefficient in ("multiplier", "eps")
-                assert (TRAINING_READING in cell.reason) == unconfirmed
-                if stepped or TRAINING_READING in cell.reason:
-                    assert cell.status is not Outcome.PASSED, (name, coefficient, cell)
-    cells = coverage(derivation, rules, _grouped_measured("init"), traced.build_axes)
+    cells = coverage(derivation, rules, _grouped_measured(), traced.build_axes)
+    for name, by_coefficient in cells.items():
+        for coefficient, by_axis in by_coefficient.items():
+            cell = by_axis["width"]
+            if coefficient in UNREAD:       # no check reads it (a moment clock): no regime
+                continue
+            if not cell.checks:
+                assert cell.regime == "" and cell.status in (Outcome.UNCHECKED, Outcome.REFUSED,
+                                                             Outcome.UNDETERMINED), (name, coefficient, cell)
+                continue
+            stepped = coefficient in STEP_COEFFICIENTS
+            assert cell.regime == (FIRST_STEP if stepped else INIT), (name, coefficient, cell)
+            assert (TRAINED_UNCHECKED in cell.reason) == stepped
+            if stepped:
+                assert cell.status is not Outcome.PASSED, (name, coefficient, cell)
     onset = [coefficient for by_coefficient in cells.values() for coefficient, by_axis in by_coefficient.items()
              if by_axis["width"].status is Outcome.ONSET]
     assert onset        # a step coefficient whose checks all pass two-sided: shown as onset, not passed

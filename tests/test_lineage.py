@@ -476,8 +476,13 @@ def test_a_kink_whose_input_is_not_affine_in_the_tensor_rejects():
     assert set(found) == {"mul", "add_3"} and set(model.scalar_maps) == {"mul"}
     rms, _ = model.scalar_maps["mul"].moments((1.0, 0.0), model.ctx, lambda o: 1.0)
     assert rms == pytest.approx(math.sqrt(3 + 6 * 0.3025 ** 2 + 0.3025 ** 4), rel=1e-12)
-    with pytest.raises(DerivationError) as error:
+    # Coords now refuses the shifted operands first; unit inputs isolate the original non-affine kink.
+    with pytest.raises(DerivationError) as shifted:
         model.predicted_rms(4)
+    assert str(shifted.value) == ("add: its entries are uneven or have a mean (`laws.Coords`), which this "
+                                  "init moment reads as even and mean zero")
+    with pytest.raises(DerivationError) as error:
+        model.predicted_rms(4, unit_inputs=True)
     assert str(error.value) == str(found["add_3"]) + ": its init moment has no rule for correlated operands"
 
 
@@ -953,7 +958,7 @@ def test_queries_and_keys_of_one_projection_over_a_fixed_head_dim_are_correlated
 def test_an_average_of_correlated_operands_over_a_growing_count_is_coherent():
     """Values = keys over a growing number of positions: the average is read coherent (`COHERENT_AVERAGE`), its init
     moment refuses; over a fixed number of keys it is kept under the stated non-cancellation."""
-    from tensor_engine.provenance import COHERENT_AVERAGE
+    from tensor_engine.assumptions import COHERENT_AVERAGE
 
     class Shared(nn.Module):
         def __init__(self, width, length):
@@ -1030,11 +1035,17 @@ def test_model_zoo_reads_correlated_operands_where_its_structure_has_them():
     from tools.desiderata_scan import MODEL_ZOO, _frontend_graph
     found = {name: {c.op for c in correlated_operands(build())[0]} for name, build in MODEL_ZOO.items()}
     copies = {f"{op}{i}" for i in range(3) for op in ("read", "mixed")} | {"collapse"}
+    # From block two, the previous gate's broadcast over the entire growing fan is a shared norm source.
+    copies |= {"X2", "X3"}
     expected = {"completep_transformer": {"act_squared"}, "deep_transformer_tied": {"unembed"},
                 "deep_transformer_tied_depth": {"res_attn", "res_mlp"},
                 "deep_transformer_modern_tied_depth": {"res_attn", "res_mlp"},
                 "multi_stream": copies, "multi_stream_sigmoid": copies,
                 "tied_roundtrip": {"Wf", "logits"}, "untied_roundtrip": {"logits"}}
+    # Positive norm floors retain the shared scale of the fixed input (patches in HDiT).
+    expected.update({name: {"res"} for name in ("prenorm_mlp_stack", "prenorm_mlp_stack_gains",
+                                                "prenorm_mlp_stack_normalized")})
+    expected["hdit"] = {f"{stack}.{op}" for stack in ("enc", "dec") for op in ("res_attn", "geglu", "res_ff")}
     # an attention whose weights and values read one token input meets across the keys (`Dependence.across`)
     expected.update({name: {"attn"} for name in ("attention_heads", "attention_head_dim", "attention_norm_unit",
                                                  "attention_scaled", "dropout_attention", "dropout_attention_example")})
@@ -1060,8 +1071,8 @@ def test_one_derivation_sweeps_the_graph_once(monkeypatch):
         sweeps.append(g)
         return original(g, *args)
     monkeypatch.setattr(provenance, "_init_provenance", counted)
-    derive(graph)
-    assert sum(g is graph for g in sweeps) == 1
+    d = derive(graph)
+    assert sum(g is d.graph for g in sweeps) == 1
 
 
 def test_a_pretrained_zero_initialised_matrix_is_a_random_source():
@@ -1330,6 +1341,22 @@ def test_two_maps_over_a_fixed_fan_in_share_its_input_s_norm():
     assert abs(error) <= bands.second_moment_rel(round(rows) * 256, 9, sixth=225)    # mean of (u v)^2, rows' entries iid
 
 
+def test_only_a_homogeneous_divisor_cancels_the_shared_input_scale():
+    """Conditional on scalar x, each growing RMS-normalised projection has power x²/(x²+eps)."""
+    from tensor_engine.graph import Graph
+
+    def sources(eps):
+        g = Graph()
+        d = g.dim("d", width=1, base_size=32)
+        x = g.input("x", g.dim("f", base_size=1), encoding="dense")
+        a, b = [g.norm(g.linear(x, d, "W" + name), name, gain=False, eps=eps) for name in ("a", "b")]
+        g.loss(g.linear(g.mul(a, b, "prod"), g.dim("out", base_size=2), "head"))
+        return [str(c) for c in correlated_operands(g)[0]]
+
+    assert sources(0.) == []
+    assert sources(1.) == [_correlated("prod", "mul", "a", "b", "x")]
+
+
 def test_two_uses_of_a_matrix_over_a_fixed_side_on_inputs_of_odd_product_are_one_source():
     """W (R a) and W (R' a), R, R' to 4 features: E[(R a) . (R' a)] = 0, but over the fixed side the uses stay
     dependent (E[(w.u)^2 (w.v)^2] carries (u.v)^2)."""
@@ -1444,11 +1471,9 @@ def test_a_sum_along_an_axis_one_weight_is_applied_along_follows_its_input_s_cor
               excess=lambda count: 1 + noise / count)
 
 
-def _growth_squares(g, derivation, out: str, ref: str, sizes: dict, const: dict | None, draws: int,
-                    ratios: tuple) -> list[np.ndarray]:
+def _growth_squares(g, derivation, out: str, ref: str, sizes: dict, draws: int, ratios: tuple) -> list[np.ndarray]:
     """Per width in ``ratios`` (base c = 16), the squared rms(out) / rms(ref) of ``draws`` draws of the weights (one
-    draw of W: a sum's mean square over 64 entries is 18% off at C = 32); ``const``: parameters filled with a value (a
-    "const" init law, which the executor does not draw)."""
+    draw of W: a sum's mean square over 64 entries is 18% off at C = 32)."""
     squares, rules = [], parameterize(derivation, ADAM)
     for ratio in ratios:
         squares.append([])
@@ -1458,17 +1483,14 @@ def _growth_squares(g, derivation, out: str, ref: str, sizes: dict, const: dict 
             torch.default_generator.manual_seed(seed)       # torch.manual_seed's CPU stream, without its device seeding
             for key, value in model.initial_params().items():     # the draws of a model built at this seed
                 model.params[key].data.copy_(value)
-            for name, value in (const or {}).items():
-                model.params[model.key(name, 0)].data.fill_(value)
             measured = _measured_rms(model, batch=4, names=(out, ref))
             squares[-1].append((measured[out][0] / measured[ref][0]) ** 2)
     return [np.array(values) for values in squares]
 
 
-def _growth(g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None, draws: int = 4,
-            ratios: tuple = (2, 16)) -> float:
+def _growth(g, derivation, out: str, ref: str, sizes: dict, draws: int = 4, ratios: tuple = (2, 16)) -> float:
     """The executed growth of rms(out) / rms(ref) between the width ``ratios``, its square averaged over ``draws``."""
-    small, large = _growth_squares(g, derivation, out, ref, sizes, const, draws, ratios)
+    small, large = _growth_squares(g, derivation, out, ref, sizes, draws, ratios)
     return math.sqrt(large.mean() / small.mean())
 
 
@@ -1485,15 +1507,15 @@ def _gram_square(c: int, positions: int, d: int, rotated: bool) -> float:
     return square.mean().item()
 
 
-def _grows_as(expected: float, g, derivation, out: str, ref: str, sizes: dict, const: dict | None = None,
-              draws: int = GROWTH_SEEDS, ratios: tuple = (2, 16), excess=lambda count: 1.0) -> None:
+def _grows_as(expected: float, g, derivation, out: str, ref: str, sizes: dict, draws: int = GROWTH_SEEDS,
+              ratios: tuple = (2, 16), excess=lambda count: 1.0) -> None:
     """The executed growth of rms(out) / rms(ref) is ``expected`` within its band (its square, a ratio of mean squares
     over the draws, against expected^2, by the bootstrap-t: at 16 draws the t band rejected a normed copy sum at 1.7x
     its level) plus the round-off of a ratio of float64 sums over up to 2^20 terms. ``excess``:
     the mean square of ``out`` over its large-size form, as a function of C = 16 x ratio (a coherent sum of N terms of
     mean mu and variance k mu^2 has N^2 mu^2 (1 + k / N)); the growth is ``expected`` times sqrt(excess) at the last
     ratio over the first."""
-    small, large = _growth_squares(g, derivation, out, ref, sizes, const, draws, ratios)
+    small, large = _growth_squares(g, derivation, out, ref, sizes, draws, ratios)
     first, last = (16 * ratio for ratio in (ratios[0], ratios[-1]))
     squared = expected ** 2 * excess(last) / excess(first)
     rounding = 40 * torch.finfo(torch.float64).eps      # twice the root's: a square's
@@ -1516,7 +1538,7 @@ def test_growth_squares_redraws_execute_as_models_built_at_each_seed():
                            Shape({"vocab": 256, "d": EMBED_DIM, "c": 16, **sizes}, {"width": 2}, {})).double()
         measured = _measured_rms(model, batch=4)
         built.append((measured["summed"][0] / measured["t"][0]) ** 2)
-    (redrawn,) = _growth_squares(g, derivation, "summed", "t", sizes, None, 3, (2,))
+    (redrawn,) = _growth_squares(g, derivation, "summed", "t", sizes, 3, (2,))
     assert redrawn.tolist() == built
 
 
@@ -2180,7 +2202,7 @@ def _data_map(case: str):
         y = g.act(g.bias(x, "B", dims=(c, b), zero_init=False), "relu", name="y")
     else:
         y = g.bias(x, "B", dims=(b,), zero_init=False)
-        g.params["B"].init_law = "const"
+        g.params["B"].init_law, g.params["B"].init_constant = "const", 1.0
     g.loss(g.linear(g.feature_reduce(y, (c,), (b,), "summed", "mean", (2,), False), o, "head"))
     return g, y.name
 
@@ -2227,12 +2249,11 @@ def test_a_mean_over_a_map_of_dense_data_is_coherent_unless_the_map_is_odd(case,
     exponent = (derivation.forward["summed"] - derivation.forward[ref]).get("width")
     assert exponent == (0 if coherent else Fraction(-1, 2))
     assert (INDEPENDENT_DATA in derivation.stated) == (not coherent)
-    const = {"B": 1.0} if case == "const_bias" else None
     # E[y^j], j = 1..4, given the cell's bias beta for unit Gaussian x: relu(x), x^2, x + 1, relu(x + beta)
     cell = {"relu": lambda beta: (1 / math.sqrt(2 * math.pi), 0.5, math.sqrt(2 / math.pi), 1.5),
             "square": lambda beta: (1.0, 3.0, 15.0, 105.0), "const_bias": lambda beta: (1.0, 2.0, 4.0, 10.0),
             "shifted_relu": _relu_moments}.get(case)
-    _grows_as(8 ** float(exponent), g, derivation, "summed", ref, {"b": 4, "o": 4}, const,
+    _grows_as(8 ** float(exponent), g, derivation, "summed", ref, {"b": 4, "o": 4},
               **({"excess": _per_draw_excess(cell, 4 * POSITIONS, 4)} if cell else {}))
 
 
@@ -2388,7 +2409,7 @@ def test_a_delta_rule_over_maps_of_one_fixed_size_input_reads_a_growing_memory_c
     read over a memory of T positions is a coherent sum (claims.DELTA_RULE_READOUT_MOMENT (1): T, not the CLT T^1/2;
     executed in `test_recurrence`), every pair but the contraction q . k recorded, its init moment refused."""
     from itertools import combinations
-    from tensor_engine.provenance import COHERENT_AVERAGE
+    from tensor_engine.assumptions import COHERENT_AVERAGE
     found = correlated_operands(_recurrence())[0]
     pairs = [p for p in combinations(("W_q", "W_k", "W_v", "beta", "decay"), 2) if p != ("W_q", "W_k")]
     assert [str(c) for c in found] == [_correlated("o", "delta_rule", a, b, "W_in", "x") + _coherent("seq")
@@ -2433,7 +2454,7 @@ def test_an_averaged_count_in_init_coherent_overrides_the_derived_reading():
     from tensor_engine import Assumptions
     from tensor_engine.errors import DerivationError
     from tensor_engine.graph import AVERAGED
-    from tensor_engine.provenance import COHERENT_AVERAGE
+    from tensor_engine.assumptions import COHERENT_AVERAGE
     from tensor_engine.solve import evaluate
     meeting = _weighted_read("attend")
     refusal = (r"^init_coherent leaves out the averaged count of \['read'\], averages over a growing count whose "
@@ -2662,13 +2683,12 @@ def test_a_spatial_transform_spreads_only_a_moved_dim(transform, shape, spreads)
 
 
 def test_an_unknown_spatial_transform_is_refused():
+    """Refused while the graph is built: the next linear reads the transform's index map (68dd2335e0)."""
     from tensor_engine.graph import Graph
     g = Graph()
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("width", width=1), "W")
-    g.loss(g.linear(g.spatial_transform(h, "t", ("shear", 1), input_shape=("batch", 4)), g.dim("out"), "W_out"),
-           CROSS_ENTROPY)
     with pytest.raises(ValueError, match="unknown spatial transform"):
-        provenance.init_provenance(g)
+        g.linear(g.spatial_transform(h, "t", ("shear", 1), input_shape=("batch", 4)), g.dim("out"), "W_out")
 
 
 def _hourglass_skip(skip_branch):

@@ -69,28 +69,27 @@ def sinkhorn(logits: torch.Tensor, iters: int = 20, eps: float = 1e-6) -> torch.
     return x
 
 
+def _projection(w, n_out, transpose):
+    """Contract against the first matrix axis. An empty side has one entry and no tensor axis."""
+    left, right = w.shape[:n_out], w.shape[n_out:]
+    matrix = w.reshape(math.prod(left), math.prod(right))
+    return (matrix, right) if transpose else (matrix.T, left)
+
+
 def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: float = 1.0,
            transpose: bool = False) -> torch.Tensor:
     """y = factor * W x over the trailing ``n_in`` dims of x (``transpose``: W^T x over ``n_out``)."""
-    matrix = w.flatten(n_out).flatten(0, n_out - 1) if n_out > 1 else w.flatten(1)   # (out, in)
-    if transpose:
-        flat = x.flatten(-n_out) if n_out > 1 else x
-        y = flat @ matrix
-        out = y.unflatten(-1, w.shape[n_out:]) if n_in > 1 else y
-    else:
-        flat = x.flatten(-n_in) if n_in > 1 else x
-        y = flat @ matrix.T
-        out = y.unflatten(-1, w.shape[:n_out]) if n_out > 1 else y
-    return out * factor
+    matrix, kept = _projection(w, n_out, transpose)
+    rank = n_out if transpose else n_in
+    y = (x.flatten(-rank) if rank else x.unsqueeze(-1)) @ matrix
+    return y.reshape(y.shape[:-1] + kept) * factor
 
 
 def lookup(ids: torch.Tensor, w: torch.Tensor, n_out: int, factor: float = 1.0, transpose: bool = False) -> torch.Tensor:
     """`linear` of the one-hot of ``ids`` over w's one summed dim, as a row gather: exact up to the sign of a zero, as a
     one-hot row's product sums one term (the others are exact zeros)."""
-    matrix = w.flatten(n_out).flatten(0, n_out - 1) if n_out > 1 else w.flatten(1)   # (out, in)
-    kept = w.shape[n_out:] if transpose else w.shape[:n_out]
-    y = (matrix if transpose else matrix.T)[ids]
-    return (y.unflatten(-1, kept) if len(kept) > 1 else y) * factor
+    matrix, kept = _projection(w, n_out, transpose)
+    return matrix[ids].reshape(ids.shape + kept) * factor
 
 
 def _pre_padded(x: torch.Tensor, padding, padding_mode: str, pre_padding) -> tuple[torch.Tensor, object]:
@@ -425,7 +424,7 @@ class Context:
     ratios: Mapping[str, float] = field(default_factory=dict)      # axis -> current / base (`Shape.ratios`)
     position_extents: Mapping[tuple[str, int], tuple[int, Mono | None]] = field(default_factory=dict)  # `Graph`'s
     notes: dict = field(default_factory=dict)     # what an op hands its consumers in one prediction pass
-    moments: Mapping | None = None                # each tensor's moments so far in a prediction pass (its state)
+    moments: dict | None = None                   # tensor -> defn.laws.Law in a prediction pass
     init_op: Callable[[Op], Op] | None = None     # the use a parameter is initialised at (None: the op itself)
     training: bool = True                         # training mode (random ops such as dropout draw their masks)
     dtype: torch.dtype = torch.float32            # execution and init-moment prediction dtype

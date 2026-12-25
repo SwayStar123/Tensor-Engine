@@ -17,23 +17,21 @@ output gradients. The taps' gradient sums g_t x_{t-j} over positions; per positi
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 from ..objectives import CROSS_ENTROPY
-from .. import certified, provenance, rulelang
+from .. import provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
-from ..crossover import BaseCount
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
-from . import linear
+from ..defn import matrix, term
+from ..defn.surface import Surface
 from ..index_maps import IndexMap, Map
-from .base import (first_order, PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
-                   weight_gradient, weight_std, same_axes, use_positions)
-from .base import ForwardSum
+from .base import (PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
+                   weight_gradient, weight_std, use_positions)
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -41,7 +39,7 @@ TAP_INDEPENDENCE = Stated(
     "taps are drawn independently of the data and of earlier layers), and the gradient-independence approximation "
     "for the output gradients its backward sums (computed from a forward pass that used the taps)")
 
-SIGMA, GROWN = linear.SIGMA, linear.GROWN
+SIGMA, GROWN = matrix.SIGMA, matrix.GROWN
 MU, TAPS, SHARE = Var("mu"), Var("kernel_size"), Var("share")
 
 
@@ -76,10 +74,10 @@ DELTA = with_taps(Acting(
         If(And(present_(DX), present_(SIGMA)), INIT_ON_CHANGE, NOTHING),
         If(And(present_(DX), present_(GROWN)), aligned_window(window(GROWN, DX, 0), window(GROWN, DX, 1)), NOTHING)),
     init=(1,), grown=(2,), decorrelates=True))
-# the transposed convolution with the random taps: CLT (tap independence); `linear.GROWN_ACTS` (a grown part acts on
+# the transposed convolution with the random taps: CLT (tap independence); `matrix.GROWN_ACTS` (a grown part acts on
 # the gradient in training or when it is the only part, backward alignment) is shared by linear, grouped and this rule
 BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(SIGMA, G, 1), Ref("taps")), NOTHING),
-                         If(linear.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,), window(GROWN, G, 0), Ref("taps")), NOTHING)))
+                         If(matrix.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,), window(GROWN, G, 0), Ref("taps")), NOTHING)))
 
 
 class ShortConv(Primitive):
@@ -87,11 +85,6 @@ class ShortConv(Primitive):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-    affine = True
-
-    def keeps_entries(self, op):
-        return False
 
     def index_map(self, op):
         return IndexMap((Map("prefix"),), None)        # a causal window per position
@@ -100,17 +93,12 @@ class ShortConv(Primitive):
         """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""
         return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)
 
-    def axis_links(self, op):
-        rank = len(op.inputs[0].dims)                   # the weight (*x.dims, kernel)
-        return same_axes(op, [0]) + [[("param", "out_dims", k), ("in", 0, k)] for k in range(rank)]
-
     builders = ("shortconv",)
+    surface = Surface("tensor_engine.primitives.shortconv.short_conv", tensors=("x",), param=("weight", "name"),
+                      dims=(("kernel", -1),),
+                      leading=("batch", "pos"))
 
     sums = Sums.DECLARED
-
-    def forward_sums(self, op):
-        tap = ("param", "out_dims", len(op.param.out_dims) - 1)
-        return (ForwardSum("window", semantics.quantity(TAPS, op), False, (tap,)),)
 
     def sum_rule(self, op, d):
         """The window sum over the K taps (`product_sum`; claims.SHORTCONV_WINDOW: random taps CLT under
@@ -124,9 +112,6 @@ class ShortConv(Primitive):
         if op.param.trainable:
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
-
-    def local_along(self, op, dim, index):
-        return True                             # depthwise over a fixed window of positions
 
     @staticmethod
     def shortconv(graph: Graph, x: Tensor, kernel: Dim, name: str, zero_init: bool = False) -> Tensor:
@@ -144,13 +129,6 @@ class ShortConv(Primitive):
                                 param_activation=X)         # dw[c, j] = g_t[c] x_{t-j}[c] per position
     claims = rule_set.claims()
 
-    def base_counts(self, op, graph):
-        kernel = op.attrs["kernel"]
-        return (BaseCount("taps", f"taps {kernel.name}", kernel.size, kernel.base_size),)
-
-    def param_roles(self, op):
-        return ("diag",) * (len(op.param.shape) - 1) + ("in",)      # per channel, its taps summed over the window
-
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # a convolution: bilinear in x and the taps
 
@@ -164,13 +142,6 @@ class ShortConv(Primitive):
     def own_gains(self, op):
         # the current position's tap carries its own component
         return OwnGains(lambda xs, y, a: (a.param(op),), "its other taps mix positions, which hold other tokens' rows")
-
-    # ----- structural zeros: sum_j w_j x_{t-j} ---------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] or bool(pz)
-
-    def backward_zero(self, op, z, pz):
-        return [bool(pz)], z[0]
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
@@ -188,16 +159,18 @@ class ShortConv(Primitive):
         reach = least(x.size_in("rms"), x.size_in("max"))
         return OpBound(("rms",), (weight,), weight * reach, weight=reach, also={"max": weight * x.size_in("max")})
 
-    def constants(self, op, step):
-        from .dependence import zero_unless
-        reached, nonzero = step.nonzero(0).clone(), step.nonzero(0)
-        for j in range(1, step.w_shape[-1]):
-            reached[:, j:] |= nonzero[:, :-j]
-        return zero_unless(reached, step.out_shape)
-
     # ----- execution -----------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        return short_conv(xs[0], w)
+    def defn(self, op):
+        """Tap j of each channel reads position t - j, zero to the left of the sequence."""
+        kernel = op.attrs["kernel"]
+        tap = term.feature(kernel, "/tap")
+        channels = term.features(op.inputs[0].dims)
+        x = term.Input((*term.leading(op.inputs[0]), *channels), 0)
+        w = term.Param((*channels, tap), tuple(("out_dims", j) for j in range(len(channels) + 1)))
+        window = term.Aff(term.P, term.P, tap, lo=("add", kernel, -1), kernel=kernel, reverse=True)
+        patches = term.move((*x.labels, tap), window, x)
+        y = term.ein(x.labels, patches, w, name="window")
+        return term.Defn(y, lambda xs, w, ctx: short_conv(xs[0], w))
 
     def predict(self, op, xs, ctx):
         """Random taps: E[y_t^2] = std^2 sum_{j <= min(t, K - 1)} E[x^2], averaged over positions; the correlation
@@ -239,33 +212,6 @@ class ShortConv(Primitive):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output),
                                    name=name)
 
-    def base_gain(self, op, ctx):
-        """1/sqrt(base K): a window sum of unit inputs stays unit (CLT over the taps)."""
-        return certified.product([(Fraction(ctx.base_size(op.attrs["kernel"])), Fraction(-1, 2))])
-
-    # ----- the torch frontend --------------------------------------------------------------------------------------
-    def traced(self):
-        return (short_conv,)
-
-    def trace(self, builder, node, args):
-        from ..errors import FrontendError
-        from ..frontend import Value
-        x, w = args[0], args[1]
-        if not isinstance(w, Value) or w.kind != "param":
-            raise FrontendError(f"{node.name}: short_conv's weight must be a parameter used directly")
-        if [a.role for a in x.axes[:2]] != ["batch", "pos"] or any(a.role != "feat" for a in x.axes[2:]):
-            raise FrontendError(f"{node.name}: short_conv's input is a (batch, positions, *features) tensor")
-        shapes = [tuple(params[w.param].shape) for params in builder.params]
-        features = [tuple(r[node.args[0].name].shape[2:]) for r in builder.records]
-        if any(s[:-1] != f for s, f in zip(shapes, features)):
-            raise FrontendError(f"{node.name}: short_conv's weight {shapes[0]} is not (*features, kernel)")
-        kernel = builder.dim(*(s[-1] for s in shapes))
-        builder.record_param(w.param, builder.params[0][w.param])
-        y = builder.g.shortconv(x.tensor, kernel, w.param, zero_init=builder.is_zero(w.param))
-        feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
-        y.producer.attrs["uses"] = builder.parameter_uses(node.name, feature_axis=feature_axes)
-        return Value(y, list(x.axes))
-
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase
@@ -285,7 +231,7 @@ def conformance_graph() -> Graph:
     return g
 
 
-# ----- the torch-level function (frontend: autowrapped where a model calls it; executor: `ShortConv.run`) ------------
+# ----- the torch-level function (frontend: autowrapped where a model calls it; executor: `ShortConv.defn`) ------------
 
 def short_conv(x, weight):
     """y_t[c] = sum_{j<K} weight[c, j] x_{t-j}[c] with zero padding before the first position: x (B, T, *C), weight

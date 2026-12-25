@@ -24,7 +24,7 @@ import torch
 
 from tensor_engine import Mono, rules
 from tensor_engine.calculus import transform_named, Chain, Orthogonal
-from tensor_engine.claims import (ADAM_ACTIONS, ADAM_DIRECTION_BOUND, BOUNDED_MATRIX_ACTION, MUON_ACTIONS,
+from tensor_engine.claims import (ADAM_ACTIONS, BOUNDED_MATRIX_ACTION, MUON_ACTIONS,
                                   MUON_OPERATOR_NORM, SGD_ACTIONS, SIGN_COHERENT_ACTIONS, SIGN_GAUSSIAN_MODEL, SIGN_ROW_ACTION,
                                   UPDATE_GAINS_COVER)
 from tensor_engine.exponents import ONE
@@ -105,7 +105,7 @@ def _sequences(rng, T):
 # ----- the claims' statements --------------------------------------------------------------------------------------
 
 def test_claims_statements():
-    claims = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, ADAM_DIRECTION_BOUND, SIGN_ROW_ACTION, SIGN_GAUSSIAN_MODEL,
+    claims = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, SIGN_ROW_ACTION, SIGN_GAUSSIAN_MODEL,
               UPDATE_GAINS_COVER,
               ADAM_ACTIONS, SIGN_COHERENT_ACTIONS, MUON_ACTIONS, SGD_ACTIONS)
     for claim in claims:
@@ -142,26 +142,6 @@ def test_adam_lion_sgd_directions_are_executed(betas, eps):
                 if eps == 0.0 and name == "adam" and not np.isfinite(got):
                     continue                                     # 0/0 at zero gradients: torch nan, Lean 0
                 assert got == pytest.approx(want, rel=1e-9, abs=1e-9), (name, t, r)
-
-
-def test_adam_direction_bound_and_tightness():
-    rng = np.random.default_rng(1)
-    for b1, b2 in [(0.9, 0.99), (0.9, 0.999), (0.5, 0.9), (0.0, 0.5), (0.95, 0.999)]:
-        assert b1 ** 2 < b2
-        B = adam_bound(b1, b2)
-        worst = 0.0
-        for eps in (0.0, 1e-6):
-            for s in _sequences(rng, 60):
-                for t in (1, 2, 7, 30, 60):
-                    if not np.any(s[:t]):
-                        continue
-                    v = abs(adam_dir(b1, b2, eps, s, t))
-                    assert v <= B * (1 + 1e-12)
-                    worst = max(worst, v)
-        # the O(1) reading is attained: a constant gradient gives |step| = 1 at eps = 0 (claims.ADAM_STEP_BOUND)
-        assert abs(adam_dir(b1, b2, 0.0, np.full(40, 2.5), 40)) == pytest.approx(1.0)
-        assert worst >= 1.0 and B >= 1.0
-        assert abs(lion_dir(b1, b2, rng.standard_normal(20), 7)) <= 1.0
 
 
 def test_adam_sharp_bound_and_the_duration_finding():

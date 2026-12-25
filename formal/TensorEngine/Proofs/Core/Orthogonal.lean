@@ -96,4 +96,14 @@ theorem convex_gram_lower {m : ℕ} {κ : Type*} (L : Finset κ) (s : κ → ℝ
     rw [div_le_iff₀ this]
     linarith
 
+/-- A lookup-led input's Gram (`Core/Overlap.lean`'s `ledBy`): the lookups' share `l` of a convex lookup Gram plus a
+    remainder `r`, the quadratic form at `p` of a Gram (nonnegative), so `p^T G p >= l / m`. -/
+theorem led_gram_lower {m : ℕ} {κ : Type*} (L : Finset κ) (s : κ → ℝ) (p : Fin m → ℝ)
+    (B : κ → Fin m → Fin m → Bool) (l r : ℝ) (hp : ∀ i, 0 ≤ p i) (hs : ∑ i, p i = 1) (hk : ∀ k, 0 ≤ s k)
+    (h1 : ∑ k ∈ L, s k = 1) (hB : ∀ k i, B k i i = true) (hl : 0 ≤ l) (hr : 0 ≤ r) :
+    l / m ≤ l * ∑ k ∈ L, s k * ∑ i, ∑ j, p i * p j * (if B k i j then 1 else 0) + r := by
+  have h := mul_le_mul_of_nonneg_left (convex_gram_lower L s p B hp hs hk h1 hB) hl
+  rw [mul_one_div] at h
+  linarith
+
 end TensorEngine.Orthogonal

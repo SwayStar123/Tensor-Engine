@@ -6,24 +6,19 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-19)
 
+Shared-source products, previously refused by `Graph.define` on master, derive under normalised moment and joint small-ball premises, not marginal independence.
+Oddness does not sign a trained matrix's own-update product: tanh(x) tanh(−x) < 0 for x ≠ 0.
+Without a joint input law the readout coherence assumption there is for generic constants only.
+
 A model-level loss-rate κ does not predict optimal-lr shifts: a pre-registered replication passes 3/9 (one global lr 5/9, shuffle p = 0.92); the first test's 11/12 most likely reflected the headline-definition choice and a pair set of common-Jacobian rescalings, argued, not tested ([log](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)).
 Adam's √B batch lr holds while B < B_simple at both ends (P135: η* = B^(1−a) g(D)). The duration power γ_D is not graph-determined: measured runs leave the matched horizon (γ_D = −½; optimum D^-0.37 → D^-0.11), so the engine takes γ_D as an assertion and leaves it undetermined without one; depth transfers. O19 ([premise](findings_log.md#2026-11-19--the-duration-lrs-token-power-is-an-asserted-exponent-γ_d-the-batch-power-needs-only-noise-dominance); [log](findings_log.md#2026-11-18--the-duration-lr-rests-on-a-run-premise-matched-d--b_simple-that-measured-runs-violate-b-holds-inside-its-regime); [first miss](findings_log.md#2026-11-18--adams-batch-and-duration-lr-optima-miss-the-engines-rule-at-the-tiny-model-operating-point-the-cause-is-open)).
 SOAP's and Shampoo's flat U Vᵀ reading holds only while the gradient stays diagonal in the statistics' eigenbases and
 (SOAP) the eps sits above eigh's roundoff, which grows with the rank (an undetermined width crossover); the noisy
 regime is not derived. Sign(M) of a fixed term count has Θ(1) stable rank, so AdaMuon reads the gradient's rank (a
 fixed count at the rank-one cap, unlike Muon's flat fixed rank), its flat window's width undetermined ([log](findings_log.md#2026-11-19--soaps-flat-reading-needs-a-diagonal-gradient-above-eighs-roundoff-signm-of-fixed-terms-is-rank-θ1)).
-A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm share the L ≫ L* rule. The depth
-factor is the finite-depth law Q(L)^-1/2, Q(L) = L(1 + (L − 1)ρ_T), split by the derivation (`depth_factors`), at a ρ_T
-asserted on the target run: the Gram ratio of the accumulated writes (init writes included) at the tuning horizon,
-drifting as ρ_0 (L/L_0)^-g (asymptotic exponent max(½, 1 − g/2) for ρ_0 > 0, g ≥ 0, ½ at ρ_0 = 0; g < 0 while ρ_T ≤ 1), each unit's write norm over the trained embedding
-norm depth-free. Once a parameter's own change over own init differs
-between the law's two ends (a graph-fixed branch multiplier), every ρ-dependent factor is undetermined: there ρ_T falls with depth
-while the learned writes' ρ_V stays Θ(1)
-([log](findings_log.md#2026-12-10--f1-at-a-graph-fixed-branch-multiplier-the-depth-laws-one-whole-write-ratio-misreads-the-learned-change)).
-It rests on the depth-free stream makeup, an unproved premise with a known counterexample class
-(solvable models, pre-norm stacks under Adam included); without
-it the factor is undetermined. α = 1 is its L ≫ L* limit at g = 0; ρ_T = 0 gives L^-1/2, which fails for a pre-norm ReLU-MLP stack under Adam at T = 1, 5, 20 (makeup ×1.3 at 4L_0, from 1 + (L − 1)ρ; ρ_1 compared with Theorem A's recursion at finite width) ([log](findings_log.md#2026-11-21--the-depth-laws-ρ--0-end-fails-for-a-pre-norm-relu-mlp-stack-under-adam-at-t--1-5-20)). The horizon floor ρ_t ≥ ρ_1 is proved only at branch strength a ≤ 2·10⁻⁵ (engine builds: 1.26); executed ρ_T rose with T in every cell, unproved ([log](findings_log.md#2026-11-23--ρs-horizon-floor-ρ_t--ρ_1-is-vacuous-on-engine-builds-executed-ρ_t-rose-with-t-in-every-cell)). The push's per-step summed
-change has no executed check yet (todo O7b) ([log](findings_log.md#2026-11-19--the-depth-factor-is-the-finite-depth-law-ql-12-at-a-run-stated-rho)).
+A depth stack's zero-query read is its state over n: zero-query Block AttnRes and pre-norm share the L ≫ L* rule. The push's
+per-step summed change has no executed check yet (todo O7b)
+([log](findings_log.md#2026-11-19--a-depth-stack-is-a-residual-stream-read-over-n-block-attnres-takes-its-pre-norm-twins-depth-rule)).
 
 Copies are not independent uses: a weight applied along a copy axis, a broadcast bias and an expand's backward sum
 coherently where the engine reads them CLT, and the sign step's fan-in dilution fails on copies; a softmax
@@ -321,8 +316,7 @@ The TP limit's series window is per coordinate, so a coordinate zero at the top 
 The TP limit reads dims per index space (`spaces.split`), not per name: spaces come from each primitive's positional axis links (`Primitive.axis_links`) ([log](findings_log.md#2026-11-07--the-tp-limit-reads-dims-per-index-space-not-per-name)).
 A sharp feature softmax's change factor under its logits' own step agrees along the width and on the (width, experts) ray with a conditional model whose cotangent premise a cross-entropy readout breaks (an empirical comparison, no gate); the whole step's gap is unexplained ([log](findings_log.md#2026-12-01--a-sharp-softmaxs-own-step-change-factor-agrees-with-a-conditional-model-along-the-width)).
 Onset's upper reading is the interval recurrence: each rule read at the corners of its falling inputs' [init order, upper order] box (the two-bracket reading under-read by n^1/2, Model C) ([log](findings_log.md#2026-12-09--the-two-bracket-upper-reading-was-unsound-now-the-interval-recurrence)). A box read states its premises (init attainment, no cancellation, corner peak); a box no stream solve gets through is dropped under `NORMALISER_ATTAINED`; a falling step's cap is an upper reading; no release coefficient changed ([log](findings_log.md#2026-12-10--the-interval-reads-premise-splits-corners-reach-forward-changes-and-earliest-layers)). A one-source depth read's query takes no step and is held at init ([log](findings_log.md#2026-11-07--a-one-source-depth-reads-query-takes-no-step-the-engine-reads-it-nonzero)). In the staircase class the box's peak reaches no coefficient; the box stays for the run's upper readers, which need it (Model C under Adam, n^1/2), and its lower edge's premises stay on eps ([log](findings_log.md#2026-12-12--in-the-staircase-class-the-boxs-peak-is-read-by-the-runs-upper-readers-not-by-its-coefficients)).
-Adam-moment steps are refused at 0 < b2 <= b1^2, where their bound grows with the run's steps ([log](findings_log.md#2026-12-12--adam-moment-steps-are-refused-at-beta2-at-or-below-beta1-squared)).
-Shampoo at total exponent e is refused at b1 >= b2^min(e, 1/2), AdEMAMix at beta3^2 >= beta2 (the paper's defaults included) ([log](findings_log.md#2026-12-13--shampoos-and-ademamixs-beta-domains)).
+A degree-0 step (a gradient filter over the root of a running second moment) is refused exactly where the core proves its Cauchy-Schwarz constant infinite, for every transform: Adam at b1^2 >= b2, AdEMAMix at beta3^2 >= beta2 (the paper's defaults included) ([log](findings_log.md#2026-12-13--one-step-bound-decides-every-degree-0-optimizer-step)); Shampoo at total exponent e != 1/2 at b1 >= b2^min(e, 1/2) ([log](findings_log.md#2026-12-13--shampoos-and-ademamixs-beta-domains)).
 A box's lower corner rises to the input's attained change behind a structural filter (no dense input or growing ids upstream) and the stated update-input alignment: a readout norm's input moved to Θ(1) no longer reads its Jacobian at the init order; a fresh dense input keeps the init corner (Model C) ([log](findings_log.md#2026-12-12--the-interval-boxs-lower-corner-rises-to-the-attained-change-where-the-rows-recur)).
 F11's hyper-connection deficit is an init copy deviation (r^-1/2) the transient orders read as trained, open ([log](findings_log.md#2026-11-06--hyper-connections-under-muon-f11-an-init-copy-deviation-the-transient-orders-read-as-trained)).
 The engine reads a feature reduction's coherence for all summed dims at once: a copied centred sum is LLN (n^0, truth n^-1/2) ([log](findings_log.md#2026-11-06--a-feature-reductions-coherence-is-per-summed-dim-the-engine-reads-it-for-all-of-them)).
@@ -393,8 +387,10 @@ before they are relied on.
   any power of N is the law's form, not checked asymptotically); its slope correction vanishes at low logit RMS (the
   factor itself need not). Quadrature on the shipped route against 128 seeds in four normalised cases, three score maps
   (the fourth is sqrt-softplus at a tenth of its logits); not yet an engine rule.
-- A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
-  (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes),
+- A routed parameter's sign-update P_eff is its harmonic routed count 1/E[1/M] = Theta(1 + P k/N), router-dependent
+  weights included (Lean E[1/M] and bounds; stated balance, independent selections and spread weights; executed-route
+  slopes); along experts its lr's local exponent tends to −1/2 between the sign gain's onset and P k/N = 1, the
+  coefficient keeping its limit ([log](findings_log.md#2026-12-22--a-routed-members-lr-along-experts-keeps-its-limit-the-moe-cases-027-is-a-located-crossover)),
   capped by the rank of a fixed span its inputs lie in ([log](findings_log.md#2026-12-08--a-routed-use-whose-inputs-lie-in-a-fixed-rank-span-takes-that-rank-as-its-p_eff-not-m)).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
@@ -739,6 +735,22 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)
+- [Referee: the onset-sized router ε is not a soundness bug on master](findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master)
+- [A routed member's lr along experts keeps its limit; the MoE case's +0.27 is a located crossover](findings_log.md#2026-12-22--a-routed-members-lr-along-experts-keeps-its-limit-the-moe-cases-027-is-a-located-crossover)
+- [A floored norm keeps shared input scale](findings_log.md#2026-12-18--a-floored-norm-keeps-shared-input-scale)
+- [Which propagation fallbacks real graphs reach](findings_log.md#2026-12-18--which-propagation-fallbacks-real-graphs-reach)
+- [No coefficient moved with the propagation iteration's path on the goldens (observed, not proved)](findings_log.md#2026-12-17--no-coefficient-moved-with-the-propagation-iterations-path-on-the-goldens-observed-not-proved)
+- [A sum's CLT term needs its terms not anticorrelated (fixed)](findings_log.md#2026-12-16--a-sums-clt-term-needs-its-terms-not-anticorrelated-fixed)
+- [An exactly cancelling sum was read under a noncancellation premise](findings_log.md#2026-12-16--an-exactly-cancelling-sum-was-read-under-a-noncancellation-premise)
+- [Non-lazy premises on readout_stack hold only past a width-growing horizon (open); step-1 gradient rows two-sided](findings_log.md#2026-12-16--non-lazy-premises-on-readout_stack-hold-only-past-a-width-growing-horizon-open-step-1-gradient-rows-two-sided)
+- (its conformance fix replaced by the entry above) [readout_stack/SGD joint ray: the stream-gradient miss was a step-1 row read at the steady scale](findings_log.md#2026-12-16--readout_stacksgd-joint-ray-the-stream-gradient-miss-was-a-step-1-row-read-at-the-steady-scale)
+- [Four Lean hypotheses no declared premise covers at a shipped read (open)](findings_log.md#2026-12-16--four-lean-hypotheses-no-declared-premise-covers-at-a-shipped-read-open)
+- (re-attributed by the entry above: the miss is the steady reading of a step-1 row; the laziness stands) [Zero-init writes add as L over depth; joint-ray rules lazy by the stream gradient's miss](findings_log.md#2026-12-14--zero-init-writes-add-as-l-over-depth-joint-ray-rules-lazy-by-the-stream-gradients-miss)
+- [The attained re-run's dropped roles move non-lazy members to stated (open)](findings_log.md#2026-12-14--the-attained-re-runs-dropped-roles-move-non-lazy-members-to-stated-open)
+- (answered on the measured side by the 2026-12-16 entry: capped at every fixed step) [A stream's start change capped by its init where outer outgrows inner (open)](findings_log.md#2026-12-14--a-streams-start-change-capped-by-its-init-where-outer-outgrows-inner-open)
+- (refined by the zero-init entry above: both arms are one network, lazy by the stream gradient) [readout_stack/SGD: the per-axis product of a zero-init writer's step is n_o^1/2 below the ray's](findings_log.md#2026-12-14--readout_stacksgd-the-per-axis-product-of-a-zero-init-writers-step-is-n_o12-below-the-rays)
+- [One step bound decides every degree-0 optimizer step](findings_log.md#2026-12-13--one-step-bound-decides-every-degree-0-optimizer-step)
 - [A row-count reading of the readout's sign gain waits on Linear's population part](findings_log.md#2026-12-13--a-row-count-reading-of-the-readouts-sign-gain-waits-on-linears-population-part)
 - [The readout's sign gain misreads a one-hot cotangent summed over few uses](findings_log.md#2026-12-13--the-readouts-sign-gain-misreads-a-one-hot-cotangent-summed-over-few-uses)
 - [At random logits the loss gradient's target mean sums coherently over the uses](findings_log.md#2026-12-13--at-random-logits-the-loss-gradients-target-mean-sums-coherently-over-the-uses)

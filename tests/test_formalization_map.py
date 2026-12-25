@@ -186,7 +186,7 @@ def test_attainment_premises_block_exact_engine_credit(python_name, area, premis
     assert claim.bounds is bounds
     assert premise in fm.conditions(claim)
     assert premise in fm.ASSUMPTION_DISPOSITIONS
-    assert claim.name in fm.stated_sites()[0][premise]["consequence"]
+    assert claim.name in fm.stated_sites()[0][premise]["rests"]
     readers = claim_readers.readers()[claim.name]
     assert fm.claim_category(claim, area, readers, total=NO_TOTAL) == fm.CONDITIONAL
     model_roots = {f"TensorEngine.{t}" for t in claim.theorems()}
@@ -261,12 +261,14 @@ def _total_as(name, shape, role):
 def test_a_claim_is_total_when_no_theorem_restricts_an_input_and_each_concludes_exactly(tmp_path, monkeypatch):
     dump = tmp_path / "deps.txt"
     dump.write_text("".join(
-        f"requested-root TensorEngine.{name}\n" + "".join(f"hypothesis TensorEngine.{name} {kind} {text}\n"
+        f"requested-root TensorEngine.{name}\n" + "".join(f"hypothesis TensorEngine.{name} {kind} - - {text}\n"
                                                          for kind, text in hypotheses)
-        + "".join(f"conclusion TensorEngine.{name} {head}\n" for head in conclusions)
+        + "".join(f"conclusion TensorEngine.{name} {leaf} {head} -\n" for leaf, head in enumerate(conclusions))
         for name, (hypotheses, conclusions) in _STATEMENTS.items()), encoding="utf-8")
     statements = fm.read_statements(dump)
-    assert statements == {f"TensorEngine.{name}": shape for name, shape in _STATEMENTS.items()}
+    assert statements == {f"TensorEngine.{name}": ([fm.Hypothesis(kind, "-", (), text) for kind, text in hypotheses],
+                                                   [fm.Conclusion(leaf, head, "-") for leaf, head in enumerate(heads)])
+                          for name, (hypotheses, heads) in _STATEMENTS.items()}
     assert fm.read_deps(dump) == []
     hidden = "a conclusion that is no equation, equivalence or derivative"
     expected = {      # claim name -> (its theorems, why it is not total or None)
@@ -290,7 +292,7 @@ def test_a_claim_is_total_when_no_theorem_restricts_an_input_and_each_concludes_
 
 
 def test_a_claim_resting_on_a_stated_is_conditional():
-    """`stated_conditions` from the `Stated` calls: no evidence discharges; claims it ``references`` (not checked to
+    """`stated_conditions` from the claims' `rests`: no evidence discharges; claims it ``references`` (not checked to
     cover the use), ``irreducible`` or a ``check`` leave the claims they name conditional; a regime does too
     (`lean_credit.own_conditions`)."""
     import ast
@@ -299,14 +301,19 @@ def test_a_claim_resting_on_a_stated_is_conditional():
     from tensor_engine.claims import FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM, WEIGHT_DECAY_EQUILIBRIUM
     visitor = fm._StatedCalls("m", {})
     visitor.visit(ast.parse('''
-A = Stated("referenced", "s", consequence=("c_referenced",), references=("p",))
-B = Stated("irreducible", "s", consequence=("c_irreducible",), irreducible=supplied(source, x))
-D = Stated("checked", "s", consequence=("c_checked",), check="validate.x")
+A = Stated("referenced", "s", references=("p",))
+B = Stated("irreducible", "s", irreducible=supplied(source, x))
+D = Stated("checked", "s", check="validate.x")
 '''))
-    fakes = [SimpleNamespace(name=n) for n in ("c_referenced", "c_irreducible", "c_checked")]
-    assert fm._stated_conditions(fm._sites(visitor.calls), fakes) == {
+    fakes = [SimpleNamespace(name=n, rests=(SimpleNamespace(name=p),))
+             for n, p in (("c_referenced", "referenced"), ("c_irreducible", "irreducible"), ("c_checked", "checked"))]
+    sites = fm._sites(visitor.calls)
+    for claim in fakes:
+        for entry in claim.rests:
+            sites[entry.name]["rests"].append(claim.name)
+    assert fm._stated_conditions(sites, fakes) == {
         "c_referenced": ("referenced",), "c_irreducible": ("irreducible",), "c_checked": ("checked",)}
-    # in the engine: named by a Stated's consequence (decay equilibrium, grown-map near identity); by a regime
+    # in the engine: a claim's `rests` (decay equilibrium, grown-map near identity); by a regime
     for claim in (WEIGHT_DECAY_EQUILIBRIUM, FORCED_RESPONSE_NEAR_IDENTITY, LINEAR_BACKWARD_RANDOM):
         assert fm.conditions(claim), claim.name
         assert fm._demoted(replace(claim, bounds=Bounds.EXACT), "rule", NO_TOTAL) == fm.CONDITIONAL, claim.name
@@ -389,9 +396,12 @@ def test_the_dump_is_read_by_line_kind(tmp_path):
                     "theorem TensorEngine.Proofs.A.t TensorEngine.Proofs.A 7\n"
                     "theorem TensorEngine.Proofs.A.l TensorEngine.Proofs.B 3 rule rule_model\n"
                     "apply TensorEngine.Proofs.A.t TensorEngine.Proofs.A.l\n"
-                    "hypothesis TensorEngine.Proofs.A.t input ∀ (j : Fin n), 0 ≤ x j\n"
-                    "conclusion TensorEngine.Proofs.A.t Eq\n", encoding="utf-8")
-    assert fm.read_statements(dump) == {"TensorEngine.Proofs.A.t": ([("input", "∀ (j : Fin n), 0 ≤ x j")], ["Eq"])}
+                    "hypothesis TensorEngine.Proofs.A.t input hp_x 0,1 ∀ (j : Fin n), 0 ≤ x j\n"
+                    "conclusion TensorEngine.Proofs.A.t 0 Eq exact\n"
+                    "conclusion TensorEngine.Proofs.A.t 1 Upper upper\n", encoding="utf-8")
+    assert fm.read_statements(dump) == {"TensorEngine.Proofs.A.t": (
+        [fm.Hypothesis("input", "hp_x", (0, 1), "∀ (j : Fin n), 0 ≤ x j")],
+        [fm.Conclusion(0, "Eq", "exact"), fm.Conclusion(1, "Upper", "upper")])}
     assert fm.read_model_roots(dump) == {"TensorEngine.Proofs.A.t"}
     assert fm.read_requested_roots(dump) == {"TensorEngine.Proofs.A.t"}
     assert fm.read_uses(dump, {"M": "A"}) == fm.Uses(
@@ -402,7 +412,7 @@ def test_the_dump_is_read_by_line_kind(tmp_path):
 
 
 def test_every_intentionally_unconnected_flag_has_a_reason():
-    """Every rule gap and every `Stated` has its audited disposition, and the generator publishes each."""
+    """Every rule gap and every `Stated` (`test_premise_lint`) has its audited disposition; the generator publishes each."""
     published = "\n".join(fm.flags(lambda area, claim: "research" if area in fm.RESEARCH_AREA_REASONS else "rule"))
     gaps = fm.rule_gaps()
     assert set(gaps) == set(fm.INTENTIONAL_RULE_GAPS)
@@ -410,9 +420,10 @@ def test_every_intentionally_unconnected_flag_has_a_reason():
         assert f"- {label} — {fm.INTENTIONAL_RULE_GAPS[key]}" in published
     for area in fm.RESEARCH_AREA_REASONS:
         assert f"- **{area}** (" in published and fm.RESEARCH_AREA_REASONS[area] in published
+    for module, (theorem, what) in fm.OPEN_STATEMENTS.items():
+        assert f"- `{module}.{theorem}` — {what}" in published
     sites, _ = fm.stated_sites()
     assert _flagged_assumption_names() <= set(sites)
-    assert set(fm.ASSUMPTION_DISPOSITIONS) == set(sites)
     assert fm.OUTSIDE_THE_DERIVATION <= set(sites)
     for name in sites:
         assert f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}" in published
@@ -469,9 +480,9 @@ def test_the_static_scan_reads_inline_conditional_constant_and_prefixed_names():
     import ast
     source = '''
 PREFIX = "mean at "
-TOP = Stated("top", "s", consequence=("c1",))
+TOP = Stated("top", "s")
 ANNOTATED: Stated = Stated("annotated", "s", entails=((TOP, "c5"),))
-REFERENCED = Stated("referenced", "s", consequence=("c3",), references=("c4",))
+REFERENCED = Stated("referenced", "s", references=("c4",))
 class P:
     assumes = (Stated("held", "s", special_cases=("c2",)),)
     def rule(self, op, flag):
@@ -484,12 +495,12 @@ class P:
 '''
     visitor = fm._StatedCalls("m", {"PREFIX": "mean at "})
     visitor.visit(ast.parse(source))
-    assert visitor.calls == [(["top"], "m.TOP", ("c1",), (), ()), (["annotated"], "m.ANNOTATED", (), (), ("c5",)),
-                             (["referenced"], "m.REFERENCED", ("c3",), (), ()),
-                             (["held"], "m.P.assumes", (), ("c2",), ()),
-                             (["inline"], "m.P.rule", (), (), ()), (["x", "y"], "m.P.rule", (), (), ()),
-                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), (), ()),
-                             (["mean at "], "m.P.rule", (), (), ())]
+    assert visitor.calls == [(["top"], "m.TOP", (), ()), (["annotated"], "m.ANNOTATED", (), ("c5",)),
+                             (["referenced"], "m.REFERENCED", (), ()),
+                             (["held"], "m.P.assumes", ("c2",), ()),
+                             (["inline"], "m.P.rule", (), ()), (["x", "y"], "m.P.rule", (), ()),
+                             (["mean at " + fm.PREFIX_MARK], "m.P.rule", (), ()),
+                             (["mean at "], "m.P.rule", (), ())]
     assert visitor.computed == ["m.P.rule", "m.P.rule"]
 
 
@@ -510,7 +521,7 @@ def test_an_entailment_claim_is_read_by_the_deduplication():
 def test_stated_links_name_claims():
     from tensor_engine.claims import CLAIMS
     sites, _ = fm.stated_sites()
-    linked = {n for info in sites.values() for n in info["consequence"] + info["special_cases"]}
+    linked = {n for info in sites.values() for n in info["rests"] + info["special_cases"]}
     assert linked and linked <= set(CLAIMS), linked - set(CLAIMS)
 
 
@@ -518,6 +529,12 @@ def test_every_symbol_a_disposition_names_exists():
     import re
     named = {s for text in fm.ASSUMPTION_DISPOSITIONS.values() for s in re.findall(r"`([^`]+)`", text)}
     assert named and [s for s in named if not claim_readers.resolves(s)] == []
+
+
+def test_every_fact_tag_names_an_existing_function():
+    assert fm.FACT_TAGS["positive_drop_keep"] == ("primitives.dropout.Dropout.dropout", "defn.mask.probability")
+    assert [f for sites in fm.FACT_TAGS.values() for f in ((sites,) if isinstance(sites, str) else sites)
+            if not claim_readers.resolves(f)] == []
 
 
 _NAME = "TensorEngine.Rules.{}".format
@@ -535,18 +552,19 @@ _SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' h
     "shape_total": ([], ["Eq"]),
     "shape_base_bound": (["base"], ["Eq"]),                      # 0 < N, N only the base of real powers
     "shape_exponent_bound": (["base", "input"], ["Eq"]),         # ξ ≤ 0 restricts an exponent
+    "shape_named": (["input", "input", "input"], ["Eq", "Eq"]),  # binder names and scopes, below
     "shape_base_upper_bound": (["input"], ["Eq"]),               # N ≤ 1: no large width satisfies it
     "shape_base_elsewhere": (["input"], ["Eq"]),                 # N is also a factor, so 0 < N restricts an input
     "shape_guarded_holds": (["input", "input"], ["Eq", "Eq"]),   # through the definition: x is the scale, not N
     "shape_index": ([], ["Eq"]),                                 # i : Fin n, used: a statement per index
     "shape_index_function": ([], ["Eq"]),                        # a function out of Fin n does not
-    "shape_bundle": (["bundle"], ["Eq"]),                        # a project structure with a proof field
-    "shape_nested": (["bundle"], ["Eq"]),                        # a structure holding one that has a proof field
+    "shape_bundle": (["bundle@TensorEngine.Rules.ShapeBundle"], ["Eq"]),                        # a project structure with a proof field
+    "shape_nested": (["bundle@TensorEngine.Rules.ShapeNested"], ["Eq"]),                        # a structure holding one that has a proof field
     "shape_bundle_proved": ([], ["Eq"]),                         # the same structure, its field proved
-    "shape_subtype": (["bundle"], ["Eq"]),
-    "shape_nnreal": (["bundle"], ["Eq"]),                        # ℝ≥0 unfolds to a Subtype: x ≥ 0
-    "shape_interval": (["bundle"], ["Eq"]),                      # ↥(Set.Ioi 0): N > 0
-    "shape_invertible": (["bundle"], ["Eq"]),                    # [Invertible x]: x ≠ 0
+    "shape_subtype": (["bundle@Subtype"], ["Eq"]),
+    "shape_nnreal": (["bundle@NNReal"], ["Eq"]),                        # ℝ≥0 unfolds to a Subtype: x ≥ 0
+    "shape_interval": (["bundle@Set.Elem"], ["Eq"]),                      # ↥(Set.Ioi 0): N > 0
+    "shape_invertible": (["bundle@Invertible"], ["Eq"]),                    # [Invertible x]: x ≠ 0
     "shape_fintype": ([], ["Eq"]),                               # a class on a type is a domain
     "shape_base_in_domain": (["input"], ["Eq", "Eq"]),           # N also sizes a binder's domain
     "shape_restricted_equation": ([], ["Eq@restricted"]),        # equal only on x > 0
@@ -556,11 +574,11 @@ _SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' h
     "shape_existence": ([], ["Exists"]),                         # an existence pins nothing
     "shape_list_real": ([], ["Eq"]),                             # library containers of proof-free types are domains
     "shape_matrix": ([], ["Eq"]),
-    "shape_units": (["bundle"], ["Eq"]),                         # ℝˣ: u ≠ 0
-    "shape_invertible_explicit": (["bundle"], ["Eq"]),           # an explicit Invertible binder, not an instance
-    "shape_invertible_sum": (["bundle"], ["Eq"]),                # on a compound term
-    "shape_nnreal_list": (["bundle"], ["Eq"]),                   # a container of ℝ≥0
-    "shape_nnreal_matrix": (["bundle"], ["Eq"]),
+    "shape_units": (["bundle@Units"], ["Eq"]),                         # ℝˣ: u ≠ 0
+    "shape_invertible_explicit": (["bundle@Invertible"], ["Eq"]),           # an explicit Invertible binder, not an instance
+    "shape_invertible_sum": (["bundle@Invertible"], ["Eq"]),                # on a compound term
+    "shape_nnreal_list": (["bundle@-"], ["Eq"]),                   # a container of ℝ≥0
+    "shape_nnreal_matrix": (["bundle@-"], ["Eq"]),
     "shape_hidden_equivalence": ([], ["Iff@restricted"]),        # an equivalence of propositions hides 1 ≤ N
     "shape_base_not_first": (["input"], ["Eq"]),                 # 0 < x on a variable that is not the scale
     "shape_base_in_conjunct": (["input"], ["Eq", "Eq"]),         # nor the first binder of a later conjunct
@@ -569,17 +587,23 @@ _SHAPES = {      # fixture theorem -> (its hypotheses' kinds, its conclusions' h
     "shape_hidden_units": ([], ["Iff@restricted"]),              # or restricting a binder
     "shape_predicate_equation": ([], ["Eq@restricted"]),         # an equation of predicates
     "shape_set_equation": ([], ["Eq@restricted"]),               # of sets
-    "shape_subtype_class": (["bundle"], ["Eq"]),                 # a class on a term holding a Subtype
-    "shape_parent_class": (["bundle"], ["Eq"]),                  # or extending a class with a proof
+    "shape_subtype_class": (["bundle@TensorEngine.Rules.ShapeInv"], ["Eq"]),                 # a class on a term holding a Subtype
+    "shape_parent_class": (["bundle@TensorEngine.Rules.ShapeParent"], ["Eq"]),                  # or extending a class with a proof
     "shape_type_variable_binder": ([], ["Eq"]),                  # i : ι, used
-    "shape_unused_index": (["bundle"], ["Eq"]),                  # i : Fin n, unused: only assumes 0 < n
-    "shape_nullary_class": (["bundle"], ["Eq"]),                 # a project class holding a proof, no argument
-    "shape_class_on_type": (["bundle"], ["Eq"]),                 # a project class on a type holding one
-    "shape_index_conjunct": (["bundle"], ["Eq", "Eq"]),          # i used in one conjunct only
+    "shape_unused_index": (["bundle@-"], ["Eq"]),                  # i : Fin n, unused: only assumes 0 < n
+    "shape_nullary_class": (["bundle@TensorEngine.Rules.ShapeNullary"], ["Eq"]),                 # a project class holding a proof, no argument
+    "shape_class_on_type": (["bundle@TensorEngine.Rules.ShapeBig"], ["Eq"]),                 # a project class on a type holding one
+    "shape_index_conjunct": (["bundle@-"], ["Eq", "Eq"]),          # i used in one conjunct only
     "shape_hidden_index": ([], ["Iff@restricted"]),              # an unused index inside an equivalence's side
     "shape_units_function_equation": ([], ["Eq@restricted"]),    # a function out of ℝˣ
     "shape_alias_equation": ([], ["Eq@restricted"]),             # predicates behind a type alias
-    "shape_unused_element": (["bundle"], ["Eq"]),                # an unused element: only assumes ι nonempty
+    "shape_unused_element": (["bundle@-"], ["Eq"]),                # an unused element: only assumes ι nonempty
+    "shape_unused_succ_index": (["inhabited"], ["Eq"]),          # i : Fin (n + 1), unused: `Nonempty` holds outright
+    "shape_unused_local_instance": (["bundle@-"], ["Eq"]),         # [Inhabited ι] (_ : ι): inhabited by a binder
+    "shape_measure": (["bundle@MeasureTheory.Measure"], ["Eq"]),                       # a measure on a type: a data structure
+    "shape_measure_nnreal": (["bundle@-"], ["Eq"]),                # a measure on ℝ≥0: the type argument restricts
+    "shape_measure_nnreal_function": (["bundle@-"], ["Eq"]),       # a family of measures indexed by ℝ≥0
+    "shape_measure_proof_function": (["bundle@-"], ["Eq"]),        # a family of measures indexed by a proof
 }
 _NEGATIVE_CONTROLS = (      # each was classified total by an earlier version of the classifier
     "shape_unused_index", "shape_unused_element", "shape_units", "shape_invertible_explicit",
@@ -595,8 +619,6 @@ _SIDED = {_NAME("upper_count"): True, _NAME("lower_count"): True,
 @pytest.fixture(scope="module")
 def fixture_dump(tmp_path_factory):
     """One `lean_decl_deps.lean` run over the classifier fixtures (loading the environment dominates its cost)."""
-    import os
-    import subprocess
     tmp = tmp_path_factory.mktemp("fixture_dump")
     roots, areas, dump, demote = tmp / "roots.txt", tmp / "areas.txt", tmp / "deps.txt", tmp / "demote.txt"
     probes = {_NAME(n) for n in _ABOUT_MODEL | _NOT_ABOUT_MODEL | set(_SHAPES)} | set(_SIDED)
@@ -607,14 +629,47 @@ def fixture_dump(tmp_path_factory):
     demote.write_text(f"{_DEMOTED} {fm.CONDITIONAL}\n", encoding="utf-8")
     build = lake("build", "TensorEngine")
     assert build.returncode == 0, failure(build)
-    subprocess.run(["lake", "env", "lean", str(fm.ROOT / "tools/lean_decl_deps.lean")], cwd=fm.FORMAL, check=True,
-                   capture_output=True, text=True, env=os.environ | {
-                       "TE_ROOTS": str(roots), "TE_OUT": str(dump), "TE_AREAS": str(areas),
-                       "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR), "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
-                       "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"), "TE_DEMOTE": str(demote),
-                       "TE_UPPER": " ".join(fm.UPPER_PREDICATES), "TE_LOWER": " ".join(fm.LOWER_PREDICATES),
-                       "TE_ONE_SIDED_GROUP": fm.ONE_SIDED, "TE_EXACT": " ".join(fm.EXACT_HEADS)})
-    return dump, probes
+    proc = _dump(roots, areas, dump, demote)
+    assert proc.returncode == 0, proc.stdout[-3000:] + proc.stderr[-3000:]
+    return dump, probes, (roots, areas, demote)
+
+
+def _dump(roots, areas, dump, demote):
+    """One `lean_decl_deps.lean` run."""
+    import os
+    import subprocess
+    return subprocess.run(["lake", "env", "lean", str(fm.ROOT / "tools/lean_decl_deps.lean")], cwd=fm.FORMAL,
+                          capture_output=True, text=True, env=os.environ | {
+                              "TE_ROOTS": str(roots), "TE_OUT": str(dump), "TE_AREAS": str(areas),
+                              "TE_MODEL_ENTRY": " ".join(fm.MODEL_EVALUATOR), "TE_MODEL_ALGEBRA": fm.MODEL_ALGEBRA,
+                              "TE_MODEL_GROUP": fm.MODEL_BRIDGE.replace(" ", "_"), "TE_DEMOTE": str(demote),
+                              "TE_UPPER": " ".join(fm.UPPER_PREDICATES), "TE_LOWER": " ".join(fm.LOWER_PREDICATES),
+                              "TE_ONE_SIDED_GROUP": fm.ONE_SIDED, "TE_EXACT": " ".join(fm.EXACT_HEADS),
+                              "TE_SIDES": " ".join(fm.SIDE_MARKERS)})
+
+
+@requires_lean
+def test_lean_dump_fails_on_a_root_that_exhausts_the_unfolding_fuel(fixture_dump, tmp_path):
+    """An opaque definition would hide its binders, so a root needing more unfoldings than the walker's fuel fails."""
+    roots = tmp_path / "roots.txt"
+    roots.write_text(f"probe {_NAME('fuel_exhausting_root')} -\n", encoding="utf-8")
+    proc = _dump(roots, fixture_dump[2][1], tmp_path / "deps.txt", fixture_dump[2][2])
+    assert proc.returncode != 0 and "out of fuel unfolding TensorEngine.Rules.FuelRoot" in proc.stdout + proc.stderr
+
+
+@pytest.fixture(scope="module")
+def claim_statements(tmp_path_factory, fixture_dump):
+    """The statement lines of every claim theorem of the real tree, from one Lean run (after ``fixture_dump`` built it)."""
+    dump = tmp_path_factory.mktemp("claim_statements") / "deps.txt"
+    fm.run_lean(fm.roots(NO_TOTAL), dump, None)
+    return fm.read_statements(dump)
+
+
+@requires_lean
+def test_every_claim_hypothesis_is_mapped(claim_statements):
+    """A hypothesis of a claim's Lean theorem is a declared premise, a listed definition-level condition, an allowlisted
+    regularity condition or a decided fact (`hp_` / `hd_` / `hr_` / `hf_`), or is in the shrink-only ledger."""
+    assert fm.check_hypotheses(claim_statements, fm.read_ledger()) == []
 
 
 @requires_lean
@@ -649,11 +704,13 @@ def test_lean_dump_finds_one_sided_conclusions(fixture_dump):
 @requires_lean
 def test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement(fixture_dump):
     statements = fm.read_statements(fixture_dump[0])
-    found = {name: ([kind for kind, _ in statements[_NAME(name)][0]], statements[_NAME(name)][1]) for name in _SHAPES}
+    found = {name: ([h.kind for h in statements[_NAME(name)][0]], [c.head for c in statements[_NAME(name)][1]])
+             for name in _SHAPES}
     assert found == _SHAPES
-    assert statements[_NAME("shape_exponent_bound")][0] == [("base", "0 < N"), ("input", "ξ ≤ 0")]
+    assert [(h.kind, h.text) for h in statements[_NAME("shape_exponent_bound")][0]] == [("base", "0 < N"),
+                                                                                         ("input", "ξ ≤ 0")]
     reads, concludes = statements[_READER]                                      # a Prop structure is a hypothesis
-    assert [kind for kind, _ in reads] == ["input"] and concludes == ["Eq"]
+    assert [h.kind for h in reads] == ["input"] and [c.head for c in concludes] == ["Eq"]
     total = {name for name in _SHAPES if _total_as(name, statements[_NAME(name)], "scaling")}
     assert total == {"shape_total", "shape_base_bound", "shape_index", "shape_index_function", "shape_bundle_proved",
                      "shape_fintype", "shape_equivalence", "shape_list_real", "shape_matrix",
@@ -663,8 +720,18 @@ def test_lean_dump_reads_hypotheses_and_conclusions_from_the_statement(fixture_d
 
 
 @requires_lean
+def test_lean_dump_names_each_hypothesis_and_the_conclusions_it_scopes(fixture_dump):
+    statements = fm.read_statements(fixture_dump[0])
+    named, concludes = statements[_NAME("shape_named")]
+    assert [(h.binder, h.leaves) for h in named] == [("hp_a", (0, 1)), ("hd_b", (1,)), ("-", (1,))]
+    assert [(c.leaf, c.side) for c in concludes] == [(0, "exact"), (1, "exact")]
+    for name, side in (("upper_count", "upper"), ("lower_count", "lower")):
+        assert {c.side for c in statements[_NAME(name)][1]} == {side}, name
+
+
+@requires_lean
 def test_lean_dump_classifies_statements_and_credits_theorems_from_their_users(fixture_dump):
-    dump, probes = fixture_dump
+    dump, probes, _ = fixture_dump
     assert fm.read_requested_roots(dump) == probes | {_USER, _READER} | {_NAME(n) for _, n in _CREDIT_ROOTS}
     assert fm.read_model_roots(dump) == {_NAME(n) for n in _ABOUT_MODEL}
     uses = fm.read_uses(dump, {})

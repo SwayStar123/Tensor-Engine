@@ -48,8 +48,8 @@ MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offse
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout",
                   "depth_stack", "stop_gradient", "keymask", "pool", "depth_push", "depth_read", "mix",
                   "grouped", "shortconv", "sink_softmax", "route", "sinkhorn", "delta_rule", "hyper_residual",
-                  "spatial_pool", "spatial_transform", "position_reduce", "feature_reduce", "unfold", "zero",
-                  "score_bias", "feature_softmax", "scan", "stream_map"}
+                  "spatial_pool", "spatial_transform", "position_reduce", "feature_reduce", "unfold", "zero", "step",
+                  "score_bias", "feature_softmax", "scan", "stream_map", "pointwise"}
 NOT_MODELLED_BRANCHES = {"KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS"}
 # Claims a modelled kind reads outside its exponent rules, which the model does not evaluate.
 NOT_EXPONENT_READS = {
@@ -214,18 +214,12 @@ _REGISTRY_CACHE = ("the corpus never changes the activation registry; tests/test
                    "test_an_activation_registered_at_run_time_has_its_own_rules does")
 
 _GUARDED_BUILT = ("an error path: a part built through W^T needs a share; the linear rule reads its built part only "
-                  "when the share is present (`primitives.linear.BUILT`), so no query reaches it")
+                  "when the share is present (`defn.matrix.BUILT`), so no query reaches it")
 
 _VALIDATED_PART = ("an error path: the shipped rules' parts are literals (`primitives.linear`), so no query reaches "
                    "it; tests/test_claims_linear.py::test_gain_parts_are_validated does")
 
-_OVERLAP_CARRY = ("the overlap carries the core decides from: the protocol carries the `mean_collision` field, not the "
-                  "carries (test_mean_collision_is_decided_by_the_core_and_the_lean_rule_uses_it); tests/test_sequence.py::"
-                  "test_overlap_carries_refuse_outside_their_exact_cases asserts each arm")
-
-_COHERENT_ENTRY = ("`rules.coherent_entry` serves the protocol's `ic` field for every entry (a linear use's, with a "
-                   "parameter); the rules reading `coherent_size` (contract, mix, feature_reduce, position_reduce) have "
-                   "none, and a name of no dim is refused before any rule runs (`solve._check_coherent_tensors`; "
+_COHERENT_ENTRY = ("a name of no dim is refused before any rule runs (`solve._check_coherent_tensors`; "
                    "tests/test_lineage.py::test_a_supplied_init_coherent_names_distinct_summed_dims)")
 
 _HIDDEN_DIAGONAL = ("the structural walk behind the `hidden_diagonal` field: the protocol carries the field, not the walk "
@@ -233,7 +227,6 @@ _HIDDEN_DIAGONAL = ("the structural walk behind the `hidden_diagonal` field: the
                     "tests/test_keymask_diagonal.py asserts each arm (an empty window, scores past an undeclared op)")
 
 UNEXERCISED_BRANCHES = {
-    ("tensor_engine/rules.py", "coherent_entry", "ifexp", "op.param", "true"): _COHERENT_ENTRY,
     ("tensor_engine/rules.py", "coherent_entry", "if", "unknown", "true"): _COHERENT_ENTRY,
     ("tensor_engine/rules.py", "propagation_gain", "if", 'part == "built"', "true"): _GUARDED_BUILT,
     ("tensor_engine/rules.py", "propagation_gain", "if", 'part not in ("whole", "built", "clt")', "true"):
@@ -246,22 +239,6 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
     ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
-    **{(f"tensor_engine/primitives/{path}", *arm): _OVERLAP_CARRY for path, *arm in (
-        ("linear.py", "Linear.overlap_carry", "if", 'p is None or not p.is_matrix or p.zero_init or p.pretrained or '
-         'p.tied or p.group_dims or op.value_mapped or p.init_law not in (None, "normal") or '
-         'any(op.attrs.get(key) for key in options)', "true"),
-        ("linear.py", "Linear.overlap_carry", "ifexp", "x.dims == p.in_dims", "false"),
-        ("norm.py", "Norm.overlap_carry", "if", "len(op.inputs) != 1 or not self.renormalises_output(op) or "
-         "over.groups != 1 or len(set(dims)) != len(dims) or executed != over.extents", "true"),
-        ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "false"),
-        ("norm.py", "Norm.overlap_carry", "ifexp", "layout is None", "true"),
-        ("norm.py", "Norm.overlap_carry", "ifexp", "over.axes is None", "false"),
-        ("softmax.py", "Softmax.overlap_carry", "ifexp", "plain_rows(op.inputs[0])", "false"))},
-    ("tensor_engine/primitives/mix.py", "Mix.axis_links", "ifexp", '"copy_axis" in op.attrs', "false"):
-        "the rules enter a mix's axis links only through `vocabulary.fixes_sums`, which answers false before reading "
-        "them where the op records no copy axis; the solver reads a copy-free mix's (`rules.summed_links`)",
-    ("tensor_engine/primitives/keymask.py", "Keymask.own_position", "ifexp", "isinstance(count, Dim) or count >= 1",
-     "false"): _HIDDEN_DIAGONAL,
     ("tensor_engine/primitives/keymask.py", "_behind", "ifexp", "pairs is None", "true"): _HIDDEN_DIAGONAL,
     ("tensor_engine/primitives/keymask.py", "_hiding", "if", "behind is None", "true"): _HIDDEN_DIAGONAL,
     ("tensor_engine/rules.py", "ranked", "ifexp", "rs is None or rs.ranks is None", "false"):
@@ -272,7 +249,7 @@ UNEXERCISED_BRANCHES = {
 # The rule sets' branches (`rulelang`) no differential query reaches, each for a reviewed reason; the gate
 # (`test_every_rule_set_branch_is_exercised`) fails on an unlisted one and on a stale entry.
 _PRIVATE = ("a plain linear holding the route's group sums over it, so its input is common to its output members; "
-            "only grouped's copy of `linear.delta` has a member-private use (`route.refresh_routed_support` still "
+            "only grouped's copy of `defn.matrix.delta` has a member-private use (`route.refresh_routed_support` still "
             "marks a member-mixing linear private: it checks the input alone, an open engine gap)")
 UNEXERCISED_RULE_ARMS: dict = {
     ("dropout", "forward", "(.flag .factorUnknown)", "true"): _LP,

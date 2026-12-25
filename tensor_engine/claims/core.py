@@ -10,12 +10,13 @@ from fractions import Fraction
 from functools import lru_cache
 from typing import Any, Callable, Mapping
 
-from ..assumptions import DEPTH_COHERENCE, Stated
+from ..assumptions import DEPTH_COHERENCE, SUM_TERM_MOMENTS, Premise, Stated
 from ..exponents import ONE, ZERO, Envelope, Mono, cached_hash, exact_key, sweeping
+from . import rests as premises_table
 
 F = Fraction
 
-PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]"""
+PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]"""
 
 # placeholders filled in from the claim: {c<term>_<input>} (exponent coefficients), {k_<name>} (constants, real),
 # {n_<name>} (integer constants, a natural-number literal)
@@ -281,11 +282,13 @@ def gradient_of(index: int):
 
 def read_under(*regimes: Stated, over: Mono | None = None) -> None:
     """Declare the regimes a reading without a claim of its own rests on (`regimes_read`). ``over``: the count the
-    reading sums, whose regimes are statements about a growing sum: nothing is declared for a count that does not grow.
-    Fails closed: in the backward of an op with several inputs it must name the gradient it computes (`gradient_of`)."""
+    reading sums. Its terms' moments (`SUM_TERM_MOMENTS`) bind at every count; the regimes, statements about a growing
+    sum, only where it grows. Fails closed: in the backward of an op with several inputs it must name the gradient it
+    computes (`gradient_of`)."""
     state = _REGIMES.get()
-    if state is None or not regimes or not growing(over):
+    if state is None or not regimes:
         return
+    regimes = (regimes if growing(over) else ()) + (() if over is None else (SUM_TERM_MOMENTS,))
     log, inputs, _ = state
     index = _GRADIENT_OF.get()
     if inputs is None:
@@ -316,6 +319,13 @@ class Bounds(Enum):
     EXACT = "exact"         # an identity, or a two-sided (Theta) bound
     UPPER = "upper"
     LOWER = "lower"
+
+
+@dataclass(frozen=True)
+class LowerCredit:
+    """A lower bound a claim's Lean statements prove on named stated premises (`Claim.lower`); ``lean``: its Lean Prop."""
+    conditions: tuple[str, ...]
+    lean: str
 
 
 TERMS_BOUNDS = {"bound": Bounds.UPPER, "lower": Bounds.LOWER}     # the `bounds` a one-sided `terms_kind` declares
@@ -422,20 +432,6 @@ class BetaEither(BetaHypothesis):
 
 
 @dataclass(frozen=True)
-class BetaUniformStep(BetaHypothesis):
-    """b1^2 < b2 or b2 = 0: Adam's step bounded uniformly in the step count (`adam_direction_bound` (a))."""
-
-    def holds(self, betas: tuple[float, float]) -> bool:
-        return Fraction(betas[0]) ** 2 < Fraction(betas[1]) or betas[1] == 0     # exact, as the core compares
-
-    def lean(self) -> str:
-        return "(b1 ^ 2 < b2 ∨ b2 = 0)"
-
-    def __str__(self) -> str:
-        return "(b1^2 < b2) ∨ (b2 = 0)"
-
-
-@dataclass(frozen=True)
 class BetaPowerStep(BetaHypothesis):
     """b1 < b2^min(e, 1/2) or b2 = 0, at the step m^ / (v^ + eps)^e of gradient degree 1 - 2e (`power_direction_bound`):
     bounded against the history's largest (e <= 1/2) or smallest (e >= 1/2) gradient uniformly in the step count."""
@@ -461,33 +457,6 @@ class BetaPowerStep(BetaHypothesis):
         return f"(b1 < b2^({self._exponent})) ∨ (b2 = 0)"
 
 
-@dataclass(frozen=True)
-class BetaSlowStep(BetaHypothesis):
-    """c^2 < b2 with c the slow EMA's beta3 (`ademamix_slow_moment`): the slow term bounded uniformly in the step count."""
-    slow: Callable[[float], float] | None = None    # b1 -> the executed beta3, from the declaring transform (`at`)
-
-    def at(self, transform) -> BetaSlowStep:
-        return replace(self, slow=transform.slow_beta)
-
-    def _beta3(self, b1: float) -> float:
-        if self.slow is None:
-            raise ValueError("BetaSlowStep reads beta3 from the transform declaring its claim: bind it with `at`")
-        return self.slow(b1)
-
-    def holds(self, betas: tuple[float, float]) -> bool:
-        return Fraction(self._beta3(betas[0])) ** 2 < Fraction(betas[1])     # exact on the executed (float) beta3
-
-    def lean(self) -> str:
-        return "c ^ 2 < b"
-
-    def describe(self, betas: tuple[float, float]) -> str:
-        beta3 = self._beta3(betas[0])
-        return f"b2 > beta3^2 = {beta3 ** 2:.10g} (beta3 = {beta3}, the slow EMA's beta at b1 = {betas[0]})"
-
-    def __str__(self) -> str:
-        return "beta3^2 < b2 (beta3: the slow EMA's beta)"
-
-
 def beta_hypotheses(hypotheses: tuple[BetaHypothesis, ...]) -> str:
     return " → ".join(h.lean() for h in hypotheses)
 
@@ -498,7 +467,6 @@ B2_RANGE = BetaRange(1, Fraction(0), False, Fraction(1), True)
 B2_UNLESS_B1_ZERO = BetaEither((BetaRange(1, Fraction(0), True, None, False), BetaRange(0, Fraction(0), False, Fraction(0), False)))
 ADAM_BOUND_BETAS = (B1_RANGE, B2_RANGE, B2_UNLESS_B1_ZERO)
 ADAM_BETAS = beta_hypotheses(ADAM_BOUND_BETAS)
-ADAM_UNIFORM_BETAS = (*ADAM_BOUND_BETAS, BetaUniformStep())
 
 
 @cached_hash         # its generated hash reads every field
@@ -520,7 +488,7 @@ class Claim:
     ``regime``: the condition under which the exponent reading describes the executed op; a
     `Stated` assumption shared with the rule, written into the scaling doc comment and logged on every read
     (`regimes_read`). ``over``: the exponent argument counting the terms of the sum the regime's premise is about; a
-    read at a count that does not grow logs nothing (`read_under`). None: the premise is not about a growing sum.
+    read at a count that does not grow logs only the terms' moments (`read_under`). None: the premise is not about a growing sum.
     ``facts``: named exact consequences that non-exponent rules consume (``"<fact>" in claim.facts``): fact -> Lean
     Prop template, generated as ``<name>_<fact>`` and proved as a corollary of ``<name>_identity_holds``.
     ``evaluator``: optional executable reading whose exact constants come from ``constants``.
@@ -539,8 +507,10 @@ class Claim:
     ``bounds``: what its Lean conclusion pins (None: undeclared, no engine credit; EXACT: an identity or two-sided
     bound; a "bound" ``terms_kind`` is UPPER, a "lower" one LOWER, read as that bound; any other one-sided claim is
     read as exact on one side only); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
-    training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
+    training) that no `rests` names; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
+    ``lower``: a lower bound of the claim's own, proved on top of its ``bounds`` under the stated premises it names
+    (`LowerCredit`): a lower-bound row that reads the claim is credited when it states them all.
     ``betas``: the hypotheses on the optimizer betas its Lean statements state (`BetaHypothesis`: the source of
     that Lean text, `beta_hypotheses`); `calculus.check_betas` refuses a group outside them.
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
@@ -554,6 +524,7 @@ class Claim:
     lean_identity: str
     lean_scaling: str | None = None
     constants: tuple[tuple[str, Fraction], ...] = ()
+    parameterized: bool = False  # attainment is uniform in the formal exponent arguments
     unattained: str = ""
     regime: Stated | None = None
     over: str | None = None
@@ -567,6 +538,7 @@ class Claim:
     power: int = 2
     term_constants: tuple[Fraction | Enclosure, ...] | None = None      # exact (a float is refused)
     identity_under: Stated | None = None
+    rests: tuple[Stated | Premise, ...] = ()
     # (constant, the terms it belongs to): a rule reading the constant reads those terms (`attainment.Symbolic`;
     # undeclared: every term)
     constant_terms: tuple[tuple[str, tuple[int, ...]], ...] = ()
@@ -576,6 +548,7 @@ class Claim:
     discharges: tuple[str, ...] = ()
     entails: tuple[tuple[str, str], ...] = ()
     betas: tuple[BetaHypothesis, ...] = ()
+    lower: LowerCredit | None = None
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}
@@ -605,8 +578,10 @@ class Claim:
 
     @property
     def premises(self) -> frozenset[str]:
-        """Names of the assumptions its reading rests on: `regime`, `identity_under` and what they provably entail."""
-        out, todo = set(), [s for s in (self.regime, self.identity_under) if s is not None]
+        """Names of the assumptions its reading rests on: `rests`, `regime`, `identity_under` and what they provably
+        entail."""
+        out = {r.name for r in self.rests if isinstance(r, Premise)}
+        todo = [s for s in (*self.rests, self.regime, self.identity_under) if isinstance(s, Stated)]
         while todo:
             item = todo.pop()
             if item.name not in out:
@@ -624,6 +599,7 @@ class Claim:
             state[0].append(self)
         _computed(self)
         self._read_regime(inputs)
+        self._read_rests()
         read_log = _READS.get()
         if read_log is not None:
             read_log.append((self, tuple(inputs.items())))
@@ -645,6 +621,7 @@ class Claim:
     def coef(self, term: int, name: str) -> Fraction:
         _computed(self)
         self._read_regime(None)
+        self._read_rests()
         if (recorder := _ATTRIBUTION.get()) is not None:
             recorder.coef(self.name, self.term_indices[term] if self.term_indices else term)
         return dict(self.terms[term]).get(name, ZERO)
@@ -658,8 +635,20 @@ class Claim:
                              "read `exponent`")
         read_under(self.regime, over=None if self.over is None or inputs is None else inputs[self.over])
 
+    def _read_rests(self) -> None:
+        """Log the `rests` entries whose premise a read derives (`rests.DERIVED`); every other premise keeps its hand
+        sites. Ungated by ``over`` on purpose: a lower-side fixed-count read needs its premises too."""
+        if not premises_table.DERIVED:
+            return
+        derived = [r for r in self.rests if r.name in premises_table.DERIVED]
+        if (premise := next((r for r in derived if isinstance(r, Premise) or r.kinds), None)) is not None:
+            raise NotImplementedError(f"claim {self.name}: the premise {premise.name!r} is stated where it is used or "
+                                      "per op kind, which no read derives yet")
+        read_under(*derived)
+
     def value(self, name: str) -> Fraction:
         _computed(self)
+        self._read_rests()
         if (recorder := _ATTRIBUTION.get()) is not None:
             recorder.value(self, name)
         return dict(self.constants)[name]
@@ -669,6 +658,7 @@ class Claim:
             raise ValueError(f"claim {self.name} has no executable reading")
         result = self.evaluator(dict(self.constants), **inputs)
         _computed(self)
+        self._read_rests()
         return result
 
     @property
@@ -677,7 +667,8 @@ class Claim:
 
     def theorems(self) -> list[str]:
         """Names of the Lean theorems that must prove this claim."""
-        parts = ["identity"] + (["scaling"] if self.lean_scaling is not None else []) + list(self.facts)
+        parts = (["identity"] + (["scaling"] if self.lean_scaling is not None else []) + list(self.facts)
+                 + (["lower"] if self.lower is not None else []))
         return [f"{self.name}_{part}_holds" for part in parts]
 
     def _fill(self, template: str) -> str:
@@ -714,6 +705,10 @@ class Claim:
         for fact, template in self.facts.items():
             out += (f"\n/-- Consequence `{fact}` of `{self.name}_identity`, read by the rules. -/\n"
                     f"def {self.name}_{fact} : Prop :=\n{indent(self._fill(template))}\n")
+        if self.lower is not None:
+            out += (f"\n/-- A lower bound of `{self.name}_identity`'s change, on the premises "
+                    f"{', '.join(self.lower.conditions)}. -/\n"
+                    f"def {self.name}_lower : Prop :=\n{indent(self._fill(self.lower.lean))}\n")
         return out
 
 

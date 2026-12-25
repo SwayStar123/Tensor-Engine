@@ -34,11 +34,13 @@ theorem reshape_rule_val (hk : op.kind = "reshape") (hng : pretrainedShape p = f
     (h : (forwardNode op inputs p ctx).rule [x] = some e) : val A r e = val A r x := by
   obtain ⟨ts, eff, hrun, -, hm⟩ := forwardNode_ok h
   rw [forward_of_noGrown hng] at hrun
-  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, Claims.RESHAPE_FORWARD] at hrun
-  obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun)
-  simp [maxList] at hm
-  subst hm
-  simp
+  cases hse : op.selectsEntries <;>
+    simp [forwardPrim, hk, hse, nth, need, Claim.exponent, Claim.termValue, Claims.RESHAPE_FORWARD,
+      Claims.SELECT_FORWARD] at hrun <;>
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj hrun) <;>
+    simp [maxList] at hm <;>
+    subst hm <;>
+    simp
 
 /-- The rule's output exponent for a kind whose forward rule is its input: the input's. -/
 theorem identity_rule (hk : ∃ rs, Gen.forwardRules op.kind = some rs ∧ rs.forward = .input 0) (hng : pretrainedShape p = false)
@@ -78,7 +80,7 @@ theorem reshape_kindSound : KindSound "reshape" (Pre.reshapeExec (Ω := Ω)) := 
   have hms : ∀ N ω, ms (od N) (fun i => if h : i < od N then
       Ops.reindex (σ N) (fun t : Fin (d N) => v N ω t) ⟨i, h⟩ else 0) = ms (d N) (v N ω) := fun N ω => by
     rw [ms_eq_meanSquare, ms_eq_meanSquare]
-    have := (reshape_forward_identity_holds _ _ (σ N) (fun t : Fin (d N) => v N ω t)).2 (hσ N)
+    have := reshape_forward_identity_holds _ _ (σ N) (fun t : Fin (d N) => v N ω t) (hσ N)
     rw [← this]
     simp [Ops.reindex]
     rfl

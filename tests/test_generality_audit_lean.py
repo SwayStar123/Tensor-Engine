@@ -11,9 +11,11 @@ from tensor_engine import nondegeneracy as nd
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.claims import ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_LIPSCHITZ, attainment
 from tensor_engine.model_zoo.models import dropout_attention, mlp, transformer
+from tensor_engine.onset import DegenerateInit
+from tensor_engine.solve import Infeasible
 from tests.lean_runner import FORMAL, executed_activations
 from tests.test_claims_elementwise import _act_routes, _states, act_arms
-from tests.test_claims_positivity import GRAPHS
+from tests.test_claims_positivity import BASE_GRAPHS, CONFIGURATIONS, INFEASIBLE, REFUSED
 
 
 def _routed(direction: str, claim: str) -> list[str]:
@@ -21,7 +23,7 @@ def _routed(direction: str, claim: str) -> list[str]:
     return [fn for d, c, fns in _act_routes() if (d, c) == (direction, claim) for fn in fns]
 
 
-AUDITED = GRAPHS + [dropout_attention, transformer]       # the witness audit's graphs
+AUDITED = BASE_GRAPHS + [dropout_attention, transformer]       # the witness audit's graphs
 
 
 # GA2-L-9: the rule-check links do not yet cover the leaky_relu family (`Rules.OpInfo` carries no slope, so
@@ -235,12 +237,48 @@ def test_forward_attainment_reads_the_proved_lower_moment(key, claim):
     assert attainment.attains_table()[key] == ("lower", claim)
 
 
+def _assert_every_row_cited(sets):
+    table = attainment.attains_table()
+    gaps = {(r.op_kind, r.channel, r.symbols, r.cited)
+            for s in sets for r in s.rows if nd.row_status(r, table)[0] == "uncited"}
+    assert not gaps, sorted(gaps, key=str)[:20]
+
+
 @pytest.mark.parametrize("make", AUDITED, ids=[str(i) for i in range(len(AUDITED))])
 def test_every_witness_row_reads_an_attains_role(make):
     """Every term row of a derivation (not a trained-scale definition) has an ATTAINS entry for its own role, over the
     positivity key-derivation graphs, a dropout attention block and a transformer: a table gap is never silent."""
-    table = attainment.attains_table()
     _, sets = nd.witnesses(lambda: derive_for(make(), ADAM))
-    gaps = {(r.op_kind, r.channel, r.symbols, r.cited)
-            for s in sets for r in s.rows if nd.row_status(r, table)[0] == "uncited"}
-    assert not gaps, sorted(gaps, key=str)[:20]
+    _assert_every_row_cited(sets)
+
+
+@pytest.mark.parametrize("name", sorted(CONFIGURATIONS))
+def test_every_configuration_with_a_downstream_divisor_derives(name):
+    """No builder configuration is refused for an unclassified forward term (fuzz A4: hardswish / relu6 /
+    hardsigmoid, a delta rule without beta or with q = k, a zero-init shortconv); the refused and infeasible ones give
+    their derived reason. A divisor whose terms the table attains is not stated as read attained (`attained divisors`).
+    Every term row of a derived one has an ATTAINS entry for its own role (one derivation serves both)."""
+    if name in REFUSED:
+        with pytest.raises(DegenerateInit, match=REFUSED[name]):
+            derive_for(CONFIGURATIONS[name](), ADAM)
+        return
+    if name in INFEASIBLE:
+        with pytest.raises(Infeasible, match=INFEASIBLE[name]):
+            derive_for(CONFIGURATIONS[name](), ADAM)
+        return
+    d, sets = nd.witnesses(lambda: derive_for(CONFIGURATIONS[name](), ADAM))
+    _assert_every_row_cited(sets)
+    if name.startswith("act-"):
+        stated = {s.family for s in d.stated}
+        # stated exactly where the activation's forward rows are upper bounds only
+        fn = name[len("act-"):]
+        rows = {how for key, (how, _) in attainment.attains_table().items()
+                if key[:2] == ("act", "forward") and key[4].split(":")[0] == fn}
+        assert ("attained divisors" in stated) == (rows == {"upper_only"}), (fn, rows)
+        return
+    if name.startswith("delta_rule-"):
+        assert "attained divisors" in {s.family for s in d.stated}  # the unrolled read is an upper bound
+        uncertified = "linear_channel" in name
+        assert any("(`EFFECTIVE_MEMORY`) is not certified" in i for i in d.issues) == uncertified, d.issues
+        if uncertified:      # reported, not refused: the decay's own coefficients are still derived
+            assert d.params["W_decay"].sigma is not None and d.params["W_decay"].mu is not None

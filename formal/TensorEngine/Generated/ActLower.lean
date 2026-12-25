@@ -17,7 +17,7 @@ namespace TensorEngine
 /-- tanh as executed (`Ops.tanhAct`) does not lose its input's scale. (1) Any law (a probability space, X in L^4, m = E[X^2], M = E[X^4]): m^2 <= (m + M) E[tanh(X)^2], i.e. E[tanh(X)^2] >= m / (1 + kappa m) with kappa = M / m^2 (the fourth-moment ratio; kappa = 3 for a Gaussian, `gaussian_layer_kurtosis`). Proof: tanh^2 x >= x^2 / (1 + x^2) (|sinh x| >= |x|), whose quadratic minorant tangent at x^2 = M/m integrates to exactly that bound (the best bound from m and M alone, attained by a two-point law). (2) Gaussian z ~ N(0, v): v / (1 + 3v) <= E[tanh(z)^2] <= 1 - 1/sqrt(1 + 2v) (upper: tanh^2 <= 1 - exp(-z^2) and E exp(-z^2) = 1/sqrt(1 + 2v)), hence (1/4) min(v, 1) <= E[tanh(z)^2] (<= min(v, 1), `act_gaussian_moments`). Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) the output's mean square is between (1/4) N^(2x) and N^(2x): the rule's [x] is attained with constant 1/4. For x > 0 tanh saturates (Theta(1)), which the requirement excludes. The Gaussian statement is about the pre-activation's law at init (the GP limit, `mlp_limit`); the moment form holds at any finite width given E[X^4].
     Used by: ATTAINS (act forward, tanh: the [x] term of `act_bounded_forward` is attained for x <= 0); coefficient certificates (a tanh forward reading: `act_gaussian_brackets`, moment tanhSq). -/
 def act_tanh_lower_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ), MemLp X 4 →
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_four : MemLp X 4 volume),
       (∫ ω, (X ω) ^ 2) ^ 2 ≤ ((∫ ω, (X ω) ^ 2) + ∫ ω, (X ω) ^ 4) * ∫ ω, (Ops.tanhAct (X ω)) ^ 2) ∧
     ∀ (v : NNReal),
       (v : ℝ) / (1 + 3 * v) ≤ ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 v) ∧
@@ -26,74 +26,109 @@ def act_tanh_lower_identity : Prop :=
 
 /-- Exponent reading of `act_tanh_lower_identity` (coefficients generated from the engine). -/
 def act_tanh_lower_scaling : Prop :=
-  ∀ (N ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
+  ∀ (N ξ : ℝ), 1 ≤ N → ∀ (hp_gaussian_activation_input : ξ ≤ 0),
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
       ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ (N ^ ξ) ^ 2
 
 /-- SiLU as executed (`Ops.silu`: x sigma(x)). (1) Any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian N(0, v) among them: m/4 <= E[silu(z)^2] <= m/2, from pairing z with -z: silu(z)^2 + silu(-z)^2 = z^2 (s^2 + (1 - s)^2), s = sigma(z), and 1/2 <= s^2 + (1 - s)^2 <= 1. (2) Any law (X in L^4) and any R > 0: (E[X^2] - E[X^4]/R^2) / (1 + e^R)^2 <= E[silu(X)^2] (|silu x| >= |x| / (1 + e^|x|); the minorant x^2 - x^4/R^2 is negative for |x| > R), informative when E[X^4] < R^2 E[X^2], e.g. kappa E[X^2] < R^2. Exponent reading: for a symmetric input of ANY exponent x (E z^2 = N^(2x)) the output's mean square is between N^(2x)/4 and N^(2x)/2, so the rule's [x] is attained with constant 1/4 and is also exact up to 2 for x > 0 (finding: unlike tanh, silu's forward scale does not need the BOUNDED_INPUT requirement; a large symmetric input behaves like relu).
     Used by: ATTAINS (act forward, silu: the [x] term of `act_bounded_forward` is attained, at every input scale for a symmetric input: the per-entry step of the 'symmetric activation input' reading, discharged where `measurable.symmetric_input` certifies the input); coefficient certificates (`act_gaussian_brackets`, moment siluSq). -/
 def act_silu_lower_identity : Prop :=
-  (∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
+  (∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ →
+      ∀ (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ),
       ((1 : ℝ) / 4) * ∫ z, z ^ 2 ∂μ ≤ ∫ z, (Ops.silu z) ^ 2 ∂μ ∧
         ∫ z, (Ops.silu z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * ∫ z, z ^ 2 ∂μ) ∧
-    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (R : ℝ), MemLp X 4 → 0 < R →
+    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (R : ℝ)
+      (hr_memlp_four : MemLp X 4 volume) (hd_cutoff_radius : 0 < R),
       ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) / (1 + Real.exp R) ^ 2 ≤ ∫ ω, (Ops.silu (X ω)) ^ 2
 
 /-- Exponent reading of `act_silu_lower_identity` (coefficients generated from the engine). -/
 def act_silu_lower_scaling : Prop :=
-  ∀ (N ξ : ℝ), 0 < N → ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
-    ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2 →
+  ∀ (N ξ : ℝ), 0 < N → ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ →
+      ∀ (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ)
+        (hd_mean_square_scale : ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2),
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.silu z) ^ 2 ∂μ ∧
       ∫ z, (Ops.silu z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
-/-- The backward maps as executed (`Ops.reluVjp`, `Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`) are dy * phi'(x), so (1) for an incoming gradient G independent of the pre-activation X (both measurable; at init: gradient independence), E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] exactly, and the constant E[phi'(X)^2] is bounded below: (2) Gaussian z ~ N(0, v): E[relu'(z)^2] = P(z > 0) = 1/2 (v != 0; torch's relu'(0) = 0 is a null event), E[tanh'(z)^2] = E[sech^4 z] >= 1/sqrt(1 + 4v) (sech^2 >= exp(-z^2), E exp(-2z^2) = 1/sqrt(1 + 4v)), E[sigmoid'(z)^2] = E[sech^4(z/2)]/16 >= 1/(16 sqrt(1 + v)), E[silu'(z)^2] >= 1/8 (silu'(z)^2 + silu'(-z)^2 >= 1/4: silu' >= sigma >= 1/2 on z >= 0); (3) any law in L^2 (no symmetry): E[tanh'(X)^2] >= exp(-2 E[X^2]) and E[sigmoid'(X)^2] >= exp(-E[X^2]/2)/16 (the tangent line of exp). Exponent reading: with E[G^2] = N^(2 gamma) and v = N^(2 xi), xi <= 0: E[vjp^2] >= c N^(2 gamma) with c = 1/2 (relu), 1/3 (tanh: 1/sqrt(5) >= 1/3), 1/32 (sigmoid: 1/(16 sqrt 2) >= 1/32), 1/8 (silu): the rule's [g] is attained (relu and silu at every input scale; tanh and sigmoid lose a factor ~ N^(-xi) for xi > 0, saturation).
-    Used by: ATTAINS (act backward, relu / tanh / sigmoid / silu: the [g] term of `act_backward` is attained); coefficient certificates (the gradient readings through tanh / sigmoid / silu: `act_gaussian_brackets`, moments ...D). -/
+/-- Per entry, in expectation. The backward maps as executed (`Ops.<act>Vjp`) are dy * phi'(x), so for an incoming gradient G independent of the pre-activation X, E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] exactly, and E[phi'(X)^2] is bounded below. Gaussian z ~ N(0, v): E[relu'(z)^2] = 1/2, E[abs'(z)^2] = 1, E[tanh'(z)^2] >= 1/sqrt(1 + 4v), E[sigmoid'(z)^2] >= 1/(16 sqrt(1 + v)), E[silu'(z)^2] >= 1/8, E[sin'(z)^2] = (1 + e^(-2v))/2; pairing z with -z, c <= phi'(z)^2 + phi'(-z)^2 on (0, r) gives E[phi'(z)^2] >= (c/2)(1 - v/r^2) (`ActLower.gauss_sq_lower_interval`), and >= c/2 when it holds on all of (0, inf): relu6 (c = 1, r = 6), hardsigmoid (c = 1/18, r = 3), hardswish and gelu_tanh (c = 1/4). The kinked maps need v > 0 (at v = 0 torch's phi'(0) may be 0). Any law in L^2: E[tanh'(X)^2] >= exp(-2 E[X^2]), E[sigmoid'(X)^2] >= exp(-E[X^2]/2)/16. Exponent reading, E[G^2] = N^(2 gamma), v = N^(2 xi): E[vjp^2] >= c N^(2 gamma) at every xi with c = 1/2 (relu), 1 (abs), 1/8 (silu, hardswish, gelu_tanh), 1/2 (sin); at xi <= 0 with c = 1/3 (tanh), 1/32 (sigmoid), 35/72 (relu6), 2/81 (hardsigmoid), which saturate for xi > 0 (the derivation keeps their input O(1)).
+    Used by: ATTAINS (act backward, relu / tanh / sigmoid / silu / abs / relu6 / hardsigmoid / hardswish / gelu_tanh / sin: the [g] term of `act_backward` is attained, under the 'activation gradient independence' reading); coefficient certificates (the gradient readings through tanh / sigmoid / silu: `act_gaussian_brackets`, moments ...D). -/
 def act_backward_lower_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ)
+      (hr_measurable : Measurable G) (hr_measurable : Measurable X)
+      (hp_activation_gradient_independence : IndepFun G X volume),
       ∫ ω, (Ops.reluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.reluVjp 1 (X ω)) ^ 2 ∧
       ∫ ω, (Ops.tanhVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.tanhVjp 1 (X ω)) ^ 2 ∧
       ∫ ω, (Ops.sigmoidVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.sigmoidVjp 1 (X ω)) ^ 2 ∧
-      ∫ ω, (Ops.siluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.siluVjp 1 (X ω)) ^ 2) ∧
+      ∫ ω, (Ops.siluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.siluVjp 1 (X ω)) ^ 2 ∧
+      ∫ ω, (Ops.absVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.absVjp 1 (X ω)) ^ 2 ∧
+      ∫ ω, (Ops.relu6Vjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.relu6Vjp 1 (X ω)) ^ 2 ∧
+      ∫ ω, (Ops.hardSigmoidVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.hardSigmoidVjp 1 (X ω)) ^ 2 ∧
+      ∫ ω, (Ops.hardswishVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.hardswishVjp 1 (X ω)) ^ 2 ∧
+      ∫ ω, (Ops.geluTanhVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.geluTanhVjp 1 (X ω)) ^ 2 ∧
+      ∫ ω, (Ops.sinVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.sinVjp 1 (X ω)) ^ 2) ∧
     (∀ v : NNReal, v ≠ 0 → ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) = ((1 : ℝ) / 2)) ∧
     (∀ v : NNReal, 1 / Real.sqrt (1 + 4 * v) ≤ ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
     (∀ v : NNReal, 1 / (16 * Real.sqrt (1 + v)) ≤ ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
     (∀ v : NNReal, ((1 : ℝ) / 8) ≤ ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
-    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ), MemLp X 2 →
+    (∀ v : NNReal, v ≠ 0 → ∫ z, (Ops.absVjp 1 z) ^ 2 ∂(gaussianReal 0 v) = (1 : ℝ)) ∧
+    (∀ v : NNReal, v ≠ 0 → 1 / 2 * (1 - (v : ℝ) / 36) ≤ ∫ z, (Ops.relu6Vjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
+    (∀ v : NNReal, v ≠ 0 → 1 / 36 * (1 - (v : ℝ) / 9) ≤ ∫ z, (Ops.hardSigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
+    (∀ v : NNReal, v ≠ 0 → ((1 : ℝ) / 8) ≤ ∫ z, (Ops.hardswishVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
+    (∀ v : NNReal, v ≠ 0 → ((1 : ℝ) / 8) ≤ ∫ z, (Ops.geluTanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v)) ∧
+    (∀ v : NNReal, ∫ z, (Ops.sinVjp 1 z) ^ 2 ∂(gaussianReal 0 v) = (1 + Real.exp (-2 * (v : ℝ))) / 2) ∧
+    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume),
       Real.exp (-(2 * ∫ ω, (X ω) ^ 2)) ≤ ∫ ω, (Ops.tanhVjp 1 (X ω)) ^ 2 ∧
       Real.exp (-((∫ ω, (X ω) ^ 2) / 2)) / 16 ≤ ∫ ω, (Ops.sigmoidVjp 1 (X ω)) ^ 2
 
 /-- Exponent reading of `act_backward_lower_identity` (coefficients generated from the engine). -/
 def act_backward_lower_scaling : Prop :=
-  ∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
-    ((1 : ℝ) / 2) * (N ^ ((1 : ℝ) * γ)) ^ 2
+  (∀ (N γ ξ : ℝ), 0 < N →
+      ((1 : ℝ) / 2) * (N ^ ((1 : ℝ) * γ)) ^ 2
         ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ((1 : ℝ) / 8) * (N ^ ((1 : ℝ) * γ)) ^ 2
+        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      (1 : ℝ) * (N ^ ((1 : ℝ) * γ)) ^ 2
+        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.absVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ((1 : ℝ) / 8) * (N ^ ((1 : ℝ) * γ)) ^ 2
+        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.hardswishVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ((1 : ℝ) / 8) * (N ^ ((1 : ℝ) * γ)) ^ 2
+        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.geluTanhVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ((1 : ℝ) / 2) * (N ^ ((1 : ℝ) * γ)) ^ 2
+        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.sinVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)) ∧
+    ∀ (N γ ξ : ℝ) (hd_scale_ray : 1 ≤ N) (hp_activation_gradient_independence : ξ ≤ 0),
       ((1 : ℝ) / 3) * (N ^ ((1 : ℝ) * γ)) ^ 2
         ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
       ((1 : ℝ) / 32) * (N ^ ((1 : ℝ) * γ)) ^ 2
         ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
-      ((1 : ℝ) / 8) * (N ^ ((1 : ℝ) * γ)) ^ 2
-        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
+      ((35 : ℝ) / 72) * (N ^ ((1 : ℝ) * γ)) ^ 2
+        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.relu6Vjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ((2 : ℝ) / 81) * (N ^ ((1 : ℝ) * γ)) ^ 2
+        ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.hardSigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
 
 /-- Exact GELU as executed (`Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`). (1) Any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian N(0, v) among them: m/4 <= E[gelu(z)^2] <= m/2, from pairing z with -z: gelu(z)^2 + gelu(-z)^2 = z^2 (Phi^2 + (1 - Phi)^2) (Phi(-z) = 1 - Phi(z)) and 1/2 <= Phi^2 + (1 - Phi)^2 <= 1. (2) Any law (X in L^4) and any R > 0: (E[X^2] - E[X^4]/R^2) Phi(-R)^2 <= E[gelu(X)^2] (|gelu x| >= |x| Phi(-R) for |x| <= R; the minorant x^2 - x^4/R^2 is negative for |x| > R). Exponent reading: for a symmetric input of ANY exponent x (E z^2 = N^(2x)) the output's mean square is between N^(2x)/4 and N^(2x)/2, so the rule's [x] is attained with constant 1/4 (as for silu, `act_silu_lower`: a large symmetric input behaves like relu). The Gaussian quadrature value at v = 1 is about 0.425.
     Used by: ATTAINS (act forward, gelu: the [x] term of `act_bounded_forward` is attained, at every input scale for a symmetric input: the per-entry step of the 'symmetric activation input' reading, discharged where `measurable.symmetric_input` certifies the input); coefficient certificates (`act_gaussian_brackets`, moment geluSq). -/
 def act_gelu_lower_identity : Prop :=
-  (∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
+  (∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ →
+      ∀ (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ),
       ((1 : ℝ) / 4) * ∫ z, z ^ 2 ∂μ ≤ ∫ z, (Ops.gelu z) ^ 2 ∂μ ∧
         ∫ z, (Ops.gelu z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * ∫ z, z ^ 2 ∂μ) ∧
-    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (R : ℝ), MemLp X 4 → 0 < R →
+    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (R : ℝ)
+      (hr_memlp_four : MemLp X 4 volume) (hd_cutoff_radius : 0 < R),
       ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) * cdf (gaussianReal 0 1) (-R) ^ 2 ≤ ∫ ω, (Ops.gelu (X ω)) ^ 2
 
 /-- Exponent reading of `act_gelu_lower_identity` (coefficients generated from the engine). -/
 def act_gelu_lower_scaling : Prop :=
-  ∀ (N ξ : ℝ), 0 < N → ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
-    ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2 →
+  ∀ (N ξ : ℝ), 0 < N → ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ →
+      ∀ (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ)
+        (hd_mean_square_scale : ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2),
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.gelu z) ^ 2 ∂μ ∧
       ∫ z, (Ops.gelu z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
 /-- The executed GELU backward (`Ops.geluVjp` = dy gelu'(x), gelu' = Phi + x phi, `act_gelu_exact`). (1) For an incoming gradient G independent of the pre-activation X (both measurable; at init: gradient independence), E[geluVjp(G, X)^2] = E[G^2] E[gelu'(X)^2] exactly. (2) Gaussian z ~ N(0, v), every v >= 0: 1/4 <= E[gelu'(z)^2] <= 13/16, from gelu'(-z) = 1 - gelu'(z) (so gelu'(z)^2 + gelu'(-z)^2 = a^2 + (1 - a)^2 >= 1/2) and -1/4 <= gelu' <= 5/4 (so a^2 + (1 - a)^2 <= 13/8). Exponent reading: with E[G^2] = N^(2 gamma), E[vjp^2] >= (1/4) N^(2 gamma) at every input scale (no saturation, like relu and silu): the rule's [g] is attained. The quadrature value at v = 1 is about 0.456 (and tends to 1/4 as v -> 0: gelu'(0) = 1/2).
     Used by: ATTAINS (act backward, gelu: the [g] term of `act_backward` is attained); coefficient certificates (`act_gaussian_brackets`, moment geluD). -/
 def act_gelu_backward_lower_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ)
+      (hr_measurable : Measurable G) (hr_measurable : Measurable X)
+      (hp_activation_gradient_independence : IndepFun G X volume),
       ∫ ω, (Ops.geluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.geluVjp 1 (X ω)) ^ 2) ∧
     ∀ v : NNReal, ((1 : ℝ) / 4) ≤ ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) ∧
       ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) ≤ 13 / 16
@@ -107,44 +142,48 @@ def act_gelu_backward_lower_scaling : Prop :=
 /-- The executed leaky ReLU backward (`Ops.leakyReluVjp s`: dy where x > 0, dy s else) at a slope s in [0, 1] has |vjp| >= s |dy| entrywise, so ms(vjp(dy, x)) >= s^2 ms(dy) for every dy and x. Deterministic, no input law. Exponent reading: at the registry's slopes s in (0, 1], with ms(dy) = N^(2 gamma), ms(vjp) >= s^2 N^(2 gamma): the rule's [g] is attained with constant s^2.
     Used by: ATTAINS (act backward, leaky_relu: the [g] term of `act_backward` is attained). -/
 def act_leaky_relu_backward_lower_identity : Prop :=
-  ∀ (s : ℝ), 0 ≤ s → s ≤ 1 → ∀ (n : ℕ) (dy x : Fin n → ℝ),
+  ∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (dy x : Fin n → ℝ),
     s ^ 2 * Ops.meanSquare n dy ≤ Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i))
 
 /-- Exponent reading of `act_leaky_relu_backward_lower_identity` (coefficients generated from the engine). -/
 def act_leaky_relu_backward_lower_scaling : Prop :=
-  ∀ (N γ s : ℝ), 0 < N → 0 < s → s ≤ 1 → ∀ (n : ℕ) (dy x : Fin n → ℝ), Ops.meanSquare n dy = (N ^ γ) ^ 2 →
+  ∀ (N γ s : ℝ), 0 < N → ∀ (hf_leaky_slope : 0 < s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (dy x : Fin n → ℝ)
+    (hd_mean_square_scale : Ops.meanSquare n dy = (N ^ γ) ^ 2),
     s ^ 2 * (N ^ ((1 : ℝ) * γ)) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.leakyReluVjp s (dy i) (x i))
 
 /-- Leaky ReLU as executed (`Ops.leakyRelu s`: x where x > 0, x s else) at a slope s in [0, 1] is monotone with slopes in [s, 1], so |leakyRelu(x + d) - leakyRelu(x)| >= s |d| entrywise and ms(leakyRelu(x + d) - leakyRelu(x)) >= s^2 ms(d) for every x and d (the matching upper bound is `act_lipschitz`). Deterministic, no input law, no assumption on the size of d. Exponent reading: at the registry's slopes s in (0, 1], with ms(d) = N^(2 delta), the change's mean square is >= s^2 N^(2 delta): the rule's [dx] is attained with constant s^2.
     Used by: ATTAINS (act delta, leaky_relu: the [dx] term of `act_lipschitz` is attained). -/
 def act_leaky_relu_change_lower_identity : Prop :=
-  ∀ (s : ℝ), 0 ≤ s → s ≤ 1 → ∀ (n : ℕ) (x d : Fin n → ℝ),
+  ∀ (s : ℝ) (hf_leaky_slope : 0 ≤ s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (x d : Fin n → ℝ),
     s ^ 2 * Ops.meanSquare n d ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
 
 /-- Exponent reading of `act_leaky_relu_change_lower_identity` (coefficients generated from the engine). -/
 def act_leaky_relu_change_lower_scaling : Prop :=
-  ∀ (N δ s : ℝ), 0 < N → 0 < s → s ≤ 1 → ∀ (n : ℕ) (x d : Fin n → ℝ), Ops.meanSquare n d = (N ^ δ) ^ 2 →
+  ∀ (N δ s : ℝ), 0 < N → ∀ (hf_leaky_slope : 0 < s) (hf_leaky_slope : s ≤ 1) (n : ℕ) (x d : Fin n → ℝ)
+    (hd_mean_square_scale : Ops.meanSquare n d = (N ^ δ) ^ 2),
     s ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2
       ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
 
 /-- The executed decay gate's backward (`Ops.boundedDecayVjp`, torch autograd of min(exp(-5 sigmoid x), 1 - 2^-24)) is dy * phi'(x), so (1) for an incoming gradient G independent of the pre-activation X, E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2]; (2) pointwise phi'(x)^2 >= c (1 - x^2 / 4), c = 25 e^-10 / 121 (on |x| <= 2 the gate is below its cap, exp(-5 sigmoid x) >= e^-5 and sigmoid x (1 - sigmoid x) >= 1/11), so any law in L^2 has E[phi'(X)^2] >= c (1 - E[X^2] / 4). Exponent reading: with E[G^2] = N^(2 gamma) and E[X^2] <= N^(2 xi), xi <= 0: E[vjp^2] >= (3 c / 4) N^(2 gamma), the rule's [g] attained.
     Used by: ATTAINS (act backward, bounded_decay: the [g] term of `act_backward` is attained given `attained gate gradient`: E x^2 <= 1, gradient independent of x). -/
 def act_bounded_decay_backward_lower_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ)
+      (hr_measurable : Measurable G) (hr_measurable : Measurable X)
+      (hp_attained_gate_gradient : IndepFun G X volume),
       ∫ ω, (Ops.boundedDecayVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2) ∧
-    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ), MemLp X 2 →
+    ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume),
       25 * Real.exp (-10) / 121 * (1 - (∫ ω, (X ω) ^ 2) / 4) ≤ ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2
 
 /-- Exponent reading of `act_bounded_decay_backward_lower_identity` (coefficients generated from the engine). -/
 def act_bounded_decay_backward_lower_scaling : Prop :=
-  ∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 → ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ), MemLp X 2 →
+  ∀ (N γ ξ : ℝ), 1 ≤ N → ξ ≤ 0 → ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (hr_memlp_two : MemLp X 2 volume),
     ∫ ω, (X ω) ^ 2 ≤ (N ^ ξ) ^ 2 →
     75 * Real.exp (-10) / 484 * (N ^ ((1 : ℝ) * γ)) ^ 2 ≤ (N ^ γ) ^ 2 * ∫ ω, (Ops.boundedDecayVjp 1 (X ω)) ^ 2
 
 /-- ReLU6 as executed (`Ops.relu6` = min(max(z, 0), 6)) on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = 1/2, b = 1/48, hi = 1/2: pointwise l relu(z)^2 <= relu6(z)^2 + l^2 z^4/144, with E relu(z)^2 = v/2 and E z^4 = 3 v^2; relu6^2 <= relu^2. Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) v^2 <= v, so E[phi(z)^2] >= (l a - l^2 b) v, largest at l = min(1, a/(2b)) = 1: the rule's [x] is attained with constant 23/48. For x > 0 relu6 saturates, which the requirement excludes.
     Used by: ATTAINS (act forward, relu6: the [x] term of its forward rule is attained, for x <= 0). -/
 def act_relu6_lower_identity : Prop :=
-  (∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
+  (∀ (l : ℝ) (hd_interpolation : 0 ≤ l) (hd_interpolation : l ≤ 1) (v : NNReal),
       l * ((1 : ℝ) / 2) * v ≤ ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * ((1 : ℝ) / 48) * (v : ℝ) ^ 2) ∧
     ∀ (v : NNReal), ∫ z, (Ops.relu6 z) ^ 2 ∂(gaussianReal 0 v) ≤ ((1 : ℝ) / 2) * v
 
@@ -157,41 +196,45 @@ def act_relu6_lower_scaling : Prop :=
 /-- The tanh-approximated GELU as executed (`Ops.geluTanh`), on any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian N(0, v) among them: m/4 <= E[phi(z)^2] <= m/2. It is z s(z) with s(z) = (1 + tanh(beta (z + 0.044715 z^3)))/2, beta = ATen's kBeta, s(-z) = 1 - s(z) and 0 <= s <= 1, so pairing z with -z, phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in [z^2/2, z^2] (as for silu, `act_silu_lower`). Exponent reading: for a symmetric input of ANY exponent x (E z^2 = N^(2x)) the output's mean square is between N^(2x)/4 and N^(2x)/2: the rule's [x] is attained with constant 1/4.
     Used by: ATTAINS (act forward, gelu_tanh: the [x] term of its forward rule is attained, at every input scale for a symmetric input: the per-entry step of the 'symmetric activation input' reading, discharged where `measurable.symmetric_input` certifies the input). -/
 def act_gelu_tanh_lower_identity : Prop :=
-  ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
+  ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ →
+      ∀ (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ),
       ((1 : ℝ) / 4) * ∫ z, z ^ 2 ∂μ ≤ ∫ z, (Ops.geluTanh z) ^ 2 ∂μ ∧
         ∫ z, (Ops.geluTanh z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * ∫ z, z ^ 2 ∂μ
 
 /-- Exponent reading of `act_gelu_tanh_lower_identity` (coefficients generated from the engine). -/
 def act_gelu_tanh_lower_scaling : Prop :=
-  ∀ (N ξ : ℝ), 0 < N → ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
-    ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2 →
+  ∀ (N ξ : ℝ), 0 < N → ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ →
+      ∀ (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ)
+        (hd_mean_square_scale : ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2),
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.geluTanh z) ^ 2 ∂μ ∧
       ∫ z, (Ops.geluTanh z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
 /-- Hardswish as executed (`Ops.hardswish`), on any symmetric law (z =d -z) with finite second moment m = E z^2, the Gaussian N(0, v) among them: m/4 <= E[phi(z)^2] <= m/2. It is z s(z) with s = `Ops.hardSigmoid`, s(-z) = 1 - s(z) and 0 <= s <= 1, so pairing z with -z, phi(z)^2 + phi(-z)^2 = z^2 (s^2 + (1 - s)^2) is in [z^2/2, z^2] (as for silu, `act_silu_lower`). Exponent reading: for a symmetric input of ANY exponent x (E z^2 = N^(2x)) the output's mean square is between N^(2x)/4 and N^(2x)/2: the rule's [x] is attained with constant 1/4.
     Used by: ATTAINS (act forward, hardswish: the [x] term of its forward rule is attained, at every input scale for a symmetric input: the per-entry step of the 'symmetric activation input' reading, discharged where `measurable.symmetric_input` certifies the input). -/
 def act_hardswish_lower_identity : Prop :=
-  ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
+  ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ →
+      ∀ (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ),
       ((1 : ℝ) / 4) * ∫ z, z ^ 2 ∂μ ≤ ∫ z, (Ops.hardswish z) ^ 2 ∂μ ∧
         ∫ z, (Ops.hardswish z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * ∫ z, z ^ 2 ∂μ
 
 /-- Exponent reading of `act_hardswish_lower_identity` (coefficients generated from the engine). -/
 def act_hardswish_lower_scaling : Prop :=
-  ∀ (N ξ : ℝ), 0 < N → ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ → Integrable (fun z : ℝ => z ^ 2) μ →
-    ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2 →
+  ∀ (N ξ : ℝ), 0 < N → ∀ (μ : Measure ℝ), μ.map (fun z => -z) = μ →
+      ∀ (hr_memlp_two : Integrable (fun z : ℝ => z ^ 2) μ)
+        (hd_mean_square_scale : ∫ z, z ^ 2 ∂μ = (N ^ ξ) ^ 2),
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.hardswish z) ^ 2 ∂μ ∧
       ∫ z, (Ops.hardswish z) ^ 2 ∂μ ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
 
 /-- sin as executed (`Ops.Scalar.sin`) on z ~ N(0, v), every v >= 0: (1) for every l in [0, 1], l a v <= E[phi(z)^2] + l^2 b v^2, and (2) E[phi(z)^2] <= hi v, with a = 1, b = 1, hi = 1: E[sin(z)^2] = (1 - e^(-2v))/2 (sin^2 = (1 - cos 2z)/2 and E cos 2z = e^(-2v), the Gaussian characteristic function), e^(-2v) <= e^(-2lv) <= 1 - 2lv + 2l^2 v^2; sin^2 <= z^2. Exponent reading: for an input of exponent x <= 0 (v = N^(2x) <= 1, the rule's BOUNDED_INPUT requirement) v^2 <= v, so E[phi(z)^2] >= (l a - l^2 b) v, largest at l = min(1, a/(2b)) = 1/2: the rule's [x] is attained with constant 1/4. For x > 0 sin saturates, which the requirement excludes.
     Used by: ATTAINS (act forward, sin: the [x] term of its forward rule is attained, for x <= 0). -/
 def act_sin_lower_identity : Prop :=
-  (∀ (l : ℝ), 0 ≤ l → l ≤ 1 → ∀ (v : NNReal),
+  (∀ (l : ℝ) (hd_interpolation : 0 ≤ l) (hd_interpolation : l ≤ 1) (v : NNReal),
       l * (1 : ℝ) * v ≤ ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 v) + l ^ 2 * (1 : ℝ) * (v : ℝ) ^ 2) ∧
     ∀ (v : NNReal), ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 v) ≤ (1 : ℝ) * v
 
 /-- Exponent reading of `act_sin_lower_identity` (coefficients generated from the engine). -/
 def act_sin_lower_scaling : Prop :=
-  ∀ (N ξ : ℝ), 1 ≤ N → ξ ≤ 0 →
+  ∀ (N ξ : ℝ), 1 ≤ N → ∀ (hp_gaussian_activation_input : ξ ≤ 0),
     ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
       ∫ z, (Ops.Scalar.sin z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ (1 : ℝ) * (N ^ ξ) ^ 2
 
@@ -203,55 +246,58 @@ def act_abs_mean_identity : Prop :=
       ∫ z, |Ops.gelu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) * ((1 : ℝ) / 2)
 
 /-- (1) For every integrable law of z with mean zero, the executed homogeneous activations have E relu(z) = E|z| / 2, E leaky_relu_s(z) = (1 - s) E|z| / 2 (every real s), E |z| = E|z|: each is (phi(1) + phi(-1)) E|z| / 2, since phi(z) = ((phi(1) + phi(-1)) |z| + (phi(1) - phi(-1)) z) / 2. (2) The mean's share: (E z^2)^3 <= (E|z|)^2 E z^4 (Hoelder), so with kurtosis at most k, (E|z|)^2 >= E z^2 / k: on a Gaussian (k = 3; E|z| = 2 sqrt(v / (2 pi)), so E relu(z) = sqrt(v / (2 pi))) the mean is a fixed share of the output's scale, E phi^2 being (phi(1)^2 + phi(-1)^2) E z^2 / 2 (act_relu_forward, act_leaky_relu_forward). (3) Writes y_m whose every coordinate has mean at least c_m >= 0 sum to E ms(sum_m y_m) >= (sum_m c_m)^2 (Jensen). The depth reading is the engine's: (1)-(3) give the L writes' sum at least (L c)^2 at mean c, coherent; with z Gaussian given the past at a random variance, c is read at the variance's typical value (it concentrates at large width). No exponent reading.
-    Used by: `Act.centred_mean` (a homogeneous phi on a centred law has mean (phi(1) + phi(-1)) E|z| / 2), read by `roles._op_mean` (at init such a write of inputs mean zero given the earlier blocks adds a mean of a Theta(1) share, read coherently over depth at its output's scale) and `Act.capture_law` (Law.MEAN). -/
+    Used by: `Primitive.centred_mean` (`defn.bounds.centred_mean`: a homogeneous phi on a centred law has mean (phi(1) + phi(-1)) E|z| / 2), read by `roles._op_mean` (at init such a write of inputs mean zero given the earlier blocks adds a mean of a Theta(1) share, read coherently over depth at its output's scale) and `Act.capture_law` (Law.MEAN). -/
 def act_homogeneous_mean_identity : Prop :=
-  (∀ (μ : Measure ℝ) [IsProbabilityMeasure μ], Integrable (fun z => z) μ → ∫ z, z ∂μ = 0 →
+  (∀ (μ : Measure ℝ) [hd_probability_space : IsProbabilityMeasure μ]
+    (hr_integrable : Integrable (fun z => z) μ), ∫ z, z ∂μ = 0 →
     ∫ z, Ops.relu z ∂μ = (∫ z, |z| ∂μ) / 2 ∧
     (∀ s : ℝ, ∫ z, Ops.leakyRelu s z ∂μ = (1 - s) * (∫ z, |z| ∂μ) / 2) ∧
     ∫ z, Ops.absAct z ∂μ = ∫ z, |z| ∂μ) ∧
-  (∀ (μ : Measure ℝ) [IsProbabilityMeasure μ], MemLp (fun z => z) 4 μ →
+  (∀ (μ : Measure ℝ) [hd_probability_space : IsProbabilityMeasure μ] (hr_memlp_four : MemLp (fun z => z) 4 μ),
     (∫ z, z ^ 2 ∂μ) ^ 3 ≤ (∫ z, |z| ∂μ) ^ 2 * ∫ z, z ^ 4 ∂μ) ∧
   (∀ v : NNReal, ∫ z, |z| ∂(gaussianReal 0 v) = 2 * Real.sqrt (v / (2 * Real.pi))) ∧
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (n M : ℕ) (y : Fin M → Fin n → Ω → ℝ) (c : Fin M → ℝ), 0 < n →
-    (∀ m i, MemLp (y m i) 2) → (∀ m, 0 ≤ c m) → (∀ m i, c m ≤ ∫ ω, y m i ω) →
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (n M : ℕ) (y : Fin M → Fin n → Ω → ℝ) (c : Fin M → ℝ)
+    (hr_at_least_one_term : 0 < n) (hr_memlp_two : ∀ m i, MemLp (y m i) 2),
+    (∀ m, 0 ≤ c m) → (∀ m i, c m ≤ ∫ ω, y m i ω) →
     (∑ m, c m) ^ 2 ≤ ∫ ω, Ops.meanSquare n (fun i => ∑ m, y m i ω))
 
 /-- Two-sided rational brackets for the Gaussian moments of the executed activations, valid over a box of variances: if the rational test `ActLower.bracketOk k a b lo hi` passes (Proofs/ActLower/Check.lean, exact Rat arithmetic, no irrational number computed) then lo <= m_k(v) <= hi for EVERY real v in [a, b], where m_k(v) is E[phi(z)^2] (tanhSq, siluSq, sigmoidSq, geluSq) or E[phi'(z)^2] (reluD, tanhD, sigmoidD, siluD, geluD) for z ~ N(0, v), gelu the exact GELU x Phi(x). The closed-form bounds behind the tests (each monotone in v, checked at the weaker box end; square roots checked by squaring): tanh^2 in [v/(1+3v), 1 - 1/sqrt(1+2v)]; silu^2 in [v/4, v/2]; sigmoid^2 in [1/4 + v/(4(4+3v)), 1/2 - 1/(4 sqrt(1+v/2))]; relu'^2 = 1/2 (v > 0); tanh'^2 in [1/sqrt(1+4v), (1+2v)/(1+3v)]; sigmoid'^2 in [1/(16 sqrt(1+v)), (2+v)/(8(4+3v))]; silu'^2 in [1/8, 9/4]; gelu^2 in [v/4, v/2]; gelu'^2 in [1/4, 13/16]. At v = 1 (quadrature in brackets): tanh^2 0.394 in [0.25, 0.423]; silu^2 0.356 in [0.25, 0.5]; sigmoid^2 0.293 in [0.286, 0.296]; tanh'^2 0.464 in [0.447, 0.75]; sigmoid'^2 0.0448 in [0.0442, 0.0536]; silu'^2 0.380 in [0.125, 2.25]; gelu^2 0.425 in [0.25, 0.5]; gelu'^2 0.456 in [0.25, 0.8125]. The brackets are crude where the theory is (silu', the tanh lower bound: only the second and fourth moments enter), never fitted. No exponent reading.
     Used by: coefficient certificates (atoms for E phi(sqrt(q) Z)^2 and E phi'(sqrt(q) Z)^2 over a box of q: `act_lower.gaussian_bracket` computes the enclosure, `ActLower.bracketOk` checks it); tests/test_claims_act_lower.py (the quadrature constants of constants.py lie inside). -/
 def act_gaussian_brackets_identity : Prop :=
-  ∀ (a b lo hi : ℚ) (v : ℝ), (a : ℝ) ≤ v → v ≤ b →
-    (ActLower.bracketOk .tanhSq a b lo hi = true →
+  ∀ (a b lo hi : ℚ) (v : ℝ) (hd_bracket_argument : (a : ℝ) ≤ v) (hd_bracket_argument : v ≤ b),
+    (∀ (hf_gaussian_bracket : ActLower.bracketOk .tanhSq a b lo hi = true),
       (lo : ℝ) ≤ ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
         ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-    (ActLower.bracketOk .siluSq a b lo hi = true →
+    (∀ (hf_gaussian_bracket : ActLower.bracketOk .siluSq a b lo hi = true),
       (lo : ℝ) ≤ ∫ z, (Ops.silu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
         ∫ z, (Ops.silu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-    (ActLower.bracketOk .sigmoidSq a b lo hi = true →
+    (∀ (hf_gaussian_bracket : ActLower.bracketOk .sigmoidSq a b lo hi = true),
       (lo : ℝ) ≤ ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
         ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-    (ActLower.bracketOk .reluD a b lo hi = true →
+    (∀ (hf_gaussian_bracket : ActLower.bracketOk .reluD a b lo hi = true),
       (lo : ℝ) ≤ ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
         ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-    (ActLower.bracketOk .tanhD a b lo hi = true →
+    (∀ (hf_gaussian_bracket : ActLower.bracketOk .tanhD a b lo hi = true),
       (lo : ℝ) ≤ ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
         ∫ z, (Ops.tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-    (ActLower.bracketOk .sigmoidD a b lo hi = true →
+    (∀ (hf_gaussian_bracket : ActLower.bracketOk .sigmoidD a b lo hi = true),
       (lo : ℝ) ≤ ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
         ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-    (ActLower.bracketOk .siluD a b lo hi = true →
+    (∀ (hf_gaussian_bracket : ActLower.bracketOk .siluD a b lo hi = true),
       (lo : ℝ) ≤ ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
         ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-    (ActLower.bracketOk .geluSq a b lo hi = true →
+    (∀ (hf_gaussian_bracket : ActLower.bracketOk .geluSq a b lo hi = true),
       (lo : ℝ) ≤ ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
         ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
-    (ActLower.bracketOk .geluD a b lo hi = true →
+    (∀ (hf_gaussian_bracket : ActLower.bracketOk .geluD a b lo hi = true),
       (lo : ℝ) ≤ ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
         ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi)
 
 /-- Rational brackets of the standard normal CDF Phi = `cdf (gaussianReal 0 1)` over a box of arguments: if the rational test `ActLower.cdfOk m a b lo hi` passes (Proofs/ActLower/CdfCheck.lean, exact Rat arithmetic) then lo <= Phi(v) <= hi for EVERY real v in [a, b]. Behind the test: Phi(q) = 1/2 + I(q)/sqrt(2 pi), I(q) = integral of exp(-t^2/2) over [0, q] (Phi' = phi, `act_gelu_exact`); the Maclaurin partial sums of exp(-u) alternate around it for u >= 0 (proved by induction: (-1)^n (exp(-t^2/2) - P_n(t)) has derivative t (-1)^(n-1) (exp(-t^2/2) - P_(n-1)(t)) and vanishes at 0), so I(q) lies between the integrated partial sums with 2m and 2m + 1 terms (q >= 0); sqrt(2 pi) in [2.506628274631, 2.506628274632] from pi's 20-digit bounds; Phi(-q) = 1 - Phi(q); Phi increasing. With m = 30 the brackets are tight to ~1e-12 for |q| <= 4 (e.g. Phi(1) in [0.84134474, 0.84134475]); valid but loose beyond. No exponent reading.
     Used by: a coefficient-checker atom for values of the standard normal CDF (e.g. a relu layer's change with a shifted pre-activation, E[W relu(Z + aW + b)] = a Phi(b / sqrt(q + a^2))); read by the coefficient checker's `Atom.cdf` (round 4: relu readout certificates, claims.coefficients `atom_cdf_enclosure`). `act_lower.cdf_ok` / `cdf_bracket` mirror the check. -/
 def normal_cdf_brackets_identity : Prop :=
-  ∀ (m : ℕ) (a b lo hi : ℚ) (v : ℝ), (a : ℝ) ≤ v → v ≤ b → ActLower.cdfOk m a b lo hi = true →
+  ∀ (m : ℕ) (a b lo hi : ℚ) (v : ℝ) (hd_bracket_argument : (a : ℝ) ≤ v) (hd_bracket_argument : v ≤ b)
+    (hf_cdf_bracket : ActLower.cdfOk m a b lo hi = true),
     (lo : ℝ) ≤ cdf (gaussianReal 0 1) v ∧ cdf (gaussianReal 0 1) v ≤ hi
 
 /-- The Gaussian-process kernel recursion `Limits.kernel` (q_0 = sigma^2 q0, q_{l+1} = sigma^2 E phi(sqrt(q_l) Z)^2, the variance of layer l+1's pre-activations in the width limit, `mlp_limit`) is positive at every depth l, for sigma != 0, q0 > 0 and any continuous phi with polynomial growth (|phi y| <= C (1 + |y|^p)) that is not identically zero: phi^2 is positive on a nonempty open set, which N(0, q) charges for q > 0 (Mathlib: Lebesgue measure is absolutely continuous w.r.t. `gaussianReal`), and integrable by the growth bound. In particular for the executed activations relu, tanh, sigmoid and silu. Positivity only: the constants are the brackets above. Also for the exact GELU (`Ops.gelu`). No exponent reading.

@@ -1,10 +1,7 @@
 """Gate 1a.1's measurement design and its data-free certificate (`experiments.release.design`)."""
 
-import argparse
-from dataclasses import replace
 from fractions import Fraction
-import numpy as np
-from experiments.release import arms, coord, design
+from experiments.release import coord, design
 from tensor_engine import crossover
 
 
@@ -51,21 +48,6 @@ def test_the_decay_bounds_power_is_certified_on_the_whole_family():
                for side in coord.SIDES)
 
 
-def test_the_unmixed_rule_certifies_exactly_disjoint_exponents_at_enough_widths():
-    ratios = [2.0 ** k for k in range(6)]
-    power, e = Fraction(2), Fraction(0)
-    shift = -coord.DECAY
-    assert design._linear(power, e, shift, [Fraction(1)], ratios) is None
-    assert "meet the decayed ones" in design._linear(power, e, shift, [Fraction(3, 10)], ratios)     # 0 - 0.6 = -0.6 + 0
-    assert "widths for" in design._linear(power, e, shift, [Fraction(1), Fraction(2)], ratios[:5])
-    assert design._linear(power, e, shift, [Fraction(1), Fraction(2)], ratios) is None
-    for drops in ([Fraction(1)], [Fraction(1), Fraction(2)]):    # the rule's claim: X and d ⊙ X are independent
-        exps = [power * e, *(power * (e - d) for d in drops)]
-        columns = [float(x) for x in (*exps, *(x - power * Fraction(3, 10) for x in exps))]
-        matrix = np.stack([np.array(ratios) ** x for x in columns], axis=1)
-        assert np.linalg.matrix_rank(matrix) == len(columns)
-
-
 def test_a_family_of_astronomically_many_atoms_is_not_enumerated():
     def reach(ratio):
         found = crossover.Crossover("hc.fn", "delta", "width", "claim", "identity", Fraction(1), Fraction(1, 2), (),
@@ -77,18 +59,3 @@ def test_a_family_of_astronomically_many_atoms_is_not_enumerated():
     assert record["law"] == "mixed" and (record["reaches"], record["gaps"]) == (28, 1)
     assert record["k"] is None and record["reasons"] == [f"law undetermined: {coord.mix_atoms(reached)}"]
     assert "its path mix reads 28 crossovers" in record["reasons"][0]     # `coord.mix_atoms`' own limit, MAX_FACTORS
-
-
-def test_the_search_grid_rounds_down_strictly():
-    assert [design.below(x) for x in (81.5, 128, 129, 2.5, 1.5, 1)] == [64, 64, 128, 2, 1, None]
-    assert design.grid(32, 64) == design.Design(1, 32, 64) and design.grid(256, 64) == design.Design(2, 128, 64)
-
-
-def test_the_runs_config_reads_the_design(monkeypatch):
-    layout = design.Design(2, 16, 64)
-    cfg = coord._config(argparse.Namespace(log2_lr=-8, steps=10), "llama", "engine", 128, 1, WIDTHS, layout)
-    assert (cfg.batch_seqs, cfg.seq, cfg.vocab, cfg.tokens, cfg.micro_seqs) == (2, 16, 64, 2 * 16 * 10, 2)
-    assert cfg.reference == {"width": WIDTHS[0], "depth": 1, "batch_seqs": 2, "tokens": 2 * 16 * 10, "trace_seqs": 2}
-    assert arms._engine_key(cfg)[-1] == 2
-    other = replace(cfg, reference={"batch_seqs": 256, "tokens": 10 ** 6})    # any other stage: the trace's own batch
-    assert arms._engine_key(other)[-1] == arms.TRACE_BATCH

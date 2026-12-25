@@ -14,7 +14,7 @@ open Programs Programs.Measurable
 open Real VardimReal VardimReal.Forward VardimRate
 open GenX (restrRow measurable_restrRow)
 
-variable {C : Type} {M k r : ℕ} {U : Usage C M}
+variable {C : Type} {M k r : ℕ} {U : Usage C M 0}
 
 namespace Witness
 

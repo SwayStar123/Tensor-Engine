@@ -7,7 +7,7 @@ import pytest
 from tensor_engine import ADAM, SGD, Chain, Elementwise, Graph, Mono, Precision, TrainingScale, derive_for, lint
 from tensor_engine.exponents import mono_max, mono_min
 from tensor_engine.assumptions import (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SHARED_BATCH_MEAN,
-                                       FIXED_ID_LAW, ROW_MEMORY, ROW_STEP_HITS,
+                                       FIXED_ID_LAW, ROW_MEMORY, ROW_STEP_HITS, SWAMPING_AT_RMS_VALUES,
                                        TRAINED_GAIN_READING)
 from tensor_engine.findings import KINDS
 from tensor_engine.formats import BF16, E4M3, FP16, FP32, MXFP8_E4M3
@@ -448,19 +448,20 @@ def dense_mlp(graph: Graph | None = None) -> Graph:
 
 def test_accumulation_of_growing_sums():
     """A dense-input MLP: weight gradients sum K ~ B independent terms (gain K^1/2: swamping may start from
-    u^-2 = 2^16 terms in bf16, surely from (2/u)^2 = 2^18); the readout's forward sums K ~ n aligned terms of the
-    trained input (gain K, an upper-bound reading: from u^-1 = 2^8, surely 2^9); the input layer's forward sum has a
-    fixed length and no finding."""
+    u^-2 = 2^16 terms in bf16, swamps it from (2/u)^2 = 2^18); the readout's forward sums K ~ n aligned terms of the
+    trained input (gain K, an upper-bound reading: from u^-1 = 2^8, swamps it from 2^9); the input layer's forward sum
+    has a fixed length and no finding."""
     found = of_kind(lint(dense_mlp(), ADAM, precision=Precision(FP32, FP32, BF16)), "accumulation")
     by_what = {f.reason.split(" sums")[0]: f for f in found}
     assert set(by_what) == {"weight gradient", "forward"}
     gradient, forward = by_what["weight gradient"], by_what["forward"]
     assert gradient.params == ("W_in", "W_out") and gradient.scaling == "K like B"
-    assert gradient.reason.endswith("from K = 2^16, surely from 2^18")
-    assert gradient.assumes == (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING)
+    assert gradient.reason.endswith("from K = 2^16, swamps it from 2^18")
+    assert gradient.assumes == (BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING, SWAMPING_AT_RMS_VALUES)
     assert forward.params == ("W_out",) and forward.scaling == "K like n"
-    assert forward.reason.endswith("from K = 2^8, surely from 2^9")
-    assert forward.assumes == (TRAINED_GAIN_READING, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING)
+    assert forward.reason.endswith("from K = 2^8, swamps it from 2^9")
+    assert forward.assumes == (TRAINED_GAIN_READING, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING,
+                               SWAMPING_AT_RMS_VALUES)
     assert forward.fix.startswith("an fp32 accumulator;")
     assert not of_kind(lint(dense_mlp(), ADAM, precision=Precision(FP32, FP32)), "accumulation")
 
@@ -491,10 +492,10 @@ def test_fp32_fixes_do_not_suggest_fp32():
 
 def test_fp8_precision():
     """e4m3 everywhere (t = 4, W = 15 binades): the hidden step stalls below u|w|/2 with u = 2^-4; the readout's
-    aligned forward sum (gain K) may swamp from K = 2^4, surely from 2^5; running moments have no range law."""
+    aligned forward sum (gain K) may swamp from K = 2^4, swamps it from 2^5; running moments have no range law."""
     found = lint(dense_mlp(), ADAM, precision=Precision(E4M3, E4M3, E4M3))
     (forward,) = [f for f in of_kind(found, "accumulation") if f.reason.startswith("forward")]
-    assert "e4m3 accumulator (u = 2^-4)" in forward.reason and "from K = 2^4, surely from 2^5" in forward.reason
+    assert "e4m3 accumulator (u = 2^-4)" in forward.reason and "from K = 2^4, swamps it from 2^5" in forward.reason
     for moment_format in (E4M3, BF16):
         checked = _mlp_findings(Precision(E4M3, E4M3, moments=moment_format))
         assert not [f for f in of_kind(checked, "range") if f.reason.startswith("stored second moment")]
@@ -523,7 +524,7 @@ def batch_norm_graph(uses: Mono = Mono.of(seq=1)) -> Graph:
     each of the seq positions (``uses``)."""
     g = Graph(seq=Mono.of(seq=1), uses=uses)
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("hidden", width=1), "W_in")
-    over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.seq)), "nrm", ((0, 1), 3))
+    over = Reduction.of(g, (Count(Mono.of(batch=1), "batch"), Count(g.counts.seq)), "nrm", ((0, 1), 3))
     g.loss(g.linear(g.norm(h, "nrm", kind="layer", over=over), g.dim("out"), "W_out"), CROSS_ENTROPY)
     return g
 
@@ -549,10 +550,11 @@ def test_batch_statistics_sums():
     assert {f.reason.split(" sums")[0]: f.scaling for f in found} == dict.fromkeys(
         ("mean", "mean square", "mean gradient", "radial gradient"), "K like B seq")
     (mean,) = [f for f in found if f.reason.startswith("mean sums")]
-    assert mean.assumes == (SHARED_BATCH_MEAN, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING)
-    assert mean.reason.endswith("from K = 2^8, surely from 2^9")
+    assert mean.assumes == (SHARED_BATCH_MEAN, BOUNDED_PARTIAL_SUMS, MEAN_INDEPENDENT_ROUNDING,
+                            SWAMPING_AT_RMS_VALUES)
+    assert mean.reason.endswith("from K = 2^8, swamps it from 2^9")
     (square,) = [f for f in found if f.reason.startswith("mean square sums")]
-    assert square.reason.endswith("from K = 2^8, surely from 2^9")
+    assert square.reason.endswith("from K = 2^8, swamps it from 2^9")
 
 
 def test_batch_statistics_need_declared_uses():
@@ -614,7 +616,7 @@ def test_piecewise_moe_scales_read_each_axis():
     width (-1/2) but not granularity (min(0, 1/2) = 0) nor both together (min(0, 0)): it stalls along width only, and
     no piecewise row is left unchecked."""
     derivation = _moe_derivation()
-    found = lint(derivation.graph, ADAM, derivation=derivation, precision=Precision(BF16, FP16))
+    found = lint(derivation.source, ADAM, derivation=derivation, precision=Precision(BF16, FP16))
     (gate,) = [f for f in of_kind(found, "range") if f.reason.startswith("stored backward") and "W_gate" in f.params]
     assert gate.scaling == ("entries like min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1): toward "
                             "underflow along experts, granularity, width; along granularity and width together (power "
@@ -634,7 +636,7 @@ def test_piecewise_rounding_reads_each_axis():
     grows, granularity min(max(0, -1/2), max(0, -1)) = 0, tokens min(0, 1) = 0 and batch min(0, -1) < 0 do not. It
     is a rounding finding with no crossing size, not an unchecked piecewise row."""
     derivation = _moe_derivation()
-    found = lint(derivation.graph, ADAM, derivation=derivation, training=WEAK,
+    found = lint(derivation.source, ADAM, derivation=derivation, training=WEAK,
                  precision=Precision(BF16, FP16, rounding=Rounding.STOCHASTIC))
     (down,) = [f for f in of_kind(found, "rounding") if f.params == ("W_down",)]
     assert down.scaling == ("bound like min(max(1, granularity^(-1/2) n^(1/2)), max(B^-1 granularity^-1 D n, B^-1 D)), "

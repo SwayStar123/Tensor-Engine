@@ -8,6 +8,7 @@ mean square, its step a quarter of the entries).
 """
 from tensor_engine.objectives import CROSS_ENTROPY
 import math
+from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
 
@@ -15,6 +16,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, SGD, Graph, derive_for, parameterize
+from tensor_engine.claims import CLAIMS
 from tensor_engine import step_constants as sc_module
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -104,7 +106,8 @@ def test_a_feature_slice_pads_its_gradient_and_keeps_a_position_selection():
     x = graph.input("x", width, encoding="dense")
     op = graph.slice(x, (graph.dim("half"),), "half", select={0: (Fraction(1, 2), Fraction(1))},
                      position_index=(1, [0, 2])).producer
-    step = SimpleNamespace(ctx=_context({"width": 4, "half": 2}), uses_of=lambda stat: stat.uses)
+    step = SimpleNamespace(ctx=_context({"width": 4, "half": 2}), uses_of=lambda stat: stat.uses,
+                           extent=lambda stat: stat.positions)
     source = Stat(2.0, uses=Uses(np.eye(3), 0.0), positions=3)
     rule = PRIMITIVES["reshape"].first_step(op, [source], None, step)
     assert (rule.positions, rule.rms) == (2, 2.0)
@@ -121,12 +124,12 @@ def test_an_unbind_of_a_feature_axis_pads_the_other_entries():
     x = graph.input("x", (three, width), encoding="dense")
     op = graph.reshape(x, (width,), "second")
     op.producer.attrs["physical_index"] = (2, 1)
-    step = SimpleNamespace(ctx=_context({"three": 3, "width": 2}))
+    step = SimpleNamespace(ctx=_context({"three": 3, "width": 2}), extent=lambda stat: 4)
     g = PRIMITIVES["reshape"].first_step(op.producer, [Stat(1.0)], None, step).backward(Stat(1.0))[0]
     np.testing.assert_array_equal(g.profile, [0.0, 0.0, 3.0, 3.0, 0.0, 0.0])
     assert g.rms ** 2 == pytest.approx(1 / 3)
     op.producer.attrs["physical_index"] = (1, 0)
-    with pytest.raises(UnsupportedFirstStepError, match="executed axis 1, which is not one of its features"):
+    with pytest.raises(UnsupportedFirstStepError, match="depends on the output's other coordinates"):
         PRIMITIVES["reshape"].first_step(op.producer, [Stat(1.0)], None, step)
 
 
@@ -169,26 +172,26 @@ def test_a_concat_of_parts_of_different_scale_or_several_signal_positions_is_ref
 
 
 def test_a_profiled_gradient_needs_its_primitives_declared_map():
-    """A primitive that declares no map of a profile refuses it (an expand: its copies' sum, not composed), a carrying
-    one refuses an input of other features, and a regroup through an axis order refuses it."""
+    """A primitive that declares no map of a profile refuses it (a softmax: its row's normalisation, not composed), a
+    carrying one refuses an input of other features, and a permutation of the features carries it to the permuted
+    coordinates."""
     graph = Graph()
     a, b = graph.dim("a"), graph.dim("b")
     y = graph.input("y", a, encoding="dense")
     g = Stat(1.0, profile=np.array([2.0, 0.0, 1.0, 1.0]))
-    step = SimpleNamespace(ctx=_context({"a": 2, "b": 2}))
-    expanded = graph.expand(y, (a, b), "expanded", new=(1,)).producer
+    step = SimpleNamespace(ctx=_context({"a": 2, "b": 2}), extent=lambda stat: 4)
+    normalised = graph.softmax(graph.input("s", (a, b), encoding="dense"), "normalised").producer
     identity = SimpleNamespace(backward=lambda g: (g,))
     with pytest.raises(UnsupportedFirstStepError, match="declares no map of a gradient's per-coordinate scale"):
-        sc_module._profiled(expanded, g, identity, step)
+        sc_module._profiled(normalised, g, identity, step)
     z = graph.input("z", (a, b), encoding="dense")
-    added = SimpleNamespace(kind="add", attrs={}, inputs=(z, y), output=z)      # a broadcast add (`Graph.add` refuses)
+    added = replace(graph.add(z, z, "added").producer, inputs=(z, y))      # a broadcast add (`Graph.add` refuses)
     with pytest.raises(UnsupportedFirstStepError, match="y has other features than its output"):
         sc_module._profiled(added, g, SimpleNamespace(backward=lambda g: (g, g)), step)
     x = graph.input("x", (a, b), encoding="dense")
     moved = graph.reshape(x, (b, a), "moved", order=(0, 1, 3, 2)).producer
     rule = PRIMITIVES["reshape"].first_step(moved, [Stat(1.0)], None, step)
-    with pytest.raises(UnsupportedFirstStepError, match="coordinate profile through"):
-        rule.backward(g)
+    np.testing.assert_array_equal(rule.backward(g)[0].profile, g.profile.reshape(2, 2).T.reshape(-1))
 
 
 @pytest.mark.parametrize("index", [[0, 2, 1], [0, 2, 0], [-1, 1, 2]], ids=["distinct", "repeated", "may coincide"])
@@ -198,7 +201,7 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
     (`REPEATED_SELECTION`), read off the table, rather than crediting the injective identity."""
     import torch
 
-    from tensor_engine.assumptions import REPEATED_SELECTION
+    from tensor_engine.assumptions import INJECTIVE_SELECTION, REPEATED_SELECTION
     graph = Graph()
     width, out = graph.dim("width", width=1), graph.dim("out")
     h = graph.linear(graph.input("x", graph.dim("feats"), encoding="dense"), width, "W_in")
@@ -207,6 +210,7 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
     d = derive_for(graph, SGD)
     distinct = len({i % 3 for i in index}) == len(index)
     assert (REPEATED_SELECTION in d.stated) == (not distinct)
+    assert (INJECTIVE_SELECTION in PRIMITIVES["reshape"].own_stated(picked.producer)) == distinct
     rules = parameterize(d, SGD)
     assert (REPEATED_SELECTION in rules["W_in"].assumes) == (not distinct)     # its gradient passes the scatter
     model = GraphModel(graph, d, rules, Shape({"feats": 2, "width": 4, "out": 3}, {"width": 1.0}, {}))
@@ -217,6 +221,42 @@ def test_a_repeated_position_selection_states_that_its_scatter_accumulates(index
     torch.testing.assert_close(x.grad, expected)
     picked.producer.attrs["position_index"] = (1, [0, 2, 1])
     assert set(d.stated) - {REPEATED_SELECTION} == set(derive_for(graph, SGD).stated)    # nothing else moves
+
+
+def _selection_graph(folded: bool = False, **slice_args):
+    graph = Graph()
+    width, out = graph.dim("width", width=1), graph.dim("out")
+    h = graph.linear(graph.input("x", graph.dim("feats"), encoding="dense"), width, "W_in")
+    kept = (graph.dim("width4", width=1),) if folded else (width,)
+    graph.loss(graph.linear(graph.slice(h, kept, "picked", **slice_args), out, "W_out"))
+    return graph
+
+
+@pytest.mark.parametrize("slice_args, repeats", [
+    ({"select": {0: (Fraction(0), Fraction(1, 3))}}, False), ({"position_index": (1, [0, 2])}, False),
+    ({"position_index": (1, [0, 0])}, True), ({"position_index": (1, None)}, False), ({}, False),
+    ({"folded": True}, False)], ids=["range", "distinct", "repeated", "no table", "identity", "fold"])
+def test_a_selection_states_that_its_kept_entries_are_representative(slice_args, repeats):
+    """A selection reads `select_forward` ([x], not the selected entries' own mean square): it states
+    `REPRESENTATIVE_SELECTION`, and `REPEATED_SELECTION` unless its index map takes each entry once (a slice keeping its
+    dims is the identity; one changing them regroups positions into features row-major, a bijection); a plain
+    reshape states neither."""
+    from tensor_engine import derive_for
+    from tensor_engine.assumptions import REPEATED_SELECTION, REPRESENTATIVE_SELECTION
+    d = derive_for(_selection_graph(**slice_args), SGD)
+    assert REPRESENTATIVE_SELECTION in d.stated
+    assert (REPEATED_SELECTION in d.stated) is repeats
+    graph = Graph()
+    x = graph.input("x", graph.dim("feats"), encoding="dense")
+    graph.loss(graph.linear(graph.reshape(x, x.dims, "same"), graph.dim("out"), "W"))
+    assert {REPRESENTATIVE_SELECTION, REPEATED_SELECTION}.isdisjoint(derive_for(graph, SGD).stated)
+
+
+def test_a_non_permutation_reshape_order_is_refused():
+    graph = Graph()
+    x = graph.input("x", graph.dim("feats"), encoding="dense")
+    with pytest.raises(ValueError, match="not a permutation"):
+        graph.reshape(x, x.dims, "bad", order=(0, 0))
 
 
 def test_an_executed_output_scale_scales_a_rules_own_rms():
@@ -234,3 +274,21 @@ def test_an_executed_output_scale_scales_a_rules_own_rms():
     model.op_scale[(g.tensors["joined"].producer, 0)] = 2.0
     scaled_run = sc_module.step_constants(model, ADAM, batch=4, seq_len=8, betas=DEFAULT_BETAS)
     assert scaled_run.forward["joined"][0].rms == pytest.approx(2 * original.forward["joined"][0].rms, rel=1e-12)
+
+
+@pytest.mark.parametrize("scale", ["init", "training"])
+def test_a_concat_feeding_a_linear_states_that_its_slices_of_g_are_representative(scale):
+    """Each part of a concat reads its slice of g at g's scale (claims.SELECT_FORWARD): the derivation reads the claim
+    and states `REPRESENTATIVE_SELECTION`, its premise, at either gradient scale."""
+    from tensor_engine import derive_for
+    from tensor_engine.assumptions import REPRESENTATIVE_SELECTION, Assumptions
+    graph = Graph()
+    width = graph.dim("width", width=1)
+    x = graph.input("x", graph.dim("feats"), encoding="dense")
+    parts = [graph.linear(x, width, "W_a"), graph.linear(x, width, "W_b")]
+    joined = graph.concat(parts, (graph.dim("joined", width=1),), "cat")
+    graph.loss(graph.linear(joined, graph.dim("out"), "W_out"))
+    d = derive_for(graph, SGD, assumptions=Assumptions(gradient_scale=scale))
+    assert "select_forward" in d.claims_read
+    assert REPRESENTATIVE_SELECTION in d.stated
+    assert REPRESENTATIVE_SELECTION in CLAIMS["select_forward"].rests

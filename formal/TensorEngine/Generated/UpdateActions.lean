@@ -16,7 +16,8 @@ def bounded_matrix_action_identity : Prop :=
     ∑ i, (∑ j, W i j * u j) ^ 2 ≤ (∑ i, ∑ j, W i j ^ 2) * ∑ j, u j ^ 2) ∧
   (∀ (m n : ℕ) (q : ℝ) (W : Fin m → Fin n → ℝ), (∀ i j, W i j ^ 2 ≤ q) → ∀ u : Fin n → ℝ,
     ∑ i, (∑ j, W i j * u j) ^ 2 ≤ (m * n * q) * ∑ j, u j ^ 2) ∧
-  (∀ (m n : ℕ) (k s2 : ℝ) (W : Fin m → Fin n → ℝ), 0 < m → 0 < n →
+  (∀ (m n : ℕ) (k s2 : ℝ) (W : Fin m → Fin n → ℝ)
+    (hr_at_least_one_term : 0 < m) (hr_at_least_one_term : 0 < n),
     (∀ u : Fin n → ℝ, ∑ i, (∑ j, W i j * u j) ^ 2 ≤ s2 * ∑ j, u j ^ 2) →
     ∀ u : Fin n → ℝ, Ops.meanSquare m (Ops.linear k W u) ≤ k ^ 2 * (s2 * ((n : ℝ) / m)) * Ops.meanSquare n u) ∧
   (∀ (m n T : ℕ) (W : Fin T → Fin m → Fin n → ℝ) (s2 : Fin T → ℝ),
@@ -26,65 +27,59 @@ def bounded_matrix_action_identity : Prop :=
 /-- The executed Muon direction `Ops.orthogonalise steps eps g` (= torch_optim.orthogonalise: x = g / (||g||_F + eps), transposed if rows > cols, `steps` Newton-Schulz steps x <- a x + (b x x^T + (c x x^T)(x x^T)) x with (a, b, c) = (3.4445, -4.7750, 2.0315)) has operator norm at most 121/100 for EVERY matrix g (any shape and entries, including the zero matrix, where torch gives nan for eps = 0 (0/0) and Lean 0 (x/0 = 0), both within the bound; any number of steps; eps >= 0): Sum_i (Sum_j O_ij u_j)^2 <= (121/100)^2 Sum_j u_j^2 for every u. No SVD of g is assumed: the Gram matrix X^T X of the normalised input (Frobenius norm <= 1) is diagonalised by Mathlib's spectral theorem, one step maps a Gram matrix V diag(d) V^T to V diag(d (a + b d + c d^2)^2) V^T (and the step commutes with transposition, so the transposed case is the same iterate), and the scalar orbit bound p^k(s) <= 121/100 on [0, 1] (p(t) = a t + b t^3 + c t^5, the upper half of `spectral_entry_scale`'s orbit bounds) bounds every eigenvalue d_j = s_j^2. An upper bound only: it does not say the singular values are near 1 (small ones come out as Theta(s) times a step-count constant, see `spectral_entry_scale`, `newton_schulz_band`). Exact real arithmetic: the float execution matches it to rounding only (tests/test_lean_differential_updates.py).
     Used by: `muon_actions` (the flat structure's action, calculus.Orthogonal / rules.update_gains 'flat'); `newton_schulz_band` (the lower band, which needs an SVD of the input and its smallest normalised singular value) is complemented by this upper bound for every input. -/
 def muon_operator_norm_identity : Prop :=
-  ∀ (m n steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ) (u : Fin n → ℝ),
+  ∀ (m n steps : ℕ) (eps : ℝ) (hf_nonnegative_eps : 0 ≤ eps) (g : Fin m → Fin n → ℝ) (u : Fin n → ℝ),
     ∑ i, (∑ j, Ops.orthogonalise steps eps g i j * u j) ^ 2 ≤ (121 / 100) ^ 2 * ∑ j, u j ^ 2
 
-/-- The executed directions of one matrix entry as functions of its gradient sequence g_0, g_1, ... (Lean `Rules.Actions.mom1`, `mom2`, `adamDir`, `lionDir`, `sgdBuf`, the recursions of `calculus.Elementwise.execute`, `_lion` and the SGD momentum buffer, zero-initialised): (a) 0 <= b1, b1^2 < b2 < 1 (or b1 = b2 = 0, where the step is g / (|g| + eps) <= 1 = the bound), eps >= 0: Adam's step (m_t / (1 - b1^t)) / (sqrt(v_t / (1 - b2^t)) + eps) has |step| <= (1 - b1) / ((1 - b1/sqrt(b2)) sqrt(1 - b2)) at EVERY step count t and for every gradient sequence (claims.ADAM_STEP_BOUND, the t = n + 1 bound and its uniform form); (b) a sharper bound at a fixed count t >= 1 (0 <= b1 < 1, 0 <= b2 < 1, b2 > 0 unless b1 = 0, eps >= 0, no other relation between the betas): |step| <= S_t = sqrt(Sum_k w_k^2 / u_k) with w_k, u_k the weights of the bias-corrected first and second moments (Cauchy-Schwarz: m^ = Sum w_k g_k, v^ = Sum u_k g_k^2); (c) with b1 = b2 the step is at most 1 (S_t = 1: the weights coincide); (d) Lion's step sign(b1 m + (1 - b1) g) has |step| <= 1 (claims.SIGN_STEP); (e) the SGD momentum buffer is Sum_{k<s} b^(s-1-k) g_k (claims.SGD_MOMENTUM; not bounded without a bound on the gradients). Engine finding: the explicit constant of (a) uses the l1 sum Sum (b1/sqrt b2)^k where Cauchy-Schwarz gives the l2 sum Sum (b1^2/b2)^k, so when the duration rules move 1 - b1 and 1 - b2 together to 0 (1 - beta ~ B/D) it grows like (1 - beta)^(-1/2) (2/sqrt(1 - beta) at b1 = b2). With b1 = b2 the supremum of the step is 1 (c); for b1 != b2 S_t is exact and its t- and clock-uniform suprema are `adam_clock_bound`'s. The exponent-0 reading of claims.ADAM_STEP_BOUND holds; its constant is not duration-independent. Lean reads x/0 as 0 (torch: nan) so the bounds hold also at zero gradients.
-    Used by: `adam_actions`, `lion_actions`, `sgd_actions` (the optimizers' executed step directions as functions of an entry's gradient sequence); `adam_clock_bound` sharpens (b) to the exact clock-uniform constants; the beta domain (a) of every step whose slots run Adam's moments (`Elementwise`, `Rotated` also_reads; `Kronecker`'s is `power_direction_bound`): the engine reads its entry O(1) at every step of the run.
-    Mentioned, not read, by (generated): calculus.Elementwise.also_reads, calculus.Rotated.also_reads, sde.equal_betas_record. -/
-def adam_direction_bound_identity : Prop :=
-  (∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → (0 < b2 ∨ b1 = 0) → (b1 ^ 2 < b2 ∨ b2 = 0) → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ),
-    |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamBound b1 b2) ∧
-  (∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → (0 < b2 ∨ b1 = 0) → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
-    |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t) ∧
-  (∀ (b ε : ℝ), 0 ≤ b → b < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t → |Rules.Actions.adamDir b b ε g t| ≤ 1) ∧
-  (∀ (b1 b2 : ℝ) (g : ℕ → ℝ) (s : ℕ), |Rules.Actions.lionDir b1 b2 g s| ≤ 1) ∧
-  (∀ (b : ℝ) (g : ℕ → ℝ) (s : ℕ), Rules.Actions.sgdBuf b g s = ∑ k ∈ Finset.range s, b ^ (s - 1 - k) * g k)
-
-/-- The executed Shampoo step with fresh roots on gradients diagonal in a common basis is, per entry, m^ / (v^ + eps)^e with m^, v^ Adam's bias-corrected moments (Lean `Rules.Actions.powerDir`), e = e_left + e_right; eps >= 0, 0 <= b1 < 1, 0 <= b2 < 1, b2 > 0 unless b1 = 0, every step count t. Its gradient degree is 1 - 2e, so a bound uniform in t is against a scale of the history: (a) 0 < e <= 1/2 and b1 < b2^e (or b2 = 0): |step| <= powerBound M^(1 - 2e), M the history's largest |g|, powerBound = (1 - b1) / ((1 - b1/b2^e)(1 - b2)^e) (each |g_k| <= M^(1 - 2e) (g_k^2)^e and (g_k^2)^e <= (v / ((1 - b2) b2^(t-1-k)))^e: an l1 sum of (b1/b2^e)^j); (b) e >= 1/2 and b1^2 < b2 (or b2 = 0): |step| <= adamBound mu^(1 - 2e) when every |g_k| >= mu > 0 (no zeros; Adam's ratio times (v^ + eps)^(1/2 - e) with v^ >= mu^2; `adam_direction_bound` (a)); against the largest gradient no bound exists at e > 1/2 (a shrinking gradient grows the step); (c) b2^e < b1 (0 < b2 < 1, any e > 0): one unit gradient then zeros (largest gradient 1) give a step of at least (1 - b1)(b1/b2^e)^(t-1) at eps = 0, unbounded; (d) powerBound at e = 1/2 is adamBound, so the domain b1 < b2^min(e, 1/2) is Adam's (a) at e = 1/2. Not proved: the boundary b1 = b2^e at e < 1/2 (bounded on paper: split the sum at the lag where M^2 b2^j falls below v^), the general-matrix step, roots reused over `every` > 1 steps, and necessity at e > 1/2 (the witness's zero tail is outside (b)), so b2^(1/2) <= b1 is refused there conservatively. `powerDir` mirrors `Kronecker.execute` on that slice, checked only in Python (tests/test_claims_calculus.py). Lean reads x / 0 as 0 (torch: nan at eps = 0 and a zero state).
-    Used by: `calculus.Kronecker.also_reads` at every total exponent e = e_left + e_right > 0: its beta domain (`BetaPowerStep`, e from the step's gradient degree 1 - 2e).
+/-- The executed Shampoo step with fresh roots on gradients diagonal in a common basis is, per entry, m^ / (v^ + eps)^e with m^, v^ Adam's bias-corrected moments (Lean `Rules.Actions.powerDir`), e = e_left + e_right; eps >= 0, 0 <= b1 < 1, 0 <= b2 < 1, b2 > 0 unless b1 = 0, every step count t. Its gradient degree is 1 - 2e, so a bound uniform in t is against a scale of the history: (a) 0 < e <= 1/2 and b1 < b2^e (or b2 = 0): |step| <= powerBound M^(1 - 2e), M the history's largest |g|, powerBound = (1 - b1) / ((1 - b1/b2^e)(1 - b2)^e) (each |g_k| <= M^(1 - 2e) (g_k^2)^e and (g_k^2)^e <= (v / ((1 - b2) b2^(t-1-k)))^e: an l1 sum of (b1/b2^e)^j); (b) e >= 1/2 and b1^2 < b2 (or b2 = 0): |step| <= adamBound mu^(1 - 2e) when every |g_k| >= mu > 0 (no zeros; Adam's ratio times (v^ + eps)^(1/2 - e) with v^ >= mu^2; Adam's uniform bound `Rules.Actions.abs_adamDir_le`); against the largest gradient no bound exists at e > 1/2 (a shrinking gradient grows the step); (c) b2^e < b1 (0 < b2 < 1, any e > 0): one unit gradient then zeros (largest gradient 1) give a step of at least (1 - b1)(b1/b2^e)^(t-1) at eps = 0, unbounded; (d) powerBound at e = 1/2 is adamBound, so at e = 1/2 the domain is Adam's b1^2 < b2. Not proved: the boundary b1 = b2^e at e < 1/2 (bounded on paper: split the sum at the lag where M^2 b2^j falls below v^), the general-matrix step, roots reused over `every` > 1 steps, and necessity at e > 1/2 (the witness's zero tail is outside (b)), so b2^(1/2) <= b1 is refused there conservatively. `powerDir` mirrors `Kronecker.execute` on that slice, checked only in Python (tests/test_claims_calculus.py). Lean reads x / 0 as 0 (torch: nan at eps = 0 and a zero state).
+    Used by: `calculus.Kronecker.also_reads` at total exponent e = e_left + e_right > 0, e != 1/2: its beta domain (`BetaPowerStep`, e from the step's gradient degree 1 - 2e != 0; the degree-0 step at e = 1/2 is `step_bound`'s, decided by `check_betas`).
     Mentioned, not read, by (generated): calculus.Kronecker.also_reads. -/
 def power_direction_bound_identity : Prop :=
-  (∀ (b1 b2 ε e : ℝ), 0 < e → e ≤ 1 / 2 → 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → (0 < b2 ∨ b1 = 0) → (b1 < b2 ^ min e (1 / 2) ∨ b2 = 0) → 0 ≤ ε →
-    ∀ (g : ℕ → ℝ) (M : ℝ), (∀ k, |g k| ≤ M) → ∀ t : ℕ,
+  (∀ (b1 b2 ε e : ℝ) (hf_power_direction : 0 < e), e ≤ 1 / 2 → 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → (0 < b2 ∨ b1 = 0) → (b1 < b2 ^ min e (1 / 2) ∨ b2 = 0) →
+    ∀ (hf_nonnegative_eps : 0 ≤ ε) (g : ℕ → ℝ) (M : ℝ), (∀ k, |g k| ≤ M) → ∀ t : ℕ,
       |Rules.Actions.powerDir b1 b2 ε e g t| ≤ Rules.Actions.powerBound b1 b2 e * M ^ (1 - 2 * e)) ∧
-  (∀ (b1 b2 ε e : ℝ), 1 / 2 ≤ e → 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → (0 < b2 ∨ b1 = 0) → (b1 < b2 ^ min e (1 / 2) ∨ b2 = 0) → 0 ≤ ε →
-    ∀ (g : ℕ → ℝ) (μ : ℝ), 0 < μ → (∀ k, μ ≤ |g k|) → ∀ t : ℕ,
+  (∀ (b1 b2 ε e : ℝ), 1 / 2 ≤ e → 0 ≤ b1 → b1 < 1 → 0 ≤ b2 → b2 < 1 → (0 < b2 ∨ b1 = 0) → (b1 < b2 ^ min e (1 / 2) ∨ b2 = 0) →
+    ∀ (hf_nonnegative_eps : 0 ≤ ε) (g : ℕ → ℝ) (μ : ℝ), 0 < μ → (∀ k, μ ≤ |g k|) → ∀ t : ℕ,
       |Rules.Actions.powerDir b1 b2 ε e g t| ≤ Rules.Actions.adamBound b1 b2 * μ ^ (1 - 2 * e)) ∧
   (∀ (b1 b2 e : ℝ), 0 < e → 0 < b2 → b2 < 1 → b2 ^ e < b1 → b1 < 1 → ∀ M : ℝ,
     ∃ t : ℕ, M < Rules.Actions.powerDir b1 b2 0 e (fun k => if k = 0 then 1 else 0) t) ∧
   (∀ b1 b2 : ℝ, Rules.Actions.powerBound b1 b2 (1 / 2) = Rules.Actions.adamBound b1 b2)
 
-/-- Adam's step with per-step betas a_i, b_i, one entry, every gradient sequence, eps >= 0, count t >= 1 (pro answer P45, reconciled). Lean `Rules.Actions.adamDir` is the executable `Ops.adamUpdate` (differentially checked against `calculus.Elementwise.execute`); `adamDirS`, each moment corrected by 1 minus the product of its betas (`calculus._bias_correction`), is `adamDir` at constant betas and with per-step betas a mirror of `Elementwise.execute` checked only in Python (tests/test_adam_clock_bound.py). (a) If every step has 0 <= a_i < 1, 0 < b_i < 1 and (1 - a_i)^2 <= C (1 - b_i)(1 - a_i^2/b_i), then |step| <= sqrt C. (b) At fixed betas S_t (`adam_direction_bound` (b)) is attained at eps = 0 by g_k = w_k/u_k and approached for eps > 0; S_t^2 = (1 - a)^2 (1 - b^t)/((1 - a^t)^2 (1 - b)) Sum_{j<t} (a^2/b)^j. (c) a^2 < b: |step| <= sqrt K, K = (1 - a)^2 b/((1 - b)(b - a^2)), sharp; b <= a^2: unbounded. (d) On clocks a = 1 - h, b = 1 - kappa h, K = (1 - kappa h)/(kappa (2 - kappa - h)); the box kappa in [k-, k+], h in (0, h0], k+ h0 < 1, h0 < 2 - k+ keeps |step| <= sqrt max(K(k-, h0), K(k+, h0)). (e) One clock, 0 < kappa <= 1: |step| <= kappa^(-1/2) for every schedule of h with 0 < h_i <= 1, kappa h_i < 1 (kappa fixed: a warmup moving b2 alone is outside it). (f) Refutations: the box as first posed (k+ < 2, k+ h0 < 1, h0 <= 1) contains the unbounded pair (1/2, 1/4); a monotone warmup b2: 1/2 for L steps, then 0.999, at b1 = 0.9 exceeds every M before its switch. Not covered: kappa in (1, 2) toward larger h, stochastic gradients, bounded horizons.
-    Used by: `sde.schedule`: decides `moving-beta step bound` at the use for Adam's step when both betas run on one clock from base betas 0 <= b1 < b2 < 1 and base eps > 0 (part (e); at eps = 0 a zero state and gradient make the executed step 0/0 = nan, Lean's adamDir 0); `MOVING_BETA_STEP_BOUND`'s statement (the rest).
+/-- Adam's step with per-step betas a_i, b_i, one entry, every gradient sequence, eps >= 0, count t >= 1 (pro answer P45, reconciled). Lean `Rules.Actions.adamDir` is the executable `Ops.adamUpdate` (differentially checked against `calculus.Elementwise.execute`); `adamDirS`, each moment corrected by 1 minus the product of its betas (`calculus._bias_correction`), is `adamDir` at constant betas and with per-step betas a mirror of `Elementwise.execute` checked only in Python (tests/test_moving_beta_bound.py). (a) If every step has 0 <= a_i < 1, 0 < b_i < 1 and (1 - a_i)^2 <= C (1 - b_i)(1 - a_i^2/b_i), then |step| <= sqrt C. (b) At fixed betas S_t (`step_bound` (h)) is attained at eps = 0 by g_k = w_k/u_k and approached for eps > 0; S_t^2 = (1 - a)^2 (1 - b^t)/((1 - a^t)^2 (1 - b)) Sum_{j<t} (a^2/b)^j. (c) a^2 < b: |step| <= sqrt K, K = (1 - a)^2 b/((1 - b)(b - a^2)), sharp; b <= a^2: unbounded. (d) On clocks a = 1 - h, b = 1 - kappa h, K = (1 - kappa h)/(kappa (2 - kappa - h)); the box kappa in [k-, k+], h in (0, h0], k+ h0 < 1, h0 < 2 - k+ keeps |step| <= sqrt max(K(k-, h0), K(k+, h0)). (e) One clock, 0 < kappa <= 1: |step| <= kappa^(-1/2) for every schedule of h with 0 < h_i <= 1, kappa h_i < 1 (kappa fixed: a warmup moving b2 alone is outside it). (f) Refutations: the box as first posed (k+ < 2, k+ h0 < 1, h0 <= 1) contains the unbounded pair (1/2, 1/4); a monotone warmup b2: 1/2 for L steps, then 0.999, at b1 = 0.9 exceeds every M before its switch. Not covered: kappa in (1, 2) toward larger h, stochastic gradients, bounded horizons.
+    Used by: `sde.schedule`: decides `moving-beta step bound` at the use for Adam's step when both betas run on one clock from base betas 0 <= b1 < 1, b1^2 < b2 < 1 and base eps > 0 (part (d); at eps = 0 a zero state and gradient make the executed step 0/0 = nan, Lean's adamDir 0); `MOVING_BETA_STEP_BOUND`'s statement (the rest).
     Mentioned, not read, by (generated): sde.clock_bound_record. -/
 def adam_clock_bound_identity : Prop :=
   (∀ (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ), Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
   (∀ (a b ε : ℝ) (g : ℕ → ℝ) (t : ℕ),
     Rules.Actions.adamDirS (fun _ => a) (fun _ => b) ε g t = Rules.Actions.adamDir a b ε g t) ∧
-  (∀ (a b : ℕ → ℝ) (C ε : ℝ), 0 ≤ C → 0 ≤ ε → ∀ t : ℕ, 1 ≤ t → (∀ i < t, 0 ≤ a i) → (∀ i < t, a i < 1) →
+  (∀ (a b : ℕ → ℝ) (C ε : ℝ), 0 ≤ C → ∀ (hf_nonnegative_eps : 0 ≤ ε) (t : ℕ) (hd_step_count : 1 ≤ t),
+    (∀ i < t, 0 ≤ a i) → (∀ i < t, a i < 1) →
     (∀ i < t, 0 < b i) → (∀ i < t, b i < 1) → (∀ i < t, (1 - a i) ^ 2 ≤ C * ((1 - b i) * (1 - a i ^ 2 / b i))) →
     ∀ g : ℕ → ℝ, |Rules.Actions.adamDirS a b ε g t| ≤ Real.sqrt C) ∧
-  (∀ (a b ε lam : ℝ), 0 < b → b < 1 → 0 ≤ lam → ∀ t : ℕ, 1 ≤ t →
+  (∀ (a b ε lam : ℝ), 0 < b → ∀ (hf_optimizer_betas : b < 1), 0 ≤ lam → ∀ (t : ℕ) (hd_step_count : 1 ≤ t),
     Rules.Actions.adamDir a b ε (fun k => lam * (Rules.Actions.adamW a t k / Rules.Actions.adamW b t k)) t
       = lam * Rules.Actions.adamCS a b t ^ 2 / (lam * Rules.Actions.adamCS a b t + ε)) ∧
-  (∀ (a b ε : ℝ), 0 < b → b < 1 → 0 ≤ ε → ∀ t : ℕ, 1 ≤ t → ∀ δ : ℝ, 0 < δ →
+  (∀ (a b ε : ℝ), 0 < b → ∀ (hf_optimizer_betas : b < 1) (hf_nonnegative_eps : 0 ≤ ε) (t : ℕ) (hd_step_count : 1 ≤ t)
+    (δ : ℝ) (hd_approximation_gap : 0 < δ),
     ∃ g : ℕ → ℝ, Rules.Actions.adamCS a b t - δ < |Rules.Actions.adamDir a b ε g t|) ∧
-  (∀ (a b : ℝ), 0 ≤ a → a < 1 → 0 < b → b < 1 → ∀ t : ℕ, 1 ≤ t →
+  (∀ (a b : ℝ) (hf_optimizer_betas : 0 ≤ a) (hf_optimizer_betas : a < 1), 0 < b →
+    ∀ (hf_optimizer_betas : b < 1) (t : ℕ) (hd_step_count : 1 ≤ t),
     Rules.Actions.adamCS a b t ^ 2 = (1 - a) ^ 2 * (1 - b ^ t) / ((1 - a ^ t) ^ 2 * (1 - b)) *
       ∑ j ∈ Finset.range t, (a ^ 2 / b) ^ j) ∧
-  (∀ (a b ε : ℝ), 0 ≤ a → a ^ 2 < b → b < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
+  (∀ (a b ε : ℝ) (hf_optimizer_betas : 0 ≤ a), a ^ 2 < b →
+    ∀ (hf_optimizer_betas : b < 1) (hf_nonnegative_eps : 0 ≤ ε) (g : ℕ → ℝ) (t : ℕ) (hd_step_count : 1 ≤ t),
     |Rules.Actions.adamDir a b ε g t| ≤ Real.sqrt (Rules.Actions.adamK a b)) ∧
-  (∀ (a b : ℝ), 0 ≤ a → a ^ 2 < b → b < 1 →
+  (∀ (a b : ℝ) (hf_optimizer_betas : 0 ≤ a), a ^ 2 < b → ∀ (hf_optimizer_betas : b < 1),
     Filter.Tendsto (fun t => Rules.Actions.adamCS a b t ^ 2) Filter.atTop (nhds (Rules.Actions.adamK a b))) ∧
-  (∀ (a b : ℝ), 0 ≤ a → a < 1 → 0 < b → b < 1 → b ≤ a ^ 2 → ∀ M : ℝ,
+  (∀ (a b : ℝ) (hf_optimizer_betas : 0 ≤ a) (hf_optimizer_betas : a < 1), 0 < b → ∀ (hf_optimizer_betas : b < 1), b ≤ a ^ 2 → ∀ M : ℝ,
     ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.adamDir a b 0 g t|) ∧
   (∀ (κ h : ℝ), h ≠ 0 → κ ≠ 0 → Rules.Actions.adamK (1 - h) (1 - κ * h) = Rules.Actions.clockK κ h) ∧
-  (∀ (κm κp h0 ε : ℝ), 0 < κm → κm ≤ κp → h0 ≤ 1 → κp * h0 < 1 → h0 < 2 - κp → 0 ≤ ε →
-    ∀ (h κ : ℕ → ℝ) (t : ℕ), 1 ≤ t → (∀ i < t, 0 < h i ∧ h i ≤ h0) → (∀ i < t, κm ≤ κ i ∧ κ i ≤ κp) →
+  (∀ (κm κp h0 ε : ℝ), 0 < κm → κm ≤ κp → h0 ≤ 1 → κp * h0 < 1 → h0 < 2 - κp → ∀ (hf_nonnegative_eps : 0 ≤ ε),
+    ∀ (h κ : ℕ → ℝ) (t : ℕ) (hd_step_count : 1 ≤ t),
+    (∀ i < t, 0 < h i ∧ h i ≤ h0) → (∀ i < t, κm ≤ κ i ∧ κ i ≤ κp) →
     ∀ g : ℕ → ℝ, |Rules.Actions.adamDirS (fun i => 1 - h i) (fun i => 1 - κ i * h i) ε g t|
       ≤ Real.sqrt (max (Rules.Actions.clockK κm h0) (Rules.Actions.clockK κp h0))) ∧
-  (∀ (κ ε : ℝ), 0 < κ → κ ≤ 1 → 0 ≤ ε → ∀ (h : ℕ → ℝ) (t : ℕ), 1 ≤ t → (∀ i < t, 0 < h i) →
+  (∀ (κ ε : ℝ), 0 < κ → κ ≤ 1 → ∀ (hf_nonnegative_eps : 0 ≤ ε) (h : ℕ → ℝ) (t : ℕ) (hd_step_count : 1 ≤ t),
+    (∀ i < t, 0 < h i) →
     (∀ i < t, h i ≤ 1) → (∀ i < t, κ * h i < 1) → ∀ g : ℕ → ℝ,
     |Rules.Actions.adamDirS (fun i => 1 - h i) (fun i => 1 - κ * h i) ε g t| ≤ (Real.sqrt κ)⁻¹) ∧
   (∃ κ h₀ : ℝ, 0 < κ ∧ κ < 2 ∧ 0 < h₀ ∧ h₀ ≤ 1 ∧ κ * h₀ < 1 ∧
@@ -92,59 +87,66 @@ def adam_clock_bound_identity : Prop :=
   (∀ M : ℝ, ∃ (L t : ℕ) (g : ℕ → ℝ), 1 ≤ t ∧ t ≤ L ∧ Monotone (fun i : ℕ => if i < L then (1 / 2 : ℝ) else 999 / 1000) ∧
     M < |Rules.Actions.adamDirS (fun _ => 9 / 10) (fun i => if i < L then 1 / 2 else 999 / 1000) 0 g t|)
 
-/-- Adam's executed step (`Ops.adamUpdate`, Lean `Rules.Actions.adamDir`) at betas 1 - c1 h, 1 - c2 h constant over the run, one entry, every gradient sequence, eps >= 0, with c1, c2 > 0, c1 h <= 1/2, c2 h <= 1/2 and count t >= 1 inside the horizon t h <= 1: the finite-horizon envelope (10), (11) that the P59 prompt takes as given (from P45, P47) and its answer uses as (24) in its upper bracket (50), proved here, the first moment's weight bound sharpened from (11)'s e^(2 c1)/t. (a) The bias-corrected weights: the first moment's are at most (1 + c1)/t, the second moment's at least e^(-2 c2)/t. (b) |step| <= (1 + c1) e^(c2), with no relation between the betas (b1^2 >= b2 included). (c) The horizon is needed: at c1 = 1, c2 = 2 and every h <= 1/4 the step exceeds every M >= 2 e^2 at every eps >= 0, only at counts with t h > 1. The constant is fixed along the clock but exponential in c2 = (1 - b2) x steps, and at b2 <= b1^2 the worst case itself grows like e^((c2 - 2 c1)/2) (numerically about 1e174 at betas 0.999, 0.99 over 1e5 steps): a size-uniform bound, possibly an astronomical one. Not covered: (50)'s expectation form E u^2 <= C_univ R (its martingale inputs P47 (12), (13) are not formalised), betas below 1/2, betas changing within a run, a fixed b1.
-    Used by: `sde.schedule`: decides `moving-beta step bound` at the use for Adam's step when both betas run on the run's own step clock (1 - beta ~ B/D) from base betas in [1/2, 1) and base eps > 0, where `adam_clock_bound` (e) does not apply (b1 > b2), and b1^2 < b2: at b2 <= b1^2 the worst case itself grows like e^((c2 - 2 c1)/2) and `check_betas` refuses the group.
-    Mentioned, not read, by (generated): sde.horizon_bound_record. -/
-def adam_horizon_bound_identity : Prop :=
-  (∀ (x c : ℝ), 0 < x → x ≤ 1 / 2 → ∀ t : ℕ, 1 ≤ t → (t : ℝ) * x ≤ c → ∀ k : ℕ,
-    Rules.Actions.adamW (1 - x) t k ≤ (1 + c) / t ∧ Real.exp (-(2 * c)) / t ≤ Rules.Actions.adamW (1 - x) t k) ∧
-  (∀ (c1 c2 h ε : ℝ), 0 < c1 → 0 < c2 → 0 < h → c1 * h ≤ 1 / 2 → c2 * h ≤ 1 / 2 → 0 ≤ ε →
-    ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t → (t : ℝ) * h ≤ 1 →
-    |Ops.adamUpdate (1 - c1 * h) (1 - c2 * h) ε (fun k => g (k - 1)) t| ≤ (1 + c1) * Real.exp c2) ∧
-  (∀ (h ε M : ℝ), 0 < h → h ≤ 1 / 4 → 0 ≤ ε → 2 * Real.exp 2 ≤ M →
-    ∃ (t : ℕ) (g : ℕ → ℝ), 1 < (t : ℝ) * h ∧ M < |Ops.adamUpdate (1 - 1 * h) (1 - 2 * h) ε (fun k => g (k - 1)) t|)
-
-/-- AdEMAMix's step past its warmup, (m_hat_1 + alpha m_2)/(sqrt(v_hat) + eps) with the uncorrected slow EMA m_2 of beta3 = c, one entry normalised by its own second moment (the per-entry estimator, not the factored or block ones), 0 < beta2 < 1, every gradient sequence, eps >= 0, t >= 1 (pro answer P45, reconciled). Lean `Rules.Actions.ademamixDir` and its slow term `slowDir` mirror `AdEMAMix.execute` for eps > 0, checked only in Python (tests/test_adam_clock_bound.py); at eps = 0 the Lean division is total (x / 0 = 0) and the executed step is 0 / 0 = nan at a zero state, so the eps = 0 statements (the attained constants, the unbounded cases) are Lean's and the executed ones need eps > 0. (a) The step is Adam's plus alpha times the slow term, (1 - c^t) times Adam's step at (c, b); its exact constant S3_t = (1 - c^t) S_t(c, b) is attained at eps = 0. (b) On 1 - beta3 = h/mu, 1 - beta2 = kappa h (0 < h <= mu, kappa h < 1): mu kappa < 2 with h < mu (2 - mu kappa) bounds the slow term by sqrt((1 - kappa h)/(kappa (mu (2 - mu kappa) - h))); mu kappa >= 2 leaves it unbounded. (c) A history whose latest gradient is the largest keeps it at most (1 - b)^(-1/2). (d) a^2 < b, c^2 < b: |step| <= sqrt K(a, b) + alpha sqrt K(c, b); at the paper's defaults (0.9, 0.999, 0.9999, alpha = 5) it is unbounded at eps = 0. (e) c^2 < b: the slow term is at most sqrt K(c, b) at every count; (f) b <= c^2: it is unbounded at eps = 0 (the attained constant of (a), at least (1 - c) S_t(c, b)). Not covered: the alpha / beta3 warmups, eps > 0 with bounded gradients, stochastic gradients.
-    Used by: `ADEMAMIX_SLOW_BOUND`'s statement (`filter_transforms.AdEMAMix` at alpha > 0, its degree-0 entries): (a)-(c) bound the unmultiplied slow term `slowDir`, (d) the step at a given alpha), and `AdEMAMix.also_reads` at alpha > 0 (its beta domain 0 < beta2 < 1, beta3^2 < beta2: (e), (f)).
-    Mentioned, not read, by (generated): filter_transforms.AdEMAMix.also_reads. -/
-def ademamix_slow_moment_identity : Prop :=
-  (∀ (a c b α ε : ℝ) (g : ℕ → ℝ) (t : ℕ), Rules.Actions.ademamixDir a c b α ε g t
-      = Rules.Actions.adamDir a b ε g t + α * Rules.Actions.slowDir c b ε g t) ∧
-  (∀ (c b ε : ℝ), 0 ≤ c → c < 1 → 0 < b → b < 1 → 0 ≤ ε → ∀ t : ℕ, 1 ≤ t →
-    ((1 - c ^ t) * Rules.Actions.adamCS c b t) ^ 2
-        = (1 - c) ^ 2 * (1 - b ^ t) / (1 - b) * ∑ j ∈ Finset.range t, (c ^ 2 / b) ^ j ∧
-    (∀ g, |Rules.Actions.slowDir c b ε g t| ≤ (1 - c ^ t) * Rules.Actions.adamCS c b t) ∧
-    Rules.Actions.slowDir c b 0 (fun k => 1 * (Rules.Actions.adamW c t k / Rules.Actions.adamW b t k)) t
-      = (1 - c ^ t) * Rules.Actions.adamCS c b t) ∧
-  (∀ (μ κ h : ℝ), 0 < μ → 0 < κ → 0 < h → h ≤ μ → κ * h < 1 →
-    (μ * κ < 2 → h < μ * (2 - μ * κ) → ∀ ε g t, 0 ≤ ε → 1 ≤ t →
-      |Rules.Actions.slowDir (1 - h / μ) (1 - κ * h) ε g t| ≤ Real.sqrt ((1 - κ * h) / (κ * (μ * (2 - μ * κ) - h)))) ∧
-    (2 ≤ μ * κ → ∀ M, ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.slowDir (1 - h / μ) (1 - κ * h) 0 g t|)) ∧
-  (∀ (c b ε : ℝ) (g : ℕ → ℝ) (t : ℕ), 0 ≤ c → c < 1 → 0 < b → b < 1 → 0 ≤ ε → 1 ≤ t →
-    (∀ k < t, |g k| ≤ |g (t - 1)|) → |Rules.Actions.slowDir c b ε g t| ≤ (Real.sqrt (1 - b))⁻¹) ∧
-  (∀ (a c b α ε : ℝ), 0 ≤ a → 0 ≤ c → a ^ 2 < b → c ^ 2 < b → b < 1 → 0 ≤ α → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ),
-    1 ≤ t → |Rules.Actions.ademamixDir a c b α ε g t|
-      ≤ Real.sqrt (Rules.Actions.adamK a b) + α * Real.sqrt (Rules.Actions.adamK c b)) ∧
-  (∀ M : ℝ, ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.ademamixDir (9 / 10) (9999 / 10000) (999 / 1000) 5 0 g t|) ∧
-  (∀ (c b ε : ℝ), 0 ≤ c → c < 1 → 0 < b → b < 1 → c ^ 2 < b → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
-    |Rules.Actions.slowDir c b ε g t| ≤ Real.sqrt (Rules.Actions.adamK c b)) ∧
-  (∀ (c b : ℝ), 0 ≤ c → c < 1 → 0 < b → b < 1 → b ≤ c ^ 2 → ∀ M : ℝ,
-    ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.slowDir c b 0 g t|)
+/-- A step N / D with N = Sum_k a_k x_k (a linear filter of the gradient history x, weights a : N -> R) and V = Sum_k b_k x_k^2 (a running second moment, b_k >= 0, a_k != 0 => b_k > 0), S = Sum_k a_k^2 / b_k. (a) N^2 <= S V for every x (Cauchy-Schwarz, no assumption on the gradients); (b) equality at x = a/b (sharp); (c) |N| / (sqrt V + eps) <= sqrt S, and with eps on V or on V^e (Adam's form) |N| / D <= sqrt S V^(1/2 - e): eps only lowers the step, and a total exponent e reads V^(1/2 - e); (d) for a statistic Sum_k b_k |x_k|^p (p, q Hoelder conjugate) |N| <= (Sum_k |a_k|^q b_k^(1-q))^(1/q) (Sum_k b_k |x_k|^p)^(1/p); (e) the refusals' witnesses, per-weight at the steps t of a cofinal set T (every n has a t >= n in T: Kronecker's roots refresh only every few steps): numerators N' = Sum_k a'_tk x_k with a'_tk a_k >= m a_k^2 (0 < m), denominator weights m_b b_k <= b'_tk <= M b_k (0 < m_b, 0 < M; bias correction only enlarges b), V' = Sum_k b'_tk x_k^2, and a denominator D_t = phi_t(V') with phi_t > 0 and at most Phi on [m_b/M, 1] (covers (V' + eps1)^e + eps2 with e > 0: Adam's e = 1/2, Kronecker's e_left + e_right, and the factored variant's eps-inside form). With b >= 0, b_0 > 0 and a diverging S, or a support failure (a_k != 0 = b_k), |N'| / phi_t(V') passes every bound at some t in T on a history with V' in [m_b/M, 1], the negation of (c)'s |N| / D <= C V^(1/2 - e) (V' in a compact positive range), at eps = 0 too (the step form, not Kronecker's executed one below). The support witness is a large gradient at the unsupported lag k and a unit-scaled one at lag 0. The core's verdicts (`Core.Time.stepBound_growing_unbounded`, `stepBound_unsupported_unbounded`, at constant betas) supply only b >= 0 and the diverging-S or support disjunct; the per-weight premises (m, m_b, M, phi, T) are the transform's. Bias-corrected Adam meets them (`Core.Time.stepBound_adam_unbounded`: on `adamDir`, a core growing or unsupported verdict for (ema beta1, ema beta2) makes |adamDir| exceed every bound over counts and histories, m = m_b = 1, M = 1/(1 - beta2), phi = sqrt + eps, at every eps >= 0). The refusal reads a matrix transform's step as this one-entry step where its second moment is the entry's (an entry EMA), on fresh roots (T) and, for Kronecker, eps > 0 (an executed 0 x inf on a rank-deficient L is NaN); that reading is the refusal's, not proved here. The refusal reads (e) only for a step of gradient degree 0 (e = 1/2): at other e a step bounded against the history's scale M^(1 - 2e) is O(1), though (e)'s witness holds there too. Plain weights are a' = a, b' = b; (f) S is monotone in the weights (|a| <= a', 0 < b' <= b): bias correction's majorant is uniform in t; (g) two numerator filters a1 + alpha a2 (alpha >= 0) have sqrt S <= sqrt S(a1) + alpha sqrt S(a2), the triangle inequality's constant (Minkowski); (h) Adam's instance: `Rules.Actions.adamDir` is the executed `Ops.adamUpdate` and |adamDir| <= `adamCS`, the constant S of its weights. Not covered: stochastic gradients, a statistic that is not a weighted sum of squares or |x|^p.
+    Used by: the executed step bounds (`adam_clock_bound`) and the refusals of unbounded steps of gradient degree 0 (`check_betas`; Kronecker at e != 1/2 is `power_direction_bound`'s): one Cauchy-Schwarz constant for any step dividing a linear filter of the gradient history by a power of a running second moment.
+    Mentioned, not read, by (generated): calculus.check_betas. -/
+def step_bound_identity : Prop :=
+  (∀ (t : ℕ) (a b x : ℕ → ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
+    (∑ k ∈ Finset.range t, a k * x k) ^ 2
+      ≤ (∑ k ∈ Finset.range t, a k ^ 2 / b k) * ∑ k ∈ Finset.range t, b k * x k ^ 2) ∧
+  (∀ (t : ℕ) (a b : ℕ → ℝ), (∀ k < t, 0 < b k) →
+    (∑ k ∈ Finset.range t, a k * (a k / b k)) ^ 2
+      = (∑ k ∈ Finset.range t, a k ^ 2 / b k) * ∑ k ∈ Finset.range t, b k * (a k / b k) ^ 2) ∧
+  (∀ (t : ℕ) (a b x : ℕ → ℝ) (ε : ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
+    ∀ (hf_nonnegative_eps : 0 ≤ ε),
+    |(∑ k ∈ Finset.range t, a k * x k) / (Real.sqrt (∑ k ∈ Finset.range t, b k * x k ^ 2) + ε)|
+      ≤ Real.sqrt (∑ k ∈ Finset.range t, a k ^ 2 / b k)) ∧
+  (∀ (t : ℕ) (a b x : ℕ → ℝ) (ε e : ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
+    ∀ (hf_nonnegative_eps : 0 ≤ ε), 0 < e →
+    0 < ∑ k ∈ Finset.range t, b k * x k ^ 2 →
+    |∑ k ∈ Finset.range t, a k * x k| / (∑ k ∈ Finset.range t, b k * x k ^ 2 + ε) ^ e
+        ≤ Real.sqrt (∑ k ∈ Finset.range t, a k ^ 2 / b k) * (∑ k ∈ Finset.range t, b k * x k ^ 2) ^ (1 / 2 - e) ∧
+    |∑ k ∈ Finset.range t, a k * x k| / ((∑ k ∈ Finset.range t, b k * x k ^ 2) ^ e + ε)
+        ≤ Real.sqrt (∑ k ∈ Finset.range t, a k ^ 2 / b k) * (∑ k ∈ Finset.range t, b k * x k ^ 2) ^ (1 / 2 - e)) ∧
+  (∀ (t : ℕ) (a b x : ℕ → ℝ) (p q : ℝ) (hd_holder_pair : p.HolderConjugate q),
+    (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
+    |∑ k ∈ Finset.range t, a k * x k|
+      ≤ (∑ k ∈ Finset.range t, |a k| ^ q * b k ^ (1 - q)) ^ (1 / q) * (∑ k ∈ Finset.range t, b k * |x k| ^ p) ^ (1 / p)) ∧
+  (∀ (a b : ℕ → ℝ) (a' b' : ℕ → ℕ → ℝ) (φ : ℕ → ℝ → ℝ) (T : Set ℕ) (m mb M Φ : ℝ), 0 < m → 0 < mb → 0 < M →
+    ∀ (hf_step_refusal : ∀ k, 0 ≤ b k), 0 < b 0 → (∀ n, ∃ t ∈ T, n ≤ t) →
+    (∀ t ∈ T, ∀ k < t, m * a k ^ 2 ≤ a' t k * a k) → (∀ t ∈ T, ∀ k < t, mb * b k ≤ b' t k ∧ b' t k ≤ M * b k) →
+    (∀ t ∈ T, ∀ v, mb / M ≤ v → v ≤ 1 → 0 < φ t v ∧ φ t v ≤ Φ) →
+    ∀ (hf_step_refusal : (∀ B : ℝ, ∃ t, B < ∑ k ∈ Finset.range t, a k ^ 2 / b k) ∨ ∃ k, a k ≠ 0 ∧ b k = 0),
+    ∀ B : ℝ, ∃ t ∈ T, ∃ x : ℕ → ℝ, mb / M ≤ ∑ k ∈ Finset.range t, b' t k * x k ^ 2 ∧
+      ∑ k ∈ Finset.range t, b' t k * x k ^ 2 ≤ 1 ∧
+      B < |∑ k ∈ Finset.range t, a' t k * x k| / φ t (∑ k ∈ Finset.range t, b' t k * x k ^ 2)) ∧
+  (∀ (t : ℕ) (a a' b b' : ℕ → ℝ), (∀ k < t, |a k| ≤ a' k) → (∀ k < t, 0 < b' k) → (∀ k < t, b' k ≤ b k) →
+    ∑ k ∈ Finset.range t, a k ^ 2 / b k ≤ ∑ k ∈ Finset.range t, a' k ^ 2 / b' k) ∧
+  (∀ (t : ℕ) (a₁ a₂ b : ℕ → ℝ) (α : ℝ), (∀ k < t, 0 < b k) → 0 ≤ α →
+    Real.sqrt (∑ k ∈ Finset.range t, (a₁ k + α * a₂ k) ^ 2 / b k)
+      ≤ Real.sqrt (∑ k ∈ Finset.range t, a₁ k ^ 2 / b k) + α * Real.sqrt (∑ k ∈ Finset.range t, a₂ k ^ 2 / b k)) ∧
+  (∀ (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ),
+    Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
+  (∀ (b1 b2 ε : ℝ) (hf_optimizer_betas : 0 ≤ b1) (hf_optimizer_betas : b1 < 1), 0 < b2 →
+    ∀ (hf_optimizer_betas : b2 < 1) (hf_nonnegative_eps : 0 ≤ ε) (g : ℕ → ℝ) (t : ℕ) (hd_step_count : 1 ≤ t),
+    |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t)
 
 /-- One output row of a step with bounded entries (the sign structure's action, from a coherence hypothesis, without Gaussianity): entries W_j with |W_j| <= b for every draw (measurable), inputs x_j in L^2, the pairs (x_j, W_j) independent across j (the positions enter through the pairs' law), and each input coordinate only weakly correlated with the entry it drives, (E W_j x_j)^2 <= (b^2 / P) E x_j^2 with P > 0 the effective number of positions (the engine's P_eff). Then E (Sum_j W_j x_j)^2 <= b^2 (1 + n/P) Sum_j E x_j^2, i.e. E ms(W x) <= b^2 (n + n^2/P) E ms(x) per row: the engine's sign gain n^2/P + n. Proof: expand the square; the diagonal terms give E W_j^2 x_j^2 <= b^2 E x_j^2, the cross terms factor by independence and are bounded by (Sum_j |E W_j x_j|)^2 <= n Sum_j (E W_j x_j)^2. The Gaussian sign model of `sign_update_coherence` (x_j ~ N(0,1), W_j = sign(c x_j + R_j)) satisfies the hypotheses with b = 1 and P = (pi/2) P_eff (`sign_stein_identity`: E x sign(c x + R) = sqrt(2/pi) c / sqrt(c^2 + v)); this P_eff is the covariance one only for Gaussian inputs (`sign_response_sum`). Not derived: that the hypotheses hold for a network trained by backpropagation (independence across positions and weak correlation are assumptions of the sign reading); without them the worst case is the aligned gain n^2.
     Used by: `sign_coherent_actions` (rules.update_gains 'sign': the diluted gain n^2/P + n); generalises `sign_update_coherence`'s Gaussian model. -/
 def sign_row_action_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} (X W : Fin n → Ω → ℝ) (b P : ℝ), 0 < P →
-    (∀ j, MemLp (X j) 2) → (∀ j, AEStronglyMeasurable (W j) volume) → (∀ j ω, |W j ω| ≤ b) →
+    ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2 volume) (hr_measurable : ∀ j, AEStronglyMeasurable (W j) volume),
+    (∀ j ω, |W j ω| ≤ b) →
     iIndepFun (fun j ω => (X j ω, W j ω)) →
-    (∀ j, (∫ ω, W j ω * X j ω) ^ 2 ≤ b ^ 2 / P * ∫ ω, X j ω ^ 2) →
+    ∀ (hp_independence_across_positions_and_weak_correlation_in_a_trained_network :
+      ∀ j, (∫ ω, W j ω * X j ω) ^ 2 ≤ b ^ 2 / P * ∫ ω, X j ω ^ 2),
     ∫ ω, (∑ j, W j ω * X j ω) ^ 2 ≤ b ^ 2 * (1 + n / P) * ∑ j, ∫ ω, X j ω ^ 2
 
 /-- The Gaussian sign model of `sign_update_coherence` satisfies the hypotheses of `sign_row_action` with b = 1 and P = (pi/2)(c^2 + v)/c^2: x_j ~ N(0, 1), R_j ~ N(0, v) (v > 0), the pairs (x_j, R_j) independent across j with x_j independent of R_j, W_j = sign(c x_j + R_j) (c != 0, sign(0) = 0). Then E (Sum_j W_j x_j)^2 <= (1 + n/P) Sum_j E x_j^2 = n + n^2/P, by `sign_stein_identity` (E x sign(c x + R) = sqrt(2/pi) c / sqrt(c^2 + v), whose square is (1/P) E x^2 exactly). So the engine's P_eff = (c^2 + v)/c^2 enters as the coherence (E W x)^2 / E x^2 = 1/P up to the constant pi/2; the exact value n^2 mu^2 + n (1 - mu^2) of `sign_update_coherence` lies below the bound.
     Used by: `sign_coherent_actions`: the sign structure's Gaussian model (claims.SIGN_UPDATE_COHERENCE) is a case of the hypotheses of `sign_row_action`. -/
 def sign_gaussian_model_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     {n : ℕ} {c : ℝ}, c ≠ 0 → ∀ {v : NNReal}, v ≠ 0 → ∀ (X R : Fin n → Ω → ℝ),
     iIndepFun (fun j ω => (X j ω, R j ω)) → (∀ j, IndepFun (X j) (R j)) → (∀ j, HasLaw (X j) (gaussianReal 0 1)) →
     (∀ j, HasLaw (R j) (gaussianReal 0 v)) →
@@ -156,7 +158,7 @@ def sign_gaussian_model_identity : Prop :=
 def update_gains_cover_identity : Prop :=
   Rules.Actions.GainsCoverStatement
 
-/-- Layer (`Rules.LinLayer`, as in `LinLayer.Claims`): kf the multiplier, W0 the init part, G the grown part (the sum of the past steps), dW the current step, X the layer's input and DX c the changes of the input in the four channels (shared, local, prop, prop_grown), all random vectors on a probability space per width N; the executed linear map `Ops.linear` (`Rules.linRV`); the quantity of a tensor is E ms(.) (`Rules.EQ`). `Rules.Actions.LayerCtx`: m, n > 0, entries of X and of every DX c in L^2, entries of W0 in L^2 with each row independent of each change (used only for the integrability of the init part's action on a change), entries of dW and G measurable. `Rules.Actions.ActionsField L A r X DX mu gr gs` is the `actions` field of `LinLayer.Claims`: for some qmu ~ mu (`Upper`: qmu <= C N^(2 val mu) along the ray), qG ~ gr, Gq ~ gs (`UpperSum`: Gq <= C Sum_t N^(2 val t)) and Ka >= 1, E ms(kf dW X) <= Ka Gq kf^2 qmu E ms(X), E ms(kf dW DX0) <= Ka Gq kf^2 qG E ms(DX0) and E ms(kf G DX_c) <= Ka Gq kf^2 qG E ms(DX_c) for every c and N >= 1, the mean squares of these actions and of W0 DX_c integrable, qmu, qG, Gq >= 0. The step at count t >= 1 is dW = -eta_t u_t and the grown part is the sum of the earlier steps G = -Sum_{1 <= s < t} eta_s u_s (the executed trajectory with a per-step learning-rate schedule, |eta_s| <= ηm), u_s the optimizer's unit-lr direction at count s. NOT covered: weight decay, sphere retraction or normalised steps, and per-group lr rescaling beyond eta_s (the trajectory is exactly W0 + Sum of the -eta_s u_s); t, the betas, the Newton-Schulz step count and the momentum are fixed constants (not functions of N), so duration-scaled betas (1 - beta ~ B/D) are not covered. Adam: u_s = `adamDir b1 b2 eps (g_ij) s` per entry on that entry's gradient sequence, ANY sequence (the gradients may depend on the weights, the input and the changes in any way); 0 <= b1, b1^2 < b2 < 1, eps >= 0. Hypotheses: `LayerCtx`; |eta_s| <= ηm (1 <= s <= t); ηm^2 has the scales mu and gr (the learning rate times the O(1) entry bound); n^2 has the scale of the gains gs. Conclusion: the `actions` field holds with Gq = n^2, qmu = (ηm adamBound)^2, qG = T^2 qmu (T = max(1, t - 1) the number of past steps), Ka = 1, for ANY input and changes: the entries of the step are bounded by ηm adamBound (`adam_direction_bound`, claims.ADAM_STEP_BOUND), so ms(kf dW u) <= kf^2 qmu n^2 ms(u) (`bounded_matrix_action`). This is the engine's 'aligned' gain; the engine's 'sign' gain n^2/P + n is smaller for P > 1 positions and is NOT implied (it needs `sign_coherent_actions`' hypotheses). Several test graphs grow the positions (deep_modern_tied_pos of the behaviour dump, run with Adam; the *_pos models of tests/test_rulecheck_differential.py, test_param_geometry.py, test_claims_positivity.py; test_coherence.py, test_primitives.py): on those Adam's sign gain needs `sign_coherent_actions`' hypotheses, which are not derived for trained networks. Also with the Cauchy-Schwarz constant (`adam_direction_bound` (b)): cB = Sum_{s <= t} S_s (a sum over the steps, not the sharp per-step constant) in place of adamBound (any 0 <= b1 < 1, 0 < b2 < 1), the same conclusion; and Lion / sign descent (u_s = `lionDir`, entries <= 1): the same conclusion with qmu = ηm^2. Non-vacuity on a growing ray: `Rules.Actions.Witness.actions_of_adam_witness` instantiates every hypothesis (fan-in = fan-out = ceil(N) with `SizeTheta` along the axis width, the engine's aligned gains evaluated by the kernel, one real Adam step at count 1, a one-point probability space with zero input and changes: only that no hypothesis, in particular none about sizes, is contradictory).
+/-- Layer (`Rules.LinLayer`, as in `LinLayer.Claims`): kf the multiplier, W0 the init part, G the grown part (the sum of the past steps), dW the current step, X the layer's input and DX c the changes of the input in the four channels (shared, local, prop, prop_grown), all random vectors on a probability space per width N; the executed linear map `Ops.linear` (`Rules.linRV`); the quantity of a tensor is E ms(.) (`Rules.EQ`). `Rules.Actions.LayerCtx`: m, n > 0, entries of X and of every DX c in L^2, entries of W0 in L^2 with each row independent of each change (used only for the integrability of the init part's action on a change), entries of dW and G measurable. `Rules.Actions.ActionsField L A r X DX mu gr gs` is the `actions` field of `LinLayer.Claims`: for some qmu ~ mu (`Upper`: qmu <= C N^(2 val mu) along the ray), qG ~ gr, Gq ~ gs (`UpperSum`: Gq <= C Sum_t N^(2 val t)) and Ka >= 1, E ms(kf dW X) <= Ka Gq kf^2 qmu E ms(X), E ms(kf dW DX0) <= Ka Gq kf^2 qG E ms(DX0) and E ms(kf G DX_c) <= Ka Gq kf^2 qG E ms(DX_c) for every c and N >= 1, the mean squares of these actions and of W0 DX_c integrable, qmu, qG, Gq >= 0. The step at count t >= 1 is dW = -eta_t u_t and the grown part is the sum of the earlier steps G = -Sum_{1 <= s < t} eta_s u_s (the executed trajectory with a per-step learning-rate schedule, |eta_s| <= ηm), u_s the optimizer's unit-lr direction at count s. NOT covered: weight decay, sphere retraction or normalised steps, and per-group lr rescaling beyond eta_s (the trajectory is exactly W0 + Sum of the -eta_s u_s); t, the betas, the Newton-Schulz step count and the momentum are fixed constants (not functions of N), so duration-scaled betas (1 - beta ~ B/D) are not covered. Adam: u_s = `adamDir b1 b2 eps (g_ij) s` per entry on that entry's gradient sequence, ANY sequence (the gradients may depend on the weights, the input and the changes in any way); 0 <= b1, b1^2 < b2 < 1, eps >= 0. Hypotheses: `LayerCtx`; |eta_s| <= ηm (1 <= s <= t); ηm^2 has the scales mu and gr (the learning rate times the O(1) entry bound); n^2 has the scale of the gains gs. Conclusion: the `actions` field holds with Gq = n^2, qmu = (ηm adamBound)^2, qG = T^2 qmu (T = max(1, t - 1) the number of past steps), Ka = 1, for ANY input and changes: the entries of the step are bounded by ηm adamBound (the uniform majorant of `step_bound` (f), (h); claims.ADAM_STEP_BOUND), so ms(kf dW u) <= kf^2 qmu n^2 ms(u) (`bounded_matrix_action`). This is the engine's 'aligned' gain; the engine's 'sign' gain n^2/P + n is smaller for P > 1 positions and is NOT implied (it needs `sign_coherent_actions`' hypotheses). Several test graphs grow the positions (deep_modern_tied_pos of the behaviour dump, run with Adam; the *_pos models of tests/test_rulecheck_differential.py, test_param_geometry.py, test_claims_positivity.py; test_coherence.py, test_primitives.py): on those Adam's sign gain needs `sign_coherent_actions`' hypotheses, which are not derived for trained networks. Also with the Cauchy-Schwarz constant (`step_bound` (a), (h)): cB = Sum_{s <= t} S_s (a sum over the steps, not the sharp per-step constant) in place of adamBound (any 0 <= b1 < 1, 0 < b2 < 1), the same conclusion; and Lion / sign descent (u_s = `lionDir`, entries <= 1): the same conclusion with qmu = ηm^2. Non-vacuity on a growing ray: `Rules.Actions.Witness.actions_of_adam_witness` instantiates every hypothesis (fan-in = fan-out = ceil(N) with `SizeTheta` along the axis width, the engine's aligned gains evaluated by the kernel, one real Adam step at count 1, a one-point probability space with zero input and changes: only that no hypothesis, in particular none about sizes, is contradictory).
     Used by: `LinLayer.Claims.actions` for Adam / sign-like updates (rules.update_gains 'aligned' or 'sign' with bounded positions; `update_gains_cover`). -/
 def adam_actions_identity : Prop :=
   Rules.Actions.AdamActionsStatement ∧ Rules.Actions.AdamCsActionsStatement ∧ Rules.Actions.LionActionsStatement

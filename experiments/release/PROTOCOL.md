@@ -658,9 +658,6 @@ stops the ladder until it is diagnosed. The fix and the re-run are logged below.
   and a calibrated stage's run its shape's calibrated micro-batch; every run's recipe must be one the current evidence
   registers ("Recipe identity"). `env.sh` writes nothing, so `run.sbatch` sources it before authorizing, which runs
   without the release's cache variables (torch's import creates the inductor cache).
-- **Tests.** `tests/test_release_tools.py` walks the table from a passing Stage 2; `tests/test_release_slurm.py`
-  runs the launchers as shipped (run.sbatch with the real env.sh; advance.sh through the sweep CLI up to a later W
-  look) unless a test asks for the pending inputs cleared.
 
 ### Stage 2: pilot (the SMALL variant end to end, plus μP in W and the parity run)
 
@@ -680,8 +677,7 @@ Starts only after every Stage 2 gate passes and the user gives go.
 
 ## Compute (GPU-hours, GH200 at 989 TF bf16 peak; MFU assumed until Stage 1b measures it)
 
-The table is generated: `python -m experiments.release.sweep --compute-table` prints it (`sweep.compute_table`) and
-`tests/test_release_tools.py` checks this copy. Nothing in it is measured; Stage 1b's throughput replaces the MFU.
+The table is generated: `python -m experiments.release.sweep --compute-table` prints it (`sweep.compute_table`). Nothing in it is measured; Stage 1b's throughput replaces the MFU.
 - **GPU-hours per run** (`sweep.config_gpu_hours`) = FLOPs per token × tokens / (peak × MFU), the FLOP model
   `arms.flops_per_token`:
   - Llama: 6·(non-embedding params, the untied head among them) + 6·L·T·d.

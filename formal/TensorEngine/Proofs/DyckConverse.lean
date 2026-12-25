@@ -68,7 +68,7 @@ private def innerProgram : BorelFeedback.VarDim.Program (Fin 3) 2 0 where
   φ := fun _ _ => 0
   momentClass := Fin.elim0
 
-private def innerUsage : Usage (Fin 3) 2 where
+private def innerUsage : Usage (Fin 3) 2 0 where
   skeleton := innerProgram
   reads j := if j ∈ Finset.Icc (1 : ℕ) 3 then {j-1} else ∅
   causal := by
@@ -122,7 +122,7 @@ private lemma inner_wide (δ : ℝ) (hδ : 0 < δ) :
 /-- A growing cut: the inner converse holds although Theorem 2's closing-width hypothesis fails for every δ > 0.
 Here n_b = j+1 = M while n_a = 2^j, and A is unused inside the tree. -/
 theorem vardim_stein_inner_witness :
-    ∃ (U : Usage (Fin 3) 2) (T : Refocusing U 3 0) (u : ℕ) (n : ℕ → PosProfile (Fin 3)),
+    ∃ (U : Usage (Fin 3) 2 0) (T : Refocusing U 3 0) (u : ℕ) (n : ℕ → PosProfile (Fin 3)),
       (∀ j ∈ T.derive.chain.tail, U.skeleton.mat j ≠ U.skeleton.mat 0) ∧
       u ∈ T.derive.chain.tail ∧
       (∀ j, ((n j).1 (U.skeleton.outputClass u) : ℝ)^(1 : ℝ) ≤ T.monomial U (n j)) ∧

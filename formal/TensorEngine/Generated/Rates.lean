@@ -19,11 +19,12 @@ def mlp_init_rate_identity : Prop :=
     (∀ (Lψ : ℝ) (l : ℕ), Rates.testConst σ φ L Lψ q0 n l
         = Lψ ^ 2 * (3 * Limits.kernel σ φ q0 l / 2
             + (1 / (2 * n) + 1) * σ ^ 4 * Rates.postConst σ φ L q0 n l / Limits.kernel σ φ q0 l)) ∧
-    (0 ≤ L → 0 < n → ∀ l : ℕ, 0 ≤ Rates.postConst σ φ L q0 n l
+    (∀ (hf_activation_lipschitz : 0 ≤ L), ∀ (hr_at_least_one_term : 0 < n), ∀ l : ℕ, 0 ≤ Rates.postConst σ φ L q0 n l
         ∧ Rates.postConst σ φ L q0 n l ≤ Rates.postConst σ φ L q0 1 l
-        ∧ ∀ m : ℕ, n ≤ m → Rates.postConst σ φ L q0 m l ≤ Rates.postConst σ φ L q0 n l)) ∧
-  ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (L : ℝ), (∀ y y', |φ y - φ y'| ≤ L * |y - y'|) →
-    ∀ (l n : ℕ), 0 < n →
+        ∧ ∀ m : ℕ, ∀ (hd_larger_width : n ≤ m), Rates.postConst σ φ L q0 m l ≤ Rates.postConst σ φ L q0 n l)) ∧
+  ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (L : ℝ),
+    ∀ (hf_activation_lipschitz : ∀ y y', |φ y - φ y'| ≤ L * |y - y'|),
+    ∀ (l n : ℕ), ∀ (hr_at_least_one_term : 0 < n),
       ∫⁻ z, ENNReal.ofReal ((Ops.meanSquare n (Limits.pre d0 n σ φ x l z)
           - Limits.kernel σ φ (Ops.meanSquare d0 x) l) ^ 2) ∂(Limits.law d0 n (l + 1))
         ≤ ENNReal.ofReal (Rates.msConst σ φ L (Ops.meanSquare d0 x) n l / n) ∧
@@ -99,8 +100,8 @@ def used_once_init_rate_identity : Prop :=
       ∀ j : Fin k, Rates.uoE σ φ Lφ w (k + 1) j.castSucc = Rates.uoE σ φ Lφ w k j) ∧
     (∀ (k : ℕ) (a : Fin k → ℝ), Rates.uoRead σ φ Lφ w k a = (Real.sqrt (∑ j, a j ^ 2 * Rates.uoE σ φ Lφ w k j ^ 2) + Real.sqrt ((2 * ∑ j, a j ^ 2 * (Limits.progVar σ φ k j : ℝ)))))) ∧
   ∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (Lφ : ℕ → ℝ) (w : (k : ℕ) → Fin k → ℝ),
-    (∀ k (u u' : Fin k → ℝ), |φ k u - φ k u'| ≤ Lφ k * |∑ j, w k j * (u j - u' j)|) →
-    ∀ n k : ℕ, 0 < n →
+    ∀ (hf_residual_input_lipschitz : ∀ k (u u' : Fin k → ℝ), |φ k u - φ k u'| ≤ Lφ k * |∑ j, w k j * (u j - u' j)|),
+    ∀ n k : ℕ, ∀ (hr_at_least_one_term : 0 < n),
       ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n (fun i => φ k (Limits.gvars σ φ n k ω i)))
           - Real.sqrt (Rates.uoG σ φ k)) ^ 2) ∂(Limits.progLaw n k)
         ≤ ENNReal.ofReal (Rates.uoX σ φ Lφ w k (Rates.uoE σ φ Lφ w k) ^ 2 / n) ∧
@@ -112,16 +113,18 @@ def used_once_init_rate_identity : Prop :=
 /-- The instance of used_once_init_rate for the residual MLP of residual_init_limit (`Programs.ResNet.execX`: the stream x_l = g^0 + c Σ_(1 <= j <= l) g^j, g^0 = (s0/√n) W^0 1, block k reads act x_(k-1); `initσ`, `initφ`, `resQ`, `Fsq`), act La-Lipschitz, any s0, σw, c, L: for every width n >= 1 and block l < L, (1) the branch output `Ops.linear (σw/√n) W^(l+1) (act x_l)` has E (rms − (σw² F(q_l))^½)² <= uoRead(e_(l+1))² / n; and for l <= L, (2) the executed stream x_l has E (rms x_l − √q_l)² <= uoRead(cf c)² / n. The constants are those of used_once_init_rate with Lφ_k = La on the blocks (0 on the constant input) and w_k = `cf c`; σ at index L + 1 and later is not read. The embedding is the constant-input G-var of residual_init_limit: embed_law says a fan-in-d0 layer on a fixed x, or a lookup column, has the law of (s/√n) W 1 with s = std √(d0 ms(x)) (lookup: s = std).
     Used by: residual_init_window (its rate for the abstract residual MLP); the executed-forward bridge of used_once_init_rate for residual_init_limit. -/
 def residual_init_rate_identity : Prop :=
-  ∀ (act : ℝ → ℝ) (La s0 σw c : ℝ) (L : ℕ), (∀ x y, |act x - act y| ≤ La * |x - y|) →
-    ∀ n l : ℕ, 0 < n →
-      (l < L → ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n
+  ∀ (act : ℝ → ℝ) (La s0 σw c : ℝ) (L : ℕ),
+    ∀ (hf_activation_lipschitz : ∀ x y, |act x - act y| ≤ La * |x - y|),
+    ∀ n l : ℕ, ∀ (hr_at_least_one_term : 0 < n),
+      (∀ (hd_layer_index : l < L), ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n
             (Ops.linear (σw / Real.sqrt n) ω.2 (fun j => act (Programs.ResNet.execX act s0 σw c l ω.1 j))))
           - Real.sqrt (σw ^ 2 * Programs.ResNet.Fsq act (Programs.ResNet.resQ act s0 σw c l))) ^ 2)
           ∂(Limits.progLaw n (l + 2))
         ≤ ENNReal.ofReal (Rates.uoRead (Programs.ResNet.initσ s0 σw 0 L) (Programs.ResNet.initφ act c L)
             (fun k => if 1 ≤ k ∧ k ≤ L then La else 0) (fun _ j => Programs.ResNet.cf c j) (l + 2)
             (fun j => if (j : ℕ) = l + 1 then 1 else 0) ^ 2 / n)) ∧
-      (l ≤ L → ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n (Programs.ResNet.execX act s0 σw c l ω))
+      (∀ (hd_layer_index : l ≤ L),
+        ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (Ops.meanSquare n (Programs.ResNet.execX act s0 σw c l ω))
           - Real.sqrt (Programs.ResNet.resQ act s0 σw c l)) ^ 2) ∂(Limits.progLaw n (l + 1))
         ≤ ENNReal.ofReal (Rates.uoRead (Programs.ResNet.initσ s0 σw 0 L) (Programs.ResNet.initφ act c L)
             (fun k => if 1 ≤ k ∧ k ≤ L then La else 0) (fun _ j => Programs.ResNet.cf c j) (l + 1)
@@ -141,10 +144,13 @@ def mlp_init_rate_homogeneous_identity : Prop :=
     (∀ l : ℕ, Rates.homMs σ φ q0 n l = (σ ^ 4 * ((2 * Rates.homSq σ φ q0 n l) + Rates.homConst σ φ q0 n l)))) ∧
   (∀ φ : ℝ → ℝ, Rates.homG φ = Limits.gaussAvg (fun z => φ z ^ 2) 1 ∧
     Rates.homKappa φ = (Limits.gaussAvg (fun z => φ z ^ 4) 1 - Rates.homG φ ^ 2)) ∧
-  (∀ (σ : ℝ) (φ : ℝ → ℝ) (q0 : ℝ), (∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y) →
-    ∀ n m : ℕ, 0 < n → n ≤ m → ∀ l : ℕ, Rates.homMs σ φ q0 m l ≤ Rates.homMs σ φ q0 n l) ∧
-  ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ), (∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y) →
-    ∀ l n : ℕ, 0 < n →
+  (∀ (σ : ℝ) (φ : ℝ → ℝ) (q0 : ℝ),
+    ∀ (hf_homogeneous_activation : ∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y),
+    ∀ n m : ℕ, ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_larger_width : n ≤ m),
+      ∀ l : ℕ, Rates.homMs σ φ q0 m l ≤ Rates.homMs σ φ q0 n l) ∧
+  ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ),
+    ∀ (hf_homogeneous_activation : ∀ c y : ℝ, 0 ≤ c → φ (c * y) = c * φ y),
+    ∀ l n : ℕ, ∀ (hr_at_least_one_term : 0 < n),
       ∫⁻ z, ENNReal.ofReal ((Ops.meanSquare n (Limits.pre d0 n σ φ x l z)
           - Limits.kernel σ φ (Ops.meanSquare d0 x) l) ^ 2) ∂(Limits.law d0 n (l + 1))
         ≤ ENNReal.ofReal (Rates.homMs σ φ (Ops.meanSquare d0 x) n l / n)
@@ -154,7 +160,7 @@ def mlp_init_rate_homogeneous_identity : Prop :=
     Read by (generated): min_width._first_layer_ms.
     Read into a store the reader loses, by (generated): min_width._certificates. -/
 def first_layer_rate_identity : Prop :=
-  ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (n : ℕ), 0 < n →
+  ∀ (d0 : ℕ) (x : Fin d0 → ℝ) (σ : ℝ) (φ : ℝ → ℝ) (n : ℕ), ∀ (hr_at_least_one_term : 0 < n),
     ∫⁻ z, ENNReal.ofReal ((Ops.meanSquare n (Limits.pre d0 n σ φ x 0 z)
         - Limits.kernel σ φ (Ops.meanSquare d0 x) 0) ^ 2) ∂(Limits.law d0 n 1)
       ≤ ENNReal.ofReal ((2 * Limits.kernel σ φ (Ops.meanSquare d0 x) 0 ^ 2) / n)
@@ -179,13 +185,15 @@ def embed_law_identity : Prop :=
     Used by: residual_init_window ((1) the weighted ℓ² combination of the positions, (2) from E (X − r)² <= M/n for X the executed RMS of a `linear` op output to the probability that it leaves [p/F, F p] around the engine's prediction p, the limit r lying in the enclosure [r_lo, r_hi] of the used-once constants). -/
 def rms_window_identity : Prop :=
   (∀ {Ω ι : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (s : Finset ι) (X : ι → Ω → ℝ),
-    (∀ a ∈ s, AEMeasurable (X a) μ) → ∀ (r M w : ι → ℝ) (n : ℕ), (∀ a ∈ s, 0 ≤ w a) → (∀ a ∈ s, 0 ≤ M a) →
+    ∀ (hr_measurable : ∀ a ∈ s, AEMeasurable (X a) μ), ∀ (r M w : ι → ℝ) (n : ℕ),
+    ∀ (hd_nonnegative_weights : ∀ a ∈ s, 0 ≤ w a), (∀ a ∈ s, 0 ≤ M a) →
       (∀ a ∈ s, ∫⁻ ω, ENNReal.ofReal ((X a ω - r a) ^ 2) ∂μ ≤ ENNReal.ofReal (M a / n)) →
       ∫⁻ ω, ENNReal.ofReal ((Real.sqrt (∑ a ∈ s, w a * X a ω ^ 2) - Real.sqrt (∑ a ∈ s, w a * r a ^ 2)) ^ 2) ∂μ
         ≤ ENNReal.ofReal ((∑ a ∈ s, w a * M a) / n)) ∧
-  (∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ →
-    ∀ (rlo rhi rt x F M : ℝ) (n : ℕ), 0 < rlo → rlo ≤ rt → rt ≤ rhi → rlo ≤ x → x ≤ rhi →
-      1 < F * min (rlo / rt) (rt / rhi) → ∫⁻ ω, ENNReal.ofReal ((X ω - x) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n) →
+  (∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), ∀ (hr_measurable : AEMeasurable X μ),
+    ∀ (rlo rhi rt x F M : ℝ) (n : ℕ),
+      ∀ (hf_rms_window : 0 < rlo), ∀ (hf_rms_window : rlo ≤ rt), ∀ (hf_rms_window : rt ≤ rhi), rlo ≤ x → x ≤ rhi →
+      ∀ (hf_rms_window : 1 < F * min (rlo / rt) (rt / rhi)), ∫⁻ ω, ENNReal.ofReal ((X ω - x) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n) →
       μ {ω | X ω < rt / F ∨ F * rt < X ω}
         ≤ ENNReal.ofReal (M / (n * (rlo * (1 - 1 / (F * min (rlo / rt) (rt / rhi)))) ^ 2)))
 
@@ -193,11 +201,14 @@ def rms_window_identity : Prop :=
     Used by: min_width (`_used_once`, `_UsedOnce.width`: the init RMS over the positions of a `linear` op output of a program whose `act` reads the stream `g^0 + c Σ g^j` of `add` / `scale` / `residual` Combine instructions with one nonlinearity, one σ and one c, its first matrix on a graph input; the constants are those of used_once_init_rate, whose evaluator the width reads).
     Mentioned, not read, by (generated): min_width._UsedOnce.width, min_width._used_once. -/
 def residual_init_window_identity : Prop :=
-  ∀ (act : ℝ → ℝ) (La s σw c : ℝ) (L : ℕ), (∀ x y, |act x - act y| ≤ La * |x - y|) →
-    ∀ (d0 : ℕ) {ι : Type*} (P : Finset ι) (x : ι → Fin d0 → ℝ) (w : ι → ℝ), (∀ a ∈ P, 0 ≤ w a) →
-    ∀ n l : ℕ, 0 < n → l < L → ∀ rlo rhi rt F : ℝ, 0 < rlo → rlo ≤ rt → rt ≤ rhi →
+  ∀ (act : ℝ → ℝ) (La s σw c : ℝ) (L : ℕ),
+    ∀ (hf_activation_lipschitz : ∀ x y, |act x - act y| ≤ La * |x - y|),
+    ∀ (d0 : ℕ) {ι : Type*} (P : Finset ι) (x : ι → Fin d0 → ℝ) (w : ι → ℝ),
+    ∀ (hd_nonnegative_weights : ∀ a ∈ P, 0 ≤ w a),
+    ∀ n l : ℕ, ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_layer_index : l < L), ∀ rlo rhi rt F : ℝ,
+      ∀ (hf_rms_window : 0 < rlo), ∀ (hf_rms_window : rlo ≤ rt), ∀ (hf_rms_window : rt ≤ rhi),
       rlo ≤ Real.sqrt (∑ a ∈ P, w a * (σw ^ 2 * Programs.ResNet.Fsq act (Programs.ResNet.resQ act (s * Real.sqrt (Ops.meanSquare d0 (x a))) σw c l))) → Real.sqrt (∑ a ∈ P, w a * (σw ^ 2 * Programs.ResNet.Fsq act (Programs.ResNet.resQ act (s * Real.sqrt (Ops.meanSquare d0 (x a))) σw c l))) ≤ rhi →
-      1 < F * min (rlo / rt) (rt / rhi) →
+      ∀ (hf_rms_window : 1 < F * min (rlo / rt) (rt / rhi)),
         Limits.law d0 n (l + 2) {ω | Real.sqrt (∑ a ∈ P, w a * Ops.meanSquare n (Ops.linear (σw / Real.sqrt n) ω.2 (fun j => act (Rates.execE act σw c s (x a) l ω.1 j)))) < rt / F ∨ F * rt < Real.sqrt (∑ a ∈ P, w a * Ops.meanSquare n (Ops.linear (σw / Real.sqrt n) ω.2 (fun j => act (Rates.execE act σw c s (x a) l ω.1 j))))}
           ≤ ENNReal.ofReal ((∑ a ∈ P, w a * Rates.uoRead (Programs.ResNet.initσ (s * Real.sqrt (Ops.meanSquare d0 (x a))) σw 0 L)
                 (Programs.ResNet.initφ act c L) (fun k => if 1 ≤ k ∧ k ≤ L then La else 0)
@@ -208,9 +219,10 @@ def residual_init_window_identity : Prop :=
     Used by: min_width (`_Chain._width`: the mean-square window of a chain certificate (`mlp_init_rate`, `mlp_init_rate_homogeneous`, `first_layer_rate`) around the engine's prediction q_t, the limit lying anywhere in the enclosure [q_lo, q_hi] of its kernel recursion).
     Mentioned, not read, by (generated): min_width._Chain._width. -/
 def mse_window_interval_identity : Prop :=
-  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), AEMeasurable X μ →
-    ∀ (rlo rhi rt x F M : ℝ) (n : ℕ), 0 < rlo → rlo ≤ rt → rt ≤ rhi → rlo ≤ x → x ≤ rhi →
-      1 < F ^ 2 * min (rlo / rt) (rt / rhi) → ∫⁻ ω, ENNReal.ofReal ((X ω - x) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n) →
+  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (X : Ω → ℝ), ∀ (hr_measurable : AEMeasurable X μ),
+    ∀ (rlo rhi rt x F M : ℝ) (n : ℕ),
+      ∀ (hf_mse_window : 0 < rlo), ∀ (hf_mse_window : rlo ≤ rt), ∀ (hf_mse_window : rt ≤ rhi), rlo ≤ x → x ≤ rhi →
+      ∀ (hf_mse_window : 1 < F ^ 2 * min (rlo / rt) (rt / rhi)), ∫⁻ ω, ENNReal.ofReal ((X ω - x) ^ 2) ∂μ ≤ ENNReal.ofReal (M / n) →
       μ {ω | X ω < rt / F ^ 2 ∨ F ^ 2 * rt < X ω}
         ≤ ENNReal.ofReal (M / (n * (rlo * (1 - 1 / (F ^ 2 * min (rlo / rt) (rt / rhi)))) ^ 2))
 

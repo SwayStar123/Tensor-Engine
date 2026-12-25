@@ -212,7 +212,7 @@ theorem block_softmax_derivative_scaling_holds : block_softmax_derivative_scalin
 
 theorem convex_mean_plus_noise_identity_holds : convex_mean_plus_noise_identity := by
   refine ⟨?_, ?_, ?_, ?_⟩
-  · intro Ω _ _ n w m s ξ hL2 horth hmean hvar
+  · intro Ω _ _ n w m s ξ hL2 ⟨horth, hmean⟩ hvar
     have h := (Gram.mean_noise_moment w (fun _ => m) ξ s hL2 horth hmean hvar).1
     rw [← Finset.sum_mul, mul_pow] at h
     exact h
@@ -227,13 +227,16 @@ theorem convex_mean_plus_noise_identity_holds : convex_mean_plus_noise_identity 
     have hle : ∀ j, w j ≤ 1 := fun j => by
       rw [← hsum]
       exact Finset.single_le_sum (f := w) (fun i _ => hw i) (Finset.mem_univ j)
-    constructor
+    refine ⟨?_, ?_, fun b hspread => ?_⟩
     · calc ∑ j, w j ^ 2 ≤ ∑ j, w j :=
             Finset.sum_le_sum fun j _ => by nlinarith [hw j, hle j]
         _ = 1 := hsum
     · have h := sq_sum_le_card_mul_sum_sq (s := (Finset.univ : Finset (Fin n))) (f := w)
       rw [hsum, Finset.card_univ, Fintype.card_fin] at h
       simpa using h
+    · calc ∑ j, w j ^ 2 ≤ ∑ j, w j * (b / n) :=
+            Finset.sum_le_sum fun j _ => by rw [sq]; exact mul_le_mul_of_nonneg_left (hspread j) (hw j)
+        _ = b / n := by rw [← Finset.sum_mul, hsum, one_mul]
   · intro n hn
     have hn' : (0 : ℝ) < n := by exact_mod_cast hn
     simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
@@ -618,13 +621,17 @@ theorem keymask_visible_counts_identity_holds : keymask_visible_counts_identity 
       omega
     rw [h, Nat.card_Ico]
     omega
-  · intro T r t hr ht
-    have hle : t / r ≤ T / r := Nat.div_le_div_right ht.le
-    have h : (Finset.range (T / r)).filter (fun i => i < t / r) = Finset.range (t / r) := by
+  · intro T r t
+    have hle : t.val / r ≤ T / r := Nat.div_le_div_right t.isLt.le
+    have h : (Finset.range (T / r)).filter (fun i => i < t.val / r) = Finset.range (t.val / r) := by
       ext i
       simp only [Finset.mem_filter, Finset.mem_range]
       omega
-    rw [h, Finset.card_range]
+    refine ⟨by rw [h, Finset.card_range], hle, fun h2 => ?_⟩
+    rcases Nat.eq_zero_or_pos r with rfl | hr
+    · simp
+    calc T / r ≤ (t.val + t.val) / r := Nat.div_le_div_right (by omega)
+      _ ≤ 2 * (t.val / r) + 1 := by rw [Nat.add_div hr]; split_ifs <;> omega
 
 theorem keymask_visible_counts_scaling_holds : keymask_visible_counts_scaling := by
   intro N a b hN

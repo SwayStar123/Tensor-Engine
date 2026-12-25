@@ -12,7 +12,8 @@ from tensor_engine import nondegeneracy as nd
 from tensor_engine.exponents import Affine, Var, mono_max
 from tensor_engine.activations import ACTIVATIONS, at_zero
 from tensor_engine.claims import attainment
-from tensor_engine.assumptions import (GROWN_MAP_ATTAINMENT, LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
+from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, GROWN_MAP_ATTAINMENT,
+                                       LOSS_INVARIANT_PARAMETER, NORM_EPS_NEGLIGIBLE)
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.lp import verify
@@ -145,12 +146,11 @@ def test_unknown_zero_parameter():
         nd.onset(mlp(), zero=["nope"])
 
 
-def test_concat_gradient_slices_are_upper_only_without_exchangeability():
-    table = nd.attains_table()
-    for part in ("in0: g", "in0: g+x0-x1"):     # an exchangeable rule set numbers every input as input 0
-        status, reason = table[("concat", "backward", "reshape_forward", 0, part)]
-        assert status == "upper_only"
-        assert "exchangeable gradient coordinates are not structurally established" in reason
+def test_a_concat_gradient_slice_is_exact_given_representative_selection_and_its_training_term_upper_only():
+    table = nd.attains_table()      # an exchangeable rule set numbers every input as input 0
+    assert table[("concat", "backward", "select_forward", 0, "in0: g")] == ("exact", "given representative selection")
+    status, reason = table[("concat", "backward", "select_forward", 0, "in0: g+x0-x1")]
+    assert status == "upper_only" and reason.startswith("training term"), reason
 
 
 # ----- witness paths -----------------------------------------------------------------------------------------
@@ -194,16 +194,36 @@ def test_preferred_duals_are_no_harder_than_highs(results, name):
             assert 0 < mine <= highs * Fraction(1000001, 1000000)
 
 
+# the attained-change variables: a weight's own update is attained only where its update action is
+# (Adam's sign coherence; SGD's / Muon's update-action claims are upper-only, so the core drops that role)
+ATTAINED = {"MlpSgd": (62, ("b_h1", "b_in", "b_out", "h0", "h1")),
+            "MlpAdam": (66, ("W_h1", "W_out", "b_h1", "b_out", "h1")),
+            "MlpMuon": (62, ("b_h1", "b_in", "b_out", "h0", "h1"))}
+
+
 def test_preferred_supports_are_short(results):
-    """The plan's prototype: 22 / 52 rows (MLPs; 62 with the attained-change variable and its bound of each op whose
-    change rests on an upper-only row, `solve._build_rows`' ``partial``) and 38 / 198 (deep transformer, depth solve)."""
-    for name in ("MlpSgd", "MlpAdam", "MlpMuon"):
+    """The plan's prototype: 22 / 52 rows (MLPs; 62 / 66 with the attained-change variables and their bounds,
+    `solve._build_rows`' ``partial``, relu changes among them: attained by claims.ACT_RELU_CHANGE; Adam's two grown
+    rows below) and 38 / 198 (deep transformer, depth solve)."""
+    for name, (rows, attained) in ATTAINED.items():
         _, (ws,) = results[name]
         used = {r for w in ws.witnesses.values() for r in w.rows}
-        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 62 and len(used) <= 24
+        assert sorted(n for n in ws.certificate.names if n.startswith("A")) == [f"Ashared[{p}]" for p in attained]
+        assert len([r for r in ws.rows if r.cls != "desideratum"]) == rows and len(used) <= 24
     _, sets = results["DeepTransformerAdam"]
     depth = next(ws for ws in sets if ws.axis == "depth")
     assert len({r for w in depth.witnesses.values() for r in w.rows}) <= 40
+
+
+def test_adams_grown_rows_rest_on_their_stated_premise(results):
+    """Adam's extra rows: W_h1's and W_out's update acting on their input's change, attained (sign coherence) given
+    `ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR`, which the derivation states; SGD's update action is upper-only."""
+    for name, owners in (("MlpAdam", ["W_h1", "W_out"]), ("MlpSgd", [])):
+        _, (ws,) = results[name]
+        grown = [r for r in ws.rows if r.cls == "grown" and r.why.startswith("term of Ashared[W")]
+        assert [(r.why, r.owner) for r in grown] == [(f"term of Ashared[{w}]", w) for w in owners]
+        assert all([(c.source, c.index) for c in r.cited] == [("sign_update_coherence", 0)] for r in grown)
+    assert ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name in {s.name for s in results["MlpAdam"][0].stated}
 
 
 def _path(ws, target):
@@ -255,7 +275,7 @@ def test_grown_propagation_rows_retain_delta_claim_and_input_role():
 
     assert row.cls == "prop"
     assert row.symbols == (("dx0", Fraction(1)),)
-    assert [(ref.source, ref.index) for ref in row.cited] == [("act_lipschitz", 0)]
+    assert [(ref.source, ref.index) for ref in row.cited] == [("act_relu_change", 0)]
     assert [key.role for key in row.cited] == ["relu: dx0"]
 
 
@@ -807,11 +827,11 @@ def test_a_sign_resolved_rerun_term_flips_back_only_its_changes_powers():
     dx, x, sigma = (attainment.sym(name) for name in ("dx0", "x0", "sigma"))
     plain = -dx + x + sigma
     envelope = Envelope(((plain,), (x - dx,)))
-    found = attainment.Attributed("", "role", plain, envelope, (), frozenset())
+    found = attainment.Attributed("", "role", plain, envelope, (), frozenset(), True)
     resigned = nd._resigned(found, {})
     assert resigned.term == dx + x + sigma
     assert resigned.returned == Envelope(((dx + x + sigma,), (x + dx,)))
-    term_only = nd._resigned(attainment.Attributed("", "role", plain, plain, (), frozenset()), {})
+    term_only = nd._resigned(attainment.Attributed("", "role", plain, plain, (), frozenset(), True), {})
     assert term_only.returned is term_only.term
 
 
@@ -823,7 +843,7 @@ def test_a_rerun_max_keeps_its_pieces_together_and_read_whole():
     dx, x = attainment.sym("dx0"), attainment.sym("x0")
     envelope = Envelope(((x - dx,), (-dx,)))
     key = {name: attainment.Key("linear", "delta", name, 0, "role") for name in ("lower", "upper")}
-    pieces = [attainment.Attributed("", "role", term, envelope, (((name, 0),),), frozenset({"c"}))
+    pieces = [attainment.Attributed("", "role", term, envelope, (((name, 0),),), frozenset({"c"}), True)
               for name, term in (("lower", x - dx), ("upper", -dx))]
     merged = nd._merged([pieces[0]], pieces)
     flipped = merged[1:]

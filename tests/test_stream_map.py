@@ -55,7 +55,7 @@ REFUSED = {
     "a normaliser after a rectifier": lambda g, h, d: g.norm(g.act(h, "relu", name="rectified"), "ln", kind="layer"),
     "two normalisers": lambda g, h, d: g.norm(g.norm(h, "ln", kind="layer"), "ln2"),
     "a statistic pooled over the batch": lambda g, h, d: g.norm(
-        h, "bn", gain=False, over=Reduction((Count(Mono()), d), (0, 2))),
+        h, "bn", gain=False, over=Reduction.of(g, (Count(Mono.of(batch=1), "batch"), d), "bn", ((0, 2), 3))),
     "a statistic per feature group": lambda g, h, d: g.norm(h, "gn", gain=False, over=Reduction((d,), groups=2)),
     # no invariant sphere: the stream's radius falls to zero
     "a gain below its eps floor (g^2 <= eps)": lambda g, h, d: g.norm(

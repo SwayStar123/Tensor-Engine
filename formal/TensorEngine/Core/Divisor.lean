@@ -38,10 +38,10 @@ structure Demand where
   what : String
   rp : Replayed
   own : Option Nat
-  forward : Bool        -- a bound of a forward scale: its call reads the init forward row
+  pass : Pass           -- a bound of a forward scale: its call reads the init forward row (`.forward`), else `.change`
   left : Row
   right : Row
-  path : List String
+  path : List Source
 
 def matchesDemand (c : Cert) (r : Row) (d : Demand) : Bool :=
   let a := relax c d.own d.left
@@ -61,9 +61,10 @@ def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : 
     [.error ⟨"update attained", s!"call {k} {attainedUpdate}"⟩]
   else
     let terms := if lower then (c.calls[k]?).elim (.error (.other s!"no call {k}")) (lowerCall k) else upper
-    let make := fun what (rp : Replayed) own fwd sub p => match operandRows c sub p with
+    let make := fun what (rp : Replayed) own pass sub p => match operandRows c sub p with
       | some (l, g) =>
-        Except.ok (Demand.mk what rp own fwd l g (path.getD [] ++ if lower then rp.upperOn.toOption.getD [] else []))
+        let upperPs := if lower then (rp.upperOn.toOption.getD []).map fun premise => { premise } else []
+        Except.ok (Demand.mk what rp own pass l g (path.getD [] ++ upperPs))
       | Option.none => .error (.other s!"{what} is not along {c.axis}")
     let bounds := match terms with
       | .error e => [.error (e.prefixed s!"call {k}: ")]
@@ -71,12 +72,12 @@ def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : 
       | .ok rp => match lower, rp.upperOn with
         | true, .error claim => [.error (.other s!"call {k}: {claim}'s reading is not shown attained")]
         | _, _ => (inChannels (channelsOf kind) rp).map
-          (make s!"a term of call {k} bounding variable {i}" rp (some i) (kind == "F") [(i, -1)])
+          (make s!"a term of call {k} bounding variable {i}" rp (some i) (if kind == "F" then .forward else .change) [(i, -1)])
     let requires := match upper with
       | .error e => [.error (e.prefixed s!"call {k}: ")]
       | .ok rp => rp.effects.requires.map fun (e, b) =>
         let t := e.sub b
-        make s!"a require of call {k}" rp Option.none false [] (t, t)
+        make s!"a require of call {k}" rp Option.none .change [] (t, t)
     bounds ++ requires
 
 /-- The recipe slot a listed call can justify. -/
@@ -104,10 +105,10 @@ def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls :
   match found with
   | some (k, .ok d) =>
     let rp := d.rp
-    let rests := restsOn c rp.op d.forward rp.claims
+    let rests := restsOn c rp.op d.pass rp.used
     match unstated c rp.op rests with
     | some e => .error (e.prefixed s!"call {k}: ")
-    | Option.none => .ok (rp.claims, rests.map (·.2) ++ d.path, rp.frag)
+    | Option.none => .ok (rp.used, (rests.map fun (_, premise) => { premise }) ++ d.path, rp.frag)
   | _ =>
     -- An unrelated exact-input or attained call cannot explain a mismatch of a replayed recipe term.
     let mismatch := Rejection.other s!"no replayed term of calls {calls} in the variable's channels justifies the row"
@@ -139,47 +140,40 @@ def rowCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row) 
   | .desideratum family => lazyCheck lazyRead c replays r family
   | .none reason => throw reason
 
-/-- The kinds the LP solves with no rows of their own: parameter scales and free multipliers. -/
-def free (kind : String) : Bool := ["sigma", "mu", "grown", "alpha"].contains kind
+/-- The kinds the LP solves with no rows of their own: parameter scales, free multipliers and an exact minimum `M` (the
+    engine's saturated change at its inputs' exact scales). The core never reads `M`: `fieldsOf` refuses a call field
+    naming it (so no replay term, desideratum or recipe row holds it) and `checkRow` refuses a listed row reading it,
+    so the masked LP never has it. Not imposed: the engine's own rows `M ≤ pieces` at exact scales, a tightening the
+    recipe at arbitrary divisor scales does not imply; the claim is optimality over the relaxation without them. The
+    recipe's minimum itself is imposed by its demand's pair rows (`Meets` on competitors, `entry` on x*). The core
+    trusts the certificate's `var` kinds (a relabelled capped variable is caught only by the digest). -/
+def free (kind : String) : Bool := ["sigma", "mu", "grown", "alpha", "M"].contains kind
 
 abbrev Scales := List (String × Checked Rat)
 
-/-- Every claim behind the forward scale, plus its own attainment premise where needed. -/
-def forwardRests (c : Cert) (g : GOp) (rp : Replayed) : List (String × String) :=
-  if !rp.attained || (g.node c).zero then restsOn c rp.op true ("divisor" :: rp.claims)
-  else rp.premises.map (g.out, ·) ++ restsOn c rp.op true rp.claims
+/-- An op output's exact scale (`Cert.exacts`): the largest of a few attained affine forms, and its transitive
+    premises. Missing evidence is not a model error. -/
+abbrev Exact := Checked (Option (List Exp × List String))
 
-/-- All recipe terms of a forward scale. An unattained reading needs the solve-level premise. -/
-def forwardTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) : Checked (List (Row × Row)) := do
+/-- Every claim behind the forward scale, plus its own attainment premise where needed: the divisor premise, unless
+    the op's exact scale decides it (`decided`, `exactScale`). -/
+def forwardRests (c : Cert) (g : GOp) (rp : Replayed) (decided := false) : List (String × String) :=
+  if !rp.attained || (g.node c).zero then
+    restsOn c rp.op .forward ((if decided then [] else ["divisor"]) ++ rp.claims)
+  else rp.premises.map (g.out, ·) ++ restsOn c rp.op .forward rp.claims
+
+/-- All recipe terms of a forward scale. An unattained reading needs the solve-level premise unless `decided`. -/
+def forwardTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (decided := false) :
+    Checked (List (Row × Row)) := do
   if g.split then throw (Rejection.mk "split reads" s!"{g.out}'s forward reads are split")
   let ks := recipeCalls c "F" j "forward"
   if ks.isEmpty then throw (Rejection.other s!"no forward call of {g.out} reads its inputs at their forward scales")
   ks.flatMapM fun k => do
     let rp ← rs.getD k (.error (.other s!"no call {k}"))
     if let some why := boundRead c rp then throw (why.prefixed s!"call {k} ")
-    if let some why := unstated c j (forwardRests c g rp) then throw (why.prefixed s!"call {k}: ")
+    if let some why := unstated c j (forwardRests c g rp decided) then throw (why.prefixed s!"call {k}: ")
     (inChannels ["forward"] rp).mapM fun p =>
       (operandRows c [] p).elim (throw (Rejection.other s!"a term of call {k} is not along {c.axis}")) pure
-
-/-- Only the forward calls behind the scales the solve uses. -/
-def scalePremises (c : Cert) (rs : List Replay) (roots : List String) : List String :=
-  let (_, used) := (List.range c.ops.length).foldr (init := (roots.eraseDups, [])) fun j (needed, used) =>
-    match c.ops[j]? with
-    | some g =>
-      if !needed.contains g.out then (needed, used) else
-        let calls := (recipeCalls c "F" j "forward").filterMap fun k => (rs[k]?).bind Except.toOption
-        let rests := calls.flatMap (forwardRests c g)
-        (g.ins ++ needed, (rests.map (·.2)) ++ used)
-    | Option.none => (needed, used)
-  (used.filter fun p => c.stated.contains p || c.statedAt.any (·.1 == p)).eraseDups
-
-/-- The solve depends on the forward calls behind every divisor, even when its dual does not. -/
-def divisorPremises (c : Cert) (rs : List Replay) : List String :=
-  let used := (List.range c.calls.length).flatMap fun k =>
-    (candidates lowerCall c rs Option.none k).filterMap Except.toOption
-  let roots := used.flatMap fun d =>
-    (divisors c d.own d.left ++ divisors c d.own d.right).filterMap fun e => (c.vars[e.1]?).map (·.2)
-  scalePremises c rs roots ++ used.flatMap (·.path)
 
 /-- Read `F` variables at their owner's entry, all others at `x*`. -/
 def scaleRead (c : Cert) (ss : Scales) (v : Nat) : Checked Rat :=
@@ -201,19 +195,66 @@ def residual (r : Row) (x : Nat → Rat) : Rat := Solver.eval r.form x - r.bound
 
 def valueAt (x : Nat → Rat) (p : Row × Row) : Rat := min (residual p.1 x) (residual p.2 x)
 
-def scaleOf (c : Cert) (rs : List Replay) (ss : Scales) (j : Nat) (g : GOp) : Checked Rat := do
-  if let some e := g.ins.findSome? fun t => match ss.lookup t with
-      | some (.error e) => some e
-      | _ => Option.none then throw e
-  let terms ← forwardTerms c rs j g
+/-- The largest of op `g`'s forward terms at `ss` and `x*` (`decided`: read without the divisor premise). -/
+def termsValue (c : Cert) (rs : List Replay) (ss : Scales) (j : Nat) (g : GOp) (decided : Bool) : Checked Rat := do
+  let terms ← forwardTerms c rs j g decided
   checkReads c ss (terms.flatMap fun p => p.1.form ++ p.2.form)
   ((terms.map (valueAt (scalePoint c ss))).max?).elim (throw (Rejection.other s!"no forward term of {g.out}")) pure
 
+/-- The largest of exact forms at `x*`, where none reads a forward scale. -/
+def formsValue (c : Cert) (forms : List Exp) : Option Rat := do
+  let rows ← forms.mapM (termRow c.axis · [])
+  guard (rows.all fun r => r.form.all fun e => !(c.vars[e.1]?).any (·.1 == "F"))
+  (rows.map (residual · c.lp.at)).max?
+
+/-- A divisor the core decides attained: op `g`'s forward terms, read without the divisor premise, peak at its exact
+    scale (`ex`, `Cert.exacts`) at the point; attainment rests on `Cert.exactOf`'s trust. The value and the exact
+    scale's premises. -/
+def exactScale (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (j : Nat) (g : GOp) :
+    Option (Rat × List String) := do
+  let some (.ok (some (forms, ps))) := ex.lookup g.out | Option.none
+  let e ← formsValue c forms
+  let q ← (termsValue c rs ss j g true).toOption
+  guard (q == e)
+  pure (q, ps)
+
+def scaleOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Scales) (j : Nat) (g : GOp) :
+    Checked Rat := do
+  if let some e := g.ins.findSome? fun t => match ss.lookup t with
+      | some (.error e) => some e
+      | _ => Option.none then throw e
+  match exactScale c rs ex ss j g with
+  | some (q, _) => pure q
+  | Option.none => termsValue c rs ss j g false
+
 /-- Exact divisor scales at `x*`, in graph order. A failure propagates only to reads of that scale. -/
-def scales (c : Cert) (rs : List Replay) : Scales :=
+def scales (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : Scales :=
   (List.range c.ops.length).foldl (init := []) fun known j => match c.ops[j]? with
-    | some g => known ++ [(g.out, scaleOf c rs known j g)]
+    | some g => known ++ [(g.out, scaleOf c rs ex known j g)]
     | Option.none => known
+
+/-- Only the forward calls behind the scales the solve uses; a decided one's exact scale's premises. -/
+def scalePremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (roots : List String) : List String :=
+  let ss := scales c rs ex
+  let (_, used) := (List.range c.ops.length).foldr (init := (roots.eraseDups, [])) fun j (needed, used) =>
+    match c.ops[j]? with
+    | some g =>
+      if !needed.contains g.out then (needed, used) else
+        let calls := (recipeCalls c "F" j "forward").filterMap fun k => (rs[k]?).bind Except.toOption
+        let rests := match exactScale c rs ex (ss.take j) j g with
+          | some (_, ps) => ps ++ (calls.flatMap (forwardRests c g · true)).map (·.2)
+          | Option.none => (calls.flatMap (forwardRests c g)).map (·.2)
+        (g.ins ++ needed, rests ++ used)
+    | Option.none => (needed, used)
+  (used.filter c.statedAny).eraseDups
+
+/-- The solve depends on the forward calls behind every divisor, even when its dual does not. -/
+def divisorPremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : List Source :=
+  let used := (List.range c.calls.length).flatMap fun k =>
+    (candidates lowerCall c rs Option.none k).filterMap Except.toOption
+  let roots := used.flatMap fun d =>
+    (divisors c d.own d.left ++ divisors c d.own d.right).filterMap fun e => (c.vars[e.1]?).map (·.2)
+  ((scalePremises c rs ex roots).map fun premise => { premise }) ++ used.flatMap (·.path)
 
 /-- Move a divisor's contribution to the bound. -/
 def substitute (c : Cert) (ss : Scales) (own : Option Nat) (r : Row) : Row :=

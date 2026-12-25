@@ -4,18 +4,21 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
 from fractions import Fraction
 from typing import NamedTuple
 
 from .. import measurable, primitives, provenance, roles, rules
-from ..assumptions import SYMMETRIC_ACT_INPUT, Assumptions
+from ..assumptions import (NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS, OFFSET_MEAN_KEPT,
+                           SYMMETRIC_ACT_INPUT, Assumptions)
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
 from ..graph import Graph, Op
-from ..primitives.base import backward_cuts, floor_bound, sign_symmetric_draw
+from ..defn.term import Start
+from ..primitives.base import backward_cuts, default_start, floor_bound, sign_symmetric_draw
 from ..rules import CHANGE_CHANNELS, NOISE_CHANNELS
 from .core import Bounds, attributing, requirement_read, unlogged
-from .positivity import READINGS, STRUCTURAL, SYMMETRIC_READS, premises
+from .positivity import OFFSET_FORWARD_READINGS, READINGS, STRUCTURAL, SYMMETRIC_READS, render_role
 
 # the variables naming an op input's scale (x) or change (dx); a noise channel's (`solve`: ``"N" + channel``, per tensor
 # or per stream) is its change, the trained scale T its scale
@@ -124,6 +127,20 @@ def symbols(term: Affine, op: Op) -> tuple[tuple[str, Fraction], ...]:
 Factor = tuple[Key, ...]       # alternative keys of one needed factor (one claim, one value)
 
 
+def _symmetric(facts, op) -> bool | None:
+    return True if measurable.symmetric_input(facts, op) else None
+
+
+# READINGS premises a use decides from the graph: key -> (premise, decision (facts, op): True: it holds there, not
+# charged; False: it fails there, the entry reads upper_only (`gated`) and is recorded failed (`InitStructure.refuted`);
+# None: charged)
+DECIDED_READS = {**{key: (SYMMETRIC_ACT_INPUT, _symmetric) for key in SYMMETRIC_READS},
+                 **{key: (OFFSET_MEAN_KEPT, measurable.offset_mean) for key in OFFSET_FORWARD_READINGS},
+                 **{key: (NONCANCELLING_SUM_TERMS, measurable.summed_terms)
+                    for key, premises in READINGS.items()      # forward rows only: dv, dw and g are not init-uncorrelated
+                    if key[1] == "forward" and NONCANCELLING_SUM_TERMS in premises}}
+
+
 class Reading(NamedTuple):
     """A rule term of a scale's value: its factors (all needed) and the claim readings and helper calls it rests on
     (`Symbolic` instances; a passthrough term's own, per slot and role)."""
@@ -151,12 +168,16 @@ def attained(forms: tuple[Form, ...], found: dict) -> bool:
 
 def gated(key: tuple, value: tuple[str, str], holds: Callable[[], frozenset[str]]) -> tuple[str, str]:
     """A table entry for one op: a lower or conditional entry reads as upper_only where the op misses a structural side
-    condition (`positivity.STRUCTURAL`; ``holds`` returns the op's met conditions, called only for such an entry)."""
-    required = STRUCTURAL.get(key, {})
+    condition (`positivity.STRUCTURAL`) or its decided premise fails there (`DECIDED_READS`); ``holds`` returns the
+    op's met conditions and decided premises not failing (`InitStructure.met`), called only for such an entry."""
+    decided = DECIDED_READS.get(key)
+    required = [*STRUCTURAL.get(key, {}), *([decided[0].name] if decided else [])]
     if value[0] not in ("lower", "conditional") or not required:
         return value
     met = holds()
     missing = [condition for condition in required if condition not in met]
+    if decided and decided[0].name in missing:
+        return "upper_only", f"{value[1]} needs {decided[0].name}, which fails at this op"
     if missing:
         return "upper_only", f"{value[1]} needs {', '.join(missing)}, not derived from the graph for this op"
     return value
@@ -210,6 +231,7 @@ class Unattained:
     def __init__(self, graph: Graph, structure: Callable[[], InitStructure]):
         self.graph, self.structure = graph, structure
         self.rows = provenance.once_in_scope("attains_table", None, None, _by_reading, False)
+        self._gaps: dict[tuple, frozenset[str]] = {}       # `gaps`, per (op, direction, claims, absent changes)
 
     def upper(self, claim, op: Op, direction: str) -> frozenset[Key]:
         """The unattained keys of an UPPER claim's reading at op, an unlisted term's with role None (none for a claim
@@ -252,6 +274,30 @@ class Unattained:
             return frozenset(claim.term_indices or range(len(claim.terms)))
         return frozenset(key.index for key in self.upper(claim, op, direction))
 
+    def gaps(self, op: Op, direction: str, claims: frozenset[str], absent: frozenset[str]) -> frozenset[str]:
+        """The roles (slot included, variant left out) of ``claims``' readings at op that no attained entry covers in
+        some variant of op's function, as the core's `unattainedRoles`; a role reading an ``absent`` operand's change
+        names no term."""
+        key = (id(op), direction, claims, absent)
+        if key not in self._gaps:
+            head = role_prefix(op).partition(" (")[0].removesuffix(": ")
+            gone = {f"dx{n}" for n in absent}
+            listed, reached = set(), set()
+            for (kind, d, claim, _), rows in self.rows.items():
+                if (kind, d) != (op.kind, direction) or claim not in claims:
+                    continue
+                for entry, value in rows:
+                    variant, role = entry.role.split(": ", 1) if head else ("", entry.role)
+                    symbols = {m[0].rpartition("*")[2]
+                               for m in map(_SYMBOL.fullmatch, re.split(r"[+-]", role.rpartition(": ")[2])) if m}
+                    if variant.partition(" (")[0] != head or not _names_operands(op, role) or symbols & gone:
+                        continue
+                    listed.add((claim, variant, role))
+                    if gated(entry, value, lambda: self.structure().met(op))[0] != "upper_only":
+                        reached.add((claim, variant, role))
+            self._gaps[key] = frozenset(role for _, _, role in listed - reached)
+        return self._gaps[key]
+
 
 class InitStructure:
     """What `positivity.STRUCTURAL`'s predicates read of a graph at init. ``zero``, ``zeros``: the parameters zero at
@@ -267,15 +313,23 @@ class InitStructure:
         for o in graph.ops:
             if o.param is not None:
                 users.setdefault(o.param.name, []).append(o)
-        self._sources: dict[Op, frozenset[str]] = {}
-        for block in roles.blocks(graph).values():
+        # the parameters whose sign flip is a symmetry of the init law: fresh, sign-symmetric draws at every use whose
+        # term declares a drawn start (a traced draw of a ones-start gain is not one)
+        self.symmetric = frozenset(
+            name for name, uses in users.items() if self.fresh(uses[0].param)
+            and all(sign_symmetric_draw(o) and default_start(o) is Start.DRAW for o in uses))
+        blocks = roles.blocks(graph).values()
+        repeated = {o for block in blocks for o in block.ops}
+        # an op outside every repeated block runs once: any symmetric source no repeated op uses flips exactly there
+        once = frozenset(name for name in self.symmetric if not any(o in repeated for o in users[name]))
+        self._sources: dict[Op, frozenset[str]] = dict.fromkeys(graph.ops, once)
+        for block in blocks:
             inside = set(block.ops)
-            sources = frozenset(name for name, uses in users.items()
-                                if all(o in inside for o in uses) and not graph.params[name].depth_tied
-                                and self.fresh(uses[0].param)
-                                and all(sign_symmetric_draw(o) and not primitives.of(o).constant_param for o in uses))
+            sources = frozenset(name for name in self.symmetric if all(o in inside for o in users[name])
+                                and not graph.params[name].depth_tied)
             self._sources.update(dict.fromkeys(block.ops, sources))
         self._met: dict[Op, frozenset[str]] = {}
+        self._delta_claims: dict[Op, frozenset[str] | None] = {}
         # the ops that renormalise a nonzero quantity (not eps-dominated, `Primitive.eps_dominated`, nor on a floored
         # divisor's floor-bound branch, `floor_bound`: its output ms is m / eps, no lower bound by construction) and
         # meet their structural conditions: a greatest fixed point, from the candidates down (`renormalised` reads it)
@@ -298,10 +352,10 @@ class InitStructure:
         return not self.zeros[t.name]
 
     def flip_sources(self, op: Op) -> frozenset[str]:
-        """The per-layer random weights of op's repeated block (none outside one): randomly initialised (not zero,
-        constant or pretrained), used only in the block and not shared across depth, so flipping one's sign is an exact
-        symmetry of every layer's init law. Constant-param primitives are excluded even under a random init law:
-        their parity rules need not include the parameter's flip."""
+        """The random weights whose sign flip is an exact symmetry of the init law at every run of op: in a repeated
+        block its per-layer weights (used only in the block, not shared across depth), outside one the weights no
+        repeated op uses. Randomly initialised (not zero, constant or pretrained); constant-param primitives are
+        excluded even under a random init law: their parity rules need not include the parameter's flip."""
         return self._sources.get(op, frozenset())
 
     def renormalised(self, t) -> bool:
@@ -311,9 +365,9 @@ class InitStructure:
         if not self.nonzero(t) or t.producer is None:
             return False
         op = t.producer
-        if primitives.of(op).stream_role == "start":
+        if op.stream_role == "start":
             updates = [o for o in self.graph.ops
-                       if primitives.of(o).stream_role == "update" and self.graph.stream_of(o.output) is t]
+                       if o.stream_role == "update" and self.graph.stream_of(o.output) is t]
             return self.renormalised(op.inputs[0]) and all(o in self._renormalising for o in updates)
         return op in self._renormalising
 
@@ -322,25 +376,65 @@ class InitStructure:
                 for name, holds in conditions.items()}
 
     def met(self, op: Op) -> frozenset[str]:
-        """The structural side conditions of op's kind that op meets."""
+        """The structural side conditions of op's kind that op meets, and the decided premises of its kind's entries
+        (`DECIDED_READS`) not failing at op."""
         if op not in self._met:
-            self._met[op] = frozenset(name for name, holds in self._conditions(op).items() if holds(op, self))
+            premises = {premise.name for key, (premise, _) in DECIDED_READS.items()
+                        if key[0] == op.kind and self.decided(key, op) is not False}
+            structural = {name for name, holds in self._conditions(op).items() if holds(op, self)}
+            self._met[op] = frozenset(structural | premises)
         return self._met[op]
+
+    def delta_claims(self, op: Op) -> frozenset[str] | None:
+        """The claims op's change rule reads under the assumptions (its update's structure), every operand change and
+        parameter part live (a frozen parameter's update absent); None where the rule refuses that configuration."""
+        if op not in self._delta_claims:
+            param = op.param
+            parts = None if param is None else rules.ParamScales(
+                sym("sigma"), sym("mu") if param.trainable else None, sym("grown"))
+            present = (True,) * len(operand_names(op))
+            runs = [Symbolic().run(op, "delta", c, self.assumptions, parts, present) for c in CHANGE_CHANNELS]
+            self._delta_claims[op] = None if None in runs else frozenset(
+                claim for found in runs for f in found for factor in f.factors for claim, _ in factor)
+        return self._delta_claims[op]
+
+    @cached_property
+    def facts(self) -> measurable.Facts:
+        return measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
+
+    def decided(self, key, op: Op) -> bool | None:
+        """Whether entry ``key``'s decided premise holds at op (`DECIDED_READS`; None: undecided or none)."""
+        return DECIDED_READS[key][1](self.facts, op) if key in DECIDED_READS else None
+
+    def _charging(self, key, o: Op) -> bool:
+        """Whether op ``o`` is of entry ``key``'s kind and role prefix, has the operands its role names
+        (`_names_operands`: a read without its optional partial has no row on it), meets its structural conditions,
+        and for a change entry its change rule reads the entry's claim (`delta_claims`)."""
+        return (o.kind == key[0] and key[4].startswith(role_prefix(o))
+                and _names_operands(o, key[4][len(role_prefix(o)):]) and set(STRUCTURAL.get(key, {})) <= self.met(o)
+                and (key[1] != "delta" or key[2] in (self.delta_claims(o) or {key[2]})))
 
     def charged(self) -> dict:
         """Each reading attained entries rest on (`positivity.READINGS`), with the (entry key, op) pairs charging
-        it: ops of the entry's kind and role prefix meeting its structural conditions, their input not discharging it
-        (`positivity.SYMMETRIC_READS`), whether or not a result reads the row (conservative)."""
-        facts = measurable.analyse(self.graph, dict.fromkeys(self.zero, "zero"))
+        it: the ops `_charging` the entry where the premise is not decided (`DECIDED_READS`), whether or not a result
+        reads the row (conservative)."""
         found: dict = {}
-        for key, reading in READINGS.items():
+        for key, readings in READINGS.items():
             for o in self.graph.ops:
-                if (o.kind == key[0] and key[4].startswith(role_prefix(o))
-                        and set(STRUCTURAL.get(key, {})) <= self.met(o)):
-                    discharged = key in SYMMETRIC_READS and measurable.symmetric_input(facts, o)
-                    for premise in premises(reading):
-                        if not (discharged and premise is SYMMETRIC_ACT_INPUT):
+                if self._charging(key, o):
+                    decided = self.decided(key, o) is not None
+                    for premise in readings:
+                        if not (decided and premise is DECIDED_READS[key][0]):
                             found.setdefault(premise, []).append((key, o))
+        return found
+
+    def refuted(self) -> dict:
+        """Each decided premise failing at some op (`DECIDED_READS`), with the ops it leaves upper_only."""
+        found: dict = {}
+        for key, (premise, _) in DECIDED_READS.items():
+            for o in self.graph.ops:
+                if self._charging(key, o) and self.decided(key, o) is False and o not in found.get(premise, ()):
+                    found.setdefault(premise, []).append(o)
         return found
 
 
@@ -414,13 +508,15 @@ class Attributed:
     """One returned term (a piece of one, if the rule returned a max or an envelope: ``returned``): ``slot`` names
     where it goes ("" / "in<i>: " / "emit <channel>: "), ``term`` is symbolic (helper gains tagged), ``factors`` its
     sources ((claim, term index) alternatives per factor), ``instances`` the claim readings and helper calls they
-    come from (a passthrough term: its own, per slot and role)."""
+    come from (a passthrough term: its own, per slot and role), ``routed`` whether no claim reading sits at its root
+    (one inside a gain helper is the gain's): an approximation of the core's routes (`Rules.directRoutes`)."""
     slot: str
     role: str
     term: Mono
     returned: Mono | Envelope
     factors: tuple[tuple[tuple[str, int], ...], ...]
     instances: frozenset[str]
+    routed: bool
 
 
 class _Log:
@@ -432,6 +528,9 @@ class _Log:
         self.maxes = []            # (a, b, result) of the rule's own componentwise maxes over symbolic terms
         self.consumed = set()      # maxes the rule passed into a claim (inputs, not returned terms)
         self.deviations = []       # (input index, axis) of the deviations the rule asked for (`_SymbolicContext`)
+        self.formals = {}          # tag -> (actual reading, expression in formal arguments)
+        self.readings = set()      # tag axes of the claim outputs read outside a helper
+        self.in_gains = set()      # those of them a gain helper's value carries
         self.depth = 0
 
 
@@ -486,6 +585,10 @@ class Symbolic:
         for i, v in read:
             axis = self._axis("claim")
             rec.claims[axis] = ((((claim.name, i),),), reading)
+            if claim.parameterized:
+                formal = sum((sym(k) * p for k, p in claim.terms[i]), Mono())
+                rec.formals[axis] = v, formal
+            rec.readings.add(axis)
             out.append(v + Mono.of(**{axis: 1}))
         return out
 
@@ -543,9 +646,55 @@ class Symbolic:
             if gain:
                 raise DerivationError(f"helper gain {v} is built from no claim term")
             return v
+        if gain:
+            rec.in_gains.update(a for m in members for a in m.axes if a in rec.readings)
         axis = self._axis("gain" if gain else "claim")
         (rec.gains if gain else rec.claims)[axis] = (factors, call)
         return v + Mono.of(**{axis: 1})
+
+    def arithmetic_entries(self, program):
+        """Attribute the composed paths with every scale live. Absent updates only remove terms.
+
+        Only the two-port sum has a change lower theorem, conditional on separation. A composed
+        signed path has no lower theorem, even if a factor in it separately has one.
+        """
+        from ..defn.rules import SignedPaths, SumRules
+        from ..rulelang import semantics
+        from .positivity import SIGNED_CHANGE, SUM_SEPARATION
+        if not isinstance(program, (SignedPaths, SumRules)):
+            return {}
+        ports = range(len(program.backward))
+        xs = [sym(f"x{i}") for i in ports]
+        dxs = [sym(f"dx{i}") for i in ports]
+        p = rules.ParamScales(sym("sigma"), sym("mu"), sym("grown"))
+        entries = {}
+        reading = ((SIGNED_CHANGE, SUM_SEPARATION) if isinstance(program, SumRules) else
+                   ("upper_only: signed paths can cancel without a lower bound for their sum", None))
+
+        def collect(direction, slot, value):
+            for factors, _, term in self._attribute(value):
+                role = slot + self._role(term, {})
+                for factor in factors:
+                    for source, index in factor:
+                        entries[direction, source, index, role] = reading
+
+        self.log = _Log()
+        assumptions = Assumptions()
+        with attributing(self), maxes_reported(self.max), unlogged():
+            for channel in CHANGE_CHANNELS:
+                ctx = _SymbolicContext(None, assumptions, channel, None, {}, self.log)
+                for value in semantics.delta(program, None, xs, dxs, p, ctx):
+                    collect("delta", "", value)
+                for target, value in ctx.emitted:
+                    collect("delta", f"emit {target}: ", value)
+            if isinstance(program, SignedPaths):
+                for value in semantics.forward(program, None, xs, p, ctx):
+                    collect("forward", "", value)
+                gradients = semantics.backward(program, None, xs, sym("g"), p, sym("factor"), assumptions)
+                for i, value in enumerate(gradients):
+                    if value is not None:
+                        collect("backward", f"in{i}: ", value)
+        return entries
 
     def run(self, op: Op, direction: str, channel: str | None, a, params, present: tuple, sign: int = 1,
             deviation_axis: str | None = None, deviating: dict | None = None,
@@ -599,7 +748,8 @@ class Symbolic:
                 instances = instances or frozenset({f"passthrough {role}"})
                 if order is not None:
                     role = prefix + ("in0: " if order else slot) + self._role(term, signs, dict(order))
-                found.append(Attributed(slot, role, term, t, factors, instances))
+                routed = not any(a in self.log.readings - self.log.in_gains for a in term.axes)
+                found.append(Attributed(slot, role, term, t, factors, instances, routed))
         return found
 
     @staticmethod
@@ -616,6 +766,12 @@ class Symbolic:
 
     def _role(self, t: Mono, signs: dict, order: dict | None = None) -> str:
         """``order``: an exchangeable op's input numbering (`RuleSet.exchangeable`), filled in order of appearance."""
+        # Abstract only the tagged occurrence, with its multiplicity. Additional factors
+        # and returned symbolic terms keep their ordinary roles and concretizations.
+        for axis, power in t.powers:
+            if axis in self.log.formals:
+                actual, formal = self.log.formals[axis]
+                t = t + (formal - actual) * power
         parts = []
         for axis, p in t.powers:
             if not axis.startswith(SYM):
@@ -630,8 +786,7 @@ class Symbolic:
             parts.append((name, p))
         if order is not None:
             parts = sorted((_renumbered(name, order), p) for name, p in parts)
-        return "".join(f"+{name}" if p == 1 else f"-{name}" if p == -1 else f"{'+' if p >= 0 else ''}{p}*{name}"
-                       for name, p in parts).lstrip("+") or "1"
+        return render_role(parts)
 
     def _attribute(self, t, used: frozenset = frozenset()) -> list[tuple[tuple, frozenset, Mono]]:
         rec = self.log
@@ -685,27 +840,24 @@ def concrete(term, values: dict[str, object]) -> Affine | None:
     return out
 
 
-def _variant_kinds() -> tuple[str, ...]:
-    """The op kinds whose claims' table rows differ by variant (`Primitive.variant` overridden)."""
-    base = primitives.base.Primitive.variant
-    return tuple(sorted(kind for kind, p in primitives.PRIMITIVES.items() if type(p).variant is not base))
-
-
 def _rests(key, detail: str) -> list[str]:
     """The premises row ``key`` is attained on: its READINGS entry's and those its ``given`` names (`'; '`-joined)."""
     given = re.search(r"(?:^| )given (.+)$", detail)
-    return list(dict.fromkeys([r.name for r in premises(READINGS.get(key, ()))]
+    return list(dict.fromkeys([r.name for r in READINGS.get(key, ())]
                               + (given[1].split("; ") if given else [])))
 
 
 def readings_lean() -> str:
     """`positivity.ATTAINS`' rows for the verified core (`Core/Attained.lean`'s `attainedAt`), each with its role (the
     term's value), its result slot (`_in_slot`), the operand names its role reads (`_names_operands`), whether it is
-    attained (exact, lower or conditional, no `positivity.STRUCTURAL` gate) and the premises it is attained on
+    attained (exact, lower or conditional), the `positivity.STRUCTURAL` conditions it needs (the core decides the ones
+    `Core/Attained.lean`'s `structuralHolds` names and refuses the rest) and the premises it is attained on
     (`positivity.READINGS` and its `given`); the UPPER claims a missing row makes unattained, with their
     term counts; and the claims whose unattainment the op decides (`Claim.unattained`)."""
     from . import CLAIMS
-    variants = _variant_kinds()
+    # Forward roles have no result slots or emitted channels: only a variant carries a prefix.
+    variants = sorted({kind for kind, direction, _, _, role in attains_table()
+                       if direction == "forward" and ": " in role})
     rows = []
     for key, (how, detail) in sorted(attains_table().items()):
         kind, direction, claim, index, role = key
@@ -713,31 +865,48 @@ def readings_lean() -> str:
         slot = _in_slot(rest)
         names = [slot] * (slot is not None) + [m[1] for m in map(_SYMBOL.fullmatch, re.split(r"[+-]",
                                                                  rest.rpartition(": ")[2])) if m is not None]
-        attained = how in ("exact", "lower", "conditional") and key not in STRUCTURAL
+        attained = how in ("exact", "lower", "conditional")
+        gates = list(STRUCTURAL.get(key, {}))
         rests = _rests(key, detail)
         rows.append(f'  ⟨{_string(kind)}, {_string(direction)}, {_string(claim)}, {_string(variant)}, {index}, '
                     f'{_string(rest)}, {_string(slot or "")}, [{", ".join(map(_string, dict.fromkeys(names)))}], '
-                    f'{str(attained).lower()}, [{", ".join(map(_string, rests))}]⟩')
+                    f'{str(attained).lower()}, {_strings(gates)}, [{", ".join(map(_string, rests))}]⟩')
     upper = sorted((name, len(c.terms)) for name, c in CLAIMS.items() if c.bounds is Bounds.UPPER and not c.unattained)
-    decided = sorted(name for name, c in CLAIMS.items() if c.unattained)
+    decided = sorted((name, _decision(name)) for name, c in CLAIMS.items() if c.unattained)
     return ("/- GENERATED by `python -m tensor_engine.claims --write` from `claims.positivity.ATTAINS`\n"
             "   (`tensor_engine/claims/attainment.py`, `readings_lean`). Compiled into the verified core\n"
             "   (`Core/Attained.lean`). Lean core only. -/\n\n"
             "namespace TensorEngine.Generated\n\n"
             "/-- One row of `positivity.ATTAINS`: its op kind, direction, claim, variant (`\"\"` for a kind without\n"
             "    variants), term index, role (the term's value), result slot (`\"\"`: none), the operands its role names,\n"
-            "    whether it is attained, and the premises it is attained on. -/\n"
+            "    whether it is attained, the structural conditions it needs, and the premises it is attained on. -/\n"
             "structure Reading where\n  kind : String\n  direction : String\n  claim : String\n  variant : String\n"
             "  term : Nat\n  role : String\n  slot : String\n  operands : List String\n  attained : Bool\n"
-            "  premises : List String\n\n"
+            "  structural : List String\n  premises : List String\n\n"
             "def readings : List Reading := [\n" + ",\n".join(rows) + "\n]\n\n"
             f"def variantKinds : List String := [{', '.join(map(_string, variants))}]\n\n"
             "/-- The UPPER claims (`Claim.bounds`) and their term counts. -/\n"
             "def upperClaims : List (String × Nat) := [\n" + ",\n".join(f"  ({_string(n)}, {k})" for n, k in upper)
             + "\n]\n\n"
-            f"def unattainedClaims : List String := [{', '.join(map(_string, decided))}]\n\n"
+            "/-- The claims an op decides the unattainment of (`Claim.unattained`) and the structural conditions its decision comes\n"
+            "    to, where the core makes it (none: it does not). -/\n"
+            "def unattainedClaims : List (String × List String) := [\n" +
+            ",\n".join(f"  ({_string(n)}, {_strings(gates)})" for n, gates in decided) + "\n]\n\n"
+            "/-- The premise under which a lower replay of a change may keep its attained terms only. -/\n"
+            f"def noncancellingChange : String := {_string(NONCANCELLING_CHANGE_TERMS.name)}\n\n"
             "end TensorEngine.Generated\n")
 
 
 def _string(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _decision(claim: str) -> list[str]:
+    """The structural conditions every STRUCTURAL row of ``claim`` needs: where they hold, the op's unattainment decision
+    (`Primitive.unattained_inputs`) leaves it attained (the norm's `backward_entries`, read by both)."""
+    gates = [set(conditions) for key, conditions in STRUCTURAL.items() if key[2] == claim]
+    return sorted(set.intersection(*gates)) if gates else []
+
+
+def _strings(items) -> str:
+    return "[" + ", ".join(map(_string, items)) + "]"

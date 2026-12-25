@@ -36,7 +36,7 @@ def test_batch_position_norm_multidimensional_features(kind, gain):
     x = graph.input("x", (first, last), encoding="dense")
     h = graph.add(graph.mul(x, x, "square"), x, "shift")
     h = graph.norm(h, "norm", gain=gain, kind=kind, eps=1e-5,
-                   over=_reduce(graph, ("batch", graph.seq, first, last), (0, 1)))
+                   over=_reduce(graph, ("batch", graph.counts.seq, first, last), (0, 1)))
     y = graph.act(h, "sin", "output")
     roles = parameter_roles(graph)
     rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], stock=None,
@@ -65,12 +65,12 @@ def _reduce(graph, layout, axes, executed=None):
     """The shipped `Reduction.of` over entries ``axes`` of a layout ("batch", the graph's sequence `Mono`, a `Count` or
     a feature `Dim`), executed at those axes unless ``executed`` says otherwise."""
     extents = tuple(Count(Mono.of(batch=1), "batch") if layout[axis] == "batch" else
-                    Count(graph.seq) if layout[axis] == graph.seq else layout[axis] for axis in axes)
+                    Count(graph.counts.seq) if layout[axis] == graph.counts.seq else layout[axis] for axis in axes)
     return Reduction.of(graph, extents, "norm", (axes if executed is None else executed, len(layout)))
 
 
 def _layout(graph, x):
-    return ("batch", graph.seq, *x.dims)
+    return ("batch", graph.counts.seq, *x.dims)
 
 
 def test_graph_l2_executes_over_the_batch_axis():
@@ -91,7 +91,7 @@ def test_inconsistent_reductions_are_rejected():
     layout = _layout(graph, x)
     for axes, executed, message in (((2,), (3,), "of rank 3"), ((2,), (-1,), "of rank 3"),
                                     ((0, 1), (1, 1), "do not match"), ((0, 1), (0,), "do not match")):
-        with pytest.raises(ValueError, match=f"norm: executed axes.*{message}"):
+        with pytest.raises(ValueError, match=f"reduction axes.*{message}"):
             _reduce(graph, layout, axes, executed)
     with pytest.raises(ValueError, match="norm: reduction extents.*neither feature dims nor counts"):
         Reduction.of(graph, (3,), "norm", ((1,), 3))
@@ -105,10 +105,11 @@ def test_position_reduction_counts_of_each_position_axis_are_evaluated():
     """Two position axes with exact counts (3 and 5): prediction reads the reduced axis's count and execution agrees;
     a count taken from the other axis is wrong."""
     graph = Graph(seq=Mono.of(tokens=1))
-    graph.position_extents.update({("x", 1): (3, Mono()), ("x", 2): (5, Mono())})
+    graph.counts.position_extents.update({("x", 1): (3, Mono()), ("x", 2): (5, Mono())})
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
     layout = ("batch", Count(Mono.of(tokens=1), ("input", "x", 1)), Count(Mono.of(width=1), ("input", "x", 2)), feature)
+    x.layout = layout
     ys = [graph.norm(x, f"axis{axis}", gain=False, kind="l2", eps=0.0, over=_reduce(graph, layout, (axis,)))
           for axis in (1, 2)]
     engine = GraphModel(graph, None, {}, Shape({"feature": 5}, {}, {})).double()
@@ -130,7 +131,7 @@ def test_position_count_without_a_known_input_extent_or_ratio_is_rejected():
     layout = ("batch", Count(Mono.of(tokens=1), ("input", "missing", 1)), *x.dims)
     with pytest.raises(ValueError, match="norm: position count requires concrete extent for input 'missing' axis 1"):
         _reduce(graph, layout, (1,))
-    graph.position_extents[("missing", 1)] = (3, Mono.of(tokens=1))
+    graph.counts.position_extents[("missing", 1)] = (3, Mono.of(tokens=1))
     graph.norm(x, "known", gain=False, kind="l2", over=_reduce(graph, layout, (1,)))
     engine = GraphModel(graph, None, {}, Shape({"feature": 5}, {}, {})).double()
     with pytest.raises(ValueError, match="'missing' axis 1: its count needs the ratio of axis 'tokens'"):
@@ -151,13 +152,13 @@ def test_a_channel_axis_is_a_layer_norm_over_every_other_axis():
 def test_reduction_counts_follow_a_scaled_graph():
     """`Graph.along` maps the batch and position counts and the graph's recorded input extents alike."""
     graph = Graph(seq=Mono.of(tokens=1))
-    graph.position_extents[("x", 1)] = (3, Mono.of(tokens=1))
+    graph.counts.position_extents[("x", 1)] = (3, Mono.of(tokens=1))
     x = graph.input("x", graph.dim("feature", width=1), encoding="dense")
     ys = [graph.norm(x, f"l2_{axis}", gain=False, kind="l2", over=_reduce(graph, _layout(graph, x), (axis,)))
           for axis in (0, 1)]
     scaled = graph.along({"tokens": Fraction(2), "batch": Fraction(3)})
     assert [scaled.ops[k].attrs["over"].size for k in (0, 1)] == [Mono.of(t=3), Mono.of(t=2)]
-    assert scaled.position_extents == {("x", 1): (3, Mono.of(t=2))}
+    assert scaled.counts.position_extents == {("x", 1): (3, Mono.of(t=2))}
     assert [y.producer.attrs["over"].size for y in ys] == [Mono.of(batch=1), Mono.of(tokens=1)]
 
 
@@ -166,7 +167,8 @@ def test_l2_executed_axes_follow_the_execution_layout():
     graph = Graph(seq=Mono.of(height=1))
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
-    layout = ("batch", graph.seq, Count(Mono(), 5), feature)
+    layout = ("batch", graph.counts.seq, Count(Mono(), 5), feature)
+    x.layout = ("batch", Count(Mono(), 5), feature, graph.counts.seq)       # as stored
     y = graph.norm(x, "height_l2", gain=False, kind="l2", eps=0.0, over=_reduce(graph, layout, (1,), executed=(3,)))
     assert y.producer.attrs["over"].size == Mono.of(height=1)
     assert y.producer.attrs["over"].axes == (3,)
@@ -273,10 +275,9 @@ def test_grouped_reduction_executes_group_norm(gain, channels_first):
     channels = graph.dim("channels", width=1)
     x = graph.input("x", channels, encoding="dense")
     axes = (1, 2) if channels_first else (2, 1)         # the channels, then the positions
-    over = Reduction.of(graph, (channels, Count(graph.seq)), "norm", (axes, 3), groups=2)
-    y = graph.norm(x, "norm", gain=gain, kind="layer", eps=1e-5, over=over)
-    if channels_first:
-        y.producer.attrs["channel_axis"] = 1
+    x.layout = ("batch", channels, graph.counts.seq) if channels_first else ("batch", graph.counts.seq, channels)
+    over = Reduction.of(graph, (channels, Count(graph.counts.seq)), "norm", (axes, 3), groups=2)
+    y = graph.norm(x, "norm", gain=gain, kind="layer", eps=1e-5, over=over, channel_axis=1 if channels_first else None)
     roles = parameter_roles(graph)
     rules = {name: Rule(name, "check", Mono(), Mono(), Mono(), Mono(), role=roles[name], stock=None,
                         status=Status.STEPPED)
@@ -300,9 +301,9 @@ def test_grouped_reduction_executes_group_norm(gain, channels_first):
     (expected_grad,) = torch.autograd.grad(
         (expected * (projection if channels_first else projection.movedim(-1, 1))).sum(), inputs)
     torch.testing.assert_close(actual_grad, expected_grad)
-    assert str(over) == f"(channels,None~{graph.seq})@{axes[0]},{axes[1]}/2"
+    assert str(over) == f"(channels,None~{graph.counts.seq})@{axes[0]},{axes[1]}/2"
     with pytest.raises(ValueError, match="2 groups split one reduced feature dim"):
-        Reduction.of(graph, (Count(graph.seq),), "norm", ((1,), 3), groups=2)
+        Reduction.of(graph, (Count(graph.counts.seq),), "norm", ((1,), 3), groups=2)
     with pytest.raises(ValueError, match="a group count is a positive int"):
         Reduction.of(graph, (channels,), "norm", groups=0)
 
@@ -311,7 +312,7 @@ def test_grouped_rms_reduction_normalises_each_channel_group_over_its_positions(
     graph = Graph()
     channels = graph.dim("channels", width=1)
     x = graph.input("x", channels, encoding="dense")
-    over = Reduction.of(graph, (channels, Count(graph.seq)), "norm", ((2, 1), 3), groups=2)
+    over = Reduction.of(graph, (channels, Count(graph.counts.seq)), "norm", ((2, 1), 3), groups=2)
     y = graph.norm(x, "norm", gain=False, kind="rms", eps=1e-5, over=over)
     engine = GraphModel(graph, None, {}, Shape({"channels": 4}, {"width": 2}, {})).double()
     inputs = torch.linspace(-1.3, 2.1, 2 * 5 * 8, dtype=torch.float64).reshape(2, 5, 8).sin()

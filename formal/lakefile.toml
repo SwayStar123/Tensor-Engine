@@ -1,7 +1,7 @@
 name = "TensorEngine"
 defaultTargets = ["TensorEngine", "primcheck", "primcheck_norm", "primcheck_attention", "primcheck_elementwise",
                   "primcheck_updates", "primcheck_recurrence", "primcheck_sinkhorn", "primcheck_hyper_residual",
-                  "primcheck_route",
+                  "primcheck_route", "primcheck_term",
                   "rulecheck", "attnnetcheck"]
 # Lake keeps build outputs content-addressed in its cache: `tools/lean_cache.py` shares them module by module.
 enableArtifactCache = true
@@ -18,13 +18,19 @@ roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsRea
          "TensorEngine.OpsReal.HyperResidual",
          "TensorEngine.Proofs.RuleCheck.ClassifierFixtures",
          "TensorEngine.Rules.Protocol",
-         "TensorEngine.Core.Api"]  # the verified core's entry point (`tools/build_core.py`)
+         "TensorEngine.Core.Api",  # the verified core's entry point (`tools/build_core.py`)
+         "TensorEngine.Core.TermEvalApi"]  # the valued term wire (`primcheck_term`)
 
 # The two-step certificate's analysis, checker and data, and the LrTransfer claim proved from it (its axiom check
 # `Axioms.LrTransferTwoStepCert`, from `Claim.library`). Not a default target: `TensorEngine` does not import it.
 [[lean_lib]]
 name = "TwoStepCert"
 roots = ["TensorEngine.Axioms.LrTransferTwoStepCert"]
+
+# The end-to-end statement (its proof is the one deliberate `sorry`). Not a default target.
+[[lean_lib]]
+name = "EndToEnd"
+roots = ["TensorEngine.EndToEnd"]
 
 # Float evaluation of the executable ops (TensorEngine/Ops.lean and TensorEngine/Ops/<Area>.lean import
 # only Lean core, so these link without Mathlib's object code); used by tests/test_lean_differential*.py.
@@ -68,6 +74,10 @@ root = "PrimCheck.HyperResidual"
 [[lean_exe]]
 name = "primcheck_route"
 root = "PrimCheck.Route"
+
+[[lean_exe]]
+name = "primcheck_term"
+root = "PrimCheck.Term"
 
 # Rule-level verification: the Lean model of the engine's exponent rules (TensorEngine/Rules), evaluated on
 # exponent vectors; compared with tensor_engine/rules.py by tests/test_rulecheck_differential.py.

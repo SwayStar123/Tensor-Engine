@@ -1,11 +1,13 @@
 """`Norm.first_step` reads its statistic m by its derived row law (`Stat.row`): over i.i.d. Gaussian rows of one variance it
 averages 1/(m + eps) over chi^2_dof (`step_constants.chi2_mean`; E 1/m = dof/(dof - 2) / E m, a third more at QK-norm's
 head_dim 8, findings 2026-11-12), over a normalised row m is fixed, over a growing group of other rows free of atoms at 0
-and per-use factors m is read at its mean (stated with its Jensen gap), else it refuses. A norm's signal has no radial
+and per-use factors m is read at its mean (stated with its Jensen gap), else it refuses. An L2 norm is an RMS norm at
+eps / n times 1 / sqrt(n), a clamped one unclamped where its clamped rows are negligible. A norm's signal has no radial
 part left for the norm before it (the projection applies once). Checked on the executed op and on the shipped first
-step, each against a mutant: the concentration step (m at its mean), the projection applied twice, an atom read at
-its mean."""
+step, each against a mutant: the concentration step (m at its mean), the projection applied twice, an atom read at its
+mean, an L2 norm's eps undivided by n, its gain gradient's input unscaled by 1 / sqrt(n)."""
 from tensor_engine.objectives import CROSS_ENTROPY
+import copy
 import math
 from dataclasses import replace
 from fractions import Fraction
@@ -15,7 +17,7 @@ import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
-from scipy import special
+from scipy import integrate, special, stats
 
 from tensor_engine import ADAM, SGD, Graph, derive_for
 from tensor_engine import step_constants
@@ -54,12 +56,13 @@ def projected_twice(monkeypatch):
     monkeypatch.setattr(Norm, "_radial_share", lambda self, op, g, whole: 1.0)
 
 
-def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0):
-    """The rule's ms(dx) / ms(u) for unit-RMS input entries."""
+def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0, clamp=False, rms=1.0):
+    """The rule's ms(dx) / ms(u) for input entries of RMS ``rms``."""
     graph = Graph()
-    op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=eps).producer
+    op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=eps,
+                    clamp=clamp).producer
     sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: n), state=stated.append)
-    return Norm().first_step(op, [Stat(1.0, row=row)], None, sc).backward(Stat(1.0))[0].rms ** 2
+    return Norm().first_step(op, [Stat(rms, row=row)], None, sc).backward(Stat(1.0))[0].rms ** 2
 
 
 @pytest.mark.parametrize("kind", ["rms", "layer"])
@@ -103,24 +106,24 @@ def test_an_inverse_moment_finite_only_through_eps_is_refused(n, eps):
         backward_factor("rms", n, [], eps=eps)
 
 
-def per_head(norm, twice=False, eps=1e-12):
+def per_head(norm, twice=False, eps=1e-12, kind="rms", gain=False, clamp=False):
     """x -> RMSNorm -> W (heads x head) -> [RMSNorm over each head [twice]] -> merged -> readout. The input norm fixes
     W's input statistic, so W's outputs are i.i.d. Gaussian rows (as a Q / K projection after the block's norm)."""
     g = Graph()
     feats, heads, head, d, out = g.dim("feats"), g.dim("heads"), g.dim("head", width=1), g.dim("d", width=1), g.dim("out")
     q = g.linear(g.norm(g.input("x", feats, encoding="dense"), "in_norm", gain=False), (heads, head), "W")
     if norm:
-        q = g.norm(q, "head_norm", over=(head,), gain=False, eps=eps)
+        q = g.norm(q, "head_norm", over=(head,), gain=gain, eps=eps, kind=kind, clamp=clamp)
     if twice:
         q = g.norm(q, "again", over=(head,), gain=False)
     g.loss(g.linear(g.reshape(q, (d,), "merge"), out, "readout"), CROSS_ENTROPY)
     return g
 
 
-def measured_gains(g, optimizer, base=BASE):
+def measured_gains(g, optimizer, base=BASE, key=("W", 0)):
     derivation = derive_for(g, optimizer, init_independent_of=("depth",))
     return np.array([measure_first_step(g, optimizer, base, {}, batch=BATCH, seq=SEQ, seed=s,
-                                        derivation=derivation).gain[("W", 0)]
+                                        derivation=derivation).gain[key]
                      for s in hashed_seeds(SEEDS, SEED_BLOCK)])
 
 
@@ -141,12 +144,12 @@ def test_a_norm_with_eps_near_its_mean_square_does_not_fix_its_output_statistic(
 
 
 def beyond(predicted, values, budget, comparisons):
-    k = sampling_sds(SEEDS, comparisons)
-    return abs(predicted / values.mean() - 1) > budget + k * values.std() / np.sqrt(SEEDS) / values.mean()
+    k = sampling_sds(len(values), comparisons)
+    return abs(predicted / values.mean() - 1) > budget + k * values.std(ddof=1) / np.sqrt(len(values)) / values.mean()
 
 
-def predicted_gain(g, optimizer, base=BASE):
-    return predict(g, optimizer, base, {"width": 1.0}, BATCH, SEQ).params[("W", 0)].gain
+def predicted_gain(g, optimizer, base=BASE, key=("W", 0)):
+    return predict(g, optimizer, base, {"width": 1.0}, BATCH, SEQ).params[key].gain
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
@@ -183,6 +186,88 @@ def test_a_per_head_norm_raises_the_gain_of_the_map_before_it(optimizer, monkeyp
     concentrated(monkeypatch)
     raises, _, gain = checks()
     assert not raises and not gain
+
+
+def eps_undivided(monkeypatch):
+    """Mutant: an L2 norm's eps added to the mean square m as is, not as eps / n (sqrt(n m + eps) = sqrt(n) sqrt(m + eps / n))."""
+    rule = Norm.first_step
+
+    def first_step(self, op, xs, y, sc):
+        scaled_op = copy.copy(op)
+        scaled_op.attrs = {**op.attrs, "eps": op.attrs["eps"] * norm_module.reduction_count(op, sc.ctx)}
+        return rule(self, scaled_op, xs, y, sc)
+    monkeypatch.setattr(Norm, "first_step", first_step)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_an_l2_norm_is_an_rms_norm_at_eps_over_n_scaled_by_one_over_sqrt_n(optimizer, monkeypatch):
+    """Over 8 Gaussian entries of mean square about 1, eps 8 puts t = m / (m + eps / n) at 1/2: W's gain through the
+    head norm matches the executed step; eps added to m undivided predicts it 2x (Adam) and 4x (SGD) low."""
+    g = per_head(True, eps=8.0, kind="l2")
+    measured = measured_gains(g, optimizer)
+    assert not beyond(predicted_gain(g, optimizer), measured, GAIN_BUDGET, 2)
+    eps_undivided(monkeypatch)
+    assert beyond(predicted_gain(g, optimizer), measured, GAIN_BUDGET, 2)
+
+
+def xhat_unscaled(monkeypatch):
+    """Mutant: an L2 norm's gain gradient reads its input (the normalised rows) at RMS 1 per entry, not 1 / sqrt(n)."""
+    rule = Norm.first_step
+
+    def first_step(self, op, xs, y, sc):
+        out = rule(self, op, xs, y, sc)
+        n = norm_module.reduction_count(op, sc.ctx)
+
+        def gradient(g):
+            law = out.gradient(g)
+            x = replace(law.x, rms=law.x.rms * math.sqrt(n))
+            return replace(law, x=x, columns=step_constants.dense_columns(1, law.uses, x))
+        return out if out.gradient is None else replace(out, gradient=gradient)
+    monkeypatch.setattr(Norm, "first_step", first_step)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+def test_an_l2_norms_gain_reads_its_normalised_input_at_one_over_sqrt_n(optimizer, monkeypatch):
+    """The gain parameter's own first-step gain: its input y has mean square t / n; read at t the prediction misses."""
+    g, key = per_head(True, eps=8.0, kind="l2", gain=True), ("head_norm", 0)
+    measured = measured_gains(g, optimizer, key=key)
+    assert not beyond(predicted_gain(g, optimizer, key=key), measured, GAIN_BUDGET, 2)
+    xhat_unscaled(monkeypatch)
+    assert beyond(predicted_gain(g, optimizer, key=key), measured, GAIN_BUDGET, 2)
+
+
+def test_a_clamped_l2_norm_with_a_negligible_clamp_has_the_unclamped_rules_coefficients():
+    """F.normalize's clamp at 1e-12 binds on rows of probability below 1e-26 over 8 Gaussian entries: the rule is the
+    clamp-free one (eps 0), and says it left the clamped rows out."""
+    stated = []
+    assert backward_factor("l2", 8, stated, eps=1e-12, clamp=True) == backward_factor("l2", 8, [], eps=0.0)
+    assert stated == [norm_module.NORM_CLAMP_NEGLIGIBLE]
+
+
+def test_the_clamp_tail_bounds_are_the_chi2_ones_at_n_8_and_t_1():
+    """P(chi^2_8 < 1) <= (1/2)^4 / 4! and E[1/u; u < 1] <= 1 / (3 2^4 3!) (the density's e^(-u/2) <= 1), each above the
+    exact value; at ms 1, floor 1 the relative error is (8 P + 8 E[1/u; u < 1]) 6."""
+    log_p, log_relative = norm_module.clamp_error(8, 1.0, 1.0)
+    bound_p, bound_inverse = 0.5 ** 4 / 24, 1 / (3 * 2 ** 4 * 6)
+    assert log_p == pytest.approx(math.log(bound_p))
+    assert math.exp(log_relative) == pytest.approx((8 * bound_p + 8 * bound_inverse) * 6)
+    assert stats.chi2.cdf(1, 8) <= bound_p
+    assert integrate.quad(lambda u: stats.chi2.pdf(u, 8) / u, 0, 1)[0] <= bound_inverse
+
+
+@pytest.mark.parametrize(("n", "rms", "eps", "match"), [
+    (8, 1.0, 1.0, r"clamped rows \(probability at most 0\.\d+\) change the step by up to .* beyond 0\.0001"),
+    (1000, 0.01, 1.0, "beyond 0.0001"),             # floor^2 / ms large: no overflow
+    (8, 1e-3, 1e-200, None),                        # floor^2 underflows: no log(0), within tolerance
+    (8, 0.0, 1e-12, "zero input"),
+    (2, 1.0, 1e-12, "law of its clamped rows"),
+])
+def test_a_clamp_that_is_not_negligible_is_refused(n, rms, eps, match):
+    if match is None:
+        backward_factor("l2", n, [], eps=eps, clamp=True, rms=rms)
+        return
+    with pytest.raises(FirstStepRefused, match=match):
+        backward_factor("l2", n, [], eps=eps, clamp=True, rms=rms)
 
 
 def test_a_norm_of_a_norm_removes_the_radial_share_once(monkeypatch):

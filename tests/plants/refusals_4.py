@@ -24,6 +24,7 @@ from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, 
                                     _rank_cap, _rank_terms, checked_memory_class, falling_step_cap,
                                     full_rank_reading, gap_order, group_transform, transform_named)
 from tensor_engine.capture import Law
+from tensor_engine.stock_reading import _adam, _asgd, _rmsprop, _sgd, read_optimizer
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
@@ -38,13 +39,14 @@ from tensor_engine.param_geometry import UNRECORDED, ParamGeometry, Share, param
 from tensor_engine.precision.quantity import Open, Quantity
 from tensor_engine.precision.range import Kind, Regime, Stored, block_fractions, loss_scale
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import MASKED, ZERO
+from tensor_engine.primitives.base import MASKED, ZERO, KeyRestriction
 from tensor_engine.primitives.depth_stack import depth_stack
 from tensor_engine.primitives.hyper_residual import HyperResidual
 from tensor_engine.primitives.keymask import Keymask, Visibility, _within, keymask, members, visible
 from tensor_engine.primitives.linear import Linear, _row_gradient, spatial
-from tensor_engine.primitives.position_reduce import PositionReduce, fixed_reduction_dims, reduction_shape
-from tensor_engine.primitives.softmax import (ScoreClasses, classified, first_step_visibility, pairs_of, readable,
+from tensor_engine.primitives import position_reduce
+from tensor_engine.primitives.position_reduce import fixed_reduction_dims, reduction_shape
+from tensor_engine.primitives.softmax import (ScoreClasses, classified, first_step_visibility, pairs_of,
                                               row_law, row_visibility, softmax, softmax_pairs, visible_rows)
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import Coupling, step_constants
@@ -78,6 +80,28 @@ NOT_CHECKS = {
 # ----- calculus -------------------------------------------------------------------------------------------------------
 W = Mono.of(width=1)
 BETAS = (0.9, 0.99)
+RMSPROP = {"alpha": 0.99, "centered": False, "momentum": 0.0, "weight_decay": 0.0}   # a torch.optim.RMSprop group
+SGD_GROUP = {"momentum": 0.9, "dampening": 0.0, "nesterov": False, "weight_decay": 0.0}
+ADAM_GROUP = {"amsgrad": False, "decoupled_weight_decay": False, "weight_decay": 0.0}
+
+
+def _read(faults: str | None = None):
+    """`read_optimizer` on two linear maps the trace derives as one engine parameter (a stack's), one group each,
+    refused by ``faults``."""
+    model = nn.ModuleList([nn.Linear(2, 2, bias=False), nn.Linear(2, 2, bias=False)])
+    traced = SimpleNamespace(engine_name=lambda name: "w",
+                             graph=SimpleNamespace(params={"w": SimpleNamespace(trainable=True)}))
+    first, second = model.parameters()
+    groups = [{"params": [first]}, {"params": [second]}]
+    kind = {"class": torch.optim.NAdam, "subclass": type("Sub", (torch.optim.SGD,), {})}.get(faults, torch.optim.SGD)
+    if faults == "groups":
+        groups[1]["lr"] = 0.2
+    if faults == "untrained":
+        groups.pop()
+    if faults == "foreign":
+        groups.append({"params": [nn.Parameter(torch.zeros(1))]})
+    extra = {"maximize": {"maximize": True}, "setting": {"momentum": 0.9, "dampening": 0.5}}.get(faults, {})
+    return read_optimizer(kind(groups, lr=0.1, **extra), traced, model)
 
 
 @cache
@@ -172,7 +196,21 @@ CALCULUS = {
     "tensor_engine.calculus:Elementwise.__post_init__": tuple(
         Plant(lambda f=f: Elementwise(**f), lambda: Elementwise(memory_class="fixed", moment="factored", power=2),
               raises=ValueError)
-        for f in ({"moment": "planted"}, {"power": 3}, {"damped": False, "power": 2})),
+        for f in ({"moment": "planted"}, {"power": 3}, {"damped": False, "power": 2}, {"amsgrad": True, "power": 2})),
+    "tensor_engine.calculus:Identity.__post_init__": Plant(lambda: Identity(form="planted"),
+                                                          lambda: Identity(form=None), raises=ValueError),
+    "tensor_engine.stock_reading:_sgd": Plant(lambda: _sgd({**SGD_GROUP, "dampening": 0.5}), lambda: _sgd(SGD_GROUP),
+                                              raises=ValueError),
+    "tensor_engine.stock_reading:_adam": Plant(lambda: _adam({"amsgrad": False, "weight_decay": 0.0}),
+                                               lambda: _adam(ADAM_GROUP), raises=ValueError),
+    "tensor_engine.stock_reading:_asgd": Plant(lambda: _asgd({"lambd": 1e-4, "weight_decay": 0.0}),
+                                               lambda: _asgd({"lambd": 0.0, "weight_decay": 0.0}), raises=ValueError),
+    "tensor_engine.stock_reading:read_optimizer": tuple(
+        Plant(lambda f=f: _read(f), _read, raises=ValueError)
+        for f in ("class", "subclass", "maximize", "setting", "foreign", "untrained", "groups")),
+    "tensor_engine.stock_reading:_rmsprop": tuple(
+        Plant(lambda f=f: _rmsprop({**RMSPROP, **f}), lambda: _rmsprop(RMSPROP), raises=ValueError)
+        for f in ({"centered": True}, {"momentum": 0.9})),
     "tensor_engine.calculus:Elementwise._resolved": Plant(lambda: Elementwise(moment="block").transposed(),
                                                           lambda: Elementwise().transposed(), raises=ValueError),
     "tensor_engine.calculus:Elementwise.limit_rule": Plant(lambda: Elementwise(damped=False).limit_rule(),
@@ -189,6 +227,9 @@ CALCULUS = {
                                                          lambda: _first_step(Kronecker()), raises=FirstStepRefused),
     "tensor_engine.calculus:Manifold.__post_init__": Plant(lambda: Manifold(per="planted"),
                                                            lambda: Manifold(per="row"), raises=ValueError),
+    "tensor_engine.primitives.base:KeyRestriction.__post_init__": Plant(
+        lambda: KeyRestriction(None, MASKED), lambda: KeyRestriction(None, MASKED, "an underived restriction"),
+        raises=ValueError),
     "tensor_engine.calculus:Manifold.step_entry": Plant(
         lambda: Manifold().step_entry(replace(hidden()[2], sigma=None), ONE, lambda: ONE),
         lambda: Manifold().step_entry(hidden()[2], ONE, lambda: ONE), raises=DerivationError),
@@ -348,6 +389,11 @@ def _keymasked(**args):
     return g.keymask(pairwise_scores(g, g.dim("feature")), "masked", **args)
 
 
+def _lost_keys(through: str):
+    g, scores, _ = _masked()
+    return softmax_pairs(g, g.act(scores, through, "a"), "none", None, None)
+
+
 def _causal_key_count(explicit: bool):
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d")
@@ -360,7 +406,7 @@ def _mix_query_count(mask: bool, explicit: bool):
     from tests.test_soundness import keyed_mix_with_unresolved_queries
 
     g, mixed = keyed_mix_with_unresolved_queries()
-    queries = g.seq if explicit else None
+    queries = g.counts.seq if explicit else None
     if mask:
         return g.keymask(mixed, "masked", "window", count=2, queries=queries)
     return pairs_of(g, mixed, None, queries, MASKED)
@@ -396,13 +442,18 @@ def _score_classes(scales=(1, 1, 1, 1), constant=(False,) * 4, keys=np.eye(4)) -
     return ScoreClasses(np.array(scales, dtype=float), np.array(constant), np.array(keys, dtype=float))
 
 
-COUPLED = np.array([[0, 0, 0, 0], [0, 1, 0.5, 0], [0, 0.5, 1, 0], [0, 0, 0, 1]])    # keys 1, 2 correlated; key 0 zero
+def _shared(off, constant=(True, False, False, False)):
+    """Key 0 zero, keys 1-3 with pairwise correlations ``off`` (a 3 x 3 matrix)."""
+    return _score_classes(constant=constant, keys=np.block([[np.zeros((1, 4))], [np.zeros((3, 1)), np.array(off)]]))
+
+
+EQUI = np.full((3, 3), 0.5) + 0.5 * np.eye(3)
 CAUSAL4 = np.tril(np.ones((4, 4), dtype=bool))
 BLOCKS = Visibility("blocks", block=2)          # query 0 sees no key
 
 
-def _classified(classes):
-    return classified(_masked()[2].producer, classes, 1.0, CAUSAL4)
+def _classified(classes, sink=None):
+    return classified(_masked()[2].producer, classes, 1.0, CAUSAL4, sink)
 
 
 def _first_step_visibility(mask, queries=4):
@@ -443,8 +494,13 @@ ATTENTION = {
     "tensor_engine.primitives.softmax:classified": tuple(
         Plant(lambda c=c: _classified(c), lambda: _classified(_score_classes()), raises=raises)
         for c, raises in ((_score_classes(scales=(1, 1, 1)), ValueError),
-                          (_score_classes(keys=np.diag([1, 2, 1, 1])), FirstStepRefused),
-                          (_score_classes(constant=(True, False, False, False), keys=COUPLED), FirstStepRefused))),
+                          (_score_classes(keys=[[1, 0.3, 0, 0], [0.3, 2, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]),
+                           FirstStepRefused))) + (
+        Plant(lambda: _classified(_shared(EQUI), 0.0), lambda: _classified(_shared(EQUI)), raises=FirstStepRefused),),
+    "tensor_engine.primitives.softmax:_require_equicorrelated": tuple(
+        Plant(lambda c=c: _classified(c), lambda: _classified(_shared(EQUI)), raises=FirstStepRefused)
+        for c in (_shared([[1, 0.5, 0], [0.5, 1, 0], [0, 0, 1]]), _shared([[1, -0.3, -0.3], [-0.3, 1, -0.3],
+                                                                         [-0.3, -0.3, 1]]))),
     "tensor_engine.primitives.softmax:first_step_visibility": guards(
         _first_step_visibility, (Visibility("causal"),),
         ((Visibility.join((Visibility("causal"),)),), (Visibility("causal"), 3), (BLOCKS,)), FirstStepRefused),
@@ -453,9 +509,6 @@ ATTENTION = {
               lambda: pairs_of(_masked()[0], _masked()[1], None, None, MASKED), raises=DerivationError),
         Plant(lambda: _mix_query_count(False, False), lambda: _mix_query_count(False, True), raises=DerivationError),
     ),
-    "tensor_engine.primitives.softmax:readable": Plant(lambda: readable("planted", torch.zeros(1, 2, 2)),
-                                                       lambda: readable("causal", torch.zeros(1, 2, 2)),
-                                                       raises=ValueError),
     "tensor_engine.primitives.softmax:row_law": guards(
         row_law, (ROWS, 1.0, 2, np.zeros(3)), ((np.ones(3), 1.0, 2), (ROWS, -1.0, 2), (ROWS, 1.0, 2, np.zeros(2)))),
     "tensor_engine.primitives.softmax:row_visibility": Plant(
@@ -467,6 +520,8 @@ ATTENTION = {
         Plant(lambda: softmax_pairs(_masked()[0], _masked()[1], "causal", None, None),
               lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None), raises=ValueError),
         Plant(lambda: _causal_key_count(False), lambda: _causal_key_count(True), raises=DerivationError),
+        Plant(lambda: _lost_keys("tanh"), lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None),
+              raises=DerivationError),
     ),
     "tensor_engine.primitives.softmax:visible_rows": Plant(lambda: visible_rows(BLOCKS, 4, 2),
                                                            lambda: visible_rows(BLOCKS.with_sink(0.0), 4, 2),
@@ -537,11 +592,11 @@ def _growing(**args):
 
 @cache
 def _table_runs():
-    """`PositionReduce.run`'s arguments on a traced segment sum at the traced node count and at two more nodes."""
+    """`_reduce`'s arguments on a traced segment sum at the traced node count and at two more nodes."""
     traced = trace(lambda width: LikeNodes(width, "index_add"), EXAMPLES["TF"], (8, 16), {"x": "TF"})
     runs = []
     for nodes in (NODES, NODES + 2):
-        with mock.patch.object(PositionReduce, "run", autospec=True, side_effect=PositionReduce.run) as spy:
+        with mock.patch.object(position_reduce, "_reduce", side_effect=position_reduce._reduce) as spy:
             try:
                 _check_at(LikeNodes(8, "index_add"), (torch.randn(nodes, 4),), traced)
             except FrontendError:
@@ -551,8 +606,7 @@ def _table_runs():
 
 
 def _table_run(more_nodes: bool):
-    primitive, *args = _table_runs()[more_nodes]
-    return primitive.run(*args)
+    return position_reduce._reduce(*_table_runs()[more_nodes])
 
 
 POSITION_REDUCE = {
@@ -565,7 +619,7 @@ POSITION_REDUCE = {
                           ({"axes": (2,)}, DerivationError),
                           ({"laid": lambda: _laid(lambda g, width: ("batch", g.dim("pos"), width))}, ValueError),
                           ({"laid": lambda: _growing(linear=True)}, DerivationError))),
-    "tensor_engine.primitives.position_reduce:PositionReduce.run": Plant(
+    "tensor_engine.primitives.position_reduce:_reduce": Plant(
         lambda: _table_run(True), lambda: _table_run(False), raises=UnsupportedMeasurementError),
     "tensor_engine.primitives.position_reduce:fixed_reduction_dims": tuple(
         Plant(lambda x=x, a=a: fixed_reduction_dims(x, a, "m"), lambda: fixed_reduction_dims(_laid()[1], (1,), "m"),

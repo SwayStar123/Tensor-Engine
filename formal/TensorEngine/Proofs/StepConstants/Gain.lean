@@ -3,6 +3,7 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Basic.Real.Sign
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Pairing.Lemmas
 import TensorEngine.Proofs.Updates
 
 open MeasureTheory ProbabilityTheory
@@ -30,10 +31,13 @@ lemma sign_gain (m n : ℕ) (k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ) :
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [Finset.mul_sum]
 
-lemma sign_norm (m n : ℕ) (k : ℝ) (hk : k ≠ 0) (δ : Fin m → ℝ) (x : Fin n → ℝ) :
+lemma sign_norm (m n : ℕ) (k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ) :
     ∑ i, ∑ j, Real.sign (k * (δ i * x j)) ^ 2
-      = (∑ i, if δ i = 0 then (0 : ℝ) else 1) * ∑ j, if x j = 0 then (0 : ℝ) else 1 := by
-  rw [Finset.sum_mul_sum]
+      = (if k = 0 then (0 : ℝ) else 1)
+        * ((∑ i, if δ i = 0 then (0 : ℝ) else 1) * ∑ j, if x j = 0 then (0 : ℝ) else 1) := by
+  by_cases hk : k = 0
+  · simp [hk]
+  rw [if_neg hk, one_mul, Finset.sum_mul_sum]
   refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
   rw [sign_sq_eq]
   by_cases hi : δ i = 0 <;> by_cases hj : x j = 0 <;> simp [hi, hj, hk]
@@ -52,8 +56,7 @@ noncomputable def P (t : ℝ) : ℝ := 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t
 
 private lemma sign_sq_of_ne {k : ℝ} (hk : k ≠ 0) : Real.sign k ^ 2 = 1 := Updates.real_sign_sq_of_ne_zero hk
 
-/-- A rank-one gradient k δ xᵀ through Muon: gain and step size (exact). -/
-theorem muon_rank_one (m n steps : ℕ) (eps k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ) (_heps : 0 ≤ eps) (hk : k ≠ 0)
+private theorem muon_rank_one_pos (m n steps : ℕ) (eps k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ) (hk : k ≠ 0)
     (hδ : ∃ i, δ i ≠ 0) (hx : ∃ j, x j ≠ 0) :
     (∑ i, ∑ j, (k * (δ i * x j)) * Ops.orthogonalise steps eps (fun i j => k * (δ i * x j)) i j
         = (|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2))
@@ -146,6 +149,38 @@ theorem muon_rank_one (m n steps : ℕ) (eps k : ℝ) (δ : Fin m → ℝ) (x : 
     simp_rw [this]
     rw [double_sum, ← hA, ← hB, ← ha2, ← hb2, sign_sq_of_ne hk]
     field_simp
+
+/-- A rank-one gradient k δ xᵀ through Muon: gain and step size (exact; G = 0 gives 0 = 0). -/
+theorem muon_rank_one (m n steps : ℕ) (eps k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ) :
+    (∑ i, ∑ j, (k * (δ i * x j)) * Ops.orthogonalise steps eps (fun i j => k * (δ i * x j)) i j
+        = (|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2))
+          * (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[steps]
+              ((|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2))
+                / ((|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2)) + eps))) ∧
+    (∑ i, ∑ j, (Ops.orthogonalise steps eps (fun i j => k * (δ i * x j)) i j) ^ 2
+        = ((fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[steps]
+              ((|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2))
+                / ((|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2)) + eps))) ^ 2) := by
+  by_cases hG : k ≠ 0 ∧ (∃ i, δ i ≠ 0) ∧ ∃ j, x j ≠ 0
+  · exact muon_rank_one_pos m n steps eps k δ x hG.1 hG.2.1 hG.2.2
+  have hz : (fun i j => k * (δ i * x j)) = fun (_ : Fin m) (_ : Fin n) => (0 : ℝ) := by
+    funext i j
+    show k * (δ i * x j) = 0
+    by_contra h
+    exact hG ⟨left_ne_zero_of_mul h, ⟨i, left_ne_zero_of_mul (right_ne_zero_of_mul h)⟩,
+      ⟨j, right_ne_zero_of_mul (right_ne_zero_of_mul h)⟩⟩
+  have hs : |k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2) = 0 := by
+    push_neg at hG
+    by_cases hk : k = 0
+    · simp [hk]
+    by_cases hδ : ∃ i, δ i ≠ 0
+    · simp [hG hk hδ]
+    · push_neg at hδ
+      simp [hδ]
+  have hp : ∀ s : ℕ, (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[s] 0 = 0 :=
+    fun s => Function.iterate_fixed (by norm_num) s
+  rw [hz, Pairing.orthogonalise_zero, hs, zero_div, hp]
+  simp
 
 theorem orthogonalise_rank_one (m n steps : ℕ) (eps sigma : ℝ) (u : Fin m → ℝ) (v : Fin n → ℝ)
     (heps : 0 ≤ eps) (hsigma : 0 < sigma)

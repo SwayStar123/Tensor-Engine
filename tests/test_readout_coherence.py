@@ -37,21 +37,24 @@ def _coherence(graph, optimizer):
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
-@pytest.mark.parametrize("fn", ["tanh", "identity", "softplus", "sigmoid", "relu"])
-def test_monotone_odd_or_one_signed_activations_state_it_at_every_constant(fn, optimizer):
+@pytest.mark.parametrize("fn", ["softplus", "sigmoid", "relu"])
+def test_monotone_one_signed_activations_state_it_at_every_constant(fn, optimizer):
     found = _coherence(mlp(2, fn, biases=False), optimizer)
     assert found == {READOUT_COHERENCE: (("W_out",), ())}
 
 
 @pytest.mark.parametrize("fn, reason", [
     ("gelu", "gelu is not monotone"), ("silu", "silu is not monotone"),
-    (WITNESS, f"{WITNESS} feeds a trained matrix and is neither odd nor of one sign")])
+    # Oddness alone allows negative products for opposite inputs.
+    ("identity", "identity feeds a trained matrix and can change sign"),
+    ("tanh", "tanh feeds a trained matrix and can change sign"),
+    (WITNESS, f"{WITNESS} feeds a trained matrix and can change sign")])
 def test_other_activations_state_it_for_generic_constants_with_the_reason(witness, fn, reason):
     found = _coherence(mlp(2, fn, biases=False), SGD)
     assert found == {READOUT_COHERENCE_GENERIC: (("W_out",), (f"W_out: {reason}",))}
 
 
-def test_only_an_activation_a_trained_matrix_reads_needs_odd_or_one_sign(witness):
+def test_only_an_activation_a_trained_matrix_reads_needs_one_sign(witness):
     """At depth 1 the witness feeds only the readout, whose coherence needs it monotone alone; at depth 2 it also feeds
     W_h1, whose own update reads E[phi(h) phi(h')]."""
     assert set(_coherence(mlp(1, witness, biases=False), SGD)) == {READOUT_COHERENCE}
@@ -61,7 +64,8 @@ def test_only_an_activation_a_trained_matrix_reads_needs_odd_or_one_sign(witness
 def test_a_first_step_that_does_not_keep_the_gradients_signs_makes_it_generic():
     """Muon and Shampoo step along a rank-one G whatever rank they assume (`Transform.keeps_sign`); Sinkhorn at its
     default tau zeroes small rows of G, and one-sided SOAP declares no sign rule (it has no execution to check one)."""
-    graph = mlp(2, "tanh", biases=False)
+    # An optimizer control must not already fail on a sign-changing activation.
+    graph = mlp(2, "relu", biases=False)
     for optimizer in (MUON, SHAMPOO, Chain(Balanced(tau=0.0), "sinkhorn_untrimmed")):
         assert set(_coherence(graph, optimizer)) == {READOUT_COHERENCE}, optimizer.name
     for optimizer in (Chain(Balanced(), "sinkhorn"), Chain(Rotated(True, False, rank="one"), "soap_left")):
@@ -87,7 +91,8 @@ def _mlp_with(hidden_use):
 def test_a_matrix_used_more_than_once_per_step_makes_it_generic(hidden_use, reason):
     """A shared matrix or one applied at a growing number of positions has a gradient of rank above one."""
     (found,) = _coherence(_mlp_with(hidden_use), SGD).values()
-    assert found == (("W_out",), (f"W_out: {reason}",))
+    # Reuse and a sign-changing input to the trained matrix are independent obstructions.
+    assert found == (("W_out",), (f"W_out: {reason}; tanh feeds a trained matrix and can change sign",))
 
 
 def test_each_readout_states_its_own_reasons():
@@ -194,3 +199,16 @@ def test_the_coefficient_keeps_its_sign_at_the_derived_exponents_numerically(fn,
                 step = {"W_in": first, **{f"W_h{i}": hidden for i in range(1, depth)}}
                 value = _readout_coefficient(fn, step, depth, adam, 512, seed, init_in, biases)
                 assert value > 1e-3, (fn, biases, adam, depth, seed, init_in, first, hidden, value)
+
+
+def test_own_term_needs_a_product_of_one_sign_even_across_opposite_inputs():
+    from tensor_engine.primitives import of
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding="dense")
+    odd = g.act(x, "tanh", name="odd").producer
+    matrix = g.linear(x, g.dim("out"), "W").producer
+    # Both pass a local pullback test, but their values at x and -x have negative product.
+    for op in (odd, matrix):
+        assert of(op).coherence_sign(op, own=False) is None
+        assert of(op).coherence_sign(op, own=True) is not None

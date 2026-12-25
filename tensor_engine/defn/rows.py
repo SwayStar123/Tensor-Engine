@@ -1,0 +1,135 @@
+"""Exponential rows: support, score reads, and the inputs cut off by a constant weight."""
+from dataclasses import dataclass, replace
+from functools import lru_cache
+
+from .. import core
+from . import bounds, contractions, term
+from .canonical import number, rebuild
+from .memo import dependent, fact, term_for
+from .scalar import _extent, _list, divisor, program
+
+
+@dataclass(frozen=True)
+class Row:
+    axis: term.Label
+    inputs: tuple
+    flat: tuple
+    direct: int | None
+    ordered: bool
+    quotient: tuple | None    # (weight, summed exponential, denominator): the weight is their quotient
+
+
+def _singular(n) -> bool:
+    """Whether ``n`` is singular where an operand vanishes, as a normaliser in any spelling is: a quotient, reciprocal,
+    log, or a power whose exponent is not a nonnegative literal."""
+    if not isinstance(n, term.Co):
+        return False
+    if n.fn == "pow":
+        q = number(n.args[1])
+        return q is None or q < 0
+    return n.fn in ("div", "reciprocal", "rsqrt", "log")
+
+
+@fact
+def candidate(out):
+    """Unknown row analyses must not suppress a score premise or substitute the weight scale."""
+    nodes = term.walk(out, auxiliary=True)
+    return contractions.has_exponential(nodes) and any(map(_singular, nodes))
+
+
+@dependent
+def _states(graph):
+    """Tensors serving as state operands of folds, including a state read through a view."""
+    from ..primitives import of
+    return {op.inputs[x.index] for op in graph.ops
+            if (d := term_for(of(op), op)) and isinstance(d.out, term.Fold)
+            for x in term.walk(d.out.stream) if isinstance(x, term.Input)}
+
+
+def _inserts(op, nodes, labels):
+    """Bindings of input axes to inserted producer axes, and both links of the producer fold."""
+    from ..primitives import of
+    for x in nodes:
+        if not isinstance(x, term.Input) or not any(a.sort == term.ENTRIES for a in x.labels):
+            continue
+        parent = op.inputs[x.index].producer
+        if parent is None or not (d := term_for(of(parent), parent)):
+            continue
+        match d.out:
+            case term.Fold(step=term.Move(ix=term.Bc(extent=int(n)) as ix) as step, stream=state):
+                if len(step.labels) == len(x.labels):
+                    axis = x.labels[step.labels.index(ix.axis)]
+                    ids = {v: j for j, v in enumerate(term.walk(d.out))}
+                    yield f"{x.index} {labels[axis]} {ids[step]} {ids[state]} {n}"
+
+
+@lru_cache(maxsize=4096)
+def _ask(wire):
+    return core.ask("scalar.row " + wire)
+
+
+def row(op, defn, graph=None):
+    if not core.available() or not candidate(defn.out):
+        return None
+    return _row(op, defn, graph)
+
+
+@dependent
+def _row(op, defn, graph):
+    nodes, wire, labels = program(op, defn)
+    if any(isinstance(n, term.Rec) for n in nodes):
+        return None
+    fixed = []
+    for lab, k in labels.items():
+        n = lab.extent.extent if isinstance(lab.extent, term.Dim) else _extent(lab)
+        if n is not None:
+            fixed.append(f"{k} {n}")
+    starts = list(_inserts(op, nodes, labels)) if graph is not None else []
+    states = [i for i, t in enumerate(op.inputs) if t in _states(graph)] if starts else []
+    reply = _ask(f"{wire} {_list(fixed)} {_list(starts)} {_list(states)}")
+    if reply == "_":
+        return None
+    weight, _, k, used, flat, direct, ordered, e, d = reply.split()
+    inputs = tuple(j for j, b in enumerate(used[:-1]) if b == "1")
+    quotient = None if e == "_" else (nodes[int(weight)], nodes[int(e)], nodes[int(d)])
+    return Row(tuple(labels)[int(k)], inputs, tuple(b == "1" for b in flat),
+               None if direct == "_" else int(direct), ordered == "1", quotient)
+
+
+_certifying = set()
+
+
+def certified(op, defn):
+    """``defn`` with its row's weight, however spelled, as its summed exponential over its denominator: the spelling the
+    core certifies equal to it (`rowReply_sound`), so every term reading sees one spelling. Encoding the row reads the
+    op's parameter law, which reads its term: that nested read gets the term as written, so a fact it memoises must not
+    depend on the weight's spelling (`memo.term_for` then overwrites the stored term)."""
+    if defn is None or id(op) in _certifying or not core.available() or not candidate(defn.out):
+        return defn
+    _certifying.add(id(op))
+    try:
+        r = _row(op, defn, None)
+    finally:
+        _certifying.discard(id(op))
+    if r is None or r.quotient is None:
+        return defn
+    weight, e, d = r.quotient
+    if isinstance(weight, term.Co) and weight.fn == "div" and weight.args == (e, d):
+        return defn     # terms compare by identity: a rebuild would hide this term from identity-keyed readers
+    known = {}
+    for x in term.walk(defn.out, auxiliary=True):
+        known[x] = term.Co(weight.labels, "div", (e, d)) if x is weight else rebuild(x, known)
+    return replace(defn, out=known[defn.out])
+
+
+def flat_at(op, defn, values, graph):
+    out = defn.out
+    if core.available() and (image := bounds.image(out)):
+        i = out.args[0].index
+        c = values[i]
+        # The registry supplies the executed derivative certificate, including torch's breakpoint convention.
+        if c is not None and all(image.derivative_vanishes(x, dtype) for x, dtype in c.points()):
+            return [j == i for j in range(len(values))], False
+    if (r := row(op, defn, graph)) and any(r.flat) and divisor(op, defn, ()):
+        return list(r.flat[:-1]), r.flat[-1]
+    return [False] * len(op.inputs), False

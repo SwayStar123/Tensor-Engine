@@ -9,8 +9,9 @@ namespace TensorEngine.Core.ParityApi
 
 open TensorEngine.Core.Protocol TensorEngine.Core.Interval TensorEngine.Core.GaussApi
 
+/-- A zero slot is odd (and even). -/
 def name : Parity → String
-  | .odd => "odd"
+  | .zero | .odd => "odd"
   | .even => "even"
   | .unknown => "unknown"
 

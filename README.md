@@ -52,12 +52,7 @@ What the engine assumes (modelling choices are `Assumptions` fields; the stated 
    so the changes upstream layers make to that weight's input line up with the weight. Weights are sized for that
    aligned effect, not only for their random size at init (`Assumptions.propagation`).
 4. **Every update moves its output by Θ(1); a residual block's update by Θ(1/L).** By default the L blocks' updates
-   are assumed to add up in the same direction, so each residual branch is scaled by 1/L (CompleteP's α = 1). For a
-   finite depth, `depth_factors` takes how much the blocks' accumulated updates overlap on your run (a number from 0 to
-   1 at the base depth and its drift with depth, both stated by you; the engine derives neither) and gives a factor
-   between 1/L and 1/√L. That factor also assumes the blocks' part of the residual stream (their writes at init plus
-   their accumulated updates) keeps its size relative to the embedding's part: an unproved premise with known
-   counterexamples (pre-norm stacks trained with Adam among them). Without it the depth factor is undetermined.
+   are assumed to add up in the same direction, so each residual branch is scaled by 1/L (CompleteP's α = 1).
 5. **How a step's size follows the gradient belongs to the optimizer** (`calculus.py`): linear for SGD, scale-free
    for Adam, Lion and Muon.
 
@@ -325,6 +320,20 @@ where one is given (the rule's must match it). An update no class executes exact
 sphere, Lion, SGD with decoupled decay, which `torch.optim.SGD` couples before its momentum) is refused: use
 `EngineOptimizer`. The mapping is exact for fixed betas; under a beta schedule `EngineOptimizer` weights past gradients
 by the product of each step's betas, a torch class by the current ones.
+`read_optimizer(torch_optimizer, traced, model)` reads a stock `torch.optim` optimizer as a `Reading`: the descriptor to
+derive with (SGD: heavy ball, Nesterov, no momentum: no beta read, fixed memory; Adam, AdamW (`amsgrad` too: Adam's
+exponents, its run max stated to track V); RMSprop (uncentred, no momentum: the gradient over its own uncorrected RMS,
+alpha fixed); ASGD with `lambd=0`; `weight_decay` coupled as L2 where torch adds it to the gradient) and `bases`, each
+group's lr, eps, betas and weight decay per engine name, the keywords `param_groups` and `generate` take
+(`**reading.bases`): each parameter's coefficients scale its own group's base, so AdamW without decay on biases and
+norms renders no decay there. Groups are matched to the trace's parameters (stacked blocks, tied and parametrized
+weights; one engine name read with two descriptors or bases is refused), and every parameter the trace trains must be
+in one. SGD's momentum is its `base_betas` (beta1; it reads no beta2), so the caller passes none; torch's RMSprop,
+ASGD and momentum-free SGD hold and read none, so there the caller passes `base_betas`.
+Every base value `param_groups` takes is one value or a mapping from engine name to its own, as are `parameterize`'s
+`run` and `base`. Every other class (NAdam, RAdam, Adamax, Adagrad, Adadelta, Rprop, SparseAdam, LBFGS, Muon,
+Adafactor) and setting (RMSprop's `centered` and `momentum`, `dampening`, `maximize`) is refused with the reason. A
+Nesterov step has no first-step certificate (its first step is (1 + mu) lr G).
 `tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
 premises=coefficient_premises(derivation))` renders the same setup plan (initialization,
 multipliers, numeric op constants, parameter groups) as standalone Python importing only torch, with
@@ -705,7 +714,7 @@ CompleteP's reference code agrees.
 from, not the coefficients themselves ("What is ready").
 - **Single source:** every claim the rules compute from lives once in `tensor_engine/claims/` and is
   generated into Lean. A test fails if a rule stops computing from its claim, or if any proof uses `sorry`.
-- **The rule model:** 44 of the 44 primitives write their rules once in a small rule language
+- **The rule model:** 46 of the 46 primitives write their rules once in a small rule language
   (`tensor_engine/rulelang`), run in Python and generated into the Lean model, checked differentially against the
   Python on every rule call of the test derivations. The solver's LP and its symbolic affine minimum are Python-only.
 - **Infinite-width limits:** Tensor Programs master-theorem instances for MLPs, batches, SGD / Adam / Muon, relu, RMS

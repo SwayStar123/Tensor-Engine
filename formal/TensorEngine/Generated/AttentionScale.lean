@@ -13,11 +13,12 @@ def attention_score_scale_moment_identity : Prop :=
   (∀ (T : ℕ) (t0 : Fin T) (s0 z v : Fin T → ℝ),
     HasDerivAt (fun t : ℝ => Ops.attend (Ops.causalSoftmaxRow t0 (fun k => s0 k + t * z k)) v)
       (Ops.attend (Ops.causalSoftmaxBackRow t0 s0 z) v) 0) ∧
-  (∀ (T : ℕ) (t0 : Fin T) (s0 z v : Fin T → ℝ) (M : ℝ), (∀ k, k ≤ t0 → |z k| ≤ M) →
+  (∀ (T : ℕ) (t0 : Fin T) (s0 z v : Fin T → ℝ) (M : ℝ)
+      (hp_score_remainder : ∀ k, k ≤ t0 → |z k| ≤ M),
     |Ops.attend (Ops.causalSoftmaxRow t0 (fun k => s0 k + z k)) v - Ops.attend (Ops.causalSoftmaxRow t0 s0) v
         - Ops.attend (Ops.causalSoftmaxBackRow t0 s0 z) v|
       ≤ 2 * Real.exp (2 * M) * M ^ 2 * ∑ k, Ops.causalSoftmaxRow t0 s0 k * |v k|) ∧
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (T n m d : ℕ) (Wq Wk : Ω → Fin n → Fin d → ℝ) (Wv : Ω → Fin m → Fin d → ℝ) (σq σk σv : ℝ) (j : Fin m)
     (h : Fin T → Fin d → ℝ) (c : ℝ) (s0 : Fin T → ℝ) (t0 : Fin T),
     IndepFun Wq Wk → IndepFun Wv (fun ω => (Wq ω, Wk ω)) →
@@ -33,8 +34,9 @@ def attention_score_scale_moment_identity : Prop :=
           (fun s => Ops.linear 1 (Wv ω) (h s) j)) ^ 2
       = σv ^ 2 * (AttentionScale.meanSq h (Ops.causalSoftmaxRow t0 s0)
         + c ^ 2 * n * σq ^ 2 * σk ^ 2 * AttentionScale.gram h t0 t0 * AttentionScale.linCoef h (Ops.causalSoftmaxRow t0 s0))) ∧
-  ∀ (T d : ℕ) (h : Fin T → Fin d → ℝ) (w : Fin T → ℝ) (lam : ℝ),
-    (∀ s, 0 ≤ w s) → ∑ s, w s = 1 → (∀ s, ∑ a, h s a ^ 2 = d) → 0 ≤ lam →
+  ∀ (T d : ℕ) (h : Fin T → Fin d → ℝ) (w : Fin T → ℝ) (lam : ℝ)
+      (hd_nonnegative_weights : ∀ s, 0 ≤ w s) (hd_weights_sum_to_one : ∑ s, w s = 1),
+    (∀ s, ∑ a, h s a ^ 2 = d) → 0 ≤ lam →
     (AttentionScale.meanSq h w + lam * DeltaMemory.gramQuad h w) / (1 + 2 * lam)
         ≤ AttentionScale.meanSq h w + lam * AttentionScale.linCoef h w ∧
       AttentionScale.meanSq h w + lam * AttentionScale.linCoef h w

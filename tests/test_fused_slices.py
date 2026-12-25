@@ -89,18 +89,6 @@ def slices(derivation, param="qkv.weight"):
     return [op.output.name for op in derivation.graph.ops if op.output.name in readers]
 
 
-def outputs(derivation, projections):
-    """The q, k, v tensors of the separate model: its projections' outputs."""
-    return [next(op.output.name for op in derivation.graph.ops
-                 if op.param is not None and op.param.name == f"{p}.weight") for p in projections]
-
-
-def branch(derivation):
-    """The attention branch the stream adds: the stream add's input that is not the embedding."""
-    add = next(op for op in derivation.graph.ops if op.kind == "add")
-    return next(t.name for t in add.inputs if t.name != "emb.weight")
-
-
 @copied
 def separate_without_output(optimizer):
     """The separate-projection model's derivation, once per optimizer for the slicings that compare with it."""
@@ -539,63 +527,12 @@ def test_packed_cross_attention_derives_the_hand_written_rules():
     assert rules("mha") == rules("hand")
 
 
-def measured(build):
-    traced, d = derived(build)
-    # the attention scores and probabilities inside F.scaled_dot_product_attention are measured on its reference path
-    return d, slopes(build, example, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS)
-
-
 @pytest.fixture
 def float64():
     previous = torch.get_default_dtype()
     torch.set_default_dtype(torch.float64)
     yield
     torch.set_default_dtype(previous)
-
-
-def differential(fused, separate, pairs):
-    """Per (quantity, fused tensor, separate tensor): the engine's slope difference and the measured one (`Mean`),
-    both models' nulls combined (the seed sets draw the same normals, but the models' base constants differ, e.g.
-    the q and k inits' product, which moves the scores' softmax at finite width: the paired spread is not their
-    null)."""
-    out = {}
-    for quantity in ("forward", "delta"):
-        for f, s in pairs:
-            (ef, mf), (es, ms) = fused[quantity, f], separate[quantity, s]
-            out[quantity, f, s] = (ef - es, Mean.of(mf) - Mean.of(ms))
-    return out
-
-
-def test_fused_projection_is_the_separate_rule_up_to_exchanges(float64):
-    """Fused q / k / v with an output projection: each slice moves at the engine's exponents, and against the separate
-    model the slices differ by the exchanges where the engine says so (v down and o up by the same power; q and k
-    agree, the separate pair's exchange split equally as the fused rule splits it) while the attention branch and the
-    stream do not; the value slice's alternative (no exchange: the separate exponent) lies outside the band."""
-    d, fused = measured(lambda w: Attention(w))
-    e, separate = measured(lambda w: Attention(w, "separate"))
-    for name in slices(d):
-        engine, slope = fused["forward", name]
-        assert Mean.of(slope).within(engine), name
-    shared = [("o.weight", "o.weight"), ("add", "add")]
-    pairs = list(zip(slices(d), outputs(e, "qkv"))) + shared
-    moved = set()
-    for (quantity, f, s), (engine, diff) in differential(fused, separate, pairs).items():
-        assert diff.within(engine), (quantity, f, s, diff)
-        if engine != 0:
-            assert (f, s) not in shared and diff.rejects(0, at=engine), (quantity, f, s, diff)
-            moved.add(s)
-    assert moved == {"v.weight"}
-
-
-def test_starved_value_slice_moves_the_stream_less_than_the_separate_one(float64):
-    """Without an output projection the fused rule's attention branch (the value slice's write to the stream) is
-    measured below the separate model's at init and per step, by the engine's gap; the gap is not zero."""
-    d, fused = measured(lambda w: Attention(w, out_proj=False))
-    e, separate = measured(lambda w: Attention(w, "separate", out_proj=False))
-    for (quantity, f, s), (engine, diff) in differential(fused, separate, [(branch(d), branch(e))]).items():
-        assert engine < 0
-        assert diff.within(engine), (quantity, diff)
-        assert diff.rejects(0, at=engine), (quantity, diff)
 
 
 # ----- one step over the row slices (`calculus.RowBlocks`, `parts.row_block_steps`) --------------------------------

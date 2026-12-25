@@ -1,0 +1,421 @@
+"""Composition keeps a separate rule environment at every internal wire.
+
+The existing graph interpreter handles effects, reverse traversal, gradient accumulation, hypothesis
+discharge and certificates. A compound definition is not a new trusted kernel or a new opaque solver row.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
+
+from ..errors import DerivationError
+from ..exponents import ONE
+from ..graph import Dim, conv_extent, parameter_axes
+from . import contractions, term
+from .correspondence import agrees, labelled, placed, reduction_axes
+from .reads import CONSTRUCTORS
+
+if TYPE_CHECKING:
+    from .rules import Transfer
+
+
+def require(ok, node, missing):
+    if not ok:
+        fn = f"({node.fn})" if isinstance(node, term.Co) else ""
+        labels = ", ".join(l.name for l in node.labels)
+        raise DerivationError(f"{type(node).__name__}{fn}[{labels}]: need {missing}")
+
+
+def dims(t):
+    return tuple(l.dim for l in t.labels if l.sort == term.FEATURE)
+
+
+@dataclass(frozen=True, eq=False)
+class Reading:
+    """One local transfer and its operand readings. A builder binds all local claims to their actual inputs."""
+    node: term.Term
+    operands: tuple[Reading, ...] = ()
+    build: Callable | None = None
+    transfer: Transfer | None = None
+    resource: term.Term | None = None
+    original: term.Term | None = None
+    negative: int | None = None
+    table: bool = False
+    materialize: bool = False
+    carriers: frozenset = frozenset()
+    domain: Callable | None = None
+
+    @property
+    def source(self):
+        return self.node if self.original is None else self.original
+
+    def bind(self, graph, inputs, name, factor=ONE, *, storage=frozenset(), draws=frozenset()):
+        for leaf in term.walk(self.source, auxiliary=True):
+            require(type(leaf) in CONSTRUCTORS, leaf, "an execution law for this constructor")
+            require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
+            if isinstance(leaf, term.Param):
+                require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
+        if not storage:
+            expanded, lifted = _carriers(self.source, self.carriers)
+            if lifted:
+                from .rules import read
+                return read(expanded).bind(graph, inputs, name, factor, storage=lifted, draws=self.carriers)
+        values = {}
+        resources = set()
+        number = 0
+
+        def apply(cell):
+            nonlocal number
+            if cell in values:
+                return values[cell]
+            t = cell.node
+            if isinstance(t, term.Input):
+                source = cell.source
+                require(isinstance(source, term.Input) and source.index == t.index and source.labels == t.labels
+                        and source.one_hot == t.one_hot, t, "the same input port as the source")
+                require(0 <= t.index < len(inputs), t, f"input {t.index}")
+                x = inputs[t.index]
+                require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
+                require(placed(x, t), t, "one label per recorded physical input axis")
+                values[cell] = x
+                return x
+            require(cell.build is not None, t, "a tensor carrier or a registered table contract")
+            xs = tuple(apply(a) for a in cell.operands)
+            if cell.resource is not None:
+                require(cell.resource not in resources, t, "a joint action law for a repeated parameter or draw")
+                resources.add(cell.resource)
+                product = t.args[0] if isinstance(t, term.Co) and isinstance(t.args[1], term.Fac) else t
+                if isinstance(cell.resource, term.Param) and not isinstance(product, term.Ein):
+                    try:
+                        axes = parameter_axes(xs[0].dims, dims(cell.resource), name)
+                    except ValueError as error:
+                        raise DerivationError(f"{name}: need parameter axes in the operand's physical order") from error
+                    features = tuple(l for l in cell.operands[0].node.labels if l.sort == term.FEATURE)
+                    labels = cell.operands[0].node.labels
+                    require((not axes or labels[-len(features):] == features)
+                            and tuple(features[i] for i in axes) == cell.resource.labels, t,
+                            "the parameter's exact executed axis occurrences")
+            label = name if cell is self else f"{name}_{number}"
+            number += 1
+            # A single lifted resource belongs to the definition, not to the temporary broadcast wire.
+            lifted_name = name if cell.resource in storage and len(storage) == 1 else label
+            require(not isinstance(cell.resource, term.Param) or lifted_name not in graph.params, t,
+                    "a fresh parameter for this instruction")
+            options = ({"storage_name": lifted_name, "draw": cell.resource in draws}
+                       if cell.resource in storage else {})
+            y = cell.build(graph, label, factor, *xs, **options)
+            from ..primitives import of
+            op = y.producer
+            from ..primitives.base import term_for
+            definition = term_for(of(op), op)
+            actual = definition.out
+            wire = cell
+            if cell.negative is not None:
+                # The negative edge was checked separately. Compare the composition to the original source.
+                from .canonical import rebuild
+                i = cell.negative
+                ports = {x: term.co("neg", x) for x in actual.operands if isinstance(x, term.Input) and x.index == i}
+                actual = rebuild(actual, ports)
+                operands = list(cell.operands)
+                operands[i], = operands[i].operands
+                wire = replace(cell, operands=tuple(operands))
+            require(op.inputs == xs and y.dims == dims(t) and agrees(wire, actual, op),
+                    t, "the same computation and labelled axes in the expanded definition")
+            from .rules import instantiate
+            instantiate(op, definition.out, of(op).rule_set, requested=cell)
+            values[cell] = y
+            return y
+
+        # A refused candidate must not leave new parameters, readers or outputs on the caller's graph.
+        before = len(graph.ops)
+        params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
+        readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
+        try:
+            y = apply(self)
+            # A chart checks its original execution first. Also certify any folded arithmetic
+            # before committing the expanded graph.
+            _source_scales(self.source)
+            return y
+        except Exception:
+            del graph.ops[before:]
+            graph.params, graph.tensors, graph.base_uses = params, tensors, uses
+            for op, attrs, pairs in readers:
+                op.attrs, op.own_pairs = attrs, pairs
+            raise
+
+
+def _source_scales(root):
+    """Check literals and intervening scales before reassociation or reciprocal folding can erase them."""
+    from operator import mul, neg, truediv
+    from .bounds import fixed_scalar, known_scalar, precisions
+    from .canonical import number
+    product = {("neg", 1): neg, ("mul", 2): mul, ("div", 2): truediv}
+    factors = {}
+    literal = {}
+    unit = None
+    for x in term.walk(root):
+        if (q := number(x)) is not None:
+            literal[x] = q
+        elif (isinstance(x, term.Co) and (apply := product.get((x.fn, len(x.args)))) is not None
+              and (x.fn == "neg" or any(a in literal or a in factors for a in x.args))):
+            for arg in x.args:
+                if arg in literal and arg not in factors:
+                    q = literal[arg]
+                    require(fixed_scalar(q), x, "a certified nonzero constant scale")
+                    factors[arg] = tuple(precisions(float(q)))
+            if unit is None:
+                unit = tuple(precisions(1.))
+                require(unit, x, "execution precisions for the source scale")
+            args = (factors.get(a, unit) for a in x.args)
+            factors[x] = tuple(apply(*values) for values in zip(*args, strict=True))
+            require(all(known_scalar(v.item()) for v in factors[x]), x, "a certified nonzero constant scale")
+
+
+def scaled_shifts(nodes):
+    """Mark shifts with a formal port factor, without expanding products of sums."""
+    ports = set()
+    for x in nodes:
+        if isinstance(x, term.Input) or any(a in ports for a in x.operands):
+            ports.add(x)
+    scaled = set()
+    for x in reversed(nodes):
+        if not isinstance(x, term.Co) or x.fn not in ("add", "sub", "mul"):
+            continue
+        if x in scaled:
+            scaled.update(x.args)
+        if x.fn == "mul":
+            a, b = x.args
+            if a in ports:
+                scaled.add(b)
+            if b in ports:
+                scaled.add(a)
+    return {a for a in nodes if a in scaled and isinstance(a, term.Param) and a.start == term.Start.DRAW}
+
+
+def _carriers(root, draws):
+    """Allocate storage used on several edges once. Broadcast on a zero with the output layout."""
+    # Allocation uses the original edges and the binding's draw policy; canonicalisation may fuse those edges.
+    from collections import Counter
+    from .canonical import rebuild
+    nodes = term.walk(root)
+    uses = Counter(a for x in nodes for a in term.children(x) if isinstance(a, term.Param))
+    needed = {a for a, count in uses.items() if count > 1 or a in draws}
+    for x in nodes:
+        if isinstance(x, term.Co):
+            needed.update(a for a in x.args if isinstance(a, term.Param)
+                          and (x.fn == "sub" or x.labels != root.labels and set(x.labels) == set(root.labels)))
+    if not needed:
+        return root, frozenset()
+    carrier = next((v for v in nodes if isinstance(v, term.Input) and v.labels == root.labels), None)
+    mapped = {}
+    for x in nodes:
+        if x in needed:
+            require(carrier is not None and set(x.labels) <= set(carrier.labels) and x.start == term.Start.DRAW, x,
+                    "an input carrying the shared parameter axes and a draw initialization")
+            mapped[x] = term.co("add", term.Const(carrier.labels, 0., like=carrier), x)
+        elif any(a in mapped for a in term.children(x)):
+            require(isinstance(x, term.Co) and x.fn in ("add", "sub", "mul", "div", "neg") and x.attr is None, x,
+                    "a pointwise use of the shared parameter")
+            updated = rebuild(x, mapped)
+            mapped[x] = term.co(updated.fn, *updated.args)
+    require(mapped[root].labels == root.labels, root, "unchanged output axes for the shared parameter")
+    return mapped[root], frozenset(needed)
+
+
+def arithmetic(t, args):
+    """Bind tensor ports or inline leaves. The same constructor handles arbitrary producers."""
+    from .bounds import fixed_scalar
+    from .rules import edge
+    from .canonical import canonical, number
+    fn = t.fn
+    a, b = args
+    signed_port = None
+    if fn == "sub":
+        # Lower the negative edge as its own canonical instruction, with the usual wire check.
+        if number(b.node) is not None:
+            b = Reading(term.Const((), -b.node.value))
+        else:
+            port = term.Input(b.node.labels, 0)
+            negative = canonical(term.co("neg", port))
+            coefficient = negative.args[-1]
+            source = term.co("neg", b.source)
+            b = replace(arithmetic(replace(negative, args=(b.source, coefficient)), (b, Reading(coefficient))),
+                        original=source)
+            signed_port = 1
+            if number(a.node) is not None:
+                a, b = b, a
+                signed_port = 0
+        fn = "add"
+    elif isinstance(a.node, term.Param) and (b.build is not None or isinstance(b.node, term.Input)):
+        a, b = b, a
+    leaf = b.node
+    inline = b.build is None and isinstance(leaf, (term.Param, term.Const, term.Buf, term.Fac))
+    operands = (a,) if inline else (a, b)
+    resource = leaf if isinstance(leaf, term.Param) else None
+
+    def build(g, name, factor, *xs, storage_name=None, draw=False):
+        x = xs[0]
+        if not inline:
+            require(a.node.labels == b.node.labels, t, "matching axes on pointwise tensor ports")
+            return (g.add if fn == "add" else g.mul)(*xs, name)
+        if resource is not None:
+            if fn == "add":
+                require(leaf.start == term.Start.DRAW, leaf, "a non-draw additive initialization law")
+                axes = dims(leaf)
+                require(not axes or x.dims[-len(axes):] == axes, leaf, "a storage law for non-trailing bias axes")
+                # Only a multiplicative use needs a draw. Carrier allocation does not change a shift's zero start.
+                return g.bias(x, name, axes, zero_init=not draw, param_name=storage_name)
+            require(leaf.start == term.Start.ONES, leaf, "a diagonal initialization law")
+            return g.gain(x, name, dims(leaf))
+        if isinstance(leaf, term.Fac):
+            require(fn == "mul", t, "a multiplicative use of the output factor")
+            return g.scale(x, factor, name)
+        require(number(leaf) is not None, t, "a fixed scalar or a registered table contract")
+        require(fixed_scalar(leaf.value), t, "a certified nonzero constant scale")
+        if fn == "add":
+            return g.offset(x, name, value=leaf.value)
+        return g.scale(x, ONE, name, base_factor=leaf.value)
+
+    materialize = resource is not None and fn == "mul" and resource.start == term.Start.DRAW
+    return Reading(t, operands, build, edge(fn, leaf if inline else None), resource,
+                   negative=signed_port, materialize=materialize)
+
+
+def activation(fn):
+    def build(g, name, factor, x):
+        key, sep, value = fn.partition("@")
+        if sep:
+            from ..activations import ACTIVATIONS
+            option = ACTIVATIONS[key].parameter.option
+            return g.act(x, key, name, **{option: float(value)})
+        return g.act(x, key, name)
+    return build
+
+
+def projection(t, parts):
+    _, kind, square, gain, fixed, floor, clamp = parts
+    constant = fixed.value if fixed is not None else 1.
+    eps = floor if clamp else floor.value
+
+    def build(g, name, factor, x):
+        over = tuple(l.dim for l in square.over)
+        require(not callable(eps) and not callable(constant) and square.groups == 1
+                and all(over) and square.arg.labels[-len(over):] == square.over, t,
+                "a fixed floor and an ungrouped trailing feature statistic")
+        return g.norm(x, name, gain=gain is not None, over=over, gain_dims=dims(gain) if gain else None,
+                      kind=kind, eps=eps, clamp=clamp, constant_gain=constant)
+    return build
+
+
+def matmul(product, scaled, frames):
+    a, w = product.args
+
+    def build(g, name, factor, x):
+        outputs = tuple(l for l in product.labels if l not in a.labels)
+        summed = contractions.summed(product)
+        require(w.labels == outputs + summed, product, "a transposed parameter use with a declared source")
+        out = tuple(l.dim for l in outputs)
+        if frames:
+            axes = tuple(ix.axis for ix in frames)
+            require(all(ix.axis.sort == term.POSITION and ix.axis == ix.window and not ix.reverse
+                        and ix.mode == "zeros" and ix.lo == ix.hi and ix.fill == 0 for ix in frames)
+                    and a.labels == (term.B, *summed[:-1], *axes, summed[-1])
+                    and product.labels == (term.B, *outputs, *axes)
+                    and len(outputs) == 1 and len(summed) == 2 and (not scaled or factor == ONE),
+                    product, "an unscaled channel-first convolution with symmetric windows")
+            tap = summed[-1].dim
+            sizes = tuple(ix.kernel.extent if isinstance(ix.kernel, Dim) else ix.kernel for ix in frames)
+            require(all(isinstance(n, int) and n > 0 for n in sizes) and tap.extent == math.prod(sizes), a,
+                    "a fixed kernel extent matching the tap label")
+            layout = x.physical_layout
+            require(layout is not None and len(layout) == len(frames) + 2 and layout[:2] == ("batch", summed[0].dim),
+                    a, "a recorded channel-first input layout")
+            y = g.conv(x, out, tap, name)
+            spatial = {"kernel_size": sizes}
+            for key, field, default in (("padding", "lo", 0), ("stride", "stride", 1), ("dilation", "dilation", 1)):
+                values = tuple(getattr(ix, field) for ix in frames)
+                if any(v != default for v in values):
+                    spatial[key] = values
+            y.producer.attrs["spatial"] = spatial
+            positions = []
+            for n, ix, size in zip(layout[2:], frames, sizes):
+                same = ix.stride == 1 and 2 * ix.lo == ix.dilation * (size - 1)
+                positions.append(n if same else conv_extent(n, size, ix.stride, ix.lo, ix.dilation))
+            y.layout = ("batch", out[0], *positions)
+            return y
+        require(a.labels[-len(summed):] == summed and product.labels == a.labels[:-len(summed)] + outputs,
+                product, "a matrix contraction on trailing coordinates")
+        return g.linear(x, out, name, over=tuple(l.dim for l in summed), scale=factor if scaled else ONE)
+    return build
+
+
+def reduction(t):
+    def build(g, name, factor, x):
+        axes = reduction_axes(t)
+        if all(l.sort == term.POSITION for l in t.over):
+            return g.position_reduce(x, name, axes=axes, operation=t.how)
+        require(all(l.sort == term.FEATURE for l in t.over), t, "a homogeneous reduction axis")
+        return g.feature_reduce(x, tuple(l.dim for l in t.over), dims(t), name, t.how, axes, False)
+    return build
+
+
+def movement(t):
+    def build(g, name, factor, *xs):
+        args = t.args
+        match t.ix:
+            case term.Bc(axis=lab, extent=n) if lab.sort == term.FEATURE and len(xs) == 1:
+                require(lab not in args[0].labels and t.labels.count(lab) == 1
+                        and tuple(k for k in t.labels if k != lab) == args[0].labels
+                        and (n == lab.dim or n == lab.dim.extent), t, "a broadcast of the declared extent")
+                features = [l for l in t.labels if l.sort == term.FEATURE]
+                return g.expand(xs[0], dims(t), name, new=(features.index(lab),))
+            case term.Radix(axes=(), outs=()) if len(xs) == 1 and set(args[0].labels) == set(t.labels):
+                return g.reshape(xs[0], dims(t), name, order=tuple(args[0].labels.index(l) for l in t.labels))
+            case term.Radix(axes=axes, outs=outs, extents=extents) if len(xs) == 1:
+                require(args[0].labels == (term.B, term.P, *axes) and t.labels == (term.B, term.P, *outs)
+                        and (not extents or extents == dims(t)), t, "a feature regroup with verified extents")
+                return g.reshape(xs[0], dims(t), name)
+            case term.Cat(out=axis, axes=axes) if axis.sort == term.FEATURE:
+                require(len(axes) == len(xs) and all(tuple(axis if l == src else l for l in a.labels) == t.labels
+                                                       for a, src in zip(args, axes)), t,
+                        "a disjoint concatenation on one labelled feature")
+                return g.concat(list(xs), dims(t), name)
+        require(False, t, f"an adjoint multiplicity law for {type(t.ix).__name__}")
+    return build
+
+
+def selected(t, parts):
+    scores, _, sel, normalize, floor, multiplier = parts
+    eps = floor.value if normalize else 0.
+    scale = multiplier.value
+
+    def build(g, name, factor, s, v):
+        k = sel.executed_k
+        require(sel.arg is scores and isinstance(eps, (int, float)) and isinstance(scale, (int, float))
+                and isinstance(k, (int, Dim, term.ScaledCount)),
+                t, "a supported selection count and a fixed score scale")
+        base = k.base_size if isinstance(k, term.ScaledCount) else k if isinstance(k, int) else None
+        return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else sel.k, name, normalize=normalize,
+                       top_base_size=base, eps=eps, scale=factor, base_scale=scale)
+    return build
+
+
+def unroll(t, transition):
+    def build(g, name, factor, *xs):
+        args = dict(zip(transition.slots, xs))
+        return g.delta_rule(args["q"], args["k"], args["v"], args.get("decay"), args.get("beta"), name,
+                            memory=t.memory, erase=transition.erase)
+    return build
+
+
+def step(fn):
+    return lambda g, name, factor, x: g.step(x, fn, name)
+
+
+def mask(t, law, per):
+    def build(g, name, factor, x):
+        require(law.factor is None and not law.attention_layout, t, "a fixed Bernoulli probability")
+        return g.dropout(x, law.rate, name, ratio=ONE, per=per)
+    return build

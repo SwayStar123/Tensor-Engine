@@ -25,10 +25,10 @@ def aligned_update_action_scaling : Prop :=
     Used by: rules.update_gains ('independent': an update independent of the input acts with gain fan_in/2).
     Read by (generated): rules.update_gains, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.shortconv.ShortConv.rule_set.forward, primitives.shortconv.ShortConv.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward, primitives.depth_read.DepthRead.rule_set.delta. -/
 def independent_update_action_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k s : ℝ) (D : Fin m → Fin n → Ω → ℝ) (X : Fin n → Ω → ℝ) (i : Fin m),
-    (∀ j, MemLp (D i j) 2) →
-    (∀ j, MemLp (X j) 2) →
+    ∀ (hr_memlp_two : ∀ j, MemLp (D i j) 2 volume),
+    ∀ (hr_memlp_two : ∀ j, MemLp (X j) 2 volume),
     iIndepFun (D i) →
     IndepFun (fun ω j => D i j ω) (fun ω j => X j ω) →
     (∀ j, ∫ ω, D i j ω = 0) →
@@ -43,24 +43,26 @@ def independent_update_action_scaling : Prop :=
 
 /-- Sign (Adam-like) update dW_ij = sign(c_i x_j + R_ij) acting on x through the executed linear map (`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). Model (approximations, from docs/findings.md 'Theory of Adam's update coherence'): G_ij = c_i x_j + R_ij is the summed gradient with the input x's own contribution c_i x_j split off (c_i normalised); x_j ~ N(0, 1) i.i.d. (features independent across j), R_ij ~ N(0, v) Gaussian (CLT over the other positions), v > 0, and the pairs (x_j, R_ij) independent across j with x_j independent of R_ij (positions independent of x; correlated positions enter through c). Then, exactly: E[(sum_j x_j sign(c x_j + R_j))^2] = n^2 mu^2 + n (1 - mu^2) with mu = E[x sign(c x + R)] = sqrt(2/pi) c / sqrt(c^2 + v) (Stein-type identity, Lean `sign_stein_identity`), times k^2. With c^2 / (c^2 + v) = 1/P_eff (the definition of P_eff) the sum is diluted: within constant factors (1 - 2/pi and 1) it is n^2/P_eff + n, so the RMS gain exponent is max(f - p/2, f/2) for n = N^f, P_eff = N^p, P_eff >= 1. The rule uses only this exponent reading; the constant sqrt(2/pi) is in the Lean statement (Python cannot hold pi exactly). This covariance-based P_eff reading is an assumption for conditionally Gaussian coordinates (assumptions.CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE): for activated inputs covariance errs in both directions and in sign. Beyond step 1 (round 3): for the executed Adam EMAs (zero-initialised, bias-corrected) and a gradient whose direction is fixed across steps, g_t,ij = alpha_t G_ij (one scalar schedule alpha_t for all entries, e.g. a repeated example or a persistent direction with a varying loss scale), exactly m_t = G m^alpha_t, v_t = G^2 v^alpha_t, the step is m^^alpha G / (|G| sqrt(v^^alpha) + eps), and at eps = 0 it is rho_t sign(G) with rho_t = m^^alpha / sqrt(v^^alpha) the same for every entry (m^^, v^^ bias-corrected). So Adam's update is the step-1 sign update scaled by rho_t, and through the linear map (linear in the update) the identity above holds with the extra factor rho_t^2: rho = 1 for constant alpha, rho in [alpha_min/alpha_max, alpha_max/alpha_min] for 0 < alpha_min <= alpha_t <= alpha_max (`adam_step_bound`, (c)). Not covered: gradients whose direction changes between steps (different examples), where the EMAs mix directions; that this acts like a larger P_eff (positions over time) is a hypothesis, not proved.
     Used by: rules.update_gains ('sign': Adam / sign descent, coherent part diluted by P_eff positions).
-    Read by (generated): finite_width._sign_pair, rules.update_gains, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.shortconv.ShortConv.rule_set.forward, primitives.shortconv.ShortConv.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward, primitives.depth_read.DepthRead.rule_set.delta.
-    Mentioned, not read, by (generated): finite_width.sign_branches, finite_width._meeting, parameterization._lr_crossovers. -/
+    Read by (generated): finite_width._sign_pair, primitives.route.coherence_offset, rules.update_gains, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.shortconv.ShortConv.rule_set.forward, primitives.shortconv.ShortConv.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward, primitives.depth_read.DepthRead.rule_set.delta.
+    Mentioned, not read, by (generated): finite_width.sign_branches, finite_width._meeting, parameterization._lr_crossovers, primitives.route.coherence_crossovers, primitives.route.coherence_bands. -/
 def sign_update_coherence_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
     (i : Fin m),
     v ≠ 0 →
-    iIndepFun (fun j ω => (X j ω, R i j ω)) →
-    (∀ j, IndepFun (X j) (R i j)) →
-    (∀ j, HasLaw (X j) (gaussianReal 0 1)) →
-    (∀ j, HasLaw (R i j) (gaussianReal 0 v)) →
+    ∀ (hp_conditionally_gaussian_update_coherence : iIndepFun (fun j ω => (X j ω, R i j ω)) volume),
+    ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, IndepFun (X j) (R i j) volume),
+    ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, HasLaw (X j) (gaussianReal 0 1) volume),
+    ∀ (hp_conditionally_gaussian_update_coherence : ∀ j, HasLaw (R i j) (gaussianReal 0 v) volume),
     ∫ ω, (Ops.linear k (fun i' j => Real.sign (c i' * X j ω + R i' j ω)) (fun j => X j ω) i) ^ 2
       = k ^ 2 * ((n : ℝ) ^ 2 * (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2
           + n * (1 - (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2))) ∧
-  (∀ (b1 b2 : ℝ) (α mα vα : ℕ → ℝ), mα 0 = 0 → vα 0 = 0 →
-    (∀ t, mα (t + 1) = b1 * mα t + (1 - b1) * α t) → (∀ t, vα (t + 1) = b2 * vα t + (1 - b2) * α t ^ 2) →
-    ∀ (G : ℝ) (m v : ℕ → ℝ), m 0 = 0 → v 0 = 0 →
-      (∀ t, m (t + 1) = b1 * m t + (1 - b1) * (α t * G)) → (∀ t, v (t + 1) = b2 * v t + (1 - b2) * (α t * G) ^ 2) →
+  (∀ (b1 b2 : ℝ) (α mα vα : ℕ → ℝ), ∀ (hd_ema_recursion : mα 0 = 0), ∀ (hd_ema_recursion : vα 0 = 0),
+    ∀ (hd_ema_recursion : ∀ t, mα (t + 1) = b1 * mα t + (1 - b1) * α t),
+    ∀ (hd_ema_recursion : ∀ t, vα (t + 1) = b2 * vα t + (1 - b2) * α t ^ 2),
+    ∀ (G : ℝ) (m v : ℕ → ℝ), ∀ (hd_ema_recursion : m 0 = 0), ∀ (hd_ema_recursion : v 0 = 0),
+      ∀ (hd_ema_recursion : ∀ t, m (t + 1) = b1 * m t + (1 - b1) * (α t * G)),
+      ∀ (hd_ema_recursion : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * (α t * G) ^ 2),
       ∀ t : ℕ, m t = G * mα t ∧ v t = G ^ 2 * vα t ∧
         (∀ ε : ℝ, m t / (1 - b1 ^ t) / (Real.sqrt (v t / (1 - b2 ^ t)) + ε)
           = mα t / (1 - b1 ^ t) * G / (|G| * Real.sqrt (vα t / (1 - b2 ^ t)) + ε)) ∧
@@ -71,7 +73,7 @@ def sign_update_coherence_identity : Prop :=
 
 /-- Exponent reading of `sign_update_coherence_identity` (coefficients generated from the engine). -/
 def sign_update_coherence_scaling : Prop :=
-  ∀ (N f p μ : ℝ), 0 < N → N ^ (-p) ≤ 1 → μ ^ 2 = 2 / Real.pi * N ^ (-p) →
+  ∀ (N f p μ : ℝ), 0 < N → N ^ (-p) ≤ 1 → ∀ (hp_conditionally_gaussian_update_coherence : μ ^ 2 = 2 / Real.pi * N ^ (-p)),
     (1 - 2 / Real.pi) * ((N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2 + (N ^ (((1 : ℝ) / 2) * f)) ^ 2)
         ≤ (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2) ∧
       (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2)
@@ -82,16 +84,16 @@ def sign_update_coherence_scaling : Prop :=
     Read by (generated): rules.update_gains, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.shortconv.ShortConv.rule_set.forward, primitives.shortconv.ShortConv.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward, primitives.depth_read.DepthRead.rule_set.delta. -/
 def flat_update_action_identity : Prop :=
   ∀ (m n : ℕ) (k : ℝ) (Q : Fin m → Fin n → ℝ) (x : Fin n → ℝ),
-    ((∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0) →
+    (∀ (hd_partial_isometry : ∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0),
       ∑ i, (Ops.linear k Q x i) ^ 2
         = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ i, Q i j * ∑ j', Q i j' * x j') ^ 2) ∧
       ∑ i, ∑ j, Q i j ^ 2 = m) ∧
-    ((∀ j j', ∑ i, Q i j * Q i j' = if j = j' then 1 else 0) →
+    (∀ (hd_partial_isometry : ∀ j j', ∑ i, Q i j * Q i j' = if j = j' then 1 else 0),
       ∑ i, (Ops.linear k Q x i) ^ 2 = k ^ 2 * ∑ j, x j ^ 2 ∧
       ∑ i, ∑ j, Q i j ^ 2 = n) ∧
     (∀ (r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ),
-      (∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0) →
-      (∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0) →
+      ∀ (hd_partial_isometry : ∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0),
+      ∀ (hd_partial_isometry : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
       ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * V j c) x i) ^ 2
         = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
       ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = r)
@@ -108,20 +110,21 @@ def flat_update_action_scaling : Prop :=
 def newton_schulz_spectral_identity : Prop :=
   ∀ (m n r steps : ℕ) (eps : ℝ) (U : Matrix (Fin m) (Fin r) ℝ) (s : Fin r → ℝ)
     (V : Matrix (Fin n) (Fin r) ℝ),
-    U.transpose * U = 1 → V.transpose * V = 1 →
+    ∀ (hd_singular_value_decomposition : U.transpose * U = 1), ∀ (hd_singular_value_decomposition : V.transpose * V = 1),
     Matrix.of (Ops.orthogonalise steps eps (Matrix.of.symm (U * Matrix.diagonal s * V.transpose)))
       = U * Matrix.diagonal (fun k => (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[steps]
           (s k / (Real.sqrt (∑ k', s k' ^ 2) + eps))) * V.transpose
 
-/-- The executed quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 does NOT converge to 1 (it is not the polar factor): (1) for k >= 5 steps and any normalised singular value t in [delta, 1], p^k(t) lies in [lo, hi] = [0.68, 1.21], delta = 1/500, below the linear crossover a^-5 = 0.00206 (a = 3.4445); (2) on [0, hi], p^k(t) >= min(g^k t, lo) with g = 321/100 and p^k(t) <= hi for every k: smaller values grow at least g-fold per step until they enter the band. (1) follows from (2) since g^5 delta >= lo. (Numerically the band is [0.6818, 1.2024] and the threshold ~0.0015; the stated rational constants are slightly looser.) Applied to the executed op by `orthogonal_pairing` (iii) (via `newton_schulz_spectral`) and `muon_rank_cap` (2) (via the Gram eigenvalues).
+/-- The executed quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 does NOT converge to 1 (it is not the polar factor): (1) for k >= 5 steps and any normalised singular value t in [delta, 1], p^k(t) lies in [lo, hi] = [0.68, 1.21], delta = 1/500, below the linear crossover a^-5 = 0.00206 (a = 3.4445); (2) on [0, hi], p^k(t) >= min(g^k t, lo) with g = 321/100 and p^k(t) <= hi for every k: smaller values grow at least g-fold per step until they enter the band. (1) follows from (2) since g^5 delta >= lo. (Numerically the band is [0.6818, 1.2024] and the threshold ~0.0015; the stated rational constants are slightly looser.) Applied to the executed op by `orthogonal_pairing` (iii) (via `newton_schulz_spectral`) and `RankCap.nsIter_frobenius_ge` (via the Gram eigenvalues).
     Used by: torch_optim.orthogonalise: Muon's update has singular values in a band, not exactly 1 (calculus.Orthogonal's unit singular values hold up to this band; newton_schulz.orthogonal_saturated_branch and the diagnostic newton_schulz.spectrum_status read its constants; tests/test_lean_differential_updates.py).
     Read by (generated): newton_schulz.spectrum_status.
     Mentioned, not read, by (generated): newton_schulz.orthogonal_saturated_branch. -/
 def newton_schulz_band_identity : Prop :=
-  (∀ (k : ℕ) (t : ℝ), 5 ≤ k → ((1 : ℝ) / 500) ≤ t → t ≤ 1 →
+  (∀ (k : ℕ) (t : ℝ), ∀ (hp_orthogonal_saturated_newton_schulz_branch : 5 ≤ k),
+    ∀ (hp_orthogonal_saturated_newton_schulz_branch : ((1 : ℝ) / 500) ≤ t), ∀ (hd_normalized_spectrum : t ≤ 1),
     ((17 : ℝ) / 25) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
       (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ ((121 : ℝ) / 100)) ∧
-  (∀ (k : ℕ) (t : ℝ), 0 ≤ t → t ≤ ((121 : ℝ) / 100) →
+  (∀ (k : ℕ) (t : ℝ), ∀ (hd_nonnegative_singular_values : 0 ≤ t), ∀ (hd_normalized_spectrum : t ≤ ((121 : ℝ) / 100)),
     min (((321 : ℝ) / 100) ^ k * t) ((17 : ℝ) / 25) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
       (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ ((121 : ℝ) / 100))
 

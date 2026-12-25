@@ -1056,7 +1056,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         # (conditional on x, exact): if the query row's second-moment matrix given x is sa(x)^2 I and the key row's
         # mean square given x is sb(x)^2, E S^2 = factor^2 d E_x[sa^2 sb^2], and if sa^2 lies in [a.ms, a.ms_hi] and
         # sb^2 in [b.ms, b.ms_hi] for EVERY x then factor^2 d a.ms b.ms <= E S^2 <= factor^2 d a.ms_hi b.ms_hi, which
-        # is what is read below. The executed default factor is 1 / sqrt(d) (`Contract.base_factor`) times the
+        # is what is read below. The executed default factor is 1 / sqrt(d) (`Primitive.base_factor`) times the
         # derived multiplier. Remaining assumption (`qk_independence`): the operands' enclosures bound the second
         # moment given the input for every input (true for rows leaving an RMS norm: its output's mean square is
         # bounded for every draw, `rms_norm_output` / `rms_norm_output_lower`; for other rows they are bounds on

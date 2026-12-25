@@ -171,14 +171,15 @@ def test_centred_mean_square_needs_only_the_off_diagonal_sum():
 
 def test_layer_norm_centring_comes_from_the_claim(monkeypatch):
     """LayerNorm's init prediction and first-step rule read their centring correction from `centred_mean_square`;
-    `LAYER_NORM_UNCORRELATED` names it as its consequence."""
+    `LAYER_NORM_UNCORRELATED` is among its `rests`."""
     from types import SimpleNamespace
     from tensor_engine import Graph
     from tensor_engine.assumptions import LAYER_NORM_UNCORRELATED
     from tensor_engine.primitives import norm as norm_module
     from tensor_engine.primitives.norm import Norm
     from tensor_engine.step_constants import Stat
-    assert LAYER_NORM_UNCORRELATED.consequence == ("centred_mean_square",)
+    from tensor_engine.claims import CLAIMS
+    assert LAYER_NORM_UNCORRELATED in CLAIMS["centred_mean_square"].rests
     graph = Graph()
     d = graph.dim("d", width=1)
     op = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=1.0).producer

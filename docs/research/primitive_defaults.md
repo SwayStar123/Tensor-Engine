@@ -12,7 +12,7 @@ it as unknown. Stage 1 of todo P0.14; the `soundness` oracle probes every row ma
 | multiplicative_inputs | () | `absorption` (fewer factors: fewer rescalings) | `roles` gates, writers, `_pure_factors` | probed both ways (unpaired linear part refuted) |
 | parameter_multiplied_inputs | () | `absorption` | `roles` gates | probed both ways for entrywise parameters |
 | noise_channel | None | — | `solve` noise sweep, `roles`, `measurable`, `tp.program` | default probed (determinism) |
-| constant_param | False | — | `attainment`, `copies.differs_at_init`, `init_law` | default probed (init entries) |
+| constant_param | zero or a constant parameter law | — | `certificate`, `primitives.differs_at_init`, `seeded` | derived from `base.parameter_law` (the term's `Param.start`, a traced law) |
 | variant | None | `role_path` (a variant-free unary op is transparent) | `claims.attainment.role_prefix` | test: variant-specific `ATTAINS` rows only on kinds declaring a variant |
 | normalises | None | — | `count_rate_stated` (KEY_COUNT_SCORE_RATE) | default probed (an undeclared distribution, or one less a sink's hidden mass: a shared divisor) |
 | applies_matrix | False | — | `init_law._uncertified`, `provenance`, `seeded`, `solve` | derived from `param_roles` ("in" and "out"); probed (bilinear, one entry reaching several rows of its member; one-row members skipped) |
@@ -31,5 +31,5 @@ it as unknown. Stage 1 of todo P0.14; the `soundness` oracle probes every row ma
 | keeps_writes | declared (no default) | — | `solve._history_reads`, `solve._block_reads` (stream starts) | required on every stream start |
 | floored | None | `roles` (not a normaliser: refused) | `roles.map_refusal` | open: false for normalised residual, depth_read |
 | divisor_nonzero | False (not proven) | every zero, constant and change rule | — | top; dividing ops own or are listed `NONVANISHING` |
-| keeps_entries | None (unknown) | `entry_tail`, `parts` (derive none) | `frontend.added_table` (refuses) | every primitive declares |
-| gradient_order (per input) | None (undetermined) | — | `step_damping` (exact only where declared) | 41 bind `first_order`; pool's one-slot logits and bias None; zero, sinkhorn None |
+| keeps_entries | its term's `scalar(...).keeps`; None (unknown) without one | `entry_tail`, `parts` (derive none) | `frontend.added_table` (refuses) | kinds without a term, and reshape, declare |
+| gradient_order (per input) | its term's: 1, inf where the value does not read the input; None (undetermined) without one | — | `step_damping` (skips an inf edge) | kinds without a term bind `first_order`; pool's one-slot logits and bias None |

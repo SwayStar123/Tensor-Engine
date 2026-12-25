@@ -122,17 +122,4 @@ def attendMap [Zero α] [Add α] [Mul α] {Tq Tk d : Nat} (p : Fin Tq → Fin Tk
 def ropeInvFreq [Neg α] [Div α] [Scalar α] (base : α) (h : Nat) (i : Fin h) : α :=
   Scalar.rpow base (-(Scalar.ofNat (2 * i.val)) / Scalar.ofNat (h + h))
 
-/-- RoPE angle of pair i at position t: t * invFreq_i. -/
-def ropeAngle [Mul α] [Neg α] [Div α] [Scalar α] (base : α) (t h : Nat) (i : Fin h) : α :=
-  Scalar.ofNat t * ropeInvFreq base h i
-
-/-- `torch_ops.rope` at position t (rotate-half): out = [x1 cos - x2 sin, x1 sin + x2 cos]. -/
-def rope [Add α] [Sub α] [Mul α] [Neg α] [Div α] [Scalar α] (base : α) (t h : Nat)
-    (x : Fin (h + h) → α) : Fin (h + h) → α :=
-  Fin.addCases (motive := fun _ => α)
-    (fun i => x (Fin.castAdd h i) * Scalar.cos (ropeAngle base t h i)
-      - x (Fin.natAdd h i) * Scalar.sin (ropeAngle base t h i))
-    (fun i => x (Fin.castAdd h i) * Scalar.sin (ropeAngle base t h i)
-      + x (Fin.natAdd h i) * Scalar.cos (ropeAngle base t h i))
-
 end TensorEngine.Ops

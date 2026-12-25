@@ -5,14 +5,27 @@
    the families the rebuild refuses present: `Rebuilt`), and its bound rests on its masked LP, every row of which is
    `0 ≤ 0` or a listed row whose justification checked (`rowError` none). The rebuild is the checker's own, from the
    bound lines and the rule model, not proved equal to the engine's LP, and `Imposed` is relative to the bound operands:
-   the op lines' `reads`, `budget`, `unit`, `zero`, `passes`, `mapped` and `split` are Python analyses it trusts.
+   the op lines' `reads`, `budget`, `unit`, `zero` (sent only for an op without a term; else `decideZeros_spec`),
+   `sends` and `live` (likewise; else `decideLives_spec`: a `true`, the only value consumers read, is a may-reach
+   trusted as reach, the jet's live slots plus a complete `ign` and `cut`; the core proves only dead slots, so a
+   cancellation the jet does not see, e.g. a one-slot softmax or `x - copy(x)` without a `cut`, gives `true` on an
+   identically zero gradient), `sums` (`[[]]` without a term; else `decideSums_spec`, `Scalar.summedSlots_spec`:
+   proved only of the classification code, not against the term's value; trusted: the label sorts and their placement
+   on the inputs' axes, the whole-axis selections and the declared lookup encodings),
+   `odd` (none without a term; else `decideOdd_spec`, `Scalar.mem_oddSlots_some`: the parity table's, not the
+   term's value; its rules are `Interval.parity_sound`'s, over ℝ; trusted: that the kernels keep them),
+   `carry`, `blocks`, `regroup`, `joint` (none without a term; else `Term.Valued.mem_carries`, `mem_found`,
+   `mem_joint`, `sliceParity_odd`: proved against `Core/TermEval`'s value over ℝ; trusted: the term wire `vt` and that
+   `TermEval` is the op's value),
+   `law`, `mapped` and `split` are Python analyses it trusts, as is each `prog` being the op's term (the encoder) and
+   the kernel keeping the value laws the term decisions read (`Scalar.CopyLaw`, `Scalar.Sample.Equation`).
    `Desired` and `Rebuilt` account for each member by rows, an attained scale or a reported premise.
-   `certified_maximal` also compares against points satisfying the recipe at arbitrary capped divisor scales.
+   `certified_maximal` and `certified_ub` also compare against points satisfying the recipe at arbitrary capped divisor scales.
    Not proved: that a checked replay is the rule model's term at every point
    (`Proofs/Core/Replay.lean` proves replay commutes with substitution on `Expr.substFrag`; the link from `rowError`
    none to it is open). -/
-import TensorEngine.Core.Cert
 import TensorEngine.Proofs.Core.Divisor
+import TensorEngine.Proofs.Core.ScalarInit
 import TensorEngine.Proofs.Core.Verdict
 
 namespace TensorEngine.Core.Cert
@@ -61,24 +74,25 @@ def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
     ⟨[(i, 1)], 0⟩ ∈ rows ∧ ∀ j g, c.ops[j]? = some g → ownedBy c g i = true →
       ∀ channel ∈ callChannels kind,
       recipeCalls c kind j channel ≠ [] ∧ ∀ k ∈ recipeCalls c kind j channel,
-        ∀ e ∈ callRows (lowerCall c) c rs (scales c rs) i kind k, ∃ w r, e = .ok (w, r) ∧ r ∈ rows) ∧
+        ∀ e ∈ callRows (lowerCall c) c rs (scales c rs (exacts c)) i kind k, ∃ w r, e = .ok (w, r) ∧ r ∈ rows) ∧
   ∀ g ∈ c.ops, g.mapped = true → ∀ e ∈ mappedEntries c g, ∃ w r, e = .ok (w, r) ∧ r ∈ rows
 
-/-- A member premise is stated, undisputed and included in the report for every certified step. -/
+/-- A member premise is stated, undisputed and among every certified step's reads (`named_reported`); the report
+    prints it unless it is `bwdPremise` at a read that lifts (`named_relabelled`). -/
 def Named (c : Cert) (rs : List Replay) (name : String) : Prop :=
-  name ∈ c.stated ∧ (c.decided.lookup name).isNone = true ∧ name ∈ solvePremises c rs
+  name ∈ c.stated ∧ (c.decided.lookup name).isNone = true ∧ name ∈ (solvePremises c rs).map (·.premise)
 
 def ForwardAt (c : Cert) (rs : List Replay) (r : RegimeRead) (t : String) (q : ℚ) : Prop :=
   if r.input.isNone then ∃ i, varOf c "sigma" t = some i ∧ q = c.lp.at i
-  else if produced c t then ScaleAt c (witnessed c rs) t q else q = 0
+  else if produced c t then ScaleAt c (witnessed c rs) (exacts c) t q else q = 0
 
 /-- Exact operands contribute their row and its premises. Only without one may the point or a premise suffice. -/
 def RegimeMember (c : Cert) (rs : List Replay) (rows : List Row) (g : GOp) (rp : Replayed) (r : RegimeRead) : Prop :=
   ∃ t, r.tensor g = some t ∧
-    ((∃ xs ps x row, regimeExact c (exacts c) rp r t = .ok (some (xs, ps)) ∧ x ∈ xs ∧
+    ((∃ xs ps x row, regimeExact c rs (exacts c) rp r t = .ok (some (xs, ps)) ∧ x ∈ xs ∧
         nondegenerateRow c r x = some row ∧
-        row ∈ rows ∧ ∀ p ∈ ps, p ∈ solvePremises c rs) ∨
-      (regimeExact c (exacts c) rp r t = .ok none ∧
+        row ∈ rows ∧ ∀ p ∈ ps, p ∈ (solvePremises c rs).map (·.premise)) ∨
+      (regimeExact c rs (exacts c) rp r t = .ok none ∧
         ((∃ q, ForwardAt c rs r t q ∧ 0 ≤ q + r.gain) ∨ Named c rs (regimePremise g r t))))
 
 /-- Each op has a forward call. Every recipe call for its regime reads replays and accounts for every member. -/
@@ -97,7 +111,7 @@ def LazyMember (c : Cert) (rs : List Replay) (rows : List Row) (j : Nat) (g : GO
   | .error _ => Named c rs (nonLazyPremise g)
   | .ok ls => ((∃ l ∈ ls, uncovered c rs g l ≠ none) ∧ Named c rs (nonLazyPremise g)) ∨
     ∀ l ∈ ls, ∀ a ∈ lazyRows c g l, ∃ alts, a = some alts ∧
-      ((alts = [] ∧ l.own = [] ∧ noChange c rs j g l = .ok ()) ∨
+      ((alts = [] ∧ l.own = [] ∧ (l.reruns.any (·.dropped) ∨ noChange c rs j g l = .ok ())) ∨
         ∃ choice ∈ alts, ∀ r ∈ choice, r ∈ rows)
 
 def Desired (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
@@ -118,7 +132,7 @@ def Rebuilt (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
 
 theorem mem_entries_var {c : Cert} {rs : List Replay} {i : Nat} {kind o : String} {e : Entry}
     (hv : c.vars[i]? = some (kind, o)) (hc : capped kind = true)
-    (he : e ∈ varEntries (lowerCall c) c rs (scales c rs) i kind) :
+    (he : e ∈ varEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind) :
     e ∈ entries c rs := by
   have hi : i < c.vars.length := (List.getElem?_eq_some_iff.mp hv).1
   simp only [entries, List.mem_append]
@@ -127,8 +141,8 @@ theorem mem_entries_var {c : Cert} {rs : List Replay} {i : Nat} {kind o : String
 
 theorem mem_varEntries_slot {c : Cert} {rs : List Replay} {i : Nat} {kind : String} {j : Nat} {g : GOp}
     {channel : String} {e : Entry} (hg : c.ops[j]? = some g) (ho : ownedBy c g i = true)
-    (hch : channel ∈ callChannels kind) (he : e ∈ slotEntries (lowerCall c) c rs (scales c rs) i kind j channel) :
-    e ∈ varEntries (lowerCall c) c rs (scales c rs) i kind := by
+    (hch : channel ∈ callChannels kind) (he : e ∈ slotEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind j channel) :
+    e ∈ varEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind := by
   have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
   refine List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, ?_⟩)
   simp only [hg, Option.any_some, ho, ite_true]
@@ -136,6 +150,11 @@ theorem mem_varEntries_slot {c : Cert} {rs : List Replay} {i : Nat} {kind : Stri
 
 private def Imposes (rows : List Row) (es : List Entry) : Prop :=
   ∀ e ∈ es, ∃ w r, e = .ok (w, r) ∧ r ∈ rows
+
+private theorem assumed_solve {c : Cert} {rs : List Replay} {s : Source} {a : Assessment} (ha : a ∈ assessments c rs)
+    (hs : s ∈ a.assumed) : s.premise ∈ (solvePremises c rs).map (·.premise) :=
+  List.mem_map_of_mem (List.mem_eraseDups.mpr
+    (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨a, ha, hs⟩))))
 
 private theorem fallback_sound {c : Cert} {rs : List Replay} {name : String} {es : List Entry} {rows : List Row}
     {used : List String} (hm : fallback c name es used ∈ assessments c rs)
@@ -146,10 +165,7 @@ private theorem fallback_sound {c : Cert} {rs : List Replay} {name : String} {es
   · rename_i ht
     have hs := (Bool.and_eq_true _ _).mp ht |>.2
     simp only [statedMember, Bool.and_eq_true, List.contains_iff_mem] at hs
-    refine Or.inl ⟨hs.1, hs.2, ?_⟩
-    unfold solvePremises
-    exact List.mem_eraseDups.mpr (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_flatMap.mpr ⟨_, hm, List.mem_cons_self ..⟩)))
+    exact Or.inl ⟨hs.1, hs.2, assumed_solve hm (List.mem_cons_self ..)⟩
   · rename_i hf
     rw [ite_eq_right hf] at h
     right
@@ -189,7 +205,7 @@ private theorem foldl_pick_mem {α : Type} [LT α] [DecidableRel (α := α) (· 
     · exact h
 
 private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : RegimeRead} {rp : Replayed}
-    {rows : List Row} (hm : regimeAssessment c (exacts c) (scales c (witnessed c rs)) g rp r ∈ assessments c rs)
+    {rows : List Row} (hm : regimeAssessment c rs (exacts c) (scales c (witnessed c rs) (exacts c)) g rp r ∈ assessments c rs)
     (valid : ∀ a ∈ assessments c rs, Imposes rows a.rows) : RegimeMember c rs rows g rp r := by
   unfold regimeAssessment at hm
   split at hm
@@ -208,10 +224,8 @@ private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime
       · rename_i row hr
         obtain ⟨_, _, he, hrow⟩ := valid _ hm _ (List.mem_singleton_self _)
         cases he
-        refine Or.inl ⟨xs, ps, _, row, hex, foldl_pick_mem _ (fun h => hne h), hr, hrow, fun p hp => ?_⟩
-        unfold solvePremises
-        exact List.mem_eraseDups.mpr (List.mem_append_left _ (List.mem_append_left _
-          (List.mem_flatMap.mpr ⟨_, hm, hp⟩)))
+        exact Or.inl ⟨xs, ps, _, row, hex, foldl_pick_mem _ (fun h => hne h), hr, hrow, fun p hp =>
+          assumed_solve hm (List.mem_map.mpr ⟨p, hp, rfl⟩)⟩
       · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
         cases he
     · rename_i hex
@@ -247,7 +261,7 @@ private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime
 private theorem nondegenerate_of_valid {c : Cert} {rs : List Replay} {rows : List Row}
     (valid : ∀ a ∈ assessments c rs, Imposes rows a.rows) : Nondegenerate c rs rows := by
   intro enabled j g hg
-  have mem : ∀ a ∈ nondegenerateRows c rs (exacts c) (scales c (witnessed c rs)) j g, a ∈ assessments c rs := by
+  have mem : ∀ a ∈ nondegenerateRows c rs (exacts c) (scales c (witnessed c rs) (exacts c)) j g, a ∈ assessments c rs := by
     intro a ha
     refine List.mem_flatMap.mpr ⟨"nondegenerate", enabled, ?_⟩
     have hj := (List.getElem?_eq_some_iff.mp hg).1
@@ -299,16 +313,16 @@ private theorem complete_choice {c : Cert} {g : GOp} {why : Option Rejection}
         exact hmem
 
 private theorem loop_noChange {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} :
-    ∀ ls : List Lazy, (forIn ls PUnit.unit fun l _ => if l.own = [] then
+    ∀ ls : List Lazy, (forIn ls PUnit.unit fun l _ => if (l.own.isEmpty && !l.reruns.any (·.dropped)) = true then
           match noChange c rs j g l with
           | Except.error err => Except.error err
           | Except.ok _ => (pure (ForInStep.yield PUnit.unit) : Checked (ForInStep PUnit))
         else pure (ForInStep.yield PUnit.unit)) = .ok v →
-      ∀ l ∈ ls, l.own = [] → noChange c rs j g l = .ok ()
+      ∀ l ∈ ls, (l.own.isEmpty && !l.reruns.any (·.dropped)) = true → noChange c rs j g l = .ok ()
   | [] => fun _ l hl => absurd hl List.not_mem_nil
   | a :: ls => fun h l hl ho => by
     simp only [List.forIn_cons] at h
-    by_cases ha : a.own = []
+    by_cases ha : (a.own.isEmpty && !a.reruns.any (·.dropped)) = true
     · simp only [ha, ite_true] at h
       cases hn : noChange c rs j g a with
       | error e => simp [hn, bind, Except.bind] at h
@@ -322,10 +336,11 @@ private theorem loop_noChange {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} 
       · exact absurd ho ha
       · exact loop_noChange ls h l hl ho
 
-/-- Every `Lazy` the op yields is checked: each with no own change has no change at all. -/
+/-- Every `Lazy` the op yields is checked: each with no own change and no dropped part has no change at all. -/
 private theorem lazyOf_valid {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {ls : List Lazy}
     (h : lazyOf c rs (exacts c) j g = .ok ls) :
-    failedHere c g = false ∧ ∀ l ∈ ls, l.own = [] → noChange c rs j g l = .ok () := by
+    failedHere c g = false ∧
+      ∀ l ∈ ls, (l.own.isEmpty && !l.reruns.any (·.dropped)) = true → noChange c rs j g l = .ok () := by
   cases hf : failedHere c g with
   | true => simp [lazyOf, hf, throw, bind, Except.bind] at h
   | false =>
@@ -333,7 +348,7 @@ private theorem lazyOf_valid {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {
     cases hd : lazyData c rs (exacts c) j g with
     | error => simp [lazyOf, hf, hd, bind, Except.bind] at h
     | ok data =>
-      simp only [lazyOf, hf, hd, bind, Except.bind, Bool.false_eq_true, ite_false, List.isEmpty_iff] at h
+      simp only [lazyOf, hf, hd, bind, Except.bind, Bool.false_eq_true, ite_false] at h
       split at h
       · cases h
       · rename_i heq
@@ -375,7 +390,9 @@ private theorem lazyMember_of_valid {c : Cert} {rs : List Replay} {rows : List R
     by_cases empty : alts = []
     · subst alts
       have ho := empty_own ha
-      exact Or.inl ⟨rfl, ho, hc l hl ho⟩
+      by_cases hd : l.reruns.any (·.dropped) = true
+      · exact Or.inl ⟨rfl, ho, Or.inl hd⟩
+      · exact Or.inl ⟨rfl, ho, Or.inr (hc l hl (by simp [ho, hd]))⟩
     · exact Or.inr (choose empty)
 
 private theorem lazy_mem {c : Cert} {rs : List Replay} {j : Nat} {g : GOp}
@@ -428,13 +445,13 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
   refine ⟨⟨fun i kind o hv hc => ?_, fun g hg hm e he => held e ?_⟩, fun hn j g hg hs =>
     ⟨fun strict => lazyMember_of_valid (lazy_mem hn hg hs) (valid strict), fun ls hl hu l hmem alts ha hne => ?_⟩,
     ⟨fun strict => nondegenerate_of_valid (valid strict), fun m hm => ?_, fun g hg => ?_, fun i kind o hv => ?_⟩⟩
-  · have hvar : ∀ e ∈ varEntries (lowerCall c) c rs (scales c rs) i kind, ∃ w r, e = .ok (w, r) ∧ r ∈ rows.map (·.2) :=
+  · have hvar : ∀ e ∈ varEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind, ∃ w r, e = .ok (w, r) ∧ r ∈ rows.map (·.2) :=
       fun e he => held e (mem_entries_var hv hc he)
     refine ⟨?_, fun j g hg ho channel hch => ?_⟩
     · obtain ⟨w, r, he, hr⟩ := hvar _ (List.mem_cons_self ..)
       cases he
       exact hr
-    · have hslot : ∀ e ∈ slotEntries (lowerCall c) c rs (scales c rs) i kind j channel,
+    · have hslot : ∀ e ∈ slotEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind j channel,
         ∃ w r, e = .ok (w, r) ∧ r ∈ rows.map (·.2) :=
         fun e he => hvar e (mem_varEntries_slot hg ho hch he)
       cases hks : recipeCalls c kind j channel with
@@ -495,8 +512,16 @@ theorem nondegenerate_met {c : Cert} (h : unmet c = none) (strict : c.whatIf = [
   exact ⟨rows, hreq, (imposed c (replays c) rows (required_ok c (replays c) rows hreq)).2.2.1 strict, hf⟩
 
 theorem named_reported {c : Cert} {rs : List Replay} {name : String} (h : Named c rs name) (k : Nat) :
-    name ∈ (readsOf c rs (solvePremises c rs) k).2.1 :=
-  List.mem_eraseDups.mpr (List.mem_append_left _ h.2.2)
+    name ∈ (readsOf c rs (solvePremises c rs) k).2.1.map (·.premise) :=
+  let ⟨s, hs, he⟩ := List.mem_map.mp h.2.2
+  List.mem_map.mpr ⟨s, List.mem_eraseDups.mpr (List.mem_append_left _ hs), he⟩
+
+/-- The premises a bound's reads carry are the same ones the solve's: a premise the solve names is reported with every
+    certified upper bound, whichever rows its multipliers weigh, so a read of the bound rests on it. -/
+theorem named_reported_ub {c : Cert} {rs : List Replay} {name : String} (h : Named c rs name) (j : Nat) :
+    name ∈ (readsOfUb c rs (solvePremises c rs) j).2.1.map (·.premise) :=
+  let ⟨s, hs, he⟩ := List.mem_map.mp h.2.2
+  List.mem_map.mpr ⟨s, List.mem_eraseDups.mpr (List.mem_append_left _ hs), he⟩
 
 /-- The strict check (`cert`, no families) accepts no family: every gate a what-if relaxes holds. -/
 theorem accepts_strict {c : Cert} (h : c.whatIf = []) (family : String) :
@@ -505,12 +530,13 @@ theorem accepts_strict {c : Cert} (h : c.whatIf = []) (family : String) :
 
 /-- What the two LP checks establish with `pins` held at the reported point. -/
 def Certified (c : Cert) (k : Nat) (pins : List Nat) : Prop :=
-    let lp := sub c (masked c.lp.rows (errors c)) k
+    let ds := splitsOf c (replays c)
+    let lp := sub c ds (masked c.lp.rows (errors c)) k
     (∃ t, c.lp.steps[k]? = some t ∧ t.target ∈ lp.order) ∧
     ∃ rows : List (String × Row), required c (replays c) = .ok rows ∧ Imposed c (replays c) (rows.map (·.2)) ∧
       Desired c (replays c) (rows.map (·.2)) ∧ Rebuilt c (replays c) (rows.map (·.2)) ∧
-      LexMax (c.lp.rows ++ rows.map (·.2)) pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
-      LexMax lp.rows pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      LexMaxU ds (c.lp.rows ++ rows.map (·.2)) pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      LexMaxU ds lp.rows pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
       ∀ (i : Nat) (r : Row), lp.rows[i]? = some r → r = ⟨[], 0⟩ ∨
         (c.lp.rows[i]? = some r ∧ ∃ w, c.whys[i]? = some w ∧ rowError c (replays c) r w = none)
 
@@ -522,15 +548,16 @@ def Certified (c : Cert) (k : Nat) (pins : List Nat) : Prop :=
     refusals, decided reads and call fields of the families it accepts are taken as given unchecked: a what-if, never
     a verdict. -/
 theorem certified (c : Cert) (k : Nat) {why : Nat → Option Rejection}
-    (h : verdict c (errors c) (unmet c) why k = none) :
-    (∀ p ∈ pinReads c k, why p = none) ∧ Certified c k (pinReads c k) := by
-  obtain ⟨hall, hmask, hunmet, hp, ht⟩ := verdict_none_lexMax c (errors c) (unmet c) k h
+    (h : verdict c (splitsOf c (replays c)) (errors c) (unmet c) why k = none) :
+    (∀ p ∈ pinReads c (splitsOf c (replays c)) k, why p = none) ∧
+      Certified c k (pinReads c (splitsOf c (replays c)) k) := by
+  obtain ⟨hall, hmask, hunmet, hp, ht⟩ := verdict_none_lexMax c (splitsOf c (replays c)) (errors c) (unmet c) k h
   refine ⟨hp, ?_⟩
   unfold Certified
   intro lp
   obtain ⟨rows, hreq, hfeas⟩ := unmet_none c hunmet
   obtain ⟨himp, hdes, hreb⟩ := imposed c (replays c) rows (required_ok c (replays c) rows hreq)
-  refine ⟨ht, rows, hreq, himp, hdes, hreb, lexMax_append _ _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
+  refine ⟨ht, rows, hreq, himp, hdes, hreb, lexMaxU_append _ _ _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
   rcases masked_row c.lp.rows (errors c) i r hr with h0 | ⟨hr', he⟩
   · exact Or.inl h0
   · obtain ⟨r', w, hr'', hw, hok⟩ := errors_none c i he
@@ -543,13 +570,24 @@ theorem certified (c : Cert) (k : Nat) {why : Nat → Option Rejection}
 def Holds (c : Cert) (rs : List Replay) (s y : ℕ → ℝ) : Prop :=
   Satisfies (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs s y
 
+/-- A justified row reads no exact minimum, and its check is the recipe's. -/
+theorem checkRow_ok {c : Cert} {rs : List Replay} {r : Row} {w : Why} {read : Read}
+    (h : checkRow c rs r w = .ok read) :
+    readsMinimum c r.form = false ∧
+      rowCheck (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs r w = .ok read := by
+  unfold checkRow at h
+  split at h
+  · cases h
+  · rename_i hn
+    exact ⟨by simpa using hn, h⟩
+
 theorem justified_holds {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} {r : Row} {w : Why}
     (hcap : CappedScales c s) (hy : Holds c rs s y) (h : rowError c rs r w = none)
     (hstrict : c.whatIf = []) : evalR r.form y ≤ r.bound := by
   unfold rowError at h
   split at h
   · rename_i read he
-    exact rowCheck_implied hcap hy he
+    exact rowCheck_implied hcap hy (checkRow_ok he).2
   · rename_i e _
     simp [(accepts_strict hstrict e.family).1] at h
 
@@ -557,11 +595,11 @@ theorem justified_holds {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} {r : R
     divisors even if just one operand supplies the row. -/
 theorem imposed_holds {c : Cert} {rs : List Replay} {rows : List Row} (hstrict : c.whatIf = [])
     (hi : Imposed c rs rows) (hd : Desired c rs rows) (hf : Feasible rows (solved c)) :
-    Holds c rs (exactPoint c (scales c rs)) (solved c) := by
+    Holds c rs (exactPoint c (scales c rs (exacts c))) (solved c) := by
   refine ⟨fun i k o hv hc => ?_, fun i kind o hv hc j g hg ho ch hch k hk d hm => ?_,
     fun hn j g ls hg hs hl hu l hmem alts ha hne => ?_⟩
   · simpa [evalR] using hf _ (hi.1 i k o hv hc).1
-  · have he : entry c (scales c rs) d ∈ callRows (lowerCall c) c rs (scales c rs) i kind k := by
+  · have he : entry c (scales c rs (exacts c)) d ∈ callRows (lowerCall c) c rs (scales c rs (exacts c)) i kind k := by
       apply List.mem_filter.mpr
       refine ⟨List.mem_map.mpr ⟨.ok d, hm, rfl⟩, ?_⟩
       split
@@ -573,32 +611,120 @@ theorem imposed_holds {c : Cert} {rs : List Replay} {rows : List Row} (hstrict :
   · obtain ⟨r, hr, hr'⟩ := (hd hn j g hg hs).2 ls hl hu l hmem alts ha hne
     exact ⟨r, hr, fun t ht => hf t (hr' t ht)⟩
 
+/-- A covered op's every choice is covered. -/
+theorem lazyCovers_covered {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {l : Lazy} {ls : List Lazy}
+    {read : Read} (h : lazyCovers c rs j g l ls = .ok read) : ∀ l ∈ ls, uncovered c rs g l = none := by
+  simp only [lazyCovers, bind, Except.bind] at h
+  split at h
+  · cases h
+  · rename_i hu
+    exact List.findSome?_eq_none_iff.mp (Option.eq_none_iff_forall_ne_some.mpr hu)
+
+/-- In the strict check, a point meeting the recipe meets some alternative of every disjunction a proof may split on:
+    the valid row, or a rebuilt non-laziness disjunction (the first row of the alternative the recipe's choice
+    holds). -/
+theorem splits_disjOk {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} (hstrict : c.whatIf = [])
+    (hy : Holds c rs s y) : DisjOk (splitsOf c rs) y := by
+  intro d hd
+  obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hd
+  cases m with
+  | none => exact ⟨⟨[], 0⟩, by simp, by simp [evalR]⟩
+  | some m =>
+    obtain ⟨e, read⟩ := m
+    obtain ⟨d', -, hfind⟩ := List.mem_map.mp hm
+    have hmem := List.mem_of_find?_eq_some hfind
+    simp only [Option.elim]
+    unfold unions at hmem
+    split at hmem
+    · simp at hmem
+    · rename_i hn
+      have hn' : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" := by
+        simpa using hn
+      obtain ⟨j, -, hj⟩ := List.mem_flatMap.mp hmem
+      cases hg : c.ops[j]? with
+      | none => simp [hg] at hj
+      | some g =>
+        simp only [hg] at hj
+        by_cases hs : g.stream.isNone = true
+        · simp only [hs, if_true] at hj
+          cases hls : lazyOf c rs (exacts c) j g with
+          | error _ => simp [hls] at hj
+          | ok ls =>
+            simp only [hls] at hj
+            obtain ⟨l, hl, hl2⟩ := List.mem_flatMap.mp hj
+            cases hcov : lazyCovers c rs j g l ls with
+            | error err =>
+              simp only [hcov, (accepts_strict hstrict err.family).1] at hl2
+              simp at hl2
+            | ok rd =>
+              simp only [hcov] at hl2
+              obtain ⟨o, ho, hoe⟩ := List.mem_filterMap.mp hl2
+              cases o with
+              | none => simp at hoe
+              | some alts =>
+                by_cases hemp : alts.isEmpty = true
+                · simp [hemp] at hoe
+                · simp only [hemp, Bool.false_eq_true, if_false, Option.some.injEq, Prod.mk.injEq] at hoe
+                  obtain ⟨rfl, -⟩ := hoe
+                  have hne : alts ≠ [] := by simpa using hemp
+                  obtain ⟨choice, hc, hall'⟩ := (show Satisfies (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs s y
+                    from hy).desired hn' j g ls hg hs hls (lazyCovers_covered hcov) l hl alts ho hne
+                  refine ⟨choice.headD ⟨[], 0⟩, List.mem_map.mpr ⟨choice, hc, rfl⟩, ?_⟩
+                  cases choice with
+                  | nil => simp [evalR]
+                  | cons t ts => exact hall' t (by simp)
+        · simp [hs] at hj
+
+/-- A point meeting the recipe satisfies the masked rows: each is `0 ≤ 0` or a row whose justification checked. -/
+theorem masked_holds (c : Cert) {s y : ℕ → ℝ} (hs : CappedScales c s) (hy : Holds c (replays c) s y)
+    (hstrict : c.whatIf = []) : Feasible (masked c.lp.rows (errors c)) y := by
+  intro r hr
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hr
+  rcases masked_row c.lp.rows (errors c) i r hi with rfl | ⟨hr', he⟩
+  · simp [evalR]
+  · obtain ⟨r', w, hr'', hw, hok⟩ := errors_none c i he
+    rw [hr''] at hr'
+    cases hr'
+    exact justified_holds hs hy hok hstrict
+
 /-- Strict check only. No competitor at any capped divisor scales improves the target while preserving
     its closure's earlier targets and pins. The solved point meets the recipe at its own scales. `exactPoint` defaults
     unavailable scales to 0; `entry_scales` shows every divisor read by a checked entry is available. -/
 theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]? = some step)
-    {why : Nat → Option Rejection} (h : verdict c (errors c) (unmet c) why k = none) (hstrict : c.whatIf = []) :
+    {why : Nat → Option Rejection} (h : verdict c (splitsOf c (replays c)) (errors c) (unmet c) why k = none)
+    (hstrict : c.whatIf = []) :
     let rs := replays c
-    let lp := sub c (masked c.lp.rows (errors c)) k
-    Holds c rs (exactPoint c (scales c rs)) (solved c) ∧ CappedScales c (exactPoint c (scales c rs)) ∧
+    let lp := sub c (splitsOf c rs) (masked c.lp.rows (errors c)) k
+    Holds c rs (exactPoint c (scales c rs (exacts c))) (solved c) ∧ CappedScales c (exactPoint c (scales c rs (exacts c))) ∧
       ∀ s y, CappedScales c s → Holds c rs s y →
         (∀ j ∈ lp.pins ++ lp.order.take (lp.order.idxOf step.target), y j = solved c j) →
         y step.target ≤ solved c step.target := by
   intro rs lp
-  obtain ⟨_, ⟨t, ht, hm⟩, rows, _, hi, hd, _, hfull, hmax, hrows⟩ := certified c k h
+  obtain ⟨_, ⟨t, ht, hm⟩, rows, _, hi, hd, _, hfull, hmax, -⟩ := certified c k h
   have hstar := imposed_holds hstrict hi hd (fun r hr => hfull.1 r (List.mem_append_right _ hr))
   refine ⟨hstar, scales_capped hstar, ?_⟩
   intro s y hs hy hfix
-  have feasible : Feasible lp.rows y := by
-    intro r hr
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hr
-    rcases hrows i r hi with rfl | ⟨_, w, _, hw⟩
-    · simp [evalR]
-    · exact justified_holds hs hy hw hstrict
+  have feasible : Feasible lp.rows y := masked_holds c hs hy hstrict
   have eq := Option.some.inj (ht.symm.trans hk)
   subst t
-  have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible hfix
+  have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible (splits_disjOk hstrict hy) hfix
   simpa only [List.getElem_idxOf] using! hb
+
+/-- Strict check only. **A certified bound** (`ubVerdict` none): at every capped divisor scales that meet the recipe,
+    the form is at most its value at the solved point, wherever the pins it holds fixed agree with it. -/
+theorem certified_ub (c : Cert) (j : ℕ) {why : Nat → Option Rejection}
+    (h : ubVerdict c (splitsOf c (replays c)) (errors c) (unmet c) why j = none) (hstrict : c.whatIf = []) :
+    let rs := replays c
+    Holds c rs (exactPoint c (scales c rs (exacts c))) (solved c) ∧ CappedScales c (exactPoint c (scales c rs (exacts c))) ∧
+      ∃ form, (c.ubs[j]?).map (·.1) = some form ∧ ∀ s y, CappedScales c s → Holds c rs s y →
+        (∀ k ∈ c.ubPins (splitsOf c rs) j, y k = solved c k) → evalR form y ≤ evalR form (solved c) := by
+  intro rs
+  obtain ⟨hrec, hfeas, -, form, hform, hb⟩ := ubVerdict_none_bound c (splitsOf c rs) (errors c) (unmet c) h
+  obtain ⟨rows, hreq, hrows⟩ := unmet_none c hrec
+  obtain ⟨hi, hd, -⟩ := imposed c rs rows (required_ok c rs rows hreq)
+  have hstar := imposed_holds hstrict hi hd hrows
+  refine ⟨hstar, scales_capped hstar, form, hform, fun s y hs hy hfix => ?_⟩
+  exact hb y (masked_holds c hs hy hstrict) (splits_disjOk hstrict hy) hfix
 
 /-- An average the core decides from both sides has its values' exact scale (`Overlap.averageAt`: its values' scale from
     above and below), whatever its replay attains: the exact scale of its values' operand. -/
@@ -606,5 +732,223 @@ theorem exactOf_average (c : Cert) (known : List (String × Exact)) (j : Nat) (g
     (ha : c.coreAverage j = some true) (hs : g.split = false) (hz : (g.node c).zero = false) :
     exactOf c known j g = (g.ins[1]?).elim (pure Option.none) (exactInput known) := by
   simp [exactOf, hp, ha, hs, hz]
+
+private theorem addsParam_spec {e : Expr} {i : Nat} (h : addsParam e = some i) :
+    ∃ c grown present, e = .claim c (.cons "a" (.input i) (.cons "b" (.orElse (.var .sigma)
+      (.need (.var .grown) grown)) .nil)) present ∧ c.name = "add_forward" := by
+  unfold addsParam at h
+  split at h
+  · rename_i c j w pr
+    split at h
+    · rename_i hn
+      cases h
+      exact ⟨c, w, pr, rfl, by simpa using hn⟩
+    · cases h
+  · cases h
+
+/-- A decided `passes` is its term's copy (`Scalar.atInit`, sound by `Scalar.Sample.atInit_passes`) with no input known
+    zero, at an op starting no stream; or, without a term, an op whose kind's forward rule (`Rules.Gen`) is
+    `add_forward` of that input and the parameter's own scale, with a parameter declared exactly zero (`law=zero`) and
+    read through no value map. Trusted: the
+    emitted `kind` links that rule shape to the value `x + b`, and the program is the op's term. -/
+theorem passes_spec {g : GOp} {i : Nat} (h : g.passes = some i) :
+    (g.prog.isSome = true ∧ g.stream ≠ some g.out ∧
+      ∃ r, g.atInit (g.ins.map fun _ => false) = some r ∧ r.passes = some i) ∨
+    (g.prog = none ∧ g.param.isSome = true ∧ g.mapped = false ∧ Protocol.str g.fields "law" "-" = "zero" ∧
+      ∃ rs c grown present, Gen.forwardRules (Protocol.str g.fields "kind" "") = some rs ∧
+        rs.forward = .claim c (.cons "a" (.input i) (.cons "b" (.orElse (.var .sigma) (.need (.var .grown) grown)) .nil))
+          present ∧ c.name = "add_forward") := by
+  unfold GOp.passes at h
+  split at h
+  · rename_i hp
+    split at h
+    · cases h
+    · rename_i hs
+      refine .inl ⟨hp, fun e => hs (by simp [e]), ?_⟩
+      cases e : g.atInit (g.ins.map fun _ => false) with
+      | none => rw [e] at h; cases h
+      | some r => rw [e] at h; exact ⟨r, rfl, h⟩
+  · rename_i hp
+    split at h
+    · rename_i hg
+      simp only [GOp.paramZero, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hg
+      obtain ⟨⟨hq, hm⟩, hl⟩ := hg
+      refine .inr ⟨by simpa using hp, hq, hm, hl, ?_⟩
+      generalize hr : Gen.forwardRules (Protocol.str g.fields "kind" "") = r at h
+      cases r with
+      | none => simp only [Option.bind_none] at h; cases h
+      | some rs =>
+        simp only [Option.bind_some] at h
+        obtain ⟨c, w, pr, he, hn⟩ := addsParam_spec h
+        exact ⟨rs, c, w, pr, rfl, he, hn⟩
+    · cases h
+
+/-- A decided `zero`: with a term, its jet at init is `now` (`Scalar.atInit`, sound by `Scalar.Sample.jet_sound` under
+    the divisor guard), with each input zero only where an op before it was decided zero, and at a stream start every
+    op updating the stream was zero in the sweep read (`held`); without one, the sent field. -/
+theorem decideZero_spec {g : GOp} {done : List GOp} {prev : List ZeroKey} (h : g.decideZero done prev = true) :
+    (g.atInit (g.ins.map fun t => (done.find? (·.out == t)).any (·.zero)) = none ∧ g.zero = true) ∨
+      ∃ r, g.atInit (g.ins.map fun t => (done.find? (·.out == t)).any (·.zero)) = some r ∧ r.zero = true ∧
+        g.held prev = true := by
+  unfold GOp.decideZero at h
+  split at h
+  · rename_i e
+    exact .inl ⟨e, h⟩
+  · rename_i r e
+    exact .inr ⟨r, e, (Bool.and_eq_true_iff.mp h).1, (Bool.and_eq_true_iff.mp h).2⟩
+
+theorem zeroSweep_append (pre : List GOp) (o : GOp) (prev : List ZeroKey) :
+    zeroSweep (pre ++ [o]) prev = zeroSweep pre prev ++ [{ o with zero := o.decideZero (zeroSweep pre prev) prev }] := by
+  simp [zeroSweep, List.foldl_append]
+
+theorem zeroSweep_length (ops : List GOp) (prev : List ZeroKey) : (zeroSweep ops prev).length = ops.length := by
+  induction ops using List.reverseRecOn with
+  | nil => simp [zeroSweep]
+  | append_singleton pre o ih => simp [zeroSweep_append, ih]
+
+/-- A sweep's op `j` is op `j` with its `zero` decided over the sweep's ops before it. -/
+theorem zeroSweep_spec {ops : List GOp} {prev : List ZeroKey} {j : Nat} {g : GOp}
+    (h : (zeroSweep ops prev)[j]? = some g) :
+    ∃ o, ops[j]? = some o ∧ g = { o with zero := o.decideZero ((zeroSweep ops prev).take j) prev } := by
+  induction ops using List.reverseRecOn generalizing j g with
+  | nil => simp [zeroSweep] at h
+  | append_singleton pre o ih =>
+    have hl := zeroSweep_length pre prev
+    rw [zeroSweep_append] at h ⊢
+    rcases Nat.lt_or_ge j pre.length with hj | hj
+    · rw [List.getElem?_append_left (by omega)] at h
+      obtain ⟨o', ho, rfl⟩ := ih h
+      refine ⟨o', by rw [List.getElem?_append_left hj]; exact ho, ?_⟩
+      rw [List.take_append_of_le_length (by omega)]
+    · rcases Nat.eq_or_lt_of_le hj with e | e
+      · subst e
+        rw [List.getElem?_append_right (by omega)] at h
+        simp only [hl, Nat.sub_self, List.getElem?_cons_zero, Option.some.injEq] at h
+        refine ⟨o, by simp, ?_⟩
+        rw [← h, ← hl, List.take_left]
+      · rw [List.getElem?_eq_none (by simp [hl]; omega)] at h
+        cases h
+
+/-- `decideZeros` is a fixed point of the sweep (each op's `zero` is `decideZero` over the ops before it, reading
+    the result as the previous sweep, `zeroSweep_spec`), or the fallback, where no term decides a zero. -/
+theorem zeroFix_spec (ops : List GOp) (n : Nat) (prev : List ZeroKey) :
+    zeroFix ops n prev = zeroSweep ops ((zeroFix ops n prev).map zeroKey) ∨
+      zeroFix ops n prev = zeroFallback ops := by
+  induction n generalizing prev with
+  | zero => exact .inr rfl
+  | succ n ih =>
+    simp only [zeroFix]
+    split
+    · rename_i e
+      rw [eq_of_beq e]
+      exact .inl rfl
+    · exact ih _
+
+theorem decideZeros_spec (ops : List GOp) :
+    decideZeros ops = zeroSweep ops ((decideZeros ops).map zeroKey) ∨ decideZeros ops = zeroFallback ops :=
+  zeroFix_spec ops _ _
+
+/-- A decided `sends` and `live`: with a term, each is its output `reached` from the ops after it and the slot read by
+    its term's tangent (`GOp.liveSlots`, whose dead slots have a zero tangent: `liveSlots_dead_input`,
+    `liveSlots_dead_param`), not `cut`; without one, the sent fields. A `true` is a may-reach, trusted as reach. -/
+theorem decideLive_spec (g : GOp) (later : List GOp) :
+    (g.liveSlots = none ∧ g.decideLive later = g) ∨
+      ∃ ins own, g.liveSlots = some (ins, own) ∧
+        g.decideLive later = { g with sends := ins.mapIdx fun i b => g.reached later && b && !g.cut.contains (some i),
+                                      live := g.reached later && own && !g.cut.contains none } := by
+  unfold GOp.decideLive
+  split
+  · rename_i e
+    exact .inl ⟨e, rfl⟩
+  · rename_i ins own e
+    exact .inr ⟨ins, own, e, rfl⟩
+
+/-- The step `GOp.liveSlots` reads: no slot assumed zero, none moved. -/
+def liveStep (g : GOp) (p : Scalar.Program) : Scalar.Step :=
+  let start := List.replicate (p.arity + (g.param.map fun _ => 1).getD 0) false
+  ⟨start, start, start⟩
+
+/-- An input slot `GOp.liveSlots` calls dead has a zero tangent on any execution of its term's program in that slot's
+    direction (`Scalar.Sample.liveSlots_dead`). -/
+theorem liveSlots_dead_input {A : Type} [AddCommGroup A] {g : GOp} {p : Scalar.Program} {masked empty : Bool}
+    {ins : List Bool} {own : Bool} {i : Nat} {o : Scalar.Sample A}
+    (hp : g.program = some (p, masked, empty)) (hl : g.liveSlots = some (ins, own)) (hi : ins[i]? = some false)
+    (run : Scalar.Sample.Execution (liveStep g p) i p.nodes o) : o.d = 0 := by
+  unfold GOp.liveSlots at hl
+  rw [hp] at hl
+  simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hl
+  rw [← hl.1, List.getElem?_take] at hi
+  split at hi
+  · exact Scalar.Sample.liveSlots_dead run hi
+  · cases hi
+
+/-- Its parameter's slot, where `GOp.liveSlots` calls it dead, has a zero tangent likewise. -/
+theorem liveSlots_dead_param {A : Type} [AddCommGroup A] {g : GOp} {p : Scalar.Program} {masked empty : Bool}
+    {ins : List Bool} {o : Scalar.Sample A} (hp : g.program = some (p, masked, empty))
+    (hl : g.liveSlots = some (ins, false)) (hq : g.param.isSome = true)
+    (run : Scalar.Sample.Execution (liveStep g p) p.arity p.nodes o) : o.d = 0 := by
+  unfold GOp.liveSlots at hl
+  rw [hp] at hl
+  simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, hq, Bool.true_and] at hl
+  have hn : (g.param.map fun _ => 1).getD 0 = 1 := by
+    cases e : g.param with
+    | none => simp [e] at hq
+    | some _ => rfl
+  refine Scalar.Sample.liveSlots_dead (masked := masked) (empty := empty) run ?_
+  rw [List.getD_eq_getElem?_getD] at hl
+  rw [hn] at hl ⊢
+  have hlen : p.arity < (Scalar.liveSlots p (p.arity + 1) masked empty).length := by
+    simp [Scalar.liveSlots]
+  rw [List.getElem?_eq_getElem hlen] at hl ⊢
+  simpa using hl.2
+
+/-- `decideLives`' op `j` is op `j` decided over the decided ops after it. -/
+theorem decideLives_spec (ops : List GOp) (j : Nat) :
+    (decideLives ops)[j]? = ops[j]?.map (·.decideLive ((decideLives ops).drop (j + 1))) := by
+  induction ops generalizing j with
+  | nil => simp [decideLives]
+  | cons g gs ih =>
+    have step : decideLives (g :: gs) = g.decideLive (decideLives gs) :: decideLives gs := rfl
+    cases j with
+    | zero => simp [step]
+    | succ j => simpa [step] using ih j
+
+/-- A decided `sums`: with a term, `Scalar.summedSlots` of its program and labelling, an input of a lookup encoding no
+    op produces reading one entry (`GOp.lookup`; what it lists: `Scalar.summedSlots_spec`); without one, `[[]]`. -/
+theorem decideSums_spec (g : GOp) (produced : String → Bool) :
+    (g.term = none ∧ g.decideSums produced = { g with sums := [[]] }) ∨
+      ∃ p lab, g.term = some (p, lab) ∧
+        g.decideSums produced = { g with sums := Scalar.summedSlots p.1 lab (g.lookup produced) } := by
+  unfold GOp.decideSums
+  cases e : g.term with
+  | none => exact .inl ⟨rfl, rfl⟩
+  | some t => exact .inr ⟨t.1, t.2, rfl, rfl⟩
+
+/-- A decided `odd`: with a term, `Scalar.oddSlots` of its program (`Scalar.mem_oddSlots_some`, `_none`); without
+    one, none. -/
+theorem decideOdd_spec (g : GOp) :
+    (g.program = none ∧ g.decideOdd = { g with odd := [] }) ∨
+      ∃ p, g.program = some p ∧ g.decideOdd = { g with odd := Scalar.oddSlots p.1 g.param.isSome } := by
+  unfold GOp.decideOdd
+  cases e : g.program with
+  | none => exact .inl ⟨rfl, rfl⟩
+  | some t => exact .inr ⟨t, rfl, rfl⟩
+
+/-- Where the core decides an op equals its input at init (`passes_spec`), it has that input's exact scale, no replay. -/
+theorem exactOf_passes (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) {i : Nat}
+    (hp : g.passes = some i) (hz : g.zero = false) (hs : g.split = false)
+    (hv : g.param.any (fun p => !c.vars.contains ("sigma", p)) = true) :
+    exactOf c known j g = (g.ins[i]?).elim (pure Option.none) (exactInput known) := by
+  have hv' := hv
+  simp at hv'
+  simp [exactOf, hp, hz, hs, hv']
+
+/-- An average decided from both sides is decided so structurally (`Overlap.averages`) and, where lookup-led, its
+    lookups reach the normed sum's forward scale at x* (`Cert.ledTied`). -/
+theorem coreAverage_true {c : Cert} {j : Nat} (h : c.coreAverage j = some true) :
+    c.averages.getD j none = some true ∧ c.ledTied j = true := by
+  unfold Cert.coreAverage at h
+  generalize c.averages.getD j none = a at h ⊢
+  cases a <;> simp_all
 
 end TensorEngine.Core.Cert

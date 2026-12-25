@@ -542,7 +542,8 @@ def _slotted_lookup_attention(encoding: str, norm_axis: int | None = None) -> Gr
     table = g.dim("table", width=2) if encoding == "position_index" else g.dim("table")
     ids = g.input("ids", (slots, table) if norm_axis is None else table, encoding=encoding)
     e = g.linear(ids, d, "embed", over=(table,))
-    over = (slots, d) if norm_axis is None else Reduction.of(g, (d,), "ln", ((norm_axis,), 3))
+    extent = None if norm_axis is None else (Count(Mono.of(batch=1), "batch"), Count(g.counts.seq), d)[norm_axis]
+    over = (slots, d) if norm_axis is None else Reduction.of(g, (extent,), "ln", ((norm_axis,), 3))
     h = g.norm(e, "ln", over=over)
     q, k, v = (g.linear(h, hd, f"W_{c}") for c in "qkv")
     o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None), "probs"), v, "attn")
@@ -674,10 +675,9 @@ def test_norm_overlap_carry_reads_its_own_gain_law(law, pretrained, zero, admitt
 
 
 def test_overlap_carries_refuse_outside_their_exact_cases():
-    """Each `overlap_carry` arm the core decides the overlap from
-    (tests.test_rulecheck.UNEXERCISED_BRANCHES): a zero-init map, a lookup over part of its ids, a norm whose
+    """The shared `overlap_carry` compiler rejects a zero-init map, a lookup over part of its ids, a norm whose
     executed axes are unverified (no layout) or another axis than its named one, and a softmax over upstream-masked
-    keys refuse; their exact counterparts carry."""
+    keys; their exact counterparts carry."""
     from tensor_engine.overlap import Role
     from tensor_engine.primitives import of
     carry = lambda t: of(t.producer).overlap_carry(t.producer, 0)  # noqa: E731
@@ -689,7 +689,7 @@ def test_overlap_carries_refuse_outside_their_exact_cases():
     assert carry(g.linear(g.input("tokens", table), d, "embed")).role == Role.LOOKUP
     y = g.linear(x, d, "Y")
     assert carry(g.norm(y, "named", over=Reduction.of(g, (d,), "named", ((2,), 3)))).role == Role.NORM
-    assert carry(g.norm(y, "positions", over=Reduction.of(g, (d,), "positions", ((1,), 3)))) is None
+    assert carry(g.norm(y, "positions", over=Reduction.of(g, (Count(g.counts.seq),), "positions", ((1,), 3)))) is None
     y.layout = None                         # executed axes not verified
     assert carry(g.norm(y, "unverified", over=Reduction.of(g, (d,), "unverified", ((2,), 3)))) is None
     scores = g.contract(x, x, over=d, name="scores", scale=None)

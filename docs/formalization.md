@@ -43,7 +43,9 @@ An item is checked off only when **all** of the following hold:
 2. the rule that uses it computes from it (no literal of its own);
 3. it is proved in Lean without `sorry`;
 4. where an op is involved, the statement is about the executable Lean definition that a
-   differential test compares with `torch_ops.py`.
+   differential test compares with `torch_ops.py`;
+5. each theorem hypothesis carries a tag (`hp_`, `hd_`, `hr_`, `hf_`) or a shrink-only `tools/hypothesis_ledger.txt` entry;
+   a conjunct serving one side is wrapped in `Serves.upper` / `Serves.lower`, and an `hp_` premise must be stated at some read of each side it guards.
 
 Levels, after a sidechat's estimate; the first three level-2 claims took an agent ~20 minutes:
 - **L1:** exponent algebra / solver.
@@ -284,7 +286,6 @@ New area `StepConstants` (`Proofs/StepConstants.lean`, `Proofs/StepConstants/{Ga
 - [x] The exact norm mean E ||x|| = |sigma| sqrt 2 Gamma((K+1)/2)/Gamma(K/2) for K >= 1 iid N(0, sigma^2) (`step_norm_mean`, `StepConstants.norm_mean_exact`, `ChiMean.lean`: product density, Mathlib's polar integration), with the Jensen upper and fourth-moment lower bounds as conjuncts; `chi_mean` is exact for integer K
 - [x] Softmax backward second moment on the executed `Ops.causalSoftmaxBackRow` (`softmax_backward_second_moment`; `Softmax.claims` names it)
 - [x] The readout's anisotropy (`readout_coherence`, `Wishart.lean`: `isserlis_four`, `quad_second`, `bilinear_second`, `wishart_moments`): E tr(W^T A W) = n tr A and E tr((W^T A W)^2) = n (n + 1) tr(A^2) + n tr(A)^2 for a Gaussian W and fixed symmetric A; `wishart_inv_width` and `logit_moment` read it
-- [x] The rank-capped Muon bracket (T3's `muon_rank_cap`) is read by the engine (`muon_rank_cap_range`) and checked against the engine's model and the measured step size
 - [ ] The scalar quintic divided-difference identities (distinct and repeated-positive) are proved. The matrix
   Daleckii--Krein derivative, normalisation and zero cases, composition proof, and Stein bridge remain open.
 - [ ] The population part of the loss gradient (`_loss_stat`, `population_gradient`): derived, measured, not in Lean
@@ -293,14 +294,14 @@ New area `StepConstants` (`Proofs/StepConstants.lean`, `Proofs/StepConstants/{Ga
 - [ ] The invariance sweep (`Primitive.invariance`, `onset.invariant_params`): the softmax shift invariance is tested against autograd; a Lean statement (a loss invariant to a key shift has gradient 0 there) is not written
 Statement review (what each says; what it does not):
 - `step_gaussian_atoms`: closed forms of Gaussian integrals only; real gradient entries are heavy-tailed (E abs / sqrt(E sq) < sqrt(2/pi)), so the sign constant over-estimates there and the engine corrects through the Gamma-matched roots, which are NOT part of the claim.
-- `step_first_order_gain`: the executed ops for a rank-one gradient (ONE use). A weight used at K positions has a gradient of rank up to K: not covered (Muon's response for K > 1 reads a Gaussian-ensemble spectrum, unproved; `muon_rank_cap` brackets the step size). It is the first-order LOSS decrease, not "the function-space step" (reworded).
+- `step_first_order_gain`: the executed ops for a rank-one gradient (ONE use). A weight used at K positions has a gradient of rank up to K: not covered (Muon's response for K > 1 reads a Gaussian-ensemble spectrum, unproved; `RankCap` brackets the step size). It is the first-order LOSS decrease, not "the function-space step" (reworded).
 - `step_gain_gaussian`: the engine's model of a summed gradient with backward signals independent over positions (fails for repeated tokens, attention averaging, backward correlation: `effective_uses` = tr(Gamma S) replaces K outside the claim) and Gaussian given the forward (fails after step 1).
 - `step_function_space_sign`: iid Gaussian Jacobian entries; in a real network the Jacobian is correlated across uses, so this is a lower bound, completed by `step_function_space_coherent`.
 - `step_function_space_coherent`: the T3 Gaussian positions model with the stated cross-use covariance; it fails when the engine's S, Gamma, M, share (computed from the primitives' rules, not proved) are not the true cross-use covariance, for steps that are not sign steps (spectral steps use `ParamStep.coupling`), and past step 1.
 - `step_norm_mean`: iid Gaussian inputs (fails for gelu outputs and heavy tails); the upgrade from the bracket to the exact value is the only change in strength.
 - `softmax_backward_second_moment`: P deterministic, dP pairwise uncorrelated with equal variance (true at init when values are independent, false once trained values correlate).
 - `readout_coherence`: Gaussian, independent entries, A fixed; true in the TP init, false after training (W and A correlate). The engine uses the ratio of the two expectations, not the expectation of the ratio (exact as dimensions grow, not at d 64: a stated approximation), and composes maps as independent.
-- `muon_rank_cap`: a bracket of +-40% on the op, not a point estimate.
+- `RankCap`: a bracket of +-40% on the op, not a point estimate.
 - `step_constants` itself is tests, not a theorem: validated against `measure_first_step` and the TP limit.
 
 ## Learning-rate transfer (`Proofs/LearningRateTransfer*`)
@@ -713,7 +714,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   on the weights (`claims/update_actions.py`): `ActionsField` = `LinLayer.Claims.actions`, concluded by
   `actions_of_adam` / `_adam_cs` / `_adam_const` / `_lion` / `_muon` / `_sgd` / `_sign_coherent`; the executed
   `Ops.orthogonalise` has operator norm ≤ 1.21 for every input (`muon_operator_norm`); Adam's direction bound
-  (`adam_direction_bound`, sup 1 uniform in t for β1 = β2); the sign gain n²/P + n under a coherence hypothesis
+  (`step_bound` (h), sup 1 uniform in t for β1 = β2); the sign gain n²/P + n under a coherence hypothesis
   (`sign_row_action`, `sign_gaussian_model`); `update_gains_cover`. Witnesses (one real Adam / Newton–Schulz step, sizes
   ⌈N⌉) on a growing ray. Not covered: weight decay, retraction, per-group lr rescaling, duration-scaled betas; SGD needs
   an a.s. gradient-scale bound; sign coherence for positions > 1 is a hypothesis (engine finding 6; round 6 meets it with equality in a Gaussian positions model, L2 update response)
@@ -733,7 +734,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (it drops ΔW·dx_L, ΔW·dx_P, G·x). Remaining hypotheses (`Mlp2TBase`): the forward claims at the base point incl. its
   row independence (needed: a grown-bias base point breaks it at the readout, engine finding 7), sizes (Θ), scales, L²
   entries, integrability. Witness: widths ⌈N⌉+1, Gaussian init, zero history (`trained_nonvacuous`). Not covered:
-  rank-capped Muon, attention and graphs beyond the MLP, a nonzero-history witness (round 6, T3: `muon_rank_cap` bounds the
+  rank-capped Muon, attention and graphs beyond the MLP, a nonzero-history witness (round 6, T3: `RankCap` bounds the
   executed direction's own Frobenius norm / entry scale for any rank cap, the missing per-step fact; it does not by itself close
   the trained-network bound with a rank-capped Muon, not attempted)
 - [x] Round 4, the bundles (`claims/rule_bundles.py`): `AttendClaims` and `ResidualClaims` derived for a real attention
@@ -1232,8 +1233,24 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `dyck_projected_variance`: the Mehler bound with constant 2 for square-integrable tests, any rank.
       `dyck_projected_cube` (P479 Lemma 3): uniform fluctuations on a cube with absolutely continuous sections.
       `dyck_projected_floor`: every order at the class-specific CLT floor, without a width ratio bound.
-      `dyck_population` (P479 Lemma 2): pivot separation, relative Stein bounds and path-weighted cancellation.
-      `dyck_profile_rate`: a profile-dependent test under one polynomial envelope, chosen after the tolerance.
+      `dyck_population` (P479 Lemma 2, P483): per-profile moment, pivot and return-coefficient bounds polynomial in
+      the size bound ρ, with the cross moment and conditional-expectation oscillation of a first use under the
+      read-path budget.
+      `dyck_rate_uniform` (P485 Theorem 3', from `fb_rate_core`): constants fixed by the program, class, family with
+      its radius and θ-jet envelope (not by the observables); rate `ν^-κ (size/r)^cc` for the average and the scalars at every
+      profile of the family with `(size/r)^c₀ ≤ √ν/C₀`. `dyck_rate_subpoly`: every-order tracking when `size/r` is
+      `ν^o(1)`. Both, with `fb_rate_core`, take uniform-radius `JetBoxes` (jets on the radius-`r i` balls, the
+      inactivity radius also), not `LocalJets`.
+      `dyck_feedback_rate` (P484 Theorem 3 on the Dyck region, each gate inactive or active, maps locally bounded and
+      continuous at their centres (`MapsCont`, via `fb_rate_cont`; no rate on the modulus, the tolerances are chosen
+      backwards), gates and moments local θ-jets (`LocalJets`: `PolyJet S` on a neighbourhood `S` of the compact centres
+      of steps k..K, i.e. regular mixed-derivative jets in θ (each coordinate differentiated at most once, absolutely
+      continuous slices) with polynomial envelopes on every closed ball of radius at most one inside `S`;
+      `LocalJets.jetBoxes` turns it into uniform-radius `JetBoxes`): a profile-dependent test under one θ-jet envelope
+      on a neighbourhood of the final centres, chosen after the tolerance; `exp_usage_witness` has a gate `u₀ e^{-θ}`
+      on the moment `E u₀²` that is no global `PolyJet` (`exp_gate_not_polyJet`) and satisfies it, on nonempty regions;
+      Theorem 1 below is its L = 0 case. The rates `dyck_rate_uniform`, `dyck_rate_subpoly` keep polynomial maps
+      (`PolyMaps`).
       `vardim_dyck_moment_free_rate`: the in-probability rate of P479 Theorem 1 (Convention II); the
       sample-coefficient clause is not formalised.
       `dyck_schedule_as`: almost sure tracking of the moving centre under every coupling, on schedules whose inverse
@@ -1868,7 +1885,7 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
 - [x] Round 6 (T3), repeated inputs (`muon_batch_repeated`): the m-fold repeated batch has the executed state of the distinct batch
   (every width) and inherits the output limit; its Gram matrix is singular for m ≥ 2 (witnessed for every batch size). Takes `FwdCond`
   (nonsingular Gram or ridge separation). Unequal multiplicities: `muon_batch_tanh_weighted` (output; MuonBatch takes per-sample ℓ'_b).
-- [x] Round 6 (T3), rank-capped Muon (`muon_rank_cap`, `Proofs/MuonBatch/RankCap.lean`): rank g ≤ R implies ‖orthogonalise g‖_F² ≤ (121/100)² R
+- [x] Round 6 (T3), rank-capped Muon (`RankCap`, `Proofs/MuonBatch/RankCap.lean`): rank g ≤ R implies ‖orthogonalise g‖_F² ≤ (121/100)² R
   for every shape / step count / eps ≥ 0; after ≥ 5 steps the band lower bound (17/25)² #{normalised singular values ≥ 1/500} (`newton_schulz_band`); exact trace
   identity Σ_j φ^k(d_j). Closes "rank-capped Muon" for the finite-size action / entry scale; the Tensor Programs regime is
   `muon_batch_limit`'s (w+1)B columns.
@@ -2325,7 +2342,7 @@ constants are exponential in the Lipschitz constants (in 1/ε for AdamW) and not
 Lean: only propext / Classical.choice / Quot.sound; `lake build` of the T9 branch completed with no `sorry`.
 - [x] The propagation split (`propagation_split`, `Proofs/TrainedRules/Split.lean`, `SplitWitness.lean`; the rest in `Proofs/TrainedRules/` and `Proofs/RuleCheck/`): finite width, any p x m Gaussian Z, a change b + e with b ANY dependence on Z and e independent of Z:
   E[1_E ms(k Z (b + e))] <= 128 k^2 (m + m^2/p) E ms(b) + 2 k^2 m E ms(e) on the operator-norm event E, whose probability is >= 1 - (9 e^-8)^(m+p). `propagation_split_scaling`: within the constant 130 of the max of the coherent and CLT terms (share <= 0).
-  `propagation_split_nonvacuous`: a witness b = k Z^T 1, e Gaussian, both nonzero, Z not independent of b. `trained_propagation_gain`: the model's `propagationGain fi fo s` >= fi/2, >= fi - fo/2 + t when s = some t, = fi/2 for no share.
+  `propagation_split_nonvacuous`: a witness b = k Z^T 1, e Gaussian, both nonzero, Z not independent of b. `trained_propagation_gain`: the model's `propagationGain fi fo s` >= fi/2, >= fi - fo/2 + t when s = some t, >= fi/2 + t for t <= 0 (checked by `Propagation`), = fi/2 for no share.
   The node theorem `nodeHyp_linear_split` (`nodeHyp_linear_trained` with the split in place of the operator-norm bound on the whole change; share 0, B = dx, Ee = 0 is that theorem), `EQ_linRV_split_le`, `upper_split_gain`. The rule model's `propagationGain` takes the share; the differential test covers it (`pr` / `prd` keys, a share grid on `propagation_gain` queries, `weak_shares` and `init_grads` assumption sets, `two_heads` on the graph grid; 216 grid queries).
 - [x] Z-dot structure (`propagation_zdot`, `Blocks/RectZdot/Coef.lean`, `Gain.lean`): the fixed-ratio limit case of `propagation_split`'s coherent term. For any block program, the innovation's built part is its class-filtered projection on the opposite uses' Gaussians; ms_out(Z-dot of the innovation) <= kappa^2 n_in (n_in / n_out) ms_in(built part) (attained by `rect_zdot_witness`, `rect_zdot_witness_tr`); zero for a residual independent of those Gaussians (GIA). Read by no rule: at a fixed ratio the coherent term never exceeds the CLT term.
 - [x] The lower side and node instances (`SplitTight.lean`, `SplitNode.lean`, `SplitNodeB.lean`): `propagation_split_tight` (the gain is attained by b = k W^T v: E sum z^2 >= k^2 s^2 ((m + p - 1) E|b|^2 + p E|e|^2), from `transpose_reuse_mixed` and s^4 <= mu4);
@@ -2612,9 +2629,8 @@ Recorded in `docs/findings.md` where they concern the engine; each traceable to 
    at step 1 (numeric, torch n = 128..2048; `attention_t_steps_limit`). Not a rule bug (envelopes are upper bounds under
    alignment); alignment is time-dependent.
 10. `adam_step_bound`'s constant grows like 2/√(1−β) under the duration scaling (β1, β2 → 1 together) although the true
-   sup is 1 (`adam_direction_bound`); for β1 ≠ β2 the exact sup is √K(β1, β2), κ^-½ over a clock with κ ≤ 1
-   (`adam_clock_bound`), and (1 + c₁) e^(c₂) through the run's own steps on the step clock, any β1, β2 ≥ ½
-   (`adam_horizon_bound`).
+   sup is 1 (`step_bound`); for β1 ≠ β2 the exact sup is √K(β1, β2), κ^-½ over a clock with κ ≤ 1
+   (`adam_clock_bound`).
 11. With imposed α < 1 and free init, a branch with a trained weight upstream of its stream-writer (a two-matrix MLP
    branch, with or without a norm) gets an init factor L^(α−1) on the writer (effective branch scale L^−1 for every α);
    a single-matrix branch gets none (its W is lazy). Explained, not a bug (docs/findings.md 2026-09-30, tests/test_depth.py).
@@ -2698,8 +2714,7 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
   - unproved, stated: Muon's matrix Daleckii–Krein step (also "L2 — first-step coefficients") and `readout_coherence`'s
     concentration (`first-step coherence ratios`); the executed fixed-eps L2 norm's training (only its ε = 0 init is
     proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`; `adam_clock_bound`
-    proves it at `schedule(betas=, eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0, `adam_horizon_bound` on the
-    step clock from betas in [½, 1));
+    proves it at `schedule(betas=, eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0);
     product change moments, both directions, for every product (`product change moments`);
   - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves finite
     constants ≥ them).

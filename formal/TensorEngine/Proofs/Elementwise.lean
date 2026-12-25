@@ -483,8 +483,6 @@ private lemma leakyRelu_lipschitz {s : ℝ} (h0 : 0 ≤ s) (h1 : s ≤ 1) (a b :
 theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
   intro n x d
   have hid : ∀ a b : ℝ, |id a - id b| ≤ 1 * |a - b| := fun a b => by simp
-  have hrelu : ∀ a b : ℝ, |Ops.relu a - Ops.relu b| ≤ 1 * |a - b| := fun a b => by
-    simpa using abs_max_sub_max_le_abs a b 0
   have hrelu6 : ∀ a b : ℝ, |Ops.relu6 a - Ops.relu6 b| ≤ 1 * |a - b| := fun a b => by
     simp only [relu6_real, one_mul]
     refine (abs_min_sub_min_le_max _ _ _ _).trans ?_
@@ -500,27 +498,12 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
     exact max_le (by rwa [e] at h) (by positivity)
   have hsin : ∀ a b : ℝ, |Scalar.sin a - Scalar.sin b| ≤ 1 * |a - b| := fun a b => by
     simpa using Real.abs_sin_sub_sin_le a b
-  have htanh : ∀ a b : ℝ, |Ops.tanhAct a - Ops.tanhAct b| ≤ 1 * |a - b| := fun a b =>
-    abs_sub_le_of_deriv hasDerivAt_tanh' (f' := fun y => 1 - Real.tanh y ^ 2)
-      (fun y => by
-        rw [abs_le]
-        have := Real.tanh_sq_lt_one y
-        constructor <;> nlinarith [sq_nonneg (Real.tanh y)]) a b
-  have hsig : ∀ a b : ℝ, |Ops.sigmoid a - Ops.sigmoid b| ≤ 1 / 4 * |a - b| := fun a b => by
-    simp only [sigmoid_real]
-    exact abs_sub_le_of_deriv Real.hasDerivAt_sigmoid (f' := fun y => Real.sigmoid y * (1 - Real.sigmoid y))
-      (fun y => by
-        have h0 := Real.sigmoid_pos y
-        have h1 := Real.sigmoid_lt_one y
-        rw [abs_of_nonneg (by nlinarith)]
-        nlinarith [sq_nonneg (Real.sigmoid y - 1 / 2)]) a b
   have hdecay : ∀ a b : ℝ, |Ops.boundedDecay a - Ops.boundedDecay b| ≤ 5 / 4 * |a - b| := fun a b => by
     rw [boundedDecay_real, boundedDecay_real]
     refine (abs_min_sub_min_le_max _ _ _ _).trans ?_
     simp only [sub_self, abs_zero]
     exact max_le (decay_lipschitz a b) (by positivity)
-  exact ⟨meanSquare_change_le (f := Ops.relu) hrelu n x d, meanSquare_change_le (f := Ops.tanhAct) htanh n x d,
-    meanSquare_change_le (f := Ops.sigmoid) hsig n x d, meanSquare_change_le (f := Ops.silu) silu_lipschitz n x d,
+  exact ⟨meanSquare_change_le (f := Ops.silu) silu_lipschitz n x d,
     by simpa using Gelu.lipschitz n x d,
     meanSquare_change_le (f := id) hid n x d, meanSquare_change_le (f := Ops.relu6) hrelu6 n x d,
     meanSquare_change_le (f := Ops.hardSigmoid) hhs n x d,
@@ -531,6 +514,185 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
     meanSquare_change_le (f := Ops.absAct) (fun a b => by simpa [absAct_real] using abs_abs_sub_abs_le_abs_sub a b)
       n x d,
     fun s h0 h1 => meanSquare_change_le (f := Ops.leakyRelu s) (leakyRelu_lipschitz h0 h1) n x d⟩
+
+/-! ### Two-sided changes: ReLU on a sign-symmetric or unmasked change, tanh and sigmoid on a bounded range -/
+
+private lemma relu_sub_relu_neg (u : ℝ) : Ops.relu u - Ops.relu (-u) = u := by
+  simp only [relu_real]
+  rcases le_total 0 u with h | h
+  · rw [max_eq_left h, max_eq_right (neg_nonpos.mpr h)]
+    ring
+  · rw [max_eq_right h, max_eq_left (neg_nonneg.mpr h)]
+    ring
+
+/-- ReLU's change minus its sign-flipped partner's is the input's change. -/
+private lemma relu_pair (a b : ℝ) :
+    (Ops.relu (a + b) - Ops.relu a) - (Ops.relu (-a + -b) - Ops.relu (-a)) = b := by
+  have h1 := relu_sub_relu_neg (a + b)
+  have h2 := relu_sub_relu_neg a
+  rw [neg_add] at h1
+  linarith
+
+/-- Hence b² ≤ 2 (Δ(a, b)² + Δ(-a, -b)²). -/
+private lemma relu_pair_sq (a b : ℝ) :
+    b ^ 2 ≤ 2 * ((Ops.relu (a + b) - Ops.relu a) ^ 2 + (Ops.relu (-a + -b) - Ops.relu (-a)) ^ 2) := by
+  have h := relu_pair a b
+  generalize Ops.relu (a + b) - Ops.relu a = u at h ⊢
+  generalize Ops.relu (-a + -b) - Ops.relu (-a) = v at h ⊢
+  rw [← h]
+  nlinarith [sq_nonneg (u + v)]
+
+private lemma relu_lipschitz (a b : ℝ) : |Ops.relu a - Ops.relu b| ≤ 1 * |a - b| := by
+  simpa using abs_max_sub_max_le_abs a b 0
+
+private lemma relu_change_sq_le (a b : ℝ) : (Ops.relu (a + b) - Ops.relu a) ^ 2 ≤ b ^ 2 := by
+  have h := abs_sub_sq_le (relu_lipschitz (a + b) a)
+  rwa [add_sub_cancel_left, one_pow, one_mul] at h
+
+theorem act_relu_change_identity_holds : act_relu_change_identity := by
+  refine ⟨relu_sub_relu_neg, relu_pair, relu_lipschitz, fun μ hμ hint => ?_, fun n x d => ⟨?_, ?_,
+    meanSquare_change_le relu_lipschitz n x d⟩⟩
+  · have hc : Continuous fun p : ℝ × ℝ => (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 := by
+      simp only [relu_real]
+      exact (((continuous_fst.add continuous_snd).max continuous_const).sub
+        (continuous_fst.max continuous_const)).pow 2
+    have hTc : Continuous fun p : ℝ × ℝ => (-p.1, -p.2) := continuous_fst.neg.prodMk continuous_snd.neg
+    have hT := hTc.measurable
+    have hgi : Integrable (fun p : ℝ × ℝ => (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2) μ :=
+      hint.mono' hc.aestronglyMeasurable (ae_of_all _ fun p => by
+        rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+        exact relu_change_sq_le p.1 p.2)
+    have hgT : Integrable (fun p : ℝ × ℝ => (Ops.relu (-p.1 + -p.2) - Ops.relu (-p.1)) ^ 2) μ :=
+      hint.mono' (hc.comp hTc).aestronglyMeasurable (ae_of_all _ fun p => by
+        rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _), ← neg_sq p.2]
+        exact relu_change_sq_le (-p.1) (-p.2))
+    have e : ∫ p, (Ops.relu (-p.1 + -p.2) - Ops.relu (-p.1)) ^ 2 ∂μ
+        = ∫ p, (Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 ∂μ := by
+      have h := integral_map hT.aemeasurable hc.aestronglyMeasurable (μ := μ)
+      rw [hμ] at h
+      exact h.symm
+    have hle : ∫ p, p.2 ^ 2 ∂μ ≤ ∫ p, 2 * ((Ops.relu (p.1 + p.2) - Ops.relu p.1) ^ 2 +
+        (Ops.relu (-p.1 + -p.2) - Ops.relu (-p.1)) ^ 2) ∂μ :=
+      integral_mono hint ((hgi.add hgT).const_mul 2) fun p => relu_pair_sq p.1 p.2
+    rw [integral_const_mul, integral_add hgi hgT, e] at hle
+    exact ⟨by linarith, by
+      rw [one_pow, one_mul]
+      exact integral_mono hgi hint fun p => relu_change_sq_le p.1 p.2⟩
+  · rw [meanSquare_eq, meanSquare_eq, meanSquare_eq, ← add_div, ← mul_div_assoc]
+    refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg n)
+    rw [← Finset.sum_add_distrib, Finset.mul_sum]
+    exact Finset.sum_le_sum fun i _ => relu_pair_sq (x i) (d i)
+  · refine (meanSquare_le_mul _ (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) 1 fun i => ?_).trans_eq (one_mul _)
+    show (if 0 ≤ x i ∧ 0 ≤ x i + d i then d i else 0) ^ 2 ≤ 1 * (Ops.relu (x i + d i) - Ops.relu (x i)) ^ 2
+    split_ifs with h
+    · rw [relu_real, relu_real, max_eq_left h.2, max_eq_left h.1, add_sub_cancel_left, one_mul]
+    · rw [zero_pow two_ne_zero, one_mul]
+      exact sq_nonneg _
+
+theorem act_relu_change_scaling_holds : act_relu_change_scaling := by
+  intro N δ _
+  obtain ⟨-, -, -, hμ, hn⟩ := act_relu_change_identity_holds
+  refine ⟨fun μ hs hint hd => ?_, fun ρ n x d hd hρ => ?_⟩
+  · rw [one_mul δ, ← hd]
+    exact hμ μ hs hint
+  · obtain ⟨-, ha, hu⟩ := hn n x d
+    rw [one_mul δ, ← hd]
+    exact ⟨hρ.trans ha, hu⟩
+
+/-- Mean value theorem, lower side: a derivative at least c on [-R, R] moves f by at least c |a - b| there. -/
+private lemma le_abs_sub_of_deriv {f f' : ℝ → ℝ} {c R : ℝ} (hf : ∀ y, HasDerivAt f (f' y) y)
+    (hc : ∀ y, |y| ≤ R → c ≤ f' y) {a b : ℝ} (ha : |a| ≤ R) (hb : |b| ≤ R) : c * |a - b| ≤ |f a - f b| := by
+  have key : ∀ a b : ℝ, |a| ≤ R → |b| ≤ R → b ≤ a → c * (a - b) ≤ f a - f b := fun a b ha hb hab => by
+    refine (convex_Icc (-R) R).mul_sub_le_image_sub_of_le_deriv
+      (fun y _ => (hf y).continuousAt.continuousWithinAt)
+      (fun y _ => (hf y).differentiableAt.differentiableWithinAt) (fun y hy => ?_) b (abs_le.mp hb) a (abs_le.mp ha)
+      hab
+    rw [interior_Icc] at hy
+    rw [(hf y).deriv]
+    exact hc y (abs_le.mpr ⟨hy.1.le, hy.2.le⟩)
+  rcases le_total b a with h | h
+  · rw [abs_of_nonneg (sub_nonneg.mpr h)]
+    exact (key a b ha hb h).trans (le_abs_self _)
+  · rw [abs_sub_comm a b, abs_sub_comm (f a), abs_of_nonneg (sub_nonneg.mpr h)]
+    exact (key b a hb ha h).trans (le_abs_self _)
+
+private lemma tanh_monotone : Monotone Real.tanh :=
+  monotone_of_deriv_nonneg (fun x => (hasDerivAt_tanh' x).differentiableAt) fun x => by
+    rw [(hasDerivAt_tanh' x).deriv]
+    nlinarith [Real.tanh_sq_lt_one x]
+
+/-- tanh' = 1 - tanh² is at least its value at R on [-R, R]. -/
+private lemma tanh_deriv_ge {R y : ℝ} (hy : |y| ≤ R) : 1 - Real.tanh R ^ 2 ≤ 1 - Real.tanh y ^ 2 := by
+  have h := pow_le_pow_left₀ (tanh_nonneg' (abs_nonneg y)) (tanh_monotone hy) 2
+  rw [← abs_tanh_eq, sq_abs] at h
+  linarith
+
+/-- σ' = σ (1 - σ) is at least its value at R on [-R, R]: it is even and decreases on [0, ∞), where σ ≥ 1/2. -/
+private lemma sigmoid_deriv_ge {R y : ℝ} (hy : |y| ≤ R) :
+    Real.sigmoid R * (1 - Real.sigmoid R) ≤ Real.sigmoid y * (1 - Real.sigmoid y) := by
+  have e : Real.sigmoid y * (1 - Real.sigmoid y) = Real.sigmoid |y| * (1 - Real.sigmoid |y|) := by
+    rcases le_total 0 y with h | h
+    · rw [abs_of_nonneg h]
+    · rw [abs_of_nonpos h, Real.sigmoid_neg]
+      ring
+  have hm := Real.sigmoid_monotone hy
+  have hh := Real.sigmoid_monotone (abs_nonneg y)
+  rw [Real.sigmoid_zero] at hh
+  rw [e]
+  nlinarith [mul_nonneg (sub_nonneg.2 hm) (by linarith : (0 : ℝ) ≤ Real.sigmoid R + Real.sigmoid |y| - 1)]
+
+private lemma sigmoid_change_le (a b : ℝ) : |Ops.sigmoid a - Ops.sigmoid b| ≤ 1 / 4 * |a - b| := by
+  simp only [sigmoid_real]
+  exact abs_sub_le_of_deriv Real.hasDerivAt_sigmoid (f' := fun y => Real.sigmoid y * (1 - Real.sigmoid y))
+    (fun y => by
+      have h0 := Real.sigmoid_pos y
+      have h1 := Real.sigmoid_lt_one y
+      rw [abs_of_nonneg (by nlinarith)]
+      nlinarith [sq_nonneg (Real.sigmoid y - 1 / 2)]) a b
+
+/-- A lower bound c |a - b| ≤ |f a - f b| (c ≥ 0) on [-R, R] bounds ms(f(x + d) - f(x)) below by c² times the mean
+    square of the change on the entries that stay in the range. -/
+private lemma meanSquare_change_ge {f : ℝ → ℝ} {c R : ℝ} (hc : 0 ≤ c)
+    (h : ∀ a b, |a| ≤ R → |b| ≤ R → c * |a - b| ≤ |f a - f b|) (n : ℕ) (x d : Fin n → ℝ) :
+    c ^ 2 * Ops.meanSquare n (fun i => if |x i| ≤ R ∧ |x i + d i| ≤ R then d i else 0)
+      ≤ Ops.meanSquare n (fun i => f (x i + d i) - f (x i)) :=
+  mul_meanSquare_le _ _ _ fun i => by
+    split_ifs with hi
+    · have := pow_le_pow_left₀ (mul_nonneg hc (abs_nonneg _)) (h _ _ hi.2 hi.1) 2
+      rwa [mul_pow, sq_abs, sq_abs, add_sub_cancel_left] at this
+    · rw [zero_pow two_ne_zero, mul_zero]
+      exact sq_nonneg _
+
+theorem act_saturating_change_identity_holds : act_saturating_change_identity := by
+  have htanh : ∀ a b : ℝ, |Ops.tanhAct a - Ops.tanhAct b| ≤ 1 * |a - b| := fun a b => by
+    simpa using abs_tanh_sub_le a b
+  have tlo : ∀ R a b : ℝ, |a| ≤ R → |b| ≤ R →
+      (1 - Ops.tanhAct R ^ 2) * |a - b| ≤ |Ops.tanhAct a - Ops.tanhAct b| := fun R a b ha hb =>
+    le_abs_sub_of_deriv hasDerivAt_tanh' (fun y hy => tanh_deriv_ge hy) ha hb
+  have slo : ∀ R a b : ℝ, |a| ≤ R → |b| ≤ R →
+      Ops.sigmoid R * (1 - Ops.sigmoid R) * |a - b| ≤ |Ops.sigmoid a - Ops.sigmoid b| := fun R a b ha hb => by
+    simp only [sigmoid_real]
+    exact le_abs_sub_of_deriv Real.hasDerivAt_sigmoid (fun y hy => sigmoid_deriv_ge hy) ha hb
+  have tpos : ∀ R : ℝ, 0 < 1 - Ops.tanhAct R ^ 2 := fun R => by
+    simp only [tanhAct_real]
+    linarith [Real.tanh_sq_lt_one R]
+  have spos : ∀ R : ℝ, 0 < Ops.sigmoid R * (1 - Ops.sigmoid R) := fun R => by
+    simp only [sigmoid_real]
+    exact mul_pos (Real.sigmoid_pos R) (sub_pos.mpr (Real.sigmoid_lt_one R))
+  exact ⟨fun R => ⟨tpos R, spos R⟩, fun a b => ⟨htanh a b, sigmoid_change_le a b⟩,
+    fun R a b ha hb => ⟨tlo R a b ha hb, slo R a b ha hb⟩, fun n R x d =>
+      ⟨meanSquare_change_ge (f := Ops.tanhAct) (tpos R).le (tlo R) n x d,
+        meanSquare_change_le (f := Ops.tanhAct) htanh n x d,
+        meanSquare_change_ge (f := Ops.sigmoid) (spos R).le (slo R) n x d,
+        meanSquare_change_le (f := Ops.sigmoid) sigmoid_change_le n x d⟩⟩
+
+theorem act_saturating_change_scaling_holds : act_saturating_change_scaling := by
+  intro N δ R ρ n x d _ hd hρ
+  obtain ⟨-, -, -, h⟩ := act_saturating_change_identity_holds
+  obtain ⟨t1, t2, s1, s2⟩ := h n R x d
+  rw [one_mul δ, ← hd]
+  exact ⟨(mul_assoc _ _ _).le.trans ((mul_le_mul_of_nonneg_left hρ (sq_nonneg _)).trans t1), t2,
+    (mul_assoc _ _ _).le.trans ((mul_le_mul_of_nonneg_left hρ (sq_nonneg _)).trans s1), s2⟩
 
 /-! ### exp on a bounded range -/
 
@@ -1109,6 +1271,16 @@ theorem mul_delta_identity_holds : mul_delta_identity := by
   simp only [hid]
   exact meanSquare_add3_le _ _ _
 
+theorem mul_delta_lower_holds : mul_delta_lower := by
+  intro n a b da db hpq hpr hqr
+  have hid : ∀ i, Ops.mulElem (a i + da i) (b i + db i) - Ops.mulElem (a i) (b i)
+      = Ops.mulElem (da i) (b i) + Ops.mulElem (a i) (db i) + Ops.mulElem (da i) (db i) := fun i => by
+    simp only [mulElem]; ring
+  simp only [hid]
+  have h := meanSquare_add3_ge (fun i => Ops.mulElem (da i) (b i)) (fun i => Ops.mulElem (a i) (db i))
+    (fun i => Ops.mulElem (da i) (db i)) hpq hpr hqr
+  exact ⟨h, fun κ _ hκ => hκ.trans h.1, fun κ _ hκ => hκ.trans h.2.1, fun κ _ hκ => hκ.trans h.2.2⟩
+
 /-! ### Sums -/
 
 theorem add_bound_scaling_holds : add_bound_scaling := by
@@ -1120,6 +1292,10 @@ theorem add_bound_identity_holds : add_bound_identity := by
   refine ⟨fun x y => ?_, fun x => by simp [biasAdd], fun n x y => ?_⟩
   · simp only [biasAdd]; nlinarith [sq_nonneg (x - y)]
   · simpa only [biasAdd] using meanSquare_add_le x y
+
+theorem add_bound_lower_holds : add_bound_lower := by
+  intro n x y h
+  simpa only [biasAdd] using meanSquare_add_ge x y h
 
 theorem add_backward_scaling_holds : add_backward_scaling := by
   intro N γ hN
@@ -1340,11 +1516,6 @@ theorem residual_backward_identity_holds : residual_backward_identity := by
 
 /-! ### lerp -/
 
-theorem lerp_forward_scaling_holds : lerp_forward_scaling := by
-  intro N α β σ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 4 <;> ring
-
 theorem lerp_forward_identity_holds : lerp_forward_identity := by
   intro Ω _ _ X Y w
   refine ⟨fun a b => lerpMix_real a b w, fun a b => ?_, ?_⟩
@@ -1374,11 +1545,6 @@ theorem lerp_forward_identity_of_indep {Ω : Type*} [MeasureSpace Ω] [IsProbabi
   obtain ⟨h1, h2, h3⟩ := lerp_forward_identity_holds X Y w
   exact ⟨h1, h2, fun hX hY hind hXm _ => h3 hX hY (Elementwise.orth_of_indepFun hX hY hind hXm)⟩
 
-theorem lerp_backward_scaling_holds : lerp_backward_scaling := by
-  intro N γ σ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
-
 theorem lerp_backward_identity_holds : lerp_backward_identity := by
   intro n dy a b w v u
   have hmsB : meanSquare n (fun i => Ops.lerpVjpB (dy i) (w i)) = (∑ i, dy i ^ 2 * w i ^ 2) / n := by
@@ -1407,11 +1573,6 @@ theorem lerp_backward_identity_holds : lerp_backward_identity := by
       simp only [lerpVjpA]
       nlinarith [sq_nonneg (dy i + dy i * w i)]
 
-theorem lerp_delta_scaling_holds : lerp_delta_scaling := by
-  intro N α β σ δa δb μ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (congr 1; ring)
-
 theorem lerp_delta_identity_holds : lerp_delta_identity := by
   have hid : ∀ a b w da db dw : ℝ, Ops.lerpMix (a + da) (b + db) (w + dw) - Ops.lerpMix a b w
       = (1 - w) * da + w * db + dw * (b - a) + dw * (db - da) := fun a b w da db dw => by
@@ -1438,52 +1599,11 @@ theorem concat_forward_scaling_holds : concat_forward_scaling := by
   constructor <;> (congr 1; ring)
 
 theorem concat_forward_identity_holds : concat_forward_identity := by
-  intro m n a b
-  have hsum : ((m : ℝ) + n) * meanSquare (m + n) (Ops.concat2 a b)
-      = (m : ℝ) * meanSquare m a + n * meanSquare n b := by
-    rw [nat_mul_meanSquare a, nat_mul_meanSquare b, ← sum_sq_concat]
-    have := nat_mul_meanSquare (Ops.concat2 a b)
-    push_cast at this
-    exact this
-  have hma := meanSquare_nonneg m a
-  have hmb := meanSquare_nonneg n b
-  have hmc := meanSquare_nonneg (m + n) (Ops.concat2 a b)
-  refine ⟨hsum, fun hpos => ?_, ?_, ?_, ?_⟩
-  · have hposR : (0 : ℝ) < (m : ℝ) + n := by exact_mod_cast hpos
-    rw [← mul_le_mul_iff_of_pos_left hposR, hsum]
-    have h1 : (m : ℝ) * meanSquare m a ≤ m * max (meanSquare m a) (meanSquare n b) :=
-      mul_le_mul_of_nonneg_left (le_max_left _ _) (Nat.cast_nonneg m)
-    have h2 : (n : ℝ) * meanSquare n b ≤ n * max (meanSquare m a) (meanSquare n b) :=
-      mul_le_mul_of_nonneg_left (le_max_right _ _) (Nat.cast_nonneg n)
-    nlinarith
-  · rcases Nat.eq_zero_or_pos (m + n) with h | h
-    · have hm : m = 0 := by omega
-      subst hm
-      simpa using hmc
-    · have hposR : (0 : ℝ) < (m : ℝ) + n := by exact_mod_cast h
-      rw [div_mul_eq_mul_div, div_le_iff₀ hposR]
-      nlinarith [mul_nonneg (Nat.cast_nonneg n) hmb]
-  · rcases Nat.eq_zero_or_pos (m + n) with h | h
-    · have hn : n = 0 := by omega
-      subst hn
-      simpa using hmc
-    · have hposR : (0 : ℝ) < (m : ℝ) + n := by exact_mod_cast h
-      rw [div_mul_eq_mul_div, div_le_iff₀ hposR]
-      nlinarith [mul_nonneg (Nat.cast_nonneg m) hma]
-  · rcases Nat.eq_zero_or_pos (m + n) with h | h
-    · have hm : m = 0 := by omega
-      have hn : n = 0 := by omega
-      subst hm hn
-      simp [meanSquare_eq]
-    · have hposR : (0 : ℝ) < (m : ℝ) + n := by exact_mod_cast h
-      have hcat : meanSquare (m + n) (Ops.concat2 a b)
-          = (m : ℝ) / (m + n) * meanSquare m a + (n : ℝ) / (m + n) * meanSquare n b := by
-        field_simp
-        linarith [hsum]
-      rw [hcat]
-      have h1 := le_max_left ((m : ℝ) / (m + n) * meanSquare m a) ((n : ℝ) / (m + n) * meanSquare n b)
-      have h2 := le_max_right ((m : ℝ) / (m + n) * meanSquare m a) ((n : ℝ) / (m + n) * meanSquare n b)
-      linarith
+  refine ⟨fun m n a b => ?_, concatParts_forward⟩
+  rw [nat_mul_meanSquare a, nat_mul_meanSquare b, ← sum_sq_concat]
+  have := nat_mul_meanSquare (Ops.concat2 a b)
+  push_cast at this
+  exact this
 
 theorem expand_forward_scaling_holds : expand_forward_scaling := by
   intro N ξ hN
@@ -1598,6 +1718,27 @@ theorem reshape_backward_scatter_scaling_holds : reshape_backward_scatter_scalin
   congr 1
   ring
 
+theorem select_forward_scaling_holds : select_forward_scaling := by
+  intro N ξ hN
+  simp only [rpow_sq_eq hN]
+  congr 2; ring
+
+theorem select_backward_scatter_scaling_holds : select_backward_scatter_scaling := by
+  intro N γ output_size input_size hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
+  congr 1
+  ring
+
+theorem select_forward_identity_holds : select_forward_identity := by
+  intro m n σ x
+  rw [nat_mul_meanSquare]
+  simp only [reindex]
+  rw [← Finset.sum_fiberwise Finset.univ σ (fun i => x (σ i) ^ 2)]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  have h : ∀ i ∈ Finset.univ.filter (fun i => σ i = j), x (σ i) ^ 2 = x j ^ 2 :=
+    fun i hi => by rw [(Finset.mem_filter.1 hi).2]
+  rw [Finset.sum_congr rfl h, Finset.sum_const, nsmul_eq_mul]
+
 theorem reshape_backward_scatter_identity_holds : reshape_backward_scatter_identity := by
   intro m n σ dy hσ
   rw [nat_mul_meanSquare, nat_mul_meanSquare]
@@ -1626,5 +1767,23 @@ theorem reshape_backward_scatter_identity_holds : reshape_backward_scatter_ident
       simp
   simp_rw [hfiber]
   exact Finset.sum_fiberwise Finset.univ σ (fun i => dy i ^ 2)
+
+theorem select_backward_scatter_identity_holds : select_backward_scatter_identity := by
+  intro m n σ dy
+  have hsc : (n : ℝ) * meanSquare n (scatter σ dy) = ∑ j, (∑ i ∈ Finset.univ.filter (fun i => σ i = j), dy i) ^ 2 := by
+    rw [nat_mul_meanSquare]
+    simp only [scatter, sumFin_eq_sum, ← Finset.sum_filter]
+  refine ⟨hsc, fun hσ => reshape_backward_scatter_identity_holds m n σ dy hσ, fun r hr => ?_⟩
+  rw [hsc, nat_mul_meanSquare dy, Finset.mul_sum]
+  calc ∑ j, (∑ i ∈ Finset.univ.filter (fun i => σ i = j), dy i) ^ 2
+      ≤ ∑ j, (r : ℝ) * ∑ i ∈ Finset.univ.filter (fun i => σ i = j), dy i ^ 2 := by
+        refine Finset.sum_le_sum fun j _ => ?_
+        have h := sq_sum_le_card_mul_sum_sq (s := Finset.univ.filter (fun i => σ i = j)) (f := dy)
+        exact h.trans (mul_le_mul_of_nonneg_right (by exact_mod_cast hr j)
+          (Finset.sum_nonneg fun _ _ => sq_nonneg _))
+    _ = ∑ i, (r : ℝ) * dy i ^ 2 := by
+        rw [← Finset.mul_sum, ← Finset.mul_sum]
+        congr 1
+        exact Finset.sum_fiberwise Finset.univ σ (fun i => dy i ^ 2)
 
 end TensorEngine

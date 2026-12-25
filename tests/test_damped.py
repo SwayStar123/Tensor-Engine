@@ -124,7 +124,7 @@ def _self_weighted(x: torch.Tensor) -> float:
     (Kronecker("1/4", "1/4"), lambda g: _self_weighted(torch.linalg.eigvalsh(g @ g.T))),
     (Orthogonal(), lambda g: Orthogonal().filtered(g.clone(), {}, BETAS).norm().item())],      # ||M||_F
     ids=["adam", "adafactor", "entry square", "shampoo", "muon"])
-@pytest.mark.parametrize("b2", [0.99, 0.5])
+@pytest.mark.parametrize("b2", [0.99, 0.9])    # 0.5 is outside the (b1^2 < b2) and (b1 < b2^(1/2)) domains (4abf7cc5ef)
 def test_the_first_step_records_what_its_eps_is_added_to(transform, expected, b2):
     """Recomputed at step 1 without the record, at either beta clock: Adam's |g|, g^2 for an eps on the square (in eps's
     units, whatever the average's (1 - b2)), Shampoo's left Gram G G^T's eigenvalues, Muon's ||M||_F of its filtered

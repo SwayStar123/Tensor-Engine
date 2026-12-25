@@ -5,6 +5,7 @@ export / load round-trips it on rendered sets where it is not its default. A new
 import dataclasses
 import json
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -17,7 +18,7 @@ from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import COEFFICIENTS, PastCrossover, Rule, Status, UnitInit
 from tensor_engine.sde import Undetermined
-from tensor_engine.solve import Derivation
+from tensor_engine.solve import Derivation, RayLimit
 from tensor_engine.verification import Level
 from tests.setup_cases import CASES, derived_case
 from tests.test_setup_oracle import LR, _graph_model_leg, _generated_leg, _initialised, _setup, _traced_leg
@@ -60,7 +61,7 @@ def _then(*edits):
 
 
 CHOSEN = _rules(_run_chosen)
-PAST = PastCrossover(("lr",), "W", "width", "past", 1.0, "eps-free", 0, (("width", 1),))
+PAST = PastCrossover(("lr",), "W", "width", "past", 1.0, "eps-free", Fraction(0), (("width", Fraction(1)),))
 EVERY = CONSUMERS
 
 # field -> (case, the edit both runs share (None: none), the perturbation, the consumers executing it, what a
@@ -100,6 +101,8 @@ EXECUTABLE = {
         # only an unreached parameter's is executed: init leaves it as built (GraphModel inits from the graph)
         "status": ("free", None, _first(lambda r, d: replace(r, status=Status.UNREACHED)),
                    ("Traced", "stock", "codegen"), None),
+        "ray_limits": ("free", None, _first(lambda r, d: replace(r, ray_limits=(RayLimit(
+            "planted", WIDE, "planted excluded ray"),))), EVERY, "outside the rule domain"),
         "past_crossover": ("free", None, _first(lambda r, d: replace(r, past_crossover=(PAST,))), EVERY,
                            "lr undetermined past crossover"),
         "refused": ("free", None, _first(lambda r, d: replace(r, refused=("planted",))), EVERY,
@@ -109,6 +112,13 @@ EXECUTABLE = {
                          "carry other premises than the given ones"),
     },
     Derivation: {
+        # GraphModel refuses a build outside the domain (`require_ray_domain`); the rules take it from `parameterize`
+        "ray_limits": ("free", None, lambda rules, d: (rules, replace(d, ray_limits=(RayLimit(
+            "planted", WIDE, "planted excluded ray"),))), ("GraphModel",), "outside the rule domain"),
+        # as `solve` derives an excluded axis: no solve, every factor undetermined
+        "outside_domain": ("free", None, lambda rules, d: (rules, replace(
+            d, outside_domain=Undetermined("planted"), factors=dict.fromkeys(d.factors, Undetermined("planted")))),
+                           ("GraphModel",), "planted"),
         "factors": ("free", None, lambda rules, d: (rules, replace(d, factors={
             name: factor + WIDE for name, factor in d.factors.items()})), EVERY, None),
         # setup reads each op's from its primitive on the traced graph (`setup_plan`, the same rule: tested in
@@ -136,6 +146,7 @@ RECORDS = {
         "desiderata_conflicts", "desiderata_built", "pruning", "uniqueness_report",
         "certificates", "certification", "unsettled", "row_steps", "proof_forms_capped", "reach", "exchanges",
         "exchange_certificates", "uncertified_exchanges", "carried_reads", "met", "deduplicated",
+        "conventions", "eps_unsettled", "face_readings", "refusal_only_attainment", "refuted_premises",
         "row_regimes",      # the regimes each row's rule logged, which `_premises_by_rule` places premises on
         "contract"},     # read by parameterize into each `Rule.contract`, which the consumers execute
 }
@@ -252,6 +263,7 @@ def _fixtures():
     from tests.test_decay_reading import RUNS, _derived
     from tests.test_frontend import _trace_head
     from tests.test_norm_eps_dominance import _scaled_mlp
+    from tests.joint_router import EMPIRICAL_RAY, joint_router
     from tests.test_refused_rules import _routed
     coupled = Chain(Elementwise(), gradient_coupled_l2=True)
     free = derived_case("free", ADAM)
@@ -260,7 +272,9 @@ def _fixtures():
         (derived_case("held", ADAM), ADAM, {}), (_derived("deep_alpha_half"), ADAM, {"run": RUNS[0]}),
         (_routed()[1], ADAM, {}), (derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM), ADAM, {}),
         (derive_for(mlp(biases=False), coupled), coupled, {"training": ranged(Mono.of(tokens="-1/2"))}),
-        (derive_for(_trace_head(True).graph, ADAM), ADAM, {}), (_qualified(), ADAM, {})]
+        (derive_for(_trace_head(True).graph, ADAM), ADAM, {}), (_qualified(), ADAM, {}),
+        (derive_for(joint_router(), ADAM), ADAM, {}),
+        (derive_for(joint_router().along(EMPIRICAL_RAY), ADAM), ADAM, {})]
 
 
 def test_export_and_load_carry_every_executable_field():
@@ -272,6 +286,7 @@ def test_export_and_load_carry_every_executable_field():
         rules = parameterize(d, optimizer, **{k: v for k, v in options.items() if k != "base_dims"})
         axes = {axis for rule in rules.values() for coefficient in COEFFICIENTS
                 for axis in getattr(getattr(rule, coefficient), "axes", ())}
+        axes |= set(d.graph.scaling_axes)
         axes |= {axis for scale in (*d.factors.values(), *(s for s, _ in d.numeric_scales.values()),
                                     *(r.exposure.scale for r in rules.values())) for axis in scale.axes}
         data = json.loads(json.dumps(export_rules(d, rules, optimizer=optimizer, base_sizes=dict.fromkeys(axes, 16),

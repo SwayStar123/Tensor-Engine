@@ -8,7 +8,7 @@ A hook is every public, non-dunder name of `Primitive` or of any class in a regi
 their bases and their mixins) except: the annotation-only declarations of `Primitive` (assumes, sums, rule_set, ...),
 which every new kind sets; a kind's own builders (a static method it lists in `builders`, taking the graph first, which
 `Graph` installs); `defn` (the target); `claims` (the registry tying rules to Lean claims); `conformance_case` (every
-primitive has one). A new kind declares those plus its `defn`; everything else comes from the Defn or refuses.
+primitive has one); `surface` (an optional declaration `trace` checks against the term, like `claims`). A new kind declares those plus its `defn`; everything else comes from the Defn or refuses.
 No registered primitive has an instance attribute (`tests/primitive_leaks.py` resets them before each test)."""
 import ast
 import inspect
@@ -21,7 +21,7 @@ from tensor_engine.primitives.base import Primitive
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED = json.loads(Path(__file__).with_name("primitive_hooks.json").read_text())
 PUT_IN_DEFN = "put this in the kind's Defn (`Primitive.defn`), not in a hand-written rule"
-NOT_RULES = {"defn", "claims", "conformance_case"}
+NOT_RULES = {"defn", "claims", "conformance_case", "surface"}
 
 
 def hook_names(base: type, primitives: dict) -> set[str]:

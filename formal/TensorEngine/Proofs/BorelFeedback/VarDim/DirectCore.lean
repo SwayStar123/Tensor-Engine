@@ -9,25 +9,31 @@ noncomputable section
 namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs Programs.Measurable VardimReal VardimReal.Forward
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ}
+variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K L : ℕ}
 
 /-- The syntactic matrix uses and admissible direct input reads of a moment-free program. -/
-structure Usage (C : Type) (M : ℕ) where
-  skeleton : Program C M 0
+structure Usage (C : Type) (M L : ℕ) where
+  skeleton : Program C M L
   reads : ℕ → Finset ℕ
   causal : ∀ k, ∀ j ∈ reads k, j < k ∧ skeleton.outputClass j = skeleton.inputClass k
 
-variable (U : Usage C M)
+section Layout
+
+variable (U : Usage C M L)
 
 /-- An earlier opposite use. -/
 def Usage.Opp (j k : ℕ) : Prop :=
   j < k ∧ cls U.skeleton.mat U.skeleton.tr j = oppClass U.skeleton.mat U.skeleton.tr k
 
 /-- The support recursion is represented by its finite derivation trees. -/
-inductive Derivation (U : Usage C M) : ℕ → ℕ → Type
+inductive Derivation (U : Usage C M L) : ℕ → ℕ → Type
   | leaf {k r} : r ∈ U.reads k → Derivation U k r
   | node {k r s t} : s ∈ U.reads k → U.Opp t s →
       Derivation U s t → Derivation U t r → Derivation U k r
+
+end Layout
+
+variable (U : Usage C M 0)
 
 /-- Read a predecessor in the chain, or use 1 at its head and 0 at inactive instructions. -/
 def chainGate (chain : List ℕ) (k : ℕ) (u : Row k) : ℝ :=

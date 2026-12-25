@@ -5,8 +5,8 @@ writes the block's own sum (e.g. the sum of its sublayers' outputs) as a new ent
 mixes. A fixed shift into a new slot: the executor needs no layer index (it concatenates along the entries axis).
 
 The stack's state is the sum of its entries, a residual stream with factor 1 (`depth_stack`; a read at a zero query
-is that sum over n, claims.DEPTHMIX_UNIFORM_WEIGHTS). So a push has a residual's rules (`residual.summed_forward`,
-`residual.grown_response`): at init the entries, uncorrelated (`UNCORRELATED`), add as a CLT sum that must stay within
+is that sum over n, claims.DEPTHMIX_UNIFORM_WEIGHTS). So a push has a residual's rules (`defn.fold.summed_forward`,
+`defn.fold.grown_response`): at init the entries, uncorrelated (`UNCORRELATED`), add as a CLT sum that must stay within
 the stack's start; per step their changes add with each channel's depth coherence (`rules.depth_coherence`), and a
 stack change acted on by the blocks' grown maps compounds through them. The pushed sum's gradient is the stack's (an
 entry's: the sum over every later read of the stack, `solve._repeated_reads`, reaching this op through the stream's
@@ -20,12 +20,12 @@ from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
-from ..rulelang import semantics
 from ..index_maps import position_wise
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, backward_sum, gradient_formed, own_sum, same_axes
+from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_sum
 from .dependence import Gather
-from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
-from .residual import GROWN_RESPONSE_READ, grown_response, summed_forward, summed_share
+from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
+from ..defn import term
+from ..defn.fold import GROWN_RESPONSE_READ, grown_response, summed_forward
 
 STACK, ENTRY, DEPTH = Input(0), Input(1), Attr("depth")         # the stack's blocks (`Primitive.depth_rules`)
 PUSHED = dict(stream=STACK, factor=ONE_, depth=DEPTH, branch=ENTRY)     # the stack's start plus the entries over depth
@@ -46,16 +46,9 @@ class DepthPush(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    affine = True
     first_step_excluded = (
         "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")
-    stream_role = "update"
-
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        return same_axes(op, [0, 1])
+    stream_hint = "update"
 
     builders = ("depth_push",)
 
@@ -63,16 +56,6 @@ class DepthPush(Gather, Primitive):
 
     def index_map(self, op):
         return position_wise(op)  # appends one position's block sum
-
-    def forward_sums(self, op):
-        return ()                           # its gradient sums the later reads; the forward concatenates
-
-    def sum_rule(self, op, d):
-        """Its forward concatenates; backward, an entry's gradient sums the reads of every later block over the stack's
-        depth (`solve._repeated_reads`: independent at init, read aligned in training, `backward_sum`)."""
-        if not gradient_formed(op, d, 0):
-            return ()
-        return (backward_sum("stack gradient", semantics.quantity(DEPTH, op), d),)
 
     @staticmethod
     def depth_push(graph: Graph, stack: Tensor, entry: Tensor, name: str) -> Tensor:
@@ -92,12 +75,6 @@ class DepthPush(Gather, Primitive):
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
 
-    def capture_write_scale(self, op, scales):
-        return scales[op.inputs[1].name]
-
-    def capture_write_inputs(self, op, laws, scales):
-        return (1,)
-
     # ----- theory ----------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet(
         "depth_push",
@@ -105,15 +82,12 @@ class DepthPush(Gather, Primitive):
         # init entries is its own change rule's, at the queries' actual logit change (`depth_read.DELTA`)
         forward=summed_forward(PUSHED),
         # the entries' changes summed over the blocks with each channel's depth coherence; a stack change acted on by
-        # the blocks' grown maps compounds through them (`residual.grown_response`)
+        # the blocks' grown maps compounds through them (`defn.fold.grown_response`)
         delta=Let("over_depth", SumGains(DEPTH, Str("depth_how")),
                   Cat(Change(0), If(GROWN_RESPONSE_READ, grown_response(Change(1), DEPTH),
                                     Sum(Ref("over_depth"), Change(1))))),
         backward=(G, G))                    # the stack's gradient, and the new entry's (an entry's: the stack's)
     claims = rule_set.claims()
-
-    def depth_share(self, op, derivation):
-        return summed_share(self, op, derivation)
 
     def own_stated(self, op, assumptions=None):
         """`UNCORRELATED` behind the entries' CLT sum, unless they are depth-tied (read coherently)."""
@@ -132,15 +106,6 @@ class DepthPush(Gather, Primitive):
         return own_sum(MOVES_COORDINATES)
 
     # ----- structural zeros: the stack with one more entry -----------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0] and z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [False, False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
 
@@ -151,8 +116,10 @@ class DepthPush(Gather, Primitive):
         return OpBound(("rms", "rms"), (const(1.0), const(1.0)), stack + entry,
                        also={"max": xs[0].size_in("max") + xs[1].size_in("max")})
 
-    def run(self, op, xs, w, ctx):
-        return depth_push(xs[0], xs[1])
+    def defn(self, op):
+        stack, step = appended(op)
+        fold = term.Fold(step.labels, step, stack, op.attrs["depth"], "stack")
+        return term.Defn(fold, lambda xs, w, ctx: depth_push(*xs))
 
     def predict(self, op, xs, ctx):
         key = _count_key(op.inputs[0])

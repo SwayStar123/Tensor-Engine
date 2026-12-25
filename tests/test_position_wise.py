@@ -161,10 +161,10 @@ def test_norm_over_slots_does_not_permute():
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d", width=1)
     x = _dense(g, "x", d)
-    layout = ("batch", g.seq, d)
+    layout = ("batch", g.counts.seq, d)
     over = {"batch_norm": (0,), "position_norm": (1,)}
     for name, axes in over.items():
-        extents = tuple(Count(Mono.of(batch=1), "batch") if layout[a] == "batch" else Count(g.seq) for a in axes)
+        extents = tuple(Count(Mono.of(batch=1), "batch") if layout[a] == "batch" else Count(g.counts.seq) for a in axes)
         g.loss(g.norm(x, name, gain=False, kind="l2", eps=0.0, over=Reduction.of(g, extents, "norm", (axes, 3))),
                CROSS_ENTROPY)
     _fires(g, {"d": 3}, set(over))
@@ -229,5 +229,5 @@ def test_pair_values_of_mix_are_not_position_wise():
     n, d = (g.dim(name, base_size=2) for name in ("n", "d"))
     q, k = (_dense(g, name, n, d) for name in ("q", "k"))
     values = g.contract(q, k, d, "values")
-    mixed = g.mix(_dense(g, "w", n), values, n, "mixed", keys=g.seq)
+    mixed = g.mix(_dense(g, "w", n), values, n, "mixed", keys=g.counts.seq)
     assert position_map(mixed.producer).rows is None

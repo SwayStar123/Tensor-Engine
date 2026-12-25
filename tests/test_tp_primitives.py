@@ -756,7 +756,7 @@ def test_fixed_linear_map_rejects_mismatched_axis_order(kind):
     elif kind in ("reshape", "physical_reshape"):
         output = graph.reshape(source, source.dims, "mapped")
         if kind == "physical_reshape":
-            output.producer.attrs.update(physical_shape=("batch", graph.seq, source_dim), source_batch_axis=0)
+            output.producer.attrs.update(physical_shape=("batch", graph.counts.seq, source_dim), source_batch_axis=0)
     else:
         output = graph.rope(source, "mapped", over=source_dim)
     graph.loss(output)
@@ -1191,7 +1191,8 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
             (quantity, name), 1 if name not in {"settled"} else None)
 
     ahead = SimpleNamespace(first=first, stated=(TRANSIENT_PROPAGATION,),
-                            rests_on_alignment=lambda quantity, name: False)
+                            rests_on_alignment=lambda quantity, name: False,
+                            bounded_only=lambda quantity, name: False)
     dims = [SimpleNamespace(name="width")]
     required = SimpleNamespace(name="required")
     unrelated_op = SimpleNamespace(inputs=(), param=required)
@@ -1785,8 +1786,9 @@ def test_default_rope_records_the_assumed_frequency_law():
     model, op = _buffer_limit_model("rope", {})
     x = Node(Series.of(torch.ones(2, 3, 6, dtype=torch.float64)), model.act_axes(op.inputs[0]), (2, 3, 6))
     of(op).limit(op, model, [x], 0, "mapped")
-    law = "assumed joint buffer law: rotary frequencies 10000.0**(-u)"
-    assert any(law in stated.statement for _, stated in model.stated)
+    law = ("A fixed buffer's entries across its declared width family follow the joint law rotary frequencies "
+           "10000.0**(-u), u uniform on [0, 1), in pair order.")
+    assert any(stated.statement == law for _, stated in model.stated)
 
 
 @pytest.mark.parametrize("kind", ["scale", "offset"])
@@ -2512,10 +2514,20 @@ def test_exact_dimension_extent_rejects_mismatched_executor_base_size():
         GraphModel(graph, None, {}, Shape({"singleton": 7}, {}, {}))
 
 
-# ----- coverage: every registered primitive has a limit, and a value check against finite width ---------------------
+# ----- coverage: finite-width comparisons or explicit TP refusals -----
 
-# Executed value comparisons: kind -> test.
+@pytest.mark.parametrize("kind", ["pointwise", "step"])
+def test_scalar_charts_and_step_leaves_are_not_tp_series(kind):
+    """A scalar chart, and a step leaf (it jumps at its breakpoints), has no expansion in r: the base refusal."""
+    from tensor_engine.primitives import PRIMITIVES, of
+    op = next(op for op in PRIMITIVES[kind].conformance_case().graph().ops if op.kind == kind)
+    with pytest.raises(LimitRefusal, match=f"limit of op kind '{kind}'"):
+        of(op).limit(op, None, [], 0, op.output.name)
+
+
 VALUE_CHECKED = {
+    "pointwise": "test_scalar_charts_and_step_leaves_are_not_tp_series",
+    "step": "test_scalar_charts_and_step_leaves_are_not_tp_series",
     "feature_reduce": "test_feature_reduce_limit",
     "zero": "test_zero_limit_has_exact_values_and_backward_runs",
     "position_reduce": "test_position_reduce_limit",
@@ -2544,9 +2556,9 @@ VALUE_CHECKED = {
     "score_bias": "test_score_bias_limit_training",
     "stream_map": "test_stream_map_limit; test_stream_map_returns_the_mapped_value",
 }
-def test_every_primitive_has_a_limit():
+def test_every_primitive_has_a_limit_or_an_explicitly_checked_refusal():
     from tensor_engine.primitives import PRIMITIVES, Primitive
-    assert sorted(kind for kind, p in PRIMITIVES.items() if type(p).limit is Primitive.limit) == []
+    assert sorted(kind for kind, p in PRIMITIVES.items() if type(p).limit is Primitive.limit) == ["pointwise", "step"]
 
 
 def test_every_primitive_limit_has_a_value_check():
@@ -3391,7 +3403,7 @@ def test_pairwise_integer_position_selection_removes_its_axis_and_matches_the_ex
 def test_pairwise_reshape_refuses_a_moved_position_axis():
     from tensor_engine.primitives import of
 
-    op, model, node = reshape_on_pairwise_scores(order=(0, 2, 1))
+    op, model, node = reshape_on_pairwise_scores(order=(0, 2, 1, 3))
     with pytest.raises(LimitRefusal, match="moving pairwise position axes"):
         of(op).limit(op, model, [node], 0, "mapped")
 

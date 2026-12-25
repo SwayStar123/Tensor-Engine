@@ -12,7 +12,7 @@ namespace TensorEngine.BorelFeedback.VarDim
 open Programs Programs.Measurable VardimReal VardimReal.Forward
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ}
 
-variable (U : Usage C M)
+variable (U : Usage C M 0)
 
 
 private lemma poly_lower_tail {ι : Type} [Fintype ι] {d : ℕ} {f : (ι → ℝ) → ℝ}

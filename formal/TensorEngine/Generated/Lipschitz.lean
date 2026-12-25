@@ -16,7 +16,7 @@ def lipschitz_composition_identity : Prop :=
     (∀ x ∈ S, ∀ x' ∈ S, dist (f x) (f x') ≤ ∑ i, L i * dist (x i) (x' i)) →
     (∀ i, ∀ z ∈ T, ∀ z' ∈ T, dist (u i z) (u i z') ≤ ∑ s, K i s * dist (z s) (z' s)) →
     (∀ z ∈ T, (fun i => u i z) ∈ S) →
-    ∀ z ∈ T, ∀ z' ∈ T,
+    ∀ z, ∀ (hd_source_domain : z ∈ T), ∀ z', ∀ (hd_source_domain : z' ∈ T),
       dist (f (fun i => u i z)) (f (fun i => u i z')) ≤ ∑ s, (∑ i, L i * K i s) * dist (z s) (z' s)
 
 /-- Exponent algebra. For f, g : N -> R eventually nonnegative with upper exponents a and b (f(n) <= n^(a + eps) eventually, for every eps > 0), f g, f + g, min(f, g) and max(f, g) have upper exponents a + b, max(a, b), min(a, b) and max(a, b). For f, g eventually positive with exponents a and b (limits of log f(n) / log n), the same four have exponents a + b, max(a, b), min(a, b), max(a, b). If f's ratio tends to +inf (faster than every power) and g has exponent b, then f g, f + g and max(f, g) grow faster than every power and min(f, g) has exponent b; if both grow faster than every power, so do all four. A term faster than every power also absorbs any eventually nonnegative g (zero, unknown, or bounded above by a power) in f + g and max(f, g), and a g with only a lower exponent b (g(n) >= n^(b - eps) eventually, every eps > 0) in f g. Faster than every power (ratio to +inf) is the same as f(n) >= n^k eventually for every k. An exponent a gives both one-sided forms: n^(a - eps) <= f(n) <= n^(a + eps) eventually, for every eps > 0 (how `blocks_product` reads an exact per-block exponent as `RESIDUAL_PRODUCT`'s bounds). A sum, product, min or max of finitely many functions folds these rules. exp: e^f is bounded where f is bounded above (by constants), so where f has an upper exponent below 0 (f <= 1 eventually), and grows faster than every power where f has a lower exponent a > 0 (f(n) >= n^(a - eps) eventually, every eps > 0); at exponent 0 the exponents alone leave it open (f = c log n gives e^f = n^c).
@@ -24,9 +24,9 @@ def lipschitz_composition_identity : Prop :=
     Read by (generated): lipschitz_growth._combine, lipschitz_growth._exp_growth. -/
 def lipschitz_growth_algebra_identity : Prop :=
   (∀ (f g : ℕ → ℝ) (a b : ℝ), (∀ᶠ n in Filter.atTop, 0 ≤ f n) → (∀ᶠ n in Filter.atTop, 0 ≤ g n) →
-    (∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, f n ≤ (n : ℝ) ^ (a + ε)) → (∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, g n ≤ (n : ℝ) ^ (b + ε)) →
-    (∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, f n * g n ≤ (n : ℝ) ^ ((a + b) + ε)) ∧ (∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, (f n + g n) ≤ (n : ℝ) ^ (max a b + ε)) ∧
-    (∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, min (f n) (g n) ≤ (n : ℝ) ^ (min a b + ε)) ∧ (∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, max (f n) (g n) ≤ (n : ℝ) ^ (max a b + ε))) ∧
+    (∀ ε, ∀ (hd_positive_tolerance : ε > 0), ∀ᶠ n : ℕ in Filter.atTop, f n ≤ (n : ℝ) ^ (a + ε)) → (∀ ε, ∀ (hd_positive_tolerance : ε > 0), ∀ᶠ n : ℕ in Filter.atTop, g n ≤ (n : ℝ) ^ (b + ε)) →
+    (∀ ε, ∀ (hd_positive_tolerance : ε > 0), ∀ᶠ n : ℕ in Filter.atTop, f n * g n ≤ (n : ℝ) ^ ((a + b) + ε)) ∧ (∀ ε, ∀ (hd_positive_tolerance : ε > 0), ∀ᶠ n : ℕ in Filter.atTop, (f n + g n) ≤ (n : ℝ) ^ (max a b + ε)) ∧
+    (∀ ε, ∀ (hd_positive_tolerance : ε > 0), ∀ᶠ n : ℕ in Filter.atTop, min (f n) (g n) ≤ (n : ℝ) ^ (min a b + ε)) ∧ (∀ ε, ∀ (hd_positive_tolerance : ε > 0), ∀ᶠ n : ℕ in Filter.atTop, max (f n) (g n) ≤ (n : ℝ) ^ (max a b + ε))) ∧
   (∀ (f g : ℕ → ℝ) (a b : ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → (∀ᶠ n in Filter.atTop, 0 < g n) →
     Filter.Tendsto (fun n => Real.log (f n) / Real.log (n : ℝ)) Filter.atTop (nhds a) →
     Filter.Tendsto (fun n => Real.log (g n) / Real.log (n : ℝ)) Filter.atTop (nhds b) →
@@ -59,10 +59,11 @@ def lipschitz_growth_algebra_identity : Prop :=
   (∀ f : ℕ → ℝ, (∀ᶠ n in Filter.atTop, 0 < f n) →
     ((∀ k : ℝ, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ f n) ↔ Filter.Tendsto (fun n => Real.log (f n) / Real.log (n : ℝ)) Filter.atTop Filter.atTop)) ∧
   (∀ (f : ℕ → ℝ) (a : ℝ), (∀ᶠ n in Filter.atTop, 0 < f n) → Filter.Tendsto (fun n => Real.log (f n) / Real.log (n : ℝ)) Filter.atTop (nhds a) →
-    ∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - ε) ≤ f n ∧ f n ≤ (n : ℝ) ^ (a + ε)) ∧
+    ∀ ε, ∀ (hd_positive_tolerance : ε > 0), ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - ε) ≤ f n ∧ f n ≤ (n : ℝ) ^ (a + ε)) ∧
   (∀ (f : ℕ → ℝ) (C : ℝ), (∀ᶠ n in Filter.atTop, f n ≤ C) → ∀ᶠ n in Filter.atTop, Real.exp (f n) ≤ Real.exp C) ∧
-  (∀ (f : ℕ → ℝ) (a : ℝ), a < 0 → (∀ ε > 0, ∀ᶠ n : ℕ in Filter.atTop, f n ≤ (n : ℝ) ^ (a + ε)) → ∀ᶠ n in Filter.atTop, Real.exp (f n) ≤ Real.exp 1) ∧
-  (∀ (f : ℕ → ℝ) (a : ℝ), 0 < a → (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - δ) ≤ f n) →
+  (∀ (f : ℕ → ℝ) (a : ℝ),
+    ∀ (hf_exp_exponent_sign : a < 0), (∀ ε, ∀ (hd_positive_tolerance : ε > 0), ∀ᶠ n : ℕ in Filter.atTop, f n ≤ (n : ℝ) ^ (a + ε)) → ∀ᶠ n in Filter.atTop, Real.exp (f n) ≤ Real.exp 1) ∧
+  (∀ (f : ℕ → ℝ) (a : ℝ), ∀ (hf_exp_exponent_sign : 0 < a), (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ (a - δ) ≤ f n) →
     ∀ k : ℝ, ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ Real.exp (f n))
 
 /-- Products of residual factors. For finitely many c_i >= 0: 1 + sum_i c_i <= prod_i (1 + c_i) <= exp(sum_i c_i), and exp(sum_i min(c_i, 1) / 2) <= prod_i (1 + c_i). For families indexed by n over block sets s_n (all blocks, or all but the first): if sum_i min(c_i, 1) >= 2 a n^eps eventually (a, eps > 0), the product exceeds n^k eventually, for every k. With a count |s_n| >= A n^d (A, d > 0) and c_i >= n^(e - delta) on every block, for every delta > 0 eventually, and d + e > 0 (any e: a per-block factor faster than every power is e = 1), the product is faster than every power; so it is when every c_i >= gamma > 0 (the factor's constant part above 1). With |s_n| <= B n^d, c_i <= n^(e + delta) on every block and d + e < 0, the product tends to 1 in the sense log(prod) / log n -> 0; so it does when sum_i c_i is bounded, which is how total exponent 0 is read (an assumption: the exponents alone leave it open, as c_i ~ log L / L gives sum c ~ log L and product ~ L). The exponents of the blocks must be uniform over blocks: c_1 = n and c_i = 0 else gives sum c = n but product 1 + n, polynomial.
@@ -75,11 +76,12 @@ def lipschitz_residual_product_identity : Prop :=
   (∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (ε a k : ℝ), 0 < ε → 0 < a → (∀ n, ∀ i ∈ s n, 0 ≤ c n i) →
     (∀ᶠ n : ℕ in Filter.atTop, 2 * a * (n : ℝ) ^ ε ≤ ∑ i ∈ s n, min (c n i) 1) →
     ∀ᶠ n : ℕ in Filter.atTop, (n : ℝ) ^ k ≤ ∏ i ∈ s n, (1 + c n i)) ∧
-  (∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d e : ℝ), 0 < A → 0 < d → 0 < d + e → (∀ n, ∀ i ∈ s n, 0 ≤ c n i) →
+  (∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d e : ℝ), 0 < A → ∀ (hf_growing_stack : 0 < d),
+    ∀ (hf_positive_total_exponent : 0 < d + e), (∀ n, ∀ i ∈ s n, 0 ≤ c n i) →
     (∀ᶠ n : ℕ in Filter.atTop, A * (n : ℝ) ^ d ≤ (s n).card) →
     (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, ∀ i ∈ s n, (n : ℝ) ^ (e - δ) ≤ c n i) →
     Filter.Tendsto (fun n => Real.log (∏ i ∈ s n, (1 + c n i)) / Real.log (n : ℝ)) Filter.atTop Filter.atTop) ∧
-  (∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d γ : ℝ), 0 < A → 0 < d → 0 < γ → (∀ n, ∀ i ∈ s n, 0 ≤ c n i) →
+  (∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (A d γ : ℝ), 0 < A → ∀ (hf_growing_stack : 0 < d), 0 < γ → (∀ n, ∀ i ∈ s n, 0 ≤ c n i) →
     (∀ᶠ n : ℕ in Filter.atTop, A * (n : ℝ) ^ d ≤ (s n).card) → (∀ n, ∀ i ∈ s n, γ ≤ c n i) →
     Filter.Tendsto (fun n => Real.log (∏ i ∈ s n, (1 + c n i)) / Real.log (n : ℝ)) Filter.atTop Filter.atTop) ∧
   (∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (B d e : ℝ), d + e < 0 → (∀ n, ∀ i ∈ s n, 0 ≤ c n i) →
@@ -87,7 +89,7 @@ def lipschitz_residual_product_identity : Prop :=
     (∀ δ > 0, ∀ᶠ n : ℕ in Filter.atTop, ∀ i ∈ s n, c n i ≤ (n : ℝ) ^ (e + δ)) →
     Filter.Tendsto (fun n => Real.log (∏ i ∈ s n, (1 + c n i)) / Real.log (n : ℝ)) Filter.atTop (nhds 0)) ∧
   (∀ (s : ℕ → Finset ℕ) (c : ℕ → ℕ → ℝ) (C : ℝ), (∀ n, ∀ i ∈ s n, 0 ≤ c n i) →
-    (∀ᶠ n : ℕ in Filter.atTop, ∑ i ∈ s n, c n i ≤ C) →
+    ∀ (hp_the_blocks_constants_summing_to_o_1_total_exponent_0_ : ∀ᶠ n : ℕ in Filter.atTop, ∑ i ∈ s n, c n i ≤ C),
     Filter.Tendsto (fun n => Real.log (∏ i ∈ s n, (1 + c n i)) / Real.log (n : ℝ)) Filter.atTop (nhds 0))
 
 /-- Linear recurrences with nonnegative coefficients. If x_(l+1) <= a_l x_l + b_l (a_l >= 0), then x_L <= (prod_(l<L) a_l) x_0 + sum_(j<L) b_j prod_(j<l<L) a_l, the solution of the equality; if x_(l+1) >= a_l x_l + b_l, then x_L is at least that. With a_l >= 1, b_l >= 0 and x_0 >= 0 the solution lies between prod a x_0, x_0 + sum b and each term b_j prod_(j<l<L) a_l, and prod a (x_0 + sum b); each term b_j prod_(j<l<L) a_l is between b_j and (prod a) b_j. So a stream's magnitude after the blocks is at most (prod a)(x_0 + sum b) and at least the larger of prod a x_0 and x_0 + sum b (not within a constant of the upper bound when prod a is large and x_0 = 0), and a block parameter's constant, the largest of the terms, is at least its first layer's b_0 prod_(0<l<L) a_l.
@@ -100,7 +102,7 @@ def lipschitz_stack_recurrence_identity : Prop :=
   (∀ (a b : ℕ → ℝ) (x0 : ℝ) (L : ℕ), (∀ l, 1 ≤ a l) → (∀ l, 0 ≤ b l) → 0 ≤ x0 →
     (∏ l ∈ Finset.range L, a l) * x0 ≤ (∏ l ∈ Finset.range L, a l) * x0 + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ∧ x0 + ∑ j ∈ Finset.range L, b j ≤ (∏ l ∈ Finset.range L, a l) * x0 + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ∧
     (∏ l ∈ Finset.range L, a l) * x0 + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ≤ (∏ l ∈ Finset.range L, a l) * (x0 + ∑ j ∈ Finset.range L, b j) ∧
-    ∀ j < L, b j ≤ b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ∧
+    ∀ j, ∀ (hd_block_index : j < L), b j ≤ b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ∧
       b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ≤ (∏ l ∈ Finset.range L, a l) * x0 + ∑ j ∈ Finset.range L, b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ∧
       b j * ∏ l ∈ Finset.Ico (j + 1) L, a l ≤ (∏ l ∈ Finset.range L, a l) * b j)
 

@@ -1,73 +1,145 @@
 /- Soundness of a coefficient's verdict (`Core/Verdict.lean`): a coefficient it certifies is lexicographically maximal,
-   in closure order holding the pins read, over the listed rows and over its masked LP, every row of
-   which is `0 ≤ 0` or a listed row whose rejection is none (`Proofs/Core/Cert.lean` adds the recipe's rows). -/
-import TensorEngine.Core.NetsorLimit
-import TensorEngine.Core.Verdict
+   in closure order holding the pins read, over the listed rows and the disjunctions its proofs split on, and over its
+   masked LP, every row of which is `0 ≤ 0` or a listed row whose rejection is none (`Proofs/Core/Cert.lean` adds the
+   recipe's rows and shows the disjunctions hold). -/
+import TensorEngine.Core.Chain
 import TensorEngine.Proofs.Solver
 
 namespace TensorEngine.Core.Cert
 
-open TensorEngine.Solver
+open TensorEngine.Solver TensorEngine.Rules
 
 /-- The core shows a premise at an op only as the two forward premises at a use shown independent, the product law at
-    a contraction whose product law it decides, or the position premise at an average it decides whose counts are all
-    width-free. -/
+    a contraction whose product law it decides, the position premise at an average it decides whose counts are all
+    width-free, or the selection premise at an op whose term's moves read each input entry once, or a moment fact. -/
 theorem discharged_iff (c : Cert) (op : Nat) (premise : String) :
     c.discharged op premise = true ↔
       c.indep.getD op false = true ∧ (premise = "random forward independence" ∨ premise = "vanishing Z-dot") ∨
         c.product.getD op false = true ∧ premise = "contraction forward product law" ∨
         ((c.coreAverage op).isSome = true ∧ c.freeCounts.getD op false = true ∧
-          premise = "position-reduction initialization independence and trained-change coherence") := by
+          premise = "position-reduction initialization independence and trained-change coherence") ∨
+        (∃ g, c.ops[op]? = some g ∧ Selection.once g.moves = true ∧ premise = "injective selection") ∨
+        (premise ∈ ["orthogonal addends", "independent product factors", "nonzero norm rows"] ∧
+          c.moment op = some premise) := by
+  have shows : (c.ops[op]?).any (·.shows premise) = true ↔
+      ∃ g, c.ops[op]? = some g ∧ Selection.once g.moves = true ∧ premise = "injective selection" := by
+    cases c.ops[op]? <;> simp [GOp.shows, selectionPremise, and_comm]
   simp only [Cert.discharged, productPremise, positionPremise, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq,
-    List.contains_iff_mem, independentPremises, List.mem_cons, List.not_mem_nil, or_false, or_assoc, and_assoc]
+    List.contains_iff_mem, independentPremises, List.mem_cons, List.not_mem_nil, or_false, or_assoc, and_assoc, shows]
 
-/-- A call keeps every claim premise except those the core shows (`discharged_iff`) and, at a forward call read by the
-    master theorem, the two forward premises; at the latter it rests on `limitPremise` for each claim that rested on
-    one of them. -/
-theorem restsOn_iff (c : Cert) (op : Nat) (forward : Bool) (claims : List String) (claim premise : String) :
-    (claim, premise) ∈ restsOn c op forward claims ↔
+/-- A call keeps every claim premise except those the core shows (`discharged_iff`) and, at a forward call of an op in
+    the forward master-theorem mask, the two forward premises; there it rests on `limitPremise` for each claim that
+    rested on one of them. -/
+theorem restsOn_iff (c : Cert) (op : Nat) (pass : Pass) (claims : List String) (claim premise : String) :
+    (claim, premise) ∈ restsOn c op pass claims ↔
       ((claim, premise) ∈ claimRests c op claims ∧
         ¬(c.discharged op premise = true ∨
-          (forward && c.limit.getD op false) = true ∧ premise ∈ independentPremises)) ∨
-      ((forward && c.limit.getD op false) = true ∧ premise = limitPremise ∧ claim ∈ claims ∧
-        ∃ q ∈ independentPremises, (claim, q) ∈ claimRests c op claims) := by
+          pass = .forward ∧ c.limit.mask.getD op false = true ∧ premise ∈ independentPremises)) ∨
+      (pass = .forward ∧ c.limit.mask.getD op false = true ∧ claim ∈ claims ∧
+        (∃ q, (claim, q) ∈ claimRests c op claims ∧ q ∈ independentPremises) ∧ premise = limitPremise) := by
   simp only [restsOn, List.mem_append, List.mem_filter]
   generalize c.discharged op premise = d
-  generalize (forward && c.limit.getD op false) = l
-  cases d <;> cases l <;> simp [List.mem_map, List.mem_eraseDups, List.mem_filter, Prod.ext_iff]
-  all_goals try refine or_congr_right ?_
-  all_goals constructor
-  all_goals first
-    | (rintro ⟨⟨h1, b, h2, h3⟩, h4⟩; exact ⟨h4.symm, h1, b, h3, h2⟩)
-    | (rintro ⟨h4, h1, q, h2, h3⟩; exact ⟨⟨h1, q, h3, h2⟩, h4.symm⟩)
+  generalize c.limit.mask.getD op false = l
+  cases d <;> cases l <;> cases pass <;> simp [List.mem_map, List.mem_eraseDups, and_assoc, @eq_comm _ limitPremise]
 
-/-- The answered certificate's limit mask is `limitOps`, at ops not shown independent. -/
-theorem withLimit_limit {c : Cert} {op : Nat} (h : (Netsor.withLimit c).limit.getD op false = true) :
-    (Netsor.limitOps c)[op]? = some true := by
-  by_cases ho : op < c.ops.length
-  · simp only [Netsor.withLimit, List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range ho,
-      Option.map_some, Option.getD_some, Bool.and_eq_true] at h
-    obtain ⟨h1, -⟩ := h
-    cases hl : (Netsor.limitOps c)[op]? with
-    | none => simp [hl] at h1
-    | some b => simpa [hl] using h1
-  · have : (Netsor.withLimit c).limit[op]? = none := by
-      apply List.getElem?_eq_none
-      simp only [Netsor.withLimit, List.length_map, List.length_range]
-      omega
-    simp [List.getD_eq_getElem?_getD, this] at h
+/-- An op in the answered certificate's forward mask is marked by `limitOps` (the mask also drops the ops the core shows
+    independent). -/
+theorem withLimit_limit {c : Cert} {op : Nat}
+    (h : (Netsor.withLimit c).1.limit.mask.getD op false = true) : (Netsor.limitOps c .forward)[op]? = some true := by
+  simp only [Netsor.withLimit, Netsor.limitOf, Netsor.limitOps] at h ⊢
+  cases hc : Netsor.compile c with
+  | error e => simp [hc] at h
+  | ok p =>
+    simp only [hc] at h ⊢
+    by_cases hu : (p.unshared && p.atInit.kinkFree) = true
+    · simp only [hu, ite_true, List.getD_eq_getElem?_getD] at h ⊢
+      by_cases ho : op < c.ops.length
+      · simp only [List.getElem?_map, List.getElem?_range ho, Option.map_some, Option.getD_some, Bool.and_eq_true] at h
+        cases hl : (p.limitOps c .forward)[op]? with
+        | none => simp [hl] at h
+        | some b => simpa [hl] using h.1
+      · simp [List.getElem?_eq_none (by simpa using ho : (List.range c.ops.length).length ≤ op)] at h
+    · simp [hu] at h
 
-/-- A `limitPremise` the answered certificate's `restsOn` adds, not read from the claim table, is at a forward call of
-    an op the master theorem reads. -/
-theorem restsOn_limit {c : Cert} {op : Nat} {forward : Bool} {claims : List String} {claim : String}
-    (h : (claim, limitPremise) ∈ restsOn (Netsor.withLimit c) op forward claims)
-    (hn : (claim, limitPremise) ∉ claimRests (Netsor.withLimit c) op claims) :
-    forward = true ∧ (Netsor.limitOps c)[op]? = some true := by
-  rcases (restsOn_iff _ _ _ _ _ _).1 h with ⟨h1, -⟩ | ⟨hl, -⟩
+/-- A premise the answered certificate's (`ready`) `restsOn` adds, not read from the claim table, is `limitPremise` at a
+    forward call of an op the master theorem reads, for a claim that rested on a forward independence premise. -/
+theorem restsOn_route {c : Cert} {op : Nat} {pass : Pass} {claims : List String} {claim premise : String}
+    (h : (claim, premise) ∈ restsOn (ready c) op pass claims)
+    (hn : (claim, premise) ∉ claimRests (ready c) op claims) :
+    pass = .forward ∧ (Netsor.limitOps c .forward)[op]? = some true ∧ claim ∈ claims ∧
+      (∃ q, (claim, q) ∈ claimRests c op claims ∧ q ∈ independentPremises) ∧ premise = limitPremise := by
+  rcases (restsOn_iff _ _ _ _ _ _).1 h with ⟨h1, -⟩ | ⟨hp, hl, hcl, hq, he⟩
   · exact absurd h1 hn
-  · cases forward
-    · simp at hl
-    · exact ⟨rfl, withLimit_limit (by simpa using hl)⟩
+  · exact ⟨hp, withLimit_limit hl, hcl, hq, he⟩
+
+/-- `lifts`: some source reads `bwdPremise`, and each that does is `lifted`. -/
+theorem lifts_iff (marked : List Bool) (ps : List Source) :
+    Source.lifts marked ps = true ↔
+      (∃ s ∈ ps, s.premise = bwdPremise) ∧ ∀ s ∈ ps, s.premise = bwdPremise → s.lifted marked = true := by
+  simp [Source.lifts, List.filter_eq_nil_iff, List.all_eq_true, or_iff_not_imp_left]
+
+/-- A report's premises (`relabel`): every read premise but `bwdPremise`; `bwdPremise` unless the read `lifts`; and
+    `adds` exactly where it does. -/
+theorem relabel_iff (marked : List Bool) (adds : List String) (ps : List Source) (p : String) :
+    p ∈ relabel marked adds ps ↔
+      (p ∈ ps.map (·.premise) ∧ (p ≠ bwdPremise ∨ Source.lifts marked ps = false)) ∨
+      (p ∈ adds ∧ Source.lifts marked ps = true) := by
+  unfold relabel
+  cases h : Source.lifts marked ps
+  · simp
+  · simp only [ite_true, List.mem_eraseDups, List.mem_append, List.mem_filter, bne_iff_ne, ne_eq]
+    constructor
+    · rintro (⟨hm, hp⟩ | hp)
+      · exact Or.inl ⟨hm, Or.inl hp⟩
+      · exact Or.inr ⟨hp, trivial⟩
+    · rintro (⟨hm, hp | hp⟩ | ⟨hp, -⟩)
+      · exact Or.inl ⟨hm, hp⟩
+      · cases hp
+      · exact Or.inr hp
+
+/-- `closure`'s fuel suffices: each step `reach` adds is unseen and is `k` or an index into the order. -/
+theorem reach_isSome (c : Cert) (ds : List (List Row)) (k : Nat) :
+    (reach c ds (c.lp.order.length + 1) [k] []).isSome := by
+  let S : Finset Nat := insert k (Finset.range c.lp.order.length)
+  have hreads : ∀ j, ∀ x ∈ reads c ds j, x ∈ S := by
+    intro j x hx
+    simp only [reads] at hx
+    split at hx
+    · obtain ⟨y, -, hy⟩ := List.mem_filterMap.mp hx
+      exact Finset.mem_insert_of_mem (Finset.mem_range.mpr (List.idxOf?_eq_some_iff.mp hy).1)
+    · simp at hx
+  suffices h : ∀ fuel todo seen, seen.Nodup → (∀ x ∈ todo, x ∈ S) → (∀ x ∈ seen, x ∈ S) →
+      S.card ≤ fuel + seen.length → (reach c ds fuel todo seen).isSome from
+    h _ [k] [] List.nodup_nil (by simp [S]) (by simp)
+      (by simpa using (Finset.card_insert_le k (Finset.range c.lp.order.length)))
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro todo seen hnd ht hs hc
+    rw [reach.eq_def]
+    rcases hd : todo.dropWhile seen.contains with _ | ⟨j, rest⟩
+    · rfl
+    · exfalso
+      have hj : j ∈ todo := List.dropWhile_subset _ (hd ▸ List.mem_cons_self)
+      have hn : seen.contains j = false := by simpa [hd] using List.head?_dropWhile_not seen.contains todo
+      have hcard := Finset.card_le_card (s := (j :: seen).toFinset) (t := S) fun x hx => by
+        rcases List.mem_cons.mp (List.mem_toFinset.mp hx) with rfl | hx
+        exacts [ht _ hj, hs _ hx]
+      rw [List.toFinset_card_of_nodup (List.nodup_cons.mpr ⟨by simpa using hn, hnd⟩)] at hcard
+      simp at hcard
+      omega
+  | succ fuel ih =>
+    intro todo seen hnd ht hs hc
+    rw [reach.eq_def]
+    rcases hd : todo.dropWhile seen.contains with _ | ⟨j, rest⟩
+    · rfl
+    · have hsub : j :: rest ⊆ todo := hd ▸ List.dropWhile_subset _
+      have hn : seen.contains j = false := by simpa [hd] using List.head?_dropWhile_not seen.contains todo
+      refine ih _ _ (List.nodup_cons.mpr ⟨by simpa using hn, hnd⟩) (fun x hx => ?_) (fun x hx => ?_) (by simp; omega)
+      · rcases List.mem_append.mp hx with hx | hx
+        exacts [hreads j x hx, ht _ (hsub (List.mem_cons_of_mem _ hx))]
+      · rcases List.mem_cons.mp hx with rfl | hx
+        exacts [ht _ (hsub List.mem_cons_self), hs _ hx]
 
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
 theorem masked_row (rows : List Row) (errs : List (Option Rejection)) (i : Nat) (r : Row)
@@ -95,14 +167,63 @@ theorem violated_none (lp : Certificate) (h : violated lp = none) :
   rw [evalR_cast]
   exact_mod_cast hle
 
+/-- `x*` satisfies every row, and each target is at most its value at `x*` over the real points that meet the rows
+    and some alternative of every disjunction of `ds` and agree with `x*` on the pins and the earlier targets. -/
+def LexMaxU (ds : List (List Row)) (rows : List Row) (pins order : List Nat) (xstar : Nat → ℝ) : Prop :=
+  Feasible rows xstar ∧ ∀ (k : Nat) (hk : k < order.length) (x : Nat → ℝ), Feasible rows x → DisjOk ds x →
+    (∀ j ∈ pins ++ order.take k, x j = xstar j) → x order[k] ≤ xstar order[k]
+
+/-- Every step of a checked `stepsOkP` bounds its target. -/
+lemma stepsOkP_sound (ds : List (List Row)) (rows : List Row) (q : ℕ → ℚ) :
+    ∀ (fixed : List ℕ) (steps : List (Step × Option Proof)), stepsOkP ds rows q fixed steps = true →
+      ∀ (k : ℕ) (hk : k < steps.length) (x : ℕ → ℝ), Feasible rows x → DisjOk ds x →
+        (∀ j ∈ fixed ++ (steps.map (·.1.target)).take k, x j = q j) →
+          x steps[k].1.target ≤ q steps[k].1.target := by
+  intro fixed steps
+  induction steps generalizing fixed with
+  | nil => intro _ k hk; simp at hk
+  | cons st rest ih =>
+    intro h k hk x hx hd hfix
+    obtain ⟨s, p⟩ := st
+    simp only [stepsOkP, Bool.and_eq_true] at h
+    cases k with
+    | zero =>
+      have hf : ∀ j ∈ fixed, x j = q j := fun j hj => hfix j (by simp [hj])
+      cases p with
+      | none => exact stepOk_sound rows fixed q s h.1 x hx hf
+      | some proof =>
+        have := proofOk_sound ds q fixed [(s.target, 1)] (ds.length + 2) rows proof h.1 x hx hd hf
+        simpa [evalR, Solver.eval] using this
+    | succ k =>
+      have hk' : k < rest.length := by simpa using hk
+      refine ih (fixed ++ [s.target]) h.2 k hk' x hx hd (fun j hj => hfix j ?_)
+      simp only [List.mem_append, List.mem_singleton] at hj
+      simp only [List.map_cons, List.take_succ_cons, List.mem_append, List.mem_cons]
+      tauto
+
+/-- A checked LP whose steps carry proofs is lexicographically maximal over its rows and the disjunctions. -/
+theorem checkP_sound (ds : List (List Row)) (lp : Certificate) (steps : List (Step × Option Proof))
+    (h : checkP ds lp steps = true) (hsteps : steps.map (·.1) = lp.steps) :
+    LexMaxU ds lp.rows lp.pins lp.order (fun i => ((lp.at i : ℚ) : ℝ)) := by
+  simp only [checkP, Bool.and_eq_true] at h
+  have hrows := (lp_certificate_identity_holds { lp with steps := [] } h.1).1
+  refine ⟨hrows, fun k hk x hx hd hfix => ?_⟩
+  have hk' : k < steps.length := by
+    have : k < lp.steps.length := by simpa [Certificate.order] using hk
+    simpa [← hsteps] using this
+  have := stepsOkP_sound ds lp.rows lp.at lp.pins steps h.2 k hk' x hx hd (by
+    simpa [Certificate.order, ← hsteps, Function.comp_def] using hfix)
+  simpa [Certificate.order, ← hsteps] using this
+
 /-- The listed and masked LPs are lexicographically maximal with the pins read in the closure fixed.
     The recipe checked and none of these pins was refused. -/
-theorem verdict_none_lexMax (c : Cert) (errs : List (Option Rejection)) (recipe : Option Rejection) (k : Nat)
-    {why : Nat → Option Rejection} (h : verdict c errs recipe why k = none) :
-    let lp := sub c (masked c.lp.rows errs) k
-    LexMax c.lp.rows lp.pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
-      LexMax lp.rows lp.pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧ recipe = none ∧
-      (∀ p ∈ pinReads c k, why p = none) ∧ ∃ t, c.lp.steps[k]? = some t ∧ t.target ∈ lp.order := by
+theorem verdict_none_lexMax (c : Cert) (ds : List (List Row)) (errs : List (Option Rejection))
+    (recipe : Option Rejection) (k : Nat)
+    {why : Nat → Option Rejection} (h : verdict c ds errs recipe why k = none) :
+    let lp := sub c ds (masked c.lp.rows errs) k
+    LexMaxU ds c.lp.rows lp.pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      LexMaxU ds lp.rows lp.pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧ recipe = none ∧
+      (∀ p ∈ pinReads c ds k, why p = none) ∧ ∃ t, c.lp.steps[k]? = some t ∧ t.target ∈ lp.order := by
   intro lp
   unfold verdict at h
   split at h
@@ -116,19 +237,69 @@ theorem verdict_none_lexMax (c : Cert) (errs : List (Option Rejection)) (recipe 
       · rename_i hcheck
         rw [Bool.and_eq_true] at hcheck
         obtain ⟨hlp, ht⟩ := hcheck
-        have hmask := lp_certificate_identity_holds lp hlp
-        refine ⟨⟨violated_none c.lp hv, fun j hj y hy hfix => ?_⟩, hmask, h, List.findSome?_eq_none_iff.mp hp, ?_⟩
-        · exact hmask.2 j hj y (feasible_masked c.lp.rows errs y hy) hfix
+        have hmask := checkP_sound ds lp (closureSteps c ds k) hlp rfl
+        refine ⟨⟨violated_none c.lp hv, fun j hj y hy hd hfix => ?_⟩, hmask, h, List.findSome?_eq_none_iff.mp hp, ?_⟩
+        · exact hmask.2 j hj y (feasible_masked c.lp.rows errs y hy) hd hfix
         · simpa only [Option.any_eq_true, List.contains_iff_mem] using ht
-      · split at h <;> simp at h
+      · simp at h
+
+/-- **A certified bound** (`ubVerdict` none): over the real points that meet the justified rows (`masked`) and some
+    alternative of every disjunction of `ds` and agree with `x*` on the pins the bound holds fixed (each justified, `why`), the form is at
+    most its value at `x*`. The recipe was checked. -/
+theorem ubVerdict_none_bound (c : Cert) (ds : List (List Row)) (errs : List (Option Rejection))
+    (recipe : Option Rejection) {why : Nat → Option Rejection} {j : Nat} (h : ubVerdict c ds errs recipe why j = none) :
+    recipe = none ∧ Feasible c.lp.rows (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧ (∀ p ∈ c.ubPins ds j, why p = none) ∧
+      ∃ form, (c.ubs[j]?).map (·.1) = some form ∧
+      ∀ x : ℕ → ℝ, Feasible (masked c.lp.rows errs) x → DisjOk ds x →
+        (∀ k ∈ c.ubPins ds j, x k = ((c.lp.at k : ℚ) : ℝ)) →
+        evalR form x ≤ evalR form (fun i => ((c.lp.at i : ℚ) : ℝ)) := by
+  unfold ubVerdict at h
+  rcases hub : c.ubs[j]? with _ | ⟨form, proof⟩
+  · simp [hub] at h
+  rcases hv : violated c.lp with _ | i
+  · simp only [hub, hv] at h
+    split at h
+    · simp at h
+    · rename_i hp
+      split at h
+      · rename_i hcheck
+        refine ⟨h, violated_none c.lp hv, List.findSome?_eq_none_iff.mp hp, form, by simp, fun x hx hd hfix => ?_⟩
+        have := proofOk_sound ds c.lp.at (c.ubPins ds j) form (ds.length + 2) (masked c.lp.rows errs) proof hcheck x
+          hx hd hfix
+        rwa [← evalR_cast form c.lp.at] at this
+      · simp at h
+  · simp [hub, hv] at h
 
 /-- More rows `x*` satisfies keep it lexicographically maximal. -/
-theorem lexMax_append (rows more : List Row) (pins order : List Nat) (x : Nat → ℝ)
-    (h : LexMax rows pins order x)
-    (hm : Feasible more x) : LexMax (rows ++ more) pins order x := by
-  refine ⟨fun r hr => ?_, fun k hk y hy hfix => h.2 k hk y (fun r hr => hy r (List.mem_append_left _ hr)) hfix⟩
+theorem lexMaxU_append (ds : List (List Row)) (rows more : List Row) (pins order : List Nat) (x : Nat → ℝ)
+    (h : LexMaxU ds rows pins order x)
+    (hm : Feasible more x) : LexMaxU ds (rows ++ more) pins order x := by
+  refine ⟨fun r hr => ?_, fun k hk y hy hd hfix =>
+    h.2 k hk y (fun r hr => hy r (List.mem_append_left _ hr)) hd hfix⟩
   rcases List.mem_append.mp hr with hr | hr
   · exact h.1 r hr
   · exact hm r hr
+
+/-- No source is lifted at an empty mask. -/
+theorem lifts_nil (ps : List Source) : Source.lifts [] ps = false := by
+  have h : ∀ s : Source, s.lifted [] = false := fun s => by
+    unfold Source.lifted
+    split <;> simp
+  cases hl : Source.lifts [] ps
+  · rfl
+  · obtain ⟨⟨s, hs, hp⟩, ha⟩ := (lifts_iff _ _).1 hl
+    simp [h] at ha
+    exact absurd hp (ha s hs)
+
+/-- With no lifted source a report keeps every read premise. -/
+theorem relabel_empty (adds : List String) (ps : List Source) :
+    relabel [] adds ps = (ps.map (·.premise)).eraseDups := by
+  simp [relabel, lifts_nil]
+
+/-- `bwdLift` marks no op: its route holds just the bound. -/
+theorem bwdLift_mask_nil (c : Cert) (r : Except Netsor.Refusal Netsor.Prog) {j : Nat} {mask : List Bool}
+    (h : (Netsor.bwdLift c r).route = some (j, mask)) : mask = [] := by
+  unfold Netsor.bwdLift at h
+  cases hr : r.toOption.bind (Netsor.bwdRoute c) <;> simp_all
 
 end TensorEngine.Core.Cert

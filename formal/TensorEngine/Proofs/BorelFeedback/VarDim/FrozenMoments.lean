@@ -57,10 +57,11 @@ lemma restricted_frozen_growth (h : RestrictedHyp P p K) (hk : k < K) :
         linarith [hpick (P.pos p k) u, hpick (P.deadAt p Set.univ k) u]) _) hA
     _ = _ := by rw [mul_pow, mul_assoc]
 
-private def clippedFrozen (P : Program C M L) (p : Scales) (K : ℕ) (a : ℕ) (u : Row a) : ℝ :=
+/-- The frozen gates before `K` and zero after: Borel and polynomially bounded at every index. -/
+def clippedFrozen (P : Program C M L) (p : Scales) (K : ℕ) (a : ℕ) (u : Row a) : ℝ :=
   if a < K then P.freeze p a u else 0
 
-private lemma clippedFrozen_before {a : ℕ} (ha : a < K) :
+lemma clippedFrozen_before {a : ℕ} (ha : a < K) :
     clippedFrozen P p K a = P.freeze p a := by
   funext u
   exact if_pos ha
@@ -70,7 +71,7 @@ private lemma clippedFrozen_after {a : ℕ} (ha : ¬ a < K) :
   funext u
   exact if_neg ha
 
-private lemma measurable_clippedFrozen (hB : P.jointBorel K) (j : ℕ) :
+lemma measurable_clippedFrozen (hB : P.jointBorel K) (j : ℕ) :
     Measurable (clippedFrozen P p K j) := by
   by_cases hj : j < K
   · rw [clippedFrozen_before hj]
@@ -79,7 +80,7 @@ private lemma measurable_clippedFrozen (hB : P.jointBorel K) (j : ℕ) :
   · rw [clippedFrozen_after hj]
     exact measurable_const
 
-private lemma polynomial_clippedFrozen (hg : ∀ j < K, PolyBounded (P.freeze p j)) (j : ℕ) :
+lemma polynomial_clippedFrozen (hg : ∀ j < K, PolyBounded (P.freeze p j)) (j : ℕ) :
     PolyBounded (clippedFrozen P p K j) := by
   by_cases hj : j < K
   · rw [clippedFrozen_before hj]
@@ -87,7 +88,7 @@ private lemma polynomial_clippedFrozen (hg : ∀ j < K, PolyBounded (P.freeze p 
   · rw [clippedFrozen_after hj]
     exact PolyBounded.const 0
 
-private lemma inp_clippedFrozen_eq {a j : ℕ} (ha : a < K) :
+lemma inp_clippedFrozen_eq {a j : ℕ} (ha : a < K) :
     inp p.σ (clippedFrozen P p K) j a = inp p.σ (P.freeze p) j a := by
   funext u
   unfold inp

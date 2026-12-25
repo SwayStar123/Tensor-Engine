@@ -349,12 +349,11 @@ def test_loss_scale_refuses_an_unproved_entry_law():
 @pytest.mark.parametrize("undeclared", [False, True], ids=["lookup-beside-a-dense-use", "undeclared-primitive"])
 def test_gradient_support_discharge_requires_declared_support(monkeypatch, undeclared):
     from tensor_engine.primitives import of
-    from tensor_engine.primitives.base import Primitive
 
     graph = lookup_mlp(vocab_grows=True, tied=not undeclared)
     if undeclared:
         primitive = of(graph.ops[0])
-        monkeypatch.setitem(vars(primitive), "gradient_support", lambda op: Primitive.gradient_support(primitive, op))
+        monkeypatch.setitem(vars(primitive), "gradient_support", lambda op: None)
     optimizer = Chain(Elementwise(moment="factored"))
     d = derive_for(graph, optimizer)
     assert d.params["embed"].geometry.gradient_support is None

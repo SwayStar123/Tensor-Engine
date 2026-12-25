@@ -5,14 +5,14 @@ import Mathlib.LinearAlgebra.Matrix.Rank
 
 namespace TensorEngine
 
-/-- The RMS of an (m x n) matrix, sqrt(sum_ij Q_ij^2 / (m n)), is homogeneous of degree one: RMS(c Q) = c RMS(Q) for c >= 0 (exact). So the step gamma Q / rho has RMS gamma RMS(Q) / rho, and dividing by the actual RMS (rho = RMS(Q), Q != 0) gives RMS exactly gamma for every Q. Exponent reading: with gamma = N^gamma and RMS(Q) / rho = N^ratio the step's entry scale is gamma + ratio; the rule passes ratio = (the inner transform's entry exponent) - (the exponent of rho): 0 for by='actual', and for by='shape' the inner's entry minus its full-rank entry (0 at full rank; -min(fan_in, fan_out)/2 for Muon on a rank-one gradient, `orthogonal_full_rank_rms`). gamma is a constant (exponent 0). About the mathematical rescaling; the executed one (`UnitRMS.execute`) is compared with it in tests/test_update_norms.py.
-    Used by: update_norms.UnitRMS.entry (the RMS-matched step gamma Q(G) / rho: rho = RMS(Q(G)) measured (by='actual') or the inner transform's full-rank RMS at the shape (by='shape', the published rule)).
+/-- The RMS of an (m x n) matrix, sqrt(sum_ij Q_ij^2 / (m n)), is homogeneous of degree one: RMS(c Q) = |c| RMS(Q) (exact, any c and shape). So the step gamma Q / rho has RMS |gamma| RMS(Q) / rho, and dividing by the actual RMS (rho = RMS(Q)) gives RMS exactly |gamma| for every Q != 0 (a zero Q stays zero). Exponent reading: with gamma = N^gamma and RMS(Q) / rho = N^ratio the step's entry scale is gamma + ratio; the rule passes ratio = (the inner transform's entry exponent) - (the exponent of rho): 0 for by='actual', and for by='shape' the inner's entry minus its full-rank entry (0 at full rank; -min(fan_in, fan_out)/2 for Muon on a rank-one gradient, `orthogonal_full_rank_rms`). gamma is a constant (exponent 0). About the mathematical rescaling; the executed one (`UnitRMS.execute`) is compared with it in tests/test_update_norms.py.
+    Used by: update_norms.UnitRMS.entry (the RMS-matched step gamma Q(G) / rho: rho = RMS(Q(G)) measured (by='actual') or the inner transform's full-rank RMS at the shape (by='shape'); this claim gives the homogeneity only: by='shape' reads its ratio from the inner's own entry claims and their rank premises).
     Read by (generated): update_norms.UnitRMS.entry. -/
 def unit_rms_rescale_identity : Prop :=
-  ∀ (m n : ℕ) (Q : Fin m → Fin n → ℝ) (c γ : ℝ), 0 < m → 0 < n → 0 ≤ c →
-    Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = c * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) ∧
-    (0 ≤ γ → ∑ i, ∑ j, Q i j ^ 2 ≠ 0 →
-      Real.sqrt ((∑ i, ∑ j, (γ / Real.sqrt ((∑ i', ∑ j', Q i' j' ^ 2) / (m * n)) * Q i j) ^ 2) / (m * n)) = γ)
+  ∀ (m n : ℕ) (Q : Fin m → Fin n → ℝ) (c γ : ℝ),
+    Real.sqrt ((∑ i, ∑ j, (c * Q i j) ^ 2) / (m * n)) = |c| * Real.sqrt ((∑ i, ∑ j, Q i j ^ 2) / (m * n)) ∧
+    Real.sqrt ((∑ i, ∑ j, (γ / Real.sqrt ((∑ i', ∑ j', Q i' j' ^ 2) / (m * n)) * Q i j) ^ 2) / (m * n))
+      = if ∑ i, ∑ j, Q i j ^ 2 = 0 then 0 else |γ|
 
 /-- Exponent reading of `unit_rms_rescale_identity` (coefficients generated from the engine). -/
 def unit_rms_rescale_scaling : Prop :=
@@ -23,7 +23,8 @@ def unit_rms_rescale_scaling : Prop :=
     Read by (generated): calculus.Orthogonal.full_rank_rms. -/
 def orthogonal_full_rank_rms_identity : Prop :=
   ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
-    Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → 0 < m → 0 < n →
+    ∀ (hd_partial_isometry : Matrix.transpose U * U = 1), ∀ (hd_partial_isometry : Matrix.transpose V * V = 1),
+    ∀ (hr_at_least_one_term : 0 < m), ∀ (hr_at_least_one_term : 0 < n),
     (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) = (1 : ℝ) * r / (m * n) ∧
     (r = min m n → (∑ i, ∑ j, (U * Matrix.transpose V) i j ^ 2) / (m * n) =
       (1 : ℝ) / ((max m n : ℕ) : ℝ)) ∧
@@ -36,18 +37,18 @@ def orthogonal_full_rank_rms_identity : Prop :=
 def balanced_unit_rows_identity : Prop :=
   ∀ (m n : ℕ) (U : Fin m → Fin n → ℝ),
     (∀ i, ∑ j, (U i j / Real.sqrt (∑ j', U i j' ^ 2)) ^ 2 = if ∑ j', U i j' ^ 2 = 0 then 0 else 1) ∧
-    (∀ i, 0 < n → ∑ j', U i j' ^ 2 ≠ 0 →
+    (∀ i, ∀ (hr_at_least_one_term : 0 < n), ∀ (hp_balanced_row_energy : ∑ j', U i j' ^ 2 ≠ 0),
       (∑ j, (Real.sqrt n * (U i j / Real.sqrt (∑ j', U i j' ^ 2))) ^ 2) / n = 1) ∧
-    (∀ c : ℝ, 0 < c → ∀ i j,
+    (∀ c : ℝ, ∀ (hd_positive_rescaling : 0 < c), ∀ i j,
       c * U i j / Real.sqrt (∑ j', (c * U i j') ^ 2) = U i j / Real.sqrt (∑ j', U i j' ^ 2) ∧
       c * U i j / Real.sqrt (∑ i', (c * U i' j) ^ 2) = U i j / Real.sqrt (∑ i', U i' j ^ 2)) ∧
-    (∀ c τ : ℝ, 0 < c → ∀ i,
+    (∀ c τ : ℝ, ∀ (hd_positive_rescaling : 0 < c), ∀ i,
       (Real.sqrt (∑ j, (c * U i j) ^ 2) ≤ τ * (∑ i', Real.sqrt (∑ j, (c * U i' j) ^ 2)) / m ↔
         Real.sqrt (∑ j, U i j ^ 2) ≤ τ * (∑ i', Real.sqrt (∑ j, U i' j ^ 2)) / m))
 
 /-- Exponent reading of `balanced_unit_rows_identity` (coefficients generated from the engine). -/
 def balanced_unit_rows_scaling : Prop :=
-  ∀ (m n : ℕ) (U : Fin m → Fin n → ℝ) (N γ : ℝ), 0 < N → ∀ i j,
+  ∀ (m n : ℕ) (U : Fin m → Fin n → ℝ) (N γ : ℝ), ∀ (hd_positive_scale_base : 0 < N), ∀ i j,
     N ^ γ * U i j / Real.sqrt (∑ j', (N ^ γ * U i j') ^ 2)
       = N ^ ((0 : ℝ) * γ) * (U i j / Real.sqrt (∑ j', U i j' ^ 2))
 
@@ -113,12 +114,13 @@ def qk_clip_identity : Prop :=
   (∀ (d e : ℕ) (uc vc : Fin d → ℝ) (ur vr : Fin e → ℝ) (c η : ℝ), 0 ≤ η →
     c * (dotProduct (Real.sqrt η • uc) (Real.sqrt η • vc) + dotProduct (η • ur) vr)
       = η * (c * (dotProduct uc vc + dotProduct ur vr))) ∧
-  (∀ (s M τ : ℝ), 0 < τ → 0 < M → |s| ≤ M →
-    |min 1 (τ / M) * s| ≤ τ ∧ (M ≤ τ → min 1 (τ / M) * s = s) ∧ (τ < M → |s| = M → |min 1 (τ / M) * s| = τ))
+  (∀ (s M τ : ℝ), ∀ (hf_positive_clip_threshold : 0 < τ), 0 < M → ∀ (hd_clip_maximum : |s| ≤ M),
+    |min 1 (τ / M) * s| ≤ τ ∧ (∀ (hd_clip_branch : M ≤ τ), min 1 (τ / M) * s = s) ∧ (∀ (hd_clip_branch : τ < M),
+    ∀ (hd_clip_maximum : |s| = M), |min 1 (τ / M) * s| = τ))
 
 /-- Exponent reading of `qk_clip_identity` (coefficients generated from the engine). -/
 def qk_clip_scaling : Prop :=
-  ∀ (N s C τ : ℝ), 1 ≤ N → 0 < C → 0 < τ →
+  ∀ (N s C τ : ℝ), 1 ≤ N → 0 < C → ∀ (hf_positive_clip_threshold : 0 < τ),
     min 1 (τ / C) ≤ min 1 (τ / (C * N ^ s)) * max (N ^ ((0 : ℝ) * s)) (N ^ ((1 : ℝ) * s)) ∧
     min 1 (τ / (C * N ^ s)) * max (N ^ ((0 : ℝ) * s)) (N ^ ((1 : ℝ) * s)) ≤ max 1 (τ / C)
 

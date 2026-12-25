@@ -49,8 +49,10 @@ Lean: statements generated into `formal/TensorEngine/Generated/Recurrence.lean`,
 each statement), no `Ops.*`."""
 from __future__ import annotations
 
-from ..assumptions import ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, ATTAINED_MEMORY_SUM, ATTAINED_SCAN_GRADIENT
+from ..assumptions import (ATTAINED_ALIGNMENT, ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, ATTAINED_MEMORY_SUM,
+                          ATTAINED_SCAN_GRADIENT, ATTAINED_TRAINING_GRADIENT_SUM, CONTRACTION_PREMISE, EFFECTIVE_MEMORY)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
+from .positivity import Typed
 
 AREA = "Recurrence"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -77,16 +79,16 @@ DELTA_RULE_UNROLL = Claim(
                "reading: with entry scales N^beta, N^q, N^k, N^v and the gains of the two sums (key_sum over the n "
                "channels: n/2 for a CLT sum, n aligned; memory_sum over the effective memory, `delta_rule_readout_"
                "moment`), the read's scale is beta + q + k + v + key_sum + memory_sum. Phi carries k_s at most at "
-               "its own norm (`delta_rule_contraction`), so the reading is an upper bound in that factor, attained "
-               "while the decay over the memory is Theta(1)."),
+               "its own norm (`delta_rule_contraction`), attained within the effective memory, which is "
+               "`assumptions.EFFECTIVE_MEMORY`'s premise (linked)."),
     terms=((("beta", F(1)), ("q", F(1)), ("k", F(1)), ("v", F(1)), ("key_sum", F(1)), ("memory_sum", F(1))),),
     lean_identity="""
 ∀ (n m : ℕ) (e : ℝ) (α : ℕ → Fin n → ℝ) (β : ℕ → ℝ) (k : ℕ → Fin n → ℝ) (v : ℕ → Fin m → ℝ)
   (S : ℕ → Fin n → Fin m → ℝ) (Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ),
-  (∀ i j, S 0 i j = 0) →
-  (∀ t i j, S (t + 1) i j = """ + _STEP + """) →
-  (∀ t x, Φ t t x = x) →
-  (∀ t s x, s ≤ t → Φ (t + 1) s x = fun i => α t i * Φ t s x i - e * β t * k t i * ∑ l, k t l * (α t l * Φ t s x l)) →
+  ∀ (hd_scan_state : ∀ i j, S 0 i j = 0),
+  ∀ (hd_scan_state : ∀ t i j, S (t + 1) i j = """ + _STEP + """),
+  ∀ (hd_scan_transition : ∀ t x, Φ t t x = x),
+  ∀ (hd_scan_transition : ∀ t s x, s ≤ t → Φ (t + 1) s x = fun i => α t i * Φ t s x i - e * β t * k t i * ∑ l, k t l * (α t l * Φ t s x l)),
   ∀ t, (∀ i j, S t i j = ∑ s ∈ Finset.range t, β s * v s j * Φ t (s + 1) (k s) i) ∧
     ∀ (q : Fin n → ℝ) (j : Fin m),
       ∑ i, q i * S t i j = ∑ s ∈ Finset.range t, β s * v s j * ∑ i, q i * Φ t (s + 1) (k s) i
@@ -96,11 +98,12 @@ DELTA_RULE_UNROLL = Claim(
   N ^ b * N ^ ξq * N ^ ξk * N ^ ξv * N ^ gk * N ^ gm
     = N ^ ({c0_beta} * b + {c0_q} * ξq + {c0_k} * ξk + {c0_v} * ξv + {c0_key_sum} * gk + {c0_memory_sum} * gm)
 """,
+    rests=(EFFECTIVE_MEMORY,),
 )
 
 DELTA_RULE_CONTRACTION = Claim(
     name="delta_rule_contraction",
-    bounds=Bounds.UPPER,
+    bounds=Bounds.EXACT,
     used_by=("the delta_rule primitive's forward (with erasure: the requirement beta ||k||^2 = O(1) that keeps the "
              "transition a contraction; without it the state can grow exponentially along k)"),
     statement=("The delta rule's transition on one state column, y -> y - e beta k (k . y) after the decay y = alpha "
@@ -109,26 +112,30 @@ DELTA_RULE_CONTRACTION = Claim(
                "amax^2 ||x||^2 for |alpha_i| <= amax; hence for 0 <= e beta and e beta ||k||^2 <= 2 the transition "
                "A x = alpha (.) x - e beta k (k . (alpha (.) x)) and its transpose A^T x = alpha (.) (x - e beta k "
                "(k . x)) (the backward pass's adjoint recurrence) satisfy ||A x||, ||A^T x|| <= amax ||x||. "
-               "Deterministic. With an L2-normalised key and beta in [0, 1] (KDA, Gated DeltaNet) the condition holds "
-               "by construction; with erasure and e beta ||k||^2 > 2 the factor along k exceeds 1 in magnitude and "
-               "the state grows geometrically. Exponent reading: the scale of beta ||k||^2 with n = N^size key "
-               "channels of entry scale N^k: beta + 2 k + size; the rule requires it <= 0 (O(1)) for an erasing "
-               "delta rule."),
+               "Deterministic. With erasure and e beta ||k||^2 > 2 the factor along k exceeds 1 in magnitude and the "
+               "state grows geometrically. Exponent reading: the scale of beta ||k||^2 with n = N^size key channels "
+               "of entry scale N^k: beta + 2 k + size, a Theta band like every exponent; the rule requires it <= 0 "
+               "for an erasing delta rule: necessary by the identity, sufficient under the premise 0 <= e beta, "
+               "e beta ||k||^2 <= 2, derived where the graph gives it, else stated (`erasure within its "
+               "contraction`)."),
     terms=((("beta", F(1)), ("k", F(2)), ("size", F(1))),),
     lean_identity="""
 ∀ (n : ℕ) (e β amax : ℝ) (α k x : Fin n → ℝ),
   (∑ i, (α i * x i - e * β * k i * ∑ l, k l * (α l * x l)) ^ 2
       = ∑ i, (α i * x i) ^ 2 - e * β * (2 - e * β * ∑ i, k i ^ 2) * (∑ l, k l * (α l * x l)) ^ 2) ∧
-  ((∀ i, |α i| ≤ amax) → ∑ i, (α i * x i) ^ 2 ≤ amax ^ 2 * ∑ i, x i ^ 2) ∧
-  ((∀ i, |α i| ≤ amax) → 0 ≤ e * β → e * β * ∑ i, k i ^ 2 ≤ 2 →
+  (∀ (hd_entry_envelope : ∀ i, |α i| ≤ amax), ∑ i, (α i * x i) ^ 2 ≤ amax ^ 2 * ∑ i, x i ^ 2) ∧
+  (∀ (hd_entry_envelope : ∀ i, |α i| ≤ amax), ∀ (hp_erasure_within_its_contraction : 0 ≤ e * β),
+  ∀ (hp_erasure_within_its_contraction : e * β * ∑ i, k i ^ 2 ≤ 2),
     ∑ i, (α i * x i - e * β * k i * ∑ l, k l * (α l * x l)) ^ 2 ≤ amax ^ 2 * ∑ i, x i ^ 2) ∧
-  ((∀ i, |α i| ≤ amax) → 0 ≤ e * β → e * β * ∑ i, k i ^ 2 ≤ 2 →
+  (∀ (hd_entry_envelope : ∀ i, |α i| ≤ amax), ∀ (hp_erasure_within_its_contraction : 0 ≤ e * β),
+  ∀ (hp_erasure_within_its_contraction : e * β * ∑ i, k i ^ 2 ≤ 2),
     ∑ i, (α i * (x i - e * β * k i * ∑ l, k l * x l)) ^ 2 ≤ amax ^ 2 * ∑ i, x i ^ 2)
 """,
     lean_scaling="""
 ∀ (N b ξ s : ℝ), 0 < N →
   N ^ b * (N ^ s * (N ^ ξ) ^ 2) = N ^ ({c0_beta} * b + {c0_k} * ξ + {c0_size} * s)
 """,
+    rests=(CONTRACTION_PREMISE,),
 )
 
 DELTA_RULE_STATE_BOUND = Claim(
@@ -149,7 +156,7 @@ DELTA_RULE_STATE_BOUND = Claim(
     lean_identity="""
 ∀ {E : Type*} [SeminormedAddCommGroup E] (A : ℕ → E → E) (w S : ℕ → E) (a b : ℝ),
   0 ≤ a → (∀ t x, ‖A t x‖ ≤ a * ‖x‖) → (∀ t, ‖w t‖ ≤ b) →
-  S 0 = 0 → (∀ t, S (t + 1) = A t (S t) + w t) →
+  ∀ (hd_scan_state : S 0 = 0), ∀ (hd_scan_state : ∀ t, S (t + 1) = A t (S t) + w t),
   (∀ t, ‖S t‖ ≤ b * ∑ i ∈ Finset.range t, a ^ i) ∧
   (a < 1 → ∀ t, ‖S t‖ ≤ b / (1 - a)) ∧
   (a ≤ 1 → ∀ t, ‖S t‖ ≤ b * t)
@@ -158,6 +165,7 @@ DELTA_RULE_STATE_BOUND = Claim(
 ∀ (N μ ω : ℝ), 0 < N →
   N ^ μ * N ^ ω = N ^ ({c0_memory} * μ + {c0_write} * ω)
 """,
+    rests=(ATTAINED_MEMORY_SUM, EFFECTIVE_MEMORY),
 )
 
 DELTA_RULE_READOUT_MOMENT = Claim(
@@ -186,7 +194,7 @@ DELTA_RULE_READOUT_MOMENT = Claim(
     terms_kind="bound",
     lean_identity=PROBABILITY + """
   (T : ℕ) (a : Fin T → Ω → ℝ) (v : Fin T → ℝ),
-  (∀ s, MemLp (a s) 2) →
+  ∀ (hr_memlp_two : ∀ s, MemLp (a s) 2 volume),
   (∀ s s', s ≠ s' → ∫ ω, a s ω * a s' ω = 0) →
   ∫ ω, (∑ s, a s ω * v s) ^ 2 = ∑ s, v s ^ 2 * ∫ ω, (a s ω) ^ 2 ∧
   ∀ ω, (∑ s, a s ω * v s) ^ 2 ≤ (T : ℝ) * ∑ s, (a s ω * v s) ^ 2
@@ -196,6 +204,7 @@ DELTA_RULE_READOUT_MOMENT = Claim(
   N ^ t * (N ^ t * ((N ^ w) ^ 2 * (N ^ ξ) ^ 2)) = (N ^ ({c0_size} * t + {c0_weight} * w + {c0_value} * ξ)) ^ 2 ∧
   N ^ t * ((N ^ w) ^ 2 * (N ^ ξ) ^ 2) = (N ^ ({c1_size} * t + {c1_weight} * w + {c1_value} * ξ)) ^ 2
 """,
+    rests=(ATTAINED_MEMORY_SUM,),
 )
 
 DELTA_RULE_SHARED_PROJECTION = Claim(
@@ -220,11 +229,11 @@ DELTA_RULE_SHARED_PROJECTION = Claim(
     terms=(),
     lean_identity="(" + PROBABILITY + """
   (T : ℕ) (w : Fin T → ℝ) (k v : Fin T → Ω → ℝ) (Ck Cv : Fin T → Fin T → ℝ),
-  (∀ s r, Integrable (fun ω => k s ω * k r ω * (v s ω * v r ω))) →
+  ∀ (hr_integrable : ∀ s r, Integrable (fun ω => k s ω * k r ω * (v s ω * v r ω)) volume),
   (∀ s r, ∫ ω, k s ω * k r ω * (v s ω * v r ω) = Ck s r * Cv s r) →
   ∫ ω, (∑ s, w s * k s ω * v s ω) ^ 2 = ∑ s, ∑ r, w s * w r * (Ck s r * Cv s r)) ∧
 ∀ (T r : ℕ) (w : Fin T → ℝ) (y : Fin T → Fin r → ℝ) (C : Fin T → Fin T → ℝ),
-  (∀ s, 0 ≤ w s) → (∀ s, ∑ i, y s i ^ 2 = 1) → (∀ s t, C s t = ∑ i, y s i * y t i) →
+  (∀ s, 0 ≤ w s) → (∀ s, ∑ i, y s i ^ 2 = 1) → ∀ (hd_gram_matrix : ∀ s t, C s t = ∑ i, y s i * y t i),
   ∑ s, w s ^ 2 ≤ ∑ s, ∑ t, w s * w t * C s t ^ 2 ∧
   ∑ s, ∑ t, w s * w t * C s t ^ 2 ≤ (∑ s, w s) ^ 2 ∧
   (∑ s, w s) ^ 2 ≤ r * ∑ s, ∑ t, w s * w t * C s t ^ 2
@@ -278,6 +287,7 @@ DELTA_RULE_BACKWARD_QUERY = Claim(
   N ^ b * N ^ ξk * N ^ ξv * N ^ γ * N ^ gv * N ^ gm
     = N ^ ({c0_beta} * b + {c0_k} * ξk + {c0_v} * ξv + {c0_g} * γ + {c0_value_sum} * gv + {c0_memory_sum} * gm)
 """,
+    rests=(ATTAINED_MEMORY_SUM,),
 )
 
 DELTA_RULE_BACKWARD_VALUE = Claim(
@@ -302,6 +312,7 @@ DELTA_RULE_BACKWARD_VALUE = Claim(
   N ^ b * N ^ ξq * N ^ ξk * N ^ γ * N ^ gk * N ^ gm
     = N ^ ({c0_beta} * b + {c0_q} * ξq + {c0_k} * ξk + {c0_g} * γ + {c0_key_sum} * gk + {c0_memory_sum} * gm)
 """,
+    rests=(ATTAINED_MEMORY_SUM,),
 )
 
 DELTA_RULE_BACKWARD_KEY = Claim(
@@ -344,6 +355,7 @@ DELTA_RULE_BACKWARD_KEY = Claim(
     = N ^ ({c1_beta} * b + {c1_q} * ξq + {c1_k} * ξk + {c1_v} * ξv + {c1_g} * γ + {c1_value_sum} * gv
         + {c1_key_sum} * gk + {c1_memory_sum} * gm)
 """,
+    rests=(ATTAINED_SCAN_GRADIENT,),
 )
 
 DELTA_RULE_BACKWARD_BETA = Claim(
@@ -380,6 +392,7 @@ DELTA_RULE_BACKWARD_BETA = Claim(
     = N ^ ({c1_beta} * b + {c1_q} * ξq + {c1_k} * ξk + {c1_v} * ξv + {c1_g} * γ + {c1_key_sum} * gk
         + {c1_value_sum} * gv + {c1_memory_sum} * gm)
 """,
+    rests=(ATTAINED_SCAN_GRADIENT,),
 )
 
 DELTA_RULE_BACKWARD_DECAY = Claim(
@@ -417,6 +430,7 @@ DELTA_RULE_BACKWARD_DECAY = Claim(
     = N ^ ({c1_q} * ξq + {c1_g} * γ + {c1_beta} * b + {c1_k} * ξk + {c1_v} * ξv + {c1_value_sum} * gv
         + {c1_key_sum} * gk + {c1_memory_sum} * gm + {c1_channel_sum} * gc)
 """,
+    rests=(ATTAINED_SCAN_GRADIENT,),
 )
 
 # a write's score through the later transitions Phi, read in `delta_rule_decay_weights` and `delta_rule_state_cap`
@@ -456,18 +470,20 @@ DELTA_RULE_DECAY_WEIGHTS = Claim(
   (∀ a : ℕ → ℝ,
     Ops.deltaRuleScan false q k v (fun p _ => a p.val) β t j
       = ∑ s ∈ Finset.Iic t, (∏ n ∈ Finset.Ioc s.val t.val, a n) * (β s * v s j * ∑ i, q t i * k s i))) ∧
-(∀ (a : ℕ → ℝ) (t : ℕ) (ρ : ℝ), 0 ≤ ρ → ρ < 1 → (∀ j, 0 < j → j ≤ t → 0 ≤ a j ∧ a j ≤ ρ) →
+(∀ (a : ℕ → ℝ) (t : ℕ) (ρ : ℝ), ∀ (hp_effective_memory : 0 ≤ ρ), ∀ (hp_effective_memory : ρ < 1),
+  ∀ (hp_effective_memory : ∀ j, 0 < j → j ≤ t → 0 ≤ a j ∧ a j ≤ ρ),
   """ + _DW_H1 + """ ≤ (t : ℝ) + 1 ∧ """ + _DW_H1 + """ ≤ 1 / (1 - ρ) ∧ """ + _DW_H2 + """ ≤ """ + _DW_H1 + """) ∧
 (∀ {T n m : ℕ} (erase : Bool) (q k : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ) (α : Fin T → Fin n → ℝ)
   (β : Fin T → ℝ) (Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ),
-  (∀ t x, Φ t t x = x) →
-  """ + _PHI_STEP.format(e="(if erase then 1 else 0) * ") + """ →
-  ∀ (t : Fin T) (ρ B : ℝ), 0 ≤ ρ → ρ < 1 → 0 ≤ B → (∀ s i, |α s i| ≤ ρ) →
-    (erase = true → ∀ s, 0 ≤ β s * (2 - β s * ∑ i, k s i ^ 2)) →
-    (∀ s, s ≤ t → β s ^ 2 * (∑ i, q t i ^ 2) * ∑ i, k s i ^ 2 ≤ B ^ 2) →
+  ∀ (hd_scan_transition : ∀ t x, Φ t t x = x),
+  ∀ (hd_scan_transition : """ + _PHI_STEP.format(e="(if erase then 1 else 0) * ") + """),
+  ∀ (t : Fin T) (ρ B : ℝ), ∀ (hp_effective_memory : 0 ≤ ρ), ∀ (hp_effective_memory : ρ < 1),
+    ∀ (hd_entry_envelope : 0 ≤ B), ∀ (hp_effective_memory : ∀ s i, |α s i| ≤ ρ),
+    ∀ (hp_effective_memory : (erase = true → ∀ s, 0 ≤ β s * (2 - β s * ∑ i, k s i ^ 2))),
+    ∀ (hd_entry_envelope : ∀ s, s ≤ t → β s ^ 2 * (∑ i, q t i ^ 2) * ∑ i, k s i ^ 2 ≤ B ^ 2),
     (∀ j, Ops.deltaRuleScan erase q k v α β t j =
       ∑ s : Fin T, if s ≤ t then β s * """ + _WE_X + """ * v s j else 0) ∧
-    (∀ s, s ≤ t → |β s * """ + _WE_X + """| ≤ B * ρ ^ (t.val - s.val)) ∧
+    (∀ s, ∀ (hd_causal_position : s ≤ t), |β s * """ + _WE_X + """| ≤ B * ρ ^ (t.val - s.val)) ∧
     ∑ s : Fin T, (if s ≤ t then |β s * """ + _WE_X + """| else 0) ≤ B * ((t.val : ℝ) + 1) ∧
     ∑ s : Fin T, (if s ≤ t then |β s * """ + _WE_X + """| else 0) ≤ B / (1 - ρ) ∧
     ∑ s : Fin T, (if s ≤ t then (β s * """ + _WE_X + """) ^ 2 else 0) ≤ B ^ 2 / (1 - ρ)) ∧
@@ -475,9 +491,11 @@ DELTA_RULE_DECAY_WEIGHTS = Claim(
   (∀ t x, Φ t t x = x) ∧ """ + _PHI_STEP.format(e="(if erase then 1 else 0) * ") + """)
 """,
     lean_scaling="""
-∀ (N g ρ K B S₁ S₂ : ℝ), 0 < B → 1 / (1 - ρ) ≤ K * N ^ g → S₁ ≤ B / (1 - ρ) → S₂ ≤ B ^ 2 / (1 - ρ) →
+∀ (N g ρ K B S₁ S₂ : ℝ), 0 < B →
+  ∀ (hp_effective_memory : 1 / (1 - ρ) ≤ K * N ^ g), S₁ ≤ B / (1 - ρ) → S₂ ≤ B ^ 2 / (1 - ρ) →
   S₁ / B ≤ K * N ^ ({c0_horizon} * g) ∧ S₂ / B ^ 2 ≤ K * N ^ ({c0_horizon} * g)
 """,
+    rests=(EFFECTIVE_MEMORY,),
 )
 
 SHORTCONV_WINDOW = Claim(
@@ -502,7 +520,7 @@ SHORTCONV_WINDOW = Claim(
     terms_kind="bound",
     lean_identity=PROBABILITY + """
   (K : ℕ) (s : ℝ) (w u : Fin K → Ω → ℝ),
-  (∀ j, MemLp (w j) 2) → (∀ j, MemLp (u j) 2) →
+  ∀ (hr_memlp_two : ∀ j, MemLp (w j) 2 volume), ∀ (hr_memlp_two : ∀ j, MemLp (u j) 2 volume),
   (∀ j j', j ≠ j' → ∫ ω, w j ω * w j' ω = 0) →
   (∀ j, ∫ ω, (w j ω) ^ 2 = s ^ 2) →
   IndepFun (fun ω j => w j ω) (fun ω j => u j ω) →
@@ -560,8 +578,8 @@ DELTA_RULE_STATE_CAP = Claim(
   (∀ t x, Φ t t x = x) ∧ """ + _PHI_STEP.format(e="") + """) ∧
 ∀ {T n m : ℕ} (q k : Fin T → Fin n → ℝ) (v : Fin T → Fin m → ℝ) (α : Fin T → Fin n → ℝ) (β : Fin T → ℝ)
   (Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ),
-  (∀ t x, Φ t t x = x) →
-  """ + _PHI_STEP.format(e="") + """ →
+  ∀ (hd_scan_transition : ∀ t x, Φ t t x = x),
+  ∀ (hd_scan_transition : """ + _PHI_STEP.format(e="") + """),
   ∀ t : Fin T,
     (∀ j, Ops.deltaRuleScan true q k v α β t j =
       ∑ s : Fin T, if s ≤ t then β s * """ + _WE_X + """ * v s j else 0) ∧
@@ -569,10 +587,12 @@ DELTA_RULE_STATE_CAP = Claim(
     ((∀ s i, α s i = 1) → """ + _WE_WRITES + " + " + _WE_SURVIVE + """ = ∑ i, q t i ^ 2) ∧
     (∀ C : ℝ, 0 ≤ C → (∀ s i, |α s i| ≤ 1) → (∀ s, 0 ≤ β s ∧ β s ≤ C * """ + _WE_THETA + """) →
       """ + _WE_SQUARES + """ ≤ C * ∑ i, q t i ^ 2) ∧
-    (∀ b c : ℝ, (∀ s i, |α s i| ≤ 1) → (∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c) → 0 < b * c → b * c < 2 →
+    (∀ b c : ℝ, (∀ s i, |α s i| ≤ 1) → (∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c) → ∀ (hp_effective_memory : 0 < b * c),
+      ∀ (hp_effective_memory : b * c < 2),
       """ + _WE_SQUARES + """ ≤ b ^ 2 * c / (b * c * (2 - b * c)) * ∑ i, q t i ^ 2) ∧
-    (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (V : Fin T → Fin m → Ω → ℝ)
-      (j : Fin m) (ν2 : ℝ), (∀ s, MemLp (V s j) 2) → (∀ s s', s ≠ s' → ∫ ω, V s j ω * V s' j ω = 0) →
+    (""" + PROBABILITY + """ (V : Fin T → Fin m → Ω → ℝ)
+      (j : Fin m) (ν2 : ℝ), ∀ (hr_memlp_two : ∀ s, MemLp (V s j) 2 volume), (∀ s s', s ≠ s' →
+      ∫ ω, V s j ω * V s' j ω = 0) →
       (∀ s, ∫ ω, (V s j ω) ^ 2 = ν2) →
       ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 = ν2 * (""" + _WE_SQUARES + """) ∧
       ((∀ s i, |α s i| ≤ 1) → 0 ≤ ν2 → ∀ C : ℝ, 0 ≤ C →
@@ -580,15 +600,17 @@ DELTA_RULE_STATE_CAP = Claim(
         ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 ≤ ν2 * (C * ∑ i, q t i ^ 2)))
 """,
     lean_scaling="""
-∀ (N g dk b c Q θ₀ K : ℝ), 0 < dk → 0 < θ₀ → θ₀ ≤ b * c → b * c ≤ 2 - θ₀ → dk ≤ K * N ^ g →
+∀ (N g dk b c Q θ₀ K : ℝ), ∀ (hr_at_least_one_term : 0 < dk), ∀ (hp_effective_memory : 0 < θ₀),
+  ∀ (hp_effective_memory : θ₀ ≤ b * c), ∀ (hp_effective_memory : b * c ≤ 2 - θ₀), dk ≤ K * N ^ g →
   b ^ 2 * c / (b * c * (2 - b * c)) * Q = dk / (b * c * (2 - b * c)) * (b ^ 2 * c * Q / dk) ∧
   dk / (b * c * (2 - b * c)) ≤ K / θ₀ ^ 2 * N ^ ({c0_key} * g)
 """,
+    rests=(EFFECTIVE_MEMORY,),
 )
 
 BOUNDED_DECAY_FORWARD = Claim(
     name="bounded_decay_forward",
-    bounds=Bounds.UPPER,
+    bounds=Bounds.EXACT,
     used_by=("rules.forward (act, bounded_decay: the capped decay gate in `activations`; the real-valued core below "
              "supplies its scale and the |g_min| / 4 bound used by the act delta and backward readings)"),
     statement=("The gate as executed (`Ops.boundedDecay`: min(exp(-5 sigmoid(x)), 1 - 2^-24), the shipped g_min = -5 "
@@ -599,7 +621,7 @@ BOUNDED_DECAY_FORWARD = Claim(
     terms=((),),
     lean_identity="""
 (∀ x : ℝ, Real.exp (-5) ≤ Ops.boundedDecay x ∧ Ops.boundedDecay x ≤ 1) ∧
-∀ (gmin : ℝ), gmin ≤ 0 → ∀ x : ℝ,
+∀ (gmin : ℝ), ∀ (hf_decay_log_floor : gmin ≤ 0), ∀ x : ℝ,
   Real.exp gmin ≤ Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ∧
   Real.exp (gmin * (1 / (1 + Real.exp (-x)))) ≤ 1 ∧
   HasDerivAt (fun y : ℝ => Real.exp (gmin * (1 / (1 + Real.exp (-y)))))
@@ -684,41 +706,41 @@ ATTAINS_ENTRIES: dict = {
     ('delta_rule', 'backward', 'delta_rule_backward_key', 1, 'in_k: g+gain+gain+2*x_beta+2*x_k+x_q+x_v'):
         _given('delta_rule_backward_key'),
     ('delta_rule', 'backward', 'delta_rule_backward_query', 0, 'in_q: g+gain+x_beta+x_k+x_v'):
-        'upper_only: ' + _CONTRACTED,
+        Typed(ATTAINED_MEMORY_SUM, _CONTRACTED),
     ('delta_rule', 'backward', 'delta_rule_backward_value', 0, 'in_v: g+gain+x_beta+x_k+x_q'):
-        'upper_only: ' + _CONTRACTED,
+        Typed(ATTAINED_MEMORY_SUM, _CONTRACTED),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_q: g+gain+x_beta+x_k+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_k: g+gain+gain+2*x_beta+2*x_k+x_q+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_k: g+gain+x_beta+x_q+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_v: g+gain+x_beta+x_k+x_q'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_beta: g+2*gain+gain+x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_beta: g+gain+gain+x_k+x_q+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 0, 'in_decay: g+gain+x_beta+x_k+x_q+x_v'):
-        'upper_only: ' + _TRAINING_SUMS,
+        Typed(ATTAINED_TRAINING_GRADIENT_SUM, _TRAINING_SUMS),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_q: g+gain+x_beta+x_k+x_v'):
         'exact',
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_k: g+gain+gain+2*x_beta+2*x_k+x_q+x_v'):
-        'upper_only: ' + _ERASURE,
+        Typed(ATTAINED_SCAN_GRADIENT, _ERASURE),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_k: g+gain+x_beta+x_q+x_v'):
-        'upper_only: ' + _WRITE_PATH,
+        Typed(ATTAINED_SCAN_GRADIENT, _WRITE_PATH),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_v: g+gain+x_beta+x_k+x_q'):
         'exact',
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_beta: g+2*gain+gain+x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _ERASURE,
+        Typed(ATTAINED_SCAN_GRADIENT, _ERASURE),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_beta: g+gain+gain+x_k+x_q+x_v'):
-        'upper_only: ' + _WRITE_PATH,
+        Typed(ATTAINED_SCAN_GRADIENT, _WRITE_PATH),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+gain+2*x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _ERASURE,
+        Typed(ATTAINED_SCAN_GRADIENT, _ERASURE),
     ('delta_rule', 'backward', 'equicorrelated_sum', 1, 'in_decay: g+gain+x_beta+x_k+x_q+x_v'):
-        'upper_only: ' + _WRITE_PATH,
+        Typed(ATTAINED_SCAN_GRADIENT, _WRITE_PATH),
     **{('delta_rule', 'delta', 'delta_rule_state_bound', 0, role): _given('delta_rule_state_bound')
        for role in ('dx_k+2*gain+2*x_beta+2*x_k+x_q+x_v', 'dx_beta+2*gain+x_beta+3*x_k+x_q+x_v',
                     'dx_decay+gain+x_beta+x_k+x_q+x_v')},
@@ -744,29 +766,29 @@ ATTAINS_ENTRIES: dict = {
     ('delta_rule', 'delta', 'delta_rule_unroll', 0, 'dx_beta+gain+x_k+x_q+x_v'):
         'upper_only: ' + _FIRST_ORDER + '; ' + _ALIGNED,
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_q+gain+x_beta+x_k+x_v'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_k+2*gain+2*x_beta+2*x_k+x_q+x_v'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_k+gain+x_beta+x_q+x_v'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_v+gain+x_beta+x_k+x_q'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_beta+2*gain+x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_beta+gain+x_k+x_q+x_v'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 0, 'dx_decay+gain+x_beta+x_k+x_q+x_v'):
-        'upper_only: ' + _ALIGNED,
+        Typed(ATTAINED_ALIGNMENT, _ALIGNED),
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_q+gain+x_beta+x_k+x_v'):
         'exact',
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_k+2*gain+2*x_beta+2*x_k+x_q+x_v'):
-        'upper_only: ' + _ERASURE,
+        Typed(ATTAINED_SCAN_GRADIENT, _ERASURE),
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_k+gain+x_beta+x_q+x_v'):
         'exact',
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_v+gain+x_beta+x_k+x_q'):
         'exact',
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_beta+2*gain+x_beta+3*x_k+x_q+x_v'):
-        'upper_only: ' + _ERASURE,
+        Typed(ATTAINED_SCAN_GRADIENT, _ERASURE),
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_beta+gain+x_k+x_q+x_v'):
         'exact',
     ('delta_rule', 'delta', 'equicorrelated_sum', 1, 'dx_decay+gain+x_beta+x_k+x_q+x_v'):
@@ -831,7 +853,7 @@ def _without_beta(role: str) -> str | None:
 
 def _per_head_decay(role: str) -> str:
     """A delta-rule role with one decay per head: the decay's gradient also sums over the key channels
-    (`delta_rule.SUMMED` channel_sum), one more gain on its first gain slot (absent where only one gain shows)."""
+    (`defn.scan.SUMMED` channel_sum), one more gain on its first gain slot (absent where only one gain shows)."""
     prefix, terms = _terms(role)
     if not prefix.startswith("in_decay"):
         return role

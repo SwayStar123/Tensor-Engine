@@ -56,7 +56,7 @@ RECTANGULAR_MASTER_UNIV = Claim(
   Blocks.BlockPL S → Blocks.BlockMomentFree S → Blocks.BlockPolySmooth S →
   ∀ (K : ℕ) (f : (Fin K → Fin D → ℝ) → ℝ),
     (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) →
-    ∀ ε > 0, Tendsto (fun m => Blocks.denseIidLaw S μ m
+    ∀ ε (hd_positive_tolerance : ε > 0), Tendsto (fun m => Blocks.denseIidLaw S μ m
       {W | ε ≤ |(∑ j, f (Blocks.bvars S m W K j)) / m - Blocks.blockLimit S K f|}) atTop (𝓝 0)
 """,
 )
@@ -77,11 +77,11 @@ RECTANGULAR_RELU_BACKPROP = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ (d : ℕ) (hd : 0 < d),
-  Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec d hd).blocks m)
-    (fun m W => Ops.meanSquare (m * 1) (Blocks.CDC.Backprop.forward d hd m W)) (1 / 2 : ℝ) ∧
-  Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec d hd).blocks m)
-    (fun m W => Ops.meanSquare (m * d) (Blocks.CDC.Backprop.backward d hd m W)) (1 / (d : ℝ))
+∀ (d : ℕ) (hr_at_least_one_term : 0 < d),
+  Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec d hr_at_least_one_term).blocks m)
+    (fun m W => Ops.meanSquare (m * 1) (Blocks.CDC.Backprop.forward d hr_at_least_one_term m W)) (1 / 2 : ℝ) ∧
+  Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec d hr_at_least_one_term).blocks m)
+    (fun m W => Ops.meanSquare (m * d) (Blocks.CDC.Backprop.backward d hr_at_least_one_term m W)) (1 / (d : ℝ))
 """,
 )
 
@@ -98,11 +98,12 @@ RECTANGULAR_TRANSPOSE_LIMIT = Claim(
     ),
     terms=(),
     lean_identity="""
-(∀ {n m : ℕ}, 0 < n → 0 < m →
+(∀ {n m : ℕ} (hr_at_least_one_term : 0 < n) (hr_at_least_one_term : 0 < m),
   (∫ W, (Blocks.RectangularTranspose.avg W - (n : ℝ) / m) ^ 2 ∂(Limits.weightLaw n m))
     = 2 * n / (m : ℝ) ^ 2) ∧
-(∀ (n m : ℕ → ℕ), (∀ k, 0 < n k) → (∀ k, 0 < m k) → Tendsto m atTop atTop →
-  ∀ {ρ : ℝ}, Tendsto (fun k => (n k : ℝ) / m k) atTop (𝓝 ρ) → ∀ ε > 0,
+(∀ (n m : ℕ → ℕ) (hr_at_least_one_term : ∀ k, 0 < n k) (hr_at_least_one_term : ∀ k, 0 < m k),
+  Tendsto m atTop atTop →
+  ∀ {ρ : ℝ}, Tendsto (fun k => (n k : ℝ) / m k) atTop (𝓝 ρ) → ∀ ε (hd_positive_tolerance : ε > 0),
   Tendsto (fun k => Limits.weightLaw (n k) (m k)
     {W | ε ≤ |Blocks.RectangularTranspose.avg W - ρ|}) atTop (𝓝 0))
 """,
@@ -119,7 +120,7 @@ RECTANGULAR_UNIV_WITNESS = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ ε > 0, Tendsto (fun m => Blocks.denseIidLaw (Blocks.expSpec 4 (by decide)) Programs.Univ.rademacher m
+∀ ε (hd_positive_tolerance : ε > 0), Tendsto (fun m => Blocks.denseIidLaw (Blocks.expSpec 4 (by decide)) Programs.Univ.rademacher m
   {W | ε ≤ |(∑ j, Blocks.expTest 4 (by decide)
     (Blocks.bvars (Blocks.expSpec 4 (by decide)) m W 2 j)) / m - 4|}) atTop (𝓝 0)
 """,
@@ -139,13 +140,13 @@ STACKED_RELU_BACKPROP = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ (dh : ℕ) (hdh : 0 < dh),
-  Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec dh hdh).blocks m)
+∀ (dh : ℕ) (hr_at_least_one_term : 0 < dh),
+  Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec dh hr_at_least_one_term).blocks m)
     (fun m W => Ops.meanSquare (m * 1)
-      (Blocks.CDC.Backprop.Stacked.forward dh hdh m W)) (1 / 2 : ℝ) ∧
-  Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec dh hdh).blocks m)
+      (Blocks.CDC.Backprop.Stacked.forward dh hr_at_least_one_term m W)) (1 / 2 : ℝ) ∧
+  Programs.CvP (fun m => Blocks.denseLaw (Blocks.CDC.Backprop.spec dh hr_at_least_one_term).blocks m)
     (fun m W => Ops.meanSquare (m * dh)
-      (Blocks.flatIn m dh (Blocks.CDC.Backprop.Stacked.backward dh hdh m W))) (1 / (dh : ℝ))
+      (Blocks.flatIn m dh (Blocks.CDC.Backprop.Stacked.backward dh hr_at_least_one_term m W))) (1 / (dh : ℝ))
 """,
 )
 
@@ -212,16 +213,16 @@ CDC_EXPANSION_WITNESS = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ (d : ℕ) (hd : 0 < d),
+∀ (d : ℕ) (hr_at_least_one_term : 0 < d),
   (∀ ξ : Fin (2 * (d * d)) → ℝ,
-    (Blocks.CDC.canonicalDot (Blocks.CDC.expansion d hd)
-      (Blocks.CDC.blockPL_of_jointPL (Blocks.CDC.expansion_jointPL d hd).1
-        (Blocks.CDC.expansion_jointPL d hd).2) (1 : Fin 2) :
+    (Blocks.CDC.canonicalDot (Blocks.CDC.expansion d hr_at_least_one_term)
+      (Blocks.CDC.blockPL_of_jointPL (Blocks.CDC.expansion_jointPL d hr_at_least_one_term).1
+        (Blocks.CDC.expansion_jointPL d hr_at_least_one_term).2) (1 : Fin 2) :
       (Fin (2 * (d * d)) → ℝ) → ℝ) ξ = (d : ℝ)) ∧
-  Programs.CvP (fun m => (Blocks.denseLaw (Blocks.CDC.expansion d hd).blocks m).map
-    (Blocks.CDC.classRows (Blocks.CDC.expansion d hd) m 2 false))
-    (fun m x => (∑ q : Fin (m * (Blocks.CDC.expansion d hd).size false), x q 1) /
-      (m * (Blocks.CDC.expansion d hd).size false : ℕ)) (d : ℝ)
+  Programs.CvP (fun m => (Blocks.denseLaw (Blocks.CDC.expansion d hr_at_least_one_term).blocks m).map
+    (Blocks.CDC.classRows (Blocks.CDC.expansion d hr_at_least_one_term) m 2 false))
+    (fun m x => (∑ q : Fin (m * (Blocks.CDC.expansion d hr_at_least_one_term).size false), x q 1) /
+      (m * (Blocks.CDC.expansion d hr_at_least_one_term).size false : ℕ)) (d : ℝ)
 """,
 )
 
@@ -347,11 +348,11 @@ CDC_SILU_UNIVERSALITY_WITNESS = Claim(
     lean_identity="""
 (¬ ∃ a b : ℝ, ∀ x : ℝ, Ops.silu x = a * x + b) ∧
 Programs.Univ.rademacher ≠ ProbabilityTheory.gaussianReal 0 1 ∧
-(∀ (d : ℕ) (hd : 0 < d),
-  Programs.CvP (fun m => (Blocks.denseIidLaw (Blocks.CDC.siluExpansion d hd).blocks
-    Programs.Univ.rademacher m).map (Blocks.CDC.classRows (Blocks.CDC.siluExpansion d hd) m 2 false))
-    (fun m x => (∑ q : Fin (m * (Blocks.CDC.siluExpansion d hd).size false), x q 1) /
-      (m * (Blocks.CDC.siluExpansion d hd).size false : ℕ)) ((d : ℝ) / 2))
+(∀ (d : ℕ) (hr_at_least_one_term : 0 < d),
+  Programs.CvP (fun m => (Blocks.denseIidLaw (Blocks.CDC.siluExpansion d hr_at_least_one_term).blocks
+    Programs.Univ.rademacher m).map (Blocks.CDC.classRows (Blocks.CDC.siluExpansion d hr_at_least_one_term) m 2 false))
+    (fun m x => (∑ q : Fin (m * (Blocks.CDC.siluExpansion d hr_at_least_one_term).size false), x q 1) /
+      (m * (Blocks.CDC.siluExpansion d hr_at_least_one_term).size false : ℕ)) ((d : ℝ) / 2))
 """,
 )
 
@@ -375,7 +376,8 @@ CDC_ZDOT_IDENTIFICATION = Claim(
   Programs.GenX.MomentFree S.φ → ∀ {K : ℕ} (k : Fin K),
   (∀ ξ, Blocks.blockZ S.blocks K ξ k ⟨0, S.hD⟩ =
     Blocks.CDC.canonicalRow S (Blocks.CDC.blockPL_of_jointPL hφ hψ) K ξ k) ∧
-  (∀ {i : ℕ}, i < k → Programs.cls S.mat S.tr i = Programs.oppClass S.mat S.tr k →
+  (∀ {i : ℕ} (hd_instruction_index : i < k)
+      (hd_opposite_use : Programs.cls S.mat S.tr i = Programs.oppClass S.mat S.tr k),
     Programs.GenX.l2Form (K * (D * D))
       (Blocks.CDC.regressionInput S (Blocks.CDC.blockPL_of_jointPL hφ hψ) K i)
       (Blocks.CDC.canonicalDot S (Blocks.CDC.blockPL_of_jointPL hφ hψ) k) =
@@ -496,7 +498,7 @@ CDC_GAUSSIAN_KERNEL = Claim(
   (∀ (k : Fin K) (a : Fin D),
     (∫ ξ, Blocks.CDC.blockHat S k a ξ ∂Programs.stdPi (K * (D * D))) = 0) ∧
   (∀ (k l : Fin K) (a c : Fin D),
-    a.val < S.blocks.outD k → c.val < S.blocks.outD l →
+    ∀ (hd_output_channel : a.val < S.blocks.outD k) (hd_output_channel : c.val < S.blocks.outD l),
     (∫ ξ, Blocks.CDC.blockHat S k a ξ * Blocks.CDC.blockHat S l c ξ
       ∂Programs.stdPi (K * (D * D))) =
       if Programs.cls S.mat S.tr k = Programs.cls S.mat S.tr l ∧ a = c then
@@ -604,15 +606,15 @@ CDC_PLUS_MASTER_REAL_RATIOS = Claim(
     Programs.CvP (fun m => VardimReal.law S (n m))
       (fun m W => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ)
       ((S.freeze (S.alpha ρ)).realLimit ρ c ψ) ∧
-    (∀ b < T, Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
+    (∀ b (hd_moment_index : b < T), Programs.CvP (fun m => VardimReal.law S (n m)) (fun m W => VardimReal.outMoment S (n m) W b)
       (S.alpha ρ b)) ∧
-    ∀ r : ℕ, 1 ≤ r →
+    ∀ (r : ℕ) (hd_absolute_moment_order : 1 ≤ r),
       ((∀ᶠ m in atTop, Integrable (fun W =>
           |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
             (S.freeze (S.alpha ρ)).realLimit ρ c ψ| ^ r) (VardimReal.law S (n m))) ∧
         Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
           (S.freeze (S.alpha ρ)).realLimit ρ c ψ| ^ r ∂VardimReal.law S (n m)) atTop (𝓝 0)) ∧
-      ∀ b < T, (∀ᶠ m in atTop, Integrable (fun W => |VardimReal.outMoment S (n m) W b - S.alpha ρ b| ^ r)
+      ∀ b (hd_moment_index : b < T), (∀ᶠ m in atTop, Integrable (fun W => |VardimReal.outMoment S (n m) W b - S.alpha ρ b| ^ r)
           (VardimReal.law S (n m))) ∧
         Tendsto (fun m => ∫ W, |VardimReal.outMoment S (n m) W b - S.alpha ρ b| ^ r ∂VardimReal.law S (n m))
           atTop (𝓝 0)) ∧
@@ -647,7 +649,7 @@ VardimReal.feedbackSpec.φ 2 (fun _ => 0) 0 ≠ VardimReal.feedbackSpec.φ 2 (fu
     (fun m W => VardimReal.empiricalAverage VardimReal.feedbackSpec (n m)
       (VardimReal.execute VardimReal.feedbackSpec (n m) W 3) false fun u => u 2 ^ 2)
     (9 * (ρ true / ρ false) * Real.tanh 1 ^ 8) ∧
-  ∀ r : ℕ, 1 ≤ r → Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage VardimReal.feedbackSpec (n m)
+  ∀ (r : ℕ) (hd_absolute_moment_order : 1 ≤ r), Tendsto (fun m => ∫ W, |VardimReal.empiricalAverage VardimReal.feedbackSpec (n m)
     (VardimReal.execute VardimReal.feedbackSpec (n m) W 3) false (fun u => u 2 ^ 4) -
       243 * (ρ true / ρ false) ^ 2 * Real.tanh 1 ^ 16| ^ r ∂VardimReal.law VardimReal.feedbackSpec (n m))
     atTop (𝓝 0)) ∧
@@ -685,11 +687,11 @@ VARDIM_COMPLETE_OF_SUMMABLE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
   (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-  (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {s : ℕ}
-  (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) (ε : ℝ) (hε : 0 < ε),
+  (n : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m b, 0 < n m b) {s : ℕ}
+  (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) (ε : ℝ) (hd_positive_tolerance : 0 < ε),
   (∑' m, VardimReal.law S (n m) {W | ε ≤
     |VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) W T) c ψ -
       S.realLimit (fun _ => 1) c ψ|}) ≠ ∞
@@ -706,13 +708,13 @@ VARDIM_AS_OF_SUMMABLE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
   (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-  (n : ℕ → C → ℕ) (hn : ∀ m b, 0 < n m b) {s : ℕ}
+  (n : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m b, 0 < n m b) {s : ℕ}
   (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
   {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
-  (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+  (hr_measurable : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
   ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) (W m ω) T) c ψ)
     atTop (𝓝 (S.realLimit (fun _ => 1) c ψ))
 """,
@@ -728,12 +730,12 @@ VARDIM_AS_BALANCED_PROFILES = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ} (P : VardimReal.PLProgram S T L p) (hf : S.Forward T) (c : C)
-  (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (R : ℝ) (hR : 1 ≤ R)
+  (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (R : ℝ) (hd_ratio_box_bound : 1 ≤ R)
   {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
   (W : ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, Ω → VardimReal.WIdx S n.val → ℝ)
-  (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, μ.map (W n) = VardimReal.law S n.val),
+  (hr_measurable : ∀ n, Measurable (W n)) (hlaw : ∀ n, μ.map (W n) = VardimReal.law S n.val),
   ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ,
     ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, N ≤ VardimReal.minDim n.val →
       |VardimReal.empiricalAverage S n.val (VardimReal.execute S n.val (W n ω) T) c ψ -
@@ -800,10 +802,10 @@ VARDIM_BALANCED_RATE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
   (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
-  (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ),
+  (c : C) {ε : ℝ} (hd_positive_tolerance : 0 < ε) (s : ℕ),
   ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ,
     VardimReal.Balanced n R (VardimReal.minDim n) →
     VardimReal.law S n {W | ε ≤
@@ -822,11 +824,11 @@ VARDIM_BALANCED_COMPLETE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
   (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
   (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
-  (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) {ε : ℝ} (hε : 0 < ε),
+  (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞) {ε : ℝ} (hd_positive_tolerance : 0 < ε),
   (∑' m, VardimReal.law S (n m) {W | ε ≤ |VardimRate.executedAverage S (n m) c ψ W -
     S.realLimit (VardimRate.minimumRatios (n m)) c ψ|}) ≠ ⊤
 """,
@@ -841,13 +843,13 @@ VARDIM_BALANCED_AS_OF_SUMMABLE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T p pψ : ℕ} {L Lψ R : ℝ} {ψ : (Fin T → ℝ) → ℝ}
   (P : VardimReal.PLProgram S T L p) (hψ : Limits.PseudoLipschitz ψ Lψ pψ)
   (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
   (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
   {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
-  (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+  (hr_measurable : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
   ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.executedAverage S (n m) c ψ (W m ω) -
     S.realLimit (VardimRate.minimumRatios (n m)) c ψ) atTop (𝓝 0)
 """,
@@ -867,10 +869,10 @@ VARDIM_FEEDBACK_BALANCED_RATE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
   (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
-  (c : C) {ε : ℝ} (hε : 0 < ε) (s : ℕ),
+  (c : C) {ε : ℝ} (hd_positive_tolerance : 0 < ε) (s : ℕ),
   ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
     VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -
       S.classRowLimit T (VardimRate.minimumRatios n) c f|} ≤
@@ -895,11 +897,11 @@ VARDIM_FEEDBACK_FORWARD_RATE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
   (P : VardimReal.FeedbackPLProgram S T L p) (hfw : S.Forward T) (hf : Limits.PseudoLipschitz f Lf pf) (c : C),
   (∀ ρ : C → ℝ, (∀ b, 0 < ρ b) → S.classRowLimit T ρ c f = S.classRowLimit T (fun _ => 1) c f) ∧
-  ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ,
+  ∀ {ε : ℝ} (hd_positive_tolerance : 0 < ε), ∀ s : ℕ,
   ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
     VardimReal.law S n {W | ε ≤ |ProgramsModes.classAverage S T c n f W -
       S.classRowLimit T (fun _ => 1) c f|} ≤
@@ -919,13 +921,13 @@ VARDIM_FEEDBACK_AS_OF_SUMMABLE = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
   (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
   (c : C) (n : ℕ → C → ℕ) (hbox : ∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) {s : ℕ}
   (hs : (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞)
   {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
-  (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+  (hr_measurable : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
   ∀ᵐ ω ∂μ, Tendsto (fun m => ProgramsModes.classAverage S T c (n m) f (W m ω) -
     S.classRowLimit T (VardimRate.minimumRatios (n m)) c f) atTop (𝓝 0)
 """,
@@ -942,12 +944,12 @@ VARDIM_FEEDBACK_AS_BALANCED_PROFILES = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T p : ℕ} {L R : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
   (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
-  (hR : 1 ≤ R) (c : C) {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+  (hd_ratio_box_bound : 1 ≤ R) (c : C) {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
   (W : ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, Ω → VardimReal.WIdx S n.val → ℝ)
-  (hW : ∀ n, Measurable (W n)) (hlaw : ∀ n, μ.map (W n) = VardimReal.law S n.val),
+  (hr_measurable : ∀ n, Measurable (W n)) (hlaw : ∀ n, μ.map (W n) = VardimReal.law S n.val),
   ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ,
     ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, N ≤ VardimReal.minDim n.val →
     |ProgramsModes.classAverage S T c n.val f (W n ω) - S.classRowLimit T (VardimRate.minimumRatios n.val) c f| < ε
@@ -967,14 +969,14 @@ VARDIM_FEEDBACK_AS_OF_RATIO = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C)
   {T p : ℕ} {L : ℝ} {pf : ℕ} {Lf : ℝ} {f : (Fin (T + T) → ℝ) → ℝ}
   (P : VardimReal.FeedbackPLProgram S T L p) (hf : Limits.PseudoLipschitz f Lf pf)
   (c : C) {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) (n : ℕ → C → ℕ) {w : ℕ → ℝ}
   (hn : ∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) {s : ℕ}
   (hs : (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ∞)
   {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ)
-  (hW : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
+  (hr_measurable : ∀ m, Measurable (W m)) (hlaw : ∀ m, μ.map (W m) = VardimReal.law S (n m)),
   ∀ᵐ ω ∂μ, Tendsto (fun m => ProgramsModes.classAverage S T c (n m) f (W m ω)) atTop
     (𝓝 (S.classRowLimit T ρ c f))
 """,
@@ -994,7 +996,7 @@ VARDIM_FEEDBACK_BALANCED_WITNESS = Claim(
     lean_identity="""
 ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
   (W : ∀ m, Ω → VardimReal.WIdx VardimReal.feedbackSpec (VardimReal.altWidths m) → ℝ)
-  (hW : ∀ m, Measurable (W m))
+  (hr_measurable : ∀ m, Measurable (W m))
   (hlaw : ∀ m, μ.map (W m) = VardimReal.law VardimReal.feedbackSpec (VardimReal.altWidths m)),
   ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage VardimReal.feedbackSpec (VardimReal.altWidths m)
     (VardimReal.execute VardimReal.feedbackSpec (VardimReal.altWidths m) (W m ω) 3) false (fun u => u 2 * u 2) -
@@ -1130,11 +1132,12 @@ UNIFORM_TIGHT_EMPIRICAL_ABS_POWER = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {R : ℝ},
-  1 ≤ R →
+∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ} {R : ℝ},
+  ∀ (hd_ratio_box_bound : 1 ≤ R),
   (∀ ρ : C → ℝ, (∀ c, 1 ≤ ρ c ∧ ρ c ≤ R) → (∃ c, ρ c = 1) →
     ∃ (r L : ℝ) (p : ℕ), VardimReal.LocalFeedbackPLProgram S T (S.alpha ρ) r L p) →
-  ∀ {k : ℕ}, k < T → ∀ {q : ℝ}, 0 < q → ∀ {δ : ENNReal}, 0 < δ →
+  ∀ {k : ℕ} (hd_program_index : k < T) {q : ℝ} (hd_absolute_moment_order : 0 < q)
+    {δ : ENNReal} (hd_positive_tolerance : 0 < δ),
     ∃ B : ℝ, ∀ N : C → ℕ, VardimReal.Balanced N R (VardimReal.minDim N) →
       VardimReal.law S N {W | B < VardimReal.empiricalAbsPower S N W k q} ≤ δ ∧
       VardimReal.law S N {W | B < VardimReal.empiricalInputAbsPower S N W k q} ≤ δ
@@ -1277,12 +1280,12 @@ VARDIM_FEEDBACK_INITIAL_AS_BALANCED_PROFILES = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
+∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_classes : Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
   (E : VardimReal.ClassSeeds S D T) {L R : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
-  1 ≤ R → ∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
+  ∀ (hd_ratio_box_bound : 1 ≤ R), ∀ (c : C) (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ), VardimReal.JointRowPL f →
   ∀ {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω)
     (q : ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)}, Ω → E.Sample n.val),
-    (∀ n, Measurable (q n)) → (∀ n, Pr.map (q n) = E.sampleLaw n.val) →
+    ∀ (hr_measurable : ∀ n, Measurable (q n)), (∀ n, Pr.map (q n) = E.sampleLaw n.val) →
   let lim := fun (ρ : C → ℝ) => ∫ h, f (fun b => E.encoded.alpha ρ b) (E.decode c (E.encoded.feedbackRow ρ T c h))
     ∂(E.encoded.feedbackHats ρ T)
   ∀ᵐ ω ∂Pr, ∀ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : {n : C → ℕ // VardimReal.Balanced n R (VardimReal.minDim n)},
@@ -1303,13 +1306,13 @@ VARDIM_FEEDBACK_INITIAL_AS_OF_RATIO = Claim(
     ),
     terms=(),
     lean_identity="""
-∀ {C : Type} [DecidableEq C] [Fintype C] [Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
+∀ {C : Type} [DecidableEq C] [Fintype C] [hd_nonempty_classes : Nonempty C] {S : VardimReal.Spec C} {D T : ℕ}
   (E : VardimReal.ClassSeeds S D T) {L : ℝ} {p : ℕ}, VardimReal.FeedbackPLProgram E.body T L p →
   ∀ (c : C) {ρ : C → ℝ}, (∀ c, 0 < ρ c) → ∀ (n : ℕ → C → ℕ) {w : ℕ → ℝ},
   (∀ c, Tendsto (fun m => (n m c : ℝ) / w m) atTop (𝓝 (ρ c))) →
   ∀ {s : ℕ}, (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ∞ →
   ∀ {Ω : Type*} [MeasurableSpace Ω] (Pr : Measure Ω) (q : ∀ m, Ω → E.Sample (n m)),
-    (∀ m, Measurable (q m)) → (∀ m, Pr.map (q m) = E.sampleLaw (n m)) →
+    ∀ (hr_measurable : ∀ m, Measurable (q m)), (∀ m, Pr.map (q m) = E.sampleLaw (n m)) →
   let lim := fun (f : (Fin T → ℝ) → (Fin T → ℝ) → ℝ) =>
     ∫ h, f (fun b => E.encoded.alpha ρ b) (E.decode c (E.encoded.feedbackRow ρ T c h))
       ∂(E.encoded.feedbackHats ρ T)
@@ -1548,32 +1551,34 @@ VARDIM_SHARED_INNOVATIONS_RATE = Claim(
 )
 
 _BOREL_CLASSES = ("Programs.Measurable.PolyBounded", "Programs.Measurable.Controlled")
-_BOREL_PROGRAM = """∀ {{C : Type}} [DecidableEq C] (S : VardimReal.Spec C) {{T : ℕ}} [Fintype C] [Nonempty C],
-  (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+_BOREL_PROGRAM = """∀ {{C : Type}} [DecidableEq C] (S : VardimReal.Spec C) {{T : ℕ}} [Fintype C] [hd_nonempty_classes : Nonempty C],
+  (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
+  ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
   S.Forward T → (∀ k < T, {cls} fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → {cls} ψ →"""
+  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), {cls} ψ →"""
 _BOREL_LIMIT = "S.realLimit (fun _ => 1) c ψ"
 
 
 def _borel_rate(cls: str) -> str:
-    return f"""({_BOREL_PROGRAM.format(cls=cls)} ∀ ε > (0 : ℝ),
+    return f"""({_BOREL_PROGRAM.format(cls=cls)} ∀ ε (hd_positive_tolerance : ε > (0 : ℝ)),
     ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law S n
       {{W | ε ≤ |VardimReal.empiricalAverage S n (VardimReal.execute S n W T) c ψ - {_BOREL_LIMIT}|}})"""
 
 
 def _borel_as(cls: str) -> str:
     return f"""({_BOREL_PROGRAM.format(cls=cls)}
-  ∀ (n : ℕ → C → ℕ), (∀ m b, 0 < n m b) → ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
+  ∀ (n : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m b, 0 < n m b),
+  ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
   ∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
-  (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
+  ∀ (hr_measurable : ∀ m, Measurable (W m)), (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
   ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage S (n m) (VardimReal.execute S (n m) (W m ω) T) c ψ)
     atTop (𝓝 ({_BOREL_LIMIT})))"""
 
 
 def _borel_gaussian(cls: str) -> str:
     return f"""(∀ {{C : Type}} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
-  (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {{T : ℕ}}, S.Forward T →
-  (∀ k < T, Measurable fun u => S.σ k * φ k u) → (∀ k < T, {cls} fun u => S.σ k * φ k u) →
+  (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [hd_nonempty_classes : Nonempty C] {{T : ℕ}}, S.Forward T →
+  ∀ (hr_measurable : ∀ k < T, Measurable fun u => S.σ k * φ k u), (∀ k < T, {cls} fun u => S.σ k * φ k u) →
   let Z := I.limitRow S φ T
   (∀ c, ∃ B : Fin (I.d + T) → Fin (I.d + T) → ℝ, ∀ ξ, Z c ξ = Fin.append (I.classMean c) 0 + Programs.mv B ξ) ∧
   (∀ (c : C) (i j : Fin I.d), ∫ ξ, (Z c ξ (Fin.castAdd T i) - I.classMean c i) *
@@ -1654,7 +1659,7 @@ VARDIM_CONTROLLED_AS_POLY_PROFILES = Claim(
     lean_identity=_BOREL_PROGRAM.format(cls=_BOREL_CLASSES[1]) + f"""
   ∀ (D : ℕ) {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω)
     (W : ∀ n : {_POLY_PROFILE}, Ω → VardimReal.WIdx S n.val → ℝ),
-  (∀ n, Measurable (W n)) → (∀ n, μ.map (W n) = VardimReal.law S n.val) →
+  ∀ (hr_measurable : ∀ n, Measurable (W n)), (∀ n, μ.map (W n) = VardimReal.law S n.val) →
   ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ N : ℕ, ∀ n : {_POLY_PROFILE}, N ≤ VardimReal.minDim n.val →
     |VardimReal.empiricalAverage S n.val (VardimReal.execute S n.val (W n ω) T) c ψ - {_BOREL_LIMIT}| < ε
 """,
@@ -1683,12 +1688,13 @@ VARDIM_BOREL_GAUSSIAN_FORWARD_RATE = Claim(
 
 def _borel_gaussian_as(cls: str) -> str:
     return f"""(∀ {{C : Type}} [DecidableEq C] (I : VardimReal.GaussianInputs C) (S : VardimReal.Spec C)
-  (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [Nonempty C] {{T : ℕ}}, S.Forward T →
-  (∀ k < T, Measurable fun u => S.σ k * φ k u) → (∀ k < T, {cls} fun u => S.σ k * φ k u) →
-  ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ), Measurable ψ → {cls} ψ →
-  ∀ (n : ℕ → C → ℕ), (∀ m b, 0 < n m b) → ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
+  (φ : (k : ℕ) → (Fin (I.d + k) → ℝ) → ℝ) [Fintype C] [hd_nonempty_classes : Nonempty C] {{T : ℕ}}, S.Forward T →
+  ∀ (hr_measurable : ∀ k < T, Measurable fun u => S.σ k * φ k u), (∀ k < T, {cls} fun u => S.σ k * φ k u) →
+  ∀ (c : C) (ψ : (Fin (I.d + T) → ℝ) → ℝ) (hr_measurable : Measurable ψ), {cls} ψ →
+  ∀ (n : ℕ → C → ℕ) (hr_at_least_one_term : ∀ m b, 0 < n m b),
+  ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
   ∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (q : ∀ m, Ω → I.Rows (n m) × (VardimReal.WIdx S (n m) → ℝ)),
-  (∀ m, Measurable (q m)) → (∀ m, μ.map (q m) = I.inputLaw S (n m)) →
+  ∀ (hr_measurable : ∀ m, Measurable (q m)), (∀ m, μ.map (q m) = I.inputLaw S (n m)) →
   ∀ᵐ ω ∂μ, Tendsto (fun m => I.inputAverage S φ (n m) c ψ (q m ω)) atTop (𝓝 ({_GAUSS_CENTRE})))"""
 
 
@@ -1715,12 +1721,12 @@ VARDIM_BOREL_STEP_WITNESS = Claim(
   {_STEP}.φ = (fun k _ => VardimRate.stepGate k) ∧
   VardimRate.stepGate 0 = (fun _ => 1) ∧ (∀ u : Fin 1 → ℝ, VardimRate.stepGate 1 u = if 0 < u 0 then 1 else 0) ∧
   (¬ ∃ L p, Limits.PseudoLipschitz (VardimRate.stepGate 1) L p) ∧ VardimReal.Forward.MeasProgram {_STEP} 2 ∧
-  {_STEP}.Forward 2 ∧ (∀ k < 2, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => {_STEP}.σ k * {_STEP}.φ k 0 u) ∧
+  {_STEP}.Forward 2 ∧ (∀ k (hd_program_index : k < 2), Programs.Measurable.PolyBounded fun u : Fin k → ℝ => {_STEP}.σ k * {_STEP}.φ k 0 u) ∧
   Measurable {_STEP_TEST} ∧ Programs.Measurable.PolyBounded {_STEP_TEST} ∧
-  (∀ ε > (0 : ℝ), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law {_STEP} n {{W | ε ≤
+  (∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), ∀ s : ℕ, VardimReal.ProfileBound s fun n => VardimReal.law {_STEP} n {{W | ε ≤
     |VardimReal.empiricalAverage {_STEP} n (VardimReal.execute {_STEP} n W 2) false {_STEP_TEST} - {_STEP_LIMIT}|}}) ∧
   ∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx {_STEP} ({_STEP_PROFILE} m) → ℝ),
-    (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law {_STEP} ({_STEP_PROFILE} m)) →
+    ∀ (hr_measurable : ∀ m, Measurable (W m)), (∀ m, μ.map (W m) = VardimReal.law {_STEP} ({_STEP_PROFILE} m)) →
     ∀ᵐ ω ∂μ, Tendsto (fun m => VardimReal.empiricalAverage {_STEP} ({_STEP_PROFILE} m)
       (VardimReal.execute {_STEP} ({_STEP_PROFILE} m) (W m ω) 2) false {_STEP_TEST}) atTop (𝓝 {_STEP_LIMIT})
 """,
@@ -1754,15 +1760,15 @@ VARDIM_BOREL_GAUSSIAN_WITNESS = Claim(
     lean_identity=f"""
 {_GI}.mean ≠ 0 ∧ ({_GI}.classLoading false).submatrix ![1, 2] ![1, 2] ≠ 0 ∧
   (({_GI}.classLoading false).submatrix ![1, 2] ![1, 2]).det = 0 ∧ {_GI}.cls 0 ≠ {_GI}.cls 1 ∧ {_GS}.Forward 1 ∧
-  (∀ k < 1, Measurable fun u => {_GS}.σ k * {_GG} k u) ∧
-  (∀ k < 1, Programs.Measurable.PolyBounded fun u => {_GS}.σ k * {_GG} k u) ∧
+  (∀ k (hd_program_index : k < 1), Measurable fun u => {_GS}.σ k * {_GG} k u) ∧
+  (∀ k (hd_program_index : k < 1), Programs.Measurable.PolyBounded fun u => {_GS}.σ k * {_GG} k u) ∧
   Measurable {_GT} ∧ Programs.Measurable.PolyBounded {_GT} ∧ ¬ Continuous ({_GG} 0) ∧ ¬ Continuous {_GT} ∧
   ∫ ξ, {_GT} ({_GI}.limitRow {_GS} {_GG} 1 false ξ) ∂Programs.stdPi ({_GI}.d + 1) = {_GLIMIT} ∧
-  (∀ ε > (0 : ℝ), ∀ s : ℕ, VardimReal.ProfileBound s fun n => {_GI}.inputLaw {_GS} n
+  (∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), ∀ s : ℕ, VardimReal.ProfileBound s fun n => {_GI}.inputLaw {_GS} n
     {{q | ε ≤ |{_GI}.inputAverage {_GS} {_GG} n false {_GT} q - {_GLIMIT}|}}) ∧
   ∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω)
     (q : ∀ m, Ω → {_GI}.Rows ({_STEP_PROFILE} m) × (VardimReal.WIdx {_GS} ({_STEP_PROFILE} m) → ℝ)),
-    (∀ m, Measurable (q m)) → (∀ m, μ.map (q m) = {_GI}.inputLaw {_GS} ({_STEP_PROFILE} m)) →
+    ∀ (hr_measurable : ∀ m, Measurable (q m)), (∀ m, μ.map (q m) = {_GI}.inputLaw {_GS} ({_STEP_PROFILE} m)) →
     ∀ᵐ ω ∂μ, Tendsto (fun m => {_GI}.inputAverage {_GS} {_GG} ({_STEP_PROFILE} m) false {_GT} (q m ω))
       atTop (𝓝 {_GLIMIT})
 """,
@@ -1814,10 +1820,11 @@ VARDIM_BOREL_GAUSSIAN_AS_OF_SUMMABLE = Claim(
 )
 
 
-_BOREL_TR = """∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
-  (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) → (∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
+_BOREL_TR = """∀ {C : Type} [Fintype C] [hd_nonempty_classes : Nonempty C] [DecidableEq C] (S : VardimReal.Spec C) {T : ℕ},
+  (∀ k < T, ∀ μ μ' u, S.φ k μ u = S.φ k μ' u) →
+  ∀ (hr_measurable : ∀ k < T, Measurable fun u : Fin k → ℝ => S.σ k * S.φ k 0 u),
   (∀ k < T, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) →
-  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ), Measurable ψ → Programs.Measurable.PolyBounded ψ →"""
+  ∀ (c : C) (ψ : (Fin T → ℝ) → ℝ) (hr_measurable : Measurable ψ), Programs.Measurable.PolyBounded ψ →"""
 
 VARDIM_BOREL_LOCAL_RATE = Claim(
     name="vardim_borel_local_rate",
@@ -1839,7 +1846,7 @@ VARDIM_BOREL_LOCAL_RATE = Claim(
     terms=(),
     lean_identity=f"""
 {_BOREL_TR}
-  ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ ε > (0 : ℝ), ∀ s : ℕ,
+  ∀ (ρ : C → ℝ), (∀ b, 0 < ρ b) → ∀ ε (hd_positive_tolerance : ε > (0 : ℝ)), ∀ s : ℕ,
   ∃ U ∈ 𝓝 fun b => ρ b / Finset.univ.inf' Finset.univ_nonempty ρ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) →
     VardimRate.minimumRatios n ∈ U →
     VardimReal.law S n {{W | ε ≤ |VardimRate.executedAverage S n c ψ W - S.realLimit ρ c ψ|}}
@@ -1862,7 +1869,8 @@ VARDIM_BOREL_BALANCED_RATE = Claim(
     terms=(),
     lean_identity=f"""
 {_BOREL_TR}
-  ∀ (R ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
+  ∀ (R ε : ℝ) (hd_positive_tolerance : 0 < ε), ∀ s : ℕ, ∃ K : ℝ, 0 ≤ K ∧
+    ∀ n : C → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
     VardimReal.law S n {{W | ε ≤
       |VardimRate.executedAverage S n c ψ W - S.realLimit (VardimRate.minimumRatios n) c ψ|}} ≤
       ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
@@ -1886,7 +1894,7 @@ VARDIM_BOREL_BALANCED_AS_OF_SUMMABLE = Claim(
   ∀ (R : ℝ) (n : ℕ → C → ℕ), (∀ m, VardimReal.Balanced (n m) R (VardimReal.minDim (n m))) →
   ∀ s : ℕ, (∑' m, ((VardimReal.minDim (n m) : ℝ≥0∞)⁻¹) ^ s) ≠ ∞ →
   ∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
-  (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
+  ∀ (hr_measurable : ∀ m, Measurable (W m)), (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
   ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.executedAverage S (n m) c ψ (W m ω) -
     S.realLimit (VardimRate.minimumRatios (n m)) c ψ) atTop (𝓝 0)
 """,
@@ -1912,7 +1920,7 @@ VARDIM_BOREL_RATIO_TENDSTO = Claim(
     (fun m => VardimRate.executedAverage S (n m) c ψ) (S.realLimit ρ c ψ)) ∧
   ∀ s : ℕ, (∑' m, ((ENNReal.ofReal (w m))⁻¹) ^ s) ≠ ∞ →
   ∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ m, Ω → VardimReal.WIdx S (n m) → ℝ),
-  (∀ m, Measurable (W m)) → (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
+  ∀ (hr_measurable : ∀ m, Measurable (W m)), (∀ m, μ.map (W m) = VardimReal.law S (n m)) →
   ∀ᵐ ω ∂μ, Tendsto (fun m => VardimRate.executedAverage S (n m) c ψ (W m ω)) atTop (𝓝 (S.realLimit ρ c ψ))
 """,
 )
@@ -1956,14 +1964,15 @@ VARDIM_BOREL_WITNESS = Claim(
   (∀ k, {_TSPEC}.σ k = 1) ∧ {_TSPEC}.φ = (fun k _ => VardimRate.stepGate k) ∧
   VardimRate.stepGate 0 = (fun _ => 1) ∧ (∀ u : Fin 1 → ℝ, VardimRate.stepGate 1 u = if 0 < u 0 then 1 else 0) ∧
   (¬ ∃ L p, Limits.PseudoLipschitz (VardimRate.stepGate 1) L p) ∧
-  (∀ k < 2, ∀ μ μ' u, {_TSPEC}.φ k μ u = {_TSPEC}.φ k μ' u) ∧
-  (∀ k < 2, Measurable fun u : Fin k → ℝ => {_TSPEC}.σ k * {_TSPEC}.φ k 0 u) ∧
-  (∀ k < 2, Programs.Measurable.PolyBounded fun u : Fin k → ℝ => {_TSPEC}.σ k * {_TSPEC}.φ k 0 u) ∧
+  (∀ k (hd_program_index : k < 2), ∀ μ μ' u, {_TSPEC}.φ k μ u = {_TSPEC}.φ k μ' u) ∧
+  (∀ k (hd_program_index : k < 2), Measurable fun u : Fin k → ℝ => {_TSPEC}.σ k * {_TSPEC}.φ k 0 u) ∧
+  (∀ k (hd_program_index : k < 2), Programs.Measurable.PolyBounded fun u : Fin k → ℝ => {_TSPEC}.σ k * {_TSPEC}.φ k 0 u) ∧
   Measurable {_TSPEC_TEST} ∧ Programs.Measurable.PolyBounded {_TSPEC_TEST} ∧
   (∀ m : ℕ, VardimReal.Balanced {_TPROF} 2 (VardimReal.minDim {_TPROF}) ∧ VardimReal.minDim {_TPROF} = m + 1) ∧
   (∀ ρ : Bool → ℝ, (∀ b, 0 < ρ b) →
     {_TSPEC}.realLimit ρ false {_TSPEC_TEST} = ρ true / ρ false / Real.sqrt (2 * Real.pi)) ∧
-  ∀ (R ε : ℝ), 0 < ε → ∀ s : ℕ, ∃ K : ℝ, 0 ≤ K ∧ ∀ n : Bool → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
+  ∀ (R ε : ℝ) (hd_positive_tolerance : 0 < ε), ∀ s : ℕ, ∃ K : ℝ, 0 ≤ K ∧
+    ∀ n : Bool → ℕ, VardimReal.Balanced n R (VardimReal.minDim n) →
     VardimReal.law {_TSPEC} n {{W | ε ≤ |VardimRate.executedAverage {_TSPEC} n false {_TSPEC_TEST} W -
       (n true : ℝ) / n false / Real.sqrt (2 * Real.pi)|}} ≤ ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
 """,
@@ -1980,12 +1989,12 @@ VARDIM_COMPANION_IDENTIFY = Claim(
     terms=(),
     lean_identity="""
 open BorelFeedback.VarDim in
-∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
+∀ {C : Type} [Fintype C] [DecidableEq C] [hd_nonempty_classes : Nonempty C] {M L K : ℕ}
     (P : BorelFeedback.VarDim.Program C M L) (σ₀ σ : Fin M → ℝ), (∀ m, 0 < σ m) →
   (P.scalarRegular (sourceScales P σ) K ∧
     P.integrands (fun k g => Measurable g ∧
       Programs.Measurable.PolyBounded (fun u => g (u, (P.pop (sourceScales P σ) k).θ))) K) →
-  ∀ k ≤ K,
+  ∀ k (hd_prefix_length : k ≤ K),
     ((P.companion σ₀ σ).pop (companionScales P σ₀ σ) k).law.map (diagonal P σ₀ σ) =
       (P.pop (sourceScales P σ) k).law ∧
     ((P.companion σ₀ σ).pop (companionScales P σ₀ σ) k).θ = (P.pop (sourceScales P σ) k).θ
@@ -2006,7 +2015,7 @@ VARDIM_STEIN_DIRECT_NECESSITY = Claim(
     lean_identity="""
 open BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate in
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
-    (U : Usage C M) {r k : ℕ}, U.Opp r k → r ∈ U.reads k →
+    (U : Usage C M 0) {r k : ℕ}, U.Opp r k → r ∈ U.reads k →
     ChainAdmissible U [r,k] k ∧
     (∀ n : PosProfile C, (matsLaw M (Width n)).map (chainMean U [r,k] k n) =
       (stdPi (n.1 (U.skeleton.inputClass k))).map (fun x =>
@@ -2082,7 +2091,7 @@ VARDIM_COUNTEREXAMPLE_76 = Claim(
     terms=(),
     lean_identity="""
 open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
-    ∃ (P : BorelFeedback.VarDim.Program (Fin 2) 2 4) (U : Usage (Fin 2) 2),
+    ∃ (P : BorelFeedback.VarDim.Program (Fin 2) 2 4) (U : Usage (Fin 2) 2 0),
       U.skeleton.mat = P.mat ∧ U.skeleton.tr = P.tr ∧
       U.skeleton.source = P.source ∧ U.skeleton.target = P.target ∧
       U.reads 0 = ∅ ∧ U.reads 1 = ∅ ∧ U.reads 2 = {0} ∧
@@ -2118,7 +2127,7 @@ VARDIM_STEIN_MONOMIAL_NECESSITY = Claim(
     lean_identity="""
 open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
-    (U : Usage C M) {k r : ℕ} (T : Refocusing U k r),
+    (U : Usage C M 0) {k r : ℕ} (T : Refocusing U k r),
     ChainAdmissible U T.chain k ∧
     (∀ n : PosProfile C, Refocusing.monomial U T n ≤ ∫ W, chainMean U T.chain k n W ∂matsLaw M (Width n)) ∧
     (∀ n : PosProfile C, (1 : ℝ≥0∞) / (16 * 9 ^ (2*T.right.length-1)) ≤

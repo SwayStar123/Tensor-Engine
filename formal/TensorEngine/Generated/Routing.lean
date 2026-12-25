@@ -7,14 +7,19 @@ open ProbabilityTheory
 
 namespace TensorEngine
 
-/-- k selected scores s_j in [a, b] with 0 < a (positive router scores, e.g. a sigmoid or sqrt(softplus) of O(1) logits): the normaliser S = sum_j s_j lies in [k a, k b]; the normalised weights w_j = s_j / S sum to 1 exactly, so c w sums to the route scale c exactly, and each lies in [a / (k b), b / (k a)]. Deterministic. Exponent reading with k = N^top and the scores of scale N^score at a fixed ratio b / a (spread routing weights, stated by the route primitive unless decided): S has scale top + score, so each weight has scale score - (top + score) = -top.
+/-- k selected scores s_j in [a, b] with 0 < a (positive router scores, e.g. a sigmoid or sqrt(softplus) of O(1) logits): the normaliser S = sum_j s_j lies in [k a, k b]; the normalised weights w_j = s_j / S sum to 1 exactly, so c w sums to the route scale c exactly, and each lies in [a / (k b), b / (k a)]. The executed weights are s_j / (S + eps), eps >= 0, S + eps <= (1 + C) S (the premise `normaliser eps`: eps <= C S): S + eps in [k a, (1 + C) k b], the weights sum to between 1 / (1 + C) and 1, each in [a / ((1 + C) k b), b / (k a)]. Deterministic. Exponent reading with k = N^top and the scores of scale N^score at a fixed ratio b / a (spread routing weights, stated by the route primitive unless decided): S has scale top + score, so each weight has scale score - (top + score) = -top.
     Used by: the route primitive (normalize=True): the normaliser S = sum of the selected scores, whose scale the rules read as top + score, and the weights w_e = s_e / S, read as score - S = -top.
-    Read by (generated): primitives.route.Route.rule_set.forward, primitives.route.Route.rule_set.delta, primitives.route.Route.rule_set.backward. -/
+    Read by (generated): defn.selection.upstream, primitives.route.Route.rule_set.forward, primitives.route.Route.rule_set.delta, primitives.route.Route.rule_set.backward. -/
 def route_normalizer_identity : Prop :=
-  ∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), 0 < k → 0 < a → (∀ j, a ≤ s j ∧ s j ≤ b) →
-    (k : ℝ) * a ≤ ∑ j, s j ∧ ∑ j, s j ≤ (k : ℝ) * b ∧
-    ∑ j, c * (s j / ∑ i, s i) = c ∧
-    ∀ j, a / ((k : ℝ) * b) ≤ s j / ∑ i, s i ∧ s j / ∑ i, s i ≤ b / ((k : ℝ) * a)
+  ∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), ∀ (hr_at_least_one_term : 0 < k),
+    ∀ (hp_spread_routing_weights : 0 < a ∧ ∀ j, a ≤ s j ∧ s j ≤ b),
+    ((k : ℝ) * a ≤ ∑ j, s j ∧ ∑ j, s j ≤ (k : ℝ) * b ∧
+      ∑ j, c * (s j / ∑ i, s i) = c ∧
+      ∀ j, a / ((k : ℝ) * b) ≤ s j / ∑ i, s i ∧ s j / ∑ i, s i ≤ b / ((k : ℝ) * a)) ∧
+    ∀ (eps C : ℝ) (hp_normaliser_eps : 0 ≤ eps ∧ eps ≤ C * ∑ i, s i),
+      (k : ℝ) * a ≤ ∑ j, s j + eps ∧ ∑ j, s j + eps ≤ (1 + C) * ((k : ℝ) * b) ∧
+      1 / (1 + C) ≤ ∑ j, s j / (∑ i, s i + eps) ∧ ∑ j, s j / (∑ i, s i + eps) ≤ 1 ∧
+      ∀ j, a / ((1 + C) * ((k : ℝ) * b)) ≤ s j / (∑ i, s i + eps) ∧ s j / (∑ i, s i + eps) ≤ b / ((k : ℝ) * a)
 
 /-- Exponent reading of `route_normalizer_identity` (coefficients generated from the engine). -/
 def route_normalizer_scaling : Prop :=
@@ -24,10 +29,10 @@ def route_normalizer_scaling : Prop :=
     Used by: the route primitive's forward (the routed sum at init) and its change in the local channel (the members' own changes; that they meet the hypotheses, conditionally uncorrelated with mean zero, is stated, `route.UNCORRELATED_MEMBERS`, `route.UNCORRELATED_OWN_CHANGES`, not derived).
     Read by (generated): primitives.route.Route.rule_set.forward, primitives.route.Route.rule_set.delta. -/
 def route_forward_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (k : ℕ) (c : ℝ) (w : Fin k → ℝ) (y : Fin k → Ω → ℝ),
-    (∀ j, MemLp (y j) 2) →
-    (∀ i j, i ≠ j → ∫ ω, y i ω * y j ω = 0) →
+    ∀ (hr_memlp_two : ∀ j, MemLp (y j) 2 volume),
+    ∀ (hp_uncorrelated_selected_members : ∀ i j, i ≠ j → ∫ ω, y i ω * y j ω = 0),
     ∫ ω, (c * ∑ j, w j * y j ω) ^ 2 = c ^ 2 * ∑ j, w j ^ 2 * ∫ ω, (y j ω) ^ 2
 
 /-- Exponent reading of `route_forward_identity` (coefficients generated from the engine). -/
@@ -69,24 +74,24 @@ def route_weight_change_scaling : Prop :=
     Read by (generated): primitives.route.Route.rule_set.delta. -/
 def route_weights_split_identity : Prop :=
   (
-  ∀ (k D : ℕ) (x : Fin k → Fin D → ℝ) (gh : Fin D → ℝ), ∑ d, gh d ^ 2 = 1 →
+  ∀ (k D : ℕ) (x : Fin k → Fin D → ℝ) (gh : Fin D → ℝ), ∀ (hd_unit_direction : ∑ d, gh d ^ 2 = 1),
     ∑ d, (∑ e, x e d) ^ 2
       = (∑ e, ∑ d, x e d * gh d) ^ 2 + ∑ d, (∑ e, (x e d - (∑ c, x e c * gh c) * gh d)) ^ 2) ∧
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
     (k m : ℕ) (s : NNReal) (c : Fin k → ℝ) (cu G : ℝ) (v : Fin k → Fin (m + 1) → Ω → ℝ),
-    (∀ e i, Measurable (v e i)) → iIndepFun (fun p : Fin k × Fin (m + 1) => v p.1 p.2) →
+    ∀ (hr_measurable : ∀ e i, Measurable (v e i)), iIndepFun (fun p : Fin k × Fin (m + 1) => v p.1 p.2) →
     (∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) →
     (∀ e, ∫ ω, ∑ i, (-(c e * G * v e 0 ω) * v e i ω) ^ 2 = c e ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (m + 3)) ∧
     ∫ ω, (∑ e, -(c e * G * v e 0 ω) * v e 0 ω) ^ 2
       = G ^ 2 * (s : ℝ) ^ 2 * ((∑ e, c e) ^ 2 + 2 * ∑ e, c e ^ 2) ∧
     ∫ ω, ∑ d : Fin m, (∑ e, -(c e * G * v e 0 ω) * v e d.succ ω) ^ 2 = G ^ 2 * (s : ℝ) ^ 2 * (m * ∑ e, c e ^ 2) ∧
-    (0 < k →
+    (∀ (hr_at_least_one_term : 0 < k),
       ∫ ω, (∑ e, -(cu * G * (v e 0 ω - (∑ f, v f 0 ω) / k)) * (v e 0 ω - (∑ f, v f 0 ω) / k)) ^ 2
         = cu ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (((k : ℝ) - 1) ^ 2 + 2 * (k - 1)) ∧
       ∫ ω, ∑ d : Fin m, (∑ e, -(cu * G * (v e 0 ω - (∑ f, v f 0 ω) / k))
           * (v e d.succ ω - (∑ f, v f d.succ ω) / k)) ^ 2
         = cu ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (((k : ℝ) - 1) * m))) ∧
-  (∀ (k D : ℝ), 0 ≤ k → 1 ≤ D →
+  (∀ (k D : ℝ), ∀ (hr_at_least_one_term : 0 ≤ k), ∀ (hr_at_least_one_term : 1 ≤ D),
     (k ^ 2 / D + k) / 3 ≤ (k ^ 2 + k * (D + 1)) / (D + 2) ∧ (k ^ 2 + k * (D + 1)) / (D + 2) ≤ 2 * (k ^ 2 / D + k))
 
 /-- Exponent reading of `route_weights_split_identity` (coefficients generated from the engine). -/
@@ -99,7 +104,7 @@ def route_weights_split_scaling : Prop :=
     Used by: the route primitive's backward to the scores (nonzero for the k selected of the N members) and the grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on the others).
     Read by (generated): primitives.route.Route.rule_set.backward. -/
 def sparse_rms_identity : Prop :=
-  ∀ (n : ℕ) (T : Finset (Fin n)) (a : Fin n → ℝ), (∀ i, i ∉ T → a i = 0) →
+  ∀ (n : ℕ) (T : Finset (Fin n)) (a : Fin n → ℝ), ∀ (hd_sparse_support : ∀ i, i ∉ T → a i = 0),
     (∑ i, a i ^ 2) / n = ((T.card : ℝ) / n) * ((∑ i ∈ T, a i ^ 2) / T.card)
 
 /-- Exponent reading of `sparse_rms_identity` (coefficients generated from the engine). -/
@@ -111,7 +116,7 @@ def sparse_rms_scaling : Prop :=
     Used by: the linear primitive's flat update gain on the selected members of a routed output.
     Read by (generated): primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta. -/
 def selected_rms_identity : Prop :=
-  ∀ (n : ℕ) (T : Finset (Fin n)) (y : Fin n → ℝ), 0 < T.card →
+  ∀ (n : ℕ) (T : Finset (Fin n)) (y : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < T.card),
     (∑ i ∈ T, y i ^ 2) / T.card ≤ ((n : ℝ) / T.card) * ((∑ i, y i ^ 2) / n) ∧
     ((∑ i ∈ T, y i ^ 2) / T.card = ((n : ℝ) / T.card) * ((∑ i, y i ^ 2) / n) ↔
       ∀ i, i ∉ T → y i = 0)
@@ -125,7 +130,7 @@ def selected_rms_scaling : Prop :=
     Used by: the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the active ones carry a gradient, and the linear map's grown part on a routed output (its row blocks); the blocks' grown parts act along the shared input's directions, so their contributions are aligned.
     Read by (generated): primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.backward. -/
 def sparse_aligned_sum_identity : Prop :=
-  ∀ (n : ℕ) (T : Finset (Fin n)) (u : Fin n → ℝ), (∀ i, i ∉ T → u i = 0) →
+  ∀ (n : ℕ) (T : Finset (Fin n)) (u : Fin n → ℝ), ∀ (hd_sparse_support : ∀ i, i ∉ T → u i = 0),
     (∑ i, u i) ^ 2 ≤ (T.card : ℝ) * ∑ i, u i ^ 2 ∧
     ∀ r : ℝ, (∀ i ∈ T, u i = r) → (∑ i, u i) ^ 2 = (T.card : ℝ) * ∑ i, u i ^ 2
 
@@ -135,17 +140,18 @@ def sparse_aligned_sum_scaling : Prop :=
   ∀ (N κ ν ξ : ℝ), 0 < N →
     N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ (((1 : ℝ) / 2) * κ + ((1 : ℝ) / 2) * ν + (1 : ℝ) * ξ)) ^ 2
 
-/-- A member's parameter gradient sums over the positions that select it. Given one selected position, each of the n other positions selects it independently with probability q = k / N (balanced exposure with selections independent across positions, a stated assumption): the count is M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes differ by bounded factors (each scaled by its position's routing weight; stated as routed sign coherence by the gains that read P_eff where M grows; the position-wise Jacobians between the route and the parameter are those of the dense sign rule), so the sign update's coherence c^2 / (c^2 + v) is Theta(1 / M): P_eff = Theta(M) (Gaussian positions; this step is stated, not proved; Lean proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + top - members).
+/-- A member's parameter gradient sums over the positions that select it. Given one selected position, each of the n other positions selects it independently with probability q = k / N (balanced exposure, a stated assumption): the count is M = 1 + Binomial(n, q). The sign update's coherence c^2 / (c^2 + v) averages 1 / M over it (Gaussian positions of bounded weight ratios; stated as routed sign coherence by the gains that read P_eff where M grows), so P_eff = 1 / E[1 / M], the harmonic count, not E M = 1 + n q. Exactly E[1 / M] = (1 - (1 - q)^(n + 1)) / ((n + 1) q) (a binomial sum), and max(1, (n + 1) q) <= P_eff <= 1 + n q <= 2 max(1, (n + 1) q) for q in (0, 1] (Bernoulli's inequality; the upper end is Jensen's). E M exceeds P_eff by at most a factor of 1.30 (at (n + 1) q near 1.8; numerical, not proved in Lean). Lean proves the binomial sum and the bounds; the binomial law is balanced exposure's. Exponent reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + top - members); its terms' constants are 1 (P_eff tends to 1 and to P q).
     Used by: the linear and grouped primitives' sign-update gains (`rules.update_gains`, P_eff) for a parameter whose output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key mask's queries per selected key (`Graph.keymask`).
-    Read by (generated): primitives.keymask.Keymask.keymask, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward. -/
+    Read by (generated): primitives.keymask.Keymask.keymask, primitives.route.coherence_offset, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward.
+    Mentioned, not read, by (generated): primitives.route.coherence_crossovers, primitives.route.coherence_bands. -/
 def routed_effective_positions_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),
-    (∀ i, Measurable (B i)) → (∀ i ω, B i ω = 0 ∨ B i ω = 1) → (∀ i, ∫ ω, B i ω = q) →
-    Pairwise (fun i j => IndepFun (B i) (B j)) →
-    ∫ ω, (1 + ∑ i, B i ω) = (1 : ℝ) * 1 + (1 : ℝ) * (n * q) ∧ variance (fun ω => 1 + ∑ i, B i ω) volume = n * (q - q ^ 2)) ∧
-  (∀ (n : ℕ) (q : ℝ), 0 ≤ q → q ≤ 1 →
-    max 1 (((n : ℝ) + 1) * q) ≤ 1 + n * q ∧ 1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
+  (∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 < q), ∀ (hd_probability_range : q ≤ 1),
+    ∑ m ∈ Finset.range (n + 1), (n.choose m : ℝ) * q ^ m * (1 - q) ^ (n - m) / ((m : ℝ) + 1)
+      = (1 - (1 - q) ^ (n + 1)) / (((n : ℝ) + 1) * q)) ∧
+  (∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 < q), ∀ (hd_probability_range : q ≤ 1),
+    max ((1 : ℝ) * 1) ((1 : ℝ) * (((n : ℝ) + 1) * q)) ≤ ((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1)) ∧
+    ((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1)) ≤ (1 : ℝ) * 1 + (1 : ℝ) * (n * q) ∧
+    1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
 
 /-- Exponent reading of `routed_effective_positions_identity` (coefficients generated from the engine). -/
 def routed_effective_positions_scaling : Prop :=
@@ -155,7 +161,7 @@ def routed_effective_positions_scaling : Prop :=
 /-- softplus as executed (`Ops.softplus`, torch's threshold 20: z above 20, else log(1 + e^z)) and sqrt_softplus z = sqrt(softplus z) (`Ops.sqrtSoftplus`). Per entry: softplus z > 0, log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|) and softplus z <= log 2 + |z|. Hence for every vector x: ms(softplus x) <= 2 (log 2)^2 + 2 ms(x) and ms(sqrt_softplus x) <= log 2 + (1 + ms(x)) / 2 (|z| <= (1 + z^2) / 2), so an input with O(1) mean square (Gaussian entries included) has an O(1) output; for n > 0 entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). From the mean square alone (what the rule reads: ms(x) <= M), at most n M / (2M + 1) < n / 2 entries have x_i^2 > 2M + 1 (Markov), so with s = sqrt(2M + 1): ms(softplus x) >= log(1 + e^-s)^2 / 2 and ms(sqrt_softplus x) >= log(1 + e^-s) / 2. For an O(1) input (the rule requires it: softplus grows like a large input) the output's scale is O(1) (exponent 0); like the sigmoid's it does not shrink with a small input: softplus 0 = log 2. Deterministic.
     Used by: rules.forward (act: softplus, sqrt_softplus).
     Read by (generated): primitives.act.Act.rule_set.forward.
-    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
+    Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
 def act_softplus_forward_identity : Prop :=
   (∀ z : ℝ, 0 < Ops.softplus z ∧
       Real.log (1 + Real.exp (-|z|)) ≤ Ops.softplus z ∧ Ops.softplus z ≤ Real.log (1 + Real.exp |z|) ∧
@@ -163,12 +169,12 @@ def act_softplus_forward_identity : Prop :=
     (∀ (n : ℕ) (x : Fin n → ℝ),
       Ops.meanSquare n (fun i => Ops.softplus (x i)) ≤ 2 * Real.log 2 ^ 2 + 2 * Ops.meanSquare n x ∧
       Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i)) ≤ Real.log 2 + (1 + Ops.meanSquare n x) / 2) ∧
-    (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
+    (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_entry_envelope : ∀ i, |x i| ≤ R),
       Real.log (1 + Real.exp (-R)) ^ 2 ≤ (∑ i, Ops.softplus (x i) ^ 2) / n ∧
       (∑ i, Ops.softplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R) ^ 2 ∧
       Real.log (1 + Real.exp (-R)) ≤ (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ∧
       (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R)) ∧
-    ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ), 0 < n → Ops.meanSquare n x ≤ M →
+    ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_norm_envelope : Ops.meanSquare n x ≤ M),
       Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.softplus (x i)) ∧
       Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) / 2 ≤ Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i))
 
@@ -179,9 +185,10 @@ def act_softplus_forward_scaling : Prop :=
 /-- softplus and sqrt_softplus as executed (`Ops.softplus`, `Ops.sqrtSoftplus`: torch's threshold 20) are not Lipschitz: softplus jumps by tau = log(1 + e^-20) ~ 2.06e-9 at 20 (softplus 20 = 20 + tau, softplus z = z above), sqrt_softplus by at most tau_s = tau / (2 sqrt 20) ~ 2.3e-10. Each is within [0, tau] (resp. [0, tau_s]) below the ideal log(1 + e^z) (resp. its root), which is 1-Lipschitz (derivative the sigmoid) resp. 1/2-Lipschitz (sigmoid z <= softplus z: log(1 + u) >= u / (1 + u)). Hence per entry |f(a) - f(b)| <= c |a - b| + tau_f (c = 1, 1/2), and on one side of the threshold (a, b both <= 20 or both > 20) |f(a) - f(b)| <= c |a - b| (the ideal function below, z resp. sqrt z with sqrt a + sqrt b >= 2 above). In mean square, for every x and change d, with s the fraction of entries straddling 20 (x_i and x_i + d_i not both <= 20 nor both > 20): ms(f(x + d) - f(x)) <= 2 c^2 ms(d) + 2 tau_f^2 s (s <= 1: the unconditional floor). Deterministic. Mean-square exponent reading: where s <= K ms(d), K independent of N (`assumptions.SOFTPLUS_RARE_STRADDLE`, in expectation), ms(d) = N^(2 delta) gives ms(Delta) <= (2 c^2 + 2 tau_f^2 K) N^(2 delta), a scale exponent of at most delta; unconditionally the mean-square exponent is max(2 delta, 0), the floor dominating a shrinking change. For an unbounded input (a Gaussian pre-activation, a nonzero change) entries straddle with positive probability at every N: E s ~ p_X(20) E|d| ~ N^delta, so the hypothesis fails for delta < 0, leaving an expected floor 2 tau_f^2 p_X(20) E|d| above N^(2 delta). The delta rule's [dx] reads the first, an upper bound attained where the derivative is bounded below on the input's range (an O(1) input).
     Used by: rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's while threshold straddles are rare, `assumptions.SOFTPLUS_RARE_STRADDLE`).
     Read by (generated): primitives.act.Act.rule_set.delta.
-    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._lipschitz_claim, primitives.act._rule_set. -/
+    Mentioned, not read, by (generated): defn.queries.instruction, defn.rules._activation_stated, defn.rules._activation, primitives.act.range_claims, primitives.act.lipschitz_claim. -/
 def act_softplus_lipschitz_identity : Prop :=
-  (Ops.softplus 20 = 20 + Real.log (1 + Real.exp (-20)) ∧ ∀ z : ℝ, 20 < z → Ops.softplus z = z) ∧
+  (Ops.softplus 20 = 20 + Real.log (1 + Real.exp (-20)) ∧ ∀ z : ℝ,
+  ∀ (hd_softplus_linear_piece : 20 < z), Ops.softplus z = z) ∧
     (∀ a b : ℝ, |Ops.softplus a - Ops.softplus b| ≤ |a - b| + Real.log (1 + Real.exp (-20)) ∧
       |Ops.sqrtSoftplus a - Ops.sqrtSoftplus b|
         ≤ 1 / 2 * |a - b| + Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ∧
@@ -201,7 +208,7 @@ def act_softplus_lipschitz_identity : Prop :=
 /-- Exponent reading of `act_softplus_lipschitz_identity` (coefficients generated from the engine).
     Conditional: The expected fraction of a softplus / sqrt_softplus input's entries whose step crosses torch's threshold 20 (x_i <= 20 < x_i + d_i or the reverse) is O(E ms(d)), so the delta rule's [dx] is claims.ACT_SOFTPLUS_LIPSCHITZ's bound without a floor; a straddling entry moves by up to tau = log(1 + e^-20) ~ 2e-9 whatever d. With an unbounded input (a Gaussian pre-activation, a nonzero change) entries straddle with positive probability at every N, adding about tau^2 p_X(20) E|d| ~ N^delta to E ms(Delta) (~2e-105 E|d| for unit variance): the hypothesis fails for delta < 0, where the [dx] exponent drops that floor, an approximation. In float32 log1p(e^20) rounds to 20.0: the jump exists only over R and in float64. -/
 def act_softplus_lipschitz_scaling : Prop :=
-  ∀ (N δ K : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → Ops.meanSquare n d = (N ^ δ) ^ 2 →
+  ∀ (N δ K : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → ∀ (hd_change_exponent : Ops.meanSquare n d = (N ^ δ) ^ 2),
     Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1) ≤ K * Ops.meanSquare n d →
     Ops.meanSquare n (fun i => Ops.softplus (x i + d i) - Ops.softplus (x i))
       ≤ (2 + 2 * Real.log (1 + Real.exp (-20)) ^ 2 * K) * (N ^ ((1 : ℝ) * δ)) ^ 2 ∧
@@ -211,7 +218,7 @@ def act_softplus_lipschitz_scaling : Prop :=
 /-- The backward maps as executed: `Ops.softplusVjp` (ATen's softplus_backward: dy above 20, else dy z / (z + 1), z = e^x) and `Ops.sqrtSoftplusVjp` (torch autograd of sqrt_softplus: sqrt's dy / (2 sqrt_softplus x), then softplusVjp). Off the threshold (x != 20) each is the executed op's derivative times dy (HasDerivAt); |softplusVjp dy x| <= |dy| and |sqrtSoftplusVjp dy x| <= |dy| / 2 (on the log1p branch softplus x >= sigmoid x, above 20 1 / (2 sqrt x) < 1/2). Hence ms(vjp) <= c^2 ms(dy) with c = 1, 1/2 for every dy and x. Deterministic. The rule's [g] is an upper bound, attained where the derivative is bounded below on the input's range (an O(1) input).
     Used by: rules.backward (act: softplus, sqrt_softplus: the input's gradient is the output's times the derivative).
     Read by (generated): primitives.act.Act.rule_set.backward.
-    Mentioned, not read, by (generated): primitives.act.range_claims, primitives.act._rule_set. -/
+    Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims. -/
 def act_softplus_backward_identity : Prop :=
   (∀ x : ℝ, x ≠ 20 → HasDerivAt (fun t => Ops.softplus t) (Ops.softplusVjp 1 x) x ∧
       HasDerivAt (fun t => Ops.sqrtSoftplus t) (Ops.sqrtSoftplusVjp 1 x) x) ∧

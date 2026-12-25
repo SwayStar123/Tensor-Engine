@@ -20,10 +20,11 @@ expressions monotone in the weight-norm symbols and dense inputs' magnitudes, so
 of the norms (a projected weight's radius, `projected_norms`) is again a certificate. A rule with no finite bound
 returns `unbounded(reason)`, which propagates with its reason. Bounds are for exact real arithmetic, not rounding, and
 for the model's mode (in training, dropout's 1/(1 - p)). Premise symbols: a normalisation's global constant is
-1/sqrt(eps), attained near a zero input; a floor on its input RMS (`normaliser`, `measured_floors`) replaces it. An op
-reading heads (attention's scores and average) is bounded at worst by an input whose energy sits in one head, which
-grows with the head count; a stated bound on every head's RMS to its slot's (`spread`; `measured_spreads` reads one
-at a shape, it is not derived from the rules, and training can concentrate a head) replaces it.
+1/sqrt(eps) (1/eps clamped), attained near a zero input; a floor on its numerator's RMS (`normaliser`,
+`measured_floors`) replaces it. An op reading heads (attention's scores and average) is bounded at worst by an input whose energy sits in
+one head, which grows with the head count; a stated bound on every head's RMS to its slot's (`spread`;
+`measured_spreads` reads one at a shape, it is not derived from the rules, and training can concentrate a head)
+replaces it.
 
 A size factor is a `const` recording its monomial in the scaling axes (`extent`, `factor`), so the constants' growth
 can be derived (`lipschitz_growth`). For growth along depth, `certify` also runs each stream's block once on a symbolic
@@ -417,20 +418,18 @@ def op_bound(op, xs: list, weight, ctx) -> OpBound:
     return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
 
 
-FLOOR = "1/rms|"     # a premise symbol's prefix: the reciprocal of a lower bound on a normaliser's input RMS
+FLOOR = "1/rms|"     # a premise symbol's prefix: the reciprocal of a lower bound on a normaliser's numerator RMS
 SPREAD = "spread|"   # a premise symbol's prefix: a bound on the ratio of a head's RMS to its slot's
 
 
-def normaliser(op, eps: float) -> Bound:
-    """The RMS -> RMS Lipschitz constant of x -> x / sqrt(ms(x) + eps) over a normalised group: 1 / sqrt(eps), attained
-    near 0, or r (1 + eps r^2) between inputs of RMS at least 1/r, with r the premise symbol ``1/rms|<op output>``.
-    The premise: write f(x) = h(|x|) x / |x|, h(s) = s / sqrt(s^2 / n + eps); for |x| <= |y|, |f(x) - f(y)| <=
-    h(|x|) |x/|x| - y/|y|| + |h(|y|) - h(|x|)| <= (h(|x|) / |x| + sup h') |x - y|, both terms at most the two factors
-    of r (1 + eps r^2) (as l2 norms of the group, or with sum in place of mean)."""
-    r = symbol(FLOOR + op.output.name)
-    floor = r * (1 + eps * r * r) if eps > 0 else r
-    return least(const(1 / math.sqrt(eps)) if eps > 0 else unbounded(f"{op.kind} {op.output.name}: eps = 0: x / |x| "
-                                                                     "is not Lipschitz at 0"), floor)
+def normaliser(op, eps: float, clamped: bool, root: Bound) -> Bound:
+    """The RMS -> RMS constant d(f) of u -> u d(s) per group, s its mean (or sum) square of u, d = 1 / sqrt(s + eps)
+    (``clamped``: 1 / max(sqrt s, eps)) (P489 (1)): d(0), attained near 0, or, between points whose groups of u have
+    RMS at least 1/r (r the premise symbol ``1/rms|<op output>``), at most ``root`` r (``root`` = sqrt(c / n), c the
+    mean's n or the sum's 1)."""
+    globally = (const(1 / (eps if clamped else math.sqrt(eps))) if eps > 0
+                else unbounded(f"{op.kind} {op.output.name}: eps = 0: x / |x| is not Lipschitz at 0"))
+    return least(globally, root * symbol(FLOOR + op.output.name))
 
 
 def spread(op) -> Bound:
@@ -614,7 +613,7 @@ def _losses(model, states) -> dict[str, Measured]:
 
 def _axes(graph) -> tuple[tuple[str, ...], frozenset]:
     """The graph's scaling axes, and those that grow its positions (key counts, traced extents)."""
-    fixed = set(graph.seq.axes) | {a for _, scale in graph.position_extents.values() if scale is not None
+    fixed = set(graph.counts.seq.axes) | {a for _, scale in graph.counts.position_extents.values() if scale is not None
                                    for a in scale.axes}
     fixed |= {a for op in graph.ops if is_mono(op.attrs.get("keys")) for a in op.attrs["keys"].axes}
     return tuple(sorted(graph.scaling_axes)), frozenset(fixed)
@@ -780,13 +779,14 @@ def _operands(model, inputs: Mapping, names: set[str]) -> dict:
 def measured_floors(certificate: Certificate, model, inputs: Mapping) -> dict[str, float]:
     """The premise symbols (`normaliser`) at the smallest normalised-group RMS each op meets on ``inputs`` (as
     `GraphModel.forward` takes them), over its layers: the premise then holds between these inputs, not beyond them."""
+    from .defn.lipschitz import numerator_rms
     from .primitives import of
     wanted = {s for s in certificate.premises if s.startswith(FLOOR)}
     smallest = dict.fromkeys(wanted, math.inf)
     for (op, layer), xs in _operands(model, inputs, {s[len(FLOOR):] for s in wanted}).items():
         w = None if op.param is None else model.used_parameter(op, layer).detach().double()
         smallest[FLOOR + op.output.name] = min(smallest[FLOOR + op.output.name],
-                                               of(op).normalised_rms(op, xs, w, model.ctx).min().item())
+                                               numerator_rms(of(op), op, xs, w, model.ctx).min().item())
     return {name: 1 / rms if rms > 0 else math.inf for name, rms in smallest.items()}
 
 

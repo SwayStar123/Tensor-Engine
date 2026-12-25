@@ -1,4 +1,23 @@
 # Done
+- **torch 2.16 and LARS / LAMB first steps (2026-12-23).** torch 2.16 has no Python Meta kernel for add / mul, so every
+  width-limit expansion raised; the engine now replaces only Python ones. `drawn_action` executed a weight-relative
+  wrapper without its weight (`step_constants` raised for LARS and LAMB); it now draws the inner transform.
+- **Scalar regions (2026-12-20).** `Graph.define` reads one-input coordinate DAGs through verified signed charts and certified unit moments; unsupported slopes refuse.
+- **depth_read's partial pair (2026-12-19).** `DepthRead.dependence` declared nothing, so a partial sharing the stack's
+  source went unrecorded: `depth_read(depth_stack(x), partial=x)` executes to x but was predicted at RMS 1/sqrt(2). It
+  now declares the (stack, partial) pair, excused by a zero cross moment only at a zero query (found by packet D).
+- **Sum CLT term premise (2026-12-16).** `summed terms not anticorrelated` (c >= 0 in `equicorrelated_sum`) on the 33
+  attained CLT-term rows (`positivity.sum_term_readings`), decided by `measurable.summed_terms` (`DECIDED_READS`): held
+  where the summed axes are uncorrelated, failed over a gainless layer norm's axis (`Norm.fixed_sums`, exactly 0), else stated. Controls:
+  `experiments/premises/anticorrelated_sum.py`.
+- **Step-1 gradient rows two-sided (2026-12-16).** First-pass gradient and parameter rows are compared with the init
+  reading whatever `gradient_scale`, replacing `bounds._init_gradients`'s interval; an unsettled init reading leaves
+  every row read off the first gradient undetermined. `module_conformance` loses `gradient_scale`, coverage its
+  training-reading regime.
+- **readout_stack joint-ray miss (2026-12-16).** Step-1 rows were read at the steady scale; at the step-1 readings,
+  with tanh' at split at its predicted input RMS, the stream gradient and the ratio are in band, delta mid.down 0.002
+  out (dropped O(1/n_o) terms). `bounds._init_gradients` floors first-pass gradient rows at their init reading. No
+  rule moves.
 - **Raised box corner (2026-12-12).** The interval read's lower corner is max(init, the attained change) where the
   input passes `onset.rows_recur`, decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
   `readout_norm` derives, Model C keeps its n^1/2.
@@ -2468,6 +2487,37 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   radius below the step'. The claim goes from undeclared to conditional (`decay equilibrium`). The noise channel's
   premises were dropped (`solve._propagate_noise` ran outside `regimes_read`); its CLT read of `linear_init_forward`
   now states `unbuilt change independence`. The credit table is regenerated.
+- **O6 batch 1 ported (#262, 2026-12-07).** `rank_one_frobenius`, read at full rank by `calculus._singular`, is
+  `entry_frobenius` at any rank. Credited: `sde_steps` (ceil(D/B) within 2x), `adam_damping`, `orthogonal_damping`,
+  `sgd_momentum`, `sign_step`, `graft_norm`, `key_position_null`, `keymask_attending_counts`, `keymask_visible_counts`,
+  `max_norm_step` (zero-padding converse), `unit_rms_rescale`. Premises linked (now conditional): Shampoo's own Grams,
+  Gaussian coordinates, per-sample noise, step diffusion, effective memory (delta-rule unroll), orthogonal terms.
+- **O6 batch 3 ported (#278, 2026-12-08).** `spectral_entry_scale` and `bounded_decay_forward` exact (Lean pins both
+  sides; the entry scale rests on `FLAT_SPECTRUM`, so conditional), the four rate claims and
+  `sinkhorn_step_derivative` declare `terms_kind="bound"`; the latter is restated for the executed row sum
+  1 - eps/(sum x + eps) <= 1 and linked from `BOUNDED_LOGITS`. `stochastic_rounding_variance` stays one-sided (todo O6).
+- **O6 batch 2 ported (2026-12-08).** `reshape` reads `select_forward` / `select_backward_scatter` for a selection and
+  `reshape_forward` / `reshape_backward_scatter` for a bijection; the selection claims are conditional on
+  `REPRESENTATIVE_SELECTION` / `REPEATED_SELECTION`, the concat slice on its own premises. `concat_forward` is k-ary;
+  `step_first_order_gain` is exact for G = 0.
+- **O6 b4 ported (#292, 2026-12-08).** `delta_rule_contraction` exact; its premise `erasure within its contraction`
+  is derived (`Decided`) only for a unit-L2 key and no write strength, else stated; a capped write strength's short
+  memory rests on it. `residual_depth_bound` two-sided;
+  the depth Stateds (`depth-tied blocks` included) link it or `residual_forward`.
+  `REPRESENTATIVE_SELECTION` (concat's slices of g included) / `REPEATED_SELECTION` (not for a dims-keeping slice).
+  `concat_forward` is k-ary; `step_first_order_gain` is exact for G = 0.
+- **O6 b6 ported (#310, 2026-12-08).** `act_backward`, `act_bounded_forward`, `hyper_depth_sum_coherent` credited as
+  bounds; `act_backward_lower` covers abs, relu6, hardsigmoid, hardswish, gelu_tanh, sin (Lean `Proofs/ActLower/Backward`).
+  The backward rows' premises are stated (`activation gradient independence`, now also `act_exp_nonpositive_backward`'s;
+  `Gaussian activation input`); `positivity.READINGS` holds a tuple of premises per key.
+- **O6 credits ported (#327, 2026-12-08).** `rope_rotation` and the AbsInt `rope` kinds read the executed `Ops.ropeFreq`
+  (inverse, position scale, frequency buffer; `Ops.rope` deleted). Relu, tanh and sigmoid changes read
+  `act_relu_change` / `act_saturating_change`, conditional on the linked Stateds.
+- **O6 audit, partial (#326 rest, 2026-12-08).** Stated `swamping read at RMS values` (round-to-nearest crossings) and
+  the lerp's `orthogonal ends` gate (odd in a flip source, as the normalised residual's). 116 of 383 upper_only rows of
+  EXACT / LOWER claims typed at their definition (`positivity.Typed`) conditional on a premise that links their claims
+  (route's 8 ties take `TIES_CONDITIONAL`); the other 267 are still read witnessed, guarded only by the strict xfail of
+  `test_no_upper_only_term_is_read_witnessed`.
 - **Copy sums rescued from #322 and #332 (2026-12-08).** Copies are mean zero only where a sign-symmetric draw's
   per-copy slice flip negates that copy's gradient summand alone and every loss input they reach is read out
   (`provenance.separated`, `slice_facts`); a loss reached directly separates them (its targets). A parameter use's sum
@@ -2806,6 +2856,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   0 now). EVERY / SOMEWHERE reads, `whole`, `moves`, `covers`, fixed and scaled `regroups`; soundness proved against
   a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
   deleted. Release coefficients unchanged; three premises newly cited.
+- **General whole-run step bound (2026-12-13, B1 C4).** One claim, `step_bound` (Cauchy-Schwarz constant
+  S = Σ a_k²/b_k of a filter over a running second moment: sharpness, eps placements and exponent e, Hölder, the
+  unbounded step N'/phi(V') at the core's growing or unsupported verdicts, proved on Adam's executed step, monotone
+  majorant, Minkowski), decided in the verified core (`Core/StepBound.lean`) over `Transform.step_bounds`.
+  `check_betas` refuses on the proved verdicts for every degree-0 step not fixing its own size (`step_size_fixed`);
+  degree != 0 stays `power_direction_bound`'s. Deleted: `adam_direction_bound`, `adam_horizon_bound`,
+  `ademamix_slow_moment`, `BetaUniformStep`, `BetaSlowStep`, `adamForm`, `RUN_WITHIN_STEPS`, `ADEMAMIX_SLOW_BOUND`.
+  Release rules unchanged.
 - **`propagation_split` credited (2026-12-13, O33).** `identity_under` conditions only an exact credit
   (`claims/lean_credit.py`, which `formalization_map.conditions` now reads): a one-sided claim's Lean statement proves
   its side without it, and `propagation_split_identity_holds` bounds above for any built part. Strict 11 → 15 (mlp 9
@@ -2824,3 +2882,399 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   F = Z / (|Z| + u), are certified core enclosures at every damping (small u: sign(Z)(1 - u/(|Z| + u)); large u: the
   quotient rescaled by 2^-e), meeting the sign limit as u -> 0; a float-underflowing moment is refused. Quad table
   replies unchanged (stamp only).
+- **Theorem 1' in Lean** (2026-12-14, task 136): `dyck_rate_uniform` / `dyck_rate_subpoly` (P483 Theorem 1', P484 chain
+  lemmas) with constants fixed by program, class and polynomial envelope, not by the observables; Theorem 1 derived from
+  them. Old tracking route deleted; DyckTracking files folded and split by concept.
+- **Certified Mehler tail** (2026-12-14, O35): the bound enclosing h(rho) = sum a_k rho^k from interval coefficients
+  and falling-factorial totals is a verified-core certificate checker (`Mehler.sound`: test polynomials checked exactly
+  on a window and by a Bonferroni tail past it); `mehler_tail.py` keeps only the untrusted search. Mehler's formula and
+  Parseval stay the callers' cited premises. Enclosures equal or tighter (lambda 30, rho = 1 - 1e-6: 1.5e-6 -> 1e-13).
+- **Mehler / Parseval / Stein proved for activations** (2026-12-14): `HermiteGauss.correlation_mem_enclosure`
+  (`Proofs/Core/{HermiteGauss,HermiteDensity,MehlerFormula,HermiteDeriv,MehlerFits}.lean`): Hermite orthogonality,
+  the Ornstein-Uhlenbeck diagonal action, polynomial density in L2(gamma), Parseval, Mehler's formula and
+  c_k(g^(j)) = c_(k+j)(g). For g in L2 the coefficients, M_0 and the Mehler sum are proved; the totals M_j, j >= 1, need
+  g C^j with polynomially bounded derivatives. An accepted `Mehler.answer` then brackets E g(X) g(Y) (`mehler`'s proved
+  table names it). Premises: the M_j and He_k programs denote their quantities; each activation's program meets the
+  derivative hypothesis. Uncovered: bounded_decay's M_1 (derivative kink), `softmax_mehler`'s multivariate Parseval.
+- **L2 norm first step** (2026-12-14, O35): an L2 norm derives as an RMS norm at eps/n with a 1/sqrt(n) gain
+  (`Norm._rms_form`); a clamped one (every traced `F.normalize`) reads unclamped when a closed-form chi^2 tail bound puts
+  its clamped rows' effect within `MOMENT_TOLERANCE` (`clamp_error`, stated `NORM_CLAMP_NEGLIGIBLE`), else refuses.
+  Checked against execution at 48 seeds (gaps <= 2.5%). A fixed-size group's statistic (norm ~938) stays refused: its
+  certified nest enclosure reaches 0.6% in 580 s, ~60x short of the tolerance.
+- **Rules restrict to their rays** (2026-12-14): `Graph.along` pinned a multiplier free on depth alone on a ray growing
+  depth with another axis, so readout_stack/SGD's merged derivation solved another problem; it now varies along a ray
+  one of its free axes grows on. `tests/ray_restriction_audit.py` derives per axis and on each diagonal: the separate
+  point, its stated coefficients taken from the ray, must be the ray's up to a rescaling (`uniqueness.rescaling_problems`,
+  which now also moves each tensor's forward, change and inverse gradient together, and each parameter's init and
+  update). Every grid graph under SGD, Adam and Muon passed it (one run, this change); the test audits six.
+- O36 piece 0 (premise derivation, infrastructure): `Stated.consequence` is `Claim.rests` (`Premise` for one stated where it is used); `rests.DERIVED` (empty) names the premises a read logs in place of a hand site, kept per op in `Derivation.op_stated` / `stated_at`. Rests.lean, Credit.lean and every derivation golden unchanged; Generated/Decay.lean moved one "Mentioned, not read, by" comment line (`decay_reading.run_record`, `decay_reading.readings`). `Claim.premises` now includes `rests`, so `irreducible` and `discharges` are checked against them.
+- O36 piece 1 (route margin, the first derived family): `route.own_stated` no longer lists `ROUTE_MARGIN`; `rests.DERIVED = {route margin}`, so a route op states it where its rows' reads of the `route_flips` claims logged it (`Derivation.op_stated`). `tests/premise_audit.py` (premise lint, `tests/test_premise_lint.py`): built by one `Stated(`, no hand site (module names, attributes and local imports), none stated that no row logged. Derivation goldens and `_premise_lines` / `stated` / `param_stated` unchanged over the moe grid cases and the nine release replicas.
+- **Softmax rows over score classes (O35, 2026-12-15).** nest-shift's inner kernels carry a rational translation
+  ratio (`Nest.translated_sound`, standard axioms; r = 1 replies byte-identical), so a row's keys may sit at several
+  score scales (keys independent) or share a Gaussian part against a zero key (equicorrelated keys): softmax's
+  unequal-variance and shared-part refusals derive from certified row moments. A sink beside correlated keys stays
+  refused (its first step misses execution; todo R10). Found: `centred_share` counted zero keys; ln 1 hung the table
+  (Fraction of 1E-10^18).
+- **predict from the term for 16 kinds (H3, 2026-12-16).** `laws.evaluate` gains one law for elementwise arithmetic
+  over independent atoms (inputs, parameter entries, draws, constants; broadcast copies read cosine 1), a radial law
+  for a computed source, and reads of folds, stops and position picks; add, attend, bias, dropout, gain, lerp, linear,
+  mul, offset, reshape, residual, scale, stop_gradient, stream, stream_map and zero lose their `predict` (allowlist
+  1,421 -> 1,405). Found: `init_gain` ignored a kind's own start (nGPT's alpha read 1, not 1/residuals) and the
+  normalised residual's rho ignored alpha (alpha 0.2: measured 0.209, derived 0.178, shipped 0.302).
+- O37 expaudit (2026-12-16): deleted the tests of `experiments/` code and finding validations (low_side Monte Carlo, replica gate synthetic cells, stage1 rows file, fused measured pair, first-order ablation), 1.4 ks recorded (fused unrefreshed).
+- O37 derive cache (2026-12-16): a derive refreshes its own copy of the graph (`solve.unstepped_graph`), leaving its argument untouched (`param_groups` and lint's liveness read `solve.refreshed`), and a traced parameter map is a value, not a lambda, so the run-wide cache stores release replica derives (DeepSeek: second derive 268 -> 2 s).
+- Premise statements (2026-12-16): a nondegenerate read premised by `regimes` (an open scores read, head_dim ∝ width)
+  is no longer also reported unmet (`unmet` reads `degenerate`; the solver checks the row's witness, `unwitnessed`);
+  a sum the graph makes identically zero (`affine_lineage.identically_zero`) decides "correlated operands do not
+  cancel" failed and refuses the coefficients reading it instead of stating it. No coefficient moved.
+- H1 batch 1 (2026-12-16): `sum_rule`'s parameter site and `own_gains` derived from the term (`defn.accumulate`,
+  `defn.structure`); 18 overrides deleted (allowlist 1,405 -> 1,387). Fixed: drop path and a buffer scale claimed an
+  exact own coefficient (now inexact).
+- H1 batch 2 (2026-12-16): `forward_zero`, `backward_zero` and `changes` derived from the term's jet in the core
+  (`scalar.jet`; a `draw` leaf, both bilinear splits), `gradient_order` and `keeps_entries` from the term; 35 overrides
+  deleted (allowlist 1,387 -> 1,352). Fixed: attend's output can be zero, stream_map input 0 and `zero` read no value.
+- **first_step_profile from the term (H3, 2026-12-16).** A kind carries a first-step gradient's per-coordinate scale
+  when its term reads each input only at the output's coordinate (broadcasts allowed) and any coordinate-varying table
+  is only added (`pointwise.carries`); 12 `first_step_profile` attributes go, plus three dead ones (allowlist 1,136 ->
+  1,121). A varying table times the input (scale) and the normalised residual (a projection) now refuse a profiled
+  gradient instead of carrying it; stop_gradient, a position-broadcast expand and depth_stack carry. The nGPT
+  residual's stream/branch independence (`UNCORRELATED_WRITES`), which its predicted moments rest on, is now stated
+  with its derivation, not only by the precision analysis.
+
+- 2026-12-16 (O37): per-case mutant tests deleted (conformance primitive / frontend / KDA / module wrong-init); `validate:conformance` and `validate:module_conformance` plants guard the checks.
+- **O37 softmax change audit (2026-12-16).** `tests/softmax_change_audit.py` moved to `experiments/softmax_change_audit.py` (finding: findings_log 2026-12-01); its tests and plants deleted, test graphs in `tests/joint_router.py`.
+- O37 tailaudit (2026-12-16): deleted the remaining tests that only exercise `experiments/` code (demos seeds/plan/analysis, release sweep/gates/preflight/slurm/coord statistics, trainer bookkeeping, sphere-rank and onset summaries; 11 files and parts of 15), 1.15 ks recorded.
+- H1 batch 3 (2026-12-16): `affine` derived in the core (`scalar.affine`: `affinity_sound`, and `plain_sound` for
+  `parameter_jacobian`, the Jacobian reading the parameter only); the certificate's `zero` decided in the core from the
+  op's term program (`decideZeros_spec`), `passes` from the term's copy where the op has one (`atInit_passes`); allowlist
+  1,264 -> 1,249.
+- Engine speed (2026-12-16, O37): byte-identical goldens, certificates and `claims_read`. `rule_memo.once` restarts
+  at `MAX_KEYS` (a 256-entry bound emptied it every pass); onset's raise bears read on first use; `Unattained` and
+  `position_reads` once per scope; an onset recurrence's exact states and `built_parts` once per exact inputs.
+  Kimi K3 HyperP 1,453 → 537 s, DeepSeek V4.1 dual 371 → 231, HDiT 25.5 → 15.3, Llama 7.8 → 4.1.
+- `predict` from the term, batch 2 (H3, 2026-12-17): contract, mix, feature_reduce (a CLT over feature labels,
+  `laws._clt`), expand, grouped, hyper_residual derived; allowlist 1,088 -> 1,082. feature_reduce's "no logical slots"
+  `laws._clt`), expand, grouped, hyper_residual derived; allowlist 1,081 -> 1,075. feature_reduce's "no logical slots"
+  refusal goes: the CLT sums independent input coordinates whatever slot names them. Fixed constant tables and means
+  (`laws.Coords`): per-coordinate mean, second moment and a signed centred profile, exact for products with tables
+  (the corpus's `x t / t` 8.56 predicted vs 8.56 measured, was 7.0 vs 3.94); every reader assuming even mean-zero
+  entries, hand `predict`s included, refuses them. The evaluator's refusals are `FirstStepRefused`; mix over pair
+  values now refuses at prediction (operands of different Gram sorts), where the hand rule multiplied their rhos.
+- Theorem 3 maps (R3): `dyck_feedback_rate` holds with scalar maps locally bounded and continuous at their centres
+  (`MapsCont`; `fb_rate_cont` over `fb_bad`, `exists_modulus`), witnessed at `x ↦ √|x - c|` (`sqrt_usage_witness`).
+- Engine speed (2026-12-17, O37): a sweep skips its confirming pass where every stream op read its final change;
+  probes read the rule memo. Byte-identical; Kimi K3 HyperP 511 → 478 s, DeepSeek V4.1 dual 226 → 204.
+- H1 batch 4 (2026-12-17): `lipschitz` derived from the term by one calculus (`defn.lipschitz`, a rule per term node);
+  13 kinds' `lipschitz` and 12 kinds' `lipschitz_layouts` overrides deleted (allowlist 1,121 -> 1,096). Found:
+  shipped `Norm.lipschitz` is unsound near zero (1/sqrt(eps) where the clamp needs 1/eps; todo O8).
+- R3 local jets (2026-12-17): `dyck_feedback_rate` takes P484's local θ-jets (`LocalJets`: regular mixed-derivative
+  jets with polynomial envelopes near the compact centres of steps k..K) in place of global `PolyJet`; the polynomial
+  rates take uniform-radius `JetBoxes`; `exp_usage_witness` (moment E u₀², gate `u₀ e^{-θ}`) is no global jet, and D_R
+  is nonempty for it (`unit_mem_dyckRegion`).
+- H1 batch 5 (2026-12-17): `trace` / `traced` derived from a declared `Surface` (`defn.surface`: the torch function, its
+  op inputs, parameter, dims and the leading roles it hard-codes) checked against the term; delta_rule, hyper_residual,
+  shortconv and stop_gradient's overrides deleted (allowlist 1,096 -> 1,088).
+- H1 normaliser Lipschitz (2026-12-17): one term rule for u / root(s(u)) (`defn.lipschitz._Walk.normalised`, P489's
+  refereed table: eps added or clamped, mean or sum, matched centring, groups, a floor premise on u's RMS measured from
+  the term, `numerator_rms`; one recogniser, `structure.core`); norm and residual's `lipschitz` / `lipschitz_layouts`
+  and norm, residual and depth_read's `normalised_rms` deleted (allowlist 1,088 -> 1,081), depth_read reads the same
+  constant.
+  Fixes todo O8: `F.normalize`'s constant is 1/eps, not 1/sqrt(eps); an l2 norm's floor constant is r / sqrt(n).
+- Structure field `sends` / `live` (2026-12-17): computed in the core from each op's term (`Cert.decideLives`,
+  `Scalar.liveSlots`; dead slots proved, `liveSlots_dead_input` / `_param`), reached from the loss; a `true` stays a
+  may-reach trusted as reach on the sent `ign` / `cut` (`onset.gradient_cuts`). Python sends `sends` / `live` only for an
+  op without a term. Grid and defn corpus: 1,608 term ops agree.
+- H1 sum_rule batch 2 (2026-12-17): `Primitive.sum_rule` reads a linear sum's gain off the derived scales from the
+  term (`accumulate.product_gain`: a contraction of leaf products or a sum / mean of one, forward against the output's
+  trained scale, backward against this use's pulled-back gradient), resting on the premises stated at the op and a
+  trained reading once a scale it reads changes; it sums a `Bc`'s copies (their gain this use's gradient over the
+  cotangent's: K at init for identical copies) and a stack fold's later reads. `Const.scale` is tied to the callable's
+  value by `test_defn`. contract, depth_push, expand, feature_reduce, feature_softmax, mix,
+  position_reduce and softmax's overrides deleted (allowlist 1,081 -> 1,073). Fixed: contract declared gradient sums
+  of graph inputs the backward pass never forms; position_reduce's table missed its gradient's sum over the rows;
+  attend's gradient gains read the input's total gradient, not this use's (a gain below K/2 at parallel_block init).
+- Test memory (2026-12-17, O37): a worker's 7.7 GB was `test_conformance_coverage_replica`'s 32x DeepSeek V4.1 builds
+  kept as cyclic garbage (fx proxies' frame cycle, recursive closures holding the builder's records, torch's graph
+  modules), which no full collection reached past the cached derivation's 2.3M objects. Those cycles gone, a seed's
+  forward freed before the next, and `tests/cached` freezes each fill: `_evidence` 32x peak 7.1 → 4.0 GB.
+- `constants` from the term (H3, 2026-12-17): `defn/constants.py` evaluates each kind's Defn in an abstract domain
+  (a known value, or unknown finite / positive / nonnegative / any, with an input-entry identity), through
+  `run._Interpreter`; 38 kinds lose their hand rule, allowlist 1,075 -> 1,037 (concat, linear, route keep theirs).
+  Equal or stronger on every corpus case; the deleted rules' 0 x -inf claims (contract, depth_read, mul, pool, mix,
+  delta_rule, scan, hyper_residual, feature_softmax) executed as NaN. `soundness.check_constants` now runs partly
+  known inputs in the model dtype and float32, with plants on the derived rules; route's hand rule is refuted there
+  (listed). `run._co`'s `winner` read its axes off the first operand's layout, not the aligned output's: fixed.
+- Cheap share step (2026-12-17): `_derive_with(couplings=False)` skips what `_ShareStep` drops (uncancelled and
+  desiderata statements, ops' decisions, exact copies, the previous-solve check). Byte-identical goldens; claims_read
+  identical on the golden grid, replicas and spread. gpt 3.42 → 2.98 s, Llama 4.86 → 4.30 s, HDiT 17.3 → 15.9 s,
+  DeepSeek dual 242 → 233 s, peaks unchanged. Exact reuse of the first share evaluation for the nothing-built one
+  is out: it is a different solve (one init sigma, then every later scale). Deriving the plain build from the
+  desiderata build is out too: its attained-change rows read exact scales.
+- `route`'s `constants` derived (2026-12-17): its hand rule (exact 0 where a known zero meets a -inf score: NaN) is
+  deleted, `constants` allowlist 3 -> 2 kinds (concat, linear), route off the soundness REFUTED set. Two general rules
+  in `defn/constants.py`: a varying output's kind (finite, positive, nonnegative, finite or -inf, any) crosses op
+  boundaries (`Known.kind`, `Step.kinds`; an op with no rule reads ANY, concat and linear carry theirs), and a row
+  witness (a top-k mask, k >= 1, times a positive finite factor; exp of x minus its slice's finite maximum) makes a
+  sum over its axis positive, so a normalised weight's divisor is nonzero. POSITIVE is now underflow-robust: exp is
+  only nonnegative (exp(-200) is 0 in float32: 0 / 0). A product of more than one unknown positive is nonnegative (cumprod underflows); linear reads a
+  finite-or--inf input as any. Lost versus the one-op rules: sink_softmax's masked-entry zeros
+  (its shift also maxes a sink). `check_constants` draws inputs in their producers' kinds and refutes an entry outside
+  its kind (plants: a product read positive, a row witness kept through a factor that may be zero). Deleted with the
+  last per-entry reader: `divisor`'s measured path, softmax's `readable`, pool's `_slots`. No executed miss in float32
+  at logit scales 1e2 and 1e3 on every exp term, master's included.
+- `first_step` from the adjoint, increment 1 (H3, 2026-12-17): `defn/linear_step.py` reads a deterministic linear term
+  (output = constant x one input or a fixed zero; `diff.adjoint` gives each input constant x seed or none) into the
+  `StepRule`, as `Primitive.first_step`'s default; any other term refuses. stream, stream_map, stop_gradient, zero, scale
+  lose their overrides (allowlist 32 -> 27). Differences from the hand rules, all derived-right: stop_gradient now carries
+  its input's uses and along (output equals input); stream_map's output uses are the mapped value's, not the stream's;
+  scale refused a scalar table and silently ignored a buffer, now derives the first and refuses the second.
+- **Hooks family M: parameter uses from the term (2026-12-17).** 19 hooks (`param_roles`, `gradient_support`,
+  `base_gain`, `base_counts`, `propagation_fans`, ...) read one `ParameterUse` from the labelled term; 44 allowlist
+  entries gone. A sliced shared weight's base gain is 1/√(executed fan), not the stored one; `param.support` asks
+  `Core/ParamUse`. Goldens byte-identical. Leftovers: todo O13.
+- **Hooks family S: scalar bounds and activation facts from the term (2026-12-17).** `entry_floor`, `entry_ceiling`,
+  `noncancelling`, `dead_entries`, `kinked`, `contraction_certificate`, `centred_mean`, `conditional_mean`, `variant`
+  and `decided` read the term (`defn/bounds.py`, `Core/ScalarBounds`); 26 allowlist entries gone. Fixes Scale's
+  `noncancelling` for a table such as [1, -1], [0, 0] or [1, 0]. Leftovers: todo O13.
+- `_count_gated` once per op (2026-12-17): `_row_premises` walked each op's rule set per charged entry (gpt: 340 walks for
+  43 ops). Byte-identical goldens and certificates; gpt 3.15 → 2.84 s, Llama 4.58 → 4.05 s, HDiT 15.6 → 14.6 s. The
+  onset recurrences repeat no exact state (DeepSeek: 22 states, all distinct) and DeepSeek's 12,322 HiGHS runs repeat
+  558 LPs (1.3 s): neither has exact work to reuse.
+- `first_step` from the adjoint, increment 2 (H3, 2026-12-17): `linear_step` reads a sum of constants times inputs
+  (add, sub, neg, the residual's `x + f b`) and `step_constants.combination` is the one correlation-aware forward sum
+  (second moments along fixed axes, uses, kurtosis, flags, means, cosines; cotangent per input from `diff.adjoint`).
+  add and residual lose their overrides (allowlist 27 -> 25); lerp keeps its (a trained weight, not a constant). Residual
+  now also derives `along`, `rms` and the summands' radial split, as add did; the hand rule dropped them, and
+  crashed (`None + Mono`) on a random-gram stream without a derived init scale.
+- Certificate `sums` from the term in the core (2026-12-17): `GOp.decideSums` / `Scalar.summedSlots`
+  (`Core/ScalarSums.lean`) from the op's prog plus a labelling trailer (feature labels, whole-axis selections, each
+  input's label per logical axis, checked against its input node) and the declared lookup encodings (`enc` now in
+  `node_fields`); `summedSlots_spec`, `decideSums_spec` (structural). `rules.summed_slots` and the sent field deleted; a
+  term-less op is `[[]]`. Differential over the grid and defn corpus: 1,250 of 1,253 ops equal; spatial_pool (2) and
+  score_bias looser (`?`). Overlap, product and passes answers unchanged by `enc` on all 81 graphs.
+- **O36 hypothesis gate, piece 1 (2026-12-17).** Every hypothesis of a claim theorem carries a binder tag (`hp_`
+  declared premise, `hd_` definition, `hr_` regularity, `hf_` engine-decided fact) or sits in a shrink-only per-theorem
+  ledger (1,481 theorems, 12,595 hypotheses); `check_hypotheses` fails the rest. The dump walker prints binder names,
+  ∧-leaf scopes and sides. `equicorrelated_sum` fully tagged. Unread-claim triage: 5 latent, none read (todo O36.4).
+- **O36 hypothesis gate, piece 2 (2026-12-17).** `hp_` tags checked per side: a premise must be stated at some read of
+  each side of the conjuncts it guards (`side_premises`, `leaf_sides`; one-sided conjuncts wrapped in `Serves.upper` /
+  `Serves.lower`). `equicorrelated_sum`'s upper bound is now unconditional (`Kv + K² max c 0`); its lower bound keeps
+  `0 ≤ c ≤ v`. Its 73 lower rows state alignment, gradient independence or attainment rather than the premise by name:
+  covered in content, checked per read next.
+- `first_step` from the adjoint, increment 3 (2026-12-17): `linear_step` reads a product of two constants-times-inputs of
+  different inputs whose adjoints are the seed times the other factor; `step_constants.product_rule` is the one forward
+  and backward second-moment product (claims MUL_FORWARD / MUL_BACKWARD), constants folded in by `signed`. mul loses its
+  override (allowlist 25 -> 24); x*x (refused upstream by the dependence check), a constant on a factor whose gradient flows, a parameter or draw factor and broadcast operands refuse.
+  expand/reshape stay: their Move rules need the entry-map reading (todo R10).
+  (add, sub, neg, the residual's `x + f b`); `step_constants.combination` is the one forward sum. Uses, kurtosis and
+  flags read the summands as independent; the second moments along fixed axes, RMS and cosines (the backward radial
+  split) only where every live pair's product is odd under a certified flip (`measurable.uncorrelated_inputs`), else
+  they stay not derived, as the old residual had them. One tensor under two inputs is refused. A coefficient's growth is
+  a `Mono` (the multiplier's, a Const's stated scale), None where not stated. add and residual lose their overrides
+  (allowlist 27 -> 25); lerp keeps its (a trained weight, not a constant). Fixes a `None + Mono` crash of the
+  hand rules on a random-gram stream without a derived init scale.
+- `first_step` from the adjoint, increment 4 (2026-12-18): `linear_step` reads a registered scalar function (`Co` keyed in
+  `ACTIVATIONS`) of one input whose adjoint is the seed times f'(x); `step_constants.pointwise_rule` is act's old rule
+  verbatim, now keyed by the term's function (75 real calls and 342 constructed variants identical in every field and
+  backward statistic). act loses its override (allowlist 24 -> 23). The rule read its input centred, so an input
+  with a derived nonzero mean (an offset, a relu's output) was silently read as N(0, rms^2) (wrong moments, maps and
+  output mean); it now refuses.
+- `first_step` from the adjoint, increment 5 (2026-12-18): bias and gain. A parameter at a known init value is a
+  constant of the term (`linear_step._constant`: zero for a zero-init bias, a gain's `init_value`), a drawn bias is
+  `step_constants.combination` with an independent draw summand (`drawn_along`: fixed dims it does not vary along repeat
+  its entries), and the parameter's `GradientLaw` is `step_constants.parameter_gradient` from its adjoint (seed times
+  the constant 1 or the input, summed over the labels it does not vary along: rows, copies and columns from the
+  labels; the `parameter_map` derivative and the stored std read from the op). bias and gain lose their overrides
+  (allowlist 23 -> 21). A sliced or nonzero-constant bias and a drawn gain refuse; a gain at
+  x.rms 0 is read at its value (the hand rule read 0); a one-summand sum keeps its input's atom (floor scaled, zero
+  kept), as the hand bias did.
+- `first_step` from the adjoint, increment 6 (2026-12-18): offset and dropout. `linear_step` reads x + c for a scalar c of
+  the term's numbers (`step_constants.shift_rule`, the offset's exact E|x + c|, kurtosis and along sums) and x times a
+  `mask.Inverted` draw (`mask_rule`: q from the law's second moment, atoms, per-coordinate uses; the identity where
+  the law never drops, as in eval). A table (`Buf`, labelled `Const`) refuses, as the hand rule did; a per-example draw
+  and a mask on attention probabilities (`ctx.notes`, a fact of the neighbouring op) stay refusals. Zero offset is the
+  identity (keeps x's uses and zero atoms). Allowlist 21 -> 19.
+- Certificate `odd` from the term in the core (2026-12-17): `GOp.decideOdd` / `Scalar.oddSlots`
+  (`Core/ScalarParity.lean`: `Interval.Parity`'s calculus over the prog, `zero` added to it with its proof, functions
+  from `parityOps`; `Activation.odd` is now the core's parity of its program); `mem_oddSlots_some` / `_none`,
+  `decideOdd_spec` (structural). The sent field is deleted (the core rejects it); a term-less op is `[]`. Differential
+  over the grid and defn corpus (1,253 ops): 1,200 equal; tighter where linear (scan prefix sums, interpolate); looser
+  on norm's parameter (42: param-less), stream_map post_norm fold (2), pool overlapped `?` (2), delta_rule loops (4).
+  Overlap, product and passes answers unchanged on all 81 graphs.
+- **Zero-start vectors, piece 2 (2026-12-17).** `trainCheck` takes zero-init width vectors (`Prog.zvecs`). The zero
+  mask is a tape argument (`Prog.vecStage`, `tape`, `train`, `denote`): the init semantics reads `p.zeroVec` at the draw,
+  the network SGD trains reads `noZero` from `Prog.start`, tied by `Prog.train_start`. `end_to_end` reads the network
+  everywhere, clause (1) skips rows identically zero at init (`Expr.zeroAt`), and `gaugeOf` gives a zero-start vector's
+  weight scale (its op's factor). `Prog.trainNoKink` and `Prog.train_pivots` hold without `p.zvecs = []`. mlp2_relu SGD
+  now stops at `b_out: trained, not a program parameter` (piece 3, readout bias).
+- O34 zero-start piece 3, the readout bias: a loss-read zero-law bias of the readout, one per readout coordinate and
+  without a factor (`Valued.addsLeaf`), is a program parameter SGD trains (`Prog.rbias`, `Prog.biasAt`,
+  `Prog.logitAt`); `CompileSound` states its term is the readout's outputs plus it. mlp2_relu SGD's witness holds in
+  full.
+- **O36 gate batch 0** (2026-12-17): `core.PROBABILITY` tags its measure `hd_probability_space`; the walker reads
+  bundled structure (`bundle@<head>`), instance arguments (`inhabited`) and data types (`Measure`, `MeasurableSpace`)
+  as non-hypotheses, and fails the dump when it runs out of fuel; a `Serves` side must be one the claim's credit rows
+  cover. Ledger 12,595 → 12,110.
+- Certificate `carry`, `blocks` and `regroup` from the term in the core (2026-12-18): `Valued.carries`
+  (`Core/SliceParity.lean`: each term node's parity under a sign flip of any set of one label's coordinates of an input
+  or the parameter, by `Interval.Parity`'s calculus, with the label an odd node is negated along; rope's half roll keeps
+  it under a pair-closed flip (`blocks` 2), a radix reshape carries it to a digit (`regroup`); a node outside
+  `TermEval` computing from even operands is even; a parameter that starts at zero is zero under an input's flip, and
+  `(k, none)` needs every parameter leaf to hold the label at one axis). Proved against `Core/TermEval`'s step on the
+  term's box, any function of the operands at the other nodes (`sliceParity_sound`, `sliceParity_odd`, `mem_found`,
+  `mem_carries`). The op line carries the valued term `vt` (overlap lines too; a term with storage labels sends
+  `vt=-`, as `NetsorTermCompile` loses it: conservative); the sent fields and `measurable.slice_carries`,
+  `slice_blocks`, `slice_regroups`, `carry_slots`, `_pairs`, `Primitive.regroups` and `defn.structure.splits` are
+  deleted (the core rejects the fields), with their plants (the core decider's soundness proof replaces them).
+  Differential over the grid and defn corpus: 1,251 carries equal, 143 gained (attend and contract along every input's
+  own axes, norms, position reduces, scans, unfolds, a zero-query depth_read), one per kind checked against its term;
+  47 lost, none proved: folds and loops (stream 17, stream_map 2, depth_stack 2, delta_rule 4), affine moves along the
+  label (grouped conv 3), an extent-1 split reusing its input's label (1), and 18 biases with a nonzero init bias
+  (not odd). Blocks equal; regroup adds the grouped split's digit. Overlap, product and passes unchanged on all 81
+  graphs; strict what-if identical to master (128 of 355).
+- **Propagation start checked (2026-12-18).** Where the built shares' run from nothing built is not a plain ascent (a
+  step down, a pin, a restart), `_derived_propagation` runs the whole change built too: equal shares are decided
+  start-independent (`solve.start_independent`, planted), different ones state `built shares' start` naming both on
+  the rules resting on them. Goldens and certificates byte-identical (readout stacks: decided); replicas never pay.
+- **Row witness covers (2026-12-18).** A shift maxing a slice's maximum with further operands (sink_softmax's
+  max(rowmax, sink)) is a `Cover` in `defn.constants`: the finite shift is one operand, so the slice's exps plus those of
+  the other operands minus the shift sum to at least 1. Summed over exactly the slice and completed by the other
+  operands' exps, the divisor is positive; sink_softmax's masked entries (fully masked rows too) are exact zeros again.
+  Nothing in the corpus can refute a fault there (a finite sink and draws of scale 1 never underflow the divisor):
+  `test_divisor_zeros` plants a foreign exp in the divisor.
+- **O36 unused declared premises, part 1** (2026-12-18): `newton_schulz_band` no longer rests on a flat spectrum;
+  `convex_mean_plus_noise` (spread pooling), `route_normalizer` (eps in the denominator), `select_backward_scatter`
+  (repeated selection, r fixed) and `dual_step` (blockwise) now prove the side their reading needs under a tagged
+  premise; model-gap dispositions for three premises. Ledger 12,110 → 12,097.
+- **Damping in the derivation grid (2026-12-18).** `moe_fixed_top` (`moe_block(fixed_top=True)`): its built shares
+  revisit a state under Adam and nGPT and are damped (weight 1/2), the first golden case to reach damping; the start
+  check decides it start-independent (`test_propagation` spies the damped step).
+- **Unsettled shares say why, not where (2026-12-18).** Built shares that never settle are read at the whole change
+  built with "did not settle (they cycle)" or "(within N iterations)" in place of the last iterate, which depends on
+  the path; a cycling map without a fixed point is tested. Exact search for such cycles: todo O40.
+- **Hooks family K: pairwise reads and hidden entries from the term (2026-12-18).** 34 allowlist entries gone; key
+  restrictions, hidden-entry actions, multiplier signs and row emptiness decided in the core (`Core/ScalarKeys`). Fixes:
+  a zero table divisor no longer preserves a hidden zero, a nonfinite multiplier no longer keeps masked −∞, sink
+  softmax may underflow every ordinary weight, concatenated rows separate key from query joins, a negative-axis
+  integer key pick consumes the key axis. Leftovers: todo O13.
+- Certificate `joint` from the term in the core (2026-12-18): `Valued.jointAt` asks the slice parity with every op
+  input flipped along an output label (`Target.inputs`), two or more inputs each carrying it once; `mem_joint`.
+  `measurable.joint_carries` and the `joint=` emission are deleted (the core rejects the field). Differential over the
+  grid and defn corpus: 50 equal, 7 gained (broadcast adds, lerps: linear in the joint flip), 6 lost (a three-edge
+  `part` concat and depth_push's fold, outside `TermEval`); carries, overlap, product and passes unchanged on all 82
+  graphs; strict what-if identical to master (128 of 355). A half roll's even extent is a stated trust (symbolic on
+  the wire; `Rope.validate_shape`), and the slice trust lists name a block class a half-roll orbit, a regroup class a
+  digit preimage.
+- **Hooks family I: initialisation and projection laws from the term (2026-12-18).** 39 allowlist entries gone; a
+  parameter's start, law and Gaussian projection read from its leaf (`default_start`, `laws.matrix` over the term).
+  Fixes: a [1, −1] scale table now gives NETSOR `Outside` instead of `Combine((1.0,))`; `vector_like` reads the resolved
+  parameter law; attainment requires a drawn start. Leftovers: todo O13.
+- `first_step` structural over the term (2026-12-19): `linear_step` reads a constant times a sum of linear forms with a
+  constant or one drawn parameter, a product of two forms of distinct inputs, a mask draw times a form, or a registered
+  function of a form; operands in any order and spelling, adjoints as the seed times a constant times the term's own
+  partial (`diff.partial`), inputs by identity, refusals naming the law. `step_constants.scale_rule`;
+  `tests/test_first_step_respellings.py` (the one-shape matchers derived 12 of its 44).
+- `first_step` through index maps and sums (2026-12-19): `linear_step` reads moves (`Move`) and sums over feature labels
+  (`Red`, nested, mean or sum) of a linear form of the input; `defn/entry_map.py` executes the moves on the input's entry
+  numbers, so a regroup, selection, copy, permutation and position pick are one table, and `step_transport.py` holds the
+  moved hand rules of reshape (profile scatter, position `Uses` restriction) and expand (covariance sum of copies,
+  projected radial) over it. reshape and expand lose their overrides, feature_reduce its refusal (allowlist 19 -> 16):
+  sums over fixed axes derive (output second moments `A^T S A`, a gradient broadcast along the sum). Derived equal to the
+  hand rules on every real call of the mHC, selection and slice cases. A permutation now carries a gradient's profile
+  (the hand rule refused); sums over a growing axis still refuse, naming the gradient identical along it.
+  Plants (`tests/plants/step_transport.py`) found a port error in the copy rule (the projected gradient read the `Stat` for
+  its along), fixed.
+- Per-group base values (2026-12-23): `read_optimizer` returns a `Reading` (descriptor, `bases`): each group's lr, eps,
+  betas and weight decay per engine name (no decay: None), which `param_groups` / `generate` take as one value or a
+  mapping (`sde.base_of`), as `parameterize`'s `run` and `base` do; every check against a base reads the parameter's
+  own. AdamW without decay on biases and norms, and coupled L2 on some groups, render; only SGD groups differing in
+  momentum stay refused (torch holds no beta2, so the caller's `base_betas` is one).
+- Stock torch.optim readings (2026-12-23): `stock_reading.read_optimizer` reads a torch optimizer's groups as a
+  composition of existing transforms: SGD (heavy ball; Nesterov via the new `Identity.form`; no momentum: fixed memory),
+  Adam and AdamW (L2 coupled unless decoupled), ASGD with `lambd=0`; momentum-free is `Identity(form=None)`, which
+  reads no beta; groups reading different descriptors key an `Assignment` by the trace's engine names, and groups with
+  different base values or a trained parameter in none are refused. Only heavy ball and no momentum have the SGD closed
+  first step. NAdam, RAdam, Adamax, Adagrad, Adadelta, RMSprop, Rprop, SparseAdam, LBFGS, Muon,
+  Adafactor, `amsgrad`, `dampening` and `maximize` are refused naming the missing rule. `tests/test_stock_reading.py`.
+- Stock readings, round 2 (2026-12-23): `amsgrad` derives as `Elementwise(amsgrad=True)` (Adam's exponents, stated
+  `RUN_MAX_SECOND_MOMENT`: the run max tracks V); RMSprop (uncentred, momentum 0) as `PostSecondMoment` over plain SGD
+  (alpha fixed; a post-moment over an entrywise inner now normalises vectors too). Adamax, Adagrad, NAdam, RAdam,
+  Muon, centred RMSprop and its momentum keep sharper refusals naming the missing claim or rule.
+  `tests/test_stock_reading.py`.
+- **Fixed-count reads state their terms' moments (2026-12-22).** `claims.core.read_under` dropped every regime of a read
+  over a count that does not grow, including its per-term part (`contract_backward_keys` at a fixed sequence: E[(dS b)^2]
+  against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
+  regime still only where the count grows. The step-size decisions (`SGD_PEAK`, `PEAK_STEP_ONSET`, `INIT_SIZED_STEP`)
+  do not gate on it (stated on the coefficient), and an init-sized step's under-step gap is reported whatever its premises.
+- ATen lowering I1 (2026-12-22): a traced call no frontend arm reads is lowered to Core ATen on each build's recorded
+  operands (`aten_lowering`) and read as one term: registry activations by their ATen key, `SCALAR` definitions over
+  existing leaves (each value/VJP spot-checked), Scalar literals; reductions (`REDUCTIONS`: amin = −amax(−x), var over
+  `Red`) are read but refuse in `Graph.define` until it binds `Red`. Newly derived: expm1, sinh, cosh, elu (selu),
+  maximum, minimum; clamp / hardtanh read through max/min state their tie gradient (`aten_lowering.TIES`).
+  Reciprocal, tan, rsqrt, log, fractional / negative / literal-base powers, amin and var refuse naming the missing law;
+  runtime extents, non-finite literals, tensor constants and multi-result calls refuse by name. Deleted the `unsupported op` fallback and the log, rsqrt and power refusal arms
+  (each replaced spelling refuses on both paths, with and without the core); what stays is in `todo.md`.
+- ATen lowering I1b (2026-12-22): lowered reductions read in `Graph.define`. A sum builder's emitted multiplier is
+  stripped when `Fac` times its count correction is 1 or exactly 1 / the executed count (`correspondence._checked_unscaled`:
+  sum to mean); a reduced value read back in a pointwise region is broadcast by explicit `Bc`; a square of a graph
+  operand binds as the graph product, as the hand arm does. Derive-must-match (with the core; without it both refuse):
+  `aten.mean` / `x.mean` / `sum / n`, `torch.var` / mean of squared deviations, centring and variance over two axes.
+  Deleted the `reduction` arm's amax branch (its growing-count refusal moved to the lowered reader); what stays is in
+  `todo.md`.
+
+- ATen lowering I2 (2026-12-22): step leaves and masks (`docs/research/aten_lowering.md`). Comparisons, sign, heaviside,
+  floor/ceil/round/trunc, fmod/remainder, rounding `div`, logical/bitwise algebra on bools, `where` and `any` lower to
+  definitions over eight step leaves read by one rule (`defn.rules.step`, primitive `step`). The verified core holds
+  each leaf's slope and residual range with soundness proofs for the value and change bounds (`Core/Step.lean`); no
+  pull, so a mask's gradient reaches the selected branch only. Without the core a step leaf refuses. Respellings derive
+  alike: `x*(x>0)` / `where(x>0,x,0)` / relu, `where(x>0,x,.1x)` / leaky_relu, `x*sign(x)` / abs, `logical_and` / product.
+  Finite `masked_fill` / literal `where` fills leave the score-mask arm.
+- ATen lowering I1, batch literals (2026-12-22): a scalar argument or position pad read from the batch size refuses
+  (`reject_runtime_literal`, `extent_expression`); it was baked in as a Θ(1) constant (`a * a.shape[0]`,
+  `F.elu(a, alpha=a.shape[0])`). The fixed-table route stays open (`todo.md`).
+- ATen lowering I1, extent certificate (2026-12-22): a lowered call's baked operands and the arithmetic arms' fixed
+  tables (`fixed_table_values`) are accepted only if their ancestor computation, replayed on clones, reproduces the
+  record and holds its value with the inputs' batch axes grown, then position axes cut (`_Builder.extent_free`); else
+  refused naming the extent. Replaces the denylist `reads_extent` and closes `a / a.new_full((), a.shape[0])` and
+  `addcmul`'s tables; batch-shaped masks pass.
+- ATen lowering I1, certificate fixes (2026-12-22): `extent_free`'s batch step requires equivariance (the replay
+  equals the record with rows repeated alike), so batch-index tables (`ones(B).cumsum(0)`) refuse; it refuses a
+  value read from a model input's values (`_value_inputs`), runs under `fork_rng`, and certifies every literal
+  scalar node (`reject_runtime_literal`; `torch.numel(a)` fills), keeping the denylist only for view sizes.
+- ATen lowering I2, review fixes (2026-12-22): a fill of -inf or the dtype's lowest, or one read by a softmax or exp,
+  goes to `score_mask` again (`masks_scores`; HF's `finfo.min` causal mask had reached the lowering); comparisons and
+  `where` state they are exact on finite reals only, and the safe-log / safe-divide idioms refuse by their leaves'
+  domains; `x * (x > 0)` derives as relu with a depth axis too (a unit change term crashed `read_vars`: `sound` lifts
+  a constant to its affine form); the scalar kernel contract takes step leaves from `Step.sem`, their ranges proved
+  (`step_activation_sound`), not assumed.
+- ATen lowering I1, copy sizes certified (2026-12-22): every copy / broadcast (`expand`, `expand_as`, `broadcast_to`,
+  `repeat`, `tile`, `repeat_interleave`) has its sizes certified by replay whatever their spelling
+  (`_Builder.copy_extents`): each output axis keeps its extent, carries its source's, or follows the batch (n -> 2n + 1)
+  or position extents, and the traced value must give it that role (`check_copy_roles`). Replaces the spelling
+  parsers `param_copies`, `reject_fixed_count` and the ids size lists; closes counts spelled as `torch.ones(B, W).shape`
+  or `torch.full((), B)`. A parameter copied along the batch axis now executes as one copy broadcast (its map baked
+  the traced batch); a position table broadcast over the batch traces as the batch axis.
+- Extent certificate, second batch point: replays also run at batch n - 1, so a count saturating at the traced batch
+  (`min(B, 4)` at B = 4) refuses; `repeat_interleave` of counts alone (length = their sum, uncertified) refuses.
+- Routed crossovers (2026-12-22, referee #586): `ROUTED_EFFECTIVE_POSITIONS` states P_eff = 1/E[1/M] (Lean: the binomial
+  sum and max(1, P q) <= P_eff <= 1 + n q); each routed sign member records its coherence onset along experts
+  (`crossover.composed`, `route.coherence_crossovers`, reported as a band), and the MoE case gates its routed row at the
+  sum law's slope (`route.coherence_offset`): the route/experts known miss is retired, no coefficient changed.
+- Extent certificate replays only the values it reads (2026-12-23): a tensor read only for its metadata, and a copy's
+  source, stand in as their records sized at the step by the extents their traced axes carry (`_Builder.stand_in`;
+  replayed where the trace does not give every axis's). Llama's and HDiT's fixed rope / position tables no longer fail
+  a replay at extents the model cannot run. A fixed table's copies are certified by its readers (T5's mask).
+- Extent stand-in soundness (2026-12-23): `reshape` refuses folding a batch axis or a runtime position axis into
+  features (as `flatten` does; a (B, T * F) or (B * w) feature extent read back baked B or T in), `stand_in` replays any
+  non-batch/position axis carrying a runtime lineage, and only a fixed table's position copies skip `check_copy_roles`
+  (its batch copies are deferred to their uses again; a use that is itself a fixed or gathered table, T5's mask merged
+  into its position bias, is certified by its readers).
+- **A normalised row read from its value, not its spelling (2026-12-23).** The core's `rowAt` read only `div(e, Σe)`;
+  it now reads the weight through a product reader over the kernel laws (`factors`: mul, div, reciprocal, pow by -1,
+  exp(a - log d)) and accepts one shifted exponential over the sum, so `e * pow(Σe, -1)`, `reciprocal(Σe) * e` and
+  `exp(z - log Σe)` are rows. `RowRun` gained a mul law, reciprocal, pow(-1) and log laws on
+  their domain only, and the divisor guard on a row's denominator in any spelling (a masked log elsewhere keeps runs);
+  `rowReply_sound` also states the reported parts are the summed exponential row and its sum (plus the sink) and the
+  weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
+  any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
+  premises identical to the canonical one; without the core it refuses as the canonical one.

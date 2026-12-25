@@ -19,13 +19,15 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, ADAM_MINI, LION, MUON, SGD, Assumptions, derive_for, parameterize, trace
-from tensor_engine.assumptions import NORM_EPS_NEGLIGIBLE, RANK_STABLE_LIMIT
-from tensor_engine.claims.positivity import READINGS
+from tensor_engine.claims import CLAIMS
+from tensor_engine.assumptions import INIT_KINK_DENSITY, NORM_EPS_NEGLIGIBLE, RANK_STABLE_LIMIT
+from tensor_engine.claims.positivity import ATTAINS, READINGS
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
 from tensor_engine.kernel_regularity import two_sided_hidden
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo import models
+from tensor_engine.primitives import of
 from tensor_engine.rescaling import Rescalings
 from tensor_engine.solve import EXCHANGE_MIDPOINT, ORDER_SELECTION, ORDER_UNCHECKED, SYMMETRIC_POINT, upstream_params
 from tests import delta_lm as delta
@@ -86,10 +88,11 @@ def equal_depth(swap=False, normed=True, tied=True, on_u=(), on_w=()):
     return g
 
 
-def pair(combine, swap=False, coupled=False, relu=False):
+def pair(combine, swap=False, coupled=False, relu=False, *, separate=False):
     """U and W project h at one depth and meet in ``combine`` (a contraction over d, or a product, sum, feature concat
     or lerp read by R), its operands swapped if ``swap``; ``coupled``: their sum (or, "concat", their concatenation)
-    also feeds a readout (no rescaling exchanges them); ``relu``: W's output through a relu (a carrier: the tie stays,
+    also feeds a readout (no rescaling exchanges them), added to the score unless ``separate`` gives it its own
+    loss; ``relu``: W's output through a relu (a carrier: the tie stays,
     the automorphism exchanging U and W goes)."""
     g = Graph()
     d, k = g.dim("d", width=1), g.dim("k")
@@ -106,7 +109,12 @@ def pair(combine, swap=False, coupled=False, relu=False):
         {"mul": lambda: g.mul(a, b, "m"), "add": lambda: g.add(a, b, "m"), "concat": lambda: joined("m"),
          "lerp": lambda: g.lerp(a, b, "m", "t")}[combine](), k, "R")
     if coupled:
-        y = g.add(y, g.linear(joined("sum") if coupled == "concat" else g.add(a, b, "sum"), k, "S"), "y")
+        other = g.linear(joined("sum") if coupled == "concat" else g.add(a, b, "sum"), k, "S")
+        if not separate:
+            y = g.add(y, other, "y")
+        else:
+            # Positive controls need separate losses: only the score transposes under the exchange.
+            g.loss(other, CROSS_ENTROPY)
     g.loss(y, CROSS_ENTROPY)
     return g
 
@@ -224,13 +232,16 @@ def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
     """Multipliers of 1 and relus between U and its score, or on W's second branch, are no reads: the coefficients,
     factors and issues are the bare graph's, in both sum orders. The rules' statements (by name: 'attained change not
     cancelled' also lists the carriers' outputs) are the bare graph's plus the premises a relu brings: its backward's
-    pairing, on the rules its gradient passes, and a kinked program's rank stability, on its two-sided hidden matrices
-    (`kernel_regularity`)."""
+    pairing, on the rules its gradient passes, a kinked program's rank stability, on its two-sided hidden matrices
+    (`kernel_regularity`), the density of a kink whose input is not one Gaussian map's (#670, ec0afb0a), on the rules
+    reading that input, and the relu's outputs as non-lazy members (098d3409), on the rules the non_lazy family binds."""
     expected = rules(equal_depth(tied=tied), ADAM, texts=False)
     bare = {s.name for s in derive_for(equal_depth(tied=tied), ADAM).stated}
     for swap in (False, True):
         graph = equal_depth(swap, tied=tied, on_u=on_u, on_w=on_w)
-        found, brought = rules(graph, ADAM, texts=False), {s.name for s in derive_for(graph, ADAM).stated} - bare
+        d = derive_for(graph, ADAM)
+        stated = {s.name: s for s in d.stated}
+        found, brought = rules(graph, ADAM, texts=False), stated.keys() - bare
         assert found[1:3] == expected[1:3] and bool(brought) == ("relu" in on_u + on_w)
         assert found[0].keys() == expected[0].keys()
         for name, rule in found[0].items():
@@ -240,9 +251,21 @@ def test_ops_that_only_carry_a_scale_do_not_move_the_tie(on_u, on_w, tied):
             if premise == RANK_STABLE_LIMIT.name:
                 assert carriers == two_sided_hidden(graph, param_geometry(graph))
                 continue
-            kinds = {key[0] for key, reading in READINGS.items() if reading.name == premise}
-            read = upstream_params([op.inputs[0] for op in graph.ops if op.kind in kinds])
-            assert_carriers(carriers, read, ("carried relu", "u" if "relu" in on_u else "w"))
+            if stated[premise].family == "non-lazy tensor":      # 098d3409 attaches members to the non_lazy-bound rules
+                assert carriers == set(d.bound.get("non_lazy", ())), premise
+                continue
+            where = "u" if "relu" in on_u else "w"
+            if premise == INIT_KINK_DENSITY.name:      # every kink counts: a relu's input is U's or W's output (a
+                # product of A's and its weight, not one Gaussian tensor's affine map) or a relu's output
+                read = upstream_params([op.inputs[0] for op in graph.ops if of(op).scalar_function(op)])
+                key = ("carried relu", "kink", where)
+            else:
+                resting = {name for name, claim in CLAIMS.items() if stated[premise] in claim.rests}
+                kinds = {key[0] for key, readings in READINGS.items() if stated[premise] in readings} | {
+                    key[0] for key in ATTAINS if key[2] in resting}     # its entries' op kinds
+                read = upstream_params([op.inputs[0] for op in graph.ops if op.kind in kinds])
+                key = ("carried relu", where)
+            assert_carriers(carriers, read, key)
 
 
 @pytest.mark.parametrize("kind, regime", [("tanh", True), ("stop", False)])
@@ -299,22 +322,22 @@ def test_an_automorphic_tie_no_rescaling_relates_takes_its_symmetric_point():
     point: equal rules for U and W, stated on the derivation and on both rules."""
     exchange = {"U": Mono.of(width=1), "W": Mono.of(width=-1)}
     assert Rescalings.of(pair("contract")).exact(exchange)
-    assert not Rescalings.of(pair("contract", coupled=True)).exact(exchange)
-    assert pair("contract", coupled=True).automorphism({"U": "W", "W": "U"}) is not None
+    assert not Rescalings.of(pair("contract", coupled=True, separate=True)).exact(exchange)
+    assert pair("contract", coupled=True, separate=True).automorphism({"U": "W", "W": "U"}) is not None
     for optimizer in (ADAM, SGD):
-        expected = rules(pair("contract", coupled=True), optimizer)
-        assert rules(pair("contract", True, coupled=True), optimizer) == expected
+        expected = rules(pair("contract", coupled=True, separate=True), optimizer)
+        assert rules(pair("contract", True, coupled=True, separate=True), optimizer) == expected
         assert expected[0]["U"] == expected[0]["W"]
-        assert named(pair("contract", coupled=True), optimizer, SYMMETRIC_POINT) == ["U, W"]
+        assert named(pair("contract", coupled=True, separate=True), optimizer, SYMMETRIC_POINT) == ["U, W"]
         assert all(SYMMETRIC_POINT in {s.name for s in rule.assumes}
-                   for name, rule in parameterize(derive_for(pair("contract", coupled=True), optimizer),
+                   for name, rule in parameterize(derive_for(pair("contract", coupled=True, separate=True), optimizer),
                                                   optimizer).items() if name in ("U", "W"))
 
 
 def test_a_tie_neither_a_rescaling_nor_an_automorphism_relates_is_a_stated_selection():
     """With W's output through a relu no automorphism exchanges U and W either: the walk's order is a selection, stated
     on the derivation and on each of the two rules (and so in `parameterize(...).assumes`)."""
-    graph = pair("contract", coupled=True, relu=True)
+    graph = pair("contract", coupled=True, separate=True, relu=True)
     assert graph.automorphism({"U": "W", "W": "U"}) is None
     assert named(graph, ADAM, ORDER_SELECTION) == ["U, W"]
     found = parameterize(derive_for(graph, ADAM), ADAM)
@@ -369,7 +392,7 @@ def test_an_automorphism_the_optimizer_breaks_is_no_symmetry():
     optimizer's data differ), so the tie is a stated selection, not a symmetric point."""
     from tensor_engine.calculus import Assignment
     mixed = Assignment([(lambda p, g: p.name == "W", SGD, None), (lambda p, g: True, ADAM, None)], "adam_sgd")
-    graph = pair("contract", coupled=True)
+    graph = pair("contract", coupled=True, separate=True)
     assert graph.automorphism({"U": "W", "W": "U"}) is not None
     assert named(graph, mixed, ORDER_SELECTION) == ["U, W"]
     assert not named(graph, mixed, SYMMETRIC_POINT)
@@ -377,7 +400,7 @@ def test_an_automorphism_the_optimizer_breaks_is_no_symmetry():
 
 def test_an_automorphism_a_given_init_breaks_is_no_symmetry():
     """A given init on U alone (a derive input the graph does not carry) breaks the exchange too."""
-    d = derive_for(pair("contract", coupled=True), ADAM, init={"U": Mono.of(width=-1)})
+    d = derive_for(pair("contract", coupled=True, separate=True), ADAM, init={"U": Mono.of(width=-1)})
     assert not [s for s in d.stated if s.name == SYMMETRIC_POINT]
     assert [", ".join(s.at) for s in d.stated if s.name == ORDER_SELECTION] == ["U, W"]
 
@@ -386,10 +409,10 @@ def test_a_feature_concat_reads_its_parts_alike():
     """U and W meet in a contraction and their concatenation feeds a readout: no rescaling relates the orders, but the
     automorphism does (a feature concat's equal parts are exchangeable), so both spellings derive one symmetric
     point."""
-    expected = rules(pair("contract", coupled="concat"), ADAM)
-    assert rules(pair("contract", True, coupled="concat"), ADAM) == expected
+    expected = rules(pair("contract", coupled="concat", separate=True), ADAM)
+    assert rules(pair("contract", True, coupled="concat", separate=True), ADAM) == expected
     assert expected[0]["U"] == expected[0]["W"]
-    (point,) = [s for s in derive_for(pair("contract", coupled="concat"), ADAM).stated if s.name == SYMMETRIC_POINT]
+    (point,) = [s for s in derive_for(pair("contract", coupled="concat", separate=True), ADAM).stated if s.name == SYMMETRIC_POINT]
     assert point.at == ("U", "W") and point.reasons == (
         "U: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1)",
         "W: init n^-1 (over the orders n^(-3/2) to n^(-1/2)), update n^(-3/2) (over the orders n^-2 to n^-1)")
@@ -475,7 +498,7 @@ def test_a_symmetry_the_optimizer_names_but_the_solve_does_not_see_holds(other):
     from tensor_engine.calculus import Assignment
     from tensor_engine.solve import _for, derive
     mixed = Assignment([(lambda p, g: p.name == "W", other, None), (lambda p, g: True, ADAM, None)], "mixed")
-    graph = pair("contract", coupled=True)
+    graph = pair("contract", coupled=True, separate=True)
     for_ = derive_for(graph, mixed)
     direct = derive(graph, _for(graph, mixed, Assumptions()))
     for d in (for_, direct):
@@ -488,7 +511,7 @@ def test_a_restated_default_breaks_no_symmetry():
     """`structures` naming U at the update alignment it would take anyway (the default restated) changes nothing the
     solve reads: still the symmetric point."""
     restated = Assumptions(structures=(("U", Assumptions().update_alignment),))
-    d = derive_for(pair("contract", coupled=True), ADAM, restated)
+    d = derive_for(pair("contract", coupled=True, separate=True), ADAM, restated)
     assert [", ".join(s.at) for s in d.stated if s.name == SYMMETRIC_POINT] == ["U, W"]
 
 
@@ -513,6 +536,16 @@ def test_exchangeability_is_refused_where_operands_are_read_differently():
     assert exchangeable(lambda g, a, b, d, k: g.concat(
         [a, g.linear(b, (k, g.dim("e", width=2)), "E")], (k, g.dim("de", width=2)), "c")) == ()
     assert exchangeable(lambda g, a, b, d, k: g.concat([a, b, a], (k, g.dim("d3", width=1)), "c")) == (0, 1, 2)
+
+
+def test_coordinate_sensitive_readers_block_a_local_multiset_symmetry():
+    permutation = {"U": "W", "W": "U"}
+    scores = pair("contract")
+    scores.keymask(scores.tensors["s"], "past", "window", count=2)
+    assert scores.automorphism(permutation) is None
+    joined = pair("concat")
+    joined.spatial_transform(joined.tensors["m"], "crop", ("pad", (0, -1), 0.))
+    assert joined.automorphism(permutation) is None
 
 
 def test_a_contraction_whose_own_pairs_differ_keeps_its_operands_apart():
@@ -574,3 +607,24 @@ def test_an_automorphism_maps_each_tied_weights_initialising_use(swapped):
         g.tensors[t.name] = t
     assert g.params["P"].init_use.inputs[0] is ids and (g.params["Q"].init_use.inputs[0] is x) is swapped
     assert (g.automorphism({"P": "Q", "Q": "P"}) is None) is swapped
+
+
+def test_transpose_does_not_commute_with_an_untransposed_summand():
+    graph = pair("contract", coupled=True)
+    q, k = torch.tensor([1, 2]), torch.tensor([3, 5])
+    bias = torch.tensor([0, 20])
+    score = torch.outer(q, k)
+    assert (score + bias).flatten().sort().values.tolist() == [3, 6, 25, 30]
+    assert (score.T + bias).flatten().sort().values.tolist() == [3, 5, 26, 30]
+    assert graph.automorphism({"U": "W", "W": "U"}) is None
+
+
+def test_joined_axis_must_be_the_one_the_readout_contracts():
+    g = Graph()
+    d, k = g.dim("half", width=1), g.dim("joined", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense")
+    u, w = (g.linear(x, (d, k), name) for name in ("U", "W"))
+    joined = g.concat([u, w], (k, k), "joined")
+    z = g.linear(joined, g.dim("out"), "read", over=(k,))
+    g.loss(g.slice(z, (d, z.dims[-1]), "left", select={0: (0, 0.5)}))
+    assert g.automorphism({"U": "W", "W": "U"}) is None

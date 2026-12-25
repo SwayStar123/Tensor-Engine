@@ -17,9 +17,12 @@ Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, pr
 The flip term a re-selection adds (`route_flip`) is in `claims/route_flips.py`."""
 from __future__ import annotations
 
-from ..assumptions import ALIGNED_MEMBERS, ROUTER_OWN_DESCENT, SOFTPLUS_RARE_STRADDLE
+from ..assumptions import (ALIGNED_MEMBERS, BALANCED_EXPOSURE, NORMALIZER_EPS, ROUTER_OWN_DESCENT,
+                           SELECTED_MEAN_CENTERING_PREMISE, SOFTPLUS_RARE_STRADDLE,
+                           SPREAD_ROUTING, UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
-from .positivity import TIES_CONDITIONAL
+from . import positivity
+from .positivity import ATTAINS, GROUPED_EMITTED, TIES_CONDITIONAL
 
 AREA = "Routing"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Distributions.Gaussian.Real", "TensorEngine.OpsReal.Gates")
@@ -33,19 +36,28 @@ ROUTE_NORMALIZER = Claim(
     statement=("k selected scores s_j in [a, b] with 0 < a (positive router scores, e.g. a sigmoid or "
                "sqrt(softplus) of O(1) logits): the normaliser S = sum_j s_j lies in [k a, k b]; the normalised "
                "weights w_j = s_j / S sum to 1 exactly, so c w sums to the route scale c exactly, and each lies in "
-               "[a / (k b), b / (k a)]. Deterministic. Exponent reading with k = N^top and the scores of scale N^score "
-               "at a fixed ratio b / a (spread routing weights, stated by the route primitive unless decided): S has "
+               "[a / (k b), b / (k a)]. The executed weights are s_j / (S + eps), eps >= 0, S + eps <= (1 + C) S (the "
+               "premise `normaliser eps`: eps <= C S): S + eps in [k a, (1 + C) k b], the weights sum to between "
+               "1 / (1 + C) and 1, each in [a / ((1 + C) k b), b / (k a)]. Deterministic. "
+               "Exponent reading with k = N^top and the scores of scale N^score at a fixed ratio b / a (spread routing "
+               "weights, stated by the route primitive unless decided): S has "
                "scale top + score, so each weight has scale score - (top + score) = -top."),
     terms=((("top", F(1)), ("score", F(1))),),
     lean_identity="""
-∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), 0 < k → 0 < a → (∀ j, a ≤ s j ∧ s j ≤ b) →
-  (k : ℝ) * a ≤ ∑ j, s j ∧ ∑ j, s j ≤ (k : ℝ) * b ∧
-  ∑ j, c * (s j / ∑ i, s i) = c ∧
-  ∀ j, a / ((k : ℝ) * b) ≤ s j / ∑ i, s i ∧ s j / ∑ i, s i ≤ b / ((k : ℝ) * a)
+∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), ∀ (hr_at_least_one_term : 0 < k),
+  ∀ (hp_spread_routing_weights : 0 < a ∧ ∀ j, a ≤ s j ∧ s j ≤ b),
+  ((k : ℝ) * a ≤ ∑ j, s j ∧ ∑ j, s j ≤ (k : ℝ) * b ∧
+    ∑ j, c * (s j / ∑ i, s i) = c ∧
+    ∀ j, a / ((k : ℝ) * b) ≤ s j / ∑ i, s i ∧ s j / ∑ i, s i ≤ b / ((k : ℝ) * a)) ∧
+  ∀ (eps C : ℝ) (hp_normaliser_eps : 0 ≤ eps ∧ eps ≤ C * ∑ i, s i),
+    (k : ℝ) * a ≤ ∑ j, s j + eps ∧ ∑ j, s j + eps ≤ (1 + C) * ((k : ℝ) * b) ∧
+    1 / (1 + C) ≤ ∑ j, s j / (∑ i, s i + eps) ∧ ∑ j, s j / (∑ i, s i + eps) ≤ 1 ∧
+    ∀ j, a / ((1 + C) * ((k : ℝ) * b)) ≤ s j / (∑ i, s i + eps) ∧ s j / (∑ i, s i + eps) ≤ b / ((k : ℝ) * a)
 """,
     lean_scaling="""
 ∀ (N τ σ : ℝ), 0 < N → N ^ τ * N ^ σ = N ^ ({c0_top} * τ + {c0_score} * σ)
 """,
+    rests=(SPREAD_ROUTING, NORMALIZER_EPS),
 )
 
 ROUTE_FORWARD = Claim(
@@ -66,8 +78,8 @@ ROUTE_FORWARD = Claim(
     terms=((("scale", F(1)), ("weight", F(1)), ("top", F(1, 2)), ("value", F(1))),),
     lean_identity=PROBABILITY + """
   (k : ℕ) (c : ℝ) (w : Fin k → ℝ) (y : Fin k → Ω → ℝ),
-  (∀ j, MemLp (y j) 2) →
-  (∀ i j, i ≠ j → ∫ ω, y i ω * y j ω = 0) →
+  ∀ (hr_memlp_two : ∀ j, MemLp (y j) 2 volume),
+  ∀ (hp_uncorrelated_selected_members : ∀ i j, i ≠ j → ∫ ω, y i ω * y j ω = 0),
   ∫ ω, (c * ∑ j, w j * y j ω) ^ 2 = c ^ 2 * ∑ j, w j ^ 2 * ∫ ω, (y j ω) ^ 2
 """,
     lean_scaling="""
@@ -75,6 +87,7 @@ ROUTE_FORWARD = Claim(
   (N ^ s) ^ 2 * (N ^ t * (N ^ w) ^ 2) * (N ^ v) ^ 2
     = (N ^ ({c0_scale} * s + {c0_weight} * w + {c0_top} * t + {c0_value} * v)) ^ 2
 """,
+    rests=(UNCORRELATED_MEMBERS, UNCORRELATED_OWN_CHANGES),
 )
 
 ROUTE_BACKWARD_VALUES = Claim(
@@ -126,6 +139,7 @@ ROUTE_WEIGHT_CHANGE = Claim(
     lean_scaling="""
 ∀ (N δ σ : ℝ), 0 < N → N ^ δ / N ^ σ = N ^ ({c0_dscore} * δ + {c0_normalizer} * σ)
 """,
+    rests=(SELECTED_MEAN_CENTERING_PREMISE,),
 )
 
 ROUTE_WEIGHTS_SPLIT = Claim(
@@ -161,24 +175,24 @@ ROUTE_WEIGHTS_SPLIT = Claim(
     terms_kind="identity",
     identity_under=ROUTER_OWN_DESCENT,
     lean_identity="""(
-∀ (k D : ℕ) (x : Fin k → Fin D → ℝ) (gh : Fin D → ℝ), ∑ d, gh d ^ 2 = 1 →
+∀ (k D : ℕ) (x : Fin k → Fin D → ℝ) (gh : Fin D → ℝ), ∀ (hd_unit_direction : ∑ d, gh d ^ 2 = 1),
   ∑ d, (∑ e, x e d) ^ 2
     = (∑ e, ∑ d, x e d * gh d) ^ 2 + ∑ d, (∑ e, (x e d - (∑ c, x e c * gh c) * gh d)) ^ 2) ∧
 (""" + PROBABILITY + """
   (k m : ℕ) (s : NNReal) (c : Fin k → ℝ) (cu G : ℝ) (v : Fin k → Fin (m + 1) → Ω → ℝ),
-  (∀ e i, Measurable (v e i)) → iIndepFun (fun p : Fin k × Fin (m + 1) => v p.1 p.2) →
+  ∀ (hr_measurable : ∀ e i, Measurable (v e i)), iIndepFun (fun p : Fin k × Fin (m + 1) => v p.1 p.2) →
   (∀ e i, Measure.map (v e i) volume = gaussianReal 0 s) →
   (∀ e, ∫ ω, ∑ i, (-(c e * G * v e 0 ω) * v e i ω) ^ 2 = c e ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (m + 3)) ∧
   ∫ ω, (∑ e, -(c e * G * v e 0 ω) * v e 0 ω) ^ 2
     = G ^ 2 * (s : ℝ) ^ 2 * ((∑ e, c e) ^ 2 + 2 * ∑ e, c e ^ 2) ∧
   ∫ ω, ∑ d : Fin m, (∑ e, -(c e * G * v e 0 ω) * v e d.succ ω) ^ 2 = G ^ 2 * (s : ℝ) ^ 2 * (m * ∑ e, c e ^ 2) ∧
-  (0 < k →
+  (∀ (hr_at_least_one_term : 0 < k),
     ∫ ω, (∑ e, -(cu * G * (v e 0 ω - (∑ f, v f 0 ω) / k)) * (v e 0 ω - (∑ f, v f 0 ω) / k)) ^ 2
       = cu ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (((k : ℝ) - 1) ^ 2 + 2 * (k - 1)) ∧
     ∫ ω, ∑ d : Fin m, (∑ e, -(cu * G * (v e 0 ω - (∑ f, v f 0 ω) / k))
         * (v e d.succ ω - (∑ f, v f d.succ ω) / k)) ^ 2
       = cu ^ 2 * G ^ 2 * (s : ℝ) ^ 2 * (((k : ℝ) - 1) * m))) ∧
-(∀ (k D : ℝ), 0 ≤ k → 1 ≤ D →
+(∀ (k D : ℝ), ∀ (hr_at_least_one_term : 0 ≤ k), ∀ (hr_at_least_one_term : 1 ≤ D),
   (k ^ 2 / D + k) / 3 ≤ (k ^ 2 + k * (D + 1)) / (D + 2) ∧ (k ^ 2 + k * (D + 1)) / (D + 2) ≤ 2 * (k ^ 2 / D + k))
 """,
     lean_scaling="""
@@ -186,6 +200,7 @@ ROUTE_WEIGHTS_SPLIT = Claim(
   (N ^ τ) ^ 2 * ((N ^ t) ^ 2 / N ^ σ + N ^ t)
     = (N ^ ({c0_term} * τ + {c0_top} * t + {c0_size} * σ)) ^ 2 + (N ^ ({c1_term} * τ + {c1_top} * t)) ^ 2
 """,
+    rests=(ROUTER_OWN_DESCENT, UNCORRELATED_OWN_CHANGES),
 )
 
 SPARSE_RMS = Claim(
@@ -199,7 +214,7 @@ SPARSE_RMS = Claim(
                "Exponent reading with an RMS over T of N^x, k = N^active, n = N^total: x + active / 2 - total / 2."),
     terms=((("x", F(1)), ("active", F(1, 2)), ("total", F(-1, 2))),),
     lean_identity="""
-∀ (n : ℕ) (T : Finset (Fin n)) (a : Fin n → ℝ), (∀ i, i ∉ T → a i = 0) →
+∀ (n : ℕ) (T : Finset (Fin n)) (a : Fin n → ℝ), ∀ (hd_sparse_support : ∀ i, i ∉ T → a i = 0),
   (∑ i, a i ^ 2) / n = ((T.card : ℝ) / n) * ((∑ i ∈ T, a i ^ 2) / T.card)
 """,
     lean_scaling="""
@@ -218,7 +233,7 @@ SELECTED_RMS = Claim(
     bounds=Bounds.UPPER,
     terms=((("x", F(1)), ("total", F(1, 2)), ("active", F(-1, 2))),),
     lean_identity="""
-∀ (n : ℕ) (T : Finset (Fin n)) (y : Fin n → ℝ), 0 < T.card →
+∀ (n : ℕ) (T : Finset (Fin n)) (y : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < T.card),
   (∑ i ∈ T, y i ^ 2) / T.card ≤ ((n : ℝ) / T.card) * ((∑ i, y i ^ 2) / n) ∧
   ((∑ i ∈ T, y i ^ 2) / T.card = ((n : ℝ) / T.card) * ((∑ i, y i ^ 2) / n) ↔
     ∀ i, i ∉ T → y i = 0)
@@ -243,7 +258,7 @@ SPARSE_ALIGNED_SUM = Claim(
                "their RMS taken over all n."),
     terms=((("active", F(1, 2)), ("total", F(1, 2)), ("x", F(1))),),
     lean_identity="""
-∀ (n : ℕ) (T : Finset (Fin n)) (u : Fin n → ℝ), (∀ i, i ∉ T → u i = 0) →
+∀ (n : ℕ) (T : Finset (Fin n)) (u : Fin n → ℝ), ∀ (hd_sparse_support : ∀ i, i ∉ T → u i = 0),
   (∑ i, u i) ^ 2 ≤ (T.card : ℝ) * ∑ i, u i ^ 2 ∧
   ∀ r : ℝ, (∀ i ∈ T, u i = r) → (∑ i, u i) ^ 2 = (T.card : ℝ) * ∑ i, u i ^ 2
 """,
@@ -262,34 +277,36 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
              "output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key "
              "mask's queries per selected key (`Graph.keymask`)"),
     statement=("A member's parameter gradient sums over the positions that select it. Given one selected position, "
-               "each of the n other positions selects it independently with probability q = k / N (balanced exposure "
-               "with selections independent across positions, a stated assumption): the count is "
-               "M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and "
-               "Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically "
-               "max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes "
-               "differ by bounded factors (each scaled by its position's routing weight; stated as routed sign "
-               "coherence by the gains that read P_eff where M grows; the position-wise Jacobians between the route "
-               "and the parameter are those of the dense sign rule), so the sign update's coherence c^2 / (c^2 + v) "
-               "is Theta(1 / M): P_eff = Theta(M) (Gaussian positions; this step is stated, not proved; Lean "
-               "proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = "
-               "s^positions, k = s^top, N = s^members: max(0, positions + top - members)."),
+               "each of the n other positions selects it independently with probability q = k / N (balanced exposure, "
+               "a stated assumption): the count is M = 1 + Binomial(n, q). The sign update's coherence "
+               "c^2 / (c^2 + v) averages 1 / M over it (Gaussian positions of bounded weight ratios; stated as routed "
+               "sign coherence by the gains that read P_eff where M grows), so P_eff = 1 / E[1 / M], the harmonic "
+               "count, not E M = 1 + n q. Exactly E[1 / M] = (1 - (1 - q)^(n + 1)) / ((n + 1) q) (a binomial sum), "
+               "and max(1, (n + 1) q) <= P_eff <= 1 + n q <= 2 max(1, (n + 1) q) for q in (0, 1] (Bernoulli's "
+               "inequality; the upper end is Jensen's). E M exceeds P_eff by at most a factor of 1.30 (at (n + 1) q near "
+               "1.8; numerical, not proved in Lean). "
+               "Lean proves the binomial sum and the bounds; the binomial law is balanced exposure's. Exponent "
+               "reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + "
+               "top - members); its terms' constants are 1 (P_eff tends to 1 and to P q)."),
     terms=((), (("positions", F(1)), ("top", F(1)), ("members", F(-1)))),
     counts=("positions", "top", "members"),
     terms_kind="identity",
-    power=1,                            # M = 1 + n q, a count: its terms add linearly
-    term_constants=(F(1), F(1)),          # E M = 1 + n q exactly, n at most the base count it is read at
-    lean_identity="(" + PROBABILITY + """
-  (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),
-  (∀ i, Measurable (B i)) → (∀ i ω, B i ω = 0 ∨ B i ω = 1) → (∀ i, ∫ ω, B i ω = q) →
-  Pairwise (fun i j => IndepFun (B i) (B j)) →
-  ∫ ω, (1 + ∑ i, B i ω) = {t0} * 1 + {t1} * (n * q) ∧ variance (fun ω => 1 + ∑ i, B i ω) volume = n * (q - q ^ 2)) ∧
-(∀ (n : ℕ) (q : ℝ), 0 ≤ q → q ≤ 1 →
-  max 1 (((n : ℝ) + 1) * q) ≤ 1 + n * q ∧ 1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
+    power=1,                            # P_eff, a count: its terms add linearly
+    term_constants=(F(1), F(1)),          # max(1, P q) <= P_eff <= 1 + n q
+    lean_identity="""
+(∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 < q), ∀ (hd_probability_range : q ≤ 1),
+  ∑ m ∈ Finset.range (n + 1), (n.choose m : ℝ) * q ^ m * (1 - q) ^ (n - m) / ((m : ℝ) + 1)
+    = (1 - (1 - q) ^ (n + 1)) / (((n : ℝ) + 1) * q)) ∧
+(∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 < q), ∀ (hd_probability_range : q ≤ 1),
+  max ({t0} * 1) ({t1} * (((n : ℝ) + 1) * q)) ≤ ((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1)) ∧
+  ((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1)) ≤ {t0} * 1 + {t1} * (n * q) ∧
+  1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
 """,
     lean_scaling="""
 ∀ (N π κ ν : ℝ), 0 < N →
   max 1 (N ^ π * (N ^ κ / N ^ ν)) = max (N ^ (0 : ℝ)) (N ^ ({c1_positions} * π + {c1_top} * κ + {c1_members} * ν))
 """,
+    rests=(BALANCED_EXPOSURE,),
 )
 
 # ----- router scores: softplus and sqrt(softplus) ------------------------------------------------------------------
@@ -319,12 +336,12 @@ ACT_SOFTPLUS_FORWARD = Claim(
   (∀ (n : ℕ) (x : Fin n → ℝ),
     Ops.meanSquare n (fun i => Ops.softplus (x i)) ≤ 2 * Real.log 2 ^ 2 + 2 * Ops.meanSquare n x ∧
     Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i)) ≤ Real.log 2 + (1 + Ops.meanSquare n x) / 2) ∧
-  (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
+  (∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_entry_envelope : ∀ i, |x i| ≤ R),
     Real.log (1 + Real.exp (-R)) ^ 2 ≤ (∑ i, Ops.softplus (x i) ^ 2) / n ∧
     (∑ i, Ops.softplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R) ^ 2 ∧
     Real.log (1 + Real.exp (-R)) ≤ (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ∧
     (∑ i, Ops.sqrtSoftplus (x i) ^ 2) / n ≤ Real.log (1 + Real.exp R)) ∧
-  ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ), 0 < n → Ops.meanSquare n x ≤ M →
+  ∀ (n : ℕ) (M : ℝ) (x : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n), ∀ (hd_norm_envelope : Ops.meanSquare n x ≤ M),
     Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) ^ 2 / 2 ≤ Ops.meanSquare n (fun i => Ops.softplus (x i)) ∧
     Real.log (1 + Real.exp (-Real.sqrt (2 * M + 1))) / 2 ≤ Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i))
 """,
@@ -360,7 +377,8 @@ ACT_SOFTPLUS_LIPSCHITZ = Claim(
     terms=((("dx", F(1)),),),
     regime=SOFTPLUS_RARE_STRADDLE,
     lean_identity="""
-(Ops.softplus 20 = 20 + Real.log (1 + Real.exp (-20)) ∧ ∀ z : ℝ, 20 < z → Ops.softplus z = z) ∧
+(Ops.softplus 20 = 20 + Real.log (1 + Real.exp (-20)) ∧ ∀ z : ℝ,
+∀ (hd_softplus_linear_piece : 20 < z), Ops.softplus z = z) ∧
   (∀ a b : ℝ, |Ops.softplus a - Ops.softplus b| ≤ |a - b| + Real.log (1 + Real.exp (-20)) ∧
     |Ops.sqrtSoftplus a - Ops.sqrtSoftplus b|
       ≤ 1 / 2 * |a - b| + Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ∧
@@ -378,13 +396,14 @@ ACT_SOFTPLUS_LIPSCHITZ = Claim(
         Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1)
 """,
     lean_scaling="""
-∀ (N δ K : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → Ops.meanSquare n d = (N ^ δ) ^ 2 →
+∀ (N δ K : ℝ) (n : ℕ) (x d : Fin n → ℝ), 0 < N → ∀ (hd_change_exponent : Ops.meanSquare n d = (N ^ δ) ^ 2),
   Ops.meanSquare n (fun i => if (x i ≤ 20 ↔ x i + d i ≤ 20) then (0 : ℝ) else 1) ≤ K * Ops.meanSquare n d →
   Ops.meanSquare n (fun i => Ops.softplus (x i + d i) - Ops.softplus (x i))
     ≤ (2 + 2 * Real.log (1 + Real.exp (-20)) ^ 2 * K) * (N ^ ({c0_dx} * δ)) ^ 2 ∧
   Ops.meanSquare n (fun i => Ops.sqrtSoftplus (x i + d i) - Ops.sqrtSoftplus (x i))
     ≤ (2 * (1 / 2) ^ 2 + 2 * (Real.log (1 + Real.exp (-20)) / (2 * Real.sqrt 20)) ^ 2 * K) * (N ^ ({c0_dx} * δ)) ^ 2
 """,
+    rests=(SOFTPLUS_RARE_STRADDLE,),
 )
 
 ACT_SOFTPLUS_BACKWARD = Claim(
@@ -432,7 +451,7 @@ _ROUTE_WEIGHTS = ("upper_only: the weights' part along the output gradient at th
                   "term: attained up to constants by the router's own per-position descent step (route_weights_split's "
                   "Gaussian moments); a router update summed over positions is read through the same exponent, "
                   "stated (`summed router update`; a toy layer measures it far below: findings 2026-10-31)")
-_TIES = "upper_only: product terms of a change can cancel (ties)"
+_TIES = TIES_CONDITIONAL
 _POSITIONS = ("upper_only: routed_effective_positions proves only the selected-position count M's law; the effective "
               "count P_eff = Theta(M) (Gaussian positions) is stated (routed sign coherence) and enters negatively")
 _OWN = "exact: given uncorrelated members' own changes"
@@ -516,9 +535,8 @@ ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
 }
 
 
-def _grouped_entries() -> dict:
-    """The grouped map's per-member terms are the linear map's: the same keys under the grouped kind."""
-    from .positivity import ATTAINS, GROUPED_EMITTED
+def _grouped_twins() -> dict:
+    """The grouped map's per-member terms are the linear map's: each grouped key with its linear twin."""
     keys = [("forward", "linear_init_forward", 0, "factor+sigma+x0"),
             *(("param_activation", "broadcast_backward_sum", i, "factor+x0") for i in (0, 1)),
             ("backward", "linear_backward_random", 0, "in0: factor+g+sigma"),
@@ -535,18 +553,23 @@ def _grouped_entries() -> dict:
     for role in ("dx0+factor+gain+sigma", "emit local: dx0+factor+gain+sigma"):
         keys += [("delta", c, i, role) for c, i in (("linear_init_forward", 0), ("propagation_split", 0),
                                                      ("propagation_split", 1))]
-    emitted = {("grouped", "delta", c, i, role): ATTAINS[("linear", "delta", c, i, role.split(": ", 1)[1])]
+    emitted = {("grouped", "delta", c, i, role): ("linear", "delta", c, i, role.split(": ", 1)[1])
                for role, terms in GROUPED_EMITTED.items() for c, i in terms}
     # a member table read by a one-hot input (a lookup; no gradient reaches the ids); its shared emission as a member's
     keys += [key[1:] for key in ATTAINS if key[0] == "linear" and key[2] in ("linear_lookup", "linear_lookup_rows")
              and key[1] != "backward"]
     emitted |= {("grouped", "delta", "linear_lookup", 0, f"emit shared: {role}"):
-                ATTAINS[("linear", "delta", "linear_lookup", 0, role)]
+                ("linear", "delta", "linear_lookup", 0, role)
                 for role in ("dx0+factor+gain+sigma", "dx0+factor+gain+grown")}
-    return {("grouped", *key): ATTAINS[("linear", *key)] for key in keys} | emitted
+    return {("grouped", *key): ("linear", *key) for key in keys} | emitted
 
 
-ATTAINS_ENTRIES.update(_grouped_entries())
+_GROUPED_TWINS = _grouped_twins()
+ATTAINS_ENTRIES.update({key: ATTAINS[twin] for key, twin in _GROUPED_TWINS.items()})
+# and rest on their twins' premises (`positivity.READINGS`; a sign update's own term: `SIGN_OWN_UPDATE_READINGS`)
+for _key, _twin in _GROUPED_TWINS.items():
+    for _reading in positivity.READINGS.get(_twin, ()):
+        positivity.add_readings({_key: _reading})
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

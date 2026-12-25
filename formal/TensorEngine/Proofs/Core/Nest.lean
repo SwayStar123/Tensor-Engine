@@ -208,7 +208,8 @@ lemma centered_int {f : ℝ → ℝ} (hf : Measurable f) {a b : ℤ} (hab : a �
 lemma window_sound (hθ : InBox (ratBox q.box) θ)
     (hG : G < P) {a b : ℤ} (hab : a < b) {As : List Line}
     (hs : ∀ v, (grid G a b).Mem v →
-      List.Forall₂ (Holds (v - ((a : ℝ) / 2 ^ G + b / 2 ^ G) / 2)) (q.ins.map (·.mean θ v)) As)
+      List.Forall₂ (Holds (v - ((a : ℝ) / 2 ^ G + b / 2 ^ G) / 2))
+        (q.ins.map fun g => g.mean θ (g.ratio * v)) As)
     {I : Ival} (h : window q G a b As = some I) :
     I.Mem (∫ v in (a : ℝ) / 2 ^ G..(b : ℝ) / 2 ^ G, integrand q θ v) ∧
     IntervalIntegrable (integrand q θ) volume ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G) := by
@@ -244,8 +245,12 @@ lemma cell_sound (hb : Ranges q.box θ) (hθ : InBox (ratBox q.box) θ)
   have hlr : (a : ℝ) / 2 ^ G ≤ (b : ℝ) / 2 ^ G := div_le_div_of_nonneg_right (by exact_mod_cast hab.le) (by positivity)
   have hm : (grid G a b).Mem m := mem_grid hG.le (by constructor <;> unfold m <;> linarith)
   have hm' : (mid G a b).Mem m := ⟨(mid_div hG a b).le, (mid_div hG a b).ge⟩
-  exact map_checked (g := fun g : Inner => g.mean θ v) (R := Holds (v - m)) hs
-    (fun _ _ h => inner_sound hb hθ hZ hm hm' hv h)
+  refine map_checked (g := fun g : Inner => g.mean θ (g.ratio * v)) (R := Holds (v - m)) hs
+    (fun _ _ h => ?_)
+  split at h
+  · rename_i hr
+    simpa [hr] using inner_sound hb hθ hZ hm hm' hv h
+  · contradiction
 
 /-- A prepared block encloses each outer cell within its endpoints. -/
 def SoundRule (q : Request) (θ : ℕ → ℝ) (G : ℕ) (rule : Rule) : Prop :=

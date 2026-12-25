@@ -303,7 +303,8 @@ def test_a_stream_block_feeds_back_into_every_later_layer():
 @pytest.mark.parametrize("graph", [
     lambda: separated(lambda g, h, n: g.attend(g.softmax(g.contract(h, h, over=n, name="scores", scale=None),
                                                          "probs"), h, "attn")),
-    lambda: separated(lambda g, h, n: g.norm(h, "bn", gain=False, over=Reduction((Count(Mono()), n), (0, 2)))),
+    lambda: separated(lambda g, h, n: g.norm(
+        h, "bn", gain=False, over=Reduction.of(g, (Count(Mono.of(batch=1), "batch"), n), "bn", ((0, 2), 3)))),
     lambda: separated(lambda g, h, n: g.scan(h, "cumsum", "sum", 1)),
     lambda: separated(lambda g, h, n: g.shortconv(h, g.dim("kernel", base_size=3), "conv")),
 ], ids=["attention", "batch_norm", "scan", "shortconv"])
@@ -390,8 +391,9 @@ def test_the_family_eps_bounds_the_claims_eps_at_every_larger_build(n, tokens, a
     deviation dominates."""
     from tensor_engine.backward_scale import _family_eps
     from tensor_engine.claims import PER_TOKEN_STEP0_BACKWARD
+    from tensor_engine.claims.transpose_bounds import per_token_u
     delta = 1e-6
-    u = math.log(3 * tokens / delta)
+    u = per_token_u(tokens, delta)
     n_out = int(aspect * n)
     family = _family_eps(u, n, n_out)
 
@@ -403,8 +405,8 @@ def test_the_family_eps_bounds_the_claims_eps_at_every_larger_build(n, tokens, a
     if aspect > 1:
         assert envelope[-1] > envelope[0]
     else:
-        y = u / n_out
-        assert family == 2 * math.sqrt(y) + 2 * y and math.isclose(family, envelope[0])
+        # Both readings now round outward, not to the result of a nearest-rounded float expression.
+        assert family == envelope[0]
 
 
 def test_the_per_step_count_reads_the_steps_batch():

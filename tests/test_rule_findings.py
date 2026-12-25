@@ -9,18 +9,15 @@ import torch
 
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, TrainingScale, derive_for, parameterize
-from tensor_engine.assumptions import (BROAD_PREMISE_EXPORT, CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE,
-                                       PER_TOKEN_POSITIONS, Assumptions, GradientScale, NotMaximal)
-from tensor_engine import rules as R
+from tensor_engine.claims import CLAIMS
+from tensor_engine.assumptions import (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE, PER_TOKEN_POSITIONS,
+                                       REPRESENTATIVE_SELECTION, Assumptions, GradientScale, NotMaximal)
 from tensor_engine import validate
-from tensor_engine.claims import GAIN_DELTA, LERP_DELTA
 from tensor_engine.errors import DerivationError
 from tensor_engine.calculus import Elementwise
 from tensor_engine.exponents import mono_min
 from tensor_engine.graph import Dim, Tensor
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.primitives.gain import Gain
-from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.sde import schedule
 from tensor_engine.torch_model import GraphModel, Shape
 from tests import bands
@@ -39,14 +36,6 @@ def _derived(make, optimizer, args: tuple = (), training: TrainingScale | None =
     graph = make(*args)
     d = derive_for(graph, optimizer, assumptions, init_independent_of)
     return graph, d, parameterize(d, optimizer, training=training)
-
-
-def _first_order(monkeypatch):
-    """Gain and lerp deltas without their grown (second-order) terms: GAIN_DELTA / LERP_DELTA read without ``grown``."""
-    monkeypatch.setattr(Gain, "delta", lambda self, op, xs, dxs, p, ctx: R._present(
-        GAIN_DELTA, sigma=p.sigma, dx=dxs[0], mu=p.mu, x=xs[0]))
-    monkeypatch.setattr(Lerp, "delta", lambda self, op, xs, dxs, p, ctx: R._present(
-        LERP_DELTA, da=dxs[0], db=dxs[1], sigma=p.sigma, mu=p.mu, a=xs[0], b=xs[1]))
 
 
 # ----- 5. positions sum and batch noise -------------------------------------------------------------------------------
@@ -154,8 +143,9 @@ def test_concat_training_backward_states_the_input_proportional_update_only_wher
     """The training backward's term reads an input-proportional consumer update: a consumer with a declared column
     response (`Optimizer.column_response`: SGD 1, attained; Adam 0, below it) decides it, and nothing is stated; one
     with none (Muon, whose whitening depends on its rank) leaves `INPUT_PROPORTIONAL_UPDATE` stated: on the derivation,
-    on the parameters its rows reach (`param_stated`) and as a broad export (the concat logs it on no row). The init
-    reading and a positions concat (no column normalisation over the parts) state nothing."""
+    on the parameters its rows reach (`param_stated`); `REPRESENTATIVE_SELECTION` (its slices of g read
+    `select_forward`) whatever the optimizer. The init reading and a positions concat (no column normalisation over
+    the parts) state nothing."""
     graph = _concat_graph({}, None)
     g = Graph(positions=Mono.of(positions=1))
     x = g.input("x", g.dim("in"), encoding="dense")
@@ -167,7 +157,8 @@ def test_concat_training_backward_states_the_input_proportional_update_only_wher
         undecided = _consumer_response(optimizer) is None
         carried = {name for name, stated in d.param_stated.items() if INPUT_PROPORTIONAL_UPDATE in stated}
         assert carried == ({"W_h", "W_c", "W_out"} if undecided else set())
-        assert (INPUT_PROPORTIONAL_UPDATE in d.stated) == (BROAD_PREMISE_EXPORT in d.stated) == undecided
+        assert (INPUT_PROPORTIONAL_UPDATE in d.stated) == undecided
+        assert REPRESENTATIVE_SELECTION in d.stated
         init = derive_for(graph, optimizer, Assumptions(gradient_scale=GradientScale.INIT))
         assert INPUT_PROPORTIONAL_UPDATE not in init.stated
         assert INPUT_PROPORTIONAL_UPDATE not in derive_for(g, optimizer).stated
@@ -320,3 +311,12 @@ def test_a_reader_over_rows_apart_by_data_attains_its_bounded_gradient(planted, 
     assert engine == (0 if planted else 0.5)
     slopes = _init_grad_slopes(graph, d, "W", ROW_MEANS)
     assert bool(abs(np.mean(slopes) - engine) > bands.mean(slopes)) is planted, (np.mean(slopes), engine)
+
+
+def test_the_concat_premises_carry_the_slice_reading_they_license():
+    """The concat backward reads each part's slice as `select_forward` (g's scale): the premises it states for that
+    (`CONTRACTED_CONCAT_AXIS`, `INPUT_PROPORTIONAL_UPDATE`) name that claim, so its credit is conditional on them."""
+    for premise in (CONTRACTED_CONCAT_AXIS, INPUT_PROPORTIONAL_UPDATE):
+        assert premise in CLAIMS["select_forward"].rests
+    d = derive_for(_row_weighted_reader(), SGD, init_independent_of=("depth",))
+    assert any(s in CLAIMS["select_forward"].rests for s in d.stated)

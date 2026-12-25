@@ -161,10 +161,10 @@ def obl_bias_random_init : Prop :=
     node's own draw (`MeanZeroDraw` of its parameter p), fresh (p absent from a's and b's deps), the sources
     independent; every entry's E w_j² ∈ [sLo, sHi] N^(2σ) beyond N0_C (sLo > 0, the output nonempty); Ops.lerpMix
     (a + w (b − a)) of two inputs of the output's size. a, b orthogonal (`Cert.orth`) when their deps are tracked
-    and disjoint and one has a gmix. Conclusion: Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Orthogonal inputs:
-    exact, E ms = E ms(a) + avg_j E w_j² (E a_j² + E b_j²); hi = (1 + sHi) hi_a + sHi hi_b, lo the sum of the
-    terms' lo (lo_a; sLo lo_b; sLo lo_a) over those componentwise ≥ all three (`termsLo`). Otherwise upper only,
-    three times that hi (lerp² ≤ 3 (a² + w² b² + w² a²)). N0 = max(N0_a, N0_b, N0_C). No law; deps p and the
+    and disjoint and one has a gmix. Conclusion: Exponent max(a, σ + b, σ + a) (sum of gain paths). Orthogonal
+    inputs: exact, E ms = E ms(a) + avg_j E w_j² (E a_j² + E b_j²); hi = (1 + sHi) hi_a + sHi hi_b, lo the sum of
+    the terms' lo (lo_a; sLo lo_b; sLo lo_a) over those componentwise ≥ all three (`termsLo`). Otherwise upper
+    only, three times that hi (lerp² ≤ 3 (a² + w² b² + w² a²)). N0 = max(N0_a, N0_b, N0_C). No law; deps p and the
     inputs'. Local. -/
 def obl_lerp_orthogonal : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (C : DrawConsts),
@@ -172,9 +172,9 @@ def obl_lerp_orthogonal : Prop :=
 
 /-- `lerp_deterministic`: Hypotheses: A deterministic weight w (a function of N alone), every w_j² ≤ sHi N^(2σ)
     beyond N0 (sHi ≥ 0), σ the parameter's declared scale; Ops.lerpMix (a + w (b − a)) of two inputs of the
-    output's size, any law. Conclusion: Exponent max(a, σ + b, σ + a) (LERP_FORWARD). Upper only (lerp² ≤ 3 (a² +
-    w² b² + w² a²) pathwise): hi = 3 (hi_a + sHi hi_b + sHi hi_a), no lo, N0 = max(N0_a, N0_b, N0). No law; deps p
-    and the inputs'. Local. -/
+    output's size, any law. Conclusion: Exponent max(a, σ + b, σ + a) (sum of gain paths). Upper only (lerp² ≤ 3
+    (a² + w² b² + w² a²) pathwise): hi = 3 (hi_a + sHi hi_b + sHi hi_a), no lo, N0 = max(N0_a, N0_b, N0). No law;
+    deps p and the inputs'. Local. -/
 def obl_lerp_deterministic : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω] (w : ℝ → ℕ → ℝ) (sHi N0 : ℝ),
     KindSound (Ω := Ω) "lerp" (Pre.lerpDeterministic w sHi N0)
@@ -330,10 +330,11 @@ def obl_expand_copies : Prop :=
     KindSound (Ω := Ω) "expand" Pre.expandRepeat
 
 /-- `rope_rotation`: Hypotheses: One input of the output's size, no pretrained part; its entries the P N rows of h
-    N + h N features (a bijection onto row × feature), row p rotated by Ops.rope (base N) at its position t N p
-    (rotate-half, default frequencies); any law. Conclusion: Exponent ξ (ROPE_ROTATION), exact per row: rotating
-    each feature pair keeps every row's Σ x², so ms(y) = ms(x) pointwise: (lo_x, hi_x, N0_x). Law: m4 = 2 M, M the
-    input's effective m4 (u⁴ + w⁴ ≤ (a² + b²)² ≤ 2(a⁴ + b⁴)); no gmix. Deps the input's. Local. -/
+    N + h N features (a bijection onto row × feature), row p rotated by Ops.ropeFreq (freq N) (scale N) (inverse
+    N) at its position t N p (rotate-half, any frequencies, position scale and direction); any law. Conclusion:
+    Exponent ξ (ROPE_ROTATION), exact per row: rotating each feature pair keeps every row's Σ x², so ms(y) = ms(x)
+    pointwise: (lo_x, hi_x, N0_x). Law: m4 = 2 M, M the input's effective m4 (u⁴ + w⁴ ≤ (a² + b²)² ≤ 2(a⁴ + b⁴));
+    no gmix. Deps the input's. Local. -/
 def obl_rope_rotation : Prop :=
   ∀ (Ω : Type) [MeasurableSpace Ω],
     KindSound (Ω := Ω) "rope" Pre.ropeRows

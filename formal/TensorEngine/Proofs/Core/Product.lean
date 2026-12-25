@@ -137,4 +137,33 @@ theorem decide_sound {ops : List Op} {cs : List Carry} {j : Nat} (h : (decide op
         fun hry hrx => side_sound (producers_iff hpy) (producers_iff hpx) hall.2 hp hu hry hrx⟩
   · cases hm
 
+/-- Under the trusted draw law, the random sources of x are separate from y: no data, no shared
+    op (including fresh noise), every unknown parameter a draw independent of y. -/
+theorem isolated_sound {ops : List Op} {cs : List Carry} {fixed : List String} {x y : String}
+    (h : isolated ops cs fixed x y = true) :
+    let ns := ops.map (·.node)
+    ¬FromZero ns cs x ∧ ¬FromZero ns cs y ∧
+    (∀ c ∈ cs, ¬Reaches ns x c.start ∧ ¬Reaches ns y c.start) ∧
+    (∀ t, Reaches ns x t → t ∈ fixed ∨ ∃ n ∈ ns, n.out = t) ∧
+    ∀ m ∈ ops, Reaches ns x m.node.out → ¬Reaches ns y m.node.out ∧
+      (∀ n ∈ ops, Reaches ns y n.node.out → ∀ p, m.node.param = some p → n.node.param ≠ some p) ∧
+      ∀ p, m.node.param = some p → m.unknown = true →
+        Slices.Drawn ns p ∧ Independent.{u, v} ns cs (reading m.node y) p := by
+  unfold isolated at h
+  dsimp only at h
+  split at h
+  · rename_i px py hpx hpy
+    simp only [Bool.and_eq_true, Option.any_eq_true, Bool.not_eq_true', Bool.eq_false_iff, ne_eq, List.contains_iff_mem,
+      List.all_eq_true, List.any_eq_true, Bool.or_eq_true, beq_iff_eq, producers_iff hpx, producers_iff hpy] at h
+    obtain ⟨⟨⟨⟨ts, hz, hx, hy⟩, hc⟩, ht⟩, hm⟩ := h
+    refine ⟨fun hf => hx (zero_mem hz hf), fun hf => hy (zero_mem hz hf), hc, ?_, ?_⟩
+    · intro t hr
+      exact ht t hr
+    · intro m mem hr
+      obtain ⟨⟨hne, hs⟩, sep⟩ := (hm m mem).resolve_left (fun hn => hn hr)
+      refine ⟨hne, ?_, fun _ hp hu => side_sound (producers_iff hpx) (producers_iff hpy) hs hp hu hr hne⟩
+      intro n hn hy p hp hq
+      simpa [hy, hp, hq] using sep n hn
+  · cases h
+
 end TensorEngine.Core.Product

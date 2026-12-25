@@ -11,19 +11,19 @@ namespace TensorEngine
     Used by: capture.certificates (rule A: the own-input and dictionary capture bounds and kappa_in <= upper^2); calculus.ORTHOGONAL_INPUT_CAPTURE.
     Mentioned, not read, by (generated): capture._capture. -/
 def capture_frame_identity : Prop :=
-  ∀ (m n N k : ℕ) (eps γ : ℝ) (g : Fin m → Fin n → ℝ) (x : Fin N → Fin n → ℝ), 0 ≤ eps →
+  ∀ (m n N k : ℕ) (eps γ : ℝ) (g : Fin m → Fin n → ℝ) (x : Fin N → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps),
     (∀ u : Fin n → ℝ,
       ((17 : ℝ) / 25) ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
           ≤ ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2 ∧
         ∑ i, (∑ l, Ops.orthogonalise k eps g i l * u l) ^ 2 ≤ ((121 : ℝ) / 100) ^ 2 * ∑ l, u l ^ 2) ∧
-    ((∀ i, γ * ∑ l, g i l ^ 2 ≤ ∑ j, (∑ l, g i l * x j l) ^ 2) →
+    (∀ (hp_own_frame_gap : ∀ i, γ * ∑ l, g i l ^ 2 ≤ ∑ j, (∑ l, g i l * x j l) ^ 2),
       ((17 : ℝ) / 25) ^ 2 * γ * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps) ^ 2
         ≤ ∑ j, ∑ i, (∑ l, Ops.orthogonalise k eps g i l * x j l) ^ 2)
 
 /-- For the matrix g that the executed Muon direction `Ops.orthogonalise k eps g` normalises (eps >= 0, as `EngineOptimizer` requires; g is the filtered buffer, the floor's Y): with ||g||_F > 0 (an attained step is nonzero), `attained step magnitude`'s damping clause read at Muon's Frobenius damping, c eps <= ||g||_F for a share c > 0 (any entry, column or singular-pair reading implies it: ||g||_F dominates each), is the `damped normalisation floor` ||g||_F / (||g||_F + eps) >= v0 at v0 = c / (1 + c). The implication is algebra; the reading is the step Lean does not check. The second conjunct is `capture_frame`'s corollary: with it that claim's lower bound (17/25)^2 ||g u||^2 / (||g||_F + eps)^2 on the executed direction's action is at least (17/25)^2 v0^2 ||g u||^2 / ||g||_F^2 for every u. Without ||g||_F > 0 the implication fails (g = 0, eps = 0, where the floor's ratio is 0 in Lean's 0/0 = 0). Nondegenerate instance: g = 1 (1 x 1), eps = 1/2, c = 1 meets every hypothesis and the executed direction's action on u = 1 is positive at every k. Exact real arithmetic: the float execution matches it to rounding only (tests/test_lean_differential_updates.py).
     Used by: assumptions.ATTAINED_STEP_MAGNITUDE entails assumptions.NORMALISATION_FLOOR (`calculus.deduplicated` drops the floor beside it at the same use). -/
 def attained_damping_floor_identity : Prop :=
-  (∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps → 0 < c → 0 < Real.sqrt (∑ i, ∑ l, g i l ^ 2) →
+  (∀ (m n k : ℕ) (eps c : ℝ) (g : Fin m → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps), 0 < c → 0 < Real.sqrt (∑ i, ∑ l, g i l ^ 2) →
     (c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) ↔ c / (1 + c) ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)) ∧
     (c * eps ≤ Real.sqrt (∑ i, ∑ l, g i l ^ 2) → ∀ u : Fin n → ℝ,
       (17 / 25) ^ 2 * (c / (1 + c)) ^ 2 * (∑ i, (∑ l, g i l * u l) ^ 2) / (∑ i, ∑ l, g i l ^ 2)
@@ -37,7 +37,7 @@ def attained_damping_floor_identity : Prop :=
     Used by: capture.certificates (the depth obligation: <r, J_l U_l> >= 0 for first-update tangents).
     Mentioned, not read, by (generated): capture.certificates. -/
 def capture_descent_identity : Prop :=
-  ∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ), 0 ≤ eps →
+  ∀ (m n k : ℕ) (eps : ℝ) (g : Fin m → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps),
     ((17 : ℝ) / 25) * (∑ i, ∑ l, g i l ^ 2) / (Real.sqrt (∑ i, ∑ l, g i l ^ 2) + eps)
       ≤ ∑ i, ∑ l, g i l * Ops.orthogonalise k eps g i l
 
@@ -45,7 +45,8 @@ def capture_descent_identity : Prop :=
     Used by: capture.certificates (rule B: decomposition of the single-use plain linear weight VJP identified by pairing.FIRST_STEP_DESCENT into its position-mean term and centred remainder).
     Mentioned, not read, by (generated): capture._capture. -/
 def linear_mean_decomposition_identity : Prop :=
-  ∀ (m n N : ℕ), 0 < N → ∀ (k : ℝ) (y : Fin N → Fin m → ℝ) (x : Fin N → Fin n → ℝ) (i : Fin m) (l : Fin n),
+  ∀ (m n N : ℕ) (hr_at_least_one_term : 0 < N),
+    ∀ (k : ℝ) (y : Fin N → Fin m → ℝ) (x : Fin N → Fin n → ℝ) (i : Fin m) (l : Fin n),
     Ops.linearWeightVjp k y x i l =
       (N : ℝ) * k * ((N : ℝ)⁻¹ * ∑ j, y j i) * ((N : ℝ)⁻¹ * ∑ j, x j l) +
         k * ∑ j, y j i * (x j l - (N : ℝ)⁻¹ * ∑ j', x j' l)
@@ -67,8 +68,8 @@ def momentum_ledger_identity : Prop :=
           (∑ k ∈ Finset.range L', (k : ℝ) * |e k| +
             ∑ i, |c' i| * |r' i| ^ L' * (L' * (1 - |r' i|) + |r' i|) / (1 - |r' i|) ^ 2)) * qmax * dmax
 
-/-- Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and `Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a row-constant score shift (`contract_key_shift`). End to end (`key_gradient_annihilates_position_constants`, not read by a rule): for keys k_j = x_j W, rows p_i summing to one, any upstream g and queries q, the explicit formula sum_j (sum_i p_ij (g_ij - sum_j' p_ij' g_ij') q_i) x_j for the key projection's gradient (the softmax VJP written inline, not Ops's executable backward maps) annihilates every input direction v with x_j . v the same at every position. That chain is linear -> contract -> softmax only; the engine's composition also passes through reshape, scale, offset, add and bias ops, which it does not cover.
-    Used by: primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, `softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``.
+/-- Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and `Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a row-constant score shift (`contract_key_shift`). End to end (`key_gradient_annihilates_position_constants`, not read by a rule): for keys k_j = x_j W, rows p_i summing to one, any upstream g and queries q, the explicit formula sum_j (sum_i p_ij (g_ij - sum_j' p_ij' g_ij') q_i) x_j for the key projection's gradient (the softmax VJP written inline, not Ops's executable backward maps) annihilates every input direction v with x_j . v the same at every position. That chain is linear -> contract -> softmax only and no rule reads it: the engine's composition (`onset.invariances`, also through reshape, scale, offset, add and bias ops) is uncredited.
+    Used by: primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, `softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' operand: `contract_key_shift`), per op only: `onset.invariances` composing them through other ops into ``position_null`` is not credited here.
     Read by (generated): primitives.contract.Contract.invariance, primitives.softmax.Softmax.invariance. -/
 def key_position_null_identity : Prop :=
   (∀ (T : ℕ) (s : Fin T → Fin T → ℝ) (c : Fin T → ℝ),
@@ -78,7 +79,7 @@ def key_position_null_identity : Prop :=
     Ops.contract k a (fun j c => b j c + b0 c) = fun i j => Ops.contract k a b i j + (∑ c, a i c * b0 c) * k) ∧
   ∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
       (v : Fin n → ℝ) (c : ℝ),
-    (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →
+    ∀ (hd_weights_sum_to_one : ∀ i, ∑ j, p i j = 1) (hd_position_constant : ∀ j, ∑ l, x j l * v l = c),
     (∀ i, ∑ j, p i j * (g i j - ∑ j', p i j' * g i j') = 0) ∧
     (∀ a, ∑ j, ∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a = 0) ∧
     (∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0)
@@ -101,20 +102,22 @@ def key_position_null_contract_key_shift : Prop :=
 def key_position_null_key_gradient_annihilates_position_constants : Prop :=
   ∀ (T dk n : ℕ) (p g : Fin T → Fin T → ℝ) (q : Fin T → Fin dk → ℝ) (x : Fin T → Fin n → ℝ)
       (v : Fin n → ℝ) (c : ℝ),
-    (∀ i, ∑ j, p i j = 1) → (∀ j, ∑ l, x j l * v l = c) →
+    ∀ (hd_weights_sum_to_one : ∀ i, ∑ j, p i j = 1) (hd_position_constant : ∀ j, ∑ l, x j l * v l = c),
     ∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' * g i j') * q i a) * x j l) * v l = 0
 
 /-- The weighted Kantorovich inequality gives the stated cone-coherence bound.
     Used by: capture.DEPTH_CONE_GEOMETRY (a pure inequality, tied to the engine only through that stated assumption). -/
 def depth_cone_identity : Prop :=
-  ∀ (r : ℕ) (w lam : Fin r → ℝ) (a b : ℝ), 0 < a → a ≤ b → (∀ i, 0 ≤ w i) → (∀ i, a ≤ lam i ∧ lam i ≤ b) →
+  ∀ (r : ℕ) (w lam : Fin r → ℝ) (a b : ℝ)
+      (hp_depth_cone_geometry : 0 < a) (hp_depth_cone_geometry : a ≤ b),
+    (∀ i, 0 ≤ w i) → ∀ (hp_depth_cone_geometry : ∀ i, a ≤ lam i ∧ lam i ≤ b),
     4 * a * b * (∑ i, w i) * (∑ i, w i * lam i ^ 2) ≤ (a + b) ^ 2 * (∑ i, w i * lam i) ^ 2
 
 /-- For every nonzero matrix and nonnegative damping, the executed five-step shared Muon direction descends on the sum of use-site gradients -G and 2G but ascends at the first use.
     Used by: capture.certificates (why the depth-tied shared-update obligation remains undetermined).
     Mentioned, not read, by (generated): capture.certificates. -/
 def tied_coherence_identity : Prop :=
-  ∀ (m n : ℕ) (eps : ℝ) (G : Fin m → Fin n → ℝ), 0 ≤ eps → G ≠ 0 →
+  ∀ (m n : ℕ) (eps : ℝ) (G : Fin m → Fin n → ℝ) (hf_nonnegative_eps : 0 ≤ eps), G ≠ 0 →
     let u := Ops.orthogonalise 5 eps G
     0 < ∑ i, ∑ j, G i j * u i j ∧
     ∑ i, ∑ j, (-G i j) * u i j < 0 ∧

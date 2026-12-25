@@ -32,7 +32,7 @@ def separable(graph: Graph, start: str) -> Passed:
     ids = {name: k for k, name in enumerate(graph.tensors)}
     feedback: dict[str, list[str]] = {}
     for op in graph.ops:
-        if of(op).stream_role == "update":
+        if op.stream_role == "update":
             feedback.setdefault(Graph.stream_of(op.output).name, []).append(op.output.name)
     ops = []
     for op in graph.ops:

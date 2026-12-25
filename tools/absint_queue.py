@@ -199,7 +199,7 @@ INIT: tuple[Open, ...] = (
           "hi = hi_x.", "CONVEX_MEAN_PLUS_NOISE", "convex_mean_plus_noise_identity_holds", needs="cross_entry"),
     _init("reshape_slice", "reshape",
           "Injective slice m ≤ n, Ops.reindex; for the exact bound, per-entry second moments equal.",
-          "Exact under equal per-entry second moments, else upper only, hi = (n/m) hi_x.", "RESHAPE_FORWARD",
+          "Exact under equal per-entry second moments, else upper only, hi = (n/m) hi_x.", "SELECT_FORWARD",
           needs="per_entry"),
     _init("residual_orthogonal", "residual",
           "x + f b with E⟨x, b⟩ = 0 though b's deps overlap x's (the branch ends in a fresh mean-zero matrix "
@@ -243,6 +243,11 @@ INIT: tuple[Open, ...] = (
           "A stream and a map's value v of it at the stream's exponent (the rule requires it both ways); executed "
           "as the identity on v.",
           "The rule gives v's scale, the executed tensor's exactly: v's certificate."),
+    _init("step_range", "step",
+          "One input; executed entrywise as a step leaf phi(x) = slope x + r(x), r ∈ [low, high] (`Core/Step.lean`: "
+          "slope 0 for the four indicators, 1 for floor, ceil, round, trunc).",
+          "Upper only: |phi(x)| ≤ |slope| |x| + max(|low|, |high|) entrywise, so ms(out) ≤ 2 slope² ms(x) + "
+          "2 max(low², high²).", related="value_sound"),
     _init("unfold_gather", "unfold",
           "Fixed window w, padding fraction pad, per-entry moments equal.", "[(1 − pad) lo_x, hi_x].",
           needs="per_entry"),
@@ -278,20 +283,26 @@ STEP: tuple[Open, ...] = (
           "Upper: average, |mean_win Δ|^k ≤ mean_win |Δ|^k (Jensen), so E dmom_k(Δout) ≤ hi_Δ; max, "
           "|max_win(x + Δ) − max_win x| ≤ max_win |Δ|, so E dmom_k(Δout) ≤ w hi_Δ. Lower (average) under the "
           "declared non-cancellation: lo = c₀ lo_Δ; else none.", needs="change_law"),
+    _step("step_step", "step",
+          f"{STEP_INPUT}; the step leaf phi executed entrywise at init and at step t.",
+          "Upper only: |phi(x + Δ) − phi(x)| ≤ |slope| |Δ| + (high − low) entrywise, so E dmom_k(Δout) ≤ 2^(k−1) "
+          "(|slope|^k E dmom_k(Δ) + (high − low)^k): the change stays O(1) however small Δ is (no input density law).",
+          related="change_sound"),
     _step("act_step", "act",
           f"{STEP_INPUT}; the activation fn executed entrywise at init and at step t; for fn ∈ {{{_BOUNDED_FNS}}} "
           "the rule requires every channel of the input change ≤ 0 (O(1)); bounded_decay is "
           "min(exp(g_min sigmoid(x)), 1 − 2^(−24)), g_min ≤ 0; for the lower bound, a declared derivative floor "
           "|φ(a) − φ(b)| ≥ ℓ|a − b| on the a.s. range of x^0, x^t.",
-          "Upper (softplus, sqrt_softplus: ACT_SOFTPLUS_LIPSCHITZ; exp: ACT_EXP_LIPSCHITZ on the a.s. range |x| ≤ M "
-          "of x^0 and x^t; sqrt: ACT_SQRT_LIPSCHITZ on the a.s. floor x ≥ m > 0 of x^0 and x^t; the others "
-          "ACT_LIPSCHITZ): |φ(x + Δ) − φ(x)| ≤ c|Δ| entrywise with c = 1 (identity, relu, relu6, tanh, sin, softplus, "
-          "abs, leaky_relu at every slope in [0, 1]), e^M (exp), 1/(2√m) (sqrt), 1/6 (hardsigmoid), 3/2 (hardswish, "
-          "silu), 5/4 (gelu), |g_min|/4 (bounded_decay; 5/4 at the shipped g_min = −5), 7/4 (gelu_tanh), 1/4 "
-          "(sigmoid), 1/2 (sqrt_softplus) (softplus, sqrt_softplus: plus the executed threshold's floor τ ≤ 2.1e-9), "
-          "so E dmom_k(Δout) ≤ c^k E dmom_k(Δ) (+ the floor's terms): (c^k hi_Δ, N0_Δ). Lower under the floor: lo = "
-          "ℓ^k lo_Δ; else none (relu annihilates a change on its zero side).",
-          "ACT_LIPSCHITZ ACT_SOFTPLUS_LIPSCHITZ ACT_EXP_LIPSCHITZ ACT_SQRT_LIPSCHITZ", needs="as_bound"),
+          "Upper (softplus, sqrt_softplus: ACT_SOFTPLUS_LIPSCHITZ; exp: ACT_EXP_LIPSCHITZ on the a.s. range |x| ≤ M of "
+          "x^0 and x^t; sqrt: ACT_SQRT_LIPSCHITZ on the a.s. floor x ≥ m > 0 of x^0 and x^t; the others ACT_LIPSCHITZ; "
+          "relu, tanh, sigmoid: ACT_RELU_CHANGE, ACT_SATURATING_CHANGE): |φ(x + Δ) − φ(x)| ≤ c|Δ| entrywise with c = 1 "
+          "(identity, relu, relu6, tanh, sin, softplus, abs, leaky_relu at every slope in [0, 1]), e^M (exp), 1/(2√m) "
+          "(sqrt), 1/6 (hardsigmoid), 3/2 (hardswish, silu), 5/4 (gelu), |g_min|/4 (bounded_decay; 5/4 at the shipped "
+          "g_min = −5), 7/4 (gelu_tanh), 1/4 (sigmoid), 1/2 (sqrt_softplus) (softplus, sqrt_softplus: plus the "
+          "executed threshold's floor τ ≤ 2.1e-9), so E dmom_k(Δout) ≤ c^k E dmom_k(Δ) (+ the floor's terms): (c^k "
+          "hi_Δ, N0_Δ). Lower under the floor: lo = ℓ^k lo_Δ; else none (relu annihilates a change on its zero side).",
+          "ACT_LIPSCHITZ ACT_RELU_CHANGE ACT_SATURATING_CHANGE ACT_SOFTPLUS_LIPSCHITZ "
+          "ACT_EXP_LIPSCHITZ ACT_SQRT_LIPSCHITZ", needs="as_bound"),
     _step("keymask_step_lower", "keymask",
           f"{STEP_INPUT}; the visible set V the same at init and at step t; the change's per-entry moments equal "
           "on V and off it.",

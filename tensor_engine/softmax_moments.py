@@ -8,14 +8,23 @@ L = sum_j l_j + e >= 1, Z^-L = Gamma(L)^-1 int_0^inf t^(L-1) e^(-tZ) dt and inde
 a 1-D integral with one Gaussian mean per distinct power, independent of G in number.
 
 The program substitutes t = exp(sigma v), absorbing one factor t per power into each key's kernel.
+Gaussian classes of several scales sigma_c (`ClassMoments`) share the outer variable at the smallest scale: a class's
+kernel is a function of sigma_c (z + ratio v), ratio = sigma / sigma_c, the ratio `nest-shift` translates by. Keys
+with a shared score part a ~ N(0, tau^2) (equicorrelated keys, tau^2 = rho sigma^2) beside constant mass M = C + e^b
+(the zero-score keys and the sink) substitute t = u e^-a: the shared part leaves one more Gaussian kernel
+    psi_e(u) = E exp(e a' - u M e^a') = phi_e(u M; tau)
+at scale tau, and cancels (psi = 1) where there is no constant mass.
 The Gamma integral (DLMF 5.2.1) and the small-variance heat expansion are classical, not formalised.
 Nest.translated_sound certifies both quadrature levels of the program.
+
+`MehlerSeries` encloses E <F(s), F(t)> for two such rows correlated by rho from the rows' moments (end of module).
 """
 from __future__ import annotations
 
 import itertools
 import math
 from dataclasses import dataclass
+from decimal import Decimal, localcontext
 from fractions import Fraction
 from functools import lru_cache
 from statistics import NormalDist
@@ -23,6 +32,7 @@ from statistics import NormalDist
 import numpy as np
 
 from .errors import DerivationError
+from .mehler_tail import correlation, square
 
 
 def integer_partitions(n: int, largest: int | None = None):
@@ -58,8 +68,23 @@ def homogeneous(powers, gaussian):
     return {(k, 0): c for k, c in terms.items() if c}
 
 
+class _Table:
+    """The reads of a lazy row table from its ``enclosure(terms, level)``."""
+
+    def read(self, terms) -> float:
+        from .gauss_quad import refined
+        return refined(lambda: f"{self}: {terms}", lambda level: self.enclosure(terms, level))
+
+    def enclose(self, terms) -> tuple[Fraction, Fraction]:
+        """The first enclosure `checked` within `MOMENT_TOLERANCE`, unread."""
+        from .constants import checked
+        from .gauss_quad import refined
+        return refined(lambda: f"{self}: {terms}", lambda level: self.enclosure(terms, level),
+                       read=lambda what, bounds: checked(what, *bounds, 0))
+
+
 @dataclass(frozen=True)
-class Moments:
+class Moments(_Table):
     """Lazy row table: (descending powers of distinct Gaussian keys, constant power) → rational endpoints."""
     gaussian: int
     constant: int
@@ -83,17 +108,6 @@ class Moments:
             if raised.keys() <= terms.keys():
                 return self.bounds(raised, level)
         return self.bounds(terms, level)
-
-    def read(self, terms) -> float:
-        from .gauss_quad import refined
-        return refined(lambda: f"{self}: {terms}", lambda level: self.enclosure(terms, level))
-
-    def enclose(self, terms) -> tuple[Fraction, Fraction]:
-        """The first enclosure `checked` within `MOMENT_TOLERANCE`, unread."""
-        from .constants import checked
-        from .gauss_quad import refined
-        return refined(lambda: f"{self}: {terms}", lambda level: self.enclosure(terms, level),
-                       read=lambda what, bounds: checked(what, *bounds, 0))
 
 
 @lru_cache(maxsize=4096)
@@ -206,17 +220,20 @@ def _boost(g, c, s, sink, parts, e):
     return min(128, 2 ** max(2, (bits - 24).bit_length(), (max(parts, default=1) - 1).bit_length()))
 
 
-def _kernel(j, s, boost):
+def _kernel(j, s, boost, ratio=Fraction(1), shifted=False):
+    """The kernel of power ``j`` at scale ``s``: y = s (z + param 0), plus box parameter 0 where ``shifted``."""
     from .gauss_quad import Program, exp_slopes
     b = Program()
     y = b.scaled(s, b.add(b.var(), b.param(0)))
+    if shifted:
+        y = b.add(y, b.param(1))
     w = b.exp(y)
     if not j:
-        return b, b.sub(b.rat(1), b.power(b.exp(b.scaled(Fraction(-1, 4), w)), 4)), 0, 0, 0
+        return b, b.sub(b.rat(1), b.power(b.exp(b.scaled(Fraction(-1, 4), w)), 4)), 0, 0, 0, ratio
     # Split the outer exp to keep its argument variation within the series rule's radius.
     power = boost or 2 ** max(2, (j - 1).bit_length())
     root = b.exp(b.scaled(Fraction(1, power), b.sub(b.scaled(j, y), w)))
-    return b, b.power(b.scaled(2, root) if boost else root, power), *exp_slopes(j, s)
+    return b, b.power(b.scaled(2, root) if boost else root, power), *exp_slopes(j, s), ratio
 
 
 def _program(g, c, s, sink, parts, e):
@@ -240,19 +257,24 @@ def _program(g, c, s, sink, parts, e):
         factor = b.power(x, parts.count(j)) if j else b.power(b.sub(b.rat(1), x), others)
         slot = factor if slot is None else b.mul(slot, factor)
     if c or sink is not None:
-        y = b.scaled(s, b.var())
-        u = b.scaled(e, y)
-        if c:
-            u = b.sub(u, b.scaled(c, b.exp(y)))
-        if sink is not None:
-            z = b.add(y, b.rat(sink))
-            # The constant class already supplies right-tail decay. Use a zero minorant for a tiny sink.
-            mass = b.sq(b.exp(b.scaled(Fraction(1, 2), z))) if c and sink < 0 else b.exp(z)
-            u = b.sub(u, mass)
-        power = boost if boost and not parts else 8
-        root = b.exp(b.scaled(Fraction(1, power), u))
-        slot = b.mul(slot, b.power(b.scaled(2, root) if boost and not parts else root, power))
+        slot = _constant_mass(b, slot, s, c, sink, e, 0 if parts else boost)
     return dict(inner=inner, outer=b, slot=slot, right=e + 2 if c else 0)
+
+
+def _constant_mass(b, slot, scale, c, sink, e, boost):
+    """``slot`` times the constant mass's factor exp(e y - c e^y - e^(y + sink)), y = ``scale`` var, as one root's power."""
+    y = b.scaled(scale, b.var())
+    u = b.scaled(e, y)
+    if c:
+        u = b.sub(u, b.scaled(c, b.exp(y)))
+    if sink is not None:
+        z = b.add(y, b.rat(sink))
+        # The constant class already supplies right-tail decay. Use a zero minorant for a tiny sink.
+        mass = b.sq(b.exp(b.scaled(Fraction(1, 2), z))) if c and sink < 0 else b.exp(z)
+        u = b.sub(u, mass)
+    power = boost or 8
+    root = b.exp(b.scaled(Fraction(1, power), u))
+    return b.mul(slot, b.power(b.scaled(2, root) if boost else root, power))
 
 
 def _grid(g, c, s, sink, parts, e, level):
@@ -281,6 +303,158 @@ def _laplace(g, c, s, sink, parts, e, level):
     grid = _grid(g, c, s, sink, parts, e, level)
     lo, hi = nested(**_program(g, c, s, sink, parts, e), **grid)
     return lo * scale, hi * scale
+
+
+def _compositions(total: int, parts: int):
+    """Every ``parts`` nonnegative integers summing to ``total``."""
+    if parts <= 1:
+        if parts or not total:
+            yield (total,)[:parts]
+        return
+    for first in range(total + 1):
+        for rest in _compositions(total - first, parts - 1):
+            yield (first,) + rest
+
+
+def _class_keys(classes: int, degree: int):
+    return [(parts, e) for total in range(degree + 1) for e in range(total + 1)
+            for split in _compositions(total - e, classes)
+            for parts in itertools.product(*map(integer_partitions, split))]
+
+
+@dataclass(frozen=True)
+class ClassMoments(_Table):
+    """Lazy row table over Gaussian classes ``classes`` = ((count, sigma), ...) (a class may hold no key), ``constant``
+    keys of score 0 and an optional sink logit; ``common``: the RMS of the score part the Gaussian keys share (0: none, or
+    nothing to cancel against). Entries are keyed ((descending powers of the distinct keys of each class), constant
+    power) → rational endpoints."""
+    classes: tuple
+    constant: int
+    degree: int
+    sink: float | None
+    common: float
+
+    @property
+    def _single(self) -> Moments | None:
+        """The one-scale table where the keys are exchangeable: one class holds them, or every score is 0."""
+        present = [(n, s) for n, s in self.classes if n]
+        if self.common or not (len(present) <= 1 or not any(s for _, s in present)):
+            return None
+        return row_moments(sum(n for n, _ in present), self.constant, max((s for _, s in present), default=0.0),
+                           self.degree, self.sink)
+
+    def _merged(self, terms) -> dict:
+        """``terms`` over the exchangeable keys: each class's powers together, the terms that need more keys than a
+        class has dropped."""
+        merged = {}
+        for (parts, e), coefficient in terms.items():
+            if coefficient and not any(len(p) > n for p, (n, _) in zip(parts, self.classes)):
+                key = tuple(sorted((j for p in parts for j in p), reverse=True)), e
+                merged[key] = merged.get(key, 0) + coefficient
+        return merged
+
+    def keys(self):
+        return _class_keys(len(self.classes), self.degree)
+
+    def bounds(self, terms, level=0):
+        if (single := self._single) is not None:
+            return single.bounds(self._merged(terms), level)
+        from .gauss_quad import linear_range
+        return linear_range((coefficient, _class_entry(self.classes, self.constant, self.sink, self.common, parts, e, level))
+                            for (parts, e), coefficient in terms.items() if coefficient)
+
+    def enclosure(self, terms, level):
+        if (single := self._single) is not None:
+            return single.enclosure(self._merged(terms), level)
+        return self.bounds(terms, level)
+
+
+def class_moments(classes: tuple, constant: int, degree: int, sink: float | None = None,
+                  common: float = 0.0) -> ClassMoments:
+    """The `ClassMoments` of a row; ``common`` is dropped where it cancels (no constant keys and no sink)."""
+    classes = tuple((count, abs(float(sigma))) for count, sigma in classes)
+    scales = [sigma for _, sigma in classes if sigma]
+    if len(set(scales)) < len(scales):
+        raise ValueError(f"score classes {classes} must be at distinct scales")
+    return ClassMoments(classes, constant, degree, sink, abs(float(common)) if constant or sink is not None else 0.0)
+
+
+@lru_cache(maxsize=32768)
+def _class_entry(classes, c, sink, common, parts, e, level):
+    degree = sum(map(sum, parts)) + e
+    if not degree:
+        return Fraction(1), Fraction(1)
+    if any(len(p) > n for p, (n, _) in zip(parts, classes)) or (e and not c):
+        return Fraction(0), Fraction(0)
+    live = [(cls, p) for cls, p in zip(classes, parts) if cls[0]]
+    classes, parts = tuple(cls for cls, _ in live), tuple(p for _, p in live)
+    scales = [s for _, s in classes] + ([common] if common else [])
+    if not all(1 / 32 <= s < 6 for s in scales):
+        raise DerivationError(f"the nested integral of a row of several score scales reads RMS {scales} in [1/32, 6): "
+                              "the translated grid starts at 1/32 (smaller scales use "
+                              "the single-class heat series) and, unlike the single-class rule's, has no "
+                              "peak-centred grid for scales from 6")
+    others = sum(n - len(p) for p, (n, _) in zip(parts, classes))
+    if others >= 256 or c >= 256 or _boost(sum(n for n, _ in classes), c, max(scales), sink,
+                                          tuple(j for p in parts for j in p), e):
+        raise DerivationError(f"the nested integral of a row of several score scales reads at most 255 other keys "
+                              f"and 255 constant keys, got {others} and {c} (or a product too small for the core's 2^-64 "
+                              "floor, which the single-class rule boosts and this program does not)")
+    from .gauss_quad import nested, translated_grid
+    ref = min(scales)
+    kernels = tuple((s, float(Fraction(ref) / Fraction(s))) for s in scales)
+    lo, hi = nested(**_class_program(classes, c, sink, common, parts, e, ref),
+                    **translated_grid(ref, level, None, kernels))
+    scale = Fraction(ref) / math.factorial(degree - 1)
+    return lo * scale, hi * scale
+
+
+def _log_mass(c, sink):
+    """An enclosure of log(C + e^b), the constant mass of the zero-score keys and the sink."""
+    from .certified import Arithmetic, START
+    arithmetic = Arithmetic(START)
+    if sink is None:
+        lo = hi = Fraction(c)
+    else:
+        lo, hi = map(Fraction, arithmetic.exp(arithmetic.value(Fraction(sink))))
+        lo, hi = c + lo, c + hi
+    return _outward(arithmetic.ln(lo)[0], -1), _outward(arithmetic.ln(hi)[1], 1)
+
+
+with localcontext() as _exact:
+    _exact.prec = 200
+    _TINY = Decimal(2) ** -200      # exact: 5^200 10^-200
+
+
+def _outward(x, side: int) -> Fraction:
+    """``x`` as a Fraction; a Decimal within 2^-200 of 0 (ln 1's widening, whose exact value has 10^18 digits) rounds
+    outward to 0 or +-2^-200 on ``side``."""
+    if not x or abs(x) > _TINY:
+        return Fraction(x)
+    return Fraction(0) if (x > 0) == (side < 0) else Fraction(side, 1 << 200)
+
+
+def _class_program(classes, c, sink, common, parts, e, ref):
+    from .gauss_quad import Program
+    b = Program()
+    inner = []
+    slot = None
+    for (n, s), p in zip(classes, parts):
+        others = n - len(p)
+        for j in sorted(set(p)) + ([0] if others else []):
+            x = b.param(len(inner))
+            inner.append(_kernel(j, s, 0, Fraction(ref) / Fraction(s)))
+            factor = b.power(x, p.count(j)) if j else b.power(b.sub(b.rat(1), x), others)
+            slot = factor if slot is None else b.mul(slot, factor)
+    if common:
+        # u = y + log M: psi_e(u) = M^-e phi_e at scale common in u, phi_0 = 1 - the j = 0 kernel's mean
+        x = b.param(len(inner))
+        inner.append(_kernel(e, common, 0, Fraction(ref) / Fraction(common), shifted=True))
+        factor = b.mul(x, b.exp(b.scaled(-e, b.param(len(inner))))) if e else b.sub(b.rat(1), x)
+        return dict(inner=inner, outer=b, slot=b.mul(slot, factor), right=0, box=(_log_mass(c, sink),))
+    if c or sink is not None:
+        slot = _constant_mass(b, slot, ref, c, sink, e, 0)
+    return dict(inner=inner, outer=b, slot=slot, right=e + 2 if c else 0, box=())
 
 
 def set_partitions(items: tuple):
@@ -357,49 +531,181 @@ def expect(poly: KeyPoly, gaussian: int, constant: int, sigma: float, sink: floa
     """Read the expectation of a summed polynomial after cancellation."""
     if not poly.terms:
         return 0.0
-    terms = coefficients(poly, gaussian, constant, v)
+    terms = coefficients(poly, (gaussian,), constant, v)
     return _row(terms, gaussian, constant, sigma, sink).read(terms)
 
 
 def enclose(poly: KeyPoly, gaussian: int, constant: int, sigma: float) -> tuple[Fraction, Fraction]:
     """`expect`'s certified enclosure, for callers that propagate it before their own read."""
-    terms = coefficients(poly, gaussian, constant)
+    terms = coefficients(poly, (gaussian,), constant)
     return _row(terms, gaussian, constant, sigma, None).enclose(terms)
 
 
-def _row(terms, gaussian, constant, sigma, sink) -> Moments:
-    return row_moments(gaussian, constant, sigma, max((sum(parts) + e for parts, e in terms), default=0), sink)
+def _row(terms, gaussian, constant, sigma, sink) -> ClassMoments:
+    return class_moments(((gaussian, sigma),), constant, max((sum(map(sum, parts)) + e for parts, e in terms), default=0),
+                         sink)
 
 
-def coefficients(poly: KeyPoly, gaussian: int, constant: int, v=None) -> dict:
-    """Distinct-key coefficients of a summed polynomial. Gaussian keys precede constant keys in ``v``."""
+def coefficients(poly: KeyPoly, sizes: tuple, constant: int, v=None) -> dict:
+    """Distinct-key coefficients of a summed polynomial over Gaussian classes of ``sizes`` keys and ``constant`` keys, keyed
+    like `ClassMoments`. Each class's keys precede the next's, the constant keys last, in ``v``."""
+    offsets = (0, *itertools.accumulate(sizes))
+
     @lru_cache(maxsize=None)
-    def power_sum(is_constant, j):
+    def power_sum(klass, j):
+        count = constant if klass < 0 else sizes[klass]
         if not j or v is None:
-            return constant if is_constant else gaussian
-        values = v[gaussian:] if is_constant else v[:gaussian]
+            return count
+        values = v[offsets[-1]:] if klass < 0 else v[offsets[klass]:offsets[klass + 1]]
         return sum(Fraction(float(x)) ** j for x in values)
 
     @lru_cache(maxsize=None)
-    def injective(powers, is_constant):
+    def injective(powers, klass):
         # Möbius inversion over coarsenings; exact even when large terms cancel.
-        return sum(mobius(partition) * math.prod(power_sum(is_constant, sum(powers[i] for i in block))
+        return sum(mobius(partition) * math.prod(power_sum(klass, sum(powers[i] for i in block))
                                                   for block in partition)
                    for partition in set_partitions(tuple(range(len(powers)))))
 
     if any(key[0] != (0, 0) for key in poly.terms):
         raise ValueError("expect reads a polynomial summed over the keys")
     terms = {}
-    choices = ([False] if gaussian else []) + ([True] if constant else [])
+    choices = [k for k, n in enumerate(sizes) if n] + ([-1] if constant else [])
     for key, coefficient in poly.terms.items():
         sums = key[1]
         for blocks in set_partitions(tuple(range(len(sums)))):
             for classes in itertools.product(choices, repeat=len(blocks)):
                 merged = [(sum(sums[i][0] for i in b), sum(sums[i][1] for i in b), c) for b, c in zip(blocks, classes)]
-                parts = tuple(sorted((r for r, _, c in merged if not c and r), reverse=True))
-                e = sum(r for r, _, c in merged if c)
-                count = (injective(tuple(j for _, j, c in merged if not c), False)
-                         * injective(tuple(j for _, j, c in merged if c), True))
+                parts = tuple(tuple(sorted((r for r, _, c in merged if c == k and r), reverse=True))
+                              for k in range(len(sizes)))
+                e = sum(r for r, _, c in merged if c < 0)
+                count = math.prod(injective(tuple(j for _, j, c in merged if c == k), k) for k in (*range(len(sizes)), -1))
                 if count:
                     terms[parts, e] = terms.get((parts, e), 0) + Fraction(coefficient) * count
     return terms
+
+
+Interval = tuple[Fraction, Fraction]
+
+
+@dataclass(frozen=True)
+class Component:
+    """One entry of F, a polynomial in the weights of ``letters`` distinct keys ({exponents per letter: coefficient}),
+    its index pattern repeated over every ordered choice of distinct keys."""
+    letters: int
+    poly: tuple
+
+
+FORWARD = (Component(1, (((1,), 1),)),)
+BACKWARD = (Component(1, (((1,), 1), ((2,), -1))), Component(2, (((1, 1), -1),)))     # diag(p) - p p^T
+
+
+def _stein(poly: dict, letter: int) -> dict:
+    """d_j p_i = p_i (delta_ij - p_j): d_j of a monomial M of degree |a| is M (a_j - |a| p_j)."""
+    out = {}
+    for exponents, c in poly.items():
+        if exponents[letter]:
+            out[exponents] = out.get(exponents, 0) + c * exponents[letter]
+        raised = exponents[:letter] + (exponents[letter] + 1,) + exponents[letter + 1:]
+        out[raised] = out.get(raised, 0) - c * sum(exponents)
+    return {m: c for m, c in out.items() if c}
+
+
+def _patterns(n: int, letters: int, order: int):
+    """(weight, derivative count of each key) for each equality pattern of an ``order``-tuple of keys against ``letters``
+    distinct keys: some positions equal a letter, the rest form blocks (an integer partition) on other keys. The weight
+    is the number of such tuples per key choice over order!: falling(n - letters, blocks) / (prod m_i! prod lambda_r!
+    prod mult!)."""
+    for used in range(order + 1):
+        for taken in _compositions(used, letters):
+            for rest in integer_partitions(order - used):
+                if len(rest) <= n - letters:
+                    multiplicity = math.prod(math.factorial(rest.count(size)) for size in set(rest))
+                    yield (Fraction(math.perm(n - letters, len(rest)),
+                                    math.prod(map(math.factorial, taken + rest)) * multiplicity), taken + rest)
+
+
+def _energy(n: int, components, order: int, moments, level, squared: bool) -> Interval:
+    """sum over the components' keys and the ``order``-tuples of keys of (E d^order F_comp)^2 / order! (``squared``
+    False: E (d^order F_comp)^2). The expectations are row moments after homogenising by sum p = 1: unraised pure
+    powers can nearly cancel."""
+    def read(poly):
+        terms = {}
+        for exponents, c in poly.items():
+            key = tuple(sorted((e for e in exponents if e), reverse=True))
+            terms[key] = terms.get(key, 0) + c
+        return moments.bounds(homogeneous(terms, moments.gaussian), level)
+
+    low = high = Fraction(0)
+    for component in components:
+        for weight, counts in _patterns(n, component.letters, order):
+            poly = {exponents + (0,) * (len(counts) - component.letters): c for exponents, c in component.poly}
+            for letter, count in enumerate(counts):
+                for _ in range(count):
+                    poly = _stein(poly, letter)
+            if squared:
+                lo, hi = square(read(poly))
+            else:
+                product = {}
+                for x, c in poly.items():
+                    for y, d in poly.items():
+                        key = tuple(map(sum, zip(x, y)))
+                        product[key] = product.get(key, 0) + c * d
+                lo, hi = read(product)
+            scale = weight * math.perm(n, component.letters)
+            low, high = low + scale * lo, high + scale * hi
+    return low, high
+
+
+class MehlerSeries:
+    """The coefficient intervals a_k of h(rho) = E <F(s), F(t)> for two softmax rows of n i.i.d. N(0, sigma^2) logits
+    correlated by rho, F a vector or matrix of polynomials in p = softmax (`Component`s), extended on demand, with
+    h(1) = `unit` and sum_k k a_k = `slope` (sigma^2 E sum_j |d_j F|^2).
+
+    Mehler's formula and Stein's lemma give h(rho) = sum_k a_k rho^k, a_k >= 0 (Hermite basis; cited, univariate in
+    Lean: `HermiteGauss.hasSum_mehler`), a_k = sigma^(2k) / k! sum_(j_1..j_k) sum_components (E d_j1..jk F_comp)^2.
+    Every derivative is a polynomial in p (`_stein`), its expectation an enclosed row moment; the sum over the n^k
+    index tuples is grouped by exchangeability (`_patterns`). Parseval gives the totals bounding the tail
+    (`mehler_tail`): sum_k a_k = E |F|^2, sum_k k a_k = sigma^2 E sum_j |d_j F|^2 (the multivariate identity; external
+    to the core, like the Gamma identity)."""
+
+    def __init__(self, n: int, sigma: float, components: tuple, level=1):
+        self.level = level
+        self.n, self.sigma, self.components = n, sigma, components
+        self.variance = Fraction(sigma) ** 2
+        self.top = max(sum(e) for c in components for e, _ in c.poly)         # F's degree in the weights
+        self.coefficients: list[Interval] = []
+        moments = row_moments(n, 0, sigma, 2 * (self.top + 1))
+        self.unit = _energy(n, components, 0, moments, self.level, squared=False)
+        slope = _energy(n, components, 1, moments, self.level, squared=False)
+        self.slope = (self.variance * slope[0], self.variance * slope[1])
+        if self.unit[0] <= 0:
+            raise DerivationError(f"E |F|^2 of two softmax rows of {n} logits at RMS {sigma:g} is not certified positive: "
+                                  "the correlation map is undefined")
+
+    def extend(self, degree: int):
+        """The coefficients through ``degree``."""
+        if len(self.coefficients) > degree:
+            return
+        moments = row_moments(self.n, 0, self.sigma, max(2 * (self.top + 1), self.top + degree))
+        for k in range(len(self.coefficients), degree + 1):
+            lo, hi = _energy(self.n, self.components, k, moments, self.level, squared=True)
+            self.coefficients.append((self.variance ** k * lo, self.variance ** k * hi))
+
+    def correlation(self, rho: Fraction, degree: int) -> Interval:
+        """E <F(s), F(t)> / E |F|^2 (`mehler_tail.correlation`) at the leading ``degree`` + 1 coefficients."""
+        self.extend(degree)
+        return correlation(self.coefficients[:degree + 1], (self.unit, self.slope), rho)
+
+    def at_one(self, rho: Fraction) -> Interval:
+        """For 0 <= rho <= 1 bound rho^k by the cubic and quartic Taylor sums at one, summing the falling factorials
+        against a_k by Parseval on the differentiated components."""
+        delta = 1 - rho
+        moments = row_moments(self.n, 0, self.sigma, 2 * (self.top + 4))
+        low, high = -delta * self.slope[1], -delta * self.slope[0]
+        for j in (2, 3, 4):
+            a, b = _energy(self.n, self.components, j, moments, self.level, squared=False)
+            factor = (-delta * self.variance) ** j
+            if j < 4:
+                low += min(a * factor, b * factor)
+            high += max(a * factor, b * factor)
+        return 1 + low / self.unit[0], min(Fraction(1), 1 + high / self.unit[1])

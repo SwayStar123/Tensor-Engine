@@ -239,6 +239,25 @@ theorem zRow_eq_zHat_add {K : ℕ} (k : Fin K) :
   rw [coe_dotL] at h
   linarith
 
+/-- The coefficients of `zRow_eq_zHat_add` solve the normal equations of the opposite uses, by the adjunction. -/
+theorem zRow_eq_zHat_add_normal (hθ : ∀ a b, cls mat tr a = cls mat tr b → θ a = θ b) {K : ℕ} (k : Fin K) :
+    ∃ b : oppIdx mat tr k → ℝ,
+      (∀ ξ, zRow mat tr σ φ θ K ξ k = zHat mat tr σ φ θ K k ξ + ∑ t, b t * xRow mat tr σ φ θ K t ξ) ∧
+      ∀ t' : oppIdx mat tr k, ∑ t, b t * ∫ ξ, xRow mat tr σ φ θ K t' ξ * xRow mat tr σ φ θ K t ξ ∂(stdPi K) =
+        θ k * ∫ ξ, zHat mat tr σ φ θ K t' ξ * xRow mat tr σ φ θ K k ξ ∂(stdPi K) := by
+  obtain ⟨b, hb⟩ := zRow_eq_zHat_add hφm hT k
+  refine ⟨b, hb, fun t' => ?_⟩
+  have hd : dotL mat tr σ θ hφm hT K k = ∑ t : oppIdx mat tr k, b t • xL mat tr σ θ hφm hT K t := by
+    apply Subtype.ext
+    funext ξ
+    simp only [Submodule.coe_sum, Submodule.coe_smul, Finset.sum_apply, Pi.smul_apply, smul_eq_mul, coe_xL,
+      coe_dotL, hb ξ]
+    ring
+  have hadj := adjoint hφm hT hθ k k.isLt t' (t'.1.isLt.trans k.isLt) t'.2
+  rw [hd] at hadj
+  simp only [map_sum, map_smul, smul_eq_mul] at hadj
+  exact hadj
+
 /-- **TP3 eq:ExpectationPartialDer** [N:222-231] with the factor θ: every solution a of C a = θ_k b
     (C_tt' = E x_t x_t', b_t = E Ẑ_t x_k over the earlier uses of the opposite class) gives Ż_k = Σ_t a_t x_t a.s.,
     and C C⁺(θ_k b) = θ_k b. -/

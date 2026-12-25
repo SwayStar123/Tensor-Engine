@@ -13,7 +13,9 @@ desiderata split 17 %, `_sweep` 16 %, rule evaluation 15 %. Fast tier −3 %, de
   case split (~1 %; warm starts can return another optimal vertex, which steers the split); superset pruning (fires on
   0 of 8075 nodes).
 - Done: one-shot LPs share a per-thread `Highs`; the solver evaluates each solution once per `rule_memo` scope
-  (2.9k of 5.7k evaluations repeated); both memos restart at a bound (an unsettled sweep keyed new entries per pass).
+  (2.9k of 5.7k evaluations repeated); both memos restart at one memory bound, `MAX_KEYS` (an unsettled sweep keys
+  new entries per pass). Its peak memory: HDiT 665 MB, DeepSeek V4.1 dual 1.91 GB (1.85 at a 256-entry `once` bound,
+  which emptied that memo every pass: 1.6x slower HDiT, 1.8x Kimi K3 HyperP), Kimi K3 HyperP 4.2 GB.
 - DeepSeek V4 reduced, Adam 3x Muon (task 103): its coupled derivation floats crossed inits that fail at the returned
   rules, so `_derive` retries with them held, and those shares oscillate (4 propagations, ~20-30 s each) to the
   operator-norm fallback; Muon settles in two steps. Inherent; the restarted iterations' repeats are now reused

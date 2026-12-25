@@ -1,6 +1,7 @@
 /- Proofs of the SignFlip claims (`tensor_engine/claims/sign_flip.py`). -/
 import Mathlib.Probability.Independence.Integration
 import TensorEngine.Generated.SignFlip
+import TensorEngine.OpsReal.Rope
 import TensorEngine.Proofs.AdamPositions.Witness
 
 namespace TensorEngine
@@ -311,26 +312,27 @@ end SignFlip
 
 namespace SignFlip
 
-theorem rope_within {Ω : Type*} [MeasureSpace Ω] {h : ℕ} (X : Fin (h + h) → Ω → ℝ) (base : ℝ) (t : ℕ) (i : Fin h)
+theorem rope_within {Ω : Type*} [MeasureSpace Ω] {h : ℕ} (X : Fin (h + h) → Ω → ℝ) (freq : Fin h → ℝ) (scale : ℝ)
+    (inv : Bool) (t : ℕ) (i : Fin h)
     (hab : Integrable (fun ω => X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω))
     (ha : Integrable (fun ω => X (Fin.castAdd h i) ω ^ 2)) (hb : Integrable (fun ω => X (Fin.natAdd h i) ω ^ 2))
     (h0 : ∫ ω, X (Fin.castAdd h i) ω * X (Fin.natAdd h i) ω = 0)
     (hm : ∫ ω, X (Fin.castAdd h i) ω ^ 2 = ∫ ω, X (Fin.natAdd h i) ω ^ 2) :
-    let Y := fun j ω => Ops.rope base t h (fun k => X k ω) j
+    let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
     ∫ ω, Y (Fin.castAdd h i) ω * Y (Fin.natAdd h i) ω = 0 ∧
       ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, Y (Fin.natAdd h i) ω ^ 2 ∧
       ∫ ω, Y (Fin.castAdd h i) ω ^ 2 = ∫ ω, X (Fin.castAdd h i) ω ^ 2 := by
   intro Y
   have w := within (fun ω => X (Fin.castAdd h i) ω) (fun ω => X (Fin.natAdd h i) ω)
-    (Real.cos (Ops.ropeAngle base t h i)) (Real.sin (Ops.ropeAngle base t h i)) hab ha hb h0 hm
+    (Real.cos (Ops.ropeTurn freq scale inv t i)) (Real.sin (Ops.ropeTurn freq scale inv t i)) hab ha hb h0 hm
     (Real.cos_sq_add_sin_sq _)
-  simp only [Y, Ops.rope_left, Ops.rope_right]
+  simp only [Y, Ops.ropeFreq_left, Ops.ropeFreq_right]
   refine ⟨Eq.trans (by congr 1; funext ω; ring) w.1,
     Eq.trans (Eq.trans (by congr 1; funext ω; ring) w.2.1) (by congr 1; funext ω; ring),
     Eq.trans (by congr 1; funext ω; ring) w.2.2⟩
 
-theorem rope_cross {Ω : Type*} [MeasureSpace Ω] {h : ℕ} (X X' : Fin (h + h) → Ω → ℝ) (base : ℝ) (t t' : ℕ)
-    (i i' : Fin h)
+theorem rope_cross {Ω : Type*} [MeasureSpace Ω] {h : ℕ} (X X' : Fin (h + h) → Ω → ℝ) (freq freq' : Fin h → ℝ)
+    (scale scale' : ℝ) (inv inv' : Bool) (t t' : ℕ) (i i' : Fin h)
     (h1 : Integrable (fun ω => X (Fin.castAdd h i) ω * X' (Fin.castAdd h i') ω))
     (h2 : Integrable (fun ω => X (Fin.castAdd h i) ω * X' (Fin.natAdd h i') ω))
     (h3 : Integrable (fun ω => X (Fin.natAdd h i) ω * X' (Fin.castAdd h i') ω))
@@ -339,8 +341,8 @@ theorem rope_cross {Ω : Type*} [MeasureSpace Ω] {h : ℕ} (X X' : Fin (h + h) 
     (z2 : ∫ ω, X (Fin.castAdd h i) ω * X' (Fin.natAdd h i') ω = 0)
     (z3 : ∫ ω, X (Fin.natAdd h i) ω * X' (Fin.castAdd h i') ω = 0)
     (z4 : ∫ ω, X (Fin.natAdd h i) ω * X' (Fin.natAdd h i') ω = 0) :
-    let Y := fun j ω => Ops.rope base t h (fun k => X k ω) j
-    let Y' := fun j ω => Ops.rope base t' h (fun k => X' k ω) j
+    let Y := fun j ω => Ops.ropeFreq freq scale inv t (fun k => X k ω) j
+    let Y' := fun j ω => Ops.ropeFreq freq' scale' inv' t' (fun k => X' k ω) j
     ∫ ω, Y (Fin.castAdd h i) ω * Y' (Fin.castAdd h i') ω = 0 ∧
     ∫ ω, Y (Fin.castAdd h i) ω * Y' (Fin.natAdd h i') ω = 0 ∧
     ∫ ω, Y (Fin.natAdd h i) ω * Y' (Fin.castAdd h i') ω = 0 ∧
@@ -348,17 +350,19 @@ theorem rope_cross {Ω : Type*} [MeasureSpace Ω] {h : ℕ} (X X' : Fin (h + h) 
   intro Y Y'
   have w := cross (fun ω => X (Fin.castAdd h i) ω) (fun ω => X (Fin.natAdd h i) ω)
     (fun ω => X' (Fin.castAdd h i') ω) (fun ω => X' (Fin.natAdd h i') ω)
-    (Real.cos (Ops.ropeAngle base t h i)) (Real.sin (Ops.ropeAngle base t h i))
-    (Real.cos (Ops.ropeAngle base t' h i')) (Real.sin (Ops.ropeAngle base t' h i')) h1 h2 h3 h4 z1 z2 z3 z4
-  simp only [Y, Y', Ops.rope_left, Ops.rope_right]
+    (Real.cos (Ops.ropeTurn freq scale inv t i)) (Real.sin (Ops.ropeTurn freq scale inv t i))
+    (Real.cos (Ops.ropeTurn freq' scale' inv' t' i')) (Real.sin (Ops.ropeTurn freq' scale' inv' t' i'))
+    h1 h2 h3 h4 z1 z2 z3 z4
+  simp only [Y, Y', Ops.ropeFreq_left, Ops.ropeFreq_right]
   exact ⟨Eq.trans (by congr 1; funext ω; ring) w.1, Eq.trans (by congr 1; funext ω; ring) w.2.1,
     Eq.trans (by congr 1; funext ω; ring) w.2.2.1, Eq.trans (by congr 1; funext ω; ring) w.2.2.2⟩
 
 end SignFlip
 
 theorem rope_pair_zero_cross_moment_identity_holds : rope_pair_zero_cross_moment_identity := by
-  refine ⟨fun X base t i hab ha hb h0 hm => SignFlip.rope_within X base t i hab ha hb h0 hm,
-    fun X X' base t t' i i' h1 h2 h3 h4 z1 z2 z3 z4 => SignFlip.rope_cross X X' base t t' i i' h1 h2 h3 h4 z1 z2 z3 z4,
+  refine ⟨fun X freq scale inv t i => SignFlip.rope_within X freq scale inv t i,
+    fun X X' freq freq' scale scale' inv inv' t t' i i' =>
+      SignFlip.rope_cross X X' freq freq' scale scale' inv inv' t t' i i',
     fun a b c s hab ha hb h0 hm hcs => SignFlip.within a b c s hab ha hb h0 hm hcs,
     fun a b a' b' c s c' s' => SignFlip.cross a b a' b' c s c' s', ?_⟩
   have hN : ∀ (j l : Fin 2), HasLaw (noise 2 2 j l) (gaussianReal 0 1) := fun j l => (noise_stdNoise 2 2 j).law l

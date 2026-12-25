@@ -30,7 +30,7 @@ _NON_LAZY = ("solve.Derivation.lazy, the non_lazy desideratum under SGD, for the
 def _uniform(hyps: str) -> str:
     return f"""
 ∀ η y : ℝ, 0 < η → {hyps} →
-  ∀ ε > 0, Tendsto (fun n => weightsLaw n {{w | ∃ t, ε ≤
+  ∀ (ε : ℝ) (hd_positive_tolerance : ε > 0), Tendsto (fun n => weightsLaw n {{w | ∃ t, ε ≤
     |netOut Real.tanh (run η y w t).W (run η y w t).U (run η y w t).v input -
       fixedLimit η y t|}}) atTop (nhds 0)
 """
@@ -86,7 +86,8 @@ ADAM_UNIFORM_IN_TIME = Claim(
                "2⁻⁵³¹³; the init event needs |f₀| ≤ α/4 ≈ 2⁻³⁷, so `event_bad_le` < 1 only for n ≳ 2⁷³."),
     terms=(),
     lean_identity="""
-∀ η β₁ β₂ e0 Y y : ℝ, 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < e0 → 1 ≤ Y → |y| ≤ Y → 0 < η →
+∀ η β₁ β₂ e0 Y y : ℝ, ∀ (hf_optimizer_betas : 0 ≤ β₁) (hf_optimizer_betas : β₁ < 1), 0 < β₂ →
+  ∀ (hf_optimizer_betas : β₂ < 1), 0 < e0 → 1 ≤ Y → |y| ≤ Y → 0 < η →
   η ≤ UniformInTime.Adam.eta0 e0 β₁ Y →
   let c := AdamMlp.Cfg.mk Real.tanh (fun x => 1 - Real.tanh x ^ 2) (fun f => f - y) η β₁ β₂ e0
   ∀ δ > 0, Tendsto (fun n => netLawD 2 n {θ | ∃ t, δ ≤

@@ -50,7 +50,9 @@ SCORE_GRADIENT_ROWS = (("attend", "backward", "attend_backward_probs", 0, "in0: 
                        ("contract", "backward", "contract_backward_keys", 0, "in0: factor+g+x1"),
                        ("contract", "backward", "contract_backward_queries", 0, "in1: factor+g+x0"))
 BIAS_UPDATE = ("bias", "delta", "add_bound", 1, "mu")      # a bias's own update term: conditional (a sum's tie)
-TANH_CHANGE = ("act", "delta", "act_lipschitz", 0, "tanh: dx0")     # tanh's change: its Lipschitz bound, upper_only
+SILU_CHANGE = ("act", "delta", "act_lipschitz", 0, "silu: dx0")     # silu's change: its Lipschitz bound, upper_only
+# an aligned (SGD) update's grown part acting on its layer's input's change: upper_only
+ALIGNED_ON_CHANGE = ("linear", "delta", "aligned_update_action", 0, "dx0+factor+gain+grown")
 
 
 def _exempt(monkeypatch, *keys):
@@ -121,13 +123,13 @@ def _listed(d, family: str) -> tuple[set[str], set[str]]:
 # none, so every member is named open). Every change but the embedding lookup's own passes an upper-only term
 # (`attainment.Unattained`: an activation's Lipschitz bound, W's init on a change, a product's ties, attention's
 # backward mean terms); in the readout stack the stream's start is a readout of the outer level
-# deep_transformer's norms, scores, probs and merge reach their natural scale through their witnessed change (a tie under
-# a max read at its witnessed member, `bound_types.typed_run`): uncancelled, not open; ln_attn's own gain update beside
-# the stream it reads, whose writes' sum witnesses no lower bound (`solve._accumulation_checked`), likewise
-LEFT_OPEN = {"deep_transformer": ({"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "act", "attn", "unembed"},
-                                  {"k_norm", "ln_attn", "ln_f", "ln_mlp", "merge", "probs", "q_norm", "scores"}, None),
-             "readout_stack": ({"W_a", "W_out", "gelu(mid.up)", "merge", "mid.norm", "mid.up", "split", "tanh(W_a)",
-                                "tanh(W_in)", "tanh(split)"}, {"mid.down"}, {"split (read by tanh(split))"})}
+# deep_transformer's q / k norms keep no attained change role (`Unattained.gaps`: no rms_norm_output delta row is
+# attained), so they and what reads them (scores, probs, merge) are named open; ln_attn's own gain update beside the
+# stream it reads, whose writes' sum witnesses no lower bound (`solve._accumulation_checked`), is uncancelled
+LEFT_OPEN = {"deep_transformer": ({"W_down", "W_k", "W_o", "W_q", "W_up", "W_v", "act", "attn", "k_norm", "merge",
+                                   "probs", "q_norm", "scores", "unembed"}, {"ln_attn", "ln_f", "ln_mlp"}, None),
+             "readout_stack": ({"W_a", "W_out", "gelu(mid.up)", "merge", "mid.norm", "mid.up", "split"},
+                               {"mid.down", "tanh(W_a)", "tanh(split)"}, {"split (read by tanh(split))"})}
 # the members whose uncancelled change is a stream's start change beside its summed writes (the readout stack's stream
 # has one write)
 BESIDE = {"deep_transformer": {"ln_attn", "ln_f", "ln_mlp"}, "readout_stack": set()}
@@ -298,27 +300,33 @@ def test_reads_are_found_from_the_rules_not_from_names():
 def test_nondegeneracy_removes_the_gauge_a_bounded_activation_breaks(monkeypatch):
     """A relu MLP's hidden scales are a gauge (homogeneous); after a tanh the pre-activation's scale is pinned to Theta(1):
     no pivot, every objective determined. Without the desideratum the LP cannot see the nonlinearity and the gauge is
-    there for tanh as for relu. With biases W_h1's trained reads rest on upper_only rows and its gauge stays; W_in's is
-    pinned through its bias's attained own update (`BIAS_UPDATE`), and stays a gauge with that row read upper_only."""
+    there for tanh as for relu. With biases W_h1's trained reads rest on upper_only rows and its gauge stays. After a
+    silu (its change only its Lipschitz bound) W_in's is pinned through its bias's attained own update (`BIAS_UPDATE`),
+    and stays a gauge with that row read upper_only; after a tanh its attained change (claims.ACT_SATURATING_CHANGE)
+    pins it without that row, and W_h1's goes too: h1's change, no longer attained through its bias, is a stated
+    non-lazy desideratum."""
     relu = derive_for(mlp(act="relu", biases=False), ADAM).uniqueness().solves[0]
     tanh = derive_for(mlp(act="tanh", biases=False), ADAM).uniqueness().solves[0]
     assert len(relu.pivots) == 2 and tanh.pivots == [] and len(tanh.determined) == len(tanh.lp.order)
     assert len(derive_for(mlp(act="tanh", biases=False), ADAM, OFF).uniqueness().solves[0].pivots) == 2
 
-    def biased_pivots():
-        return {pivot.owner for pivot in derive_for(mlp(act="tanh"), ADAM).uniqueness().solves[0].pivots}
-    assert biased_pivots() == {"W_h1"}
+    def biased_pivots(act):
+        return {pivot.owner for pivot in derive_for(mlp(act=act), ADAM).uniqueness().solves[0].pivots}
+    assert biased_pivots("silu") == biased_pivots("tanh") == {"W_h1"}
     monkeypatch.setitem(positivity.ATTAINS, BIAS_UPDATE, "upper_only: read unattained")
-    assert biased_pivots() == {"W_in", "W_h1"}
+    assert biased_pivots("silu") == {"W_in", "W_h1"} and biased_pivots("tanh") == set()
+    assert "non-lazy tensor at h1" in {s.name for s in derive_for(mlp(act="tanh"), ADAM).stated}
 
 
 def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
     """The audit distinguishes reads whose every trained-scale bound vanishes from reads that vanish only at init (the
-    attained Theta(1) update makes them nondegenerate). W_h1's input tanh(h0) vanishes at init and its Theta(1) change
-    is only tanh's Lipschitz bound (`TANH_CHANGE`): W_h1's attained change, its update on that vanishing init, stays
+    attained Theta(1) update makes them nondegenerate). W_h1's input silu(h0) vanishes at init and its Theta(1) change
+    is only silu's Lipschitz bound (`SILU_CHANGE`): W_h1's attained change, its update on that vanishing init, stays
     below Theta(1), so its read is unknown and fails the desideratum at its attained scale; with that row exempted it
-    is nondegenerate."""
-    g = mlp(depth=2, biases=False, act="tanh")
+    is nondegenerate. The layers' grown parts are read attained on their input's change (`ALIGNED_ON_CHANGE`) to
+    isolate silu's row."""
+    _exempt(monkeypatch, ALIGNED_ON_CHANGE)
+    g = mlp(depth=2, biases=False, act="silu")
     small = {name: ParamScales(sigma=-p.fan_in / 2 - Mono.of(width=1), mu=-p.fan_in - Mono.of(width=1))
              for name, p in g.params.items()}
     d = evaluate(g, small)
@@ -337,7 +345,7 @@ def test_an_evaluated_parameterization_reports_degenerate_reads(monkeypatch):
     assert d.delta["W_h1"] == Mono() and not Mono().le(d.attained_delta["W_h1"])
     assert d.unmet() == {"nondegenerate": {read: mono_max([d.forward["W_h1"], d.attained_delta["W_h1"]])}}
     assert derive_for(g, ADAM).degenerate() == {}
-    _exempt(monkeypatch, TANH_CHANGE)
+    _exempt(monkeypatch, SILU_CHANGE)
     d, regimes = audit()
     assert regimes == {("h0", "W_in"): None, ("h1", "W_h1"): None}
     assert d.unmet() == {}
@@ -422,6 +430,22 @@ def test_attention_logits_are_nondegenerate_through_the_aligned_score_gradient(o
     assert {(read.tensor, read.change is not None, scale) for read, scale in unmet["nondegenerate"].items()} == {
         (name, False, d.forward[name]) for name in ("scores0", "scores1")}
     assert _same_rules(d, derive_for(transformer(), optimizer, OFF))
+
+
+def test_an_open_read_is_premised_not_violated():
+    """A read the softmax may partly absorb (`Read.change_open`) at muP's 1/d: its init n^-1/2, its change Theta(1).
+    It is stated (`nondegenerate_read`), and neither `unmet` nor the solver's check reports it."""
+    from tests.plants.desiderata import open_scores
+    d = derive_for(open_scores(), ADAM)
+    read = next(r for r in d.reads if r.tensor == "scores")
+    assert d.factors["scores"] == Mono.of(width=-1) and d.forward["scores"] == Mono.of(width=F(-1, 2))
+    assert read.change_open and d.regimes()[read] == "unknown"
+    assert "scores (read by probs)" in _listed(d, "nondegenerate read")[0]
+    assert d.unmet() == {} and not desiderata_module.unwitnessed(read, d, {"width": Fraction(1)})
+    shut = replace(read, change_open=False)         # the solver's check and `unmet` agree on the same read
+    assert desiderata_module.unwitnessed(shut, d, {"width": Fraction(1)})
+    with mock.patch.object(d, "reads", [shut]):
+        assert set(d.unmet()["nondegenerate"]) == {shut}
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
