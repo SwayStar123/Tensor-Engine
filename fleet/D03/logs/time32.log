@@ -1,0 +1,1 @@
+## time32: REFUSED FrontendError: to: a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters the network only through a linear map

@@ -1,0 +1,2 @@
+torch 2.16.0+cu132 diffusers 0.42.0 layouts {'sample': 'BCHW', 'timestep': ''}
+REFUSED FrontendError hidden_states_30: hidden_states_30: the axes of operand model.mid_block.resnets.0.conv1.bias are unknown (no recorded layout, and its rank is not the op's), so the broadcast between them is not derived

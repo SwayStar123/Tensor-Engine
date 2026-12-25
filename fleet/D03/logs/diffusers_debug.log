@@ -1,0 +1,27 @@
+OP hidden_states_30 {}
+ model.mid_block.resnets.0.conv1.bias layout None <- bias {'channel_axis': 1}
+   model.mid_block.resnets.0.conv1.weight layout None <- linear {}
+     hidden_states_28 layout None <- act {}
+       model.mid_block.resnets.0.norm1.bias layout None <- bias {'channel_axis': 1}
+         model.mid_block.resnets.0.norm1.weight layout None <- norm {'channel_axis': 1}
+           hidden_states_25 layout None <- add {}
+             hidden_states_24 layout ('batch', Dim(name='n16', size=n, base_size=16), 4, 4) <- reshape {}
+               hidden_states_24_source_layout_permute layout ('batch', Dim(name='n16', size=n, base_size=16), 16) <- reshape {}
+                 hidden_states_24_source_layout layout ('batch', 16, Dim(name='n16', size=n, base_size=16)) <- reshape {}
+                   model.down_blocks.1.attentions.0.to_out.0.bias layout ('batch', 16, Dim(name='n16', size=n, base_size=16)) <- bias {}
+                     model.down_blocks.1.attentions.0.to_out.0.weight layout None <- linear {}
+                       hidden_states_20 layout None <- reshape {}
+                         hidden_states_19 layout None <- attend {}
+                           hidden_states_19_probs layout None <- softmax {}
+                             hidden_states_19_scores layout None <- contract {}
+ temb_5 layout ('batch', Dim(name='n16', size=n, base_size=16), 1, 1) <- reshape {}
+   model.mid_block.resnets.0.time_emb_proj.bias layout ('batch', 1, Dim(name='n16', size=n, base_size=16)) <- bias {}
+     model.mid_block.resnets.0.time_emb_proj.weight layout ('batch', 1, Dim(name='n16', size=n, base_size=16)) <- linear {}
+       temb_4 layout ('batch', 1, Dim(name='n32', size=n, base_size=32)) <- act {}
+         model.time_embedding.linear_2.bias layout ('batch', 1, Dim(name='n32', size=n, base_size=32)) <- bias {}
+           model.time_embedding.linear_2.weight layout ('batch', 1, Dim(name='n32', size=n, base_size=32)) <- linear {}
+             sample_1 layout ('batch', 1, Dim(name='n32', size=n, base_size=32)) <- act {}
+               model.time_embedding.linear_1.bias layout ('batch', 1, Dim(name='n32', size=n, base_size=32)) <- bias {}
+                 model.time_embedding.linear_1.weight layout ('batch', 1, Dim(name='n32', size=n, base_size=32)) <- linear {}
+                   t_emb layout ('batch', 1, Dim(name='n8', size=n, base_size=8)) <- None None
+REFUSED hidden_states_30: hidden_states_30: the axes of operand model.mid_block.resnets.0.conv1.bias are unknown (no recorded layout, and its rank is not the op's), so the broadcast between them is not derive

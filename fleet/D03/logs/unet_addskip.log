@@ -1,0 +1,50 @@
+## unet_addskip: ANSWERED (19s)
+param             shape           multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  --------------  ----------  --------  ----  ----  --  -------  -------
+time.fc1.weight+  n8 x f16        1           1         1     n^-1  1   1        1
+time.fc1.bias+    n8              1           1         1     n^-1  1   1        1
+time.fc2.weight+  n8 x n8         1           n^(-1/2)  n^-1  n^-1  n   1        1
+time.fc2.bias+    n8              1           1         1     n^-1  1   1        1
+stem.weight+      n8 x f3 x f9    1           1         1     n^-1  1   1        1
+stem.bias+        n8              1           1         1     n^-1  1   1        1
+d1.n1.weight+     n8              1           1         1     n^-1  1   1        1
+d1.n1.bias+       n8              1           0         1     n^-1  1   1        1
+d1.c1.weight+     n8 x n8 x f9    1           n^(-1/2)  n^-1  n^-1  n   1        1
+d1.c1.bias+       n8              1           1         1     n^-1  1   1        1
+d1.t.weight+      n8 x n8         1           n^(-1/2)  n^-1  n^-1  n   1        1
+d1.t.bias+        n8              1           1         1     n^-1  1   1        1
+d1.n2.weight+     n8              1           1         1     n^-1  1   1        1
+d1.n2.bias+       n8              1           0         1     n^-1  1   1        1
+d1.c2.weight+     n8 x n8 x f9    1           n^(-1/2)  n^-1  n^-1  n   1        1
+d1.c2.bias+       n8              1           1         1     n^-1  1   1        1
+down.weight+      n16 x n8 x f9   1           n^(-1/2)  n^-1  n^-1  n   1        1
+down.bias+        n16             1           1         1     n^-1  1   1        1
+mid.n1.weight+    n16             1           1         1     n^-1  1   1        1
+mid.n1.bias+      n16             1           0         1     n^-1  1   1        1
+mid.c1.weight+    n16 x n16 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+mid.c1.bias+      n16             1           1         1     n^-1  1   1        1
+mid.t.weight+     n16 x n8        1           n^(-1/2)  n^-1  n^-1  n   1        1
+mid.t.bias+       n16             1           1         1     n^-1  1   1        1
+mid.n2.weight+    n16             1           1         1     n^-1  1   1        1
+mid.n2.bias+      n16             1           0         1     n^-1  1   1        1
+mid.c2.weight+    n16 x n16 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+mid.c2.bias+      n16             1           1         1     n^-1  1   1        1
+up.weight+        n8 x n16 x f9   1           n^(-1/2)  n^-1  n^-1  n   1        1
+up.bias+          n8              1           1         1     n^-1  1   1        1
+u1.n1.weight+     n8              1           1         1     n^-1  1   1        1
+u1.n1.bias+       n8              1           0         1     n^-1  1   1        1
+u1.c1.weight+     n8 x n8 x f9    1           n^(-1/2)  n^-1  n^-1  n   1        1
+u1.c1.bias+       n8              1           1         1     n^-1  1   1        1
+u1.t.weight+      n8 x n8         1           n^(-1/2)  n^-1  n^-1  n   1        1
+u1.t.bias+        n8              1           1         1     n^-1  1   1        1
+u1.n2.weight+     n8              1           1         1     n^-1  1   1        1
+u1.n2.bias+       n8              1           0         1     n^-1  1   1        1
+u1.c2.weight+     n8 x n8 x f9    1           n^(-1/2)  n^-1  n^-1  n   1        1
+u1.c2.bias+       n8              1           1         1     n^-1  1   1        1
+no.weight+        n8              1           1         1     n^-1  1   1        1
+no.bias+          n8              1           0         1     n^-1  1   1        1
+out.weight+       f3 x n8 x f9    1           n^-1      n^-1  1     n   1        1
+out.bias+         f3              1           1         1     1     1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+issues: []
+stated: ['input feature map', 'traced power laws along width', 'independent data coordinates', 'correlated operands do not cancel', 'conditional projection moments', "propagation split's draw law", 'unbuilt change independence', 'sum term moments', 'tested-use noncancellation', 'declared P_eff', 'orthogonal addends', 'init sum separation', 'canonical built part', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'conditionally Gaussian update coherence', 'attained accumulated update', 'attained training-scale gradient sum', 'attained grown action on a new vector', 'signed sum separation', 'attained change not cancelled', 'non-lazy tensor at d1.n1.weight', 'non-lazy tensor at d1.n2.weight', 'non-lazy tensor at mid.n1.weight', 'non-lazy tensor at mid.n2.weight', 'non-lazy tensor at u1.n1.weight', 'non-lazy tensor at u1.n2.weight', 'non-lazy tensor at no.weight', 'non-lazy tensor at silu', 'non-lazy tensor at time.fc2.weight', 'non-lazy tensor at silu_1', 'non-lazy tensor at d1.c1.weight', 'non-lazy tensor at d1.t.weight', 'non-lazy tensor at silu_2', 'non-lazy tensor at d1.c2.weight', 'non-lazy tensor at down.weight', 'non-lazy tensor at silu_3', 'non-lazy tensor at mid.c1.weight', 'non-lazy tensor at mid.t.weight', 'non-lazy tensor at silu_4', 'non-lazy tensor at mid.c2.weight', 'non-lazy tensor at up.weight', 'non-lazy tensor at silu_5', 'non-lazy tensor at u1.c1.weight', 'non-lazy tensor at u1.t.weight', 'non-lazy tensor at silu_6', 'non-lazy tensor at u1.c2.weight', 'non-lazy tensor at silu_7', 'non-lazy tensor at out.weight', 'nondegenerate read at time.fc1.bias (input 0, input) at silu', 'nondegenerate read at d1.n1.bias (input 0, input) at silu_1', 'nondegenerate read at d1.n2.bias (input 0, input) at silu_2', 'nondegenerate read at mid.n1.bias (input 0, input) at silu_3', 'nondegenerate read at mid.n2.bias (input 0, input) at silu_4', 'nondegenerate read at u1.n1.bias (input 0, input) at silu_5', 'nondegenerate read at u1.n2.bias (input 0, input) at silu_6', 'nondegenerate read at no.bias (input 0, input) at silu_7', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'floored divisor eps-free branch at d1.n1.weight', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor eps-free branch at d1.n2.weight', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor eps-free branch at mid.n1.weight', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor eps-free branch at mid.n2.weight', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor eps-free branch at u1.n1.weight', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor eps-free branch at u1.n2.weight', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor eps-free branch at no.weight', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'Gaussian init draws', 'LayerNorm uncorrelated coordinates', 'bounded centred share', 'nonzero norm rows', 'random forward independence', 'vanishing Z-dot', 'consumer-sum noncancellation', 'random backward independence', 'attained step magnitude', 'dense gradient support', 'dense gradient support beyond the sample', 'unit loss gradient per entry', 'eps-damped onset', 'normaliser input not cancelled, generic constants', 'readout coherence, generic constants']

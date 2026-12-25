@@ -1,0 +1,15 @@
+## time64: ANSWERED (7s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight+      n8 x f3 x f1  1           1         1     n^-1  1   1        1
+stem.bias+        n8            1           1         1     n^-1  1   1        1
+time.fc1.weight+  n8 x f16      1           1         1     n^-1  1   1        1
+time.fc1.bias+    n8            1           1         1     n^-1  1   1        1
+time.fc2.weight+  n8 x n8       1           n^(-1/2)  n^-1  n^-1  n   1        1
+time.fc2.bias+    n8            1           1         1     n^-1  1   1        1
+out.weight+       f3 x n8 x f1  1           n^-1      n^-1  1     n   1        1
+out.bias+         f3            1           1         1     1     1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+issues: []
+stated: ['input feature map', 'traced power laws along width', 'independent data coordinates', 'conditional projection moments', "propagation split's draw law", 'unbuilt change independence', 'sum term moments', 'tested-use noncancellation', 'declared P_eff', 'init sum separation', 'canonical built part', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'conditionally Gaussian update coherence', 'attained accumulated update', 'attained training-scale gradient sum', 'attained grown action on a new vector', 'signed sum separation', 'attained change not cancelled', 'non-lazy tensor at silu', 'non-lazy tensor at time.fc2.weight', 'non-lazy tensor at silu_1', 'non-lazy tensor at out.weight', 'nondegenerate read at time.fc1.bias (input 0, input) at silu', 'nondegenerate read at add (input 0, input) at silu_1', 'trained random backward independence', 'summed backward noncancellation', 'backward alignment', 'Gaussian init draws', 'random backward independence', 'attained step magnitude', 'unit loss gradient per entry', 'eps-damped onset', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence, generic constants']
+conformance REFUSED ValueError: a squared error reads its targets' law: pass data_law=DataLaw(gaussian_target_rms=...)

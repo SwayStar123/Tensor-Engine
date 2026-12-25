@@ -1,0 +1,8 @@
+slice SAME
+split SAME
+addcmul SAME
+unsq SAME
+view SAME
+sigmoid SAME
+rsqrt2 SAME
+manualgn REFUSED FrontendError layer_norm: operation layer_norm does not handle non-token physical layout

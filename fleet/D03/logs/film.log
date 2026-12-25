@@ -1,0 +1,62 @@
+## film: ANSWERED (8s)
+param             shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+----------------  ------------  ----------  --------  ----  ----  --  -------  -------
+stem.weight+      n8 x f3 x f9  1           1         1     n^-1  1   1        1
+stem.bias+        n8            1           1         1     n^-1  1   1        1
+time.fc1.weight+  n8 x f16      1           1         1     n^-1  1   1        1
+time.fc1.bias+    n8            1           1         1     n^-1  1   1        1
+time.fc2.weight+  n8 x n8       1           n^(-1/2)  n^-1  n^-1  n   1        1
+time.fc2.bias+    n8            1           1         1     n^-1  1   1        1
+film.weight+      n16 x n8      1           n^(-1/2)  n^-1  n^-1  n   1        1
+film.bias+        n16           1           1         1     n^-1  1   1        1
+n.weight+         n8            1           1         1     n^-1  1   1        1
+n.bias+           n8            1           0         1     n^-1  1   1        1
+c.weight+         n8 x n8 x f9  1           n^(-1/2)  n^-1  n^-1  n   1        1
+c.bias+           n8            1           1         1     n^-1  1   1        1
+out.weight+       f3 x n8 x f1  1           n^-1      n^-1  1     n   1        1
+out.bias+         f3            1           1         1     1     1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+issues: []
+stated: ['input feature map', 'traced power laws along width', 'independent data coordinates', 'correlated operands do not cancel', 'conditional projection moments', "propagation split's draw law", 'unbuilt change independence', 'sum term moments', 'tested-use noncancellation', 'declared P_eff', 'orthogonal addends', 'monomial domain', 'monomial moments', 'monomial small ball', 'monomial scales', 'init sum separation', 'canonical built part', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'conditionally Gaussian update coherence', 'attained accumulated update', 'attained training-scale gradient sum', 'attained grown action on a new vector', 'signed sum separation', 'attained change not cancelled', 'non-lazy tensor at n.weight', 'non-lazy tensor at silu', 'non-lazy tensor at time.fc2.weight', 'non-lazy tensor at film.weight', 'non-lazy tensor at silu_1', 'non-lazy tensor at c.weight', 'non-lazy tensor at silu_2', 'non-lazy tensor at out.weight', 'nondegenerate read at time.fc1.bias (input 0, input) at silu', 'nondegenerate read at add (input 0, input) at silu_1', 'nondegenerate read at c.bias (input 0, input) at silu_2', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'floored divisor eps-free branch at n.weight', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'Gaussian init draws', 'LayerNorm uncorrelated coordinates', 'bounded centred share', 'nonzero norm rows', 'product change moments', 'random forward independence', 'representative selection', 'vanishing Z-dot', 'consumer-sum noncancellation', 'random backward independence', 'attained step magnitude', 'unit loss gradient per entry', 'eps-damped onset', 'normaliser input not cancelled, generic constants', 'dense gradient support', 'dense gradient support beyond the sample', 'readout coherence, generic constants']
+conformance[width]: 193 checks, 0 failing, 151 unresolved (198s)
+  unres forward x                engine +0.00 measured +0.03 se 0.008: underpowered, k se 0.50 > allowance 0.25: needs ~4 seeds
+  unres forward stem.bias        engine +0.00 measured +0.02 se 0.019: underpowered, k se 1.14 > allowance 0.25: needs ~5 seeds
+  unres grad    stem.bias        engine -1.00 measured -0.95 se 0.187: underpowered, k se 11.18 > allowance 0.25: needs ~29 seeds
+  unres forward time.fc1.bias    engine +0.00 measured +0.05 se 0.061: underpowered, k se 3.62 > allowance 0.25: needs ~8 seeds
+  unres grad    time.fc1.bias    engine -1.00 measured -1.10 se 0.017: underpowered, k se 1.00 > allowance 0.25: needs ~5 seeds
+  unres forward silu             engine +0.00 measured +0.05 se 0.071: underpowered, k se 4.25 > allowance 0.25: needs ~10 seeds
+  unres grad    silu             engine -1.00 measured -1.09 se 0.055: underpowered, k se 3.31 > allowance 0.25: needs ~8 seeds
+  unres forward time.fc2.bias    engine +0.00 measured +0.11 se 0.050: underpowered, k se 3.01 > allowance 0.25: needs ~7 seeds
+  unres grad    time.fc2.bias    engine -1.00 measured -0.97 se 0.052: underpowered, k se 3.10 > allowance 0.25: needs ~8 seeds
+  unres forward film.bias        engine +0.00 measured -0.06 se 0.115: underpowered, k se 6.89 > allowance 0.25: needs ~15 seeds
+  unres grad    film.bias        engine -1.00 measured -1.03 se 0.061: underpowered, k se 3.68 > allowance 0.25: needs ~9 seeds
+  unres forward getitem_1        engine +0.00 measured -0.10 se 0.127: underpowered, k se 7.63 > allowance 0.25: needs ~17 seeds
+  unres grad    getitem_1        engine -1.00 measured -1.00 se 0.034: underpowered, k se 2.04 > allowance 0.25: needs ~6 seeds
+  unres forward getitem_2        engine +0.00 measured -0.02 se 0.098: underpowered, k se 5.85 > allowance 0.25: needs ~13 seeds
+  unres grad    getitem_2        engine -1.00 measured -1.06 se 0.094: underpowered, k se 5.63 > allowance 0.25: needs ~12 seeds
+  unres grad    n.bias           engine -1.00 measured -0.91 se 0.178: underpowered, k se 10.65 > allowance 0.25: needs ~27 seeds
+  unres forward getitem_3        engine +0.00 measured -0.10 se 0.127: underpowered, k se 7.63 > allowance 0.25: needs ~17 seeds
+  unres grad    getitem_3        engine -1.00 measured -1.00 se 0.034: underpowered, k se 2.04 > allowance 0.25: needs ~6 seeds
+  unres forward mul_1            engine +0.00 measured -0.08 se 0.125: underpowered, k se 7.46 > allowance 0.25: needs ~17 seeds
+  unres grad    mul_1            engine -1.00 measured -0.86 se 0.023: underpowered, k se 1.38 > allowance 0.25: needs ~5 seeds
+  unres forward getitem_4        engine +0.00 measured -0.02 se 0.098: underpowered, k se 5.85 > allowance 0.25: needs ~13 seeds
+  unres grad    getitem_4        engine -1.00 measured -1.06 se 0.094: underpowered, k se 5.63 > allowance 0.25: needs ~12 seeds
+  unres forward add              engine +0.00 measured -0.06 se 0.109: underpowered, k se 6.51 > allowance 0.25: needs ~14 seeds
+  unres grad    add              engine -1.00 measured -0.86 se 0.023: underpowered, k se 1.38 > allowance 0.25: needs ~5 seeds
+  unres forward silu_1           engine +0.00 measured +0.09 se 0.137: underpowered, k se 8.19 > allowance 0.25: needs ~19 seeds
+  unres grad    silu_1           engine -1.00 measured -0.91 se 0.017: underpowered, k se 1.02 > allowance 0.25: needs ~5 seeds
+  unres forward c.bias           engine +0.00 measured +0.14 se 0.112: underpowered, k se 6.68 > allowance 0.25: needs ~15 seeds
+  unres grad    c.bias           engine -1.00 measured -0.96 se 0.013: underpowered, k se 0.80 > allowance 0.25: needs ~4 seeds
+  unres forward silu_2           engine +0.00 measured +0.12 se 0.090: underpowered, k se 5.37 > allowance 0.25: needs ~12 seeds
+  unres grad    silu_2           engine -1.00 measured -0.94 se 0.035: underpowered, k se 2.11 > allowance 0.25: needs ~6 seeds
+  unres forward out.bias         engine +0.00 measured -0.15 se 0.195: underpowered, k se 11.68 > allowance 0.25: needs ~31 seeds
+  unres forward stem.weight      engine +0.00 measured +0.03 se 0.018: underpowered, k se 1.11 > allowance 0.25: needs ~5 seeds
+  unres grad    stem.weight      engine -1.00 measured -0.95 se 0.187: underpowered, k se 11.18 > allowance 0.25: needs ~29 seeds
+  unres forward time.fc1.weight  engine +0.00 measured +0.05 se 0.029: underpowered, k se 1.75 > allowance 0.25: needs ~6 seeds
+  unres grad    time.fc1.weight  engine -1.00 measured -1.10 se 0.017: underpowered, k se 1.00 > allowance 0.25: needs ~5 seeds
+  unres forward time.fc2.weight  engine +0.00 measured +0.01 se 0.061: underpowered, k se 3.64 > allowance 0.25: needs ~8 seeds
+  unres grad    time.fc2.weight  engine -1.00 measured -0.97 se 0.052: underpowered, k se 3.10 > allowance 0.25: needs ~8 seeds
+  unres forward film.weight      engine +0.00 measured +0.18 se 0.023: underpowered, k se 1.39 > allowance 0.25: needs ~5 seeds
+  unres grad    film.weight      engine -1.00 measured -1.03 se 0.061: underpowered, k se 3.68 > allowance 0.25: needs ~9 seeds
+  unres grad    n.weight         engine -1.00 measured -0.91 se 0.178: underpowered, k se 10.65 > allowance 0.25: needs ~27 seeds
+unchecked: {'width': 4} unobservable: 0

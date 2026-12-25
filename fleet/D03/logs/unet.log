@@ -1,0 +1,1 @@
+## unet: REFUSED FrontendError: conv_transpose2d: transposed convolution is not supported: its effective input/output tap-count fans need rule-model encoding and rulecheck differential witnesses

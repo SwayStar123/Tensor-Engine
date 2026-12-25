@@ -1,0 +1,57 @@
+## dit: ANSWERED (47s)
+param                       shape         multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+--------------------------  ------------  ----------  --------  --------  --------  -------  -------  -------
+embed.weight+               n8 x f3 x f4  1           1         1         n^-1      1        1        1
+embed.bias+                 n8            1           1         1         n^-1      1        1        1
+pos+                        n8 x f16      1           1         1         n^-1      1        1        1
+time.fc1.weight+            n8 x f16      1           1         1         n^-1      1        1        1
+time.fc1.bias+              n8            1           1         1         n^-1      1        1        1
+time.fc2.weight+            n8 x n8       1           n^(-1/2)  n^-1      n^-1      n        1        1
+time.fc2.bias+              n8            1           1         1         n^-1      1        1        1
+label.weight+               n8 x f5       1           1         1         n^-1      1        1        1
+blocks.0.ada.weight+        n32 x n8      1           n^(-1/2)  n^-1      n^-1      n        1        1
+blocks.0.ada.bias+          n32           1           1         1         n^-1      1        1        1
+blocks.0.attn.qkv.weight+   n24 x n8      1           n^(-3/4)  n^(-5/4)  n^(-3/4)  n^(5/4)  1        1
+blocks.0.attn.qkv.bias+     n24           1           n^(-1/4)  n^(-1/4)  n^(-3/4)  n^(1/4)  1        1
+blocks.0.attn.proj.weight+  n8 x n8       1           n^(-1/4)  n^(-3/4)  n^(-5/4)  n^(3/4)  1        1
+blocks.0.attn.proj.bias+    n8            1           1         1         n^-1      1        1        1
+blocks.0.mlp1.weight+       n32 x n8      1           n^(-1/2)  n^-1      n^-1      n        1        1
+blocks.0.mlp1.bias+         n32           1           1         1         n^-1      1        1        1
+blocks.0.mlp2.weight+       n8 x n32      1           n^(-1/2)  n^-1      n^-1      n        1        1
+blocks.0.mlp2.bias+         n8            1           1         1         n^-1      1        1        1
+blocks.1.ada.weight+        n32 x n8      1           n^(-1/2)  n^-1      n^-1      n        1        1
+blocks.1.ada.bias+          n32           1           1         1         n^-1      1        1        1
+blocks.1.attn.qkv.weight+   n24 x n8      1           n^(-3/4)  n^(-5/4)  n^(-3/4)  n^(5/4)  1        1
+blocks.1.attn.qkv.bias+     n24           1           n^(-1/4)  n^(-1/4)  n^(-3/4)  n^(1/4)  1        1
+blocks.1.attn.proj.weight+  n8 x n8       1           n^(-1/4)  n^(-3/4)  n^(-5/4)  n^(3/4)  1        1
+blocks.1.attn.proj.bias+    n8            1           1         1         n^-1      1        1        1
+blocks.1.mlp1.weight+       n32 x n8      1           n^(-1/2)  n^-1      n^-1      n        1        1
+blocks.1.mlp1.bias+         n32           1           1         1         n^-1      1        1        1
+blocks.1.mlp2.weight+       n8 x n32      1           n^(-1/2)  n^-1      n^-1      n        1        1
+blocks.1.mlp2.bias+         n8            1           1         1         n^-1      1        1        1
+adaf.weight+                n16 x n8      1           n^(-1/2)  n^-1      n^-1      n        1        1
+adaf.bias+                  n16           1           1         1         n^-1      1        1        1
+head.weight+                f12 x n8      1           n^-1      n^-1      1         n        1        1
+head.bias+                  f12           1           1         1         1         1        1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+issues: []
+stated: ['input feature map', 'traced power laws along width', 'independent data coordinates', 'correlated operands do not cancel', 'operands read given their shared input', 'aligned head change', 'conditional projection moments', "propagation split's draw law", 'unbuilt change independence', 'sum term moments', 'tested-use noncancellation', 'declared P_eff', 'orthogonal addends', 'monomial domain', 'monomial moments', 'monomial small ball', 'monomial scales', 'init sum separation', 'activation alignment', 'canonical built part', 'symmetric activation input', 'activation gradient independence', 'change terms not anticorrelated', 'coefficient-gradient independence', 'values-gradient independence', 'gradient independence', 'attained score scale', 'spread attention beyond the sample', 'offset mean not cancelled', 'conditionally Gaussian update coherence', 'summed terms not anticorrelated', 'attained alignment', 'attained accumulated update', 'attained training-scale gradient sum', 'attained grown action on a new vector', 'signed sum separation', 'attained change not cancelled', 'non-lazy tensor at blocks_0_n1', 'non-lazy tensor at mul_1_operand0_layout', 'non-lazy tensor at scaled_dot_product_attention_probs', 'non-lazy tensor at reshape_1', 'non-lazy tensor at blocks_0_n2', 'non-lazy tensor at mul_2_operand0_layout', 'non-lazy tensor at blocks_1_n1', 'non-lazy tensor at mul_3_operand0_layout', 'non-lazy tensor at scaled_dot_product_attention_1_probs', 'non-lazy tensor at reshape_3', 'non-lazy tensor at blocks_1_n2', 'non-lazy tensor at mul_4_operand0_layout', 'non-lazy tensor at nf', 'non-lazy tensor at mul_5_operand0_layout', 'non-lazy tensor at silu', 'non-lazy tensor at time.fc2.weight', 'non-lazy tensor at silu_1', 'non-lazy tensor at blocks.0.ada.weight', 'non-lazy tensor at blocks.0.attn.qkv.weight', 'non-lazy tensor at scaled_dot_product_attention', 'non-lazy tensor at blocks.0.attn.proj.weight', 'non-lazy tensor at blocks.0.mlp1.weight', 'non-lazy tensor at gelu', 'non-lazy tensor at blocks.0.mlp2.weight', 'non-lazy tensor at silu_2', 'non-lazy tensor at blocks.1.ada.weight', 'non-lazy tensor at blocks.1.attn.qkv.weight', 'non-lazy tensor at scaled_dot_product_attention_1', 'non-lazy tensor at blocks.1.attn.proj.weight', 'non-lazy tensor at blocks.1.mlp1.weight', 'non-lazy tensor at gelu_1', 'non-lazy tensor at blocks.1.mlp2.weight', 'non-lazy tensor at silu_3', 'non-lazy tensor at adaf.weight', 'non-lazy tensor at head.weight', 'nondegenerate read at scaled_dot_product_attention_scores (input 0, input) at scaled_dot_product_attention_probs', 'nondegenerate read at scaled_dot_product_attention_1_scores (input 0, input) at scaled_dot_product_attention_1_probs', 'trained random backward independence', 'backward alignment', 'summed backward noncancellation', 'product scale coefficient', 'use positions', 'use effective positions', 'use-sum noncancellation', 'use-sum noncancellation beyond the sample', 'floored divisor eps-free branch at blocks_0_n1', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor eps-free branch at blocks_0_n2', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor eps-free branch at blocks_1_n1', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor eps-free branch at blocks_1_n2', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'floored divisor eps-free branch at nf', 'floored divisor attenuation attained at init', 'floored divisor attenuation attained in training', 'floored divisor gradient at its mean moment at init', 'floored divisor gradient at its mean moment in training', 'Gaussian init draws', 'LayerNorm uncorrelated coordinates', 'bounded centred share', 'contraction forward moments', 'fixed id law', 'product change moments', 'representative selection', 'spread attention', 'value independence', 'consumer-sum noncancellation', 'random backward independence', 'uncorrelated summed coordinates', 'attained step magnitude', 'unit loss gradient per entry', 'eps-damped onset', 'normaliser input not cancelled, generic constants', 'dense gradient support', 'dense gradient support beyond the sample', 'attainment step undetermined', 'readout coherence, generic constants']
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 584, in _walk
+    run(op, 0)
+    ~~~^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 616, in <lambda>
+    self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
+                                 ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 636, in _run
+    out = self.execute(op, xs, layer)
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 629, in execute
+    out = of(op).run(op, xs, w, replace(self.ctx, buffer=lambda name: self.fixed_buffer(name, layer)))
+  File "/home/user/Tensor-Engine/tensor_engine/primitives/base.py", line 2024, in run
+    return defn.executes_as(xs, w, ctx)
+           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/primitives/add.py", line 25, in <lambda>
+    return term.Defn(term.co("add", *pointwise.inputs(op)), lambda xs, w, ctx: xs[0] + xs[1])
+                                                                               ~~~~~~^~~~~~~
+RuntimeError: The size of tensor a (2) must match the size of tensor b (65) at non-singleton dimension 1
+conformance REFUSED RuntimeError: The size of tensor a (2) must match the size of tensor b (65) at non-singleton dimension 1
