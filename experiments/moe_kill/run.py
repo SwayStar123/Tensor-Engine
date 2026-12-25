@@ -56,11 +56,21 @@ def assert_sparse_matches(model, idx):
     model.float()
 
 
-def engine_setup(model, experts, balancer, tokens, base_lr):
-    example = lambda m: (torch.randint(0, VOCAB, (tokens // SEQ, SEQ)),)        # the training step's shape
+TRACE_SEQUENCES = 8     # the trace's example batch (its dense member evaluations at the probe builds)
+
+
+def engine_setup(model, experts, balancer, base_lr):
+    """The engine's groups for ``model``. The trace's base build is the target itself, so init and multipliers stay
+    the constructed model's: along experts every init rule but the router's is flat, and the router's envelope
+    min(experts^1/2 n^-1, n^-1/2) is refused between expert counts at one width (PREREGISTRATION.md). lr, eps and
+    betas move from the reference build by the derived rules."""
+    example = lambda m: (torch.randint(0, VOCAB, (TRACE_SEQUENCES, SEQ)),)
     traced = trace(lambda width, experts: TinyMoE(width, experts, balancer_for(balancer, experts)), example, None,
-                   {"idx": "BT"}, axes={"width": (32, 64), "experts": (4, 8)}, objective=CROSS_ENTROPY)
+                   {"idx": "BT"}, axes={"width": (WIDTH, 2 * WIDTH), "experts": (experts, 2 * experts)},
+                   objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
+    if derivation.issues:
+        raise RuntimeError(f"derivation issues: {derivation.issues}")
     rules = parameterize(derivation, ADAM)
     scale = {"width": WIDTH, "experts": experts}
     traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation))
@@ -146,9 +156,10 @@ def main():
     torch.manual_seed(args.seed)
     model = TinyMoE(WIDTH, args.experts, balancer_for(balancer, args.experts))
     if args.arm == "engine":
-        groups = engine_setup(model, args.experts, balancer, args.tokens, args.lr)
+        groups = engine_setup(model, args.experts, balancer, args.lr)
         for group in groups:
             group["lr"] *= 2.0 ** (args.expert_octaves if in_expert_group(group["name"]) else args.rest_octaves)
+        record_groups = {g["name"]: (g["lr"], g["eps"]) for g in groups}
         optimizer = EngineOptimizer(groups)
     else:
         optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=BETAS, eps=BASE_EPS, weight_decay=0.0)
@@ -158,7 +169,8 @@ def main():
     model.train()
     batch = args.tokens // SEQ
     horizons = sorted({*args.horizons, args.steps})
-    record = {**vars(args), "val": {}, "probes": [], "loads": [], "diverged": False}
+    record = {**vars(args), "val": {}, "probes": [], "loads": [], "diverged": False,
+              "groups": record_groups if args.arm == "engine" else None}
     load_sq = [np.zeros(args.experts) for _ in model.moes()]
     load_sum = [np.zeros(args.experts) for _ in model.moes()]
     window_start = 0
