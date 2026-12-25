@@ -60,7 +60,8 @@ from tensor_engine.primitives.base import entry_ceiling, entry_tail
 from tensor_engine.primitives.depth_read import attnres_graph
 from tensor_engine.primitives.hyper_residual import conformance_graph as hyper_residual_graph
 from tensor_engine.model_zoo import models as M
-from tensor_engine.primitives.route import moe_block
+from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.primitives.route import moe_block, route   # module globals: fx wraps them by name
 from tests.cached import cache
 from tests.test_transpose_bounds import TAIL
 from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp, pretrained_ngpt
@@ -399,6 +400,37 @@ def _grouped_softmax() -> Graph:
 
 
 GRAPHS.append(_grouped_softmax)
+
+
+def _top_k_experts() -> Graph:
+    """Top-k routed expert groups on a shared input, their use attributes refreshed as a derivation does
+    (`refresh_use_attrs`): the up projection's member sum reads coherent over its k active members."""
+    from torch import nn
+    from tensor_engine import MSE
+    from tensor_engine.frontend import trace
+    from tensor_engine.primitives.base import refresh_use_attrs
+
+    class MoE(nn.Module):
+        def __init__(self, experts):
+            super().__init__()
+            self.W0 = nn.Linear(8, 16, bias=False)
+            self.router = nn.Linear(16, experts, bias=False)
+            self.up = nn.Parameter(torch.randn(experts, 32, 16) / 16 ** 0.5)
+            self.down = nn.Parameter(torch.randn(experts, 16, 32) / 32 ** 0.5)
+            self.readout = nn.Linear(16, 1, bias=False)
+
+        def forward(self, x):
+            h = torch.relu(self.W0(x))
+            probs = torch.softmax(self.router(h), -1)
+            values = grouped_linear(torch.relu(grouped_linear(h, self.up)), self.down, batched=True)
+            return self.readout(h + route(probs, values, 2))
+    data = torch.randn(8, 8)
+    g = trace(MoE, lambda m: (data,), None, {"x": "BF"}, axes={"experts": (4, 8)}, objective=MSE).graph
+    refresh_use_attrs(g)
+    return g
+
+
+GRAPHS.append(_top_k_experts)
 
 
 def _grouped_lookup() -> Graph:

@@ -1468,7 +1468,7 @@ ATTAINS.update({("score_bias", *key[1:]): how for key, how in list(ATTAINS.items
 _UPDATES = (("aligned_update_action", 0), ("equicorrelated_sum", 0), ("flat_update_action", 0),
             ("independent_update_action", 0), ("sign_update_coherence", 0))
 LINEAR_EMITTED = {
-    "emit shared: dx0+factor+gain+grown": _UPDATES + (("sign_update_coherence", 1),),
+    "emit shared: dx0+factor+gain+grown": _UPDATES + (("equicorrelated_sum", 1), ("sign_update_coherence", 1)),
     "emit shared: dx0+factor+gain+sigma": (("propagation_split", 0),),
     "emit prop: dx0+factor+gain+sigma": (("linear_init_forward", 0), ("propagation_split", 0),
                                          ("propagation_split", 1)),
