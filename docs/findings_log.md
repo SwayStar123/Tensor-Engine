@@ -3,6 +3,30 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — The pairing row for non-lazy tensors is refuted: it reads an attained gradient where the true one is zero
+
+Proposed (cl-pairing-row): drop "non-lazy tensor at t" where own(t) >= n_theta + mu_theta + grad_theta - n_t - grad_t
+reaches t's natural scale, from ||J dtheta|| ||dL/dt|| >= |<dL/dtheta, dtheta>|. The inequality is exact (0 violations
+over SGD / momentum / Nesterov / Adam, 20 steps) and the row equals `own` on `mlp` under SGD and Adam. The discharge
+rule fails a referee and a break-it pass, each reproduced with the verified core built; nothing was implemented.
+- Attend over key-constant values (one value id): the engine reads W_q, W_k at mu = grad = n^-1, attained
+  (`unattained_grads` empty, no `absorbed` mark), so the row is 1 = natural and discharges both. Torch: rms(dL/dW_q)
+  6.6e-21, 1.6e-21, 1.6e-22 at n = 64, 256, 1024 (float64), SGD own change of q exactly 0. `dense_gradient_support`
+  reports "partial, not proved dead" (confirmed=False, no failure): it flags, it does not refute. Of the five
+  2026-11-12 cases two have no gradient, lerp and the one-entry norm are stopped only by `unattained_grads`, this one
+  by nothing: the row's zero is the engine's gradient attainment, the dual of complete absorption knowledge.
+- Muon (FLAT): the row on `mlp` W_h1 is n^1/2 above the engine's own upper bound n^0; measured own change 1.0 at
+  n = 128..2048 while the row reads 11, 23, 45. <g, dtheta> is eta ||g||_*, not n mu grad; Adam needs
+  ||g||_1 ~ sqrt(N) ||g||_2 (without it the hidden row is n^-1, vacuous).
+- Counts: `Tensor.dims` holds features only. Along positions (`attention_block`, seq 8..128, SGD) the row exceeds the
+  measured own change 86-158x, growing with seq; a lookup's row is n above its own (the table's count against a
+  per-touched-row gradient).
+- Also needed and absent: weight decay folded into the gradient bypasses t; straight-through on theta -> t (LHS/RHS
+  0.53); momentum gives anti-descent steps (15 of 300; Adam 17 of 300); a second-order cancellation (cos(theta) x).
+Open: a sound version needs a structural lower bound on theta's gradient (liveness of attend over key-constant
+values, a scalar shift before LayerNorm, whose gradient the engine also reads attained), per-structure pairings and
+full entry counts; the release count (ceiling 1,420) was not measured.
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the
