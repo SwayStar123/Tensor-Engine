@@ -68,7 +68,6 @@ def rests : List (String × String) := [
   ("exact_law_level", "Gaussian gate seeds"),
   ("flat_singular_value", "flat_gradient_spectrum"),
   ("flat_singular_value", "spectrum_sized_eps"),
-  ("flat_update_action", "orthogonal_flat_spectrum"),
   ("forced_response_near_identity", "grown-map near identity"),
   ("gain_backward", "multiplier scale bounds"),
   ("gain_forward", "multiplier scale bounds"),

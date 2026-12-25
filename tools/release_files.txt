@@ -2294,6 +2294,8 @@ formal/TensorEngine/Proofs/NormStreamJoint/Floor.lean
 formal/TensorEngine/Proofs/Outer.lean
 formal/TensorEngine/Proofs/Pairing.lean
 formal/TensorEngine/Proofs/Pairing/Lemmas.lean
+formal/TensorEngine/Proofs/Pairing/Readout.lean
+formal/TensorEngine/Proofs/Pairing/SteadyState.lean
 formal/TensorEngine/Proofs/ParamControlled/Anticipative.lean
 formal/TensorEngine/Proofs/ParamControlled/Bridge.lean
 formal/TensorEngine/Proofs/ParamControlled/BridgeAdjoint.lean

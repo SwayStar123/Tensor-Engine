@@ -181,8 +181,7 @@ MOMENTUM_LATE_STEP_NO_PAIRING = Claim(
                "one, read through a zero-initialised buffer). So a lower bound on |<G_t, T_t>| for t >= 2 needs "
                "stationarity (an assumption: second-moment stationary gradients over the memory window, read in "
                "steady state, `momentum_steady_state_pairing`; oscillation alone is harmless for the linear EMA, "
-               "SGD's buffer and Adam's numerator; Adam's direction, Lion, which can anti-pair on stationary "
-               "alternating gradients, and Muon are not covered), and the engine "
+               "SGD's buffer and Adam's numerator; Adam's direction, Lion and Muon are not covered), and the engine "
                "certifies step 1 (or the onset step) only. Muon's Nesterov "
                "momentum behaves the same way (checked numerically in tests/test_claims_pairing.py, not proved)."),
     terms=(),

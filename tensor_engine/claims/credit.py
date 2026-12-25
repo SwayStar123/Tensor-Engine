@@ -163,7 +163,7 @@ BRIDGES = {
     'select_forward': 'conditional',
     'selected_rms': 'one-sided',
     'sgd_momentum': 'rule',
-    'shortconv_window': 'rule',
+    'shortconv_window': 'conditional',
     'sign_step': 'conditional',
     'sign_update_coherence': 'conditional',
     'sink_softmax_backward_second_moment': 'undeclared',

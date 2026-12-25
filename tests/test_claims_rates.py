@@ -502,3 +502,18 @@ def test_first_layer_claim_hand_values_and_numeric():
         exact = float(FIRST_LAYER_RATE.evaluate(kernel=q0).ms[0][1]) / width
         se = errs.std() / math.sqrt(len(errs))
         assert abs(errs.mean() - exact) < 3 * se + 1e-12 * exact, (width, errs.mean() / exact)
+
+
+@pytest.mark.parametrize("r_lo, r_hi, rt, factor, delta, m", [
+    (Fraction(1, 2), Fraction(2), Fraction(1), Fraction(3), Fraction(1, 20), Fraction(7)), (Fraction(9, 10), Fraction(11, 10), Fraction(1), Fraction(5, 4), Fraction(1, 100), Fraction(1, 3)),
+    (Fraction(1), Fraction(1), Fraction(1), Fraction(2), Fraction(1, 2), Fraction(1, 1000))])
+def test_residual_window_width_is_the_least_meeting_the_claims_bound(r_lo, r_hi, rt, factor, delta, m):
+    """`residual_init_window`'s evaluator (what `min_width._UsedOnce.width` returns) is the least n at which the Lean
+    statement's failure bound M / (n (rlo (1 - 1/(F min(rlo/rt, rt/rhi))))²) is at most delta, and None where the
+    statement's window hypothesis 1 < F min(rlo/rt, rt/rhi) fails."""
+    def bound(n):
+        return m / (n * (r_lo * (1 - 1 / (factor * min(r_lo / rt, rt / r_hi)))) ** 2)
+    n = rates.RESIDUAL_INIT_WINDOW.evaluate(r_lo=r_lo, r_hi=r_hi, rt=rt, factor=factor, delta=delta, m=m)
+    assert bound(n) <= delta and (n == 1 or bound(n - 1) > delta)
+    assert rates.RESIDUAL_INIT_WINDOW.evaluate(r_lo=r_lo, r_hi=r_hi, rt=rt, factor=min(r_lo / rt, rt / r_hi) ** -1,
+                                               delta=delta, m=m) is None

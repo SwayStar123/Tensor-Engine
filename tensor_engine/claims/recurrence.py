@@ -501,6 +501,9 @@ DELTA_RULE_DECAY_WEIGHTS = Claim(
 SHORTCONV_WINDOW = Claim(
     name="shortconv_window",
     bounds=Bounds.UPPER,
+    conditional_on=("the CLT term's reads: taps pairwise orthogonal, of one second moment and independent of the "
+                    "window (`primitives.shortconv.TAP_INDEPENDENCE`, which the change-of-input read "
+                    "`INIT_ON_CHANGE` does not state)",),
     used_by=("the shortconv primitive's forward (y_t = sum_{j<K} w_j x_{t-j}: the window of past inputs), backward "
              "(the transposed convolution dx_s = sum_{j<K} w_j g_{s+j}: the window of later output gradients) and "
              "delta (a change of the input or of the weights through the same window)"),
