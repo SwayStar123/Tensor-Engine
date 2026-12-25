@@ -81,11 +81,19 @@ def _inside(manager, setting, check):
 N, H1, H2 = Mono.of(n=1), Mono.of(h1=1), Mono.of(h2=1)
 
 
-def _ray(lies: bool):
-    """`_positive_ray` of n, uncached; ``lies``: every row read as not positive on its LP's ray, the answer
-    contradicted."""
-    with mock.patch.object(exponents, "_positive_on", lambda rows, ray: False) if lies else contextlib.nullcontext():
-        return exponents._positive_ray.__wrapped__((N,))
+def _ray(pivots: int | None = None):
+    """`_positive_ray` of n and 1 / n (no ray: its LP's optimal basis is the certificate), uncached and with no cone
+    remembered; ``pivots``: its simplex stops after that many, at a basis that certifies nothing."""
+    left = iter(range(pivots or 0))
+
+    def entering(columns, default):
+        return next(columns, default) if next(left, None) is not None else default
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(mock.patch.dict(exponents._EMPTY_CONES, clear=True))
+        stack.enter_context(mock.patch.object(exponents, "_EMPTY_CONES_HELD", 0))
+        if pivots is not None:
+            stack.enter_context(mock.patch.object(exponents, "next", entering, create=True))
+        return exponents._positive_ray.__wrapped__((N, Mono.of(n=-1)))
 
 
 EXPONENTS = {
@@ -102,7 +110,7 @@ EXPONENTS = {
                                               NotUniform),
     "tensor_engine.exponents:_spend": guards(_inside(exponents.search_budget, 0, exponents._spend), (0,), [(1,)],
                                              SearchExhausted),
-    "tensor_engine.exponents:_positive_ray": guards(_ray, (False,), [(True,)], ArithmeticError),
+    "tensor_engine.exponents:_positive_ray": guards(_ray, (), [(1,)], ArithmeticError),
     # an envelope whose branches move alike, then one read without an axis, then one whose branches move apart
     "tensor_engine.exponents:joint": guards(exponents.joint, (mono_max([N, H1]), {"n": 2, "h1": 2}, "x"), [
         (mono_max([N, H1]), {"n": 2}, "x"), (mono_max([N, H1]), {"n": 2, "h1": 3}, "x")],
@@ -182,16 +190,16 @@ HELPERS = {
     "tensor_engine.lag_enclosure:meetings": guards(_meet, ("clean",), {
         ("vanishing energy",): DerivationError, ("unbounded range",): DerivationError,
         ("cell budget",): DerivationError, ("shrinking",): ValueError}) + (
-        Plant(lambda: _tangent(6400), lambda: _tangent(6399), lambda found: not any(m.isolated for m in found),
-              lambda found: all(m.isolated for m in found)),),
+        Plant(lambda: _tangent(6400), lambda: _tangent(6399), lambda found: [m.isolated for m in found] == [False],
+              lambda found: [m.isolated for m in found] == [True, True]),),
     "tensor_engine.calculus:_lifted_crossings": guards(
         _lift, (Orthogonal(),), {(Identity(),): _NoLagLift, (SignOrthogonal(momentum=0),): _NoLagLift,
                                  (Orthogonal(), 0.5): _NoLagLift, (Orthogonal(), math.inf): DerivationError,
                                  (Orthogonal(), 1e300): DerivationError}) + guards(
         _tangent_crossings, (6399,), [(6400,)], DerivationError) + (
         Plant(lambda: _tied(Fraction(math.nextafter(8000, 0))), lambda: _tied(7000),
-              lambda found: any(constant is None for _, constant in found),
-              lambda found: all(constant is not None for _, constant in found)),),
+              lambda found: [constant for _, constant in found] == [None],
+              lambda found: [constant for _, constant in found] == [1.0]),),
     "tensor_engine.rules:_PureForwardContext.__getattribute__": guards(_pure_context, ("message",), [("graph",)],
                                                                        RuntimeError),
     "tensor_engine.torch_model:Shape.base_blocks": guards(SHAPE.base_blocks, ("h",), [("missing",)],
@@ -241,10 +249,15 @@ def _edge_jump(jump: bool, infinite: bool = False):
     return _arrangement().jumps_on_edges(value)
 
 
-def _stream_solve(term):
-    """x's least fixed point of max(1, ``term``), through the stream solves' memo."""
+def _stream_solve(term, again: bool = False):
+    """x's least fixed point of max(1, ``term``), through the stream solves' memo; ``again``: a second time, the
+    first's outcome replayed."""
+    system = {"x": mono_max([ONE, term])}
     with fixpoint.memoized():
-        return fixpoint._stream_solve({"x": mono_max([ONE, term])}, {})
+        if again:
+            with contextlib.suppress(fixpoint.Diverges):
+                fixpoint._stream_solve(system, {})
+        return fixpoint._stream_solve(system, {})
 
 
 STREAM = L.symbol(L.STREAM)
@@ -261,8 +274,8 @@ SOLVES = {
     "tensor_engine.fixpoint:_Cells.jumps_on_edges": (
         Plant(lambda: _edge_jump(True), lambda: _edge_jump(False)),
         Plant(lambda: _edge_jump(False, True), lambda: _edge_jump(False), raises=RuntimeError)),
-    "tensor_engine.fixpoint:_stream_solve": guards(_stream_solve, (Mono.of(width=1),),
-                                                   [(Mono.of(x=1, width=1),)], fixpoint.Diverges),
+    "tensor_engine.fixpoint:_stream_solve": guards(_stream_solve, (Mono.of(width=1), True), [
+        (Mono.of(x=1, width=1),), (Mono.of(x=1, width=1), True)], fixpoint.Diverges),
     "tensor_engine.lipschitz_growth:_affine": guards(_affine, (STREAM * L.const(2.0) + L.const(1.0),),
                                                      [(STREAM * STREAM,)], _NotDerived),
     "tensor_engine.lipschitz_growth:_recurrence": guards(_stack, (MEASURED,), [
@@ -322,10 +335,16 @@ def _reach(misread: bool):
         return solve._reach(_head()[1], "width")
 
 
-def _fixed_point(hop=None):
-    """`_fixed_point` of the head on the width ray, ``hop`` (if given) replacing `_hop`."""
-    with mock.patch.object(solve, "_hop", hop) if hop else contextlib.nullcontext():
-        return solve._fixed_point(provenance.along_ray(_head()[1], {"width": Fraction(1)}))
+def _fixed_point(moved: bool):
+    """`_fixed_point` of the stack on the width ray; ``moved``: its hop returns the stream's propagated scale grown
+    by the width."""
+    real = solve._hop
+
+    def hop(along, start, ctx):
+        streams, *rest = real(along, start, ctx)
+        return {**streams, "stream": {**streams["stream"], "prop": Mono.of(width=1)}}, *rest
+    with mock.patch.object(solve, "_hop", hop) if moved else contextlib.nullcontext():
+        return solve._fixed_point(provenance.along_ray(derive_for(prenorm_mlp_stack(), ADAM), {"width": Fraction(1)}))
 
 
 @cache
@@ -347,6 +366,14 @@ def _in_proof(name: str, *patches, proof: bool = True):
     does not certify)."""
     with exponents.swept({"planted"}) if proof else contextlib.nullcontext():
         return _in_solve(lambda: getattr(solve, name)(*_recorded(name)), patches)
+
+
+def _backward(monomials: int):
+    """`_backward` at its recorded arguments, its scales held to ``monomials`` monomials (its first sweep forms
+    scales of one)."""
+    args = _recorded("_backward")
+    with exponents.budget(monomials):
+        return solve._backward(*args)
 
 
 AT_ONCE, ONE_SWEEP = ("SOLVE_AFTER", 0), ("SOLVE_AFTER", 1)
@@ -380,12 +407,9 @@ SOLVER = {
                                         RuntimeError),
     "tensor_engine.solve:_crossovers": guards(_crossovers, (False,), [(True,)], RuntimeError),
     "tensor_engine.solve:_reach": guards(_reach, (False,), [(True,)], RuntimeError),
-    "tensor_engine.solve:_fixed_point": guards(_fixed_point, (), [(lambda along, start, ctx: (None, None, None),)],
-                                               RuntimeError),
+    "tensor_engine.solve:_fixed_point": guards(_fixed_point, (False,), [(True,)], RuntimeError),
     "tensor_engine.solve:_backward": (
-        Plant(lambda: _in_proof("_backward", ("_backward_sweep", raiser(solve.ScaleTooComplex("planted"))),
-                                proof=False),
-              lambda: _in_proof("_backward", proof=False), raises=solve.ScaleTooComplex),
+        *guards(_backward, (1,), [(0,)], solve.ScaleTooComplex),
         Plant(lambda: _in_proof("_backward", AT_ONCE), lambda: _in_proof("_backward", AT_ONCE, proof=False),
               raises=NotUniform)),
     "tensor_engine.solve:_sweep_changes.<locals>.solved": Plant(

@@ -91,10 +91,12 @@ def _normalised(eps):
     return _dispatch(dispatch, normalize=False)
 
 
-def _scaled_normalised(self, x, members, weights):
-    """The batched dispatch weighted by zero-scaled weights over their sum plus an eps."""
-    scaled = weights * 0.0
-    return _batched(self, x, members, scaled / (scaled.sum(-1, keepdim=True) + 1e-20))
+def _scaled_normalised(scale):
+    """The batched dispatch weighted by ``scale`` times the weights over their sum plus an eps."""
+    def dispatch(self, x, members, weights):
+        scaled = weights * scale
+        return _batched(self, x, members, scaled / (scaled.sum(-1, keepdim=True) + 1e-20))
+    return _dispatch(dispatch, normalize=False)
 
 
 BATCHED, SCATTERED = _dispatch("batched"), _dispatch("scattered")
@@ -136,12 +138,10 @@ EXITS = {   # check: (clean, faults)
                       _summed(lambda y: y.view(-1, 2, y.shape[-1]).sum(1, keepdim=True).squeeze(1)),
                       _summed(lambda y: y.view(-1, 1, 2, y.shape[-1]).sum(2)))),
     "weight_op": (BATCHED, (_dispatch(lambda self, x, members, weights: _batched(self, x, members, weights / 0)),
-                            _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights + 1)),
-                            _dispatch(_scaled_normalised, normalize=False))),
+                            _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights + 1)))),
     "offset_sum": (_normalised(1e-20), (_normalised(-0.5),)),
     "selection": (_dispatch("batched", variant="biased"),
-                  (_dispatch("batched", variant="grouped", groups=2),
-                   partial(trace, _ParameterBias, TOKENS, (8, 16), {"tokens": "BT"}))),
+                  (partial(trace, _ParameterBias, TOKENS, (8, 16), {"tokens": "BT"}),)),
     "weighted": (BATCHED, (_dispatch(lambda self, x, members, weights: _batched(
         self, x, members, weights, sink=lambda y: (y * weights.reshape(-1, 1)).view(-1, 2, y.shape[-1]).sum(1))),
                            _dispatch(_weights_of_another_order),
@@ -157,6 +157,11 @@ EXITS = {   # check: (clean, faults)
     "rewrite": (BATCHED, (_dispatch(_shape_read_outside),)),
 }
 
-PLANTS = {f"tensor_engine.topk_dispatch:_Region.{check}": tuple(Plant(fault, clean, raises=FrontendError)
-                                                               for fault in faults)
-          for check, (clean, faults) in EXITS.items()}
+TWINS = {   # faults whose near-twin is not their check's clean case of `EXITS`: a mask over one group, a scale 2
+    "selection": (_dispatch("batched", variant="grouped"), (_dispatch("batched", variant="grouped", groups=2),)),
+    "weight_op": (_scaled_normalised(2.0), (_scaled_normalised(0.0), _scaled_normalised(-1.0))),
+}
+
+PLANTS = {f"tensor_engine.topk_dispatch:_Region.{check}": tuple(
+    Plant(fault, clean, raises=FrontendError) for clean, faults in filter(None, (EXITS[check], TWINS.get(check)))
+    for fault in faults) for check in EXITS}

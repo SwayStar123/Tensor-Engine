@@ -42,11 +42,10 @@ def _at(ids: int) -> EffectivePositions:
     return EffectivePositions(0.01, (SIGN_LAW,), scope=IdScope(ids, 128))
 
 
-def _misses(ids: int, sign: bool = False):
-    """`misses` of a P_eff scoped to ``ids`` ids (``sign``: of its `SignAction`) for the norm case's read W."""
+def _misses(ids: int):
+    """`misses` of a P_eff scoped to ``ids`` ids for the norm case's read W."""
     d = _scoped()
-    law = fw.SignAction(_at(ids)) if sign else _at(ids)
-    return law.misses(d.graph, _op(d, "W"), provenance.zero_set(d))
+    return _at(ids).misses(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
 def _bare_reader(reader: str):
@@ -95,10 +94,10 @@ def _unread(axis: str, built: tuple = ()):
     return fw._unread(c, fw.SignAction(replace(_p(), built=built)), fan_in)
 
 
-def _along(axis: str):
-    c, fan_in = _sign_crossover(axis)
-    return fw._along(c, fw.SignAction(_p()), fan_in)
-
+NOT_CHECKS = {
+    "tensor_engine.finite_width:SignAction.misses": "`EffectivePositions.misses` of its positions decides",
+    "tensor_engine.finite_width:_along": "`_unread` decides; it words the reason",
+}
 
 PLANTS = {
     # ---- effective_positions ---------------------------------------------------------------------------------------
@@ -125,7 +124,8 @@ PLANTS = {
          (1, 4, HALVES, [0.5, 0.5], [[0.6, 0.6], [0.0, 0.0]], "law"),              # a row not a law
          (1, 4, HALVES, [0.9, 0.1], [[0.0, 1.0], [0.0, 0.0]], "law")]),            # above the marginal
     "tensor_engine.effective_positions:collisions": Plant(
-        lambda: ep.collisions(1, 2, vocab=2, targets=[1.0]), lambda: ep.collisions(1, 2, vocab=2), raises=ValueError),
+        lambda: ep.collisions(1, 2, vocab=2, targets=[1.0]), lambda: ep.collisions(1, 2, vocab=2, targets=[0.5, 0.5]),
+        raises=ValueError),
     "tensor_engine.effective_positions:declared": guards(
         ep.declared, (40.0, "law"), [(0.5, "law"), (40.0, " ")]),
     "tensor_engine.effective_positions:from_kernels": (
@@ -144,17 +144,16 @@ PLANTS = {
                                                         lambda: fw.SignAction(BRACKETED).ends, raises=ValueError),
     "tensor_engine.finite_width:SignAction.own": Plant(lambda: fw.SignAction(BRACKETED).own,
                                                        lambda: fw.SignAction(_p()).own, raises=ValueError),
-    "tensor_engine.finite_width:SignAction.misses": Plant(lambda: _misses(255, sign=True),
-                                                          lambda: _misses(256, sign=True)),
-    "tensor_engine.finite_width:_laws": tuple(
-        Plant(fault, lambda: fw._laws(_derived(), ADAM, _p(), SIGN), raises=DerivationError) for fault in (
-            lambda: fw._laws(_derived(), ADAM, _p(201.0, bounded=True), SIGN),     # P_eff above its law's bound
-            lambda: fw._laws(_derived(), ADAM, {"x": _p()}, SIGN),                 # a name no use with a law has
-            lambda: fw._laws(_derived(SGD), SGD, _p(), {}))),                      # no use has a law
+    # P_eff above its law's bound of 200 uses; a name no use with a law has; no use has a law
+    "tensor_engine.finite_width:_laws": (
+        *guards(lambda p_eff: fw._laws(_derived(), ADAM, _p(p_eff, bounded=True), SIGN), (200.0,), [(201.0,)],
+                DerivationError),
+        *guards(lambda declared, optimizer=ADAM, options=SIGN: fw._laws(_derived(optimizer), optimizer, declared,
+                                                                        options),
+                (_p(),), [({"x": _p()},), (_p(), SGD, {})], DerivationError)),
     "tensor_engine.finite_width:_check": Plant(lambda: _checked(1), lambda: _checked(200), raises=DerivationError),
     # a count moving along the axis; a law whose counts move along it
     "tensor_engine.finite_width:_unread": (
         Plant(lambda: _unread("batch"), lambda: _unread("width")),
         Plant(lambda: _unread("width", (("width", 1.0),)), lambda: _unread("width", (("batch", 1.0),)))),
-    "tensor_engine.finite_width:_along": Plant(lambda: _along("batch"), lambda: _along("width")),
 }
