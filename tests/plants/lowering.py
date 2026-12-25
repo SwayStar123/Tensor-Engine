@@ -29,6 +29,12 @@ def _read(fn, *shapes, labels=(_X, _X)):
                                        for k, lab in enumerate(labels[:len(shapes[0])])], _dim)
 
 
+def _literal(fn):
+    """``fn(x, c)`` read with ``c``, a (3, 6) tensor, as a bare literal."""
+    gm = aten_lowering.lower(fn, [torch.randn(2, 3, 6), torch.full((3, 6), 2.0)])
+    return aten_lowering.to_term([gm], [_lowered(_X), aten_lowering.Lowered(aten_lowering.literal(2.0), [])], _dim)
+
+
 _A = torch.ops.aten
 _G = (term.B, term.P, term.feature(_dim((2,))), term.feature(_dim((3,))))     # a (2, 3, 2, 3) operand
 _N = term.feature(_dim((4,)))
@@ -193,9 +199,15 @@ PLANTS = {
     "tensor_engine.aten_lowering:_expand": Plant(
         lambda: aten_lowering._expand(term.Input(_X[::2], 0), list(_X)),        # a position axis
         lambda: aten_lowering._expand(term.Input(_X[:2], 0), list(_X)), raises=FrontendError),
-    "tensor_engine.aten_lowering:_maximum": Plant(
-        lambda: _read(lambda x: x.amax(-1), _ONE, ((2, 3, 12),)), lambda: _read(lambda x: x.amax(-1), _ONE),
-        raises=FrontendError),
+    "tensor_engine.aten_lowering:_folded": tuple(
+        Plant(fault, lambda: _read(lambda x: x.amax(-1), _ONE), raises=FrontendError) for fault in (
+            lambda: _read(lambda x: x.amax(-1), _ONE, ((2, 3, 12),)),       # a count growing between builds
+            lambda: _read(lambda x: x.amax(1), _ONE),                       # a position axis
+            lambda: _read(lambda x: x.amax(-1), ((2, 3, 32),), labels=((*_X[:2], term.feature(_dim((32,)))),)))),
+    "tensor_engine.aten_lowering:_shaped": tuple(
+        Plant(fault, lambda: _literal(lambda x, c: x + c), raises=FrontendError) for fault in (
+            lambda: _literal(lambda x, c: c * 2),                           # a result of the literal's shape
+            lambda: _literal(lambda x, c: x + c.sum()))),                   # its count read as 1
     "tensor_engine.aten_lowering:_broadcast": Plant(
         lambda: _read(torch.add, _TWO, labels=(_X, (term.B, term.P, term.feature(_E)))),
         lambda: _read(torch.add, _TWO), raises=FrontendError),
