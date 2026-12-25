@@ -2,6 +2,7 @@
 import math
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
+from types import SimpleNamespace
 
 import pytest
 import torch
@@ -13,6 +14,9 @@ from tensor_engine import (ADAM, MUON, SGD, Assumptions, DerivationError, Graph,
                            limit_reference, rules, torch_ops)
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER, BroadcastMean, Coherence, GradientScale, Propagation, name_fields
 from tensor_engine.exponents import ONE
+from tensor_engine.graph import AVERAGED, SUMMED, Reduction
+from tensor_engine.primitives import of
+from tensor_engine.primitives.route import moe_block
 from tensor_engine import onset as onset_module
 from tensor_engine.geometry import HYPERP
 from tensor_engine import solve
@@ -2394,3 +2398,140 @@ def test_a_sum_its_graph_makes_identically_zero_refutes_noncancellation(factor, 
     stated = {op for s in d.stated if s.name == name for op in s.at}
     assert (bool(failed), refused, stated) == ((True, {"W", "head", "wte"}, set()) if cancels else
                                                (False, set(), {"diff"}))
+
+
+# ----- the dims an init_coherent entry may name, per primitive -------------------------------------------------------
+
+def _bias_coherence(sliced: bool):
+    g = Graph()
+    d = g.dim("n", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    if sliced:
+        stored = g.dim("stored", base_size=8)
+        y = g.bias(x, "b", param_dims=(stored,), param_slice=(Fraction(0), Fraction(1, 2)))
+    else:
+        y = g.bias(x, "b")
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (y.producer.param.out_dims[0].name,)),)))
+
+
+def _depth_coherence():
+    g = Graph()
+    hidden = g.dim("hidden", width=1, base_size=4)
+    x = g.input("x", hidden, encoding="dense")
+    y = g.depth_read(g.depth_stack(x, "stack"), "read", zero_init=False)
+    g.loss(y)
+    dims = provenance.coherent_at_init(g, every=True)[y.name]
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, dims),)))
+
+
+def _conv_coherence(dim: str):
+    g = Graph()
+    n, taps = g.dim("n", base_size=4), g.dim("taps", base_size=2)
+    y = g.shortconv(g.input("x", n, encoding="dense"), taps, "conv")
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (dim,)),)))
+
+
+def _reshape_coherence():
+    g = Graph()
+    a, b = g.dim("a", base_size=2), g.dim("b", base_size=3)
+    x = g.input("x", (a, b), encoding="dense")
+    y = g.reshape(x, (g.dim("flat", base_size=6),), "flat")
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (a.name,)),)))
+
+
+def _ambiguous_reduce_coherence(both: bool, names: tuple[str, ...], retain_repeated: bool = False):
+    from tests.plants.refusals_6 import reordered_feature_reduce
+    from tensor_engine.rules import summed_dims, summed_links
+
+    g, y = reordered_feature_reduce(True, both, retain_repeated)
+    op = y.producer
+    v = torch.arange(36.).reshape(1, 1, 3, 4, 3)
+    ctx = SimpleNamespace(numel=lambda dims: math.prod(d.base_size for d in dims),
+                          factor=lambda op: 1., ratios={"width": 1})
+    torch.testing.assert_close(of(op).run(op, [v], None, ctx), v.sum(dim=op.attrs["reduce_axes"]))
+    assert summed_dims(op) == op.attrs["over"]
+    if retain_repeated:
+        assert summed_links(op) == ((("in", 0, 2),),)
+        read = provenance.init_provenance(g).lineage[y.name]["x"]
+        assert read and all(piece.diluted == g.dims["unique"].size.get("width") for piece in read)
+    else:
+        assert not summed_links(op)
+    solve.resolve_assumptions(g, Assumptions())
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, names),)))
+
+
+def _score_bias_coherence():
+    g = Graph()
+    n, rows = g.dim("n", base_size=2), g.dim("rows", base_size=1)
+    x = g.input("x", n, encoding="dense")
+    y = g.score_bias(g.contract(x, x, over=n, name="scores"), "b", rows, ((0,),))
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (rows.name,)),)))
+
+
+def _pool_coherence(dim: str):
+    g = Graph(seq=Mono.of(seq=1))
+    n, block = g.dim("n", base_size=4), g.dim("block", seq=1, base_size=2)
+    x = g.input("x", n, encoding="dense")
+    y = g.pool(x, x, block, "pooled")
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (dim,)),)))
+
+
+def _ambiguous_norm_coherence(dims: tuple[str, ...]):
+    g = Graph()
+    d, a, n = g.dim("repeated", base_size=3), g.dim("unique", base_size=2), g.dim("n", width=1, base_size=2)
+    x = g.input("x", (d, d, a, n), encoding="dense")
+    x.layout = ("batch", g.counts.seq, d, a, d, n)
+    over = Reduction.of(g, (d, a), "norm", executed=((2, 3), 6))
+    y = g.norm(x, "norm", gain=False, over=over, eps=0.)
+    z = g.feature_softmax(y, n, "softmax")
+    v = torch.arange(1., 37.).reshape(1, 1, 3, 2, 3, 2)
+    logits = of(y.producer).run(y.producer, [v], None, None)
+    got = of(z.producer).run(z.producer, [logits], None, None)
+    torch.testing.assert_close(got, torch.softmax(v / v.square().mean((2, 3), keepdim=True).sqrt(), -1))
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, dims),)))
+
+
+def _stream_init_coherence(mapped: bool):
+    g = Graph()
+    x = g.input("x", g.dim("d", base_size=2), encoding="dense")
+    start = g.stream(x, "stream", Mono.of(depth=1))
+    y = g.stream_map(start, start, "mapped") if mapped else start
+    v = torch.ones(1, 1, 2)
+    assert of(y.producer).run(y.producer, [v] * len(y.producer.inputs), None, None) is v
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (SUMMED,)),)))
+
+
+def _route_coherence(full: bool, names: tuple[str, ...]):
+    g = moe_block(every_member=full)
+    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((g.tensors["routed"], names),)))
+
+
+# per primitive: (a refused entry, an accepted one)
+CASES = {
+    "bias": (lambda: _bias_coherence(False), lambda: _conv_coherence("taps")),
+    "sliced bias": (lambda: _bias_coherence(True), _depth_coherence),
+    "reshape": (_reshape_coherence, _depth_coherence),
+    "reduce, a dim named twice": (lambda: _ambiguous_reduce_coherence(False, ("repeated", "repeated")),
+                                  lambda: _ambiguous_reduce_coherence(True, ("repeated", "repeated"))),
+    "reduce, a retained dim": (lambda: _ambiguous_reduce_coherence(False, ("repeated",), retain_repeated=True),
+                               lambda: _ambiguous_reduce_coherence(False, ("unique",), retain_repeated=True)),
+    "score bias": (_score_bias_coherence, lambda: _pool_coherence(AVERAGED)),
+    "pool": (lambda: _pool_coherence("block"), lambda: _pool_coherence(AVERAGED)),
+    "norm": (lambda: _ambiguous_norm_coherence(("n",)), lambda: _ambiguous_norm_coherence(("repeated", "unique"))),
+    "stream": (lambda: _stream_init_coherence(False), _depth_coherence),
+    "stream map": (lambda: _stream_init_coherence(True), _depth_coherence),
+    "route to k": (lambda: _route_coherence(False, ("experts",)), lambda: _route_coherence(False, (AVERAGED,))),
+    "route to every member": (lambda: _route_coherence(True, ("experts", AVERAGED)),
+                              lambda: _route_coherence(True, ("experts",))),
+    "shortconv": (lambda: _conv_coherence("n"), lambda: _conv_coherence("taps")),
+}
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_an_init_coherent_entry_names_only_the_dims_its_primitive_sums_or_averages_over(case):
+    """`solve._check_coherent_tensors` on each primitive's `rules.coherence_dims`, aliases and counts: a dim it
+    neither sums nor averages over, or one named more often than it does, is refused; its own is accepted."""
+    refused, accepted = CASES[case]
+    with pytest.raises(DerivationError, match="name dims it does not sum or average over"):
+        refused()
+    assert accepted() is None

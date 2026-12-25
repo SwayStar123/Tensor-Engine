@@ -4,7 +4,6 @@ corrupted input the refusal exists to catch."""
 from __future__ import annotations
 
 import copy
-import math
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -18,7 +17,7 @@ from torch.utils.checkpoint import checkpoint
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, Propagation, derive_for,
                            effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
-from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, Verdict
+from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, NotDerived, NotMaximal, Verdict
 from tensor_engine.backward_scale import _outgrown, _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal,
@@ -33,9 +32,10 @@ from tensor_engine.claims.core import BetaPowerStep
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.fixpoint import Unsolved, check_monotone
-from tensor_engine.graph import AVERAGED, SUMMED, Reduction
+from tensor_engine.graph import Reduction
+from tensor_engine.norm_ball import NormBall
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.model_zoo.models import mlp, transformer
+from tensor_engine.model_zoo.models import mlp, readout_into_stack, transformer
 from tensor_engine.onset import DegenerateInit, onset, rows_recur
 from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets, of,
@@ -55,7 +55,7 @@ from tests.test_backward_scale import _square, chain
 from tests.test_bounds_rank import _one_use
 from tests.test_eps_gated import conditioned
 from tests.test_fused_slices import Attention, SwiGLU, derived, tied_halves
-from tests.test_frozen_reads import _final
+from tests.test_frozen_reads import PURE, _final
 from tests.test_lineage import _weighted_read
 from tests.test_provenance import _copy_bias_graph, _tanh_feature_sum, undecided_reductions
 from tests.test_rank_reading import FEW, _graph as _counted
@@ -97,19 +97,31 @@ def _frozen_k_one():
 
 
 @cache
-def _previous_solve():
-    """transformer (Adam)'s derivation and the inputs and build of its final `_check_previous_solve` (certified)."""
+def _previous_solve(*assumed):
+    """readout_into_stack (Adam)'s derivation under ``assumed`` and the inputs and build of its final
+    `_check_previous_solve`: certified in the pure order, `frozen_reads.greatest` refusing with the desiderata."""
     with pytest.MonkeyPatch.context() as patch:
-        d, inputs = _final(patch, transformer(), ADAM)
+        d, inputs = _final(patch, readout_into_stack(), ADAM, *assumed)
     return d, inputs, solve._built(*inputs)
 
 
-def _previous_solve_held(reads):
-    """`_check_previous_solve` on a copy of the derivation whose held-init check read ``reads(built)``."""
-    d, inputs, built = _previous_solve()
+RECHECKED = []      # the derivation `_rechecked` last passed and its statements before: the check answers on it
+
+
+def _rechecked(*assumed, reads=None):
+    """`_check_previous_solve` again on a copy of `_previous_solve`'s derivation, its held-init check reading
+    ``reads(built)`` if given."""
+    d, inputs, built = _previous_solve(*assumed)
     d = copy.deepcopy(d)
-    d.held_check = solve.HeldCheck((), (), reads=tuple(sorted(reads(built))))
+    if reads is not None:
+        d.held_check = solve.HeldCheck((), (), reads=tuple(sorted(reads(built))))
+    RECHECKED[:] = [d, len(d.stated)]
     return solve._check_previous_solve(*inputs, d, built)
+
+
+def _fixed_point_stated(_) -> bool:
+    d, before = RECHECKED
+    return [s.name for s in d.stated[before:]] == ["previous-solve fixed point"]
 
 
 def _frozen(names, pretrained=False):
@@ -117,6 +129,19 @@ def _frozen(names, pretrained=False):
     for name in names:
         graph.freeze(name, pretrained=pretrained)
     return solve._check_frozen(graph, {"b_in", "b_h1", "b_out"})
+
+
+def _frozen_read(written: bool):
+    """`_check_frozen` of a frozen zero-initialised depth read: of a stack of its start alone (no output depends on the
+    weights of one entry), or with a second entry ``written``."""
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding="dense")
+    stack = g.depth_stack(x, "stack")
+    if written:
+        g.depth_push(stack, x, "write")
+    g.loss(g.depth_read(stack, "read"))
+    g.freeze("read")
+    return solve._check_frozen(g, {"read"})
 
 
 def _broadcast_mean(copies: bool, inferred: bool = False):
@@ -179,121 +204,9 @@ def read_mean_zero(monkeypatch, chosen) -> None:
     monkeypatch.setattr(provenance, "cached", cached)
 
 
-def _unrouted_group():
-    """A broadcast group of G members every gradient reaches: its grouped use."""
-    g = Graph()
-    y = g.grouped(g.input("x", (g.dim("d", base_size=8),), "dense"), g.dim("G", width=1), (g.dim("h"),), "W_g")
-    g.loss(y)
-    return y.producer
-
-
 def _coherent(build, entry):
     graph, output = build()
     return solve._check_coherent_tensors(graph, Assumptions(init_coherent=(entry(graph, output),)))
-
-
-def _bias_coherence(sliced: bool):
-    g = Graph()
-    d = g.dim("n", base_size=4)
-    x = g.input("x", d, encoding="dense")
-    if sliced:
-        stored = g.dim("stored", base_size=8)
-        y = g.bias(x, "b", param_dims=(stored,), param_slice=(Fraction(0), Fraction(1, 2)))
-    else:
-        y = g.bias(x, "b")
-    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (y.producer.param.out_dims[0].name,)),)))
-
-
-def _depth_coherence():
-    g = Graph()
-    hidden = g.dim("hidden", width=1, base_size=4)
-    x = g.input("x", hidden, encoding="dense")
-    y = g.depth_read(g.depth_stack(x, "stack"), "read", zero_init=False)
-    g.loss(y)
-    dims = provenance.coherent_at_init(g, every=True)[y.name]
-    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, dims),)))
-
-
-def _conv_coherence(dim: str):
-    g = Graph()
-    n, taps = g.dim("n", base_size=4), g.dim("taps", base_size=2)
-    y = g.shortconv(g.input("x", n, encoding="dense"), taps, "conv")
-    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (dim,)),)))
-
-
-def _reshape_coherence():
-    g = Graph()
-    a, b = g.dim("a", base_size=2), g.dim("b", base_size=3)
-    x = g.input("x", (a, b), encoding="dense")
-    y = g.reshape(x, (g.dim("flat", base_size=6),), "flat")
-    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (a.name,)),)))
-
-
-def _ambiguous_reduce_coherence(both: bool, names: tuple[str, ...], retain_repeated: bool = False):
-    from tests.plants.refusals_6 import reordered_feature_reduce
-    from tensor_engine.rules import summed_dims, summed_links
-
-    g, y = reordered_feature_reduce(True, both, retain_repeated)
-    op = y.producer
-    v = torch.arange(36.).reshape(1, 1, 3, 4, 3)
-    ctx = SimpleNamespace(numel=lambda dims: math.prod(d.base_size for d in dims),
-                          factor=lambda op: 1., ratios={"width": 1})
-    torch.testing.assert_close(of(op).run(op, [v], None, ctx), v.sum(dim=op.attrs["reduce_axes"]))
-    assert summed_dims(op) == op.attrs["over"]
-    if retain_repeated:
-        assert summed_links(op) == ((("in", 0, 2),),)
-        read = provenance.init_provenance(g).lineage[y.name]["x"]
-        assert read and all(piece.diluted == g.dims["unique"].size.get("width") for piece in read)
-    else:
-        assert not summed_links(op)
-    solve.resolve_assumptions(g, Assumptions())
-    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, names),)))
-
-
-def _score_bias_coherence():
-    g = Graph()
-    n, rows = g.dim("n", base_size=2), g.dim("rows", base_size=1)
-    x = g.input("x", n, encoding="dense")
-    y = g.score_bias(g.contract(x, x, over=n, name="scores"), "b", rows, ((0,),))
-    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (rows.name,)),)))
-
-
-def _pool_coherence(dim: str):
-    g = Graph(seq=Mono.of(seq=1))
-    n, block = g.dim("n", base_size=4), g.dim("block", seq=1, base_size=2)
-    x = g.input("x", n, encoding="dense")
-    y = g.pool(x, x, block, "pooled")
-    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (dim,)),)))
-
-
-def _ambiguous_norm_coherence(dims: tuple[str, ...]):
-    g = Graph()
-    d, a, n = g.dim("repeated", base_size=3), g.dim("unique", base_size=2), g.dim("n", width=1, base_size=2)
-    x = g.input("x", (d, d, a, n), encoding="dense")
-    x.layout = ("batch", g.counts.seq, d, a, d, n)
-    over = Reduction.of(g, (d, a), "norm", executed=((2, 3), 6))
-    y = g.norm(x, "norm", gain=False, over=over, eps=0.)
-    z = g.feature_softmax(y, n, "softmax")
-    v = torch.arange(1., 37.).reshape(1, 1, 3, 2, 3, 2)
-    logits = of(y.producer).run(y.producer, [v], None, None)
-    got = of(z.producer).run(z.producer, [logits], None, None)
-    torch.testing.assert_close(got, torch.softmax(v / v.square().mean((2, 3), keepdim=True).sqrt(), -1))
-    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, dims),)))
-
-
-def _stream_init_coherence(mapped: bool):
-    g = Graph()
-    x = g.input("x", g.dim("d", base_size=2), encoding="dense")
-    start = g.stream(x, "stream", Mono.of(depth=1))
-    y = g.stream_map(start, start, "mapped") if mapped else start
-    v = torch.ones(1, 1, 2)
-    assert of(y.producer).run(y.producer, [v] * len(y.producer.inputs), None, None) is v
-    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((y, (SUMMED,)),)))
-
-
-def _route_coherence(full: bool, names: tuple[str, ...]):
-    g = moe_block(every_member=full)
-    return solve._check_coherent_tensors(g, Assumptions(init_coherent=((g.tensors["routed"], names),)))
 
 
 COHERENT_FAULTS = (
@@ -543,57 +456,45 @@ SOLVE = {
             {"grad": 2})),
     "tensor_engine.solve:_gate_reach": (
         Plant(lambda: _reach(lambda: conditioned(True), "enc.W_mod"),
-              lambda: _reach(lambda: conditioned(False), "enc.W_mod")),
+              lambda: _reach(lambda: conditioned(False), "enc.W_mod"), fired=lambda v: v == "built"),
         Plant(lambda: _reach(lambda: conditioned(True), "enc.W_mod"),
-              lambda: _reach(lambda: conditioned(True, tied=("W_mod",)), "enc.W_mod")),
+              lambda: _reach(lambda: conditioned(True, tied=("W_mod",)), "enc.W_mod"), fired=lambda v: v == "built"),
         Plant(lambda: _reach(lambda: conditioned(False, zero_exits=True), "enc.W_mod"),
-              lambda: _reach(lambda: conditioned(False), "enc.W_mod"))),
+              lambda: _reach(lambda: conditioned(False), "enc.W_mod"), fired=lambda v: v == "behind")),
     "tensor_engine.solve:_check_gradient_free_rays": (
         Plant(lambda: solve._check_gradient_free_rays(_k_one()), lambda: solve._check_gradient_free_rays(moe_block()),
               raises=DerivationError),
         Plant(lambda: solve._check_gradient_free_rays(_frozen_k_one()),
               lambda: solve._check_gradient_free_rays(moe_block()), raises=DerivationError)),
-    "tensor_engine.solve:_check_previous_solve": Plant(
-        lambda: _previous_solve_held(lambda built: ()), lambda: _previous_solve_held(lambda built: built.known_read),
-        raises=AssertionError),
+    "tensor_engine.solve:_check_previous_solve": (
+        Plant(lambda: _rechecked(), lambda: _rechecked(PURE), fired=_fixed_point_stated),
+        Plant(lambda: _rechecked(PURE, reads=lambda built: ()),
+              lambda: _rechecked(PURE, reads=lambda built: built.known_read), raises=AssertionError)),
     "tensor_engine.solve:_check_frozen": (
         Plant(lambda: _frozen(["b_h1"]), lambda: _frozen([]), raises=DerivationError),
-        Plant(lambda: _frozen(["b_h1"]), lambda: _frozen(["b_h1"], pretrained=True), raises=DerivationError)),
+        Plant(lambda: _frozen(["b_h1"]), lambda: _frozen(["b_h1"], pretrained=True), raises=DerivationError),
+        Plant(lambda: _frozen_read(True), lambda: _frozen_read(False), raises=DerivationError, core=True)),
     "tensor_engine.solve:_check_broadcast_means": (
         Plant(lambda: _broadcast_mean(False), lambda: _broadcast_mean(True), raises=ValueError),
         Plant(lambda: _broadcast_mean(False), lambda: _broadcast_mean(False, inferred=True), raises=ValueError)),
     "tensor_engine.solve:_check_assumed_names": (
-        Plant(lambda: solve._check_assumed_names(mlp(), Assumptions(across_overlaps=(("h0", Mono()),))),
-              lambda: solve._check_assumed_names(mlp(), Assumptions()), raises=DerivationError),
+        Plant(lambda: solve._check_assumed_names(transformer(), Assumptions(across_overlaps=(("h0", Mono()),))),
+              lambda: solve._check_assumed_names(transformer(), Assumptions(across_overlaps=(("attn0", Mono()),))),
+              raises=DerivationError),
         Plant(lambda: solve._check_assumed_names(mlp(), Assumptions(
             broadcast_means=(("missing", BroadcastMean(Mono())),))),
               lambda: solve._check_assumed_names(*_assumed_mean()), raises=DerivationError)),
+    # another graph's tensor, a graph input, a dim it does not sum over, part of a sum over copies' dims
     "tensor_engine.solve:_check_coherent_tensors": tuple(
         Plant(lambda fault=fault: _coherent(_two_summed, fault),
               lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError)
         for fault in COHERENT_FAULTS) + (
-        Plant(lambda: _bias_coherence(False), lambda: _conv_coherence("taps"), raises=DerivationError),
-        Plant(lambda: _bias_coherence(True), _depth_coherence, raises=DerivationError),
-        Plant(_reshape_coherence, _depth_coherence, raises=DerivationError),
-        Plant(lambda: _ambiguous_reduce_coherence(False, ("repeated", "repeated")),
-              lambda: _ambiguous_reduce_coherence(True, ("repeated", "repeated")), raises=DerivationError),
-        Plant(lambda: _ambiguous_reduce_coherence(False, ("repeated",), retain_repeated=True),
-              lambda: _ambiguous_reduce_coherence(False, ("unique",), retain_repeated=True), raises=DerivationError),
-        Plant(_score_bias_coherence, lambda: _pool_coherence(AVERAGED), raises=DerivationError),
-        Plant(lambda: _pool_coherence("block"), lambda: _pool_coherence(AVERAGED), raises=DerivationError),
-        Plant(lambda: _ambiguous_norm_coherence(("n",)),
-              lambda: _ambiguous_norm_coherence(("repeated", "unique")), raises=DerivationError),
-        Plant(lambda: _stream_init_coherence(False), _depth_coherence, raises=DerivationError),
-        Plant(lambda: _stream_init_coherence(True), _depth_coherence, raises=DerivationError),
-        Plant(lambda: _route_coherence(False, ("experts",)), lambda: _route_coherence(False, (AVERAGED,)),
-              raises=DerivationError),
-        Plant(lambda: _route_coherence(True, ("experts", AVERAGED)), lambda: _route_coherence(True, ("experts",)),
-              raises=DerivationError),
-        Plant(lambda: _conv_coherence("n"), lambda: _conv_coherence("taps"), raises=DerivationError),
         Plant(lambda: _coherent(_two_copies, lambda g, y: (y, ("c1",))),
               lambda: _coherent(_two_copies, lambda g, y: (y, ("c1", "c2"))), raises=DerivationError),),
-    "tensor_engine.provenance:_routed_members": Plant(lambda: _routed_members(routed_group()[1]),
-                                                        lambda: _routed_members(_unrouted_group())),
+    # W_gate's members routed to k of N, then to every one (k = N)
+    "tensor_engine.provenance:_routed_members": Plant(
+        lambda: _routed_members(_use(moe_block(), "W_gate")),
+        lambda: _routed_members(_use(moe_block(every_member=True), "W_gate"))),
     "tensor_engine.solve:_check_copy_sums": (
         Plant(lambda: _copy_sums(False), lambda: _copy_sums(True), raises=CoherentCopySum),
         Plant(lambda: _identical_sums("expand", init_coherent=()), lambda: _identical_sums("expand"),
@@ -618,9 +519,12 @@ SOLVE = {
         Plant(lambda: solve.eps_mismatch(_adam_transformer(), SHAMPOO2),
               lambda: solve.eps_mismatch(_adam_transformer(), SOAP)),
         Plant(_onset_claimed, lambda: solve.eps_mismatch(_adam_transformer(), SOAP))),
-    "tensor_engine.solve:start_independent": Plant(
-        lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(Mono.of(width=Fraction(-3, 4)))),
-        lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(W_HALF))),
+    # other shares from the whole change built, then none derived for it
+    "tensor_engine.solve:start_independent": (
+        Plant(lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(Mono.of(width=Fraction(-3, 4)))),
+              lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(W_HALF))),
+        Plant(lambda: solve.start_independent(_at_shares(W_HALF), "its shares are not derived"),
+              lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(W_HALF)))),
     "tensor_engine.solve:under_read": Plant(lambda: _under_read(True), lambda: _under_read(False), fired=_bounded,
                                             silent=lambda v: bool(v) and not _bounded(v)),
 }
@@ -655,9 +559,12 @@ def _unbuilt(check, *args):
 
 CALCULUS = {
     "tensor_engine.calculus:check_betas": (
+        # b2 = 0 under each claim's own hypothesis; a growing step under each step bound and SHAMPOO2's power
+        # hypothesis; the boundary b1^2 = b2 of the core's bound and of that hypothesis
         *guards(check_betas, (Elementwise(), (0.9, 0.99), "W"),
-                [(t, betas, "W") for betas in ((0.9, 0.0), (0.9, 0.5), (0.75, 0.5625))
-                 for t in (Elementwise(), SOAP.transform, SHAMPOO.transform, SHAMPOO2.transform)]),
+                [(t, (0.9, 0.0), "W") for t in (Elementwise(), SOAP.transform, SHAMPOO.transform)]
+                + [(t, (0.9, 0.5), "W") for t in (Elementwise(), SOAP.transform, SHAMPOO.transform, SHAMPOO2.transform)]
+                + [(t, (0.75, 0.5625), "W") for t in (Elementwise(), SHAMPOO2.transform)]),
         # total exponent 1/4: b1 < b2^(1/4) admits (0.5, 0.1), outside Adam's b1^2 < b2; (0.9, 0.5) grows
         *guards(check_betas, (Kronecker("1/8", "1/8"), (0.5, 0.1), "W"), [(Kronecker("1/8", "1/8"), (0.9, 0.5), "W")]),
         # memory 1000 at b1 = 0.9: beta3 = 0.9999, so the paper's b2 = 0.999 lets the slow term grow
@@ -708,12 +615,17 @@ def _sliced(build):
     return derived(build)[1]
 
 
-def _infeasible_check():
-    def infeasible(*args, **kwargs):
-        raise solve.Infeasible("stale pin")
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(solve, "maxima_alone", infeasible)
-        return parts.check(_sliced(_attention_without_output))
+def _stale_point_check():
+    """`parts.check` of the attention derivation with the head's update scale stale: its point is infeasible."""
+    d = copy.copy(_sliced(_attention_without_output))
+    head = d.scales["head.weight"]
+    d.scales = {**d.scales, "head.weight": replace(head, mu=head.mu + Mono.of(width=2))}
+    return parts.check(d)
+
+
+def _issues(kind: type, part: str):
+    """Whether a `parts.check` verdict is one ``kind`` issue of qkv.weight saying ``part``."""
+    return lambda v: [(type(issue), issue.params, part in issue) for issue in v[0]] == [(kind, ("qkv.weight",), True)]
 
 
 def _attention_without_output(width):
@@ -733,9 +645,10 @@ def _spanned(optimizer):
 PARTS = {
     "tensor_engine.parts:check": (
         Plant(lambda: parts.check(_sliced(_attention_without_output)), lambda: parts.check(_sliced(SwiGLU)),
-              fired=lambda v: bool(v[0]), silent=lambda v: v == ([], ())),
-        Plant(_infeasible_check, lambda: parts.check(_sliced(SwiGLU)), fired=lambda v: bool(v[0]),
-              silent=lambda v: v == ([], ()))),
+              fired=_issues(NotMaximal, "binds only some of its row slices"), silent=lambda v: v == ([], ())),
+        Plant(_stale_point_check, lambda: parts.check(_sliced(_attention_without_output)),
+              fired=_issues(NotDerived, "maximality check failed"),
+              silent=_issues(NotMaximal, "binds only some of its row slices"))),
     "tensor_engine.parts:_accepted": Plant(
         lambda: parts._accepted(parts.RowBlockSteps(), "W", {"q": ONE, "k": Mono.of(width=1)}),
         lambda: parts._accepted(parts.RowBlockSteps(), "W", {"q": ONE, "k": Mono.of(width=-1)})),
@@ -767,7 +680,7 @@ PARTS = {
         lambda: solve.structure_mismatch(_adam_transformer(), Chain(Elementwise(), "adam_rebuilt"))),
     "tensor_engine.parts:row_steps_mismatch": Plant(
         lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), MUON),
-        lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), ADAM)),
+        lambda: parts.row_steps_mismatch(_sliced(_attention_without_output), Chain(Elementwise(), "adam_rebuilt"))),
 }
 
 
@@ -860,7 +773,8 @@ def _missing_slots():
 
 PRIMITIVE_CHECKS = {
     "tensor_engine.primitives.base:Primitive.coherence_sign": Plant(
-        lambda: _activation_sign("tanh"), lambda: _activation_sign("relu"), core=True),
+        lambda: _activation_sign("tanh"), lambda: _activation_sign("relu"),
+        fired=lambda v: v == "tanh feeds a trained matrix and can change sign", core=True),
     "tensor_engine.primitives.base:Primitive.bilinear_score": Plant(
         _missing_slots, lambda: of(_linear_op()).bilinear_score(_linear_op()), raises=core.CoreError, core=True),
     "tensor_engine.defn.structure:support": (
@@ -978,10 +892,16 @@ def _two_verdicts(run, specs, numbers, has_param, demanded, seed, cut):
     return [structural.Verdict(every, every, ~every) for _ in specs]
 
 
-def _hooked(run, specs, numbers, has_param, demanded, seed, cut):
-    """The interpreter pass claiming zeros the plain pass (autograd as executed) witnesses nonzero."""
-    every = torch.ones(4, dtype=torch.bool)
-    return [structural.Verdict(every if cut else ~every, ~every, ~every if cut else every) for _ in specs]
+def _dead(xs, w):
+    """x0 times zero: its gradient is a proved zero."""
+    return xs[0] * 0 + xs[1]
+
+
+def _node_hooked(xs, w):
+    """`_dead` with a hook on the product's autograd node (no function mode sees it) passing x0 the cotangent."""
+    dead = xs[0] * 0
+    dead.grad_fn.register_hook(lambda grad_inputs, grad_outputs: (grad_outputs[0], *grad_inputs[1:]))
+    return dead + xs[1]
 
 
 STRUCTURAL = {
@@ -989,8 +909,8 @@ STRUCTURAL = {
         Plant(lambda: structural.gradients(_zeroed, SPECS, None, DEMANDED),
               lambda: structural.gradients(product, SPECS, None, DEMANDED),
               fired=lambda v: _proved_zero(v[0]), silent=lambda v: not _proved_zero(v[0])),
-        Plant(lambda: _rerouted(_hooked), lambda: structural.gradients(product, SPECS, None, DEMANDED),
-              raises=structural.Refused),
+        Plant(lambda: structural.gradients(_node_hooked, SPECS, None, DEMANDED),
+              lambda: structural.gradients(_dead, SPECS, None, DEMANDED), raises=structural.Refused),
         Plant(lambda: _rerouted(_two_verdicts), lambda: structural.gradients(product, SPECS, None, DEMANDED),
               raises=AssertionError)),
     "tensor_engine.structural:_vjp": (
@@ -1032,6 +952,26 @@ def _source(edit=lambda graph, op: None):
     return _refusal(graph.params["W"], _uses_of(graph, "W"))
 
 
+def _narrow(graph: Graph):
+    return graph.dim("narrow", base_size=16)
+
+
+def _bias_source():
+    graph = mlp()
+    return _refusal(graph.params["b_h1"], _uses_of(graph, "b_h1"))
+
+
+def _stack_source(batched: bool):
+    """`_refusal` of a stack read broadcast, and again broadcast or ``batched`` (over another stack's output)."""
+    g = Graph()
+    d, members = g.dim("hidden", width=1), g.dim("members", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    first = g.grouped(x, members, (d,), "W")
+    again = g.grouped(g.grouped(x, members, (d,), "V") if batched else x, members, (d,), "again", param_name="W")
+    g.loss(g.add(first, again, "y"))
+    return _refusal(g.params["W"], _uses_of(g, "W"))
+
+
 def _counted_uses(tied: bool = False, detached: bool = False):
     graph = chain()
     _use(graph, "W").attrs["parameter_detached"] = detached
@@ -1046,9 +986,8 @@ def _outgrowing(tokens: Mono, fan: Mono = Mono.of(width=1)):
 
 
 CERTIFICATES = {
-    "tensor_engine.bounds:_damping_change": (
-        Plant(lambda: _damping(POST_SECOND_MOMENT), lambda: _damping(ADAM)),
-        Plant(lambda: _damping(POST_SECOND_MOMENT), lambda: _damping(NORMUON))),
+    # both execute an eps outgrowing the rank-one one; NorMuon's step reads no damped quantity's size
+    "tensor_engine.bounds:_damping_change": Plant(lambda: _damping(POST_SECOND_MOMENT), lambda: _damping(NORMUON)),
     "tensor_engine.backward_scale:weight_read": (
         Plant(lambda: _weight_read(Sphere(ADAM)), lambda: _weight_read(ADAM)),
         Plant(lambda: _weight_read(LAMB), lambda: _weight_read(ADAM)),
@@ -1056,13 +995,17 @@ CERTIFICATES = {
               lambda: _weight_read(Chain(Identity(), "sgd_l2", gradient_coupled_l2=True)))),
     "tensor_engine.backward_scale:_tall": (
         Plant(lambda: _tall(_use(chain(), "R")), lambda: _tall(_use(chain(), "W"))),
-        Plant(lambda: _tall(_use(chain(), "R")),
-              lambda: _tall(_use(_square(lambda g: g.dim("narrow", base_size=16), grows=False), "W")))),
+        Plant(lambda: _tall(_use(_square(_narrow), "W")), lambda: _tall(_use(_square(_narrow, grows=False), "W")))),
     "tensor_engine.backward_scale:_refusal": tuple(
-        Plant(lambda edit=edit: _source(edit), _source) for edit in (
-            lambda graph, op: graph.freeze("W", pretrained=True),
-            lambda graph, op: op.attrs.update(parameter_map="a map"),
-            lambda graph, op: op.attrs.update(kernel=(3,)))),
+        Plant(lambda edit=edit: _source(edit), _source, fired=lambda v, why=why: isinstance(v, str) and why in v)
+        for why, edit in (
+            ("not a Gaussian draw", lambda graph, op: graph.freeze("W", pretrained=True)),
+            ("a norm ball", lambda graph, op: setattr(op.param, "ball", NormBall(1.0))),
+            ("a mapped view", lambda graph, op: op.attrs.update(parameter_map="a map")),
+            ("a convolution", lambda graph, op: op.attrs.update(kernel=(3,))))) + (
+        Plant(_bias_source, _source, fired=lambda v: v == "read other than through a product (bias b_h1)"),
+        Plant(lambda: _stack_source(True), lambda: _stack_source(False),
+              fired=lambda v: v == "read both batched and broadcast")),
     # fault: tokens outgrowing u times the fans' exponent, or a shrinking fan; clean: within it
     "tensor_engine.backward_scale:_outgrown": (
         Plant(lambda: _outgrowing(Mono.of(width=3)), lambda: _outgrowing(Mono.of(width=2))),
@@ -1083,9 +1026,9 @@ def _moe():
     return derive_for(moe_block(), ADAM)
 
 
-def _moving_w_down(width: int):
+def _moving_w_down(width: int, granularity: int):
     d = _moe()
-    return finite_width.moving(d, "width", {})(d.params["W_down"].mu, {"width": width, "granularity": 1},
+    return finite_width.moving(d, "width", {})(d.params["W_down"].mu, {"width": width, "granularity": granularity},
                                                "W_down.lr")
 
 
@@ -1109,8 +1052,9 @@ def _unlocated(positions) -> str | None:
     return finite_width.unlocated(first, d)
 
 
-# W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
-FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
+# W_down's lr envelope moved along width and granularity alike (its branches move alike), then along width alone with
+# no P_eff declared
+FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (4, 4), [(4, 1)],
                                                                          OpenBranchConstants),
                 # faults: the down experts' uses at two exposures (one read, one P_eff), a build along no axis of
                 # the graph; clean: their own, at the base
