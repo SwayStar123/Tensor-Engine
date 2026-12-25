@@ -31,14 +31,14 @@ def images(_model):
 @pytest.fixture(scope="module")
 def hdit_derivation():
     """The HDiT graph's derivation (alpha = 1 in both stacks); the tests only read it."""
-    return derive(hdit_graph(), init_independent_of=DEPTHS, optimizer=ADAM)
+    return derive_for(hdit_graph(), ADAM, init_independent_of=DEPTHS)
 
 
 @pytest.fixture(scope="module")
 def hdit_half_derivation():
     """The same with alpha = 1/2 in both stacks (each stack's branch scale imposed as depth^-1/2)."""
-    return derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS,
-                  optimizer=ADAM)
+    return derive_for(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), ADAM,
+                      init_independent_of=DEPTHS)
 
 
 def random_gates(width):
