@@ -216,13 +216,13 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
     a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a zero
     set is undecided, a parity unknown, no use is token-separable, an update structure is the largest-gain
-    `ALIGNED`, which reads no rank, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is affine and no step
-    leaf has a range."""
+    `ALIGNED`, which reads no rank, no sum is read CLT, a Mehler enclosure is Cauchy-Schwarz's [-M_0, M_0], no op is
+    affine and no step leaf has a range."""
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
-        "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
+        "product_laws", "coherence", "moment_facts", "passes", "mehler_enclose",  # Moment facts need one too.
         "normalizers", "scalar", "covers_members", "affine", "chart", "chart_profile", "degrees", "ray", "step_leaf",
     }
     pairs = list(product(_scales()[4:], repeat=2))
@@ -277,6 +277,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert core.overlaps("op 0") == {}
     assert core.moment_facts("op 0") == {}  # No moment premise can be discharged without the core.
     assert core.product_laws("op 0") == frozenset()
+    assert core.coherence("op 0") == {}
     unit, slope = [(Fraction(1), Fraction(1))], [(Fraction(1), Fraction(2))]
     assert mehler_tail.mehler_enclose(unit, slope, Fraction(1, 2)) == (-2, 2)
     scores_graph = Graph()

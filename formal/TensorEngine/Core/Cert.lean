@@ -183,8 +183,8 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let ctx ← (Protocol.context f).mapError .other
   let a := c.withRanks (c.withStructures ctx.assumptions)
   let a := if lower then { a with propagation.shares := (op.outputName, Option.none) :: a.propagation.shares } else a
-  -- an op whose init coherence the core decides reads its sums CLT: an empty entry ahead of the engine's
-  let a := if own.coherent then { a with initCoherent := a.initCoherent.map ((op.outputName, []) :: ·) } else a
+  -- an op whose init coherence the core decides reads its sums CLT
+  let a := if own.coherent then coreDecided op a else a
   -- an op whose score-value overlap the core decides reads the core's value in place of the engine's, where a sum's
   -- tables share one init scale
   if let some scales := (c.coreOverlap call.op).bind fun d => untied c d.tied then

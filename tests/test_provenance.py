@@ -1,5 +1,6 @@
 """Alignment derived from the graph (Tensor Programs bookkeeping) vs the engine's configured defaults."""
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 
@@ -21,7 +22,7 @@ from tensor_engine.solve import (BROADCAST_MEAN_PREFIX, UPPER_BOUND_MEAN, _witho
                                  resolve_assumptions, unstepped_graph)
 from tensor_engine.onset import (TRAINED_ALIGNMENT, TRANSIENT_PROPAGATION, invariances, linearized_log_growth_factor,
                                  linearized_logarithmic_onset, onset, orders)
-from tensor_engine import lineage, provenance
+from tensor_engine import core, lineage, provenance
 from tensor_engine.provenance import (OWN, Parity, change_coherence, coherence_disagreements, coherent_at_init,
                                       first_steps, init_coherence, init_provenance, broadcast_parameter_means, odd_product,
                                       par_merge, par_mul, source_mask, update_structures)
@@ -2192,11 +2193,15 @@ def _tanh_feature_sum() -> Graph:
     return g
 
 
+@contextmanager
 def undecided_reductions():
-    """Feature reductions recording no init-coherence decision (an op the sweep decides nothing for), while held."""
+    """Feature reductions recording no init-coherence decision and a core reading no sum CLT (`core.coherence`'s
+    fallback): a sum nothing decides, while held."""
     from unittest import mock
     from tensor_engine.primitives.feature_reduce import FeatureReduce
-    return mock.patch.object(FeatureReduce, "init_parity", lambda self, op, xs, sweep: xs[0])
+    with (mock.patch.object(FeatureReduce, "init_parity", lambda self, op, xs, sweep: xs[0]),
+          mock.patch.object(core, "coherence", core.FALLBACKS["coherence"])):
+        yield
 
 
 def test_an_undecided_sum_is_read_coherent_and_stated():
@@ -2214,8 +2219,9 @@ def test_an_undecided_sum_is_read_coherent_and_stated():
 
 
 def test_a_depth_read_records_its_logits_sum_clt():
-    """A depth read's query is its own parameter (`Graph._param` refuses a reused name), which no key reads: its logits'
-    feature sum is recorded CLT, a random query's and a zero one's (exactly zero logits), and nothing is undecided."""
+    """A depth read's query is its own parameter (`Graph._param` refuses a reused name), which no key reads: the core
+    reads its logits' feature sum CLT, a random query's and a zero one's (exactly zero logits), and nothing is
+    undecided."""
     from tests.rulecheck_differential_shared import random_query_depth_read_graph
     from tests.derivation_grid import GRAPHS
     for g in (random_query_depth_read_graph(), GRAPHS["attnres"]()):
@@ -2227,11 +2233,26 @@ def test_a_depth_read_records_its_logits_sum_clt():
     assert not any(t.name == "read" for t, _ in d.assumptions.init_coherent)
 
 
+def test_a_depth_read_left_coherent_keeps_its_stack_and_partial_correlated():
+    """The logits' record sums the stack against the query, not the stack against the partial: with the core held off
+    (the logits read coherent) the stack's and partial's correlation is still recorded (`correlated_operands`)."""
+    from unittest import mock
+    g = Graph()
+    x = g.input("x", g.dim("d", width=1), encoding="dense")
+    g.loss(g.depth_read(g.depth_stack(x, "stack"), "read", partial=g.act(x, "relu"), zero_init=False))
+    found = [c for c in provenance.correlated_operands(g)[0] if c.op == "read"]
+    with mock.patch.object(core, "coherence", core.FALLBACKS["coherence"]), provenance.memoized({}):
+        assert [c for c in init_coherence(g) if c.kind == "depth_read" and c.coherent]
+        held = provenance.correlated_operands(g)[0]
+        assert found and all(c in held for c in found)
+
+
 def _pretrained_head() -> Graph:
-    """tanh(W_in x) read by a pretrained fixed-side head W_out (growing input, fixed output)."""
+    """silu(W_in x) read by a pretrained fixed-side head W_out (growing input, fixed output): a non-odd map, so no
+    flip of W_in reaches the head's sum (tanh's would read it CLT without the premise)."""
     g = Graph()
     h = g.act(g.linear(g.input("x", g.dim("one", base_size=1), encoding="dense"), g.dim("n", width=1), "W_in"),
-              "tanh", name="h")
+              "silu", name="h")
     g.loss(g.linear(h, g.dim("c"), "W_out"), CROSS_ENTROPY)
     g.freeze("W_out", pretrained=True)
     return g
@@ -2276,8 +2297,8 @@ def _half_decided() -> Graph:
 
 def test_a_supplied_entry_withholds_the_default_statements():
     """A supplied ``init_coherent`` entry other than the derived one is the user's reading: neither `UNDECIDED_SUMS`
-    (a sum whose m is recorded CLT and n is undecided, supplied coherent along both) nor a CLT route's premise (a data
-    flip read coherent) is stated for it."""
+    (a sum whose m is recorded CLT and n is undecided, the core held off, supplied coherent along both) nor a CLT
+    route's premise (a data flip read coherent) is stated for it."""
     from unittest import mock
     from tensor_engine.primitives.feature_reduce import FeatureReduce
 
@@ -2285,7 +2306,8 @@ def test_a_supplied_entry_withholds_the_default_statements():
         (m,) = [d for d in op.inputs[0].dims if d.name == "m"]
         sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, (m,), (), (), "m only"))
         return xs[0]
-    with mock.patch.object(FeatureReduce, "init_parity", only_m):
+    with (mock.patch.object(FeatureReduce, "init_parity", only_m),
+          mock.patch.object(core, "coherence", core.FALLBACKS["coherence"])):
         g = _half_decided()
         assert provenance.undecided_sums(g) == {"s": ("n",)}
         derived = solve.resolve_assumptions(g, Assumptions())

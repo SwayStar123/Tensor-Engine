@@ -574,8 +574,14 @@ end TensorEngine.Programs.GenX.NonSmooth
 
 namespace TensorEngine.Core.Coherence
 
-#print axioms decide_sound
+#print axioms clt_sound
+#print axioms zero_sound
 #print axioms exact_sound
+#print axioms comp_sound
+#print axioms decide_sound
+#print axioms decide_exact_sound
+#print axioms premised_eq
+#print axioms readings_sound
 #print axioms initCoherent_decided
 
 end TensorEngine.Core.Coherence
@@ -608,6 +614,7 @@ end TensorEngine.Core.Overlap
 namespace TensorEngine.Core.Slices
 
 #print axioms facts_sound
+#print axioms slicedComp_sound
 #print axioms slicedSum_sound
 #print axioms uncorrelated_sound
 

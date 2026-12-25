@@ -76,11 +76,15 @@ def step (cs : List Carry) (a : Analysis) (fs : Facts) (n : Node) : List (Nat ×
 def facts (ns : List Node) (cs : List Carry) (a : Analysis) : Facts :=
   ns.foldl (fun fs n => (n.out, step cs a fs n) :: fs) []
 
-/-- `n` sums coordinates, each with an input slot sliced, in classes of one coordinate where `single`, by a draw read
-    through that slot alone. -/
-def slicedSum (single : Bool) (a : Analysis) (fs : Facts) (n : Node) : Bool :=
-  !n.sums.isEmpty && n.sums.all fun comp => comp.any fun (i, ax) =>
+/-- Summed coordinate `comp` of `n` has an input slot sliced along it, in classes of one coordinate where `single`, by
+    a draw read through that slot alone. -/
+def slicedComp (single : Bool) (a : Analysis) (fs : Facts) (n : Node) (comp : List (Nat × Nat)) : Bool :=
+  comp.any fun (i, ax) =>
     (n.ins[i]?).any fun t => (fs.at t).any fun (ax', ps, b) => ax' == ax && (!single || b == 1) && through a n i ps
+
+/-- `n` sums coordinates, each `slicedComp`. -/
+def slicedSum (single : Bool) (a : Analysis) (fs : Facts) (n : Node) : Bool :=
+  !n.sums.isEmpty && n.sums.all (slicedComp single a fs n)
 
 /-- `n`'s inputs and parameter pairwise uncorrelated: all but at most one flip alone under a draw, so each cross
     moment vanishes. An input is sliced by a draw read through that slot alone; the parameter is its own

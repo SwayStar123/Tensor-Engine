@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import lru_cache, wraps
 from pathlib import Path
+from typing import NamedTuple
 
 from .assumptions import Stated, Structure
 from .errors import DerivationError, UnsupportedMeasurementError
@@ -479,6 +480,22 @@ def product_laws(lines: str) -> frozenset[str]:
     """The outputs of the contractions whose forward product law the core decides from a bound graph's lines
     (`certificate.overlap_lines`; `Core/Product.lean`, `Proofs/Core/Product.lean`: `decide_sound`)."""
     return frozenset(_unname(name) for name in _product_reply(lines).splitlines())
+
+
+class Coherence(NamedTuple):
+    """An op's sums at init as the core reads them (`Coherence.readings`)."""
+    clt: bool                                   # all CLT
+    coordinates: tuple[tuple[int, int], ...]    # else these summed coordinates, each by its first (input, axis)
+    premises: tuple[str, ...]                   # what the reading rests on
+
+
+@verified(lambda lines: {})
+def coherence(lines: str) -> dict[str, Coherence]:
+    """Each op of `certificate.overlap_lines` with a sum the core reads CLT, by output name (the fallback: none)."""
+    return {_unname(name): Coherence(clt == "1", () if slots == "-" else tuple(
+                tuple(map(int, slot.split("."))) for slot in slots.split(";")),
+                () if premises == "_" else tuple(map(_unname, premises.split(";"))))
+            for name, clt, premises, slots in (row.split(" ") for row in ask("coherence\n" + lines).splitlines())}
 
 
 @dataclass(frozen=True)

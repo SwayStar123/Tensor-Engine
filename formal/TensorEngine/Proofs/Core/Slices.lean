@@ -1,6 +1,6 @@
-/- The core's slice facts and `slicedSum`/`uncorrelated` decisions equal the inductive predicates they mirror (`Sliced`,
-   `FlipsAlone`): a listed fact is a draw's slice along an axis, in classes of `b` coordinates, read through odd slots
-   and carries; `passes` makes a carry keep a class size at most the op's own. This is the decision-level half only.
+/- The core's slice facts and `slicedComp`/`slicedSum`/`uncorrelated` decisions equal the inductive predicates they
+   mirror (`Sliced`, `FlipsAlone`): a listed fact is a draw's slice along an axis, in classes of `b` coordinates,
+   read through odd slots and carries; `passes` makes a carry keep a class size at most the op's own. This is the decision-level half only.
    The semantic half is `Proofs/Core/Orthogonal.lean`: if a measure-preserving involution of a draw negates one term
    and fixes the others (`Negates`), the cross moments vanish, so a sum of blocks, one per flip class, has second
    moment the sum of the blocks' (`blocks_orthogonal`), and for pairwise-uncorrelated addends the sum of the addends'
@@ -187,12 +187,10 @@ theorem facts_sound {t : String} (h : (k, ps, b) ∈ (facts ns cs (analyse ns cs
     Sliced.{u, v} ns cs t k ps b :=
   foldl_inv (fs := []) (fun _ hm => hm) (fun t k ps b h => by simp [Facts.at] at h) t k ps b h
 
-theorem slicedSum_sound (h : slicedSum single (analyse ns cs) (facts ns cs (analyse ns cs)) n = true) :
-    n.sums ≠ [] ∧ ∀ comp ∈ n.sums, ∃ i ax t ps b, (i, ax) ∈ comp ∧ n.ins[i]? = some t ∧
+theorem slicedComp_sound (h : slicedComp single (analyse ns cs) (facts ns cs (analyse ns cs)) n comp = true) :
+    ∃ i ax t ps b, (i, ax) ∈ comp ∧ n.ins[i]? = some t ∧
       Sliced.{u, v} ns cs t ax ps b ∧ (single = true → b = 1) ∧ Through.{u, v} ns cs n i ps := by
-  obtain ⟨hne, hall⟩ := Bool.and_eq_true_iff.mp h
-  refine ⟨by simpa using hne, fun comp hc => ?_⟩
-  obtain ⟨⟨i, ax⟩, hia, hany⟩ := List.any_eq_true.mp (List.all_eq_true.mp hall comp hc)
+  obtain ⟨⟨i, ax⟩, hia, hany⟩ := List.any_eq_true.mp h
   simp only [Option.any_eq_true] at hany
   obtain ⟨t, hi, hf⟩ := hany
   obtain ⟨⟨ax', ps, b⟩, hm, hq⟩ := List.any_eq_true.mp hf
@@ -201,6 +199,12 @@ theorem slicedSum_sound (h : slicedSum single (analyse ns cs) (facts ns cs (anal
   have hax' : ax' = ax := by simpa using hax
   subst hax'
   exact ⟨i, ax', t, ps, b, hia, hi, facts_sound hm, fun hsg => by simpa [hsg] using hs, through_sound hth rfl⟩
+
+theorem slicedSum_sound (h : slicedSum single (analyse ns cs) (facts ns cs (analyse ns cs)) n = true) :
+    n.sums ≠ [] ∧ ∀ comp ∈ n.sums, ∃ i ax t ps b, (i, ax) ∈ comp ∧ n.ins[i]? = some t ∧
+      Sliced.{u, v} ns cs t ax ps b ∧ (single = true → b = 1) ∧ Through.{u, v} ns cs n i ps := by
+  obtain ⟨hne, hall⟩ := Bool.and_eq_true_iff.mp h
+  exact ⟨by simpa using hne, fun comp hc => slicedComp_sound (List.all_eq_true.mp hall comp hc)⟩
 
 /-- Addend `x` of `n`, an input slot (`some i`) or the parameter (`none`), flips alone: some draw's flip negates it
     and fixes every other addend. -/

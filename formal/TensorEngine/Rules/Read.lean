@@ -63,6 +63,11 @@ def coherentEntry (op : OpInfo) (a : Assumptions) : List (String × Exp) :=
 def coherentSummed (op : OpInfo) (a : Assumptions) : List (String × Exp) :=
   (coherentEntry op a).filter (·.1 != averagedCount)
 
+/-- `Cert.replay`'s assumptions at an op whose init coherence the core decides (`Core/Coherence.lean`): no summed dim
+    coherent, its averaged count as the engine reads it (the core does not decide it there). -/
+def coreDecided (op : OpInfo) (a : Assumptions) : Assumptions :=
+  { a with initCoherent := a.initCoherent.map ((op.outputName, (coherentEntry op a).filter (·.1 == averagedCount)) :: ·) }
+
 /-- `rules.init_coherent`: the op's sum is read coherent at init along some summed dim. -/
 def initCoherent (op : OpInfo) (a : Assumptions) : Bool :=
   !(coherentSummed op a).isEmpty

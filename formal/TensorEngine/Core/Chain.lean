@@ -84,6 +84,19 @@ def overlapAnswer (text : String) : Except String String := do
     e.map fun e => row g (some e) none
   pure ("\n".intercalate (averages ++ pairs))
 
+/-- The init coherence decision (`Coherence.readings`) of the same lines, for each op with a summed coordinate read
+    CLT or zero: `<output> <all CLT 0|1> <premise>;..|_ <slot>.<axis>;..|-`, each CLT coordinate named by its first slot. -/
+def coherenceAnswer (text : String) : Except String String := do
+  let c ← parse text
+  let list := fun (xs : List String) (none : String) => if xs.isEmpty then none else ";".intercalate xs
+  pure ("\n".intercalate ((c.ops.zip (Coherence.readings (c.ops.map (·.node c)) c.streams)).filterMap fun (g, r, ps) =>
+    let named := (g.sums.zip r.comps).filterMap fun (slots, b) => if b then slots.head?.map fun (i, ax) => s!"{i}.{ax}"
+      else none
+    if r.clt || r.zero || !named.isEmpty then
+      some s!"{Protocol.pctEncode g.out} {if r.clt || r.zero then 1 else 0} {list (ps.map Protocol.pctEncode) "_"} \
+        {list named "-"}"
+    else none))
+
 /-- The moment premises the certificate would discharge on the same bound graph. -/
 def momentAnswer (text : String) : Except String String := do
   let c ← parse text

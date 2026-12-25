@@ -58,7 +58,8 @@ structure GOp where
                                           -- trusted: the term's encoding, its input floors and key visibility)
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   unknown : Bool                          -- its parameter's value is unknown at init (`unknown_value`), absent: yes
-  psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
+  psum : Bool                             -- every coordinate it sums has a parameter axis (`rules.summed_links`)
+  premise : Option String := none         -- the premise its parameter is read as a draw under (`pre`, `Coherence.premised`)
   odd : List (Option Nat)                 -- slots odd at init: `GOp.decideOdd` (set by `parse`; with `GOp.passes`)
   carry : List (Nat × Option (Nat × Nat)) -- slice carries (`Node.carry`): its valued term's (`Valued.carries`)
   blocks : List (Nat × Nat)               -- their output axes' class sizes (`Node.blocks`), the same
@@ -388,7 +389,8 @@ def GOp.decideSums (g : GOp) (produced : String → Bool) : GOp :=
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
   { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum, stream := g.stream, param := g.param,
     odd := g.odd ++ g.passes.toList.map some, carry := g.carry, blocks := g.blocks, regroup := g.regroup,
-    sums := g.sums, joint := g.joint,
+    sums := g.sums, joint := g.joint, premise := g.premise,
+    pzero := g.param.any fun p => !c.vars.contains ("sigma", p),
     zero := g.zero || g.param.any fun p => !c.vars.contains ("sigma", p) }
 
 /-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
@@ -914,7 +916,7 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 (without prog) prog=<program>|- vt=<valued term>|- draw=0|1 unk=0|1
-    psum=0|1 addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
+    psum=0|1 pre=_|<premise> addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- grp=_|<mono>
     mv=?|-|k;.. loss=0|1 sends=0;1|- live=0|1 (without prog) ign=0|1 cut=p;i|- csum=0|1 osum=0|1` and its op fields,
     all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
@@ -956,6 +958,9 @@ def gop (tokens : List String) : Except String GOp := do
           pure (some text),
       unknown := Protocol.str f "unk" "1" == "1",
       psum := Protocol.str f "psum" "0" == "1", odd := [],
+      premise := ← match Protocol.str f "pre" "_" with
+        | "_" => pure none
+        | s => some <$> Protocol.pctDecode s,
       carry := [], blocks := [], regroup := [], sums := [[]],
       joint := [],
       addends := Protocol.str f "addends" "0" == "1", overlap := ← overlapData f,
@@ -971,7 +976,7 @@ def gop (tokens : List String) : Except String GOp := do
       osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
       ignored := Protocol.str f "ign" "0" == "1", cut,
       fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-        "split", "zero", "prog", "draw", "unk", "psum", "addends", "ov", "ovc", "ovf", "ovs", "grp", "mv",
+        "split", "zero", "prog", "draw", "unk", "psum", "pre", "addends", "ov", "ovc", "ovf", "ovs", "grp", "mv",
         "loss", "sends", "csum", "osum", "live", "ign", "cut", "selects"].contains k }
   let cs ← sliceCarries f g.param.isSome g.paramZero
   pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint }

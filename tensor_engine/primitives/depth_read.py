@@ -285,15 +285,16 @@ class DepthRead(Primitive):
 
     # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
     def init_parity(self, op, xs, sweep):
-        # the logits w . u_s over the growing features, CLT: exactly zero at a zero query; a random one is the read's
-        # own parameter (`Graph._param` refuses a reused name), which no key reads. The query gradient's feature sum
-        # that reads this verdict states its own premises (`GRADIENT`)
-        zero = op.param.name in sweep.out.zero
+        # the logits w . u_s over the growing features, CLT where the core reads it so (a zero query: exactly zero
+        # logits; a random one is the read's own parameter, which no key reads). The query gradient's feature sum that
+        # reads this verdict states its own premises (`GRADIENT`)
         if grown := tuple(d for d in op.param.shape if provenance.grows((d,))):
-            reason = "a zero query: exactly zero logits" if zero else f"keys independent of {op.param.name}"
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, (), (), reason,
-                                                                 of_output=False))
-        if zero:                                # uniform weights: a fixed linear combination of the sources
+            clt, premises = provenance.core_clt(op, grown, sweep.out)
+            coherent = provenance.dims_without(grown, clt)
+            sweep.out.contractions.append(provenance.Contraction(
+                op.output.name, self.kind, grown, coherent, coherent, "read CLT by the core" if clt else "undecided by the core",
+                operands=(), of_output=False, premises=premises))
+        if op.param.name in sweep.out.zero:     # uniform weights: a fixed linear combination of the sources
             return functools.reduce(provenance.par_merge, xs)
         return provenance.par_generic(*xs)
 

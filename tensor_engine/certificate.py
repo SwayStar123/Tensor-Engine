@@ -32,11 +32,11 @@ from .defn.scalar import guarded
 from .defn.structure import op_position_moves
 from .desiderata import lazy_along
 from .exponents import Mono, Var
-from .graph import Op
+from .graph import AVERAGED, Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
-from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
-from .provenance import local_sources
+from .primitives.base import PARAM, backward_cuts, parameter_law, sign_symmetric_draw, unknown_value
+from .provenance import PRETRAINED_SOURCES, local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, param_fields, token, untoken
 from .uniqueness import Space
@@ -101,9 +101,11 @@ def _deciders(reason: str) -> str:
 
 
 def _param_sums(op) -> bool:
-    """Every coordinate ``op`` sums over has a parameter axis (`rules.summed_links`), and it sums over no count."""
+    """Every coordinate ``op`` sums over has a parameter axis (`rules.summed_links`, none unanchored), and no count
+    but its averaged one."""
     return (all(any(end[0] == "param" for end in ends) for ends in rules.summed_links(op))
-            and not primitives.of(op).count_dims(op))
+            and not rules.unanchored_summed_dims(op)
+            and all(d.name == AVERAGED for d in primitives.of(op).count_dims(op)))
 
 
 def _law(op, zero_params: frozenset[str]) -> str:
@@ -236,13 +238,20 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
 
 def overlap_lines(graph, zero: frozenset[str]) -> list[str]:
     """The bound lines the core's overlap decision reads (`Core/Overlap.lean`, the `overlap` request) for a graph whose
-    parameters ``zero`` are zero at init (`onset.zero_at_init`): each op's `node_fields` and parameter, the repeated
-    blocks, and a `sigma` variable for every other parameter."""
+    parameters ``zero`` are zero at init (`onset.zero_at_init`): each op's `node_fields`, parameter and the premise a
+    pretrained parameter the engine would draw is read as a draw under (`pre`, `provenance.PRETRAINED_SOURCES`), the
+    repeated blocks (a stream with none is not repeated: no op is in it), and a `sigma` variable for every other
+    parameter."""
     zero_params, zeros = zero_at_init(graph, zero)
+    repeated = {token(name) for name in blocks(graph)}
+    nodes = [node_fields(graph, op, zeros[op.output.name]) for op in graph.ops]
     lines = [f"op {i} " + " ".join(f"{k}={v}" for k, v in {
-        **node_fields(graph, op, zeros[op.output.name]), "kind": op.kind, "law": _law(op, zero_params),
+        **f, "stream": f["stream"] if f["stream"] in repeated else "-", "kind": op.kind, "law": _law(op, zero_params),
         "mapped": "1" if op.param is not None and op.param.name in graph.fixed_inits else "0",
-        "pname": token(op.param.name) if op.param is not None else "_"}.items()) for i, op in enumerate(graph.ops)]
+        "pname": token(op.param.name) if op.param is not None else "_",
+        "pre": token(PRETRAINED_SOURCES.name) if op.param is not None and op.param.pretrained
+               and parameter_law(op, synthetic=True) == "normal" else "_"}.items())
+        for i, (op, f) in enumerate(zip(graph.ops, nodes))]
     lines += stream_lines(graph)
     kept = [p for p in graph.params if p not in zero]
     return lines + [f"var {i} sigma {token(p)}" for i, p in enumerate(kept)]

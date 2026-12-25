@@ -265,13 +265,14 @@ class MatrixUse(Primitive):
         return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
 
     def _contraction(self, op, src, x, sweep):
-        """Records the sum over the growing summed side, coherent along a summed axis where the input is not odd in the
-        weight and the sources each term reads apart along it (`lineage.bounded_along`), the rest (and pretrained
-        sources, which have no sign symmetry) conditioned on: x = W h has the mean f s^2 h, x = (W h)(V h) a CLT sum
-        over V's rows."""
+        """Records the sum over the growing summed side, CLT along a summed axis where the core reads it so
+        (`provenance.core_clt`) or the input is not odd in the weight under the sources each term reads apart along it
+        (`lineage.bounded_along`; pretrained sources have no sign symmetry), the rest coherent: x = W h has the mean
+        f s^2 h, x = (W h)(V h) a CLT sum over V's rows."""
         t = op.inputs[0]
         read = sweep.out.lineage[t.name]
-        x = provenance.without_sources(x, sweep.out.pretrained - {op.param.name})
+        x = provenance.without_sources(x, sweep.out.pretrained)
+        src = provenance.without_sources(src, sweep.out.pretrained)
         grown, coherent, odd = [], [], set()
         for k in (end[2] for link in rules.summed_links(op) for end in link if end[0] == "in"):
             if not provenance.grows((t.dims[k],)):
@@ -284,10 +285,12 @@ class MatrixUse(Primitive):
             odd.update(name.removesuffix(provenance.OWN) for name in names)
         if not grown:
             return
-        reason = "; ".join([f"input odd under {', '.join(sorted(odd))} apart"] * bool(odd)
-                           + [f"input shares source {op.param.name}"] * bool(coherent))
-        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, tuple(grown), tuple(coherent),
-                                                             tuple(coherent), reason))
+        clt, premises = provenance.core_clt(op, tuple(coherent), sweep.out)
+        coherent = provenance.dims_without(coherent, clt)
+        reason = "; ".join([f"input odd under {', '.join(sorted(odd))} apart"] * bool(odd) + ["read CLT by the core"]
+                           * bool(clt) + [f"input shares source {op.param.name}"] * bool(coherent))
+        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, tuple(grown), coherent,
+                                                             coherent, reason, premises=premises))
 
     def sum_rule(self, op, d):
         """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the

@@ -397,7 +397,7 @@ class Contraction:
     operands: tuple[int, ...] = (0, 1)  # the op's inputs it sums the products of (a coherent verdict covers them)
     of_output: bool = True           # the sum is the op's output (False: an intermediate, e.g. delta_rule's scores)
     diluted: tuple[Dim, ...] = ()    # dims read CLT only through a diluted read (`product_coherence`, `DILUTED_READS`)
-    premises: tuple = ()             # the Stated its CLT dims rest on (a data flip's `INDEPENDENT_DATA`; none: derived)
+    premises: tuple = ()             # the Stated its CLT dims rest on (`INDEPENDENT_DATA`, `core_clt`'s; none: derived)
 
     @property
     def clt(self) -> tuple[Dim, ...]:
@@ -434,6 +434,7 @@ class InitProvenance:
     writes: dict[str, dict] = field(default_factory=dict)            # stream -> the sources every layer writes into it
     unsettled: dict[str, list] = field(default_factory=dict)         # stream -> sources still changing at SWEEP_BUDGET
     moving: list = field(default_factory=list)                       # sources whose parity still changes then
+    core: dict = field(default_factory=dict)                         # tensor -> the core's init coherence (`core_clt`)
 
     @property
     def undetermined(self) -> frozenset:
@@ -592,7 +593,7 @@ SWEEP_BUDGET = 16           # sweeps a stream's lineage gets to settle in (the z
 
 
 def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
-    from . import onset                     # cycle: onset reads provenance
+    from . import certificate, onset        # cycle: both read provenance
     from .roles import blocks
     graph = graph.executed()                # a stream start read after its block is its final stream
     zeros = frozenset(name for name, flag in onset.zero_at_init(graph, zero)[1].items() if flag)
@@ -600,8 +601,9 @@ def _init_provenance(graph: Graph, zero: frozenset) -> InitProvenance:
     local = {name: local_sources(graph, block) for name, block in streams.items()}
     written: dict[str, tuple[dict, dict, dict]] = {}
     mixed = _position_mixed(graph, streams)
+    read = core.coherence("\n".join(certificate.overlap_lines(graph, zero)))
     for sweeps in range(SWEEP_BUDGET + 1):  # monotone over pieces the graph's own fractions form: finite, but a roll
-        out = _sweep(graph, written, zero, zeros, mixed)    # of the stream moves one feature per sweep
+        out = _sweep(graph, written, zero, zeros, mixed, read)  # of the stream moves one feature per sweep
         settled = {name: _layers(block, out, local[name]) for name, block in streams.items()}
         if settled == written or sweeps == SWEEP_BUDGET:
             changed = {} if settled == written else {
@@ -686,7 +688,7 @@ def _position_mixed(graph: Graph, streams: dict) -> dict[str, frozenset]:
 
 
 def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: frozenset,
-           zeros: frozenset, mixed: dict[str, frozenset]) -> InitProvenance:
+           zeros: frozenset, mixed: dict[str, frozenset], read: dict) -> InitProvenance:
     """One sweep of `init_provenance`, each stream's start also reading ``written`` (by stream name). The data parity
     runs the same `init_parity` rules on a shadow sweep sharing the rest of the state (its verdicts are dropped)."""
     from .primitives import differs_at_init, of
@@ -694,7 +696,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
                          reread=reread_params(graph),
                          inputs=frozenset(t.name for t in graph.tensors.values() if t.producer is None),
                          fixed=frozenset(name for name, p in graph.params.items() if not grows(p.shape)),
-                         mixed=mixed, zeros=zeros)
+                         mixed=mixed, zeros=zeros, core=read)
     deterministic = set(zeros)
     par, data, trans, lin = out.parity, out.data_parity, out.transposes, out.lineage
     sweep, shadow = Sweep(out), Sweep(replace(out, parity=data, contractions=[], zdot=[]), data=True)
@@ -848,6 +850,14 @@ PRETRAINED_SOURCES = Stated(
     "for its random init part; its grown part (`Graph.freeze`: built from pretraining's inputs and output gradients "
     "at the weight) is taken to add no correlation with the other operand, which the engine's model of it (a size "
     "and an alignment with its own inputs) does not determine")
+
+
+def core_clt(op, dims, out: InitProvenance) -> tuple[tuple[Dim, ...], tuple[Stated, ...]]:
+    """Of ``dims`` (one per axis ``op`` sums), those the core reads CLT (`core.coherence`) and the premises used."""
+    reading = out.core.get(op.output.name, core.Coherence(False, (), ()))
+    clt = tuple(dims) if reading.clt else dims_without(
+        dims, dims_without(dims, [op.inputs[i].dims[axis] for i, axis in reading.coordinates]))
+    return clt, tuple({PRETRAINED_SOURCES.name: PRETRAINED_SOURCES}[p] for p in reading.premises) * bool(clt)
 
 
 def distinct_uses(p: lineage.Piece, q: lineage.Piece) -> bool:
@@ -1204,44 +1214,38 @@ def premised_sums(graph: Graph) -> dict[str, tuple[tuple[str, ...], tuple[Stated
 
 
 def _sum_decisions(graph: Graph) -> tuple[dict, dict]:
-    """A sum is decided by a `Contraction` or by its parameter side: zero (exactly zero terms) or a matrix drawn
-    i.i.d. zero-mean (a Gaussian product); a pretrained parameter stands in for a draw under `PRETRAINED_SOURCES`."""
+    """A sum is decided by a `Contraction`, by its parameter side where a matrix drawn i.i.d. zero-mean (a Gaussian
+    product in the limit: its input may read it) or by the core (`core_clt`), with the premises its CLT rests on."""
     from .primitives import of
     from .primitives.base import sign_symmetric_draw
     from .rules import reads_init_coherence, slot_dim, summed_links, unanchored_summed_dims
     prov = init_provenance(graph)
-    decided: dict[str, Counter] = {}
+    decided: dict[str, tuple[Dim, ...]] = {}
     premised: dict[str, tuple] = {}
 
     def premise(name, dims, premises):
         old_dims, old = premised.get(name, ((), ()))
-        premised[name] = (old_dims + tuple(dims), tuple(dict.fromkeys(old + premises)))
+        premised[name] = (old_dims + tuple(d.name for d in dims), tuple(dict.fromkeys(old + premises)))
 
-    params = {op.output.name: op.param for op in graph.ops}
     for c in prov.contractions:
-        decided[c.op] = decided.get(c.op, Counter()) + Counter(d.name for d in c.over)
-        pretrained = params.get(c.op) is not None and params[c.op].name in prov.pretrained
-        if c.clt and (c.premises or pretrained):
-            premise(c.op, (d.name for d in c.clt), c.premises + (PRETRAINED_SOURCES,) * pretrained)
+        decided[c.op] = decided.get(c.op, ()) + c.over
+        if c.clt and c.premises:
+            premise(c.op, c.clt, c.premises)
     undecided = {}
     for op in graph.ops:
         if not reads_init_coherence(op):
             continue
-        p = op.param
-        zero = p is not None and p.name in prov.zero
-        pretrained = p is not None and p.name in prov.pretrained
-        matrix = p is not None and kind_of(p) == "nn" and not zero
-        by_param = zero or matrix and (pretrained or sign_symmetric_draw(op))
-        summed = [(slot_dim(op, ends[0]), any(end[0] == "param" for end in ends)) for ends in summed_links(op)]
-        summed += [(d, False) for d in unanchored_summed_dims(op)]
-        summed += [(d, False) for d in of(op).coherence_count_dims(op) if d.name != AVERAGED]
-        growing = [(d.name, on_param) for d, on_param in summed if grows((d,))]
-        recorded = decided.get(op.output.name, Counter())
-        if matrix and pretrained and (sides := Counter(name for name, on_param in growing if on_param) - recorded):
-            premise(op.output.name, sides.elements(), (PRETRAINED_SOURCES,))
-        left = Counter(name for name, on_param in growing if not (by_param and on_param)) - recorded
-        if left:
-            undecided[op.output.name] = tuple(left.elements())
+        gaussian = (op.param is not None and kind_of(op.param) == "nn" and op.param.name not in prov.zero
+                    and sign_symmetric_draw(op))
+        summed = [slot_dim(op, ends[0]) for ends in summed_links(op)
+                  if not (gaussian and any(end[0] == "param" for end in ends))] + list(unanchored_summed_dims(op))
+        summed += [d for d in of(op).coherence_count_dims(op) if d.name != AVERAGED]
+        left = dims_without(tuple(d for d in summed if grows((d,))), decided.get(op.output.name, ()))
+        clt, premises = core_clt(op, left, prov)
+        if premises:
+            premise(op.output.name, clt, premises)
+        if left := dims_without(left, clt):
+            undecided[op.output.name] = tuple(d.name for d in left)
     return undecided, premised
 
 
