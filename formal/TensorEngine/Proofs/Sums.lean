@@ -9,6 +9,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Algebra.QuadraticDiscriminant
 import TensorEngine.Generated.Sums
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Common
@@ -25,6 +26,29 @@ section General
 variable {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
 
 end General
+
+/-- Cauchy-Schwarz for integrals, squared: the discriminant of t ↦ E[(t f - g)^2] ≥ 0. -/
+theorem integral_mul_sq_le {Ω : Type*} [MeasureSpace Ω] {f g : Ω → ℝ}
+    (hf : Integrable (fun ω => f ω ^ 2)) (hg : Integrable (fun ω => g ω ^ 2))
+    (hfg : Integrable (fun ω => f ω * g ω)) :
+    (∫ ω, f ω * g ω) ^ 2 ≤ (∫ ω, f ω ^ 2) * ∫ ω, g ω ^ 2 := by
+  have key : ∀ t : ℝ, 0 ≤ (∫ ω, f ω ^ 2) * (t * t) + (-2 * ∫ ω, f ω * g ω) * t + ∫ ω, g ω ^ 2 := by
+    intro t
+    have e : ∀ ω, (t * f ω - g ω) ^ 2 = (t * t) * f ω ^ 2 + (-2 * t) * (f ω * g ω) + g ω ^ 2 := fun ω => by
+      ring
+    have h := integral_nonneg (μ := volume) (f := fun ω => (t * f ω - g ω) ^ 2) fun ω => sq_nonneg _
+    have expand : ∫ ω, (t * f ω - g ω) ^ 2
+        = (t * t) * (∫ ω, f ω ^ 2) + (-2 * t) * (∫ ω, f ω * g ω) + ∫ ω, g ω ^ 2 := by
+      simp_rw [e]
+      rw [integral_add, integral_add, integral_const_mul, integral_const_mul]
+      · exact hf.const_mul _
+      · exact hfg.const_mul _
+      · exact (hf.const_mul _).add (hfg.const_mul _)
+      · exact hg
+    linarith
+  have := discrim_le_zero key
+  rw [discrim] at this
+  nlinarith [this]
 
 /-! ### Claims -/
 
@@ -164,5 +188,55 @@ theorem centred_mean_square_identity_holds : centred_mean_square_identity := by
   rw [integral_sub ((integrable_finsetSum _ fun i _ => (hL2 i).integrable_sq).div_const _) (hsq.div_const _),
     integral_div, integral_div, integral_finsetSum _ fun i _ => (hL2 i).integrable_sq, hS]
   field_simp
+
+/-- A sum of squares: nonnegative, its mean the sum of second moments, its second moment within k^2 of the mean
+    squared (`integral_mul_sq_le` on each pair of squares). -/
+theorem sum_of_squares_identity_holds : sum_of_squares_identity := by
+  intro Ω _ _ n k Y h4 hk
+  have hm : ∀ j, AEStronglyMeasurable (Y j) := fun j => (h4 j).aestronglyMeasurable
+  have hq : ∀ j, Integrable (fun ω => (Y j ω) ^ 4) := fun j => by
+    have h : MemLp (Y j) ((4 : ℕ) : ENNReal) := by simpa using h4 j
+    exact (h.integrable_norm_pow (by norm_num)).congr
+      (Filter.Eventually.of_forall fun ω => by simp [Real.norm_eq_abs, (show Even 4 by decide).pow_abs])
+  have hs : ∀ j, Integrable (fun ω => (Y j ω) ^ 2) := fun j =>
+    ((h4 j).mono_exponent (by norm_num : (2 : ENNReal) ≤ 4)).integrable_sq
+  have hp : ∀ i j, Integrable (fun ω => (Y i ω) ^ 2 * (Y j ω) ^ 2) := fun i j =>
+    (((hq i).add (hq j)).div_const 2).mono' (((hm i).pow 2).mul ((hm j).pow 2))
+      (Filter.Eventually.of_forall fun ω => by
+        show |(Y i ω) ^ 2 * (Y j ω) ^ 2| ≤ ((Y i ω) ^ 4 + (Y j ω) ^ 4) / 2
+        rw [abs_of_nonneg (by positivity)]
+        nlinarith [sq_nonneg ((Y i ω) ^ 2 - (Y j ω) ^ 2)])
+  have hsq : ∀ ω, (∑ j, (Y j ω) ^ 2) ^ 2 = ∑ i, ∑ j, (Y i ω) ^ 2 * (Y j ω) ^ 2 := fun ω => by
+    rw [sq, Finset.sum_mul_sum]
+  have hS2 : Integrable (fun ω => (∑ j, (Y j ω) ^ 2) ^ 2) := by
+    simp_rw [hsq]
+    exact integrable_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => hp i j
+  have hS : ∫ ω, ∑ j, (Y j ω) ^ 2 = ∑ j, ∫ ω, (Y j ω) ^ 2 := integral_finsetSum _ fun j _ => hs j
+  refine ⟨fun ω => Finset.sum_nonneg fun j _ => sq_nonneg _, hS, ?_, ?_⟩
+  · -- Jensen: Cauchy-Schwarz against the constant 1
+    have h := integral_mul_sq_le (f := fun ω => ∑ j, (Y j ω) ^ 2) (g := fun _ => (1 : ℝ)) hS2
+      (by simp) (by simpa using integrable_finsetSum _ fun j _ => hs j)
+    simpa using h
+  · have hpair : ∀ i j, ∫ ω, (Y i ω) ^ 2 * (Y j ω) ^ 2
+        ≤ k ^ 2 * (∫ ω, (Y i ω) ^ 2) * ∫ ω, (Y j ω) ^ 2 := fun i j => by
+      have cs := integral_mul_sq_le (f := fun ω => (Y i ω) ^ 2) (g := fun ω => (Y j ω) ^ 2)
+        (by simpa [← pow_mul] using hq i) (by simpa [← pow_mul] using hq j) (hp i j)
+      simp only [← pow_mul] at cs
+      have a0 : 0 ≤ ∫ ω, (Y i ω) ^ 4 := integral_nonneg fun ω => by positivity
+      have b0 : 0 ≤ ∫ ω, (Y j ω) ^ 4 := integral_nonneg fun ω => by positivity
+      have mi : 0 ≤ ∫ ω, (Y i ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
+      have mj : 0 ≤ ∫ ω, (Y j ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
+      have hb : (∫ ω, (Y i ω) ^ 2 * (Y j ω) ^ 2) ^ 2 ≤ (k ^ 2 * (∫ ω, (Y i ω) ^ 2) * ∫ ω, (Y j ω) ^ 2) ^ 2 :=
+        cs.trans (by nlinarith [mul_le_mul (hk i) (hk j) b0 (a0.trans (hk i))])
+      exact (abs_le_of_sq_le_sq hb (by positivity)).trans' (le_abs_self _)
+    calc ∫ ω, (∑ j, (Y j ω) ^ 2) ^ 2 = ∑ i, ∑ j, ∫ ω, (Y i ω) ^ 2 * (Y j ω) ^ 2 := by
+          simp_rw [hsq]
+          rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => hp i j]
+          exact Finset.sum_congr rfl fun i _ => integral_finsetSum _ fun j _ => hp i j
+      _ ≤ ∑ i, ∑ j, k ^ 2 * (∫ ω, (Y i ω) ^ 2) * ∫ ω, (Y j ω) ^ 2 :=
+          Finset.sum_le_sum fun i _ => Finset.sum_le_sum fun j _ => hpair i j
+      _ = k ^ 2 * (∑ j, ∫ ω, (Y j ω) ^ 2) ^ 2 := by
+          rw [sq (∑ j, _), Finset.sum_mul_sum, Finset.mul_sum]
+          exact Finset.sum_congr rfl fun i _ => by rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun j _ => by ring
 
 end TensorEngine

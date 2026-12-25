@@ -303,17 +303,27 @@ def test_a_kernel_with_a_missing_adjoint_cannot_bind_the_derived_program(monkeyp
     assert "broken" not in g.tensors
 
 
-def test_joint_fourth_moment_is_required_for_an_unweighted_inner_product():
+def test_a_summed_square_of_one_subterm_reads_the_square_sum_law_and_a_shared_source_product_refuses():
+    """|x|^2 spelled three ways is a sum of nonnegative squares (its mean n E[x^2]), read under `SQUARE_KURTOSIS`
+    (`sum_of_squares`). x tanh(x) over two ports multiplies two different subterms of one source: still refused."""
+    from tensor_engine.assumptions import SQUARE_KURTOSIS
+    for k in range(3):
+        g = Graph()
+        d = g.dim("d", width=1)
+        raw = g.input("x", d, encoding="dense")
+        x, z = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
+        dot = (t.ein((t.B, t.P), x, x), t.ein((t.B, t.P), x, z), t.red("sum", x.labels[-1:], t.co("mul", x, z)))[k]
+        y = g.define(t.Defn(dot), [raw, raw], "dot")
+        square = y.producer.inputs[0].producer
+        assert (y.producer.kind, square.kind, square.inputs) == ("feature_reduce", "mul", (raw, raw)), k
+        assert SQUARE_KURTOSIS in g.stated, k
     g = Graph()
     d = g.dim("d", width=1)
-    xs = [g.input(s, d, encoding="dense") for s in ("x", "z")]
+    raw = g.input("x", d, encoding="dense")
     x, z = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
-    for dot, args in ((t.ein((t.B, t.P), x, x), xs),
-                      (t.ein((t.B, t.P), x, z), [xs[0], xs[0]]),
-                      (t.red("sum", x.labels[-1:], t.co("mul", x, z)), [xs[0], xs[0]])):
-        with pytest.raises(DerivationError, match="joint fourth-moment"):
-            g.define(t.Defn(dot), args, "dot")
-        assert not g.ops
+    with pytest.raises(DerivationError, match="joint fourth-moment"):
+        g.define(t.Defn(t.ein((t.B, t.P), x, z)), [raw, g.act(raw, "tanh", "y")], "dot")
+    assert SQUARE_KURTOSIS not in g.stated
 
 
 def test_equal_counts_do_not_identify_query_and_key_axes():
@@ -1561,6 +1571,7 @@ def test_rank_requires_the_executing_branch_of_the_mathematical_claim(monkeypatc
 @pytest.mark.parametrize("form", ["sum", "ein", "factored"])
 def test_product_support_survives_fusion_and_rule_repackaging(monkeypatch, form):
     from tensor_engine import rulelang as r
+    from tensor_engine.assumptions import SQUARE_KURTOSIS
     from tensor_engine.primitives import of
 
     g = Graph()
@@ -1579,7 +1590,11 @@ def test_product_support_survives_fusion_and_rule_repackaging(monkeypatch, form)
     _execution(form, source, inputs, [output.producer], output)
     producer = of(shared.producer)
     for rule in (producer.rule_set, r.RuleSet(**vars(producer.rule_set))):
-        monkeypatch.setattr(producer, "rule_set", rule)
+        monkeypatch.setitem(vars(producer), "rule_set", rule)
+        if form == "sum":       # a sum of squares of one subterm: `sum_of_squares` under its kurtosis premise
+            assert g.define(t.Defn(source), [shared], f"squares_{len(g.ops)}").producer.inputs == (shared,)
+            assert SQUARE_KURTOSIS in g.stated
+            continue
         with pytest.raises(DerivationError, match="joint fourth-moment"):
             g.define(t.Defn(source), [shared, *rest], "invalid")
 

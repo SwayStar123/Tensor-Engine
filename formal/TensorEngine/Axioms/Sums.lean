@@ -11,6 +11,7 @@ namespace TensorEngine
 #print axioms equicorrelated_sum_identity_holds
 #print axioms equicorrelated_sum_scaling_holds
 #print axioms centred_mean_square_identity_holds
+#print axioms sum_of_squares_identity_holds
 #print axioms Ops.sumFin_eq_sum
 #print axioms Gram.pairInt_of_memLp
 #print axioms Gram.entry_indep
@@ -32,5 +33,6 @@ namespace TensorEngine
 #print axioms second_moment_weighted_uncorr
 #print axioms sum_of_mean_plus_noise_independent
 #print axioms equicorrelated_sum_uniform
+#print axioms integral_mul_sq_le
 
 end TensorEngine

@@ -1,5 +1,5 @@
 """Sums of many terms: the mean-plus-noise identity, the equicorrelated (coherence) model behind every
-`rules.sum_gains`, and its centring corollary (LayerNorm).
+`rules.sum_gains`, its centring corollary (LayerNorm), and the bounded sum of squares.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Sums.lean`; proofs in
 `formal/TensorEngine/Proofs/Sums.lean` (which also holds the general second-moment lemmas for pairwise
@@ -9,7 +9,7 @@ from __future__ import annotations
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from ..assumptions import (ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT, ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR,
                            ATTAINED_SCAN_GRADIENT, ATTAINED_STEP_ACTION, ATTAINED_TRAINING_GRADIENT_SUM,
-                           INDEPENDENT_POSITIONS, LAYER_NORM_UNCORRELATED)
+                           INDEPENDENT_POSITIONS, LAYER_NORM_UNCORRELATED, SQUARE_KURTOSIS)
 
 AREA = "Sums"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.Moments.Basic",
@@ -126,20 +126,42 @@ CENTRED_MEAN_SQUARE = Claim(
     rests=(LAYER_NORM_UNCORRELATED,),
 )
 
-CLAIMS = (SUM_OF_MEAN_PLUS_NOISE, EQUICORRELATED_SUM, CENTRED_MEAN_SQUARE)
+SUM_OF_SQUARES = Claim(
+    name="sum_of_squares",
+    used_by=("defn.program.Reading.bind (a sum or mean of a product of one subterm with itself reads no joint "
+             "fourth-moment refusal: `primitives.base.squared`)"),
+    statement=("A sum of squares S = sum_j Y_j^2 of n terms in L^4 (any joint law) with bounded kurtosis, E[Y_j^4] <= "
+               "k^2 (E[Y_j^2])^2, is nonnegative, has mean E[S] = sum_j E[Y_j^2] and second moment E[S]^2 <= E[S^2] "
+               "<= k^2 E[S]^2 (Cauchy-Schwarz: E[Y_i^2 Y_j^2]^2 <= E[Y_i^4] E[Y_j^4]). Its RMS is its mean within the "
+               "factor |k|: nonnegative terms cannot cancel, so no sign premise and no independence is needed."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (k : ℝ) (Y : Fin n → Ω → ℝ),
+  ∀ (hr_memlp_four : ∀ j, MemLp (Y j) 4 volume),
+  ∀ (hp_bounded_kurtosis_of_squared_entries : ∀ j, ∫ ω, (Y j ω) ^ 4 ≤ k ^ 2 * (∫ ω, (Y j ω) ^ 2) ^ 2),
+  (∀ ω, 0 ≤ ∑ j, (Y j ω) ^ 2) ∧
+  ∫ ω, ∑ j, (Y j ω) ^ 2 = ∑ j, ∫ ω, (Y j ω) ^ 2 ∧
+  (∫ ω, ∑ j, (Y j ω) ^ 2) ^ 2 ≤ ∫ ω, (∑ j, (Y j ω) ^ 2) ^ 2 ∧
+  ∫ ω, (∑ j, (Y j ω) ^ 2) ^ 2 ≤ k ^ 2 * (∑ j, ∫ ω, (Y j ω) ^ 2) ^ 2
+""",
+    rests=(SQUARE_KURTOSIS,),
+)
+
+CLAIMS = (SUM_OF_MEAN_PLUS_NOISE, EQUICORRELATED_SUM, CENTRED_MEAN_SQUARE, SUM_OF_SQUARES)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check: the Gram library
 # (`Proofs/Gram.lean`: the second-moment expansion and its entry rules, used by every second-moment claim), the
 # weighted second moment of fixed coefficients, and the independent case of `sum_of_mean_plus_noise` (the round-1
 # statement, now a corollary); the equicorrelated (unit second moments, one common correlation) case of
-# `equicorrelated_sum`
+# `equicorrelated_sum`; Cauchy-Schwarz for integrals, squared (`sum_of_squares`)
 EXTRA_THEOREMS: tuple[str, ...] = ("Ops.sumFin_eq_sum", "Gram.pairInt_of_memLp", "Gram.entry_indep",
                                    "Gram.entry_indep_sq", "Gram.entry_orth_of_indep_centred", "Gram.indepFun_pair",
                                    "Gram.entry_vec_indep", "Gram.pairInt_vec_indep", "Gram.expand", "Gram.expand_sum",
                                    "Gram.expand_orth", "Gram.expand_ge_diag", "Gram.expand_rows", "Gram.expand_affine",
                                    "Gram.expand_affine_orth", "Gram.expand_mean_noise", "Gram.mean_noise_moment",
                                    "uncorrelated_of_iIndepFun", "second_moment_weighted_uncorr",
-                                   "sum_of_mean_plus_noise_independent", "equicorrelated_sum_uniform")
+                                   "sum_of_mean_plus_noise_independent", "equicorrelated_sum_uniform",
+                                   "integral_mul_sq_le")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

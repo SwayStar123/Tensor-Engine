@@ -442,6 +442,14 @@ class Decided:
             raise ValueError(f"decided obligation {self.name!r}: a name and a reason, with an optional ray label")
 
 
+SQUARE_KURTOSIS = Stated(
+    "bounded kurtosis of squared entries",
+    "A sum of squares y_i^2 of one computed value y has entries with E[y_i^4] <= K (E[y_i^2])^2 for an O(1) K at "
+    "every width: by Cauchy-Schwarz its second moment is then at most K times its squared mean, sum_i E[y_i^2] "
+    "(`sum_of_squares`), so the sum reads at that mean whatever the entries' dependence. Nonnegative terms cannot "
+    "cancel, so no sign premise is needed; the bound is not derived from the input law.")
+
+
 EXCHANGE_EXECUTION_ARITHMETIC = Stated(
     "exchange execution arithmetic",
     "Exchange certificates prove identities of real update formulas. Equality of finite-precision trajectories "

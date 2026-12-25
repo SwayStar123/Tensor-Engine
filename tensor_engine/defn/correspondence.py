@@ -60,14 +60,16 @@ def _factored(cell, op):
     if intermediate.producer is None or len(mul.operands) != 2:
         return None
     inputs = intermediate.producer.inputs
+    if len(mul.operands) != len(inputs):
+        return None
     ports = {}
     for i, x in enumerate(mul.operands):
         leaf = term.Input(x.source.labels, i)
         for endpoint in (x.node, x.source):
-            if ports.setdefault(endpoint, leaf) is not leaf:
+            bound = ports.setdefault(endpoint, leaf)
+            # One operand read twice (a square) is one port: both of the product's inputs are its tensor.
+            if bound is not leaf and not (inputs[bound.index] is inputs[i] and bound.labels == leaf.labels):
                 return None
-    if len(mul.operands) != len(inputs):
-        return None
     expanded = replace(cell.node, arg=mul.source)
     local = SimpleNamespace(inputs=inputs, output=op.output, attrs={})
     axes = {l: l for l in mul.source.labels}
