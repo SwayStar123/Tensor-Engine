@@ -64,3 +64,10 @@ Written before any run other than a setup/step-time probe. Master bbf02df. Exper
 Verified core built (`tools/build_core.py`), so the shipped engine path is used, no fallback, no engine warnings.
 By the frozen rule: η_P = 0.032 (argmin of P, W = 0: 3.0512), η_S = 0.064 (smallest lr with S(W=0) − S(W=40) > 2 SE:
 +0.0134, SE 0.0040). Note the stability effect at η_S is small (at 0.128 it is +0.23).
+
+## Addendum 2 (after the main run was scored, before the follow-up): stability role at η_S = 0.128
+
+The main run's curves are nearly flat in W at η_S = 0.064 (the frozen rule picked the weakest lr with any effect), so
+its stability clock test has little power. Follow-up, labelled post hoc: role S and the entrance schedule only, at
+η_S = 0.128 (the pilot's next grid point, S(W=0) − S(W=40) = +0.23), same cells, seeds, grid and frozen analysis
+(`followup.json`; role P entries in its summary reuse nothing and are absent). The main run's verdict stands as scored.

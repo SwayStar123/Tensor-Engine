@@ -1,4 +1,4 @@
-"""Warmup-clock runs. `python run.py pilot|main OUT.json`: one JSON record per (cell, role, W, seed)."""
+"""Warmup-clock runs. `python run.py pilot|main OUT.json`: one JSON record per (cell, role, W, seed); lr_p = 0 skips role P."""
 import itertools
 import json
 import math
@@ -88,7 +88,8 @@ def main_jobs(lr_p, lr_s):
     for bm, wm, km, seed in itertools.product((1, 4, 16), (1, 2, 8), (1, 4), (0, 1, 2)):
         base = {"batch": B0 * bm, "width": W0 * wm, "steps": K0 * km, "seed": seed}
         for warmup in GRID[K0 * km]:
-            jobs += [{**base, "role": "P", "warmup": warmup, "lr": lr_p}, {**base, "role": "S", "warmup": warmup, "lr": lr_s}]
+            jobs += [{**base, "role": "P", "warmup": warmup, "lr": lr_p}] if lr_p else []
+            jobs.append({**base, "role": "S", "warmup": warmup, "lr": lr_s})
         jobs.append({**base, "role": "ent", "warmup": 0, "lr": lr_s})
     return sorted(jobs, key=lambda job: -job["batch"] * job["width"] ** 1.5 * job["steps"])
 

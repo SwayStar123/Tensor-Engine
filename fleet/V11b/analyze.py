@@ -35,7 +35,7 @@ def pooled(cell_means):
 
 summary = {"cells": {}, "clock": {}, "control": {}, "width": {}, "entrance": {}}
 BATCHES, WIDTHS = [B0 * m for m in (1, 4, 16)], [W0 * m for m in (1, 2, 8)]
-for role, right in (("S", "steps"), ("P", "fraction")):
+for role, right in [pair for pair in (("S", "steps"), ("P", "fraction")) if any(key[3] == pair[0] for key in loss)]:
     passes, forward, reverse, uninformative, rows = 0, [], [], 0, []
     for batch in BATCHES:
         for width in WIDTHS:
@@ -82,7 +82,7 @@ for batch in BATCHES:
             ent_pass += mean <= 2 * se
             ent_rows[f"b{batch} w{width} K{steps}"] = {"S_W*": best, "ent_minus_tuned": mean, "se": se}
 summary["entrance"] = {"a_W*_in_{20,40}": in_band, "b_passes": ent_pass, "of": 18, "rows": ent_rows}
-json.dump(summary, open("summary.json", "w"), indent=1)
+json.dump(summary, open(sys.argv[2], "w"), indent=1)
 for name, row in summary["cells"].items():
     print(name, {k: v for k, v in row.items()})
 print(json.dumps({k: summary[k] for k in ("clock", "control", "width")}, indent=1))
