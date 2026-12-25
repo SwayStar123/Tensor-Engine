@@ -153,11 +153,11 @@ LINEAR_INIT_COHERENT = Claim(
   ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω) i) ^ 2
     ≤ (1 + C) * (k * (c * ((n : ℝ) * s ^ 2))) ^ 2
 """,
-        # the kurtosis hypothesis discharged for the Gaussian init law N(0, v): kurtosis 3, so C = 3 at any fan-in n + 1
+        # the kurtosis hypothesis discharged for the Gaussian init law N(0, max v 0): kurtosis 3, so C = 3 at any fan-in n + 1
         "gaussian_kurtosis": """
-∀ (v : NNReal) (n : ℕ),
-  ∫ x, x ^ 4 ∂(gaussianReal 0 v) = 3 * (∫ x, x ^ 2 ∂(gaussianReal 0 v)) ^ 2 ∧
-  ∫ x, x ^ 4 ∂(gaussianReal 0 v) ≤ 3 * ((n + 1 : ℕ) : ℝ) * (∫ x, x ^ 2 ∂(gaussianReal 0 v)) ^ 2
+∀ (v : ℝ) (n : ℕ),
+  ∫ x, x ^ 4 ∂(gaussianReal 0 v.toNNReal) = 3 * (∫ x, x ^ 2 ∂(gaussianReal 0 v.toNNReal)) ^ 2 ∧
+  ∫ x, x ^ 4 ∂(gaussianReal 0 v.toNNReal) ≤ 3 * ((n + 1 : ℕ) : ℝ) * (∫ x, x ^ 2 ∂(gaussianReal 0 v.toNNReal)) ^ 2
 """,
         # and for the uniform init law U(-a, a) (density 1 / (2 a) on the interval): kurtosis 9/5
         "uniform_kurtosis": """

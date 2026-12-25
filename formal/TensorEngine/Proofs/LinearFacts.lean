@@ -84,7 +84,7 @@ theorem linear_init_coherent_gaussian_kurtosis_holds : linear_init_coherent_gaus
   rw [Limits.integral_pow_four_gaussianReal, integral_sq_gaussianReal_zero]
   refine ⟨rfl, ?_⟩
   have h1 : (1 : ℝ) ≤ ((n + 1 : ℕ) : ℝ) := by exact_mod_cast Nat.succ_le_succ (Nat.zero_le n)
-  nlinarith [sq_nonneg (v : ℝ)]
+  nlinarith [sq_nonneg (v.toNNReal : ℝ)]
 
 theorem linear_init_coherent_uniform_kurtosis_holds : linear_init_coherent_uniform_kurtosis := by
   intro a n

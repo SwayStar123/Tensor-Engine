@@ -90,9 +90,9 @@ def linear_init_coherent_second_moment : Prop :=
 
 /-- Consequence `gaussian_kurtosis` of `linear_init_coherent_identity`, read by the rules. -/
 def linear_init_coherent_gaussian_kurtosis : Prop :=
-  ∀ (v : NNReal) (n : ℕ),
-    ∫ x, x ^ 4 ∂(gaussianReal 0 v) = 3 * (∫ x, x ^ 2 ∂(gaussianReal 0 v)) ^ 2 ∧
-    ∫ x, x ^ 4 ∂(gaussianReal 0 v) ≤ 3 * ((n + 1 : ℕ) : ℝ) * (∫ x, x ^ 2 ∂(gaussianReal 0 v)) ^ 2
+  ∀ (v : ℝ) (n : ℕ),
+    ∫ x, x ^ 4 ∂(gaussianReal 0 v.toNNReal) = 3 * (∫ x, x ^ 2 ∂(gaussianReal 0 v.toNNReal)) ^ 2 ∧
+    ∫ x, x ^ 4 ∂(gaussianReal 0 v.toNNReal) ≤ 3 * ((n + 1 : ℕ) : ℝ) * (∫ x, x ^ 2 ∂(gaussianReal 0 v.toNNReal)) ^ 2
 
 /-- Consequence `uniform_kurtosis` of `linear_init_coherent_identity`, read by the rules. -/
 def linear_init_coherent_uniform_kurtosis : Prop :=
