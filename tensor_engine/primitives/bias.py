@@ -9,7 +9,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ALL, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
+from .base import (ALL, FEATURES, Sums, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Tail, equal, heavier, pairwise_contractions, param_along,
                    passes, rescaled, scaled_tail,
                    sign_symmetric_draw)
@@ -144,7 +144,7 @@ class Bias(AddedParameter):
         # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
         key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
         invisible = POSITION in out or (KEYS in out and key_constant)
-        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
+        return [passes(out, SHIFTS | {FEATURES}), ALL if invisible else passes(out)]
 
     def limit(self, op, model, xs, layer, name):
         parameter = model.param(op, layer)
