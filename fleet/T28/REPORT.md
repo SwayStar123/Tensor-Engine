@@ -3,7 +3,7 @@
 Status: DONE on paper and in a numpy model; NOT evaluated on the DeepSeek replica (no torch run here: the replica's
 stream Gram at the router and its upstream actions are inputs this task did not execute). Nothing in the engine, tests
 or docs was edited. Master bbf02df. Check: `python fleet/T28/check_router_amplitude.py` (numpy only, ~15 s, exit 0;
-output in `check_output.txt`, 68 of 68 as expected, 34 of them negative controls that must and do miss).
+output in `check_output.txt`, 68 of 68 as expected, 32 of them negative controls that must and do miss).
 
 ## Rule 1: the amplitude of W0 dx
 
@@ -65,10 +65,10 @@ realised M is then its mean-field limit.
   part; the own step at the input's count 16 instead of the transported 10.9 .. 14.3 (crossover 128); an upstream
   gradient passing through W0 only (kappa^2 30).
 - 2: causal mean, alpha 0, 1, 3, widths 64 .. 1024: within 1.7 SE. Softmax attention: within 2.8 SE at 256 and 1024.
-  Controls: the declared 128 misses by 35 SE or more, the unmixed lookup count by 12 SE or more.
+  Controls: the declared 128 misses by 31 SE or more, the unmixed lookup count by 13 SE or more.
 - Misses reported, not hidden: (i) softmax attention at n = 64 is off by +1.8% and +4.5% in A^2 (4.1, 6.4 SE): an
   O(1/n) effect of M's dependence on the coordinates, not derived; (ii) a sample RMS norm in place of D shifts A^2 by
-  about -1/n (-1.4% at n = 64, causal mean alpha = 1), not derived; both are small against the 128-vs-85.6 gap but not
+  -0.5 .. -4.5% (-1.1% at n = 64, causal mean alpha = 1; of order 1/n), not derived; both are small against the 128-vs-85.6 gap but not
   against a 2.6 SE question. (iii) one kappa^2 cell reads 1.035 +- 0.011 (3.2 SE, n = 32).
 - Not done: the replica's S at each router (needs its attention weights and branch gains at init), so no P_eff number
   for enc.0 .. dec.1 and no verdict on the 2.6-8.9 SE own-step miss; e (dx's width slope) and Claim 1b's cross terms;
