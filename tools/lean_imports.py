@@ -34,7 +34,7 @@ COMMENT = re.compile(r"/-.*?-/|--[^\n]*", re.S)
 # Syntax a module gives its importers (`local` syntax stays in its file).
 SYNTAX = re.compile(r"^\s*(?:scoped\s+)?(?:macro|syntax|elab)\b(?:\s*\([^)\n]*\))*\s*\"\s*([^\"\s]+)", re.M)
 # Attributes that register a declaration with the tactic of the same name.
-TACTIC_ATTRIBUTES = ("gcongr", "positivity", "bound")
+TACTIC_ATTRIBUTES = ("gcongr", "positivity", "bound", "fun_prop")
 ATTRIBUTES = re.compile(r"(?:@|\battribute\s*)\[([^\]\n]*)\]")
 
 

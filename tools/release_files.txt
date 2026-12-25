@@ -3335,6 +3335,7 @@ formal/TensorEngine/Proofs/RuleCheck/WitnessNet.lean
 formal/TensorEngine/Proofs/Schedules.lean
 formal/TensorEngine/Proofs/SchedulesNoise.lean
 formal/TensorEngine/Proofs/SchedulesWd.lean
+formal/TensorEngine/Proofs/SchedulesWdSteady.lean
 formal/TensorEngine/Proofs/ShiftExp.lean
 formal/TensorEngine/Proofs/ShiftExp/Expectation.lean
 formal/TensorEngine/Proofs/ShiftExp/Gaussian.lean

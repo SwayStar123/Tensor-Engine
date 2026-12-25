@@ -165,6 +165,7 @@ def rests : List (String × String) := [
   ("step_function_space_coherent", "first-step coherence ratios"),
   ("two_cone_level", "Gaussian gate seeds"),
   ("weight_decay_equilibrium", "decay equilibrium"),
+  ("weight_decay_steady_state", "decay step stationarity"),
   ("weighted_sum_coherent", "coherent averages"),
   ("weighted_sum_orthogonal", "orthogonal mixed terms"),
   ("weighted_sum_orthogonal", "stream-gradient independence"),
