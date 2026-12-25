@@ -44,3 +44,23 @@ its minor tag item applied (`hd_steady_state_buffer` -> `hp_stationary_gradients
 - `hd_partial_isometry` and the other `hd_` tags: one pass asking whether the executed op meets each by construction
   (LS1 cross-cutting).
 - `docs/formalization_map.md` is train-only and was not regenerated.
+
+# Checks
+
+- Lean: `python tools/lean_cache.py build` (7701 jobs) `Build completed successfully`; `TensorEngine.Axioms.Pairing`
+  prints only `[propext, Classical.choice, Quot.sound]`; no `sorry` added.
+- Tests (4-CPU cloud VM, `-n 3 --dist loadfile`): `tests/test_claims.py test_claim_credit test_claim_readers
+  test_claims_{pairing,recurrence,updates,compression,rates,step_constants,premises,positivity,rulecheck}
+  test_formalization_map test_premise_lint test_min_width test_keymask_diagonal`:
+  `22 failed, 2239 passed, 17 warnings in 2944.95s (0:49:04)`.
+  - 2 were this branch's, fixed after that run: `test_min_width.py::test_window_names_its_claim` (`1 passed in
+    58.04s`) and `test_formalization_map.py::test_every_claim_hypothesis_is_mapped` (the new theorems' data binders,
+    4 each, added to `tools/hypothesis_ledger.txt`; the check then lists only the three master items below).
+  - 20 fail the same way on untouched master bbf02df (worktree run: `14 failed, 58 passed in 1276.01s` for
+    `test_min_width.py` + `test_executed_shampoo_pairing`; `5 failed in 31.33s` for the `scalar chart law` ones):
+    13 `test_min_width.py` (moment enclosure, kernel prediction, least width), `test_executed_shampoo_pairing`,
+    and 6 from `'scalar chart law'` having no `ASSUMPTION_DISPOSITIONS` entry (5 `test_formalization_map.py`,
+    `test_premise_lint.py::test_every_stated_premise_has_a_disposition`).
+  - Master also leaves `chart_transfer_identity_holds` (1) and `chart_transfer_unit_holds` (4) untagged and
+    `hd_selection_indicator` unused in `check_hypotheses`; not touched here.
+- `tools/lean_imports.py --write` also rewrites 7 files this branch does not touch (drift on master); left alone.

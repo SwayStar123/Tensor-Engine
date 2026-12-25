@@ -520,6 +520,7 @@ mlp_trace_kernel_identity_holds 1
 mlp_training_step_rate_identity_holds 6
 momentum_late_step_no_pairing_identity_holds 5
 momentum_ledger_identity_holds 1
+momentum_steady_state_pairing_identity_holds 4
 mse_window_identity_holds 7
 mse_window_interval_identity_holds 3
 mul_lower_glu_identity_holds 7
@@ -902,6 +903,7 @@ readout_coherence_identity_holds 3
 readout_first_chaos_identity_holds 1
 readout_init_second_moment_identity_holds 2
 readout_init_second_moment_scaling_holds 2
+readout_pairing_identity_holds 4
 rectangular_master_univ_identity_holds 7
 rectangular_relu_backprop_identity_holds 2
 rectangular_transpose_limit_identity_holds 2
