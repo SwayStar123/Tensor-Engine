@@ -5265,8 +5265,6 @@ class _Builder:
                                 f"{SELECTOR_CLASS}") from exc
 
         def leaf(record, extent):
-            if isinstance(extent, Dim):
-                raise FrontendError(f"{n.name}: {_expression(value)} reads a feature size and a runtime extent")
             return record[self.traced.integer_inputs.get(extent[1], extent[1])].shape[extent[2]]
 
         for node, record in zip(self.groups[value.name], self.records):

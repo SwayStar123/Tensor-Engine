@@ -76,7 +76,7 @@ def _twin(tied: bool = True):
 
 def _law(builds: int):
     """`_Builder.law` of a plain block's builder on a constant read in ``builds`` builds."""
-    builder = _builder("block")
+    builder = _builder()
     return builder.law((1.0,) * builds)
 
 
@@ -142,7 +142,7 @@ PLANTS = {
     "tensor_engine.frontend:Traced._check_folds": Plant(lambda: _folded("buffer"), _folded, raises=FrontendError),
     "tensor_engine.frontend:_Builder.law": (
         Plant(lambda: _folded("buffer"), _folded, raises=FrontendError),
-        Plant(lambda: _law(1), lambda: _law(len(_builder("block").models)), raises=RuntimeError)),
+        Plant(lambda: _law(1), lambda: _law(len(_builder().models)), raises=RuntimeError)),
     "tensor_engine.frontend:_Builder.observed_extent": Plant(
         lambda: _extent(TwoRounded, TwoRounded(40)), lambda: _extent(RoundedScale, RoundedScale(40)),
         raises=FrontendError),

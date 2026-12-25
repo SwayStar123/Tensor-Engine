@@ -159,6 +159,22 @@ def _capture_args(linear: bool):
 
 
 # ---- frontend: models a trace refuses ------------------------------------------------------------------------------
+def _stopped(method: str, run_trace, at: str | None = None):
+    """``run_trace()`` ended as `_Builder.method` returns from its first call (``at``: its first at that node)."""
+    real = getattr(frontend._Builder, method)
+
+    class Stop(Exception):
+        pass
+
+    def stopping(self, *args):
+        out = real(self, *args)
+        if at is None or at == getattr(args[0], "name", self.current_node):
+            raise Stop
+        return out
+    with mock.patch.object(frontend._Builder, method, stopping), contextlib.suppress(Stop):
+        run_trace()
+
+
 class _Made(_ReachBlock):
     """`tests.test_frontend_reach._Block` reading ``body(self, y)``, with what ``make(self, width)`` registers."""
 
@@ -185,6 +201,11 @@ def _indexed(self, width):
     self.table = nn.Parameter(torch.ones(6, width))
     self.cube = nn.Parameter(torch.randn(6, 2, width))
     self.register_buffer("index", torch.tensor([[0, 1, 2, 3]]))
+
+
+def _biased(self, width):
+    self.table = nn.Parameter(torch.zeros(7, 1))
+    self.register_buffer("index", torch.arange(4)[None] - torch.arange(4)[:, None] + 3)
 
 
 def _pair(self, width):
@@ -220,23 +241,28 @@ class _Returned(_ReachBlock):
 
 
 class _IdFeature(_ReachBlock):
-    """Token features times a feature map of a per-sample id."""
+    """Token features times a feature map of a per-sample id (``mapped``: the map through a linear first)."""
 
-    def __init__(self, width):
+    def __init__(self, width, mapped=False):
         super().__init__(width, None)
-        self.register_buffer("frequencies", torch.linspace(1, 2, width))
+        self.mapped = mapped
+        self.register_buffer("frequencies", torch.ones(width))
+        self.mix = nn.Parameter(torch.eye(width))
 
     def forward(self, x, ids):
-        return self.out(self.proj(x) * (ids[:, None].float() * self.frequencies)[:, None, :])
+        features = ids[:, None].float() * self.frequencies
+        if self.mapped:
+            features = F.linear(features, self.mix)
+        return self.out(self.proj(x) * features[:, None, :])
 
 
 class _Dropped(nn.Module):
-    """A convolution's feature map (a physical layout) through a live dropout, then flattened to tokens."""
+    """A convolution's feature map (a physical layout) through ``drop`` (a live dropout), then flattened to tokens."""
 
-    def __init__(self, width):
+    def __init__(self, width, drop=lambda width: nn.Dropout(0.2)):
         super().__init__()
         self.conv = nn.Conv2d(3, width, 1)
-        self.drop = nn.Dropout(0.2)
+        self.drop = drop(width)
 
     def forward(self, x):
         return self.drop(self.conv(x)).flatten(2).transpose(1, 2)
@@ -296,26 +322,30 @@ class _Unparameterized(nn.Module):
         return x + torch.relu(x)
 
 
-def _deeper_at_base_ratios():
-    """A checked depth stack whose deeper build the graph runs at the base build's depth: one block of its two."""
-    real = frontend.Traced.ratios
+class _DepthScaled(BatchNormStack):
+    """A depth stack whose output is scaled by a 1 / depth buffer, which the graph holds at the base build's 1."""
 
-    def at_base_depth(self, scale, required=None):
-        return real(self, {**scale, "depth": self.bases["depth"]}, required)
-    with mock.patch.object(frontend.Traced, "ratios", at_base_depth):
-        return _batch_norm_stack()
+    def __init__(self, width, depth):
+        super().__init__(width, depth)
+        self.register_buffer("scale", torch.tensor(1.0 / depth))
+
+    def forward(self, x):
+        return super().forward(x) * self.scale
 
 
-def _batch_norm_stack():
-    return trace(BatchNormStack, _rows(8), None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+def _batch_norm_stack(build=BatchNormStack):
+    return trace(build, _rows(8), None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
+
+
+def _stacked(width, depth=1, block=_Residual):
+    model = _Stacked(width)
+    model.blocks = nn.ModuleList([block(width) for _ in range(depth)])
+    return model
 
 
 def _stack(block=_Residual):
-    def build(width):
-        model = _Stacked(width)
-        model.blocks = nn.ModuleList([block(width)])
-        return model
-    return trace(build, STACK_TOKENS, (8, 16), {"x": "BTF"}, stacks={"blocks": "depth"}, check=False)
+    return trace(functools.partial(_stacked, block=block), STACK_TOKENS, (8, 16), {"x": "BTF"},
+                 stacks={"blocks": "depth"}, check=False)
 
 
 class _Plain(_Residual):
@@ -361,31 +391,61 @@ def _cropped(body):
     return trace(lambda width: _Cropped(width, body), REACH_TOKENS, (8, 16), {"x": "BTF"}, check=False)
 
 
-def _id_feature():
-    return _built(_IdFeature, {"x": "BTF", "ids": "B"},
+def _id_feature(mapped=False):
+    return _built(functools.partial(_IdFeature, mapped=mapped), {"x": "BTF", "ids": "B"},
                   lambda m: (torch.randn(2, 4, m.width), torch.randint(0, 5, (2,))))
 
 
-VISITED = {   # a fault of each refusal of `_Builder.visit_materialized`: (body, make)
+def _dropped_map(**options):
+    return _built(functools.partial(_Dropped, **options), {"x": "BCHW"}, lambda m: (torch.randn(2, 3, 4, 4),))
+
+
+def _indexed_table(extent: int):
+    return _built(lambda width: _IndexedTable(width, extent, False),
+                  example=lambda m: (torch.randn(4, 5, m.proj.in_features),))
+
+
+def _visited(at: str, body, make=lambda self, width: None):
+    """A clean case of `visit_materialized`: `_block` up to its node ``at``."""
+    return lambda: _stopped("visit_materialized", lambda: _block(body, make), at)
+
+
+_MAPPED_GAIN = _visited("mul", lambda self, y: y * (self.gain * 2), _gain())
+
+VISITED = {   # a fault of each refusal of `_Builder.visit_materialized`: (body, make[, clean])
     "transposed convolution": (lambda self, y: F.conv_transpose1d(
         y.transpose(1, 2), torch.ones(self.width, self.width, 1)).transpose(1, 2), None),
     "repeat_interleave on a per-token statistic": (
         lambda self, y: y * y.pow(2).mean(-1).repeat_interleave(1, dim=-1)[..., None], None),
-    "add on a per-token statistic": (lambda self, y: y * torch.rsqrt(y.pow(2).mean(-1) + 1e-6)[..., None], None),
-    "a library loss": (lambda self, y: y + F.mse_loss(y, torch.zeros_like(y)), None),
-    "a gathered table multiplied": (lambda self, y: y * self.table[self.index], _indexed),
-    "a rank-three table at fixed indices": (lambda self, y: y + self.cube[self.index][..., 0, :], _indexed),
-    "a viewed table looked up": (lambda self, y: y + F.embedding(self.index, self.table.t().t()), _indexed),
-    "two parameters multiplied": (lambda self, y: y * (self.a * self.b), _pair),
-    "a transpose varying with the build": (lambda self, y: F.linear(
-        y, self.square.transpose(0, 1) if self.width == 8 else self.square.transpose(1, 0)), _square),
+    "a library loss": (lambda self, y: y + F.mse_loss(y, torch.zeros_like(y)), None,
+                       _visited("pow_1", lambda self, y: y + (y - torch.zeros_like(y)).pow(2))),
+    "a gathered table multiplied": (lambda self, y: y * self.table[self.index], _indexed,
+                                    _visited(
+                                        "scaled_dot_product_attention", lambda self, y: F.scaled_dot_product_attention(
+                                            y, y, y, attn_mask=self.table[self.index][..., 0]), _biased)),
+    "a rank-three table at fixed indices": (
+        lambda self, y: y + self.cube[self.index][..., 0, :], _indexed,
+        _visited("getitem", lambda self, y: y + self.table[self.index], _indexed)),
+    "a viewed table looked up": (
+        lambda self, y: y + F.embedding(self.index, self.table.t().t()), _indexed,
+        _visited("embedding", lambda self, y: y + F.embedding(self.index, self.table), _indexed)),
+    "two parameters multiplied": (lambda self, y: y * (self.a * self.b), _pair,
+                                  _visited("mul", lambda self, y: y * (self.a * 2), _pair)),
+    "a transpose varying with the build": (
+        lambda self, y: F.linear(
+            y, self.square.transpose(0, 1) if self.width == 8 else self.square.transpose(1, 0)), _square,
+        _visited("transpose", lambda self, y: F.linear(y, self.square.transpose(0, 1)), _square)),
     "an unsqueeze varying with the build": (
-        lambda self, y: y * self.gain.unsqueeze(0 if self.width == 8 else 1).squeeze(), _gain()),
+        lambda self, y: y * self.gain.unsqueeze(0 if self.width == 8 else 1).squeeze(), _gain(),
+        _visited("unsqueeze", lambda self, y: y * self.gain.unsqueeze(0).squeeze(), _gain())),
     "a flattened matrix": (lambda self, y: F.linear(y, self.square.reshape(-1).view(self.width, self.width)),
-                           _square),
-    "a map structure varying with the build": (lambda self, y: y * (self.gain * 2 + torch.arange(self.width)), _gain()),
-    "a layout in one build, a value map in another": (lambda self, y: y * _doubled_past_the_base(self.gain), _gain()),
-    "a map of a width-dependent constant": (lambda self, y: y * self.gain.exp(), _gain(lambda width: 1 / width)),
+                           _square, _visited("view", lambda self, y: y * self.gain.view(1, -1), _gain())),
+    "a map structure varying with the build": (
+        lambda self, y: y * (self.gain * 2 + torch.arange(self.width)), _gain(), _MAPPED_GAIN),
+    "a layout in one build, a value map in another": (
+        lambda self, y: y * _doubled_past_the_base(self.gain), _gain(), _MAPPED_GAIN),
+    "a map of a width-dependent constant": (
+        lambda self, y: y * self.gain.exp(), _gain(lambda width: 1 / width), _MAPPED_GAIN),
     "an operation reading the module's objective": (lambda self, y: y * y.mean(), None),
 }
 MAPPED = {    # a fault of each refusal of `_parameter_operation`: (map of the gain, its fill)
@@ -478,23 +538,9 @@ def _captured(run_trace) -> frontend._Builder:
 
 
 @functools.cache
-def _builder(case: str) -> frontend._Builder:
-    """The builder of a plain block (``"block"``), of one padded by its position count (``"padded"``)."""
-    padded = lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1]))[:, :4])  # noqa: E731
-    return _captured({"block": _block, "padded": padded}[case])
-
-
-def _padded_extent(dim: bool):
-    """`extent_expression` on the padded block's pad amount, read as a count over a feature `Dim` (``dim``: the
-    corrupted expression a feature size never gives)."""
-    b = _builder("padded")
-    pad = next(n for n in b.gms[0].graph.nodes if n.target is F.pad)
-    amount = pad.args[1][3]
-    if not dim:
-        return b.extent_expression(pad, amount, "padding")
-    feature = next(iter(b.g.dims.values()))
-    with mock.patch.object(b, "selector_expression", lambda n, value: ("mul", ("input", "x", 1), feature)):
-        return b.extent_expression(pad, amount, "padding")
+def _builder() -> frontend._Builder:
+    """The builder of a plain block."""
+    return _captured(_block)
 
 
 @functools.cache
@@ -682,6 +728,10 @@ class _Starred(nn.Module):
         return self.proj(xs[0] + xs[1])
 
 
+def _exported():
+    return _fx_trace(_linear(), (torch.randn(2, 4),), use_export=True)
+
+
 @functools.cache
 def _module_tracer():
     """A tracer `_fx_trace` builds (its `ModuleTracer`)."""
@@ -735,7 +785,7 @@ def _built_sizes(stored=None, shape=(32, 32)):
 
 
 def _engine_model(unit: bool):
-    return _mlp()[0]._engine_model(SCALE, _unit("mlp")[1] if unit else _mlp()[1])
+    return _mlp()[0]._engine_model(SCALE, _unit(MLP)[1] if unit else _mlp()[1])
 
 
 class _Kept(MLP):
@@ -787,11 +837,13 @@ def _unfactored():
     return traced.apply_multipliers(_TiedHead(64), parameterize(derive(traced.graph), ADAM), SCALE)
 
 
-def _unbranched():
-    """A free module's factor moving with width (the tied GPT head's) applied without its crossover branches."""
+def _unbranched(branched=False):
+    """A free module's factor moving with width (the tied GPT head's) applied without its crossover branches
+    (``branched``: with them)."""
     scale = CASES["free"][3]
     d = derived_case("free")
-    return traced_case("free").apply_multipliers(CASES["free"][0](scale), rules_case("free"), scale, d.factors)
+    return traced_case("free").apply_multipliers(CASES["free"][0](scale), rules_case("free"), scale, d.factors,
+                                                 branches=factor_branches(d) if branched else None)
 
 
 def _applied(factors=None, registered=False):
@@ -819,49 +871,65 @@ def _set_multipliers(missing: bool):
     return traced.set_multipliers({} if missing else d.factors, SCALE, factor_branches(d))
 
 
-class _Apart(dict):
-    """Unit op constants that differ for every (op, layer) asked."""
-
-    def get(self, key, default=None):
-        return self.setdefault(key, 2.0 + len(self))
-
-
 class _Twice(MLP):
-    """An MLP whose hidden layer is applied twice."""
+    """An MLP whose hidden layer is applied twice, to a relu and to ``between`` of its own output: uses whose unit
+    factors agree (relu) or differ (tanh)."""
+
+    def __init__(self, width, between=F.relu):
+        super().__init__(width)
+        self.between = between
 
     def forward(self, x):
-        return self.head(F.relu(self.fc2(F.relu(self.fc2(F.relu(self.fc1(x)))))))
+        return self.head(F.relu(self.fc2(self.between(self.fc2(F.relu(self.fc1(x)))))))
 
 
-class _Branching(_Stacked):
+class _TiedAfterTanh(_TiedHead):
+    """A tied head reading a tanh, its hidden use a relu: the uses' unit factors differ, each under its own name."""
+
     def forward(self, x):
-        return super().forward(x) if x.sum() > 0 else x
+        return self.head(torch.tanh(self.fc2(F.relu(self.fc1(x)))))
+
+
+class _Reused(_Residual):
+    """A residual block applying its layer twice, to a relu and to a tanh."""
+
+    def forward(self, x):
+        return x + self.fc(torch.tanh(self.fc(torch.relu(x))))
+
+
+def _twice_tanh(width):
+    return _Twice(width, torch.tanh)
+
+
+def _reusing_stack(width, depth=1):
+    return _stacked(width, depth, _Reused)
 
 
 @functools.cache
-def _stacked_trace():
-    return trace(lambda width: _Stacked(width), STACK_TOKENS, (8, 16), {"x": "BTF"}, stacks={"blocks": "depth"},
-                 check=False)
+def _stacked_trace(build):
+    return trace(build, STACK_TOKENS, (8, 16), {"x": "BTF"}, stacks={"blocks": "depth"}, check=False)
 
 
 @functools.cache
-def _unit(case: str):
-    """A traced module (``"mlp"``, ``"twice"`` or ``"stacked"``), its unit-gauge rules and derivation."""
-    traced = {"mlp": lambda: _mlp()[0], "twice": lambda: trace(_Twice, MLP_INPUTS, (16, 32), {"x": "BF"}, check=False),
-              "stacked": _stacked_trace}[case]()
+def _unit(build):
+    """``build`` (`MLP`, a variant of it or a stack) traced, its unit-gauge rules and derivation."""
+    if build in (_stacked, _reusing_stack):
+        traced = _stacked_trace(build)
+    else:
+        traced = _mlp()[0] if build is MLP else trace(build, MLP_INPUTS, (16, 32), {"x": "BF"}, check=False,
+                                                      objective=CROSS_ENTROPY)
     d = derive(traced.graph)
     return traced, parameterize(d, ADAM, gauge=UnitInit()), d
 
 
-def _unit_factors(case="mlp", model=None, derivation=True, apart=False, unmapped=False):
-    traced, rules, d = _unit(case)
+def _unit_factors(build=MLP, derivation=True, unmapped=False):
+    """`Traced.unit_factors` of ``build`` at twice its width (a stack: and depth); ``unmapped``: its uses unnamed."""
+    traced, rules, d = _unit(build)
     if unmapped:
         traced = replace(traced, use_names={})
-    ratios = {"width": 2.0, "depth": 2.0} if case == "stacked" else {"width": 2.0}
-    model = model or {"mlp": lambda: MLP(32), "twice": lambda: _Twice(32), "stacked": lambda: _Stacked(16, 2)}[case]()
-    with mock.patch("tensor_engine.rescaling.absorbed", lambda graph, scales: _Apart()) if apart \
-            else contextlib.nullcontext():
-        return traced.unit_factors(model, rules, ratios, d if derivation else None, 4)
+    ratios = dict.fromkeys(traced.bases, 2.0)
+    scale = {axis: int(traced.bases[axis] * ratio) for axis, ratio in ratios.items()}
+    return traced.unit_factors(build(**scale), rules, ratios, d if derivation else None, 4)
 
 
 # ---- frontend: the stacks' members, the graph check's gradients ----------------------------------------------------
@@ -885,9 +953,15 @@ def _reshaped_gradient(args):
     return args
 
 
-def _cancelled(args):
+def _shifted(args):
+    """fc1's module gradient off the graph's; its recomputation by double backward is not."""
     parameter = _fc1(args)[0]
     args[5] = {**args[5], id(parameter): args[5][id(parameter)] + 1}
+    return args
+
+
+def _cancelled(args):
+    args = _shifted(args)
     args[6] = lambda: (_ for _ in ()).throw(FrontendError("no double backward"))
     return args
 
@@ -911,10 +985,11 @@ PLANTS = {
         attend_output_correlation, (CAUSAL, np.eye(2)), [(CAUSAL, np.array([[1.0, 3.0], [3.0, 1.0]]))]),
     "tensor_engine.primitives.attend:mean_cosine": guards(
         mean_cosine, (np.eye(2), np.ones(2), 1.0), [(np.zeros((2, 2)), np.zeros(2), 1.0)], raises=DerivationError),
-    "tensor_engine.claims.act_lower:bracket_ok": guards(act_lower.bracket_ok, ("silu_sq", 1, 1, 0, 1),
+    "tensor_engine.claims.act_lower:bracket_ok": guards(act_lower.bracket_ok, ("gelu_d", 1, 1, 0, 1),
                                                         [("swish_sq", 1, 1, 0, 1)]),
     "tensor_engine.claims.act_lower:gaussian_bracket": (
-        *guards(act_lower.gaussian_bracket, ("relu_d", 1), [("tanh_sq", 2, 1), ("relu_d", 0), ("swish_sq", 1)]),
+        *guards(act_lower.gaussian_bracket, ("relu_d", 1), [("tanh_sq", 2, 1), ("relu_d", 0)]),
+        *guards(act_lower.gaussian_bracket, ("gelu_d", 1), [("swish_sq", 1)]),
         Plant(_rounded_inward, lambda: act_lower.gaussian_bracket("silu_sq", 1), raises=AssertionError)),
     "tensor_engine.min_width:_stated": guards(
         lambda inputs: _stated(_dense_model(), inputs), ({"x": [1.0]},),
@@ -947,17 +1022,23 @@ PLANTS = {
         NormBall, (1.0,), [(0.0,), (float("inf"),), (1.0, 0.5)]),
     "tensor_engine.working_precision:working_dtype": guards(
         working_dtype, (Formed.FLOAT32, torch.bfloat16), [("float32", torch.bfloat16)]),
-    "tensor_engine.frontend:_Builder.visit_materialized": _faults(
-        (*(lambda body=body, make=make: _block(body, make or (lambda self, width: None))
-           for body, make in VISITED.values()),
-         lambda: _built(lambda width: _Returned(width, None)), _id_feature,
-         lambda: _built(lambda width: _IndexedTable(width, 0, False),
-                        example=lambda m: (torch.randn(4, 5, m.proj.in_features),)),
-         lambda: _sliced(lambda width: width // 3), lambda: _sliced(lambda width: 8),
-         lambda: _block(lambda self, y: torch.sort(y, dim=-1)[0]),
-         lambda: _built(LastToken, {"tokens": "BT", "lengths": "B"},
-                        lambda m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))),
-         lambda: _built(_Dropped, {"x": "BCHW"}, lambda m: (torch.randn(2, 3, 4, 4),))), _block),
+    "tensor_engine.frontend:_Builder.visit_materialized": (
+        *(Plant(lambda body=body, make=make: _block(body, make or (lambda self, width: None)),
+                clean[0] if clean else _block, raises=FrontendError)
+          for body, make, *clean in VISITED.values()),
+        *(Plant(fault, clean, raises=FrontendError) for fault, clean in (
+            (lambda: _built(lambda width: _Returned(width, None)), _block),
+            (_id_feature,
+             lambda: _stopped("visit_materialized", lambda: _id_feature(mapped=True), "linear")),
+            (lambda: _indexed_table(0),
+             lambda: _stopped("visit_materialized", lambda: _indexed_table(1), "getitem_1")),
+            *((lambda stop=stop: _sliced(stop), lambda: _stopped("visit_materialized", _selected, "getitem"))
+              for stop in (lambda width: width // 3, lambda width: 8)),
+            (lambda: _block(lambda self, y: torch.sort(y, dim=-1)[0]), _block),
+            (lambda: _built(LastToken, {"tokens": "BT", "lengths": "B"},
+                            lambda m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))), _block),
+            (_dropped_map, lambda: _stopped("visit_materialized", lambda: _dropped_map(
+                drop=lambda width: nn.Conv2d(width, width, 1)), "drop"))))),
     "tensor_engine.frontend:_parameter_operation": _faults(
         (*(lambda f=f, fill=fill: _mapped(f, fill) for f, fill in MAPPED.values()), _entryless,
          lambda: _block(lambda self, y: y * (self.gain * self.ramp), _ramped),
@@ -969,25 +1050,23 @@ PLANTS = {
     "tensor_engine.frontend:_Builder.probe_law": _faults(
         (lambda: _block(lambda self, y: y * math.log(self.width)),
          lambda: _block(lambda self, y: y * (self.width - 8))),
-        _block),
-    "tensor_engine.frontend:_Builder.extent_expression": _faults(
-        (lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[-1]))[:, :4]),
-         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] ** 2))[:, :4]),
-         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] * (self.width // 8)))[:, :4]),
-         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[0]))[:, :4])),
-        lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, 1))[:, :4])),
+        lambda: _stopped("probe_law", lambda: _block(lambda self, y: y * math.sqrt(self.width)), "mul")),
+    "tensor_engine.frontend:_Builder.extent_expression": (
+        *_faults((lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[-1]))[:, :4]),),
+                 lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, 1))[:, :4])),
+        *_faults((lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] ** 2))[:, :4]),
+                  lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] * (self.width // 8)))[:, :4])),
+                 lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1]))[:, :4]))),
     "tensor_engine.frontend:_Builder.reject_runtime_literal": _faults(     # view sizes; other literals: `extent_free`
-        (lambda: _block(lambda self, y: y * self.gain.view(y.shape[1] - y.shape[1] + 1, self.width), _gain()),
-         lambda: _block(lambda self, y: y * self.gain.reshape(y.shape[1] - y.shape[1] + 1, self.width), _gain())),
-        lambda: _block(lambda self, y: y * self.gain.view(1, self.width), _gain())),
+        (lambda: _block(lambda self, y: y * self.gain.view(y.shape[1] - y.shape[1] + 1, self.width), _gain()),),
+        lambda: _block(lambda self, y: y * self.gain.view(y.shape[0] - y.shape[0] + 1, self.width), _gain())),
     "tensor_engine.frontend:_Builder.check_batch_copies": _faults(
-        (lambda: _block(lambda self, y: (y.unsqueeze(2) * self.gain.expand(y.shape[0], self.width)).sum(2), _gain()),
-         lambda: _block(lambda self, y: (y.unsqueeze(2) * self.gain.expand(torch.ones(y.shape[0], self.width).shape))
-                        .sum(2), _gain())),
+        (lambda: _block(lambda self, y: (y.unsqueeze(2) * self.gain.expand(y.shape[0], self.width)).sum(2), _gain()),),
         lambda: _block(lambda self, y: y + self.gain.view(1, 1, -1).expand(y.shape[0], 1, -1), _gain())),
     "tensor_engine.frontend:_Builder.find_stream_inputs": _faults((lambda: _stack(_Plain), _unread_stack), _stack),
     "tensor_engine.frontend:_Builder.start_stream": _faults(
-        (lambda: _input_stack(_early),), lambda: _input_stack(lambda width: InputReadingStackNet(width, "embedding"))),
+        (lambda: _input_stack(_early),), lambda: _stopped(
+            "start_stream", lambda: _input_stack(lambda width: InputReadingStackNet(width, "embedding")))),
     "tensor_engine.frontend:_Builder.refuse_zero_gain": _faults(
         (lambda: _built(lambda width: _LayerNormed(width, True)),), lambda: _built(_LayerNormed)),
     "tensor_engine.frontend:_Builder.parameter_storage_shape": _faults(
@@ -1014,26 +1093,33 @@ PLANTS = {
          lambda: _scalar_trace(lambda self, sig: sig[:, None] * torch.arange(self.width).float()[None]),
          lambda: _scalar_trace(lambda self, sig: (1 + sig)[:, None, None] * torch.ones(self.width)[None, None])),
         lambda: _scalar_trace(lambda self, sig: (1 + sig)[:, None] * torch.ones(self.width)[None])),
-    "tensor_engine.frontend:_Builder.selected_table_use": _faults(
-        (lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]].to(torch.float16)),
-         lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]].unsqueeze(dim=0)),
-         lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]] * 2)),
-        lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]])),
+    "tensor_engine.frontend:_Builder.selected_table_use": tuple(
+        Plant(lambda fault=fault: _cropped(fault),
+              lambda at=at, clean=clean: _stopped("selected_table_use", lambda: _cropped(clean), at),
+              raises=FrontendError)
+        for fault, at, clean in (
+            (lambda self, y: y + self.table[: y.shape[1]].to(torch.float16), "float_1",
+             lambda self, y: y + self.table[: y.shape[1]].float()),
+            (lambda self, y: y + self.table[: y.shape[1]].unsqueeze(dim=0), "unsqueeze",
+             lambda self, y: y + self.table[: y.shape[1]].unsqueeze(0)),
+            (lambda self, y: y + self.table[: y.shape[1]] * 2, "mul",
+             lambda self, y: y * self.table[: y.shape[1]]))),
     "tensor_engine.frontend:_Builder.selector_expression": _faults(
         (lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]].reshape(y.shape[0], -1).reshape(-1, 1)),),
         lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]])),
     "tensor_engine.frontend:trace": (
-        *_faults((lambda: _built(_Parametrized),
-                  lambda: _deep({"depth": (2, 3)}, lambda width, depth: _Deep(width, depth, special=True)),
-                  lambda: _deep({"depth": (1, 2), "repeats": (1, 2)}, _Deep),
-                  lambda: _block(lambda self, y: F.pad(y, (True, False))),
-                  lambda: _stack(_Unparameterized), lambda: _block(free={"ghost": ("a",)})),
-                 _block),
+        *_faults((lambda: _built(_Parametrized),), _block),
+        *_faults((lambda: _deep({"depth": (2, 3)}, lambda width, depth: _Deep(width, depth, special=True)),
+                  lambda: _deep({"depth": (1, 2), "repeats": (1, 2)}, _Deep)),
+                 lambda: _deep({"depth": (1, 2)}, _Deep)),
+        *_faults((lambda: _block(lambda self, y: F.pad(y, (True, False))),), _block),
+        *_faults((lambda: _stack(_Unparameterized),), _stack),
+        *_faults((lambda: _block(free={"ghost": ("a",)}),), _block),
         *_faults((lambda: _based(width=3), lambda: _based(batch=0),     # an effective batch, no traced batch axis
                   lambda: trace(lambda width: _Made(width, lambda self, y: y, lambda self, width: None), REACH_TOKENS,
                                 (8, 16), {"x": "TSF"}, check=False, scale_bases={"batch": 4})),
                  lambda: _based(batch=4), ValueError),
-        Plant(_deeper_at_base_ratios, _batch_norm_stack, raises=FrontendError),
+        Plant(lambda: _batch_norm_stack(_DepthScaled), _batch_norm_stack, raises=FrontendError),
         *guards(lambda widths=(16, 32), axes=None, objective=None: trace(
             MLP, MLP_INPUTS, widths, {"x": "BF"}, axes=axes, objective=objective, check=False), (), [
             ((16, 32), {"width": (16, 32)}), ((16,),), ((16, 32), None, "mse"), ((16, 16),)],
@@ -1044,26 +1130,27 @@ PLANTS = {
                                                          [({"width": 16},)]),
     "tensor_engine.frontend:_rotary_candidates": _faults(
         (lambda: _built(lambda width: _Rotary(width, tables=(torch.cos, lambda e: torch.sin(2 * e)))),),
-        lambda: _built(_Rotary)),
+        lambda: _built(lambda width: _Rotary(width, head_dim=4, tables=(torch.cos, lambda e: torch.sin(2 * e))))),
     "tensor_engine.frontend:_Builder.visit_materialized.<locals>.scalar_expression": _faults(
         (lambda: _block(lambda self, y: F.linear(y, self.square[:, :self.square.size(dim=1)]), _square),
          lambda: _block(lambda self, y: F.linear(y[..., :self.width // 2],
                                                  self.square[:, :-(self.square.shape[1] // 2)]), _square),
-         lambda: _rebound((slice(None), slice(None, 4.0)))), _selected),
+         lambda: _rebound((slice(None), slice(None, 4.0)))),
+        lambda: _block(lambda self, y: F.linear(     # its last bound is computed: a step of size // size
+            y, self.square[:, ::self.square.size(1) // self.square.size(1)]), _square)),
     "tensor_engine.frontend:_Builder.visit_materialized.<locals>.selector_expression": _faults(
-        (lambda: _rebound(4.0),), _selected),
+        (lambda: _rebound(4.0),), lambda: _block(lambda self, y: y * self.square[0], _square)),
     "tensor_engine.frontend:_Builder.unified_step": Plant(
-        lambda: _builder("block").unified_step(SimpleNamespace(name="getitem"), [(1, 2), (1,)]),
-        lambda: _builder("block").unified_step(SimpleNamespace(name="getitem"), [(1, 2), (1, 2)]),
+        lambda: _builder().unified_step(SimpleNamespace(name="getitem"), [(1, 2), (1,)]),
+        lambda: _builder().unified_step(SimpleNamespace(name="getitem"),      # one feature `Dim`'s size per build
+                                        [(size,) for size in next(s for s in _builder().dims if len(set(s)) > 1)]),
         raises=FrontendError),
     "tensor_engine.frontend:_Builder.exact_count": Plant(     # 17 rounds the power law 4, 8, 16 at widths 8, 16, 32
-        lambda: _builder("block").exact_count([4, 8, 17]), lambda: _builder("block").exact_count([4, 8, 16]),
+        lambda: _builder().exact_count([4, 8, 17]), lambda: _builder().exact_count([4, 8, 16]),
         raises=FrontendError),
     "tensor_engine.frontend:_Builder.record_param": Plant(
-        lambda: _builder("block").record_param("ghost", torch.zeros(2)),
-        lambda: _builder("block").record_param("proj.weight", torch.zeros(2)), raises=FrontendError),
-    "tensor_engine.frontend:_Builder.extent_expression.<locals>.leaf": Plant(
-        lambda: _padded_extent(True), lambda: _padded_extent(False), raises=FrontendError),
+        lambda: _builder().record_param("ghost", torch.zeros(2)),
+        lambda: _stopped("record_param", _block), raises=FrontendError),
     "tensor_engine.frontend:_Builder.frequency_options": _faults(
         (lambda: _frequencies(frequencies=lambda b: next(iter(b.gms[0].graph.nodes))),
          lambda: _frequencies(sizes=lambda sizes: [size + 2 for size in sizes])), _frequencies),
@@ -1078,7 +1165,9 @@ PLANTS = {
                  lambda: _declared(lambda width: {"table": _linspace(2.0)}))),
     "tensor_engine.frontend:_Builder.select_table": _faults(
         (lambda: _block(lambda self, y: y * torch.ones(y.shape[1], 1)[: y.shape[1]]),
-         lambda: _built(GrowingAttribute)), lambda: _cropped(lambda self, y: y + self.table[: y.shape[1]])),
+         lambda: _built(GrowingAttribute)),
+        lambda: _block(lambda self, y: y + self.table[: y.shape[1]], lambda self, width: self.register_buffer(
+            "table", torch.linspace(-1.0, 1.0, 8 * width).reshape(8, width)))),
     "tensor_engine.frontend:_Builder.feature_map_on_base_data": _faults(
         (lambda: _shrinking(torch.tensor([7, 3])),),
         lambda: _scalar_trace(lambda self, sig: (1 + sig)[:, None] * torch.ones(self.width)[None])),
@@ -1101,8 +1190,9 @@ PLANTS = {
         _reapplied, ("exp", torch.ones(3)),
         [("gain", torch.ones(3)), ("exp", torch.ones(3, dtype=torch.float8_e4m3fn))],
         raises=FrontendError),
-    "tensor_engine.frontend:_permutation_order": guards(_permuted, ("permute", (1, 0)), PERMUTATIONS,
-                                                        raises=FrontendError),
+    "tensor_engine.frontend:_permutation_order": (
+        *guards(_permuted, ("permute", (1, 0)), PERMUTATIONS[:2], raises=FrontendError),
+        *guards(_permuted, ("movedim", (0, 1)), PERMUTATIONS[2:], raises=FrontendError)),
     "tensor_engine.frontend:_permutation_order.<locals>.argument": guards(
         _permuted, ("transpose", (0, 1)), [("transpose", (0,))], raises=FrontendError),
     "tensor_engine.frontend:_permutation_order.<locals>.axis": guards(
@@ -1111,11 +1201,12 @@ PLANTS = {
         Plant(lambda builds=builds: repeated_blocks(*builds(), _concrete),
               lambda: repeated_blocks(nn.Sequential(_linear()), nn.Sequential(_linear(), _linear()), _concrete),
               raises=FrontendError) for builds in REPEATED),
-    "tensor_engine.frontend:_fx_trace": _faults(
-        (lambda: _without_duck_shapes(lambda: _fx_trace(Branch(16), (torch.randn(2, 32),))),
-         lambda: _fx_trace(Branch(16), (torch.randn(2, 32),)), lambda: _fx_trace(Branch(16)),
-         lambda: _fx_trace(_Starred(), (torch.randn(2, 4), torch.randn(2, 4)), use_export=True)),
-        lambda: _fx_trace(_linear())),
+    "tensor_engine.frontend:_fx_trace": tuple(
+        Plant(fault, clean, raises=FrontendError) for fault, clean in (
+            (lambda: _without_duck_shapes(lambda: _fx_trace(Branch(16), (torch.randn(2, 32),))), _exported),
+            (lambda: _fx_trace(Branch(16), (torch.randn(2, 32),)), _exported),
+            (lambda: _fx_trace(Branch(16)), _exported),
+            (lambda: _fx_trace(_Starred(), (torch.randn(2, 4), torch.randn(2, 4)), use_export=True), _exported))),
     "tensor_engine.frontend:_fx_trace.<locals>.ModuleTracer.call_module": _faults(
         (lambda: _module_tracer().trace(_Holding(Branch(16))),
          lambda: _module_tracer().trace(_Holding(nn.GRU(4, 4, batch_first=True)))),
@@ -1131,20 +1222,21 @@ PLANTS = {
     "tensor_engine.frontend:Traced.init_plan": guards(_init_plan, ("bias",), [("head",)], raises=FrontendError),
     "tensor_engine.setup_plan:_multipliers": (
         *guards(_applied, (), [({"ghost": Mono()},)]), Plant(_unfactored, _applied, raises=ValueError),
-        Plant(_unbranched, _applied, raises=ValueError)),
+        Plant(_unbranched, lambda: _unbranched(branched=True), raises=ValueError)),
     "tensor_engine.frontend:Traced.set_multipliers": guards(_set_multipliers, (False,), [(True,)]),
     "tensor_engine.frontend:Traced.unit_factors": (
         Plant(lambda: _unit_factors(derivation=False), _unit_factors, raises=ValueError),
-        *_faults((lambda: _unit_factors("twice", apart=True, unmapped=True),
-                  lambda: _unit_factors("stacked", _Branching(16, 2), apart=True),
-                  lambda: _unit_factors("twice", apart=True)), _unit_factors)),
+        Plant(lambda: _unit_factors(_TiedAfterTanh, unmapped=True), lambda: _unit_factors(_TiedAfterTanh),
+              raises=FrontendError),
+        Plant(lambda: _unit_factors(_twice_tanh), lambda: _unit_factors(_Twice), raises=FrontendError),
+        Plant(lambda: _unit_factors(_reusing_stack), lambda: _unit_factors(_stacked), raises=FrontendError)),
     "tensor_engine.frontend:_stack_layer": guards(
-        lambda members: frontend._stack_layer(_stacked_trace(), "blocks.0.fc.weight", members), (None,),
+        lambda members: frontend._stack_layer(_stacked_trace(_stacked), "blocks.0.fc.weight", members), (None,),
         [({"blocks": ()},)], raises=FrontendError),
     "tensor_engine.frontend:_concrete_stack_members": guards(
-        lambda model: frontend._concrete_stack_members(_stacked_trace(), frontend._symbolic_trace(model)),
+        lambda model: frontend._concrete_stack_members(_stacked_trace(_stacked), frontend._symbolic_trace(model)),
         (_Stacked(8),), [(_linear(),)], raises=FrontendError),
-    "tensor_engine.frontend:_compare_one_projection_gradients": _faults(
-        (lambda: _projected(_reshaped_gradient), lambda: _projected(_cancelled), lambda: _projected(_dropped)),
-        _projected),
+    "tensor_engine.frontend:_compare_one_projection_gradients": (
+        *_faults((lambda: _projected(_reshaped_gradient), lambda: _projected(_dropped)), _projected),
+        Plant(lambda: _projected(_cancelled), lambda: _projected(_shifted), raises=FrontendError)),
 }

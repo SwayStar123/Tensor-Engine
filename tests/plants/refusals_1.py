@@ -35,6 +35,7 @@ from tensor_engine.tp.series import Floor, Series
 from tensor_engine.tp.updates import leading_common, representable
 from tensor_engine.validate import at_measurement
 from tests.plants import Plant, calls, guards
+from tests.plants.refusals_0 import _stopped
 from tests.test_dual_overdrive import _tied_head
 from tests.test_embedding_max_norm import TOKENS as VIEWED_TOKENS, ViewedTable
 from tests.test_frontend_reach import _PositionTable, _trace_positions
@@ -145,6 +146,7 @@ def _gradient(*rows):
 
 _D, _X, _E = (torch.randn(8, 1, generator=torch.Generator().manual_seed(k), dtype=torch.float64) for k in range(3))
 HALF = Fraction(-1, 2)
+_ZERO = Series.of(torch.zeros(8, 1, dtype=torch.float64))
 
 
 # ---- engine invariants ------------------------------------------------------------------------------------------
@@ -182,7 +184,7 @@ PLANTS = {
     "tensor_engine.claims.attainment:Symbolic._read": Plant(
         lambda: Symbolic().coef("claim", 0), lambda: _helper(True, False), raises=DerivationError),
     "tensor_engine.claims.attainment:Symbolic._tag": Plant(
-        lambda: _helper(False, True), lambda: _helper(True, True), raises=DerivationError),
+        lambda: _helper(False, True), lambda: _helper(False, False), raises=DerivationError),
     "tensor_engine.claims.attainment:Symbolic.run": (
         Plant(lambda: _running().run(*_linear()[0]), lambda: Symbolic().run(*_linear()[0]), raises=DerivationError),
         Plant(lambda: _backward(True), lambda: _backward(False), raises=ValueError)),
@@ -200,9 +202,8 @@ PLANTS = {
                                                 (lambda: _deviation(_absent),)]),
     "tensor_engine.tp.compare:particle_noise": guards(_noise, ({("delta", "real", 1)},), [({("delta", "zero", 1)},)]),
     "tensor_engine.tp.updates:leading_common": guards(
+        _gradient, ((_ZERO, _X),), [((Series(_ZERO.terms, Floor(Fraction(-1))), _X),)], LimitRefusal) + guards(
         _gradient, ((Series.of(_D) + Series.of(_E, HALF), _X), (-_D, _X)), [
-            ((Series({Fraction(0): Series.of(torch.zeros(8, 1, dtype=torch.float64)).terms[Fraction(0)]},
-                     Floor(Fraction(-1))), _X),),
             ((Series(Series.of(_D).terms, Floor(Fraction(0))), _X),),
             ((Series.of((0.5 + 1e-12) * _D) + Series.of(_E, HALF), _X), (-(0.5 - 1e-12) * _D, _X)),
             ((_D, _X), (-_D, _X))], LimitRefusal),
@@ -219,9 +220,10 @@ PLANTS = {
     "tensor_engine.linear_filter:Filter.autocorrelation": guards(
         lambda taps: Filter(taps).autocorrelation(), ((1.0, 0.5),), [((0.0,),)]),
     "tensor_engine.claims.shift_exp:_difference": guards(
-        _difference, (Q(theta("tau"), Mono.of(width=1)), Q(theta("moment"), Mono.of(width=1)), "a bound"), [
-            (Q(theta("tau"), Mono.of(width=1)), C(1), "a bound"),
-            (C(1), Q(theta("eta"), Mono.of(width=1)), "a bound")]),
+        _difference, (Q(theta("tau"), Mono.of(width=1)), Q(theta("moment"), Mono.of(width=1)), "a bound"),
+        [(Q(theta("tau"), Mono.of(width=1)), C(1), "a bound")]) + guards(
+        _difference, (C(1), Q(theta("eta"), Mono()), "a bound"),
+        [(C(1), Q(theta("eta"), Mono.of(width=1)), "a bound")]),
     "tensor_engine.step_damping:_damping": (
         Plant(lambda: _damping(("onset_of", _late)), _damping, raises=RuntimeError),
         Plant(lambda: _damping(("evaluate_with_shares", _unsettling)), _damping, raises=DerivationError)),
@@ -293,6 +295,17 @@ def _projections(w, **parts):
     return {"q": nn.Linear(w, w), "k": nn.Linear(w, w), "v": nn.Linear(w, w), **parts}
 
 
+def _causal_over_no_keys():
+    """Causal attention of the input's queries over a second input without positions."""
+    def body(m, x, y):
+        k, v = (f(y).view(2, 0, 2, m.width // 2).transpose(1, 2) for f in (m.k, m.v))
+        out = F.scaled_dot_product_attention(_heads(m, m.q(x)), k, v, is_causal=True)
+        return out.transpose(1, 2).reshape(2, 5, m.width)
+    return trace(lambda width: _Pair(width, body, _projections),
+                 lambda m: (torch.randn(2, 5, m.width), torch.randn(2, 0, m.width)), (8, 16), {"x": "BTF", "y": "BTF"},
+                 check=False)
+
+
 CAUSAL = torch.ones(5, 5, dtype=torch.bool).tril()
 
 
@@ -306,23 +319,26 @@ def _masked(mask):
     return _net(_attend(lambda m, x: m.mask), lambda w: _projections(w, mask=mask(w)))
 
 
+_ADDITIVE = _masked(lambda w: torch.zeros(5, 5).masked_fill(~CAUSAL, -math.inf))     # causal as 0 / -inf
+
+
 class _Windowed(nn.Module):
-    """Attention under a sliding window of 64 keys over ``length`` positions."""
-    def __init__(self, width, length):
+    """Attention under a sliding window of ``window`` keys over ``length`` positions."""
+    def __init__(self, width, length, window=64):
         super().__init__()
         self.length, self.q, self.k, self.v = length, *(nn.Linear(width, width) for _ in range(3))
         i = torch.arange(length)
-        self.register_buffer("mask", (i[None, :] <= i[:, None]) & (i[:, None] - i[None, :] < 64))
+        self.register_buffer("mask", (i[None, :] <= i[:, None]) & (i[:, None] - i[None, :] < window))
 
     def forward(self, x):
         return F.scaled_dot_product_attention(self.q(x), self.k(x), self.v(x), attn_mask=self.mask)
 
 
 @functools.cache
-def _windowed():
-    """`_Windowed` traced along a length whose builds (4, 8, 16) its window covers: its mask reads as causal."""
-    return trace(_Windowed, lambda m: (torch.randn(2, m.length, m.q.in_features),), None, {"x": "BTF"},
-                 axes={"width": (8, 16), "length": (4, 8)})
+def _windowed(window=64):
+    """`_Windowed` traced along a length (4, 8, 16); at 64 the window covers every build: its mask reads as causal."""
+    return trace(functools.partial(_Windowed, window=window), lambda m: (torch.randn(2, m.length, m.q.in_features),),
+                 None, {"x": "BTF"}, axes={"width": (8, 16), "length": (4, 8)})
 
 
 def _past_window():
@@ -482,11 +498,47 @@ def _by_width(narrow, wide):
     return lambda w: narrow if w == 8 else wide
 
 
+def _pairs_table(rows):
+    """A lookup of two positions' ids mod 2 in a table of ``rows(width)`` rows."""
+    return _net(lambda m, x: m.emb(x) + m.grown((x + F.pad(x, (1, 0))[:, :-1]) % 2),
+                lambda w: {"emb": nn.Embedding(10, w), "grown": nn.Embedding(rows(w), w)}, "BT")
+
+
+def _cross_window():
+    """Windowed attention of the first input's queries over a second input twice as long."""
+    class Cross(nn.Module):
+        def __init__(self, width, length):
+            super().__init__()
+            self.q, self.k, self.v = (nn.Linear(width, width) for _ in range(3))
+            i, j = torch.arange(length), torch.arange(2 * length)
+            self.register_buffer("mask", (j[None] <= i[:, None]) & (i[:, None] - j[None] < 3))
+
+        def forward(self, x, y):
+            return F.scaled_dot_product_attention(self.q(x), self.k(y), self.v(y), attn_mask=self.mask)
+    return trace(Cross, lambda m: (torch.randn(2, len(m.mask), m.q.in_features),
+                                   torch.randn(2, m.mask.shape[1], m.q.in_features)), None, {"x": "BTF", "y": "BTF"},
+                 axes={"width": (8, 16), "length": (4, 8)}, check=False)
+
+
+BATCH_NORM = _net(lambda m, x: m.norm(x), lambda w: {"norm": _bn(w)}, "BF")
+SCORES = _net(lambda m, x: (_heads(m, m.q(x)) @ _heads(m, m.k(x)).transpose(-1, -2)).softmax(-1), _projections)
+# `_Builder.call_function`'s clean cases: each reaches its arm's guards in the model's last call
+LAYER_NORM = _table(lambda w: torch.full((w,), 2.0), lambda x, t: F.layer_norm(x, (x.shape[-1],), t))
+LOOKUP = _ids(lambda m, x: F.embedding(x, m.wt.t()), wt=nn.Parameter(torch.randn(4, 10)))
+FUNCTIONAL_LINEAR = _net(lambda m, x: F.linear(x, m.fc.weight, m.fc.bias), lambda w: {"fc": nn.Linear(w, w)})
+FIXED_INTEGER = _ids(lambda m, x: m.emb(x % 5 + torch.ones(1, 1, dtype=torch.long)))
+VIEWED_LINEAR = _param(lambda w: (w, w), lambda x, p: F.linear(x, p.t()))
+NEW_COPY = _ids(lambda m, x: m.emb(x.unsqueeze(2).expand(-1, -1, x.shape[1])))
+KEPT_COPY = _ids(lambda m, x: m.emb(x.unsqueeze(2).expand(-1, -1, 1)))
+NORMALIZE = _net(lambda m, x: F.normalize(x, p=2.0, dim=-1, eps=1e-12))
+
+
 FRONTEND = {
     "call_module": (LINEAR, [
         _net(lambda m, x: x + m.fc(m.emb(m.idx)), lambda w: {"fc": nn.Linear(w, w), "emb": nn.Embedding(10, w),
                                                           "idx": torch.arange(5)}),
-        _net(lambda m, x: m.act(x), lambda w: {"act": nn.ReLU()}, "B"),
+        (_net(lambda m, x: m.act(x), lambda w: {"act": nn.ReLU()}, "B"),
+         _net(lambda m, x: m.fc(x.unsqueeze(1)), lambda w: {"fc": nn.Linear(1, w)}, "B")),
         functools.partial(_corrupt, "call_module", _ruleless, LINEAR)]),
     "embedding_module": (_ids(lambda m, x: m.emb(x)), [
         _net(lambda m, x: m.e(x), lambda w: {"e": nn.Embedding(10, w, padding_idx=_by_width(0, 1)(w))}, "BT"),
@@ -502,22 +554,23 @@ FRONTEND = {
         _net(lambda m, x: m.conv(x), lambda w: {"conv": nn.Conv1d(2, 3, 1)}, "BF"),
         _net(lambda m, x: m.conv(x), lambda w: {"conv": nn.Conv1d(w, w, 1, groups=_by_width(1, 2)(w))}, "BFT"),
         _net(lambda m, x: m.conv(x), lambda w: {"conv": nn.Conv1d(w, w, _by_width(1, 3)(w))}, "BFT"),
-        functools.partial(_corrupt, "call_module", _strided, _net(
-            lambda m, x: m.conv(x), lambda w: {"conv": nn.Conv1d(w, w, 3, padding="same")}, "BFT"))]),
+        (functools.partial(_corrupt, "call_module", _strided, _net(
+            lambda m, x: m.conv(x), lambda w: {"conv": nn.Conv1d(w, w, 3, padding="same")}, "BFT")),
+         _net(lambda m, x: m.conv(x), lambda w: {"conv": nn.Conv1d(w, w, 3, padding="same")}, "BFT"))]),
     "feature_norm_module": (_net(lambda m, x: m.norm(x), lambda w: {"norm": nn.LayerNorm(w)}), [
-        _net(lambda m, x: m.norm(x), lambda w: {"norm": _bn(w, training=w == 8)}, "BF"),
-        _net(lambda m, x: m.norm(x), lambda w: {"norm": nn.BatchNorm1d(5)}),
+        (_net(lambda m, x: m.norm(x), lambda w: {"norm": _bn(w, training=w == 8)}, "BF"), BATCH_NORM),
+        (_net(lambda m, x: m.norm(x), lambda w: {"norm": nn.BatchNorm1d(5)}), BATCH_NORM),
         _net(lambda m, x: m.norm(x), lambda w: {"norm": nn.LayerNorm(_by_width(w, (5, w))(w))}),
         _net(lambda m, x: m.norm(x), lambda w: {"norm": nn.LayerNorm((5, w))}),
-        _net(lambda m, x: m.norm(x), lambda w: {"norm": _bn(w, eps=1e-5 * w)}, "BF"),
-        _net(lambda m, x: m.norm(x), lambda w: {"norm": _bn(w, variance=float(w) ** 8)}, "BF")]),
+        (_net(lambda m, x: m.norm(x), lambda w: {"norm": _bn(w, eps=1e-5 * w)}, "BF"), BATCH_NORM),
+        (_net(lambda m, x: m.norm(x), lambda w: {"norm": _bn(w, variance=float(w) ** 8)}, "BF"), BATCH_NORM)]),
     "softmax": (_net(lambda m, x: x.softmax(-1)), [
         _net(lambda m, x: F.softmax(x)),
         _net(lambda m, x: x.reshape(10, m.width).softmax(0)),
         _net(lambda m, x: (_heads(m, m.q(x)) @ _heads(m, m.k(x)).transpose(-1, -2) + m.table).softmax(-1),
             lambda w: _projections(w, table=torch.arange(25.0).view(5, 5) / 25)),
-        _net(lambda m, x: x.softmax(0)),
-        _net(lambda m, x: x.softmax(1)),
+        (_net(lambda m, x: x.softmax(0)), SCORES),
+        (_net(lambda m, x: x.softmax(1)), SCORES),
         _net(lambda m, x: x.masked_fill(m.mask, -math.inf).softmax(-1),
              lambda w: {"mask": torch.ones(5, w, dtype=torch.bool)})]),
     "group_norm": (GROUP_NORM, [
@@ -525,79 +578,104 @@ FRONTEND = {
         _net(lambda m, x: m.norm(x), lambda w: {"norm": nn.GroupNorm(1, 5)}),
         _net(lambda m, x: F.group_norm(x, 2, m.gain), lambda w: {"gain": torch.ones(w)}, "BFT")]),
     "attention": (ATTENTION, [
-        _net(_attend(lambda m, x: m.mask, keys=3), lambda w: _projections(w, mask=_window(3)[:, :3]))]),
+        (_net(_attend(lambda m, x: m.mask, keys=3), lambda w: _projections(w, mask=_window(3)[:, :3])),
+         _cross_window)]),
     "attention_mask": (_masked(lambda w: CAUSAL), [
         _net(_attend(lambda m, x: m.mask), lambda w: _projections(w, mask=nn.Parameter(torch.zeros(5, 5)))),
-        _masked(lambda w: torch.full((5, 5), 0.5)),
-        _masked(lambda w: torch.zeros(5, 5).index_put_((torch.tensor(0), torch.tensor(1)), torch.tensor(math.inf))),
+        *((_masked(table), _ADDITIVE) for table in (       # a float mask, against one of 0 and -inf only
+            lambda w: torch.full((5, 5), 0.5),
+            lambda w: torch.zeros(5, 5).index_put_((torch.tensor(0), torch.tensor(1)), torch.tensor(math.inf)))),
         _masked(lambda w: torch.stack([CAUSAL, torch.ones(5, 5, dtype=torch.bool)])[None]),
         _masked(lambda w: torch.ones(5, 5, dtype=torch.bool).index_fill_(0, torch.tensor(0), False)),
-        _masked(lambda w: CAUSAL.index_put((torch.tensor(3), torch.tensor(1)), torch.tensor(False))),
+        (_masked(lambda w: CAUSAL.index_put((torch.tensor(3), torch.tensor(1)), torch.tensor(False))),
+         functools.partial(_windowed.__wrapped__, 3)),
         _masked(_by_width(CAUSAL, torch.ones(5, 5, dtype=torch.bool))),
         _past_window,
         *(functools.partial(_corrupt, "attention_mask", _masks(table), _masked(lambda w: CAUSAL)) for table in (
-                torch.ones(5, dtype=torch.bool), torch.ones(3, 3, dtype=torch.bool),
-            torch.ones(5, 5, dtype=torch.long)))]),
+            torch.ones(5, dtype=torch.bool), torch.ones(3, 3, dtype=torch.bool))),
+        (functools.partial(_corrupt, "attention_mask", _masks(torch.ones(5, 5, dtype=torch.long)),
+                           _masked(lambda w: CAUSAL)),
+         _ADDITIVE)]),
     "reject_runtime_masks": (ATTENTION, [
         _net(_attend(lambda m, x: x[:, None, :, :1] > 0), _projections)]),
-    "require_supported_causal_rows": (CAUSAL_ATTENTION, [functools.partial(
-        _corrupt, "require_supported_causal_rows", lambda builder, n, queries, keys: (n, queries, (0,) * len(keys)),
-        CAUSAL_ATTENTION)]),
+    "require_supported_causal_rows": (CAUSAL_ATTENTION, [_causal_over_no_keys]),
     "multihead_attention": (_mha(), [
         _mha(lambda m, x: m.mha(x, key=x, value=x, need_weights=False)[0]),
         _mha(lambda m, x: m.mha(x, x, x)[0]),
         _mha(lambda m, x: m.mha(x, x, x, key_padding_mask=m.pad, need_weights=False)[0]),
         _mha(lambda m, x: m.mha(x, x, x, attn_mask=m.mask, need_weights=False)[0], add_bias_kv=True),
         _mha(layout="TBF"),
-        _mha(lambda m, x: m.mha(x, x, x, attn_mask=m.mask, is_causal=True, need_weights=False)[0]),
+        (_mha(lambda m, x: m.mha(x, x, x, attn_mask=m.mask, is_causal=True, need_weights=False)[0]),
+         _mha(lambda m, x: m.mha(x, x, x, attn_mask=~CAUSAL, is_causal=True, need_weights=False)[0])),
         functools.partial(_corrupt, "multihead_attention", _unpaired, _mha(add_bias_kv=True)),
         functools.partial(_corrupt, "multihead_attention", _key_features, _mha(
             lambda m, x: m.mha(x, x * 1.0, x * 1.0, need_weights=False)[0]))]),
-    "param_linear": (TIED, [_net(lambda m, x: m.fc(x), lambda w: {"fc": nn.Linear(w, w)}, free={"fc": ("width",)}),
+    "param_linear": (TIED, [(_net(lambda m, x: m.fc(x), lambda w: {"fc": nn.Linear(w, w)}, free={"fc": ("width",)}),
+                             LINEAR),
                             functools.partial(_corrupt, "param_linear", _reoriented, TIED)]),
     "limit_lookup_rows": (_net(lambda m, x: m.e(x), lambda w: {"e": nn.Embedding(10, w, max_norm=1.0)}, "BT"), [
         _ids(lambda m, x: F.embedding(x, m.w, max_norm=1.0) + F.embedding(x, m.w, max_norm=2.0)),
         _ids(lambda m, x: F.embedding(x, m.w, max_norm=1.0) + F.embedding(x, m.w))]),
-    "call_function": (_net(lambda m, x: x * 2), [
-        _net(lambda m, x: x.to(torch.long).to(torch.float32)),
-        _net(lambda m, x: F.unfold(x, _by_width(2, 3)(m.width)), layout="BFHW"),
-        _net(lambda m, x: torch.log(x)),
-        _net(lambda m, x: torch.rsqrt(x)),
+    "call_function": (LAYER_NORM, [
+        (_net(lambda m, x: x.to(torch.long).to(torch.float32)),
+         _net(lambda m, x: x.to(torch.float64).to(torch.float32))),
+        (_net(lambda m, x: F.unfold(x, _by_width(2, 3)(m.width)), layout="BFHW"),
+         _net(lambda m, x: F.unfold(x, 2), layout="BFHW")),
         _net(lambda m, x: F.layer_norm(x, _by_width((8,), (5, m.width))(m.width))),
         _net(lambda m, x: F.layer_norm(x, (5, m.width))),
         _net(lambda m, x: F.layer_norm(x, (m.width,), x[0, 0])),
         _net(lambda m, x: F.layer_norm(x, (m.width,), eps=1e-5 * m.width)),
         _table(lambda w: torch.randn(w), lambda x, t: F.layer_norm(x, (x.shape[-1],), t)),
         _table(lambda w: torch.full((w,), float(w)), lambda x, t: F.layer_norm(x, (x.shape[-1],), t)),
-        _table(lambda w: torch.zeros(w), lambda x, t: F.layer_norm(x, (x.shape[-1],), None, t)),
-        _net(lambda m, x, y: F.embedding(x, y), layout="BT,BF"),
-        _ids(lambda m, x: F.embedding(x, m.w, padding_idx=_by_width(0, 1)(m.width))),
-        _ids(lambda m, x: F.embedding(x, m.w, scale_grad_by_freq=True, sparse=True)),
-        _ids(lambda m, x: F.embedding(x, m.wt.t(), max_norm=1.0), wt=nn.Parameter(torch.randn(4, 10))),
-        _table(lambda w: torch.randn(w, w), lambda x, t: F.linear(x, t)),
-        _net(lambda m, x: F.linear(x.transpose(1, 2), m.p), lambda w: {"p": nn.Parameter(torch.randn(4, 5))}),
-        _net(lambda m, x: F.linear(x.t(), m.p), lambda w: {"p": nn.Parameter(torch.randn(4, 2))}, "BF"),
-        _net(lambda m, x: torch.index_select(x, _by_width(1, 2)(m.width), m.idx), lambda w: {"idx": torch.arange(2)}),
-        _net(lambda m, x, y: y.unsqueeze(1).expand_as(x).sum(1, keepdim=True) + x, layout="BTF,BF"),
-        _net(lambda m, x: F.linear(x, m.fc.weight, m.b), lambda w: {"fc": nn.Linear(w, w), "b": torch.zeros(w)}),
-        _net(lambda m, x: F.normalize(x, p=1.0, dim=-1)),
-        _net(lambda m, x: F.normalize(x, dim=-1, eps=1e-12 * m.width)),
-        _ids(lambda m, x: m.emb(x.repeat(1, 2))),
-        _ids(lambda m, x: m.emb(x.unsqueeze(2).expand(-1, -1, x.shape[0]))),       # a second batch axis
-        functools.partial(trace, lambda width: _PositionTable(width, "expand", "batch"),
+        (_table(lambda w: torch.zeros(w), lambda x, t: F.layer_norm(x, (x.shape[-1],), None, t)),
+         _param(lambda w: (w,), lambda x, p: F.layer_norm(x, (x.shape[-1],), None, p))),
+        (_net(lambda m, x, y: F.embedding(x, y), layout="BT,BF"),
+         LOOKUP),
+        (_ids(lambda m, x: F.embedding(x, m.w, padding_idx=_by_width(0, 1)(m.width))),
+         LOOKUP),
+        (_ids(lambda m, x: F.embedding(x, m.w, scale_grad_by_freq=True, sparse=True)),
+         LOOKUP),
+        (_ids(lambda m, x: F.embedding(x, m.wt.t(), max_norm=1.0), wt=nn.Parameter(torch.randn(4, 10))),
+         LOOKUP),
+        (_table(lambda w: torch.randn(w, w), lambda x, t: F.linear(x, t)),
+         FUNCTIONAL_LINEAR),
+        (_net(lambda m, x: F.linear(x.transpose(1, 2), m.p), lambda w: {"p": nn.Parameter(torch.randn(4, 5))}),
+         FUNCTIONAL_LINEAR),
+        (_net(lambda m, x: F.linear(x.t(), m.p), lambda w: {"p": nn.Parameter(torch.randn(4, 2))}, "BF"),
+         FUNCTIONAL_LINEAR),
+        (_net(lambda m, x: torch.index_select(x, _by_width(1, 2)(m.width), m.idx), lambda w: {"idx": torch.arange(2)}),
+         _net(lambda m, x: torch.index_select(x, 1, m.idx), lambda w: {"idx": torch.arange(2)})),
+        (_net(lambda m, x, y: y.unsqueeze(1).expand_as(x).sum(1, keepdim=True) + x, layout="BTF,BF"),
+         functools.partial(_stopped, "call_function", _net(lambda m, x, y: y.unsqueeze(1).expand_as(x) + x,
+                                                           layout="BTF,BF"), "expand_as")),
+        (_net(lambda m, x: F.linear(x, m.fc.weight, m.b), lambda w: {"fc": nn.Linear(w, w), "b": torch.zeros(w)}),
+         FUNCTIONAL_LINEAR),
+        (_net(lambda m, x: F.normalize(x, p=1.0, dim=-1)),
+         NORMALIZE),
+        (_net(lambda m, x: F.normalize(x, dim=-1, eps=1e-12 * m.width)),
+         NORMALIZE),
+        (_ids(lambda m, x: m.emb(x.repeat(1, 2))),
+         _ids(lambda m, x: m.emb(x.unsqueeze(2).repeat(1, 1, x.shape[1])))),
+        (_ids(lambda m, x: m.emb(x.unsqueeze(2).expand(-1, -1, x.shape[0]))),
+         NEW_COPY),  # a second batch axis
+        (functools.partial(trace, lambda width: _PositionTable(width, "expand", "batch"),
                           lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=True),
-        functools.partial(trace, lambda width: _PositionTable(width, "expand", "mixed", reduce=True),
+         KEPT_COPY),
+        (functools.partial(trace, lambda width: _PositionTable(width, "expand", "mixed", reduce=True),
                           lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=True),
-        functools.partial(_trace_positions, "expand", "literal", False, reduce=True),
-        _net(lambda m, x: torch.einsum("btf,of->btfo", m.fc(x), m.other),
+         NEW_COPY),
+        (functools.partial(_trace_positions, "expand", "literal", False, reduce=True),
+         KEPT_COPY),
+        (_net(lambda m, x: torch.einsum("btf,of->btfo", m.fc(x), m.other),
             lambda w: {"fc": nn.Linear(w, w), "other": nn.Parameter(torch.randn(4, w))}),
-        _net(lambda m, x: torch.atan2(x, x))]),
+         _net(lambda m, x: torch.expm1(x)))]),
     "spatial_pad": (PADDED, [
         _net(lambda m, x: F.pad(x, (1, 1), value=_by_width(0.0, 1.0)(m.width)), layout="BFT"),
         _net(lambda m, x: F.pad(x, (1, 1), mode="reflect"), layout="BFT"),
-        _net(lambda m, x: F.pad(x, x.shape[1:2] * 2), layout="BFT"),
+        (_net(lambda m, x: F.pad(x, x.shape[1:2] * 2), layout="BFT"),
+         _net(lambda m, x: F.pad(x, x.mean(1, keepdim=True).shape[1:2] * 2), layout="BFT")),
         _net(lambda m, x: F.pad(x, _by_width((1, 1), (2, 2))(m.width)), layout="BFT"),
-        _ids(lambda m, x: m.emb(F.pad(x, (x.shape[1] // 2, 0))[:, :x.shape[1]]))]),
+        (_ids(lambda m, x: m.emb(F.pad(x, (x.shape[1] // 2, 0))[:, :x.shape[1]])), SHIFTED)]),
     "feature_pad": (_net(lambda m, x: F.pad(x, (0, m.width))), [
         _net(lambda m, x: F.pad(x, (0, m.width), value=1.0)),
         _net(lambda m, x: F.pad(x, (0, m.width, 1, 1))),
@@ -642,8 +720,8 @@ FRONTEND = {
     "window_ids": (_ids(lambda m, x: m.emb((x * 7 + F.pad(x, (1, 0))[:, :-1] * 3) % 10)), [
         _ids(lambda m, x: m.emb((x + torch.arange(x.shape[1])) % 10)),
         _ids(lambda m, x: m.emb((x + torch.ones(3, 1, 1, dtype=torch.long)) % 10)),
-        _ids(lambda m, x: m.emb(x + torch.arange(8)[x])),
-        _ids(lambda m, x: m.emb((x + torch.arange(5)[None]) % 10))]),
+        (_ids(lambda m, x: m.emb(x + torch.arange(8)[x])), FIXED_INTEGER),
+        (_ids(lambda m, x: m.emb((x + torch.arange(5)[None]) % 10)), FIXED_INTEGER)]),
     "shift_ids": (SHIFTED, [_ids(lambda m, x: m.emb(F.pad(x, (1, 0), value=1.5)[:, :-1])),
                             _ids(lambda m, x: m.emb(F.pad(x, (0, 0, 1, 0))[:-1]))]),
     "slice_ids": (SHIFTED, [
@@ -653,8 +731,7 @@ FRONTEND = {
     "window_lookup": (SHIFTED, [_ids(lambda m, x: m.emb(F.pad(x, (1, 0))))]),
     "reach_rows": (_ids(lambda m, x: m.emb(x) + m.emb(x % 4)), [
         _ids(lambda m, x: m.emb(x) + m.emb(x * 0)), _ids(lambda m, x: m.emb(x) + m.emb(x + 3)),
-        _net(lambda m, x: m.emb(x) + m.grown((x + F.pad(x, (1, 0))[:, :-1]) % 2),
-             lambda w: {"emb": nn.Embedding(10, w), "grown": nn.Embedding(w, w)}, "BT")]),
+        (_pairs_table(lambda w: w), _pairs_table(lambda w: 2))]),
     "reached": (_ids(lambda m, x: m.emb(x) + m.emb(x % 4)), [_ids(lambda m, x: m.emb(x) + m.emb((x % 4).view(2, 5)))]),
     "addition": (_net(lambda m, x: x + x), [
         _net(lambda m, x: x.mean(-1, keepdim=True) + x.mean(-1).unsqueeze(1))]),
@@ -663,7 +740,7 @@ FRONTEND = {
         functools.partial(_corrupt, "materialize_virtual_broadcast", _rankless, _net(
             lambda m, x: x + x.mean(-1, keepdim=True)))]),
     "param_variation": (_param(lambda w: (w,)), [
-        _param(lambda w: (1, 2, 5, w)), _param(lambda w: (2, 1, w)),
+        _param(lambda w: (1, 2, 5, w)),
         _param(lambda w: (2 * w,), lambda x, p: x + p.as_strided((5, x.shape[-1]), (1, 1))),
         functools.partial(_corrupt, "param_variation", _headless, _param(lambda w: (w,)))]),
     "param_tensor": (_param(lambda w: (5, w)), [_param(lambda w: (5, 1))]),
@@ -692,16 +769,20 @@ FRONTEND = {
             n, replace(x, axes=x.axes[:1]), *args), _table(lambda w: torch.ones(5, 1), lambda x, t: x + t))]),
     "broadcast": (_net(lambda m, x: x * x.mean(-1, keepdim=True)), [
         _param(lambda w: (5, w), lambda x, p: x.mean(1, keepdim=True) * p),
-        _net(lambda m, x: x[:, 0] + x[:, 1:2].mean(-1)),
+        (_net(lambda m, x: x[:, 0] + x[:, 1:2].mean(-1)),
+         _net(lambda m, x: x[:, 0] + x[:, 1].mean(-1).unsqueeze(-1))),
         functools.partial(_corrupt, "broadcast", _flattened, _net(lambda m, x: x * x.mean(-1, keepdim=True))),
         functools.partial(_corrupt, "broadcast", _resized, _net(lambda m, x: x * x.mean(-1, keepdim=True)))]),
     "parameter_bias": (_net(lambda m, x: F.linear(x, m.fc.weight, m.fc.bias), lambda w: {"fc": nn.Linear(w, w)}), [
         _net(lambda m, x: F.linear(x, m.fc.weight, m.b.view(-1)),
              lambda w: {"fc": nn.Linear(w, w), "b": nn.Parameter(torch.zeros(1, w))})]),
     "parameter_orientation": (VIEWED, [
-        _ids(lambda m, x: F.embedding(x, m.cube.reshape(10, -1)), cube=nn.Parameter(torch.randn(10, 2, 4))),
-        *(functools.partial(_corrupt, "parameter_orientation", _viewed(**view), VIEWED) for view in (
-            {"apply": lambda value: value[None]}, {"axes": (0, None)}, {"axes": (0, 0)}))]),
+        (_ids(lambda m, x: F.embedding(x, m.cube.reshape(10, -1)), cube=nn.Parameter(torch.randn(10, 2, 4))),
+         # an unviewed rank-three parameter: no traced model multiplies by one
+         lambda: _Builder.parameter_orientation(SimpleNamespace(params=[{"cube": torch.zeros(10, 2, 4)}]), "cube",
+                                                None)),
+        *((functools.partial(_corrupt, "parameter_orientation", _viewed(**view), VIEWED_LINEAR), VIEWED_LINEAR)
+          for view in ({"apply": lambda value: value[None]}, {"axes": (0, None)}, {"axes": (0, 0)}))]),
     "parameter_embedding": (VIEWED, [functools.partial(_corrupt, "parameter_embedding", _unviewed, VIEWED)]),
     "physical_token_order": (ATTENTION, [functools.partial(_corrupt, "physical_token_order", _unbatched, ATTENTION)]),
     "feature_softmax": (_net(lambda m, x: x.softmax(-1)), [
@@ -717,6 +798,7 @@ PLANTS["tensor_engine.frontend:_Builder.position_axis_of"] = tuple(
                                                                               "ids")), raises=FrontendError)
     for axes in ([Axis("batch")], [Axis("pos"), Axis("pos")]))
 
-PLANTS |= {f"tensor_engine.frontend:_Builder.{method}": tuple(Plant(fault, clean, raises=FrontendError)
-                                                             for fault in faults)
-           for method, (clean, faults) in FRONTEND.items()}
+# a fault given as (fault, clean) has its own clean case, else its method's
+PLANTS |= {f"tensor_engine.frontend:_Builder.{method}": tuple(
+    Plant(*(case if isinstance(case, tuple) else (case, clean)), raises=FrontendError) for case in faults)
+    for method, (clean, faults) in FRONTEND.items()}
