@@ -11,7 +11,8 @@ open TensorEngine.Rules Cert
 def readsAt (c : Cert) (j : Nat) : Bool :=
   match fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩ with
   | .ok (g, f, _) => (Protocol.opInfo f).isOk && (Protocol.context f).isOk &&
-      (Protocol.str g.fields "kind" "" != "linear" || g.factor.isSome)
+      (Protocol.str g.fields "kind" "" != "linear" ||
+        g.factor.isSome && ((Protocol.opInfo f).toOption.bind (·.cotangentRms)).isNone)
   | .error _ => false
 
 /-- The tensors one pass over the ops reaches from `t`: `t` and each op's output once it reads one of them. -/

@@ -299,7 +299,8 @@ theorem Call.Read.sizeAxis {c : Cert} {j : ℕ} {g : GOp} {f : Protocol.Fields} 
       exact hp
 
 theorem readsAt_sound {c : Cert} {j : ℕ} {g : GOp} (hj : readsAt c j = true) (hg : c.ops[j]? = some g) :
-    ∃ f op ctx, Call.Read c j g f op ctx ∧ (Protocol.str g.fields "kind" "" = "linear" → g.factor.isSome) := by
+    ∃ f op ctx, Call.Read c j g f op ctx ∧
+      (Protocol.str g.fields "kind" "" = "linear" → g.factor.isSome ∧ op.cotangentRms = none) := by
   unfold readsAt at hj
   split at hj
   · rename_i g' f own hf
@@ -310,7 +311,8 @@ theorem readsAt_sound {c : Cert} {j : ℕ} {g : GOp} (hj : readsAt c j = true) (
       cases hx : Protocol.context f with
       | error => simp [ho, hx, Except.isOk, Except.toBool] at hj
       | ok ctx =>
-        simp only [ho, hx, Except.isOk, Except.toBool, Bool.true_and, Bool.or_eq_true, bne_iff_ne] at hj
+        simp only [ho, hx, Except.isOk, Except.toBool, Except.toOption, Option.bind_some, Bool.true_and,
+          Bool.or_eq_true, bne_iff_ne, Bool.and_eq_true, Option.isNone_iff_eq_none] at hj
         exact ⟨f, op, ctx, ⟨⟨own, hf⟩, ho, hx⟩, fun hl => hj.resolve_left (not_not.2 hl)⟩
   · cases hj
 
@@ -376,19 +378,19 @@ theorem ruleGrad_linear {c : Cert} (hax : Exp.unknownKey c.axis = none) (hsp : (
   | some s =>
   simp only [hs] at ha
   have hb : ∀ k : Exp, (ruleScales c g).1 = some {sigma := some (Exp.var s), mu := none} → (ruleScales c g).2 = some k →
-      ruleGrad c j G = some ((((Exp.one.add (Exp.var s)).add ((fans op).2.smul (1/2))).add G).add k) := by
+      ruleGrad c j G = some ((((Exp.one.add (Exp.var s)).add ((fans op).2.smul (1/2))).add (G.add Exp.one)).add k) := by
     intro k h1 h2
     refine ruleGrad_of h fun _ => ?_
     rw [h1, h2]
-    simp [Rules.backward, hkind, Rules.need, Claims.LINEAR_BACKWARD_RANDOM, Claim.exponent, Claim.termValue,
-      Exp.maxList]
+    simp [Rules.backward, hkind, (hfac hk).2, Rules.need, Claims.LINEAR_BACKWARD_RANDOM, Claim.exponent,
+      Claim.termValue, Exp.maxList]
   have h1 : (ruleScales c g).1 = some {sigma := some (Exp.var s), mu := none} := by simp [ruleScales, hq, hs]
-  have hv : ∀ k (y : ℕ → ℝ), Exp.lin y ((((Exp.one.add (Exp.var s)).add ((fans op).2.smul (1/2))).add G).add k) =
+  have hv : ∀ k (y : ℕ → ℝ), Exp.lin y ((((Exp.one.add (Exp.var s)).add ((fans op).2.smul (1/2))).add (G.add Exp.one)).add k) =
       y s + Exp.lin y G + Exp.lin y k := fun k y => by
     simp only [Exp.lin_add, Exp.lin_one, Exp.lin_var, Exp.lin_smul, hfo]
     ring
   rcases hf : g.factor with _ | _ | e
-  · exact absurd (hfac hk) (by simp [hf])
+  · exact absurd (hfac hk).1 (by simp [hf])
   · cases hal : varOf c "alpha" g.out with
     | none => simp [factor, hf, hal, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at ha
     | some al =>
