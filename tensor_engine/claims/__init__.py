@@ -243,8 +243,16 @@ from .step_share import *  # noqa: F401,F403
 from .attention_scale import *  # noqa: F401,F403
 from .sign_laws import *  # noqa: F401,F403
 from .routed_count import *  # noqa: F401,F403
-from .vocabulary import *  # noqa: F401,F403
-from .alignment import *  # noqa: F401,F403
+from .vocabulary import (CE_COTANGENT_NORMS as CE_COTANGENT_NORMS,
+                         CE_HEAD_BACKWARD_BOUND as CE_HEAD_BACKWARD_BOUND,
+                         ZIPF_RENYI_EXPONENT as ZIPF_RENYI_EXPONENT,
+                         ROW_GRADIENT_MOMENTS as ROW_GRADIENT_MOMENTS,
+                         SPARSE_ROW_ADAM_MOMENTS as SPARSE_ROW_ADAM_MOMENTS,
+                         SOFTMAX_INIT_LOSS as SOFTMAX_INIT_LOSS)
+from .alignment import (UPDATE_ALIGNMENT_DECOMPOSITION as UPDATE_ALIGNMENT_DECOMPOSITION,
+                        INPUT_PARTICIPATION_RANK as INPUT_PARTICIPATION_RANK,
+                        IN_BATCH_SELF_TERM as IN_BATCH_SELF_TERM,
+                        NORMALISED_LINEAR_ACTION as NORMALISED_LINEAR_ACTION)
 from .sign_flip import (NORM_SIGN_EQUIVARIANT as NORM_SIGN_EQUIVARIANT,
                         ROPE_PAIR_ZERO_CROSS_MOMENT as ROPE_PAIR_ZERO_CROSS_MOMENT,
                         SLICE_FLIP_ZERO_CROSS_MOMENT as SLICE_FLIP_ZERO_CROSS_MOMENT)

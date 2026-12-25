@@ -4956,6 +4956,7 @@ tests/plants/streams.py
 tests/plants/tp_bands.py
 tests/plants/validate.py
 tests/plants/validate_objectives.py
+tests/plants/vocabulary.py
 tests/premise_audit.py
 tests/prenorm_scaffolding.py
 tests/primcheck_audit.py

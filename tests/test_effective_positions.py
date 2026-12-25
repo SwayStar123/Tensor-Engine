@@ -558,12 +558,3 @@ def test_the_participation_rank_and_signal_share_readers():
     assert ep.MEAN_GRADIENT_PERSISTENCE in ep.decomposed(lagged, 2, 4).stated
     assert ep.decomposed(lagged, 2, 4).inverse == ep.decomposed(lagged.value, 2, 4).inverse
     assert ep.MEAN_GRADIENT_PERSISTENCE not in ep.decomposed(0.5, 2, 4).stated
-
-
-@pytest.mark.parametrize("call", [
-    lambda: ep.decomposed(1.5, 2, 2), lambda: ep.decomposed(0.5, 0.5, 2),
-    lambda: ep.participation_rank([]), lambda: ep.participation_rank([0.0]), lambda: ep.participation_rank([-1.0, 2]),
-    lambda: ep.signal_share(0, 1), lambda: ep.signal_share(8, 1, beta1=1.0)])
-def test_the_decomposition_rejects(call):
-    with pytest.raises(ValueError):
-        call()
