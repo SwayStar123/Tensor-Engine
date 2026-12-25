@@ -91,7 +91,7 @@ from .claims.core import (captured_regimes, claim_reads, claims_computed, claims
 from .claims import rests as premises_table
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, role_prefix, sym)
-from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT, COHERENT_AVERAGE,
+from .assumptions import (INNOVATION_CONDITIONING, ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT, COHERENT_AVERAGE,
                           BUILT_READ_COHERENCE, COPY_TIE_PAIRING, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR,
                           DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXTENTS_AT_LEAST_ONE,
                           EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
@@ -544,6 +544,8 @@ class Derivation(DesiderataReport):
     tensor_layers: dict[str, tuple] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
+    # derive_for's (or derive's) optimizer and assumptions: what a joint ray's own derivation re-runs (`ray_refusal`)
+    requested: tuple = field(default=(), repr=False, compare=False)
     # the graph `derive` was given (``graph``: its copy without the steps it does not take), and the parameters given no
     # optimizer coefficients, each with why (`unstepped_graph`): unreached (not in ``graph``), or loss-invariant (frozen
     # in ``graph``, or dropped when identically zero); parameters the user froze are not listed
@@ -655,10 +657,24 @@ class Derivation(DesiderataReport):
         return frozenset(self.source.params.keys() - self.graph.params.keys() - self.unreached)
 
     def ray_refusal(self, rates: Mapping[str, Fraction]) -> Undetermined | None:
-        """Why the whole derivation has no reading along this direction."""
+        """Why the whole derivation has no reading along this direction: outside its domain, a skipped diagonal, or
+        a joint ray its own derivation disagrees on (`_check_joint_ray`)."""
+        return self._unread_ray(rates) or self._check_joint_ray(rates)
+
+    def _unread_ray(self, rates: Mapping[str, Fraction]) -> Undetermined | None:
         if refusal := self.outside_domain or _domain_refusal(self.ray_limits, rates):
             return refusal
         return None if self.face_readings is None else self.face_readings.skipped_refusal(rates)
+
+    def _check_joint_ray(self, rates: Mapping[str, Fraction]) -> Undetermined | None:
+        """Where several axes grow and a joint rule is left uncertified (`HELD_KINDS`): why the rules read on the ray
+        are no rescaling of the ray's own derivation (`uniqueness.rescaling_problems`), or why that does not derive."""
+        if sum(1 for rate in rates.values() if rate) < 2 or not any(s.name in HELD_KINDS for s in self.stated):
+            return None
+        key = ("joint ray", tuple(sorted(rates.items())))
+        if key not in self.orders_memo:
+            self.orders_memo[key] = _joint_ray_disagreement(self, dict(rates))
+        return self.orders_memo[key]
 
     def _point_along(self, rates: Mapping[str, Fraction]) -> dict[Var, Fraction] | Undetermined:
         if refusal := self.ray_refusal(rates):
@@ -2011,7 +2027,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     weak_params, unattained = unattained_gradients(graph, a, zero)
     readings = _unattained(graph, zero, a, structure)
     interior = graph.factor_interior()
-    gauged = {t for _, t in graph.factor_absorbers(zero).values()}
+    uncapped = _uncapped(graph, zero)
     from .roles import identity_streams, stream_maps
     maps = stream_maps(graph)
     # Under non_lazy, in both builds alike (their exact minimums are variables of both): a tensor -> (the sources of
@@ -2144,7 +2160,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             # parameter's use absorbing one keeps its init row alone, the gauge of the two (`Graph.factor_absorbers`)
             fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init",
                                   capped=out.name not in interior or _in_stream(op))
-            capped = out.name not in interior | gauged or _in_stream(op)
+            capped = out.name not in uncapped
             ctx.frozen = ctx.used_known = False
             delta_before = len(used)
             operand_xs = [fwd[t] for t in rules.operands(op)]
@@ -2555,6 +2571,14 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
         return found[2]
     finally:
         ctx.frozen = False
+
+
+def _uncapped(graph: Graph, zero: set[str]) -> frozenset[str]:
+    """The tensors with no O(1) change, trained-scale or noise check of their own, in the solver's rows and the
+    evaluator's checks alike: a free multiplier's placement rescales them (`Graph.factor_interior`, their init too) or
+    a parameter's use absorbing one is gauged by its init row alone (`Graph.factor_absorbers`); never a stream op's."""
+    rescaled = graph.factor_interior() | {t for _, t in graph.factor_absorbers(zero).values()}
+    return frozenset(t for t in rescaled if not _in_stream(graph.tensors[t].producer))
 
 
 def _noise_channels(graph: Graph) -> tuple:
@@ -3984,6 +4008,7 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
             from .exchange import certify     # cycle: exchange re-derives through this module
             certify(d, optimizer, assumptions, init_independent_of, init)
     d.claims_read = frozenset(read)
+    d.requested = (optimizer, assumptions)
     return d
 
 
@@ -4751,23 +4776,25 @@ def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reaso
 
 
 def _auxiliary_loss_premises(d: Derivation) -> None:
-    """Check the visible keys of the selector objectives: the loss inputs not returned whose cross-entropy reads keys
+    """Check the visible keys of the selector objectives: the loss inputs not returned whose law reads keys
     (`key_axis`: a key axis, or one not ruled out); class logits are main losses (`objectives.seed_attained`). A
-    failed seed refuses the parameters its gradient reaches (`failed_obligation`)."""
+    failed seed refuses the parameters its gradient reaches (`failed_obligation`), naming the law and the layout fact
+    that made the input a selector objective."""
     for t in d.graph.loss_inputs:
-        if t in d.graph.return_inputs or key_axis(t) is False:
+        if t in d.graph.return_inputs or (keyed := key_axis(t)) is False:
             continue
         count, keys = loss_key_count(t)
         if isinstance(count, Dim):
             count = count.extent
         sources = tuple(sorted(gradient_sources(d.graph, [t])))
+        law = d.graph.objectives[t].law
+        reading = f"the {law} reading" if law is not None else "the reading of an undeclared law"
         if count == 1:
-            why = ("a visible key count capped at one gives zero gradient on nonempty rows under the cross-entropy "
-                   "reading")
+            why = f"a visible key count capped at one gives zero gradient on nonempty rows under {reading}"
         elif not keys:
             why = "visible key count not derived"
         elif any(not k.le(ONE) for k in keys):
-            why = (f"under the cross-entropy reading with spread weights and targets, the unit seed fails when visible "
+            why = (f"under {reading} with spread weights and targets, the unit seed fails when visible "
                    f"key count {mono_max(keys)} grows. Softmax and mean-target entries scale as 1/keys and the sampled "
                    "gradient has RMS 1/sqrt(keys)")
         else:
@@ -4776,7 +4803,9 @@ def _auxiliary_loss_premises(d: Derivation) -> None:
             for name in sources:
                 d.param_stated[name] = _union(d.param_stated.get(name, ()), premise)
             continue
-        decided, refusal = failed_obligation(AUXILIARY_SELECTOR_OBJECTIVE, f"{t.name}: {why}", sources)
+        layout = "its layout has a key axis" if keyed else "its layout's key axis is not ruled out (`key_axis`)"
+        decided, refusal = failed_obligation(
+            AUXILIARY_SELECTOR_OBJECTIVE, f"{t.name} (a loss input not returned; {layout}): {why}", sources)
         decide(d, decided, decided.outcome, decided.reason)
         d.issues.append(refusal)
 
@@ -5035,9 +5064,9 @@ def _state_consumer_sums(d: Derivation) -> None:
     contributions (`_backward_sweep` reads their largest) where no witness shows the sum attained: one contribution's
     witnessed part (`bound_types.typed_run`, on an attained edge of an attained gradient) strictly above the others on
     every axis either grows on (`_strictly_below`, `noncancel_strict_dominance`); at init, one contribution's witnessed
-    part at least every other's on every ray through a fresh Gaussian innovation (`backward_scale.innovation`, a flip
-    source: `fresh_gaussian_innovation`, no premise; the parts' own reads keep theirs), or every contribution but one
-    through its own fresh sign-symmetric weight (`InitStructure.flip_sources`: `fresh_weight_conditioning_sum`), which
+    part attained and at least every other's on every ray through a fresh Gaussian innovation
+    (`backward_scale.innovation`, a flip source: `fresh_gaussian_innovation`, resting on `INNOVATION_CONDITIONING`;
+    the parts' own reads keep theirs), or every contribution but one through its own fresh sign-symmetric weight (`InitStructure.flip_sources`: `fresh_weight_conditioning_sum`), which
     rests on `RANDOM_BACKWARD_INDEPENDENCE`, charged there."""
     graph, a = d.graph, d.assumptions
     init = a.gradient_scale == GradientScale.INIT
@@ -5071,8 +5100,8 @@ def _state_consumer_sums(d: Derivation) -> None:
             return "dominance"
         if not init:
             return None
-        for i, (op, _, lo) in enumerate(parts):
-            if (lo is not None and op.param is not None and op.param.name in structure.flip_sources(op)
+        for i, (op, own, lo) in enumerate(parts):
+            if (lo is not None and own.le(lo) and op.param is not None and op.param.name in structure.flip_sources(op)
                     and all(v.le(lo) for j, (_, v, _) in enumerate(parts) if j != i)
                     and (found := backward_scale.innovation(graph, op)).certified):
                 return f"innovation: {found.reason}"
@@ -5089,9 +5118,10 @@ def _state_consumer_sums(d: Derivation) -> None:
     how = {t: witness(found[graph.tensors[t]]) for t, names in upstream.items() if names}
     if fresh := [t for t, w in how.items() if w == "fresh"]:
         charge(RANDOM_BACKWARD_INDEPENDENCE, fresh)
-    for t, w in how.items():
-        if w is not None and w.startswith("innovation: "):
-            decide(d, consumer_sum_noncancellation(()), Decision.DERIVED, f"{t}: {w.removeprefix('innovation: ')}")
+    if innovated := [t for t, w in how.items() if w is not None and w.startswith("innovation: ")]:
+        charge(INNOVATION_CONDITIONING, innovated)
+    for t in innovated:
+        decide(d, consumer_sum_noncancellation(()), Decision.DERIVED, f"{t}: {how[t].removeprefix('innovation: ')}")
     if open_sums := [t for t, w in how.items() if w is None]:
         def counted(name):
             parts = found[graph.tensors[name]]
@@ -5363,6 +5393,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         _decide_product_scales(d)
         _state_ray_limits(d)
     d.claims_read = frozenset(read)
+    d.requested = (optimizer, assumptions)
     return d
 
 
@@ -5872,7 +5903,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 with _certified_searches(requests) as searches:
                     faces = derivation.face_readings
                     made = tuple(c for c in (*{id(c): c for c in certificates}.values(), *searches)
-                                 if derivation.ray_refusal(c.weights) is None
+                                 if derivation._unread_ray(c.weights) is None
                                  and (faces is None or not faces.needs_reading(c.weights)))
                     try:
                         _verify_sampled_rules(derivation, made)
@@ -6296,14 +6327,17 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
 def _carry_pretraining(d: Derivation, rests: list) -> None:
     """``d`` rests on what each pretraining derivation's pinned values rest on (`_pretraining`'s ``rests``): its premises
     and the pinned names' own, as premises of the whole model, since every rule reads the pinned scales; its unsettled
-    reasons and issues but the coefficient ones (`ParamIssue`: of rules ``d`` derives again, or refused), as ``d``'s."""
+    reasons, failed decisions and issues but the coefficient ones (`ParamIssue`: of rules ``d`` derives again, or
+    refused), as ``d``'s."""
     for pinned, pre in rests:
+        of = f"pretraining of {', '.join(pinned)}: "
         d.stated = tuple(dict.fromkeys(d.stated + pre.stated + tuple(
             s for name in pinned for s in pre.param_stated.get(name, ()))))
-        carried = [f"pretraining of {', '.join(pinned)}: {issue}" for issue in pre.issues
-                   if not isinstance(issue, ParamIssue)]
+        carried = [f"{of}{issue}" for issue in pre.issues if not isinstance(issue, ParamIssue)]
         d.issues.extend(issue for issue in carried if issue not in d.issues)
-        d.unsettled += tuple(f"pretraining of {', '.join(pinned)}: {why}" for why in pre.unsettled)
+        d.unsettled += tuple(f"{of}{why}" for why in pre.unsettled)
+        failed = (replace(o, reason=f"{of}{o.reason}") for o in pre.decided if o.outcome is Decision.FAILED)
+        d.decided += tuple(o for o in failed if o not in d.decided)
 
 
 def _check_admitted(graph: Graph, zero: frozenset[str]) -> None:
@@ -6602,6 +6636,36 @@ def _state_ray_limits(d: Derivation) -> None:
         d.stated = _union(d.stated, stated)
         for name in (*d.source.params, *d.factors):
             d.param_stated[name] = _union(d.param_stated.get(name, ()), stated)
+
+
+def _joint_ray_disagreement(d: Derivation, rates: dict[str, Fraction]) -> Undetermined | None:
+    """`Derivation._check_joint_ray`: ``d``'s request (`Derivation.requested`, ``init`` and ``init_independent_of``)
+    re-derived on `Graph.along`, its point against ``d``'s read there."""
+    from .sde import Undetermined
+    from .uniqueness import rescaling_problems
+    why = f"joint reading undetermined along {ray_label(rates)}: "
+    optimizer, assumptions = d.requested
+    independent, init = d.derived_with
+    support = {axis for axis, rate in rates.items() if rate}
+    if (held := support & set(independent)) and held != support:
+        return Undetermined(why + f"its own derivation cannot keep the inits independent of {', '.join(sorted(held))} "
+                                  "alone")
+    along = d.source.along(rates)
+    request = (_along_assumptions(assumptions, rates, d.source, along), ("t",) if held else (),
+               {name: m if m == "zero" else along_scale(m, rates) for name, m in init.items()})
+    try:
+        ray = derive_for(along, optimizer, *request) if d.contract is not None else derive(along, *request, optimizer)
+    except DerivationError as error:
+        return Undetermined(why + f"its own derivation refuses: {error}")
+    if refusal := (ray.outside_domain and ray.outside_domain.reason) or "; ".join(ray.unsettled):
+        return Undetermined(why + f"its own derivation does not derive: {refusal}")
+    scales, factors = provenance.restricted(d, rates)
+    with rule_memo.scope(), provenance.scoped(provenance.zero_set(ray)):
+        runs = [(_evaluated(ray.graph, s, ray.assumptions, f), s, f)
+                for s, f in ((ray.scales, ray.evaluated_factors), (scales, factors))]
+        problems = rescaling_problems(ray.graph, ray.assumptions, [r.tensor for r in ray.reads], *runs)
+    return Undetermined(why + "its own derivation is no rescaling of the joint rules there (own to joint): "
+                        + "; ".join(problems)) if problems else None
 
 
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
@@ -8890,14 +8954,14 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
     zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
-    uncapped = graph.factor_interior() | {t for _, t in graph.factor_absorbers(zero).values()}    # (`_build_rows`)
+    uncapped = _uncapped(graph, zero)
     for t in graph.tensors.values():
         if t.producer is None or _in_stream(t.producer) or t.name in uncapped:
             continue
         for channel, value in change[t].items():
             if value is not None:
                 ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})", (t.name, "delta"))
-    noise = _propagate_noise(graph, scales, ctx, fwd, change) if _noise_channels(graph) else {}
+    noise = _propagate_noise(graph, scales, ctx, fwd, change, uncapped) if _noise_channels(graph) else {}
     for name, by_channel in streams.items():
         for value in by_channel.values():
             if value is not None:                # None: nothing changes the stream (e.g. all of it frozen)
@@ -10936,9 +11000,10 @@ def _trained_scale(fwd: Mono, change: dict) -> Mono:
 
 
 def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, fwd: dict,
-                     change: dict) -> dict:
+                     change: dict, uncapped: frozenset[str]) -> dict:
     """Every tensor's noise in each noise channel the graph injects into (`_noise_terms`), the residual streams'
-    noise iterated to its fixed point as their changes are; "noise <= 1" checks go to ``ctx.issues``."""
+    noise iterated to its fixed point as their changes are; "noise <= 1" checks go to ``ctx.issues``, except on
+    ``uncapped`` (`_uncapped`)."""
     with _regimes_into(ctx):
         frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
         trained = {t: _trained_scale(fwd[t], change[t]) for t in fwd}
@@ -10967,7 +11032,7 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
                 ctx.unsettle(f"residual streams' {c} did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
                              f"sweeps; last state: {updated}")
             for t, value in noise.items():
-                if value is not None:
+                if value is not None and t.name not in uncapped:
                     # its row: the change's, whose closure (`rests_on`) covers the changes the noise reads
                     ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step", (t.name, "delta"))
             result[c] = noise

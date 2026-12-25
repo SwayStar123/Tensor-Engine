@@ -615,22 +615,26 @@ def test_a_failed_near_identity_check_keeps_the_grown_response_unchecked(monkeyp
 
 def _zero_init_write_excess(graph, how, gain_how):
     """The largest excess, over the zero-init stream updates of ``graph`` derived under depth coherence ``how`` and the
-    rays of `WIDTH_RAYS`, of their writes' depth sum read at ``gain_how`` (`rules.sum_gains`) over the stream."""
+    rays of `WIDTH_RAYS` the derivation reads, of their writes' depth sum read at ``gain_how`` (`rules.sum_gains`) over
+    the stream, and the rays it refuses (`Derivation.ray_refusal`)."""
     g = graph()
     d = derive_for(g, SGD, Assumptions(depth_coherence=how))
     zeros = onset.zero_at_init(g)[1]
-    excess = []
+    excess, refused = [], set()
     for op in g.ops:
         if primitives.of(op).stream_role != "update":
             continue
         depth = op.attrs["depth"]
         for i in (i for i in roles.summed_writes(op) if zeros[op.inputs[i].name]):
             for rates in ({a: Fraction(1) for a in axes} for axes in ((*depth.axes, *w) for w in WIDTH_RAYS)):
+                if d.ray_refusal(rates):
+                    refused.add(tuple(rates))
+                    continue
                 gain = max(t.at(rates) for t in rules.sum_gains(depth, gain_how))
                 write, stream = (d.exponent_at("forward", t.name, rates) for t in (op.inputs[i], op.inputs[0]))
                 excess.append(derived_factor(op, d).at(rates) + gain + write - stream)
     assert excess
-    return max(excess)
+    return max(excess), refused
 
 
 @pytest.mark.parametrize("how", [Coherence.ALIGNED, Beta("1/2")])
@@ -638,14 +642,16 @@ def _zero_init_write_excess(graph, how, gain_how):
 def test_zero_init_writes_add_over_depth_as_their_updates_do(graph, how):
     """A zero-init block's write is what its updates build: L of them add at the stated depth coherence (L when
     aligned), not as a CLT sum of independent draws (claims.RESIDUAL_DEPTH_BOUND's hypothesis), so on every ray that
-    sum stays within the stream they are added to."""
-    assert _zero_init_write_excess(graph, how, how) <= 0
+    sum the derivation reads stays within the stream they are added to."""
+    assert _zero_init_write_excess(graph, how, how)[0] <= 0
 
 
 @pytest.mark.parametrize("how", [Coherence.ALIGNED, Beta("1/2")])
 @pytest.mark.parametrize("graph", [readout_into_stack, two_stage_stack])
 def test_zero_init_writes_read_as_a_clt_sum_exceed_their_stream(graph, how, monkeypatch):
     """Planted: without the built writes' coherent reading (`solve._built_writes`), they are read as a CLT sum, and
-    their depth sum at the stated coherence exceeds the stream on some ray."""
+    their depth sum at the stated coherence exceeds the stream on some ray, or that ray's reading is refused (no
+    rescaling of its own derivation, `Derivation._check_joint_ray`)."""
     monkeypatch.setattr(solve, "_built_writes", lambda *args: {})
-    assert _zero_init_write_excess(graph, how, how) > 0
+    excess, refused = _zero_init_write_excess(graph, how, how)
+    assert excess > 0 or refused

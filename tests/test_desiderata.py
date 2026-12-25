@@ -130,6 +130,8 @@ UNCANCELLED_AT = {"deep_transformer": {"W_down", "W_k", "W_o", "W_q", "W_up", "W
                   "readout_stack": {"W_a", "W_out", "merge", "mid.down", "split", "tanh(W_a)", "tanh(split)"}}
 # the members whose uncancelled change is a stream's start change beside its summed writes
 BESIDE = {"deep_transformer": {"ln_attn", "ln_f", "ln_mlp"}, "readout_stack": {"split"}}
+# the enforced reads whose regime is unknown (each then read at trained scale >= 1)
+UNKNOWN_AT = {"deep_transformer": set(), "readout_stack": {"split (read by tanh(split))"}}
 
 
 @pytest.mark.parametrize("graph", [deep_transformer, readout_into_stack], ids=list(UNCANCELLED_AT))
@@ -157,7 +159,9 @@ def test_every_member_that_did_not_fail_is_stated(graph, request):
     assert {use for use in besides if any(use.endswith(b) for b in beside)} == besides
     assert {use.split(": ")[0] for use in besides} == BESIDE[request.node.callspec.id]
     regimes = d.regimes()
-    assert all(ONE.le(r.scale(d)) for r in d.reads if r.enforced and regimes[r] == "unknown")
+    unknown = [r for r in d.reads if r.enforced and regimes[r] == "unknown"]
+    assert {f"{r.tensor} (read by {r.op})" for r in unknown} == UNKNOWN_AT[request.node.callspec.id]
+    assert all(ONE.le(r.scale(d)) for r in unknown)
 
 
 HALF_DEPTH = [case[:4] for case in derivation_cases()

@@ -779,6 +779,14 @@ GAUSSIAN_INIT_DRAWS = Stated(
     whole=True,
 )
 
+INNOVATION_CONDITIONING = Stated(
+    "innovation conditioning",
+    "A consumer sum witnessed at init by a fresh Gaussian draw W read once as WX: that W(I - XX^+) is independent of "
+    "everything the other contributions and W's output gradient depend on, and the change to the covariance "
+    "eigenbasis, are textbook Gaussian conditioning and not formalised (fresh_gaussian_innovation proves the "
+    "conditioned vector's bound only). Q is the derivation batch's per-step uses.",
+)
+
 INNOVATION_DRAW_LAW = Stated(
     "innovation draw law",
     "A consumer sum witnessed at init by a fresh Gaussian innovation (`solve._state_consumer_sums`, "

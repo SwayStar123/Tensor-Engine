@@ -59,7 +59,7 @@ def test_hidden_norm_weight_decay_against_complete_d_p_rest_row(alpha, reference
 
 def test_free_branch_scale_derives_complete_p():
     """No alpha given: maximality (every block keeps learning) selects alpha = 1."""
-    d = derive(deep_transformer(biases=True), init_independent_of=("depth",))
+    d = derive_for(deep_transformer(biases=True), ADAM, init_independent_of=("depth",))
     assert d.unresolved == [] and d.lazy() == {}
     assert d.factors["res_attn"] == d.factors["res_mlp"] == ref.COMPLETEP_BRANCH_SCALE[Fraction(1)]
     check(d, Fraction(1), ref.COMPLETEP_ALPHA_ONE, "COMPLETE_D_P_VECTOR_EPS_ALPHA_ONE")
@@ -67,7 +67,8 @@ def test_free_branch_scale_derives_complete_p():
 
 def test_imposed_alpha_half_gives_depth_mup_and_lazy_blocks():
     """alpha = 1/2 is stable and matches Complete(d)P's alpha=1/2 rules, but every block is lazy (CompleteP D3)."""
-    d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), init_independent_of=("depth",))
+    d = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), ADAM,
+                   init_independent_of=("depth",))
     assert d.unresolved == []
     check(d, Fraction(1, 2), ref.COMPLETEP_ALPHA_HALF, "COMPLETE_D_P_VECTOR_EPS_ALPHA_HALF")
     lazy = d.lazy()
@@ -158,11 +159,13 @@ def test_depth_coherence_recorded_reference_table_consistency():
     assert half.unresolved == [] and half.lazy()["W_down"] == Mono.of(depth="-1/2")
 
 
-@pytest.mark.parametrize("desiderata", [DESIDERATA, tuple(d for d in DESIDERATA if d != "non_lazy")],
-                         ids=["default", "without_non_lazy"])
-def test_branch_scale_is_the_same_with_and_without_the_residual_marker(desiderata):
-    """Protects the derived branch scale: it depends on the function family, not on whether `multiplier` marks it, with
-    or without the non-lazy desideratum (the marker's factor and the weight's init trade: `Graph.factor_absorbers`)."""
+@pytest.mark.parametrize("desiderata, scale", [(DESIDERATA, Mono.of(depth=-1)),
+                                               (tuple(d for d in DESIDERATA if d != "non_lazy"),
+                                                Mono.of(depth="-1/2"))], ids=["default", "without_non_lazy"])
+def test_branch_scale_is_the_same_with_and_without_the_residual_marker(desiderata, scale):
+    """Protects the derived branch scale (L^-1, L^-1/2 without the non-lazy desideratum): it depends on the function
+    family, not on whether `multiplier` marks it (the marker's factor and the weight's init trade:
+    `Graph.factor_absorbers`)."""
     width, data = 32, torch.randn(4, 8)
 
     class Block(nn.Module):
@@ -197,4 +200,56 @@ def test_branch_scale_is_the_same_with_and_without_the_residual_marker(desiderat
         init = parameterize(derivation, SGD)["blocks.0.down.weight"].init_std
         return init + derivation.factors["res"] if marked else init    # monomial product
 
-    assert branch_scale(True) == branch_scale(False)
+    assert branch_scale(True) == branch_scale(False) == scale
+
+
+class _Gained(nn.Module):
+    """x -> a -> relu -> b -> relu -> c with free multipliers placed by ``mode``."""
+
+    def __init__(self, width, mode):
+        super().__init__()
+        self.mode = mode
+        self.a, self.d = nn.Linear(8, width, bias=False), nn.Linear(8, width, bias=False)
+        self.b, self.c = nn.Linear(width, width, bias=False), nn.Linear(width, 1, bias=False)
+
+    def forward(self, x):
+        h = torch.relu(self.a(x))
+        if self.mode == "plain":
+            h = multiplier(h, "g1")
+        elif self.mode == "shared":         # b used twice: the walk back from g1 ends at a shared use
+            h = multiplier(torch.relu(self.b(h)), "g1")
+        elif self.mode == "branched":       # a product of two uses: the factor could split over either
+            h = multiplier(self.a(x) * self.d(x), "g1")
+        elif self.mode == "stacked":
+            h = multiplier(multiplier(h, "g1"), "g2")
+        elif self.mode == "product":        # two gains on one product path
+            h = multiplier(h, "g1") * multiplier(torch.relu(self.d(x)), "g2")
+        elif self.mode == "readout":
+            return multiplier(multiplier(self.c(torch.relu(self.b(h))), "g1"), "g2")
+        return self.c(torch.relu(self.b(h)))
+
+
+def _gained(mode):
+    return trace(lambda **at: _Gained(at["width"], mode), lambda m: (torch.randn(4, 8),), None, {"x": "BF"},
+                 axes={"width": (16, 32)}, objective=MSE).graph
+
+
+@pytest.mark.parametrize("mode, zero, pretrained, absorbed", [
+    ("plain", (), False, {"g1": ("a.weight", "a.weight")}), ("plain", ("a.weight",), False, {}),
+    ("plain", (), True, {}), ("shared", (), False, {}), ("branched", (), False, {})],
+    ids=["lone_use", "zero_init", "pretrained", "shared", "branched"])
+def test_a_free_multiplier_trades_only_with_a_lone_free_init(mode, zero, pretrained, absorbed):
+    """Protects `Graph.factor_absorbers`: a factor trades with the init of the one use it moves into, never a shared,
+    zero-init or pretrained parameter's, nor across a product it could split over."""
+    graph = _gained(mode)
+    if pretrained:
+        graph.freeze("a.weight", pretrained=True)
+    assert graph.factor_absorbers(set(zero)) == absorbed
+
+
+@pytest.mark.parametrize("mode", ["stacked", "product", "readout"])
+def test_free_multipliers_first_read_at_one_tensor_are_each_derived(mode):
+    """Protects free multipliers whose scales are first read at one tensor (a chain, two gains on one product path):
+    one holds their gauge (`Graph.factor_absorbers`), the others keep their O(1) rows, so each is derived (1)."""
+    d = derive_for(_gained(mode), ADAM)
+    assert d.unresolved == [] and d.factors == {"g1": Mono(), "g2": Mono()}

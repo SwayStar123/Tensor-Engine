@@ -73,25 +73,27 @@ def test_shared_qk_norm_epsilon_sits_at_its_init_gradient():
 
 
 class _QKNormBlock(nn.Module):
-    """Pre-norm block over width (2 heads), QK-norm and a literal 1/sqrt(d_head); a unit gain marker on q or the logits."""
+    """Pre-norm block over width (2 heads), QK-norm and a literal 1/sqrt(d_head) (or none); a unit gain marker on q or the
+    logits; optionally dropout on q's projection."""
 
-    def __init__(self, d, mark):
+    def __init__(self, d, mark, dropout=False, scaled=True):
         super().__init__()
         self.mark, self.heads, dh = mark, 2, d // 2
+        self.drop = nn.Dropout(0.1) if dropout else nn.Identity()
         self.emb = nn.Embedding(16, d)
         self.norm1, self.norm2, self.norm3 = (nn.RMSNorm(d, eps=1e-6, elementwise_affine=False) for _ in range(3))
         self.q, self.k, self.v, self.o = (nn.Linear(d, d, bias=False) for _ in range(4))
         self.up, self.down = nn.Linear(d, 4 * d, bias=False), nn.Linear(4 * d, d, bias=False)
         self.out = nn.Linear(d, 16, bias=False)
         self.q_norm, self.k_norm = (nn.RMSNorm(dh, eps=1e-6, elementwise_affine=False) for _ in range(2))
-        self.scale = 1 / math.sqrt(dh)
+        self.scale = 1 / math.sqrt(dh) if scaled else 1.0
         self.register_buffer("blind", ~torch.ones(4, 4, dtype=torch.bool).tril())
 
     def forward(self, tok):
         x = self.emb(tok)
         z = self.norm1(x)
         b, s, d = z.shape
-        q, k, v = (p.reshape(b, s, self.heads, d // self.heads) for p in (self.q(z), self.k(z), self.v(z)))
+        q, k, v = (p.reshape(b, s, self.heads, d // self.heads) for p in (self.drop(self.q(z)), self.k(z), self.v(z)))
         q, k = self.q_norm(q), self.k_norm(k)
         if self.mark == "q":
             q = multiplier(q, "gain")
@@ -117,3 +119,14 @@ def test_free_multiplier_coefficients_do_not_depend_on_where_it_is_written():
         got[mark] = (d.factors["gain"],
                      {p: (rules[p].lr, rules[p].eps) for p in ("q.weight", "k.weight", "emb.weight")})
     assert got["logit"] == got["q"] and got["q"][0] == n("-1/2")
+
+
+def test_free_logit_gain_with_noise_upstream_has_no_noise_check_on_the_tensors_it_rescales():
+    """Protects the solver and evaluator agreeing on the tensors a free multiplier rescales (`solve._uncapped`): q . k
+    under a free logit gain has no noise check of its own, so dropout on q leaves the solved gain clean."""
+    tok = torch.randint(0, 16, (4, 4), generator=torch.Generator().manual_seed(0))
+    traced = trace(lambda **at: _QKNormBlock(at["width"], "logit", dropout=True, scaled=False), lambda m: (tok,),
+                   widths=None, layouts={"tok": "BT"}, axes={"width": (16, 32)}, objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM)
+    assert d.issues == [] and d.unresolved == []
+    assert d.noise["matmul"] == n("1/2") and d.factors["gain"] == n(-1) and d.noise["gain"] == n("-1/2")

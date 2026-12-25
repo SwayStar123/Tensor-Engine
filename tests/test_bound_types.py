@@ -149,16 +149,19 @@ def _innovated(case: str):
                                   "no base sizes", "part below", "training"])
 def test_a_consumer_sum_is_witnessed_by_a_fresh_gaussian_innovation(case):
     """At init a consumer sum with a part through a once-read Gaussian draw applied to the summed tensor, Q below its
-    fan-in at the base build and fixed, the part attained and at least every other on every ray, is attained with no
-    premise (`fresh_gaussian_innovation`); each broken condition leaves `consumer-sum noncancellation` stated."""
+    fan-in at the base build and fixed, the part attained and at least every other on every ray, is attained resting
+    on `INNOVATION_CONDITIONING` (`fresh_gaussian_innovation`); each broken condition leaves `consumer-sum
+    noncancellation` stated."""
+    from tensor_engine.assumptions import INNOVATION_CONDITIONING
     from tensor_engine import ADAM, Assumptions, derive_for
     d = derive_for(_innovated(case), ADAM, Assumptions(gradient_scale="training" if case == "training" else "init"))
     found = next((s for s in d.stated if s.name == "consumer-sum noncancellation"), None)
     derived = [o for o in d.decided if o.name == "consumer-sum noncancellation"]
     if case == "innovation":
         assert found is None and "W1: Wa at Wa: a fresh Gaussian innovation (fresh_gaussian_innovation), Q = 8" in derived[0].reason
+        assert INNOVATION_CONDITIONING in d.stated and INNOVATION_CONDITIONING in d.param_stated["W1"]
     else:
-        assert found.reasons == ("W1: 3 consumers",) and not derived
+        assert found.reasons == ("W1: 3 consumers",) and not derived and INNOVATION_CONDITIONING not in d.stated
 
 
 def test_a_lower_bound_row_is_built_only_from_witnessed_terms():
