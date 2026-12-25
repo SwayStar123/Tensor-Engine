@@ -2335,6 +2335,7 @@ formal/TensorEngine/Proofs/Positivity.lean
 formal/TensorEngine/Proofs/Positivity/Attention.lean
 formal/TensorEngine/Proofs/Positivity/Conditioning.lean
 formal/TensorEngine/Proofs/Positivity/Elementwise.lean
+formal/TensorEngine/Proofs/Positivity/Innovation.lean
 formal/TensorEngine/Proofs/Positivity/NonCancel.lean
 formal/TensorEngine/Proofs/Positivity/Norm.lean
 formal/TensorEngine/Proofs/Positivity/NormalizedResidual.lean
