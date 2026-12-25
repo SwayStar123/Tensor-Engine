@@ -180,6 +180,10 @@ INTENTIONAL_RULE_GAPS = {
                  "combined numerator for `step_bound`; its SDE response claims are named for the duration rule, which computes "
                  "nothing from them"),
     "Corrected": "forwards its inner's exponents; the prefilter's taps are O(1) (stated, `MARS_APPROXIMATE`)",
+    "ScheduledNesterov": "the inner's exponents; the correction's taps are O(1) (stated, `NADAM_SCHEDULE`)",
+    "Rectified": "the inner Adam step's exponents; r_t in (0, 1] moves none (stated, `RADAM_TRANSIENT`)",
+    "Accumulated": ("`PostSecondMoment`'s exponents at beta = 0; its t^-1/2 step clock is a stated reading "
+                    "(`ADAGRAD_ACCUMULATION`, `STEP_CLOCK_READING`)"),
     "Relative": "the inner's exponents shifted by the weight scale over the update's (a ratio of two derived scales); "
                 "its trust-ratio norm identity is a Lean candidate (todo P0.13)",
     "PostSecondMoment": "its degree-0 bound |u| <= sqrt(V / (1 - beta)) is a Lean candidate (todo P0.13)",
