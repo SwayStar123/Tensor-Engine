@@ -1399,6 +1399,20 @@ def test_the_loss_seed_detects_a_singleton_dim(masked):
     assert f"{loss.name}: a visible key count capped at one" in failure.reason
 
 
+def test_a_failed_selector_seed_refuses_the_parameters_its_gradient_reaches():
+    """A failed auxiliary seed (`AUXILIARY_SELECTOR_OBJECTIVE`) is no premise to drop: the selector weights its gradient
+    reaches are refused, the values behind the detached reads are not."""
+    g, _ = _selector_boundary_graph(seq=Mono.of(seq=1))
+    d = derive_for(g, ADAM)
+    failure, = (item for item in d.decided if item.name == AUXILIARY_SELECTOR_OBJECTIVE.name)
+    assert failure.outcome is Decision.FAILED
+    assert "the unit seed fails when visible key count seq grows" in failure.reason
+    rules = parameterize(d, ADAM)
+    for name in ("W_iq", "W_ik"):
+        assert rules[name].refused == (f"{failure.reason} (refuted premise: {AUXILIARY_SELECTOR_OBJECTIVE.name})",)
+    assert not rules["W_q"].refused and not rules["W_v"].refused
+
+
 def test_class_logits_are_a_main_loss_not_a_selector_objective():
     """A hand-built model's logits (no key axis; only the frontend fills `return_inputs`) are not checked as a
     selector objective, so they are not failed for an underived key count."""

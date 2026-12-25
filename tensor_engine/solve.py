@@ -4729,29 +4729,33 @@ def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reaso
 
 def _auxiliary_loss_premises(d: Derivation) -> None:
     """Check the visible keys of the selector objectives: the loss inputs not returned whose cross-entropy reads keys
-    (`key_axis`: a key axis, or one not ruled out); class logits are main losses (`objectives.seed_attained`)."""
+    (`key_axis`: a key axis, or one not ruled out); class logits are main losses (`objectives.seed_attained`). A
+    failed seed refuses the parameters its gradient reaches (`failed_obligation`)."""
     for t in d.graph.loss_inputs:
         if t in d.graph.return_inputs or key_axis(t) is False:
             continue
         count, keys = loss_key_count(t)
         if isinstance(count, Dim):
             count = count.extent
+        sources = tuple(sorted(gradient_sources(d.graph, [t])))
         if count == 1:
-            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED,
-                   f"{t.name}: a visible key count capped at one gives zero gradient on nonempty rows under the "
-                   "cross-entropy reading")
+            why = ("a visible key count capped at one gives zero gradient on nonempty rows under the cross-entropy "
+                   "reading")
         elif not keys:
-            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED, f"{t.name}: visible key count not derived")
+            why = "visible key count not derived"
         elif any(not k.le(ONE) for k in keys):
-            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED,
-                   f"{t.name}: under the cross-entropy reading with spread weights and targets, the unit seed fails "
-                   f"when visible key count {mono_max(keys)} grows. Softmax and mean-target entries scale as 1/keys "
-                   "and the sampled gradient has RMS 1/sqrt(keys)")
+            why = (f"under the cross-entropy reading with spread weights and targets, the unit seed fails when visible "
+                   f"key count {mono_max(keys)} grows. Softmax and mean-target entries scale as 1/keys and the sampled "
+                   "gradient has RMS 1/sqrt(keys)")
         else:
             premise = (AUXILIARY_SELECTOR_OBJECTIVE,)
             d.stated = _union(d.stated, premise)
-            for name in gradient_sources(d.graph, [t]):
+            for name in sources:
                 d.param_stated[name] = _union(d.param_stated.get(name, ()), premise)
+            continue
+        decided, refusal = failed_obligation(AUXILIARY_SELECTOR_OBJECTIVE, f"{t.name}: {why}", sources)
+        decide(d, decided, decided.outcome, decided.reason)
+        d.issues.append(refusal)
 
 
 def _tied_updates(d: Derivation) -> None:
@@ -4797,7 +4801,12 @@ def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, s
     params = tuple(sorted(p for p, read in rows.items() if any(row in closure for row in read)))
     why, ray = failure
     where = f" on ray {ray}" if ray else ""
-    reason = f"{name}: {why}{where}"
+    return failed_obligation(premise, f"{name}: {why}{where}", params, ray)
+
+
+def failed_obligation(premise: Stated, reason: str, params: tuple[str, ...], ray: str | None = None):
+    """``premise`` decided failed, and the refusal of the coefficients of ``params``, which read it: a failure a rule
+    rests on is never a silent removal."""
     return (Decided(premise.name, Decision.FAILED, reason, ray),
             NotDerived(f"{reason} (refuted premise: {premise.name})", params))
 
