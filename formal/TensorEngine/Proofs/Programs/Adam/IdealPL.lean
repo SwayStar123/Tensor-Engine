@@ -9,6 +9,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.AdamMap
 import TensorEngine.Proofs.Programs.Adam.Congr
 import TensorEngine.Proofs.Programs.General.X.MlpStep
+import TensorEngine.Proofs.Tactic.Regularity
 
 open Finset
 
@@ -37,6 +38,8 @@ structure RegA (c : Cfg) : Prop where
   β₂pos : 0 < c.β₂
   β₂lt : c.β₂ < 1
   εpos : 0 < c.ε
+
+attribute [fun_prop] Reg.act Reg.dact Reg.dl
 
 lemma Reg.regA {c : Cfg} (hc : Reg c) : RegA c := ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εpos⟩
 
@@ -71,7 +74,7 @@ include hc hU hZ
 
 lemma plx_d1 {s : ℕ} (h : 3 * s + 2 < E) : Plx fun v => d1 c (U v) (Zs v) s := by
   unfold d1
-  exact (hU _).sub ((plx_const _).mul (hZ _ h))
+  fun_prop (disch := assumption)
 
 lemma plx_h1 : ∀ t, 3 * t ≤ E → Plx fun v => h1 c (U v) (Zs v) t := by
   intro t
@@ -94,11 +97,12 @@ lemma plx_x1 {t : ℕ} (ht : 3 * t ≤ E) : Plx fun v => x1 c (U v) (Zs v) t :=
 
 lemma plx_h2 {t : ℕ} (ht : 3 * t < E) : Plx fun v => h2 c (U v) (Zs v) t := by
   unfold h2
-  exact (hU _).sub ((plx_const _).mul (hZ _ ht))
+  fun_prop (disch := assumption)
 
 lemma plx_gV {r : ℕ} (hr : 3 * r + 1 < E) : Plx fun v => gV c (U v) (Zs v) r := by
   unfold gV
-  exact ((hZ _ hr).comp hc.dl).mul ((plx_h2 hc hU hZ (by omega)).comp hc.act)
+  have := plx_h2 hc hU hZ (t := r) (by omega)
+  fun_prop (disch := assumption)
 
 lemma plx_vv {t : ℕ} (ht : 3 * t ≤ E) : Plx fun v => vv c (U v) (Zs v) t := by
   unfold vv
@@ -111,7 +115,9 @@ lemma plx_vv {t : ℕ} (ht : 3 * t ≤ E) : Plx fun v => vv c (U v) (Zs v) t := 
 
 lemma plx_dd {t : ℕ} (ht : 3 * t + 1 < E) : Plx fun v => dd c (U v) (Zs v) t := by
   unfold dd
-  exact (((hZ _ ht).comp hc.dl).mul (plx_vv hc hU hZ (by omega))).mul ((plx_h2 hc hU hZ (by omega)).comp hc.dact)
+  have := plx_vv hc hU hZ (t := t) (by omega)
+  have := plx_h2 hc hU hZ (t := t) (by omega)
+  fun_prop (disch := assumption)
 
 lemma plx_phiRow (k : ℕ) (hk : k ≤ E + 2) : Plx fun v => phiRow c k (U v) (Zs v) := by
   unfold phiRow
