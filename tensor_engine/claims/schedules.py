@@ -495,7 +495,8 @@ WEIGHT_DECAY_STEADY_STATE = Claim(
                "u != 0 (W = u = 0, the collapse attractor, is norm-steady and excluded; (d) also needs W != 0); the "
                "steady radius (1 - a^2) |W|^2 = (eta |u|)^2 is exact only at a live tangent step (<W,u> = 0: an "
                "exactly scale-invariant weight with a nonzero gradient, (d)); a group its signal holds sits at the "
-               "fixed point (c) instead; (a) reads no steady step. (a) Pathwise, for lo <= |u_t| <= U: "
+               "fixed point (c) instead; (a) reads no steady step. (a) Pathwise, for steps eta u_t = a W_t - W_{t+1} with "
+               "lo <= |u_t| <= U: "
                "max(|W_t|, |W_{t+1}|) >= eta lo / (1 + a) and |W_t| <= eta U / (1 - a) + a^t |W_0| at every t. "
                "(b) With K = (1 - a^2) |W|^2 / (eta |u|)^2, lr wd >= delta gives delta / 2 <= K <= 2 / delta: "
                "K = Theta(1) at lr wd = Theta(1), whatever that step's radial share (from the band "
@@ -515,10 +516,10 @@ WEIGHT_DECAY_STEADY_STATE = Claim(
                "(assumptions.DECAY_STEP_STATIONARITY, assumed), and the radial share under radius=\"init\"."),
     terms=(),
     lean_identity=f"""
-(∀ {_SPACE} (a η lo U : ℝ) (W u : ℕ → E),
-  ∀ (hp_decay_step_stationarity : 0 < a) (hp_decay_step_stationarity : a < 1) (hd_learning_rate : 0 ≤ η)
-    (hd_decay_recursion : ∀ t, W (t + 1) = a • W t - η • u t)
-    (hp_decay_step_stationarity : ∀ t, lo ≤ ‖u t‖) (hp_decay_step_stationarity : ∀ t, ‖u t‖ ≤ U),
+(∀ {_SPACE} (a η lo U : ℝ) (W : ℕ → E),
+  ∀ (hp_decay_step_stationarity : 0 < a) (hp_decay_step_stationarity : a < 1)
+    (hp_decay_step_stationarity : ∀ t, η * lo ≤ ‖a • W t - W (t + 1)‖)
+    (hp_decay_step_stationarity : ∀ t, ‖a • W t - W (t + 1)‖ ≤ η * U),
   ∀ t, η * lo / (1 + a) ≤ max ‖W t‖ ‖W (t + 1)‖ ∧ ‖W t‖ ≤ η * U / (1 - a) + a ^ t * ‖W 0‖) ∧
 (∀ {_SPACE} (a η : ℝ) (W u : E),
   ∀ (hp_decay_step_stationarity : 0 < a) (hp_decay_step_stationarity : a < 1) (hd_learning_rate : 0 < η)
@@ -526,7 +527,8 @@ WEIGHT_DECAY_STEADY_STATE = Claim(
     (δ : ℝ) (hd_decay_rate_floor : 0 < δ) (hd_decay_rate_floor : δ ≤ 1 - a),
   δ / 2 ≤ {_K} ∧ {_K} ≤ 2 / δ) ∧
 (∀ {_SPACE} (η wd : ℝ) (W u : E), ∀ (hd_learning_rate : η ≠ 0),
-  (W = (1 - η * wd) • W - η • u ↔ wd • W = -u) ∧ (wd • W = -u → |wd| * ‖W‖ = ‖u‖)) ∧
+  (W = (1 - η * wd) • W - η • u ↔ wd • W = -u) ∧
+  (∀ (hd_decay_recursion : W = (1 - η * wd) • W - η • u), |wd| * ‖W‖ = ‖u‖)) ∧
 (∀ {_SPACE} (a η : ℝ) (W u : E),
   ∀ (hp_decay_step_stationarity : 0 < a) (hp_decay_step_stationarity : a < 1) (hd_learning_rate : 0 < η)
     (hd_live_step : W ≠ 0) (hd_live_step : u ≠ 0) (hd_norm_steady_step : ‖a • W - η • u‖ = ‖W‖),

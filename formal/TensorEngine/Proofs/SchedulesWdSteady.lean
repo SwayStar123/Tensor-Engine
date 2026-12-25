@@ -15,21 +15,16 @@ namespace SchedWdSteady
 variable {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
 
 /-- (a) Pathwise band of the recursion under two-sided step bounds. -/
-theorem path (a η lo U : ℝ) (W u : ℕ → E) (ha0 : 0 < a) (ha1 : a < 1) (hη : 0 ≤ η)
-    (hW : ∀ t, W (t + 1) = a • W t - η • u t) (hlo : ∀ t, lo ≤ ‖u t‖) (hU : ∀ t, ‖u t‖ ≤ U) (t : ℕ) :
+theorem path (a η lo U : ℝ) (W : ℕ → E) (ha0 : 0 < a) (ha1 : a < 1)
+    (hlo : ∀ t, η * lo ≤ ‖a • W t - W (t + 1)‖) (hU : ∀ t, ‖a • W t - W (t + 1)‖ ≤ η * U) (t : ℕ) :
     η * lo / (1 + a) ≤ max ‖W t‖ ‖W (t + 1)‖ ∧ ‖W t‖ ≤ η * U / (1 - a) + a ^ t * ‖W 0‖ := by
-  have hU0 : 0 ≤ U := (norm_nonneg (u 0)).trans (hU 0)
+  have hU0 : 0 ≤ η * U := (norm_nonneg _).trans (hU 0)
   have h1a : (0 : ℝ) < 1 - a := by linarith
   constructor
   · have h1 : η * lo ≤ ‖W (t + 1)‖ + a * ‖W t‖ := by
-      have e : η • u t = a • W t - W (t + 1) := by
-        rw [hW t]
-        abel
-      have h : ‖η • u t‖ ≤ ‖a • W t‖ + ‖W (t + 1)‖ := by
-        rw [e]
-        exact norm_sub_le _ _
-      rw [norm_smul, norm_smul, Real.norm_of_nonneg hη, Real.norm_of_nonneg ha0.le] at h
-      linarith [mul_le_mul_of_nonneg_left (hlo t) hη]
+      have h : ‖a • W t - W (t + 1)‖ ≤ ‖a • W t‖ + ‖W (t + 1)‖ := norm_sub_le _ _
+      rw [norm_smul, Real.norm_of_nonneg ha0.le] at h
+      linarith [hlo t]
     rw [div_le_iff₀ (by linarith)]
     rcases le_total ‖W t‖ ‖W (t + 1)‖ with h | h
     · rw [max_eq_right h]
@@ -42,11 +37,11 @@ theorem path (a η lo U : ℝ) (W u : ℕ → E) (ha0 : 0 < a) (ha1 : a < 1) (h�
       | zero => simp
       | succ k ih =>
         have hstep : ‖W (k + 1)‖ ≤ a * ‖W k‖ + η * U := by
-          rw [hW k]
-          calc ‖a • W k - η • u k‖ ≤ ‖a • W k‖ + ‖η • u k‖ := norm_sub_le _ _
-            _ = a * ‖W k‖ + η * ‖u k‖ := by
-              rw [norm_smul, norm_smul, Real.norm_of_nonneg hη, Real.norm_of_nonneg ha0.le]
-            _ ≤ a * ‖W k‖ + η * U := by linarith [mul_le_mul_of_nonneg_left (hU k) hη]
+          have h : ‖W (k + 1)‖ ≤ ‖a • W k‖ + ‖a • W k - W (k + 1)‖ := by
+            rw [← sub_sub_cancel (a • W k) (W (k + 1))]
+            exact (norm_sub_le _ _).trans_eq (by rw [sub_sub_cancel])
+          rw [norm_smul, Real.norm_of_nonneg ha0.le] at h
+          linarith [hU k]
         have e : a * (η * U * (1 - a ^ k) / (1 - a) + a ^ k * ‖W 0‖) + η * U
             = η * U * (1 - a ^ (k + 1)) / (1 - a) + a ^ (k + 1) * ‖W 0‖ := by
           field_simp
@@ -55,7 +50,7 @@ theorem path (a η lo U : ℝ) (W u : ℕ → E) (ha0 : 0 < a) (ha1 : a < 1) (h�
     have h : η * U * (1 - a ^ t) / (1 - a) ≤ η * U / (1 - a) := by
       rw [div_eq_mul_inv, div_eq_mul_inv]
       refine mul_le_mul_of_nonneg_right ?_ (inv_nonneg.mpr h1a.le)
-      nlinarith [mul_nonneg hη hU0, pow_nonneg ha0.le t]
+      nlinarith [hU0, pow_nonneg ha0.le t]
     linarith [hb t]
 
 /-- A live norm-steady step's radius, and its coherence `K`, lie in the band of the decay rate alone
@@ -98,15 +93,16 @@ theorem steady (a η : ℝ) (W u : E) (ha0 : 0 < a) (ha1 : a < 1) (hη : 0 < η)
 
 /-- (c) The steady point is where decay balances the update. -/
 theorem balance (η wd : ℝ) (W u : E) (hη : η ≠ 0) :
-    (W = (1 - η * wd) • W - η • u ↔ wd • W = -u) ∧ (wd • W = -u → |wd| * ‖W‖ = ‖u‖) := by
+    (W = (1 - η * wd) • W - η • u ↔ wd • W = -u) ∧ (W = (1 - η * wd) • W - η • u → |wd| * ‖W‖ = ‖u‖) := by
   have key : (1 - η * wd) • W - η • u = W - η • (wd • W + u) := by
     rw [sub_smul, one_smul, smul_add, smul_smul]
     abel
-  refine ⟨⟨fun h => ?_, fun h => ?_⟩, fun h => ?_⟩
-  · rw [key] at h
+  have fwd : W = (1 - η * wd) • W - η • u → wd • W = -u := fun h => by
+    rw [key] at h
     exact eq_neg_of_add_eq_zero_left ((smul_eq_zero.mp (sub_eq_self.mp h.symm)).resolve_left hη)
+  refine ⟨⟨fwd, fun h => ?_⟩, fun h => ?_⟩
   · rw [key, h, neg_add_cancel, smul_zero, sub_zero]
-  · rw [← norm_neg u, ← h, norm_smul, Real.norm_eq_abs]
+  · rw [← norm_neg u, ← fwd h, norm_smul, Real.norm_eq_abs]
 
 /-- The real arithmetic of (d): step share `s`, radial share `c`, balance `1 - a² = s² - 2 a c s`. -/
 lemma share_real (a s c : ℝ) (ha0 : 0 < a) (ha1 : a < 1) (hs0 : 0 < s) (H : 1 - a ^ 2 = s ^ 2 - 2 * a * c * s) :
@@ -172,7 +168,7 @@ theorem gauge (κ a η : ℝ) (W u : E) (hκ : κ ≠ 0) :
       mul_div_mul_left _ _ (mul_pos hk hk).ne']
 
 theorem identity : weight_decay_steady_state_identity :=
-  ⟨fun a η lo U W u ha0 ha1 hη hW hlo hU t => path a η lo U W u ha0 ha1 hη hW hlo hU t,
+  ⟨fun a η lo U W ha0 ha1 hlo hU t => path a η lo U W ha0 ha1 hlo hU t,
     fun a η W u ha0 ha1 hη hu hs δ hδ hδa => (steady a η W u ha0 ha1 hη hu hs).2.2.2.2 δ hδ hδa,
     fun η wd W u hη => balance η wd W u hη,
     fun a η W u ha0 ha1 hη hW hu hs => share a η W u ha0 ha1 hη hW hu hs,
