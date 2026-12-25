@@ -1009,7 +1009,6 @@ def upperClaims : List (String × Nat) := [
   ("forced_response_near_identity", 1),
   ("gain_delta", 3),
   ("gain_param_gradient", 2),
-  ("hyper_depth_bound", 1),
   ("hyper_depth_sum_coherent", 1),
   ("hyper_stream_deviation", 1),
   ("lerp_delta", 0),
