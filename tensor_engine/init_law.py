@@ -118,17 +118,29 @@ def rms(p) -> float:
 
 class Law(NamedTuple):
     """A base init (`base_law`): ``kind`` "const" (``value`` fills it), "normal" (a zero-mean draw of std ``value``,
-    redrawn) or "rescaled" (the module's tensor is kept, at RMS ``value``), and ``reason``, what it was read from."""
+    redrawn) or "rescaled" (the module's tensor is kept, at RMS ``value``), and ``reason``, what it was read from.
+    ``masked``: a "normal" some of whose entries the build zeroes; they stay zero, ``value`` is the others' std."""
     kind: str
     value: float
     reason: str = ""
+    masked: bool = False
+
+
+QUADRATURE = 64     # nodes of the Gauss rule a mapped draw's moments are computed with
+SMOOTH = frozenset({"erfinv", "exp", "expm1", "log", "log1p", "pow", "reciprocal", "sigmoid", "softplus", "sqrt",
+                    "square", "tanh"})
+IDLE = frozenset({"clamp"})     # elementwise maps read only where they leave the rule's nodes as they are
 
 
 class Draw(NamedTuple):
-    """Entries drawn from one law of exact ``mean`` and ``std``, i.i.d. unless ``family`` is "orthogonal"."""
+    """Entries drawn from one law of ``mean`` and ``std``, i.i.d. unless ``family`` is "orthogonal". Exact, unless
+    the law is a smooth elementwise map of a draw (`_mapped`): then ``nodes`` and ``weights`` are its Gauss rule and
+    the moments are that rule's."""
     family: str
     mean: float
     std: float
+    nodes: tuple = ()
+    weights: tuple = ()
 
 
 class Fill(NamedTuple):
@@ -139,7 +151,42 @@ def _affine(law: Draw | Fill, a: float, b: float) -> Draw | Fill:
     """``law`` of a x + b."""
     if isinstance(law, Fill):
         return Fill(a * law.value + b)
-    return Draw(law.family, a * law.mean + b, abs(a) * law.std)
+    return Draw(law.family, a * law.mean + b, abs(a) * law.std, tuple(a * x + b for x in law.nodes), law.weights)
+
+
+def _rule(law: Draw) -> tuple | None:
+    """``law``'s Gauss rule (nodes, weights): its own, a normal's Gauss-Hermite or a uniform's Gauss-Legendre one."""
+    import numpy
+
+    if law.nodes:
+        return law.nodes, law.weights
+    if law.family == "normal":
+        x, w = numpy.polynomial.hermite_e.hermegauss(QUADRATURE)
+        return tuple(law.mean + law.std * x), tuple(w / math.sqrt(2 * math.pi))
+    if law.family == "uniform":
+        x, w = numpy.polynomial.legendre.leggauss(QUADRATURE)
+        return tuple(law.mean + math.sqrt(3) * law.std * x), tuple(w / 2)
+    return None
+
+
+def _mapped(law: Draw | Fill, name: str, f: Callable) -> Draw | Fill | None:
+    """The law of f(x), f elementwise (``name`` in `SMOOTH` or `IDLE`), for x of ``law``; None where its moments have
+    no rule here (no Gauss rule for the family, f not finite on it, an `IDLE` f that moves a node)."""
+    import torch
+
+    if isinstance(law, Fill):
+        return Fill(float(f(torch.tensor(law.value, dtype=torch.float64))))
+    if (rule := _rule(law)) is None:
+        return None
+    nodes, weights = (torch.tensor(part, dtype=torch.float64) for part in rule)
+    values = f(nodes)
+    if name in IDLE:
+        return law if torch.equal(values, nodes) else None
+    if not bool(values.isfinite().all()):
+        return None
+    mean = float((weights * values).sum())
+    std = math.sqrt(max(float((weights * values.square()).sum()) - mean ** 2, 0.0))
+    return Draw(f"{name} of {law.family} by {QUADRATURE}-point quadrature", mean, std, tuple(values.tolist()), rule[1])
 
 
 def _truncated(mean: float, std: float, low: float, high: float) -> Draw:
@@ -152,6 +199,16 @@ def _truncated(mean: float, std: float, low: float, high: float) -> Draw:
     shift = (pdf(alpha) - pdf(beta)) / mass
     variance = 1 + (alpha * pdf(alpha) - beta * pdf(beta)) / mass - shift ** 2
     return Draw("trunc_normal", mean + std * shift, std * math.sqrt(variance))
+
+
+def _argument(args, kwargs, position: int, name: str, default):
+    return args[position] if len(args) > position else kwargs.get(name, default)
+
+
+def _normal(args, kwargs) -> Draw | None:
+    """The law of a normal draw called with (mean, std), if both are numbers."""
+    mean, std = _argument(args, kwargs, 0, "mean", 0.0), _argument(args, kwargs, 1, "std", 1.0)
+    return Draw("normal", float(mean), float(std)) if _number(mean) and _number(std) else None
 
 
 def _number(x) -> bool:
@@ -169,9 +226,9 @@ class _Store:
 
 class Recorder:
     """The law every tensor entry was last set by, while `recording` a build: draws and fills in place, the random
-    factories, `torch.nn.init`'s truncated normal and orthogonal, and what scalar arithmetic, casts, clones, copies
-    and item assignment make of them. A storage whose content is no longer what the last recorded call left (a load,
-    any other write) is unread (`read`)."""
+    factories (`_factories`), `torch.nn.init`'s truncated normal and orthogonal, and what scalar arithmetic, smooth
+    elementwise functions (`SMOOTH`), casts, clones, copies and item assignment make of them. A storage whose content
+    is no longer what the last recorded call left (a load, any other write) is unread (`read`)."""
 
     def __init__(self):
         self._stores: dict[int, _Store] = {}
@@ -223,19 +280,23 @@ class Recorder:
         self._codes(store, t).fill_(len(store.laws) - 1)
         self._keep(store, t)
 
-    def _map(self, t, a: float, b: float, store: _Store | None) -> None:
-        """``t``'s entries became a x + b in place; ``store``: its storage's record before."""
+    def _map(self, t, law: Callable, store: _Store | None) -> None:
+        """``t``'s entries were mapped in place, entry by entry: ``law`` maps their laws (None: no law, which leaves
+        the storage unread); ``store``: its storage's record before."""
         if store is None:
             return
         codes = self._codes(store, t)
-        for code in codes.unique().tolist():
-            if code >= 0:
-                store.laws.append(_affine(store.laws[code], a, b))
-                codes[codes == code] = len(store.laws) - 1
+        mapped = {code: law(store.laws[code]) for code in codes.unique().tolist() if code >= 0}
+        if any(found is None for found in mapped.values()):
+            return
+        for code, found in mapped.items():
+            store.laws.append(found)
+            codes[codes == code] = len(store.laws) - 1
         self._keep(store, t)
 
-    def _derive(self, out, source, a: float, b: float) -> None:
-        """``out`` is a new tensor holding a ``source`` + b entry by entry."""
+    def _derive(self, out, source, law: Callable) -> None:
+        """``out`` is a new tensor whose entries are a map of ``source``'s, entry by entry: ``law`` maps their laws
+        (None: no law)."""
         store = self._valid(source)
         if store is None or self._flat(out) is None or out.shape != source.shape:
             return
@@ -244,8 +305,12 @@ class Recorder:
         codes = self._codes(store, source)
         if bool((codes < 0).any()):
             return
+        used = set(codes.unique().tolist())
+        laws = [law(found) if code in used else None for code, found in enumerate(store.laws)]
+        if any(laws[code] is None for code in used):
+            return
         new = _Store(len(self._flat(out)))
-        new.laws = [_affine(law, a, b) for law in store.laws]
+        new.laws = laws
         self._codes(new, out).copy_(codes)
         self._keep(new, out)
 
@@ -305,14 +370,14 @@ class Recorder:
                 out = original(t, *args, **kwargs)
                 if not kwargs and all(_number(x) for x in args) and out is not NotImplemented:
                     if in_place:
-                        self._map(t, *map_(*args), store)
+                        self._map(t, lambda law: _affine(law, *map_(*args)), store)
                     else:
-                        self._derive(out, t, *map_(*args))
+                        self._derive(out, t, lambda law: _affine(law, *map_(*args)))
             return out
         return method
 
     def _made(self, original, law: Callable):
-        """``original`` (a factory or a composite init) recording ``law(out, args, kwargs)`` on its result."""
+        """``original`` (a composite init) recording ``law(out, args, kwargs)`` on its result."""
         def function(*args, **kwargs):
             if self._paused:
                 return original(*args, **kwargs)
@@ -352,12 +417,7 @@ class Recorder:
         """(owner, attribute, its recording replacement) of everything recorded."""
         import torch
 
-        def arg(args, kwargs, position, name, default):
-            return args[position] if len(args) > position else kwargs.get(name, default)
-
-        def normal(args, kwargs):
-            mean, std = arg(args, kwargs, 0, "mean", 0.0), arg(args, kwargs, 1, "std", 1.0)
-            return Draw("normal", float(mean), float(std)) if _number(mean) and _number(std) else None
+        arg, normal = _argument, _normal
 
         def uniform(args, kwargs):
             low, high = arg(args, kwargs, 0, "from", 0.0), arg(args, kwargs, 1, "to", 1.0)
@@ -380,9 +440,6 @@ class Recorder:
             rows = out.shape[0]
             return Draw("orthogonal", 0.0, gain / math.sqrt(max(rows, out.numel() // rows))) if _number(gain) else None
 
-        def drawn_normal(out, args, kwargs):       # torch.normal(mean, std, size)
-            return normal(args, kwargs) if isinstance(out, torch.Tensor) else None
-
         maps = {"mul": lambda c: (c, 0.0), "div": lambda c: (1 / c, 0.0), "add": lambda c: (1.0, c),
                 "sub": lambda c: (1.0, -c), "neg": lambda: (-1.0, 0.0), "rsub": lambda c: (-1.0, c)}
         tensor = torch.Tensor
@@ -392,13 +449,7 @@ class Recorder:
                  (tensor, "zero_", self._written(tensor.zero_, lambda args, kwargs: Fill(0.0))),
                  (tensor, "copy_", self._copy(tensor.copy_)),
                  (tensor, "__setitem__", self._setitem(tensor.__setitem__)),
-                 (torch.nn.init, "orthogonal_", self._made(torch.nn.init.orthogonal_, orthogonal)),
-                 (torch, "randn", self._made(torch.randn, lambda out, a, k: Draw("normal", 0.0, 1.0))),
-                 (torch, "randn_like", self._made(torch.randn_like, lambda out, a, k: Draw("normal", 0.0, 1.0))),
-                 (torch, "rand", self._made(torch.rand, lambda out, a, k: Draw("uniform", 0.5, 1 / math.sqrt(12)))),
-                 (torch, "rand_like", self._made(torch.rand_like,
-                                                 lambda out, a, k: Draw("uniform", 0.5, 1 / math.sqrt(12)))),
-                 (torch, "normal", self._made(torch.normal, drawn_normal))]
+                 (torch.nn.init, "orthogonal_", self._made(torch.nn.init.orthogonal_, orthogonal))]
         if hasattr(torch.nn.init, "_no_grad_trunc_normal_"):
             found.append((torch.nn.init, "_no_grad_trunc_normal_",
                           self._made(torch.nn.init._no_grad_trunc_normal_, truncated)))
@@ -422,9 +473,45 @@ class Recorder:
                 return original(t, *args, **kwargs)
             with self._pause():
                 out = original(t, *args, **kwargs)
-                self._derive(out, t, 1.0, 0.0)
+                self._derive(out, t, lambda law: law)
             return out
         return method
+
+    def _factories(self):
+        """A mode recording the random factories, however the build refers to them (a patched attribute misses a
+        reference taken before), and the `SMOOTH` elementwise functions of one recorded tensor and numbers."""
+        import torch
+
+        unit, flat = Draw("normal", 0.0, 1.0), Draw("uniform", 0.5, 1 / math.sqrt(12))
+        laws = {torch.randn: lambda a, k: unit, torch.randn_like: lambda a, k: unit, torch.rand: lambda a, k: flat,
+                torch.rand_like: lambda a, k: flat, torch.normal: _normal}
+        recorder = self
+
+        class Factories(torch.overrides.TorchFunctionMode):
+            def __torch_function__(self, function, types, args=(), kwargs=None):
+                kwargs = kwargs or {}
+                name = function.__name__.removesuffix("_")
+                tensors = [a for a in args if isinstance(a, torch.Tensor)]
+                elementwise = (not recorder._paused and name in SMOOTH | IDLE and len(tensors) == 1
+                               and all(_number(a) for a in (*args, *kwargs.values()) if a is not tensors[0]))
+                with recorder._pause():
+                    before = recorder._valid(tensors[0]) if elementwise else None
+                out = function(*args, **kwargs)
+                if recorder._paused or not isinstance(out, torch.Tensor):
+                    return out
+                with recorder._pause():
+                    if function in laws and (law := laws[function](args, kwargs)) is not None:
+                        recorder._set(out, law, None)
+                    elif elementwise:
+                        def mapped(law):
+                            return _mapped(law, name, lambda x: getattr(torch, name)(
+                                *(x if a is tensors[0] else a for a in args), **kwargs))
+                        if out is tensors[0]:
+                            recorder._map(out, mapped, before)
+                        else:
+                            recorder._derive(out, tensors[0], mapped)
+                return out
+        return Factories()
 
     @contextlib.contextmanager
     def recording(self):
@@ -433,7 +520,8 @@ class Recorder:
         for owner, name, replacement in patches:
             setattr(owner, name, replacement)
         try:
-            yield
+            with self._factories():
+                yield
         finally:
             for owner, name, original in own:
                 if original is None:
@@ -463,8 +551,9 @@ def _read(parts, p) -> Law:
     described = ", ".join(f"{n} of {count} entries {law.family}(mean {law.mean:g}, std {law.std:g})"
                           if isinstance(law, Draw) else f"{n} of {count} entries filled with {law.value:g}"
                           for law, n in parts)
-    if len(parts) == 1 and parts[0][0].mean == 0:
-        return Law("normal", parts[0][0].std, described)
+    draws = [law for law, _ in parts if isinstance(law, Draw)]
+    if len(draws) == 1 and draws[0].mean == 0 and all(law.value == 0 for law, _ in parts if isinstance(law, Fill)):
+        return Law("normal", draws[0].std, described, masked=len(parts) > 1)
     square = sum(n * (law.value ** 2 if isinstance(law, Fill) else law.mean ** 2 + law.std ** 2) for law, n in parts)
     return Law("rescaled", math.sqrt(square / count), described)
 
@@ -480,8 +569,8 @@ def same_calls(a, b) -> bool:
 
 def base_law(p, r, parts, again) -> Law:
     """The law of a base init ``p``: read from the calls that set it (``parts``: `Recorder.read`'s) where every entry
-    has one: a fill is "const", one zero-mean draw "normal" at its exact std, anything else (a mean, entries set by
-    several calls) "rescaled" at its exact RMS. Entries no recorded call set are the build's own computation: kept if
+    has one: a fill is "const", one zero-mean draw "normal" at its exact std (``masked`` where the build zeroes some of
+    its entries), anything else (a mean, entries set by several other calls) "rescaled" at its exact RMS. Entries no recorded call set are the build's own computation: kept if
     ``r``, the same build under another seed (its calls ``again``), holds the same values (a constant or a table).
     Refused: unrecorded values, and recorded calls, that differ between the seeds."""
     if p.numel() == 0:
@@ -510,7 +599,12 @@ def plan_stated(plan, traced) -> tuple[Stated, ...]:
         reasons = tuple(f"{name}: {traced.base_init[traced.engine_name(name)].reason}" for name in names)
         return (Stated(name, statement, at=tuple(names), reasons=reasons),) if names else ()
 
-    return (*stated("module init kept", "The base init is not one zero-mean draw (each parameter's reading is "
+    masked = sorted(name for name, kind, _ in plan if traced.base_init[traced.engine_name(name)].masked)
+    return (*((Stated("masked draw", "The build zeroes some entries of a zero-mean draw (listed): they stay zero and "
+                      "the others are redrawn. The init claims read the parameter as the draw, which holds along an "
+                      "axis only where the zeroed share of each fan-in stays bounded away from one.", at=tuple(masked)),)
+              if masked else ()),
+            *stated("module init kept", "The base init is not one zero-mean draw (each parameter's reading is "
                     "listed): the module's own tensor is kept, rescaled as a whole to the rule's RMS; only fixed "
                     "fan-in parameters reach this (the engine's init claims, zero-mean i.i.d. entries, do not cover "
                     "it).", {"rescaled"}),

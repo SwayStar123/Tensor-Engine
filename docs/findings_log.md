@@ -10,9 +10,10 @@ tell" fell to "normal" (a two-entry U[0.5, 1.5) gate redrawn zero-mean; U(0, 1) 
 (4, 8), "rescaled" at (16, 32)), one random value read as the trace's constant, a padding row and zeroed rows were
 redrawn, row blocks at 100:1 pooled, a per-block init read off block 0, and the base constant was a sample std (off
 by ~1/sqrt(2 numel)). Now the law is read exactly from the build's init calls (`init_law.Recorder`: family, mean,
-std, which entries each call set, per block): one zero-mean draw is redrawn at its exact std, a mean or several
-writes are kept at their exact RMS (refused on a growing fan-in), unrecorded values are kept only where two seeded
-builds agree exactly, and everything else is refused: unrecorded random values, init calls whose parameters differ
+std, which entries each call set, per block): one zero-mean draw is redrawn at its exact std (entries the build
+zeroes in it, a padding row, stay zero: "masked draw", stated), a mean or several writes are kept at their exact RMS
+(refused on a growing fan-in; a smooth elementwise map of a draw has its moments by quadrature over the draw's law,
+stated), unrecorded values are kept only where two seeded builds agree exactly, and everything else is refused: unrecorded random values, init calls whose parameters differ
 between the seeds, inits that differ between a stack's blocks. No statistical test remains. `init_` fills a
 parameter only where it holds the traced constant.
 

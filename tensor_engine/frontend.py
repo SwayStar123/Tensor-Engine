@@ -1194,7 +1194,7 @@ class Traced:
             with torch.no_grad():       # a constant init is the trace's, which init_ restores (`init_plan`)
                 for name, parameter in folded.named_parameters():
                     engine = self.engine_name(name)
-                    kind, value, _ = self.base_init.get(engine, BaseLaw(None, None))
+                    kind, value = self.base_init.get(engine, BaseLaw(None, None))[:2]
                     graph_param = self.graph.params.get(engine)        # None: a frozen zero the graph omits
                     if kind == "const" and not (graph_param is not None and graph_param.pretrained):
                         parameter.fill_(value)
@@ -1375,7 +1375,7 @@ class Traced:
         """
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True,
                           markers=_MULTIPLIERS)
-        setup_runtime.init_(model, plan.init, plan.held)
+        setup_runtime.init_(model, plan.init, plan.held, plan.masked)
         return plan.stated
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
@@ -1399,7 +1399,7 @@ class Traced:
             rule = rule_for(rules, engine, trainable) if engine in rules else None     # a refusal surfaces here
             if (graph_param is not None and graph_param.pretrained) or rule and rule.status is Status.UNREACHED:
                 continue
-            kind, value, reason = self.base_init[engine]
+            kind, value, reason, _ = self.base_init[engine]
             if kind == "const" and value == 0:
                 plan.append((name, "zero", 0.0))
                 continue

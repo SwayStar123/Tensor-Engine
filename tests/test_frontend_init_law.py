@@ -1,10 +1,11 @@
 """A traced parameter's base init law (`init_law.base_law`), read from the build's init calls: zero-mean draws are redrawn
 from the init law, tables and nonzero means are kept and rescaled to the rule's RMS (`Traced.init_`, codegen)."""
 import itertools
+import math
 
 import pytest
 import torch
-from scipy.stats import truncnorm
+from scipy.stats import norm, truncnorm
 from torch import nn
 
 from tensor_engine.parameterization import coefficient_premises
@@ -156,6 +157,9 @@ def test_a_build_that_names_parameters_differently_per_call_is_refused():
         trace(Renamed, example, (16, 32), {"x": "BF"})
 
 
+RANDN = torch.randn      # a reference taken before any recording
+
+
 def _laws(build):
     """{name: its law} of the tensors ``build`` returns, recorded as it runs twice (the two seeds)."""
     recorder = Recorder()
@@ -176,7 +180,7 @@ def test_each_init_call_is_read_with_its_exact_law():
         return {"copied": copied, "assigned": assigned, "linear": nn.Linear(8, 4).weight, "bias": nn.Linear(8, 4).bias, "hugging": hugging.double().weight,
                 "truncated": nn.init.trunc_normal_(torch.empty(8, 8), std=0.5, a=-1.0, b=1.0),
                 "orthogonal": nn.init.orthogonal_(torch.empty(8, 2), gain=3.0),
-                "scaled": torch.randn(1, 4, 8) * 0.02, "centred": (torch.rand(3) - 0.5) / 4,
+                "scaled": RANDN(1, 4, 8) * 0.02, "centred": (torch.rand(3) - 0.5) / 4,
                 "norm": nn.LayerNorm(8).weight, "ones": torch.ones(2) * 0.5}
 
     laws = _laws(build)
@@ -197,7 +201,7 @@ def test_a_mean_several_writes_and_a_table_are_kept_at_their_exact_rms():
         with torch.no_grad():
             blocks[:2] *= 100
         return {"gate": torch.rand(2) + 0.5, "shift": 0.5 + 0.1 * torch.randn(8), "blocks": blocks,
-                "padded": nn.Embedding(4, 8, padding_idx=0).weight, "table": torch.log(torch.arange(1.0, 9.0))}
+                "table": torch.log(torch.arange(1.0, 9.0))}
 
     laws = _laws(build)
     std = 1 / 24 ** 0.5
@@ -205,11 +209,48 @@ def test_a_mean_several_writes_and_a_table_are_kept_at_their_exact_rms():
         "gate": ("rescaled", pytest.approx((1 + 1 / 12) ** 0.5, rel=1e-15)),
         "shift": ("rescaled", pytest.approx(0.26 ** 0.5, rel=1e-15)),
         "blocks": ("rescaled", pytest.approx(std * ((1 + 100 ** 2) / 2) ** 0.5, rel=1e-12)),
-        "padded": ("rescaled", pytest.approx(0.75 ** 0.5, rel=1e-15)),
         "table": ("rescaled", rms(torch.log(torch.arange(1.0, 9.0))))}
     assert "uniform(mean 1, std" in laws["gate"].reason
-    assert "8 of 32 entries filled with 0" in laws["padded"].reason
     assert "same table under both seeds" in laws["table"].reason
+
+
+def test_a_draw_with_entries_the_build_zeroes_is_a_masked_draw_at_the_draws_std():
+    def build():
+        rows = torch.empty(4, 8).normal_(0, 0.5)
+        rows[1:3] = 0
+        return {"padded": nn.Embedding(4, 8, padding_idx=0).weight, "rows": rows}
+
+    laws = _laws(build)
+    assert laws["padded"] == ("normal", 1.0, "24 of 32 entries normal(mean 0, std 1), 8 of 32 entries filled with 0",
+                              True)
+    assert laws["rows"][::3] == ("normal", True) and laws["rows"].value == 0.5
+
+
+def test_an_in_place_truncated_normal_by_inverse_cdf_is_read():
+    """uniform_ -> erfinv_ -> scale -> clamp_ (the clamp idle on the law): N(0, 0.02^2) cut at two stds."""
+    def build():
+        w = torch.empty(64)
+        w.uniform_(2 * norm.cdf(-2) - 1, 2 * norm.cdf(2) - 1).erfinv_().mul_(0.02 * 2 ** 0.5).add_(0.0).clamp_(
+            min=-0.04, max=0.04)
+        return {"w": w, "cut": torch.empty(8).uniform_(-1, 1).clamp_(min=0.0)}
+
+    recorder = Recorder()
+    with recorder.recording():
+        built = build()
+    [(law, count)] = recorder.read(built["w"])
+    assert count == 64 and law.mean == pytest.approx(0.0, abs=1e-12)
+    assert law.std == pytest.approx(0.02 * truncnorm(-2, 2).std(), rel=1e-4)
+    assert recorder.read(built["cut"]) is None        # a clamp that moves the law is not read
+
+
+def test_a_smooth_map_of_a_draw_is_kept_at_its_laws_rms_by_quadrature():
+    """log U(1, 16) (a decay rate's init) and exp of a scaled normal, against their closed forms."""
+    laws = _laws(lambda: {"log": torch.empty(8).uniform_(1, 16).log(), "exp": torch.exp(torch.randn(8) * 0.5)})
+    log16 = math.log(16)
+    assert laws["log"][:2] == ("rescaled", pytest.approx(((16 * log16 ** 2 - 32 * log16 + 30) / 15) ** 0.5, rel=1e-12))
+    assert laws["exp"][:2] == ("rescaled", pytest.approx(math.exp(0.25), rel=1e-12))       # E exp(2 x) = exp(2 s^2)
+    assert laws["log"].reason == ("8 of 8 entries log of uniform by 64-point quadrature"
+                                  "(mean 1.95743, std 0.673314)")
 
 
 @pytest.mark.parametrize("draw", [lambda: torch.randn(8).cumsum(0), lambda: torch.randn(8) + torch.randn(8),
@@ -234,12 +275,13 @@ def test_an_init_call_with_random_parameters_is_refused(draw):
 
 def test_recording_leaves_torch_as_it_was():
     before = {name: vars(torch.Tensor).get(name) for name in ("normal_", "fill_", "__mul__", "clone")}
-    functions = (torch.randn, torch.rand, nn.init.orthogonal_, nn.init._no_grad_trunc_normal_)
+    functions = (nn.init.orthogonal_, nn.init._no_grad_trunc_normal_)
     with pytest.raises(RuntimeError), Recorder().recording():
-        assert torch.randn is not functions[0]
+        assert nn.init.orthogonal_ is not functions[0] and torch.overrides._get_current_function_mode() is not None
         raise RuntimeError
     assert {name: vars(torch.Tensor).get(name) for name in before} == before
-    assert (torch.randn, torch.rand, nn.init.orthogonal_, nn.init._no_grad_trunc_normal_) == functions
+    assert (nn.init.orthogonal_, nn.init._no_grad_trunc_normal_) == functions
+    assert torch.overrides._get_current_function_mode() is None
 
 
 class Gated(nn.Module):
@@ -356,7 +398,7 @@ def net(widths=(4, 8), **kw):
 def test_the_base_constant_is_the_init_calls_std_not_a_samples():
     traced, _, _, _ = net()
     assert traced.base_init["fc1.weight"] == ("normal", pytest.approx(1 / 24 ** 0.5, rel=1e-15),
-                                              "32 of 32 entries uniform(mean 0, std 0.204124)")
+                                              "32 of 32 entries uniform(mean 0, std 0.204124)", False)
     assert traced.base_init["head.weight"][:2] == ("normal", pytest.approx(1 / 12 ** 0.5, rel=1e-15))
 
 
@@ -406,11 +448,13 @@ def test_a_padding_row_is_kept():
     ids = torch.randint(0, 32, (8, 16), generator=torch.Generator().manual_seed(0))
     traced = trace(Tokens, lambda m: (ids,), (16, 32), {"ids": "BT"}, objective=CROSS_ENTROPY)
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
-    assert traced.base_init["embed.weight"][:2] == ("rescaled", pytest.approx((31 / 32) ** 0.5))
+    assert traced.base_init["embed.weight"][::3] == ("normal", True) and traced.base_init["embed.weight"].value == 1.0
     model = Tokens(64)
-    traced.init_(model, rules, {"width": 64})
+    own = model.embed.weight.detach().clone()
+    stated = traced.init_(model, rules, {"width": 64})
     assert not model.embed.weight[0].any()
-    assert model.embed.weight[1:].ne(0).all()
+    assert model.embed.weight[1:].ne(0).all() and not torch.equal(model.embed.weight, own)       # redrawn
+    assert next(s for s in stated if s.name == "masked draw").at == ("embed.weight",)
 
 
 def _zero_rows(m):
@@ -423,10 +467,20 @@ def _scale_rows(m):
         m.fc1.weight[: m.fc1.weight.shape[0] // 2] *= 100
 
 
-def test_zero_rows_of_a_growing_matrix_are_refused():
-    traced, _, rules, build = net(init=_zero_rows)
-    with pytest.raises(FrontendError, match="fc2.weight: a use sums over a growing fan-in.*8 of 16 entries filled"):
-        traced.init_(build(64), rules, {"width": 64})
+@pytest.mark.parametrize("generated", [False, True])
+def test_zeroed_rows_of_a_drawn_matrix_stay_zero_and_the_rest_is_redrawn(generated):
+    traced, derivation, rules, build = net(init=_zero_rows)
+    model, scale = build(64), {"width": 64}
+    own = model.fc2.weight.detach().clone()
+    if generated:
+        code = generate(traced, model, rules, scale, 1e-3, 1e-8, premises=coefficient_premises(derivation),
+                        base_betas=(0.9, 0.99), reference=traced.bases)
+        code.load()["init_"](model)
+        assert "masked draw" in [s.name for s in code.stated]
+    else:
+        assert "masked draw" in [s.name for s in traced.init_(model, rules, scale)]
+    assert not model.fc2.weight[:32].any()
+    assert model.fc2.weight[32:].ne(0).all() and not torch.equal(model.fc2.weight, own)
 
 
 def test_row_blocks_of_unequal_scale_are_kept():
