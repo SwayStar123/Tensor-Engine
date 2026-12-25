@@ -615,11 +615,9 @@ def _run_scan(dtype, entries: int):
     return of(op).run(op, [x.to(dtype) for x in xs], None, SimpleNamespace(dtype=dtype))
 
 
-def _router_ray(excluded: bool):
+def _router_ray(ray: dict):
     from tensor_engine.provenance import along_ray
-    d = derive_for(joint_router(), ADAM)
-    ray = EMPIRICAL_RAY if excluded else {"width": Fraction(1)}
-    return along_ray(d, ray)
+    return along_ray(derive_for(joint_router(), ADAM), ray)
 
 
 def _mixed_build(graph, name: str, coefficient: str, ratios: dict, loaded: bool = False):
@@ -661,8 +659,11 @@ FEATURE_SOFTMAX = {
               raises=DerivationError),
         Plant(lambda: grouped_logits(True), lambda: grouped_logits(False), raises=DerivationError),
         Plant(lambda: sparse_logits(True), lambda: sparse_logits(False), raises=DerivationError)),
-    "tensor_engine.provenance:along_ray": Plant(lambda: _router_ray(True), lambda: _router_ray(False),
-                                                raises=DerivationError),
+    "tensor_engine.provenance:along_ray": (
+        Plant(lambda: _router_ray(EMPIRICAL_RAY), lambda: _router_ray({"width": Fraction(1)}), raises=DerivationError),
+        # wider with fewer experts is read from a corner, along no one graph
+        Plant(lambda: _router_ray({"width": Fraction(1), "experts": Fraction(-1)}),
+              lambda: _router_ray({"width": Fraction(1)}), raises=DerivationError)),
     "tensor_engine.solve:require_ray_domain": (
         Plant(lambda: _router_build(4, 2), lambda: _router_build(2, 2), raises=DerivationError),
         Plant(lambda: _router_build(2, 2, projected=True), lambda: _router_build(2, 2), raises=DerivationError)),
