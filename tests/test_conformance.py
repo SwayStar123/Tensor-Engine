@@ -2473,7 +2473,7 @@ def test_a_fused_projection_chunked_after_its_bias_matches_the_executed_step():
 REGION_BASE = {"width": 256, "in": 64, "classes": 10}
 REGION_SEEDS, REGION_SEED_BLOCK = 400, 53
 REGION_BUDGET = {"gain": 0.04, "step_fro": 0.01, "rms": 0.04}
-REGIONS = {"indicator": lambda g, h, gate: gate,                                         # W1 unstepped: slope 0                                         # a step op alone
+REGIONS = {"indicator": lambda g, h, gate: gate,                                         # alone: W1 unstepped
            "gated": lambda g, h, gate: g.add(g.mul(h, gate, "relu"), gate, "act"),     # relu(h) + 1[h > 0]
            "tanh_gated": lambda g, h, gate: g.mul(g.act(h, "tanh", name="t"), gate, "act")}
 
