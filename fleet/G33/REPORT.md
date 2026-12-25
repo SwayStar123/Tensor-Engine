@@ -123,7 +123,7 @@ read claim argument each demand one term (`TermCount`). Only an explicit `MaxOf`
 | `OnTestedInput` | `fan_in`, `positions` are sizes; reads `ctx.channel`, `ctx.tied`, the parameter's structure | none: logs premises. Lean emits `e` only | grouped, linear, shortconv |
 | `shifted` (`claims.core.shifted`) | every `Claim.exponent` reading (34 rule sets read a claim on data) | a hook on the claim table, evaluation only; it compares the terms' rates on a ray, so it is not homomorphic | any claim-reading rule under `_EvalContext.rule` |
 | copy deviation (`Deviation`, `OnCopies`, `DeviatingAlong`, `FixedSums`) | context | context read returning data terms | hyper_residual.delta, mix.delta |
-| `Require` / saturating `Regime` | data <= size (24) or data <= data (5: depth_push, residual, hyper_residual delta; stream_map forward) | an effect `requireLe : a -> a -> M Unit` (LP: a row; evaluation: `le`) | 21 rule sets (`Q`, `R`) |
+| `Require` / saturating `Regime` | data <= size (24) or data <= data (5: depth_push, residual, hyper_residual delta; stream_map forward) | an effect `requireLe : a -> a -> M Unit` (LP: a row; evaluation: `le`) | 16 rule sets (`Q`, `R`) |
 | `Emit`, `Acting` | data terms to channels | effect only | grouped, linear (emit); depth_read, gain, grouped, hyper_residual, lerp, linear, shortconv (acting) |
 
 Reciprocal reads are the negations above. `Regime.divisor` and `.desideratum` are Python-only marks.
