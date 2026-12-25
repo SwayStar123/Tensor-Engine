@@ -528,3 +528,22 @@ def test_a_mixture_p_eff_is_bracketed_from_one_to_uses_times_sources_less_one(us
 def test_a_mixture_of_one_source_has_no_p_eff():
     with pytest.raises(ValueError, match="one source has no gradient"):
         ep.mixture(16, 1)
+
+
+@pytest.mark.parametrize("cosine", [0.05, 0.12, 0.1871, 1 / math.pi, 0.6, 0.95])
+def test_the_cap_is_below_the_sign_steps_fresh_value(cosine):
+    """`capped`'s lower end k^2 against the law it bounds: a fresh use's sign response to coordinates of mean m and
+    variance q (1 - k), k = m^2 / q, under a white unit cotangent row (its sum g ~ N(0, 1)) is
+    1/P_eff = (pi / 2) k E erf(g sqrt(k / (2 (1 - k))))^2 = k asin k >= k^2, by quadrature over g."""
+    found = ep.capped(cosine)
+    fresh, _ = quad(lambda g: math.erf(g * math.sqrt(cosine / (2 * (1 - cosine)))) ** 2
+                 * math.exp(-g * g / 2) / math.sqrt(2 * math.pi), -np.inf, np.inf)
+    assert math.pi / 2 * cosine * fresh == pytest.approx(cosine * math.asin(cosine), rel=1e-9)
+    assert found.bracket == (cosine ** 2, 1.0) and cosine ** 2 <= cosine * math.asin(cosine)
+    assert not found.certified and found.scope == ep.MeanScope(cosine) and found.value <= 1 / cosine ** 2
+
+
+def test_a_cap_needs_a_pair_cosine_in_the_open_unit_interval():
+    for cosine in (0.0, 1.0, -0.2, math.nan):
+        with pytest.raises(ValueError, match="pair cosine"):
+            ep.capped(cosine)

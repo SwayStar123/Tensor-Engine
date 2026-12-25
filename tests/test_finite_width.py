@@ -778,3 +778,50 @@ def test_a_dense_law_at_a_held_build_is_capped_and_judged_at_that_build():
     wide = fw.SignAction(replace(law, built=(("width", 2.0),)))     # a build holding the fan-in's axis off its base
     assert fw._unread(along, wide, fw.fan_in(op, d.graph)) == (
         "its fan-in or another count its location reads moves along width, which its law's build holds off the base")
+
+
+def _narrow_reads():
+    from tests.test_conformance_coverage import _narrow
+    _, _, d, rules = _narrow()
+    return d, rules, {op.param.name: op for op in d.graph.ops if op.param is not None}
+
+
+def test_a_use_count_is_certified_only_for_a_read_whose_uses_inputs_are_centred():
+    """The narrow MLP (`tests.test_conformance_coverage._Narrow`): `up` reads an odd map of its use's embedding row, so
+    its count of 64 uses is certified; `head` reads h + down(relu(..)), which no flip of a use's data negates (the
+    shared direction down E[relu]): `counted` gives its count uncertified, and `declare` and a `routed` declared by
+    hand are refused the read, saying why (`effective_positions.UseScope`)."""
+    from tensor_engine.effective_positions import UseScope, routed
+    d, _, ops = _narrow_reads()
+    counted = fw.counted(d)
+    up, head = (counted[ops[name].output.name] for name in ("up.weight", "head.weight"))
+    assert (up.value, up.certified, up.scope) == (64, True, UseScope())
+    assert not head.certified and head.span is None
+    assert up.misses(d.graph, ops["up.weight"], {}) is None
+    why = routed(64, 1).misses(d.graph, ops["head.weight"], {})
+    assert "carries a mean across its uses" in why and "embed.weight" in why
+    (record,) = (s for s in fw.declare(d, ADAM, counted, **SIGN).stated if s.name == "undetermined finite-width reads")
+    assert any(reason.startswith(f"{ops['head.weight'].output.name}: ") and why in reason for reason in record.reasons)
+    assert ops["up.weight"].output.name not in record.at
+
+
+def test_a_read_after_a_mean_carrying_activation_is_capped_at_its_pair_cosine():
+    """`down` reads relu of a centred Gaussian pre-activation: its uses' inputs keep the pair cosine
+    khat = (E relu)^2 / E relu^2 = 1/pi (`constants.act_corr` at rho = 0), so `counted` gives it the cap
+    P_eff <= 1/khat^2 = pi^2 (`effective_positions.capped`), not its 64 uses. Its fan-ins 32 and 64 are past the
+    cap's meeting pi^3 / 2 - 1 = 14.5, so the lr executes the coherent branch (the count's meeting 99.5 put both
+    builds before it); a cap given to another read misses it."""
+    from tensor_engine.effective_positions import MeanScope, capped
+    d, rules, ops = _narrow_reads()
+    counted = fw.counted(d)
+    down = counted[ops["down.weight"].output.name]
+    assert down.scope == MeanScope(pytest.approx(1 / math.pi)) and not down.certified
+    assert down.span == (pytest.approx(math.pi ** -2), 1.0)
+    (read,) = (r for r in fw.report(d, ADAM, counted, "width", (1, 2), **SIGN) if r.param == "down.weight")
+    assert {w.side for w in read.widths} == {fw.AFTER} and read.law.ends[1].meeting == pytest.approx(math.pi ** 3 / 2 - 1)
+    lr = rules["down.weight"].lr
+    chosen, why = fw.branch(fw.declare(d, ADAM, counted, **SIGN), "down.weight", lr, {"width": 2, "granularity": 1},
+                            "width", "down.weight.lr")
+    assert chosen.at({"width": Fraction(1)}) == lr.at({"width": Fraction(1)}) and "sit after" in why
+    assert "pair cosine" in capped(0.5).misses(d.graph, ops["down.weight"], {})
+    assert "no activation" in down.misses(d.graph, ops["head.weight"], {})
