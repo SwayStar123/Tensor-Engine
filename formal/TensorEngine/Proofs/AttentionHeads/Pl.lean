@@ -47,15 +47,14 @@ lemma PlF.congr {F G : (Tag H S d T → ℝ) → LF H S d T} (h : ∀ w, F w = G
   have : F = G := funext h
   rwa [← this]
 
-lemma plT_pw (t : Fin (T + 1)) (hd : Fin H) (p q : Fin S) :
+@[fun_prop] lemma plT_pw (t : Fin (T + 1)) (hd : Fin H) (p q : Fin S) :
     PlT (numbering H S d T) fun w => pw w t hd p q :=
   Programs.AttnNet.PlT.vec (softmaxRow_pl p q) (F := fun j w => w (Tag.sc hd t p j)) fun j => plT_proj _
 
 lemma plT_dSF (t : Fin (T + 1)) (hd : Fin H) (p q : Fin S) :
     PlT (numbering H S d T) fun w => dSF w t hd p q := by
   unfold dSF
-  exact (plT_pw t hd p q).mul ((plT_proj _).sub
-    (Programs.AttnNet.PlT.sum _ fun j _ => (plT_proj _).mul (plT_pw t hd p j)))
+  fun_prop
 
 end Calc
 

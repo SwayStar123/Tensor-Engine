@@ -930,7 +930,6 @@ formal/TensorEngine/Proofs/AttentionLimit/Exec4.lean
 formal/TensorEngine/Proofs/AttentionLimit/Exec5.lean
 formal/TensorEngine/Proofs/AttentionLimit/ExecGen.lean
 formal/TensorEngine/Proofs/AttentionLimit/Forms.lean
-formal/TensorEngine/Proofs/AttentionLimit/FormsOrder.lean
 formal/TensorEngine/Proofs/AttentionLimit/FormsOrder2.lean
 formal/TensorEngine/Proofs/AttentionLimit/FormsPl.lean
 formal/TensorEngine/Proofs/AttentionLimit/Grad.lean
@@ -954,6 +953,7 @@ formal/TensorEngine/Proofs/AttentionLimit/Step2Forms.lean
 formal/TensorEngine/Proofs/AttentionLimit/Step2G.lean
 formal/TensorEngine/Proofs/AttentionLimit/Step2Limit.lean
 formal/TensorEngine/Proofs/AttentionLimit/Tags.lean
+formal/TensorEngine/Proofs/AttentionLimit/WellOrder.lean
 formal/TensorEngine/Proofs/AttentionScale.lean
 formal/TensorEngine/Proofs/AttentionScale/Exact.lean
 formal/TensorEngine/Proofs/AttentionScale/Moment.lean
@@ -3533,6 +3533,8 @@ formal/TensorEngine/Proofs/TPCor/TP2b/OscillatingGate.lean
 formal/TensorEngine/Proofs/TPCor/TP2b/PairedMoment.lean
 formal/TensorEngine/Proofs/TPCor/TP2b/ProductWidths.lean
 formal/TensorEngine/Proofs/TPCor/TP2b/Stability.lean
+formal/TensorEngine/Proofs/Tactic/Order.lean
+formal/TensorEngine/Proofs/Tactic/Regularity.lean
 formal/TensorEngine/Proofs/Tactic/ScalingReading.lean
 formal/TensorEngine/Proofs/TrainedAttention.lean
 formal/TensorEngine/Proofs/TrainedAttention/Claims1.lean
