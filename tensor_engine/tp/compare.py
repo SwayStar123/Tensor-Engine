@@ -34,13 +34,15 @@ from ..exponents import mono_max
 from ..onset import (TRAINED_ALIGNMENT, Orders, common_parts, forward_sweep, init_forward, orders, zero_at_init,
                      zero_init_params)
 from ..solve import DerivationError
-from . import BASE_EPS
+from . import BASE_EPS, MOVED_TOL
 from .nulltest import PARTICLE_UNCALIBRATED, particle_dominated, particle_t, particle_threshold
 from .program import LimitModel, Trace, to_scalar
 from .series import UNDETERMINED, Series
 
 
-ZERO_TOL = 1e-9
+ZERO_TOL = 1e-9     # a change or deviation up to this share of its tensor may be conditioning rounding: undecided
+UNRESOLVED = (f"above float64 forward rounding ({MOVED_TOL:g} of the tensor) but within {ZERO_TOL:g} of it: not told from "
+              "the rounding of the Gaussian conditioning")
 FEWER = 4           # the robust rerun's smaller seeds divide `virtual` and `sample` by this
 FEWER_SEEDS = 2     # 1 / FEWER-count seeds per full-count one: that side carries most of the variance, at half the cost
 
@@ -96,8 +98,18 @@ def by_tensor(d: dict) -> dict[str, list]:
     return out
 
 
+def rounding(coefficient: float, reference: float) -> str | None:
+    """How a leading coefficient reads beside its tensor's ``reference``: "zero" within float64 forward rounding
+    (`MOVED_TOL`: an exactly unchanged value recomputed), `UNRESOLVED` up to `ZERO_TOL` (neither a decided zero nor a
+    decided order), None above."""
+    if coefficient <= MOVED_TOL * reference:
+        return "zero"
+    return UNRESOLVED if coefficient <= ZERO_TOL * reference else None
+
+
 def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | None, float]]:
-    """(quantity, name, step, leading exponent or None for zero, coefficient) for everything recorded."""
+    """(quantity, name, step, leading exponent or None for zero, coefficient) for everything recorded; a change that
+    `rounding` cannot tell from rounding keeps its order and is recorded as refused (`Trace.refused`, "delta")."""
     if not trace.values:        # saturated at step 0: no state recorded
         return []
     rows = []
@@ -119,8 +131,12 @@ def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | 
         for name in cur:
             e, c = lead_over_layers([b - a for a, b in zip(prev[name], cur[name])])
             _, ref = lead_over_layers(cur[name])
-            if e is not None and c <= ZERO_TOL * ref:     # rounding error of an exactly unchanged value
+            small = None if e is None else rounding(c, ref)
+            if small == "zero":
                 e, c = None, 0.0
+            elif small is not None:
+                for key in (key for key in trace.values[t] if key[0] == name):
+                    trace.refused[("delta", t, key)] = trace.refused.get(("delta", t, key), frozenset()) | {small}
             rows.append(("delta", name, t, e, c))
     for t, grads in enumerate(trace.grads):
         recorded = by_tensor(grads)
@@ -188,14 +204,13 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
                             f"{_transient(ahead)}", kind="unresolved"))
             continue
         for step, step_values in enumerate(trace.values[first:], start=first):
-            series = []
-            for (value_name, _), value in step_values.items():
-                if value_name == name:
-                    series.append(value - value.map(lambda x: x.mean(coordinate, keepdim=True)))
+            values = [value for (value_name, _), value in step_values.items() if value_name == name]
+            series = [value - value.map(lambda x: x.mean(coordinate, keepdim=True)) for value in values]
             if not series:
                 raise ValueError(f"copy deviation {name}@{axis}: tensor is absent from TP trace step {step}")
             actual, coefficient = lead_over_layers(series)
-            if coefficient <= ZERO_TOL:
+            small = None if actual is None else rounding(coefficient, lead_over_layers(values)[1])
+            if small == "zero":
                 actual, coefficient = None, 0.0
             verdict = "agree" if actual == claim else "TP LARGER" if claim is None or (
                 actual is not None and actual > claim) else "TP smaller"
@@ -207,6 +222,9 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
             if any(s.undetermined for s in series):
                 row.verdict, row.kind = f"{OPEN}{row.verdict}", "refused"
                 _add_note(row, f"reads: {name}@{axis} (deviation {step}): {UNDETERMINED}")
+            elif small not in (None, "zero"):
+                row.verdict, row.kind = f"{OPEN}{row.verdict}", "refused"
+                _add_note(row, f"reads: {name}@{axis} (deviation {step}): {small}")
             rows.append(row)
     return rows
 

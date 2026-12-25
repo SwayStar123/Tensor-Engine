@@ -24,26 +24,35 @@ Cost (`_Basis`): both the conditioning and the regression only depend on the spa
 family keeps a basis of the vectors applied so far (each new block of columns contributes the directions its residual
 has; a block that lies in the span adds nothing) with the Cholesky factor of its Gram matrix, grown by bordering. A
 product then costs O(n s m) for a basis of s <= n directions instead of re-factoring every earlier column, which is what
-makes long training runs (hundreds of steps, a basis that saturates at the virtual width) affordable. A direction is kept
-when its residual eigenvalue (in units of the columns, which are normalised to unit RMS) exceeds ``tol``; one that is not
-contributes a Gaussian part of standard deviation at most sqrt(rho tol) per unit input RMS that the sample leaves out:
-the stated error of the truncation (``tol`` = `PINV_RTOL` by default, the round-off level).
+makes long training runs (hundreds of steps, a basis that saturates at the virtual width) affordable.
+
+No direction is dropped by a tolerance. ``tol`` (`PINV_RTOL`) only says where the Schur complement, a difference of
+Gram entries, stops resolving a direction's residual (in units of the columns, normalised to unit RMS): below it the
+part of the column outside the span is computed directly (`_Basis.outside`: the column minus its regression on the
+basis) and applied as a unit-RMS column of its own, whose residual is O(1). So a small change x0 + c d keeps the
+Gaussian part of W d at any c. A direction is in the span only where that difference is within the rounding bound of
+the subtraction that computed it (`_Basis.outside`); `REFINEMENTS` rounds that do not get there are refused.
 
 Arrays are (coordinates, columns): coordinates are the particles of a space (a virtual width), columns
 the vectors applied at once (batch x positions).
 """
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass
 from typing import NamedTuple
 
 import torch
 
+from ..errors import LimitRefusal
 from ..provenance import source, without_own, zdot_parity
 from .claim_bridge import hat_covariance, zdot_coefficient
 from .series import Families, Parity, odd_product, par_merge, par_mul
 
 PINV_RTOL = 1e-9
+REFINEMENTS = 4     # rounds of `_Basis.outside` (each shrinks the in-span rounding of the last) before a refusal
+UNRESOLVED = ("Gaussian conditioning: a direction's residual is below what its Gram entries resolve, and its part "
+              f"outside the span neither vanishes to rounding nor resolves in {REFINEMENTS} refinements")
 
 
 @dataclass(frozen=True)
@@ -92,7 +101,8 @@ class _Basis:
     carries a parity (an index into ``parities``; None: never odd): with ``zero_odd``, the moments between columns whose
     product is odd under a source are exactly zero, as their limits are. Grown by bordering: a new block of columns X adds the
     directions X U_k of the eigenvectors of its Schur complement (its residual Gram matrix after the basis) whose eigenvalues
-    exceed the tolerance, so the basis spans every column added so far, up to the tolerance, with s <= n."""
+    exceed the tolerance, and the unit-RMS parts outside the span of the others (`outside`), so the basis spans every
+    column added so far, up to rounding, with s <= n."""
 
     def __init__(self, n: int, dtype, zero_odd: bool, along=None):
         self.along = along or (lambda parity: parity)     # the parity's sources that vary along the n coordinates
@@ -102,7 +112,7 @@ class _Basis:
         self.parity_of = torch.zeros(0, dtype=torch.long)     # per column: index into parities
         self.zero_odd = zero_odd
         self._masks: dict = {}
-        self.offered = 0                            # columns offered to `extend`: the rank an unlimited basis could reach
+        self.offered = 0                            # columns applied (`GaussianMatrix`): the rank an unlimited basis could reach
 
     @property
     def size(self) -> int:
@@ -147,18 +157,19 @@ class _Basis:
             return a
         return torch.linalg.solve_triangular(self.L.T, a, upper=True)
 
-    def extend(self, x: torch.Tensor, parity, a: torch.Tensor, residual: torch.Tensor, tol: float) -> torch.Tensor:
+    def extend(self, x: torch.Tensor, parity, a: torch.Tensor, residual: torch.Tensor,
+               threshold: float) -> tuple[torch.Tensor, torch.Tensor]:
         """Add the directions of the columns x (n x m; a = L^-1 G(basis, x), ``residual`` their Schur complement) whose
-        residual eigenvalue exceeds ``tol`` times the largest diagonal moment of x. Returns U_k (m x k), the combinations
-        of x's columns added (k may be 0)."""
-        self.offered += x.shape[1]
+        residual eigenvalue exceeds ``threshold``. Returns (U_k, U_0): the combinations of x's columns added (m x k, k
+        may be 0) and those within the threshold of zero, which this ``residual`` does not resolve. An eigenvalue below
+        -threshold is no residual (the zeroed odd moments are not a Gram matrix's): no direction."""
         w, v = torch.linalg.eigh((residual + residual.T) / 2)
-        keep = w > _residual_tolerance(x, tol)
+        keep, unresolved = w > threshold, w.abs() <= threshold
         room = self.cols.data.shape[0] - self.size            # a basis of n-dim vectors has at most n directions
         if int(keep.sum()) > room:                            # (the zeroed odd moments can leave spurious residuals)
             keep = keep & (w >= torch.sort(w, descending=True).values[max(room, 1) - 1]) if room > 0 else keep & False
         if not bool(keep.any()):
-            return v[:, :0]
+            return v[:, :0], v[:, unresolved]
         u = v[:, keep]
         s, k = self.size, u.shape[1]
         L = torch.zeros(s + k, s + k, dtype=self.L.dtype)
@@ -168,7 +179,24 @@ class _Basis:
         self.L = L
         self.cols.append(x @ u)
         self.parity_of = torch.cat([self.parity_of, torch.full((k,), self._parity_index(parity), dtype=torch.long)])
-        return u
+        return u, v[:, unresolved]
+
+    def outside(self, x: torch.Tensor, u: torch.Tensor, coefficients: torch.Tensor,
+                rounding: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """(remainder, its RMS, rounding bound) per combination ``u`` (m x k) of the columns x (n x m), given its
+        regression ``coefficients`` (s x k) on the first s basis columns: x u - basis coefficients, computed directly, so
+        x u = basis coefficients + remainder holds whatever the coefficients' accuracy. The bound is the subtraction's:
+        (m + s + 1) eps times the sizes of the terms it sums, plus x's own ``rounding`` (per column, None: exact). A
+        remainder within it is rounding of a combination in the span."""
+        cols = self.cols.value[:, :coefficients.shape[0]]
+        remainder = x @ u - cols @ coefficients
+        sizes = x.pow(2).mean(0).sqrt() @ u.abs() + cols.pow(2).mean(0).sqrt() @ coefficients.abs()
+        bound = (sum(u.shape) + coefficients.shape[0]) * torch.finfo(x.dtype).eps * sizes
+        return remainder, remainder.pow(2).mean(0).sqrt(), bound if rounding is None else bound + rounding @ u.abs()
+
+    def parities_of(self, used: torch.Tensor) -> list:
+        """The distinct parities of the columns ``used`` (a boolean mask over the first columns)."""
+        return [self.parities[i] for i in torch.unique(self.parity_of[:used.shape[0]][used]).tolist()]
 
 
 class _Family:
@@ -285,39 +313,84 @@ class GaussianMatrix:
 
     def _apply_unit(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int,
                     independent: bool, direction: str, dependencies):
-        m = x.shape[1]
         var = var * hat_covariance()
         parity = Parity.of(parity)
-        # the exact flips of x's sources flip W-hat x too; their own-values flips (key~) do not: W-hat x is a leaf of
-        # W's Gaussian family, whose law depends on its inputs only through deterministic Gram entries (provenance.source)
-        leaf_par = par_mul(without_own(parity), source(self.source))
-        noise = torch.randn(n_out, m, generator=self.gen, dtype=self.dtype)
-        basis = same.basis
-        a = basis.whiten(basis.gram_with(x, parity))
-        residual = x.T @ x / x.shape[0] - a.T @ a
-        repeated = next((leaf for previous, previous_parity, leaf in same.repeat_controls
-                         if previous.shape == x.shape and previous_parity == parity and torch.equal(previous, x)), None)
-        residual_tol = var * _residual_tolerance(x, self.tol)
-        z_hat = (same.leaves.value @ basis.coefficients(a) + noise @ sqrt_psd(var * residual, residual_tol)
-                 if repeated is None else repeated)
         dependencies = Families.of(dependencies or ())
+        noise = torch.randn(n_out, x.shape[1], generator=self.gen, dtype=self.dtype)
+        z_hat = next((leaf for previous, previous_parity, leaf in same.repeat_controls
+                      if previous.shape == x.shape and previous_parity == parity and torch.equal(previous, x)), None)
         family = self.family(direction == "transpose")
         dot = None
         if other and not independent:
             zdot, zdot_par, zdot_dependencies = self._zdot(x, parity, same, other, direction, same.count)
             if zdot is not None:
                 dot = (s2 * zdot, zdot_par, dependencies | zdot_dependencies | {family})
-        start = basis.size
-        added = basis.extend(x, parity, a, residual, self.tol)
-        if added.shape[1]:
-            same.leaves.append(z_hat @ added)
-            same.blocks.append((start, added.shape[1], parity, leaf_par, dependencies))
-            if not other:
+        same.basis.offered += x.shape[1]
+        if z_hat is None:
+            z_hat, grew = self._conditioned(x, parity, same, var, n_out, dependencies, noise)
+            if grew and not other:
                 same.repeat_controls.append((x, parity, z_hat))
         if not other:
-            same.controls = basis.size
+            same.controls = same.basis.size
         same.count += 1
-        return Parts((z_hat, leaf_par, dependencies | {family}), dot)
+        return Parts((z_hat, self._leaf_parity(parity), dependencies | {family}), dot)
+
+    def _leaf_parity(self, parity: Parity) -> Parity:
+        """The exact flips of x's sources flip W-hat x too; their own-values flips (key~) do not: W-hat x is a leaf of
+        W's Gaussian family, whose law depends on its inputs only through deterministic Gram entries
+        (provenance.source)."""
+        return par_mul(without_own(parity), source(self.source))
+
+    def _conditioned(self, x, parity: Parity, same: _Family, var: float, n_out: int, dependencies: Families,
+                     noise=None, rounding=None, depth: int = 0) -> tuple[torch.Tensor, bool]:
+        """(Z-hat of the unit-RMS columns x given the family's earlier products, whether the basis grew): its regression
+        on their leaves plus fresh ``noise`` (None: drawn if needed) along the residual directions the Schur complement
+        resolves, which join the basis; the others through `_beyond`. ``rounding``: x's own, per column."""
+        basis = same.basis
+        a = basis.whiten(basis.gram_with(x, parity))
+        residual = x.T @ x / x.shape[0] - a.T @ a
+        coefficients = basis.coefficients(a)
+        threshold = _residual_tolerance(x, self.tol)
+        root = sqrt_psd(var * residual, var * threshold)
+        z_hat = same.leaves.value @ coefficients
+        if noise is None and bool(root.any()):
+            noise = torch.randn(n_out, x.shape[1], generator=self.gen, dtype=self.dtype)
+        if noise is not None:
+            z_hat = z_hat + noise @ root
+        used = basis.size
+        added, unresolved = basis.extend(x, parity, a, residual, threshold)
+        grew = bool(added.shape[1])
+        if grew:
+            same.leaves.append(z_hat @ added)
+            same.blocks.append((used, added.shape[1], parity, self._leaf_parity(parity), dependencies))
+        if unresolved.shape[1]:
+            beyond, more = self._beyond(x, parity, unresolved, coefficients @ unresolved, same, var, n_out,
+                                        dependencies, rounding, depth)
+            if beyond is not None:
+                z_hat, grew = z_hat + beyond @ unresolved.T, grew or more
+        return z_hat, grew
+
+    def _beyond(self, x, parity: Parity, u, coefficients, same: _Family, var: float, n_out: int,
+                dependencies: Families, rounding, depth: int) -> tuple[torch.Tensor | None, bool]:
+        """(Z-hat of the parts of the combinations ``u`` of x's columns outside the basis columns their
+        ``coefficients`` read, whether the basis grew): each part, computed directly (`_Basis.outside`), is conditioned
+        as a unit-RMS column of its own, of the merged parity and dependencies of what it sums. None: every one is
+        rounding of a combination in the span."""
+        basis = same.basis
+        remainder, size, bound = basis.outside(x, u, coefficients, rounding)
+        live = size > bound
+        if not bool(live.any()):
+            return None, False
+        if depth == REFINEMENTS:
+            raise LimitRefusal(f"{self.source}: {UNRESOLVED}")
+        reads = torch.any(coefficients[:, live] != 0, dim=1)
+        parity = functools.reduce(par_merge, basis.parities_of(reads), parity)
+        dependencies = dependencies.union(*(d for start, k, _, _, d in same.blocks if bool(reads[start:start + k].any())))
+        inner, grew = self._conditioned(remainder[:, live] / size[live], parity, same, var, n_out, dependencies,
+                                        rounding=bound[live] / size[live], depth=depth + 1)
+        out = inner.new_zeros(n_out, u.shape[1])
+        out[:, live] = inner * size[live]
+        return out, grew
 
     def _zdot(self, x, parity, same: _Family, other: _Family, direction: str, application: int):
         """sum_y y E[dx / dZ-hat^{W^T y}] over the other family's inputs y (the regression of x on their Gaussian parts,
@@ -360,18 +433,17 @@ class GaussianMatrix:
         if same.regression is None:
             reg = _Basis(same.basis.cols.value.shape[0], self.dtype, zero_odd=False, along=same.along)
             same.regression, same.fed = reg, _Growing(other.basis.cols.value.shape[0], self.dtype)
-            if same.controls:
+            if same.controls:       # a control the tolerance drops only loses its variance reduction
                 v = same.basis.cols.value[:, :same.controls]
-                kept = reg.extend(v, None, v.new_zeros(0, v.shape[1]), v.T @ v / v.shape[0], self.tol)
+                kept, _ = reg.extend(v, None, v.new_zeros(0, v.shape[1]), v.T @ v / v.shape[0],
+                                     _residual_tolerance(v, self.tol))
                 same.fed.append(v.new_zeros(same.fed.data.shape[0], kept.shape[1]))
                 same.fed_dependencies.extend([Families()] * kept.shape[1])
                 same.pair_of = torch.full((kept.shape[1],), -1, dtype=torch.long)
         reg = same.regression
         while same.included < len(other.blocks):
             start, size, in_par, leaf_par, dependencies = other.blocks[same.included]
-            u = other.leaves.value[:, start:start + size]
-            a = reg.whiten(reg.cols.value.T @ u / u.shape[0])
-            kept = reg.extend(u, leaf_par, a, u.T @ u / u.shape[0] - a.T @ a, self.tol)
+            kept = self._regressors(reg, other.leaves.value[:, start:start + size], leaf_par)
             k = kept.shape[1]
             if k:
                 same.fed.append(other.basis.cols.value[:, start:start + size] @ kept)
@@ -383,3 +455,23 @@ class GaussianMatrix:
                 same.pair_of = torch.cat([same.pair_of, torch.full((k,), pair, dtype=torch.long)])
             same.included += 1
         return reg
+
+    def _regressors(self, reg: _Basis, u: torch.Tensor, leaf_par) -> torch.Tensor:
+        """Add the leaves ``u`` of one block of the other family to the regression basis; returns the combinations added.
+        Each leaf holds a fresh Gaussian direction (its input joined the other family's basis), so none is dropped by a
+        tolerance: where the Schur complement does not resolve a residual, the Gram matrix of the remainders computed
+        directly (`_Basis.outside`) does, down to their rounding bound; below it the regression is refused. A full
+        basis adds nothing (the saturation its readers report)."""
+        def whitened(x):
+            return reg.whiten(reg.cols.value.T @ x / x.shape[0])
+        a = whitened(u)
+        kept, unresolved = reg.extend(u, leaf_par, a, u.T @ u / u.shape[0] - a.T @ a, _residual_tolerance(u, self.tol))
+        if not unresolved.shape[1] or reg.size == reg.cols.data.shape[0]:
+            return kept
+        rest = u @ unresolved
+        a = whitened(rest)
+        remainder, _, bound = reg.outside(u, unresolved, reg.coefficients(a))
+        more, lost = reg.extend(rest, leaf_par, a, remainder.T @ remainder / u.shape[0], float(bound.max()) ** 2)
+        if lost.shape[1]:
+            raise LimitRefusal(f"{self.source}: {UNRESOLVED}")
+        return torch.cat([kept, unresolved @ more], dim=1)

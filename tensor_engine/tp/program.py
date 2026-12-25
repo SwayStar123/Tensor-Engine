@@ -167,17 +167,22 @@ def _with_init_parts(t0: Term, rest: list, origin) -> Term:
     return Term.of([*t0.parts(), *rest], origin, bound=len(t0.parts()) + MAX_PARTS)
 
 
-def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
-    """(degree, odd) of an array map, probed on a random input of ``shape``: degree 0 or 1 if fn is
-    positively homogeneous of that degree (fn(2x) = 2^d fn(x)), else None; odd if fn(-x) = -fn(x)."""
-    x = torch.randn(shape, generator=torch.Generator().manual_seed(0), dtype=dtype)
-    y = fn(x)
+def symmetry(op: Op) -> tuple[Fraction | None, bool, tuple]:
+    """(degree, odd, stated) of a one-input op as a map of that input, read from its primitive's declarations, never
+    probed: its degree of positive homogeneity (`Primitive.rescaling`; None: pinned or tied) with what that declaration
+    rests on, and whether it is odd (`Primitive.odd_slots`)."""
+    rescaling, odd = of(op).rescaling(op), 0 in of(op).odd_slots(op)
+    if any(tie.get(0) for tie in rescaling.ties):
+        return None, odd, ()
+    return rescaling.degrees.get(0, Fraction(0)), odd, tuple(rescaling.stated.get(0, ()))
 
-    def same(a, b):
-        return torch.allclose(a, b, rtol=1e-9, atol=1e-12)
-    y2 = fn(2 * x)
-    degree = 0 if same(y2, y) else 1 if same(y2, 2 * y) else None
-    return degree, same(fn(-x), -y)
+
+def undeclared(x: Node, what: str) -> None:
+    """Refuse a map that declares neither its homogeneity nor its smoothness at 0 on an input ``x`` not of order 0:
+    nothing says where to expand it."""
+    if x.value.top not in (None, 0):
+        raise LimitRefusal(f"{what} (input of order r^{x.value.top}): the map declares neither its homogeneity nor "
+                           "its smoothness at 0")
 
 
 def keyed(seed: int, name: str) -> torch.Generator:
@@ -479,7 +484,6 @@ class LimitModel:
                                base_residuals=self._base_residuals, base_std={}, training=training,
                                runtime_size=self._runtime_size, ratios=self.shape.ratios, buffer=self.buffer)
         self._runtime_shapes: dict[str, tuple[int, ...]] = {}
-        self._symmetry: dict[Op, tuple] = {}
         self.params: dict[str, object] = {}
         self.state: dict[str, dict] = {}
         for op in graph.ops:
@@ -795,8 +799,8 @@ class LimitModel:
         fn, name = parameter_map.apply, f"{key}.map"      # `compare._floor` reads the parameter off the key
         if not parameter_map.value_changing:        # a layout map (a view, reshape or index read): fixed and linear
             return self.tape.linear_map(value, fn, axes, name)
-        degree, odd = symmetry(fn, value.shape, self.dtype)
-        return self.tape.smooth(fn, [value], [degree], axes, odd=odd, name=name)
+        undeclared(value, f"parameter map of {op.param.name!r}")
+        return self.tape.smooth(fn, [value], [None], axes, name=name)
 
     @staticmethod
     def _mapped_axes(op: Op, stored: tuple) -> tuple:
@@ -891,10 +895,15 @@ class LimitModel:
 
     def smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0, radial: tuple | None = None,
                all_orders: bool = False) -> Node:
-        """A single-input smooth map, its degree and oddness probed once per op (`symmetry`); ``radial``: a normaliser's."""
-        if op not in self._symmetry:
-            self._symmetry[op] = symmetry(fn, x.shape, self.dtype)
-        degree, odd = self._symmetry[op]
+        """A smooth map of the op's one input, of its declared degree and oddness (`symmetry`); where the degree moves
+        the expansion point (an input not of order 0), the value rests on what the declaration states. A map of several
+        inputs' combination declares neither (`undeclared`). ``radial``: a normaliser's."""
+        if len(op.inputs) != 1:
+            undeclared(x, name)
+        degree, odd, stated = symmetry(op) if len(op.inputs) == 1 else (None, False, ())
+        if x.value.top not in (None, 0):
+            for premise in stated:
+                self.rests_on(name, premise)
         return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name, radial=radial,
                                 all_orders=all_orders)
 

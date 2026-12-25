@@ -513,12 +513,17 @@ class Series:
         return Term.of(live, t.origin) if live and len(live) < len(t.comps or ()) else t
 
     def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
-        """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
-        series the result was computed from; lower orders can be orders of magnitude larger): what an exact cancellation (a
-        derivative that annihilates its input, e.g. a Sinkhorn projection's on column-constant gradients) leaves as
-        rounding error, which a sign-like update (Adam) would otherwise normalise to O(1). Not a pruning: the floor stays."""
-        self.terms = {e: t for e, t in self.terms.items() if float(t.coef.abs().max()) > rtol * reference}
-        return self
+        """Move the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
+        series the result was computed from; lower orders can be orders of magnitude larger) into the floor, on their
+        nonzero coordinates: no larger than what an exact cancellation (a derivative that annihilates its input, e.g. a
+        Sinkhorn projection's on column-constant gradients) leaves as rounding error, which a sign-like update (Adam)
+        would otherwise normalise to O(1), and not told from it by size (a small Jacobian gives the same): unknown,
+        never a decided zero."""
+        small = {e: t for e, t in self.terms.items() if float(t.coef.abs().max()) <= rtol * reference}
+        if not small:
+            return self
+        self.terms = {e: t for e, t in self.terms.items() if e not in small}
+        return self.floored(floor_of(small, functools.reduce(torch.logical_or, (t.coef != 0 for t in small.values()))))
 
     def rms(self) -> dict[Fraction, float]:
         """RMS of each kept order's coefficient (over particles and all entries); raw: incomplete orders included."""
