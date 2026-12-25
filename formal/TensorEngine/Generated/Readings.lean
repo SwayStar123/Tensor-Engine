@@ -1006,6 +1006,7 @@ def upperClaims : List (String × Nat) := [
   ("depthmix_spread_weights", 1),
   ("dual_step", 1),
   ("first_layer_rate", 0),
+  ("fixed_sum_annihilation", 1),
   ("forced_response_near_identity", 1),
   ("gain_delta", 3),
   ("gain_param_gradient", 2),

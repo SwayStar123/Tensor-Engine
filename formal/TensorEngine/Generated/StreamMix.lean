@@ -183,20 +183,22 @@ def sinkhorn_executed_scaling : Prop :=
 def sinkhorn_executed_eps_zero_column_sums_one : Prop :=
   ∀ (n iters : ℕ) (Z : Fin n → Fin n → ℝ) (j : Fin n), ∑ i, Ops.sinkhorn iters 0 Z i j = 1
 
-/-- A change D of weights acting on values X splits exactly into its action on the values' deviation and its sums times the mean: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) + (sum_j D_jk) m_r for every m. Weights whose sums over the summed index stay fixed (sum_j D_jk = 0) therefore annihilate values equal along it, and the change moves the output only through the values' deviation from their mean. Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + deviation (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`).
+/-- A change D of weights acting on values X splits exactly into its action on the values' deviation and its sums times the mean: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) + (sum_j D_jk) m_r for every m. Weights whose sums over the summed index stay fixed (sum_j D_jk = 0) therefore annihilate values equal along it, and the change moves the output only through the values' deviation from their mean. With |X_jr - m_r| <= R the fixed-sum action is at most (sum_j |D_jk|) R. Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + deviation, an upper bound (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`): a change orthogonal to the deviation along the index cancels, so it is attained only where the rule's ATTAINS rows say.
     Used by: the change of a weighted sum (`mix`, the multi-stream residual's mixing) when the values are copies plus a deviation: the weights' change acts on the deviation, and on the mean only through its sums.
     Read by (generated): primitives.mix.Mix.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta. -/
 def fixed_sum_annihilation_identity : Prop :=
   ∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
     (∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r) + (∑ j, D j k) * m r) ∧
-      (∀ (hf_fixed_weight_sum : ∀ k, ∑ j, D j k = 0), ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r))
+      (∀ (hf_fixed_weight_sum : ∀ k, ∑ j, D j k = 0), ∀ k r, ∑ j, D j k * X j r = ∑ j, D j k * (X j r - m r)) ∧
+      ∀ (hf_fixed_weight_sum : ∀ k, ∑ j, D j k = 0) (R : ℝ), ∀ (hd_entry_envelope : ∀ j r, |X j r - m r| ≤ R),
+        ∀ k r, |∑ j, D j k * X j r| ≤ (∑ j, |D j k|) * R
 
 /-- Exponent reading of `fixed_sum_annihilation_identity` (coefficients generated from the engine). -/
 def fixed_sum_annihilation_scaling : Prop :=
   ∀ (N c v : ℝ), 0 < N →
     (N ^ c * N ^ v) ^ 2 = (N ^ ((1 : ℝ) * c + (1 : ℝ) * v)) ^ 2
 
-/-- A nonnegative M (n x n, [source, target]) with entries >= delta >= 0 and column sums in [1 - eta_hi, 1 - eta_lo] contracts the transpose action modulo copy-constant vectors by 1 - n delta - eta_lo and forces it from the mean by the spread of the column sums: if |v_j - m| <= R, every coordinate of M^T v differs from the copy-constant delta sum_j v_j + (1 - n delta - eta_lo) m by at most (1 - n delta - eta_lo) R + (eta_hi - eta_lo) |m|. A change dM acts on the mean only through its column sums. Conditional exponent reading: eps + change + mean; it is zero for exact column sums.
+/-- A nonnegative M (n x n, [source, target]) with entries >= delta >= 0 and column sums in [1 - eta_hi, 1 - eta_lo] contracts the transpose action modulo copy-constant vectors by 1 - n delta - eta_lo and forces it from the mean by the spread of the column sums: if |v_j - m| <= R, every coordinate of M^T v differs from the copy-constant delta sum_j v_j + (1 - n delta - eta_lo) m by at most (1 - n delta - eta_lo) R + (eta_hi - eta_lo) |m|. A change dM acts on the mean only through its column sums (`fixed_sum_annihilation`'s split). Summed in squares over the n target streams the bound costs the stream count, at most K for n <= K (the builder refuses a growing stream axis). Conditional exponent reading at a fixed stream count: eps + change + mean; it is zero for exact column sums.
     Used by: the multi-stream residual's deviation (`Channel.DEVIATION`) and mixing change: the streams' deviation from their mean over streams is the earlier blocks' contracted, one block's write and the column sums' variation times the mean, not a sum over depth; a mixing change reaches the mean only through its column sums.
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.delta. -/
 def hyper_stream_deviation_identity : Prop :=
@@ -206,15 +208,18 @@ def hyper_stream_deviation_identity : Prop :=
         (hp_bounded_sinkhorn_logits : ∀ k, 1 - etaHi ≤ ∑ j, M j k)
         (hp_bounded_sinkhorn_logits : ∀ k, ∑ j, M j k ≤ 1 - etaLo),
       ∀ (hd_entry_envelope : ∀ j r, |v j r - m r| ≤ R),
-      ∀ k r, |(∑ j, M j k * v j r) - (delta * ∑ j, v j r + (1 - n * delta - etaLo) * m r)|
-        ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r|
+      (∀ k r, |(∑ j, M j k * v j r) - (delta * ∑ j, v j r + (1 - n * delta - etaLo) * m r)|
+        ≤ (1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r|) ∧
+      ∀ (K : ℝ) (hf_fixed_stream_count : (n : ℝ) ≤ K), ∀ r,
+        ∑ k, ((∑ j, M j k * v j r) - (delta * ∑ j, v j r + (1 - n * delta - etaLo) * m r)) ^ 2
+          ≤ K * ((1 - n * delta - etaLo) * R + (etaHi - etaLo) * |m r|) ^ 2
 
 /-- Exponent reading of `hyper_stream_deviation_identity` (coefficients generated from the engine). -/
 def hyper_stream_deviation_scaling : Prop :=
   ∀ (N e c μ : ℝ), 0 < N →
     (N ^ e * N ^ c * N ^ μ) ^ 2 = (N ^ ((1 : ℝ) * e + (1 : ℝ) * c + (1 : ℝ) * μ)) ^ 2
 
-/-- A nonnegative matrix with column sums at most one is nonexpansive in the forward maximum norm and backward summed norm. Products remain nonnegative and have column bound at most the product of the factor bounds. The exponent reading x is upper-only.
+/-- A nonnegative matrix with column sums at most one is nonexpansive in the forward maximum norm and backward summed norm. Products remain nonnegative and have column bound at most the product of the factor bounds. In the summed square over the streams, forward and backward, it expands by at most the stream count, at most K for n <= K (the builder refuses a growing stream axis). The exponent reading x, at a fixed stream count, is upper-only.
     Used by: the multi-stream residual's stream terms: the stream through the mixing (forward and delta) and the stream's gradient M g (backward), for the executed matrix whose rows are not normalised.
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.backward. -/
 def column_substochastic_transport_identity : Prop :=
@@ -225,6 +230,11 @@ def column_substochastic_transport_identity : Prop :=
     (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (g : Fin n → Fin d → ℝ),
       ∀ (hd_substochastic : ∀ j k, 0 ≤ M j k), ∀ (hd_substochastic : ∀ k, ∑ j, M j k ≤ 1),
       ∀ r, ∑ j, |∑ k, M j k * g k r| ≤ ∑ k, |g k r|) ∧
+    (∀ (n d : ℕ) (M : Fin n → Fin n → ℝ) (v : Fin n → Fin d → ℝ) (K : ℝ),
+      ∀ (hd_substochastic : ∀ j k, 0 ≤ M j k), ∀ (hd_substochastic : ∀ k, ∑ j, M j k ≤ 1),
+      ∀ (hf_fixed_stream_count : (n : ℝ) ≤ K),
+      ∀ r, (∑ k, (∑ j, M j k * v j r) ^ 2 ≤ K * ∑ j, v j r ^ 2) ∧
+        ∑ j, (∑ k, M j k * v k r) ^ 2 ≤ K * ∑ k, v k r ^ 2) ∧
     ∀ (n : ℕ) (P Q : Fin n → Fin n → ℝ) (a b : ℝ),
       ∀ (hd_column_mass : 0 ≤ a), ∀ (hd_column_mass : 0 ≤ b), (∀ i j, 0 ≤ P i j) → ∀ (hd_column_mass : ∀ j,
       ∑ i, P i j ≤ a), (∀ i j, 0 ≤ Q i j) → ∀ (hd_column_mass : ∀ j, ∑ i, Q i j ≤ b),
@@ -235,14 +245,47 @@ def column_substochastic_transport_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- With a depth multiplier s = c L^-alpha and per-block write moments E||c_l (x) b_l||^2 = s0^2 (orthogonal across blocks, each transported without expansion: `column_substochastic_transport`), the writes' share of the stream's second moment is at most n L (c L^-alpha)^2 s0^2 = n L^(1 - 2 alpha) c^2 s0^2: for alpha >= 1/2 and L >= 1 it is <= n c^2 s0^2 (bounded uniformly in depth), and for alpha < 1/2 and c s0 != 0 the bound L (c L^-alpha)^2 s0^2 exceeds every constant from some depth on. Real arithmetic. The reading is the gap of the rule's constraint: factor + depth/2 + write + branch - stream <= 0 (the stream is not dominated by the writes).
+/-- The executed stack X_(l+1) = `Ops.hyperUpdate` s X_l M_l c_l b_l (`torch_ops.hyper_update`), s = a L^-alpha, L >= 1, with fixed nonnegative mixings of column sums at most one and random writes c_l (x) b_l whose entries are uncorrelated across blocks within a feature (`mixing independent of the writes`, which reads the writes as orthogonal across blocks): its writes' part X_L - Y_L (Y the same stack at s = 0) has E||X_L - Y_L||_F^2 = s^2 sum_(l<L) E||K_l^T (c_l (x) b_l)||_F^2 for nonnegative kernels K_l of column sums at most one (no cross terms). With |c_l| <= chi and E||b_l||^2 <= shi^2 it is <= n L^(1 - 2 alpha) a^2 chi^2 shi^2, so <= n a^2 chi^2 shi^2 at every L for alpha >= 1/2. With column sums exactly one (the executed Sinkhorn at eps = 0), write entries c_l >= clo >= 0 and E||b_l||^2 >= slo^2 it is >= n L^(1 - 2 alpha) a^2 clo^2 slo^2, so for alpha < 1/2 and a clo slo != 0 it exceeds every constant from some depth on. The reading, at a fixed stream count n, is the gap of the rule's constraint: factor + depth/2 + write + branch - stream <= 0 (branch and stream both summed over the features), two-sided for the bands clo, chi = Theta(N^write) and slo, shi = Theta of the branch's norm over its features; a write without a positive floor (a sign change across streams, entries reaching zero) or a column defect leaves the upper side only.
     Used by: the multi-stream residual's forward (the constraint require_le(gap, ONE): the writes summed over depth stay within the stream's scale).
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.forward. -/
 def hyper_depth_bound_identity : Prop :=
-  (∀ (L : ℕ) (c α s : ℝ), ∀ (hr_at_least_one_term : 1 ≤ L), 1 / 2 ≤ α →
-      (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2) ≤ c ^ 2 * s ^ 2) ∧
-    ∀ (c α s M : ℝ), α < 1 / 2 → c * s ≠ 0 → ∃ L0 : ℕ, ∀ L : ℕ, L0 ≤ L →
-      M < (L : ℝ) * ((c * (L : ℝ) ^ (-α)) ^ 2 * s ^ 2)
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+      (L n d : ℕ) (a α clo chi slo shi : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Ω → Fin n → ℝ)
+      (b : ℕ → Ω → Fin d → ℝ) (X Y : ℕ → Ω → Fin n → Fin d → ℝ),
+      ∀ (hd_substochastic : ∀ l j k, 0 ≤ M l j k), ∀ (hd_substochastic : ∀ l k, ∑ j, M l j k ≤ 1),
+      ∀ (hd_stream_trajectory : Y 0 = X 0),
+      ∀ (hd_stream_trajectory : ∀ l ω,
+        X (l + 1) ω = Ops.hyperUpdate (a * (L : ℝ) ^ (-α)) (X l ω) (M l) (c l ω) (b l ω)),
+      ∀ (hd_stream_trajectory : ∀ l ω, Y (l + 1) ω = Ops.hyperUpdate 0 (Y l ω) (M l) (c l ω) (b l ω)),
+      ∀ (hr_memlp_two : ∀ l k r, MemLp (fun ω => c l ω k * b l ω r) 2 volume),
+      ∀ (hr_memlp_two : ∀ l r, MemLp (fun ω => b l ω r) 2 volume),
+      ∀ (hp_mixing_independent_of_the_writes : ∀ l l', l ≠ l' → ∀ j k r,
+        ∫ ω, (c l ω j * b l ω r) * (c l' ω k * b l' ω r) = 0),
+      ∀ (hd_entry_envelope : ∀ l ω k, |c l ω k| ≤ chi),
+      (∀ l, ∫ ω, ∑ r, b l ω r ^ 2 ≤ shi ^ 2) →
+      ∀ (hr_at_least_one_term : 1 ≤ L),
+      (∃ K : ℕ → Fin n → Fin n → ℝ, (∀ l j k, 0 ≤ K l j k) ∧ (∀ l k, ∑ j, K l j k ≤ 1) ∧
+          ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2 = (a * (L : ℝ) ^ (-α)) ^ 2 *
+            ∑ l ∈ Finset.range L, ∫ ω, ∑ k, ∑ r, (∑ j, K l j k * (c l ω j * b l ω r)) ^ 2) ∧
+        ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2
+          ≤ (n : ℝ) * ((L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * (chi ^ 2 * shi ^ 2))) ∧
+        (1 / 2 ≤ α →
+          ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2 ≤ (n : ℝ) * (a ^ 2 * (chi ^ 2 * shi ^ 2))) ∧
+        (∀ (hf_unit_sinkhorn_columns : ∀ l k, ∑ j, M l j k = 1), (∀ l ω k, clo ≤ c l ω k) →
+          0 ≤ clo → (∀ l, slo ^ 2 ≤ ∫ ω, ∑ r, b l ω r ^ 2) →
+          (n : ℝ) * ((L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * (clo ^ 2 * slo ^ 2)))
+            ≤ ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2)) ∧
+    ∀ (a α clo slo B : ℝ), α < 1 / 2 → a * (clo * slo) ≠ 0 → 0 ≤ clo → ∃ L0 : ℕ,
+      ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+        (L n d : ℕ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Ω → Fin n → ℝ) (b : ℕ → Ω → Fin d → ℝ)
+        (X Y : ℕ → Ω → Fin n → Fin d → ℝ),
+        (∀ l j k, 0 ≤ M l j k) → (∀ l k, ∑ j, M l j k = 1) → Y 0 = X 0 →
+        (∀ l ω, X (l + 1) ω = Ops.hyperUpdate (a * (L : ℝ) ^ (-α)) (X l ω) (M l) (c l ω) (b l ω)) →
+        (∀ l ω, Y (l + 1) ω = Ops.hyperUpdate 0 (Y l ω) (M l) (c l ω) (b l ω)) →
+        (∀ l k r, MemLp (fun ω => c l ω k * b l ω r) 2 volume) → (∀ l r, MemLp (fun ω => b l ω r) 2 volume) →
+        (∀ l l', l ≠ l' → ∀ j k r, ∫ ω, (c l ω j * b l ω r) * (c l' ω k * b l' ω r) = 0) →
+        (∀ l ω k, clo ≤ c l ω k) → (∀ l, slo ^ 2 ≤ ∫ ω, ∑ r, b l ω r ^ 2) → 1 ≤ n → L0 ≤ L →
+        B < ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2
 
 /-- Exponent reading of `hyper_depth_bound_identity` (coefficients generated from the engine). -/
 def hyper_depth_bound_scaling : Prop :=
