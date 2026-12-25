@@ -209,7 +209,8 @@ theorem sum_sq_pos {κ : Type*} [Fintype κ] {c : κ → ℝ} (hc : c ≠ 0) : 0
   exact Finset.sum_pos' (fun k _ => sq_nonneg _) ⟨k, Finset.mem_univ _, by positivity⟩
 
 /-- The sign step u = -lr sign(Jᵀc) of any cotangent c moves the cut by J u with ⟨-c, J u⟩ = lr |Jᵀc|₁. -/
--- justifies: `balance.check`, the signal loop (<seeded gradient, update> is exact for any seed direction)
+-- justifies: `balance.check`, the signal loop, for the sign step and the linearised change: <seeded gradient,
+-- update> is exact for any seed direction (other optimizers enter through the calculus's bound on the pairing)
 theorem signal_pairing {κ ν : Type*} [Fintype κ] [Fintype ν] (J : κ → ν → ℝ) (c : κ → ℝ) (lr : ℝ) :
     lr * ∑ e, |∑ k, c k * J k e| = -∑ k, c k * ∑ e, J k e * (-lr * Real.sign (∑ k', c k' * J k' e)) ∧
       -∑ k, c k * ∑ e, J k e * (-lr * Real.sign (∑ k', c k' * J k' e))
@@ -225,7 +226,7 @@ theorem signal_pairing {κ ν : Type*} [Fintype κ] [Fintype ν] (J : κ → ν 
     simpa [neg_mul, Finset.sum_neg_distrib, neg_sq] using h
 
 /-- Hence for c ≠ 0: |J u|₂ ≥ lr |Jᵀc|₁ / |c|₂. -/
--- justifies: `balance.check`, the signal loop (the change at a cut is at least the seeded pairing over the seed)
+-- justifies: `balance.check`, the signal loop, sign step (the change at a cut is at least the pairing over the seed)
 theorem signal_pairing_lower {κ ν : Type*} [Fintype κ] [Fintype ν] (J : κ → ν → ℝ) {c : κ → ℝ} (hc : c ≠ 0)
     (lr : ℝ) :
     lr * (∑ e, |∑ k, c k * J k e|) / √(∑ k, c k ^ 2)
@@ -272,14 +273,15 @@ theorem spread_contraction_l1 {S ν R : Type*} [Fintype S] [Fintype ν] [Fintype
     _ = m * √(∑ s, a s r ^ 2) := by field_simp
 
 /-- A constant cannot cancel a varying pair: |x₁ - x₂| ≤ |x₁ + b| + |x₂ + b|. -/
--- justifies: "varies" in `Env.add` (a tensor constant along s added to one that varies along s)
+-- behind "varies" in `Env.add`: a constant cancels no more than the slices' differences (that the differences
+-- are large is the rule's premise: spread with c = e_s - e_t, or full rank along s)
 theorem const_no_cancel (x₁ x₂ b : ℝ) : |x₁ - x₂| ≤ |x₁ + b| + |x₂ + b| := by
   refine abs_le.2 ⟨?_, ?_⟩
   · linarith [neg_abs_le (x₁ + b), le_abs_self (x₂ + b)]
   · linarith [le_abs_self (x₁ + b), neg_abs_le (x₂ + b)]
 
 /-- Entrywise over slices: for s ≠ t, Σ_i |x_s i - x_t i| ≤ Σ_{s'} Σ_i |x_{s'} i + b i| for any b constant in s. -/
--- justifies: "varies" in `Env.add` (the slices' differences survive any constant)
+-- behind "varies" in `Env.add`: the same over all entries and slices
 theorem const_no_cancel_slices {S ι : Type*} [Fintype S] [Fintype ι] [DecidableEq S] (x : S → ι → ℝ) (b : ι → ℝ)
     {s t : S} (hst : s ≠ t) : ∑ i, |x s i - x t i| ≤ ∑ s', ∑ i, |x s' i + b i| := by
   calc ∑ i, |x s i - x t i| ≤ ∑ i, |x s i + b i| + ∑ i, |x t i + b i| := by
@@ -290,7 +292,8 @@ theorem const_no_cancel_slices {S ι : Type*} [Fintype S] [Fintype ι] [Decidabl
         fun _ _ _ => Finset.sum_nonneg fun _ _ => abs_nonneg _
 
 /-- Adam's first step u = g / (|g| + ε) pairs to at least |g|₁ m / (m + ε), m the mean |g_e| (Cauchy-Schwarz). -/
--- justifies: reading "signal at its largest scale" as "the gradient is at eps's scale or above" (`balance.check`)
+-- justifies: the pairing <g, u> of Adam as written, u = lr g / (|g| + eps), in `balance.check`: the lower bound the
+-- calculus reads from "pointwise" and "same sign" (half of lr |g|_1 once eps is at most the mean |g|)
 theorem adam_first_step_damping {ν : Type*} [Fintype ν] (g : ν → ℝ) {ε : ℝ} (hε : 0 < ε) :
     (∑ e, |g e|) * ((∑ e, |g e|) / Fintype.card ν) / ((∑ e, |g e|) / Fintype.card ν + ε)
       ≤ ∑ e, g e ^ 2 / (|g e| + ε) := by
@@ -309,7 +312,7 @@ theorem adam_first_step_damping {ν : Type*} [Fintype ν] (g : ν → ℝ) {ε :
   exact h
 
 /-- At ε ≤ m (the gradient at ε's scale or above) the damping costs at most half: Σ g² / (|g| + ε) ≥ |g|₁ / 2. -/
--- justifies: reading "signal at its largest scale" as "the gradient is at eps's scale or above" (`balance.check`)
+-- the same pairing, at eps at most the mean |g|
 theorem adam_first_step_half {ν : Type*} [Fintype ν] (g : ν → ℝ) {ε : ℝ} (hε : 0 < ε)
     (hm : ε ≤ (∑ e, |g e|) / Fintype.card ν) : (∑ e, |g e|) / 2 ≤ ∑ e, g e ^ 2 / (|g e| + ε) := by
   refine le_trans ?_ (adam_first_step_damping g hε)
@@ -329,7 +332,8 @@ theorem cap_sum_mul {I : Type*} [Fintype I] (a b : I → ℝ) {A B : ℝ} (ha : 
   simpa [mul_assoc] using h
 
 /-- Floors through a summed product: a_i ≥ A' ≥ 0 and b_i ≥ B' ≥ 0 give Σ_i a_i b_i ≥ |I| A' B'. -/
--- justifies: the floor of a summed product in `Env.mul` (floor_A + floor_B + size)
+-- justifies: the floor of a summed product in `Env.mul` (floor_A + floor_B + size), for factors of one sign (the
+-- only ones `Env` gives a floor), read on their absolute values
 theorem floor_sum_mul {I : Type*} [Fintype I] (a b : I → ℝ) {A B : ℝ} (hA : 0 ≤ A) (hB : 0 ≤ B)
     (ha : ∀ i, A ≤ a i) (hb : ∀ i, B ≤ b i) : Fintype.card I * A * B ≤ ∑ i, a i * b i := by
   have h := Finset.card_nsmul_le_sum Finset.univ (fun i => a i * b i) (A * B) fun i _ =>

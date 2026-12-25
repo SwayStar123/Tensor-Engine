@@ -93,7 +93,8 @@ class V:
     spread: dict | None = None      # fixed-size axis -> grounds: no combination of the init part's slices is smaller
     varies: dict | None = None      # fixed-size axis -> grounds: along it the init part is Gaussian with full rank
     const: frozenset = frozenset()  # the axes along which the tensor is constant
-    half: frozenset = frozenset()   # sign patterns on whose positive side alone the init part is nonzero
+    half: frozenset = frozenset()   # marks: the init part is nonzero only on the positive side of each sign
+                                    # pattern, and inside each zone (a tensor's own unknown support)
 
     def __post_init__(self):
         self.tag = frozenset({self}) if self.tag is None else self.tag
@@ -102,6 +103,7 @@ class V:
 
 
 NEGATIVE = frozenset({V((), {})})   # the sign pattern of a negative constant
+ZONE = V((), {})                    # with a tensor, the mark of that tensor's own unknown support
 
 
 def flat(X):
@@ -113,6 +115,23 @@ def flat(X):
 def plain(X):
     """A factor that rescales every entry alike: a scalar, or a tensor whose entrywise bounds meet."""
     return not X.axes or (X.cap is not None and X.floor is not None and X.cap.key() == X.floor.key())
+
+
+def still(X):
+    """The same in every entry: a scalar, or constant along all its axes."""
+    return all(ax in X.const for ax in X.axes)
+
+
+def based(A, B, *quiet):
+    """What a product or sum is still a pointwise function of: the common base, else the base of its one operand
+    that is not quiet (by the first test that singles one out)."""
+    if A.base is B.base:
+        return A.base
+    for test in quiet:
+        loud = [X for X in (A, B) if not test(X)]
+        if len(loud) == 1:
+            return loud[0].base
+    return None
 
 
 def free_of(Y, draw):
@@ -291,14 +310,15 @@ class Env:
             (X.deps - {(X.leaf, None)}) | {(X.leaf, frozenset(ax for ax in summed if ax in X.axes))}
             if X.leaf and any(ax in X.axes for ax in summed) and (X.leaf, None) not in Y.deps else X.deps
             for X, Y in ((A, B), (B, A))))
-        out = V(axes, up, **low, deps=deps, src=image[0] if image else keep,
-                half=frozenset(t for t in A.half | B.half if not any(ax in summed for X in t for ax in X.axes)),
+        gone = {t for t in A.half | B.half if any(ax in summed for X in t for ax in X.axes)}
+        out = V(axes, up, **low, deps=deps, src=image[0] if image else keep, half=(A.half | B.half) - gone,
                 const=frozenset(ax for ax in axes if all(ax in X.const or ax not in X.axes for X in (A, B))),
                 cap=None if A.cap is None or B.cap is None else A.cap + B.cap + self.size(summed),
                 floor=None if A.floor is None or B.floor is None else A.floor + B.floor + self.size(summed),
                 tag=None if any(ax in summed for t in signs for ax in t.axes) else signs,
-                base=None if summed else A.base if plain(B) else B.base if plain(A) or A.base is B.base else
-                apart[0].base if len(apart) == 1 else None)
+                base=None if summed else based(A, B, plain, still) or (apart[0].base if len(apart) == 1 else None))
+        if any(ax not in summed for t in gone for X in t for ax in X.axes):
+            out.half |= {frozenset({out, ZONE})}                    # zero where a whole summed slice is masked
         if self.recording and any(X.leaf in self.params for X in (A, B)):
             self.uses.append(out)
         rest = lambda g, X, Y: [ax for ax in dict.fromkeys(g.axes + X.axes) if ax not in Y.axes]
@@ -311,15 +331,15 @@ class Env:
         if not {*A.axes, *B.axes} <= set(big.axes):
             raise ValueError(f"{why}: axes {A.axes} and {B.axes} do not fit")
         up = {o: self.join(A.up.get(o), B.up.get(o), why=why) for o in {*A.up, *B.up}}
-        based = plain(A) or plain(B) or A.base is B.base
-        low = {"base": (A.base if plain(B) else B.base) if based else None, "half": A.half & B.half}
+        start = {"base": based(A, B, still), "half": A.half & B.half}   # what describes the init part
         sole = [X for X, Y in ((A, B), (B, A)) if None not in Y.up and len(X.axes) == len(big.axes)]
+        nested = len(sole) == 1 or A.half <= B.half or B.half <= A.half
         if len(sole) == 1:                                          # nothing is added to the init part
-            low = {key: getattr(sole[0], key) for key in ("lo", "tag", "rests", "src", "base", "half", "spread",
-                                                          "varies")}
+            start = {key: getattr(sole[0], key) for key in ("lo", "tag", "rests", "src", "base", "half", "spread",
+                                                            "varies")}
         elif self.proving and A.tag == B.tag:                       # one sign pattern: nothing cancels
             X = max((X for X in (A, B) if X.lo is not None), key=lambda X: (X.lo.c, sorted(X.rests)), default=None)
-            low |= {"tag": A.tag} | ({"lo": X.lo, "rests": X.rests | {"same sign"}} if X else {})
+            start |= {"tag": A.tag} | ({"lo": X.lo, "rests": X.rests | {"same sign"}} if X else {})
         elif self.proving:
             found = []
             for X, Y in ((A, B), (B, A)):
@@ -336,13 +356,15 @@ class Env:
             best = [rule for rule in found if rule[0].c == max(other[0].c for other in found)]
             if best:                                                # every largest part's sources: no operand is first
                 lo, tag, rests = min(best, key=lambda rule: sorted(rule[2]))[:3]
-                low |= {"lo": lo, "tag": tag, "rests": rests, "src": frozenset().union(*(rule[3] for rule in best))}
+                start |= {"lo": lo, "tag": tag, "rests": rests, "src": frozenset().union(*(rule[3] for rule in best))}
         if A.hp or B.hp:
             key = ",".join(sorted(filter(None, (A.hp, B.hp))))
             self.balances.append((key, A.up.get(None), B.up.get(None)))
-        out = V(big.axes, up, **low, deps=A.deps | B.deps,
+        out = V(big.axes, up, **start, deps=A.deps | B.deps,
                 cap=None if A.cap is None or B.cap is None else top(A.cap, B.cap),
                 floor=None if A.tag or B.tag else top(A.floor, B.floor))
+        if not nested:
+            out.half |= {frozenset({out, ZONE})}                    # nonzero where either operand is: its own zone
         lack = lambda X: [ax for ax in big.axes if ax not in X.axes]
         return self._record(out, (A, B), why, lambda g: [(X, self.sum(g, lack(X), why) if lack(X) else g)
                                                          for X in (A, B)])

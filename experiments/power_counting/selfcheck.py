@@ -40,18 +40,24 @@ for name, (model, dims) in CASES.items():                           # every mode
         for p in less["onset"]:
             assert not less["onset"][p] and not any(g for _, term, _, _, g in less["sites"] if term == p), (name, p)
 
-E = Env({"n": 1, "d": 1, "s": 0, "t": 0}, {"init:w": Q(-1, 2), "d:w": -1, "init:W": Q(-1, 2), "d:W": -1}, proving=True)
-u = E.mul(E.param("w", ("d",)), E.data(("d",)), ("d",))             # a scalar Gaussian
-z = E.mul(E.param("W", ("n", "d")), E.data(("d",)), ("d",))
+E = Env({"n": 1, "m": 1, "d": 1, "s": 0, "t": 0}, {f"{kind}:{p}": Q(-1, 2) for kind in ("init", "d") for p in "wWM"},
+        proving=True)
+W, x = E.param("W", ("n", "d")), E.data(("d",))
+u = E.mul(E.param("w", ("d",)), x, ("d",))                          # a scalar Gaussian
+z = E.mul(W, x, ("d",))
 grid = E.data(("s", "t", "d"), distinct=("s", "t"))                 # a token plus a position: not jointly distinct
 PLANTS = {
     "the positive part of a fixed-size Gaussian (zero half of the time)": E.hom(u, 1, "pos"),
     "the same, repeated along a growing axis": E.sum(E.hom(E.mul(u, E.one(("n",))), 1, "pos"), ("n",)),
     "relu(z) relu(-z)": E.mul(E.hom(z, 1, "pos"), E.hom(E.mul(z, E.one(tag=NEGATIVE)), 1, "pos")),
     "a contraction over two spread axes at once": E.mul(grid, E.mul(E.data(("s",)), E.data(("t",))), ("s", "t")),
+    "relu(z) g (relu(-z) + relu(-z)), the masks from two copies of z": E.mul(
+        E.mul(E.hom(z, 1, "pos"), E.param("M", ("n", "m")), ("m",)),
+        E.add(*(E.hom(E.mul(E.mul(W, x, ("d",)), E.one(tag=NEGATIVE)), 1, "pos") for _ in range(2)))),
 }
 for claim, X in PLANTS.items():
     assert X.lo is None, claim
+assert E.trans(E.mul(z, E.one(size=1)), "pos", "a large input").floor is None   # no floor for a sigmoid of it
 try:
     E.data(("s",), distinct=("s",))
 except ValueError:

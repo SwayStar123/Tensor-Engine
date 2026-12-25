@@ -1,0 +1,245 @@
+"""The disagreement test: the calculus's exponents against the shipped engine's on paired models.
+
+Run with an interpreter that has torch and tensor_engine: python versus_engine.py [case-prefix ...] [adam|sgd].
+Both tools give exponents of n for each parameter's init entry scale, Adam lr and eps, SGD lr. The engine's table is
+mapped to the multiplier-free convention the calculus uses: init = multiplier + init std, Adam lr = multiplier + lr,
+Adam eps = eps - multiplier, SGD lr = 2 multiplier + lr (a multiplier m on W rescales its gradient by m).
+Conventions held equal: the engine traces widths 4, 8 (16) with a batch of 4 (fixed: no exponent), the
+calculus one example; the square loss's reduction over the outputs is the same in both (``Case.reduce``, the
+engine's ``Objective`` features field); a zero bias is a leaf without an init part (``init=False``) and a torch bias
+set to zero (the engine's ``zero_init``); a drawn bias is a Gaussian leaf and torch's default init. ``rates``:
+hidden width i is n**rates[i], traced by the engine as one width axis (sizes width**rate) or, with ``axes``, one
+axis per hidden layer read on the ray. In the table "~" marks an engine envelope evaluated on the ray, "zero" a
+zero init."""
+import sys
+import time
+import warnings
+from dataclasses import dataclass
+from fractions import Fraction as Q
+
+import torch
+from torch import nn
+
+from balance import check, derive
+from calculus import Undecided
+from models import ACTS, OPTS
+from tensor_engine import ADAM, SGD, Envelope, Objective, Undetermined, derive_for, parameterize, trace
+
+TORCH_ACTS = {"relu": torch.relu, "tanh": torch.tanh, "z**2": lambda z: z ** 2, "z*z": lambda z: z * z,
+              "|z|**2": lambda z: z.abs() ** 2}
+ENGINE_OPTS = {"adam": ADAM, "sgd": SGD}
+IN = 8
+
+
+@dataclass(frozen=True)
+class Case:
+    """A model given to both tools; ``rates[i]``: hidden width i is n**rates[i]."""
+    name: str
+    act: str = "relu"
+    depth: int = 3                  # linear layers, the readout included
+    bias: str | None = None         # None, "drawn" (torch's default init) or "zero"
+    classes: bool = False           # a readout with n outputs (else one)
+    arch: str = "mlp"               # "mlp", "branch" (two parallel hidden layers summed) or "skip" (z + W3 act(W2 z))
+    rates: tuple = ()
+    axes: bool = False              # the engine traces one width axis per hidden layer, read on the ray ``rates``
+    reduce: str = "sum"             # the square loss's reduction over the outputs: "sum" or "mean"
+
+    @property
+    def hidden(self):
+        return self.rates or (1,) * (self.depth - 1)
+
+
+def layers(case):
+    """(name, input index, output index) of every linear layer; index 0 is the input, -1 the readout's output."""
+    h = case.hidden
+    if case.arch == "branch":
+        return [("fc1", 0, 1), ("fc2", 1, 2), ("fc3", 1, 2), ("head", 2, -1)]
+    if case.arch == "skip":
+        return [("fc1", 0, 1), ("fc2", 1, 2), ("fc3", 2, 1), ("head", 1, -1)]
+    return [(f"fc{i + 1}", i, i + 1) for i in range(len(h))] + [("head", len(h), -1)]
+
+
+def torch_build(case):
+    act = TORCH_ACTS[case.act]
+
+    class Net(nn.Module):
+        def __init__(self, sizes):
+            super().__init__()
+            size = lambda i: IN if i == 0 else (sizes[-1] if case.classes else 1) if i == -1 else sizes[i - 1]
+            for name, a, b in layers(case):
+                setattr(self, name, nn.Linear(size(a), size(b), bias=case.bias is not None))
+                if case.bias == "zero":
+                    nn.init.zeros_(getattr(self, name).bias)
+
+        def forward(self, x):
+            if case.arch == "branch":
+                h = act(self.fc1(x))
+                return self.head(act(self.fc2(h)) + act(self.fc3(h)))
+            if case.arch == "skip":
+                z = self.fc1(x)
+                return self.head(act(z + self.fc3(act(self.fc2(z)))))
+            for name, *_ in layers(case)[:-1]:
+                x = act(getattr(self, name)(x))
+            return self.head(x)
+
+    if case.axes:
+        return lambda **w: Net([w[f"width_{i}"] for i in range(len(case.hidden))])
+    return lambda width: Net([width ** r for r in case.hidden])
+
+
+def calc_model(case):
+    """The same network in the calculus: one example, square loss summed or averaged over the outputs."""
+    act = ACTS[case.act]
+    axis = lambda i: "d" if i == 0 else "c" if i == -1 else f"h{i}"
+
+    def model(E):
+        def linear(name, a, b, h):
+            out = (axis(b),) if b != -1 or case.classes else ()
+            z = E.mul(E.param(f"{name}.weight", out + (axis(a),)), h, (axis(a),), name)
+            if case.bias:
+                z = E.add(z, E.param(f"{name}.bias", out, init=case.bias != "zero"), f"{name} + bias")
+            return z
+
+        if case.arch == "branch":
+            h = act(E, linear("fc1", 0, 1, E.data(("d",))))
+            f = linear("head", 2, -1, E.add(act(E, linear("fc2", 1, 2, h)), act(E, linear("fc3", 1, 2, h)), "branches"))
+        elif case.arch == "skip":
+            z = linear("fc1", 0, 1, E.data(("d",)))
+            f = linear("head", 1, -1, act(E, E.add(z, linear("fc3", 2, 1, act(E, linear("fc2", 1, 2, z))), "skip")))
+        else:
+            h = E.data(("d",))
+            for name, a, b in layers(case)[:-1]:
+                h = act(E, linear(name, a, b, h))
+            f = linear("head", len(case.hidden), -1, h)
+        f = E.own(f, "output")
+        loss = E.hom(E.add(f, E.data(f.axes), "f - y"), 2, "abs", "square loss")
+        if not f.axes:
+            return loss
+        weight = E.one(f.axes, size=-E.dims["c"] if case.reduce == "mean" else 0)
+        return E.mul(loss, weight, f.axes, case.reduce)
+
+    return model
+
+
+def calc_dims(case):
+    dims = {"d": 0, **{f"h{i + 1}": r for i, r in enumerate(case.hidden)}}
+    return dims | ({"c": case.hidden[-1 if case.arch == "mlp" else 0]} if case.classes else {})
+
+
+def exponent(m, rates, shift):
+    """An engine coefficient's exponent on the ray, plus ``shift``."""
+    if m is None:
+        return "zero"
+    if isinstance(m, Undetermined):
+        return "undet"
+    return f"{m.at(rates) + shift}" + "~" * isinstance(m, Envelope)
+
+
+def engine(case, opt, traced):
+    """Per parameter: (init, lr, eps) exponents of n in the multiplier-free convention, and the multiplier's."""
+    rates = {f"width_{i}": Q(r) for i, r in enumerate(case.hidden)} if case.axes else {"width": Q(1)}
+    out = {}
+    for name, rule in parameterize(derive_for(traced.graph, ENGINE_OPTS[opt]), ENGINE_OPTS[opt]).items():
+        m = rule.multiplier.at(rates)
+        lr = exponent(rule.lr, rates, m * (1 if opt == "adam" else 2))
+        out[name] = (exponent(rule.init_std, rates, m), lr, exponent(rule.eps, rates, -m) if opt == "adam" else "-", m)
+    return out
+
+
+def calculus(case, opt):
+    """(state, free, report) of the calculus, the report an exception where ``check`` raised; or the exception
+    ``derive`` raised."""
+    model, dims = calc_model(case), calc_dims(case)
+    try:
+        state, _, free = derive(model, OPTS[opt], dims)
+    except (Undecided, ValueError) as error:
+        return error
+    try:
+        return state, free, check(model, OPTS[opt], dims, state)
+    except Undecided as error:
+        return state, free, error
+
+
+CASES = [
+    *(Case(f"mlp{k}-relu", depth=k) for k in (2, 3, 4, 5)),
+    *(Case(f"mlp3-{act}", act=act) for act in ("tanh", "z**2", "z*z", "|z|**2")),
+    Case("bias-drawn", bias="drawn"),
+    Case("bias-zero", bias="zero"),
+    Case("widths-1,2", rates=(1, 2)),
+    Case("widths-1,2-axes", rates=(1, 2), axes=True),
+    Case("widths-2,1", rates=(2, 1)),
+    Case("widths-2,1-axes", rates=(2, 1), axes=True),
+    Case("widths-2,1-tanh", act="tanh", rates=(2, 1)),
+    Case("classes-n", classes=True),
+    Case("classes-n-mean", classes=True, reduce="mean"),
+    Case("branch", arch="branch"),
+    Case("skip", arch="skip"),
+]
+
+
+def run(case, opts):
+    x = torch.randn(4, IN)
+    widths = dict(widths=None, axes={f"width_{i}": (4, 8) for i in range(len(case.hidden))}) if case.axes else dict(
+        widths=(4, 8))
+    rows, notes = [], []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        objective = Objective("mse", case.reduce, "mean", "mean")
+        traced = trace(torch_build(case), lambda model: (x,), layouts={"x": "BF"}, objective=objective, **widths)
+        for opt in opts:
+            start = time.time()
+            got = calculus(case, opt)
+            seconds = time.time() - start
+            eng = engine(case, opt, traced)
+            if isinstance(got, Exception):
+                notes.append(f"{case.name} {opt}: derive raised {type(got).__name__}: {got}")
+                state, free, report = {}, {}, None
+            else:
+                state, free, report = got
+                notes += [f"{case.name} {opt}: free {v}: {s}" for v, s in free.items()]
+            if isinstance(report, Exception):
+                notes.append(f"{case.name} {opt}: check raised {type(report).__name__}: {report} (nothing proved)")
+                report = None
+            elif report:
+                notes.append(f"{case.name} {opt}: calculus {seconds:.0f}s, stable {report['stable']}, "
+                             f"kept {all(report['kept'].values())}, onset {all(report['onset'].values())}, "
+                             f"balanced {all(report['balanced'].values())}, free {sorted(free) or 'none'}, "
+                             f"premises {report['premises'] or 'none'}")
+            for name, (init, lr, eps, m) in eng.items():
+                mine = (str(state.get(f"init:{name}", "zero" if state else "?")), str(state.get(f"lr:{name}", "?")),
+                        str(state.get(f"eps:{name}", "?")) if opt == "adam" else "-")
+                sites = (report or {}).get("sites", ())
+                unproved = [why for why, term, _, _, proved in sites if term == name and not proved]
+                rows.append((case.name, opt, name, mine, (init, lr, eps), m, unproved))
+    return rows, notes
+
+
+def main():
+    torch.set_num_threads(1)
+    opts = [o for o in ENGINE_OPTS if o in sys.argv[1:]] or list(ENGINE_OPTS)
+    prefixes = [a for a in sys.argv[1:] if a not in OPTS]
+    picked = [c for c in CASES if not prefixes or any(c.name.startswith(p) for p in prefixes)]
+    print(f"{'case':16} {'opt':4} {'param':12} {'init calc/eng':14} {'lr calc/eng':14} {'eps calc/eng':14} "
+          f"{'mult':4} verdict")
+    disagreements, notes = [], []
+    for case in picked:
+        rows, more = run(case, opts)
+        notes += more
+        for name, opt, param, mine, theirs, m, unproved in rows:
+            cells = [f"{a}/{b}" if a == b.rstrip("~") else f"{a}/{b} !=" for a, b in zip(mine, theirs)]
+            agree = all(not c.endswith("!=") for c in cells)
+            if not agree:
+                disagreements.append((name, opt, param, mine, theirs))
+            verdict = ("agree" if agree else "DISAGREE") + (f"; calc upper bound only at {unproved}" * bool(unproved))
+            print(f"{name:16} {opt:4} {param:12} {cells[0]:14} {cells[1]:14} {cells[2]:14} {str(m):4} {verdict}")
+        sys.stdout.flush()
+    print("\nnotes:")
+    for note in notes:
+        print(" ", note)
+    print("\ndisagreements:")
+    for d in disagreements:
+        print(" ", *d)
+
+
+if __name__ == "__main__":
+    main()

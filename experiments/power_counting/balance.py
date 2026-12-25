@@ -1,7 +1,7 @@
 """Exponents by greatest balance (an exact LP, no ordering), then a proof by evaluating the step at the point found."""
 from fractions import Fraction as Q
 
-from calculus import SIGNAL, Env, Sys, V, join, single
+from calculus import SIGNAL, Env, Sys, Undecided, V, join, single
 from lp import Form, eliminate, maximize, reduce, var
 
 
@@ -155,7 +155,9 @@ def derive(model, opt, dims):
     while True:
         solved = tune(model, opt, dims, state, late)
         trial = {**state, **{v: f.c for v, f in solved.items()}}
-        over = {name for name, ok in check(model, opt, dims, trial)["kept"].items() if not ok} - late
+        over = {name for name, ok in check(model, opt, dims, trial)["kept"].items() if not ok}
+        if over and over <= late:
+            raise Undecided(f"no size of the optimizer keeps the steps of {sorted(over)} within their change")
         if not over:
             return trial, profile, {**free, **{v: f for v, f in solved.items() if f.t}}
         late |= over
