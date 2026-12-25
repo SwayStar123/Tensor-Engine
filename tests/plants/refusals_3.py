@@ -18,7 +18,7 @@ import torch
 
 import tensor_engine
 from tensor_engine import core, lipschitz as L, lipschitz_growth as G, onset, primitives, rule_memo, solve, torch_ops
-from tensor_engine.assumptions import Propagation
+from tensor_engine.assumptions import NotDerived, Propagation
 from tensor_engine.claims.step_constants import quintic_divided_difference
 from tensor_engine.defn import lipschitz as lipschitz_term
 from tensor_engine.dual import Dual
@@ -1006,6 +1006,15 @@ def _coupled(real):
     return derive
 
 
+def _not_derived(real):
+    """`derive` whose result refuses the coefficients of every parameter (`NotDerived`)."""
+    def derive(*args, **kwargs):
+        d = copy.copy(real(*args, **kwargs))
+        d.issues = [*d.issues, NotDerived("planted", tuple(d.graph.params))]
+        return d
+    return derive
+
+
 def _admitted(residual: bool = True, init=None):
     """A stream whose post-norm map follows a residual update (or none), derived under ``init``."""
     g = Graph()
@@ -1037,7 +1046,8 @@ DERIVE = {
                                                   DerivationError),
     "tensor_engine.solve:_pretraining": guards(lambda kind, patches=(): _derive(_pretrained(kind), patches),
                                                ("weight",), [
-        ("cut",), *((kind, [("derive", _coupled(solve.derive))]) for kind in ("weight", "multiplier"))],
+        ("cut",), *((kind, [("derive", _coupled(solve.derive))]) for kind in ("weight", "multiplier")),
+        ("weight", [("derive", _not_derived(solve.derive))])],
         DerivationError),
 }
 

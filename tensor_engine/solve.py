@@ -77,7 +77,7 @@ from . import (absorption, backward_scale, certified, coordinates, copies, cross
 from .core import UNAVAILABLE, available as core_available, sign_of_product
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
-                              premised_base, backward_cuts, loss_key_count, pairwise_contractions,
+                              premised_base, backward_cuts, key_axis, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .defn.contractions import contracts_joined_axis
 from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, gain_paths, refresh_use_attrs, term_for
@@ -101,7 +101,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
-                          Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
+                          ParamIssue, Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensor, nondegenerate_read, propagation_start,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
@@ -3032,14 +3032,16 @@ def _change_live(d: Derivation, op: Op, names: tuple[str, ...], token: str) -> b
 
 def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized, decided: frozenset = frozenset(),
                       placed: dict[int, list[Stated]] | None = None) -> dict[str, tuple[Stated, ...]]:
-    """Per trainable parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
+    """Per parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
     superset of the init one's reads, ``gradient_sized`` its changes reading their parameters' gradients): its uses'
-    forward and change rows and its gradient row, and the premises on the change rows its uses feed (where its change
-    is attained; their closure is the other steps', not its own). On the rows: the regimes each row's rule logs, each
-    charged entry's reading (`InitStructure.charged`), only where its op's rule reads it if its rules gate it on a
-    count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
-    whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
-    `BROAD_PREMISE_EXPORT`), except those the derivation decided at that op (``decided``: (id(op), premise) pairs).
+    forward and change rows and its gradient row (a frozen one's init reads positivity readings on gradient rows too,
+    `forward_premises`), and the premises on the change rows its uses feed (where its change is attained; their
+    closure is the other steps', not its own).
+    On the rows: the regimes each row's rule logs, each charged entry's reading (`InitStructure.charged`), only where
+    its op's rule reads it if its rules gate it on a count (`_count_gated`), and each reading an op's certificates
+    leave undischarged (`measurable.stated`) on the rows whose rule logs it (`_op_rows_logging`), on all its rows
+    where none does (its op's declared scope, marked `BROAD_PREMISE_EXPORT`), except those the derivation decided at
+    that op (``decided``: (id(op), premise) pairs).
     ``placed``: filled with the derived premises (`claims.rests.DERIVED`) each op's rows logged, by id(op).
     `upstream_stated` premises are a separate channel (`_state_upstream_premises`)."""
     own, closure = _row_premises(d, structure, gradient_sized, decided, placed)
@@ -3049,7 +3051,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized, d
         fed = downstream(d.graph, uses)
         rows = [(quantity, t.name) for t in uses for quantity in ("forward", "delta")] + [("param", name)]
         crossed = (own.get(("delta", t.name), ()) for t in fed)
-        if p.trainable and (premises := _union(*(closure.get(row, ()) for row in rows), *crossed)):
+        if premises := _union(*(closure.get(row, ()) for row in rows), *crossed):
             found[name] = tuple(sorted(premises, key=lambda s: s.name))    # canonical: no op order leaks in
     return found
 
@@ -4737,29 +4739,34 @@ def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reaso
 
 
 def _auxiliary_loss_premises(d: Derivation) -> None:
-    """Check the visible keys of non-returned loss inputs."""
+    """Check the visible keys of the selector objectives: the loss inputs not returned whose cross-entropy reads keys
+    (`key_axis`: a key axis, or one not ruled out); class logits are main losses (`objectives.seed_attained`). A
+    failed seed refuses the parameters its gradient reaches (`failed_obligation`)."""
     for t in d.graph.loss_inputs:
-        if t in d.graph.return_inputs:
+        if t in d.graph.return_inputs or key_axis(t) is False:
             continue
         count, keys = loss_key_count(t)
         if isinstance(count, Dim):
             count = count.extent
+        sources = tuple(sorted(gradient_sources(d.graph, [t])))
         if count == 1:
-            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED,
-                   f"{t.name}: a visible key count capped at one gives zero gradient on nonempty rows under the "
-                   "cross-entropy reading")
+            why = ("a visible key count capped at one gives zero gradient on nonempty rows under the cross-entropy "
+                   "reading")
         elif not keys:
-            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED, f"{t.name}: visible key count not derived")
+            why = "visible key count not derived"
         elif any(not k.le(ONE) for k in keys):
-            decide(d, AUXILIARY_SELECTOR_OBJECTIVE, Decision.FAILED,
-                   f"{t.name}: under the cross-entropy reading with spread weights and targets, the unit seed fails "
-                   f"when visible key count {mono_max(keys)} grows. Softmax and mean-target entries scale as 1/keys "
-                   "and the sampled gradient has RMS 1/sqrt(keys)")
+            why = (f"under the cross-entropy reading with spread weights and targets, the unit seed fails when visible "
+                   f"key count {mono_max(keys)} grows. Softmax and mean-target entries scale as 1/keys and the sampled "
+                   "gradient has RMS 1/sqrt(keys)")
         else:
             premise = (AUXILIARY_SELECTOR_OBJECTIVE,)
             d.stated = _union(d.stated, premise)
-            for name in gradient_sources(d.graph, [t]):
+            for name in sources:
                 d.param_stated[name] = _union(d.param_stated.get(name, ()), premise)
+            continue
+        decided, refusal = failed_obligation(AUXILIARY_SELECTOR_OBJECTIVE, f"{t.name}: {why}", sources)
+        decide(d, decided, decided.outcome, decided.reason)
+        d.issues.append(refusal)
 
 
 def _tied_updates(d: Derivation) -> None:
@@ -4784,7 +4791,9 @@ def _tied_updates(d: Derivation) -> None:
 
 
 def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, str | None]):
-    """Withhold product coefficients reading a premise with a counterexample on its recorded ray."""
+    """Withhold product coefficients reading a premise with a counterexample on its recorded ray: every parameter
+    whose rule reads it, a trained one's through its gradient row, any one's init through its uses' forward and change
+    rows."""
     name = op.output.name
     own = {(row, name): (premise,) for row in ("forward", "delta")}
     cuts, param_cut = backward_cuts(op)
@@ -4796,10 +4805,19 @@ def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, s
                       and primitives.of(o).forward_zero(o, [False] * len(o.inputs), False))
     closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), trainable,
                        inert=inert, structural_vjp=True)
-    params = tuple(sorted(p for p in trainable if ("param", p) in closure))
+    rows = {p: [("param", p)] if p in trainable else [] for p in d.params}
+    for o in d.graph.ops:
+        if o.param is not None:
+            rows[o.param.name] += [("forward", o.output.name), ("delta", o.output.name)]
+    params = tuple(sorted(p for p, read in rows.items() if any(row in closure for row in read)))
     why, ray = failure
     where = f" on ray {ray}" if ray else ""
-    reason = f"{name}: {why}{where}"
+    return failed_obligation(premise, f"{name}: {why}{where}", params, ray)
+
+
+def failed_obligation(premise: Stated, reason: str, params: tuple[str, ...], ray: str | None = None):
+    """``premise`` decided failed, and the refusal of the coefficients of ``params``, which read it: a failure a rule
+    rests on is never a silent removal."""
     return (Decided(premise.name, Decision.FAILED, reason, ray),
             NotDerived(f"{reason} (refuted premise: {premise.name})", params))
 
@@ -5749,9 +5767,9 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
     onset(graph, zero)                        # raises DegenerateInit, a DerivationError
     if not pretrained:
-        pretrained["factors"], pretrained["trained_with"] = {}, {}
+        pretrained["factors"], pretrained["trained_with"], pretrained["rests"] = {}, {}, []
         pretrained["pretraining"] = _pretraining(graph, given, init_independent_of, init, pretrained["factors"],
-                                                 pretrained["trained_with"])
+                                                 pretrained["trained_with"], pretrained["rests"])
     pretraining, pinned_factors, trained_with = (pretrained[k] for k in ("pretraining", "factors", "trained_with"))
     if trained_with:       # a pretrained weight's grown part acts with the structure of the update that grew it
         structures = {**dict(assumptions.structures), **{name: how for name, (how, _, _) in trained_with.items()}}
@@ -5839,6 +5857,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 # kept: those that certify a returned value (each axis, and each ray whose point the returned rules take)
                 derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
             derivation.pretraining = pretraining
+            _carry_pretraining(derivation, pretrained["rests"])
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
             derivation.issues.extend(_unresolved_meetings(derivation))
@@ -5928,12 +5947,16 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
         d.coupled = {}
         d.ray_binding = []      # the joint solutions are discarded
         return
+    # every quantity the evaluation computes at the scales; its premises join the solve's
     for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",
-                 "gradient_uses", "noise", "issues", "unsound", "violations", "crossovers", "scales", "evaluated_factors"):
+                 "gradient_uses", "noise", "issues", "unsound", "violations", "crossovers", "scales", "evaluated_factors",
+                 "streams", "grown_operators", "unattained_grads", "unattained_cuts", "tensor_layers", "assumed",
+                 "own_fractions", "write_means", "buffered_means", "numeric_scales", "deviation"):
         setattr(d, name, getattr(returned, name))
-    found = [c for cs in returned.crossovers.values() for c in cs]
-    d.stated += tuple(s for s in crossover.stated(found) if s not in d.stated)
-    d.conventions = tuple(dict.fromkeys(d.conventions + crossover.conventions(found)))
+    d.row_regimes = {row: tuple(dict.fromkeys(d.row_regimes.get(row, ()) + returned.row_regimes.get(row, ())))
+                     for row in {**d.row_regimes, **returned.row_regimes}}
+    d.stated = tuple(dict.fromkeys(d.stated + returned.stated))
+    d.conventions = tuple(dict.fromkeys(d.conventions + returned.conventions))
 
 
 def _returned_scales(s: ParamScales, sigma, mu) -> ParamScales:
@@ -6162,7 +6185,8 @@ def _scales(p: Param, sigma, mu, grown=None) -> ParamScales:
 
 
 def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, init,
-                 factors: dict[str, Mono] | None = None, updates: dict[str, tuple] | None = None) -> dict[str, tuple]:
+                 factors: dict[str, Mono] | None = None, updates: dict[str, tuple] | None = None,
+                 rests: list | None = None) -> dict[str, tuple]:
     """(sigma, grown) of every pretrained parameter (`Graph.freeze(pretrained=...)`): its init and update scales when
     trained, derived on a copy of the graph in which it is trainable (under the optimizer it was trained with, if one
     is declared), every other parameter as declared. The grown part is one update's scale, as for a trained parameter
@@ -6171,7 +6195,9 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
     ``factors``: filled with the derived value of every pretrained free multiplier (``Graph.freeze`` of its output
     tensor), from the same derivation as the parameters frozen alongside it. ``updates``: filled with the (matrix-update
     structure, rank cap, transform descriptor) each pretrained parameter was trained under, which is the structure its
-    grown part acts with."""
+    grown part acts with. ``rests``: filled with each group's (pinned names, pretraining derivation), whose premises,
+    issues and unsettled reasons the pinned values rest on (`_carry_pretraining`); a coefficient issue naming a pinned
+    value (`NotDerived`) is refused here, as nothing derived it."""
     groups: dict[int, tuple[list[str], list[str]]] = {}
     for name, p in graph.params.items():
         if not p.trainable and p.pretrained:
@@ -6193,6 +6219,13 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
         if how is not True:
             _refreshed(pre, own)        # `_for` reads it as trained, before `derive` refreshes it
         d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
+        pinned = (*names, *multipliers)
+        if refused := next((issue for issue in d.unresolved if isinstance(issue, ParamIssue)
+                            and set(issue.params) & set(pinned)), None):
+            raise DerivationError(f"pretrained {', '.join(pinned)}: the pretraining derivation does not derive their "
+                                  f"trained scales ({refused})")
+        if rests is not None:
+            rests.append((pinned, d))
         for name in names:
             if name in d.unstepped:
                 why = "; ".join(s.name for s in d.unstepped[name]) or "its gradient is cut by the graph's structure"
@@ -6213,6 +6246,19 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             if factors is not None:
                 factors[name] = d.factors[name]
     return result
+
+
+def _carry_pretraining(d: Derivation, rests: list) -> None:
+    """``d`` rests on what each pretraining derivation's pinned values rest on (`_pretraining`'s ``rests``): its premises
+    and the pinned names' own, as premises of the whole model, since every rule reads the pinned scales; its unsettled
+    reasons and issues but the coefficient ones (`ParamIssue`: of rules ``d`` derives again, or refused), as ``d``'s."""
+    for pinned, pre in rests:
+        d.stated = tuple(dict.fromkeys(d.stated + pre.stated + tuple(
+            s for name in pinned for s in pre.param_stated.get(name, ()))))
+        carried = [f"pretraining of {', '.join(pinned)}: {issue}" for issue in pre.issues
+                   if not isinstance(issue, ParamIssue)]
+        d.issues.extend(issue for issue in carried if issue not in d.issues)
+        d.unsettled += tuple(f"pretraining of {', '.join(pinned)}: {why}" for why in pre.unsettled)
 
 
 def _check_admitted(graph: Graph, zero: frozenset[str]) -> None:
@@ -6447,6 +6493,10 @@ def require_ray_domain(limits: tuple[RayLimit, ...], ratios: Mapping[str, float]
     """Refuse applying the engine's rules at a build outside their joint-ray domain."""
     if refused is not None:
         raise DerivationError(str(refused))
+    if shrinking := shrinking_axes(ratios, build=True):
+        raise DerivationError(f"outside the rule domain at ratios {dict(ratios)}: {', '.join(shrinking)} below the "
+                              f"base while another axis is above it; {ORTHANT} (take each axis's base at its smallest "
+                              "size)")
     if outside := check_ray_domain(limits, ratios, build=True):
         raise DerivationError(f"outside the rule domain at ratios {dict(ratios)}: "
                               + "; ".join(limit.reason for limit in outside))
@@ -6455,8 +6505,24 @@ def require_ray_domain(limits: tuple[RayLimit, ...], ratios: Mapping[str, float]
 EXCLUDED_RULE_DIRECTIONS = "excluded rule directions"
 
 
+ORTHANT = "scales are exact on the nonnegative orthant of rates only (`exponents`)"
+
+
+def shrinking_axes(rates: Mapping[str, Fraction | float], *, build: bool = False) -> tuple[str, ...]:
+    """The axes a direction shrinks along, outside the orthant every scale is read on; for a build (ratios to the base),
+    those below the base while another is above it (all below is the base read from the build)."""
+    if not build:
+        return tuple(sorted(axis for axis, rate in rates.items() if rate < 0))
+    below = tuple(sorted(axis for axis, ratio in rates.items() if ratio < 1))
+    return below if any(ratio > 1 for ratio in rates.values()) else ()
+
+
 def _domain_refusal(limits, rates) -> Undetermined | None:
+    """The one decision of the rays a derivation reads: the nonnegative orthant less its excluded directions."""
     from .sde import Undetermined
+    if shrinking := shrinking_axes(rates):
+        return Undetermined(f"outside the rule domain along {ray_label(rates)}: {', '.join(shrinking)} shrink; "
+                            + ORTHANT)
     if found := check_ray_domain(limits, rates):
         return Undetermined(f"outside the rule domain along {ray_label(rates)}: "
                             + "; ".join(limit.reason for limit in found))

@@ -131,3 +131,59 @@ def test_a_pretrained_gain_and_bias_do_not_break_the_init_forward():
     pretrained = derive_for(g, ADAM)
     assert pretrained.issues == [] and set(pretrained.pretraining) == {"embed", "ln", "b", "head"}
     assert pretrained.forward["ln"] == Mono() and pretrained.forward["head"] == Mono()
+
+
+def _spied_pretraining(monkeypatch, alter=lambda d: d) -> list:
+    """The pretraining derivations `solve._pretraining` makes (each ``alter``ed) as `derive` returns them."""
+    from tensor_engine import solve
+    made, derive = [], solve.derive
+
+    def spied(*args, **kwargs):
+        made.append(alter(derive(*args, **kwargs)))
+        return made[-1]
+    monkeypatch.setattr(solve, "derive", spied)
+    return made
+
+
+def test_a_pretrained_value_carries_the_premises_its_pretraining_rests_on(monkeypatch):
+    """The pinned init and grown part are read off the pretraining derivation, so every rule reading them rests on
+    what that derivation stated (whole-model and the pinned parameters' own premises): its own non-lazy and
+    uncancelled-change premises were dropped."""
+    made = _spied_pretraining(monkeypatch)
+    g = stack(pin=True)
+    d = derive_for(g, ADAM)
+    pre, = made
+    pinned = ("embed", "W_up", "W_down", "unembed", "res")
+    assert [s.name for s in (*pre.stated, *(s for n in pinned for s in pre.param_stated.get(n, ())))
+            if s not in d.stated] == []
+
+
+def test_an_unsettled_pretraining_leaves_the_derivation_unsettled(monkeypatch):
+    """Scales pinned from a pretraining derivation that did not settle rest on no fixed point: the derivation reports
+    it (issue and unsettled reason), so `parameterize` refuses it instead of rendering the pins as facts."""
+    from dataclasses import replace
+
+    from tensor_engine import parameterize
+
+    why = "planted: the pretraining's fixed point did not settle"
+    _spied_pretraining(monkeypatch, lambda d: replace(d, unsettled=(why,), issues=[*d.issues, why]))
+    g = two_layer()
+    g.freeze("W_out", pretrained=True)
+    d = derive_for(g, ADAM)
+    carried = f"pretraining of W_out: {why}"
+    assert d.unsettled == (carried,) and carried in d.issues
+    with pytest.raises(DerivationError, match="did not settle"):
+        parameterize(d, ADAM)
+
+
+def test_a_pretraining_that_does_not_derive_a_pinned_value_is_refused(monkeypatch):
+    """A coefficient issue naming a pretrained parameter (`NotDerived`) leaves its pinned scales underived: refused."""
+    from dataclasses import replace
+
+    from tensor_engine.assumptions import NotDerived
+
+    _spied_pretraining(monkeypatch, lambda d: replace(d, issues=[*d.issues, NotDerived("planted", ("W_out",))]))
+    g = two_layer()
+    g.freeze("W_out", pretrained=True)
+    with pytest.raises(DerivationError, match="pretraining derivation does not derive their trained scales"):
+        derive_for(g, ADAM)
