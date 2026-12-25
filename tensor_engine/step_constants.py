@@ -647,8 +647,8 @@ def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) ->
     """The statistics of the gradient formed for ``to``, g times an independent factor x per entry (the gradient of
     the other factor of a product), summed over ``count`` entries: the correlation of the uses is the Hadamard product
     of g's and x's, a shared gradient stays shared in proportion to x's pair correlation, E|g x| = E|g| E|x|, the
-    kurtosis the product of the kurtoses, the zero masses those of independent factors (`zero_product`); a sum of several such terms is read Gaussian (`gaussian_read`, a random
-    Jacobian). The loss kernel takes the same Hadamard factor."""
+    kurtosis the product of the kurtoses, the zero masses those of independent factors (`zero_product`); a sum of
+    several such terms is read Gaussian (`gaussian_read`, a random Jacobian). The loss kernel takes the same Hadamard factor."""
     ug, ux = sc.uses_of(g), sc.uses_of(x)
 
     def times_x(u: Uses | None) -> Uses | None:
@@ -755,6 +755,11 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
             return {"radial": None}
         return {"radial": g.radial, "oblique": g.oblique or not activation.preserves_values}
 
+    # P(f'(x) = 0): f's flat pieces' Gaussian mass; on an input with a zero atom (not Gaussian) not derived, and the
+    # atom's zeros are an upstream factor's, whose backward zeroes them again: dropped (None)
+    flat = None if zero_mass(x) and (activation.flat or activation.derivative_vanishes(0.0, "float64")) else (
+        _gaussian_mass(activation.flat, r) if r > 0 else 0.0)
+
     def backward(g):
         # ms x E f'(z)^2, mean |.| x E |f'(z)|, kurtosis x that of f'(z); the correlation of two uses' gradients is
         # multiplied by that of their f' factors, so a shared (mean) gradient keeps (E f')^2 / E f'^2 = hd(0); its
@@ -762,7 +767,8 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
         return (replace(mapped_signal(sc, g, z, hd, constants.act_derivative_rms(fn, r),
                                       g.abs * constants.act_derivative_abs(fn, r),
                                       g.kurt * constants.act_derivative_kurtosis(fn, r)),
-                        along=_derivative_along(hd, correlation, g.along), atom=zero_product(zero_mass(g), flat),
+                        along=_derivative_along(hd, correlation, g.along),
+                        atom=None if flat is None else zero_product(zero_mass(g), flat),
                         row_atom=None, **radial(g)),)
     h, correlation = constants.act_corr_map(fn, r), _input_correlation(x.along)
     # an odd function of a centred Gaussian has mean zero exactly
@@ -775,9 +781,6 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
     if activation.zero_pieces and r > 0:
         held = 0.0 if atom is None else atom.mass
         atom = PointMass(held + (1.0 - held) * _gaussian_mass(activation.zero_pieces, r), zero=atom is None or atom.zero)
-    # P(f'(x) = 0): x's zero atom where f'(0) = 0, then f's flat pieces' Gaussian mass on the rest of x's law
-    held = zero_mass(x) if activation.derivative_vanishes(0.0, "float64") else 0.0
-    flat = held + (1.0 - held) * _gaussian_mass(activation.flat, r) if r > 0 else held
     return StepRule(backward, abs_mean=constants.act_abs(fn, r), kurt=constants.act_kurtosis(fn, r),
                     uses=mapped_uses(z, h), structured=True, along=_forward_along(x.along, correlation, h, mean),
                     atom=atom, row_atom=row_atom, entrywise_backward=True)
@@ -956,12 +959,14 @@ class Column:
     its mean ``energy`` E X, the mean of its square root ``root`` E sqrt(X), and the fraction ``active`` of them that are
     not identically zero (a one-hot input's column that no position selects has X = 0). A one-hot input's columns also
     carry ``selected``, E c X for the number c of uses selecting the column: the energy of the column a use selects,
-    summed over the uses (None: not derived)."""
+    summed over the uses (None: not derived). A dense input's columns carry ``zero``, the zero mass of an entry at one
+    use (None: not a dense column)."""
     count: float
     energy: float
     root: float
     active: float = 1.0
     selected: float | None = None
+    zero: float | None = None
 
 
 def dense_columns(n: int, uses: float, x: Stat) -> tuple[Column, ...]:
@@ -970,7 +975,7 @@ def dense_columns(n: int, uses: float, x: Stat) -> tuple[Column, ...]:
     A column is active unless x is 0 at every use: 1 - q^K for x's zero mass q (`zero_mass`), its K uses read
     independent as the root reads them."""
     root = x.abs if uses == 1 else gamma_root(uses, x.rms, x.kurt)
-    return (Column(n, uses * x.rms ** 2, root, 1.0 - zero_mass(x) ** uses),)
+    return (Column(n, uses * x.rms ** 2, root, 1.0 - zero_mass(x) ** uses, zero=zero_mass(x)),)
 
 
 def sum_root(c: int, delta: Stat, corr: float = 0.0) -> float:
@@ -1118,16 +1123,25 @@ class GradientLaw:
 
     @property
     def active_rows(self) -> float:
-        """The expected number of rows whose signal is not 0: the profile's nonzero coordinates times 1 - the signal's
-        zero mass (`zero_mass`, a backward factor's zeros: f'(x) = 0, a dropped entry)."""
-        return self.rows * profile_active(self.delta) * (1.0 - zero_mass(self.delta))
+        """The expected number of rows whose signal is not 0 at some use: the profile's nonzero coordinates times
+        1 - q^K for the signal's zero mass q (`zero_mass`, a backward factor's zeros: f'(x) = 0, a dropped entry), its K
+        uses read independent."""
+        return self.rows * profile_active(self.delta) * (1.0 - zero_mass(self.delta) ** self.uses)
 
     def nonzero(self) -> float:
         """The number of entries of G that are not identically zero (columns with no use have none; a gradient whose uses cancel
         exactly, a bias on the keys of a softmax, is zero: `use_kernels.coherence` makes that structural zero exact)."""
         if self.x is not None and self.uses > 0 and self.effective_uses == 0:
             return 0.0
-        return self.active_rows * self.active_cols()
+        return self.rows * profile_active(self.delta) * sum(c.count * self._entry(c) for c in self.columns)
+
+    def _entry(self, column: Column) -> float:
+        """P(G_ij != 0) in ``column``: some use has delta_i x_j != 0, 1 - (1 - (1 - q_delta)(1 - q_x))^K over K
+        independent uses of a dense column; a lookup column's selection times 1 - q_delta (each read once)."""
+        live = 1.0 - zero_mass(self.delta)
+        if column.zero is None:
+            return column.active * live
+        return 1.0 - (1.0 - live * (1.0 - column.zero)) ** self.uses
 
 
 def sign_function_space(rows: float, sigma: float, ell: Sequence[float], v: int) -> tuple[float, float]:
@@ -1706,8 +1720,8 @@ def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
     sqrt(m) ||delta||_2), each nonzero row (column) of norm sqrt(n) (sqrt(m)). Its expectation takes delta and x
     independent, as `expected_l1`, with the norms' Gamma-matched root means (`gamma_root`; a signal profile's rows add
     its spread to the energy's variance). A row is nonzero unless the signal is 0 there (`GradientLaw.active_rows`);
-    columns count the inputs' zero columns (`active_cols`). The draw would read ||delta||_1 / ||delta||_2 on one Gaussian draw of m entries, neither the signal's law nor its
-    expectation."""
+    columns count the inputs' zero columns (`active_cols`). The draw would read ||delta||_1 / ||delta||_2 on one
+    Gaussian draw of m entries, neither the signal's law nor its expectation."""
     k, d, x, m, n = abs(law.multiplier), law.delta, law.x, law.rows, law.cols
     if x is None:
         # a one-hot or constant input, entries in {0, 1}: ||x||_2 = sqrt(||x||_1); its mean sqrt(E ||x||_1) is a Jensen
@@ -1922,10 +1936,13 @@ class ParamStep:
         """The part of the step's function-space change that is not aligned with the loss gradient, summed over the V logits
         of one use and per unit base lr squared: V sigma_J^2 k^2 ||step||_F^2 E ||dW x||^2 / ||dW||_F^2, the step's action on
         its own input over the isotropic value (`action.action_ratio`), and the logit Jacobian read as independent of it
-        (claim `step_function_space_sign`'s second term m sigma^2 per logit) given the step's nonzero rows: a signal's zeros
-        (`zero_mass`) are its Jacobian's zero columns, where the step is 0 too, so sigma_J^2 is over 1 - that mass."""
+        (claim `step_function_space_sign`'s second term m sigma^2 per logit) given the step's nonzero rows. At one use a
+        signal's zeros (`zero_mass`) are its Jacobian's zero columns, where the step is 0 too, so sigma_J^2 is over 1 - that
+        mass; at K >= 2 a row is nonzero by the other uses too and is read independent of the probe's zeros (the factor,
+        between 1 and 1 / (1 - q), falls toward 1 as K grows)."""
+        held = zero_mass(self.law.delta) if self.law.uses == 1 else 0.0
         return (classes * self.jacobian_ms * self.law.multiplier ** 2 * self.step_fro ** 2 * self.input_energy
-                * self.action_ratio / (1.0 - zero_mass(self.law.delta)))
+                * self.action_ratio / (1.0 - held))
 
 
 @dataclass
