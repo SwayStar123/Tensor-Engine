@@ -4214,6 +4214,7 @@ formal/TensorEngine/Rules/Claims/ColumnSubstochasticTransport.lean
 formal/TensorEngine/Rules/Claims/ConcatForward.lean
 formal/TensorEngine/Rules/Claims/ContractBackwardKeys.lean
 formal/TensorEngine/Rules/Claims/ContractBackwardQueries.lean
+formal/TensorEngine/Rules/Claims/ContractCoherentScore.lean
 formal/TensorEngine/Rules/Claims/ContractInitForward.lean
 formal/TensorEngine/Rules/Claims/ContractSelfDiagonal.lean
 formal/TensorEngine/Rules/Claims/ConvexMeanPlusNoise.lean
@@ -4268,6 +4269,7 @@ formal/TensorEngine/Rules/Claims/ResidualDepthBound.lean
 formal/TensorEngine/Rules/Claims/ResidualForward.lean
 formal/TensorEngine/Rules/Claims/RmsNormBackward.lean
 formal/TensorEngine/Rules/Claims/RmsNormOutput.lean
+formal/TensorEngine/Rules/Claims/RmsNormOutputNonuniform.lean
 formal/TensorEngine/Rules/Claims/RopeRotation.lean
 formal/TensorEngine/Rules/Claims/RouteBackwardValues.lean
 formal/TensorEngine/Rules/Claims/RouteFlip.lean
