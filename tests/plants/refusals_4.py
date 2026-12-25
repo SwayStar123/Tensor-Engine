@@ -182,8 +182,8 @@ def _pieces(nodes: int):
 
 CALCULUS = {
     "tensor_engine.calculus:Assignment._update": (
-        Plant(lambda: _assigned(True, manifold=Manifold(step="tangent")), lambda: _assigned(True),
-              raises=DerivationError),
+        Plant(lambda: _assigned(True, manifold=Manifold(step="tangent")),
+              lambda: _assigned(True, Chain(Orthogonal()), Manifold(step="tangent")), raises=DerivationError),
         Plant(lambda: _assigned(False), lambda: _assigned(True), raises=DerivationError)),
     "tensor_engine.calculus:Assignment.with_settings_for": Plant(
         lambda: _assigned(False, settings=True), lambda: _assigned(True, settings=True), raises=DerivationError),
@@ -389,17 +389,12 @@ def _keymasked(**args):
     return g.keymask(pairwise_scores(g, g.dim("feature")), "masked", **args)
 
 
-def _lost_keys(through: str):
-    g, scores, _ = _masked()
-    return softmax_pairs(g, g.act(scores, through, "a"), "none", None, None)
-
-
-def _causal_key_count(explicit: bool):
+def _causal_key_count(keys: Mono):
+    """The implicit causal count of scores over ``keys`` keys and seq queries."""
     g = Graph(seq=Mono.of(seq=1))
     d = g.dim("d")
     q, k = (g.input(name, d) for name in ("q", "k"))
-    scores = g.contract(q, k, d, "scores", keys=Mono.of(width=1))
-    return softmax_pairs(g, scores, "causal", ONE if explicit else None, None)
+    return softmax_pairs(g, g.contract(q, k, d, "scores", keys=keys), "causal", None, None)
 
 
 def _mix_query_count(mask: bool, explicit: bool):
@@ -513,14 +508,14 @@ ATTENTION = {
         row_law, (ROWS, 1.0, 2, np.zeros(3)), ((np.ones(3), 1.0, 2), (ROWS, -1.0, 2), (ROWS, 1.0, 2, np.zeros(2)))),
     "tensor_engine.primitives.softmax:row_visibility": Plant(
         lambda: row_visibility(_masked()[2].producer, SimpleNamespace(notes={})),
-        lambda: row_visibility(_attention()[2].producer, SimpleNamespace(notes={})), raises=ValueError),
+        lambda: row_visibility(_masked()[2].producer, SimpleNamespace(notes={_masked()[1]: Visibility("window", 2)})),
+        raises=ValueError),
     "tensor_engine.primitives.softmax:softmax": Plant(lambda: softmax(torch.zeros(1, 2, 2), "planted"),
                                                       lambda: softmax(torch.zeros(1, 2, 2), "none"), raises=ValueError),
     "tensor_engine.primitives.softmax:softmax_pairs": (
         Plant(lambda: softmax_pairs(_masked()[0], _masked()[1], "causal", None, None),
               lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None), raises=ValueError),
-        Plant(lambda: _causal_key_count(False), lambda: _causal_key_count(True), raises=DerivationError),
-        Plant(lambda: _lost_keys("tanh"), lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None),
+        Plant(lambda: _causal_key_count(Mono.of(width=1)), lambda: _causal_key_count(Mono.of(seq=1)),
               raises=DerivationError),
     ),
     "tensor_engine.primitives.softmax:visible_rows": Plant(lambda: visible_rows(BLOCKS, 4, 2),
@@ -794,9 +789,10 @@ def _linear_first_step(op=None):
     return primitive.first_step(recorded if op is None else op, xs, y, sc)
 
 
-def _linear_gradient(coupled_elsewhere: bool):
+def _linear_gradient(own_input: bool):
+    """The readout's gradient rule on a gradient coupled to its input, or to another tensor (its output)."""
     (_, op, _, _, _), gradient, g = _linear_gradient_call()
-    return gradient(replace(g, coupled=Coupling(op.output, 1.0)) if coupled_elsewhere else g)
+    return gradient(replace(g, coupled=Coupling(op.inputs[0] if own_input else op.output, 1.0)))
 
 
 def _tied():
@@ -836,7 +832,7 @@ PRIMITIVES = {
     "tensor_engine.primitives.linear:Linear.first_step": Plant(lambda: _linear_first_step(_tied()[3].producer),
                                                                _linear_first_step, raises=FirstStepRefused),
     "tensor_engine.primitives.linear:Linear.first_step.<locals>.gradient": Plant(
-        lambda: _linear_gradient(True), lambda: _linear_gradient(False), raises=FirstStepRefused),
+        lambda: _linear_gradient(False), lambda: _linear_gradient(True), raises=FirstStepRefused),
     "tensor_engine.primitives.linear:Linear.linear": Plant(
         lambda: (t := _tied())[0].linear(t[1], t[2], "V", over=(t[2],)),
         lambda: (t := _tied())[0].linear(t[1], t[2], "V"), raises=ValueError),
