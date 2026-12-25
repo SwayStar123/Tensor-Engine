@@ -12,7 +12,7 @@ direct alignment from an independent pool B (16384 sequences), units = sequences
 - **90 of 90 comparisons pass** the preregistered gate (|pred/direct - 1| <= max(3 SE, 2%)). Largest |pred/direct - 1|
   is 2.8% (at B = 1024, 16 batches, SE 2.4-3.7%); mean relative error per batch size is -0.03% to -0.17%;
   RMS z = 0.86, one |z| > 3 of 90 (3.09, a 0.3% miss at B = 4 inside the 2% floor).
-- Measured ranges: r_s 2.3-30 (n = 64 or 256), B_simple 216-1049, B_noise 165-520, R = B_noise / B_simple 0.34-0.84
+- Measured ranges: r_s 2.3-30 (n = 64 or 256), B_simple 216-1049, B_noise 142-520, R = B_noise / B_simple 0.34-0.84
   (init 0.66-0.84, trained 0.34-0.52). Alignment rises 1.2-1.9x from B = 4 to 1024, as predicted.
 
 | step | matrix | r_s (seeds 0/1/2) | B_simple | B_noise | R |
