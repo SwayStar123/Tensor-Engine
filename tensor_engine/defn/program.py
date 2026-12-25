@@ -607,6 +607,20 @@ def movement(t):
     return build
 
 
+def key_counts(t, logits, key, scores, extent_of):
+    """Keys, queries and the finite key count of a key normalization. A produced pair's come from its producers
+    (`pair_count`); unproduced scores' from their own physical layout, read by the term's query and key labels."""
+    from ..primitives.base import visible_keys
+    if scores.producer is not None:
+        return None, None, pair_count(t, scores)
+    positions = [l for l in logits.labels if l.sort == term.POSITION]
+    require(len(positions) == 1 and visible_keys(scores) is None, t,
+            "a single query axis with unrestricted key visibility")
+    queries, _ = extent_of(logits, scores, positions[0])
+    keys, extent = extent_of(logits, scores, key)
+    return keys, queries, extent
+
+
 def pair_count(t, scores):
     """Collect declarations under PAIR_DOMAIN, not a proof of runtime shape or broadcast compatibility."""
     from ..primitives import of
