@@ -22,9 +22,9 @@ o = EngineOptimizer([dict(params=[w], lr=0.1, eps=1e-12, betas=(0.9, 0.99), opti
 ```
 
 Got: row norms `[0.0, 2.64, 1.81, 3.26]`: row 0 has a gradient every step and never moves. Expected: a refusal, as the
-Stiefel path gives for the same input (`torch_optim.py:240`, "stiefel needs a nonzero init").
-Where: `tensor_engine/torch_optim.py:402` records radius 0 as the init norm; the retraction `_onto`
-(`torch_optim.py:50-59`) then scales every later step by 0 / norm.
+Stiefel path gives for the same input (`torch_optim.py:290`, "stiefel needs a nonzero init").
+Where: `tensor_engine/torch_optim.py:448` records radius 0 as the init norm; the retraction `_onto`
+(`torch_optim.py:50-60`, zero-norm guard at 53) then scales every later step by 0 / norm.
 General fix: in `_step_matrix`, refuse any sphere vector (matrix, or row / column on its side) whose init norm is zero,
 with `UnsupportedMeasurementError`, for every constraint, not only Stiefel. Reached here only by a hand-built group; no
 preset in this run put a zero-init parameter on a sphere (not searched exhaustively).
