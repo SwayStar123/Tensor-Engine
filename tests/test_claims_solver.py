@@ -19,7 +19,7 @@ import pytest
 from tensor_engine import Mono, core, derive, frozen_reads, solve
 from tensor_engine.claims import solver_certificates as sc, tp4_fixture
 from tensor_engine.exponents import Affine, Envelope, Var
-from tensor_engine.lp import SearchCertificate, search_check, verify
+from tensor_engine.lp import SearchCertificate, verify
 from tensor_engine.model_zoo.models import mlp
 from tests.solver_corpus import (CERTIFIED, NEGATIVE_DELTA, certificates, certified_values, derivations, perturbed,
                                  uniqueness, verdict)
@@ -139,7 +139,6 @@ def test_retained_searches_correspond_to_the_solve_requests(monkeypatch):
     for request, certificate in pairs:
         _assert_search_matches_request(request, certificate)
         assert verify(certificate) == []
-        assert search_check(certificate)
 
     request, certificate = next((request, certificate) for request, certificate in pairs
                                 if request[0] and request[2] and
@@ -169,7 +168,7 @@ def test_retained_runtime_searches_are_distinct_and_exactly_checked():
         retained = [c for c in corpus.certificates if isinstance(c, SearchCertificate)]
         assert len({(repr(c.rows), repr(c.weights)) for c in retained}) == len(retained)
         assert all(c.samples for c in retained if len(c.weights) > 1)   # a joint ray's gradients, checked at its point
-        assert all(verify(c) == [] and search_check(c) for c in retained)
+        assert all(verify(c) == [] for c in retained)
 
 
 def test_every_search_collection_is_nondegenerate():
@@ -185,7 +184,7 @@ def test_every_search_collection_is_nondegenerate():
         assert searches, name
         assert all(search.objectives for search in searches), name
         assert any(any(len(alternatives) >= 2 for alternatives in search.disjunctions) for search in searches), name
-        assert all(verify(search) == [] and search_check(search) for search in searches), name
+        assert all(verify(search) == [] for search in searches), name
         # a rejected search is the emptiness case of `SearchSound`: every leaf of its tree is infeasible
         assert all(leaf.infeasible for search in searches if search.result is None
                    for leaf in leaves(search.tree)), name

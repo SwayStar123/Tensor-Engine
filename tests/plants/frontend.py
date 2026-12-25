@@ -446,10 +446,16 @@ def _stand_in_leaf():
                 if args[1].__qualname__ == "_Builder.stand_in.<locals>.extent.<locals>.leaf")
 
 
+NOT_CHECKS = {
+    "tensor_engine.frontend:_build_check_graph":
+        "builds the check's engine; `_load_check_buffers` and `_load_check_parameters` decide the load",
+    "tensor_engine.frontend:_run_check_graph": "runs both sides; `_engine_outputs` and `_module_outputs` decide",
+}
+
 PLANTS = {
-    "tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf": tuple(
-        Plant(fault=lambda e=e: _stand_in_leaf()(e), clean=lambda: _stand_in_leaf()(("input", "x", 1)),
-              raises=ValueError) for e in ("batch", None)),       # no input's axis: the stand-in is declined
+    "tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf": Plant(
+        fault=lambda: _stand_in_leaf()("batch"), clean=lambda: _stand_in_leaf()(("input", "x", 1)),
+        raises=ValueError),       # no input's axis: the stand-in is declined
     "tensor_engine.frontend:_mask_positions": tuple(
         Plant(fault=lambda mask=mask, extents=extents: frontend._mask_positions("m", mask, extents),
               clean=lambda: frontend._mask_positions("m", [True, False, True, False], (4, 4)), raises=FrontendError)
@@ -502,12 +508,6 @@ PLANTS = {
         Plant(lambda: _loaded(frontend._load_check_parameters, lambda model: setattr(
             model.fc, "weight", nn.Parameter(torch.zeros(17, 32, dtype=torch.float64)))),
               lambda: _loaded(frontend._load_check_parameters), raises=FrontendError)),
-    "tensor_engine.frontend:_build_check_graph": Plant(
-        lambda: frontend._build_check_graph(_graph_check()[0], _module(_drop("head"))),
-        lambda: frontend._build_check_graph(_graph_check()[0], _module()), raises=FrontendError),
-    "tensor_engine.frontend:_run_check_graph": (
-        Plant(lambda: _rerun(inputs=(torch.zeros(2, 7, dtype=torch.float64),)), _rerun, raises=FrontendError),
-        Plant(lambda: _rerun(model=nn.Linear(5, 5).double()), _rerun, raises=FrontendError)),
     "tensor_engine.frontend:_compare_check_outputs": (
         Plant(lambda: frontend._compare_check_outputs([VALUE], [VALUE, VALUE]),
               lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError),

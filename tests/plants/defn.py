@@ -15,7 +15,7 @@ from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.objectives import MSE
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import default_start, term_for
+from tensor_engine.primitives.base import CARRIES, default_start, term_for
 from tensor_engine.primitives.step import Step
 from tests.plants import Plant, guards
 from tests.plants.refusals_3 import context
@@ -375,8 +375,10 @@ LAWS = {
     "tensor_engine.defn.laws:_broadcast": guards(_product, (_copies(False),), [(_copies(True),)], FirstStepRefused),
     "tensor_engine.defn.laws:Projection.profiled": guards(_projected, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.primitives.base:default_start": guards(_started, (term.Start.DRAW,), [(term.Start.ONES,)]),
+    # a softmax's row sum couples its coordinates: a profiled gradient has no reading through it
     "tensor_engine.primitives.base:Primitive.first_step_profile": Plant(
-        lambda: _profile(True), lambda: _profile(False)),
+        lambda: _profile(False), lambda: _profile(True), fired=lambda profile: profile is None,
+        silent=lambda profile: profile == CARRIES),
     "tensor_engine.torch_model:GraphModel.predicted_rms.<locals>.even": guards(
         _softmax_of, (False,), [(True,)], DerivationError),
     "tensor_engine.defn.laws:row_note": guards(_attention, (False,), [(True,)], FirstStepRefused),

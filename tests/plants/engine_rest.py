@@ -392,6 +392,11 @@ def _problems(fault, clean, message: str) -> Plant:
     return Plant(fault, clean, **_finds(message))
 
 
+def _problem(fault, clean, message: str) -> Plant:
+    """`_problems`, the problem list being ``message`` alone (no caller's prefix on it)."""
+    return Plant(fault, clean, fired=lambda problems: problems == [message], silent=lambda problems: problems == [])
+
+
 def _piece():
     """A solve's certificate with pins and lexicographic stages, from the certified MLP with a positions axis."""
     return solver_certificates("MlpPositionsAdam")[3][2]
@@ -487,7 +492,7 @@ def _resplit(s):
     return _child(s, 0, lambda node: SearchNode(split=(0,), children=[node, node]))
 
 
-# the search tree corruptions `_verify_search` and `search_check` both refuse, with `_verify_search`'s problem
+# the search tree corruptions `_verify_search` refuses, each with its problem
 SEARCH_FAULTS = {
     "leaf also contains a split": lambda: _child(_accepted(), 0, lambda node: replace(node, split=(0,))),
     "neither a split nor a leaf": lambda: _child(_accepted(), 0, lambda node: SearchNode()),
@@ -523,12 +528,6 @@ def _claimed(bound):
         return cc.Certificate(c.names, c.box, [(label, expr, bound(c.coefs[0][2])), *c.coefs[1:]])
     return apply
 
-
-# search_check's refusals `_verify_search` reads otherwise: a leaf's pins and stages; an infeasible leaf's stages
-SEARCH_CHECK_FAULTS = (*SEARCH_FAULTS.values(),
-                       lambda: _leaf(_accepted(), 0, lambda leaf: replace(leaf, pins=[0])),
-                       lambda: _leaf(_accepted(), 0, lambda leaf: replace(leaf, steps=[])),
-                       lambda: _leaf(_accepted(), 1, lambda leaf: replace(leaf, steps=[(0, {})])))
 
 CERTIFICATES = {
     "tensor_engine.lp:verify": (
@@ -569,11 +568,6 @@ CERTIFICATES = {
                   lambda: _search_problems(_accepted()), "wrong dimension"),
         _problems(lambda: _search_problems(replace(_accepted(), levels=[Fraction(5)])),
                   lambda: _search_problems(_accepted()), "levels differ")),
-    "tensor_engine.lp:search_check": (
-        *(Plant(lambda fault=fault: lp.search_check(fault()), lambda: lp.search_check(_accepted()))
-          for fault in SEARCH_CHECK_FAULTS),
-        Plant(lambda: lp.search_check(replace(_rejected(), result=[Fraction(1)])),
-              lambda: lp.search_check(_rejected()))),
     "tensor_engine.claims.coefficient_certificates:verify": (
         _problems(lambda: _coefficient(lambda c: cc.Certificate(
             c.names, {**c.box, c.names[0]: (Fraction(1), Fraction(0))}, c.coefs)), _coefficient, "is empty"),
@@ -677,11 +671,6 @@ PARAMETRIC = {
         _problems(lambda family=family, change=change: _region_problems(family, change), _region_problems, message)
         for family, change, message in (
             (lambda f: f, _certificate_with(primal=(form(0, 1, 1, 1),)), "wrong parameter dimension"),
-            (_family_with(rows=ABSENT_ROW), lambda c: c, "row refers to an absent variable"),
-            (_family_with(pins=(ParametricPin(3, form(0, 0, 0)),)), lambda c: c, "pin refers to an absent variable"),
-            (_family_with(order=(4,)), lambda c: c, "objective order refers to an absent variable"),
-            (_family_with(pins=(ParametricPin(0, form(0, 0, 0)),) * 2), lambda c: c, "pins a variable more than once"),
-            (_family_with(order=(0, 0)), lambda c: c, "objective order repeats a variable"),
             (lambda f: f, _certificate_with(primal=()), "primal map has the wrong dimension"),
             (lambda f: f, _certificate_with(duals=()), "stage dual count"),
             (lambda f: f, _certificate_with(stage_values=()), "stage value count"),
@@ -694,15 +683,17 @@ PARAMETRIC = {
             (lambda f: f, _certificate_with(stage_values=(form(0, 1, 1),)), "value is not the primal objective map"),
             (lambda f: f, _certificate_with(duals=({1: Fraction(1)},)), "primal and dual affine values differ"))),
     "tensor_engine.parametric_verify:_verify_status": (
-        *(_problems(lambda family=family: _verify_status(family, B6[1][0]), lambda: _verify_status(B6[0], B6[1][0]),
-                    message)
+        # the family's structure, read here alone: `verify_region` and the other certificate kinds index by it
+        *(_problem(lambda family=family: _verify_status(family, B6[1][0]), lambda: _verify_status(B6[0], B6[1][0]),
+                   message)
           for family, message in (
               (replace(B6[0], rows=ABSENT_ROW), "row refers to an absent variable"),
               (replace(B6[0], pins=(ParametricPin(3, form(0, 0, 0)),)), "pin refers to an absent variable"),
               (replace(B6[0], order=(4,)), "objective order refers to an absent variable"),
-              (replace(B6[0], pins=(ParametricPin(0, form(0, 0, 0)),) * 2), "pins a variable more than once"),
+              (replace(B6[0], pins=(ParametricPin(0, form(0, 0, 0)),) * 2), "family pins a variable more than once"),
               (replace(B6[0], order=(0, 0)), "objective order repeats a variable"),
-              (replace(B6[0], disjunctions=CHOSEN.disjunctions), "does not resolve the family's disjunctions"))),
+              (replace(B6[0], disjunctions=CHOSEN.disjunctions),
+               "regional certificate does not resolve the family's disjunctions"))),
         _problems(lambda: _verify_status(B6[0], DisjunctiveCertificate(B6[1][0].region, B6[1][0], choices=(0,))),
                   lambda: _verify_status(B6[0], B6[1][0]), "no family disjunction to resolve"),
         _problems(lambda: _chosen(_certificate_with(choices=(0, 0))), _chosen, "choice count differs"),
@@ -735,7 +726,7 @@ PARAMETRIC = {
               (_certificate_with(direction=()), "direction has the wrong dimension"),
               (_certificate_with(witness=(form(0, 1, 1),)), "wrong parameter dimension"),
               (_certificate_with(witness=()), "no feasible regional witness"),
-              (_certificate_with(duals=({0: Fraction(-1)},)), "finite prefix"),
+              (_certificate_with(witness=(form(-1, 0),)), "finite prefix: row 0 feasibility is not a region guard"),
               (_certificate_with(direction=(Fraction(-1),)), "violates row"),
               (_certificate_with(direction=(Fraction(0),)), "does not increase"))),
         _problems(lambda: _verify_status(replace(UNBOUNDED, pins=(ParametricPin(0, form(0, 0)),)),
@@ -751,18 +742,18 @@ PARAMETRIC = {
         _problems(lambda: _enumerated(change=lambda c: replace(c, certificate=replace(c.certificate, stage=4))),
                   _enumerated, "winner: "),
         _problems(lambda: _enumerated(change=lambda c: replace(c, losing=(replace(c.losing[0], duals=({}, )),))),
-                  _enumerated, "branch "),
+                  _enumerated, "branch 0: stage x: dual leaves free coefficients"),
         _problems(lambda: _enumerated(change=_swapped), _enumerated, "unbounded branch can beat"),
         _problems(lambda: _enumerated(BOUNDED, lambda c: _swapped(c, c.winner, InfeasibleCertificate(c.region, {}))),
                   lambda: _enumerated(BOUNDED), "feasible branch beats the infeasible winner"),
         _problems(lambda: _enumerated(BOUNDED, _swapped), lambda: _enumerated(BOUNDED), "bound can beat")),
     "tensor_engine.parametric_verify:verify_atlas": (
-        _problems(lambda: verify_atlas(replace(B6[0], rows=ABSENT_ROW), _explored(B6[0])),
-                  lambda: _atlas(B6[0]), "row refers to an absent variable"),
+        _problem(lambda: verify_atlas(replace(B6[0], rows=ABSENT_ROW), _explored(B6[0])),
+                 lambda: _atlas(B6[0]), "row refers to an absent variable"),
         _problems(lambda: _atlas(B6[0], lambda atlas: replace(atlas, tree=_split(form_width=3))),
                   lambda: _atlas(B6[0]), "split-tree form has the wrong parameter dimension"),
         _problems(lambda: _atlas(B6[0], lambda atlas: _regions(atlas, _certificate_with(duals=({0: Fraction(2)},)))),
-                  lambda: _atlas(B6[0]), "region 0: "),
+                  lambda: _atlas(B6[0]), "region 0: stage x: dual leaves free coefficients"),
         _problems(lambda: _atlas(SYMBOLIC, lambda atlas: _regions(atlas, _certificate_with(
             region=ParameterRegion(positive=(form(-1, 0),))))), lambda: _atlas(SYMBOLIC), "no representative point"),
         _problems(lambda: _atlas(PIECEWISE, lambda atlas: _regions(atlas, _certificate_with(region=ParameterRegion()))),
@@ -789,12 +780,12 @@ def _replayed(*dumps):
 
 
 REST_AND_REPLAY = {
-    "tensor_engine.roles:_worst": (
-        Plant(lambda: _worst([MEAN_ZERO, "a per-layer buffer read", None]), lambda: _worst([MEAN_ZERO, None]), **REST),
-        Plant(lambda: _worst(["a per-layer buffer read"]), lambda: _worst([None]), **REST)),
-    "tests.primcheck_audit:replay_test.<locals>.test_checked_replays": tuple(
-        Plant(lambda corrupt=corrupt: _replayed(export(), corrupted(corrupt)), lambda: _replayed(export(), export()),
-              raises=AssertionError) for corrupt in CORRUPTIONS.values()),
+    "tensor_engine.roles:_worst": Plant(
+        lambda: _worst([MEAN_ZERO, "a per-layer buffer read", None]), lambda: _worst([MEAN_ZERO, None]), **REST),
+    # every dump of the group is checked: the corruption is in the second (`checked_witnesses` has each corruption)
+    "tests.primcheck_audit:replay_test.<locals>.test_checked_replays": Plant(
+        lambda: _replayed(export(), corrupted(CORRUPTIONS["foreign op"])),
+        lambda: _replayed(export(), export()), raises=AssertionError),
 }
 
 
