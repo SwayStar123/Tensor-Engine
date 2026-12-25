@@ -48,6 +48,18 @@ def _misses(ids: int):
     return _at(ids).misses(d.graph, _op(d, "W"), provenance.zero_set(d))
 
 
+def _says(reason: str):
+    """A `fired` reading of a reason: whether it says ``reason`` (None: no reason)."""
+    return lambda why: why is not None and reason in why
+
+
+def _row_only(tensor: str):
+    """`misses` of a P_eff covering a read's own row only, for the norm case's read ``tensor``."""
+    d = _scoped()
+    law = EffectivePositions(0.01, (SIGN_LAW,), own_row=False)
+    return law.misses(d.graph, _op(d, tensor), provenance.zero_set(d))
+
+
 def _bare_reader(reader: str):
     """`_bare_reader` of a depth stack's final read, read by a normaliser ("norm"), by the head itself ("head"), by
     a normaliser and a second loss ("loss"), by two normalisers ("two"), or by a normaliser of a zero stack, whose eps
@@ -89,9 +101,17 @@ def _sign_crossover(axis: str):
     return c, fw.fan_in(op, d.graph)
 
 
-def _unread(axis: str, built: tuple = ()):
+def _unread(axis: str, built: tuple = (), fan_in_size: Mono | None = None, **changes):
+    """`_unread` of W1's sign crossover along ``axis`` with ``changes``, its fan-in scaling as ``fan_in_size``."""
     c, fan_in = _sign_crossover(axis)
-    return fw._unread(c, fw.SignAction(replace(_p(), built=built)), fan_in)
+    if fan_in_size is not None:
+        fan_in = replace(fan_in, size=fan_in_size)
+    return fw._unread(replace(c, **changes), fw.SignAction(replace(_p(), built=built)), fan_in)
+
+
+def _unread_as(reason: str, **fault) -> Plant:
+    """W1's width crossover with ``fault``, unread for ``reason``; the clean case reads it."""
+    return Plant(lambda: _unread("width", **fault), lambda: _unread("width"), fired=_says(reason))
 
 
 NOT_CHECKS = {
@@ -105,7 +125,11 @@ PLANTS = {
         EffectivePositions, (0.5, (SIGN_LAW,)),
         [(1.5, (SIGN_LAW,)), (0.5, ()), (0.5, (SIGN_LAW,), -1.0), (0.5, (SIGN_LAW,), 0.0, (0.5, 0.2)),
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0)]),
-    "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
+    "tensor_engine.effective_positions:EffectivePositions.misses": (
+        Plant(lambda: _misses(255), lambda: _misses(256)),
+        # W is read by the head, embed by one normaliser
+        Plant(lambda: _row_only("W"), lambda: _row_only("embed"),
+              fired=_says("not by one normaliser alone"))),
     "tensor_engine.effective_positions:_bare_reader": tuple(
         Plant(lambda reader=reader: _bare_reader(reader), lambda: _bare_reader("norm"))
         for reader in ("head", "loss", "two", "zero")),
@@ -155,5 +179,13 @@ PLANTS = {
     # a count moving along the axis; a law whose counts move along it
     "tensor_engine.finite_width:_unread": (
         Plant(lambda: _unread("batch"), lambda: _unread("width")),
-        Plant(lambda: _unread("width", (("width", 1.0),)), lambda: _unread("width", (("batch", 1.0),)))),
+        Plant(lambda: _unread("width", (("width", 1.0),)), lambda: _unread("width", (("batch", 1.0),))),
+        # the law's build holds heads, which the fan-in moves along, off the base
+        Plant(lambda: _unread("width", (("heads", 2.0),), Mono.of(width=1, heads=1)),
+              lambda: _unread("width", (("heads", 1.0),), Mono.of(width=1, heads=1)),
+              fired=_says("holds off the base")),
+        _unread_as("holds below", holds="below"),
+        _unread_as("bounds step one only", regime="step one"),
+        _unread_as("reads alignment at 1", unit=("alignment",)),
+        _unread_as("fan-in is fixed", fan_in_size=Mono())),
 }

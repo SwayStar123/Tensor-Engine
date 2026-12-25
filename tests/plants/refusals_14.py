@@ -53,8 +53,9 @@ SCALARS = {
                                                   {(True,): TypeError, (0,): ValueError}),
     "tensor_engine._scalar:full_rank_rms_width": guards(full_rank_rms_width, (2, 3), [(0, 3)]),
     "tensor_engine._scalar:finite_real": guards(finite_real, (1.5,), {("1.5",): TypeError, (math.inf,): ValueError}),
-    "tensor_engine.certified:nearest": guards(_interval, (3, 3), [
-        (10 ** 400, 10 ** 400), (int(LARGEST), int(BEYOND), lambda middle: 1), (1, 2)]),
+    "tensor_engine.certified:nearest": (       # past the floats, never one float; a tie rounded up to a float, to inf
+        *guards(_interval, (3, 3), [(10 ** 400, 10 ** 400), (1, 2)]),
+        *guards(_interval, (2 ** 53, 2 ** 53 + 2, lambda middle: 1), [(int(LARGEST), int(BEYOND), lambda middle: 1)])),
     "tensor_engine.certified:directed": guards(lambda low, high: directed(_interval(low, high, run=False), True),
                                                (3, 3), [(1, 2)]),
     "tensor_engine.certified:sign": guards(lambda low, high: sign(_interval(low, high, run=False)), (1, 2),

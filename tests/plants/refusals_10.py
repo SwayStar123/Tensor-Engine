@@ -170,16 +170,18 @@ EXITS = [   # (check, clean, its faults): a check has a row per clean case
     ("run", BATCHED, (lambda: trace(_SharedRows, TOKENS, (8, 16), {"tokens": "BT"}),
                       _dispatch(lambda self, x, members, weights: x, normalize=False))),
     ("transfer", BATCHED, (partial(_body, lambda self, h, x, scores: torch.topk(scores, 2).values),
-                           _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights).type_as(
-                               weights)),
-                           _dispatch(lambda self, x, members, weights: _batched(
-                               self, x, members, (weights * 1000).to(torch.int64))),
                            _dispatch(lambda self, x, members, weights: x * members.cumsum(-1).sum()))),
-    ("item", BATCHED, (partial(_body, lambda self, h, x, scores: self.head(h) + torch.topk(scores, 2)[-1].sum()),
-                       _dispatch("batched", variant="biased_values"))),
+    ("transfer", _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights.type_as(x))), (
+        _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights).type_as(weights)),
+        _dispatch(lambda self, x, members, weights: _batched(self, x, members, (weights * 1000).to(torch.int64))))),
+    ("item", BATCHED, (_dispatch("batched", variant="biased_values"),)),
+    # the gated expert's chunks are the last items certified
+    ("item", partial(_trace, dispatch="batched"), (
+        partial(_body, lambda self, h, x, scores: self.head(h) + torch.topk(scores, 2)[-1].sum()),)),
     ("sort", SCATTERED, (_dispatch(_descending),
-                         _dispatch(lambda self, x, members, weights: x * members.argsort().sum()),
-                         _scattered(lambda x, ids, order, *_: x * ids[order].argsort().sum()))),
+                         _dispatch(lambda self, x, members, weights: x * members.argsort().sum()))),
+    ("sort", _scattered(lambda x, ids, order, tokens, rows, weighted: (rows * weighted)[order.argsort()].view(
+        -1, 2, x.shape[-1]).sum(1)), (_scattered(lambda x, ids, order, *_: x * ids[order].argsort().sum()),)),
     ("token_of", SCATTERED, (_dispatch("scattered", variant="stride"),)),
     ("index", BATCHED, (_dispatch(lambda self, x, members, weights: x[members].sum(1)),)),
     ("gathered_weights", _gathered(), (_gathered(dim=0), _gathered(lambda scores: 2 * scores))),

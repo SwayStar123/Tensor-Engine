@@ -97,8 +97,9 @@ def _ray(pivots: int | None = None):
 
 
 EXPONENTS = {
-    "tensor_engine.exponents:_read": guards(_inside(exponents.swept, {"n"}, exponents._read), (False, H1),
-                                            [(False, N)], NotUniform),
+    # two reads of n: differing by a scale free of it, or by one carrying it
+    "tensor_engine.exponents:_read": guards(_inside(exponents.swept, {"n"}, exponents._read), (False, N + H1, N),
+                                            [(False, N + N, N)], NotUniform),
     "tensor_engine.exponents:_unswept": guards(_inside(exponents.swept, {"n"}, exponents._unswept), (((H1,),),),
                                                [(((N,),),)], NotUniform),
     "tensor_engine.exponents:axes_carried": guards(_inside(exponents.swept, {"h1"}, exponents.axes_carried),
@@ -127,22 +128,30 @@ def _read_under(inputs: int, index: int | None):
 
 
 FAN = BaseCount("fan_in", "fan", Mono.of(width=Fraction(5, 4)), 2 ** 12)
+SAME = BaseCount("fan_in", "fan", Mono.of(width=1), 64)
 
 
-def _lift(transform, uses=2 ** 20):
-    """Uncached (a cached call runs no lift), R = ``uses`` n against `FAN`."""
-    counts = (BaseCount("uses", "uses", Mono.of(width=1), uses), FAN)
-    return _lifted_crossings.__wrapped__("width", Fraction(5, 4), counts, transform, 1)
+def _lift(transform, uses=2 ** 20, fan=FAN):
+    """Uncached (a cached call runs no lift), R = ``uses`` n against ``fan``."""
+    counts = (BaseCount("uses", "uses", Mono.of(width=1), uses), fan)
+    return _lifted_crossings.__wrapped__("width", fan.size.get("width"), counts, transform, 1)
+
+
+def _held_at_base(found) -> list:
+    """The crossings below which the derived term holds from the base ratio on: it holds nowhere."""
+    return [crossing for crossing, _ in found if (crossing.holds, crossing.ratio) == ("below", 1.0)]
 
 
 def _meet(case: str):
     """Muon's R = 16 n against 64 n^2, or a lift whose energy vanishes at u = 0 (A = u^2: d log L / d log q
-    unbounded), one whose range below q = 2^-40 is unbounded, a cell budget of two, or a shrinking R with no end."""
+    unbounded), one whose range below q = 2^-40 is unbounded, a cell budget of two, a shrinking R with no end, or a
+    flat one (its one meeting in closed form)."""
     lift = {"vanishing energy": LagLift(Filter.ema(0.9), lambda u: odd_polynomial_energy((0.0, 1.0), 1, u)),
             "unbounded range": SimpleNamespace(constant=False, settled=lambda q: (1.0, math.inf))}.get(case,
                                                                                                Orthogonal().lag_lift)
     with mock.patch.object(lag_enclosure, "_CELLS", 2 if case == "cell budget" else lag_enclosure._CELLS):
-        return lag_enclosure.meetings(lift, True, 16, Fraction(-1 if case == "shrinking" else 1), 64, Fraction(2), None)
+        return lag_enclosure.meetings(lift, True, 16, Fraction({"shrinking": -1, "flat": 0}.get(case, 1)), 64,
+                                      Fraction(2), None)
 
 
 def _tangent(fan):
@@ -151,9 +160,10 @@ def _tangent(fan):
                                   Fraction(2), None)
 
 
-def _tangent_crossings(fan):
+def _tangent_crossings(fan, derived: int = 1):
+    """Its crossings, the ``derived`` term R (exponent 1) or the fan (2), which the lifted R stays below at 7000."""
     counts = (BaseCount("uses", "uses", Mono.of(width=1), 1), BaseCount("fan", "fan", Mono.of(width=2), fan))
-    return _lifted_crossings.__wrapped__("width", Fraction(1), counts, scan_gaps.Lifted(), 1)
+    return _lifted_crossings.__wrapped__("width", Fraction(derived), counts, scan_gaps.Lifted(), 1)
 
 
 def _tied(fan):
@@ -183,20 +193,24 @@ def _response_args():
 SHAPE = Shape({}, {}, {"h": 2})
 
 HELPERS = {
-    "tensor_engine.claims.core:read_under": guards(_read_under, (1, None), [(2, None), (1, 3)],
-                                                   (RuntimeError, IndexError)),
+    "tensor_engine.claims.core:read_under": (*guards(_read_under, (1, None), [(2, None)], RuntimeError),
+                                              *guards(_read_under, (1, 0), [(1, 3)], IndexError)),
     "tensor_engine.constants:_scaled_corr": guards(lambda f: _scaled_corr("planted", "f", (), f, 1.0, 0.5, 0.8, 1.0),
                                                    (np.tanh,), [(lambda x: math.inf,)], RuntimeError),
     "tensor_engine.lag_enclosure:meetings": guards(_meet, ("clean",), {
         ("vanishing energy",): DerivationError, ("unbounded range",): DerivationError,
-        ("cell budget",): DerivationError, ("shrinking",): ValueError}) + (
+        ("cell budget",): DerivationError}) + guards(_meet, ("flat",), [("shrinking",)]) + (
         Plant(lambda: _tangent(6400), lambda: _tangent(6399), lambda found: [m.isolated for m in found] == [False],
               lambda found: [m.isolated for m in found] == [True, True]),),
     "tensor_engine.calculus:_lifted_crossings": guards(
         _lift, (Orthogonal(),), {(Identity(),): _NoLagLift, (SignOrthogonal(momentum=0),): _NoLagLift,
-                                 (Orthogonal(), 0.5): _NoLagLift, (Orthogonal(), math.inf): DerivationError,
-                                 (Orthogonal(), 1e300): DerivationError}) + guards(
+                                 (Orthogonal(), 0.5): _NoLagLift, (Orthogonal(), 1e300): DerivationError}) + guards(
+        # a fan of R's exponent: nothing crosses
+        _lift, (Orthogonal(), 16, SAME), [(Orthogonal(), math.inf, SAME)], DerivationError) + guards(
         _tangent_crossings, (6399,), [(6400,)], DerivationError) + (
+        Plant(lambda: _tangent_crossings(7000, 2), lambda: _tangent_crossings(6399, 2),
+              lambda found: len(_held_at_base(found)) == len(found) == 1,
+              lambda found: len(found) == 2 and not _held_at_base(found)),
         Plant(lambda: _tied(Fraction(math.nextafter(8000, 0))), lambda: _tied(7000),
               lambda found: [constant for _, constant in found] == [None],
               lambda found: [constant for _, constant in found] == [1.0]),),
@@ -401,8 +415,9 @@ def _uncertified(*patches):
 SOLVER = {
     "tensor_engine.solve:Infeasible.conflict": guards(_conflict, (lambda: solve.Conflict(("planted",)),), [
         (raiser(solve.CertificateValidationError("a planted witness fails")),)], solve.CertificateValidationError),
-    "tensor_engine.solve:_solve_axis_unlogged": guards(_memo_axis, (BOX, False), [(EMPTY, False), (EMPTY, True)],
-                                                       solve.Infeasible),
+    "tensor_engine.solve:_solve_axis_unlogged": (
+        *guards(_memo_axis, (BOX, False), [(EMPTY, False)], solve.Infeasible),
+        *guards(_memo_axis, (BOX, True), [(EMPTY, True)], solve.Infeasible)),
     "tensor_engine.solve:_jump": guards(_jump, (lambda state: (_grow(state),),), [(lambda state: (state,),)],
                                         RuntimeError),
     "tensor_engine.solve:_crossovers": guards(_crossovers, (False,), [(True,)], RuntimeError),
@@ -520,8 +535,12 @@ REST = {
         Plant(lambda: _built_sweep()(OUTGROWN), lambda: _built_sweep()(), raises=solve.ScaleTooComplex),
         Plant(_swept_twice, lambda: _built_sweep()(), raises=solve.ScaleTooComplex)),
     "tensor_engine.rule_memo:Logs.replay": guards(_replay, (False,), [(True,)], RuntimeError),
-    "tensor_engine.rule_memo:_exact": guards(rule_memo._exact, (("planted", 1),), [
-        (("planted", ["a list"]),), (solve.Conflict(["planted"]),), (["planted"],)], rule_memo._Unkeyable),
+    # a list: in a tuple, in a value dataclass's field, bare (its clean twin an identity-compared object)
+    "tensor_engine.rule_memo:_exact": tuple(
+        Plant(lambda fault=fault: rule_memo._exact(fault), lambda clean=clean: rule_memo._exact(clean),
+              raises=rule_memo._Unkeyable)
+        for fault, clean in ((("planted", ["a list"]), ("planted", 1)),
+                             (solve.Conflict(["planted"]), solve.Conflict(("planted",))), (["planted"], object()))),
     "tensor_engine.onset:forward_sweep": guards(_forward_sweep, (lambda op, flags: False,), [
         (lambda op, flags: not flags.get(op.output.name, False),)], RuntimeError),
     "tensor_engine.onset:invariant_layers.<locals>.compute": guards(_invariant_layers, (), [(_flipped,)],
@@ -603,7 +622,7 @@ def _smallest_ratio(plain: bool, x0):
 
 
 VALIDATE = {
-    "tensor_engine.validate:HeldSelection.mask": guards(_passes, (1, 1), [(1, 2)], RuntimeError),
+    "tensor_engine.validate:HeldSelection.mask": guards(_passes, (1,), [(1, 2)], RuntimeError),
     "tensor_engine.validate:HeldSelection.rewind": guards(_passes, (1, 1), [(1, 0)], RuntimeError),
     "tensor_engine.validate:_lead_entries.<locals>.leaf": guards(lambda atom: _leaf()(atom), ("batch",), [
         (("input", "x", 0),)], V._Uncounted),

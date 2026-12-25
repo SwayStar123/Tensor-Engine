@@ -124,15 +124,15 @@ class _Shifted(nn.Module):
         return self.lin(x) + self.shift
 
 
-def _loaded(changed: bool):
-    """`_Carrier._loaded` of a second build into a carrier holding a first, the carrier's constant ``changed`` since."""
+def _loaded(change=None):
+    """`_Carrier._loaded` of a second build into a carrier holding a first, the carrier ``change``d since."""
     from tensor_engine.frontend import canonical_graph
     inputs = (torch.randn(2, 4),)
     carrier = V._Carrier(SimpleNamespace(use_export=False, stack_outside={}, hold_modes=lambda model: None),
                          V._node_layout(canonical_graph(_Shifted(), inputs)[0], {})[1])
     carrier.graphs(_Shifted(), inputs, "seed 0")
-    if changed:
-        carrier.held.model.shift.fill_(2.0)
+    if change is not None:
+        change(carrier.held.model)
     return carrier._loaded(_Shifted())
 
 
@@ -293,7 +293,9 @@ PLANTS = {
                                                   lambda: _verified_traced(False), fired=_init_failed,
                                                   silent=_init_passed),
     "tensor_engine.frontend:drew": Plant(lambda: _drew(True), lambda: _drew(False)),
-    "tensor_engine.validate:_Carrier._loaded": Plant(lambda: _loaded(True), lambda: _loaded(False)),
+    "tensor_engine.validate:_Carrier._loaded": (
+        Plant(lambda: _loaded(lambda m: m.shift.fill_(2.0)), _loaded),
+        Plant(lambda: _loaded(lambda m: m.double()), _loaded)),       # a load would cast into the float64 weight
     "tensor_engine.validate:verify": Plant(lambda: _verified(True), lambda: _verified(False),
                                            fired=_init_failed, silent=_init_passed),
 }
