@@ -9,6 +9,7 @@ from tensor_engine import ADAM, CROSS_ENTROPY, Graph, derive_for, parameterize
 from tensor_engine import context_count as cc
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import DENSE
+from tensor_engine.sde import Undetermined
 
 SEQ, FIXED = Mono.of(seq=1), Mono()
 
@@ -111,11 +112,13 @@ def test_the_causal_value_map_reads_t0_where_position_wise_maps_read_the_declare
     assert rules["W_o"].lr != Mono.of(width=-1)      # position-wise: the declared P_eff = seq still reads
 
 
-def test_the_key_map_is_refused_along_seq_and_the_clocks_are_stated_not_derived():
+def test_the_key_maps_step_is_open_along_seq_its_forward_is_not_and_the_clocks_are_stated():
     d = derive_for(_block(FIXED, SEQ), ADAM)
     rules = parameterize(d, ADAM)
-    assert rules["W_k"].refused and "key side" in rules["W_k"].refused[0]
-    assert not rules["W_q"].refused and not rules["W_v"].refused
+    key = rules["W_k"]
+    assert all(isinstance(c, Undetermined) and "key side" in c.reason for c in (key.lr, key.eps, key.weight_decay))
+    assert key.init_std == rules["W_q"].init_std and not key.refused
+    assert not isinstance(rules["W_q"].lr, Undetermined) and not isinstance(rules["W_v"].lr, Undetermined)
     assert cc.CONTEXT_CLOCKS in d.stated
 
 
@@ -123,4 +126,4 @@ def test_a_fixed_context_reads_no_context_rule():
     g = Graph()
     d_model = g.dim("d_model", width=1)
     g.loss(g.linear(g.input("x", d_model, encoding=DENSE), d_model, "W"), CROSS_ENTROPY)
-    assert cc.context_reading(g) == ((), {}, [])
+    assert cc.context_reading(g) == ((), {}, {})

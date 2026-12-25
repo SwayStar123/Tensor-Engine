@@ -535,6 +535,11 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             if name not in rules:
                 raise DerivationError(f"a refusal names {name!r}, which has no rule: {issue}")
             rules[name].refused += (str(issue),)
+    for name, why in d.open_steps.items():         # the step's coefficients only: the forward is derived
+        rule = rules[name]
+        for field_name in ("lr", "eps", "weight_decay"):
+            if getattr(rule, field_name) is not None:
+                setattr(rule, field_name, Undetermined(why))
     if misfiled := {s.name for s in d.stated + tuple(s for r in rules.values() for s in r.assumes) if s.convention}:
         raise EngineBug(f"conventions filed as premises: {sorted(misfiled)}")
     return rules

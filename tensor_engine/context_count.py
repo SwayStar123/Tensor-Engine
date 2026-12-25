@@ -9,7 +9,8 @@ input and cotangent depend on one token, is not that case. Counts are stated on 
 
 Along a growing seq a use's count is read from where its cotangent first mixes positions (`cotangent_reads`): a
 position-wise path keeps the graph's declared P_eff; a causal average's values read T^0 (`CAUSAL_VALUE_COUNT`); a
-pairwise score's key side is open (refused). Clocks and weight decay along seq are not derived (`CONTEXT_CLOCKS`).
+pairwise score's key side leaves the step coefficients undetermined. Clocks and weight decay along seq are not
+derived (`CONTEXT_CLOCKS`).
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from enum import Enum
 
 import numpy as np
 
-from .assumptions import NotDerived, Stated
+from .assumptions import Stated
 from .exponents import Mono
 
 ZETA3 = 1.2020569031595942
@@ -199,21 +200,20 @@ def refreshed_counts(graph) -> dict[str, Mono]:
             if reads[op.output.name] is Cotangent.CAUSAL_VALUE}
 
 
-def context_reading(graph) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, ...]], list[NotDerived]]:
-    """(whole-derivation statements, per-parameter statements, refusals) of a graph whose seq grows: the clocks and
-    decay not derived, each causal value use's count, each key-side use refused."""
+def context_reading(graph) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, ...]], dict[str, str]]:
+    """(whole-derivation statements, per-parameter statements, parameters whose step coefficients are open and why) of
+    a graph whose seq grows: the clocks and decay not derived, each causal value use's count, each key-side use's lr,
+    eps and decay (its forward is unaffected)."""
     if not _context_axes(graph):
-        return (), {}, []
+        return (), {}, {}
     per: dict[str, tuple[Stated, ...]] = {}
-    keys: dict[str, None] = {}
+    keys: dict[str, str] = {}
     reads = cotangent_reads(graph)
     for op in matrix_uses(graph):
         read, name = reads[op.output.name], op.param.name
         if read is Cotangent.CAUSAL_VALUE:
             per[name] = tuple(dict.fromkeys(per.get(name, ()) + (CONTEXT_JOINT_COUNT, CAUSAL_VALUE_COUNT)))
         elif read is Cotangent.KEYS:
-            keys[name] = None
-    refused = [NotDerived(f"not derived along seq: {name}'s cotangent reaches it through a pairwise score's key side, "
-                          "whose joint context count is open", (name,)) for name in keys]
-    return (CONTEXT_CLOCKS,), per, refused
-
+            keys[name] = "not derived along seq: its cotangent reaches it through a pairwise score's key side, whose " \
+                         "joint context count is open"
+    return (CONTEXT_CLOCKS,), per, keys

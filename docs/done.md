@@ -3281,4 +3281,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Context axis counts (2026-12-25).** `context_count`: each use's count along seq is read from where its cotangent
   first mixes positions (index maps). The joint Gram law, equicorrelated levels, the centred overlap and the alignment
   decomposition are one law. A causal average's values read P_eff T^0 (count (ln T)²/(3ζ(3)) stated). A pairwise
-  score's key side is refused along seq. The clocks and decay along seq are stated as not derived.
+  score's key side leaves its lr, eps and decay undetermined along seq (its forward derived). The clocks and decay
+  along seq are stated as not derived.

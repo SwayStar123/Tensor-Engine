@@ -18,7 +18,7 @@ here). Causal value map (uniform weights 1/i, centred i.i.d. cotangents): w_j = 
 H_T² / Σw_j², and Σw_j² → 3ζ(3) exactly (ζ(3) + 2 Σ H_{k−1}/k²). So the count is (ln T)²/(3ζ(3)). The brief's ζ(2) is
 the w_j ≈ 1/j approximation, which misses the small j. That is T^0 up to (ln T)², and (ln T)² over T = 8–1024 has
 window slope ≈ 0.5, consistent with V13's measured T^0.5–0.76. Coherent cotangents give ~T/6. The position-row
-gradient T^−1 holds (V13 −0.99, −1.00). Not derived: the key map's count (refused), the clocks and decay along seq.
+gradient T^−1 holds (V13 −0.99, −1.00). Not derived: the key map's count (its lr, eps and decay undetermined along seq), the clocks and decay along seq.
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

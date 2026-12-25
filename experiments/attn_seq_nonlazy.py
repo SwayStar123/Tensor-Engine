@@ -58,6 +58,7 @@ def linear_positions(values, signals):
 
 def stats(seq, seed, steps, lr, distinct, width=1):
     g = M.attention_block()
+    g.freeze("W_k")         # its step is not derived along seq (`context_count`): held at init
     d = derive_for(g, ADAM, ASSUME)
     gen = torch.Generator().manual_seed(1000 + seed)
     tokens = torch.randint(0, max(2, round(seq ** distinct)), (BATCH, seq), generator=gen)
