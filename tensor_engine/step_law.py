@@ -1,0 +1,521 @@
+"""The update law of a traced optimizer step (`optim_trace.Trace`), read off its normal form.
+
+The verified core normalises the step's scalar program (`Core/StepLaw.lean`: sums of products of powers of atoms,
+proved equal to the program wherever its reported premises hold); everything here reads that form or asks the core
+whether two expressions share one (`Law.same`), never decides an identity itself. Without the core nothing is read.
+
+`read` gives the `Law`: the effective gradient g + c p (coupled L2), the decay factor on the parameter, the direction
+per unit lr over the step's new state, each state entry's recurrence, and the first step from the empty state checked
+against the general one. A transform recognises its own law in it (`calculus.Transform.reads`)."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from fractions import Fraction
+from functools import cached_property
+
+from . import core
+from .defn import term
+from .errors import FrontendError
+from .optim_trace import GRAD, PARAM, Trace
+
+HALF = Fraction(1, 2)
+
+
+@dataclass(frozen=True)
+class Expr:
+    """A scalar expression: ``op`` one of l (leaf), q (literal), +, *, / (inverse), r (root), a (absolute value) or
+    f (any other function, ``name``)."""
+    op: str
+    args: tuple = ()
+    name: object = None
+
+    def __add__(self, other):
+        return Expr("+", (self, lift(other)))
+
+    __radd__ = __add__
+
+    def __mul__(self, other):
+        return Expr("*", (self, lift(other)))
+
+    __rmul__ = __mul__
+
+    def __neg__(self):
+        return self * -1
+
+    def __sub__(self, other):
+        return self + -lift(other)
+
+    def __rsub__(self, other):
+        return lift(other) + -self
+
+    def __truediv__(self, other):
+        return self * Expr("/", (lift(other),))
+
+    def __rtruediv__(self, other):
+        return lift(other) * Expr("/", (self,))
+
+    def __pow__(self, exponent):
+        """A rational power: integers by products, halves by roots; any other exponent (an expression too: x ** y =
+        exp(y log x), torch's value on x > 0) as functions read by congruence."""
+        if isinstance(exponent, Expr):
+            return fn("exp", exponent * fn("log", self))
+        q = Fraction(exponent)
+        if q < 0:
+            return Expr("/", (self ** -q,))
+        if q.denominator == 2:
+            return root(self) ** q.numerator
+        if q.denominator != 1:
+            return fn(f"pow:{q}", self)
+        out = lift(1)
+        for _ in range(q.numerator):
+            out = out * self
+        return out
+
+    def __rpow__(self, base):
+        return lift(base) ** self
+
+
+def lift(value) -> Expr:
+    return value if isinstance(value, Expr) else Expr("q", name=Fraction(value))
+
+
+def leaf(index: int) -> Expr:
+    return Expr("l", name=index)
+
+
+def fn(name: str, *args) -> Expr:
+    return Expr("f", tuple(map(lift, args)), name)
+
+
+def root(x) -> Expr:
+    return Expr("r", (lift(x),))
+
+
+def absolute(x) -> Expr:
+    return Expr("a", (lift(x),))
+
+
+def maximum(a, b) -> Expr:
+    """max(a, b) as `aten_lowering` reads it: (a + b + |a - b|) / 2."""
+    return (lift(a) + b + absolute(lift(a) - b)) * HALF
+
+
+def indicator(name: str, x) -> Expr:
+    return fn(name, x)
+
+
+def where(condition: Expr, x, y) -> Expr:
+    """condition x + (1 - condition) y as `aten_lowering` reads torch.where."""
+    return condition * x + fn("nonpositive", condition) * y
+
+
+UNARY = {"neg": lambda x: -x, "sqrt": root, "abs": absolute, "reciprocal": lambda x: 1 / x,
+         "rsqrt": lambda x: 1 / root(x)}
+
+
+def from_term(t: term.Term, cuts: dict[int, Expr], memo: dict | None = None) -> Expr:
+    """A lowered term as an expression: its value at one entry, a reduction read by congruence over its labels.
+    ``cuts``: terms (by identity) read as the given expressions instead."""
+    memo = {} if memo is None else memo
+    if id(t) in cuts:
+        return cuts[id(t)]
+    if id(t) in memo:
+        return memo[id(t)]
+
+    def of(x):
+        return from_term(x, cuts, memo)
+
+    if isinstance(t, term.Input):
+        out = leaf(t.index)
+    elif isinstance(t, term.Const):
+        out = lift(t.value)
+    elif isinstance(t, (term.Stop, term.Move)):
+        (inner,) = (t.arg,) if isinstance(t, term.Stop) else t.args
+        out = of(inner)       # the same value: a detach, a broadcast of a reduced value
+    elif isinstance(t, term.Red):
+        out = fn(f"{t.how}:{','.join(lab.name for lab in t.over)}", of(t.arg))
+    elif isinstance(t, term.Co):
+        args = [of(a) for a in t.args]
+        if t.fn == "add":
+            out = sum(args[1:], args[0])
+        elif t.fn == "sub":
+            out = args[0] - args[1]
+        elif t.fn == "mul":
+            out = math.prod(args[1:], start=args[0])
+        elif t.fn == "div":
+            out = args[0] / args[1]
+        elif t.fn == "pow":
+            out = args[0] ** t.args[1].value
+        elif t.fn in UNARY:
+            out = UNARY[t.fn](*args)
+        else:
+            out = fn(t.fn, *args)
+    else:
+        raise FrontendError(f"its step computes a {type(t).__name__} term, which the step law does not read")
+    memo[id(t)] = out
+    return out
+
+
+Poly = tuple      # ((coefficient, ((atom, exponent), ...)), ...)
+
+
+@dataclass(frozen=True)
+class Atom:
+    kind: str                   # l, r, a, s, f
+    of: object = None           # a leaf's index, a root's atom, a function's name
+    args: tuple[Poly, ...] = ()
+
+
+@dataclass
+class Normal:
+    """The core's reply: the atom table, each requested expression's form over it, and the premises it holds under."""
+    atoms: tuple[Atom, ...]
+    forms: tuple[Poly, ...]
+    nonzero: frozenset[int]
+    nonneg: frozenset[int]
+
+    @cached_property
+    def leaves(self) -> tuple[frozenset[int], ...]:
+        """Per atom, the leaves it is a function of."""
+        out = []
+        for atom in self.atoms:
+            if atom.kind == "l":
+                out.append(frozenset({atom.of}))
+            elif atom.kind == "r":
+                out.append(out[atom.of])
+            else:
+                out.append(frozenset().union(*(self.reads(p, out) for p in atom.args)))
+        return tuple(out)
+
+    def reads(self, poly: Poly, leaves=None) -> frozenset[int]:
+        leaves = self.leaves if leaves is None else leaves
+        return frozenset().union(*(leaves[a] for _, mono in poly for a, _ in mono))
+
+    def expr(self, poly: Poly) -> Expr:
+        """``poly`` as an expression again."""
+        out = lift(0)
+        for coefficient, mono in poly:
+            product = lift(coefficient)
+            for a, exponent in mono:
+                product = product * self.atom(a) ** exponent
+            out = out + product
+        return out
+
+    def atom(self, index: int) -> Expr:
+        atom = self.atoms[index]
+        match atom.kind:
+            case "l":
+                return leaf(atom.of)
+            case "r":
+                return root(self.atom(atom.of))
+            case "a":
+                return absolute(self.expr(atom.args[0]))
+            case "s":
+                return self.expr(atom.args[0])
+        return fn(atom.of, *(self.expr(p) for p in atom.args))
+
+    def affine(self, poly: Poly, index: int) -> tuple[Poly, Poly] | None:
+        """(A, R) with ``poly`` = A x + R, x leaf ``index`` and neither A nor R reading x; None if it is not."""
+        x = next((k for k, atom in enumerate(self.atoms) if atom.kind == "l" and atom.of == index), None)
+        slope, rest = [], []
+        for coefficient, mono in poly:
+            others = tuple(f for f in mono if f[0] != x)
+            if any(index in self.leaves[a] for a, _ in others):
+                return None
+            if others == mono:
+                rest.append((coefficient, mono))
+            elif dict(mono)[x] == 1:
+                slope.append((coefficient, others))
+            else:
+                return None
+        return tuple(slope), tuple(rest)
+
+
+def _program(exprs) -> tuple[list[str], list[int]]:
+    lines, index = [], {}
+
+    def emit(e: Expr) -> int:
+        if e in index:
+            return index[e]
+        args = [emit(a) for a in e.args]
+        match e.op:
+            case "l":
+                line = f"l {e.name}"
+            case "q":
+                line = f"q {e.name.numerator} {e.name.denominator}"
+            case "f":
+                line = f"f {e.name} {len(args)} {' '.join(map(str, args))}".rstrip()
+            case _:
+                line = f"{e.op} {' '.join(map(str, args))}"
+        lines.append(line)
+        index[e] = len(lines) - 1
+        return index[e]
+
+    return lines, [emit(e) for e in exprs]
+
+
+class _Reply:
+    def __init__(self, text: str):
+        self.tokens = iter(text.split())
+
+    def int(self) -> int:
+        return int(next(self.tokens))
+
+    def many(self, read) -> tuple:
+        return tuple(read() for _ in range(self.int()))
+
+    def poly(self) -> Poly:
+        def one():
+            coefficient = Fraction(self.int(), self.int())
+            return coefficient, self.many(lambda: (self.int(), self.int()))
+        return self.many(one)
+
+    def atom(self) -> Atom:
+        kind = next(self.tokens)
+        if kind in "lr":
+            return Atom(kind, self.int())
+        if kind == "f":
+            return Atom(kind, next(self.tokens), self.many(self.poly))
+        return Atom(kind, None, (self.poly(),))
+
+
+def normal(exprs) -> Normal:
+    """The core's normal forms of ``exprs`` over one atom table. Raises `FrontendError` without the core (nothing is
+    read then) or past its size bound."""
+    if not core.available():
+        raise FrontendError(f"{core.UNAVAILABLE.name}: an optimizer's step is read only by the verified core's "
+                            "normal form (tools/build_core.py)")
+    lines, outputs = _program(exprs)
+    answer = core.ask(f"steplaw {len(lines)} {' '.join(lines)} {len(outputs)} {' '.join(map(str, outputs))}")
+    if answer == "_":
+        raise FrontendError("its step's normal form passes the core's size bound")
+    reply = _Reply(answer)
+    return Normal(reply.many(reply.atom), reply.many(reply.poly), frozenset(reply.many(reply.int)),
+                  frozenset(reply.many(reply.int)))
+
+
+def substituted(e: Expr, by: dict[Expr, Expr], memo: dict | None = None) -> Expr:
+    memo = {} if memo is None else memo
+    if e in by:
+        return by[e]
+    if e not in memo:
+        memo[e] = Expr(e.op, tuple(substituted(a, by, memo) for a in e.args), e.name) if e.args else e
+    return memo[e]
+
+
+@dataclass(frozen=True)
+class State:
+    """One state entry of the step: ``old`` its leaf before the step, ``new`` the leaf the direction reads it by
+    after, ``next`` its new value over the old state, ``first`` its value after the first step (the empty state's). ``entry``: one value
+    per parameter entry (else one per tensor). ``decay``, ``input``: next = decay old + input where it is affine in
+    its own old value with neither reading it."""
+    name: str
+    old: Expr
+    new: Expr
+    next: Expr
+    first: Expr
+    entry: bool
+    decay: Expr | None = None
+    input: Expr | None = None
+
+
+@dataclass
+class Law:
+    """p <- decay p - lr direction (see module docstring). ``g``: the effective gradient's leaf, g + coupled p;
+    ``t``: the step index (None: the step keeps no count); ``settings``: each symbolic group setting's leaf and
+    value; ``first``: the first step's direction over its new per-entry state, equal to ``direction`` at the first
+    step's per-tensor state and t = 1."""
+    g: Expr
+    coupled: Expr | None
+    lr: Expr
+    decay: Expr
+    direction: Expr
+    first: Expr
+    t: Expr | None
+    states: dict[str, State]
+    settings: dict[str, tuple[Expr, float]]
+    premises: set[str] = field(default_factory=set)
+
+    def same(self, a, b) -> bool:
+        """Whether the core gives ``a`` and ``b`` one normal form (their values then agree under `premises`)."""
+        forms = self._normal((lift(a), lift(b)))
+        return forms.forms[0] == forms.forms[1]
+
+    def _normal(self, exprs) -> Normal:
+        out = normal(exprs)
+        names = {e.name: name for name, e in self.names.items()}
+
+        def described(index):
+            return str(_show(out.atom(index), names))
+        self.premises |= {f"{described(a)} != 0" for a in out.nonzero} | {f"{described(a)} >= 0" for a in out.nonneg}
+        return out
+
+    @property
+    def names(self) -> dict[str, Expr]:
+        named = {name: e for name, (e, _) in self.settings.items()} | {"g": self.g}
+        for state in self.states.values():
+            named |= {state.name: state.new, f"{state.name} (before the step)": state.old}
+        return named
+
+    def value(self, e) -> float | None:
+        """``e`` at the group's settings: exact where it is a literal or one setting, else in floats; None where it
+        reads anything but settings."""
+        values = {leaf_.name: value for leaf_, value in self.settings.values()}
+        form = self._normal((lift(e),))
+        (poly,) = form.forms
+        if not form.reads(poly) <= values.keys():
+            return None
+        return _evaluate(form.expr(poly), values)
+
+    def setting(self, e) -> str | None:
+        """The setting ``e`` is exactly, by name."""
+        return next((name for name, (own, _) in self.settings.items() if self.same(e, own)), None)
+
+    def reads(self, e) -> frozenset[Expr]:
+        form = self._normal((lift(e),))
+        return frozenset(leaf(k) for k in form.reads(form.forms[0]))
+
+    def describe(self) -> str:
+        names = {e.name: name for name, e in self.names.items()}
+        form = self._normal((self.direction,))
+        return _show(form.expr(form.forms[0]), names)
+
+
+def _evaluate(e: Expr, values: dict):
+    args = [_evaluate(a, values) for a in e.args]
+    match e.op:
+        case "l":
+            return values[e.name]
+        case "q":
+            return e.name
+        case "+":
+            return args[0] + args[1]
+        case "*":
+            return args[0] * args[1]
+        case "/":
+            return 1 / args[0]
+        case "r":
+            return math.sqrt(args[0])
+        case "a":
+            return abs(args[0])
+    if e.name.startswith("pow:"):
+        return args[0] if args[0] in (0, 1) else float(args[0]) ** float(Fraction(e.name[4:]))
+    return {"exp": math.exp, "log": math.log}[e.name](*map(float, args))
+
+
+def _show(e: Expr, names: dict) -> str:
+    args = [_show(a, names) for a in e.args]
+    match e.op:
+        case "l":
+            return names.get(e.name, f"x{e.name}")
+        case "q":
+            return str(e.name)
+        case "+":
+            return f"({' + '.join(a for a in args if a != '0') or '0'})"
+        case "*":
+            return " ".join(a for a in args if a != "1") or "1"
+        case "/":
+            return f"1/{args[0]}"
+        case "r":
+            return f"sqrt({args[0]})"
+        case "a":
+            return f"|{args[0]}|"
+    return f"{e.name}({', '.join(args)})"
+
+
+def _refuse(why: str):
+    raise FrontendError(why)
+
+
+def read(trace: Trace) -> Law:
+    """The law of ``trace``'s step. Raises `FrontendError` naming what it is not: a step not lr times a map of the
+    gradient history, a parameter read outside a decay factor and coupled L2, a first step that is not the general
+    step from the empty state."""
+    leaves = trace.leaves
+    p, g = (leaf(next(k for k, l in enumerate(leaves) if l.kind == kind)) for kind in (PARAM, GRAD))
+    settings = {l.name: (leaf(k), l.value) for k, l in enumerate(leaves) if l.kind == "setting"}
+    fresh = iter(range(len(leaves), 3 * len(leaves) + 1))
+    effective = leaf(next(fresh))
+    state_ids = trace.state()
+    new = {k: leaf(next(fresh)) for k in state_ids}
+    # the parameter's new value over the states' new values: each state's output term cut where the step reads it
+    cuts = {id(out): new[k] for k, out in zip(state_ids, trace.outputs[1:])}
+    memo: dict = {}
+    nexts = {k: from_term(out, {}, memo) for k, out in zip(state_ids, trace.outputs[1:])}
+    stepped = from_term(trace.outputs[0], cuts)
+    first_memo: dict = {}
+    firsts = [from_term(out, {}, first_memo) for out in trace.first]
+    # the first step's new parameter over its new per-entry state too, so the two directions compare unexpanded
+    firsts[0] = from_term(trace.first[0], {id(out): new[k] for k, out in zip(state_ids, trace.first[1:])
+                                           if out.labels})
+    if len(firsts) != len(trace.outputs):
+        _refuse("its first step creates other state entries than its later steps keep")
+    if "lr" not in settings:
+        _refuse("its group holds no nonzero float lr: the rules scale the group's lr")
+    lr = settings["lr"][0]
+
+    def reading(coupled):
+        swap = {g: effective - coupled * p} if coupled is not None else {g: effective}
+        exprs = [substituted(e, swap) for e in (stepped, *nexts.values(), *firsts)]
+        form = normal(exprs)
+        split = form.affine(form.forms[0], p.name)
+        first_split = form.affine(form.forms[1 + len(nexts)], p.name)
+        rest = form.forms[1:1 + len(nexts)] + form.forms[2 + len(nexts):]
+        if split is None or first_split is None or any(p.name in form.reads(poly) for poly in rest):
+            return None
+        if p.name in form.reads(split[0]) | form.reads(split[1]) | form.reads(first_split[1]):
+            return None
+        return form, split, first_split, exprs
+
+    candidates = [None] + [e for name, (e, _) in settings.items() if e != lr]
+    found = [(c, r) for c in candidates if (r := reading(c)) is not None]
+    if not found:
+        _refuse("its step reads the parameter outside a decay factor on it and an L2 term g + c p added to the "
+                "gradient (a weight-relative or projected step is no transform's law read here)")
+    coupled, (form, (factor, update), (first_factor, first_update), exprs) = found[0]
+    law = Law(effective, coupled, lr, form.expr(factor), lift(0), lift(0), None, {}, settings)
+    law._normal(exprs)      # records the premises
+    if factor != first_factor:
+        _refuse("its first step's decay factor is not its later steps'")
+    names = {k: leaves[k].name for k in state_ids}
+    entry = {k: len(out.labels) > 0 for k, out in zip(state_ids, trace.outputs[1:])}
+    swap = {g: effective - coupled * p} if coupled is not None else {g: effective}
+    counters = []
+    for position, k in enumerate(state_ids):
+        own = form.forms[1 + position]
+        split = form.affine(own, k)
+        decay, added = (form.expr(split[0]), form.expr(split[1])) if split else (None, None)
+        if not entry[k] and decay is not None and law.same(decay, 1) and law.same(added, 1):
+            counters.append(k)
+        law.states[names[k]] = State(names[k], leaf(k), new[k], substituted(nexts[k], swap),
+                                     form.expr(form.forms[2 + len(nexts) + position]), entry[k], decay, added)
+    if len(counters) > 1:
+        _refuse(f"its state counts the step in {[names[k] for k in counters]}: one step index is read")
+    if counters:
+        (k,) = counters
+        if not law.same(law.states[names[k]].first, 1):
+            _refuse("its step count does not start at 1")
+        law.t = new[k]
+    for part, poly in (("direction", update), ("first", first_update)):
+        over_lr = form.affine(poly, lr.name)
+        if over_lr is None or over_lr[1]:
+            _refuse("its step is not lr times a map of the gradient history: lr enters "
+                    f"{_show(form.expr(poly), {e.name: n for n, e in law.names.items()})} otherwise than as one factor")
+        setattr(law, part, -form.expr(over_lr[0]))
+    count = leaf(counters[0]) if counters else None
+    for state in law.states.values():       # a per-tensor schedule read from before the step: its value one step back
+        if state.old in law.reads(law.direction) and state.old != count:
+            if state.entry or count is None or (law.reads(state.next) - {count, *(e for e, _ in settings.values())}):
+                _refuse(f"its step reads {state.name} from before the step, and its value then is not a function of "
+                        "the step count alone")
+            law.direction = substituted(law.direction, {state.old: substituted(state.next, {count: count - 1})})
+    by = {state.new: state.first for state in law.states.values() if not state.entry}
+    if count is not None:
+        by[count] = lift(0)
+    if not law.same(substituted(law.direction, by), law.first):
+        names = {e.name: n for n, e in law.names.items()}
+        form = law._normal((substituted(law.direction, by), law.first))
+        _refuse("its first step is not its later steps' law from the state the first step creates: "
+                f"{_show(form.expr(form.forms[1]), names)} is not {_show(form.expr(form.forms[0]), names)}")
+    return law

@@ -40,6 +40,7 @@ import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.Slots
 import TensorEngine.Core.Step
+import TensorEngine.Core.StepLaw
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeProgramApi
@@ -220,6 +221,7 @@ def query (request : String) : Except String String :=
     | some "scalar.bounds" => ScalarApi.bounds.run' tokens.tail
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
     | some "step.leaf" => Step.run.run' tokens.tail
+    | some "steplaw" => StepLaw.query.run' tokens.tail
     | some "chart" => Chart.run.run' tokens.tail
     | some "chart.action" => Chart.runAction.run' tokens.tail
     | some "chart.leaf" => Chart.runLeaf.run' tokens.tail

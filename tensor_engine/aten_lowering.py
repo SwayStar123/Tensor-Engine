@@ -191,6 +191,7 @@ SCALAR = {
     "scalar_tensor": lambda a: literal(a["s"]),
     "_to_copy": _cast,
     "copy": lambda a: a["src"],
+    "lerp": lambda a: co("add", _t(a["self"]), co("mul", _t(a["weight"]), co("sub", _t(a["end"]), _t(a["self"])))),
     "sqrt": _unary("sqrt"),
     "abs": _unary("abs"),
     "zeros_like": lambda a: literal(0), "ones_like": lambda a: literal(1),
