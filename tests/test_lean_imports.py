@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from tests.cached import cache
+from tools import lean_imports
 from tools.lean_import_closure import LeanImport, import_commands, imports
 
 
@@ -93,3 +94,45 @@ def test_import_commands_report_public_flag_and_skip_modifiers():
     source = "module\npublic import A -- c\nmeta import B\nimport all C D\n/- import E -/\ndef x := 1\nimport F\n"
     assert import_commands(source) == (LeanImport("A", True), LeanImport("B", False), LeanImport("C", False),
                                        LeanImport("D", False))
+
+
+TACTIC_MODULE = """/- Tactic support. -/
+import Mathlib.Tactic.Positivity
+macro "scaling_reading" : tactic => `(tactic| ring1)
+@[positivity Nat.cast _]
+def evalCount : Nat := 0
+attribute [simp, bound] Nat.zero_le
+attribute [fun_prop] Continuous
+local macro "private_tac" : tactic => `(tactic| rfl)
+"""
+
+
+@pytest.mark.parametrize("body,kept", [
+    ("theorem t : True := by scaling_reading", True),            # a macro
+    ("theorem t : (0 : Nat) <= 1 := by positivity", True),       # a `positivity` extension
+    ("theorem t : (0 : Nat) <= 1 := by bound", True),            # an `attribute [bound]` tag
+    ("theorem t : Continuous id := by fun_prop", True),          # an `attribute [fun_prop]` registration
+    ("theorem t : True := by private_tac", False),               # `local` syntax is not exported
+    ("-- scaling_reading\n/- positivity -/\ntheorem t : True := trivial", False),     # only in comments
+    ("theorem scaling_reading' : True := by simp [bound]", False),      # other names and simp arguments
+])
+def test_needed_keeps_tactic_imports_the_source_uses(tmp_path, body, kept):
+    """`--write` keeps an import, direct or through another module, whose only use is a tactic, and drops it
+    otherwise."""
+    sources = {"P.Tactic": TACTIC_MODULE, "P.Mid": "import P.Tactic\ntheorem mid : True := trivial\n",
+               "P.User": f"import P.Tactic\n{body}\n", "P.Far": f"import P.Mid\n{body}\n"}
+    paths = {}
+    for module, text in sources.items():
+        paths[module] = tmp_path / f"{module}.lean"
+        paths[module].write_text(text, encoding="utf-8")
+    dump = tmp_path / "uses.txt"
+    dump.write_text("".join(f"{name}\t{module}\t2\t2\t\t\n" for name, module in
+                            [("evalCount", "P.Tactic"), ("mid", "P.Mid"), ("t", "P.User"), ("t'", "P.Far")]),
+                    encoding="utf-8")
+    graph = {"P.Tactic": [], "P.Mid": ["P.Tactic"], "P.User": ["P.Tactic"], "P.Far": ["P.Mid"]}
+    reach = {"P.Tactic": {"P.Tactic"}, "P.Mid": {"P.Mid", "P.Tactic"}, "P.User": {"P.User", "P.Tactic"},
+             "P.Far": {"P.Far", "P.Mid", "P.Tactic"}}
+    need = lean_imports.needed(lean_imports.Uses(dump), paths, graph, reach.__getitem__)
+    assert need["P.User"] == ({"P.Tactic"} if kept else set())
+    assert need["P.Far"] == ({"P.Mid"} if kept else set())
+    assert need["P.Mid"] == ({"P.Tactic"} if kept else set())
