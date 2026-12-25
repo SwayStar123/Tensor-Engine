@@ -62,6 +62,8 @@ EXCLUDED = {
     "conformance_sink_softmax/probs": "not evaluable: masked",
     "conformance_spatial_pool/max_pool": "not evaluable: move",
     "conformance_spatial_transform/crop_pad": "not evaluable: move",
+    "conformance_step/gate": "not evaluable: co positive",
+    "conformance_step/rounded": "not evaluable: co round",
     "contract_over_two/p": "not evaluable: masked",
     "contract_over_two/p_single": "not evaluable: masked",
     "coordinatewise/b": "not evaluable: move",
