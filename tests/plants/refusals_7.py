@@ -464,12 +464,20 @@ def _run(attrs, before=(A, B), after=(A, B), shape=(2, 2, 3)):
     return RESHAPE.run(reshape_op(attrs, before, after), [torch.ones(shape)], None, RUN_CTX)
 
 
-def _limit(attrs, layout=None, mask=None, kept=True):
+def _limit(attrs, kept=True):
     """`Reshape.limit` of a pairwise (B, P, K) input whose fixed map keeps (``kept``) its leading axes, or not."""
-    x = SimpleNamespace(mask=mask, pairwise=True, shape=(2, 3, 4), axes=("B", "P", "K", A))
+    x = SimpleNamespace(mask=None, pairwise=True, shape=(2, 3, 4), axes=("B", "P", "K", A))
     model = SimpleNamespace(fn=lambda op: None, layout=SimpleNamespace(base={}),
                             fixed_map=lambda *args, **kwargs: SimpleNamespace(shape=(2, 3, 4) if kept else (9, 9, 9)))
-    return RESHAPE.limit(reshape_op(attrs, (A,), (A,), layout), model, [x], 0, "y")
+    return RESHAPE.limit(reshape_op(attrs, (A,), (A,)), model, [x], 0, "y")
+
+
+def _packed_limit(mask):
+    """`Reshape.limit` of a tensor with key mask ``mask`` unpacked from a physical layout holding a x b in one axis."""
+    op = reshape_op({}, layout=("batch", ("mul", A, B)))
+    op.output.physical_layout = ("batch", A, B)
+    model = SimpleNamespace(linear_map=lambda *args: None)
+    return RESHAPE.limit(op, model, [SimpleNamespace(mask=mask)], 0, "y")
 
 
 RESHAPE_PLANTS = {
@@ -484,9 +492,9 @@ RESHAPE_PLANTS = {
         lambda layout: RESHAPE.axis_links(reshape_op({}, layout=layout)), (("batch", A, B),), [(("batch", B, A),)],
         DerivationError),
     "tensor_engine.primitives.reshape:Reshape.limit": guards(
-        lambda attrs, layout=None, mask=None, kept=True: _limit(attrs, layout, mask, kept), ({},),
-        [({}, ("batch", ("mul", A, B)), 1.0), ({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},),
-         ({}, None, None, False)], LimitRefusal),
+        lambda attrs, kept=True: _limit(attrs, kept), ({},),
+        [({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},), ({}, False)], LimitRefusal) + guards(
+        _packed_limit, (None,), [(torch.ones(2),)], LimitRefusal),
     "tensor_engine.primitives.reshape:Reshape.slice": guards(_sliced, ((1, 0),), [
         (0,), (slice(0, 1),), ([1],), ((1, True),), ((1, [True, False, True, False]),), ((1, [True, 2]),),
         ((1, np.array([True, False, True, False])),), ((1, torch.tensor([True, False, True, False])),)]),
@@ -619,12 +627,12 @@ def _reach(**fields) -> Reach:
 
 
 def _shrunk_coverage(shrunk: bool):
-    """`coverage_max_ratio` of a coverage whose interval exponential (``shrunk``) encloses values 1e3 times too small:
-    the ray's endpoint boxes then miss it."""
+    """`coverage_max_ratio` of a coverage certified from its ray's endpoint box (a slope within 1 all along), its
+    interval exponential (``shrunk``) enclosing values 1e3 times too small: the box then misses the ray."""
     real = crossover.exp
     with mock.patch.object(crossover, "exp", lambda x: real(x) * I.of(Fraction(1, 1000))) if shrunk else \
             contextlib.nullcontext():
-        return crossover.coverage_max_ratio(coverage_crossover(8, 2), 0.1)
+        return crossover.coverage_max_ratio(coverage_crossover(8, 2), 1.0)
 
 
 ABOVE = {"holds": "above", "kind": "sum"}
