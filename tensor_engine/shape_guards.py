@@ -173,15 +173,26 @@ def holding(guard: sympy.Basic, point: Mapping[sympy.Symbol, int]) -> sympy.Basi
 
 
 def decided(guard: sympy.Basic, point: Mapping[sympy.Symbol, int]) -> bool:
-    """``guard``'s truth at ``point``, false where Python raises evaluating it (a zero divisor: Dynamo's guard does not
-    hold); `Unsolved` where it does not evaluate to one."""
-    try:
-        value = guard.subs(point)
-    except (ZeroDivisionError, TypeError, ValueError):     # sympy's zero divisor, comparison with zoo, with nan
+    """``guard``'s truth at ``point``, false where Python raises evaluating any part of it (`_defined`: Dynamo's guard
+    does not hold there); `Unsolved` where it does not evaluate to one."""
+    if not _defined(guard, point):
         return False
+    value = guard.subs(point)
     if value not in (sympy.true, sympy.false):
         raise Unsolved(f"{guard} does not decide at {point}")
     return value is sympy.true
+
+
+def _defined(e: sympy.Basic, point: Mapping[sympy.Symbol, int]) -> bool:
+    """Whether every arithmetic subterm of ``e`` is a finite real at ``point`` (no zero divisor, no root of a
+    negative), checked term by term: sympy absorbs an undefined one (``1 / zoo`` is 0, ``Ne(zoo, 3)`` true)."""
+    if isinstance(e, sympy.logic.boolalg.Boolean):
+        return all(_defined(a, point) for a in e.args)
+    try:
+        value = e.subs(point)
+    except (ZeroDivisionError, TypeError, ValueError):     # sympy's zero modulus, comparison with zoo, with nan
+        return False
+    return (not value.is_number or bool(value.is_finite and value.is_real)) and all(_defined(a, point) for a in e.args)
 
 
 def _roots(guard: sympy.Basic, symbol: sympy.Symbol, moved: frozenset) -> set[int]:

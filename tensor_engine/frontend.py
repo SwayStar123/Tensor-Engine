@@ -76,7 +76,7 @@ from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
                           traced_power_law)
 from .buffers import BufferFamily
-from .checks import Fired
+from .checks import Fired, Passed
 from .defn import term
 from .defn.surface import numeric_args
 from .errors import DerivationError, FrontendError
@@ -565,19 +565,6 @@ def _replayed_equal(value, recorded, resize: str | None) -> bool:
         return isinstance(value, (tuple, list)) and len(value) == len(recorded) and all(
             _replayed_equal(v, r, resize) for v, r in zip(value, recorded))
     return type(value) is type(recorded) and value == recorded
-
-
-def _rounding_equal(value: torch.Tensor, expected: torch.Tensor) -> bool:
-    """Whether ``value`` is ``expected`` (its shape and dtype, NaN equal to NaN) up to the rounding a rewritten graph
-    accumulates: sqrt(eps) of its dtype at ``expected``'s scale, as `_compare_check_tensor`'s float64 band; exactly for
-    a non-float."""
-    if value.shape != expected.shape or value.dtype != expected.dtype:
-        return False
-    if not expected.is_floating_point() or not expected.numel():
-        return bool((value == expected).all())
-    band = math.sqrt(torch.finfo(expected.dtype).eps)
-    scale = float(torch.nan_to_num(expected, nan=0.0, posinf=0.0, neginf=0.0).abs().max())
-    return torch.allclose(value, expected, rtol=band, atol=band * scale, equal_nan=True)
 
 
 def _certificate_inputs(n) -> list:
@@ -2310,6 +2297,23 @@ def _compare_check_outputs(module_outputs, engine_outputs) -> None:
     global_scale = max((float(output.detach().abs().max()) for output in module_outputs), default=0.0)
     for module_output, engine_output in zip(module_outputs, engine_outputs):
         _compare_check_tensor(module_output, engine_output, "output", global_scale)
+
+
+def _same_outputs(expected: list, computed: list) -> Passed:
+    """Whether a graph's float64 outputs ``computed`` are its model's ``expected``: floating tensors within the graph
+    check's band (`_compare_check_outputs`), anything else (an empty one included) exactly."""
+    if len(expected) != len(computed) or any(
+            type(e) is not type(c) or isinstance(e, torch.Tensor) and e.dtype != c.dtype
+            for e, c in zip(expected, computed)):
+        return False
+    floating = [isinstance(e, torch.Tensor) and e.is_floating_point() and e.numel() > 0 for e in expected]
+    try:
+        _compare_check_outputs(*([x for x, banded in zip(outputs, floating) if banded]
+                                 for outputs in (expected, computed)))
+    except FrontendError:
+        return False
+    return all(torch.equal(e, c) if isinstance(e, torch.Tensor) else e == c
+               for e, c, banded in zip(expected, computed, floating) if not banded)
 
 
 CHECK_SEED = 1729       # the graph check's draws
@@ -5007,6 +5011,7 @@ class _Builder:
         self.streams: dict[str, Value] = {}        # stack container -> its stream value
         self._ancestors: dict = {}                 # `ancestors`
         self.certified: dict[str, list] = {}       # fx node -> its `extent_free` replays
+        self.float64: dict[int, tuple] = {}        # build -> `graph_is_model`'s float64 model and graph
         self.handed_on: list[tuple] = []           # `note_feedback`
         self.witnessed: set[str] = set()           # stacks whose deeper build is executed (`hand_on`)
         self.carried: dict[str, set[str]] = {}     # stack container -> its block's carried chain (`carried_chains`)
@@ -8085,30 +8090,32 @@ class _Builder:
                 self.g.stated.append(stated)
 
     def graph_is_model(self, k: int, inputs: list) -> bool | None:
-        """Whether build k's graph computes its model's outputs on ``inputs`` up to rounding (`_rounding_equal`: the
-        graph is the model's rewritten; the same draws, the model's state restored); None where the model raises
-        (outside its domain)."""
+        """Whether build k's graph computes its model's outputs on ``inputs`` (`_same_outputs`), both run in float64 as
+        the graph check runs them: on copies made once (of the module itself, whose forward's reads there are not the
+        traced graph's), with the same draws and their state restored; None where the model raises (outside its
+        domain)."""
+        if k not in self.float64:
+            self.float64[k] = tuple(copy.deepcopy(m).double() for m in (self.raw_modules[k][""], self.gms[k]))
+        inputs = [x.double() if isinstance(x, torch.Tensor) and x.is_floating_point() else x for x in inputs]
         states = generator_states()
-        model = self.raw_modules[k][""]     # the module itself: its forward's reads there are not the traced graph's
 
         def outputs(run):
             restore_generators(states)
-            with _state_restored(model), torch.no_grad():
+            with _state_restored(run), torch.no_grad():
                 return torch.utils._pytree.tree_leaves(run(*inputs))
+        model, graph = self.float64[k]
         try:
             expected = outputs(model)
         except Exception:     # noqa: BLE001 - the model does not run there
             restore_generators(states)
             return None
         try:
-            computed = outputs(self.gms[k])
+            computed = outputs(graph)
         except Exception:     # noqa: BLE001 - the graph does not run where the model does
             return False
         finally:
             restore_generators(states)
-        return len(computed) == len(expected) and all(
-            _rounding_equal(c, e) if isinstance(c, torch.Tensor) and isinstance(e, torch.Tensor)
-            else type(c) is type(e) and c == e for c, e in zip(computed, expected))
+        return _same_outputs(expected, computed)
 
     def replays(self, read, outs, what: str, fixed: bool = False, shaped=()):
         """`extent_free`'s replays: for each build k and step (``extent``: "" for the recorded inputs, "batch" for their
