@@ -1,0 +1,100 @@
+smoke [1]
+P [54]
+Px [0]
+W1 [63]
+Wx [4, 0]
+W2 [(539, {'dense/engine': 8, 'dense/sp': 8}), (0, {'dense/engine': 8, 'dense/sp': 8})]
+661 runs; {'dense/engine': 8, 'dense/sp': 8, 'dense/mup': 3}
+| variant | arm | seeds | predicted | verdict | slope | bounds |
+|---|---|---|---|---|---|---|
+| dense | engine | 8 | undetermined | no test | 0.007385623066814776 | [np.float64(-0.07941603755284689), np.float64(0.08255670144296304)] |
+| dense | sp | 8 | falls | PASS | -0.4851944615808406 | [np.float64(-0.6213671762611532), np.float64(-0.3752372286892056)] |
+| dense | mup | 3 | undetermined | descriptive (no test) | -0.015133643156224943 | [np.float64(-0.4198896417940858), np.float64(0.4159522808225123)] |
+
+| architecture | baseline | width | Engine zero-shot from its proxy − baseline seed-1 tuned, both finished | Engine diverged | dropped (baseline alone diverged) | Engine divergence bound | Δ | verdict |
+|---|---|---|---|---|---|---|---|---|
+| dense | sp | d512 | [-0.036614038676600874, -0.00282494997130087] | [] | [] | 0.31234397806636793 | 0.030050478138096512 | superior |
+| dense | sp | d1024 | [-0.013874830859610894, 0.022963120041804848] | [] | [] | 0.31234397806636793 | 0.030050478138096512 | non-inferior |
+| dense | sp | d2048 | [-0.024083905505049172, 0.010284817124496068] | [] | [] | 0.31234397806636793 | 0.030050478138096512 | non-inferior |
+| dense | mup | d512 | [-0.056595452587613504, 0.03219717262999523] | [] | [] | 0.6315968501359612 | 0.030050478138096512 | descriptive (not shown) |
+| dense | mup | d1024 | [-0.04481327763804603, 0.05044527236201635] | [] | [] | 0.6315968501359612 | 0.030050478138096512 | descriptive (not shown) |
+| dense | mup | d2048 | [-0.014528093790779094, 0.03298686446710882] | [] | [] | 0.6315968501359612 | 0.030050478138096512 | descriptive (not shown) |
+
+real	0m9.768s
+user	0m6.981s
+sys	0m0.371s
+smoke [1]
+P [54]
+Px [0]
+W1 [63]
+Wx [2, 0]
+W2 [(513, {'dense/engine': 8, 'dense/sp': 8}), (240, {'dense/engine': 8, 'dense/sp': 16}), (240, {'dense/engine': 8, 'dense/sp': 24}), (0, {'dense/engine': 8, 'dense/sp': 24})]
+1113 runs; {'dense/engine': 8, 'dense/sp': 24, 'dense/mup': 3}
+| variant | arm | seeds | predicted | verdict | slope | bounds |
+|---|---|---|---|---|---|---|
+| dense | engine | 8 | undetermined | no test | 0.08647733558906924 | [np.float64(-1.1222876100397012), np.float64(0.9686648368236424)] |
+| dense | sp | 24 | falls | PASS | -0.3934818800706648 | [np.float64(-1.0811409678723904), np.float64(-0.012506597804904252)] |
+| dense | mup | 3 | undetermined | descriptive (no test) | -0.31494128922745623 | [np.float64(-1.3581169913652955), np.float64(1.3000000000000942)] |
+
+| architecture | baseline | width | Engine zero-shot from its proxy − baseline seed-1 tuned, both finished | Engine diverged | dropped (baseline alone diverged) | Engine divergence bound | Δ | verdict |
+|---|---|---|---|---|---|---|---|---|
+| dense | sp | d512 | [-0.5549123945830454, -0.1397783555852017] | [] | [] | 0.31234397806636793 | 0.013257172071447748 | superior |
+| dense | sp | d1024 | [-0.20812246289416275, 0.34444680062707084] | [] | [] | 0.31234397806636793 | 0.013257172071447748 | not shown |
+| dense | sp | d2048 | [-0.36125858257573745, 0.15427225686744178] | [] | [] | 0.31234397806636793 | 0.013257172071447748 | not shown |
+| dense | mup | d512 | [-0.8489317888142106, 0.4829575894499366] | [] | [] | 0.6315968501359612 | 0.013257172071447748 | descriptive (not shown) |
+| dense | mup | d1024 | [-0.602800811923541, 0.7769297737980566] | [] | [] | 0.6315968501359612 | 0.013257172071447748 | descriptive (not shown) |
+| dense | mup | d2048 | [-0.7588535299232001, -0.5776698694064338] | [] | [] | 0.6315968501359612 | 0.013257172071447748 | descriptive (superior) |
+
+real	0m10.212s
+user	0m8.519s
+sys	0m0.318s
+smoke [1]
+P [54]
+Px [0]
+W1 [63]
+Wx [0]
+W2 [(507, {'dense/engine': 8, 'dense/sp': 8}), (240, {'dense/engine': 8, 'dense/sp': 16}), (240, {'dense/engine': 8, 'dense/sp': 24}), (480, {'dense/engine': 8, 'dense/sp': 40}), (0, {'dense/engine': 8, 'dense/sp': 40})]
+1585 runs; {'dense/engine': 8, 'dense/sp': 40, 'dense/mup': 3}
+| variant | arm | seeds | predicted | verdict | slope | bounds |
+|---|---|---|---|---|---|---|
+| dense | engine | 8 | undetermined | no test | 0.007385623066814776 | [np.float64(-0.07941603755284689), np.float64(0.08255670144296304)] |
+| dense | sp | 40 | falls | FAIL | 0.004740548147801002 | [np.float64(-0.021351216903840148), np.float64(0.0305523949065355)] |
+| dense | mup | 3 | undetermined | descriptive (no test) | -0.015133643156224943 | [np.float64(-0.4198896417940858), np.float64(0.4159522808225123)] |
+
+| architecture | baseline | width | Engine zero-shot from its proxy − baseline seed-1 tuned, both finished | Engine diverged | dropped (baseline alone diverged) | Engine divergence bound | Δ | verdict |
+|---|---|---|---|---|---|---|---|---|
+| dense | sp | d512 | [-0.036614038676600874, -0.00282494997130087] | [] | [] | 0.31234397806636793 | 0.030050478138096512 | superior |
+| dense | sp | d1024 | [-0.0014891453912755127, 0.04116444300581232] | [] | [] | 0.31234397806636793 | 0.030050478138096512 | not shown |
+| dense | sp | d2048 | [-0.017702951204581957, 0.02857508695173902] | [] | [] | 0.31234397806636793 | 0.030050478138096512 | non-inferior |
+| dense | mup | d512 | [-0.056595452587613504, 0.03219717262999523] | [] | [] | 0.6315968501359612 | 0.030050478138096512 | descriptive (not shown) |
+| dense | mup | d1024 | [-0.04481327763804603, 0.05044527236201635] | [] | [] | 0.6315968501359612 | 0.030050478138096512 | descriptive (not shown) |
+| dense | mup | d2048 | [-0.014528093790779094, 0.03298686446710882] | [] | [] | 0.6315968501359612 | 0.030050478138096512 | descriptive (not shown) |
+
+real	0m10.289s
+user	0m10.063s
+sys	0m0.404s
+smoke [1]
+P [54]
+Px [0]
+W1 [63]
+Wx [4, 0]
+W2 [(383, {'dense/engine': 8, 'dense/sp': 8}), (0, {'dense/engine': 8, 'dense/sp': 8})]
+505 runs; {'dense/engine': 8, 'dense/sp': 8, 'dense/mup': 3}
+| variant | arm | seeds | predicted | verdict | slope | bounds |
+|---|---|---|---|---|---|---|
+| dense | engine | 8 | undetermined | no test | 0.007385623066814776 | [np.float64(-0.07941603755284558), np.float64(0.0827106218115519)] |
+| dense | sp | 8 | falls | PASS | -0.48519446158084106 | [np.float64(-0.6213671762611496), np.float64(-0.3752372286892094)] |
+| dense | mup | 3 | undetermined | descriptive (no test) | -0.015133643156224943 | [np.float64(-0.4516846407928756), np.float64(0.4242036058279567)] |
+
+| architecture | baseline | width | Engine zero-shot from its proxy − baseline seed-1 tuned, both finished | Engine diverged | dropped (baseline alone diverged) | Engine divergence bound | Δ | verdict |
+|---|---|---|---|---|---|---|---|---|
+| dense | sp | d512 | [-0.036614038676600874, -0.00282494997130087] | [] | [] | 0.31234397806636793 | 0.030050478138096512 | superior |
+| dense | sp | d1024 | [-0.013874830859610894, 0.022963120041804848] | [] | [] | 0.31234397806636793 | 0.030050478138096512 | non-inferior |
+| dense | sp | d2048 | [-0.024083905505049172, 0.010284817124496068] | [] | [] | 0.31234397806636793 | 0.030050478138096512 | non-inferior |
+| dense | mup | d512 | [-0.056595452587613504, 0.03219717262999523] | [] | [] | 0.6315968501359612 | 0.030050478138096512 | descriptive (not shown) |
+| dense | mup | d1024 | [-0.04481327763804603, 0.05044527236201635] | [] | [] | 0.6315968501359612 | 0.030050478138096512 | descriptive (not shown) |
+| dense | mup | d2048 | [-0.014528093790779094, 0.03298686446710882] | [] | [] | 0.6315968501359612 | 0.030050478138096512 | descriptive (not shown) |
+
+real	0m5.561s
+user	0m5.794s
+sys	0m0.312s

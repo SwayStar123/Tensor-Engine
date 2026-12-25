@@ -1,0 +1,73 @@
+[W1225 05:46:27.015735782 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:35275 (errno: 97 - Address family not supported by protocol).
+[W1225 05:46:27.328305827 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:42979 (errno: 97 - Address family not supported by protocol).
+[W1225 05:46:31.772569992 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:42979 (errno: 97 - Address family not supported by protocol).
+[W1225 05:46:31.858660010 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:42979 (errno: 97 - Address family not supported by protocol).
+V35: registration skipped at CPU shape
+/tmp/claude-0/s/758165217178/scratchpad/root1/jobs/smoke.txt: 1 runs
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5712, in visit
+    value = self.visit_materialized(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6159, in visit_materialized
+    return self.call_function(n1)
+           ~~~~~~~~~~~~~~~~~~^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 7586, in call_function
+    return self.sdpa(n1, args)
+           ~~~~~~~~~^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 9459, in sdpa
+    attended, _ = self.attention(n, q.tensor, k.tensor, v.tensor, q.axes[-1].dim,
+                  ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 q.axes[:-1] + [v.axes[-1]], tuple(float(value) for value in cs),
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+                                 key_axis=position_axis(n, k), query_sizes=query_sizes, key_sizes=key_sizes,
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 bias=bias, roles=op_roles(n, roles), obstacle=obstacle)
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 6968, in attention
+    probs = self.g.softmax(scores, prefix + "_probs", mask=mask, keys=keys, queries=attending, key_count=count)
+  File "/home/user/Tensor-Engine/tensor_engine/primitives/softmax.py", line 122, in softmax
+    shown = softmax_pairs(graph, x, mask, keys, queries)
+  File "/home/user/Tensor-Engine/tensor_engine/primitives/softmax.py", line 308, in softmax_pairs
+    raise ValueError(f"softmax of {x.name}: its keys are restricted upstream"
+                     + (f" ({why})" if why == core.UNAVAILABLE.name else "; use mask='none'"))
+ValueError: softmax of scaled_dot_product_attention_scores: its keys are restricted upstream (verified core unavailable)
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user/Tensor-Engine/fleet/V35/cpu_shape.py", line 134, in <module>
+    raise SystemExit(main(sys.argv[1:]))
+                     ~~~~^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/fleet/V35/cpu_shape.py", line 85, in main
+    return train.main(argv[1])
+           ~~~~~~~~~~^^^^^^^^^
+  File "/home/user/Tensor-Engine/experiments/release/train.py", line 494, in main
+    info = arms.initialize(cfg, model)
+  File "/home/user/Tensor-Engine/experiments/release/arms.py", line 96, in initialize
+    every = premised(engine(cfg)[1])
+                     ~~~~~~^^^^^
+  File "/home/user/Tensor-Engine/experiments/release/arms.py", line 317, in engine
+    traced, derivation, rules = derived(cfg)
+                                ~~~~~~~^^^^^
+  File "/home/user/Tensor-Engine/experiments/release/arms.py", line 313, in derived
+    return _cached_engine(_engine_key(cfg))
+  File "/home/user/Tensor-Engine/experiments/release/arms.py", line 445, in _cached_engine
+    traced = trace(builder, example, None, {"idx": "BT"}, axes=axes,
+                   scale_bases={"batch": batch, "tokens": tokens}, objective=CROSS_ENTROPY)
+  File "/usr/local/lib/python3.13/contextlib.py", line 85, in inner
+    return func(*args, **kwds)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1808, in trace
+    builder = probes.built(models, gms, records, exact_records)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 2786, in built
+    builder.run()
+    ~~~~~~~~~~~^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5588, in run
+    value = self.visit(n1)
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 5715, in visit
+    raise FrontendError(f"{n1.name}: {exc}") from exc
+tensor_engine.errors.FrontendError: scaled_dot_product_attention: softmax of scaled_dot_product_attention_scores: its keys are restricted upstream (verified core unavailable)
+rank 1: trainer failed on smoke-dense-engine-d256-lr-8-s1 (ROOT/failed, the run's log.jsonl)
+
+real	0m12.588s
+user	0m15.624s
+sys	0m1.350s

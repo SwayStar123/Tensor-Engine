@@ -1,0 +1,12 @@
+[W1225 05:48:02.864157583 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:45989 (errno: 97 - Address family not supported by protocol).
+[W1225 05:48:02.989413713 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:44061 (errno: 97 - Address family not supported by protocol).
+[W1225 05:48:05.923242334 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:44061 (errno: 97 - Address family not supported by protocol).
+[W1225 05:48:05.926955550 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:44061 (errno: 97 - Address family not supported by protocol).
+V35: registration skipped at CPU shape
+/tmp/claude-0/s/758165217178/scratchpad/root1/jobs/smoke.txt: 1 runs
+/usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+  return func(*args, **kwargs)
+
+real	0m26.160s
+user	0m29.099s
+sys	0m1.245s

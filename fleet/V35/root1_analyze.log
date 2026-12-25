@@ -1,0 +1,7 @@
+| variant | arm | seeds | predicted | verdict | slope | bounds |
+|---|---|---|---|---|---|---|
+pending (dense engine d32 lacks runs (lr, seed) [(-5.0, 2), (-4.5, 2), (-4.0, 2), (-5.0, 3), (-4.5, 3), (-4.0, 3), (-5.0, 4), (-4.5, 4), (-4.0, 4), (-5.0, 5), (-4.5, 5), (-4.0, 5), (-5.0, 6), (-4.5, 6), (-4.0, 6), (-5.0, 7), (-4.5, 7), (-4.0, 7), (-5.5, 8), (-5.0, 8), (-4.5, 8), (-4.0, 8), (-5.5, 9), (-5.0, 9), (-4.5, 9), (-4.0, 9)])
+
+| architecture | baseline | width | Engine zero-shot from its proxy − baseline seed-1 tuned, both finished | Engine diverged | dropped (baseline alone diverged) | Engine divergence bound | Δ | verdict |
+|---|---|---|---|---|---|---|---|---|
+pending (dense: κ lacks runs (lr, seed) [(-5.0, 2), (-4.5, 2), (-5.0, 3), (-4.5, 3), (-5.0, 4), (-4.5, 4), (-5.0, 5), (-4.5, 5), (-5.0, 6), (-4.5, 6), (-5.0, 7), (-4.5, 7), (-5.5, 8), (-5.0, 8), (-4.5, 8), (-5.5, 9), (-5.0, 9), (-4.5, 9)])

@@ -1,0 +1,26 @@
+[W1225 06:07:33.282020563 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:36757 (errno: 97 - Address family not supported by protocol).
+[W1225 06:07:33.433754643 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:38817 (errno: 97 - Address family not supported by protocol).
+[W1225 06:07:37.066316608 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:38817 (errno: 97 - Address family not supported by protocol).
+[W1225 06:07:37.096138208 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:38817 (errno: 97 - Address family not supported by protocol).
+[W1225 06:07:37.283976280 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:38817 (errno: 97 - Address family not supported by protocol).
+[W1225 06:07:37.284732906 socket.cpp:764] [c10d] The client socket cannot be initialized to connect to [localhost]:38817 (errno: 97 - Address family not supported by protocol).
+V35: registration skipped at CPU shape
+/tmp/claude-0/s/758165217178/scratchpad/root1/jobs/Wx.txt: 4 runs
+/usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+  return func(*args, **kwargs)
+/usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+  return func(*args, **kwargs)
+/usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+  return func(*args, **kwargs)
+/usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+  return func(*args, **kwargs)
+/tmp/claude-0/s/758165217178/scratchpad/root1/jobs/Wx.txt: 2 runs
+/usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+  return func(*args, **kwargs)
+/usr/local/lib/python3.13/site-packages/torch/distributed/checkpoint/utils.py:488: UserWarning: torch.distributed is disabled, unavailable or uninitialized, assuming the intent is to save in a single process.
+  return func(*args, **kwargs)
+/tmp/claude-0/s/758165217178/scratchpad/root1/jobs/Wx.txt: 0 runs
+
+real	0m21.010s
+user	0m58.525s
+sys	0m3.234s
