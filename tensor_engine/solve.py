@@ -8964,7 +8964,8 @@ def earliest_layer(graph: Graph, scales: dict[str, ParamScales], assumptions: As
     (`_EvalContext.low`) the blocks keep on the tensors they hold at its values; a block's own tensors have no lower
     bound there (their falls are read at the upper order: `_EvalContext.fell`)."""
     from .roles import blocks
-    own = set(graph.params) - set(_tied_gradient_gains(graph, assumptions))
+    tied = {graph.tensors[site].producer.param.name for site in _tied_gradient_gains(graph, assumptions)}  # by use
+    own = set(graph.params) - tied
     grads, params, combined = {}, {}, {}
     out = _EvalContext(graph, assumptions, factors)
     for block in blocks(graph).values():

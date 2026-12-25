@@ -113,6 +113,23 @@ def test_the_tied_weights_gradient_sums_coherently_over_depth_and_the_reading_is
     assert ("coherent copies", (use,)) in {(s.name, s.at) for s in off.stated}
 
 
+def test_a_tied_weight_has_no_earliest_layer_reading_whatever_its_uses_are_named(monkeypatch):
+    """A weight every layer shares has one gradient, the layers' sum (`EARLIEST_LAYER`): `solve.earliest_layer` reads
+    no layer of it. Its tied uses are keyed by output name, which a traced graph does not share with the parameter's:
+    with the uses renamed the tied weights were read per layer at the earliest one, L-gain added."""
+    from tensor_engine import solve
+    g = M.deep_transformer(tied_depth=True)
+    for op in g.ops:
+        if op.param is not None:
+            op.output.name = f"{op.output.name}_use"
+    g.tensors = {t.name: t for t in g.tensors.values()}
+    read, real = [], solve.earliest_layer
+    monkeypatch.setattr(solve, "earliest_layer", lambda *a, **k: read.append(found := real(*a, **k)) or found)
+    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    tied = {name for name, p in d.graph.params.items() if p.depth_tied}
+    assert read and tied and not tied & {name for _, params, combined, _ in read for name in (*params, *combined)}
+
+
 def test_the_tied_reading_qualifies_the_residual_forward_claim_the_derivation_still_reads():
     """A tied stack still reads claims.RESIDUAL_FORWARD (`summed_forward` keeps its term) whose independent-writes premise
     the tie breaks: the `depth-tied blocks` premise is among its `rests`, so its credit is conditional."""
