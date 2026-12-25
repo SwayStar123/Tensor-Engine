@@ -5,8 +5,10 @@
    are bilinear), `clears_sound` (the decision's facts: both shapes, and the draw `Dependence.Independent` of the
    producer's inputs and of every other port) and the measure-theoretic law (`fresh_addend_null`,
    `fresh_addend_support`: D + k G with G independent of (D, k) has, off {k = 0}, no mass on a null set and mass on
-   every set of positive measure). Not proved: that `Independent` (invariance under changing the draw) is
-   probabilistic independence, the draw's law, and k not vanishing identically (trusted, `Core/ScalarSupport.lean`). -/
+   every set of positive measure). Not proved: the composition of the three (`shape_sound` gives a `linear` producer
+   only u + g k, not u = 0 or k ≠ 0; the measure lemmas name no engine definition), that `Independent` (invariance
+   under changing the draw) is probabilistic independence, the draw's law, and k not vanishing identically (trusted,
+   `Core/ScalarSupport.lean`). -/
 import TensorEngine.Core.ScalarSupport
 import TensorEngine.Proofs.Core.Dependence
 import Mathlib.Basic.Real.Basic

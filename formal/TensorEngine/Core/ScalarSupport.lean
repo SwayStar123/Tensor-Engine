@@ -3,11 +3,14 @@
    pending obligation does not assert independence, support or a positive moment.
    One law discharges chart debt (`Addend.clears`): the frame adds, to a value clear of it, one port times
    obligation-free factors, and that port is a draw contracted with an obligation-free input, the draw fresh for that
-   input and for every other port (`Dependence.Analysis.fresh`). Each output entry is then D + k G with G one entry of the draw,
-   independent of (D, k), and off {k = 0} its law has no atom and full support
-   (Proofs/Core/ScalarSupport.lean: `shape_sound`, `clears_sound`, `fresh_addend_null`, `fresh_addend_support`).
-   Trusted: the wire is the model's; the draw's entries are independent with a density positive everywhere (the
-   engine's normal law), at init and as stored in the sweep read; an obligation-free factor is not identically zero. -/
+   input and for every other port (`Dependence.Analysis.fresh`). An output entry is then D + k G for each entry G of
+   the draw it reads (k the frame's factor times G's coefficient in the contraction, D the rest), G independent of
+   (D, k); off {k = 0} its law has no atom and full support (Proofs/Core/ScalarSupport.lean: `shape_sound`,
+   `clears_sound`, `fresh_addend_null`, `fresh_addend_support`; their composition is not proved).
+   Trusted: the wire is the model's and is sent only by a sweep at init (a stepped parameter depends on every draw);
+   a draw's entries are independent Gaussians (the law the engine's init claims are proved for; another init law
+   keeps this law only as far as it has a density positive everywhere); some k is not identically zero (the
+   obligation-free factors, and the producer's input not known zero: the caller's known flag of the port). -/
 import TensorEngine.Core.ScalarApi
 import TensorEngine.Core.Dependence
 
