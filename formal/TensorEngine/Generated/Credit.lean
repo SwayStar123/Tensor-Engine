@@ -222,6 +222,7 @@ def credits : List Credit := [
   ⟨"residual_init_rate", .upper, [], [("TensorEngine.residual_init_rate_identity_holds", "TensorEngine.residual_init_rate_identity")]⟩,
   ⟨"residual_init_window", .upper, [], [("TensorEngine.residual_init_window_identity_holds", "TensorEngine.residual_init_window_identity")]⟩,
   ⟨"rms_norm_backward", .upper, [], [("TensorEngine.rms_norm_backward_identity_holds", "TensorEngine.rms_norm_backward_identity"), ("TensorEngine.rms_norm_backward_scaling_holds", "TensorEngine.rms_norm_backward_scaling")]⟩,
+  ⟨"rms_norm_gain_change", .lower, [], [("TensorEngine.rms_norm_gain_change_identity_holds", "TensorEngine.rms_norm_gain_change_identity")]⟩,
   ⟨"rms_norm_output", .exact, [], [("TensorEngine.rms_norm_output_identity_holds", "TensorEngine.rms_norm_output_identity"), ("TensorEngine.rms_norm_output_scaling_holds", "TensorEngine.rms_norm_output_scaling")]⟩,
   ⟨"rope_rotation", .exact, [], [("TensorEngine.rope_rotation_identity_holds", "TensorEngine.rope_rotation_identity"), ("TensorEngine.rope_rotation_scaling_holds", "TensorEngine.rope_rotation_scaling")]⟩,
   ⟨"round_nearest_stall", .exact, [], [("TensorEngine.round_nearest_stall_identity_holds", "TensorEngine.round_nearest_stall_identity")]⟩,

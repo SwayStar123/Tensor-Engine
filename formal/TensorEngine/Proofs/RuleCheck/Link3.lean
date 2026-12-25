@@ -196,7 +196,7 @@ theorem fwdHyp_normL2_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (�
   have hP : (0 : ℝ) < N ^ val A r o := Real.rpow_pos_of_pos (by linarith) _
   have h1 : EQ Ω n (fun N ω => Ops.l2normGain (eps N) (fun _ => gv N) (X N ω)) N ≤ gv N ^ 2 / n N :=
     EQ_le_const _ _ N (fun ω => by
-      obtain ⟨heq, hle, hms⟩ := l2_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω) (heps N)
+      obtain ⟨heq, hle, hms, -⟩ := l2_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω) (heps N)
       rw [hms, ← heq]
       exact div_le_div_of_nonneg_right hle hpos.le)
   have h2 : gv N ^ 2 / n N ≤ gv N ^ 2 / (c1 * N ^ val A r o) :=
@@ -218,7 +218,7 @@ theorem fwdHyp_normL2NoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Meas
   have hP : (0 : ℝ) < N ^ val A r o := Real.rpow_pos_of_pos (by linarith) _
   have hpos : (0 : ℝ) < n N := lt_of_lt_of_le (by positivity) (hb N hN).1
   have h1 : EQ Ω n (fun N ω => Ops.l2norm (eps N) (X N ω)) N ≤ 1 / n N := EQ_le_const _ _ N (fun ω => by
-    obtain ⟨heq, hle, hms⟩ := l2_norm_output_identity_holds (n N) (eps N) 1 (X N ω) (heps N)
+    obtain ⟨heq, hle, hms, -⟩ := l2_norm_output_identity_holds (n N) (eps N) 1 (X N ω) (heps N)
     have he : Ops.l2normGain (eps N) (fun _ => (1 : ℝ)) (X N ω) = Ops.l2norm (eps N) (X N ω) := by
       funext i; simp [Ops.l2normGain]
     rw [he] at heq hle hms

@@ -204,6 +204,32 @@ theorem rms_norm_output_lower_scaling_holds : rms_norm_output_lower_scaling := b
   calc eps = (N ^ (2 * ξ))⁻¹ * eps * N ^ (2 * ξ) := by field_simp
     _ ≤ c * N ^ (2 * ξ) := mul_le_mul_of_nonneg_right h1 hp.le
 
+theorem rms_norm_gain_change_identity_holds : rms_norm_gain_change_identity := by
+  intro n eps lo g dg x y
+  have hsplit : ∀ i, Ops.rmsnormGain eps (fun j => g j + dg j) y i - Ops.rmsnormGain eps g x i
+      = Ops.rmsnormGain eps dg y i + (Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i) := fun i => by
+    simp only [Ops.rmsnormGain_apply]
+    ring
+  refine ⟨hsplit, fun heps hlo hcross => ?_⟩
+  have hgain : lo * (Ops.meanSquare n y / (Ops.meanSquare n y + eps)) ≤ Ops.meanSquare n (Ops.rmsnormGain eps dg y) := by
+    rcases (Ops.meanSquare_nonneg n y).eq_or_lt with h0 | hpos
+    · rw [← h0, zero_div, mul_zero]
+      exact Ops.meanSquare_nonneg n _
+    · exact (rms_norm_output_nonuniform_identity_holds n eps lo lo dg y heps hpos).2.2.1 hlo
+  refine hgain.trans ?_
+  simp only [hsplit, Ops.meanSquare_eq]
+  refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg n)
+  have hsum : ∑ i, (Ops.rmsnormGain eps dg y i + (Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i)) ^ 2
+      = ∑ i, Ops.rmsnormGain eps dg y i ^ 2
+        + 2 * ∑ i, Ops.rmsnormGain eps dg y i * (Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i)
+        + ∑ i, (Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i) ^ 2 := by
+    rw [Finset.mul_sum, ← Finset.sum_add_distrib, ← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  rw [hsum]
+  have := Finset.sum_nonneg fun i (_ : i ∈ Finset.univ) =>
+    sq_nonneg (Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i)
+  linarith
+
 theorem l2_norm_output_lower_identity_holds : l2_norm_output_lower_identity := by
   intro n eps lo g x heps hS hle hlo hg
   exact Positivity.l2_lower n eps lo g x heps hS hle hlo hg

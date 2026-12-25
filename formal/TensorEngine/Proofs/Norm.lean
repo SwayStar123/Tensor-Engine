@@ -223,12 +223,77 @@ theorem l2_norm_output_scaling_holds : l2_norm_output_scaling := by
   rw [← Real.rpow_sub hN]
   congr 1; ring
 
+/-- The unit-L2 norm's change under any step d of its input. With A, B the roots of S + eps before and after,
+    A (y/B - x/A) = d + y (A - B)/B for y = x + d, and (A - B)² ≤ Σ d². -/
+theorem l2_change_le (n : ℕ) (eps g : ℝ) (x d : Fin n → ℝ) (heps : 0 ≤ eps) :
+    (sumSq n x + eps)
+        * ∑ i, (l2normGain eps (fun _ => g) (fun j => x j + d j) i - l2normGain eps (fun _ => g) x i) ^ 2
+      ≤ 4 * g ^ 2 * sumSq n d := by
+  have hx := sumSq_nonneg n x
+  have hy := sumSq_nonneg n fun j => x j + d j
+  simp only [l2normGain_apply, sumSq_eq] at hx hy ⊢
+  set S := ∑ j, x j ^ 2
+  set S' := ∑ j, (x j + d j) ^ 2
+  set A := Real.sqrt (S + eps)
+  set B := Real.sqrt (S' + eps)
+  have hA : A ^ 2 = S + eps := Real.sq_sqrt (by linarith)
+  have hB : B ^ 2 = S' + eps := Real.sq_sqrt (by linarith)
+  have hAB : (A - B) ^ 2 ≤ ∑ j, d j ^ 2 := by
+    have hexp : ∑ j, d j ^ 2 = S + S' - 2 * ∑ j, x j * (x j + d j) := by
+      rw [Finset.mul_sum, ← Finset.sum_add_distrib, ← Finset.sum_sub_distrib]
+      exact Finset.sum_congr rfl fun j _ => by ring
+    have hcs := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ x fun j => x j + d j
+    have hD : 0 ≤ ∑ j, d j ^ 2 := Finset.sum_nonneg fun j _ => sq_nonneg _
+    have hP : ∑ j, x j * (x j + d j) + eps ≤ A * B := by
+      refine le_of_sq_le_sq ?_ (mul_nonneg (Real.sqrt_nonneg _) (Real.sqrt_nonneg _))
+      rw [mul_pow, hA, hB]
+      nlinarith [mul_nonneg heps hD]
+    nlinarith
+  have hent : ∀ i, (S + eps) * ((x i + d i) / B * g - x i / A * g) ^ 2
+      ≤ g ^ 2 * (2 * d i ^ 2 + 2 * (A - B) ^ 2 * ((x i + d i) ^ 2 / B ^ 2)) := by
+    intro i
+    have hzero : ∀ {T c : ℝ}, 0 ≤ T → c ^ 2 = T + eps → c = 0 → T = 0 := fun hT hc h0 => by
+      rw [h0] at hc
+      linarith
+    have hAx : A * (x i / A) = x i := by
+      rcases eq_or_ne A 0 with h0 | h0
+      · have h := (Finset.sum_eq_zero_iff_of_nonneg fun j _ => sq_nonneg (x j)).mp (hzero hx hA h0) i (Finset.mem_univ i)
+        rw [pow_eq_zero_iff two_ne_zero] at h
+        rw [h0, h, zero_mul]
+      · field_simp
+    have hBy : B * ((x i + d i) / B) = x i + d i := by
+      rcases eq_or_ne B 0 with h0 | h0
+      · have h := (Finset.sum_eq_zero_iff_of_nonneg fun j _ => sq_nonneg (x j + d j)).mp (hzero hy hB h0) i
+          (Finset.mem_univ i)
+        rw [pow_eq_zero_iff two_ne_zero] at h
+        rw [h0, h, zero_mul]
+      · field_simp
+    rw [← div_pow, ← hA]
+    set u := (x i + d i) / B
+    have e : A ^ 2 * (u * g - x i / A * g) ^ 2 = g ^ 2 * (d i + (A - B) * u) ^ 2 := by
+      have : A * u - A * (x i / A) = d i + (A - B) * u := by linear_combination hBy - hAx
+      rw [← this]
+      ring
+    rw [e]
+    exact mul_le_mul_of_nonneg_left (by nlinarith [sq_nonneg (d i - (A - B) * u)]) (sq_nonneg g)
+  have hratio : S' / B ^ 2 ≤ 1 := div_le_one_of_le₀ (by rw [hB]; linarith) (sq_nonneg B)
+  calc (S + eps) * ∑ i, ((x i + d i) / B * g - x i / A * g) ^ 2
+      ≤ ∑ i, g ^ 2 * (2 * d i ^ 2 + 2 * (A - B) ^ 2 * ((x i + d i) ^ 2 / B ^ 2)) := by
+        rw [Finset.mul_sum]
+        exact Finset.sum_le_sum fun i _ => hent i
+    _ = g ^ 2 * (2 * ∑ j, d j ^ 2 + 2 * ((A - B) ^ 2 * (S' / B ^ 2))) := by
+        rw [← Finset.mul_sum, Finset.sum_add_distrib, ← Finset.mul_sum, ← Finset.mul_sum, ← Finset.sum_div, mul_assoc 2]
+    _ ≤ g ^ 2 * (2 * ∑ j, d j ^ 2 + 2 * ∑ j, d j ^ 2) := by
+        have := (mul_le_of_le_one_right (sq_nonneg (A - B)) hratio).trans hAB
+        exact mul_le_mul_of_nonneg_left (by linarith) (sq_nonneg g)
+    _ = _ := by ring
+
 theorem l2_norm_output_identity_holds : l2_norm_output_identity := by
   intro n eps g x heps
   have h := Sphere.quadratic_output x (l2normGain eps (fun _ => g) x) _ 1 eps g (sumSq_nonneg n x)
     heps (by rw [div_one, sumSq_eq]) (fun i => by rw [l2normGain_apply, sumSq_eq])
   simp only [div_one] at h
-  exact ⟨h.1, h.2, by rw [meanSquare_eq, h.1]⟩
+  exact ⟨h.1, h.2, by rw [meanSquare_eq, h.1], fun d => l2_change_le n eps g x d heps⟩
 
 theorem l2_norm_backward_scaling_holds : l2_norm_backward_scaling := by
   intro N β γ f ξ hN

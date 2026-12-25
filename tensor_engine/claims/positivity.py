@@ -241,6 +241,33 @@ RMS_NORM_OUTPUT_LOWER = Claim(
 """,
 )
 
+RMS_NORM_GAIN_CHANGE = Claim(
+    name="rms_norm_gain_change",
+    bounds=Bounds.LOWER,
+    used_by="ATTAINS (norm delta: the gain's own update)",
+    statement=("RMSNorm as executed (`Ops.rmsnormGain`) under a step of both its gain (g -> g + dg) and its input "
+               "(x -> y), any step: the output's change is exactly the gain's own change applied at the new input, "
+               "`rmsnormGain eps dg y`, plus the old gain's normalised change N(y) g - N(x) g (the delta rule's two "
+               "rows; no cross term is left over). Where the two are not anticorrelated over the entries, the "
+               "change's mean square is at least lo ms(y) / (ms(y) + eps) for lo <= dg_i^2 (all i): the gain's own "
+               "change is attained, with constant 1/2 for eps <= ms(y), and times ms(y) / eps up to 1/2 on the floor "
+               "branch. Deterministic; a centred norm is this at the centred input. A dg concentrated on "
+               "small-|y_i| coordinates (no common entry scale) changes the output by less; a unit-L2 norm's entries "
+               "are D^-1/2 smaller than the nominal mu the rule reads (`STRUCTURAL`: mean-square statistic)."),
+    terms=(),
+    rests=(NONCANCELLING_CHANGE_TERMS,),
+    lean_identity="""
+∀ (n : ℕ) (eps lo : ℝ) (g dg x y : Fin n → ℝ),
+  (∀ i, Ops.rmsnormGain eps (fun j => g j + dg j) y i - Ops.rmsnormGain eps g x i
+      = Ops.rmsnormGain eps dg y i + (Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i)) ∧
+  (∀ (hf_norm_epsilon : 0 ≤ eps) (hd_entry_envelope : ∀ i, lo ≤ dg i ^ 2)
+      (hp_change_terms_not_anticorrelated :
+        0 ≤ ∑ i, Ops.rmsnormGain eps dg y i * (Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i)),
+    lo * (Ops.meanSquare n y / (Ops.meanSquare n y + eps))
+      ≤ Ops.meanSquare n (fun i => Ops.rmsnormGain eps (fun j => g j + dg j) y i - Ops.rmsnormGain eps g x i))
+""",
+)
+
 L2_NORM_OUTPUT_LOWER = Claim(
     name="l2_norm_output_lower",
     used_by="ATTAINS (norm forward, l2 kind: the term gain - size/2 of `l2_norm_output` is attained)",
@@ -669,6 +696,11 @@ def _backward_entries(op, init) -> bool:
     return normalise.backward_entries(normalise.parts(term_for(of(op), op).out), init.graph)
 
 
+def _mean_square_statistic(op, init) -> bool:
+    """The norm divides by a root mean square: the nominal mu of its gain's own change is the output entries' scale."""
+    return op.attrs["norm_kind"] != "l2"
+
+
 def _spread_members(op, init) -> bool:
     """The op states `SPREAD_MEMBERS` itself (a grouped softmax over a position axis does not: `own_stated`)."""
     from ..primitives import of  # Import cycle: primitives -> rules -> claims -> positivity.
@@ -719,12 +751,16 @@ def _keeps_input_scale(op, init) -> bool:
     return keeps_input_scale(op, init.assumptions)
 
 
+# a norm gain's own change, nominal and on the floor-bound branch
+_NORM_GAIN_UPDATE = [('norm', 'delta', 'passthrough', 0, role) for role in ('mu', 'mu+x0')]
+
 STRUCTURAL = {
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
+    **{key: {"mean-square statistic": _mean_square_statistic} for key in _NORM_GAIN_UPDATE},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},
@@ -737,8 +773,8 @@ STRUCTURAL = {
 CLAIMS: tuple[Claim, ...] = (
     NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, FRESH_WEIGHT_CONDITIONING, FRESH_WEIGHT_CONDITIONING_SUM,
     NONCANCEL_STRICT_DOMINANCE,
-    RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, LAYER_NORM_BACKWARD_LOWER_INIT,
-    L2_NORM_BACKWARD_LOWER_INIT,
+    RMS_NORM_OUTPUT_LOWER, RMS_NORM_GAIN_CHANGE, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT,
+    LAYER_NORM_BACKWARD_LOWER_INIT, L2_NORM_BACKWARD_LOWER_INIT,
     SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
     LERP_LOWER, OFFSET_LOWER, MUL_LOWER_GLU,
     GAUSSIAN_LAYER_KURTOSIS,
@@ -1251,8 +1287,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'delta', 'l2_norm_output', 0, 'sigma'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
-    **{('norm', 'delta', 'passthrough', 0, role): "upper_only: the gain's own update: " + OWN_STEP
-       for role in ('mu', 'mu+x0')},
+    # as a bias's or gain's own update; an l2 norm's nominal mu over-estimates (`STRUCTURAL`)
+    **{key: f"conditional: rms_norm_gain_change given {NONCANCELLING_CHANGE_TERMS.name}" for key in _NORM_GAIN_UPDATE},
     # the floor-bound update dG x / sqrt(eps) has scale mu + x; the rule's nominal mu omits an l2 entry's D^-1/2
     ('norm', 'delta', 'l2_norm_output', 0, 'mu+x0'):
         'upper_only: over-estimates by size / 2 (the vector length times the nominal mu, not the unit-L2 entries)',
@@ -1506,6 +1542,7 @@ READINGS = {key: (reading,) for key, reading in {
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): INIT_STREAM_BRANCH_ORTHOGONALITY,
     **{key: SYMMETRIC_ACT_INPUT for key, how in ATTAINS.items() if _paired(key, how)}, **tie_readings(ATTAINS),
     **ALIGNED_MEAN_READINGS, **SCORE_SCALE_READINGS, **SPREAD_FEATURE_READINGS, **SPREAD_ATTENTION_READINGS,
+    **{key: NONCANCELLING_CHANGE_TERMS for key in _NORM_GAIN_UPDATE},
     **OFFSET_FORWARD_READINGS, SCATTER_KEY: REPEATED_SELECTION}.items()} | OWN_UPDATE_READINGS
 
 

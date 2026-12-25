@@ -328,17 +328,14 @@ def test_emission_leaves_the_exponents_unchanged(model):
 
 @needs_core
 def test_the_emitted_norm_rows_replay():
-    """The solver's frozen norm rows have ordinary rule and bound justifications in the certificate; they replay but for
-    the lower ones resting on a norm passthrough its table leaves unattained or does not classify (docs/todo.md, R0)."""
+    """The solver's frozen norm rows have ordinary rule and bound justifications in the certificate and replay, the lower
+    ones on the norm's gain's own change (`claims.RMS_NORM_GAIN_CHANGE`)."""
     lex = sc.capture(lambda: derive_for(M.attention_block(), ADAM))[0]
     frozen = {i for i, (_, why) in enumerate(lex.rows) if isinstance(why, solve.Frozen)}
     emitted = plants._attention()
     whys = [line.split()[1] for line in emitted.text.splitlines() if line.startswith("why ")]
     assert {whys[i] for i in frozen} == {"rule", "bound"}
-    rejected = certificate.check([emitted])[0].rejected
-    assert frozen - set(rejected) and all(
-        re.fullmatch(r"call \d+: passthrough \S+'s reading is not shown attained", rejected[i])
-        for i in frozen & set(rejected))
+    assert not frozen & set(certificate.check([emitted])[0].rejected)
 
 
 def _members(e, accept, *, zero=False, drop=(), add=(), failed=()):

@@ -117,6 +117,18 @@ def rms_norm_output_lower_scaling : Prop :=
     (N ^ γ) ^ 2 / 2 = (N ^ ((1 : ℝ) * γ)) ^ 2 / 2 ∧
     (N ≤ (c / eps) ^ (1 / (-(2 * ξ))) → eps ≤ c * (N ^ ξ) ^ 2)
 
+/-- RMSNorm as executed (`Ops.rmsnormGain`) under a step of both its gain (g -> g + dg) and its input (x -> y), any step: the output's change is exactly the gain's own change applied at the new input, `rmsnormGain eps dg y`, plus the old gain's normalised change N(y) g - N(x) g (the delta rule's two rows; no cross term is left over). Where the two are not anticorrelated over the entries, the change's mean square is at least lo ms(y) / (ms(y) + eps) for lo <= dg_i^2 (all i): the gain's own change is attained, with constant 1/2 for eps <= ms(y), and times ms(y) / eps up to 1/2 on the floor branch. Deterministic; a centred norm is this at the centred input. A dg concentrated on small-|y_i| coordinates (no common entry scale) changes the output by less; a unit-L2 norm's entries are D^-1/2 smaller than the nominal mu the rule reads (`STRUCTURAL`: mean-square statistic).
+    Used by: ATTAINS (norm delta: the gain's own update). -/
+def rms_norm_gain_change_identity : Prop :=
+  ∀ (n : ℕ) (eps lo : ℝ) (g dg x y : Fin n → ℝ),
+    (∀ i, Ops.rmsnormGain eps (fun j => g j + dg j) y i - Ops.rmsnormGain eps g x i
+        = Ops.rmsnormGain eps dg y i + (Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i)) ∧
+    (∀ (hf_norm_epsilon : 0 ≤ eps) (hd_entry_envelope : ∀ i, lo ≤ dg i ^ 2)
+        (hp_change_terms_not_anticorrelated :
+          0 ≤ ∑ i, Ops.rmsnormGain eps dg y i * (Ops.rmsnormGain eps g y i - Ops.rmsnormGain eps g x i)),
+      lo * (Ops.meanSquare n y / (Ops.meanSquare n y + eps))
+        ≤ Ops.meanSquare n (fun i => Ops.rmsnormGain eps (fun j => g j + dg j) y i - Ops.rmsnormGain eps g x i))
+
 /-- The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g_i, S = sum_j x_j^2, eps >= 0) attains its scale when S >= eps: for S > 0, eps <= S and lo <= g_i^2 (lo >= 0): sum_i out_i^2 >= lo / 2, i.e. ms(out) >= lo / (2 n) over the n = D normalised entries. Deterministic. Exponent gain - size/2 (`l2_norm_output`'s term), attained with constant 1/2. Side conditions: eps <= S (local) and the gain's entries bounded below.
     Used by: ATTAINS (norm forward, l2 kind: the term gain - size/2 of `l2_norm_output` is attained). -/
 def l2_norm_output_lower_identity : Prop :=

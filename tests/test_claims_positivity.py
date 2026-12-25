@@ -952,6 +952,19 @@ def test_known_cancellation_cases_are_upper_only():
         "conditional", "rms_norm_backward given bounded radial share")
 
 
+@pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
+def test_a_norm_gains_own_change_is_attained_unless_the_rule_over_reads_it(kind):
+    """The rule reads the gain's own change at its nominal mu, D^1/2 above a unit-L2 norm's entries: attained
+    (`claims.RMS_NORM_GAIN_CHANGE`) for a mean-square statistic only."""
+    g = Graph()
+    g.loss(g.norm(g.input("x", g.dim("d", width=1)), "ln", kind=kind))
+    op, = g.ops
+    init = attainment.InitStructure(g, frozenset(), dict.fromkeys(g.tensors, False), Assumptions())
+    key = ("norm", "delta", "passthrough", 0, "mu")
+    how, _ = attainment.gated(key, attainment.attains_table()[key], lambda: init.met(op))
+    assert how == ("upper_only" if kind == "l2" else "conditional")
+
+
 # ----- numeric spot checks of the lower bounds --------------------------------------------------------------------
 
 def test_softmax_sum_sq_is_at_least_one_over_k():

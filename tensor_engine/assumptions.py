@@ -2519,8 +2519,9 @@ NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
     "The terms a sum's, a product's or a linear's change rule adds (an input's change beside another's, a factor's "
     "change on the other factor, their second-order product: `add_bound`, `mul_delta`, `gain_delta`; a linear's own "
-    "update dW x beside the grown part acting on the input's change, and their product) are pairwise nonnegatively "
-    "correlated, so each is attained (`noncancel_sum`); a tie between anticorrelated terms can cancel below it.")
+    "update dW x beside the grown part acting on the input's change, and their product; a norm gain's own change "
+    "beside its input's: `rms_norm_gain_change`) are pairwise nonnegatively correlated, so each is attained "
+    "(`noncancel_sum`); a tie between anticorrelated terms can cancel below it.")
 
 NONCANCELLING_SUM_TERMS = Stated(
     "summed terms not anticorrelated",

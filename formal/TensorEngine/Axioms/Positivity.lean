@@ -16,6 +16,7 @@ namespace TensorEngine
 #print axioms noncancel_strict_dominance_scaling_holds
 #print axioms rms_norm_output_lower_identity_holds
 #print axioms rms_norm_output_lower_scaling_holds
+#print axioms rms_norm_gain_change_identity_holds
 #print axioms l2_norm_output_lower_identity_holds
 #print axioms l2_norm_output_lower_scaling_holds
 #print axioms rms_norm_backward_lower_init_identity_holds
