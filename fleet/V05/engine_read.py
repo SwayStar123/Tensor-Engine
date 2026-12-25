@@ -1,4 +1,5 @@
-"""What the shipped engine derives along a `classes` axis for an MLP behind a CE (and MSE) head."""
+"""What the shipped engine derives along a `classes` axis (fixed width) for an MLP behind a CE and an MSE head.
+With a width axis too the coreless engine refuses (propagation share for head.weight)."""
 import sys
 import warnings
 
@@ -11,7 +12,7 @@ warnings.simplefilter("ignore")
 
 
 class MLP(nn.Module):
-    def __init__(self, width, classes):
+    def __init__(self, classes, width=32):
         super().__init__()
         self.fc1 = nn.Linear(8, width, bias=False)
         self.fc2 = nn.Linear(width, width, bias=False)
@@ -25,12 +26,11 @@ x = torch.randn(32, 8)
 for name, objective in (("CROSS_ENTROPY", CROSS_ENTROPY), ("MSE", MSE)):
     print("=====", name)
     try:
-        traced = trace(MLP, lambda m: (x,), None, axes={"width": (16, 32), "classes": (4, 8)}, layouts={"x": "BF"},
+        traced = trace(MLP, lambda m: (x,), None, axes={"classes": (4, 8)}, layouts={"x": "BF"},
                        objective=objective)
         d = derive_for(traced.graph, ADAM)
         print(format_table(parameterize(d, ADAM)))
-        for t in traced.graph.tensors:
-            print("grad", t.name, d.grad.get(t.name) if hasattr(d.grad, "get") else None)
+        print("Derivation.grad:", {name: str(e) for name, e in d.grad.items()})
         if "-v" in sys.argv:
             print(format_stated(d.stated))
     except Exception as e:

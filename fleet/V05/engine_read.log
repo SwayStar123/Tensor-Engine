@@ -1,0 +1,16 @@
+===== CROSS_ENTROPY
+param         shape      multiplier  init std  lr  eps      wd  1-beta1  1-beta2
+------------  ---------  ----------  --------  --  -------  --  -------  -------
+fc1.weight+   f32 x f8   1           1         1   classes  1   1        1
+fc2.weight+   f32 x f32  1           1         1   classes  1   1        1
+head.weight+  n4 x f32   1           1         1   1        1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+Derivation.grad: {'head.weight': '1', 'tanh_1': 'classes', 'fc2.weight': 'classes', 'tanh': 'classes', 'fc1.weight': 'classes', 'x': 'classes'}
+===== MSE
+param         shape      multiplier  init std  lr  eps         wd  1-beta1  1-beta2
+------------  ---------  ----------  --------  --  ----------  --  -------  -------
+fc1.weight+   f32 x f8   1           1         1   1           1   1        1
+fc2.weight+   f32 x f32  1           1         1   1           1   1        1
+head.weight+  n4 x f32   1           1         1   classes^-1  1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+Derivation.grad: {'head.weight': 'classes^-1', 'tanh_1': '1', 'fc2.weight': '1', 'tanh': '1', 'fc1.weight': '1', 'x': '1'}
