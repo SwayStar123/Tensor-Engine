@@ -907,5 +907,30 @@ theorem run_sound (hone : ∀ y : ℝ, F "pow" [1, y] = 1)
   obtain ⟨wf, -, -, -, val⟩ := foldlM_sound env F hone hpow ns h h0
   exact val _ [] (agree_atomValue env F wf.atoms) ⟨hnz, hnn⟩ rfl
 
+/-- `run_sound` is not vacuous: its hypotheses hold together on x⁻¹ at x = 2 under real powers, where the run
+    reports the premise x ≠ 0 and the form's value is the program's. -/
+theorem run_sound_witness : ∃ (env : Nat → ℝ) (F : String → List ℝ → ℝ) (ns : List Node) (s : State),
+    (∀ y : ℝ, F "pow" [1, y] = 1) ∧ (∀ (x : ℝ) (n : ℕ), F "pow" [x, (n : ℝ)] = x ^ n) ∧ run ns = some s ∧
+    s.nonzero = [0] ∧ (∀ a ∈ s.nonzero, atomValue env F s.atoms.toList a ≠ 0) ∧
+    (∀ a ∈ s.nonneg, 0 ≤ atomValue env F s.atoms.toList a) ∧ nodeValues env F ns = [2, 2⁻¹] := by
+  classical
+  refine ⟨fun _ => 2, fun _ xs => if h : ∃ n : ℕ, xs.getD 1 0 = n then xs.getD 0 0 ^ h.choose else 1,
+    [.leaf 0, .inv 0], ⟨#[.leaf 0], #[[([(0, 1)], 1)], [([(0, -1)], 1)]], [0], []⟩, ?_, ?_, ?_, rfl, ?_, ?_, ?_⟩
+  · intro y
+    show (if h : ∃ n : ℕ, ([1, y] : List ℝ).getD 1 0 = n then ([1, y] : List ℝ).getD 0 0 ^ h.choose else 1) = 1
+    split <;> simp
+  · intro x n
+    have h : ∃ k : ℕ, ([x, (n : ℝ)] : List ℝ).getD 1 0 = k := ⟨n, rfl⟩
+    show (if h : ∃ k : ℕ, ([x, (n : ℝ)] : List ℝ).getD 1 0 = k then ([x, (n : ℝ)] : List ℝ).getD 0 0 ^ h.choose
+      else 1) = x ^ n
+    simp only [h, ↓reduceDIte]
+    have e : (h.choose : ℝ) = n := h.choose_spec.symm
+    rw [Nat.cast_injective e]
+    rfl
+  · with_unfolding_all rfl
+  · simp [atomValue, atomList, atomVal]
+  · simp
+  · simp [nodeValues, nodeVal]
+
 end
 end TensorEngine.Core.StepLaw
