@@ -28,6 +28,7 @@ from .crossover import FLOORED_DIVISOR, Crossover
 from .errors import DerivationError, EngineBug
 from .graph import Tensor
 from .calculus import DecayRadius, Optimizer, stock_class, update_descriptors, update_identity
+from .context_count import CONTEXT_CLOCKS, CONTEXT_IN_BATCH, CONTEXT_JOINT_COUNT, context_reading
 from .contract import Contract, mismatch
 from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Reading, readings, run_record, step_shares
 from .exponents import ONE, Envelope, Mono, is_envelope
@@ -314,9 +315,10 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     (`validate.divisor_rows` on `validate.UserModule` at its ``scale``: they place only that build on an eps-free
     divisor's branch). ``reference``: the build the base values hold at, ``steps``: the run's steps there
     (`PastCrossover.excludes`). ``kwarg``: the caller's name for ``confirmed``, which a refusal's remedy names."""
-    require_ray_domain(rule.ray_limits, ratios, rule.multiplier if isinstance(rule.multiplier, Undetermined) else None)
+    limits = rule.ray_limits + (rule.step_limits if set(fields) & set(STEP_FIELDS) else ())
+    require_ray_domain(limits, ratios, rule.multiplier if isinstance(rule.multiplier, Undetermined) else None)
     if reference is not None:
-        require_ray_domain(rule.ray_limits, reference)
+        require_ray_domain(limits, reference)
     found = [p for p in rule.past_crossover
              if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
     if found:
@@ -363,6 +365,7 @@ class Rule:
     # the premises (of ``assumes``) qualifying its `PRODUCT_COEFFICIENTS` (`coefficient_premises`); empty: none
     qualified_by: tuple[Stated, ...] = field(default=(), kw_only=True)
     ray_limits: tuple[RayLimit, ...] = field(default=(), kw_only=True)
+    step_limits: tuple[RayLimit, ...] = field(default=(), kw_only=True)      # where its step is undetermined
     role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
     # the `torch.optim` class that executes its step from its group's scalars (`Transform.stock` of a plain step: no
     # manifold or coupled L2); None: `EngineOptimizer` only
@@ -524,6 +527,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         return rules
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
+    _read_context(d, rules)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
@@ -535,14 +539,27 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             if name not in rules:
                 raise DerivationError(f"a refusal names {name!r}, which has no rule: {issue}")
             rules[name].refused += (str(issue),)
-    for name, why in d.open_steps.items():         # the step's coefficients only: the forward is derived
-        rule = rules[name]
-        for field_name in ("lr", "eps", "weight_decay"):
-            if getattr(rule, field_name) is not None:
-                setattr(rule, field_name, Undetermined(why))
     if misfiled := {s.name for s in d.stated + tuple(s for r in rules.values() for s in r.assumes) if s.convention}:
         raise EngineBug(f"conventions filed as premises: {sorted(misfiled)}")
     return rules
+
+
+def _read_context(d: Derivation, rules: dict[str, Rule]) -> None:
+    """Along a growing seq (`context_count.context_reading`): a stepped parameter whose cotangent mixes positions gets
+    its step not derived where seq moves (``step_limits``; its other axes' exponents and its forward kept), another
+    whose step reads seq its declared count stated; clocks and decay stated as not derived."""
+    growth, mixed = context_reading(d.graph)
+    if growth == ONE:
+        return
+    for name, rule in rules.items():
+        if rule.lr is None:
+            continue
+        clocks = (CONTEXT_CLOCKS,) if rule.one_minus_beta1 is not None or rule.weight_decay is not None else ()
+        if name in mixed:
+            rule.step_limits += (RayLimit(name, growth, mixed[name]),)
+        reads = name not in mixed and any(isinstance(c, (Mono, Envelope)) and c.axes & growth.axes
+                                          for c in (rule.lr, rule.eps, rule.weight_decay))
+        rule.assumes = tuple(dict.fromkeys(rule.assumes + clocks + (CONTEXT_JOINT_COUNT, CONTEXT_IN_BATCH) * reads))
 
 
 def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run,
@@ -705,7 +722,8 @@ def format_table(rules: dict[str, Rule]) -> str:
     `PRODUCT_COEFFICIENTS` are not shown maximal, a ``~`` one with excluded ray directions
     (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
     one with fields valid only on one side of a floored divisor's crossover (`Rule.past_crossover`), a ``!`` one the
-    derivation refuses (`Rule.refused`: its coefficients are not derived), each with its footer. A traced shape names
+    derivation refuses (`Rule.refused`: its coefficients are not derived), a ``%`` one whose step is not derived where
+    an axis moves (`Rule.step_limits`), each with its footer. A traced shape names
     each dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
     if not isinstance(rules, Mapping):
         raise TypeError("format_table takes the rules parameterize(derivation, optimizer) returns")
@@ -717,7 +735,7 @@ def format_table(rules: dict[str, Rule]) -> str:
         premises = {s.name for s in r.qualified_by}
         return (r.param + "*" * bool(premises - {EXCLUDED_RULE_DIRECTIONS})
                 + "~" * (EXCLUDED_RULE_DIRECTIONS in premises) + "+" * (UNIT_LOSS_GRADIENT in r.assumes)
-                + "^" * bool(r.past_crossover) + "!" * bool(r.refused))
+                + "^" * bool(r.past_crossover) + "!" * bool(r.refused) + "%" * bool(r.step_limits))
 
     rows = [header] + [(name(r), r.shape, str(r.multiplier),
                         "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
@@ -735,6 +753,8 @@ def format_table(rules: dict[str, Rule]) -> str:
     if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
         lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
     lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
+    lines += [f"% {r.param}: its lr, eps and decay where {limit.growth} grows: {limit.reason}" for r in rules.values()
+              for limit in r.step_limits]
     lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
               "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
               if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "

@@ -493,7 +493,6 @@ class Derivation(DesiderataReport):
     joint_optimality_unchecked: list[Verdict] = field(default_factory=list)  # rules left at the product, inits held
     # use -> why the evaluation of its built share is past a tractability bound (`provenance.derive_propagation`)
     capped_shares: dict[str, str] = field(default_factory=dict)
-    open_steps: dict[str, str] = field(default_factory=dict)  # step coefficients not derived, why (`_state_context`)
     # use -> the note of its built share above its per-axis product, read by a held init (`under_read`):
     # pinned at the bound (`Checked.BOUNDED`) or kept (`Checked.KEPT`)
     under_read: dict[str, Verdict] = field(default_factory=dict)
@@ -4480,16 +4479,6 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + below))
 
 
-def _state_context(d: Derivation) -> None:
-    """The context axis's reading (`context_count.context_reading`): its clocks stated, its causal value uses' counts
-    stated, its key-side uses' step coefficients left open (`open_steps`)."""
-    from .context_count import context_reading
-    whole, per, d.open_steps = context_reading(d.graph)
-    d.stated += tuple(s for s in whole if s not in d.stated)
-    for name, stated in per.items():
-        d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
-
-
 def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
     if refused := _excluded_derivation(graph, assumptions):
@@ -4506,7 +4495,6 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _export_premises(d, d.gradient_sized, decided)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
-    _state_context(d)
     _state_one_sided_gradients(d, optimizer, geometry)
     _state_consumer_sums(d)
     _state_upstream_premises(d, optimizer)

@@ -102,7 +102,7 @@ from .parts import slices_of
 from .sde import Undetermined, row_premises
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, excluded_axis,
-                    Unsettled, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
+                    Unsettled, check_ray_domain, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
 from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_param_groups
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
@@ -1400,7 +1400,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     executed = {}
     out, retraction, alignment = ({s: {} for s in steps} for _ in range(3))
     measures = expected_quantities(graph, first_step=True)      # only first-step rows rest on these counts
-    unread = per_step(lambda s: {key: why for key, why in _unverified_rows(d, counted[s][1]).items()
+    limited = _step_limited_rows(d, rules, axis)
+    unread = per_step(lambda s: {key: why for key, why in (_unverified_rows(d, counted[s][1]) | limited).items()
                                  if key in measures})
     earliest = per_step(lambda s: earliest_on(gradient_reading(d, gradient_scale, s == 1)[0], axis, ratios))
     flags = per_step(lambda s: _null_flags(d, s))
@@ -3349,10 +3350,17 @@ def _built_size(traced, model, scale) -> Callable:
 
 
 def _past_crossovers(d: Derivation, rules: Mapping) -> tuple[Derivation, dict]:
-    """(``d``, ``rules``) run past every crossover the rules and the derived factors rest on: a build measured there."""
+    """(``d``, ``rules``) run past every crossover the rules and the derived factors rest on, and stepped where a step is
+    not derived (its rows unread, `_step_limited_rows`): a build measured there."""
     return (replace(d, crossovers={key: tuple(c for c in cs if c.claim != FLOORED_DIVISOR)
                                    for key, cs in d.crossovers.items()}),
-            {name: replace(rule, past_crossover=()) for name, rule in rules.items()})
+            {name: replace(rule, past_crossover=(), step_limits=()) for name, rule in rules.items()})
+
+
+def _step_limited_rows(d: Derivation, rules: Mapping, axis: str) -> dict[tuple[str, str], str]:
+    """The rows each class's first update reaches where its step is not derived along ``axis`` (`Rule.step_limits`)."""
+    return _rows_reached(d, {name: "; ".join(limit.reason for limit in found) for name, rule in rules.items()
+                             if (found := check_ray_domain(rule.step_limits, {axis: Fraction(1)}))})
 
 
 @dataclass
@@ -3479,7 +3487,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
     pasts: dict[tuple[str, str], float] = {}    # open (class, lr) -> the ratio its builds pass its meeting from
     eps = None                  # base_eps / T at the first ratio's build, then held (as `measure`'s base seq)
     out, rows, signal, unmatched, retraction, alignment, literal_zeros = {}, set(), {}, set(), {}, {}, {}
-    unverified = _unverified_rows(d, unverified)
+    unverified = _unverified_rows(d, unverified) | _step_limited_rows(d, rules, axis)
     unchecked = {}
     flags, residues, pooled = _null_flags(d, 1), {}, {}        # the gradients are read at init
     # step one's change rows lacking every own step at some block, where zero-gradient rows take no step (no decay

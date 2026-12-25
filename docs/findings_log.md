@@ -3,22 +3,22 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-25 — Along seq a use's count is a joint Gram statistic; the causal value map reads T^0, the key map is open
+## 2026-12-25 — Along seq a use's count is a joint Gram statistic; a step whose cotangent mixes positions is not derived
 
 `context_count` (refereed corrections to F200-V13, `fleet/V13`). One sequence's gradient G = Σ_u g_u x_uᵀ has
-P_eff = T Σ|x_u|²|g_u|² / tr(K_x K_g): a joint statistic of input and cotangent, which factors into their coherences only
-for independent inputs and cotangents. A lookup-fed use whose cotangent carries its token is the counter-case: with
-one-hot rows and a token part of share a, the joint coherence is a / V and the product a / V². The brief cites V13 as up
-to 5.8x joint over product; neither a count nor a coherence ratio of `results.json` gives 5.8, so that figure is not
-reproduced here. Counts are stated on levels: an equicorrelated joint kernel has T / (1 + (T − 1)ρ), within 2x of
-min(T, 1/ρ), so its crossover is the level T = 1/ρ (ρ_x ρ_g when independent; for centred cotangents of coherence ρ it is
-ρ^−2). The centred overlap is tr(H a H b) / T² = P − 2 mean r_a r_b + m_a m_b. The alignment decomposition
-1/P_eff = φ/r_s + (1 − φ)/r_ν is the same law (linear in K_x), plus 2φ/B in batch (the referee's term, not derived
-here). Causal value map (uniform weights 1/i, centred i.i.d. cotangents): w_j = Σ_{i≥j} 1/i², participation
-H_T² / Σw_j², and Σw_j² → 3ζ(3) exactly (ζ(3) + 2 Σ H_{k−1}/k²). So the count is (ln T)²/(3ζ(3)). The brief's ζ(2) is
-the w_j ≈ 1/j approximation, which misses the small j. That is T^0 up to (ln T)², and (ln T)² over T = 8–1024 has
-window slope ≈ 0.5, consistent with V13's measured T^0.5–0.76. Coherent cotangents give ~T/6. The position-row
-gradient T^−1 holds (V13 −0.99, −1.00). Not derived: the key map's count (its lr, eps and decay undetermined along seq), the clocks and decay along seq.
+P_eff = T Σ|x_u|²|g_u|² / tr(K_x K_g): a joint statistic of input and cotangent, the product of their coherences only for
+independent ones (one-hot lookup rows whose cotangent carries the token, share a: joint a / V, product a / V²). The
+brief's V13 "up to 5.8x joint over product" is not reproduced: no count or coherence ratio of `results.json` gives it
+(max 1.68). Levels, not slopes: an equicorrelated joint kernel gives T / (1 + (T − 1)ρ), within 2x of min(T, 1/ρ).
+On a causal value map the law gives P = T for distinct inputs and H_T ~ ln T for identical ones. The (ln T)²/(3ζ(3))
+of an earlier draft (Σ_j (Σ_{i≥j} 1/i²)² → 3ζ(3), not the brief's ζ(2)) is a participation ratio of energies, not this
+statistic, so it is not stated. The engine's read analysis only refuses: a stepped parameter whose cotangent reaches
+any mixing read (a key side, a value average, a pool, an op of no index map; any path) has its lr, eps and decay
+refused where seq moves (`Rule.step_limits`), their other axes' exponents and its forward kept. Equal causal weighting
+is not decided from the graph (ALiBi gives an O(1) window, so Θ(T)), so no value map reads T^0. The others read the
+declared P_eff, stated with the in-batch 2φ/B omitted. Clocks and decay along seq are not derived. Position-row
+gradient T^−1 holds (V13 −0.99, −1.00).
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

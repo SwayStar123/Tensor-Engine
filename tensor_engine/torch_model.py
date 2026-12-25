@@ -667,8 +667,9 @@ def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float |
                             base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
                             base_steps: float | Run | None = None, stock: bool = False) -> list[dict]:
     """`param_groups` for the engine's measuring executors only: they run sizes past a crossover to check the rules
-    there (its rows are then undetermined, not compared), so the application guard is bypassed, never for training."""
-    rules = {name: replace(rule, past_crossover=()) for name, rule in model.rules.items()}
+    there (its rows are then undetermined, not compared), and to step where a step is not derived (its rows unread), so
+    the application guard is bypassed, never for training."""
+    rules = {name: replace(rule, past_crossover=(), step_limits=()) for name, rule in model.rules.items()}
     return bridge_param_groups(model.params, rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
                                graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,

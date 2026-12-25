@@ -1229,7 +1229,11 @@ def test_attention_sequence_gradients():
     kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=ATTENTION_SEEDS, positions=Mono.of(seq=1),
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
     checks = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
-    assert measured(list(checks.values())) == expected_quantities(attention_block())
+    d = derive_for(attention_block(), ADAM)
+    limited = validate._step_limited_rows(d, parameterize(d, ADAM), "seq")    # steps not derived along seq: unread
+    assert measured(list(checks.values())) == expected_quantities(attention_block()) | {
+        key for key in limited if key[0] in ("own", "update")}
+    assert limited and all(checks[key].undetermined == why for key, why in limited.items() if key in checks)
     trained = derive_for(attention_block(), ADAM, Assumptions()).grad
     coherent, independent = Bound(UPPER, "the keys' terms read coherent"), Bound(LOWER, "the keys' terms read CLT")
     bracket = [check for name in ("W_q", "W_k", "W_v") for check in (

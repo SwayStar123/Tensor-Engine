@@ -31,7 +31,7 @@ from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, RayL
                     eps_sized_for, gradient_coefficients, resolve_assumptions)
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 38
+SCHEMA_VERSION = 39
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -664,6 +664,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "lr_crossovers": list(rule.lr_crossovers),
             "verification": _links(rule.verification),
             "refused": list(rule.refused),
+            "step_limits": [{"output": limit.output, "growth": _expression(limit.growth), "reason": limit.reason}
+                            for limit in rule.step_limits],
             "entries": entries,
         }
     sized = eps_sized_for(derivation, optimizer)        # what the rules rest on, as `parameterize` sizes it
@@ -978,6 +980,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                             capture=_load_capture(parameter["capture"], name, tuple(r.child for r in deduplicated)),
                             deduplicated=deduplicated,
                             past_crossover=tuple(map(_load_past, parameter["past_crossover"])), ray_limits=limits,
+                            step_limits=tuple(_load_ray_limit(entry) for entry in parameter["step_limits"]),
                             exposure=exposure,
                             role=role,
                             stock=_load_stock(parameter["stock"], name, parameter["gradient_coupled_l2"],
