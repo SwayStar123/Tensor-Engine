@@ -1260,13 +1260,13 @@ def test_a_baseline_diagnostic_does_not_empty_the_provenance():
     entries = [entry for p in data["parameters"].values() for entry in p["entries"].values()]
     assert all(entry["measured"] for entry in entries) and any(entry["depends_on"] for entry in entries)
     assert not [why for whys in data["provenance"]["requires"].values() for why in whys if why in baseline]
-    # the gap is the baseline's under another gradient scale too, whatever exponents its text quotes
-    assert "assumption:gradient_scale" not in data["provenance"]["unmeasured"]
+    # under the other gradient scale the gap is another kind (its fix differs): that alternative is not compared
+    assert "assumption:gradient_scale" in data["provenance"]["unmeasured"]
     assert all(any(label == knob or label.startswith(knob + ":") for knob in data["provenance"]["unmeasured"])
                for label in data["provenance"]["requires"])
-    # W_r's lr is sized at its peak in every alternative too: not every knob moves it
-    knobs = {knob for knob, _, _ in _ablations(d, SGD)}
-    assert set(data["parameters"]["unembed"]["entries"]["lr"]["depends_on"]) < knobs
+    # W_r's lr is sized at its peak in every alternative too: its own structure moves it, the readout's does not
+    moved = data["parameters"]["W_r"]["entries"]["lr"]["depends_on"]
+    assert "assumption:structures:W_r" in moved and "assumption:structures:unembed" not in moved
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.provenance_measured == {name: frozenset(p["entries"]) for name, p in data["parameters"].items()}
 
@@ -1389,6 +1389,25 @@ def test_an_undetermined_value_keeps_its_matched_horizon_outside_the_entries():
 
 PAST = {"fields": ["lr"], "tensor": "t", "axis": "width", "side": "past", "at": 2.0, "branch": "eps-free",
         "limit": None, "orders": {"width": "1"}, "premise": [], "tail": None}
+
+
+def test_a_factor_s_crossover_round_trips_and_names_no_coefficient():
+    """A free factor after a floored norm, under a router's ray limits: its crossover's field is the factor."""
+    from tensor_engine.parameterization import FactorBranch, factor_branches
+    g = Graph()
+    vocab, members = g.dim("vocab"), g.dim("members", experts=1)
+    h = g.scale(g.linear(g.input("tokens", vocab), g.dim("source", width=1), "embed"), Mono.of(width=-1), "scaled")
+    p = g.feature_softmax(g.linear(g.norm(h, "ln", eps=1e-1), members, "W_logits"), members, "p")
+    g.loss(g.linear(g.scale(p, name="free"), vocab, "unembed"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
+    branch = factor_branches(d)["free"]
+    assert isinstance(branch, FactorBranch) and branch.past and {c.fields for c in branch.past} == {("factor",)}
+    data = json.loads(json.dumps(export_rules(d, parameterize(d, ADAM), optimizer=ADAM,
+                                              base_sizes={"width": 32, "experts": 32})))
+    assert load_rules(data).factor_branches["free"] == branch
+    data["factors"]["free"]["past_crossover"][0]["fields"] = ["lr"]
+    with pytest.raises(ValueError, match="factors.free.past_crossover"):
+        load_rules(data)
 
 
 @pytest.mark.parametrize("damage", [{"side": "Past"}, {"side": "selection"}, {"fields": ["LR"]}, {"fields": []}])

@@ -8,7 +8,7 @@ import math
 from types import SimpleNamespace
 import typing
 
-from .assumptions import (DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Deduplicated, ParamIssue, Propagation,
+from .assumptions import (DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Deduplicated, NotMaximal, Propagation,
                           Stated, supplied)
 from .capture import Capture, Law, Obligation, Outcome
 from .claims import CLAIMS
@@ -525,8 +525,11 @@ def _past_data(c: PastCrossover) -> dict:
 PAST_SIDES = ("past", "below", "selection")     # `PastCrossover.side`
 
 
-def _load_past(c, where: str) -> PastCrossover:
-    """A past crossover (`_past_data`), its fields of their types and vocabularies."""
+FACTOR_FIELDS = ("factor",)                     # a factor's crossover names it so (`factor_branches`)
+
+
+def _load_past(c, where: str, vocabulary: tuple[str, ...]) -> PastCrossover:
+    """A past crossover (`_past_data`), its fields of their types and of ``vocabulary``."""
     try:
         strings = [c[key] for key in ("tensor", "axis", "side", "branch")]
         lists = [c[key] for key in ("fields", "premise")]
@@ -541,9 +544,9 @@ def _load_past(c, where: str) -> PastCrossover:
     # what `PastCrossover.excludes` and `require_branch` compare by: another spelling would read as the other side,
     # or as no field of the rule
     fields, side = lists[0], strings[2]
-    if (not fields or set(fields) - set(COEFFICIENTS) or side not in PAST_SIDES
+    if (not fields or set(fields) - set(vocabulary) or side not in PAST_SIDES
             or (side == "selection") != (tail is not None)):
-        raise ValueError(f"{where}: fields among {COEFFICIENTS}, side one of {PAST_SIDES} (selection: with its tail)")
+        raise ValueError(f"{where}: fields among {vocabulary}, side one of {PAST_SIDES} (selection: with its tail)")
     return PastCrossover(tuple(fields), *strings[:3], at, strings[3],
                          None if limit is None else _rational(limit, f"{where}.limit"),
                          tuple((axis, _rational(order, f"{where}.orders.{axis}")) for axis, order in orders.items()),
@@ -565,9 +568,9 @@ def _diagnostics(derivation: Derivation) -> list[str]:
 
 
 def _issue(item) -> tuple:
-    """What makes a diagnostic the same one in an alternative: a parameter issue's kind and parameters (its text quotes
-    exponents the alternative may move), any other's text."""
-    return (type(item), item.params) if isinstance(item, ParamIssue) else (str, str(item))
+    """What makes a diagnostic the same one in an alternative: a gap's parameters and fix (its text quotes exponents the
+    alternative may move), any other's text (an undetermined coefficient's is its reason)."""
+    return (NotMaximal, item.params, item.fix) if isinstance(item, NotMaximal) else (str, str(item))
 
 
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
@@ -975,7 +978,7 @@ def load_rules(data: Mapping) -> LoadedRules:
             raise ValueError(f"{name}.update: a stepped parameter's rule names its transform, and only a stepped one's")
         values, verification = {}, {}
         provenance[name] = {}
-        past = tuple(_load_past(c, f"{name}.past_crossover") for c in parameter["past_crossover"])
+        past = tuple(_load_past(c, f"{name}.past_crossover", COEFFICIENTS) for c in parameter["past_crossover"])
         for coefficient in COEFFICIENTS:
             entry = entries[coefficient]
             status = entry["status"]
@@ -1130,7 +1133,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                     if bool(limits) != any(item.name == EXCLUDED_RULE_DIRECTIONS for item in items)]:
         raise ValueError(f"factors {mismatch}: a restricted factor and its ray_limits must accompany each other")
     branches = {name: factor if isinstance(factor, Undetermined) else
-                FactorBranch(limits, tuple(_load_past(c, f"factors.{name}.past_crossover")
+                FactorBranch(limits, tuple(_load_past(c, f"factors.{name}.past_crossover", FACTOR_FIELDS)
                                            for c in data["factors"][name]["past_crossover"]))
                 for name, factor in factors.items() if limits}
     if differ := sorted(name for name in premises.keys() & result.keys()

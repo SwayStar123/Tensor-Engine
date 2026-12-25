@@ -19,7 +19,7 @@ from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import (MultiplierFree, UnitInit, _mismatch, _unrendered, coefficient_premises,
                                             factor_branches, refusal, unit_rules)
-from tensor_engine.rules_data import LINKS, _load_past, _load_undetermined, _load_verification, base_gains
+from tensor_engine.rules_data import COEFFICIENTS, LINKS, _load_past, _load_undetermined, _load_verification, base_gains
 from tensor_engine.sde import HYBRID_LIMIT, TrainingScale, clock_bound_record, filter_record
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.verification import Level, failed
@@ -288,11 +288,12 @@ PLANTS = {
     "tensor_engine.parameterization:_unrendered": Plant(
         fault=lambda: _unrendered(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM, None),
         clean=lambda: _unrendered(_adam()[0], ADAM, None)),
-    "tensor_engine.rules_data:_load_past": guards(_load_past, (PAST, "p"), [
-        (PAST | {"tensor": 3}, "p"), ({}, "p"), (PAST | {"side": "Past"}, "p")]),
+    "tensor_engine.rules_data:_load_past": guards(_load_past, (PAST, "p", COEFFICIENTS), [
+        (damaged, "p", COEFFICIENTS) for damaged in (PAST | {"tensor": 3}, {}, PAST | {"side": "Past"})]),
     "tensor_engine.rules_data:_load_undetermined": guards(
         _load_undetermined, ({"reason": "r", "matched_horizon": "1/2"}, "reason", "p"), [
-            ({"reason": ""}, "reason", "p"), ({"reason": "r", "matched_horizon": 1}, "reason", "p")]),
+            ({"reason": ""}, "reason", "p"), ({"reason": "r", "matched_horizon": 1}, "reason", "p"),
+            ({"reason": "r", "matched_horizon": "1/0"}, "reason", "p")]),
     "tensor_engine.parameterization:unit_rules": Plant(
         fault=lambda: unit_rules(_mixed_gauges()),
         clean=lambda: unit_rules(parameterize(_adam()[0], ADAM, gauge=UnitInit())), raises=ValueError),
