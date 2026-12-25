@@ -2326,7 +2326,7 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
         try:
             return rounding_bound.Gradient(recording, [output for output, _ in graphed], targets,
                                            [seed for _, seed in graphed]).outputs
-        except RuntimeError as exc:
+        except (RuntimeError, rounding_bound.Refusal) as exc:
             raise FrontendError(f"graph check could not differentiate a gradient: {exc}") from exc
 
     for projection in projections:

@@ -21,7 +21,7 @@ absolute error (`_gradual`).
 Premises (stated, not checked): `LIBRARY_ULPS` (each elementwise library kernel's documented error); a composite kernel
 is no less accurate than its reference program (`REFERENCES`), nor an entrywise kernel's backward than torch's own
 decomposition of its derivative (`Elementwise.backward`). Second-order terms and discrete decisions (a tie broken
-differently) are outside the bound; where it is vacuous (as large as every value compared on the recording) `decide`
+differently) are outside the bound; where it is vacuous (as large as the values of its comparison) `decide`
 accepts nothing. A function outside `TABLE` (a decomposition, a sort) refuses every scalar it reaches (`Refusal`).
 """
 from __future__ import annotations
@@ -694,7 +694,6 @@ class Recording(TorchFunctionMode):
         self.slots: list[_Slot] = []
         self.slot_of: dict[int, tuple[int, int]] = {}       # a result object's slot, at the version it was made
         self.leaves: dict[int, torch.Tensor] = {}
-        self.compared = 0.0     # the largest finite value `decide` has compared on this recording
         self.gradients: list[Gradient] = []
         self.gradient_of: dict[int, tuple[Gradient, int]] = {}      # a `Gradient` output -> its target
         self.handles: list = []
@@ -1142,6 +1141,7 @@ class Gradient:
         grad_outputs = [None] * len(outputs) if grad_outputs is None else \
             [grad_outputs] if isinstance(grad_outputs, torch.Tensor) else list(grad_outputs)
         pairs = [(output, seed) for output, seed in zip(outputs, grad_outputs, strict=True) if output.requires_grad]
+        self.of = [output for output, _ in pairs]
         earlier = [zero for gradient in recording.gradients for zero in gradient.zero.values()]
         grads = [None] * (len(targets) + len(earlier))
         if pairs and targets:
@@ -1329,34 +1329,44 @@ def tolerance(det: float, var: float, scalars: int) -> tuple[float, str]:
     return (det, "deterministic") if det <= prob or underflowed else (prob, "probabilistic")
 
 
+def _magnitude(*values: torch.Tensor) -> float:
+    """The largest finite |entry| (0.0: none)."""
+    finite = [value.detach()[torch.isfinite(value)] for value in values]
+    return max((float(entries.abs().max()) for entries in finite if entries.numel()), default=0.0)
+
+
 def decide(comparisons: list[tuple[torch.Tensor, list]], scalars: int | None = None) -> list[Decision]:
     """Per comparison (a difference of two evaluations of one function, and the `Values` of each side), whether each
     entry is within the sides' combined bound, deciding cheaply first: an exact zero; the sides' last ops' terms
     (below the bound); normal sketches of the probabilistic sum, shared by every comparison, whose chi-square lower
     limit is below the bound but for `FALSE_REFUSAL` (while a doubled round costs fewer passes than the entries
     left); then each remaining entry by its own reverse pass. A bound that is vacuous (not below the largest value
-    compared so far on the sides' recordings, `Recording.compared`, or not finite) accepts nothing: there rounding
-    explains any difference, so the comparison has no power. ``scalars``: how many are decided together (default:
+    its own comparison holds, or not finite) accepts nothing: there rounding explains any difference, so the
+    comparison has no power. ``scalars``: how many are decided together (default:
     these)."""
     flats = [difference.detach().reshape(-1).double().abs() for difference, _ in comparisons]
     scalars = scalars or max(sum(flat.numel() for flat in flats), 1)
     width = scale(scalars)
-    # a bound as large as every value its recordings have had compared tells none from zero: vacuous
+    # a bound as large as its comparison's values tells none from zero: vacuous. A gradient, which may be annihilated,
+    # is judged with its `Gradient`'s other targets compared here and the outputs it differentiates
+    wider: dict[int, float] = {}
     for _, sides in comparisons:
         for side in sides:
-            finite = side.value.detach()[torch.isfinite(side.value)]
-            if finite.numel():
-                side.recording.compared = max(side.recording.compared, float(finite.abs().max()))
-    largest = max((side.recording.compared for _, sides in comparisons for side in sides), default=0.0)
+            if side.gradient is not None:
+                key = id(side.gradient)
+                wider[key] = max(wider.get(key, _magnitude(*side.gradient.of)), _magnitude(side.value))
+    largest = [max([_magnitude(*(side.value for side in sides)),
+                    *(wider[id(side.gradient)] for side in sides if side.gradient is not None)])
+               for _, sides in comparisons]
     found = [Decision(flat == 0, "exact", 0.0, 0) for flat in flats]
     left = []       # per comparison, the entries not yet decided
-    for flat, (_, sides), decision in zip(flats, comparisons, found):
+    for flat, (_, sides), decision, own in zip(flats, comparisons, found, largest):
         pending = ~decision.within & torch.isfinite(flat)
         if pending.any():
             floors = [side.floor() for side in sides]
             det, var = sum(floor[0] for floor in floors), sum(floor[1] for floor in floors)
             floor = torch.minimum(det, width * var.sqrt())
-            decision.within |= pending & (flat <= floor) & (floor < largest)
+            decision.within |= pending & (flat <= floor) & (floor < own)
             decision.form = "last op"
         left.append(pending & ~decision.within)
 
@@ -1365,12 +1375,13 @@ def decide(comparisons: list[tuple[torch.Tensor, list]], scalars: int | None = N
         bounds = [side.bound(entry) for side in sides]
         tau, form = tolerance(sum(b[0] for b in bounds), sum(b[1] for b in bounds), scalars)
         decision.bounded += 1
-        decision.within[entry] = float(flat[entry]) <= tau < largest
+        decision.within[entry] = float(flat[entry]) <= tau < largest[index]
         left[index][entry] = False
-        if not tau < largest:
-            decision.ratio, decision.form = float(flat[entry]) / tau, "vacuous"
-        elif not tau or float(flat[entry]) / tau >= decision.ratio:
-            decision.ratio, decision.form = (float(flat[entry]) / tau if tau else math.inf), form
+        ratio = float(flat[entry]) / tau if tau else math.inf
+        if not tau < largest[index]:
+            decision.ratio, decision.form = ratio, "vacuous"
+        elif ratio >= decision.ratio:
+            decision.ratio, decision.form = ratio, form
         return bool(decision.within[entry])
 
     # one refusal settles the call (the entries left stay undecided, not within): the largest difference left first
@@ -1388,7 +1399,7 @@ def decide(comparisons: list[tuple[torch.Tensor, list]], scalars: int | None = N
                 for side in sides:      # squares summed: any dependence between the sides only narrows their law
                     squares[index] += (side.sketches(numbers.start, numbers.stop) ** 2).sum(0)
                 passed = left[index] & (flat <= (squares[index] / limit).sqrt()) & (
-                    width * (squares[index] / low).sqrt() < largest)        # its upper limit: not vacuous
+                    width * (squares[index] / low).sqrt() < largest[index])        # its upper limit: not vacuous
                 found[index].within |= passed
                 found[index].form = "sketch"
                 left[index] &= ~passed

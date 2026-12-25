@@ -90,11 +90,13 @@ def test_softmax_backward(lean):
     refs.append(dS[0])
     outs = lean(cases)
     check(outs, refs, "softmax backward")
-    # every row of the score gradient sums to zero (claims.SOFTMAX_DERIVATIVE)
+    # every row of the score gradient sums to zero (claims.SOFTMAX_DERIVATIVE): its positive part to minus its
+    # negative part (the sum itself is all rounding, where no bound has power)
     for out, ref in zip(outs, refs):
         T = ref.shape[0]
-        zero = torch.zeros(T, dtype=torch.float64)
-        check([out.view(T, T).sum(1)], [zero], "softmax backward rows sum to zero", [ref.view(T, T).sum(1)])
+        rows = ref.view(T, T)
+        check([out.view(T, T).clamp(min=0).sum(1)], [-rows.clamp(max=0).sum(1)], "softmax backward rows sum to zero",
+              [rows.clamp(min=0).sum(1)])
 
 
 def test_softmax_jacobian_vector_product(lean):
