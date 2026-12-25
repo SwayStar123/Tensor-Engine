@@ -1,15 +1,15 @@
 """Regression for the calculus: one function spelled five ways gives one table, and every claim in it is proved."""
 from balance import check, derive
-from models import ACTS, OPTS, mlp
+from models import ACTS, CASES, OPTS
 
-DIMS = {"h1": 1, "h2": 1, "d": 0}
 SQUARES = {"z**2", "z*z", "|z|**2"}
 
 for opt in OPTS:
     states = {}
     for act in ACTS:
-        state, _, free = derive(mlp(act), OPTS[opt], DIMS)
-        report = check(mlp(act), OPTS[opt], DIMS, state)
+        model, dims = CASES[act]
+        state, _, free = derive(model, OPTS[opt], dims)
+        report = check(model, OPTS[opt], dims, state)
         assert not free, (act, opt, free)
         for verdict in ("stable", "maximal"):
             assert report[verdict], (act, opt, verdict)

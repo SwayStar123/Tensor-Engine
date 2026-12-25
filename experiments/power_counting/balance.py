@@ -1,7 +1,7 @@
 """Exponents by greatest balance (an exact LP, no ordering), then a proof by evaluating the step at the point found."""
 from fractions import Fraction as Q
 
-from calculus import Env, Sys, single
+from calculus import Env, Sys, V, single
 from lp import Form, maximize, var
 
 
@@ -91,7 +91,7 @@ def derive(model, opt, dims):
     rows, wants, ties = problem(E)
     ors, profile = balance(rows, [("change", wants["change"]), ("init", wants["init"])], ties)
     rows, ors = settle(rows, ors, [X.up[None] for _, X in sorted(E.first.items()) if None in X.up])
-    names = [f"{kind}:{name}" for name in E.params for kind in ("init", "d")]
+    names = E.unknowns
     free = {v: span(var(v), rows, ors) for v in names if not pinned(var(v), rows, ors)}
     point = best(Form(0), rows, ors)[1]
     state = {v: point.get(v, Q(0)) for v in names}
@@ -137,7 +137,23 @@ def check(model, opt, dims, state):
                     and E.cut(E.params[o], X, loss):
                 gap = v + val(cot.up[None]) + E.size(X.axes) - pairing[o].lo.c
                 proved = gap == 0 and pairing[o].rests | {"pairing"}
-            out["sites"].append((why, o or "init", v, v - top, proved))
+            out["sites"].append([why, o or "init", v, v - top, proved, X])
+    for at, Z, _ in E.sites:                                        # the same pairing, from a signal at a small cut
+        open_ = {site[1] for site in out["sites"] if not site[4] and site[1] in grads}
+        open_ = {name for name in open_ if E.cut(E.params[name], Z, loss)}
+        if open_ and not E.size(Z.axes) and Z in E.cot:
+            size = Form(max(val(p) for p in E.cot[Z].up.values()))
+            cot = E.back(Z, V(Z.axes, {None: (size,)}, size, cap=size, rests=frozenset({"signal"})))
+            seeded = {name: E.init(cot[E.params[name]]) for name in open_ if None in cot[E.params[name]].up}
+            for name, u in opt(E, seeded).items():
+                pair = E.mul(seeded[name], u, seeded[name].axes, "pairing")
+                for site in out["sites"]:
+                    X = site[5]
+                    if site[1] == name and not site[4] and pair.lo is not None and E.cut(E.params[name], X, Z):
+                        if site[2] + val(cot[X].up[None]) + E.size(X.axes) == pair.lo.c:
+                            site[4] = pair.rests | {"pairing"}
+                            E.premises.add(("signal", at))
+    out["sites"] = [tuple(site[:5]) for site in out["sites"]]
     out["maximal"] = all(load == 0 for _, term, _, load, _ in out["sites"] if term != "init")
     out["premises"] = sorted(E.premises)
     return out

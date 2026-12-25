@@ -1,12 +1,13 @@
-"""Derive and check the demo models: python demo.py relu,adam "z*z,sgd,-v" ..."""
+"""Derive and check a model (names: models.CASES): python demo.py relu,adam "attention,adam,-v,eps:Wk=-3/2".
+
+``-v`` lists every site term; ``name=x`` checks the derived state with that exponent replaced."""
 import sys
 import time
+from fractions import Fraction as Q
 
 from balance import check, derive
 from calculus import PREMISES
-from models import OPTS, mlp
-
-DIMS = {"h1": 1, "h2": 1, "d": 0}
+from models import CASES, OPTS
 
 
 def show(report, verbose):
@@ -23,9 +24,11 @@ def show(report, verbose):
 
 if __name__ == "__main__":
     for spec in sys.argv[1:]:
-        act, opt, *flags = spec.split(",")
+        name, opt, *flags = spec.split(",")
+        model, dims = CASES[name]
         start = time.time()
-        state, _, free = derive(mlp(act), OPTS[opt], DIMS)
+        state, _, free = derive(model, OPTS[opt], dims)
         print(f"== {spec} ({time.time() - start:.1f}s): " + "  ".join(f"{v}={x}" for v, x in sorted(state.items())))
         print(f"   free: {free or 'none'}")
-        show(check(mlp(act), OPTS[opt], DIMS, state), "-v" in flags)
+        state.update({v: Q(x) for v, x in (flag.split("=") for flag in flags if "=" in flag)})
+        show(check(model, OPTS[opt], dims, state), "-v" in flags)
