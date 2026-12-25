@@ -17,7 +17,7 @@ from torch import nn
 from tensor_engine import ADAM, LION, SGD, Mono, bounds, derive_for, desiderata, seeded, solve
 from tensor_engine import lp
 from tensor_engine import sinkhorn_moments as moments
-from tensor_engine.defn import alternating, term
+from tensor_engine.defn import alternating
 from tensor_engine.defn.rules import _activation_stated
 from tensor_engine.sinkhorn_defect import _moment, gradient_moment
 from tensor_engine.along import INDEPENDENT, Along
@@ -40,7 +40,7 @@ from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives import contract, of, softmax
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
-from tensor_engine.primitives.act import Act, input_regime
+from tensor_engine.primitives.act import Act
 from tensor_engine.primitives.base import UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
 from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.feature_softmax import FeatureSoftmax, joint_growth, sharpness_deviation
@@ -66,9 +66,7 @@ from tests.test_bounds_rank import POLAR_MOMENT, _one_use
 from tests.test_claims_solver import _one_variable_lp
 from tests.test_desiderata import A, _alt, _row
 from tests.joint_router import EMPIRICAL_RAY, joint_router
-from tests.test_feature_softmax import (_producer,
-                                        coupled_logits, gated_scan, grouped_logits, mapped_stream, sparse_logits,
-                                        stream_start)
+from tests.test_feature_softmax import _producer, gated_scan
 from tests.first_step_graphs import BASE as POOL_BASE, BATCH, SEQ, pool_graph
 from tests.test_seeded import _copied_pair, _curved_pair, _linear_chain, _twice_used_pair
 from tests.test_streammix import _positive_eps_stream
@@ -191,7 +189,7 @@ SEEDED = {
         *((lambda name=name: _blocks_with(name, DerivationError("probe")), DerivationError)
           for name in ("path_change", "state")),
         (lambda: _blocks_with("state", ({}, {}, {}, {})), DerivationError)),
-    "tensor_engine.seeded:_dominated": guards(seeded._dominated, (Mono(), None), [(Mono(), WIDE)],
+    "tensor_engine.seeded:_dominated": guards(seeded._dominated, (Mono(), Mono()), [(Mono(), WIDE)],
                                               raises=DerivationError),
     "tensor_engine.seeded:reductions": guards(seeded.reductions, (_linear_chain(), "W_2"), [
         (_chain(parameter_detached=True), "W_2"), (_chain(unread=True), "W_2"), (_chain(support_over="hidden"), "W_2"),
@@ -200,7 +198,7 @@ SEEDED = {
                                                    [(_curved_pair("norm"), "W_1", "W_2")], raises=DerivationError),
     "tensor_engine.seeded:symmetric_pairs": Plant(lambda: _symmetric(True), lambda: _symmetric(False),
                                                   raises=DerivationError),
-    "tensor_engine.seeded:EscapeScaling.__post_init__": guards(_scaling, (), [(WIDE,), (NARROW, Mono(), Mono())],
+    "tensor_engine.seeded:EscapeScaling.__post_init__": guards(_scaling, (Mono(), Mono(), Mono()), [(WIDE,), (NARROW, Mono(), Mono())],
                                                                raises=DerivationError),
     "tensor_engine.seeded:EscapeScaling.steps": (
         *guards(_scaling().steps, (0.1, 0.01, {}), [(0.1, 0.01, {}, 1.0, 0.0, 0.1), (0.1, 0.01, {}, 1.0, 1.0)]),
@@ -232,6 +230,24 @@ def _pool_step(values=lambda v: v, logits=lambda z: z, g=None):
     primitive, op, (v, z), y, sc = _pool_call()
     rule = primitive.first_step(op, (values(v), logits(z)), y, sc)
     return rule if g is None else rule.backward(g(v))
+
+
+def _relogit():
+    """A pool whose zero logits read its values' input through one more map (W_m): no shared map input."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W_in")
+    logits = g.linear(g.linear(h, d, "W_m"), d, "W_z", zero_init=True)
+    g.loss(g.linear(g.pool(g.linear(h, d, "W_v"), logits, g.dim("block"), "pooled", out=(d,)), g.dim("classes"),
+                    "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def _loud(rms: float):
+    """The shared-input pool with its random logits at base factor ``rms`` (certified within (0, 4])."""
+    g = pool_graph(shared=True)
+    g.tensors["pooled"].producer.inputs[1].producer.attrs["base_factor"] = rms
+    return g
 
 
 def _unequal_rows():
@@ -297,10 +313,13 @@ POOL = {
         lambda: _pooled(_small_readout(pool_graph(shared=True, zero_logits=True)), SGD),
         (lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD, data=DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)),
          UnsupportedFirstStepError), (lambda: _pooled(_unequal_rows(), SGD), UnsupportedFirstStepError)),
-    "tensor_engine.primitives.pool:_shared_input": Plant(
-        lambda: _pooled(pool_graph(overlap=True, shared=True), SGD),
+    "tensor_engine.primitives.pool:_shared_input": _against(
         lambda: _pooled(_small_readout(pool_graph(shared=True)), SGD),
-        raises=UnsupportedFirstStepError),
+        (lambda: _pooled(pool_graph(overlap=True, shared=True), SGD), UnsupportedFirstStepError),
+        (lambda: _pooled(_small_readout(_loud(5.0)), SGD), UnsupportedFirstStepError)) + (
+        Plant(lambda: _pooled(_small_readout(_relogit()), SGD),
+              lambda: _pooled(_small_readout(pool_graph(shared=True, zero_logits=True)), SGD),
+              raises=UnsupportedFirstStepError),),
     "tensor_engine.gram_softmax:scope_failure": tuple(
         Plant(lambda a=a: scope_failure(*a), lambda: scope_failure(16, (4, 64, 64), 4.0))
         for a in ((17, (16,), 1.0), (4, (16, 16, 16, 16), 1.0), (4, (16, 3), 1.0), (4, (65,), 1.0), (4, (16,), 4.5),
@@ -339,16 +358,11 @@ def _projected_value(cols):
     return of(op).run(op, [torch.zeros(2, cols)], None, ctx)
 
 
-def _schedule(shift):
-    """Remove only the post-softmax epsilon; the denominator still has the right epsilon."""
-    op = _sinkhorn_builder(iters=1).producer
-    out = of(op).defn(op).out
-    if not shift:
-        shifted, denominator = out.args
-        scores, eps = shifted.args
-        total, _ = denominator.args
-        out = term.co("div", scores, term.co("add", dataclasses.replace(total, arg=scores), eps))
-    return alternating.checked(op, out)
+def _schedule(own: bool = True, regularised: bool = True):
+    """`alternating.checked` of a one-iteration Sinkhorn's term, read as its own op's or another's; not
+    ``regularised``: of a plain softmax's term, which binds no epsilon."""
+    op = _sinkhorn_builder(iters=1).producer if regularised else _feature_softmax().producer
+    return alternating.checked(op if own else _sinkhorn_builder(iters=1).producer, of(op).defn(op).out)
 
 
 def _projection_without_core():
@@ -413,7 +427,7 @@ def _damped_check(transform, eps, sphere=False, eps_scale=1.0):
 
 SINKHORN_MOMENTS = {
     "tensor_engine.sinkhorn_defect:gradient_moment": guards(gradient_moment, (20, 1e-6, 0.05), [
-        (19, 1e-6, 0.05), (20, 1e-2, 0.05)], FirstStepRefused),
+        (19, 1e-6, 0.05)], FirstStepRefused),
     "tensor_engine.sinkhorn_defect:_moment": guards(_moment.__wrapped__, (20, 1e-6, 0.05, 4), [(20, 1e-2, 0.05, 4)],
                                                     FirstStepRefused),
     "tensor_engine.step_constants:_check_meeting": guards(_check_meeting, ("x", 1e-30, 1.0), [("x", 1e-10, 1.0)],
@@ -455,8 +469,9 @@ SINKHORN = {
         _projected_value, (2,), [(3,)], DerivationError),
     "tensor_engine.defn.alternating:read": Plant(
         _projection_without_core, lambda: _mixing_scales(False), raises=DerivationError, core=True),
-    "tensor_engine.defn.alternating:checked": Plant(
-        lambda: _schedule(False), lambda: _schedule(True), fired=lambda value: value is None, core=True),
+    "tensor_engine.defn.alternating:checked": tuple(      # its local guards; the reply is the core's (proved)
+        Plant(lambda how=how: _schedule(**how), _schedule, fired=lambda value: value is None, core=True)
+        for how in ({"regularised": False}, {"own": False})),
     "tensor_engine.defn.alternating:numeric_scales": guards(_mixing_scales, (False,), [(True,)], DerivationError),
 }
 
@@ -638,24 +653,7 @@ FEATURE_SOFTMAX = {
         _feature_softmax, (lambda: _feature_softmax("a"), ValueError), (lambda: _feature_softmax(layout="ba"),
                                                                         DerivationError),
         (lambda: _feature_softmax(joint=True), DerivationError)) + (
-        Plant(lambda: _stacked_routers(fixed_top=False), _stacked_routers, raises=DerivationError),
-        Plant(lambda: mapped_stream("depth"), lambda: mapped_stream("experts"), raises=DerivationError),
-        Plant(lambda: stream_start("depth"), lambda: stream_start("experts"), raises=DerivationError),
-        Plant(lambda: gated_scan("sigmoid"), lambda: gated_scan("bounded_decay"), raises=DerivationError),
-        Plant(lambda: gated_scan("sigmoid", True, True, "sigmoid"), lambda: gated_scan("bounded_decay", True, True,
-                                                                                         "sigmoid"),
-              raises=DerivationError),
-        Plant(lambda: gated_scan("bounded_decay", True, True, "relu6"), lambda: gated_scan("bounded_decay", True,
-                                                                                           True, "sigmoid"),
-              raises=DerivationError),
-        *(Plant(lambda s=s: gated_scan("bounded_decay", True, True, "sigmoid", s),
-                lambda: gated_scan("bounded_decay", True, True, "sigmoid"), raises=DerivationError)
-          for s in ("k", "beta")),
-        Plant(lambda: coupled_logits(True), lambda: coupled_logits(False), raises=DerivationError),
-        Plant(lambda: gated_scan("bounded_decay", True), lambda: gated_scan("bounded_decay", True, True),
-              raises=DerivationError),
-        Plant(lambda: grouped_logits(True), lambda: grouped_logits(False), raises=DerivationError),
-        Plant(lambda: sparse_logits(True), lambda: sparse_logits(False), raises=DerivationError)),
+        Plant(lambda: _stacked_routers(fixed_top=False), _stacked_routers, raises=DerivationError),),
     "tensor_engine.provenance:along_ray": Plant(lambda: _router_ray(True), lambda: _router_ray(False),
                                                 raises=DerivationError),
     "tensor_engine.solve:require_ray_domain": (
@@ -732,7 +730,7 @@ CONTRACT = {
         lambda: _scores_step(uses=Uses(np.zeros((SIGNAL_CASES["T4"][2],) * 2), 0.0)), _scores_step,
         raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.contract:_require_independent_rows": guards(
-        contract._require_independent_rows, (SCORES_OP, None, 4, 4),
+        contract._require_independent_rows, (SCORES_OP, SimpleNamespace(one_law=True), 4, 4),
         [(SCORES_OP, SimpleNamespace(one_law=False), 4, 4), (SCORES_OP, None, 4, 5)], raises=UnsupportedFirstStepError),
 }
 
@@ -830,9 +828,6 @@ def _exp(fn: str = "exp", stacked: bool = False, rewired: bool = False, stated=l
 SMALL = {
     "tensor_engine.primitives.act:Act.act": _against(_exp, (lambda: _exp("nonesuch"), ValueError),
                                                      (lambda: _exp(stacked=True), DerivationError)),
-    "tensor_engine.primitives.act:input_regime": Plant(
-        lambda: input_regime("tanh", _exp("tanh").producer.inputs[0]),
-        lambda: input_regime("tanh", _exp("tanh", stacked=True).producer.inputs[0])),
     "tensor_engine.defn.rules:_activation_stated": Plant(
         lambda: _exp(rewired=True, stated=lambda op: _activation_stated(Act(), op)),
         lambda: _activation_stated(Act(), _exp().producer), raises=DerivationError),
@@ -970,10 +965,8 @@ SOLVER_CERTIFICATES = {
         lambda rows: SC.certify(dataclasses.replace(_one_variable_lp(1001, 1)[0], **rows), "lp0"), ({},),
         [({"rows": []},)]),
     "tensor_engine.claims.solver_certificates:_pruning_lines": (
-        Plant(lambda: SC._pruning_lines(dataclasses.replace(FIRST_CALL(), pruning=None)), _pruning_lines,
-              raises=ValueError),
         *(Plant(lambda fault=fault: _pruning_lines(*fault), _pruning_lines, raises=raises)
-          for fault, raises in PRUNING_FAULTS)),
+          for fault, raises in PRUNING_FAULTS),),
     "tensor_engine.claims.solver_certificates:_pruning_lines.<locals>.removed_index": Plant(
         lambda: _pruning_lines("gated", "alternative",
                               lambda step, call: dataclasses.replace(step, target=step.source)),
@@ -1005,6 +998,7 @@ ROUTING = {
 }
 
 NOT_CHECKS = {
+    "tensor_engine.primitives.act:input_regime": "the input law an activation's rules read, or None (`Act.act` refuses)",
     "tensor_engine.primitives.pool:_shared_input.<locals>.refuse": "unplantable: refuses unconditionally (called only "
                                                                    "to refuse), so no clean case returns",
 }

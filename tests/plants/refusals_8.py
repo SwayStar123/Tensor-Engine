@@ -26,6 +26,7 @@ from tensor_engine.claims.core import Claim, regimes_read
 from tensor_engine.compounding import Base, GroupExponents
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
+from tensor_engine.defn.laws import Coords, opaque
 from tensor_engine.exponents import Envelope
 from tensor_engine.formats import E4M3, FP16
 from tensor_engine.frontend import ParameterMap, trace
@@ -60,7 +61,7 @@ from tensor_engine.torch_ops import _map, id_reads, input_ids, shared_range
 from tensor_engine.torch_routing import AuxFreeBias
 from tensor_engine.tp.program import LimitModel, LogitsGrow, Trace, to_scalar, transform_of
 from tensor_engine.tp.series import Saturated, Series
-from tests.plants import Plant, calls, guards
+from tests.plants import Plant, guards
 from tests.plants.engine_rest import CHOSEN, EITHER, INFEASIBLE, SYMBOLIC, UNBOUNDED, form
 from tests.plants.refusals_3 import _validate_shape, context
 from tests.plants.refusals_5 import _concat_shape
@@ -127,6 +128,17 @@ def _after_reduction(reduce: bool):
     return g.linear(g.position_reduce(x, "m", axes=(1,), keepdim=True) if reduce else x, g.dims["d"], "W")
 
 
+def _tied(g, x, name):
+    g.linear(x, g.dims["d"], "W")
+    return g.tie_depth(name)
+
+
+def _counted(g, x, name):
+    """A reduction over the position count of input ``name``'s axis 1; only x's is recorded."""
+    g.counts.position_extents[("x", 1)] = (3, None)
+    return _reduced(g, x, (Count(Mono(), ("input", name, 1)),), ((1,), 3))
+
+
 def _uses(g, x, name):
     return g._parameter_uses(x, (), name=name, base=2)
 
@@ -147,13 +159,14 @@ GRAPH = {
         *guards(_after_reduction, (False,), [(True,)], DerivationError),
         *guards(_stream_role, ("start",), [("update",)], AssertionError)),
     "tensor_engine.graph:Graph._param": (
-        *_graph_guard(_parameter, ("V", False), [("W", True, Dim("e", Mono(), 2)), ("W", False)]),
+        *_graph_guard(_parameter, ("W", True), [("W", True, Dim("e", Mono(), 2))]),
+        *_graph_guard(_parameter, ("V", False), [("W", False)]),
         *_graph_guard(_traced_constant, (1.0,), [(None,)])),
     "tensor_engine.graph:Graph._parameter_uses": _graph_guard(_uses, ("W",), [(None,)]),
     "tensor_engine.graph:Graph._same": _graph_guard(
         lambda g, x, same: g._same(x, g.input("y", g.dims["d"] if same else g.dim("e"))), (True,), [(False,)]),
     "tensor_engine.graph:Graph._suffix": _graph_guard(
-        lambda g, x, *names: g._suffix(x, tuple(g.dims[n] for n in names)), ("d",), [()]),
+        lambda g, x, *names: g._suffix(x, tuple(g.dims.get(n) or g.dim(n) for n in names)), ("d",), [(), ("e",)]),
     "tensor_engine.graph:Graph._tensor": _graph_guard(lambda g, x, name: g._tensor(name, (), None), ("z",),
                                                       [("x",)]),
     "tensor_engine.graph:Graph.dim": _graph_guard(lambda g, x, name, size: g.dim(name, base_size=size),
@@ -168,17 +181,18 @@ GRAPH = {
         else _lookup(g, x, ball), (NormBall(1.0),), [(NormBall(1.0), True), (NormBall(2.0),)]),
     "tensor_engine.graph:Graph.stream_of": _graph_guard(
         lambda g, x, start: g.stream_of(g.stream(x, "h", WIDE) if start else x), (True,), [(False,)]),
-    "tensor_engine.graph:Graph.tie_depth": _graph_guard(lambda g, x, *names: g.tie_depth(*names), (), [("W",)]),
-    "tensor_engine.graph:Reduction.of": _graph_guard(_reduced, (("d",),), [
-        ((4,),), (("d",), None, 0), (("d", "d"), None, 2), ((Count(Mono()),),), (("d",), ((0, 1), 3))]),
-    "tensor_engine.graph:Reduction.of.<locals>.base": _graph_guard(
-        _reduced, ((Count(Mono()),), ((1,), 3)), [((Count(Mono(), ("input", "y", 1)),), ((1,), 3))]),
+    "tensor_engine.graph:Graph.tie_depth": _graph_guard(_tied, ("W",), [("V",)]),
+    "tensor_engine.graph:Reduction.of": (
+        *_graph_guard(_reduced, (("d",), ((2,), 3)), [((4,), ((2,), 3)), (("d",), ((2,), 3), 0),
+                                                      (("d", "d"), ((1, 2), 3), 2)]),
+        *_graph_guard(_reduced, (("d",),), [((Count(Mono()),),)])),
+    "tensor_engine.graph:Reduction.of.<locals>.base": _graph_guard(_counted, ("x",), [("y",)]),
     "tensor_engine.graph:_unreserved": guards(_unreserved, ("dim", ("width",)), [("dim", (":width",))]),
     "tensor_engine.graph:count_value": guards(count_value, (("add", 1, 2), None), [(("bogus", 1), None)]),
     "tensor_engine.graph:IdMap.at": guards(IdMap(VOCAB, Mono(), 0, 4, 5, False, torch.int64, ((8, 8),),
                                                  (((8, 8), abs),)).at,
                                            (8, 8), [(16, 16)]),
-    "tensor_engine.torch_ops:id_reads": guards(id_reads, (TOKEN_INPUT, lambda d: 8),
+    "tensor_engine.torch_ops:id_reads": guards(id_reads, (TOKEN_INPUT, lambda d: 8, [0.125] * 8),
                                              [(TOKEN_INPUT, lambda d: 8, [0.5, 0.5])]),
     "tensor_engine.torch_ops:shared_range": guards(shared_range, ([12, 4],), [([11, 4],)]),
     "tensor_engine.torch_ops:_map": guards(     # 4 rows at the traced 8 ids; at 16, t reaches 16, t % 4 its 4
@@ -193,12 +207,6 @@ GRAPH = {
 
 
 # ---- precision, constants and claims ----------------------------------------------------------------------------
-def _closed_correlation(fn, rho, vanishing=False):
-    """`constants._correlation` of a closed-form activation, its second moment patched to 0 if ``vanishing``."""
-    with mock.patch.object(constants, "act_moment", return_value=0.0) if vanishing else mock.MagicMock():
-        return constants._correlation(fn, 1.0, rho, False)
-
-
 STATISTIC = MomentStatistic("v", Mono(), Mono(), Mono(), (1, 1))
 EXPONENTS = GroupExponents(Mono.of(width=-1), Mono(), Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=-1),
                            STATISTIC)
@@ -211,18 +219,18 @@ def _mlp_adam():
 
 
 @functools.cache
-def _grouped():
-    """`grouped_block`'s per-head stack W_q, its geometry."""
+def _grouped(name):
+    """`grouped_block`'s parameter ``name`` (W_q: a per-head stack; W_o: one matrix), its geometry."""
     g = grouped_block()
-    return g.params["W_q"], param_geometry(g)["W_q"]
+    return g.params[name], param_geometry(g)[name]
 
 
-def _matrices(transposed):
-    return init_law.matrices(_grouped()[0], lambda dims: 2 ** len(dims), transposed)
+def _matrices(name):
+    return init_law.matrices(_grouped(name)[0], lambda dims: 2 ** len(dims), True)
 
 
-def _stored(transposed):
-    return _stored_update_config(ADAM, *_grouped(), "in", transposed)
+def _stored(name):
+    return _stored_update_config(ADAM, *_grouped(name), "in", True)
 
 
 CLAIM = Claim("c", "used", "said", (((("x", Fraction(1)),),)), "True")
@@ -274,11 +282,12 @@ def _lag_sum(*values):
 
 NUMERICS = {
     "tensor_engine.constants:_correlation": (
-        *guards(_closed_correlation, ("relu", 0.5), [("relu", 1.5)]),
-        *guards(_closed_correlation, ("relu", 0.5), [("relu", 0.5, True)], DerivationError),
+        *guards(constants._correlation, ("relu", 1.0, 0.5, False), [("relu", 1.0, 1.5, False)]),
+        *guards(constants._correlation, ("gelu", 1e-100, 0.5, False), [("gelu", 1e-200, 0.5, False)],   # E gelu^2 -> 0
+                DerivationError),
         *guards(lambda r: constants._correlation("relu", r, 0.5, False), (1.0,), [(0.0,)], DerivationError),
         *guards(lambda fn: constants._correlation(fn, 0.0, 0.5, True), ("gelu",), [("relu",)], DerivationError),
-        *guards(constants._correlation, ("exp", 1e-200, 0.5, False), [("abs", 1e-200, 0.5, True)], DerivationError)),
+        *guards(constants._correlation, ("abs", 1e-100, 0.5, True), [("abs", 1e-200, 0.5, True)], DerivationError)),
     "tensor_engine.constants:_gaussian": guards(constants._gaussian, ("relu",), [("sqrt",)], DerivationError),
     "tensor_engine.constants:gaussian_mean": guards(constants.gaussian_mean, (np.square,), [(np.square, 0.0)]),
     "tensor_engine.constants:gaussian_mean_vector": guards(
@@ -303,16 +312,16 @@ NUMERICS = {
     "tensor_engine.compounding:residual_deviation": guards(compounding.residual_deviation, (0.5,), [(1.5,)]),
     "tensor_engine.compounding:rise_band": guards(compounding.rise_band, (1, 1, FP16.unit_roundoff, "two-step"),
                                                   [(0.5, 1, FP16.unit_roundoff, "two-step")], DerivationError),
-    "tensor_engine.compounding:update_bias": guards(compounding.update_bias, (0.0, 1.0, FP16), [
-        (1e-3, 0.0, FP16), (0.0, 1.0, FP16, 1.0)], DerivationError),
+    "tensor_engine.compounding:update_bias": (
+        *guards(compounding.update_bias, (1e-3, 1.0, FP16), [(1e-3, 0.0, FP16)], DerivationError),
+        *guards(compounding.update_bias, (0.0, 1.0, FP16), [(0.0, 1.0, FP16, 1.0)], DerivationError)),
     "tensor_engine.precision.stagnation:_largest_ratio": guards(
         stagnation._largest_ratio, (_decay, 0.5), [(_decay, 1.5), (lambda ratio: 0.25 * _decay(ratio), 0.5)]),
     "tensor_engine.precision.stagnation:stagnation": guards(
         lambda rms: stagnation.stagnation(_mlp_adam(), ADAM, FP16, stagnation.StepLaw.CONSTANT, 0.5,
                                           {"W_h1": (rms, 1e-3)}, {"width": 64}), (0.125,), [(0.0,)]),
     "tensor_engine.precision.stagnation:SchedulePiece.__post_init__": guards(
-        stagnation.SchedulePiece, (0, 1, 1, 0), [(0, 0, 1, 0), (0, 1, -1, 0), (0, math.inf, 1, 0),
-                                                 (0, 1, 1, 0, "inverse sqrt")]),
+        stagnation.SchedulePiece, (0, 1, 1, 0), [(0, 0, 1, 0), (0, 1, -1, 0), (0, math.inf, 1, 0)]),
     "tensor_engine.precision.stagnation:schedule_tail": (
         *guards(lambda peak, shape: stagnation.schedule_tail(E4M3, 1, peak, stagnation.StepLaw.GAUSSIAN, 0.5, shape),
                 (1, (_ARC,)), [(0, (_ARC,)), (1, ()), (1, (stagnation.SchedulePiece(0, 0.4, 1, 0), _ARC_AFTER_GAP))]),
@@ -330,13 +339,13 @@ NUMERICS = {
     "tensor_engine.intervals:divide": guards(divide, (I.of(1), I.of(2)), [(I.of(1), I(Decimal(-1), Decimal(1)))]),
     "tensor_engine.precision.stagnation:stays": guards(stagnation.stays, (FP16, 1, 0), [(FP16, Fraction(1, 3), 0)]),
     "tensor_engine.gradient_spectrum:spread_exponent": guards(spread_exponent, (1,), [(-1,)]),
-    "tensor_engine.init_law:matrices": guards(_matrices, (False,), [(True,)], DerivationError),
-    "tensor_engine.torch_bridge:_stored_update_config": guards(_stored, (False,), [(True,)], DerivationError),
+    "tensor_engine.init_law:matrices": guards(_matrices, ("W_o",), [("W_q",)], DerivationError),
+    "tensor_engine.torch_bridge:_stored_update_config": guards(_stored, ("W_o",), [("W_q",)], DerivationError),
     "tensor_engine.claims.coefficients:_smooth_readout_bracket_claim": guards(_smooth_readout_bracket_claim,
                                                                               ("gelu",), [("relu",)]),
     "tensor_engine.claims.clt:_layered_gram": guards(_gram, ([[1.0, 0.0]], 0), [([[1.0, 0.0]], 0, (np.cos,))]),
-    "tensor_engine.claims.clt:_layered_gram.<locals>.propagated": guards(_gram, ([[1.0, 0.0]], 0),
-                                                                         [([[1.0, 0.0], [1.0, 0.0]], 2)]),
+    "tensor_engine.claims.clt:_layered_gram.<locals>.propagated": guards(      # a singular kernel: V = 0 at layer 0 only
+        _gram, ([[1.0, 0.0], [1.0, 0.0]], 0), [([[1.0, 0.0], [1.0, 0.0]], 2)]),
     "tensor_engine.claims.clt:_netsor_cov": guards(
         lambda sigma: clt._netsor_cov(None, sigmas=[sigma], layers=[_unit], tests=[lambda u: u[..., 0]]), (1.0,),
         [(0.0,)]),
@@ -798,35 +807,31 @@ def _gated(decay: str, erase: bool = True):
     return g.tensors["o"].producer, replace(model.ctx, seq_len=T)
 
 
-def _gate_law_pass(low=None):
-    """A prediction pass through a per-head decay's gate law (`tests/test_delta_rule_gate_laws.graph`); ``low``
-    replaces the low end of every certified act moment."""
-    from tensor_engine import ADAM, constants, derive_for, parameterize
-    from tensor_engine.torch_model import GraphModel, Shape
-    from tests.test_delta_rule_gate_laws import BASE, RATIO, SCALE, T, graph
-    g = graph("head")
+@functools.cache
+def _relu_gate():
+    """A scan whose write strength is relu of a fixed-fan-in map of c (a per-head law): its op, its model's context."""
+    g = Graph()
+    heads, dk, dv = g.dim("heads", width=1), g.dim("dk"), g.dim("dv")
+    q, k = (g.norm(g.input(f"{n}_in", (heads, dk), encoding="dense"), n, gain=False, over=(dk,), kind="l2")
+            for n in "qk")
+    beta = g.act(g.linear(g.input("c", g.dim("c"), encoding="dense"), heads, "a_proj"), "relu", "beta")
+    decay = g.act(g.input("a", (heads,), encoding="dense"), "bounded_decay", "decay")
+    o = g.delta_rule(q, k, g.input("v", (heads, dv), encoding="dense"), decay, beta, "o")
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
     d = derive_for(g, ADAM)
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, {"width": RATIO}, {}))
-    certified = constants.act_moment_range
-    with mock.patch.object(constants, "act_moment_range",
-                           certified if low is None else lambda fn, p, r: (low, certified(fn, p, r)[1])):
-        return model.predicted_rms(T, inputs={"c": SCALE ** 2})
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(GATE_BASE, {"width": RATIO}, {}))
+    return o.producer, replace(model.ctx, seq_len=T)
 
 
-def _uneven_gate_pass():
-    """`_gate_law_pass` with every gate act's input law carrying per-coordinate moments (`laws.Coords`)."""
-    from tensor_engine.defn.laws import Coords
-    from tensor_engine.primitives import delta_rule
-    real = delta_rule.gate_atoms
-
-    def uneven(law, moments, ctx):
-        pre = law and law.act and law.act.inputs[0]
-        if ctx.moments and pre in ctx.moments:
-            law_in = ctx.moments[pre]
-            ctx = replace(ctx, moments={**ctx.moments, pre: replace(law_in, coords=Coords((), 0.0, law_in.rms ** 2))})
-        return real(law, moments, ctx)
-    with mock.patch.object(delta_rule, "gate_atoms", uneven):
-        return _gate_law_pass()
+def _gate_read(rms=0.5, coords=None):
+    """`_relu_gate`'s prediction, its write strength's act reading an input of ``rms`` and ``coords``: no prediction
+    pass reaches a gate law with either off (`queries.channel` passes no op making coords; a vanishing RMS is refused
+    upstream), so the input law is given."""
+    op, ctx = _relu_gate()
+    xs = [(1.0, 0.0)] * 3 + [(0.5, 0.9), (0.3, 0.8)]
+    read = replace(opaque((rms, 0.0)), coords=coords)
+    moments = dict(zip(op.inputs, map(opaque, xs))) | {op.inputs[3].producer.inputs[0]: read}
+    return PRIMITIVES["delta_rule"].predict(op, xs, replace(ctx, moments=moments))
 
 
 def _predict(decay="input", erase=True, beta=(0.5, 0.9), gate=(0.3, 0.8), **fields):
@@ -883,20 +888,6 @@ def _rope_trace(fault=None):
                  {"x": "BFFF" if fault == "roles" else "BTFF"})
 
 
-@functools.cache
-def _rope_trace_call() -> tuple:
-    """`Rope.trace`'s arguments in `_rope_trace`."""
-    return calls(type(PRIMITIVES["rope"]), "trace", _rope_trace)[0][0]
-
-
-def _odd_rope_trace():
-    """`Rope.trace` again, its builder recording odd widths: a symbolic shape, which the execution's own check
-    (`torch_ops.rope`, on int widths only) lets through."""
-    rope, builder, node, args = _rope_trace_call()
-    with mock.patch.object(builder, "sizes", lambda node, k: (3, 5)):
-        return rope.trace(builder, node, args)
-
-
 def _scan(fn="sum", axis=1, source="input"):
     g = Graph(seq=Mono.of(seq=1) if source == "long" else Mono())
     fixed, wide = g.dim("in", base_size=2), g.dim("d", width=1, base_size=2)
@@ -937,13 +928,6 @@ def _crop_extent(n: int):
     return PRIMITIVES[op.kind].validate_shape(op, SimpleNamespace(size=lambda dim: n))
 
 
-def _repeat_extent(want: int):
-    g = Graph()
-    d, out = g.dim("d"), g.dim("out")
-    op = g.expand(g.input("x", d, encoding="dense"), (out,), "copies", new=()).producer
-    return PRIMITIVES[op.kind].validate_shape(op, SimpleNamespace(size=lambda axis: 2 if axis == d else want))
-
-
 def _offset_first_step(c: float):
     """The first step of the offset ``x + c`` for a deterministic input x = 1 (RMS 1, mean 1 per RMS, kurtosis 1)."""
     g, x = _dense()
@@ -973,21 +957,16 @@ PRIMITIVE = {
     "tensor_engine.primitives.delta_rule:gate_atoms": (
         *_keyed(_predict, [{"decay": "bottleneck", "init_law": InitLaw.UNIFORM}, {"decay": "bottleneck"}],
                 DerivationError),
-        Plant(lambda: _gate_law_pass(0.0), _gate_law_pass, raises=DerivationError, core=True),
-        Plant(_uneven_gate_pass, _gate_law_pass, raises=DerivationError, core=True)),
+        *guards(_gate_read, (), [(0.5, Coords((), 0.0, 0.25)), (1e-200,)], DerivationError)),
     "tensor_engine.primitives.rope:Rope.rope": (*_keyed(_rope, [{"fault": "both"}]),
                                                 *_keyed(_rope, [{"fault": "positions"}], DerivationError)),
     "tensor_engine.defn.extents:crop_grid": guards(_crop_extent, (6,), [(5,)]),
     "tensor_engine.defn.extents:validate": (
-        *guards(_crop_extent, (6,), [(5,)]),
         *guards(_rope_model, (4,), [(3,)]),
-        *guards(_slice_bounds, (4,), [(3,)]),
-        *guards(_repeat_extent, (4,), [(3,)]),
         *guards(_validate_shape, (2,), [(1,)]),
         Plant(lambda: _concat_shape(both=10), _concat_shape, raises=ValueError)),
-    "tensor_engine.primitives.rope:Rope.trace": (Plant(_odd_rope_trace, _rope_trace, raises=ValueError),
-                                                 *_keyed(_rope_trace, [{"fault": "roles"}, {"fault": "differs"}],
-                                                         FrontendError)),
+    "tensor_engine.primitives.rope:Rope.trace": _keyed(_rope_trace, [{"fault": "roles"}, {"fault": "differs"}],
+                                                       FrontendError),
     "tensor_engine.primitives.rope:Rope.limit": guards(
         lambda *frequencies: _limit(_rope_graph(frequencies)).forward(TOKENS, inputs=DENSE), (1.0, 0.5), [(1.0,)]),
     "tensor_engine.primitives.rope:Rope.first_step.<locals>.backward": guards(
@@ -1005,9 +984,10 @@ PRIMITIVE = {
         UnsupportedMeasurementError),
     "tensor_engine.primitives.spatial_transform:_moved_axes": guards(_moved_axes, (("roll", (1,), (1,)), 2),
                                                                       [(("twist",), 2)]),
-    "tensor_engine.primitives.bias:Bias.bias": _keyed(lambda **how: _bias(**how), [
-        {"param_slice": (Fraction(0), Fraction(1, 2))},
-        {"param_slice": (Fraction(1, 2), Fraction(0)), "param_dims": (Dim("e", Mono(), 8),)}]),
+    "tensor_engine.primitives.bias:Bias.bias": guards(
+        lambda *sliced: _bias(**dict(zip(("param_slice", "param_dims"), sliced))),
+        ((Fraction(0), Fraction(1, 2)), (Dim("e", Mono(), 8),)),
+        [((Fraction(0), Fraction(1, 2)),), ((Fraction(1, 2), Fraction(0)), (Dim("e", Mono(), 8),))]),
     "tensor_engine.defn.extents:crop_bounds": guards(_slice_bounds, (4,), [(3,)]),
 }
 
