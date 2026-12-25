@@ -88,12 +88,14 @@ def test_proved_needs_every_link_credited_and_nothing_stated_or_unresolved(mlp, 
     assert unresolved.level is Level.STATED and unresolved.issues == ("violated: h is O(1)",)
 
 
-def test_a_failed_decision_reaches_every_coefficient_and_is_never_proved(mlp, monkeypatch):
+def test_a_failed_decision_reaches_every_coefficient_and_is_never_proved(monkeypatch):
     """A failed obligation (`Decision.FAILED`) is no premise, but the coefficients resting on it are not shown either:
     each names it as an unresolved issue."""
-    d, rules = mlp
+    from tests.plants.premise_violations import model
+    d = derive_for(model(), ADAM)       # a refuted centred share
     failed = [f"failed: {x.name} ({x.reason})" for x in d.decided if x.outcome is Decision.FAILED]
     assert failed
+    rules = parameterize(d, ADAM)
     assert all(set(failed) <= set(v.issues) for rule in rules.values() for v in rule.verification.values())
     monkeypatch.setattr(verification, "BRIDGES", {"a": "rule"})
     bare = _bare(d.source, {"a"})
