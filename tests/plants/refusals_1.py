@@ -339,9 +339,10 @@ def _mha(call=lambda m, x: m.mha(x, x, x, need_weights=False)[0], layout="BTF", 
                                 "mask": ~_window(2), "pad": torch.zeros(2, 5, dtype=torch.bool)}, layout)
 
 
-def _bn(w, training=False, eps=1e-5, variance=1.0):
+def _bn(w, training=False, eps=1e-5, variance=1.0, mean=0.0):
     norm = nn.BatchNorm1d(w, eps=eps).train(training)
     norm.running_var.fill_(variance)
+    norm.running_mean.fill_(mean)
     return norm
 
 
@@ -510,7 +511,9 @@ FRONTEND = {
         _net(lambda m, x: m.norm(x), lambda w: {"norm": nn.LayerNorm(_by_width(w, (5, w))(w))}),
         _net(lambda m, x: m.norm(x), lambda w: {"norm": nn.LayerNorm((5, w))}),
         _net(lambda m, x: m.norm(x), lambda w: {"norm": _bn(w, eps=1e-5 * w)}, "BF"),
-        _net(lambda m, x: m.norm(x), lambda w: {"norm": _bn(w, variance=float(w) ** 8)}, "BF")]),
+        _net(lambda m, x: m.norm(x), lambda w: {"norm": _bn(w, variance=float(w) ** 8)}, "BF"),
+        _net(lambda m, x: m.norm(x), lambda w: {"norm": _bn(w, eps=0.0, variance=0.0)}, "BF"),
+        _net(lambda m, x: m.norm(x), lambda w: {"norm": _bn(w, mean=math.inf)}, "BF")]),
     "softmax": (_net(lambda m, x: x.softmax(-1)), [
         _net(lambda m, x: F.softmax(x)),
         _net(lambda m, x: x.reshape(10, m.width).softmax(0)),
