@@ -271,6 +271,24 @@ def _pool_step(values=lambda v: v, logits=lambda z: z, g=None):
     return rule if g is None else rule.backward(g(v))
 
 
+def _relogit():
+    """A pool whose zero logits read its values' input through one more map (W_m): no shared map input."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W_in")
+    logits = g.linear(g.linear(h, d, "W_m"), d, "W_z", zero_init=True)
+    g.loss(g.linear(g.pool(g.linear(h, d, "W_v"), logits, g.dim("block"), "pooled", out=(d,)), g.dim("classes"),
+                    "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def _loud(rms: float):
+    """The shared-input pool with its random logits at base factor ``rms`` (certified within (0, 4])."""
+    g = pool_graph(shared=True)
+    g.tensors["pooled"].producer.inputs[1].producer.attrs["base_factor"] = rms
+    return g
+
+
 def _unequal_rows():
     """The shared-input pool read out at every other position: unequal per-row output gradient variances."""
     graph = pool_graph(shared=True, zero_logits=True)
@@ -336,10 +354,14 @@ POOL = {
         lambda: _pooled(_small_readout(pool_graph(shared=True, zero_logits=True)), SGD),
         (lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD, data=DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)),
          UnsupportedFirstStepError), (lambda: _pooled(_unequal_rows(), SGD), UnsupportedFirstStepError)),
-    "tensor_engine.primitives.pool:_shared_input": Plant(
-        lambda: _pooled(pool_graph(overlap=True, shared=True), SGD),
-        lambda: _pooled(_small_readout(pool_graph(shared=True)), SGD),
-        raises=UnsupportedFirstStepError),
+    "tensor_engine.primitives.pool:_shared_input": (
+        Plant(lambda: _pooled(pool_graph(overlap=True, shared=True), SGD),
+              lambda: _pooled(_small_readout(pool_graph(shared=True)), SGD), raises=UnsupportedFirstStepError),
+        *(Plant(fault, clean, raises=UnsupportedFirstStepError, via="tensor_engine.primitives.pool:_shared_input"
+                ".<locals>.refuse") for fault, clean in (
+            (lambda: _pooled(_small_readout(_relogit()), SGD),
+             lambda: _pooled(_small_readout(pool_graph(shared=True, zero_logits=True)), SGD)),
+            (lambda: _pooled(_small_readout(_loud(5.0)), SGD), lambda: _pooled(_small_readout(_loud(1.0)), SGD))))),
     "tensor_engine.gram_softmax:scope_failure": tuple(
         Plant(lambda a=a: scope_failure(*a), lambda: scope_failure(16, (4, 64, 64), 4.0))
         for a in ((17, (16,), 1.0), (4, (16, 16, 16, 16), 1.0), (4, (16, 3), 1.0), (4, (65,), 1.0), (4, (16,), 4.5),
