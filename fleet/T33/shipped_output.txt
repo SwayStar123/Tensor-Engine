@@ -1,0 +1,7 @@
+{'params.embed__0': ((128, 64), 0.999), 'params.ln__0': ((128,), 0.0), 'params.W_logits__0': ((32, 128), 0.0444), 'params.unembed__0': ((64, 32), 0.1752)}
+own step ds: -0.168 +- 0.008
+own step dp: -0.492 +- 0.019
+own step F: -0.324 +- 0.015
+whole step ds: -0.144 +- 0.008
+whole step dp: -0.493 +- 0.019
+whole step F: -0.349 +- 0.016

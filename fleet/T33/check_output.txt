@@ -1,0 +1,14 @@
+change factor by the logit change's law, over the width (logit RMS r^-1/2)
+  r=1: F_iid 1.381  F_prop 3.984  F_coh 3.245
+  r=2: F_iid 1.200  F_prop 2.538  F_coh 2.194
+  r=4: F_iid 1.094  F_prop 1.707  F_coh 1.589
+  slope F_iid: -0.168
+  slope F_prop: -0.611
+  slope F_coh: -0.515
+w              ce     ds -0.168 +- 0.002  dp -0.490 +- 0.005  F -0.322 +- 0.005  |g - g_lin| / |g| = 0.010
+w              linear ds -0.168 +- 0.002  dp -0.490 +- 0.005  F -0.322 +- 0.005  |g - g_lin| / |g| = 0.000
+embed+gain     ce     ds -0.423 +- 0.002  dp -0.698 +- 0.007  F -0.275 +- 0.006  |g - g_lin| / |g| = 0.010
+embed+gain     linear ds -0.423 +- 0.002  dp -0.697 +- 0.007  F -0.274 +- 0.006  |g - g_lin| / |g| = 0.000
+embed+gain+w   ce     ds -0.158 +- 0.001  dp -0.511 +- 0.005  F -0.353 +- 0.005  |g - g_lin| / |g| = 0.010
+embed+gain+w   linear ds -0.158 +- 0.001  dp -0.511 +- 0.005  F -0.353 +- 0.005  |g - g_lin| / |g| = 0.000
+w, base width 512: ds -0.015 +- 0.003  dp -0.480 +- 0.011  F -0.465 +- 0.011
