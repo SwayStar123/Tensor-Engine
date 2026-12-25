@@ -27,7 +27,9 @@ torch-free.
 from __future__ import annotations
 
 import dataclasses
+import io
 import math
+import pickle
 from collections.abc import Callable
 from dataclasses import dataclass
 from fractions import Fraction
@@ -492,8 +494,42 @@ def _tied_layers(graph: Graph, streams: list[str], varies: bool, terms: tuple[Mo
     return count + depth, None if None in (base, layers) else base * layers, bound
 
 
+class _StatePickler(pickle.Pickler):
+    """Pickles a graph with each callable it holds (a loss law, an id map) as its identity, kept alive in ``held``."""
+
+    def __init__(self, buffer, held: list):
+        super().__init__(buffer, pickle.HIGHEST_PROTOCOL)
+        self.held = held
+
+    def persistent_id(self, value):
+        if callable(value) and not isinstance(value, type):
+            self.held.append(value)
+            return id(value)
+        return None
+
+
+def _graph_state(graph: Graph) -> tuple[bytes, list]:
+    """Everything ``graph`` holds, as bytes, and the objects they name by identity. The whole graph, not a list of
+    fields: the primitives' rules read what they like of it."""
+    buffer, held = io.BytesIO(), []
+    _StatePickler(buffer, held).dump(graph)
+    return buffer.getvalue(), held
+
+
 def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
-    """Every parameter's `ParamGeometry`."""
+    """Every parameter's `ParamGeometry`, read once per state of ``graph`` and kept on it; the claim reads and rule
+    branches of that reading are replayed (`rule_memo.OnceMemo`)."""
+    from .rule_memo import OnceMemo
+    state, held = _graph_state(graph)
+    memo = graph.geometry_memo
+    if memo is None:
+        memo = graph.geometry_memo = OnceMemo()
+    if (state,) not in memo.entries:
+        memo.entries.clear()        # only the current state's reading is kept
+    return dict(memo.call((state,), held, lambda: _param_geometry(graph)))
+
+
+def _param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     from .input_set import distinct_inputs, drifting, use_bound
     from .primitives import of
     from .roles import containing, layer_varying
