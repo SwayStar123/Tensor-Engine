@@ -369,7 +369,7 @@ class DepthRead(Primitive):
             raise FrontendError(f"{node.name}: depth_read's query must be a parameter used directly")
         if query.param in builder.g.params:
             raise FrontendError(f"{node.name}: depth_read's query {query.param} is used twice")
-        builder.record_param(query.param, builder.params[0][query.param])
+        builder.record_param(query.param)
         feature_axes = tuple(i for i, axis in enumerate(stack.axes[:2] + stack.axes[3:]) if axis.role == "feat")
         counts = builder.use_counts(node.name, feature_axis=feature_axes)
         t = builder.g.depth_read(stack.tensor, node.name, partial=None if partial is None else partial.tensor,

@@ -95,7 +95,8 @@ from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonic
 from .objectives import REDUCTIONS, Objective
 from .graph import (DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, IdMap, Op, Param, Reduction, Tensor,
                     count_value)
-from .init_law import InitLaw, base_law, matrices
+from .init_law import InitLaw, base_law, matrices, recorded, same_calls
+from .init_law import Law as BaseLaw
 from .norm_ball import NormBall
 from .param_geometry import contracted
 from . import roundoff
@@ -873,8 +874,7 @@ class Traced:
     a model built at a target scale (`init_`, `apply_multipliers`, `param_groups`, checked by `check_forward`)."""
     graph: Graph
     bases: dict[str, float]                  # base value of each width-like axis
-    # name -> ("const", value) | ("normal", std) | ("rescaled", rms) (`init_law.base_law`)
-    base_init: dict[str, tuple[str, float]] = field(default_factory=dict)
+    base_init: dict[str, BaseLaw] = field(default_factory=dict)     # name -> its base init's law (`init_law.base_law`)
     multiplier_names: list[str] = field(default_factory=list)
     free_modules: list[str] = field(default_factory=list)
     aliases: dict[str, str] = field(default_factory=dict)   # torch name of a tied parameter -> engine name
@@ -1087,7 +1087,7 @@ class Traced:
         for name, p in named:
             param = self.graph.params.get(self.engine_name(name))
             if param is None:
-                if p.requires_grad or self.base_init.get(self.engine_name(name)) != ("const", 0.0):
+                if p.requires_grad or not _starts_zero(self.base_init.get(self.engine_name(name))):
                     raise FrontendError(f"{name}: the traced forward never reads it (and it is not a frozen zero), "
                                         "so the engine has no rule for it; make the forward read it, or trace it as a "
                                         "frozen zero")
@@ -1194,7 +1194,7 @@ class Traced:
             with torch.no_grad():       # a constant init is the trace's, which init_ restores (`init_plan`)
                 for name, parameter in folded.named_parameters():
                     engine = self.engine_name(name)
-                    kind, value = self.base_init.get(engine, (None, None))
+                    kind, value = self.base_init.get(engine, BaseLaw(None, None))[:2]
                     graph_param = self.graph.params.get(engine)        # None: a frozen zero the graph omits
                     if kind == "const" and not (graph_param is not None and graph_param.pretrained):
                         parameter.fill_(value)
@@ -1288,7 +1288,9 @@ class Traced:
         base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale) /
         F(reference) (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked
         with ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
-        `parameterization.require_branch`). Refused as `init_` is where `apply_multipliers` has not run."""
+        `parameterization.require_branch`). Refused as `init_` is where `apply_multipliers` has not run. The model's
+        parameters are not read: the coefficients are for the rules' init (`UNCHECKED_INIT`, in `setup_plan`'s
+        ``stated``)."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
             stock, moving), markers=_MULTIPLIERS)
@@ -1320,10 +1322,10 @@ class Traced:
     def kept_init(self) -> dict[str, str]:
         """Per parameter the module keeps at its own init, not the rules' zero-mean draw, why: a non-zero constant (a zero
         one starts at zero on every gauge, `start_value`) or a rescaled module init."""
-        return {name: (f"initialised to the constant {value} by the module" if kind == "const" else
-                       "its module init is kept, rescaled (not a zero-mean draw)")
-                for name, (kind, value) in self.base_init.items()
-                if (kind == "const" and value != 0) or kind == "rescaled"}
+        return {name: (f"initialised to the constant {law.value} by the module" if law.kind == "const" else
+                       f"its module init is kept, rescaled ({law.reason})")
+                for name, law in self.base_init.items()
+                if (law.kind == "const" and law.value != 0) or law.kind == "rescaled"}
 
     def engine_model(self, scale: Mapping[str, float], rules: Mapping[str, Rule], derivation=None,
                      init_law: InitLaw | str = InitLaw.GAUSSIAN, seq_len: int | None = None,
@@ -1355,7 +1357,7 @@ class Traced:
         base = {name: size for name, size in self.base_sizes.items() if name in self.graph.dims}
         blocks = {stream: 1 for stream in roles.blocks(self.graph)}
         unit = unit_rules(rules)
-        base_std = {} if unit else {name: value for name, (kind, value) in self.base_init.items() if kind == "normal"}
+        base_std = {} if unit else {name: law.value for name, law in self.base_init.items() if law.kind == "normal"}
         return GraphModel(self.graph, derivation, rules, Shape(base, ratios, blocks), base_std, unit=unit,
                           seq_len=seq_len, init_law=init_law)
 
@@ -1375,7 +1377,7 @@ class Traced:
         """
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True,
                           markers=_MULTIPLIERS)
-        setup_runtime.init_(model, plan.init)
+        setup_runtime.init_(model, plan.init, plan.held, plan.masked)
         return plan.stated
 
     def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
@@ -1399,7 +1401,7 @@ class Traced:
             rule = rule_for(rules, engine, trainable) if engine in rules else None     # a refusal surfaces here
             if (graph_param is not None and graph_param.pretrained) or rule and rule.status is Status.UNREACHED:
                 continue
-            kind, value = self.base_init[engine]
+            kind, value, reason, _ = self.base_init[engine]
             if kind == "const" and value == 0:
                 plan.append((name, "zero", 0.0))
                 continue
@@ -1416,8 +1418,9 @@ class Traced:
                 plan.append((name, "uniform", scaled))
             elif kind == "rescaled" and engine in growing:
                 raise FrontendError(f"{name}: a use sums over a growing fan-in, and the engine's init exponent for it is "
-                                 "derived for zero-mean i.i.d. entries, but its base init is not read as one: "
-                                 "initialise it as a zero-mean draw, or declare it pretrained (`trace(..., pretrained=...)`)")
+                                    f"derived for zero-mean i.i.d. entries, but its base init is {reason}: initialise "
+                                    "it as one zero-mean draw, or freeze it and declare it pretrained "
+                                    "(`trace(..., pretrained=...)`)")
             else:
                 plan.append((name, kind, scaled))
         return plan
@@ -1625,6 +1628,47 @@ def _manual_seed(seed: int) -> None:
     (torch.manual_seed if torch.cuda.device_count() else torch.default_generator.manual_seed)(seed)
 
 
+def _starts_zero(law: BaseLaw | None) -> bool:
+    return law is not None and law.kind == "const" and law.value == 0
+
+
+def _same_init(a: tuple, b: tuple) -> bool:
+    """Whether two blocks' copies of a parameter, each (its recorded laws, the tensor), hold one init: the same recorded
+    laws, or unrecorded and the same values."""
+    if a[0] is None or b[0] is None:
+        return a[0] is b[0] and a[1].shape == b[1].shape and torch.equal(a[1], b[1])
+    return same_calls(a[0], b[0])
+
+
+def _init_laws(base: nn.Module, redraw: nn.Module, builds: list, read: Mapping[int, dict],
+               outside: Mapping[str, frozenset[str]]) -> dict:
+    """Each base-build parameter's init law (`init_law.base_law`), or the `FrontendError` refusing it, raised where the
+    graph reads the parameter: a build that is not reproducible, an init no law is read for, and an init that differs
+    between the blocks of a stack in any of ``builds`` (the rules give every block one init)."""
+    uneven = set()
+    for model in builds:
+        blocks: dict[tuple, list] = {}
+        for name, p in model.named_parameters(remove_duplicate=False):
+            if (member := stack_member(outside, name)) is not None:
+                blocks.setdefault((member[0], name[len(child_path(*member)):]), []).append((read[id(model)][name], p))
+        uneven |= {key for key, found in blocks.items() if not all(_same_init(found[0], other) for other in found)}
+    again = dict(redraw.named_parameters(remove_duplicate=False))
+    laws = {}
+    for name, p in base.named_parameters(remove_duplicate=False):
+        r, member = again.get(name), stack_member(outside, name)
+        try:
+            if r is None or r.shape != p.shape:
+                found = "no such parameter" if r is None else f"shape {tuple(r.shape)}, not {tuple(p.shape)}"
+                raise FrontendError(f"the base build under another seed has {found}: the build is not reproducible")
+            if member is not None and (member[0], name[len(child_path(*member)):]) in uneven:
+                raise FrontendError(f"its init differs between the blocks of stack {member[0]!r} (set by block "
+                                    "index): give every block one init")
+            laws[name] = base_law(p, r, read[id(base)][name], read[id(redraw)][name])
+        except FrontendError as error:
+            laws[name] = FrontendError(f"{name}: {error}")
+    return laws
+
+
 @contextlib.contextmanager
 def _fixed_rng(seed: int):
     """Torch's CPU and CUDA RNGs seeded with ``seed`` inside, the caller's state restored after (no other library's
@@ -1677,9 +1721,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     CROSS_ENTROPY): what the module traces of it is derived (a mean or sum over every axis, the batch's included, is
     its own loss, law "value", and its reductions) and must agree.
 
-    The trace runs under `_fixed_rng`: each parameter's base init std (the user's base constant) is the sample std of
-    one seed-0 draw (relative error about 1/sqrt(2 numel)), the same in every process. The base build is redrawn under
-    seed 1 to classify each parameter's init (`init_law.base_law`).
+    Each parameter's base init (the user's base constant) is read exactly from the init calls of the base build
+    (`init_law.Recorder`), per block of a stack; values no recorded call set are kept where the base build under
+    seed 1 holds the same, refused otherwise (`init_law.base_law`).
 
     Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
     declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.
@@ -1714,6 +1758,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     else:
         call = lambda config: build(**config)  # noqa: E731
         build_with_keywords = True
+    read: dict[int, dict] = {}      # id(build) -> its parameters' recorded init laws
+    call = recorded(call, read)
     base = {a: v[0] for a, v in axes.items()}
     built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
     initial = {name: value.detach().clone() for name, value in built[None].named_buffers(remove_duplicate=False)}
@@ -1764,6 +1810,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     with _fixed_rng(1):
         redraw = call(base)
     _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
+    init_laws = _init_laws(built[None], redraw, [built[None], *(model for model, _ in deeper.values())], read, outside)
     examples = [example(m) for m in models]
     with torch.enable_grad():       # Dynamo records grad mode changes: trace as `Traced.check_forward` binds a target
         gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
@@ -1802,7 +1849,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         _canonical(gm, built[a], inputs)
         carried |= stream_positions(gm.graph.nodes, block_of)
     probes = Probes(dict(axes), models, gms, records, exact_records, dict(layouts), dict(free or {}), dict(stacks),
-                    outside, dict(redraw.named_parameters(remove_duplicate=False)), pretrained, traced_targets,
+                    outside, init_laws, pretrained, traced_targets,
                     traced_names, traced_carried, carried, objective, frozenset(found) if check else frozenset(),
                     numeric_depths)
     builder = probes.built(models, gms, records, exact_records)
@@ -2748,7 +2795,7 @@ class Probes:
     free: dict
     stacks: dict
     outside: dict
-    redraw: dict
+    init_laws: dict              # `_init_laws`
     pretrained: object
     traced_targets: tuple        # the base build's node targets before the rewrites (`entries`' order)
     traced_names: tuple          # its fx namespace then: (used names, counts)
@@ -2778,7 +2825,7 @@ class Probes:
         reads = Reads()
         with reads.capturing(gms):
             builder = _Builder(self.axes, models, gms, records, exact_records, self.layouts, self.free, self.stacks,
-                               self.outside, _rotary_candidates(gms, models, exact_records), self.redraw,
+                               self.outside, _rotary_candidates(gms, models, exact_records), self.init_laws,
                                self.carried, self.pretrained, self.objective, targets, reads)
             builder.result.stack_blocks = self.stack_blocks
             builder.witnessed = set(self.witnessed)
@@ -4857,7 +4904,7 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
 
 
 class _Builder:
-    def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, outside, rotary, redraw,
+    def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, outside, rotary, init_laws,
                  carried, pretrained=None, objective=None, targets=(), read_log: Reads | None = None):
         self.objective = objective                   # `trace`'s
         self.read_log = Reads() if read_log is None else read_log       # what it reads off the builds' modules
@@ -4880,7 +4927,7 @@ class _Builder:
         self.batch_copies: set[tuple] = set()  # (node, axis from the end): a batch copy its uses must read as the batch
         self.grouped = _grouped_softmaxes(gms[0])        # division -> its grouped softmax's nodes
         self.grouped_inner = {m.name for parts in self.grouped.values() for m in (*parts, parts[1].args[0])}
-        self.redraw = redraw                   # parameter -> its value in the base build under another seed
+        self.init_laws = init_laws             # `_init_laws`
         self.pretrained = pretrained
         self.unit_batch = False                    # an input's example has batch extent 1 (Dynamo erases it)
         self.batch_extents: set[int] = set()       # the inputs' batch extents in the base build's example
@@ -5482,7 +5529,7 @@ class _Builder:
         return tuple(a.dim for a in axes if a.role == "feat")
 
     def is_zero(self, name: str) -> bool:
-        return self.traced.base_init.get(name) == ("const", 0.0)
+        return _starts_zero(self.traced.base_init.get(name))
 
     def refuse_zero_gain(self, node: str, name: str, source: fx.Node | None = None) -> None:
         """A learned gain (a norm's weight, a broadcast multiplier) whose rule reads it at its init scale: an entry of it
@@ -5495,18 +5542,16 @@ class _Builder:
             raise FrontendError(f"{node}: learned gain {name!r} has an entry exactly zero at init (not supported: its "
                                 "rule reads the gain at its init scale)")
 
-    def record_param(self, name: str, p: torch.Tensor) -> None:
+    def record_param(self, name: str) -> None:
         if name in self.traced.base_init:
             return
-        r = self.redraw.get(name)
-        if r is None or r.shape != p.shape:
-            found = "no such parameter" if r is None else f"shape {tuple(r.shape)}, not {tuple(p.shape)}"
-            raise FrontendError(f"{name}: the base build under another seed has {found}: the build is not reproducible")
-        law = base_law(p, r)
+        law = self.init_laws[name]
+        if isinstance(law, FrontendError):
+            raise law
         self.traced.base_init[name] = law
-        self.g.init_laws[name] = law[0]         # read at build time (`Gain.entry_tail`)
-        if law[0] == "const":
-            self.g.init_constants[name] = law[1]       # its start (`Param.init_constant`)
+        self.g.init_laws[name] = law.kind       # read at build time (`Gain.entry_tail`)
+        if law.kind == "const":
+            self.g.init_constants[name] = law.value     # its start (`Param.init_constant`)
 
     def parameter_use(self, tensor: Tensor, value: Value) -> Tensor:
         op = tensor.producer
@@ -5885,7 +5930,7 @@ class _Builder:
         if op == "get_attr":
             if n1.target in self.params[0]:
                 name = self.parameter_owner(n1.target, self.params[0][n1.target])
-                self.record_param(name, self.params[0][name])
+                self.record_param(name)
                 return Value(None, [], "param", param=name)
             return Value(None, [], "const")   # a buffer: a fixed table with O(1) entries
         if op == "call_module":
@@ -6652,7 +6697,7 @@ class _Builder:
         k = int(math.prod(mod.kernel_size))
         kernel = self.dim(*([k] * len(self.records)))
         name = self.parameter_owner(f"{path}.weight", mod.weight)
-        self.record_param(name, mod.weight)
+        self.record_param(name)
         counts = self.use_counts(n.name, feature_axis=1)
         if mod.groups == 1:
             self.traced.parameter_layouts[name] = "conv"
@@ -6773,7 +6818,7 @@ class _Builder:
 
         name = self.parameter_owner(f"{path}.weight", mod.weight) if affine else n.name
         if affine:
-            self.record_param(name, mod.weight)
+            self.record_param(name)
             self.refuse_zero_gain(n.name, name)
         kind = "layer" if isinstance(mod, nn.LayerNorm) or batch_norm else "rms"     # BatchNorm centres
         eps = mod.eps
@@ -6926,7 +6971,7 @@ class _Builder:
                             (tuple(executed[k] for k in reduced), len(x.axes)), groups=groups[0])
         name = self.parameter_owner(weight.param, self.params[0][weight.param]) if weight is not None else n.name
         if weight is not None:
-            self.record_param(name, self.params[0][name])
+            self.record_param(name)
             self.refuse_zero_gain(n.name, name, node_argument(n, "weight", 2) if n.op == "call_function" else None)
         y = self.g.norm(x.tensor, self.use_name(name, n.name), gain=weight is not None, over=over,
                         gain_dims=channels if weight else None, kind="layer", eps=float(epses[0]),
@@ -7147,7 +7192,7 @@ class _Builder:
                                   f"{n.name}_{label}_in_proj", trace_node=trace_nodes[i])
             if mod.in_proj_bias is not None:
                 bias_name = self.parameter_owner(f"{n.target}.in_proj_bias", mod.in_proj_bias)
-                self.record_param(bias_name, mod.in_proj_bias)
+                self.record_param(bias_name)
                 if not self.dropped(bias_name):
                     y = self.g.bias(y, f"{n.name}_{label}_in_proj_bias", zero_init=self.is_zero(bias_name),
                                     param_name=bias_name, uses=self.parameter_uses(trace_nodes[i], -1),
@@ -7168,7 +7213,7 @@ class _Builder:
             token = self.g.zero(token, f"{n.name}_{label}_zero")
             if parameter is not None:
                 parameter_name = self.parameter_owner(f"{n.target}.bias_{label}", parameter)
-                self.record_param(parameter_name, parameter)
+                self.record_param(parameter_name)
                 self.traced.parameter_layouts[parameter_name] = "broadcast"
                 batch_counts = tuple(shape[0 if mod.batch_first else 1] for shape in self.shapes(n.args[0]))
                 token = self.g.bias(token, self.use_name(parameter_name, f"{n.name}_{label}_bias"), dims=(model_dim,),
@@ -7239,7 +7284,7 @@ class _Builder:
             self.param_orientation[name] = orientation
             if orientation == (1, 0):
                 self.traced.transposed.add(name)
-            self.record_param(name, weight)
+            self.record_param(name)
             y = self.g.linear(x, out, name, zero_init=self.is_zero(name), uses=uses, base_uses=base_uses, over=over)
             self.traced.use_names[y.name] = name
             if any(op.attrs.get("raw_parameter_view") for op in self.g.ops if op.param is y.producer.param):
@@ -7351,7 +7396,7 @@ class _Builder:
         """``y`` plus the bias ``name`` node ``n`` fuses, used once per entry of the traced ``node`` outside its feature
         axes (times its broadcast); ``y`` is measured on ``n``'s reference path if it has one."""
         name = self.parameter_owner(name, bias)
-        self.record_param(name, bias)
+        self.record_param(name)
         if self.dropped(name):
             return y                                    # identically zero: adds nothing
         output = self.g.bias(y, self.use_name(name, f"{y.name}_bias"), dims=dims, zero_init=self.is_zero(name),
@@ -7456,7 +7501,7 @@ class _Builder:
             gain = isinstance(weight, Value) and weight.kind == "param"
             name = self.parameter_owner(weight.param, self.params[0][weight.param]) if gain else n1.name
             if gain:
-                self.record_param(name, self.params[0][name])
+                self.record_param(name)
                 self.refuse_zero_gain(n1.name, name, weight_node)
             eps_index, eps_default = (4, 1e-5) if is_layer_norm else (3, None)     # torch's defaults
             eps_values = [node_argument(node, "eps", eps_index, eps_default)
@@ -8564,7 +8609,7 @@ class _Builder:
         if p.param in self.g.params:
             output = self.g.linear(ids, feats, f"{n.name}_{p.param}", shared=p.param, uses=uses, base_uses=base_uses)
             return Value(self.parameter_use(output, p), list(like.axes))
-        self.record_param(p.param, self.params[0][p.param])
+        self.record_param(p.param)
         self.traced.transposed.add(p.param)
         output = self.g.linear(ids, feats, p.param, zero_init=self.is_zero(p.param), uses=uses, base_uses=base_uses)
         return Value(self.parameter_use(output, p), list(like.axes))
@@ -8585,7 +8630,7 @@ class _Builder:
         varied = tuple(i for i, (a, v) in enumerate(variation, len(x.axes) - len(variation)) if v and a.role == "feat")
         if not varied or feature_axes[-len(varied):] != varied:
             raise FrontendError(f"{n.name}: parameter {p.param} added as a bias must vary along trailing features")
-        self.record_param(p.param, self.params[0][p.param])
+        self.record_param(p.param)
         if self.dropped(p.param):
             return x                                    # identically zero: adds nothing
         dims = tuple(x.axes[i].dim for i in varied)
@@ -8601,7 +8646,7 @@ class _Builder:
         if padding_idx is not None or max_norm is not None or scale_grad_by_freq:
             raise FrontendError(f"{n.name}: a table looked up at a fixed index table with padding_idx, max_norm or "
                                 "scale_grad_by_freq (a frozen, renormalised or rescaled row) is not modelled")
-        self.record_param(name, self.params[0][name])
+        self.record_param(name)
         reads = tuple(lambda value, ids=record[ids_node.name]: value[ids] for record in self.records)
         return Value(None, [], "gathered", param=name, reads=reads)
 
@@ -8697,7 +8742,7 @@ class _Builder:
         uses = self.factor(*counts)
 
         def add(scores: Tensor, name: str) -> Tensor:
-            self.record_param(gathered.param, self.params[0][gathered.param])
+            self.record_param(gathered.param)
             if self.dropped(gathered.param):
                 return scores                            # identically zero: adds nothing
             if row_axes != 1:

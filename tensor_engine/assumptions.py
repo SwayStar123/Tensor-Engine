@@ -802,7 +802,7 @@ VANISHING_Z_DOT = Stated(
 
 UNDRAWN_INIT_READING = Stated(
     "undrawn init read as a draw",
-    "W's init is not an i.i.d. zero-mean draw (a constant, or a module's kept tensor: `init_law.base_law`), yet its "
+    "W's init is not one zero-mean draw (a constant, or a tensor kept as the build set it: `init_law.base_law`), yet its "
     "random-matrix readings at init read it as one; a constant W x = c sum_j x_j exceeds them by sqrt(fan_in) on "
     "inputs of nonzero mean.",
 )
@@ -1359,6 +1359,11 @@ UNREACHED_PARAMETER = Stated(
     "unreached parameter",
     "No loss or returned tensor is computed from this parameter: no gradient, no rule. It is left out of the "
     "optimizer, gets no multiplier and keeps the module's own init.")
+
+UNCHECKED_INIT = Stated(
+    "init not checked",
+    "The groups' coefficients are derived at the rules' init; it is not checked on this model. They hold for "
+    "parameters `init_` set on a fresh build.")
 
 UNIT_BASE_RATIOS = Stated(
     "unit base ratios",

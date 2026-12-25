@@ -74,7 +74,7 @@ def trace(primitive, builder, node):
         weight = read[name]
         if not (isinstance(weight, Value) and weight.kind == "param" and weight.parameter_map is None):
             raise FrontendError(f"{node.name}: {function.__name__}'s {name} must be a parameter used directly")
-        builder.record_param(weight.param, builder.params[0][weight.param])
+        builder.record_param(weight.param)
         kwargs[into] = weight.param
         kwargs["zero_init"] = builder.is_zero(weight.param)
         shapes = [tuple(params[weight.param].shape) for params in builder.params]

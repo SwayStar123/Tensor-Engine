@@ -81,7 +81,7 @@ def test_engine_optimizer():
 
 def test_init_of_a_zero_initialised_parameter():
     traced, _, rules = _traced()
-    assert traced.base_init["head.bias"] == ("const", 0.0)
+    assert traced.base_init["head.bias"][:2] == ("const", 0.0)
     _raises("head.bias", TEST_REFUSAL, lambda: traced.init_(_zero_head_bias(128), rules, SCALE))
 
 
