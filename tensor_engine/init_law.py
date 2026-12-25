@@ -121,11 +121,13 @@ class Law(NamedTuple):
     """A base init (`base_law`): ``kind`` "const" (``value`` fills it), "normal" (a zero-mean draw of std ``value``,
     redrawn) or "rescaled" (the module's tensor is kept, at RMS ``value``), and ``reason``, what it was read from.
     ``masked``: (dim, indices) of the slices of a "normal" that the build zeroes in every build (`Recorder.zeroed`);
-    they stay zero, ``value`` is the others' std."""
+    they stay zero, ``value`` is the others' std. ``sized``: a "const" whose value differs between the traced builds
+    (the builder scales it)."""
     kind: str
     value: float
     reason: str = ""
     masked: tuple | None = None
+    sized: bool = False
 
 
 QUADRATURE = (64, 32)       # sizes of the two Gauss rules a mapped draw's moments are computed with

@@ -1401,7 +1401,7 @@ class Traced:
             rule = rule_for(rules, engine, trainable) if engine in rules else None     # a refusal surfaces here
             if (graph_param is not None and graph_param.pretrained) or rule and rule.status is Status.UNREACHED:
                 continue
-            kind, value, reason, _ = self.base_init[engine]
+            kind, value, reason = self.base_init[engine][:3]
             if kind == "const" and value == 0:
                 plan.append((name, "zero", 0.0))
                 continue
@@ -1648,12 +1648,13 @@ def _same_init(a: tuple, b: tuple) -> bool:
     return same_calls(a[0], b[0])
 
 
-def _init_laws(base: nn.Module, redraw: nn.Module, builds: list, read: Mapping[int, dict], zeroed: list,
-               outside: Mapping[str, frozenset[str]]) -> dict:
-    """Each base-build parameter's init law (`init_law.base_law`), or the `FrontendError` refusing it, raised where the
-    graph reads the parameter: a build that is not reproducible, an init no law is read for, and an init that differs
-    between the blocks of a stack in any of ``builds`` (the rules give every block one init). ``zeroed``: each build's
-    zeroed slices (`init_law.recorded`); a draw is masked only by the same ones in all of them."""
+def _init_laws(base: nn.Module, redraw: nn.Module, builds: list, every: list, read: Mapping[int, dict],
+               zeroed: Mapping[int, dict], outside: Mapping[str, frozenset[str]]) -> dict:
+    """Each base-build parameter's init law (`_init_law`), or the `FrontendError` refusing it, raised where the graph
+    reads the parameter: a build that is not reproducible, an init no law is read for, and an init that differs
+    between the blocks of a stack in any of ``builds`` (the rules give every block one init). ``every``: all the traced
+    builds; a draw is masked only by the same ``zeroed`` slices (`init_law.recorded`) in all of them, and a constant
+    that is not the same in all of them is ``sized``."""
     uneven = set()
     for model in builds:
         blocks: dict[tuple, list] = {}
@@ -1662,22 +1663,31 @@ def _init_laws(base: nn.Module, redraw: nn.Module, builds: list, read: Mapping[i
                 blocks.setdefault((member[0], name[len(child_path(*member)):]), []).append((read[id(model)][name], p))
         uneven |= {key for key, found in blocks.items() if not all(_same_init(found[0], other) for other in found)}
     again = dict(redraw.named_parameters(remove_duplicate=False))
+    tensors = [dict(model.named_parameters(remove_duplicate=False)) for model in every]
     laws = {}
     for name, p in base.named_parameters(remove_duplicate=False):
-        r, member = again.get(name), stack_member(outside, name)
+        member, masks = stack_member(outside, name), {zeroed[id(model)].get(name) for model in every}
+        stack = member[0] if member is not None and (member[0], name[len(child_path(*member)):]) in uneven else None
         try:
-            if r is None or r.shape != p.shape:
-                found = "no such parameter" if r is None else f"shape {tuple(r.shape)}, not {tuple(p.shape)}"
-                raise FrontendError(f"the base build under another seed has {found}: the build is not reproducible")
-            if member is not None and (member[0], name[len(child_path(*member)):]) in uneven:
-                raise FrontendError(f"its init differs between the blocks of stack {member[0]!r} (set by block "
-                                    "index): give every block one init")
-            masks = {build.get(name) for build in zeroed}
-            laws[name] = base_law(p, r, read[id(base)][name], read[id(redraw)][name],
-                                  masks.pop() if len(masks) == 1 else None)
+            law = _init_law(p, again.get(name), stack, read[id(base)][name], read[id(redraw)].get(name),
+                            masks.pop() if len(masks) == 1 else None)
+            laws[name] = law._replace(sized=law.kind == "const" and any(
+                name in held and not bool((held[name] == law.value).all()) for held in tensors))
         except FrontendError as error:
             laws[name] = FrontendError(f"{name}: {error}")
     return laws
+
+
+def _init_law(p: torch.Tensor, r: torch.Tensor | None, uneven: str | None, parts, again, zeroed) -> BaseLaw:
+    """`init_law.base_law` of a base-build parameter ``p``; ``r``: its tensor in the redraw (None: it has none),
+    ``uneven``: the stack whose blocks its init differs between, if any."""
+    if r is None or r.shape != p.shape:
+        found = "no such parameter" if r is None else f"shape {tuple(r.shape)}, not {tuple(p.shape)}"
+        raise FrontendError(f"the base build under another seed has {found}: the build is not reproducible")
+    if uneven is not None:
+        raise FrontendError(f"its init differs between the blocks of stack {uneven!r} (set by block index): give "
+                            "every block one init")
+    return base_law(p, r, parts, again, zeroed)
 
 
 @contextlib.contextmanager
@@ -1822,8 +1832,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     with _fixed_rng(1):
         redraw = call(base)
     _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
-    init_laws = _init_laws(built[None], redraw, [built[None], *(model for model, _ in deeper.values())], read,
-                           [zeroed[id(model)] for model in (*built.values(), redraw)], outside)
+    init_laws = _init_laws(built[None], redraw, [built[None], *(model for model, _ in deeper.values())],
+                           [*built.values(), redraw], read, zeroed, outside)
     examples = [example(m) for m in models]
     with torch.enable_grad():       # Dynamo records grad mode changes: trace as `Traced.check_forward` binds a target
         gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]

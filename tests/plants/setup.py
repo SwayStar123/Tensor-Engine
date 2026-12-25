@@ -15,6 +15,8 @@ from tensor_engine import ADAM, Mono, derive_for, frontend, parameterize, trace
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
 from tensor_engine.calculus import LION, SGD
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
+from tensor_engine.frontend import _init_law
+from tensor_engine.init_law import Draw, base_law
 from tensor_engine.parameterization import PastCrossover, coefficient_premises, factor_branches
 from tensor_engine.read_log import Reads
 from tensor_engine.rules_data import _load_stock, _load_update
@@ -243,11 +245,36 @@ def _read_back(module: nn.Module):
     return Reads().value("setting", "m", "eps", 0, [{"m": module}])
 
 
+def _refilled(value: float):
+    """A fill of the traced constant 0 on a model holding ``value``."""
+    model = nn.Linear(2, 2, bias=False)
+    with torch.no_grad():
+        model.weight.fill_(value)
+    return init_(model, [("weight", "const", 1.0)], {"weight": 0.0}, {})
+
+
+def _base_law(fault: str):
+    p, drawn = torch.tensor([1.0, 2.0]), lambda std: ((Draw("normal", 0.0, std), 2),)
+    if fault == "seed-dependent call":
+        return base_law(p, p.clone(), drawn(1.0), drawn(2.0), None)
+    return base_law(p, p + (fault == "unrecorded random values"), None, None, None)
+
+
+def _init_law_of(fault: str):
+    p = torch.tensor([1.0, 2.0])
+    r = {"absent": None, "reshaped": torch.ones(3)}.get(fault, p.clone())
+    return _init_law(p, r, "blocks" if fault == "uneven blocks" else None, None, None, None)
+
+
 NOT_CHECKS = {"tensor_engine.calculus:stock_class": "the torch.optim class executing a step, or None: decides nothing",
               "tensor_engine.calculus:stock_of": "`stock_class` of an update's data: decides nothing"}
 
 PLANTS = {
-    "tensor_engine.setup_runtime:init_": guards(_initialised, (1.0,), [(0.0,)]),
+    "tensor_engine.setup_runtime:init_": guards(_initialised, (1.0,), [(0.0,)]) + guards(_refilled, (0.0,), [(3.0,)]),
+    "tensor_engine.init_law:base_law": guards(_base_law, ("",), [("seed-dependent call",),
+                                                                 ("unrecorded random values",)], FrontendError),
+    "tensor_engine.frontend:_init_law": guards(_init_law_of, ("",), [("absent",), ("reshaped",), ("uneven blocks",)],
+                                               FrontendError),
     "tensor_engine.setup_runtime:parameters": guards(_listed, (False,), [(True,)]),
     "tensor_engine.setup_runtime:_named": guards(lambda name: param_groups_of(nn.Linear(2, 2), [{"name": name}]),
                                                  ("weight",), [("ghost",)]),
