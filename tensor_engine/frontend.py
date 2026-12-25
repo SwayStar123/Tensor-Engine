@@ -1885,8 +1885,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             ratios = builder.result.ratios({**builder.result.bases, **points[build - 1]})
             return all(max(1, d.size.count(ratios, builder.result.base_sizes[d.name])) == sizes[build]
                        for sizes, d in builder.dims.items())
-        farthest = {a: max((build for build, point in enumerate(points, 1) if point[a] != base[a]),
-                           key=lambda build: (exact(build), build)) for a in axes}
+        farthest = {a: max(moved, key=lambda build: (exact(build), build)) for a in axes   # a depth axis: below
+                    if (moved := [build for build, point in enumerate(points, 1) if point[a] != base[a]])}
         for build in sorted(set(farthest.values())):
             label, model, inputs, gm, record, point = (labels[build], models[build], examples[build], gms[build],
                                                        exact_records[build], points[build - 1])
@@ -2965,9 +2965,9 @@ def _closures_copied(value, memo: dict, path: frozenset = frozenset()):
 
 
 def _closure_copied(function, memo: dict):
-    """``function`` with copies of the values its closure holds."""
-    cells = tuple(CellType(copy.deepcopy(value, memo)) if (value := _cell(cell)) is not _cell else CellType()
-                  for cell in function.__closure__)
+    """``function`` with copies of the values its closure holds (a Python module shared, as its globals are)."""
+    cells = tuple(CellType(value if isinstance(value, ModuleType) else copy.deepcopy(value, memo))
+                  if (value := _cell(cell)) is not _cell else CellType() for cell in function.__closure__)
     copied = FunctionType(function.__code__, function.__globals__, function.__name__, function.__defaults__, cells)
     copied.__kwdefaults__, copied.__dict__ = function.__kwdefaults__, dict(function.__dict__)
     return copied
@@ -10890,7 +10890,8 @@ class _Builder:
     def batch_rows(self, n) -> list[tuple[int, ...]]:
         """Each batch axis' extent in every build, for each batch axis of ``n``'s traced value (merged ones aside)."""
         value = self.values.get(n.name)
-        if not isinstance(value, Value) or any(len(shape) != len(value.axes) for shape in self.shapes(n)):
+        if not isinstance(value, Value) or not all(isinstance(r[n.name], torch.Tensor) for r in self.records) or any(
+                len(shape) != len(value.axes) for shape in self.shapes(n)):
             return []
         return [tuple(self.sizes(n, k)) for k, axis in enumerate(value.axes)
                 if axis.role == "batch" and axis.merged is None]
