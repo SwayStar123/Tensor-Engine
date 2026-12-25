@@ -9,7 +9,7 @@ namespace TensorEngine.Core.Time.Program
 open TensorEngine.Rules Exp Forms
 
 def Early : Reason → Prop
-  | .rows | .unasserted _ | .damping _ => False
+  | .rows | .unasserted _ | .damping _ | .bounded => False
   | _ => True
 
 variable {i : Input} {r : Reading}
@@ -192,8 +192,10 @@ structure Prepared (i : Input) (r : Reading) (a : Exp) (mom step : Option Filter
     if r.v.isSome || i.fixed then fixed_mean_response i.mean r.gain (filtered i r a) (response i r a)
     else response i r a
   covariance : r.cov = if i.declared then i.covariance else
-    if r.v.isSome || i.fixed then some (fixed_integrated_covariance (response i r a) (r.v.getD [])) else none
-  premises : r.rests = clockPremises i ++ whenP (!i.executable) .filter ++ whenP (mb || sb) .filterBase
+    if (r.v.isSome || i.fixed) && !i.atMean r.b r.g (some false) then
+      some (fixed_integrated_covariance (response i r a) r.b i.stepNoise (r.v.getD [])) else none
+  premises : r.rests = clockPremises i ++ whenP (!i.executable) .filter ++ whenP (mb || sb) .filterBase ++
+    whenP (i.atMean r.b r.g (some false)) .covarianceBound ++ whenP (i.atMean r.b r.g none) .noiseResponse
 
 def ReadingSpec (i : Input) (r : Reading) := ∃ a mom step mb sb, Prepared i r a mom step mb sb
 

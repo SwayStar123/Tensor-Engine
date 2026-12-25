@@ -43,6 +43,7 @@ import TensorEngine.Proofs.Core.Step
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
+import TensorEngine.Proofs.Core.TimeProgramMean
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Core.TimeStep
 import TensorEngine.Proofs.Core.TimeUnits
@@ -289,6 +290,10 @@ namespace TensorEngine.Core.Time
 #print axioms Program.schedule_coupled
 #print axioms Program.schedule_update
 #print axioms Program.schedule_diffusion
+#print axioms Program.schedule_bounded
+#print axioms Program.schedule_mean_state
+#print axioms Program.fixed_match
+#print axioms Program.susceptible_sound
 #print axioms Program.schedule_eps
 #print axioms Program.schedule_damping
 #print axioms Program.schedule_premises

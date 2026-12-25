@@ -11,7 +11,7 @@ variable {i : Input} {o : Output} {r : Reading} {x : Exp}
 
 private theorem charge_mem (b : Bool) (p : Premise) (h : b) : p ∈ whenP b p := by simp [whenP,h]
 
-private theorem prefix_rest (h : Emitted i o r x) :
+theorem prefix_rest (h : Emitted i o r x) :
     r.rests ++ limitTags i r ⊆ o.rests := by
   rw [h.rests,withGate]
   split

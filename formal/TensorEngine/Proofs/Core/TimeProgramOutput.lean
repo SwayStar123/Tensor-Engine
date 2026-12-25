@@ -254,19 +254,8 @@ theorem schedule_diffusion {u} (hu : (schedule i).diffusion = .ok u) :
   refine ⟨r,x,l,h,hl,?_⟩
   split at e
   · rename_i hj
-    cases e
-    have hc : r.cov.isSome := by
-      by_cases hd : i.declared
-      · exact (h.complete hd).2
-      have j : r.v.isSome || i.fixed := by
-        simp only [joint, Reading.limitOf, limit, hd] at hj
-        cases hv : r.v <;> cases hf : i.fixed <;> simp [hv, hf] at hj ⊢
-        split at hj <;> simp at hj
-      obtain ⟨_,_,_,_,_,hs⟩ := h.spec
-      rw [hs.covariance,ite_eq_right hd,ite_eq_left j]
-      rfl
-    refine Or.inl ⟨hj,?_⟩
-    cases he : r.cov <;> simp_all
+    cases hc : r.cov <;> rw [hc] at e <;> cases e
+    exact Or.inl ⟨hj,_,rfl,rfl⟩
   split at e
   · rename_i he
     cases e

@@ -13,11 +13,12 @@ import torch
 from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
                            SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            Graph, derive_for, parameterize)
-from tensor_engine import calculus, core
+from tensor_engine import calculus, core, sde
 from tensor_engine.symbolic_betas import Gaps
 from tensor_engine.contract import update_contract
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, ROUTED_SELECTION, Assumptions, Monotonicity, Stated
+from tensor_engine.assumptions import (LIMITING_MEMBER_TAIL, ROUTED_SELECTION, STEP_DIFFUSION_RESPONSE, Assumptions,
+                                      Monotonicity, Stated)
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms,
@@ -32,6 +33,7 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS,
+                               COVARIANCE_BOUND, MEAN_STATE_NOISE_RESPONSE,
                                DOMINANT_EPS, PER_SAMPLE_NOISE, NO_JOINT_DRIFT_DIFFUSION_SCALING, EXPOSURE_UNITS,
                                EpsilonResponse,
                                FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
@@ -899,7 +901,7 @@ def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved(scal
     assert not assumption(result, "iid Gaussian innovations, frozen parameter")
     assert CENTRED_RESPONSE_LAW in result.assumes
     (stays,) = assumption(result, "Gaussian response not derived")
-    assert "violate 2 * mean_response - integrated_covariance = batch/tokens" in stays.statement
+    assert "not noise-dominated on the iso-horizon family" in stays.statement
     assert "proved weak-force class does not apply" in stays.statement
 
 
@@ -1343,6 +1345,34 @@ def test_step_rms_undetermined():
               "(K = steps)")
     assert exps.lr == exps.update == Undetermined(reason)
     assert FILTERED_RMS not in exps.assumes
+
+
+def test_mean_dominated_fixed_memory_matches_jointly_where_the_noise_response_is_nonzero():
+    """`CENTRED_RESPONSE_LAW` at the mean state (claim sde_fixed_integrated_covariance): Gamma = 2 (u - A + s) - v, so
+    2 m - Gamma = 2 (A - s) = h on the family and fixed memory takes the drift rule's lr with a joint match. A total
+    grade p_a + p_b != 0 gives the nonzero noise response (Euler); at grade 0 a positive co-scaled eps does, stated."""
+    adam, sgd = schedule(FIXED_ADAM, SIGNAL), schedule(Identity(memory_class="fixed"), SIGNAL)
+    assert adam.lr == schedule(Elementwise(memory_class="hybrid"), SIGNAL).lr == DRIFT
+    assert sgd.lr == DRIFT - SIGNAL.mean_gradient       # a linear step's mean response is A
+    for fixed, euler in ((adam, False), (sgd, True)):
+        # joint: diffusion = lr + Gamma / 2 with Gamma = 2 m - h and lr = h - m, so (B/D)^1/2 whatever m is
+        assert fixed.step_diffusion == DRIFT / 2
+        assert COVARIANCE_BOUND not in fixed.assumes
+        assert (MEAN_STATE_NOISE_RESPONSE in fixed.assumes) == (not euler)
+
+
+def test_mean_dominated_fixed_memory_matches_only_the_drift_where_the_noise_response_vanishes():
+    """An entrywise readout of total grade 0 with no eps (zero-eps Adam, sign) has chi = 0 (Euler): the covariance law
+    is only an upper bound, so the lr matches the drift alone, under the stated bound, and no diffusion is issued."""
+    joint = schedule(FIXED_ADAM, SIGNAL)
+    for transform, extra in ((FIXED_ADAM, dict(eps=0.0)),
+                             (Elementwise(damped=False, memory_class="fixed"), {})):
+        scale = replace(SIGNAL, stationary_response=None if transform.centred_response else "centred")
+        bound = schedule(transform, scale, **extra)
+        assert bound.lr == joint.lr
+        assert COVARIANCE_BOUND in bound.assumes and MEAN_STATE_NOISE_RESPONSE not in bound.assumes
+        assert bound.step_diffusion == Undetermined(sde._REASONS["bounded"])
+        assert STEP_DIFFUSION_RESPONSE not in bound.assumes
 
 
 def _geometric(transform) -> bool:

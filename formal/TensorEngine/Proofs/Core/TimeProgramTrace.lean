@@ -58,7 +58,9 @@ structure Quoted (i : Input) (r : Reading) (x : Exp) (o : Output) : Prop where
     (if r.g.1 == 0 then Except.ok [] else r.size.map (Exp.smul r.g.1)).map fun f =>
       step_rms l f (Exp.smul r.g.2 r.b)
   diffusion : o.diffusion = o.lr.bind fun l =>
-    if joint i r then .ok (step_diffusion l (Exp.smul (1/2) (r.cov.getD [])) [])
+    if joint i r then match r.cov with
+      | some c => .ok (step_diffusion l (Exp.smul (1/2) c) [])
+      | none => .error .bounded
     else if r.g.1 == 1 then .ok (step_diffusion l (Exp.smul r.g.2 r.b + moment_candidate i.noise i.batch) r.gain)
     else .error .nonlinear
 
@@ -234,7 +236,8 @@ private theorem granted_limit (hr : ReadingSpec i r) : Granted i (r.rests ++ lim
   · obtain ⟨_,_,_,_,_,hp⟩ := hr
     rw [hp.premises]
     simp [granted_clock,Certified]
-    exact Or.rec hp.momentum.recorded hp.stepScale.recorded
+    exact ⟨Or.rec hp.momentum.recorded hp.stepScale.recorded, fun h => ⟨r.b,r.g.1,r.g.2,h⟩,
+      fun h => ⟨r.b,r.g.1,r.g.2,h⟩⟩
   · have := law_of_gaussian (i := i)
     unfold limitTags
     cases r.limitOf i <;> simp [Certified,movingLimit]
@@ -290,7 +293,7 @@ private theorem issue_spec (hr : ReadingSpec i r) :
 
 def diagnostics (i : Input) (r : Reading) :=
   if !i.fixed then [] else unused i ++
-    whenP (gaussian i && i.centred && !derived i r.b) .noJoint
+    whenP (gaussian i && i.centred && !derived i r.b) .notWeak
 
 def unitTags (i : Input) (g : Grade) (o : Output) :=
   whenP (i.unit.any (· != []) && readsUnit i g o) .units
