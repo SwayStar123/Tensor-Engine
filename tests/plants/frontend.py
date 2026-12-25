@@ -461,14 +461,44 @@ def _dynamo(body, x):
     return _extents(body, x, objective=CROSS_ENTROPY, use_export=True)
 
 
+def _rerouted_when_long(m, x):
+    h = m.proj(x)
+    if x.shape[1] > 64:     # the same outputs past T = 64 by another graph
+        h = h + 0
+    return m.head(h)
+
+
+def _opaque_when_long(m, x):
+    if x.shape[1] > 64 and x.sum() > 0:     # past T = 64 a data-dependent branch, which Dynamo's export does not trace
+        x = x + 0
+    return m.head(m.proj(x))
+
+
+class _TwoBatches(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.proj, self.head = nn.Linear(3, width), nn.Linear(width, 5)
+
+    def forward(self, x, y):
+        return self.head(self.proj(torch.cat([x, y])))
+
+
+def _two_batches(sizes):
+    return trace(_TwoBatches, lambda _: tuple(torch.randn(b, 8, 3) for b in sizes), (4, 8), {"x": "BTF", "y": "BTF"},
+                 objective=CROSS_ENTROPY, use_export=True)
+
+
 PLANTS = {
     "tensor_engine.frontend:_Builder.dynamo_guards": tuple(
         Plant(fault=lambda body=body, x=x: _dynamo(body, x), raises=FrontendError,
               clean=lambda: _dynamo(lambda m, x: m.head(m.proj(x)), SEQUENCE))
         # a guard T == 16; T specialised to 1; a guard T <= 64 past every fixed replay point of T = 8; a guard false
-        # only at T = 1000002 (not found, not proved)
+        # only at T = 1000002 (not found, not proved); a branch past T = 64 to another graph computing the same
+        # outputs, and one Dynamo does not re-trace there
         for body, x in ((_harmonic, SEQUENCE), (_harmonic, SEQUENCE[:, :1]), (_mixed_while_short, SHORT),
-                        (_unsolved_guard, SHORT))),
+                        (_unsolved_guard, SHORT), (_rerouted_when_long, SEQUENCE), (_opaque_when_long, SEQUENCE))) + (
+        # two inputs' batch axes traced at different extents
+        Plant(fault=lambda: _two_batches((4, 6)), clean=lambda: _two_batches((4, 4)), raises=FrontendError),),
     "tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf": tuple(
         Plant(fault=lambda e=e: _stand_in_leaf()(e), clean=lambda: _stand_in_leaf()(("input", "x", 1)),
               raises=ValueError) for e in ("batch", None)),       # no input's axis: the stand-in is declined

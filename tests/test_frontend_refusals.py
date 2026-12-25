@@ -3,12 +3,13 @@
 import re
 
 import pytest
+import sympy
 import torch
 import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, derive_for, parameterize, shape_guards
 from tensor_engine.errors import FrontendError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.frontend import _canonical_norms, _record, _symbolic_trace, trace
@@ -551,10 +552,36 @@ def _cropped(window):
     return body
 
 
-def test_a_dynamo_guard_false_where_the_graph_is_the_model_traces():
-    """``if T > 8: x = x[:, -8:]`` taken at T = 16: its guard ``9 <= T`` is false from T = 8 down, where the crop is
-    the identity, so the graph still computes the model there."""
-    _extents(_cropped(8), torch.randn(4, 16, 3), objective=CROSS_ENTROPY)
+def test_a_dynamo_guard_false_below_the_traced_extent_bounds_the_stated_domain():
+    """``if T > 8: x = x[:, -8:]`` taken at T = 16: its guard ``9 <= T`` is false from T = 8 down, where Dynamo traces
+    another graph; the guard bounds the domain from below, so it is stated, not refused."""
+    traced = _extents(_cropped(8), torch.randn(4, 16, 3), objective=CROSS_ENTROPY)
+    (domain,) = [s for s in traced.graph.stated if s.name.startswith("extent domain")]
+    assert "Dynamo's graph is not certified at x's axis 1 = 8" in domain.statement
+
+
+def _indexed_while_short(m, x):
+    h = m.proj(x)
+    if x.shape[1] <= 64:
+        h = h + h.cumsum(1)
+    return m.head(h + h[:, 8:9])
+
+
+def test_a_dynamo_guard_is_tested_on_both_sides_of_the_traced_extent():
+    """Guards ``9 <= T`` (the model raises below) and ``T <= 64`` traced at T = 16: the nearest false extent, T = 8,
+    is the model's domain, and T = 65 past the other side is still tested, and refused."""
+    with pytest.raises(FrontendError, match=r"shape guard \"L\['x'\]\.size\(\)\[1\] <= 64\", false at another "
+                                            r"position extent, where the graph does not compute the model \(x's axis "
+                                            r"1 = 65\)"):
+        _extents(_indexed_while_short, torch.randn(4, 16, 3), objective=CROSS_ENTROPY)
+
+
+def test_a_chained_guard_is_falsified_on_both_sides():
+    """torch writes a refined range as one chained guard: each of its bounds is falsified on its own side."""
+    T = sympy.Symbol("T", integer=True)
+    guard = shape_guards.formula("9 <= L['x'].size()[1] <= 64", {("x", 1): T}, lambda source: 0)
+    points = [shape_guards.false_points(c, {T: 16}, lambda s: [frozenset([s])]) for c in shape_guards.conjuncts(guard)]
+    assert points == [[{T: 8}], [{T: 65}]]
 
 
 def _mixed_while_short(m, x):
@@ -627,12 +654,13 @@ class _PositionAttention(nn.Module):
 
 
 def test_attention_keys_over_an_arange_are_counted_by_its_length():
-    """Each arange's ids carry its length's lineage, so keys of another length than the queries' are counted from
-    their own ids, not as the queries."""
+    """Each arange's ids carry its length's lineage, so keys over ``arange(T * T // 8)`` are counted by that length of
+    the input's extent, not as the queries, and the count stays on the input rather than the arange's ids."""
     traced = trace(_PositionAttention, lambda m: (torch.randn(4, 8, 3),), (8, 16), {"x": "BTF"},
                    objective=CROSS_ENTROPY)
     (softmax,) = [op for op in traced.graph.ops if op.kind == "softmax"]
-    assert softmax.attrs["position_count"] == ("input", "pos_k_ids", 0)
+    x = ("input", "x", 1)
+    assert softmax.attrs["position_count"] == ("floordiv", ("mul", x, x), 8)
 
 
 def test_attention_keys_without_extent_lineage_are_refused():

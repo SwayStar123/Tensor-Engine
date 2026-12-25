@@ -95,8 +95,14 @@ def test_a_depth_to_space_with_a_computed_factor_is_refused(form, name):
         trace(lambda width: Unpatchify(width, form), image_example, None, {"x": "BCHW"}, axes=WIDTH)
 
 
-@pytest.mark.parametrize("form", ["literal", "dit"])
-def test_an_unpatchify_grid_not_read_from_the_runtime_extents_is_refused(form):
-    with pytest.raises(FrontendError, match=r"reshape regroups a runtime position axis \(traced sizes \[16\] into "
-                                            r"\[4, 4\]\) into extents it does not read from the runtime extents"):
+@pytest.mark.parametrize("form, refusal", [
+    ("literal", r"reshape regroups a runtime position axis \(traced sizes \[16\] into \[4, 4\]\) into extents it does "
+                r"not read from the runtime extents"),
+    # DiT's grid side int(N ** 0.5): Dynamo's guard 2 * side != N // side, false at N = 8 below the traced extents, is
+    # neither falsified nor proved above them
+    ("dit", r"shape guard .*2\*math\.trunc.*which the engine cannot solve over the runtime extents \(no extent above 8 "
+            r"falsifies"),
+])
+def test_an_unpatchify_grid_not_read_from_the_runtime_extents_is_refused(form, refusal):
+    with pytest.raises(FrontendError, match=refusal):
         trace(lambda width: Unpatchify(width, form), image_example, None, {"x": "BCHW"}, axes=WIDTH)

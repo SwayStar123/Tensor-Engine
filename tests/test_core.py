@@ -2,6 +2,7 @@
 against `exponents` on scales of every form, and the call log's replay."""
 from __future__ import annotations
 
+import math
 import re
 import subprocess
 import sys
@@ -11,11 +12,12 @@ from itertools import product
 
 import numpy as np
 import pytest
+import sympy
 import torch
 from scipy.integrate import quad
 
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
-                           measurable, mehler_tail, rule_memo, separable, solve, vanish)
+                           measurable, mehler_tail, rule_memo, separable, shape_guards, solve, vanish)
 from tensor_engine.assumptions import (CONTRACT_FORWARD_PRODUCT_LAW, READOUT_COHERENCE, READOUT_COHERENCE_GENERIC,
                                        ExactRank, Structure)
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Elementwise, Identity, check_betas
@@ -224,6 +226,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
         "product_laws", "moment_facts", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
         "normalizers", "scalar", "covers_members", "affine", "chart", "chart_profile", "degrees", "ray", "step_leaf",
+        "always",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -274,6 +277,8 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
     assert separable.separable(separated, "W_up1") is False
     assert core.half_line_moments("pow relu 2") is None
+    T = sympy.Symbol("T", integer=True)
+    assert shape_guards.always(T >= 2) and not shape_guards.always(T * T >= 5 * T - 6)     # what sympy reduces only
     assert core.overlaps("op 0") == {}
     assert core.moment_facts("op 0") == {}  # No moment premise can be discharged without the core.
     assert core.product_laws("op 0") == frozenset()
@@ -694,3 +699,46 @@ def test_the_core_replies_where_no_theorem_pins_the_reply(request_, reply):
 ], ids=["missing_label", "self_edge", "forward_edge", "duplicate_input"])
 def test_malformed_term_reads_never_return_a_map(request_):
     assert core.request("reads.term " + request_) == "error malformed term DAG"
+
+
+class _Sizes:
+    def __init__(self, *sizes):
+        self.sizes = sizes
+
+    def size(self):
+        return self.sizes
+
+
+T, U = "L['x'].size()[1]", "L['x'].size()[2]"
+
+
+@pytest.mark.parametrize("guard, proved", [
+    (f"{T} == 8 * ({T} // 8) + {T} % 8", True),
+    (f"(-{T}) % 8 <= 7", True),         # Python's modulus, in [0, 8)
+    (f"(-{T}) % 8 <= 0", False),        # true of a truncating modulus (C's), not Python's
+    (f"(-{T}) // 3 >= -{T}", True),     # a floor below 0
+    (f"-((-{T}) // 2) + {T} // 2 == {T}", True),
+    (f"{T} ** 2 // 4 >= {T} - 1", True),
+    (f"{T} * {T} >= 5 * {T} - 6", True),
+    (f"Max({T} - 5, 3) >= 3", True),
+    (f"{T} <= 64", False),
+    (f"({T} * {U}) % 3 != 2", False),
+    (f"({T} * ({U} // {T})) != 1", True),        # a quotient by an extent, at least 0: a natural of its own
+    (f"({T} // ({T} // 2)) != 1", True),         # resolved per case: 2 at even T, 3 at T = 3, 2 at odd T >= 5
+    (f"({T} // ({T} // 2)) <= 2", False),        # 3 at T = 3
+    (f"math.trunc(torch.sym_float(({T} // 2) * ({U} // 2)) ** 0.5) != 0", True),     # a root, from 1 at operand >= 1
+    (f"math.trunc(torch.sym_float({T}) ** 0.5) != 1", False),       # 1 at T = 2, 3
+    (f"math.trunc(torch.sym_float({T} * {U}) ** 0.5) < {T} * {U}", True),       # from r ^ 2 <= T U, r >= 2
+    (f"math.trunc(torch.sym_float(4 * {T}) ** 0.5) < 2 * {T} // 3", False),      # 2 at T = 2, 3
+    (f"({T} * {U}) // math.trunc(torch.sym_float({T} * {U}) ** 0.5) != 0", True),     # its root's low proved first
+], ids=["floor_mod", "python_mod", "not_c_mod", "negative_floor", "ceil_floor", "power_floor", "quadratic", "max",
+        "bound", "product_mod", "extent_quotient", "resolved_quotient", "resolved_quotient_bound", "root", "root_bound",
+        "root_fact", "root_fact_bound", "inner_low"])
+def test_the_cores_guard_proofs_agree_with_python(guard, proved):
+    """The `guard` op (`Core/Guard.lean`, `always_sound`) on Dynamo guard source read by `shape_guards.formula`, against
+    Python evaluating that source at extents 2..80: each guard here is proved exactly when Python finds it true at all,
+    so the encoding reads floors, powers, roots, max and Python's modulus as Python does."""
+    symbols = {("x", 1): sympy.Symbol("T", integer=True), ("x", 2): sympy.Symbol("U", integer=True)}
+    names = {"__builtins__": {}, "Max": max, "Min": min, "math": math, "torch": torch}
+    held = all(eval(guard, names, {"L": {"x": _Sizes(0, t, u)}}) for t, u in product(range(2, 81), repeat=2))  # noqa: S307
+    assert shape_guards.always(shape_guards.formula(guard, symbols, lambda source: 0)) is held is proved

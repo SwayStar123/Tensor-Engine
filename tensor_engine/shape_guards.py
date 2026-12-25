@@ -1,22 +1,49 @@
 """Dynamo's shape guards as integer formulas over the graph inputs' runtime extents, and the extents where each is false
-(`frontend._Builder.dynamo_guards`)."""
+(`frontend._Builder.dynamo_guards`). A guard is proved true at every extent >= 2 by the verified core (`always`,
+`Core/Guard.lean`, soundness `always_sound`); the falsifier search is a Python search whose every point is evaluated
+exactly."""
 from __future__ import annotations
 
 import ast
-import itertools
+import functools
 import math
 import operator
 from collections.abc import Callable, Mapping
 
 import sympy
 
+from . import core
+
 LOWEST = 2      # Dynamo specialises extents 0 and 1: a dynamic extent is at least 2
-RESIDUES = 4096     # the most residue cases `_always` simplifies
 NEAR = 16       # `false_points` tries every extent within this of the traced one and of `LOWEST`
+BELOW = 4096    # `false_points` evaluates every extent below the traced one up to this many
+
+
+class mod(sympy.Function):     # noqa: N801 - sympy's naming of functions
+    """Python's ``a % b``, kept whole until both are numbers (sympy's `Mod` factors a common term out of them)."""
+    is_integer = True
+
+    @classmethod
+    def eval(cls, a, b):
+        return sympy.Mod(a, b) if a.is_number and b.is_number else None
+
+
+class root(sympy.Function):     # noqa: N801 - sympy's naming of functions
+    """``a ** (1 / n)``, kept whole until ``a`` is a number (sympy takes factors out of a root)."""
+
+    @classmethod
+    def eval(cls, a, n):
+        return a ** (1 / n) if a.is_number else None
+
+
+def _power(a: sympy.Basic, b: sympy.Basic) -> sympy.Basic:
+    return root(a, 1 / b) if b.is_Rational and b.p == 1 and b.q > 1 else a ** b
+
+
 RELATIONS = {ast.Eq: sympy.Eq, ast.NotEq: sympy.Ne, ast.Lt: sympy.Lt, ast.LtE: sympy.Le, ast.Gt: sympy.Gt,
              ast.GtE: sympy.Ge}
-ARITHMETIC = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Pow: operator.pow,
-              ast.FloorDiv: lambda a, b: sympy.floor(a / b), ast.Mod: sympy.Mod}
+ARITHMETIC = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Pow: _power,
+              ast.FloorDiv: lambda a, b: sympy.floor(a / b), ast.Mod: mod}
 
 
 class trunc(sympy.Function):     # noqa: N801 - sympy's naming of functions
@@ -82,37 +109,76 @@ def _size_read(node) -> bool:
         and isinstance(node.value.func, ast.Attribute) and node.value.func.attr == "size"
 
 
+def conjuncts(guard: sympy.Basic) -> tuple[sympy.Basic, ...]:
+    """``guard``'s conjuncts (a chained comparison ``9 <= T <= 64`` is two), each solved on its own."""
+    return guard.args if isinstance(guard, sympy.And) else (guard,)
+
+
 def false_points(guard: sympy.Basic, traced: Mapping[sympy.Symbol, int],
                  moves: Callable[[sympy.Symbol], list[frozenset]]) -> list[dict[sympy.Symbol, int]]:
-    """Extents (``traced`` with the symbols of one move set to one value >= `LOWEST`) where ``guard`` is false: for
-    each of its symbols, the first of ``moves(symbol)`` that falsifies it at n (the traced value, the move's other
-    symbols set to it), n +- 2^i (i < 63), within `NEAR` of n or of `LOWEST`, or next to a root of one of its relations
-    (`_roots`): the falsifying value nearest n, bisected back to the guard's boundary on that side (a bound c: c + 1
-    or c - 1). Empty when ``guard`` is proved true at every extent >= `LOWEST` (`_always`); `Unsolved` when neither
-    is found."""
-    points = []
+    """Extents (``traced`` with one move's symbols set to one value >= `LOWEST`) where conjunct ``guard`` is
+    false: for each of its symbols and each side of its traced value n, the first of ``moves(symbol)`` that falsifies it
+    there (the move's other symbols set to it) at n +- 2^i (i < 63), within `NEAR` of n or of `LOWEST`, or next to a root
+    of one of its relations (`_roots`): the falsifying value nearest n, bisected back to the guard's boundary (a bound
+    c: c + 1 or c - 1). A side no move falsifies is proved for every move: above n by the core (`always` of the guard
+    shifted past n), below n by evaluating each extent from `LOWEST` (at most `BELOW`). Empty when no side falsifies and
+    the core proves ``guard`` at every extent >= `LOWEST`. `Unsolved` when ``guard`` is false at ``traced`` (Dynamo's
+    guards hold there: the formula misread it) or a side is neither falsified nor proved."""
+    if not _decided(guard, traced):
+        raise Unsolved(f"{guard} is false at the traced extents {dict(traced)}, where Dynamo's guards hold: misread")
+    points, unfalsified = [], []
     for symbol in sorted(guard.free_symbols, key=str):
-        n = traced[symbol]
+        for side in (-1, 1):
+            point = next(filter(None, (_nearest_false(guard, traced, moved, symbol, side) for moved in moves(symbol))),
+                         None)
+            if point is None:
+                unfalsified.append((symbol, side))
+            else:
+                points.append(point)
+    if not points:
+        if not always(guard):
+            raise Unsolved("no extent falsifies it and the verified core does not prove it true at every extent >= 2")
+        return []
+    for symbol, side in unfalsified:
         for moved in moves(symbol):
-            def at(c, moved=moved):
-                return {**traced, **dict.fromkeys(moved, c)}
-            fixed = {s: v for s, v in traced.items() if s not in moved}
-            candidates = {n + d * 2 ** i for i in range(63) for d in (1, -1)} | set(range(n - NEAR, n + NEAR + 1)) \
-                | set(range(LOWEST, LOWEST + NEAR)) | _roots(guard.subs(fixed), symbol, moved)
-            nearest = sorted(candidates, key=lambda c: (abs(c - n), c))
-            false = n if not _decided(guard, at(n)) else next(
-                (c for c in nearest if c >= LOWEST and not _decided(guard, at(c))), None)
-            if false is None:
-                continue
-            true = n
-            while abs(false - true) > 1:     # holds at ``true``, not at ``false``
-                middle = (false + true) // 2
-                true, false = (middle, false) if _decided(guard, at(middle)) else (true, middle)
-            points.append(at(false))
-            break
-    if not points and not _always(guard):
-        raise Unsolved("no extent falsifies it and it is not proved true at every extent >= 2")
-    return points
+            _side_holds(guard, traced, moved, symbol, side)
+    return list({tuple(sorted(p.items(), key=str)): p for p in points}.values())
+
+
+def _nearest_false(guard, traced, moved, symbol, side) -> dict | None:
+    """The extents with ``moved`` set to the value nearest ``symbol``'s traced one on ``side`` where ``guard`` is false,
+    at its boundary."""
+    n = traced[symbol]
+
+    def at(c):
+        return {**traced, **dict.fromkeys(moved, c)}
+    fixed = {s: v for s, v in traced.items() if s not in moved}
+    candidates = {n + side * 2 ** i for i in range(63)} | set(range(n - NEAR, n + NEAR + 1)) \
+        | set(range(LOWEST, LOWEST + NEAR)) | _roots(guard.subs(fixed), symbol, moved)
+    nearest = sorted((c for c in candidates if c >= LOWEST and (c - n) * side > 0), key=lambda c: abs(c - n))
+    false = next((c for c in nearest if not _decided(guard, at(c))), None)
+    if false is None:
+        return None
+    true = n
+    while abs(false - true) > 1:     # holds at ``true``, not at ``false``
+        middle = (false + true) // 2
+        true, false = (middle, false) if _decided(guard, at(middle)) else (true, middle)
+    return at(false)
+
+
+def _side_holds(guard, traced, moved, symbol, side) -> None:
+    """`Unsolved` unless ``guard`` holds with ``moved`` at every extent on ``side`` of ``symbol``'s traced one."""
+    n = traced[symbol]
+    fixed = {s: v for s, v in traced.items() if s not in moved}
+    c = sympy.Symbol("c", integer=True)
+    line = guard.subs(fixed).subs({s: c for s in moved})
+    if side > 0:
+        if not always(line.subs(c, c + n - LOWEST + 1)):
+            raise Unsolved(f"no extent above {n} falsifies {guard} and the verified core does not prove it there")
+    elif n - LOWEST > BELOW:
+        raise Unsolved(f"no extent below {n} falsifies {guard}, and the {n - LOWEST} below are too many to evaluate")
+    elif not all(_decided(line, {c: v}) for v in range(LOWEST, n)):
+        raise Unsolved(f"{guard} is false below {n} at an extent the search missed")
 
 
 def _decided(guard: sympy.Basic, point: Mapping[sympy.Symbol, int]) -> bool:
@@ -136,143 +202,67 @@ def _roots(guard: sympy.Basic, symbol: sympy.Symbol, moved: frozenset) -> set[in
     return found
 
 
-def _always(guard: sympy.Basic) -> bool:
-    """``guard`` proved true at every extent >= `LOWEST`: each symbol P m + r (m >= 0 an integer, r one of P residues
-    from `LOWEST` on) and every residue's guard `_proved`, P grown from 1 by the integer divisors of the floors and Mods
-    left (a nested floor needs their product) while that fails."""
-    symbols = sorted(guard.free_symbols, key=str)
-    steps = {s: sympy.Symbol(f"{s}_step", integer=True, nonnegative=True) for s in symbols}
-    period = 1
-    while period ** len(symbols) <= RESIDUES:
-        cases = [guard.subs({s: period * steps[s] + LOWEST + r for s, r in zip(symbols, residues)})
-                 for residues in itertools.product(range(period), repeat=len(symbols))]
-        if all(map(_proved, cases)):
-            return True
-        divisors = {abs(int(d)) for case in cases
-                    for d in map(_divisor, case.atoms(sympy.floor, sympy.ceiling, sympy.Mod)) if d.is_Integer} - {1}
-        if not divisors:
-            return False
-        period *= math.lcm(*divisors)
-    return False
+def _reduces_true(guard: sympy.Basic) -> bool:
+    """Without the core: ``guard`` with each extent written m + `LOWEST` (m >= 0) is sympy's ``true``."""
+    steps = {s: sympy.Symbol(f"{s}_step", integer=True, nonnegative=True) + LOWEST for s in guard.free_symbols}
+    return guard.subs(steps) is sympy.true
 
 
-def _divisor(atom: sympy.Basic) -> sympy.Basic:
-    """A Mod's modulus, a floor's or ceiling's denominator."""
-    return atom.args[1] if isinstance(atom, sympy.Mod) else sympy.fraction(sympy.together(atom.args[0]))[1]
+@core.verified(_reduces_true)
+def always(guard: sympy.Basic) -> bool:
+    """``guard`` proved true at every integer extents >= `LOWEST` by the core (`Core/Guard.lean`); False where it is
+    outside the core's language (`_encoded`) or not proved."""
+    text = _encoded(guard, sorted(guard.free_symbols, key=str))
+    return text is not None and core.ask(f"guard {text}") == "true"
 
 
-def _proved(guard: sympy.Basic) -> bool:
-    """``guard`` (over integers >= 0) proved true: a relation by `_at_least_zero` of its difference, an And by every
-    part, an Or by one; failing that, split on an outermost integer atom proved >= k (k = 1 or 0) into it = k and it
-    = k + 1 + s (s >= 0 a fresh integer), each proved."""
-    if guard is sympy.true:
-        return True
-    if isinstance(guard, (sympy.And, sympy.Or)):
-        direct = (all if isinstance(guard, sympy.And) else any)(map(_proved, guard.args))
-    elif isinstance(guard, sympy.core.relational.Relational):
-        d = guard.lhs - guard.rhs       # integer valued
-        direct = {sympy.Ge: lambda: _at_least_zero(d), sympy.Gt: lambda: _at_least_zero(d - 1),
-                  sympy.Le: lambda: _at_least_zero(-d), sympy.Lt: lambda: _at_least_zero(-d - 1),
-                  sympy.Eq: lambda: _at_least_zero(d) and _at_least_zero(-d),
-                  sympy.Ne: lambda: _at_least_zero(d - 1) or _at_least_zero(-d - 1)}[type(guard)]()
+RELATION_TOKENS = {sympy.Le: "le", sympy.Lt: "lt", sympy.Eq: "eq", sympy.Ne: "ne"}
+UNARY_TOKENS = {sympy.floor: "floor", sympy.ceiling: "ceil"}
+FOLDED_TOKENS = {sympy.Add: "+", sympy.Mul: "*", sympy.Max: "max", sympy.Min: "min", sympy.And: "and",
+                 sympy.Or: "or"}
+
+
+def _encoded(e: sympy.Basic, symbols: list) -> str | None:
+    """``e`` in the core's prefix syntax (`Core/Guard.lean`: `formula`), extents numbered by ``symbols``; None outside
+    it (a power not a natural or root, a modulus of zero, another ``trunc``, a negation). A floor or ceiling of a
+    quotient by a term is a floor division, a modulus by a term ``a - b * (a // b)``; ``trunc(a ** (1 / n))`` a root,
+    read exactly (an approximation of Python's float root, exact while its float is)."""
+    if e is sympy.true:
+        return "top"
+    if isinstance(e, (trunc, sympy.floor)) and isinstance(e.args[0], root):
+        radicand = _encoded(e.args[0].args[0], symbols)
+        return None if radicand is None else f"root {radicand} {e.args[0].args[1]}"
+    if isinstance(e, sympy.Rational):
+        return f"c {e.p} {e.q}"
+    if isinstance(e, sympy.Symbol):
+        return f"v {symbols.index(e)}"
+    if isinstance(e, (sympy.Ge, sympy.Gt)):     # a >= b as b <= a
+        head, args = "le" if isinstance(e, sympy.Ge) else "lt", (e.rhs, e.lhs)
+    elif type(e) in RELATION_TOKENS:
+        head, args = RELATION_TOKENS[type(e)], (e.lhs, e.rhs)
+    elif type(e) in UNARY_TOKENS:
+        numerator, denominator = sympy.fraction(e.args[0])     # as written: `together` cancels a common factor
+        if denominator.is_number:       # a sum, over one denominator
+            numerator, denominator = sympy.fraction(sympy.together(e.args[0]))
+        if denominator.is_number:
+            head, args = UNARY_TOKENS[type(e)], e.args
+        elif isinstance(e, sympy.floor):        # a // b
+            head, args = "//", (numerator, denominator)
+        else:       # ceil(a / b) = -((-a) // b)
+            return _encoded(-sympy.floor(-numerator / denominator, evaluate=False), symbols)
+    elif isinstance(e, (mod, sympy.Mod)) and e.args[1].is_Integer and e.args[1] != 0:
+        dividend = _encoded(e.args[0], symbols)
+        return None if dividend is None else f"mod {dividend} {e.args[1]}"
+    elif isinstance(e, (mod, sympy.Mod)):      # a % b = a - b * (a // b)
+        a, b = e.args
+        return _encoded(sympy.Add(a, -b * sympy.floor(a / b, evaluate=False), evaluate=False), symbols)
+    elif isinstance(e, sympy.Pow) and e.exp.is_Integer and e.exp >= 0:
+        base = _encoded(e.base, symbols)
+        return None if base is None else f"^ {base} {e.exp}"
+    elif type(e) in FOLDED_TOKENS:      # n-ary, folded to the left
+        parts = [_encoded(a, symbols) for a in e.args]
+        return None if None in parts else functools.reduce(lambda a, b: f"{FOLDED_TOKENS[type(e)]} {a} {b}", parts)
     else:
-        return False
-    if direct:
-        return True
-    atoms = guard.atoms(*INTEGER_ATOMS)
-    for atom in (a for a in atoms if a.is_integer and not any(b != a and b.has(a) for b in atoms)):
-        k = next((k for k in (1, 0) if _at_least_zero(atom - k)), None)
-        rest = sympy.Dummy(integer=True, nonnegative=True)
-        if k is not None and _proved(guard.xreplace({atom: k})) and _proved(guard.xreplace({atom: k + 1 + rest})):
-            return True
-    return False
-
-
-BOUNDED = (sympy.floor, sympy.ceiling, trunc, sympy.Mod, sympy.Max, sympy.Min, sympy.Pow)
-INTEGER_ATOMS = (sympy.floor, sympy.ceiling, trunc, sympy.Mod)      # `_proved` splits those sympy knows integer
-
-
-def _at_least_zero(expression: sympy.Basic) -> bool:
-    """``expression`` >= 0 at every integer >= 0 of its symbols: a quotient by its numerator's sign and its denominator
-    at least 1 (or both negated); else each outermost `BOUNDED` atom (a power: a root) it is affine in replaced by a
-    bound on the side its coefficient's sign (proved the same way) needs (`_bounds`), then the polynomial left
-    `_nonnegative`."""
-    numerator, denominator = sympy.fraction(sympy.together(expression))
-    if not denominator.is_number:
-        return _at_least_zero(denominator - 1) and _at_least_zero(numerator) \
-            or _at_least_zero(-denominator - 1) and _at_least_zero(-numerator)
-    expression = sympy.expand(expression)
-    atoms = {a for a in expression.atoms(*BOUNDED) if not (isinstance(a, sympy.Pow) and a.exp.is_Integer)}
-    atom = next((a for a in atoms if not any(b != a and b.has(a) for b in atoms)), None)
-    if atom is None:
-        return _nonnegative(expression)
-    z = sympy.Dummy()
-    affine = sympy.expand(expression.xreplace({atom: z}))
-    if not affine.is_polynomial(z) or sympy.degree(affine, z) > 1:
-        return False
-    slope = affine.coeff(z, 1)
-    side = "lower" if _at_least_zero(slope) else "upper" if _at_least_zero(-slope) else None
-    return side is not None and any(_at_least_zero(affine.subs(z, bound)) for bound in _bounds(atom)[side])
-
-
-def _bounds(atom: sympy.Basic) -> dict[str, list]:
-    """Sound lower and upper bounds of a `BOUNDED` atom (a Mod's only of integers, modulus >= 1; a root's of a base
-    >= 0)."""
-    x = atom.args[0]
-    if isinstance(atom, trunc):
-        return _bounds(sympy.floor(x)) if _at_least_zero(x) else _bounds(sympy.ceiling(x)) if _at_least_zero(-x) \
-            else {"lower": [], "upper": []}
-    if isinstance(atom, sympy.floor):      # floor(w + f) = w + floor(f), w integer valued; floor is monotone
-        whole, rest = _integer_part(sympy.cancel(x))
-        return {"lower": [x - 1, *([whole] if _nonnegative_rational(rest) else []),
-                          *(k for k in (1, 0) if _at_least_zero(x - k))], "upper": [x]}
-    if isinstance(atom, sympy.ceiling):
-        return {"lower": [x], "upper": [x + 1]}
-    if isinstance(atom, sympy.Pow):     # y^e, 0 < e < 1: between 1 and y from y >= 1, at least 0
-        y, e = atom.args
-        rooted = e.is_Rational and 0 < e < 1
-        return {"lower": [k for k in (1, 0) if rooted and _at_least_zero(y - k)],
-                "upper": [y] if rooted and _at_least_zero(y - 1) else []}
-    if isinstance(atom, sympy.Mod):
-        p, q = atom.args
-        if not (p.is_integer and q.is_integer and _at_least_zero(q - 1)):
-            return {"lower": [], "upper": []}
-        within = _at_least_zero(p) and _at_least_zero(q - p - 1)      # Mod(p, q) = p
-        return {"lower": [p] if within else [0], "upper": [p] if within else [q - 1]}
-    sign = 1 if isinstance(atom, sympy.Max) else -1        # Max or Min: exactly an argument proved to dominate
-    dominant = [a for a in atom.args if all(_at_least_zero(sign * (a - b)) for b in atom.args if b != a)][:1]
-    return {"lower": dominant or list(atom.args), "upper": dominant} if sign == 1 else \
-        {"lower": dominant, "upper": dominant or list(atom.args)}
-
-
-def _integer_part(x: sympy.Basic) -> tuple[sympy.Basic, sympy.Basic]:
-    """``x`` (over integers >= 0) as w + f, w integer valued: the floor of each coefficient of the quotient of its
-    numerator by its denominator (f: the remainder's fraction plus the coefficients' fractional parts)."""
-    numerator, denominator = sympy.fraction(x)
-    symbols = sorted(x.free_symbols, key=str)
-    if not all(s.is_integer for s in symbols) or not numerator.is_polynomial(*symbols) \
-            or not denominator.is_polynomial(*symbols):
-        return sympy.Integer(0), x
-    quotient, remainder = sympy.div(numerator, denominator, *symbols) if symbols else (x, sympy.Integer(0))
-    terms = sympy.Poly(quotient, *symbols).terms() if symbols else [((), quotient)]
-    whole = sum((sympy.floor(c) * sympy.Mul(*(s ** k for s, k in zip(symbols, powers))) for powers, c in terms),
-                sympy.Integer(0))
-    return whole, x - whole
-
-
-def _nonnegative_rational(expression: sympy.Basic) -> bool:
-    """A quotient of `_nonnegative` polynomials, the denominator at least 1 (or both negated)."""
-    numerator, denominator = sympy.fraction(sympy.together(sympy.expand(expression)))
-    return _nonnegative(numerator) and _nonnegative(denominator - 1) \
-        or _nonnegative(-numerator) and _nonnegative(-denominator - 1)
-
-
-def _nonnegative(expression: sympy.Basic) -> bool:
-    """A polynomial in nonnegative integers with no negative coefficient."""
-    expression = sympy.expand(expression)
-    symbols = sorted(expression.free_symbols, key=str)
-    if not symbols:
-        return bool(expression >= 0)
-    if not all(s.is_nonnegative for s in symbols) or not expression.is_polynomial(*symbols):
-        return False
-    return all(c >= 0 for c in sympy.Poly(expression, *symbols).coeffs())
+        return None
+    parts = [_encoded(a, symbols) for a in args]
+    return None if None in parts else " ".join([head, *parts])

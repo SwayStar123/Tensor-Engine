@@ -493,6 +493,7 @@ formal/TensorEngine/Core/Fold.lean
 formal/TensorEngine/Core/Gauss.lean
 formal/TensorEngine/Core/GaussApi.lean
 formal/TensorEngine/Core/Gradient.lean
+formal/TensorEngine/Core/Guard.lean
 formal/TensorEngine/Core/InitMoment.lean
 formal/TensorEngine/Core/Lazy.lean
 formal/TensorEngine/Core/Linear.lean
@@ -1590,6 +1591,7 @@ formal/TensorEngine/Proofs/Core/Floor.lean
 formal/TensorEngine/Proofs/Core/Fold.lean
 formal/TensorEngine/Proofs/Core/Gauss.lean
 formal/TensorEngine/Proofs/Core/Gradient.lean
+formal/TensorEngine/Proofs/Core/Guard.lean
 formal/TensorEngine/Proofs/Core/HermiteDensity.lean
 formal/TensorEngine/Proofs/Core/HermiteDeriv.lean
 formal/TensorEngine/Proofs/Core/HermiteGauss.lean

@@ -3,10 +3,10 @@
    `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`):
    `Core/GaussApi.lean`; the Mehler tail enclosure (`mehler`): `Core/MehlerApi.lean`; the Gaussian half-line moments
    (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`;
-   the parity (`parity`): `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the product
-   comparison (`sign-log`): `Core/SignLogApi.lean`; separability (`separable`): `Core/SeparableApi.lean`; the onset
-   recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`; the step leaves (`step.leaf`):
-   `Core/Step.lean`;
+   the parity (`parity`): `Core/ParityApi.lean`; a shape guard proved at every extent ≥ 2 (`guard`):
+   `Core/Guard.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the product comparison (`sign-log`):
+   `Core/SignLogApi.lean`; separability (`separable`): `Core/SeparableApi.lean`; the onset recurrence's step and class
+   (`time.round`, `time.class`): `Core/TimeApi.lean`; the step leaves (`step.leaf`): `Core/Step.lean`;
    `time.clock`, `time.filter` and `time.stepbound`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and
    `time.clip`:
    `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
@@ -25,6 +25,7 @@ import TensorEngine.Core.InitMoment
 import TensorEngine.Core.CopyApi
 import TensorEngine.Core.Degree
 import TensorEngine.Core.Fold
+import TensorEngine.Core.Guard
 import TensorEngine.Core.MehlerApi
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParamUse
@@ -175,6 +176,7 @@ def proved : List (String × List String) :=
    ("quad.cells", interval ["cellsInt_mem"]),
    ("quad", interval ["expectRat_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"]),
+   ("guard", ["TensorEngine.Core.Guard.always_sound"]),
    ("solver", ["TensorEngine.Core.SolverData.answer_sound"])]
 
 /-- The quad format, integrating only between the given endpoints against the standard normal density. -/
@@ -248,6 +250,7 @@ def query (request : String) : Except String String :=
       else .error "trailing input"
     | some "vanish" => VanishApi.run.run' tokens
     | some "parity" => ParityApi.run.run' tokens
+    | some "guard" => Guard.run.run' tokens.tail
     | some t => if t.startsWith "reads." then ReadsApi.run.run' tokens
       else if t.startsWith "time." then TimeApi.run.run' tokens else ScaleApi.run.run' tokens
     | none => ScaleApi.run.run' tokens
