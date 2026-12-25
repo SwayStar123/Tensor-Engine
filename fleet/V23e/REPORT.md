@@ -39,3 +39,7 @@ sub-maximal at init (logits → 0, so the Sinkhorn/gate mixes start width-depend
 is the case the engine itself flags ("where it vanishes a larger init of W is stable"): the coherence coefficient for
 hc.fn appears to vanish (the stream's update is not aligned with hc.fn's rows, the gradient through alpha·fn being
 a small share of the stream's gradient). Caveat: 30 steps, depth 1, widths ≤ 512.
+
+Not completed (stopped at the 75-min wall; python buffers the whole table to the end): Muon 30 steps
+(`python fleet/V23e/coord_check.py muon 30`) and Adam 100 steps (`... adam 100`). The hc.fn init disagreement under
+Muon (the engine gives n^-1 there too) and the longer horizon are open; rerun those two commands.
