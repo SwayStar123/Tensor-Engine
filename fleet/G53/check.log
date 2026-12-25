@@ -1,0 +1,18 @@
+lamb noise  seed 0: drift slope +0.500 (derived +0.5); drift / derived 0.995..1.000; ||u||/||W|| 1.000000..1.000000  ok
+lamb noise  seed 1: drift slope +0.499 (derived +0.5); drift / derived 0.996..1.000; ||u||/||W|| 1.000000..1.000000  ok
+lamb noise  seed 2: drift slope +0.499 (derived +0.5); drift / derived 0.995..1.001; ||u||/||W|| 1.000000..1.000000  ok
+lamb signal seed 0: drift slope -0.001 (derived +0.0); drift / derived 0.998..1.006; ||u||/||W|| 1.000000..1.000000  ok
+lamb signal seed 1: drift slope +0.000 (derived +0.0); drift / derived 0.998..1.002; ||u||/||W|| 1.000000..1.000000  ok
+lamb signal seed 2: drift slope +0.000 (derived +0.0); drift / derived 1.002..1.004; ||u||/||W|| 1.000000..1.000000  ok
+lars noise  seed 0: drift slope +0.500 (derived +0.5); drift / derived 0.996..1.001; ||u||/||W|| 1.000000..1.000000  ok
+lars noise  seed 1: drift slope +0.500 (derived +0.5); drift / derived 0.996..0.999; ||u||/||W|| 1.000000..1.000000  ok
+lars noise  seed 2: drift slope +0.499 (derived +0.5); drift / derived 0.996..1.001; ||u||/||W|| 1.000000..1.000000  ok
+lars signal seed 0: drift slope -0.000 (derived +0.0); drift / derived 0.997..1.003; ||u||/||W|| 1.000000..1.000000  ok
+lars signal seed 1: drift slope +0.000 (derived +0.0); drift / derived 0.998..1.002; ||u||/||W|| 1.000000..1.000000  ok
+lars signal seed 2: drift slope +0.000 (derived +0.0); drift / derived 1.000..1.003; ||u||/||W|| 1.000000..1.000000  ok
+lamb crossover snr 1e-2..1e2: local drift slopes +0.48 +0.36 +0.12 -0.01
+lars crossover snr 1e-2..1e2: local drift slopes +0.48 +0.37 +0.13 +0.02
+
+real	2m47.399s
+user	2m46.758s
+sys	0m0.210s
