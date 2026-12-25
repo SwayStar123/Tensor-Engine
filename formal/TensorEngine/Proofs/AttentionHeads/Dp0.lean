@@ -73,15 +73,13 @@ section Frozen
 
 variable {x η dl} {n : ℕ} (Ws : Idx (nMat (numbering H S d T) (4 * H)) n → ℝ)
 
-lemma hW_attn (x : Fin S → Fin d → ℝ) :
-    Programs.AttnNet.WellOrdered (numbering H S d T) (attnSpec x η dl) := attn_wellOrdered x
 
 /-- The G-var of the embedding column u_c of the frozen program. -/
 lemma rwF_emb (c : Fin d) (i : Fin n) :
     rwF x η dl Ws i ((numbering H S d T).idx (Tag.emb c))
       = (∑ j, blk Ws (freshMat (numbering H S d T) (4 * H) ((numbering H S d T).idx (Tag.emb c))) i j)
         * (1 / Real.sqrt n) := by
-  have h := Fz.gvarF_ph (hW_attn (η := η) (dl := dl) x) Ws (Tag.emb c) rfl i
+  have h := Fz.gvarF_ph (attn_wellOrdered (η := η) (dl := dl) x) Ws (Tag.emb c) rfl i
   simp only [Ops.linear_apply] at h
   refine h.trans ?_
   congr 1
@@ -96,7 +94,7 @@ lemma rwF_rd (i : Fin n) :
     rwF x η dl Ws i ((numbering H S d T).idx Tag.rd)
       = (∑ j, blk Ws (freshMat (numbering H S d T) (4 * H) ((numbering H S d T).idx Tag.rd)) i j)
         * (1 / Real.sqrt n) := by
-  have h := Fz.gvarF_ph (hW_attn (η := η) (dl := dl) x) Ws (Tag.rd : Tag H S d T) rfl i
+  have h := Fz.gvarF_ph (attn_wellOrdered (η := η) (dl := dl) x) Ws (Tag.rd : Tag H S d T) rfl i
   simp only [Ops.linear_apply] at h
   refine h.trans ?_
   congr 1
@@ -111,7 +109,7 @@ lemma rwF_fz (k : Fin 3) (hd : Fin H) (t : Fin (T + 1)) (p : Fin S) (i : Fin n) 
     rwF x η dl Ws i ((numbering H S d T).idx (Tag.fz k hd t p))
       = (∑ j, blk Ws (wmat H S d T (wi k.castSucc hd)) i j
           * evF x η dl Ws ((sdF x η dl (msT H T x η dl) t).Hf p) j) * (1 / Real.sqrt n) := by
-  have h := Fz.gvarF_use (hW_attn (η := η) (dl := dl) x) Ws (Tag.fz k hd t p) (wi k.castSucc hd) false rfl i
+  have h := Fz.gvarF_use (attn_wellOrdered (η := η) (dl := dl) x) Ws (Tag.fz k hd t p) (wi k.castSucc hd) false rfl i
   simp only [Bool.false_eq_true, if_false, Ops.linear_apply] at h
   refine h.trans ?_
   congr 1
@@ -124,7 +122,7 @@ lemma rwF_bo (hd : Fin H) (t : Fin (T + 1)) (p : Fin S) (i : Fin n) :
     rwF x η dl Ws i ((numbering H S d T).idx (Tag.bo hd t p))
       = (∑ l, evF x η dl Ws ((sdF x η dl (msT H T x η dl) t).gy p) l
           * blk Ws (wmat H S d T (wi 3 hd)) l i) * (1 / Real.sqrt n) := by
-  have h := Fz.gvarF_use (hW_attn (η := η) (dl := dl) x) Ws (Tag.bo hd t p) (wi 3 hd) true rfl i
+  have h := Fz.gvarF_use (attn_wellOrdered (η := η) (dl := dl) x) Ws (Tag.bo hd t p) (wi 3 hd) true rfl i
   simp only [if_true, Ops.linearT_apply] at h
   refine h.trans ?_
   congr 1
@@ -137,7 +135,7 @@ lemma rwF_bz (k : Fin 3) (hd : Fin H) (t : Fin (T + 1)) (p : Fin S) (i : Fin n) 
     rwF x η dl Ws i ((numbering H S d T).idx (Tag.bz k hd t p))
       = (∑ l, evF x η dl Ws ((sdF x η dl (msT H T x η dl) t).gZ k hd p) l
           * blk Ws (wmat H S d T (wi k.castSucc hd)) l i) * (1 / Real.sqrt n) := by
-  have h := Fz.gvarF_use (hW_attn (η := η) (dl := dl) x) Ws (Tag.bz k hd t p) (wi k.castSucc hd) true rfl i
+  have h := Fz.gvarF_use (attn_wellOrdered (η := η) (dl := dl) x) Ws (Tag.bz k hd t p) (wi k.castSucc hd) true rfl i
   simp only [if_true, Ops.linearT_apply] at h
   refine h.trans ?_
   congr 1
@@ -229,7 +227,7 @@ variable {x η dl}
 theorem hdMomStar_dp_zero (hl : ∀ p, GenX.Lip (dl p)) (hd : Fin H) (t : Fin (T + 1)) (ht : t.val = 0)
     (p q : Fin S) :
     hdMomStar H T x η dl ((numbering H S d T).idx (Tag.dp hd t p q)) = 0 := by
-  have hcv := Fz.momStar_cvp_frozen (attn_regular hl x) (hW_attn (η := η) (dl := dl) x) (Tag.dp hd t p q)
+  have hcv := Fz.momStar_cvp_frozen (attn_regular hl x) (attn_wellOrdered (η := η) (dl := dl) x) (Tag.dp hd t p q)
   have h0 := cvp_zero_of_odd hcv
     (fun n => flipE (nMat (numbering H S d T) (4 * H)) n
       (freshMat (numbering H S d T) (4 * H) ((numbering H S d T).idx Tag.rd)))
@@ -298,7 +296,7 @@ theorem hdMomStar_sc_one_zero (hl : ∀ p, GenX.Lip (dl p)) (hd : Fin H) (t : Fi
   have hdS : ∀ hd' p' q', dSF (msT H T x η dl) t' hd' p' q' = 0 := by
     intro hd' p' q'
     simp [dSF, hdp]
-  have hcv := Fz.momStar_cvp_frozen (attn_regular hl x) (hW_attn (η := η) (dl := dl) x) (Tag.sc hd t p q)
+  have hcv := Fz.momStar_cvp_frozen (attn_regular hl x) (attn_wellOrdered (η := η) (dl := dl) x) (Tag.sc hd t p q)
   set tg := wmat H S d T (wi (0 : Fin 3).castSucc hd) with htg
   have h0 := cvp_zero_of_odd hcv
     (fun n => flipE (nMat (numbering H S d T) (4 * H)) n tg)
