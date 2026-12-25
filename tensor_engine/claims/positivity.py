@@ -187,8 +187,8 @@ FRESH_GAUSSIAN_INNOVATION = Claim(
                "the conditioned vector only; the conditioning (W(I - X X^+) independent of G and C), the rotation to "
                "the eigenbasis and the integration over the conditioning are `INNOVATION_CONDITIONING`."),
     terms=(),
-    regime=INNOVATION_CONDITIONING,
     rests=(INNOVATION_CONDITIONING,),
+    conditional_on=(INNOVATION_CONDITIONING.name,),
     lean_identity="""∀ (k : ℕ) (c σ : Fin k → ℝ),
   let P := Measure.pi fun _ : Fin k => gaussianReal 0 1
   let S := fun z : Fin k → ℝ => ∑ j, (Ops.biasAdd (c j) (σ j * z j)) ^ 2
