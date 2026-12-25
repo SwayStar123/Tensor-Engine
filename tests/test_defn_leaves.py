@@ -135,6 +135,10 @@ def test_pointwise_coefficients(branches, formula, reference, build, fallback, n
     y = g.define(t.Defn(out), xs, "probe")
     _execute(xs, g.ops[start:], reference)
     ref, inputs, _ = _graph(branches)
+    if not native and any(p.zero_init for p in g.params.values()):
+        with pytest.raises(DerivationError, match="zero-init liveness undecided without the verified core"):
+            _coefficients(g, y)
+        return
     assert _coefficients(g, y) == _coefficients(ref, build(ref, *inputs))
 
 

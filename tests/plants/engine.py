@@ -907,6 +907,12 @@ def _saddle(second_zero: bool = True) -> Graph:
     return g
 
 
+def _coreless_onset(graph: Graph):
+    """`onset` of ``graph`` without the verified core."""
+    with mock.patch.object(core, "_LIB", None):
+        return onset(graph)
+
+
 def _copied_ranking(copied: bool, zero: bool = False) -> Graph:
     """`test_routing`'s route whose one score per position is broadcast to every member (``copied``), or whose scores'
     map is ``zero`` at init: it ties."""
@@ -936,7 +942,8 @@ STRUCTURE = {
         Plant(lambda: onset(_saddle()), lambda: onset(_saddle(False)), raises=DegenerateInit),
         Plant(lambda: onset(_copied_ranking(True)), lambda: onset(_copied_ranking(False)), raises=DegenerateInit),
         Plant(lambda: onset(_copied_ranking(False, zero=True)), lambda: onset(_copied_ranking(False)),
-              raises=DegenerateInit)),
+              raises=DegenerateInit),
+        Plant(lambda: _coreless_onset(_saddle(False)), lambda: onset(_saddle(False)), raises=DerivationError)),
     "tensor_engine.fixpoint:check_monotone": (
         Plant(lambda: check_monotone({"v": Mono.of(v=-1)}), lambda: check_monotone({"v": Mono.of(v=1)}),
               raises=Unsolved),
