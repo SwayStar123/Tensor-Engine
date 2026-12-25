@@ -5,7 +5,8 @@
    moment-only integrals (`Gaussian`), the rational bracket checks and their soundness (`Check`, `Brackets`), the
    independence factorisation of the backward maps and the kernel positivity (`Compose`), the relu6 / gelu_tanh /
    hardswish / sin moments (`Moments`), bounded_decay's slope (`BoundedDecay`), the remaining backward maps' Gaussian
-   lower bounds (`Backward`); the deterministic leaky ReLU bounds are here. -/
+   lower bounds (`Backward`), the declared Lipschitz constants (`Slope`, `SlopeActs`); the deterministic leaky ReLU
+   bounds are here. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.ActLower
@@ -14,6 +15,7 @@ import TensorEngine.Proofs.ActLower.Backward
 import TensorEngine.Proofs.ActLower.BoundedDecay
 import TensorEngine.Proofs.ActLower.Brackets
 import TensorEngine.Proofs.ActLower.HomMean
+import TensorEngine.Proofs.ActLower.SlopeActs
 import TensorEngine.Proofs.Gelu.CdfSeries
 
 open MeasureTheory ProbabilityTheory
@@ -200,6 +202,13 @@ theorem act_leaky_relu_change_lower_scaling_holds : act_leaky_relu_change_lower_
   intro N δ s _ hs0 hs1 n x d h
   rw [one_mul, ← h]
   exact act_leaky_relu_change_lower_identity_holds s hs0.le hs1 n x d
+
+/-! ### act_lipschitz_declared (`Proofs/ActLower/SlopeActs.lean`) -/
+
+theorem act_lipschitz_declared_identity_holds : act_lipschitz_declared_identity := fun a b => by
+  have hg := ActLower.geluTanh_lipschitz_declared a b
+  norm_num at hg
+  exact ⟨ActLower.silu_lipschitz_declared a b, hg, ActLower.boundedDecay_lipschitz_declared a b⟩
 
 /-! ### act_relu6_lower, act_gelu_tanh_lower, act_hardswish_lower, act_sin_lower (`Proofs/ActLower/Moments.lean`) -/
 

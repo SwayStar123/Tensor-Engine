@@ -973,6 +973,7 @@ def upperClaims : List (String × Nat) := [
   ("act_bounded_forward", 1),
   ("act_exp_nonpositive_change", 1),
   ("act_lipschitz", 1),
+  ("act_lipschitz_declared", 0),
   ("act_softplus_backward", 1),
   ("act_softplus_lipschitz", 1),
   ("act_sqrt_backward", 1),

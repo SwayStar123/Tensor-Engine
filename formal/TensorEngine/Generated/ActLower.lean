@@ -164,6 +164,14 @@ def act_leaky_relu_change_lower_scaling : Prop :=
     s ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2
       ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
 
+/-- The activations as executed (`Ops.silu`, `Ops.geluTanh`, `Ops.boundedDecay`) are Lipschitz with constants 1.0998399, 1.129 and 0.30197, each at most the declared float (true sups 1.0998393, 1.1289931, 0.3019624). Proof: sup |phi'| <= c, on [-16, 16] by a bisection the kernel runs on the interval jets of `Core/Program.lean` (`ActLower.slopeOk`), beyond it by exponential tails. Deterministic. gelu's declared constant, the float of the exact sup Phi(sqrt 2) + sqrt 2 phi(sqrt 2), is not covered: its proved constant stays `act_lipschitz`'s 5/4. No exponent reading.
+    Used by: primitives.act (`OpBound`: the declared `Activation.lipschitz` of silu, gelu_tanh and bounded_decay are Lipschitz constants). -/
+def act_lipschitz_declared_identity : Prop :=
+  ∀ (a b : ℝ),
+    |Ops.silu a - Ops.silu b| ≤ ((10998399 : ℝ) / 10000000) * |a - b| ∧
+    |Ops.geluTanh a - Ops.geluTanh b| ≤ ((1129 : ℝ) / 1000) * |a - b| ∧
+    |Ops.boundedDecay a - Ops.boundedDecay b| ≤ ((30197 : ℝ) / 100000) * |a - b|
+
 /-- The executed decay gate's backward (`Ops.boundedDecayVjp`, torch autograd of min(exp(-5 sigmoid x), 1 - 2^-24)) is dy * phi'(x), so (1) for an incoming gradient G independent of the pre-activation X, E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2]; (2) pointwise phi'(x)^2 >= c (1 - x^2 / 4), c = 25 e^-10 / 121 (on |x| <= 2 the gate is below its cap, exp(-5 sigmoid x) >= e^-5 and sigmoid x (1 - sigmoid x) >= 1/11), so any law in L^2 has E[phi'(X)^2] >= c (1 - E[X^2] / 4). Exponent reading: with E[G^2] = N^(2 gamma) and E[X^2] <= N^(2 xi), xi <= 0: E[vjp^2] >= (3 c / 4) N^(2 gamma), the rule's [g] attained.
     Used by: ATTAINS (act backward, bounded_decay: the [g] term of `act_backward` is attained given `attained gate gradient`: E x^2 <= 1, gradient independent of x). -/
 def act_bounded_decay_backward_lower_identity : Prop :=

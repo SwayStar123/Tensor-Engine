@@ -20,6 +20,7 @@ namespace TensorEngine
 #print axioms act_leaky_relu_backward_lower_scaling_holds
 #print axioms act_leaky_relu_change_lower_identity_holds
 #print axioms act_leaky_relu_change_lower_scaling_holds
+#print axioms act_lipschitz_declared_identity_holds
 #print axioms act_bounded_decay_backward_lower_identity_holds
 #print axioms act_bounded_decay_backward_lower_scaling_holds
 #print axioms act_relu6_lower_identity_holds
