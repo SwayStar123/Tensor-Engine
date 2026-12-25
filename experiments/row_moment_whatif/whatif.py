@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import sys
-from itertools import combinations
 
 FLOOR = "depth_read floor rows"     # pseudo-kind: `DepthRead` declares no `floor_rows`
 MODES = ("values", "all inputs", "unconditional")
@@ -165,7 +164,7 @@ def report(paths: list[str]) -> None:
                      for k in r["kinds"]}
             print("  one kind at a time:", {k: v for k, v in alone.items() if v})
 
-    print("\n## best sets (exact over all kind subsets)")
+    print("\n## best sets (exact)")
     for label, group in [*groups.items(), ("both", runs)]:
         total = sum(len(r["premises"]) for r in group)
         for mode in MODES:
@@ -175,21 +174,26 @@ def report(paths: list[str]) -> None:
             def count(s):
                 return sum(n <= s for n in needs)
 
-            best = {k: max((frozenset(c) for c in combinations(used, k)), key=count) for k in range(len(used) + 1)}
+            # A best set of at most k kinds is a union of need sets, so those are all the candidates.
+            unions = {frozenset()}
+            for need in set(needs):
+                unions |= {u | need for u in unions}
             greedy: list = []
             for _ in range(4):
                 greedy.append(max((k for k in used if k not in greedy), key=lambda k: count(set(greedy) | {k})))
             print(f"\n{label} / {mode}: {total} premises")
             print("  greedy:", [(k, count(set(greedy[:i + 1]))) for i, k in enumerate(greedy)])
-            for k, s in best.items():
-                print(f"  k={k}: {count(s)} {sorted(s)}")
+            for k in range(1, 5):
+                top = max((u for u in unions if len(u) <= k), key=count)
+                print(f"  k={k}: {count(top)} {sorted(top)}")
+            print("  frontier:", [(k, max(count(u) for u in unions if len(u) <= k)) for k in range(len(used) + 1)])
             for share in (0.5, 1.0):
-                hit = next((k for k, s in best.items() if count(s) >= share * total), None)
+                hit = min((u for u in unions if count(u) >= share * total), key=len, default=None)
                 if hit is None:
                     print(f"  {share:.0%}: unreachable (max {count(set(used))}/{total})")
                 else:
-                    ties = [sorted(c) for c in combinations(used, hit) if count(set(c)) >= share * total]
-                    print(f"  {share:.0%}: {hit} kinds, {len(ties)} minimal set(s): {ties[:6]}")
+                    ties = sorted(sorted(u) for u in unions if len(u) == len(hit) and count(u) >= share * total)
+                    print(f"  {share:.0%}: {len(hit)} kinds, {len(ties)} minimal set(s): {ties[:6]}")
 
 
 if __name__ == "__main__":
