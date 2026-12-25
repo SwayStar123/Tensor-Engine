@@ -15,7 +15,7 @@ probing the same call path, same dtype and autocast state):
 | model | sites | float32 input | bfloat16 input | executed eps |
 |---|---|---|---|---|
 | deepseek_v41 (and headwise) | 43 | 20: stream norms, hc / collapse `F.rms_norm` | 23: q_norm, kv_norm, c_norm, kv_global_norm, per-head q norm, indexer norms | 1.19e-7 at all |
-| kimi_k3 | 19 | 11: norm1 / norm2 / final | 8: KDA output norm, q_norm, kv_norm, moe.norm | 1.19e-7 at all |
+| kimi_k3 | 19 | 9: norm1 / norm2 / final | 10: KDA output norm, q_norm, kv_norm, moe.norm | 1.19e-7 at all |
 | llama dense, QK-norm | 9 | 5: attn_norm / mlp_norm / final | 4: the parameter-free q and k norms (llama.py:42-43) | 1.19e-7 at all |
 
 The stream stays float32 (embedding is not autocast; float32 + bf16 promotes), so stream norms see float32; every
