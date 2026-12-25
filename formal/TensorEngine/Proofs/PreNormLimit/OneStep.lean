@@ -14,7 +14,6 @@
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.OpsReal.Norm
 import TensorEngine.Proofs.PreNormLimit.Step
-import TensorEngine.Proofs.ResidualLimit.OneStep
 import TensorEngine.Proofs.Tactic.Order
 
 open Finset

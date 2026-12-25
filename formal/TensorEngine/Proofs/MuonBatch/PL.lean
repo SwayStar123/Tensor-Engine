@@ -3,7 +3,6 @@
    nz(τ) C, τ = tr(Cᵀ P̂ C Q̂) a polynomial in the moments (round 3's `PlxM.coreIter`, any number of columns). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Rows
-import TensorEngine.Proofs.Programs.Muon.PL
 import TensorEngine.Proofs.Tactic.Regularity
 
 set_option linter.deprecated false
