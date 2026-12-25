@@ -11449,7 +11449,8 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     earliest layer it sends its one copy, `_backward`; else None). The executor runs the block once per layer, every
     copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the multivariate chain
     rule). The sum's coherence is that of the copies' backward signals: independent at init (``gradient_scale`` "init")
-    where each block's own odd draw lies between the read and the stream (`_drawn_reads`), else that of their grown parts, which carry the stream's gradient (the init parts
+    where each block's own odd draw lies between the read and the stream (`_drawn_reads`) or a random parameter gates it
+    (`_gated_reads`, `RANDOM_READER_CLT`), else that of their grown parts, which carry the stream's gradient (the init parts
     do not, an upper bound): the transpose of the grown maps acting on a change, so read as the forward reads those
     ("prop_grown", `rules.depth_coherence`). A read into a gate zero at init (`_built_repeated_reads`) reads at that
     coherence at init too: its term is already the gate's grown part. Any other stream tensor is left out: a stream op's
@@ -11464,7 +11465,8 @@ def _depth_sums(graph: Graph, a: Assumptions, found: list[tuple[Block, Iterable[
     """(id(op), input index) -> the gain terms of the sum over its block's copies of each read ``found`` lists per
     block, at the coherence `_repeated_reads` reads."""
     init = a.gradient_scale == GradientScale.INIT
-    built, drawn = (_built_repeated_reads(graph), _drawn_reads(graph)) if init else (None, None)
+    built = _built_repeated_reads(graph) if init else None
+    drawn = _drawn_reads(graph) | _gated_reads(graph)[1] if init else None     # behind a random gate: stated
     out = {}
     for block, keys in found:
         start = block.stream.producer
