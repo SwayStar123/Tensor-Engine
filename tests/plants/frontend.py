@@ -449,23 +449,26 @@ def _stand_in_leaf():
 SEQUENCE = torch.randn(4, 16, 3)
 
 
+SHORT = SEQUENCE[:, :8].contiguous()
+
+
 class _Body(nn.Module):
     def __init__(self, body):
         super().__init__()
         self.body = body
-        self.register_buffer("table", torch.randn(16, 3))
 
     def forward(self, x):
-        return self.body(self, x)
+        return self.body(x)
 
 
-def _literal_reads(body, runs: bool) -> None:
-    """`_Builder.literal_reads` on a symbolic run of ``body`` traced at T = 16, the model running past it or not."""
+def _symbolic_rerun(body) -> None:
+    """`_Builder.symbolic_guarded`'s run of ``body`` traced at T = 16, made again at T = 17."""
     gm = torch.fx.symbolic_trace(_Body(body))
-    run = symbolic_extents.run(gm, {"x": SEQUENCE}, {"x": {0: "batch", 1: "pos"}}, str)
-    _Builder.literal_reads(SimpleNamespace(symbolic_runs={0: run}, gms=[gm], records=[{"x": SEQUENCE}],
-                                           graph_is_model=lambda k, inputs: True if runs else None))
-SHORT = SEQUENCE[:, :8].contiguous()
+    symbols = frontend._extent_symbols({("x", 0): "batch", ("x", 1): "pos"})
+    builder = SimpleNamespace(records=[{"x": SEQUENCE}], symbolic_run=lambda k, inputs, symbols: symbolic_extents.run(
+        gm, {"x": inputs[0]}, symbols))
+    guarded = _Builder.symbolic_guarded(builder, 0, list(gm.graph.nodes)[:1], symbols)[1]
+    guarded.redo([torch.randn(4, 17, 3)], {("x", 1): 17}, "the run holds only at T = 16, where ")
 
 
 def _unsolved_guard(m, x):
@@ -529,35 +532,36 @@ def _two_batches(sizes):
 
 
 PLANTS = {
-    "tensor_engine.frontend:_Builder.dynamo_guards": (
-        # T specialised to 1; two inputs' batch axes traced at different extents
-        Plant(fault=lambda: _dynamo(_harmonic, SEQUENCE[:, :1]), raises=FrontendError,
-              clean=lambda: _dynamo(lambda m, x: m.head(m.proj(x)), SEQUENCE)),
-        Plant(fault=lambda: _two_batches((4, 6)), clean=lambda: _two_batches((4, 4)), raises=FrontendError)),
+    # T specialised to 1
+    "tensor_engine.frontend:_Builder.dynamo_guards": Plant(
+        fault=lambda: _dynamo(_harmonic, SEQUENCE[:, :1]), raises=FrontendError,
+        clean=lambda: _dynamo(lambda m, x: m.head(m.proj(x)), SEQUENCE)),
+    # two inputs' batch axes traced at different extents
+    "tensor_engine.frontend:_Builder.dynamic_axes": Plant(
+        fault=lambda: _two_batches((4, 6)), clean=lambda: _two_batches((4, 4)), raises=FrontendError),
     # a guard false only at T = 1000002 (not found, not proved); a ladder of thresholds past RETRACES rounds; a guard
     # outside the language the engine reads
     "tensor_engine.frontend:_Builder.solve_guards": tuple(
         Plant(fault=lambda body=body: _dynamo(body, SHORT), raises=FrontendError,
               clean=lambda: _dynamo(_same_when_long, SHORT)) for body in (_unsolved_guard, _laddered, _divided)),
-    # a guard T == 16 (the graph not the model's at 15); a branch past T = 64 to another graph computing the same
-    # outputs, and one Dynamo does not re-trace there
-    "tensor_engine.frontend:_Builder.solve_guards.<locals>.visit": tuple(
+    # a guard T == 16 (the graph not the model's at 15)
+    "tensor_engine.frontend:_Builder.solve_guards.<locals>.visit": Plant(
+        fault=lambda: _dynamo(_harmonic, SEQUENCE), raises=FrontendError,
+        clean=lambda: _dynamo(_same_when_long, SEQUENCE)),
+    # a branch past T = 64 to another graph computing the same outputs, and one Dynamo does not re-trace there
+    "tensor_engine.frontend:_Builder.dynamo_guarded.<locals>.retrace": tuple(
         Plant(fault=lambda body=body: _dynamo(body, SEQUENCE), raises=FrontendError,
-              clean=lambda: _dynamo(_same_when_long, SEQUENCE))
-        for body in (_harmonic, _rerouted_when_long, _opaque_when_long)),
+              clean=lambda: _dynamo(_same_when_long, SEQUENCE)) for body in (_rerouted_when_long, _opaque_when_long)),
     # a scale 1 + T // 100, equal at every replay point of T = 16
-    "tensor_engine.frontend:_Builder.symbolic_constant": Plant(
+    "tensor_engine.frontend:_Builder.symbolic_scalars": Plant(
         fault=lambda: _extents(lambda m, x: m.head(m.proj(x) * (x.shape[1] // 100 + 1)), SEQUENCE,
                                objective=CROSS_ENTROPY),
         clean=lambda: _extents(lambda m, x: m.head(m.proj(x) * ((2 * x.shape[1] + 2) // (x.shape[1] + 1))), SEQUENCE,
                                objective=CROSS_ENTROPY), raises=FrontendError),
-    # a tensor of 1 + T // 100, read as the literal 1, where the model runs at T = 100; a table of 16 rows, where it
-    # raises at T = 17; a literal read of a root, outside the guard language
-    "tensor_engine.frontend:_Builder.literal_reads": tuple(
-        Plant(fault=lambda body=body: _literal_reads(body, True),
-              clean=lambda: _literal_reads(lambda m, x: x + m.table, False), raises=FrontendError)
-        for body in (lambda m, x: x * x.new_tensor(x.shape[1] // 100 + 1.0),
-                     lambda m, x: x * x.new_tensor(x.shape[1] ** 0.5))),
+    # T read as a literal into a tensor: 17 in the run at T = 17
+    "tensor_engine.frontend:_Builder.symbolic_guarded.<locals>.rerun": Plant(
+        fault=lambda: _symbolic_rerun(lambda x: x * x.new_tensor(x.shape[1])),
+        clean=lambda: _symbolic_rerun(lambda x: x * (x.shape[1] // 100 + 1)), raises=FrontendError),
     # a float64 output off by 2e-8 of its value, past the graph check's 1e-8; within it at 5e-9
     "tensor_engine.frontend:_same_outputs": Plant(
         fault=lambda: frontend._same_outputs([SEQUENCE.double()], [SEQUENCE.double() * (1 + 2e-8)]),

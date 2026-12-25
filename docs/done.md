@@ -3278,9 +3278,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
-- **Baked scalars proved extent-free** (2026-12-25): wherever `extent_free` certifies a scalar reading a model input,
-  `symbolic_extents` runs the build's fx graph once on fake tensors with `ShapeEnv` symbols on the batch and position
-  axes and requires its exact expression to be one number: an exact falsifier (`shape_guards.false_points`), then the
-  core's `always`. `1 + T // 100`, `(B + 100) // 100`, `1 + (T % 8)(T % 17)` and a norm eps `1e-5 (1 + T // 100)`,
-  all equal at the replay points, are refused; `(2T + 2) // (T + 1)` is proved. A run's guard `expression == number`
-  false above the traced extents where the model runs is refused as a literal read.
+- **Baked scalars proved extent-free** (2026-12-25): where `extent_free` certifies a scalar reading a model input,
+  `symbolic_extents` runs the build's fx graph on fake tensors with `ShapeEnv` symbols on the batch and position axes.
+  The run's guards, as torch stored them, go through `solve_guards` (now over a Dynamo trace or a symbolic run): a
+  stated domain where the model raises or below the traced extents, a re-run above them that must give the same scalars
+  and read the same literals. Each scalar must then be one number wherever the run is certified (`false_points`, then
+  the core's `always`). `1 + T // 100`, `(B + 100) // 100`, `1 + (T % 8)(T % 17)` and a norm eps `1e-5 (1 + T // 100)`,
+  all equal at the replay points, are refused; `(2T + 2) // (T + 1)` is proved. An axis traced at 1 is stated as held.

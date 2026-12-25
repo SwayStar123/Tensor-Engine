@@ -3547,6 +3547,23 @@ def _same_graph(traced: list, retraced: list, axes: Mapping) -> bool:
     return [renamed(entry) for entry in traced] == retraced
 
 
+def _extent_symbols(roles: Mapping[tuple[str, int], str]) -> dict[tuple[str, int], sympy.Symbol]:
+    """`_Builder.solve_guards`' symbol of each batch or position axis (input, axis) of ``roles``: every batch axis the
+    one batch extent."""
+    return {key: sympy.Symbol("batch" if role == "batch" else f"{key[0]}_{key[1]}", integer=True)
+            for key, role in roles.items()}
+
+
+def _moves(symbols: Mapping[tuple[str, int], sympy.Symbol], roles: Mapping[tuple[str, int], str]) -> Callable:
+    """`shape_guards.false_points`' moves of an extent symbol: its role's axes together, then it alone."""
+    role_of = {symbols[key]: role for key, role in roles.items()}
+    return lambda s: list(dict.fromkeys([frozenset(t for t in role_of if role_of[t] == role_of[s]), frozenset([s])]))
+
+
+def _extents_at(moved: Mapping[tuple[str, int], int]) -> str:
+    return ", ".join(f"{name}'s axis {j} = {size}" for (name, j), size in moved.items())
+
+
 def _dynamo_extents(placeholder, guards) -> tuple[dict[int, int], tuple[str, ...]]:
     """A Dynamo graph input's axes specialised to a literal size, and the graph's shape guards (`_Builder.
     dynamo_guards`): their conjuncts reading an input's size, strides, storage offsets and view base (the example's
@@ -3561,13 +3578,26 @@ def _dynamo_extents(placeholder, guards) -> tuple[dict[int, int], tuple[str, ...
     return static, shape
 
 
-ONE_BATCH = Stated("one batch extent", "every input's batch axis is one runtime extent: Dynamo's shape guards are "
-                   "solved with all of them moving together")
-FLOAT_GUARDS = Stated("float shape guards", "Dynamo shape guards Python evaluates in floating point (a root, a float "
-                      "constant) are read as exact reals, matching Python's float while its values are exact (below "
-                      "2^52)")
-RETRACES = 8    # `_Builder.solve_guards`'s rounds of re-traces above the traced extents
+ONE_BATCH = Stated("one batch extent", "every input's batch axis is one runtime extent: shape guards are solved with "
+                   "all of them moving together")
+FLOAT_GUARDS = Stated("float shape guards", "shape guards Python evaluates in floating point (a root, a float constant) "
+                      "are read as exact reals, matching Python's float while its values are exact (below 2^52)")
+RETRACES = 8    # `_Builder.solve_guards`'s rounds of re-traces (re-runs) above the traced extents
 RUN_GROWTH = 256    # `_Builder.solve_guards` runs the model at inputs at most this many times the traced ones' size
+@dataclass
+class _Guarded:
+    """What `_Builder.solve_guards` solves the shape guards of: a Dynamo trace of the model, or the graph's run on
+    symbolic extents (`symbolic_extents`)."""
+    subject: str        # what holds only under the guards
+    owner: str          # whose guards they are, in a stated domain
+    again: str          # what is made anew at an extent where they fail
+    # its guards over the extents by their source, and those read in floating point (`FLOAT_GUARDS`)
+    read: Callable[[], tuple[dict[str, sympy.Basic], set[str]]]
+    # (the inputs at other extents, those extents by axis, a refusal's opening) -> the conjunction of the guards of what
+    # is made anew there and those read in floating point; refuses where it is not what was made at the traced extents
+    redo: Callable[[list, Mapping, str], tuple[sympy.Basic, set[str]]]
+
+
 GUARD_NAMES = {"__builtins__": {}, "Max": max, "Min": min, "math": math, "torch": torch}    # what guard source calls
 
 
@@ -5011,7 +5041,7 @@ class _Builder:
         self.streams: dict[str, Value] = {}        # stack container -> its stream value
         self._ancestors: dict = {}                 # `ancestors`
         self.certified: dict[str, list] = {}       # fx node -> its `extent_free` replays
-        self.symbolic_runs: dict[int, symbolic_extents.Run] = {}       # build -> `symbolic_run`
+        self.scalars: list[tuple] = []      # (node, its use) of each scalar `extent_free` certified by replay
         self.float64: dict[int, tuple] = {}        # build -> `graph_is_model`'s float64 model and graph
         self.handed_on: list[tuple] = []           # `note_feedback`
         self.witnessed: set[str] = set()           # stacks whose deeper build is executed (`hand_on`)
@@ -5732,7 +5762,7 @@ class _Builder:
                 self.traced.tensor_nodes[name] = n1.name
                 self.record_layout(value)
                 self.observe(name)
-        self.literal_reads()
+        self.symbolic_scalars()
         self.current_stack = None
         streams = {stack_stream(prefix) for prefix in self.stacks}      # measured at the stack (`validate`)
         observed = (self.traced.tensor_nodes.keys() | self.traced.layout_nodes.keys()
@@ -7900,7 +7930,7 @@ class _Builder:
         equals it). Returns the tensor values; refuses naming the input or extent otherwise, or when a replay fails
         (state or an in-place write the record does not show fails the first replay). A finite check: a value equal at
         those extents and not at others (``min(B, c)``, c < n) passes (`docs/todo.md`), but for a scalar, which is also
-        proved one number at every extent (`symbolic_constant`)."""
+        proved one number at every extent at the end of the build (`symbolic_scalars`)."""
         if m.name in self.certified:
             return self.certified[m.name]
         input_free = self.input_free(m)
@@ -7916,56 +7946,67 @@ class _Builder:
                     "baked in as Θ(1)")
             replays.append(value)
         if not input_free and not isinstance(self.records[0][m.name], torch.Tensor):
-            self.symbolic_constant(m, what)
+            self.scalars.append((m, what))
         self.certified[m.name] = [value for value in replays if isinstance(value, torch.Tensor)]
         return self.certified[m.name]
 
-    def symbolic_constant(self, m, what: str) -> None:
-        """Refuse scalar fx node ``m`` unless its exact expression over the batch and position extents is one number
-        at every extent in each build (`symbolic_extents.Run.refutation`)."""
-        for k in range(len(self.gms)):
-            reason = self.symbolic_run(k).refutation(self.groups[m.name][k].name)
-            if reason is not None:
-                raise FrontendError(f"{what}: {m.name} {reason}: its traced value would be baked in as Θ(1)")
+    def symbolic_scalars(self) -> None:
+        """Refuse a scalar `extent_free` certified by replay (``self.scalars``) unless each build's graph, run on
+        symbolic batch and position extents (`symbolic_extents.run`: only for a graph baking a scalar read off a size),
+        proves it one number at every extent the run is certified at. Its guards are solved as Dynamo's are
+        (`solve_guards`): at an extent where they fail and the model runs, the graph runs again and must give the same
+        scalars and read the same literals off the extents (`symbolic_extents.Run.differs`: a literal read of a value
+        computed from an extent is refused, tensor data the engine bakes in). An axis traced at an extent of 0 or 1
+        stays that in the run, stated; so are scalars read in floating point (`FLOAT_GUARDS`)."""
+        for k, gm in enumerate(self.gms if self.scalars else ()):
+            inputs = [p for p in gm.graph.nodes if p.op == "placeholder"]
+            roles = self.dynamic_axes(k, inputs)
+            symbols = _extent_symbols(roles)
+            run, guarded = self.symbolic_guarded(k, inputs, symbols)
+            certified = self.solve_guards(k, inputs, roles, symbols, guarded)
+            for p in inputs:
+                for j, c in enumerate(self.layouts[p.name] if isinstance(self.records[k][p.name], torch.Tensor) else ""):
+                    if LAYOUT_ROLES.get(c) in ("batch", "pos") and (p.name, j) not in roles:
+                        self.state(Stated(
+                            f"extent domain {p.name}'s axis {j} = {self.records[k][p.name].shape[j]}",
+                            "the graph's run on symbolic extents holds this axis at its traced extent (torch "
+                            "specialises an extent of 0 or 1): its scalars are proved one number over the other "
+                            "extents only"))
+            moved = {s: key for key, s in symbols.items()}
+            for m, what in self.scalars:
+                name = self.groups[m.name][k].name
+                reason = run.refutation(name, certified, _moves(symbols, roles), lambda point: _extents_at(
+                    {moved[s]: size for s, size in point.items() if size != run.traced[s]}))
+                if reason is not None:
+                    raise FrontendError(f"{what}: {m.name} {reason}: its traced value would be baked in as Θ(1)")
+                if floats := run.floats(name):
+                    self.state(Stated(FLOAT_GUARDS.name, f"{FLOAT_GUARDS.statement}: {floats}"))
 
-    def symbolic_run(self, k: int) -> symbolic_extents.Run:
-        """Build k's graph run once on symbolic batch and position extents (`symbolic_extents.run`), made at the first
-        scalar certified: only for a graph reading a size."""
-        if k not in self.symbolic_runs:
-            inputs = [p.name for p in self.gms[k].graph.nodes if p.op == "placeholder"]
-            bases = dict(zip(inputs, (p.name for p in self.gms[0].graph.nodes if p.op == "placeholder")))
-            dynamic = {name: {j: role for j, c in enumerate(self.layouts.get(bases[name], ""))
-                              if (role := LAYOUT_ROLES.get(c)) in ("batch", "pos")} for name in inputs}
-            states = generator_states()
-            try:
-                with _state_restored(self.raw_modules[k][""]):
-                    self.symbolic_runs[k] = symbolic_extents.run(self.gms[k], self.records[k], dynamic, bases.get)
-            finally:
-                restore_generators(states)
-        return self.symbolic_runs[k]
+    def symbolic_guarded(self, k: int, inputs: list, symbols: Mapping) -> tuple[symbolic_extents.Run, _Guarded]:
+        """Build k's graph run on symbolic extents, and that run for `solve_guards`: its guards, and the graph's run
+        again at other extents, which must be the same run there (`symbolic_extents.Run.differs`)."""
+        run = self.symbolic_run(k, [self.records[k][p.name] for p in inputs], symbols)
 
-    def literal_reads(self) -> None:
-        """Refuse a literal read in a symbolic run (`symbolic_run`): a guard ``expression == its traced value`` false
-        at extents above the traced ones where the model runs (`graph_is_model`), so an op took a value computed from
-        an extent as a literal, which the engine bakes in. Where the model raises, the guard is the model's own domain
-        (a table of T rows)."""
-        for k, run in self.symbolic_runs.items():
-            inputs = [p for p in self.gms[k].graph.nodes if p.op == "placeholder"]
-            bases = dict(zip(inputs, (p.name for p in self.gms[0].graph.nodes if p.op == "placeholder")))
-            try:
-                literals = run.literal_reads()
-            except (symbolic_extents.Unread, shape_guards.Unsolved) as error:
-                raise FrontendError("the graph's run on symbolic extents holds a guard the engine cannot solve over "
-                                    f"the runtime extents ({error})") from None
-            for guard, points in literals:
-                for point in points:
-                    sizes = {run.axes[s]: size for s, size in point.items()}
-                    resized = [_resized(x, {j: sizes[bases[p], j] for j in range(x.dim()) if (bases[p], j) in sizes})
-                               if isinstance(x := self.records[k][p.name], torch.Tensor) else x for p in inputs]
-                    if self.graph_is_model(k, resized) is not None:
-                        raise FrontendError(f"the graph holds only where {guard}, false at {run.where(point)}, where "
-                                            "the model runs: a value computed from a runtime extent is read as a "
-                                            "literal, which would be baked in")
+        def rerun(resized, moved, refusal):
+            again = self.symbolic_run(k, resized, symbols)
+            if (reason := run.differs(again)) is not None:
+                raise FrontendError(refusal + f"{reason} ({_extents_at(moved)}): a value computed from a runtime "
+                                    "extent would be baked in")
+            formulas, floats = again.guards()
+            return sympy.And(*formulas.values()), floats
+
+        return run, _Guarded("the graph's run on symbolic extents", "the run's", "re-run", run.guards, rerun)
+
+    def symbolic_run(self, k: int, inputs: list, symbols: Mapping) -> symbolic_extents.Run:
+        """Build k's graph run on ``inputs`` with the axes of ``symbols`` symbolic (`symbolic_extents.run`), its
+        module's state and the generators restored."""
+        placeholders = [p.name for p in self.gms[k].graph.nodes if p.op == "placeholder"]
+        states = generator_states()
+        try:
+            with _state_restored(self.raw_modules[k][""]):
+                return symbolic_extents.run(self.gms[k], dict(zip(placeholders, inputs)), symbols)
+        finally:
+            restore_generators(states)
 
     def value_free(self, nodes, what: str) -> None:
         """Refuse fx ``nodes``, whose traced values would be baked in, if they are computed from a model input's values
@@ -7994,8 +8035,7 @@ class _Builder:
         """Refuse a Dynamo graph (`_dynamo_extents`) that holds at the traced extents only: a batch or position axis
         specialised to a literal, or shape guards (`shape_guards`) leaving an extent where the graph is not the model's
         (control flow on an extent: ``T == 16`` from an unrolled ``range(T)``, ``T <= 64`` or ``9 <= T`` from a
-        branch, ``2 <= T`` beside every dynamic extent); `solve_guards` solves them. Every batch axis is the one batch
-        extent (stated where there are several)."""
+        branch, ``2 <= T`` beside every dynamic extent); `solve_guards` solves them."""
         for k, gm in enumerate(self.gms):
             inputs = [p for p in gm.graph.nodes if p.op == "placeholder" and DYNAMO_EXTENTS in p.meta]
             for p in inputs:
@@ -8006,60 +8046,86 @@ class _Builder:
                             f"input {p.name!r}: the Dynamo trace fixes its {role} extent (axis {j}): Dynamo specialised "
                             f"it to the literal {size}" + (" (it specialises every extent of 0 or 1: use an example "
                                                            "with extent >= 2)" if size <= 1 else ""))
-            records = {p.name: self.records[k][p.name] for p in inputs}
-            roles = {(name, j): role for name, x in records.items() if isinstance(x, torch.Tensor)
-                     for j in range(x.dim()) if (role := LAYOUT_ROLES.get(self.layouts.get(name, "")[j:j + 1]))
-                     in ("batch", "pos")}
-            batch = {(name, j): records[name].shape[j] for (name, j), role in roles.items() if role == "batch"}
-            if len(set(batch.values())) > 1:
-                raise FrontendError(f"the inputs' batch axes are traced at different extents ({batch}): every batch "
-                                    "axis is one extent")
-            if len(batch) > 1 and ONE_BATCH not in self.g.stated:
-                self.g.stated.append(ONE_BATCH)
-            self.solve_guards(k, inputs, roles)
+            roles = self.dynamic_axes(k, inputs)
+            symbols = _extent_symbols(roles)
+            self.solve_guards(k, inputs, roles, symbols, self.dynamo_guarded(k, inputs, symbols))
 
-    def solve_guards(self, k: int, inputs: list, roles: Mapping) -> None:
-        """Solve build k's shape guards over its inputs' batch and position extents (``roles``; the inputs' position
-        axes move together, or one alone where only that falsifies a guard). Each conjunct is tested at its nearest
-        false extents on each side of the traced ones (`shape_guards.false_points`); one the solver cannot read is
-        refused. At each such extent the model is run: where it raises (a position table of block_size rows), or the
-        inputs there outgrow `RUN_GROWTH` (torch's 32-bit indexing bound), the guard bounds the domain the derivation
-        covers, stated; elsewhere the graph must compute the model's outputs there, else it is refused. Below the
-        traced extents a graph computing the model is stated (Dynamo's guard bounds the domain: every dynamic extent's
-        ``2 <= size`` does, and a branch on an extent of 1 is refused). Above them (where
-        scaling goes) Dynamo, re-tracing the model there, must give the same graph, extent arithmetic included
-        (`_same_graph`), else it is refused; the re-trace's guards then also cover the traced graph. That is a
-        work-list: the traced and re-traced guards' disjunction is falsified above the traced extents and re-traced at
+    def dynamic_axes(self, k: int, inputs: list) -> dict[tuple[str, int], str]:
+        """The role of each batch or position axis (input, axis) of build k's ``inputs`` torch leaves dynamic (it
+        specialises an extent of 0 or 1). Every batch axis is the one batch extent (stated where there are several)."""
+        records = {p.name: self.records[k][p.name] for p in inputs}
+        roles = {(name, j): role for name, x in records.items() if isinstance(x, torch.Tensor)
+                 for j, size in enumerate(x.shape) if size >= shape_guards.LOWEST
+                 and (role := LAYOUT_ROLES.get(self.layouts.get(name, "")[j:j + 1])) in ("batch", "pos")}
+        batch = {(name, j): records[name].shape[j] for (name, j), role in roles.items() if role == "batch"}
+        if len(set(batch.values())) > 1:
+            raise FrontendError(f"the inputs' batch axes are traced at different extents ({batch}): every batch "
+                                "axis is one extent")
+        if len(batch) > 1:
+            self.state(ONE_BATCH)
+        return roles
+
+    def dynamo_guarded(self, k: int, inputs: list, symbols: Mapping) -> _Guarded:
+        """Build k's Dynamo trace for `solve_guards`: its guards (`_dynamo_extents`), and Dynamo's re-trace of the
+        model at other extents, which must give the same graph, extent arithmetic included (`_same_graph`)."""
+        records = [self.records[k][p.name] for p in inputs]
+        model = self.raw_modules[k][""]     # the module itself: Dynamo does not trace a read-logging view
+        structure = None
+
+        def read(guards, at) -> tuple[dict, set]:
+            scope = {"L": {**{p.name: _Sizes(x.shape) if isinstance(x, torch.Tensor) else x
+                              for p, x in zip(inputs, at)}, "self": self.models[k]}}
+            return ({guard: shape_guards.formula(guard, symbols, lambda source: eval(source, GUARD_NAMES, scope))  # noqa: S307
+                     for guard in guards}, set(filter(shape_guards.floating, guards)))      # Dynamo's own guard source
+
+        def retrace(resized, moved, refusal):
+            nonlocal structure
+            if structure is None:
+                structure = _dynamo_structure(model, records)[0]
+            try:
+                retraced, guards, axes = _dynamo_structure(model, resized)
+            except Exception as error:     # noqa: BLE001 - torch's reason, named
+                raise FrontendError(refusal + f"Dynamo does not re-trace the model ({_extents_at(moved)}; "
+                                    f"{type(error).__name__}: {error}), so the graph is not certified there") from None
+            if not _same_graph(structure, retraced, axes):
+                raise FrontendError(refusal + f"Dynamo traces the model to another graph ({_extents_at(moved)}): the "
+                                    "graph computes the model there for these inputs only, a branch on the runtime "
+                                    "extent")
+            formulas, floats = read(guards, resized)
+            return sympy.And(*formulas.values()), floats
+
+        guards = sorted({guard for p in inputs for guard in p.meta[DYNAMO_EXTENTS][1]}, key=lambda g: (len(g), g))
+        return _Guarded("Dynamo's graph", "Dynamo's", "re-trace", lambda: read(guards, records), retrace)
+
+    def solve_guards(self, k: int, inputs: list, roles: Mapping, symbols: Mapping, guarded: _Guarded) -> sympy.Basic:
+        """Solve ``guarded``'s shape guards (build k's) over its inputs' batch and position extents (``roles``; the
+        inputs' position axes move together, or one alone where only that falsifies a guard); returns the extents it is
+        certified at, a formula. Each conjunct is tested at its nearest false extents on each side of the traced ones
+        (`shape_guards.false_points`); one the solver cannot read is refused. At each such extent the model is run:
+        where it raises (a position table of block_size rows), or the inputs there outgrow `RUN_GROWTH` (torch's 32-bit
+        indexing bound), the guard bounds the domain the derivation covers, stated; elsewhere the graph must compute
+        the model's outputs there, else it is refused. Below the traced extents a graph computing the model is stated
+        (the guard bounds the domain: every dynamic extent's ``2 <= size`` does, and a branch on an extent of 1 is
+        refused). Above them (where scaling goes) ``guarded.redo`` makes it anew there (Dynamo re-traces the model; the
+        graph runs again on symbolic extents) and refuses another result; its guards then also cover the traced one.
+        That is a work-list: the disjunction of all those guards is falsified above the traced extents and made anew at
         each false extent that bounds no stated domain, until none is left and the verified core proves it at every
         extents at least the traced ones jointly (`shape_guards.orthant`; not needed past a bound), or `RETRACES`
         rounds are spent (refused). Where the core does not prove the disjunction at every extent >= 2 and not every
-        guard bounds a stated domain, the disjunction is stated as the domain. Guards read in floating point (roots, float constants) are stated as read exactly
-        (`FLOAT_GUARDS`)."""
+        guard bounds a stated domain, the disjunction is stated as the domain. Guards read in floating point (roots,
+        float constants) are stated as read exactly (`FLOAT_GUARDS`)."""
         records = [self.records[k][p.name] for p in inputs]
-        symbols = {key: sympy.Symbol("batch" if role == "batch" else f"{key[0]}_{key[1]}", integer=True)
-                   for key, role in roles.items()}
         traced = {symbols[name, j]: records[[p.name for p in inputs].index(name)].shape[j] for name, j in roles}
-        role_of = {symbols[key]: role for key, role in roles.items()}
-        model = self.raw_modules[k][""]     # the module itself: Dynamo does not trace a read-logging view
-        structure = None
+        moves = _moves(symbols, roles)
+        subject, again = guarded.subject, guarded.again
         outside: dict[str, list[str]] = {}      # a stated domain's guards: why the derivation stops where they fail
         bounded = set()     # the extents above the traced ones that bound the stated domain
 
-        def moves(s):     # its role's axes together, then it alone
-            return list(dict.fromkeys([frozenset(t for t in role_of if role_of[t] == role_of[s]), frozenset([s])]))
-
-        def read(guards, at) -> dict:
-            scope = {"L": {**{p.name: _Sizes(x.shape) if isinstance(x, torch.Tensor) else x
-                              for p, x in zip(inputs, at)}, "self": self.models[k]}}
-            return {guard: shape_guards.formula(guard, symbols, lambda source: eval(source, GUARD_NAMES, scope))  # noqa: S307
-                    for guard in guards}      # Dynamo's own guard source
-
         def visit(point, label, domain):
-            """Check the graph at ``point``, where ``label``'s guards are false; a re-trace's guards, or None."""
-            nonlocal structure
+            """Check the graph at ``point``, where ``label``'s guards are false; the guards made anew there, or None."""
             moved = {key: point[s] for key, s in symbols.items() if point[s] != traced[s]}
             extent = " and ".join(sorted({"position" if roles[key] == "pos" else "batch" for key in moved}))
-            where = ", ".join(f"{name}'s axis {j} = {size}" for (name, j), size in moved.items())
+            where = _extents_at(moved)
             above = not all(size <= traced[s] for s, size in point.items())
             sizes = {p.name: [moved.get((p.name, j), n) for j, n in enumerate(x.shape)]
                      for p, x in zip(inputs, records) if isinstance(x, torch.Tensor)}
@@ -8071,37 +8137,28 @@ class _Builder:
                     "times the traced ones)"
             else:
                 verdict, reason = self.graph_is_model(k, resized), f"the model raises at {where}"
-            refusal = f"Dynamo's graph holds only under {label}, false at another {extent} extent, where "
+            refusal = f"{subject} holds only under {label}, false at another {extent} extent, where "
             if verdict is False:
                 raise FrontendError(refusal + f"the graph does not compute the model ({where}): Python control flow on "
                                     "a runtime extent would bake the traced extent in")
             if verdict is None or not above:
                 outside.setdefault(domain, []).append(reason if verdict is None else
-                                                      f"Dynamo's graph is not certified at {where}")
+                                                      f"{subject} is not certified at {where}")
                 if above:
                     bounded.add(tuple(sorted(point.items(), key=str)))
                 return None
-            if structure is None:
-                structure = _dynamo_structure(model, records)[0]
-            try:
-                retraced, guards, axes = _dynamo_structure(model, resized)
-            except Exception as error:     # noqa: BLE001 - torch's reason, named
-                raise FrontendError(refusal + f"Dynamo does not re-trace the model ({where}; {type(error).__name__}: "
-                                    f"{error}), so the graph is not certified there") from None
-            if not _same_graph(structure, retraced, axes):
-                raise FrontendError(refusal + f"Dynamo traces the model to another graph ({where}): the graph computes "
-                                    "the model there for these inputs only, a branch on the runtime extent")
-            held = shape_guards.holding(sympy.And(*read(guards, resized).values()), point)
-            floats.update(filter(shape_guards.floating, guards))
-            return held
+            held, floating = guarded.redo(resized, moved, refusal)
+            floats.update(floating)
+            return shape_guards.holding(held, point)
 
-        guards = sorted({guard for p in inputs for guard in p.meta[DYNAMO_EXTENTS][1]}, key=lambda g: (len(g), g))
+        sources: list[str] = []     # none where the guards are not read
         try:
-            formulas = read(guards, records)
-            guards = [g for g in guards if shape_guards.holding(formulas[g], traced).free_symbols]   # the extents'
-            floats = set(filter(shape_guards.floating, guards))
+            formulas, floats = guarded.read()
+            sources = list(formulas)
+            guards = [g for g in sources if shape_guards.holding(formulas[g], traced).free_symbols]   # the extents'
+            floats &= set(guards)
             whole = " and ".join(guards)
-            covers = [sympy.And(*map(formulas.get, guards))]    # the traced graph is the model's wherever one of these holds
+            covers = [sympy.And(*map(formulas.get, guards))]    # certified wherever one of these holds
             for guard in guards:        # the simplest refusal first
                 for conjunct in shape_guards.conjuncts(formulas[guard]):
                     for point in shape_guards.false_points(conjunct, traced, moves):
@@ -8116,30 +8173,28 @@ class _Builder:
                 if not points:
                     if bounded or shape_guards.always(shape_guards.orthant(covered, traced)):
                         break
-                    raise FrontendError(f"Dynamo's graph holds only under its shape guards {guards} and its re-traces', "
+                    raise FrontendError(f"{subject} holds only under its shape guards {guards} and its {again}s', "
                                         "which the engine cannot solve over the runtime extents (no extent above the "
                                         f"traced ones falsifies {covered} and the verified core does not prove it there)")
-                covers.extend(filter(None, (visit(point, "its shape guards and its re-traces'", whole)
+                covers.extend(filter(None, (visit(point, f"its shape guards and its {again}s'", whole)
                                             for point in points)))
             else:
-                raise FrontendError(f"Dynamo's graph holds only under its shape guards and its re-traces' "
+                raise FrontendError(f"{subject} holds only under its shape guards and its {again}s' "
                                     f"({sympy.Or(*covers)}): still false above the traced extents after {RETRACES} "
-                                    "rounds of re-traces, so the engine does not certify it there")
+                                    f"rounds of {again}s, so the engine does not certify it there")
         except shape_guards.Unsolved as error:
-            raise FrontendError(f"Dynamo's graph holds only under its shape guards {guards} and its re-traces', which "
-                                f"the engine cannot solve over the runtime extents ({error})") from None
+            raise FrontendError(f"{subject} holds only under its shape guards {sources} and its {again}s', "
+                                f"which the engine cannot solve over the runtime extents ({error})") from None
         if not set(guards) <= outside.keys() and not shape_guards.always(sympy.Or(*covers)):
-            outside.setdefault(whole, []).append(f"Dynamo's graph is certified only where its or a same-graph "
-                                                 f"re-trace's guards hold ({sympy.Or(*covers)})")
+            outside.setdefault(whole, []).append(f"{subject} is certified only where its or a same-result {again}'s "
+                                                 f"guards hold ({sympy.Or(*covers)})")
         for domain, reasons in outside.items():
-            stated = Stated(f"extent domain {domain}", f"{'; '.join(reasons)}, where Dynamo's shape guard {domain!r} "
-                            "is false: the traced graph, and the derivation, cover only the extents where it holds")
-            if stated not in self.g.stated:
-                self.g.stated.append(stated)
+            self.state(Stated(f"extent domain {domain}", f"{'; '.join(reasons)}, where {guarded.owner} shape guard "
+                              f"{domain!r} is false: the traced graph, and the derivation, cover only the extents "
+                              "where it holds"))
         if floats:
-            stated = Stated(FLOAT_GUARDS.name, f"{FLOAT_GUARDS.statement}: {sorted(floats)}")
-            if stated not in self.g.stated:
-                self.g.stated.append(stated)
+            self.state(Stated(FLOAT_GUARDS.name, f"{FLOAT_GUARDS.statement}: {sorted(floats)}"))
+        return sympy.Or(*covers)
 
     def graph_is_model(self, k: int, inputs: list) -> bool | None:
         """Whether build k's graph computes its model's outputs on ``inputs`` (`_same_outputs`), both run in float64 as

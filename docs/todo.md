@@ -1548,12 +1548,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (without the core the lowered chart refuses), and `ACTIVATION_FUNCTIONS/METHODS` (coefficients match with and
   without the core; still read by `_activation_names`, capped-node analysis, the layout `entrywise` check and
   `_leaf_functions`). `2**x` refuses lowered (exp of a computed argument) while `exp(x*ln 2)` derives.
-- **Extent certificate (`_Builder.extent_free`) is a finite check for tensors.** Baked operands, fixed tables and copy
-  sizes replay at batch extents 2B + 1 (rows repeated) and B - 1 (none at B = 1) and position extents T // 2 and T + 1
-  only: a table equal there (resized alike; positions on the common prefix) passes though it depends on the extent
-  elsewhere (a norm gain table `full(1 + B // 64)` is accepted). Scalars are proved
-  (`symbolic_extents`); step 2 is the tensors' stability calculus in the core (`experiments/symbolic_extents` on
-  `cl-smarter-symbolic-extents`), which then deletes the replay.
+- **Extent certificate (`_Builder.extent_free`) is a finite check.** Baked operands, fixed tables and literal
+  scalars and copy sizes replay at batch extents 2B + 1 (rows repeated) and B - 1 (none at B = 1) and position extent
+  T // 2 only: a value equal at B - 1, B and 2B + 1 (resized alike; positions on the common prefix) passes though it
+  depends on the extent elsewhere, e.g. `min(B, c)` with c < B. A symbolic replay (sizes as symbols) would close it.
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
 - **ATen lowering I2 leftovers.** argmax/argmin (a winner index read as `Stop`) and the `max_eq` mask (needs amax);
   isnan/isinf; the score-mask `masked_fill`/`where` arm and `MASK_HINT` (a non-finite fill) stay until step 5; the

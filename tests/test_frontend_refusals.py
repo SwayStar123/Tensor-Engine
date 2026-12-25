@@ -520,11 +520,13 @@ def _sparse_eps(m, x):
     (lambda m, x: m.head(m.proj(x) * ((x.shape[0] + 100) // 100)), r"is 1 as traced, 2 at x's axis 0 = 100"),
     (lambda m, x: m.head(m.proj(x) * (1 + (x.shape[1] % 8) * (x.shape[1] % 17))),
      r"is 1 as traced, 106 at x's axis 1 = 15"),
-    (_sparse_eps, r"layer_norm: mul is 1e-05 as traced, 2e-05 at x's axis 1 = 100"),
+    (_sparse_eps, r"the graph's run on symbolic extents holds only under its shape guard 'Eq\(1\.0e-5\*ToFloat.*', false "
+                  r"at another position extent, where the run reads \['Eq\(.*, 2\.0e-5\)'\] off the extents there, "
+                  r"\['Eq\(.*, 1\.0e-5\)'\] as traced \(x's axis 1 = 100\)"),
 ], ids=["position_quotient", "batch_quotient", "two_periods", "norm_eps"])
 def test_a_scalar_equal_at_the_replay_points_only_is_refused(body, reason):
     """A baked scalar equal at B - 1, 2B + 1, T // 2 and T + 1 (B = 4, T = 16) and different further out: its exact
-    expression over the extents is falsified."""
+    expression over the extents is falsified, or the literal a kernel read it as is another one further out."""
     with pytest.raises(FrontendError, match=reason):
         _extents(body, torch.randn(4, 16, 3), objective=CROSS_ENTROPY)
 
@@ -535,9 +537,45 @@ def test_a_scalar_equal_at_the_replay_points_only_is_refused(body, reason):
     lambda b, t: (b * t) // t - b + 1,
 ], ids=["quotient_of_itself", "doubled_quotient", "cancelled_batch"])
 def test_a_scalar_constant_in_the_extents_is_proved(scale):
-    """Extent arithmetic that is one number at every extent: simplified, or proved by the core."""
-    _extents(lambda m, x: m.head(m.proj(x) * scale(x.shape[0], x.shape[1])), torch.randn(4, 16, 3),
-             objective=CROSS_ENTROPY)
+    """Extent arithmetic that is one number at every extent: simplified, or proved by the core. The run says nothing
+    below an extent of 2, stated."""
+    traced = _extents(lambda m, x: m.head(m.proj(x) * scale(x.shape[0], x.shape[1])), torch.randn(4, 16, 3),
+                      objective=CROSS_ENTROPY)
+    assert _domains(traced) == {
+        f"extent domain 2 <= {symbol}": f"the graph's run on symbolic extents is not certified at x's axis {j} = 1"
+        for j, symbol in enumerate(("batch", "x_1"))}
+
+
+def _domains(traced) -> dict[str, str]:
+    """Each stated extent domain's reason."""
+    return {s.name: s.statement.split(", where ")[0] for s in traced.graph.stated if s.name.startswith("extent domain")}
+
+
+def _constant(t):
+    return (2 * t + 2) // (t + 1)
+
+
+def test_a_symbolic_run_s_guard_the_model_raises_outside_is_its_stated_domain():
+    """A table of 16 rows added along positions: the run holds under T == 16 (torch then computes with 16), false
+    where the model raises, so the scalar is certified on that domain, stated."""
+    traced = _extents(lambda m, x: m.head((m.proj(x) + torch.ones(16, 1)) * _constant(x.shape[1])),
+                      torch.randn(4, 16, 3), objective=CROSS_ENTROPY)
+    assert _domains(traced)["extent domain Eq(x_1, 16)"] == \
+        "the model raises at x's axis 1 = 15; the model raises at x's axis 1 = 17"
+
+
+def test_an_axis_traced_at_one_is_stated_as_held_by_the_symbolic_run():
+    """torch specialises an extent of 1, so the run proves a scalar over the other extents only."""
+    traced = _extents(lambda m, x: m.head(m.proj(x) * _constant(x.shape[0])), torch.randn(4, 1, 3),
+                      objective=CROSS_ENTROPY)
+    assert _domains(traced).keys() == {"extent domain 2 <= batch", "extent domain x's axis 1 = 1"}
+
+
+def test_a_scalar_read_in_floating_point_is_stated_as_read_exactly():
+    traced = _extents(lambda m, x: m.head(m.proj(x) * (x.shape[1] / x.shape[1])), torch.randn(4, 16, 3),
+                      objective=CROSS_ENTROPY)
+    (floats,) = [s for s in traced.graph.stated if s.name == frontend.FLOAT_GUARDS.name]
+    assert floats.statement.endswith(": ['IntTrueDiv(x_1, x_1)']")
 
 
 def _harmonic(m, x):

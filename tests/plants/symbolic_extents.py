@@ -1,4 +1,5 @@
-"""Plants of `tensor_engine.symbolic_extents`: a scalar's exact expression over the extents, constant or not."""
+"""Plants of `tensor_engine.symbolic_extents`: a scalar's exact expression over the extents, constant or not, and a
+run that is another run at other extents."""
 from __future__ import annotations
 
 import sympy
@@ -10,37 +11,33 @@ from tensor_engine import symbolic_extents
 from tensor_engine.symbolic_extents import Unread
 from tests.plants import Plant, guards
 
-T = sympy.Symbol("T", integer=True)
+T = sympy.Symbol("x_1", integer=True)
+SYMBOLS = {("x", 0): sympy.Symbol("batch", integer=True), ("x", 1): T}
 
 
-class _Scaled(nn.Module):
-    def __init__(self, scale):
+class _Body(nn.Module):
+    def __init__(self, body):
         super().__init__()
-        self.scale = scale
+        self.body = body
 
     def forward(self, x):
-        return x * self.scale(x.shape[0], x.shape[1])
+        return self.body(x)
 
 
-def _scale(scale) -> tuple[symbolic_extents.Run, str]:
-    """A symbolic run of ``x * scale(B, T)`` traced at B = 4, T = 16, and the scale's node."""
-    run = symbolic_extents.run(fx.symbolic_trace(_Scaled(scale)), {"x": torch.randn(4, 16, 3)},
-                               {"x": {0: "batch", 1: "pos"}}, str)
-    return run, [name for name, value in run.values.items() if isinstance(value, symbolic_extents.SCALARS)][-1]
+def _run(body, positions: int = 16) -> symbolic_extents.Run:
+    """A symbolic run of ``body`` traced at B = 4, T = ``positions``."""
+    return symbolic_extents.run(fx.symbolic_trace(_Body(body)), {"x": torch.randn(4, positions, 3)}, SYMBOLS)
 
 
 def _refutation(scale) -> str | None:
-    run, name = _scale(scale)
-    return run.refutation(name)
+    """Why ``x * scale(B, T)``'s scale is not one number wherever its run's guards hold."""
+    run = _run(lambda x: x * scale(x.shape[0], x.shape[1]))
+    name = [name for name, value in run.values.items() if isinstance(value, symbolic_extents.SCALARS)][-1]
+    return run.refutation(name, sympy.And(*run.guards()[0].values()), lambda s: [frozenset([s])], str)
 
 
-def _varies(scale) -> str | None:
-    run, name = _scale(scale)
-    return run.varies(run.values[name])
-
-
-def _sparse(b, t):
-    return t // 100 + 1
+def _differs(body) -> str | None:
+    return _run(body).differs(_run(body, 17))
 
 
 def _constant(b, t):
@@ -49,11 +46,16 @@ def _constant(b, t):
 
 PLANTS = {
     # 1 + T // 100 is 2 at T = 100, (B + 100) // 100 at B = 100
-    "tensor_engine.symbolic_extents:Run.refutation": Plant(fault=lambda: _refutation(_sparse),
-                                                           clean=lambda: _refutation(_constant)),
-    "tensor_engine.symbolic_extents:Run.varies": tuple(
-        Plant(fault=lambda scale=scale: _varies(scale), clean=lambda: _varies(_constant))
-        for scale in (_sparse, lambda b, t: (b + 100) // 100)),
+    "tensor_engine.symbolic_extents:Run.refutation": tuple(
+        Plant(fault=lambda scale=scale: _refutation(scale), clean=lambda: _refutation(_constant))
+        for scale in (lambda b, t: t // 100 + 1, lambda b, t: (b + 100) // 100)),
+    # T read as a literal into a tensor (torch then computes with 16: the later T // 100 + 1 is the number 1); 2 T
+    # after it, the number 32; a table of 16 rows, where the run stops at T = 17
+    "tensor_engine.symbolic_extents:Run.differs": tuple(
+        Plant(fault=lambda body=body: _differs(body), clean=lambda: _differs(lambda x: x * (x.shape[1] // 100 + 1)))
+        for body in (lambda x: x * x.new_tensor(x.shape[1]) * (x.shape[1] // 100 + 1),
+                     lambda x: x * x.new_tensor(x.shape[1]) * (x.shape[1] * 2),
+                     lambda x: x[:, :, :1] + torch.ones(16, 3))),
     "tensor_engine.symbolic_extents:converted": guards(symbolic_extents.converted, (T // 2 + 1,), [(sympy.sin(T),)],
                                                        Unread),
     "tensor_engine.symbolic_extents:_negated": guards(symbolic_extents._negated, (sympy.Le(T, 3),), [(T,)], Unread),
