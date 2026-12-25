@@ -694,13 +694,13 @@ class Transform:
     @property
     def first_step_transform(self) -> Transform:
         """The transform whose map its first step executes (`Chain.step_entry` with ``first``): itself, unless its map
-        changes with the step index (`step_schedules.Rectified`)."""
+        changes with the step index (`filter_transforms.Rectified`)."""
         return self
 
     @property
     def step_clock(self) -> tuple[Fraction, Fraction]:
         """(p, q): at step t its step is t^p times its steady reading's, eps added to a quantity t^q its steady
-        reading's (`step_schedules.Accumulated`); the duration rule moves the base lr by K^-p, eps by K^q and decoupled
+        reading's (`filter_transforms.Accumulated`); the duration rule moves the base lr by K^-p, eps by K^q and decoupled
         decay by K^p (`sde.STEP_CLOCK_READING`)."""
         return Fraction(0), Fraction(0)
 
@@ -4191,4 +4191,4 @@ class Sphere(Assignment):
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
 # registration order: `executed_transforms`
-from . import dual, relative, update_norms, filter_transforms, step_schedules  # noqa: E402,F401
+from . import dual, relative, update_norms, filter_transforms  # noqa: E402,F401

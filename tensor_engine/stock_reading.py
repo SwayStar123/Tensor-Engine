@@ -13,10 +13,9 @@ import torch
 from .calculus import (Assignment, Chain, Elementwise, Identity, MemoryClass, Momentum, Optimizer, Orthogonal,
                        SecondMoment)
 from .exponents import Mono
-from .filter_transforms import ScheduledNesterov
+from .filter_transforms import Accumulated, Rectified, ScheduledNesterov
 from .frontend import Traced
 from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, Orthogonaliser
-from .step_schedules import Accumulated, Rectified
 from .update_norms import MUON_LR_ADJUSTMENTS, PostSecondMoment, ShapeScaled
 
 # each group's base values, as `Traced.param_groups` takes them, by the group setting holding each; SGD's and RMSprop's

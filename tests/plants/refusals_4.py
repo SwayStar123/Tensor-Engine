@@ -25,7 +25,7 @@ from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, 
                                     full_rank_reading, gap_order, group_transform, transform_named)
 from tensor_engine.capture import Law
 from tensor_engine.newton_schulz import _bfloat16_first_step
-from tensor_engine.step_schedules import Accumulated, Rectified
+from tensor_engine.filter_transforms import Accumulated, Rectified
 from tensor_engine.stock_reading import _adagrad, _adam, _asgd, _muon, _rmsprop, read_optimizer
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
@@ -229,7 +229,7 @@ CALCULUS = {
     "tensor_engine.stock_reading:_adagrad": tuple(
         Plant(lambda f=f: _adagrad({**ADAGRAD_GROUP, **f}), lambda: _adagrad(ADAGRAD_GROUP), raises=ValueError)
         for f in ({"lr_decay": 0.01}, {"initial_accumulator_value": 0.1})),
-    "tensor_engine.step_schedules:Accumulated.__post_init__": Plant(lambda: Accumulated(beta=0.9), Accumulated,
+    "tensor_engine.filter_transforms:Accumulated.__post_init__": Plant(lambda: Accumulated(beta=0.9), Accumulated,
                                                                     raises=ValueError),
     "tensor_engine.newton_schulz:_bfloat16_first_step": Plant(lambda: _bfloat16_first_step(_law(uses=1)),
                                                              lambda: _bfloat16_first_step(_law()),
@@ -237,9 +237,9 @@ CALCULUS = {
     "tensor_engine.stock_reading:_muon": tuple(
         Plant(lambda f=f: _muon({**MUON_GROUP, **f}), lambda: _muon(MUON_GROUP), raises=ValueError)
         for f in ({"ns_steps": 6}, {"adjust_lr_fn": "none"})),
-    "tensor_engine.step_schedules:Rectified.rho_limit": Plant(
+    "tensor_engine.filter_transforms:Rectified.rho_limit": Plant(
         lambda: Rectified.rho_limit(0.6), lambda: Rectified.rho_limit(0.999), raises=ValueError),
-    "tensor_engine.step_schedules:Rectified.__post_init__": Plant(
+    "tensor_engine.filter_transforms:Rectified.__post_init__": Plant(
         lambda: Rectified(inner=Elementwise(damped=False)), Rectified, raises=ValueError),
     "tensor_engine.update_norms:ShapeScaled.__post_init__": tuple(
         Plant(lambda f=f: ShapeScaled(terms=f), lambda: ShapeScaled(terms=((0, 0),)), raises=ValueError)
