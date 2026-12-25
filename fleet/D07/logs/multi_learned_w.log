@@ -1,0 +1,1 @@
+RESULT multi_learned_w: REFUSED FrontendError: neg: value-changing map neg of parameter 't' requires finite, nonzero f and f' at its initial values (in torch.float64)

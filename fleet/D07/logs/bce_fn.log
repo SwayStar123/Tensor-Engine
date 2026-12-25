@@ -1,0 +1,1 @@
+RESULT bce_fn: REFUSED FrontendError: binary_cross_entropy_with_logits at binary_cross_entropy_with_logits lowered to Core ATen: aten.full.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves

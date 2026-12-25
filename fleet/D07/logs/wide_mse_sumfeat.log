@@ -1,0 +1,1 @@
+RESULT wide_mse_sumfeat: REFUSED Infeasible: [width] no stable parameterization exists: HiGHS Infeasible; stability constraints are infeasible; conflicting rows: term of F[sub_scaled]; term of F[sub]; term of F[square]; term of F[sum_1]; sum_1 is O(1) at init

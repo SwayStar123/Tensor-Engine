@@ -1,0 +1,1 @@
+RESULT aux_mid_mse: REFUSED FrontendError: mul: reads a reduction over the batch axis, the module's objective: return it, read it nowhere

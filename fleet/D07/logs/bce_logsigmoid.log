@@ -1,0 +1,1 @@
+RESULT bce_logsigmoid: REFUSED FrontendError: neg_1: reads a reduction over the batch axis, the module's objective: return it, read it nowhere

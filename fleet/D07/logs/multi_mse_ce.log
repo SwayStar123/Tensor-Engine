@@ -1,0 +1,1 @@
+RESULT multi_mse_ce: REFUSED FrontendError: _VariableFunctionsClass.log at log lowered to Core ATen reads sum_1, a value whose stored axes do not place its torch axes

@@ -1,0 +1,1 @@
+RESULT multi_mse_w: REFUSED FrontendError: mul: reads a reduction over the batch axis, the module's objective: return it, read it nowhere

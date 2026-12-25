@@ -1,0 +1,1 @@
+RESULT multi_tuple: REFUSED FrontendError: module outputs must be tensors, and only the first may be a traced loss: return the loss first, or only the prediction with trace(..., objective=...)

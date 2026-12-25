@@ -1,0 +1,1 @@
+RESULT mse_plus_l2act: REFUSED FrontendError: mul: reads a reduction over the batch axis, the module's objective: return it, read it nowhere

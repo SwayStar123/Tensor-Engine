@@ -1,0 +1,1 @@
+RESULT ce_logsumexp: REFUSED FrontendError: _VariableFunctionsClass.logsumexp at logsumexp lowered to Core ATen: the non-finite literal inf: a term states finite rationals only

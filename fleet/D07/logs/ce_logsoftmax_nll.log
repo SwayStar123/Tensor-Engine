@@ -1,0 +1,1 @@
+RESULT ce_logsoftmax_nll: REFUSED FrontendError: log_softmax at log_softmax lowered to Core ATen: aten._log_softmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves

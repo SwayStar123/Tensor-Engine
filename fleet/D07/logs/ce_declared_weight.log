@@ -1,0 +1,10 @@
+param        shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----------  -------  ----------  --------  ----  ----  --  -------  -------
+fc1.weight   n4 x f8  1           1         1     n^-1  1   1        1
+fc2.weight   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight  f4 x n4  1           n^-1      n^-1  1     n   1        1
+objectives: {Tensor(head.weight: f4): Objective(law='cross_entropy', features='sum', positions='mean', batch='mean')}
+  fc1.weight   grad rms ['0.0018', '0.000457', '0.000107'] seed-spread x1.39 slope -1.02 engine eps n^-1
+  fc2.weight   grad rms ['0.0017', '0.000396', '9.56e-05'] seed-spread x1.35 slope -1.04 engine eps n^-1
+  head.weight  grad rms ['0.0283', '0.0274', '0.0268'] seed-spread x1.11 slope -0.02 engine eps 1
+RESULT ce_declared_weight: ANSWERED ok | fc1.weight:lr=1,eps=n^-1,init=1,mult=1 fc2.weight:lr=n^-1,eps=n^-1,init=n^(-1/2),mult=1 head.weight:lr=n^-1,eps=1,init=n^-1,mult=1

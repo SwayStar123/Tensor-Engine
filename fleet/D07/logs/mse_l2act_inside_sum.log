@@ -1,0 +1,10 @@
+param        shape    multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+-----------  -------  ----------  --------  --------  --------  -------  -------  -------
+fc1.weight   n4 x f8  1           1         1         n^-1      1        1        1
+fc2.weight   n4 x n4  1           n^-1      n^(-3/2)  n^(-1/2)  n^(3/2)  1        1
+head.weight  f4 x n4  1           n^(-1/2)  n^(-1/2)  n^(-1/2)  n^(1/2)  1        1
+objectives: {Tensor(add: ): Objective(law='value', features=None, positions=None, batch='mean')}
+  fc1.weight   grad rms ['0.00697', '0.00176', '0.00042'] seed-spread x1.26 slope -1.01 engine eps n^-1
+  fc2.weight   grad rms ['0.0256', '0.0123', '0.00594'] seed-spread x1.09 slope -0.53 engine eps n^(-1/2)
+  head.weight  grad rms ['0.0268', '0.0135', '0.00652'] seed-spread x1.08 slope -0.51 engine eps n^(-1/2)
+RESULT mse_l2act_inside_sum: ANSWERED ok | fc1.weight:lr=1,eps=n^-1,init=1,mult=1 fc2.weight:lr=n^(-3/2),eps=n^(-1/2),init=n^-1,mult=1 head.weight:lr=n^(-1/2),eps=n^(-1/2),init=n^(-1/2),mult=1

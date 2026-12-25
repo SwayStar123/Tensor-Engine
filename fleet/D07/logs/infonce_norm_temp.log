@@ -1,0 +1,1 @@
+RESULT infonce_norm_temp: REFUSED FrontendError: unsupported op cross_entropy at cross_entropy: return the prediction and pass trace(..., objective=CROSS_ENTROPY), or write the loss from tensor ops

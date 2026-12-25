@@ -1,0 +1,10 @@
+param        shape    multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+-----------  -------  ----------  --------  ----  --------  --  -------  -------
+fc1.weight   n4 x f8  1           1         1     n^(-3/2)  1   1        1
+fc2.weight   n4 x n4  1           n^(-1/2)  n^-1  n^(-3/2)  n   1        1
+head.weight  f4 x n4  1           n^-1      n^-1  n^(-1/2)  n   1        1
+objectives: {Tensor(square: f4): Objective(law='value', features='mean', positions=None, batch='mean')}
+  fc1.weight   grad rms ['0.000104', '1.31e-05', '1.64e-06'] seed-spread x2.05 slope -1.50 engine eps n^(-3/2)
+  fc2.weight   grad rms ['9.25e-05', '1.15e-05', '1.47e-06'] seed-spread x1.69 slope -1.49 engine eps n^(-3/2)
+  head.weight  grad rms ['0.00168', '0.000795', '0.000408'] seed-spread x1.47 slope -0.51 engine eps n^(-1/2)
+RESULT sq_nolabel: ANSWERED ok | fc1.weight:lr=1,eps=n^(-3/2),init=1,mult=1 fc2.weight:lr=n^-1,eps=n^(-3/2),init=n^(-1/2),mult=1 head.weight:lr=n^-1,eps=n^(-1/2),init=n^-1,mult=1

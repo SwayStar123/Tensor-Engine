@@ -1,0 +1,1 @@
+RESULT bce_log1pexp: REFUSED FrontendError: _VariableFunctionsClass.log at log lowered to Core ATen: Co(log)[b, f4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
