@@ -20,7 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
+from ..assumptions import (INNOVATION_CONDITIONING, ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
                            ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_SCORE_SCALE, ATTAINED_STEP_ACTION,
                            ATTAINED_TRAINING_GRADIENT_SUM, COEFFICIENT_GRADIENT_INDEPENDENCE,
                            CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
@@ -174,20 +174,21 @@ FRESH_WEIGHT_CONDITIONING_SUM = Claim(
 FRESH_GAUSSIAN_INNOVATION = Claim(
     name="fresh_gaussian_innovation",
     used_by="`solve._state_consumer_sums` at init: a consumer sum witnessed by a fresh Gaussian innovation "
-            "(`backward_scale.innovation`), with no noncancellation or independence premise",
+            "(`backward_scale.innovation`), resting on innovation conditioning (`INNOVATION_CONDITIONING`)",
     statement=("A fresh Gaussian draw's innovation is never cancelled. W (m x n, iid N(0, s^2)) read once, as u = W X "
-               "(X: n x Q, its inputs, Q < n): conditioned on everything but its innovation W'P (W = u X^+ + W'P, "
-               "P = I - X X^+, W' an independent copy) the gradient sum at its input is S = C + N with C fixed "
-               "(every other part, any dependence on u) and N = P W'^T g centred Gaussian of covariance "
-               "s^2 |g|^2 P, so V = E|N|^2 = s^2 |g|^2 (n - Q). In the covariance's eigenbasis, N_j = sigma_j z_j with "
-               "z iid N(0, 1) and S_j = c_j + sigma_j z_j (the sum as executed: `Ops.biasAdd`): (a) E|S|^2 >= V = "
-               "sum_j sigma_j^2, (b) P(|S|^2 < eps V) <= sqrt(e eps) for every eps > 0 (Chernoff at t = 1/(2 eps V): "
-               "E exp(-t (c + sigma z)^2) <= (1 + 2 t sigma^2)^(-1/2), the shift only lowering it, and "
-               "prod_j (1 + 2 t sigma_j^2) >= 1 + 2 t V). Integrating over the conditioning gives both unconditionally "
-               "(nesting: every other part, other draws' innovations included, is conditioned on). Lean proves (a) "
-               "and (b) for the conditioned vector; the Gaussian conditioning and the rotation to the eigenbasis "
-               "(textbook) are not formalised."),
+               "(X: n x Q, its inputs, Q < n), with output gradient G (m x Q): conditioned on everything but its "
+               "innovation W'P (W = u X^+ + W'P, P = I - X X^+, W' an independent copy) the gradient sum at its input "
+               "is S = C + N with C fixed (every other part, any dependence on u) and N = P W'^T G centred Gaussian "
+               "of covariance s^2 (G^T G) kron P, so V = E|N|^2 = s^2 ||G||^2 (n - rank X) >= s^2 ||G||^2 (n - Q). In "
+               "the covariance's eigenbasis, N_j = sigma_j z_j with z iid N(0, 1) and S_j = c_j + sigma_j z_j (the sum "
+               "as executed: `Ops.biasAdd`): (a) E|S|^2 >= V = sum_j sigma_j^2, (b) P(|S|^2 < eps V) <= sqrt(e eps) "
+               "for every eps > 0 (Chernoff at t = 1/(2 eps V): E exp(-t (c + sigma z)^2) <= (1 + 2 t sigma^2)^(-1/2), "
+               "the shift only lowering it, and prod_j (1 + 2 t sigma_j^2) >= 1 + 2 t V). Lean proves (a) and (b) for "
+               "the conditioned vector only; the conditioning (W(I - X X^+) independent of G and C), the rotation to "
+               "the eigenbasis and the integration over the conditioning are `INNOVATION_CONDITIONING`."),
     terms=(),
+    regime=INNOVATION_CONDITIONING,
+    rests=(INNOVATION_CONDITIONING,),
     lean_identity="""∀ (k : ℕ) (c σ : Fin k → ℝ),
   let P := Measure.pi fun _ : Fin k => gaussianReal 0 1
   let S := fun z : Fin k → ℝ => ∑ j, (Ops.biasAdd (c j) (σ j * z j)) ^ 2

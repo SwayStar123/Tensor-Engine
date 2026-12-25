@@ -90,7 +90,7 @@ from .claims.core import (captured_regimes, claim_reads, claims_computed, claims
 from .claims import rests as premises_table
 from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attains_table, concrete, forward_attained,
                                 operand_names, role_prefix, sym)
-from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT, COHERENT_AVERAGE,
+from .assumptions import (INNOVATION_CONDITIONING, ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT, COHERENT_AVERAGE,
                           BUILT_READ_COHERENCE, COPY_TIE_PAIRING, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR,
                           DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXTENTS_AT_LEAST_ONE,
                           EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
@@ -5034,9 +5034,9 @@ def _state_consumer_sums(d: Derivation) -> None:
     contributions (`_backward_sweep` reads their largest) where no witness shows the sum attained: one contribution's
     witnessed part (`bound_types.typed_run`, on an attained edge of an attained gradient) strictly above the others on
     every axis either grows on (`_strictly_below`, `noncancel_strict_dominance`); at init, one contribution's witnessed
-    part at least every other's on every ray through a fresh Gaussian innovation (`backward_scale.innovation`, a flip
-    source: `fresh_gaussian_innovation`, no premise; the parts' own reads keep theirs), or every contribution but one
-    through its own fresh sign-symmetric weight (`InitStructure.flip_sources`: `fresh_weight_conditioning_sum`), which
+    part attained and at least every other's on every ray through a fresh Gaussian innovation
+    (`backward_scale.innovation`, a flip source: `fresh_gaussian_innovation`, resting on `INNOVATION_CONDITIONING`;
+    the parts' own reads keep theirs), or every contribution but one through its own fresh sign-symmetric weight (`InitStructure.flip_sources`: `fresh_weight_conditioning_sum`), which
     rests on `RANDOM_BACKWARD_INDEPENDENCE`, charged there."""
     graph, a = d.graph, d.assumptions
     init = a.gradient_scale == GradientScale.INIT
@@ -5070,8 +5070,8 @@ def _state_consumer_sums(d: Derivation) -> None:
             return "dominance"
         if not init:
             return None
-        for i, (op, _, lo) in enumerate(parts):
-            if (lo is not None and op.param is not None and op.param.name in structure.flip_sources(op)
+        for i, (op, own, lo) in enumerate(parts):
+            if (lo is not None and own.le(lo) and op.param is not None and op.param.name in structure.flip_sources(op)
                     and all(v.le(lo) for j, (_, v, _) in enumerate(parts) if j != i)
                     and (found := backward_scale.innovation(graph, op)).certified):
                 return f"innovation: {found.reason}"
@@ -5088,9 +5088,10 @@ def _state_consumer_sums(d: Derivation) -> None:
     how = {t: witness(found[graph.tensors[t]]) for t, names in upstream.items() if names}
     if fresh := [t for t, w in how.items() if w == "fresh"]:
         charge(RANDOM_BACKWARD_INDEPENDENCE, fresh)
-    for t, w in how.items():
-        if w is not None and w.startswith("innovation: "):
-            decide(d, consumer_sum_noncancellation(()), Decision.DERIVED, f"{t}: {w.removeprefix('innovation: ')}")
+    if innovated := [t for t, w in how.items() if w is not None and w.startswith("innovation: ")]:
+        charge(INNOVATION_CONDITIONING, innovated)
+    for t in innovated:
+        decide(d, consumer_sum_noncancellation(()), Decision.DERIVED, f"{t}: {how[t].removeprefix('innovation: ')}")
     if open_sums := [t for t, w in how.items() if w is None]:
         def counted(name):
             parts = found[graph.tensors[name]]
