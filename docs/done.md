@@ -1,4 +1,6 @@
 # Done
+- **`param_geometry` read once per graph state (2026-12-25).** `parameterize` re-read it outside any memo scope. Kept on the
+  graph, keyed on its whole state, logs replayed. Golden shards identical; DeepSeek-V4.1 1052 → 684 s, Kimi-K3 174 → 117 s (4-core VM).
 - **torch 2.16 and LARS / LAMB first steps (2026-12-23).** torch 2.16 has no Python Meta kernel for add / mul, so every
   width-limit expansion raised; the engine now replaces only Python ones. `drawn_action` executed a weight-relative
   wrapper without its weight (`step_constants` raised for LARS and LAMB); it now draws the inner transform.
