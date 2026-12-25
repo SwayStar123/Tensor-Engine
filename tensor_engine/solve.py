@@ -2258,7 +2258,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                 scratch = _LPContext(a, known)
                 scratch.exact = {t.name: exact[t] for t in op.inputs}
                 # (its `held` is not kept: these terms feed only the desiderata, whose `_term_splits` hold them)
-                scratch.divisors, scratch.minimums = ctx.divisors, ctx.minimums
+                scratch.divisors, scratch.minimums, scratch.names = ctx.divisors, ctx.minimums, ctx.names
                 scratch.deviations = ctx.deviations
                 count = len(ctx.minimums)
                 at_exact = _delta_terms(op, operand_xs, change, live.get(name), frozen.get(name), scratch)

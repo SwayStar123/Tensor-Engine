@@ -1414,7 +1414,7 @@ def test_exact_input_minimum_reuses_identical_pieces_and_constraints():
     ctx.channel = solve.Channel.SHARED
     exact_ctx = solve._LPContext(Assumptions(), {})
     exact_ctx.channel = ctx.channel
-    exact_ctx.minimums = ctx.minimums
+    exact_ctx.minimums, exact_ctx.names = ctx.minimums, ctx.names     # shared together, as the build shares them
     left, right = Affine.var(Var("mu", "gain")), Affine.var(Var("sigma", "gain"))
     minimum = ctx.minimum(op, left, right)
     assert exact_ctx.minimum(op, right, left) == minimum
