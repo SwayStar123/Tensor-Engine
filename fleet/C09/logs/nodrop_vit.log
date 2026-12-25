@@ -1,0 +1,27 @@
+=== vit [nodrop] ANSWERED (30s); warnings: []
+param                                                    shape          multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+-------------------------------------------------------  -------------  ----------  --------  --------  --------  -------  -------  -------
+model.vit.embeddings.patch_embeddings.projection.weight  n8 x f3 x f16  1           1         1         n^-1      1        1        1
+model.vit.embeddings.patch_embeddings.projection.bias    n8             1           0         1         n^-1      1        1        1
+model.vit.embeddings.cls_token                           n8 x f1        1           1         1         n^-1      1        1        1
+model.vit.embeddings.position_embeddings                 n8 x f5        1           1         1         n^-1      1        1        1
+model.vit.layers.0.layernorm_before.weight               n8             1           1         1         n^-1      1        1        1
+model.vit.layers.0.layernorm_before.bias                 n8             1           0         1         n^-1      1        1        1
+model.vit.layers.0.attention.q_proj.weight               n8 x n8        1           n^(-3/4)  n^(-5/4)  n^(-5/4)  n^(5/4)  1        1
+model.vit.layers.0.attention.q_proj.bias                 n8             1           0         n^(-1/4)  n^(-5/4)  n^(1/4)  1        1
+model.vit.layers.0.attention.k_proj.weight               n8 x n8        1           n^(-3/4)  n^(-5/4)  n^(-5/4)  n^(5/4)  1        1
+model.vit.layers.0.attention.k_proj.bias                 n8             1           0         -         -         -        -        -
+model.vit.layers.0.attention.v_proj.weight               n8 x n8        1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.vit.layers.0.attention.v_proj.bias                 n8             1           0         1         n^-1      1        1        1
+model.vit.layers.0.attention.o_proj.weight               n8 x n8        1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.vit.layers.0.attention.o_proj.bias                 n8             1           0         1         n^-1      1        1        1
+model.vit.layers.0.layernorm_after.weight                n8             1           1         1         n^-1      1        1        1
+model.vit.layers.0.layernorm_after.bias                  n8             1           0         1         n^-1      1        1        1
+model.vit.layers.0.mlp.fc1.weight                        n16 x n8       1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.vit.layers.0.mlp.fc1.bias                          n16            1           0         1         n^-1      1        1        1
+model.vit.layers.0.mlp.fc2.weight                        n8 x n16       1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.vit.layers.0.mlp.fc2.bias                          n8             1           0         1         n^-1      1        1        1
+model.vit.layernorm.weight                               n8             1           1         1         n^-1      1        1        1
+model.vit.layernorm.bias                                 n8             1           0         1         n^-1      1        1        1
+model.classifier.weight                                  f3 x n8        1           n^-1      n^-1      1         n        1        1
+model.classifier.bias                                    f3             1           0         1         1         1        1        1

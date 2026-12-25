@@ -1,0 +1,1 @@
+=== bert [nodrop] REFUSED/FrontendError (12s): buffered_token_type_ids_1: gather reads a fixed table selected by runtime extents; only its views and selections, and a tensor plus or times it, execute the selection

@@ -1,0 +1,2 @@
+vit attention_probs_dropout_prob=0.1: REFUSED (FrontendError): graph check output differs (max abs difference 0.00151)
+vit hidden_dropout_prob=0.1: 0 coefficient differences from the dropout-free table

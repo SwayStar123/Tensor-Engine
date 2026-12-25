@@ -1,0 +1,4 @@
+shipped: rendered model.transformer.h.0.attn.c_attn.weight: lr n^(-5/4), eps n^(-3/4)
+  q third: gradient RMS slope over widths (32, 64, 128, 256, 512): -1.32 +- 0.02 (3 seeds)
+  k third: gradient RMS slope over widths (32, 64, 128, 256, 512): -1.31 +- 0.03 (3 seeds)
+  v third: gradient RMS slope over widths (32, 64, 128, 256, 512): -0.72 +- 0.04 (3 seeds)

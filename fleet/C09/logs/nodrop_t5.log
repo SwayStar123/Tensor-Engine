@@ -1,0 +1,29 @@
+=== t5 [nodrop] ANSWERED (60s); warnings: []
+param                                                                       shape     multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+--------------------------------------------------------------------------  --------  ----------  --------  --------  --------  -------  -------  -------
+model.shared.weight                                                         n8 x f32  1           1         1         n^-1      1        1        1
+model.encoder.block.0.layer.0.layer_norm.weight                             n8        1           1         1         n^-1      1        1        1
+model.encoder.block.0.layer.0.SelfAttention.q.weight                        n8 x n8   1           n^-1      n^(-3/2)  n^-1      n^(3/2)  1        1
+model.encoder.block.0.layer.0.SelfAttention.k.weight                        n8 x n8   1           n^-1      n^(-3/2)  n^-1      n^(3/2)  1        1
+model.encoder.block.0.layer.0.SelfAttention.v.weight                        n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.encoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight  f4 x f2   1           1         1         n^(-1/2)  1        1        1
+model.encoder.block.0.layer.0.SelfAttention.o.weight                        n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.encoder.block.0.layer.1.layer_norm.weight                             n8        1           1         1         n^-1      1        1        1
+model.encoder.block.0.layer.1.DenseReluDense.wi.weight                      n16 x n8  1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.encoder.block.0.layer.1.DenseReluDense.wo.weight                      n8 x n16  1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.encoder.final_layer_norm.weight                                       n8        1           1         1         n^-1      1        1        1
+model.decoder.block.0.layer.0.layer_norm.weight                             n8        1           1         1         n^-1      1        1        1
+model.decoder.block.0.layer.0.SelfAttention.q.weight                        n8 x n8   1           n^-1      n^(-3/2)  n^-1      n^(3/2)  1        1
+model.decoder.block.0.layer.0.SelfAttention.k.weight                        n8 x n8   1           n^-1      n^(-3/2)  n^-1      n^(3/2)  1        1
+model.decoder.block.0.layer.0.SelfAttention.v.weight                        n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.decoder.block.0.layer.0.SelfAttention.relative_attention_bias.weight  f4 x f2   1           1         1         n^(-1/2)  1        1        1
+model.decoder.block.0.layer.0.SelfAttention.o.weight                        n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.decoder.block.0.layer.1.layer_norm.weight                             n8        1           1         1         n^(-3/2)  1        1        1
+model.decoder.block.0.layer.1.EncDecAttention.q.weight                      n8 x n8   1           n^(-1/2)  n^-1      n^(-3/2)  n        1        1
+model.decoder.block.0.layer.1.EncDecAttention.k.weight                      n8 x n8   1           n^(-3/2)  n^-2      n^(-1/2)  n^2      1        1
+model.decoder.block.0.layer.1.EncDecAttention.v.weight                      n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.decoder.block.0.layer.1.EncDecAttention.o.weight                      n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.decoder.block.0.layer.2.layer_norm.weight                             n8        1           1         1         n^-1      1        1        1
+model.decoder.block.0.layer.2.DenseReluDense.wi.weight                      n16 x n8  1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.decoder.block.0.layer.2.DenseReluDense.wo.weight                      n8 x n16  1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.decoder.final_layer_norm.weight                                       n8        1           n^(-1/2)  n^(-1/2)  n^(-1/2)  n^(1/2)  1        1

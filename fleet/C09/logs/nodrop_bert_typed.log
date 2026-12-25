@@ -1,0 +1,1 @@
+=== bert_typed [nodrop] REFUSED/FrontendError (7s): embeddings: a parameter table read at a fixed index table (e.g. relative-position buckets) enters the network only added to attention scores, as a learned score bias; it is added to a tensor without (query, key) axes

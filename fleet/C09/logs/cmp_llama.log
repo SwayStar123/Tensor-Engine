@@ -1,0 +1,4 @@
+llama/eager: respelling REFUSED (FrontendError): softmax: softmax of scores with a fixed table 'mask' added (an additive mask or position bias) is not modelled
+llama/matmul_linear: same function (gap 0.0e+00); 0 coefficient differences over 12 parameters; unmatched names []; factors differ: False
+llama/sigmoid_silu: same function (gap 0.0e+00); 0 coefficient differences over 12 parameters; unmatched names []; factors differ: False
+llama/einsum_linear: same function (gap 0.0e+00); 0 coefficient differences over 12 parameters; unmatched names []; factors differ: False

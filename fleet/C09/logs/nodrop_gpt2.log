@@ -1,0 +1,19 @@
+=== gpt2 [nodrop] ANSWERED (29s); warnings: []
+param                                     shape     multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+----------------------------------------  --------  ----------  --------  --------  --------  -------  -------  -------
+model.transformer.wte.weight              n8 x f32  1           1         1         n^-1      1        1        1
+model.transformer.wpe.weight              n8 x f8   1           1         1         n^-1      1        1        1
+model.transformer.h.0.ln_1.weight         n8        1           1         1         n^-1      1        1        1
+model.transformer.h.0.ln_1.bias           n8        1           0         1         n^-1      1        1        1
+model.transformer.h.0.attn.c_attn.weight  n24 x n8  1           n^(-3/4)  n^(-5/4)  n^(-5/4)  n^(5/4)  1        1
+model.transformer.h.0.attn.c_attn.bias    n24       1           0         n^(-1/4)  n^(-5/4)  n^(1/4)  1        1
+model.transformer.h.0.attn.c_proj.weight  n8 x n8   1           n^(-1/4)  n^(-3/4)  n^(-5/4)  n^(3/4)  1        1
+model.transformer.h.0.attn.c_proj.bias    n8        1           0         1         n^-1      1        1        1
+model.transformer.h.0.ln_2.weight         n8        1           1         1         n^-1      1        1        1
+model.transformer.h.0.ln_2.bias           n8        1           0         1         n^-1      1        1        1
+model.transformer.h.0.mlp.c_fc.weight     n32 x n8  1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.transformer.h.0.mlp.c_fc.bias       n32       1           0         1         n^-1      1        1        1
+model.transformer.h.0.mlp.c_proj.weight   n8 x n32  1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.transformer.h.0.mlp.c_proj.bias     n8        1           0         1         n^-1      1        1        1
+model.transformer.ln_f.weight             n8        1           n^-1      n^-1      1         n        1        1
+model.transformer.ln_f.bias               n8        1           0         n^-1      1         n        1        1

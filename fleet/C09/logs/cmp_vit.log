@@ -1,0 +1,5 @@
+vit/eager: same function (gap 0.0e+00); 0 coefficient differences over 24 parameters; unmatched names []; factors differ: False
+vit/unfold_patch: respelling REFUSED (FrontendError): matmul: matmul with a parameter used directly is not traced; a feature map should be an nn.Linear or F.linear
+vit/manual_ln: same function (gap 1.1e-08); 0 coefficient differences over 24 parameters; unmatched names []; factors differ: False
+vit/erf_gelu: respelling REFUSED (FrontendError): _VariableFunctionsClass.erf at erf in module L['self'].model.vit.layers.0.mlp.activation_fn (ErfGelu) lowered to Core ATen: aten.erf.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+vit/matmul_linear: same function (gap 0.0e+00); 0 coefficient differences over 24 parameters; unmatched names []; factors differ: False

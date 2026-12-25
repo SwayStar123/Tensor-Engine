@@ -1,0 +1,15 @@
+=== llama [shipped] ANSWERED (34s); warnings: []
+param                                                 shape     multiplier  init std  lr        eps       wd       1-beta1  1-beta2
+----------------------------------------------------  --------  ----------  --------  --------  --------  -------  -------  -------
+model.model.embed_tokens.weight                       n8 x f32  1           1         1         n^-1      1        1        1
+model.model.layers.0.input_layernorm.weight           n8        1           1         1         n^-1      1        1        1
+model.model.layers.0.self_attn.q_proj.weight          n8 x n8   1           n^(-3/4)  n^(-5/4)  n^(-5/4)  n^(5/4)  1        1
+model.model.layers.0.self_attn.k_proj.weight          n8 x n8   1           n^(-3/4)  n^(-5/4)  n^(-5/4)  n^(5/4)  1        1
+model.model.layers.0.self_attn.v_proj.weight          n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.model.layers.0.self_attn.o_proj.weight          n8 x n8   1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.model.layers.0.post_attention_layernorm.weight  n8        1           1         1         n^-1      1        1        1
+model.model.layers.0.mlp.gate_proj.weight             n16 x n8  1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.model.layers.0.mlp.up_proj.weight               n16 x n8  1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.model.layers.0.mlp.down_proj.weight             n8 x n16  1           n^(-1/2)  n^-1      n^-1      n        1        1
+model.model.norm.weight                               n8        1           1         1         n^-1      1        1        1
+model.lm_head.weight                                  f32 x n8  1           n^-1      n^-1      1         n        1        1

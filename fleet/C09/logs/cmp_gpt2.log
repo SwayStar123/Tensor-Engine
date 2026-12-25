@@ -1,0 +1,3 @@
+gpt2/eager: respelling REFUSED (FrontendError): attn_weights_2: softmax of scores with a fixed table 'mask' added (an additive mask or position bias) is not modelled
+gpt2/matmul_linear: same function (gap 0.0e+00); 0 coefficient differences over 16 parameters; unmatched names []; factors differ: False
+gpt2/manual_ln: same function (gap 3.0e-08); 0 coefficient differences over 16 parameters; unmatched names []; factors differ: False

@@ -1,0 +1,14 @@
+##### nodrop eps n^(-5/4) other: Derivation 
+ readings: [('n^(-3/4)', 'key_states', False), ('n^(-3/4)', 'query_states', False), ('n^(-3/4)', 'value_states', False), ('n^(-3/4)', None, False), ('n^(-5/4)', 'key_states', False), ('n^(-5/4)', 'query_states', False)]
+ per_entry: True column blocks unread: False
+ eps_gradient: n^(-5/4) unsettled: () ()
+ None readings: []
+ all params with eps_gradient None: ['model.transformer.wpe.weight']
+ rule assumes eps-damped onset: ['model.transformer.wpe.weight']
+##### shipped eps n^(-3/4) other: Derivation 
+ readings: [('None', None, True), ('n^(-3/4)', 'key_states', False), ('n^(-3/4)', 'query_states', False), ('n^(-3/4)', 'value_states', False), ('n^(-3/4)', None, False), ('n^(-5/4)', 'key_states', False), ('n^(-5/4)', 'query_states', False)]
+ per_entry: True column blocks unread: False
+ eps_gradient: None unsettled: () ()
+ None readings: [EpsReading(gradient=None, scale='training', step=None, bracket=None, slice=None, earliest=False, open_mean=None, upper=True), EpsReading(gradient=None, scale='init', step=None, bracket=None, slice=None, earliest=False, open_mean=None, upper=True)]
+ all params with eps_gradient None: ['model.transformer.wpe.weight', 'model.transformer.h.0.ln_1.weight', 'model.transformer.h.0.ln_1.bias', 'model.transformer.h.0.attn.c_attn.weight']
+ rule assumes eps-damped onset: ['model.transformer.wpe.weight', 'model.transformer.h.0.ln_1.weight', 'model.transformer.h.0.ln_1.bias', 'model.transformer.h.0.attn.c_attn.weight', 'model.transformer.h.0.attn.c_attn.bias']
