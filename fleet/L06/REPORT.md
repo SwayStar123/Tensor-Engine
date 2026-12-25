@@ -95,7 +95,7 @@ Count-only (nothing else in the test reads the contents). Assert the contents:
 Delete: test_claims_linear.py:192 (the unpack `(coherent,) = ...` two lines below already requires one term).
 
 Kept as they are (the count is the behaviour: a call counter of a memo or cache, or `len({...}) == 1` meaning all
-equal): the other 26 of the 52 read. Unread: 149 rows whose expression is used again after the assert.
+equal): the other 27 of the 52 read. Unread: 149 rows whose expression is used again after the assert.
 
 ## 3. One-sided measured bounds
 
@@ -131,6 +131,6 @@ test_claims_trained_rules.py:260.
 |---|---|---|
 | `slow` | 21 | 21 deleted |
 | xfail | 18 | 4 hide asserts or over-catch (split / narrow), 2 deleted, 1 stale docstring |
-| skipif / skip | 37 | 5 dead, 7 can skip on Linux (2 CUDA, 1 Windows-only, 2 Python 3.11, 1 always-skipped cases, 1 per-model), 1 abort instead |
-| `len(x) == N` | 201 found, 52 read | 24 strengthened, 1 deleted, 26 kept, 149 unread |
-| one-sided bounds | 525 lines found, about 60 read | 17 strengthened, 3 deleted, 3 wide two-sided, about 465 unread |
+| skipif / skip | 29 | 5 dead, 7 can skip on Linux (2 CUDA, 1 Windows-only, 2 Python 3.11, 1 always-skipped cases, 1 per-model), 1 abort instead |
+| `len(x) == N` | 201 found, 52 read | 24 strengthened, 1 deleted, 27 kept, 149 unread |
+| one-sided bounds | 525 lines found, about 60 read | 20 strengthened, 2 deleted, 3 wide two-sided, about 465 unread |
