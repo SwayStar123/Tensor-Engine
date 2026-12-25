@@ -2208,10 +2208,10 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     rules_: list[StepRule] = []
     forward: dict[str, list[Stat]] = {}
     ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
-    instances, absorbed = list(instances), _absorbed(model)
-    for iid, (op, layer, ins) in enumerate(instances):
+    original, instances, absorbed = instances, list(instances), _absorbed(model, ctx)
+    for iid, (op, layer, ins) in enumerate(original):
         if (op.output.name in model.correlated or op in absorbed) and (
-                fused := _fused(model, instances, iid, inputs, stats, sc, probe, absorbed)) is not None:
+                fused := _fused(model, instances, original, iid, inputs, stats, sc, probe, absorbed)) is not None:
             src, rule, stat = fused
             instances[iid] = (op, layer, (src,))        # its gradient goes to the map's source
             stats.append(stat)
@@ -2476,45 +2476,49 @@ def _stat(op, xs: Sequence[Stat], rule: StepRule, y, y1, sc: StepContext, probe,
     return stat
 
 
-def _contained(model, op):
+def _contained(model, op, ctx):
     """(ops, source) of ``op`` computed from one tensor by entrywise ops (`scalar_law.chain`) whose other ops feed only
     it; None otherwise."""
     from .scalar_law import chain
-    if (found := chain(model.graph, op)) is None:
+    if (found := chain(model.graph, op, ctx)) is None:
         return None
-    ops = found[0]
-    if any(o is not op and any(o.output in c.inputs and c not in ops for c in model.graph.ops) for o in ops):
+    ops, g = found[0], model.graph
+    if any(o is not op and (o.output in g.loss_inputs or any(o.output in c.inputs and c not in ops for c in g.ops))
+           for o in ops):
         return None
     return found
 
 
-def _absorbed(model) -> set:
+def _absorbed(model, ctx) -> set:
     """The ops whose output only a fused op's chain reads (`_fused`, a correlated op's `_contained` chain)."""
     out = set()
     for name in model.correlated:
         op = model.graph.tensors[name].producer
-        if (found := _contained(model, op)) is not None:
+        if (found := _contained(model, op, ctx)) is not None:
             out.update(o for o in found[0] if o is not op)
     return out
 
 
-def _fused(model, instances: list, iid: int, inputs: dict, stats: list, sc: StepContext, probe, absorbed: set):
+def _fused(model, instances: list, original: Sequence, iid: int, inputs: dict, stats: list, sc: StepContext, probe,
+           absorbed: set):
     """(source instance, rule, statistics) of an op computed from one tensor z by entrywise ops (`scalar_law.chain`),
     a correlated op's whose other ops feed only it (`_contained`) or one of those (``absorbed``): one scalar region phi
     of z (`scalar_law.chained`), the joint moments of its operands phi's, its rule `pointwise_rule` on z's statistics,
-    its gradient passed to z alone (an absorbed op gets none); None otherwise."""
+    its gradient passed to z alone (an absorbed op gets none); None otherwise. ``original``: the instances before any
+    was routed to its source."""
     from .scalar_law import Region, chain, chained, region
     op, layer, _ = instances[iid]
-    if (found := chain(model.graph, op) if op in absorbed else _contained(model, op)) is None:
+    found = chain(model.graph, op, sc.ctx) if op in absorbed else _contained(model, op, sc.ctx)
+    if found is None:
         return None
     ops, source = found
-    t = chained(ops, source, lambda o: model.op_scale.get((o, layer), 1.0))
-    if t is None or region(t) != 0:
+    t = chained(ops, source, lambda o: model.op_scale.get((o, layer), 1.0), sc.ctx)
+    if region(t) != 0:
         return None
-    src = _source(instances, iid, source)
+    src = _source(original, iid, source)
     x = inputs[source] if src is None else stats[src]
     law = Region(t, x.rms)
-    if law.jumps and op not in absorbed:        # an absorbed op's output reaches nothing else
+    if law.jumps and op not in absorbed:        # no other op reads an absorbed op's output
         sc.state(STEP_JUMPS_LINEARIZED)
     rule = replace(pointwise_rule(sc, op, x, lambda r: Region(t, r)), rms=law.rms)
     h = law.corr()

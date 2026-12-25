@@ -8,7 +8,7 @@ Without the core a region has no law (refused)."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cached_property, lru_cache
 
@@ -129,15 +129,31 @@ def entrywise(out) -> set[int] | None:
     return leaves
 
 
-def chain(graph, op):
-    """(ops in graph order, source) where ``op``'s output is one scalar region of the tensor ``source`` through ops whose
-    terms are `entrywise`; None where there is no one such tensor."""
+def folded(op, ctx):
+    """``op``'s term with each parameter-free constant subterm (the engine's multiplier, literals) its value
+    (`linear_step.constant`); None without a term."""
+    from .defn import term
+    from .defn.linear_step import constant
     from .defn.memo import term_for
     from .primitives import of
+    if (defn := term_for(of(op), op)) is None:
+        return None
+
+    def fold(n):
+        if not any(isinstance(m, (term.Input, term.Param)) for m in term.walk(n)) and (
+                value := constant(n, op, ctx)) is not None:
+            return term.Const((), value)
+        return replace(n, args=tuple(map(fold, n.args))) if isinstance(n, term.Co) else n
+    return fold(defn.out)
+
+
+def chain(graph, op, ctx):
+    """(ops in graph order, source) where ``op``'s output is one scalar region of the tensor ``source`` through ops whose
+    `folded` terms are `entrywise`; None where there is no one such tensor."""
 
     def passes(o):
-        defn = term_for(of(o), o)
-        return defn is not None and entrywise(defn.out) is not None
+        out = folded(o, ctx)
+        return out is not None and entrywise(out) is not None
     if not passes(op):
         return None
     found, leaves, todo = {op}, set(), [op]
@@ -177,6 +193,9 @@ class Scalar:
                 elif (q := number(n)) is not None:
                     built[n, base] = b.rat(q)
                 elif n.fn in STEPS:
+                    if not isinstance(n.args[0], term.Input):
+                        raise FirstStepRefused(f"the first-step law of a scalar region over a step leaf {n.fn} of a "
+                                               "computed value: an atom at its threshold is not read")
                     built[n, base] = _step(b, n.fn, value(n.args[0], shadow))
                 else:
                     try:
@@ -266,12 +285,11 @@ class Region:
 
     @property
     def jumps(self) -> bool:
-        """Whether phi may jump: a step leaf of anything but the input, or limits at 0 from either side that differ
-        (or are not evaluated)."""
+        """Whether phi may jump: it has step leaves (of the input, `Scalar.program`) and its limits at 0 from either
+        side differ (or are not evaluated)."""
         from .defn import term
-        steps = [n for n in term.walk(self.out) if isinstance(n, term.Co) and n.fn in STEPS]
-        if any(not isinstance(n.args[0], term.Input) for n in steps):
-            return True
+        if not any(isinstance(n, term.Co) and n.fn in STEPS for n in term.walk(self.out)):
+            return False
         sides = [_at_zero(self.out, side) for side in (-1, 1)]
         return None in sides or sides[0] != sides[1]
 
@@ -292,41 +310,34 @@ def _moments(out, r: float, derivative: bool) -> tuple[float, float, float, floa
     b = Program()
     z = b.var()
     x, g, _ = Scalar(out).program(b, lambda: b.mul(b.rat(Fraction(r)), z), derivative)
-    if derivative:
-        g = b.derivative(g, x)
-    if b.instructions[g] == "r 0 1":
-        return 0.0, 0.0, 0.0, 0.0, 0.0
-    slots = [b.sq(g), b.sqrt(b.sq(g)), b.power(g, 4), g, b.sign(b.sq(g))]
     try:
+        if derivative:
+            g = b.derivative(g, x)
+        if b.instructions[g] == "r 0 1":
+            return 0.0, 0.0, 0.0, 0.0, 0.0
+        slots = [b.sq(g), b.sqrt(b.sq(g)), b.power(g, 4), g, b.sign(b.sq(g))]
         bounds = expectations(b, slots, max(r, 1.0), lambda e: [0.0, 0.0, 0.0, math.sqrt(e[0][1]), 1.0], TOLERANCE)
+        found = tuple(constants.midpoint(constants.checked(f"a scalar region's moment {i}", lo, hi, unit, TOLERANCE))
+                      for i, ((lo, hi), unit) in enumerate(zip(bounds, (0, 0, 0, math.sqrt(bounds[0][1]), 1))))
     except DerivationError as error:
         raise FirstStepRefused(f"the first-step law of a scalar region: {error}") from error
-    found = tuple(constants.midpoint(constants.checked(f"a scalar region's moment {i}", lo, hi, unit, TOLERANCE))
-                  for i, ((lo, hi), unit) in enumerate(zip(bounds, (0, 0, 0, math.sqrt(bounds[0][1]), 1))))
-    # g's zeros carry a mass only where it is certified: an enclosure of P(g != 0) reaching 1 reads none
+    # P(g != 0) certified within the tolerance of 1 (isolated zeros' cells) reads no zero mass
     return (*found[:4], 1.0 if bounds[4][1] >= 1 else found[4])
 
 
-def chained(ops, source, scale):
+def chained(ops, source, scale, ctx):
     """The output of ``ops`` (graph order, each entrywise, the last the found op: `chain`) as one term
-    over ``source`` (input 0): each op's term (`Primitive.defn`) times ``scale(op)``, its inputs the terms of the ops
-    before; None where an op has no term."""
-    from dataclasses import replace
+    over ``source`` (input 0): each op's `folded` term times ``scale(op)``, its inputs the terms of the ops before."""
     from .defn import term
-    from .defn.memo import term_for
-    from .primitives import of
     made = {}
     for op in ops:
-        defn = term_for(of(op), op)
-        if defn is None:
-            return None
 
         def put(n, op=op):
             if isinstance(n, term.Input):
                 t = op.inputs[n.index]
                 return replace(n, index=0) if t is source else made[t]
             return replace(n, args=tuple(map(put, n.args))) if isinstance(n, term.Co) else n
-        body, k = put(defn.out), scale(op)
+        body, k = put(folded(op, ctx)), scale(op)
         made[op.output] = body if k == 1.0 else term.Co(body.labels, "mul", (term.Const((), k), body))
     return made[ops[-1].output]
 
@@ -357,7 +368,7 @@ def _at_zero(n, side: int) -> float | None:
 
 
 def _step(b, fn: str, x: int) -> int:
-    """A step leaf's value on the atomless law: an indicator (1 +- sign x) / 2 (its value at x = 0 has no mass);
+    """A step leaf's value on the input's atomless law: an indicator (1 +- sign x) / 2 (x = 0 has no mass);
     floor, ceil, round and trunc have no core instruction (refused)."""
     sign = {"positive": 1, "nonnegative": 1, "negative": -1, "nonpositive": -1}.get(fn)
     if sign is None:

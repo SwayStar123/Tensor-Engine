@@ -2473,7 +2473,7 @@ def test_a_fused_projection_chunked_after_its_bias_matches_the_executed_step():
 REGION_BASE = {"width": 256, "in": 64, "classes": 10}
 REGION_SEEDS, REGION_SEED_BLOCK = 400, 53
 REGION_BUDGET = {"gain": 0.04, "step_fro": 0.01, "rms": 0.04}
-REGIONS = {"indicator": lambda g, h, gate: gate,                                         # a step op alone
+REGIONS = {"indicator": lambda g, h, gate: gate,                                         # W1 unstepped: slope 0                                         # a step op alone
            "gated": lambda g, h, gate: g.add(g.mul(h, gate, "relu"), gate, "act"),     # relu(h) + 1[h > 0]
            "tanh_gated": lambda g, h, gate: g.mul(g.act(h, "tanh", name="t"), gate, "act")}
 
@@ -2497,8 +2497,11 @@ def test_first_steps_through_a_scalar_region_match_the_executed_step(kind):
     names = sorted({key[0] for key in sc.params})
     ms = [measure_first_step(graph, ADAM, REGION_BASE, {}, batch=1, seq=1, seed=s, derivation=derivation, data=data,
                              groups={"all": names}) for s in hashed_seeds(REGION_SEEDS, REGION_SEED_BLOCK)]
-    readings = {(key, name): (getattr(p, name), np.array([getattr(m, name)[key] for m in ms]), 1)
-                for key, p in sc.params.items() for name in ("gain", "step_fro") if getattr(p, name)}
+    stepped = {key for key, p in sc.params.items() if p.gain}
+    assert {key[0] for key in stepped} == ({"W2"} if kind == "indicator" else {"W1", "W2"})
+    assert all(m.gain[key] == 0 for m in ms for key in sc.params.keys() - stepped)
+    readings = {(key, name): (getattr(sc.params[key], name), np.array([getattr(m, name)[key] for m in ms]), 1)
+                for key in stepped for name in ("gain", "step_fro")}
     if not jumps:           # the RMS of the per-seed changes: the mean of their squares
         readings["all", "rms"] = sc.function_space()["rms"], np.array([m.rms["all"] for m in ms]), 2
     k = sampling_sds(len(ms), len(readings))

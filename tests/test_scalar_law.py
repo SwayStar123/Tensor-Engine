@@ -36,21 +36,32 @@ def test_a_regions_correlation_maps_are_the_closed_forms(rho):
         assert got == pytest.approx(want, rel=TOLERANCE)
 
 
-def _mlp(fused: bool) -> Graph:
+def _gated(g, h):           # h 1[h > 0]
+    return g.mul(h, g.step(h, "positive", "gate"), "act")
+
+
+def _regated(g, h):         # (1[h > 0] h) 1[h > 0]: an absorbed product, the source its second operand
+    gate = g.step(h, "positive", "gate")
+    return g.mul(g.mul(gate, h, "relu"), gate, "act")
+
+
+def _mlp(act) -> Graph:
     g = Graph()
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("width", width=1), "W1")
-    g.loss(g.linear(g.mul(h, g.step(h, "positive", "gate"), "act") if fused else g.act(h, "relu", name="act"),
-                    g.dim("classes"), "W2"), MSE)
+    g.loss(g.linear(act(g, h), g.dim("classes"), "W2"), MSE)
     return g
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
-def test_h_times_its_own_step_is_relu_fused_into_one_region(optimizer):
-    """h * 1[h > 0] reads both operands from h: fused into one region of h (its gate absorbed), its constants are
-    relu's to the region's tolerance (without the fusion: refused as correlated operands)."""
+@pytest.mark.parametrize("act", [_gated, _regated], ids=lambda f: f.__name__)
+def test_relu_spelled_through_its_own_step_is_fused_into_one_region(optimizer, act):
+    """Ops reading h through correlated operands are fused into one region of h (intermediates absorbed, the gradient
+    routed to h): relu's constants to the region's tolerance (without the fusion: refused as correlated operands)."""
     base = {"width": 64, "in": 32, "classes": 8}
     data = DataLaw(gaussian_target_rms=1.0)
-    fused, registered = (predict(_mlp(f), optimizer, base, {}, 2, 1, data=data) for f in (True, False))
+    registered = predict(_mlp(lambda g, h: g.act(h, "relu", name="act")), optimizer, base, {},
+                         2, 1, data=data)
+    fused = predict(_mlp(act), optimizer, base, {}, 2, 1, data=data)
     for key, p in registered.params.items():
         for name in ("gain", "step_fro"):
             assert getattr(fused.params[key], name) == pytest.approx(getattr(p, name), rel=TOLERANCE), (key, name)
@@ -61,3 +72,9 @@ def test_without_the_core_a_region_is_refused(monkeypatch):
     monkeypatch.setattr(core, "_LIB", None)
     with pytest.raises(FirstStepRefused, match=core.UNAVAILABLE.name):
         Region(RELU, 1.0)
+
+
+def test_a_step_of_a_computed_value_is_refused():
+    """Its threshold may carry an atom (1[relu(x) > 0] is 0 on half the line), which the indicator 1/2 (1 + sign) misreads."""
+    with pytest.raises(FirstStepRefused, match="step leaf positive of a computed value"):
+        Region(term.Co((), "positive", (RELU,)), 1.0).rms

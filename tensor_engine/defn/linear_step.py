@@ -33,7 +33,7 @@ def _alike(a: Term, b: Term) -> bool:
     return set(a.labels) == set(b.labels)
 
 
-def _constant(t: Term, op, ctx) -> float | None:
+def constant(t: Term, op, ctx) -> float | None:
     """The finite value of a term made only of numbers and the engine's multiplier, None for any other term."""
     if isinstance(t, Fac):
         value = float(ctx.factor(op))
@@ -46,7 +46,7 @@ def _constant(t: Term, op, ctx) -> float | None:
     elif isinstance(t, Co) and t.fn == "ones_like":
         value = 1.0
     elif isinstance(t, Co) and t.fn in _ARITHMETIC:
-        args = [_constant(a, op, ctx) for a in t.args]
+        args = [constant(a, op, ctx) for a in t.args]
         value = None if None in args else _ARITHMETIC[t.fn](*args)
     else:
         value = None
@@ -92,7 +92,7 @@ def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | Non
         return {i: v for i, v in out.items() if v[0] != 0}
     if isinstance(t, Co) and t.fn in ("mul", "div"):
         for factor, rest in ((t.args[1], t.args[0]), *(((t.args[0], t.args[1]),) if t.fn == "mul" else ())):
-            if (c := _constant(factor, op, ctx)) is not None and (inner := _combination(rest, op, ctx)) is not None:
+            if (c := constant(factor, op, ctx)) is not None and (inner := _combination(rest, op, ctx)) is not None:
                 if not _alike(t, rest) or c == 0 and t.fn == "div":
                     return None
                 if c == 0:
@@ -102,7 +102,7 @@ def _combination(t: Term, op, ctx) -> dict[int, tuple[float, Mono | None]] | Non
                 return {i: (v * c if t.fn == "mul" else v / c, None if q is None or g is None else q + g)
                         for i, (v, q) in inner.items()}
         return None
-    return {} if _constant(t, op, ctx) is not None and _zero(t, op, ctx) else None
+    return {} if constant(t, op, ctx) is not None and _zero(t, op, ctx) else None
 
 
 def _zero(t: Term, op, ctx) -> bool:
@@ -140,7 +140,7 @@ def _cotangent(t: Term, op, ctx) -> tuple[float, Term | None] | None:
         return None
     c, others, seeded = 1.0, [], False
     for a in t.args:
-        if (k := _constant(a, op, ctx)) is not None:
+        if (k := constant(a, op, ctx)) is not None:
             c *= k
         elif isinstance(a, (Slot, diff.Differential, diff.Transpose)):
             if seeded or (inner := _cotangent(a, op, ctx)) is None:
@@ -168,7 +168,7 @@ def _slope(d: Term, t: Co, k: int, op, ctx) -> float | None:
     local = diff.partial(t, k)
     if factor is not None:
         return c if _same(factor, local) else None
-    slope = _constant(local, op, ctx)
+    slope = constant(local, op, ctx)
     return None if not slope else c / slope
 
 
@@ -196,7 +196,7 @@ def _split(t: Term, op, ctx):
     for any other term."""
     k, draws, rest = 0.0, [], []
     for sign, a in _addends(t):
-        if (c := _constant(a, op, ctx)) is not None:
+        if (c := constant(a, op, ctx)) is not None:
             k += sign * c
         elif isinstance(a, Param):
             draws.append((sign, a))
@@ -218,7 +218,7 @@ def _peel(t: Term, op, ctx) -> tuple[float, Term] | None:
         c, rest = -1.0, t.args[0]
     elif t.fn in ("mul", "div"):
         operands = ((t.args[1], t.args[0]), *(((t.args[0], t.args[1]),) if t.fn == "mul" else ()))
-        found = next(((c, factor, rest) for factor, rest in operands if (c := _constant(factor, op, ctx)) is not None
+        found = next(((c, factor, rest) for factor, rest in operands if (c := constant(factor, op, ctx)) is not None
                       and not any(isinstance(n, Param) for n in walk(factor))), None)
         if found is None:
             return None
