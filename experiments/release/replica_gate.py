@@ -4,6 +4,12 @@ and gate every parameter's coverage cells against `tests.known_misses`' replica 
 does a listed cell that no longer fails or a row whose coverage was lost (`gate`, `Cell.lost`). Rows an open lr reaches
 (its branches move apart along width, `open_lrs`) are read from the run past its meeting.
 
+The example measured has `BATCH` sequences, not the release example's (`tests.coverage_replica.BATCH`). Every located
+meeting along width is a sign read's, at fan-in pi P_eff / 2 - 1, P_eff the rows its uses count per step
+(`finite_width.counted`), proportional to the batch: fewer sequences bring every meeting to a narrower build, so the
+second sweep past them is one a small machine builds. `same_derivation` checks what that rests on: the measured
+example's rules are the release example's coefficient by coefficient, and so are its crossovers but for their location.
+
     python -m experiments.release.replica_gate --model deepseek_v41 [--widest 16]
 
 Exits non-zero on any problem."""
@@ -12,6 +18,7 @@ import dataclasses
 import functools
 import math
 import sys
+from collections import Counter
 
 from tensor_engine import ADAM
 from tensor_engine.assumptions import BALANCED_EXPOSURE
@@ -19,16 +26,42 @@ from tensor_engine.coverage import coverage
 from tensor_engine.effective_positions import INDEPENDENT_COTANGENTS, ISOTROPIC_ACTION_COTANGENTS, UNCORRELATED_INPUTS
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import joint
+from tensor_engine.parameterization import COEFFICIENTS
 from tensor_engine.sde import Undetermined
 from tensor_engine.validate import DEFAULT_RATIOS, Check, module_conformance
 from tensor_engine.verification import Outcome
-from tests.coverage_replica import DEPTH, MODELS, _example_of, _replicas, declared, derived
+from tests import coverage_replica
+from tests.coverage_replica import DEPTH, MODELS, _example_of, _replicas
 from tests.known_misses import listed, replica_group
 
 # what the sign reads' meetings rest on (`finite_width.counted`), which the replica's attention, token lookups and
 # depth do not establish
 PREMISES = (f"the dense meetings rest on the stated {UNCORRELATED_INPUTS.name} and {INDEPENDENT_COTANGENTS.name}, "
             f"the depth reads' on {ISOTROPIC_ACTION_COTANGENTS.name}, which the replica does not establish")
+
+
+BATCH = 1       # the measured example's sequences: the fewest, so its meetings sit at the narrowest builds
+derived = functools.partial(coverage_replica.derived, batch=BATCH)
+declared = functools.partial(coverage_replica.declared, batch=BATCH)
+
+
+def _structure(derivation) -> Counter:
+    """``derivation``'s width crossovers without their location (the counts' base values, the ratio, a law's span)."""
+    return Counter((c.tensor, c.quantity, c.claim, c.kind, c.leading, c.dropped, c.holds, c.regime, c.span is not None)
+                   for found in derivation.crossovers.values() for c in found if c.axis == "width")
+
+
+def same_derivation(model: str) -> list[str]:
+    """Why the measured example's derivation is not the release example's along width: a coefficient of a rule
+    differing, or a crossover present in one only (`_structure`; where each sits is the batch's to move)."""
+    release, measured = coverage_replica.derived(model)[2], derived(model)[2]
+    found = [f"{name} {coefficient}: {getattr(measured.get(name), coefficient, None)} on the measured example, "
+             f"{getattr(release.get(name), coefficient, None)} on the release example"
+             for name in dict.fromkeys((*release, *measured)) for coefficient in (*COEFFICIENTS, "refused")
+             if getattr(measured.get(name), coefficient, None) != getattr(release.get(name), coefficient, None)]
+    ours, theirs = _structure(declared(model)), _structure(coverage_replica.declared(model))
+    return found + [f"crossover {key}: {ours[key]} on the measured example, {theirs[key]} on the release example"
+                    for key in sorted(ours.keys() | theirs.keys(), key=str) if ours[key] != theirs[key]]
 
 
 def listed_cells(model: str) -> set:
@@ -105,8 +138,8 @@ def measure(model: str, widest: float | None):
     """``model``'s width conformance at 8 seeds, with the run past every meeting its first sweep crosses up to ratio
     ``widest`` (`ModuleConformance.past`, its choice in `.sweeps`)."""
     traced, _, rules = derived(model)
-    return module_conformance(_replicas()[model].build, _example_of(model), traced, declared(model), rules, ADAM,
-                              ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",), past=True,
+    return module_conformance(_replicas()[model].build, _example_of(model, BATCH), traced, declared(model), rules,
+                              ADAM, ratios=DEPTH, seeds=8, allow_unobservable=True, axes=("width",), past=True,
                               past_widest=widest)
 
 
@@ -170,8 +203,9 @@ def _planted(model: str, result) -> list[str]:
 
 
 def problems(model: str, widest: float | None) -> list[str]:
+    found = same_derivation(model)
     result = measure(model, widest)
-    found = [p for name in derived(model)[2] for p in _parameter(model, name, result)]
+    found += [p for name in derived(model)[2] for p in _parameter(model, name, result)]
     names = set(derived(model)[2])
     found += [f"listed cell for unknown parameter {n}" for n, _ in listed_cells(model) if n not in names]
     return found + _open_lrs(model, result) + sweep_gate(result) + _planted(model, result)

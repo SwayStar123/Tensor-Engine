@@ -68,6 +68,28 @@ def test_an_update_row_losing_coverage_beside_another_reason_fails_the_gate(monk
     assert any(p.startswith("coverage lost: update") for p in _gate(MODELS[0], "w.weight", cells, result))
 
 
+def test_the_gate_fails_a_measured_example_whose_rules_or_crossovers_are_not_the_release_examples(monkeypatch):
+    """`same_derivation` on planted derivations: equal ones pass; a coefficient changed on the measured side, and a
+    width crossover dropped from it, are each named."""
+    model = MODELS[0]
+    traced, derivation, rules = derived(model)
+    monkeypatch.setattr(replica_gate, "derived", lambda m: (traced, derivation, rules))
+    monkeypatch.setattr(replica_gate, "declared", lambda m: declared(m))
+    assert replica_gate.same_derivation(model) == []
+    name, rule = next((n, r) for n, r in rules.items() if r.multiplier is not None and r.multiplier != r.lr)
+    planted = {**rules, name: dataclasses.replace(rule, multiplier=rule.lr)}
+    monkeypatch.setattr(replica_gate, "derived", lambda m: (traced, derivation, planted))
+    (problem,) = replica_gate.same_derivation(model)
+    assert problem.startswith(f"{name} multiplier: {rule.lr} on the measured example, {rule.multiplier} on the release")
+    monkeypatch.setattr(replica_gate, "derived", lambda m: (traced, derivation, rules))
+    full = declared(model)
+    key, found = next((k, cs) for k, cs in full.crossovers.items() if any(c.axis == "width" for c in cs))
+    dropped = dataclasses.replace(full, crossovers={**full.crossovers, key: tuple(c for c in found if c.axis != "width")})
+    monkeypatch.setattr(replica_gate, "declared", lambda m: dropped)
+    problems = replica_gate.same_derivation(model)
+    assert problems and all(p.startswith("crossover (") and "0 on the measured example" in p for p in problems)
+
+
 def test_every_release_replica_is_gated():
     assert set(PARAMETERS) == set(MODELS) and MODELS
 
@@ -197,14 +219,14 @@ def test_a_declared_p_eff_decides_each_open_lrs_branch(model):
 
 @pytest.mark.parametrize("model", MODELS)
 def test_the_derived_p_eff_puts_the_width_sweep_across_each_open_lrs_crossover(model):
-    """Each open lr's P_eff from the replica's own counts (`tests.coverage_replica.declared`) places its sign-coherence
-    meeting inside the measured width sweep (`validate.DEFAULT_RATIOS`), so conformance measures past it, from the
-    first ratio at or past the meeting (`finite_width.past`, `validate._past_ratios`)."""
-    traced, _, rules = derived(model)
-    held = _held(model)
+    """Each open lr's P_eff from the measured example's own counts (`replica_gate.declared`) places its
+    sign-coherence meeting inside the measured width sweep (`validate.DEFAULT_RATIOS`), so conformance measures past
+    it, from the first ratio at or past the meeting (`finite_width.past`, `validate._past_ratios`)."""
+    traced, _, rules = replica_gate.derived(model)
+    measured, held = replica_gate.declared(model), _held(model)
     for name in _open(model):
-        at = finite_width.past(declared(model), name, rules[name].lr, {"width": 1, **held}, "width", f"{name}.lr")
+        at = finite_width.past(measured, name, rules[name].lr, {"width": 1, **held}, "width", f"{name}.lr")
         assert DEFAULT_RATIOS[0] < at <= DEFAULT_RATIOS[-1]
         beyond = _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
-        assert finite_width.branch(declared(model), name, rules[name].lr, {"width": beyond[-1], **held}, "width",
+        assert finite_width.branch(measured, name, rules[name].lr, {"width": beyond[-1], **held}, "width",
                                    f"{name}.lr", (beyond[0], beyond[-1]))[0] is not None
