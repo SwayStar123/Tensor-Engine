@@ -1457,8 +1457,7 @@ def copy_cut_sites(graph: Graph, a: Assumptions) -> tuple[set[str], set[str]]:
     own gradient."""
     bounded = bounded_copy_sums(graph, a)
     inputs = {c.site for c in bounded if sum_kind(graph, c) != "use"}
-    own = {c.site for c in bounded if c.site not in inputs} | {
-        c.site for c in _depth_copy_sums(graph, a) if c.bound or c.common and a.gradient_scale == GradientScale.TRAINING}
+    own = {c.site for c in bounded if c.site not in inputs} | {c.site for c in _bounded_depth_sums(graph, a)}
     return inputs, own
 
 
@@ -9161,6 +9160,24 @@ def _depth_copy_sums(graph: Graph, a: Assumptions) -> list[CopySum]:
     return [c for c, updates in depth_copy_sums(graph) if not set(updates) <= tied]
 
 
+def _apart_copy_sums(graph: Graph, a: Assumptions) -> list[CopySum]:
+    """At the training gradient scale, the depth sums not identical that `_depth_copy_sums` leaves out as tied, in a
+    block whose tie rests on parameters training moves apart (`roles.trained_apart`): read coherent, an upper bound."""
+    from . import roles
+    if a.gradient_scale != GradientScale.TRAINING:
+        return []
+    tied, blocks = set(a.depth_tied or ()), roles.blocks(graph)
+    apart = {op.output.name for name in roles.trained_apart(graph) for op in blocks[name].updates}
+    return [c for c, updates in depth_copy_sums(graph) if not c.identical and set(updates) <= tied & apart]
+
+
+def _bounded_depth_sums(graph: Graph, a: Assumptions) -> list[CopySum]:
+    """The depth sums read coherent as an upper bound: a derived bound, a training-built common part
+    (`_depth_copy_sums`), or copies tied at init that training moves apart (`_apart_copy_sums`)."""
+    return [c for c in _depth_copy_sums(graph, a) if c.bound or c.common and a.gradient_scale == GradientScale.TRAINING
+            ] + _apart_copy_sums(graph, a)
+
+
 def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
     """Use name -> the gain of the sum over layers of its gradient contributions, for a parameter shared by every layer
     of its block (`provenance.depth_copy_sums`): a CLT sum where they are mean zero, at init or with no training-built
@@ -9253,11 +9270,12 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
                              "earlier blocks (a sign-symmetric per-block draw) is read as a CLT sum (sqrt L), though a "
                              "mean it keeps across blocks would add coherently.", at=tuple(unproved),
                              reasons=tuple(f"{name}: {why}" for name, why in unproved.items())))
-    stated += [_depth_copy_stated(c, a) for c in _depth_copy_sums(graph, a)]
+    stated += [_depth_copy_stated(graph, c, a) for c in _depth_copy_sums(graph, a)]
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
         stated.append(Stated("depth-tied blocks", "These streams' layers share every weight that differs across "
-                             "blocks at init (copies training moves apart read as shared, an upper bound), and their "
+                             "blocks at init (copies training moves apart read as shared, an upper bound stated on "
+                             "each parameter whose gradient sums them), and their "
                              "inputs are taken as near-identical (the stream is dominated by what precedes the blocks' "
                              "writes), so the branch outputs at init, the propagated and rotated changes and the tied "
                              "weights' gradient contributions are read as coherent sums over depth (L, not sqrt L: "
@@ -9285,7 +9303,7 @@ def _copies_stated(a: Assumptions) -> tuple:
     return tuple(_copy_stated(site) for site in a.copy_common or ())
 
 
-def _depth_copy_stated(c: CopySum, a: Assumptions) -> Stated:
+def _depth_copy_stated(graph: Graph, c: CopySum, a: Assumptions) -> Stated:
     """How the L layers' gradient contributions of a depth-tied use (`_depth_copy_sums`) are summed, and why."""
     if c.bound is not None:
         return coherent_copies_stated(c)
@@ -9293,7 +9311,11 @@ def _depth_copy_stated(c: CopySum, a: Assumptions) -> Stated:
         return Stated("identical depth copies", "Every layer's use reads the same inputs and a Jacobian to its write "
                       "the same in every layer, and the stream's cotangent at every write shares the part the identity "
                       "path carries from the loss: the L gradient contributions add coherently (L).", at=(c.site,))
-    if c.common and a.gradient_scale == GradientScale.TRAINING:
+    if c in _apart_copy_sums(graph, a) and not c.common:
+        return Stated("common part of depth copies", "The L layers' gradient contributions are the same at init (their "
+                      "block is tied, `roles.trained_apart`) and move apart once its parameters not shared across "
+                      "depth train: read coherent (L) at the training gradient scale, an upper bound.", at=(c.site,))
+    if c.common and a.gradient_scale == GradientScale.TRAINING or c in _apart_copy_sums(graph, a):
         return Stated("common part of depth copies", "Each layer's gradient contribution, mean zero at init through "
                       "its layer's own draws or zero parameters, gains a part common to every layer once one of those "
                       "trains (its update is built from the cotangent every layer shares): read coherent (L) at the "
@@ -9342,16 +9364,15 @@ def _stated_copy_sums(graph: Graph, a: Assumptions) -> list[CopySum]:
 
 def _coherent_copies_param_stated(graph: Graph, a: Assumptions) -> dict[str, tuple[Stated, ...]]:
     """`provenance.coherent_copies_stated` for each parameter whose gradient reads such a sum
-    (`provenance.copy_sum_readers`), or sums its uses over depth at an upper bound (`_depth_copy_sums`: a derived bound,
-    or a training-built common part read coherent): its gradient, and the lr or eps sized from it, rest on the bound."""
+    (`provenance.copy_sum_readers`), or sums its uses over depth at an upper bound (`_bounded_depth_sums`): its
+    gradient, and the lr or eps sized from it, rest on the bound."""
     result: dict[str, tuple[Stated, ...]] = {}
     for c in _stated_copy_sums(graph, a):
         for name in copy_sum_readers(graph, c.site, c.members):
             result[name] = result.get(name, ()) + (coherent_copies_stated(c),)
-    for c in _depth_copy_sums(graph, a):
-        if c.bound is not None or c.common and a.gradient_scale == GradientScale.TRAINING:
-            name = graph.tensors[c.site].producer.param.name
-            result[name] = result.get(name, ()) + (_depth_copy_stated(c, a),)
+    for c in _bounded_depth_sums(graph, a):
+        name = graph.tensors[c.site].producer.param.name
+        result[name] = result.get(name, ()) + (_depth_copy_stated(graph, c, a),)
     return result
 
 
@@ -11332,9 +11353,10 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     earliest layer it sends its one copy, `_backward`; else None). The executor runs the block once per layer, every
     copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the multivariate chain
     rule). The sum's coherence is that of the copies' backward signals: at init (``gradient_scale`` "init") that of
-    the blocks' init maps (`rules.depth_coherence` "prop": independent per block, aligned where tied), else that of
-    their grown parts, which carry the stream's gradient (the init parts do not, an upper bound): the transpose of the
-    grown maps acting on a change, so read as the forward reads those ("prop_grown", `rules.depth_coherence`). A read into a gate zero at init (`_built_repeated_reads`) reads at that
+    the blocks' init maps (`rules.depth_coherence` "prop": independent per block, aligned where a tied update the read
+    writes into, `_init_coherence`), else that of their grown parts, which carry the stream's gradient (the init parts
+    do not, an upper bound): the transpose of the grown maps acting on a change, so read as the forward reads those
+    ("prop_grown", `rules.depth_coherence`). A read into a gate zero at init (`_built_repeated_reads`) reads at that
     coherence at init too: its term is already the gate's grown part. Any other stream tensor is left out: a stream op's
     output stands for the stream at one typical layer, read once per layer."""
     found = _block_reads(graph)
@@ -11352,13 +11374,26 @@ def _depth_sums(graph: Graph, a: Assumptions, found: list[tuple[Block, Iterable[
         start = block.stream.producer
         hows = {rules.depth_coherence(rules.Channel.PROP_GROWN, op, a) for op in block.updates}   # aligned if tied
         grown = Coherence.ALIGNED if Coherence.ALIGNED in hows else hows.pop()
-        inits = {rules.depth_coherence(rules.Channel.PROP, op, a) for op in block.updates}       # aligned if tied
-        init = Coherence.ALIGNED if Coherence.ALIGNED in inits else Coherence.INDEPENDENT
+        init = {id(op): rules.depth_coherence(rules.Channel.PROP, op, a) for op in block.updates}  # aligned if tied
         depth = primitives.of(start).stream_depth(start)
         for key in keys:
-            how = init if built is not None and key not in built else grown
+            how = _init_coherence(block, key[0], init) if built is not None and key not in built else grown
             out[key] = rules.sum_gains(depth, how)
     return out
+
+
+def _init_coherence(block: Block, reader: int, init: dict[int, Coherence]) -> Coherence:
+    """A read's sum over the blocks at init: aligned where an update its reader (by id) writes into through no stream
+    op is (`rules.depth_coherence` "prop"); every update's reading where it writes into none of them."""
+    found = {reader}
+
+    def reads_found(op: Op) -> bool:
+        return id(op) in found or any(t.producer is not None and id(t.producer) in found for t in op.inputs)
+    for op in block.ops:
+        if not _in_stream(op) and reads_found(op):
+            found.add(id(op))
+    hows = [init[id(op)] for op in block.updates if reads_found(op)] or list(init.values())
+    return Coherence.ALIGNED if Coherence.ALIGNED in hows else Coherence.INDEPENDENT
 
 
 def _branch_reads(graph: Graph) -> list[tuple[Block, list[tuple[int, int]]]]:

@@ -2944,12 +2944,14 @@ class Assumptions:
         no coherent / own split of their structure is derived where the route reaches only selected members
         (`route._trained_uses`).
     depth_tied: output names of the stream updates whose L writes are read as one vector: those whose block has the
-        SAME weights at every layer (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal
-        transformer; their layers' Jacobians coincide and their inputs are near-identical), and those whose write is
-        built from nothing that differs across blocks at init (`roles.identical_writes`). Their L branch outputs and
-        propagated changes add coherently (L), not as a random sum (sqrt L); so do a tied weight's gradient contributions
-        where every update of its block is listed, elsewhere as `provenance.depth_copy_sums` derives them. None (default):
-        derived from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
+        same weights at every layer at init (every weight differing across blocks at init shared, `Graph.tie_depth`:
+        a looped / universal transformer; their layers' Jacobians coincide and their inputs are near-identical; a
+        block whose copies training moves apart is read so as an upper bound, `roles.trained_apart`), and those whose
+        write is built from nothing that differs across blocks at init (`roles.identical_writes`). Their L branch
+        outputs and propagated changes add coherently (L), not as a random sum (sqrt L); so do a tied weight's gradient
+        contributions where every update of its block is listed, elsewhere as `provenance.depth_copy_sums` derives
+        them. None (default): derived from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple
+        overrides it.
     copy_common: output names of the sums over copies in a backward pass (`Primitive.copy_axes`: ``expand``'s gradient
         summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the
         updates of weights that act on the copies' paths and are not upstream of the shared value: that part adds

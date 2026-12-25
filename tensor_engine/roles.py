@@ -164,14 +164,22 @@ def depth_tied_streams(graph: Graph) -> list[str]:
     depth (`Graph.tie_depth`) and none that differs across its copies (`_per_block_param`: an untied gain's ones or zero
     bias do not). The layers' Jacobians then coincide, J_l = J, so what the blocks propagate of an upstream change adds
     coherently (L J v, not sqrt(L) of independent terms); one weight independent per layer makes the cross terms
-    <J_l v, J_l' v> vanish in expectation (claims.RESIDUAL_DEPTH_SUMS). Copies that training moves apart are read as
-    tied: the coherent sum, an upper bound. A parameter read outside the block is one copy read by every layer."""
+    <J_l v, J_l' v> vanish in expectation (claims.RESIDUAL_DEPTH_SUMS). Copies that training moves apart
+    (`trained_apart`) are read as tied: the coherent sum, an upper bound. A parameter read outside the block is one copy
+    read by every layer."""
     out = []
     for name, block in blocks(graph).items():
         ops = [op for op in block.ops if op.param is not None]
         if any(op.param.depth_tied for op in ops) and not any(_per_block_param(op, graph) for op in ops):
             out.append(name)
     return out
+
+
+def trained_apart(graph: Graph) -> list[str]:
+    """The depth-tied streams (`depth_tied_streams`) whose block trains a parameter not shared across depth: the same
+    in every block at init only (a gain's ones, a zero bias or weight), its copies moved apart by training."""
+    return [name for name in depth_tied_streams(graph) if any(
+        op.param is not None and op.param.trainable and not op.param.depth_tied for op in blocks(graph)[name].ops)]
 
 
 def depth_tied_residuals(graph: Graph) -> list[str]:

@@ -931,6 +931,31 @@ def test_a_tied_block_sums_a_tensor_read_by_every_block_coherently_at_init():
         assert init.grad[name].get("depth") == 0, name
 
 
+def test_an_identical_write_leaves_a_sibling_branchs_reads_independent_at_init():
+    """A decoder block writing a tied projection of a second outside tensor (one vector in every block,
+    `roles.identical_writes`) beside its untied cross-attention: only the reads that write into the identical write
+    sum coherently at init; the KV's stays the independent sum (L^-1/2), as without that write."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    tokens = g.input("tokens", vocab)
+    kv = g.norm(g.linear(tokens, d, "enc_embed"), "kv_ln")
+    k, v = g.linear(kv, (heads, head_dim), "W_k"), g.linear(kv, (heads, head_dim), "W_v")
+    c = g.norm(g.linear(tokens, d, "cond_embed"), "c_ln")
+    h = g.stream(g.linear(tokens, d, "dec_embed"), "dec", depth=L(1))
+    q = g.linear(g.norm(h, "ln_x"), (heads, head_dim), "W_q")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.attend(g.softmax(scores, "probs", mask="none"), v, "cross")
+    h = g.residual(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_x")
+    h = g.residual(h, g.linear(c, d, "W_c"), "res_c")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"), CROSS_ENTROPY)
+    g.tie_depth("W_c")
+    assert roles.depth_tied_residuals(g) == ["res_c"]
+    init = derive(g, Assumptions(gradient_scale="init"), init_independent_of=("depth",))
+    assert {name: init.grad[name].get("depth") for name in ("W_k", "W_v", "kv_ln", "c_ln")} == {
+        "W_k": Fraction(-1, 2), "W_v": Fraction(-1, 2), "kv_ln": Fraction(-1, 2), "c_ln": 0}
+
+
 def test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block():
     """HDiT's AdaRMSNorm projections read the conditioning vector, not the stream: written inside the block, they
     are per-layer (own parameters per block) and the conditioning vector, computed before, is read by every block."""

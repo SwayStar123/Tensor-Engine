@@ -53,7 +53,10 @@ def test_an_untied_gain_the_same_in_every_block_at_init_does_not_untie_a_tied_bl
     graph = M.prenorm_mlp_stack(branch_scale=HALF, gain=gain)
     graph.tie_depth("W_a", "W_b")
     assert roles.depth_tied_streams(graph) == ["stream"]
-    with pytest.raises(DerivationError):
+    assert roles.trained_apart(graph) == (["stream"] if gain else [])        # the gain trains apart: an upper bound
+    with pytest.raises(DerivationError, match=r"residual op 'res' has imposed scale .*\(no stable "
+                                              r"parameterization exists.*branches of res summed over depth stay within the stream's "
+                                              r"scale at init"):
         derive_for(graph, ADAM)
 
 
@@ -541,14 +544,15 @@ def test_another_streams_updates_evolve_with_depth_inside_a_block(b_first):
     """``res_b`` is read by ``sa``'s block, but it is another stream's update, whose value changes with depth: it is
     neither listed as ``sa``'s write nor a constant input to it (``res_a`` reads it through the tied ``W_x``: not
     the same vector in every block), so no write is identical. ``sa``'s block uses only the tied ``W_x`` and ``ln_b``'s
-    gain, ones in every block: it is depth tied, its writes read coherently (``res_b`` moves by L^-1 per block, so
-    they nearly coincide: the coherent sum, an upper bound). With ``sb`` started first ``res_b`` is an update of the
-    other stream; with ``sa`` first ``sb``'s start is also inside ``sa``'s block."""
+    gain, ones in every block: it is depth tied at init, its writes read coherently, an upper bound once training moves
+    ``ln_b``'s copies apart (`roles.trained_apart`). With ``sb`` started first ``res_b`` is an update of the other
+    stream; with ``sa`` first ``sb``'s start is also inside ``sa``'s block."""
     g = _two_streams(b_first)
     assert "res_b" in {op.output.name for op in roles.blocks(g)["sa"].ops}
     assert [op.output.name for op in roles.blocks(g)["sa"].updates] == ["res_a"]
     assert roles.identical_writes(g) == []
     assert roles.depth_tied_residuals(g) == ["res_a"]
+    assert roles.trained_apart(g) == ["sa"]
     assert derive_for(g, ADAM).assumptions.depth_tied == ("res_a",)
 
 
@@ -992,8 +996,9 @@ def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, fro
     layer's own projection, odd in W_l: mean zero at init, a CLT sum (sqrt L), and at the training scale too unless a
     parameter of the layer's own it is computed from trains (W_l, ln, a_l), whose update, built from the cotangent the
     layers share, gives them a common part (coherent); a zero-init W_l likewise, its value being that update; a scalar
-    shared across depth does not. The coherent reading is an upper bound, stated on the shared parameter. The gain is
-    the shared gradient's over one layer's (the untied graph's)."""
+    shared across depth does not. The coherent reading is an upper bound, stated on the shared parameter (a zero-init
+    W_l's block is tied at init, `roles.trained_apart`: the same bound). The gain is the shared gradient's over one
+    layer's (the untied graph's)."""
     from tensor_engine import provenance
     from tensor_engine.exponents import mono_max
     from tensor_engine.solve import unattained_paths
@@ -1009,10 +1014,9 @@ def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, fro
         d, u = _at_scale(tied, scale), _at_scale(untied, scale)
         assert _shared_gain(kind, frozen, zero, scale) == mono_max(rules.sum_gains(Mono.of(depth=1), how))
         own = {(s.name, s.at) for s in d.param_stated.get(SHARED[kind], ())}
-        site = bounded and not block_tied           # a tied block's coherent reading is its stated premise instead
-        assert (("common part of depth copies", (SHARED[kind],)) in own) == site
+        assert (("common part of depth copies", (SHARED[kind],)) in own) == bounded
         assert ("depth-tied blocks" in {s.name for s in d.stated}) == block_tied
-        assert (SHARED[kind] in unattained_paths(tied, d.assumptions, set()).uses) == site     # one-sided
+        assert (SHARED[kind] in unattained_paths(tied, d.assumptions, set()).uses) == bounded    # one-sided
         assert d.params[SHARED[kind]].grad == u.params[SHARED[kind]].grad + _shared_gain(kind, frozen, zero, scale)
 
 
