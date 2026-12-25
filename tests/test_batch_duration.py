@@ -33,6 +33,7 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.relative import Relative
+from tensor_engine.errors import DerivationError
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS,
                                COVARIANCE_BOUND, MEAN_STATE_NOISE_RESPONSE,
@@ -2264,3 +2265,14 @@ def test_polar_steps_transmit_no_first_moment_gain():
         result = schedule(step, WEAK, eps=0)
         assert result.gain == -DRIFT and result.lr == Mono.of(batch=1, tokens="-1/2")
         assert matched_horizon(schedule(step, replace(WEAK, duration_exponent=None), eps=0).lr) == -1
+
+
+def test_a_held_step_count_leaves_the_rounding_memory_open():
+    """`rounding_noise` reads 1 - beta1 against the steps: refused by a held step count, its memory is the refusal and
+    an accumulated variance refuses rather than reading it."""
+    from tensor_engine.formats import BF16
+    from tensor_engine.precision.rounding import rounding_noise
+    record = rounding_noise(derive_for(mlp(), ADAM), Chain(AdEMAMix(warmup=100)), WEAK, BF16)["W_out"]
+    assert isinstance(record.memory, Undetermined) and "warmup = 100 steps" in record.memory.reason
+    with pytest.raises(DerivationError, match="warmup = 100 steps"):
+        record.accumulated({}, lambda u: 1.0, 1.0)

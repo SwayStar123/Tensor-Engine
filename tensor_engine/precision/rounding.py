@@ -134,7 +134,7 @@ class RoundingNoise:
     update: Quantity | Undetermined
     diffusion: Quantity | Undetermined
     steps: Mono      # T: each accumulated diffusion is the sum of T per-step variances
-    memory: Mono     # exponent of (1 - beta1) T, the first-moment filter's memory in units of the run
+    memory: Mono | Undetermined     # exponent of (1 - beta1) T, the first-moment filter's memory in units of the run
     assumes: tuple[Stated, ...]
 
     def _known(self) -> tuple[Quantity, Quantity, Quantity] | Undetermined:
@@ -191,6 +191,8 @@ class RoundingNoise:
         noise reaches the weight through the geometric filter e^(-c tau) of unit weight, over the lr still ahead,
         truncated at the run's end. Midpoint rule on ``points`` cells."""
         scales = [shape((k + 0.5) / points) for k in range(points)]
+        if isinstance(self.memory, Undetermined):
+            raise DerivationError(f"{self.param}: its first-moment memory is undetermined ({self.memory.reason})")
         keep = math.exp(-memory * self.memory.value(ratios) / points)
         reach, seen = 0.0, []
         for s in reversed(scales):     # w_k = (1 - q) s_k + q w_(k+1), w = 0 past the end
@@ -229,7 +231,8 @@ def rounding_noise(d: Derivation, optimizer: Optimizer, training: TrainingScale 
         weight, step = weight_scale(d, name, s.displacement), d.params[name].mu
         parts = (weight if isinstance(weight, Undetermined) else Quantity(weight, values[0]),
                  scheduled(step, s.update, s.axes, values[1]), scheduled(step, s.step_diffusion, s.axes, values[2]))
-        result[name] = RoundingNoise(name, fmt, *parts, s.steps, s.one_minus_beta1 + s.steps,
+        memory = s.one_minus_beta1 if isinstance(s.one_minus_beta1, Undetermined) else s.one_minus_beta1 + s.steps
+        result[name] = RoundingNoise(name, fmt, *parts, s.steps, memory,
                                      (NORMAL_RANGE, RMS_READING, NOISE_ENTRY_SCALE, GAUSSIAN_ENTRIES, INDEPENDENT_STEP,
                                       ROUNDING_POSITION, *s.assumes))
     return result
