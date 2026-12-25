@@ -206,7 +206,6 @@ TOTAL = {
     'post_filter_muon_odd': '7b91285d8ef220be',
     'prenorm_prop_alpha': 'ee9c6d1de9eddd30',
     'sde_decay_displacement': 'eaede32d7c1f1083',
-    'sde_fixed_integrated_covariance': 'bf419bd8422dd96b',
     'sde_fixed_matching': '8f8fac13c8282f39',
     'sde_fixed_mean_response': '986d5f6a06d3db31',
     'sde_step_rms': 'ea1a9d5cf3ccebd8',

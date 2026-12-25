@@ -205,6 +205,7 @@ SDE_FILTERED_NOISE = Claim(
 
 SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
     name="sde_fixed_integrated_covariance",
+    bounds=Bounds.EXACT,
     used_by=("core.schedule (Gamma = 2 (r - b + s) - v: b the dominant moment, s the step's noise, v the exponent of "
              "the readout filter's squared-weight ratio)"),
     statement=("Algebra of the stated covariance law (delta method at the readout's typical state): the readout's "
