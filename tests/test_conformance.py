@@ -109,7 +109,7 @@ GRAPH_SIZES = 0.15          # widths 32-128, 6 nodes, MLP_SIZES' value; calibrat
 MLP_SEEDS = powered_seeds(29)       # 29 needed at 14 seeds (a relative Adafactor's damped W_in, of degree 2)
 TRANSFORMER_SEEDS = powered_seeds(51)    # 51 needed at 23 seeds (the power rule against the band's closed edges)
 DEPTH_SEEDS = powered_seeds(13)     # 13 needed at 12 seeds (the damped q norm gain)
-CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = powered_seeds(28), 3, 8    # 28 needed at 16 (circular padding)
+CONVOLUTION_SEEDS, L2_SEEDS, ATTENTION_SEEDS = powered_seeds(38), 3, 8    # 38 needed at 35 (circular padding)
 GRAPH_SEEDS = powered_seeds(50)     # 47 needed at 24 seeds (the weakest node-map check), rounded up to 50
 GATE_SEEDS, GRAPH_ATTENTION_SEEDS = 24, validate.powered_seeds(490)     # 487 needed at 163 (GAT's `att`), rounded up
 # the transformer width run's known misses (tests/known_misses.py), open below their exponent
@@ -1038,7 +1038,12 @@ def test_frontend_fixed_node_map_conformance(aggregate):
     the gather a selection of positions and the segment sum or dense adjacency a fixed table (`PositionReduce`)."""
     traced, checks = _node_map_checks(aggregate)
     assert expected_quantities(traced.graph) <= measured(checks)
-    assert off(checks, GRAPH_SIZES) == []
+    assert gate(checks, GRAPH_SIZES) == ([], _incomplete(checks))
+
+
+def _incomplete(checks) -> list[str]:
+    """The rows a clean run leaves unresolved: the damped rows whose sizing reading the solver does not derive."""
+    return [str(c) for c in checks if c.incomplete is not None] + unchecked_lines(checks)
 
 
 # a biased readout's output is W h (n^-1/2) plus the bias (n^0): its slope reads the bias only once the bias leads
@@ -1051,7 +1056,7 @@ def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
     (0.09 at width 32) over the widths: every check passes (head.bias forward -0.09 se 0.04, held-out +0.05)."""
     traced, checks = _node_map_checks("index_add", seeds=BIASED_SEEDS, bias_std=1.0, **BIASED)
     assert expected_quantities(traced.graph) <= measured(checks)
-    assert off(checks, GRAPH_SIZES) == []
+    assert gate(checks, GRAPH_SIZES) == ([], _incomplete(checks))
 
 
 def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_crossover():

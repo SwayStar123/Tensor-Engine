@@ -2,7 +2,8 @@
 a closed side passes resolved no more often than `false_pass_rate`, which stays below 1 - POWER at the operating points.
 The closed form rests on two facts about the shipped gate, checked here at their edges: at an estimated standard error
 c sigma it resolves exactly where c <= nu / lam, and passes exactly where the error stays within the closed edge plus
-k c sigma; both measured from the band's actual closed edge (a bound's slack and lift included)."""
+k c sigma; both measured from the band's actual closed edge (a bound's slack and lift included; a deviation's cap is
+its claim, like a bound's open side)."""
 from __future__ import annotations
 
 import math
@@ -12,7 +13,7 @@ import pytest
 from scipy import integrate, optimize, stats
 
 from tensor_engine.bounds import UPPER, Bound
-from tensor_engine.validate import ERROR_RATE, POWER, SHIFT, SMALL_SIZES, Check, t_ppf
+from tensor_engine.validate import ERROR_RATE, POWER, SHIFT, SMALL_SIZES, Check, Deviation, t_ppf
 
 SEEDS = 12
 SIGMA = 0.05        # the true standard error: the departure is a few of them
@@ -51,9 +52,10 @@ def test_the_false_pass_rate_stays_below_one_minus_power(seeds, tests):
 
 TWO_SIDED = Check("delta", "x", 0.0, 0.0, SIGMA, SEEDS)
 BOUNDED = replace(TWO_SIDED, bound=Bound(UPPER, "a bound", lift=0.05, slack=0.1))   # closed above at allowance + 0.15
+CAPPED = replace(TWO_SIDED, expected=Deviation("delta", "x", UPPER, "a capped fall", cap=0.6))  # open below to -0.6
 
 
-@pytest.mark.parametrize("check", (TWO_SIDED, BOUNDED), ids=("two-sided", "upper bound"))
+@pytest.mark.parametrize("check", (TWO_SIDED, BOUNDED, CAPPED), ids=("two-sided", "upper bound", "capped deviation"))
 def test_the_gate_resolves_and_passes_exactly_where_the_closed_form_says(check):
     level, df = ERROR_RATE, SEEDS - 1
     k = t_ppf(check._quantile(level), df)

@@ -413,14 +413,16 @@ class Check:
         """Why its pass would not resolve it at this spread (None: it would): k se above ``allowance`` (its noise would
         hide a deviation the allowance admits, `seeds_needed`), or its gate's power below `POWER` against a rule's
         smallest alternative, an exponent `SHIFT` off its expected error (a deviation's offset, else 0), on each closed
-        side of its band (`band`: slack, lift and cap included; a bound's open side is the derivation's claim, not an
-        alternative). A closed edge `SHIFT` or more out admits that alternative at any seed count."""
+        side of its band (`band`: slack and lift included; a bound's open side, and a capped deviation's, is a claim,
+        not an alternative). A closed edge `SHIFT` or more out admits that alternative at any seed count."""
         if (n := self.seeds_needed(allowance, level)) is not None:
             return f"k se {self.margin(level):.2f} > allowance {allowance:.2f}: needs ~{n} seeds"
         low, high = self.band(allowance)
-        centre = self.expected.offset if self.expected is not None and self.expected.offset is not None else 0.0
-        departure = min(gap for gap, edge in ((centre + SHIFT - high, high), (low - centre + SHIFT, low))
-                        if math.isfinite(edge))
+        dev = self.expected
+        centre = dev.offset if dev is not None and dev.offset is not None else 0.0
+        claimed = dev.side if dev is not None and dev.cap is not None else self.side
+        departure = min(gap for gap, side in ((centre + SHIFT - high, LOWER), (low - centre + SHIFT, UPPER))
+                        if side != claimed)
         if not departure > 0:
             return f"its band ({low:+.2f}, {high:+.2f}) admits a {SHIFT} exponent shift at any seed count"
         if (power := self.power(departure, level)) < POWER:
