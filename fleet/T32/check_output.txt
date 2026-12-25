@@ -1,0 +1,17 @@
+PASS  T1 margin law N=8 k=2: beta=0.996, P(G<=r)/(f_G(0) r)=0.989, f_G(0)=2.276 <= N sup f=3.192
+PASS  T1 margin law N=16 k=4: beta=0.991, P(G<=r)/(f_G(0) r)=0.997, f_G(0)=4.804 <= N sup f=6.383
+PASS  T1 margin law N=64 k=8: beta=0.993, P(G<=r)/(f_G(0) r)=0.991, f_G(0)=12.915 <= N sup f=25.532
+PASS  T1 flip needs G <= osc: P(flip)=0.0074 <= P(G<=r)=0.0444 <= N r sup f=0.0638
+PASS  T1 control: unbounded score density: beta=0.473 (theory 2a = 0.5), not 1
+PASS  T2 control: no balancer, shared mean: max |load - k/N| = 0.703 (O(1); noise 0.0108)
+PASS  T2 proportional balancer (gain g=1): held-out max |load - k/N| = 0.0055 < 0.0217
+PASS  T2 control: constant sign step: held-out max |load - k/N| over the last 100 steps in [0.099, 0.204]: no convergence
+PASS  T2 Binomial count and E[1/M]: Var/(Pq(1-q))=1.008, E[1/M]=0.06217 vs closed form 0.06221
+PASS  T2 control: sequence-correlated tokens: Var/(Pq(1-q))=18.7: overdispersed, not Binomial
+PASS  T3 trained margin positive: min row difference 0.0204, min margin over 200000 tokens 3.49e-08, ties 0
+PASS  T3 witness: lr*lambda = 1 collapses the scores: lr*lambda=0.5: min margin 1.05e-06; lr*lambda=1: tied at 100% of tokens
+PASS  T3 witness: token law with an atom: P(margin = 0) = 0.100 = the atom's mass 0.1
+PASS  T4 lexicographic selection: P(miss)=[0.0012 0.0041 0.0127] <= [0.0144 0.0479 0.1436], slope in u 1.03
+PASS  T4 control: no scale separation (delta = 1): P(miss)=0.430
+PASS  T4 control: remainder not vanishing (u = 1): P(miss)=0.352
+ALL PASS
