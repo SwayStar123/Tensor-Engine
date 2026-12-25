@@ -136,12 +136,8 @@ QUINTIC_INVARIANCE = InvariantResponse(Stated(
     "newton-schulz invariant response",
     f"The executed quintic is exactly degree 0 with its eps co-scaled ({MUON_SCALE.name}) and commutes with signed "
     f"row and column permutations ({MUON_EQUIVARIANT.name}); under iid N(0, v) entries and eps > 0 its susceptibility "
-    f"is j I with j = E<G, NS(G)> / (m n v) > 0 ({MUON_ISOTROPIC_SUSCEPTIBILITY.name}): Lean, at every finite size."))
-POLAR_INVARIANCE = InvariantResponse(Stated(
-    "exact polar invariant response",
-    "U V^T is invariant to a positive scale of its input and commutes with orthogonal P, R, so with signed "
-    "permutations; j = E||G||_* / (m n v) > 0 (on paper; the executed rank cut is relative to the top singular "
-    "value, so it keeps both symmetries)."))
+    f"is j I with j = E<G, NS(G)> / (m n v) > 0 ({MUON_ISOTROPIC_SUSCEPTIBILITY.name}): Lean, at every finite size. "
+    "Under another covariance its sign is not derived."))
 
 
 def orthogonal_saturated_branch() -> Stated:
@@ -281,7 +277,7 @@ RULES = {
         lag_energy=newton_schulz_energy),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps, quantity: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY,
-        POLAR_INVARIANCE,
+        None,       # monotone: its route (`POLAR_MONOTONICITY`)
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
         formed=Formed.FLOAT32,
         spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False, unit_operator_bound=True, polar=True),

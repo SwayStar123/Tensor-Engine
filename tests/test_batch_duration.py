@@ -786,7 +786,7 @@ def test_fixed_offset_certificate_is_checked_only_for_centred_entrywise_response
     unchecked_text = next(a.statement for a in unchecked.assumes if a.name == "fixed-memory offset condition")
     assert "unchecked because the executed filter is not known" in unchecked_text
 
-    joint = schedule(Orthogonal(), ranged(stationary_response="centred"), betas=(0.9, 0.99))
+    joint = schedule(Orthogonal(), ranged(stationary_response="centred", innovations=None), betas=(0.9, 0.99))
     joint_text = next(a.statement for a in joint.assumes if a.name == "fixed-memory offset condition")
     assert joint_text.endswith("control of joint third cumulants is required.")
 
@@ -800,9 +800,10 @@ DETERMINED_SCALES = [  # (scale, exposure) with a determined fixed-memory schedu
     (TrainingScale.noise_dominated("experts", duration_exponent=MATCHED), EXPERT_EXPOSURE)]   # A at the expert's tokens
 
 
-NO_CLAIMS = [LION.transform, Elementwise(power=2), Elementwise(damped=False), Identity(), MUON.transform,
+NO_CLAIMS = [LION.transform, Elementwise(power=2), Elementwise(damped=False), Identity(),
+             Orthogonal(orthogonaliser="exact_polar"),
              *(Elementwise(moment=moment) for moment in ("block", "factored"))]
-NO_CLAIMS_FIXED = [LION.transform, MUON.transform, Orthogonal(), Identity(memory_class="fixed"),
+NO_CLAIMS_FIXED = [LION.transform, Orthogonal(orthogonaliser="exact_polar"), Identity(memory_class="fixed"),
                    Elementwise(power=2, memory_class="fixed"),
                    *(Elementwise(moment=moment, memory_class="fixed")
                      for moment in ("block", "factored"))]
@@ -1068,6 +1069,11 @@ def test_the_innovation_claims_are_transform_data_of_per_entry_adam_only():
     for transform in NO_CLAIMS:
         assert (transform.centring_claims, transform.response_claims, transform.response_scope) == ((), (), None), \
             transform
+    muon = Orthogonal()       # the proved quintic: odd (centring); on a fixed filter its invariant response
+    assert [claim.name for claim in muon.centring_claims] == ["post_filter_muon_zero_mean"]
+    assert {"post_filter_degree_zero_scaling", "post_filter_invariant_susceptibility", "post_filter_muon_equivariant",
+            "post_filter_muon_isotropic_susceptibility"} <= {claim.name for claim in muon.response_claims}
+    assert Orthogonal(memory_class="slow").response_claims == ()
     carried = transform_rule_data(FIXED_ADAM)
     assert (carried.centring_claims, carried.response_scope) == (FIXED_ADAM.centring_claims, FIXED_ADAM.response_scope)
 
@@ -2047,21 +2053,107 @@ def test_a_negative_tap_between_fixed_and_the_run_is_refused():
     assert rule.response_source == "underived"
 
 
-@pytest.mark.parametrize("data, refutation", [
-    # the shipped quintic Newton-Schulz is not monotone (`newton_schulz.QUINTIC_MONOTONICITY`, a witness)
-    (transform_rule_data(Orthogonal()), "newton-schulz quintic not monotone"),
-    # an even readout (|m| / ||m||: J_1 T = 0, no drift), declared not monotone
-    (dataclasses.replace(transform_rule_data(Elementwise(damped=False)), monotonicity=Monotonicity(False, Stated(
-        "even readout", "T(-m) = T(m), so E[T(R) R] = 0: J_1 T = 0 and the mean response has no linear part."))),
-     "even readout"),
-], ids=["quintic", "even"])
-def test_a_readout_without_a_positive_susceptibility_is_refused(data, refutation):
-    """Refused as underived, its refutation (`Monotonicity.why`) stated."""
+def test_a_readout_without_a_positive_susceptibility_is_refused():
+    """An even readout (|m| / ||m||: J_1 T = 0, no drift), declared not monotone and with no invariant response, is
+    refused as underived, its refutation (`Monotonicity.why`) stated."""
+    data = dataclasses.replace(transform_rule_data(Elementwise(damped=False)), monotonicity=Monotonicity(False, Stated(
+        "even readout", "T(-m) = T(m), so E[T(R) R] = 0: J_1 T = 0 and the mean response has no linear part.")))
     rule = schedule(data, WEAK)
     assert isinstance(rule.lr, Undetermined) and "stationary response and integrated covariance are underived" in \
         rule.lr.reason
     assert rule.response_source == "underived"
-    assert data.monotonicity.why in rule.assumes and data.monotonicity.why.name == refutation
+    assert data.monotonicity.why in rule.assumes
+
+
+NOISY = ranged(Mono.of(tokens="-1/2"))          # mean over step noise in [1/32, 1/8] over its ranges
+SQUARE = (Mono.of(width=1), Mono.of(width=1))
+HALF = Mono.of(batch="1/2", tokens="-1/2")
+
+
+def widths(low, high, **kwargs):
+    return replace(NOISY, axis_ranges=NOISY.axis_ranges + (("width", low, high),), **kwargs)
+
+
+def test_an_invariant_response_derives_without_monotonicity():
+    """A non-monotone degree-0 readout with a declared invariant response (the shipped quintic) takes the gate's
+    invariant route: the fixed-memory law, on its refutation, the stated nonzero response, the equivariance
+    declaration and spectral dominance."""
+    data = transform_rule_data(Orthogonal())
+    rule = schedule(data, WEAK)
+    assert (rule.lr, rule.eps, rule.weight_decay, rule.weight_decay_decoupled) == (
+        HALF, Mono.of(batch="-1/2"), HALF, DRIFT)
+    assert rule.response_source == "transform_declared"
+    names = {item.name for item in rule.assumes}
+    assert {data.monotonicity.why.name, "nonzero response along the force", data.invariant_response.why.name,
+            "nondegenerate Gaussian innovations", "spectral dominance", "Mehler covariance sandwich"} <= names
+    assert not {"sign-sensitivity ratio", "norm-sensitivity ratio"} & names
+    assert schedule(dataclasses.replace(data, invariant_response=None), WEAK).response_source == "underived"
+    refused = schedule(data, replace(WEAK, innovations="sign_symmetric"))
+    assert isinstance(refused.lr, Undetermined) and "needs Gaussian innovations" in refused.lr.reason
+
+
+@pytest.mark.parametrize("transform", [Orthogonal(), Orthogonal(orthogonaliser="exact_polar")], ids=str)
+def test_a_spectral_readout_is_checked_against_its_balls_noise_floor(transform):
+    """The readout's regime is set per singular direction (`UnitBall.noise_floor`): with fans it needs the stated
+    signal rank and the floor's axis ranges; a floor crossing 1, or on the other side of 1 from the entries, is
+    refused."""
+    def lr(scale):
+        return schedule(transform, scale, fans=SQUARE).lr
+
+    def refusal(scale):
+        assert isinstance(lr(scale), Undetermined)
+        return lr(scale).reason
+
+    assert "signal_rank" in refusal(widths(4, 32))
+    assert "no range is stated for width" in refusal(replace(NOISY, signal_rank=Mono()))
+    assert lr(replace(NOISY, signal_rank=Mono.of(width=1))) == HALF          # full rank: the floor is the entries'
+    low = schedule(transform, widths(4, 32, signal_rank=Mono()), fans=SQUARE)        # sqrt(n) < 8
+    assert low.lr == HALF
+    (premise,) = assumption(low, "spectral dominance")
+    assert premise.statement.startswith("Stated, under the law it names")
+    assert "noise floor exponent n^(1/2)" in premise.statement and "S1^2 / S2 = 32.9045" in premise.statement
+    assert "noise floor: A and noise meet at a boundary" in refusal(widths(4, 64, signal_rank=Mono()))
+    assert "opposite sides of their noise floors" in refusal(widths(10 ** 6, 10 ** 7, signal_rank=Mono()))
+    with pytest.raises(ValueError, match="rank exponent is nonnegative"):
+        widths(4, 32, signal_rank=Mono.of(width=-1))
+
+
+def test_a_manifold_normalised_step_has_no_invariant_route():
+    """The symmetries are declared for the unwrapped direction map: the manifold's normalised step keeps none."""
+    graph = mlp(biases=False)
+    data = Sphere(MUON).rule_data_for(graph.params["W_h1"], param_geometry(graph)["W_h1"])
+    assert data.invariant_response is None and MUON.transform.invariant_response is not None
+    assert schedule(data, WEAK).response_source == "underived"
+
+
+def test_a_signal_rank_outgrowing_its_fans_is_refused():
+    rule = schedule(Orthogonal(), widths(4, 32, signal_rank=Mono.of(width=2)), fans=SQUARE)
+    assert isinstance(rule.lr, Undetermined) and "signal rank n^2 outgrows" in rule.lr.reason
+
+
+def test_only_the_orthogonaliser_on_the_filtered_gradient_declares_an_invariant_response():
+    """Sign(M) first (AdaMuon's direction) inherits no declaration or claim, and stays refused."""
+    sign = SignOrthogonal()
+    assert (sign.invariant_response, sign.centring_claims, sign.response_claims, sign.response_scope) == (
+        None, (), (), None)
+    assert schedule(sign, WEAK).response_source == "underived"
+
+
+def test_a_floor_under_an_averaging_window_is_refused():
+    """A slow clock short of the run averages the step noise the floor is read against."""
+    clocked = _clocked(Orthogonal(memory_class="slow"), Fraction(1, 2))
+    rule = schedule(clocked, widths(4, 32, signal_rank=Mono()), fans=SQUARE)
+    assert isinstance(rule.lr, Undetermined) and "which its moving window averages" in rule.lr.reason
+
+
+def test_the_invariant_route_states_what_its_claims_leave_open():
+    (premise,) = assumption(schedule(Orthogonal(), WEAK), "newton-schulz invariant response")
+    assert "post_filter_muon_isotropic_susceptibility" in premise.statement and "Not proved:" in premise.statement
+
+
+def test_the_linear_orthogonaliser_branch_reads_no_noise_floor():
+    rule = schedule(Orthogonal(branch="linear"), widths(10 ** 6, 10 ** 7), fans=SQUARE)
+    assert rule.lr == HALF and not assumption(rule, "spectral dominance")
 
 
 @pytest.mark.parametrize("law, why", [("sign_symmetric", "only a sign-symmetric law is stated"),

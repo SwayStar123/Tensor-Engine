@@ -209,14 +209,14 @@ def withGate (i : Input) (r : Reading) : List Premise :=
 def GateOK (i : Input) (r : Reading) :=
   gated i (r.limitOf i) → (r.check i).1 = .derived ∨ (r.check i).1 = .declared
 
-theorem floor_early {b : Exp} {e : Reason} (h : floorFault i b = some e) : Early e := by
+theorem floor_early {v : Option Exp} {b : Exp} {e : Reason} (h : floorFault i v b = some e) : Early e := by
   simp only [floorFault] at h
   repeat' split at h
   all_goals first | cases h; trivial | simp at h
 
 private theorem gate_error {e ps} (h : r.check i = (.refuse e,ps)) : Early e := by
   simp only [Reading.check,gate] at h
-  cases hr : route i <;> cases hf : floorFault i r.b <;> simp only [hr,hf] at h <;> split_ifs at h <;>
+  cases hr : route i <;> cases hf : floorFault i r.v r.b <;> simp only [hr,hf] at h <;> split_ifs at h <;>
     cases h <;> first | trivial | exact floor_early hf
 
 private theorem granted_gate (hr : ReadingSpec i r) :
@@ -228,7 +228,7 @@ private theorem granted_gate (hr : ReadingSpec i r) :
     have hg := law_of_gaussian hd.1.2
     exact ⟨hg,fun _ => ⟨hd.1.1.1,hd.1.1.2,hg,r.b,h.second,hd.2⟩⟩
   simp only [Reading.check,gate,route]
-  cases i.entryBall <;> cases floorFault i r.b <;> split_ifs <;> simp [Certified] <;> grind
+  cases i.entryBall <;> cases floorFault i r.v r.b <;> split_ifs <;> simp [Certified] <;> grind
 
 private theorem granted_limit (hr : ReadingSpec i r) : Granted i (r.rests ++ limitTags i r) := by
   rw [granted_append]

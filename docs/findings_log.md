@@ -3,6 +3,35 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — Fixed-momentum Muon derives its batch rule from degree 0 and signed-permutation equivariance; the regime is per singular direction
+
+Refereed before code. At a frozen parameter the fixed filter is M = S1 G + s Z, s = σ √(S2/B). Exact degree 0
+(eps co-scaled) makes the readout's mean and lagged second moments functions of S/s (`post_filter_degree_zero_scaling`),
+so the mean response is ∝ B^1/2 and Γ is B-free: lr ~ (B/D)^1/2, coupled wd (B/D)^1/2, per-step decay B/D, eps ~ B^-1/2.
+Monotonicity is not needed for the exponent, only a nonzero linear response: under iid Gaussian entries commuting with
+signed row and column permutations gives J = jI at every finite size, j = E<Q(N), N>/(mnv)
+(`post_filter_invariant_susceptibility`; both sides' flips are needed), and j > 0 for the shipped quintic
+(`post_filter_muon_isotropic_susceptibility`). The gate's invariant route issues the rule for any transform declaring
+`invariant_response`, its refutation of monotonicity still printed. A second referee (2026-12-25): the scaling
+theorem holds under any Σ, so the gate's premise is the stated J g ≠ 0 with <J g, g> > 0 (`nonzero response along the
+force`), proved only at Σ ∝ I; the exact polar's J is PSD under any Σ (monotone), the quintic's sign off Σ ∝ I is not
+derived. The floor is the isotropic law's value and is stated as such. The two referees' floors, min(m, n)/2 − k/2
+here and (m + n)/4 − k/2 there, agree on square matrices; the first's m = 1 counterexample decides for min.
+
+The referee failed the submitted regime variable θ = S1 g √B/(σ √S2 (mn)^1/4) (m = 1 counterexample; numerics read
+t/√max(m, n)): θ_i = j S1 g_i √B/(σ √S2) ≈ S1 g_i √B/(σ √(S2 max(m, n))), so a flat rank-k mean sits √(min(m, n)/k) above
+the entrywise ratio (`UnitBall.noise_floor`: (min fan − rank)/2, with a stated `TrainingScale.signal_rank`), and the
+spectral crossover batch is k/min(m, n) of the entrywise one. Issued only where readout and entries are both
+noise-dominated over the stated ranges; θ ≫ 1's drift-only lr ~ B/D is stated, not issued; a crossing or a batch
+between the two crossovers is refused. Exact-polar Muon's B^1/2 carried only the entrywise sentence: it now carries
+the same premise. Nesterov 0.95: S1 = 20, S2 = 12.1564, S1²/S2 = 32.9045.
+
+Premises, not theorems: isotropic Gaussian innovations (per-example outer-product noise is not), linear response
+uniform in size up to θ = O(1), flat signal spectrum, the quintic read as the polar factor it approximates,
+Γ ≥ (S1²/S2) j² ‖·‖² (Hermite expansion, on paper), j > 0 for the exact polar (on paper). Frozen-parameter check
+(n = 32, B = 4–64, 8 seed sets): mean-increment slope 0.5015 ± 0.011 (quintic), 0.5039 ± 0.016 (polar); RMS slope
+−0.001 ± 0.02 (`test_fixed_memory_frozen_increment_batch_exponents`, which also runs a row/column-scaled Σ arm).
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

@@ -77,7 +77,10 @@ class UnitBall:
         if rank is None:
             raise DerivationError("its ball's noise floor needs the mean gradient's rank exponent, which is not "
                                   "stated (`TrainingScale.signal_rank`)")
-        return (fan - rank) / 2
+        floor = (fan - rank) / 2
+        if any(power < 0 for _, power in floor.powers):
+            raise DerivationError(f"the stated signal rank {rank} outgrows min({rows}, {cols})")
+        return floor
 
     def scale(self, rows, cols):
         """log(1 / r) on a view of (log rows, log cols) (floats or exponents): the norm is exp(scale) times the raw

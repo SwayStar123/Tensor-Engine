@@ -26,7 +26,7 @@ from tests.beta_domains import domain_betas
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.exponents import ONE, mono_max
-from tensor_engine import measurable, solve, validate
+from tensor_engine import measurable, sde, solve, validate
 from tensor_engine.calculus import (ADAM, MUON, SGD, Assignment, Chain, Manifold, Orthogonal, Stiefel,
                                     executed_transforms)
 from tensor_engine.param_geometry import is_matrix, is_vector
@@ -405,6 +405,49 @@ def test_a_constant_init_weight_is_read_coherent_not_clt():
     derived = " ".join(o.reason for o in d.decided if o.name == VANISHING_Z_DOT.name)
     assert "b.weight:" not in derived, derived
     assert UNDRAWN_INIT_READING in d.stated and UNDRAWN_INIT_READING in d.param_stated["b.weight"]
+
+
+def _frozen_increment(transform, batch, eps, seed, mean, deviation, steps=300, burn=100):
+    """A frozen parameter's K-step increment under per-sample Gaussian noise of entry deviations ``deviation``: its
+    antithetic mean part ((+mean chain) - (-mean chain)) / 2 along the mean gradient on one noise sequence, and the
+    +mean chain's RMS."""
+    generator = torch.Generator().manual_seed(seed)
+    states, totals = ({}, {}), [torch.zeros_like(mean), torch.zeros_like(mean)]
+    for t in range(1, burn + steps + 1):
+        noise = deviation * torch.randn(mean.shape, generator=generator, dtype=mean.dtype) / math.sqrt(batch)
+        for k, sign in enumerate((1, -1)):
+            step = transform.execute(sign * mean + noise, states[k], t, (0.9, 0.99), eps)
+            if t > burn:
+                totals[k] += step
+    return ((totals[0] - totals[1]) * mean).sum().item() / 2, totals[0].square().mean().sqrt().item()
+
+
+_ROW_DEVIATIONS = torch.logspace(-0.5, 0.5, 32, base=2, dtype=torch.float64)[:, None]
+
+
+@pytest.mark.parametrize("deviation", [torch.ones((), dtype=torch.float64), _ROW_DEVIATIONS * _ROW_DEVIATIONS.T],
+                         ids=["isotropic", "anisotropic"])
+@pytest.mark.parametrize("transform", [Orthogonal(), Orthogonal(orthogonaliser="exact_polar")],
+                         ids=["muon", "muon_exact_polar"])
+def test_fixed_memory_frozen_increment_batch_exponents(transform, deviation):
+    """The fixed-memory schedule's batch exponents against the executed step at a frozen parameter (per-sample
+    Gaussian noise, theta << 1, eps co-scaled as derived): the K-step mean increment scales as 1 / (lr steps) and its
+    RMS as 1 / (lr sqrt(steps)), so the derived lr holds both Theta(1). The anisotropic arm is outside the proved
+    J = j I and reads the stated nonzero response along the force."""
+    rule = sde.schedule(transform, sde.TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)))
+    lr, steps = (float(mono.get("batch")) for mono in (rule.lr, rule.steps))
+    damping = 0.0 if rule.eps is None else float(rule.eps.get("batch"))
+    mean = 1e-3 * torch.eye(32, dtype=torch.float64)
+
+    def slopes(seed_set):
+        batches = (4, 16, 64)
+        runs = [_frozen_increment(transform, batch, 20 * batch ** damping, 1000 * seed_set + batch, mean, deviation)
+                for batch in batches]
+        return [log_slope(batches, column) for column in zip(*runs)]
+
+    drift, spread = (Mean.of(column) for column in zip(*(slopes(k) for k in range(SETS))))
+    assert drift.within(-lr - steps) and drift.band < 0.1, drift       # 1/2: the linear response at B-independent Gamma
+    assert spread.within(-lr - steps / 2) and spread.band < 0.1, spread
 
 
 def test_a_row_measured_past_its_rank_crossover_is_undetermined():

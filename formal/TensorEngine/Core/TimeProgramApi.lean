@@ -65,7 +65,8 @@ def input : Parser Input := do
     positiveEps := ← flag, uncorrected := ← flag
     grade := ← optional pair, damping := ← repeatP pair (← nat), dominant := ← optional flag
     stationary := ← stationary, meanResponse := ← optional mono, covariance := ← optional mono
-    centred := ← flag, monotone := ← optional flag, invariant := ← flag, floor := ← optional (do if ← flag then some <$> mono else pure none)
+    centred := ← flag, monotone := ← optional flag, invariant := ← flag
+    floor := ← optional (do if ← flag then some <$> mono else pure none)
     entryBall := ← optional flag
     gaussian := ← optional flag, window := ← optional flag, change := ← flag
     relative := ← flag, boundedClip := ← optional flag, duration := ← optional rat

@@ -1,6 +1,5 @@
 /- Signed row and column permutations: they preserve the iid Gaussian matrix law (so a function's mean is the mean
    of its pullback) and commute with the executed Newton-Schulz map. -/
-import TensorEngine.OpsReal.Updates
 import TensorEngine.Proofs.PostFilter.CoordShift
 
 open MeasureTheory ProbabilityTheory

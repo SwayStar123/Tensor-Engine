@@ -632,7 +632,7 @@ class Transform:
     # None: not declared
     monotonicity = None
     # its stateless direction map's exact degree 0 and signed-permutation equivariance (`assumptions.InvariantResponse`),
-    # under which a fixed-memory response needs no monotone map (`sde.ISOTROPIC_SUSCEPTIBILITY`); None: not declared
+    # under which a fixed-memory response needs no monotone map (`sde.INVARIANT_LINEAR_RESPONSE`); None: not declared
     invariant_response = None
     # Claims proving the executed step has zero mean under independent sign-symmetric gradient innovations (centring),
     # and the pieces of its fixed-memory response under iid Gaussian ones with a frozen parameter: derivative,
@@ -2367,8 +2367,8 @@ MUON_RESPONSE_SCOPE = ResponseScope(
            "parameter with eps > 0 and iid N(0, v) entries of the filtered state",
     gaps="Not proved: the integrated covariance's lower bound (Gamma >= (S1^2 / S2) j^2 by the Hermite expansion, on "
          "paper), the linear response's range in theta beyond fixed size, the moving-parameter limit, and any "
-         "non-isotropic or non-Gaussian innovations (under which J is not j I).",
-    window="its momentum lies in [0, 1)",
+         "non-isotropic or non-Gaussian innovations (under which J need not be j I).",
+    window="its filter is fixed",
     window_why="the claims hold for every filter of the stationary Gaussian state; no beta enters them",
     window_holds=lambda betas: True)
 
@@ -4079,7 +4079,8 @@ class Assignment(Optimizer):
         optimizer, manifold = self._update(param, geometry)
         if self._fixes_memory(manifold):
             return dataclasses.replace(data, centred_response=False, entrywise=False,
-                                       centring_claims=(), response_claims=(), response_scope=None, monotonicity=None)
+                                       centring_claims=(), response_claims=(), response_scope=None, monotonicity=None,
+                                       invariant_response=None)
         return data
 
     def below_damping_degree(self, param, geometry):

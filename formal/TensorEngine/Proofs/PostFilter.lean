@@ -1,11 +1,10 @@
 /- Proofs for the post-filter clock certificates generated from `tensor_engine/claims/post_filter.py`. -/
+import Mathlib.MeasureTheory.Integral.Pi
 import TensorEngine.Generated.PostFilter
+import TensorEngine.Proofs.Capture
 import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.MuonBatch.RankCap
-import TensorEngine.Proofs.Capture
-import TensorEngine.Proofs.PostFilter.CoordShift
 import TensorEngine.Proofs.PostFilter.Equivariant
-import Mathlib.MeasureTheory.Integral.Pi
 
 namespace TensorEngine
 

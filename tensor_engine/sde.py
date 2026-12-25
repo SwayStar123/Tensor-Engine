@@ -368,16 +368,18 @@ FAST_STATE_DIFFUSION_LIMIT = Stated(
     "finite K the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, "
     "moves the optimal lr (measured on sign: findings 2026-11-06).",
 )
-ISOTROPIC_SUSCEPTIBILITY = Stated(
-    "isotropic invariant susceptibility",
-    "The filtered gradient noise has iid Gaussian entries (isotropic: stronger than a nondegenerate covariance; batch "
-    "noise of per-example outer products is not, and under it J is not a multiple of the identity) and the readout Q "
-    "is exactly degree 0 with its eps co-scaled, and commutes with signed row and column permutations "
-    "(`Transform.invariant_response`). Then its mean and lagged covariances read the filtered mean over the filtered "
-    f"noise only ({DEGREE_ZERO_SCALING.name}) and its susceptibility is J = j I, j = E<Q(N), N> / (m n v), at every "
-    f"finite size ({INVARIANT_SUSCEPTIBILITY.name}). The batch exponent needs j != 0 only, not a monotone map or a "
-    "positive semidefinite J; the drift descends iff j > 0 (its sign is the transform's declaration). Assumed: the "
-    "filtered state is stationary (the run outlasts the filter's memory) at a parameter frozen over that memory.",
+INVARIANT_LINEAR_RESPONSE = Stated(
+    "nonzero response along the force",
+    "The readout Q is exactly degree 0 with its eps co-scaled, so under any innovation law its mean and lagged second "
+    f"moments read the filtered mean over the filtered noise only ({DEGREE_ZERO_SCALING.name}): the batch exponent "
+    "needs a nonzero linear response along the force, not a monotone map or a positive semidefinite J. Assumed: "
+    "J g != 0 at the mean gradient g under the run's innovation covariance Sigma, with <J g, g> > 0 (the drift "
+    "descends). Proved where Sigma is a multiple of the identity and Q commutes with signed row and column "
+    "permutations (`Transform.invariant_response`): J = j I, j = E<Q(N), N> / (m n v), at every finite size for "
+    f"bounded measurable Q ({INVARIANT_SUSCEPTIBILITY.name}), j's sign in the transform's declaration. Under another "
+    "Sigma (batch noise of per-example outer products) J need not be a multiple of the identity and, for a map that "
+    "is not monotone, can be indefinite: its refutation is stated beside this. Assumed: the filtered state is "
+    "stationary (the run outlasts the filter's memory) at a parameter frozen over that memory.",
 )
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",
@@ -468,7 +470,7 @@ class TrainingScale:
     mean_noise_ratio: float | None = None   # A / sigma where every scaled axis is 1 (absolute units): a convention
     innovations: Innovations | None = Innovations.GAUSSIAN      # None: no law, every read law stated instead
     duration_exponent: Fraction | None = None   # gamma_D (`asserted_duration_exponent`); None: not asserted
-    signal_rank: Mono | None = None     # the mean gradient's rank exponent (`UnitBall.noise_floor`); None: not stated
+    signal_rank: Mono | None = None     # the mean gradient's stable-rank exponent (`UnitBall.noise_floor`)
 
     @classmethod
     def noise_dominated(cls, *axes: str, duration_exponent: Fraction | None) -> "TrainingScale":
@@ -481,6 +483,8 @@ class TrainingScale:
                    mean_noise_ratio=0.5, duration_exponent=duration_exponent)
 
     def __post_init__(self):
+        if self.signal_rank is not None and any(power < 0 for _, power in self.signal_rank.powers):
+            raise ValueError(f"signal_rank {self.signal_rank}: a rank exponent is nonnegative")
         for name, choice in (("stationary_response", StationaryResponse),
                              ("skew_batch_regime", SkewBatchRegime),
                              ("epsilon_response", EpsilonResponse),
@@ -696,31 +700,32 @@ def spectral_dominance(data: TransformRuleData, scale: TrainingScale, betas, flo
     """The dominance premise of a readout that saturates on its unit ball's scale (`UnitBall.noise_floor`)."""
     sums = None
     if data.memory_class is MemoryClass.FIXED:
-        try:
-            filt = data.momentum_filter(betas)
-            sums = filt.exact_power_sum(1), filt.exact_power_sum(2)
-        except (TypeError, UnsupportedMeasurementError):     # its filter reads base betas that are not given
-            pass
+        filt = data.momentum_filter(betas)
+        sums = filt.exact_power_sum(1), filt.exact_power_sum(2)
     gain = ("S1^2 / S2 not read (no fixed executed filter at given betas)" if sums is None or None in sums else
-            f"S1^2 / S2 = {float(sums[0] ** 2 / sums[1]):.6g} exactly from the executed taps")  # boundary: float — text
+            f"S1^2 / S2 = {float(sums[0] ** 2 / sums[1]):.6g} from the executed taps")  # boundary: float — text
     if isinstance(floor, str):
         read = f"not given ({floor})"
     elif fans is None:
-        read = "not read along width (no fans given: one fixed shape)"
+        read = "1 (no fans given: one fixed shape, read at full rank)"
     else:
         read = f"{floor} at fans {fans[0]}, {fans[1]} and stated signal rank {scale.signal_rank}"
     return Stated(
         "spectral dominance",
-        "The readout saturates where the filtered mean's singular values reach the filtered noise's, not entry by "
-        "entry: its regime variable is theta_i = j S1 g_i sqrt(B) / (sigma sqrt(S2)), about S1 g_i sqrt(B) / (sigma "
-        "sqrt(S2 max(m, n))) (g_i the mean gradient's singular values, S1 and S2 the executed filter's tap sums, j the "
-        f"isotropic susceptibility; {gain}), which for a flat rank-k mean is sqrt(min(m, n) / k) times the entrywise "
-        f"ratio: noise floor exponent {read}. Checked with `two-moment dominance`'s constants: A/sigma times the "
-        "floor is on the entries' side of 1 over the stated ranges (the filter constant is O(1) and not in the "
-        "check). The rule issued is theta << 1's; theta >> 1 has the drift-only lr ~ B/D (not issued) and theta ~ 1 "
-        "no power law (refused where the ranges cross). Assumed, a random-matrix premise and no theorem: the linear "
-        "response holds uniformly in size up to theta = O(1) as a function of theta alone, for k << min(m, n); and a "
-        "Newton-Schulz readout is read as the polar factor it approximates (its stated saturated branch).")
+        "Stated, under the law it names (iid noise entries, whose filtered singular values are sqrt(max(m, n)) per "
+        "unit entry deviation), and not a derived exponent. The readout saturates where the filtered mean's singular "
+        "values reach the filtered noise's, not entry by entry: its regime variable is theta_i = j S1 g_i sqrt(B) / "
+        "(sigma sqrt(S2)), about S1 g_i sqrt(B) / (sigma sqrt(S2 max(m, n))) (g_i the mean gradient's singular values, "
+        f"S1 and S2 the executed filter's tap sums, j the isotropic susceptibility; {gain}). At the top singular "
+        "value, for a mean of stable rank k (`TrainingScale.signal_rank`), theta_max is sqrt(min(m, n) / k) times the "
+        f"entrywise ratio: noise floor exponent {read}. Checked with `two-moment dominance`'s constants: the mean "
+        "over the step noise sigma B^(-1/2) (an averaging window is refused), times the floor, is on the entries' "
+        "side of 1 over the stated ranges, or "
+        "meets it as an exponent identity (the filter constant is O(1) and not in the check). The rule issued is "
+        "theta << 1's; theta >> 1 has the drift-only lr ~ B/D (not issued) and theta ~ 1 no power law (refused where "
+        "the ranges cross). Assumed, a random-matrix premise and no theorem: the linear response holds uniformly in "
+        "size up to theta = O(1) as a function of theta alone, for k << min(m, n); and a Newton-Schulz readout is "
+        "read as the polar factor it approximates (its stated saturated branch).")
 
 
 def _long_run_covariance(taps: str | None) -> Stated:
@@ -802,7 +807,7 @@ _PREMISES = {
     "fixed": FIXED_MEMORY_RESPONSE, "declared": DECLARED_RESPONSE, "slow": SLOW_MEMORY_RESPONSE,
     "hybrid": HYBRID_LIMIT, "fast": FAST_STATE_DIFFUSION_LIMIT, "law": CENTRED_RESPONSE_LAW,
     "susceptibility": CENTRED_RESPONSE_SUSCEPTIBILITY, "innovations": NONDEGENERATE_INNOVATIONS,
-    "sign": SIGN_SUSCEPTIBILITY, "norm": NORM_GRADIENT_SUSCEPTIBILITY, "isotropic": ISOTROPIC_SUSCEPTIBILITY,
+    "sign": SIGN_SUSCEPTIBILITY, "norm": NORM_GRADIENT_SUSCEPTIBILITY, "response": INVARIANT_LINEAR_RESPONSE,
     "rms": FILTERED_RMS,
     "diffusion": STEP_DIFFUSION_RESPONSE, "shared": SHARED_DAMPING, "balance": COUPLED_L2_BALANCE,
     "centred": Stated("centred stationary response",
@@ -855,6 +860,8 @@ _REASONS = {
         "at zero (its trained scale) is not given"),
     "trained": "decay: the displacement {delta} and the init's scale cross",
     "nonlinear": "step diffusion: transform {name} is not linear in its filtered first moment",
+    "averaged": "transform {name}: its readout's noise floor is read against the step noise, which its moving "
+                "window averages: the floor of an averaged noise is not derived",
     "split": "transform {name}: its readout and its entries are on opposite sides of their noise floors (a batch "
              "between the spectral and the entrywise crossover): the readout's drift-only law lr ~ B/D there is not "
              "issued",
@@ -906,7 +913,8 @@ class _Text:
             case "rank":
                 return f"transform {name}: {self.floor}"
             case "floor":
-                return f"transform {name}: its readout against its ball's noise floor: {self.reason(next(tokens), tokens)}"
+                why = self.reason(next(tokens), tokens)
+                return f"transform {name}: its readout against its ball's noise floor: {why}"
             case "scale" | "readout":
                 which = "step-scale" if tag == "scale" else "readout"
                 return f"transform {name}: {which} filter: {self.reason(next(tokens), tokens)}"
@@ -993,7 +1001,11 @@ class _Text:
             case "monotonicity":
                 return data.monotonicity.why
             case "equivariant":
-                return data.invariant_response.why
+                why = data.invariant_response.why
+                if scope is None:
+                    return why
+                return Stated(why.name, f"{why.statement} Lean ({_claim_names(data.response_claims)}): {scope.proved}. "
+                                        f"{scope.gaps}")
             case "spectral":
                 return spectral_dominance(data, scale, betas, self.floor, self.fans)
             case "mehler":

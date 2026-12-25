@@ -110,7 +110,7 @@ private theorem no_gate_tags (i : Input) (r : Reading) : (r.check i).2.filter li
   rw [List.filter_eq_nil_iff]
   intro p hp
   simp only [Reading.check,gate,route] at hp
-  rcases hb : i.entryBall with _ | (_ | _) <;> cases hf : floorFault i r.b <;> simp only [hb,hf] at hp <;>
+  rcases hb : i.entryBall with _ | (_ | _) <;> cases hf : floorFault i r.v r.b <;> simp only [hb,hf] at hp <;>
     split_ifs at hp <;> simp [whenP] at hp <;> (try casesm* _ ∨ _, _ ∧ _) <;> subst_vars <;>
     first | simp [limitTag] | (split_ifs <;> simp [limitTag]) | (split <;> simp [limitTag])
 
@@ -214,17 +214,21 @@ def GateNames (i : Input) (r : Reading) (ps : List Premise) : Prop :=
     r.g.1 = 0 ∧ r.g.2 = 0 ∧ r.v.isSome ∧ .innovations ∈ ps ∧
     (i.monotone = some true ∧ .monotonicity ∈ ps ∧
         (∃ entries, i.entryBall = some entries ∧ (if entries then Premise.sign else .norm) ∈ ps) ∨
-      i.invariant ∧ .isotropic ∈ ps ∧ .equivariant ∈ ps ∧ (i.monotone = some false → .monotonicity ∈ ps)) ∧
-    floorFault i r.b = none ∧ (i.floor.isSome → .spectral ∈ ps) ∧
+      i.invariant ∧ .response ∈ ps ∧ .equivariant ∈ ps ∧ (i.monotone = some false → .monotonicity ∈ ps)) ∧
+    floorFault i r.v r.b = none ∧ (i.floor.isSome → .spectral ∈ ps) ∧
     (r.nonneg = some true ∧ .mehler ∈ ps ∨
      r.v = some [] ∧ (if r.nonneg.isSome then Premise.negative else .unknown) ∈ ps)
 
-/-- A passed floor check with a floor: the mean raised by the floor is on the entries' side of the step noise
-    throughout the stated box (`Dominates`), so the readout's regime is the entry comparison's. -/
-theorem floor_sound {b f : Exp} (h : floorFault i b = none) (hf : i.floor = some (some f)) (hne : f ≠ []) :
-    ∃ y, Dominates {i.toDemand with mean := i.mean + f} i.stepNoise y ∧
+/-- A passed floor check with a floor: the window does not average the noise, and the mean raised by the floor is
+    compared with the step noise soundly (`Dominates`: one side throughout the stated box, or the same exponent),
+    landing on the side `b` names; the gate passes the entries' own comparison as `b` (`Reading.check`). -/
+theorem floor_sound {v : Option Exp} {b f : Exp} (h : floorFault i v b = none) (hf : i.floor = some (some f))
+    (hne : f ≠ []) :
+    v = some [] ∧ ∃ y, Dominates {i.toDemand with mean := i.mean + f} i.stepNoise y ∧
       ((y == i.stepNoise) = (b == i.stepNoise)) := by
   simp only [floorFault, hf, beq_iff_eq, hne, if_false] at h
+  split_ifs at h with hv
+  refine ⟨by simpa using hv, ?_⟩
   cases hd : dominant {i.toDemand with mean := i.mean + f} i.stepNoise with
   | error e => simp [hd] at h
   | ok y =>
@@ -243,7 +247,7 @@ private theorem gate_names (h : Emitted i o r x) (need : gated i (r.limitOf i)) 
     split <;> simp [withOffset,ht]
   unfold GateNames
   simp only [Reading.check,gate,route] at ok sub ⊢
-  cases he : i.entryBall <;> cases hf : floorFault i r.b <;> simp only [he] at * <;> split_ifs at * <;>
+  cases he : i.entryBall <;> cases hf : floorFault i r.v r.b <;> simp only [he] at * <;> split_ifs at * <;>
     simp [whenP, List.subset_def, Option.isSome_iff_ne_none] at * <;> grind
 
 theorem schedule_premises (ho : AnyOK (schedule i)) :

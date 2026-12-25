@@ -22,7 +22,7 @@ inductive Premise where
   | units | ownBatch | customLimit | filterBase
   | clock | representable
   | filter | fixed | declared | slow | hybrid | fast | exponents | degree | centred | gaussian | law | susceptibility
-  | monotonicity | sign | norm | isotropic | equivariant | spectral | innovations | mehler | negative | unknown
+  | monotonicity | sign | norm | response | equivariant | spectral | innovations | mehler | negative | unknown
   | exactOffset | cumulants | noBetas | noInputs | noRanges (axes : List String) | noSums | badSums | openOffset
   | offset (pass : Bool) (lhs : List (Rat × Rat))
   | balance | rms | diffusion | clip | dominant | coscaled | shared | duration (matched : Rat)
@@ -39,7 +39,7 @@ inductive Reason where
   | scale (why : Reason) | readout (why : Reason)
   | total (why : Refusal) | squares (why : Refusal) | batchClock
   | underived | law | unbounded | ball | weight (negative : Bool)
-  | rank | floor (why : Reason) | split
+  | rank | floor (why : Reason) | split | averaged
   | incomplete | rows | unread | relative | unasserted (effective : Exp)
   | damping (scales : List Exp) | init | trained | coupled | nonlinear | clipUnknown (why : Reason) | clip (rms : Exp)
 deriving Repr
@@ -270,24 +270,24 @@ inductive Answer where
   | derived | declared | refuse (why : Reason)
 
 /-- Whether the readout's own comparison, A raised by its ball's noise floor against the step noise, lies on the
-    entry comparison's side `b`. -/
-def floorFault (i : Input) (b : Exp) : Option Reason :=
+    entry comparison's side `b`; a window that averages the noise (`v` nonzero) has no such comparison. -/
+def floorFault (i : Input) (v : Option Exp) (b : Exp) : Option Reason :=
   match i.floor with
   | none => none
   | some none => some .rank
   | some (some f) =>
-    if f == [] then none else
+    if f == [] then none else if v != some [] then some .averaged else
     match dominant {i.toDemand with mean := i.mean + f} i.stepNoise with
     | .error e => some (.floor e)
     | .ok y => if (y == i.stepNoise) == (b == i.stepNoise) then none else some .split
 
-/-- The routes of a degree-zero readout's susceptibility: monotone on a unit ball, or an invariant response under
-    isotropic innovations (its refuted monotonicity stays stated). -/
+/-- The routes of a degree-zero readout's susceptibility: monotone on a unit ball, or an invariant response with a
+    stated nonzero response along the force (its refuted monotonicity stays stated). -/
 def route (i : Input) : Option (List Premise) :=
   match if i.monotone == some true then i.entryBall else none with
   | some entries => some [.monotonicity, if entries then .sign else .norm, .innovations]
   | none =>
-    if i.invariant then some (whenP (i.monotone == some false) .monotonicity ++ [.isotropic, .equivariant, .innovations])
+    if i.invariant then some (whenP (i.monotone == some false) .monotonicity ++ [.response, .equivariant, .innovations])
     else none
 
 def gate (i : Input) (g : Grade) (v : Option Exp) (nonneg : Option Bool) (proved : Bool) (b : Exp) :
@@ -303,7 +303,7 @@ def gate (i : Input) (g : Grade) (v : Option Exp) (nonneg : Option Bool) (proved
   | none => (.refuse .ball, [.monotonicity])
   | some ps =>
     let ps := ps ++ whenP i.floor.isSome .spectral
-    if let some e := floorFault i b then (.refuse e, ps)
+    if let some e := floorFault i v b then (.refuse e, ps)
     else if nonneg == some true then (.declared, ps ++ [.mehler])
     else if v != some [] then (.refuse (.weight nonneg.isSome), ps)
     else (.declared, ps ++ [if nonneg.isSome then .negative else .unknown])

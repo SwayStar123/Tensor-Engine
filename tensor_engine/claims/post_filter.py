@@ -98,7 +98,8 @@ MUON_ODD = Claim(
 
 MUON_SCALE = Claim(
     name="post_filter_muon_scale",
-    used_by="not yet consumed by the engine; scale covariance of `Ops.orthogonalise` (eps co-scales with the input)",
+    used_by="`Orthogonal.response_claims`: `Ops.orthogonalise` is degree 0 with eps co-scaled, the hypothesis of "
+            "`post_filter_degree_zero_scaling`; no rule computes from it",
     statement=("For c > 0, scaling the gradient by c and eps by c leaves the executed Muon direction unchanged: "
                "orthogonalise(c g, c eps) = orthogonalise(g, eps). Over ℝ with Lean's x/0 = 0: at eps = 0 and g = 0 the "
                "Lean op returns 0 where torch returns NaN."),
@@ -111,8 +112,8 @@ MUON_SCALE = Claim(
 
 MUON_ZERO_MEAN = Claim(
     name="post_filter_muon_zero_mean",
-    used_by=("not yet consumed by the engine; a negation-invariant law of the filtered gradient (e.g. any centred "
-             "Gaussian) gives the executed Muon direction mean zero"),
+    used_by=("`Orthogonal.centring_claims`: a negation-invariant law of the filtered gradient (e.g. any centred "
+             "Gaussian) gives the executed Muon direction mean zero, the fixed-memory offset's exact zero"),
     statement=("For eps > 0 and any probability law of the gradient matrix invariant under g -> -g, the executed "
                "Muon map is integrable (it is bounded and continuous) and its mean is zero."),
     terms=(),
@@ -126,8 +127,8 @@ MUON_ZERO_MEAN = Claim(
 
 MUON_DESCENT_MEAN = Claim(
     name="post_filter_muon_descent_mean",
-    used_by=("not yet consumed by the engine; the integral inequality behind `post_filter_muon_susceptibility_trace` "
-             "(tr J > 0 for the trace of Muon's susceptibility under isotropic noise)"),
+    used_by=("`Orthogonal.response_claims`: the integral inequality behind j > 0 in "
+             "`post_filter_muon_isotropic_susceptibility`; no rule computes from it"),
     statement=("For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), <G, orthogonalise(G)> and "
                "‖G‖_F²/(‖G‖_F + eps) are integrable and E<G, orthogonalise(G)> ≥ (17/25) E[‖G‖_F²/(‖G‖_F + eps)] > 0. "
                "The pointwise inequality holds for every G (Capture.orthogonalise_descent); the Gaussian law supplies "
@@ -149,7 +150,7 @@ MUON_SUSCEPTIBILITY_TRACE = Claim(
     name="post_filter_muon_susceptibility_trace",
     used_by=("not yet consumed by the engine; the identification tr J = E<G, orthogonalise(G)>/v for the trace of "
              "Muon's susceptibility (tr J) under isotropic noise (docs/research/adam_sde_theorem.md, Muon section 3; "
-             "the isotropy of J itself, J = jI, is paper-only), whence tr J > 0"),
+             "J = jI itself is `post_filter_muon_isotropic_susceptibility`), whence tr J > 0"),
     statement=("For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1), every entry response "
                "tau -> E orthogonalise(G + tau E_ij)_ij is differentiable at 0 with derivative "
                "E[G_ij orthogonalise(G)_ij]/v (Gaussian shift), these derivatives sum to "
@@ -173,14 +174,14 @@ MUON_SUSCEPTIBILITY_TRACE = Claim(
 
 DEGREE_ZERO_SCALING = Claim(
     name="post_filter_degree_zero_scaling",
-    used_by=("cited by `sde.ISOTROPIC_SUSCEPTIBILITY` (the degree-0 instance of sde_fixed_mean_response and "
+    used_by=("cited by `sde.INVARIANT_LINEAR_RESPONSE` (the degree-0 instance of sde_fixed_mean_response and "
              "sde_fixed_integrated_covariance: response exponent mean - noise, covariance exponent 0); no rule "
              "computes from it"),
     statement=("For a map Q of (eps, M) with Q(c eps, c M) = Q(eps, M) for every c > 0 (`post_filter_muon_scale` "
                "for the executed Muon map) and any noise matrices Z, Z' on one space, the mean of Q(s eps, S + s Z) "
                "and every second moment of Q(s eps, S + s Z), Q(s eps, S + s Z') equal those at (eps, S / s + Z): "
                "with eps co-scaled they depend on the signal S and the noise scale s > 0 through S / s only. Pointwise "
-               "in the noise, so no law, moment or integrability is assumed."),
+               "in the noise: it needs no law, moment or integrability."),
     terms=(),
     lean_identity="""
 ∀ (m n : ℕ) (Q : ℝ → (Fin m → Fin n → ℝ) → Fin m → Fin n → ℝ),
@@ -196,7 +197,7 @@ DEGREE_ZERO_SCALING = Claim(
 
 INVARIANT_SUSCEPTIBILITY = Claim(
     name="post_filter_invariant_susceptibility",
-    used_by=("cited by `sde.ISOTROPIC_SUSCEPTIBILITY` (the fixed-memory certificate of a readout declaring "
+    used_by=("cited by `sde.INVARIANT_LINEAR_RESPONSE` (the fixed-memory certificate of a readout declaring "
              "`Transform.invariant_response`: J = j I under isotropic Gaussian innovations); no rule computes from it"),
     statement=("For a bounded measurable matrix map Q equivariant under signed row and column permutations, "
                "Q(P M R) = P Q(M) R, and G with iid N(0, v) entries (v ≠ 0): every response "
@@ -237,11 +238,11 @@ MUON_EQUIVARIANT = Claim(
 
 MUON_ISOTROPIC_SUSCEPTIBILITY = Claim(
     name="post_filter_muon_isotropic_susceptibility",
-    used_by=("cited by `sde.ISOTROPIC_SUSCEPTIBILITY` for the executed Muon map: its susceptibility under isotropic "
+    used_by=("cited by `newton_schulz.QUINTIC_INVARIANCE` for the executed Muon map: its susceptibility under isotropic "
              "Gaussian innovations is j I with j > 0; no rule computes from it"),
     statement=("For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1): the response "
                "tau -> E orthogonalise(G + tau E_kl)_ij has derivative j at 0 if (i, j) = (k, l) and 0 otherwise, "
-               "j = E<G, orthogonalise(G)> / (m n v) ≥ (17/25) E[‖G‖_F²/(‖G‖_F + eps)] / (m n v) > 0."),
+               "j = E<G, orthogonalise(G)> / (m n v) > 0."),
     terms=(),
     lean_identity="""
 ∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 → 0 < m → 0 < n →
