@@ -24,6 +24,7 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.keymask import objective
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import compare, expected_quantities, gate, measured, module_conformance
+from tests.joint_router import joint_router
 from tests.plants import Plant, guards
 from tests.plants.validate import (OFF_DOMAIN, ON_DOMAIN, STEEPER, _cheap, _domain, _in_domain, _mlp_fired,
                                    _mlp_measured, _router_rows, _says)
@@ -260,6 +261,14 @@ def _module_run(wrong: bool):
     return module_conformance(BiaslessMLP, EXAMPLE, traced, d, rules, ADAM, seeds=MODULE_SEEDS)
 
 
+def _off_domain_run():
+    """`BiaslessMLP`'s module run against a derivation whose axis the engine excludes (`joint_router(-1)` off its rule
+    domain): a derivation the caller supplies, which no trace of this module gives."""
+    traced, _, rules = _biasless()
+    return module_conformance(BiaslessMLP, EXAMPLE, traced, derive_for(joint_router(-1).along(OFF_DOMAIN), ADAM),
+                              rules, ADAM, seeds=1)
+
+
 class BiasedMLP(BiaslessMLP):
     """`BiaslessMLP` with a readout bias drawn at std 1 (a torch-default bias would not lead W h at these widths)."""
 
@@ -425,6 +434,8 @@ PLANTS = {
               silent=_module_clean(BiaslessMLP)),
         Plant(lambda: _biased_run(True), lambda: _biased_run(False), fired=_module_fired("down.bias"),
               silent=_module_clean(BiasedMLP)),
+        Plant(_off_domain_run, lambda: _module_run(False), fired=lambda result: bool(result) and all(
+            map(_domain, result.values())), silent=_module_clean(BiaslessMLP)),
         *(Plant(misuse, _misused, raises=error) for error, misuse in MISUSES)),
     "tensor_engine.validate:compare": (
         Plant(lambda: _compared(STEEPER), _compared, fired=_mlp_fired, silent=_mlp_clean),
