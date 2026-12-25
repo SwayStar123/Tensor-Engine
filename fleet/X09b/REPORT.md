@@ -41,7 +41,7 @@ N^1/2 / n. The engine's V^1/2 / n is
   Theta(V) distinct (input, target) pairs of comparable weight* (N ~ V). Deterministic targets with uniform ids and
   B*T >= V give N = distinct tokens in the batch = V. The stated RMS sentence ("cross-entropy over a scaled class dim is
   RMS classes^-1/2") is the N = V case read at the target; `declared P_eff` and `uniform id growth` do not imply it.
-  It fails at B*T < V (measured: T doubles from B*T = 64 to 16 at V = 64) and under label noise (N = B*T).
+  It fails at B*T < V (measured at V = 64: the hidden channel's T at B*T = 16 is 2.1x its B*T >= 1024 level) and under label noise (N = B*T).
 - **wrong for per-row parameters (the embedding)**: a row's step sees only its own token's targets, so N = 1 on
   learnable data at any batch size, and the target-logit step grows as V^1/2 (+0.49; blind -0.01). On the engine's own
   crossover V = n that is n^1/2 per step. The V-stable choices are the blind init (n^-1, V^0), which leaves the shared
@@ -90,7 +90,7 @@ V23a's slopes are **eps damping, not a saddle** (the eps-free control is flat; "
 | shipped (`init_`, `EngineOptimizer`), lr 0.5 | +0.05 / -0.01 (seeds -0.13..+0.47) | +0.05 / 0.00 |
 | shipped, lr 0.1 | -0.02 / -0.02 | -0.01 / +0.06 |
 | V23b's script, lr 0.5, widths to 512 | -0.26 / -0.45 | -0.25 / -0.42 (seeds -0.70..+0.20) |
-| V23b's script, lr 0.1 | -0.38 / -0.32 | -0.39 / -0.34 (seeds within 0.07) |
+| V23b's script, lr 0.1 | -0.38 / -0.32 | -0.39 / -0.34 (seeds within 0.13) |
 | shipped + zero biases + V23b's head constant, lr 0.1 | -0.34 / -0.28 | -0.39 / -0.29 |
 | same on one image (post hoc) | -0.16 / -0.21 | -0.06 / -0.13 (seeds -0.21..+0.18) |
 
