@@ -689,14 +689,13 @@ def check_copy_axes(site: Site):
              if not same(out, out.narrow(feature_axis(op.output, out, k), 0, 1).expand_as(out))]
     w = None if site.w is None else site.w + noise_like(site.w, torch.Generator().manual_seed(19))
     moved_out = site.run(other_point(site, torch.Generator().manual_seed(19)), w)
-    if same(moved_out, moved_out.flatten()[:1].expand_as(moved_out).reshape(moved_out.shape)):
-        return found or None                                   # a constant output: `forward_value`'s, not a copy
-    for k, d in enumerate(op.output.dims):
+    constant = same(moved_out, moved_out.flatten()[:1].expand_as(moved_out).reshape(moved_out.shape))
+    for k, d in enumerate(op.output.dims if not constant else ()):     # constant: `forward_value`'s, not a copy
         a = feature_axis(op.output, moved_out, k)
         copy = moved_out.narrow(a, 0, 1).expand_as(moved_out)
         if k not in declared and moved_out.shape[a] > 1 and same(moved_out, copy):
             found.append(refute(site, "copy_axes", f"output axis {k} ({d.name}) is a copy, undeclared"))
-    return found
+    return found if found or not constant else None
 
 
 def _copied(t, x, axes) -> object:

@@ -2,20 +2,25 @@
 at that site (or, where the kind declares nothing there, at one that does) without it."""
 from __future__ import annotations
 
+import contextlib
 import functools
 import itertools
+from dataclasses import replace
+from typing import Callable, NamedTuple
 from unittest import mock
 
 import torch
 
-from tensor_engine import parameterize, soundness
+from tensor_engine import liveness, parameterize, soundness
 from tensor_engine.calculus import ADAM
+from tensor_engine.frontend import trace
 from tensor_engine.index_maps import IndexMap, Map
-from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.base import KEPT, NONPOSITIVE, POSITIVE, rescaled
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.plants import Plant
+from tests.test_read_levels import sites_of
 from tests.test_soundness import _corpus, _plant, keyed_mix_site, plain_softmax_site
 
 
@@ -77,6 +82,112 @@ FIRST = {"noise_channel": ("conformance dropout",),
          "entry_ceiling": ("nonpositive entries",)}
 
 
+def _refutes(found) -> bool:
+    return isinstance(found, list) and bool(found)
+
+
+def _holds(found) -> bool:
+    return found == []
+
+
+def _unrefuted(found) -> bool:
+    return found is None or _holds(found)        # None: nothing declared, dropped by `soundness.check`
+
+
+_REDUCE = type(PRIMITIVES["position_reduce"]).index_map
+
+
+def _kept(op):
+    """A position reduction's map claiming each input read at the output's own positions."""
+    return replace(_REDUCE(PRIMITIVES["position_reduce"], op), inputs=(Map(),) * len(op.inputs))
+
+
+def _any(site) -> bool:
+    return True
+
+
+def _says(text: str):
+    """Fires where the check refutes, or declines (`soundness.Skipped`), saying ``text``."""
+    def fired(found) -> bool:
+        return text in (found.why if isinstance(found, soundness.Skipped) else
+                        " ".join(found) if isinstance(found, list) else "")
+    return fired
+
+
+class _Channels(torch.nn.Module):
+    """Two 1x1 convolutions on a channels-first map: a parameter's output with its features before its positions."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.conv, self.out = torch.nn.Conv2d(3, int(width), 1), torch.nn.Conv2d(int(width), 3, 1)
+
+    def forward(self, x):
+        return self.out(torch.relu(self.conv(x)))
+
+
+@functools.cache
+def _channels() -> list:
+    traced = trace(_Channels, lambda m: (torch.randn(2, 3, 4, 4),), (8, 16), {"x": "BCHW"})
+    model, xs = liveness.executed(traced.graph, traced.base_sizes, seq=4, buffers=traced.buffers,
+                                  layouts=traced.executed_layouts)
+    model.tape = []
+    model(None, inputs=xs)
+    return soundness.sites(model, model.tape)
+
+
+def _corpus_sites() -> list:
+    return [site for name in _entries() for site in _built(name)]
+
+
+def _one_row(site):
+    return replace(site, w=site.w[:1])          # a single-output-row head
+
+
+def _ids(site):
+    return replace(site, xs=tuple(x.long() for x in site.xs))
+
+
+class Exit(NamedTuple):
+    """Another exit of a fact's check: its fault at the first searched site of ``kind`` (edited) whose check, under the
+    plantings, ``fired`` reads; its clean case the first corpus site of ``clean``'s kind its predicate holds of that the
+    check does not refute, else the fact's."""
+    kind: str
+    planted: tuple = ()                 # (attribute, planted value) pairs of the kind's primitive
+    fired: Callable = _refutes
+    sites: Callable = lambda: _corpus_sites()
+    edit: Callable | None = None
+    clean: tuple | None = None          # (kind, site predicate)
+
+
+EXITS = {
+    "extents": (Exit("reshape", fired=_says("feature axis precedes")),
+                Exit("reshape", fired=_says("without a batch axis"), sites=lambda: sites_of("cat batch, first part")),
+                Exit("position_reduce", (("index_map", _plant(_kept)),), _says("keeps: input"))),
+    "local_along": (Exit("bias", fired=_says("several axes")),),
+    "applies_matrix": (Exit("linear", (("param_roles", _plant(("out",))),), _says("stored roles")),
+                       Exit("grouped", fired=_says("one output row per member")),
+                       Exit("linear", fired=_says("feature axis precedes"), sites=lambda: _channels()),
+                       Exit("linear", (("param_roles", _plant(("in", "out"))),), _says("one output entry per position"),
+                            edit=_one_row)),
+    "bilinear_score": (Exit("act", (("bilinear_score", _plant(True)),), _says("inputs, floating")),),
+    "exchangeable_inputs": (Exit("attend", (("exchangeable_inputs", _plant((0, 1))),), _says("does not execute")),),
+    "scalar_function": (Exit("linear", (("scalar_function", _plant(())),), _says("does not broadcast")),),
+    "kinked": (Exit("act", fired=_says("id input"), edit=_ids),
+               Exit("concat", (("scalar_function", _plant(())),), _says("does not broadcast"))),
+    "multiplicative_inputs": (Exit("add", (("multiplicative_inputs", _plant(((0, 1),))),       # a symmetric score's
+                                           ("bilinear_score", _plant(True))), clean=("contract", _any)),),  # pairs
+    "unit_l2_over": (Exit("norm", (("unit_l2_over", _plant(None)),), _says("undeclared")),
+                     Exit("act", (("unit_l2_over", _plant((("x",), ()))),), _says("not output dims")),
+                     Exit("linear", (("unit_l2_over", _plant(lambda op: (op.output.dims, ()))),),
+                          _says("repeated dim"))),
+    "contracts_pairs": (Exit("linear", (("contracts_pairs", _plant(True)),), _says("gains no pair axis")),),
+    "index_map": (Exit("linear", fired=lambda found: found is None, sites=lambda: _channels()),  # no grid: declined
+                  Exit("stream_map", fired=_says("through other ops"))),
+}
+# fact -> its clean case's (kind, site predicate) where `_pair`'s never reaches the fault's decision
+CLEAN = {"extents": ("linear", _any), "unit_l2_over": ("norm", lambda site: of(site.op).unit_l2_over(site.op))}
+
+
 @functools.cache
 def _entries() -> dict:
     """Corpus name -> (graph builder, base sizes, base depths, positions), in `_corpus`'s order."""
@@ -100,14 +211,6 @@ def _built(name: str) -> list:
 def _kinds(name: str) -> frozenset[str]:
     """The op kinds corpus graph ``name`` builds (nothing derived)."""
     return frozenset(op.kind for op in _entries()[name][0]().ops)
-
-
-def _refutes(found) -> bool:
-    return isinstance(found, list) and bool(found)
-
-
-def _holds(found) -> bool:
-    return found == []
 
 
 def _call(check, site):
@@ -150,8 +253,44 @@ def _planted(fact: str, check):
         return _call(check, site)
 
 
-def _probe(fact: str, check) -> Plant:
-    return Plant(lambda: _planted(fact, check), lambda: _call(check, _pair(fact)[1]), fired=_refutes, silent=_holds)
+def _run(check, site, kind: str, planted=()):
+    with contextlib.ExitStack() as stack:
+        for attribute, value in planted:
+            stack.enter_context(mock.patch.object(type(PRIMITIVES[kind]), attribute, value))
+        return _call(check, site)
+
+
+@functools.cache
+def _held(fact: str, kind: str, where) -> object:
+    """The first corpus site of ``kind`` that ``where`` holds of and ``fact``'s check does not refute."""
+    check = soundness.CHECKS[fact]
+    return next(site for site in _corpus_sites() if site.op.kind == kind and where(site) and
+                _unrefuted(_call(check, site)))
+
+
+def _clean(fact: str):
+    return _held(fact, *CLEAN[fact]) if fact in CLEAN else _pair(fact)[1]
+
+
+@functools.cache
+def _exit(fact: str, index: int) -> tuple:
+    """``fact``'s ``index``-th other exit's (fault site, clean site)."""
+    case, check = EXITS[fact][index], soundness.CHECKS[fact]
+    for site in case.sites():
+        site = case.edit(site) if case.edit and site.op.kind == case.kind else site
+        if site.op.kind == case.kind and case.fired(_run(check, site, case.kind, case.planted)):
+            return site, _held(fact, *case.clean) if case.clean else _clean(fact)
+    raise AssertionError(f"{fact}: no {case.kind} site takes exit {index}")
+
+
+def _exits(fact: str, check) -> tuple:
+    """``fact``'s probe, then one plant per other exit."""
+    def plant(index):
+        case = EXITS[fact][index]
+        return Plant(lambda: _run(check, _exit(fact, index)[0], case.kind, case.planted),
+                     lambda: _call(check, _exit(fact, index)[1]), fired=case.fired, silent=_unrefuted)
+    main = Plant(lambda: _planted(fact, check), lambda: _call(check, _clean(fact)), fired=_refutes, silent=_unrefuted)
+    return (main, *map(plant, range(len(EXITS.get(fact, ())))))
 
 
 def _whole() -> Plant:
@@ -164,15 +303,20 @@ def _whole() -> Plant:
                  fired=lambda found: _refutes(found.get("elementwise")), silent=unrefuted)
 
 
-def _unchecked(comparable: bool):
-    """`soundness.unchecked_extent` of the first corpus output whose derived extent it can (or cannot) compare with
-    execution: None, or why not (an underived extent's)."""
-    for name in _entries():
-        for site in _built(name):
-            found = soundness.unchecked_extent(site, site.op.output, site.run())
-            if (found is None) == comparable:
-                return found
-    raise AssertionError(f"no corpus output {'with' if comparable else 'without'} a comparable extent")
+@functools.cache
+def _unread(why: str | None) -> tuple:
+    """The first (site, tensor, value) of a corpus (then grid program) site whose derived extent
+    `soundness.unchecked_extent` cannot compare with execution for reason ``why`` (None: one it can compare)."""
+    grid = [*sites_of("cat batch, first part"), *sites_of("image average pool, first part")]
+    for site in [*_corpus_sites(), *grid]:
+        for t, x in [(site.op.output, site.run()), *zip(site.op.inputs, site.xs)]:
+            if soundness.unchecked_extent(site, t, x) == why:
+                return site, t, x
+    raise AssertionError(f"no tensor whose extent unchecked_extent reads as {why!r}")
+
+
+def _unchecked(why: str | None):
+    return soundness.unchecked_extent(*_unread(why))
 
 
 def _keyed_mix(plant: bool):
@@ -200,15 +344,14 @@ def _premised_key_support(plant: bool):
         return soundness.check_index_map(site)
 
 
-PLANTS = {f"tensor_engine.soundness:{check.__name__}": _probe(fact, check) for fact, check in soundness.CHECKS.items()}
-PLANTS["tensor_engine.soundness:unchecked_extent"] = Plant(lambda: _unchecked(False), lambda: _unchecked(True),
-                                                           fired=lambda why: why is not None,
-                                                           silent=lambda why: why is None)
+PLANTS = {f"tensor_engine.soundness:{check.__name__}": _exits(fact, check) for fact, check in soundness.CHECKS.items()}
+PLANTS["tensor_engine.soundness:unchecked_extent"] = tuple(
+    Plant(lambda why=why: _unchecked(why), lambda: _unchecked(None), fired=lambda found: found is not None,
+          silent=lambda found: found is None)
+    for why in ("not derived", "a feature axis or no batch axis leads", "no executed value at this shape"))
 PLANTS["tensor_engine.soundness:check"] = _whole()
-PLANTS["tensor_engine.soundness:check_index_map"] = (
-    PLANTS["tensor_engine.soundness:check_index_map"],
-    Plant(lambda: _keyed_mix(True), lambda: _keyed_mix(False), fired=_refutes,
-          silent=lambda found: found == []),
+PLANTS["tensor_engine.soundness:check_index_map"] += (
+    Plant(lambda: _keyed_mix(True), lambda: _keyed_mix(False), fired=_refutes, silent=_unrefuted),
     Plant(lambda: _premised_key_support(True), lambda: _premised_key_support(False), fired=_refutes,
-          silent=lambda found: found == []),
+          silent=_unrefuted),
 )
