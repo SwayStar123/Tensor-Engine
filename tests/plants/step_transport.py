@@ -77,13 +77,19 @@ def _unexamined():
         return _expand_constants()
 
 
-def _copied(roll: int):
-    """A gradient with a covariance along the copies through `moved_rule` of an expand whose copy i reads the growing
-    axis rolled by ``roll`` i: rolled, no product of a fixed and a growing map."""
+def _copy_rule(edit=lambda features, width: features, positions=None):
+    """`moved_rule` of an expand copying its growing axis twice, its entry map edited by ``edit`` (``positions``:
+    the selected ones)."""
     op, _, _, sc = _moved("copies")
     width = sc.ctx.size(op.inputs[0].dims[0])
-    features = np.array([[(j + roll * i) % width for j in range(width)] for i in range(2)]).ravel()
-    rule = moved_rule(sc, op, Stat(**SOURCE), EntryMap(None, features, (width,), (2, width)))
+    features = edit(np.tile(np.arange(width), 2), width)
+    return moved_rule(sc, op, Stat(**SOURCE), EntryMap(positions, features, (width,), (2, width)))
+
+
+def _copied(roll: int):
+    """A gradient with a covariance along the copies through `_copy_rule` whose copy i reads the growing axis rolled
+    by ``roll`` i: rolled, no product of a fixed and a growing map."""
+    rule = _copy_rule(lambda features, width: (features + roll * np.repeat(np.arange(2), width)) % width)
     return rule.backward(Stat(1.0, along=Along(0.0, np.eye(2))))
 
 
@@ -124,12 +130,6 @@ def _same_dims(op):
     return replace(op, output=replace(op.inputs[0], name="same", layout=None))
 
 
-def _moved_rule(features, positions=None):
-    op = _moved("merge")[0]
-    at = None if positions is None else np.array(positions)
-    return moved_rule(None, op, Stat(1.0), EntryMap(at, np.array(features), (2,), (len(features),)))
-
-
 def _swapped_read(core_spell):
     ops, sc = _moves()
     op = ops["merge"]
@@ -160,8 +160,9 @@ PLANTS = {
     "tensor_engine.defn.linear_step:_transported.<locals>.mapped": Plant(lambda: _read(_shuffled), _read,
                                                                           raises=REFUSED),
     "tensor_engine.step_transport:moved_rule": (
-        Plant(lambda: _moved_rule([0, 0, 1]), lambda: _moved_rule([1, 0]), raises=REFUSED),
-        Plant(lambda: _moved_rule([0, 0], [0, 1]), lambda: _moved_rule([1, 0]), raises=REFUSED)),
+        # the last entry's copy reads the first: three copies of one, one of the other
+        Plant(lambda: _copy_rule(lambda features, width: np.append(features[:-1], 0)), _copy_rule, raises=REFUSED),
+        Plant(lambda: _copy_rule(positions=np.arange(2)), _copy_rule, raises=REFUSED)),
     "tensor_engine.step_transport:_positions": (
         Plant(lambda: _rule("pick", positions=None), lambda: _rule("pick"), raises=REFUSED),
         Plant(lambda: _positions([0, 2], 0.0), lambda: _positions([0, 2], 1.0), raises=REFUSED)),

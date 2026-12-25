@@ -98,7 +98,6 @@ GROUP_FAULTS = {
     "one base beta": ({}, {"base_betas": (0.9,)}, ValueError),
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),
-    "hybrid with zero eps": ({"assumes": (HYBRID_LIMIT,)}, {"base_eps": 0.0}, ValueError),
     "unbound zero beta": ({"decided": ()}, {"base_betas": (0.0, 0.9)}, ValueError),
     "filter at another base": ({"decided": (filter_record((0.5, 0.9)),)}, {}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
@@ -191,49 +190,56 @@ def premised_json() -> str:
 LIMIT = {"output": "p", "growth": {"kind": "mono", "exponents": {"width": "1"}},
          "reason": "planted excluded ray"}
 SCALE = {"op": "fc1", "attribute": "scale", "expression": {"kind": "mono", "exponents": {}}, "reason": "planted"}
-# a malformed field of the export (data, fc1.weight's entry) -> refused on load
+# fc1.weight's lr undetermined at a matched horizon; its corrector and offset certificate stated; a numeric scale
+UNDETERMINED = lambda data, p: p["entries"]["lr"].update(status="undetermined", reason="r", matched_horizon="1/2",
+                                                         level="undetermined")
+DIAGNOSED = lambda data, p: p["diagnostics"].update(corrector_status="computed", offset_certificate_status="passed")
+SCALED = lambda data, p: data.update(numeric_scales=[SCALE])
+# a malformed field of the export (data, fc1.weight's entry) -> refused on load, beside the twin it damages (None: the
+# export as built) and the field's decoder that refuses it, if not the loader
 LOAD_FAULTS = (
-    lambda data, p: data.update(schema_version=-1),
-    lambda data, p: data.update(ray_limits=[LIMIT]),
-    lambda data, p: data["factors"].update({"plant": {"expression": {"kind": "mono", "exponents": {}},
-        "premises": [p["premises"][0] | {"name": "excluded rule directions", "irreducible": None}]}}),
-    lambda data, p: p.update(unit="no"),
-    lambda data, p: p["entries"].pop("lr"),
-    lambda data, p: p["premises"][0].update(statement="other"),
-    lambda data, p: p["rests_on"][0].update(convention=True),
-    lambda data, p: data["derivation_rests_on"][0].update(convention=True),
-    lambda data, p: data["derivation_conventions"].append(data["derivation_rests_on"][0]),
-    lambda data, p: p.update(status="bogus"),
-    lambda data, p: p["entries"]["init_std"].pop("premises"),
-    lambda data, p: p["entries"]["init_std"].update(premises=["other"]),
-    lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "", "depends_on": []}),
-    lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "r", "depends_on": [],
-                                            "matched_horizon": 1}),
-    lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "r", "depends_on": [],
-                                            "matched_horizon": "1/0"}),
-    lambda data, p: p["entries"].update(multiplier={"status": "not_applicable"}),
-    lambda data, p: p["entries"]["lr"].pop("level"),
-    lambda data, p: p["exposure"]["constant"].update(denominator=0),
-    lambda data, p: p["exposure"]["constant"].update(numerator=-1),
-    lambda data, p: p["role"].update(key=[]),
-    lambda data, p: p["role"].update(gates=[1]),
-    lambda data, p: p["role"].update(gates=["ghost"]),
-    lambda data, p: p["diagnostics"].update(memory_class=3),
-    lambda data, p: p["diagnostics"].update(corrector_status="bogus"),
-    lambda data, p: p["diagnostics"].update(offset_certificate_status="bogus"),
-    lambda data, p: data.update(numeric_scales=[SCALE, SCALE]),
-    lambda data, p: data.update(numeric_scales=[SCALE | {"reason": ""}]),
-    lambda data, p: data.update(derivation_decided={}),
-    lambda data, p: data.update(diagnostics="unlisted"),
-    lambda data, p: data["factors"].update({"fc1.weight": {"expression": {"kind": "mono", "exponents": {}},
-                                                           "premises": []}}),
-    lambda data, p: data.update(base_gains={"fc1": 1.0}),
+    (lambda data, p: data.update(schema_version=-1), None),
+    (lambda data, p: data.update(ray_limits=[LIMIT]), None),
+    (lambda data, p: data["factors"].update({"plant": {"expression": {"kind": "mono", "exponents": {}},
+        "premises": [p["premises"][0] | {"name": "excluded rule directions", "irreducible": None}]}}), None),
+    (lambda data, p: p.update(unit="no"), None),
+    (lambda data, p: p["entries"].pop("lr"), None),
+    (lambda data, p: p["premises"][0].update(statement="other"), None),
+    (lambda data, p: p["rests_on"][0].update(convention=True), None),
+    (lambda data, p: data["derivation_rests_on"][0].update(convention=True), None),
+    (lambda data, p: data["derivation_conventions"].append(data["derivation_rests_on"][0]), None),
+    (lambda data, p: p.update(status="bogus"), None),
+    (lambda data, p: p["entries"]["init_std"].pop("premises"), None),
+    (lambda data, p: p["entries"]["init_std"].update(premises=["other"]), None),
+    (lambda data, p: p["entries"]["lr"].update(reason=""), UNDETERMINED),
+    (lambda data, p: p["entries"]["lr"].update(matched_horizon=1), UNDETERMINED),
+    (lambda data, p: p["entries"]["lr"].update(matched_horizon="1/0"), UNDETERMINED,
+     "tensor_engine.rules_data:_rational"),
+    (lambda data, p: p["entries"].update(multiplier={"status": "not_applicable"}), UNDETERMINED),
+    (lambda data, p: p["entries"]["lr"].pop("level"), None),
+    (lambda data, p: p["exposure"]["constant"].update(denominator=0), None,
+     "tensor_engine.rules_data:_load_rational_data"),
+    (lambda data, p: p["exposure"]["constant"].update(numerator=-1), None),
+    (lambda data, p: p["role"].update(key=[]), None),
+    (lambda data, p: p["role"].update(gates=[1]), None),
+    (lambda data, p: p["role"].update(gates=["ghost"]), None),
+    (lambda data, p: p["diagnostics"].update(memory_class=3), None),
+    (lambda data, p: p["diagnostics"].update(corrector_status="bogus"), DIAGNOSED),
+    (lambda data, p: p["diagnostics"].update(offset_certificate_status="bogus"), DIAGNOSED),
+    (lambda data, p: data.update(numeric_scales=[SCALE, SCALE]), SCALED),
+    (lambda data, p: data.update(numeric_scales=[SCALE | {"reason": ""}]), SCALED),
+    (lambda data, p: data.update(derivation_decided={}), None),
+    (lambda data, p: data.update(diagnostics="unlisted"), None),
+    (lambda data, p: data["factors"].update({"fc1.weight": {"expression": {"kind": "mono", "exponents": {}},
+                                                            "premises": []}}), None),
+    (lambda data, p: data.update(base_gains={"fc1": 1.0}), None),
 )
 
 
-def _loaded(damage=lambda data, p: None):
+def _loaded(*changes):
     data = json.loads(premised_json())
-    damage(data, data["parameters"]["fc1.weight"])
+    for change in changes:
+        change(data, data["parameters"]["fc1.weight"])
     return load_rules(data)
 
 
@@ -314,6 +320,9 @@ PLANTS = {
         Plant(fault=lambda: _groups(_adam()[1], stock=False), clean=lambda: _groups(_adam()[1]), raises=ValueError),
         *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)
           for rule, call, error in GROUP_FAULTS.values()),
+        # zero eps, no eps-decided bound: refused only for a hybrid limit's premise
+        Plant(fault=lambda: _clocked({"decided": (), "assumes": (HYBRID_LIMIT,)}, base_eps=0.0),
+              clean=lambda: _clocked({"decided": ()}, base_eps=0.0), raises=ValueError),
         Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),
         Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
         Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError),
@@ -336,7 +345,9 @@ PLANTS = {
     "tensor_engine.rules_data:export_rules": tuple(Plant(fault=fault, clean=_exported, raises=ValueError)
                                                    for fault in EXPORT_FAULTS),
     "tensor_engine.rules_data:load_rules": tuple(
-        Plant(fault=lambda damage=damage: _loaded(damage), clean=_loaded, raises=ValueError) for damage in LOAD_FAULTS),
+        Plant(fault=lambda damage=damage, twin=twin: _loaded(*filter(None, (twin, damage))),
+              clean=lambda twin=twin: _loaded(*filter(None, (twin,))), raises=ValueError, via=next(iter(via), None))
+        for damage, twin, *via in LOAD_FAULTS),
     "tensor_engine.rules_data:_load_ray_limit": Plant(
         fault=lambda: _limit(LIMIT | {"reason": ""}), clean=lambda: _limit(LIMIT), raises=ValueError),
     "tensor_engine.rules_data:_load_verification": (
