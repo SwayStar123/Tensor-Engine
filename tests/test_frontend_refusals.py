@@ -839,9 +839,14 @@ def _gated_by_statistics(m, h):     # the norm's update count, read beside it, o
     return m.norm(h) * (1 + (m.norm.num_batches_tracked > 10000).to(h.dtype) * (h.shape[-1] - 1))
 
 
-def test_batch_statistics_read_beside_their_norm_are_refused():
+def _gated_by_data(m, h):       # the same gate through an alias the read check must follow by storage
+    return m.norm(h) * (1 + (m.norm.num_batches_tracked.data > 10000).to(h.dtype) * (h.shape[-1] - 1))
+
+
+@pytest.mark.parametrize("body", [_gated_by_statistics, _gated_by_data], ids=["direct", "data_alias"])
+def test_batch_statistics_read_beside_their_norm_are_refused(body):
     with pytest.raises(FrontendError, match=r"reads a batch norm's running statistics \(norm.num_batches_tracked"):
-        _channelled(_gated_by_statistics)
+        _channelled(body)
 
 
 def _cached(m, h):      # a lazy table and a stored shape: written by the first forward, then only read
@@ -961,12 +966,21 @@ def _tokens(rows):
 
 @pytest.mark.parametrize("rows", [
     lambda h: h[:3], lambda h: h[3:], lambda h: h[::2], lambda h: h.narrow(0, 1, 4), lambda h: torch.cat([h, h[:1]]),
-    lambda h: torch.cat([h, 2 * h]),
-], ids=["head", "tail", "step", "narrow", "cat", "duplicated"])
+    lambda h: torch.cat([h, 2 * h]), lambda h: torch.cat([h[3:], h[:3]]), lambda h: h[:3] + h[3:],
+    lambda h: torch.cat([h[:2], h[3:]]),
+], ids=["head", "tail", "step", "narrow", "cat", "duplicated", "parts_reordered", "parts_mixed", "part_dropped"])
 def test_rows_selected_from_the_batch_are_refused(rows):
     """Before, these traced with the batch rules of all six rows (the readout's uses counted per row kept)."""
     with pytest.raises(FrontendError, match="leaves a batch axis with"):
         _tokens(rows)
+
+
+@pytest.mark.parametrize("rows", [
+    lambda h: torch.cat([h[:3], h[3:]]), lambda h: torch.cat([2 * h[:2], h[2:5].sin(), h.narrow(0, 5, 1)]),
+], ids=["halves", "processed_thirds"])
+def test_a_batch_partitioned_and_rejoined_in_order_traces(rows):
+    """Each row still one example, processed apart: a partition is no batch mix (the h[:B//2] / h[B//2:] pattern)."""
+    assert "out.weight" in _tokens(rows).graph.params
 
 
 def _reseeded(m, h):

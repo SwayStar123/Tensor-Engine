@@ -893,6 +893,16 @@ def _cancelled(args):
     return args
 
 
+def _bent_input(args):     # the graph's input gradient off by one in every entry: past any roundoff bound
+    args[8] = [(value, expected, actual + 1) for value, expected, actual in args[8]]
+    return args
+
+
+def _unbounded_input(args):     # the graph's input gradient not finite
+    args[8] = [(value, expected, actual * math.inf) for value, expected, actual in args[8]]
+    return args
+
+
 def _dropped(args):
     parameter = _fc1(args)[0]
     args[5] = {key: value for key, value in args[5].items() if key != id(parameter)}
@@ -1144,7 +1154,9 @@ PLANTS = {
     "tensor_engine.frontend:_concrete_stack_members": guards(
         lambda model: frontend._concrete_stack_members(_stacked_trace(), frontend._symbolic_trace(model)),
         (_Stacked(8),), [(_linear(),)], raises=FrontendError),
-    "tensor_engine.frontend:_compare_one_projection_gradients": _faults(
-        (lambda: _projected(_reshaped_gradient), lambda: _projected(_cancelled), lambda: _projected(_dropped)),
-        _projected),
+    "tensor_engine.frontend:_compare_one_projection_gradients": _faults((lambda: _projected(_reshaped_gradient),),
+                                                                       _projected),
+    "tensor_engine.frontend:_within_roundoff": _faults(
+        tuple(lambda change=change: _projected(change)
+              for change in (_cancelled, _dropped, _bent_input, _unbounded_input)), _projected),
 }

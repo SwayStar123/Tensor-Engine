@@ -605,11 +605,11 @@ def _act_over_repeated_dim():
 
 
 def _embedding_with_options():
-    """A lookup with torch's padding row and gradient scaling by token frequency."""
+    """A lookup with torch's padding row."""
     g = Graph()
     vocab, d = g.dim("vocab", base_size=4), g.dim("d", base_size=3)
     op = g.linear(g.input("tokens", vocab), d, "E").producer
-    op.attrs["embedding"] = {"padding_idx": 1, "scale_grad_by_freq": True}
+    op.attrs["embedding"] = {"padding_idx": 1}
     return op, [torch.eye(4, dtype=torch.float64)[[1, 2, 2, 0]][None]], _draw(3, 4)
 
 

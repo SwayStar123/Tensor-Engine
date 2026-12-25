@@ -55,7 +55,7 @@ from collections import Counter
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
 from types import CellType, CodeType, FunctionType, ModuleType, SimpleNamespace
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, NamedTuple, Sequence
 
 import numpy as np
 import sympy
@@ -1294,7 +1294,9 @@ class Traced:
         base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale) /
         F(reference) (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked
         with ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
-        `parameterization.require_branch`). Refused as `init_` is where `apply_multipliers` has not run."""
+        `parameterization.require_branch`). Refused as `init_` is where `apply_multipliers` has not run. An
+        `EngineOptimizer` re-checks the model before each step (`SetupGuard`); ``stock`` groups carry no guard, so a
+        stock optimizer's steps are unguarded."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
             stock, moving), markers=_MULTIPLIERS)
@@ -1892,9 +1894,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
                                                        exact_records[build], points[build - 1])
             ratios = builder.result.ratios({**builder.result.bases, **point})
             try:
-                # float64 roundoff of a wide build's reductions reaches 1e-8 of the gradient's scale (torch against
-                # itself in another memory format, torchvision's ResNet); the channel hunted here is O(1)
-                _check_graph(_at_probe(builder.result, build, ratios), model, inputs, gm, record, ratios, False, 1e-6)
+                _check_graph(_at_probe(builder.result, build, ratios), model, inputs, gm, record, ratios, False)
             except FrontendError as error:
                 raise FrontendError(f"{error} at {label}") from error
         for a, (model, blocks) in deeper.items():       # the repeated block is the deeper build's
@@ -2421,10 +2421,11 @@ class _CheckRun:
     recorded: Mapping[str, Any]
     devices: list[int]
 
-    def emulated(self, projection: torch.Tensor, parameters: list, seed: int, lost: int) -> tuple[dict, dict]:
-        """The module's gradients by ``projection`` (by parameter id) and the graph's (by engine key) under
-        `roundoff.Emulated` with ``seed`` and ``lost`` bits, on copies of both as their check runs started, with
-        those runs' draws."""
+    def emulated(self, projection: torch.Tensor, parameters: list, inputs: list, seed: int,
+                 lost: int) -> tuple[dict, dict]:
+        """The module's gradients by ``projection`` (by parameter id) and the graph's (by engine key), and both's for
+        ``inputs`` (by id), under `roundoff.Emulated` with ``seed`` and ``lost`` bits, on copies of both as their
+        check runs started, with those runs' draws."""
         module, graph = copy.deepcopy(self.start)
         own = {id(tensor): name for name, tensor in self.model.named_parameters(remove_duplicate=False)}
         copied = dict(module.named_parameters(remove_duplicate=False))
@@ -2437,17 +2438,17 @@ class _CheckRun:
 
         module_gradients = roundoff.emulated_gradients(
             lambda: seeded(lambda: _module_outputs(module, self.inputs, self.gm, self.recorded)), projection,
-            [copied[own[id(parameter)]] for parameter in parameters], seed, lost)
+            [copied[own[id(parameter)]] for parameter in parameters] + inputs, seed, lost)
         graph_gradients = roundoff.emulated_gradients(
             lambda: seeded(lambda: _engine_outputs(self.traced, graph, self.inputs, self.gm, self.recorded)),
-            projection, [graph.params[key] for key in keys], seed, lost)
-        return dict(zip(map(id, parameters), module_gradients)), dict(zip(keys, graph_gradients))
+            projection, [graph.params[key] for key in keys] + inputs, seed, lost)
+        return (dict(zip([*map(id, parameters), *map(id, inputs)], module_gradients)),
+                dict(zip([*keys, *map(id, inputs)], graph_gradients)))
 
 
 def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs, engine_outputs,
                              members: Mapping[str, tuple[str, ...]] | None, inputs: tuple,
-                             run: _CheckRun, allowance: float = 1e-12) -> None:
-    """``allowance``: the input gradients' allowed difference per unit of their largest entry (`_check_graph`)."""
+                             run: _CheckRun) -> None:
     module_output = torch.cat([output.reshape(-1) for output in module_outputs])
     engine_output = torch.cat([output.reshape(-1) for output in engine_outputs])
     dtype = torch.promote_types(module_output.dtype, engine_output.dtype)
@@ -2476,11 +2477,11 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
             except RuntimeError as exc:
                 raise FrontendError(f"graph check could not differentiate the module's gradients: {exc}") from exc
 
-        def differentiable_gradients(differentiated=differentiated):
-            return dict(zip((id(parameter) for parameter in differentiated), module_gradients_of(True)))
+        def differentiable_gradients(targets=targets):
+            return dict(zip(map(id, targets), module_gradients_of(True)))
 
-        def emulated(projection=projection, differentiated=differentiated):
-            return {lost: [run.emulated(projection.detach(), differentiated, seed, lost)
+        def emulated(projection=projection, differentiated=differentiated, differentiable=differentiable):
+            return {lost: [run.emulated(projection.detach(), differentiated, differentiable, seed, lost)
                            for seed in roundoff.seeds(lost)] for lost in roundoff.PRECISIONS}
 
         gradients = module_gradients_of(False)
@@ -2490,14 +2491,8 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
             (engine_output.to(dtype) * projection).sum().backward(retain_graph=index == 0)
         engine_inputs = [value.grad for value in differentiable]
         _compare_one_projection_gradients(traced, parameters, engine, members, projection, module_gradients,
-                                          differentiable_gradients, emulated)
-        for input_index, (expected, actual) in enumerate(zip(module_inputs, engine_inputs)):
-            if _no_gradient(expected, actual):
-                continue
-            if expected is None or actual is None:
-                raise FrontendError(f"graph check input gradient differs for input {input_index}")
-            _compare_check_tensor(expected, actual, f"input gradient for input {input_index}",
-                                  max(1.0, float(expected.detach().abs().max())) * allowance / 1e-12)
+                                          differentiable_gradients, emulated,
+                                          list(zip(differentiable, module_inputs, engine_inputs)))
 
 
 def _no_gradient(a: torch.Tensor | None, b: torch.Tensor | None) -> bool:
@@ -2509,18 +2504,31 @@ def _no_gradient(a: torch.Tensor | None, b: torch.Tensor | None) -> bool:
 def _compare_one_projection_gradients(traced: Traced, parameters, engine,
                                       members: Mapping[str, tuple[str, ...]] | None, projection,
                                       gradients, differentiable_gradients: Callable[[], dict],
-                                      emulated: Callable[[], dict[int, list[tuple[dict, dict]]]]) -> None:
-    """Compare gradients entrywise. A well-conditioned entry is held to the relative and global budget (1e-8 relative:
-    a smaller real mismatch passes). Past it, the cancellation bound (which differentiates the module's gradients by
-    the projection, so they are recomputed with their graph, ``differentiable_gradients``) admits the final
-    reduction's roundoff; an entry past that too is accepted only if precision scaling explains it as roundoff
-    (`roundoff.explained` on the module-graph difference of ``emulated``'s runs, made once): there a real mismatch
-    within `roundoff.window` estimated sigmas of its roundoff passes (19 for one entry examined, more for more)."""
+                                      emulated: Callable[[], dict[int, list[tuple[dict, dict]]]],
+                                      inputs: list[tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]]
+                                      ) -> None:
+    """Compare each parameter's and each of ``inputs``' gradients (input, module's, graph's) within roundoff
+    (`_within_roundoff`): the module's gradients by id (``gradients``; with their graph, ``differentiable_gradients``),
+    the graph's parameters' in ``engine``, ``emulated``'s runs keyed alike (an input by id on both sides)."""
     def dense(gradients):
         return {key: value.to_dense() if value is not None and value.layout != torch.strided else value
                 for key, value in gradients.items()}
 
     gradients, graphed, runs = dense(gradients), {}, {}
+
+    def graphed_of(target):
+        if not graphed:
+            graphed.update(dense(differentiable_gradients()))
+        return graphed[id(target)]
+
+    def samples(target, key):
+        def of(differences):
+            runs.update(runs or {lost: [(dense(module), dense(graph)) for module, graph in drawn]
+                                 for lost, drawn in emulated().items()})
+            return tuple([_flat(module.get(id(target)), differences) - _flat(graph.get(key), differences)
+                          for module, graph in runs[lost]] for lost in roundoff.PRECISIONS)
+        return of
+
     global_scale = max((float(gradient.detach().abs().max()) for gradient in gradients.values()
                         if gradient is not None), default=0.0)
     compared: set[tuple[str, int]] = set()
@@ -2535,54 +2543,61 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
         if key not in engine.params or not parameter.requires_grad:
             continue
         graph_gradient = engine.params[key].grad
-        module_gradient = gradients.get(id(parameter))
         if graph_gradient is not None and _stored_reshaped(traced, engine, engine_name):
             graph_gradient = graph_gradient.reshape_as(parameter)
         if graph_gradient is not None and graph_gradient.shape != parameter.shape:
             raise FrontendError(f"graph check: parameter gradient {name!r} has shape {tuple(parameter.shape)}, "
                                 f"but the graph gradient has {tuple(graph_gradient.shape)}")
-        if _no_gradient(module_gradient, graph_gradient):
-            continue
-        missing = module_gradient is None or graph_gradient is None
-        if missing:
-            difference = math.inf
-        else:
-            expected, actual = module_gradient, graph_gradient
-            differences = (expected - actual).abs()
-            difference = float(differences.detach().max())
-        budget = 1e-8 * expected.abs() + 1e-12 * global_scale if not missing else torch.zeros(())
-        if not missing and math.isfinite(difference) and torch.any(differences > budget):
-            if not graphed:
-                try:
-                    graphed.update(dense(differentiable_gradients()))
-                except FrontendError as exc:
-                    raise FrontendError(f"graph check parameter gradient differs for {name!r} (max abs difference "
-                                        f"{difference:.3g}) and the cancellation bound needs a double backward: "
-                                        f"{exc}") from exc
-            # flat and contiguous: a gradient's layout (e.g. a transposed weight's) would make `reshape` a copy and
-            # drop the per-entry bound written into it
-            expected = graphed[id(parameter)].reshape(-1)
-            differences = (expected - actual.reshape(-1)).abs()
-            budget = (1e-8 * expected.abs() + 1e-12 * global_scale).contiguous()
-            explained, over = None, torch.nonzero(differences > budget).flatten().tolist()
-            for entry in over:
-                contributions = torch.autograd.grad(expected[entry], projection, retain_graph=True)[0] * projection
-                # Sum absolute backward operands before cancellation, with a reduction roundoff bound.
-                count = contributions.numel()
-                epsilon = torch.finfo(contributions.dtype).eps
-                budget[entry] += count * epsilon / (1 - count * epsilon) * contributions.detach().abs().sum()
-                if differences[entry] > budget[entry] and explained is None:
-                    runs = runs or {lost: [(dense(module), dense(graph)) for module, graph in samples]
-                                    for lost, samples in emulated().items()}
-                    explained = roundoff.explained(differences, *(
-                        [_flat(module.get(id(parameter)), differences) - _flat(graph.get(key), differences)
-                         for module, graph in runs[lost]] for lost in roundoff.PRECISIONS), len(over))
-                    budget[explained] = math.inf        # this parameter's budget, for this projection
-                if differences[entry] > budget[entry]:
-                    break
-        if missing or not math.isfinite(difference) or torch.any(differences > budget):
-            raise FrontendError(f"graph check parameter gradient differs for {name!r} "
-                                f"(max abs difference {difference:.3g})")
+        _within_roundoff(f"parameter gradient differs for {name!r}", gradients.get(id(parameter)), graph_gradient,
+                         global_scale, lambda parameter=parameter: graphed_of(parameter), projection,
+                         samples(parameter, key))
+    for index, (value, expected, actual) in enumerate(inputs):
+        _within_roundoff(f"input gradient for input {index} differs", expected, actual,
+                         max(1.0, float(expected.detach().abs().max())) if expected is not None else 0.0,
+                         lambda value=value: graphed_of(value), projection, samples(value, id(value)))
+
+
+def _within_roundoff(what: str, expected, actual, global_scale: float, graphed: Callable[[], torch.Tensor],
+                     projection: torch.Tensor, samples: Callable[[torch.Tensor], tuple]) -> None:
+    """Refuse a module gradient ``expected`` and a graph gradient ``actual`` that differ past roundoff, entrywise. A
+    well-conditioned entry is held to the relative and global budget (1e-8 relative: a smaller real mismatch passes).
+    Past it, the cancellation bound (which differentiates the module's gradient by the projection, so it is recomputed
+    with its graph, ``graphed``) admits the final reduction's roundoff; an entry past that too is accepted only if
+    precision scaling explains it as roundoff (`roundoff.explained` on the module-graph differences of the emulated
+    runs, ``samples``, made once): there a real mismatch within `roundoff.window` estimated sigmas of its roundoff passes
+    (19 for one entry examined, more for more)."""
+    if _no_gradient(expected, actual):
+        return
+    if expected is None or actual is None:
+        raise FrontendError(f"graph check {what} (max abs difference inf)")
+    differences = (expected - actual).abs()
+    difference = float(differences.detach().max())
+    budget = 1e-8 * expected.abs() + 1e-12 * global_scale
+    if not math.isfinite(difference):
+        raise FrontendError(f"graph check {what} (max abs difference {difference:.3g})")
+    if not torch.any(differences > budget):
+        return
+    try:
+        expected = graphed().reshape(-1)
+    except FrontendError as exc:
+        raise FrontendError(f"graph check {what} (max abs difference {difference:.3g}) and the cancellation bound "
+                            f"needs a double backward: {exc}") from exc
+    # flat and contiguous: a gradient's layout (e.g. a transposed weight's) would make `reshape` a copy and drop the
+    # per-entry bound written into it
+    differences = (expected - actual.reshape(-1)).abs()
+    budget = (1e-8 * expected.abs() + 1e-12 * global_scale).contiguous()
+    explained, over = None, torch.nonzero(differences > budget).flatten().tolist()
+    for entry in over:
+        contributions = torch.autograd.grad(expected[entry], projection, retain_graph=True)[0] * projection
+        # Sum absolute backward operands before cancellation, with a reduction roundoff bound.
+        count = contributions.numel()
+        epsilon = torch.finfo(contributions.dtype).eps
+        budget[entry] += count * epsilon / (1 - count * epsilon) * contributions.detach().abs().sum()
+        if differences[entry] > budget[entry] and explained is None:
+            explained = roundoff.explained(differences, *samples(differences), len(over))
+            budget[explained] = math.inf        # this gradient's budget, for this projection
+        if differences[entry] > budget[entry]:
+            raise FrontendError(f"graph check {what} (max abs difference {difference:.3g})")
 
 
 def _exact_record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:
@@ -2683,11 +2698,9 @@ class _ReplayedDraws(_FloatDtype):
 
 
 def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphModule,
-                 recorded: Mapping[str, Any], ratios: Mapping[str, float] | None = None, at_init: bool = True,
-                 allowance: float = 1e-12) -> None:
+                 recorded: Mapping[str, Any], ratios: Mapping[str, float] | None = None, at_init: bool = True) -> None:
     """Compare every returned tensor and each return's joint deterministic projection gradient with the module's
-    constant parameters redrawn (`_redrawn_constants`), and, ``at_init``, also at its parameters as they are; input
-    gradients within ``allowance`` of their largest entry (`_compare_check_gradients`)."""
+    constant parameters redrawn (`_redrawn_constants`), and, ``at_init``, also at its parameters as they are."""
     devices = sorted({value.device.index for value in inputs
                       if isinstance(value, torch.Tensor) and value.is_cuda})
     try:
@@ -2734,7 +2747,7 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
                 _compare_check_constrained_parameters(traced, parameters, engine, members)
                 run = _CheckRun(traced, checked, engine, start, check_inputs, gm, check_recorded, devices)
                 _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members,
-                                         check_inputs, run, allowance)
+                                         check_inputs, run)
 
 
 def _redrawn_constants(model: nn.Module) -> nn.Module | None:
@@ -3127,10 +3140,11 @@ def _unread_buffers(traced: Traced, model: nn.Module) -> frozenset[str]:
 
 
 class _StatisticsReads(torch.overrides.TorchFunctionMode):
-    """The batch statistics (tensors of ids ``watched``) a torch function reads outside the batch norms holding them
-    (``norms``, whose forwards may read and update them)."""
+    """The batch statistics (by storage, `storages`: ``watched``) a torch function reads outside the batch norms holding
+    them (``norms``, whose forwards may read and update them), through any alias (``.data``, ``.T``, a view). A getter
+    only makes an alias or reads metadata, and the metadata methods (`_METADATA`) read no entry."""
 
-    def __init__(self, watched: dict[int, str], norms: list[nn.Module]):
+    def __init__(self, watched: dict[tuple, str], norms: list[nn.Module]):
         super().__init__()
         self.watched, self.inside, self.read = watched, 0, set()
         self.handles = [hook for norm in norms for hook in (norm.register_forward_pre_hook(self.enter),
@@ -3143,10 +3157,13 @@ class _StatisticsReads(torch.overrides.TorchFunctionMode):
         self.inside -= 1
 
     def __torch_function__(self, func, types, args=(), kwargs=None):
-        if not self.inside and getattr(func, "__name__", None) != "__get__":     # a shape or dtype read holds no entry
-            self.read |= {self.watched[id(leaf)] for leaf in torch.utils._pytree.tree_leaves((args, kwargs))
-                          if id(leaf) in self.watched}
+        if not self.inside and getattr(func, "__name__", None) not in _METADATA:
+            self.read |= {self.watched[key] for key in storages((args, kwargs)) if key in self.watched}
         return func(*args, **(kwargs or {}))
+
+
+_METADATA = frozenset({"__get__", "size", "dim", "numel", "stride", "storage_offset", "is_contiguous",
+                       "is_floating_point", "is_complex", "element_size", "untyped_storage", "data_ptr"})
 
 
 def _scaled(model: nn.Module, inputs: tuple, scale: float) -> tuple:
@@ -3163,7 +3180,8 @@ def _run_fixed(model: nn.Module, inputs: tuple):
 
 def _check_forward_writes(traced: Traced, model: nn.Module, inputs: tuple) -> None:
     """Refuse a forward that changes its module's own state from one call to the next: after a first run of a copy
-    (which may fill a cache or store a shape), a second on other inputs must leave every parameter, buffer, attribute
+    (which may fill a cache or store a shape), a second on other inputs (the floating ones doubled: state read off
+    integer inputs alone is unseen) must leave every parameter, buffer, attribute
     (and the globals and classes its methods read, `_forward_state`) as the first left it and write no parameter or
     buffer storage. The graph has no edge for such a write, so a later forward would compute what was not traced (a
     step counter gating a branch, an EMA of parameters, a running statistic of the inputs, an auxiliary loss stashed on
@@ -3186,7 +3204,7 @@ def _check_forward_writes(traced: Traced, model: nn.Module, inputs: tuple) -> No
     statistics = dict(copied.named_buffers(remove_duplicate=False))
     other = _scaled(copied, inputs, 2.0)
     written = Written()
-    reads = _StatisticsReads({id(statistics[name]): name for name in buffers},
+    reads = _StatisticsReads({key: name for name in buffers for key in storages(statistics[name])},
                              [m for m in copied.modules() if isinstance(m, _BatchNorm)])
     with written, reads:
         outputs = _run_fixed(copied, other)
@@ -3236,7 +3254,8 @@ def _check_autograd_functions(outputs) -> None:
 class SetupGuard:
     """A set-up model's state, re-checked before every `EngineOptimizer` step: its hooks (`_refuse_hooks`), the modes
     its traced functions were chosen by (`Traced.held_modes`) and what its forward reads (`_step_state`), as setup left
-    it; at the first step an entry may only have been filled (absent or None before: a cache the first forward made).
+    it; at the first step an entry may only have been filled (None, or absent with no class member but None, before:
+    a cache the first forward made).
     A trainer's change to any of them (a temperature schedule, a config value, an update counter gating a branch, a
     module put in another mode, dtype or device, a grad flag, a hook registered) makes the forward one the rules were
     not derived for."""
@@ -3255,7 +3274,7 @@ class SetupGuard:
                                     "which selects another function (batch or running statistics): train in the "
                                     "traced mode")
         state = _step_state(self.model, self.unread)
-        filled = {key for key in state if self.state.get(key) in (None, (_encoded(None), ()))}     # absent or None
+        filled = {key for key in state if self.state.get(key, self.shadowed(key)) in (None, (_encoded(None), ()))}
         changed = sorted(key for key in state.keys() | self.state.keys()
                          if state.get(key) != self.state.get(key) and (self.stepped or key not in filled))
         if changed:
@@ -3264,6 +3283,15 @@ class SetupGuard:
                                 "reads): the rules were derived for the forward set up; set the model up again in the "
                                 "state it trains in")
         self.state, self.stepped = state, True
+
+    def shadowed(self, key: tuple[str, ...]):
+        """What an instance attribute ``key`` absent at setup read then: its class's member (None if it has none; a
+        class's None is a cache the instance fills, its value an override of what was traced)."""
+        path, kind, name = key
+        cls = type(self.model.get_submodule(path))
+        if kind != "attribute" or not hasattr(cls, name):
+            return None
+        return _encoded(getattr(cls, name)), ()
 
 
 def _step_state(model: nn.Module, unread: frozenset[str]) -> dict[tuple[str, ...], object]:
@@ -5317,6 +5345,14 @@ def _permutation_order(node: fx.Node, rank: int) -> list[int]:
     raise FrontendError(f"{node.name}: unsupported permutation operation {name}")
 
 
+class _Part(NamedTuple):
+    """A contiguous slice of a batch: the node holding the whole, the slice's [start, stop) rows and the whole's rows,
+    per build."""
+    whole: str
+    ranges: tuple[tuple[int, int], ...]
+    rows: tuple[int, ...]
+
+
 class _Builder:
     def __init__(self, axes, models, gms, records, exact_records, layouts, free, stacks, outside, rotary, redraw,
                  carried, pretrained=None, objective=None, targets=(), read_log: Reads | None = None):
@@ -5345,6 +5381,7 @@ class _Builder:
         self.pretrained = pretrained
         self.batch_extents: set[int] = set()       # the inputs' batch extents in the base build's example
         self.batch_sources: dict[str, frozenset[str]] = {}     # per node, the inputs whose batch rows it holds
+        self.batch_parts: dict[str, tuple] = {}        # per node holding a slice of a batch: `_Part`
         # models[1:] are one build per axis, then the third builds of the axes the pair moves: build_axes gives each
         # one's axis, third_builds each axis's third build's index (its pair build's for an axis the pair does not move)
         moving = [a for a, v in axes.items() if v[2] != v[1]]
@@ -10934,20 +10971,25 @@ class _Builder:
                 raise FrontendError(f"{n.name}: resolving a runtime position extent to its traced value is not "
                                     "supported")
 
-    def batch_rows(self, n) -> list[tuple[int, ...]]:
-        """Each batch axis' extent in every build, for each batch axis of ``n``'s traced value (merged ones aside)."""
+    def batch_axes(self, n) -> list[int]:
+        """The positions of ``n``'s traced value's batch axes (merged ones aside)."""
         value = self.values.get(n.name)
         if not isinstance(value, Value) or not all(isinstance(r[n.name], torch.Tensor) for r in self.records) or any(
                 len(shape) != len(value.axes) for shape in self.shapes(n)):
             return []
-        return [tuple(self.sizes(n, k)) for k, axis in enumerate(value.axes)
-                if axis.role == "batch" and axis.merged is None]
+        return [k for k, axis in enumerate(value.axes) if axis.role == "batch" and axis.merged is None]
+
+    def batch_rows(self, n) -> list[tuple[int, ...]]:
+        """Each batch axis' extent in every build, for each batch axis of ``n``'s traced value (merged ones aside)."""
+        return [tuple(self.sizes(n, k)) for k in self.batch_axes(n)]
 
     def check_batch_rows(self, n) -> None:
         """Each batch axis of ``n``'s value holds, in every build, the rows of an operand's batch axis, or (a cat) the
         rows of operands holding disjoint inputs end to end: the batch rules read the rows as the step's independent
-        examples, which a slice, a narrow, a step or a cat of a value with itself selects, drops or duplicates. Records
-        the inputs whose rows ``n`` holds (`batch_sources`)."""
+        examples, which a slice, a narrow, a step or a cat of a value with itself selects, drops or duplicates. A
+        contiguous slice of a batch is a part of it (`_Part`), carried through ops keeping its rows, which a cat
+        rejoins: one whole's parts in order, end to end; a part used otherwise is refused. Records the
+        inputs whose rows ``n`` holds (`batch_sources`)."""
         operands = []
         fx.map_arg((n.args, n.kwargs), operands.append)
         operands = [m for m in operands if m.name in self.batch_sources and isinstance(self.values[m.name], Value)]
@@ -10956,6 +10998,10 @@ class _Builder:
             return
         self.batch_sources[n.name] = frozenset().union(*(self.batch_sources[m.name] for m in operands))
         held = {rows for m in operands for rows in self.batch_rows(m)}
+        parts = [self.batch_parts.get(m.name) for m in operands if self.batch_rows(m)]
+        if any(parts):
+            self.join_parts(n, parts, held)
+            return
         if not held:     # a fresh batch axis: a copy, certified by `check_batch_copies`
             return
         joined = [rows for m in operands for rows in self.batch_rows(m)[:1]]
@@ -10963,9 +11009,52 @@ class _Builder:
         for rows in self.batch_rows(n):
             concatenated = op_key(n) in ("cat", "concat") and disjoint and rows == tuple(map(sum, zip(*joined)))
             if rows not in held and not concatenated:
-                raise FrontendError(f"{n.name}: {op_key(n) or n.target} leaves a batch axis with {rows} rows (one "
-                                    f"entry per build), where its operands hold {sorted(held)}: rows selected, dropped "
-                                    "or duplicated are not the step's independent examples the batch rules read")
+                part = self.sliced(n, operands)
+                if part is None:
+                    raise self.rows_error(n, rows, held)
+                self.batch_parts[n.name] = part
+
+    @staticmethod
+    def rows_error(n, rows, held) -> FrontendError:
+        return FrontendError(f"{n.name}: {op_key(n) or n.target} leaves a batch axis with {rows} rows (one entry per "
+                             f"build), where its operands hold {sorted(held)}: rows selected, dropped or duplicated "
+                             "are not the step's independent examples the batch rules read")
+
+    def sliced(self, n, operands) -> _Part | None:
+        """``n``'s value as a part of its one batch operand's (`_Part`): a view of it in every build, holding a
+        contiguous run of its rows on its one batch axis and all of every other axis; None otherwise."""
+        if len(operands) != 1 or len(self.batch_axes(n)) != 1 or len(self.batch_axes(operands[0])) != 1:
+            return None
+        (m,), (k,), (j,) = operands, self.batch_axes(n), self.batch_axes(operands[0])
+        ranges = []
+        for record in self.records:
+            part, whole = record[n.name], record[m.name]
+            stride = whole.stride(j)
+            offset = part.storage_offset() - whole.storage_offset()
+            others = [(size, step) for i, (size, step) in enumerate(zip(part.shape, part.stride())) if i != k]
+            if (part.untyped_storage().data_ptr() != whole.untyped_storage().data_ptr() or part.stride(k) != stride
+                    or not stride or offset % stride or others != [(size, step) for i, (size, step)
+                                                                   in enumerate(zip(whole.shape, whole.stride())) if i != j]):
+                return None
+            ranges.append((offset // stride, offset // stride + part.shape[k]))
+        return _Part(m.name, tuple(ranges), tuple(self.sizes(m, j)))
+
+    def join_parts(self, n, parts: list, held) -> None:
+        """``n`` reading a batch part (`check_batch_rows`): a part too, holding the same rows as each batch operand
+        (one part), or the whole a cat of one whole's parts end to end makes; refused otherwise (the output too: the
+        loss reads wholes)."""
+        (rows, *_), whole = self.batch_rows(n) or [None], parts[0]
+        if None not in parts and len(set(parts)) == 1 and rows == tuple(b - a for a, b in whole.ranges):
+            self.batch_parts[n.name] = whole
+            return
+        ends = [[end for _, end in part.ranges] for part in parts[:-1]] if None not in parts else None
+        starts = [[start for start, _ in part.ranges] for part in parts[1:]] if None not in parts else None
+        if (op_key(n) in ("cat", "concat") and ends is not None and len({part.whole for part in parts}) == 1
+                and all(start == 0 for start, _ in parts[0].ranges) and ends == starts
+                and [end for _, end in parts[-1].ranges] == list(whole.rows) and rows == whole.rows):
+            self.batch_sources[n.name] = self.batch_sources[whole.whole]
+            return
+        raise self.rows_error(n, rows or tuple(b - a for a, b in next(filter(None, parts)).ranges), held)
 
     def check_batch_copies(self) -> None:
         """Each copy's axis deferred to its uses (`check_copy_roles`, `copy_axis`) is the batch axis of every use; a use

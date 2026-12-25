@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import functools
 import threading
+import types
 from dataclasses import replace
 from fractions import Fraction
 from types import SimpleNamespace
@@ -23,9 +24,9 @@ from tests.plants import Plant, calls
 from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
 from tests.test_embedding_max_norm import TOKENS as TABLE_TOKENS, Table, _trace as _table_trace
 from tests.test_frontend import SCENARIOS, MaybeUnused, _tabled
-from tests.test_forward_check import Normed, _normed, _set_up
+from tests.test_forward_check import Tempered, _normed, _set_up, _shadowed
 from tests.test_frontend_refusals import (TOKENS, _Channelled, _GradScale, _Stacked, _blocks, _channelled, _counted,
-                                          _extents, _gated_by_statistics, _harmonic, _python_counter, _tokens)
+                                          _extents, _gated_by_data, _gated_by_statistics, _harmonic, _python_counter, _tokens)
 from tests.test_frontend_postnorm import (DECLARED, Early, GatedBlock, LaterGated, MixedStream, PostNorm, TupleStack,
                                          example as postnorm_example, stack)
 from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
@@ -44,10 +45,15 @@ def _overlapping(view) -> _Channelled:
     return model
 
 
-def _hooked_sgd(hooked: bool) -> torch.optim.SGD:
+def _hooked_sgd(hooked: bool, patched: bool = False) -> torch.optim.SGD:
+    """An SGD under torch's LR scheduler (its step wrapped on the instance), hooked, or with a step patched under the
+    scheduler's wrapper."""
     optimizer = torch.optim.SGD(nn.Linear(2, 2).parameters(), lr=0.1)
     if hooked:
         optimizer.register_step_pre_hook(lambda opt, args, kwargs: None)
+    if patched:
+        optimizer.step = types.MethodType(lambda self, closure=None: None, optimizer)
+    torch.optim.lr_scheduler.StepLR(optimizer, 1)
     return optimizer
 
 
@@ -56,10 +62,10 @@ def _normed_rules():
     return _normed("train", (0.0, 0.0))
 
 
-def _guarded(change) -> None:
-    """The setup guard's check of a trained `Normed` model after ``change`` (the guard holds the model weakly)."""
-    model = Normed(16, 2, (0.0, 0.0))
-    optimizer = _set_up(*_normed_rules(), model, {"width": 16, "depth": 2})
+def _guarded(change, before=lambda model: None) -> None:
+    """The setup guard's check of a `Tempered` model after ``before``, a first step and ``change``."""
+    model = Tempered(16, 2, (0.0, 0.0))
+    optimizer = _set_up(*_normed_rules(), model, {"width": 16, "depth": 2}, before)
     change(model)
     return optimizer.param_groups[0]["guard"].check()
 
@@ -678,27 +684,32 @@ PLANTS = {
         raises=FrontendError),
     "tensor_engine.frontend:_check_forward_writes": tuple(
         Plant(lambda body=body: _channelled(body), lambda: _channelled(lambda m, h: h), raises=FrontendError)
-        for body in (_counted, _python_counter, _gated_by_statistics)),
+        for body in (_counted, _python_counter, _gated_by_statistics, _gated_by_data)),
     "tensor_engine.frontend:_check_autograd_functions": Plant(
         lambda: frontend._check_autograd_functions(_GradScale.apply(torch.ones(2, requires_grad=True), 2.0)),
         lambda: frontend._check_autograd_functions(torch.ones(2, requires_grad=True) * 2.0), raises=FrontendError),
     "tensor_engine.frontend:_check_block_inits": Plant(lambda: _blocks(True), lambda: _blocks(False),
                                                        raises=FrontendError),
-    "tensor_engine.frontend:_Builder.check_batch_rows": Plant(lambda: _tokens(lambda h: h[:3]),
-                                                              lambda: _tokens(lambda h: h), raises=FrontendError),
+    **{f"tensor_engine.frontend:_Builder.{name}": tuple(
+        Plant(lambda rows=rows: _tokens(rows), lambda: _tokens(lambda h: torch.cat([h[:3], h[3:]])),
+              raises=FrontendError) for rows in faults)
+       for name, faults in (("check_batch_rows", (lambda h: h[::2],)),
+                            ("join_parts", (lambda h: h[:3], lambda h: h[:3] + h[3:])))},
     "tensor_engine.frontend:_check_module_flags": Plant(
         lambda: frontend._check_module_flags("emb", [nn.Embedding(10, 8, scale_grad_by_freq=True)]),
         lambda: frontend._check_module_flags("emb", [nn.Embedding(10, 8, padding_idx=0)]), raises=FrontendError),
     "tensor_engine.frontend:_check_storage_overlap": Plant(
         lambda: frontend._check_storage_overlap(_overlapping(lambda w: w.t())),
         lambda: frontend._check_storage_overlap(_overlapping(lambda w: w.clone())), raises=FrontendError),
-    "tensor_engine.frontend:SetupGuard.check": tuple(
-        Plant(lambda change=change: _guarded(change), lambda: _guarded(lambda model: None),
-              raises=FrontendError)
-        for change in (lambda model: model.eval(), _retempered)),
-    "tensor_engine.torch_optim:refuse_step_hooks": Plant(lambda: refuse_step_hooks(_hooked_sgd(True), "SGD"),
-                                                         lambda: refuse_step_hooks(_hooked_sgd(False), "SGD"),
-                                                         raises=ValueError),
+    "tensor_engine.frontend:SetupGuard.check": (
+        *(Plant(lambda change=change: _guarded(change), lambda: _guarded(lambda model: None), raises=FrontendError)
+          for change in (lambda model: model.eval(), _retempered)),
+        Plant(lambda: _guarded(lambda model: None, _shadowed), lambda: _guarded(lambda model: None),
+              raises=FrontendError)),
+    "tensor_engine.torch_optim:refuse_step_hooks": tuple(
+        Plant(lambda faulty=faulty: refuse_step_hooks(faulty(), "SGD"),
+              lambda: refuse_step_hooks(_hooked_sgd(False), "SGD"), raises=ValueError)
+        for faulty in (lambda: _hooked_sgd(True), lambda: _hooked_sgd(False, patched=True))),
     "tensor_engine.frontend:_data_dependent_branch": Plant(
         fault=lambda: _data_dependent_branch(_export_error(Branch)),
         clean=lambda: _data_dependent_branch(_export_error(_TwoInputs))),

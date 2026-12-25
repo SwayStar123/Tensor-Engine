@@ -3281,9 +3281,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Frontend holes 4: forward channels the trace cannot see (2026-12-25).** Refused by construction at trace: a forward
   that writes its own state (`_check_forward_writes`: parameters incl. through `.parameters()`, buffers but batch
   statistics where unread, attributes, globals; values left on attributes; custom `autograd.Function`s), blocks of a
-  stack initialised unlike each other (`_check_block_inits`), batch rows selected, dropped or duplicated
-  (`check_batch_rows`), parameters sharing storage as different tensors (`_check_storage_overlap`), a grad-requiring
+  stack initialised unlike each other (`_check_block_inits`), batch rows sliced, stepped or concatenated with
+  themselves (`check_batch_rows`; a partition rejoined in order traces; rows picked by an index tensor or one row
+  broadcast over the batch, `h + h[0]`, are unseen), parameters sharing storage as different tensors (`_check_storage_overlap`), a grad-requiring
   tensor that is no parameter, a reseeded `generator=`, a norm eps varying by build, and module settings no rule reads
   (`MODULE_FLAGS`; `scale_grad_by_freq`). The graph check reruns with constant-initialised parameters redrawn and at
-  each axis' farthest build; a leaf whose forward is patched is traced through. `EngineOptimizer.step` re-checks the
-  set-up model (`SetupGuard`: hooks, modes, forward state) and, as `read_optimizer` does, refuses step hooks.
+  each axis' nearest exactly-held off-base build, input gradients under the parameters' roundoff bound; a leaf whose forward is patched is traced through. `EngineOptimizer.step` re-checks the
+  set-up model (`SetupGuard`: hooks, modes, forward state) and, as `read_optimizer` does, refuses step hooks (torch's
+  LR scheduler's wrapper aside). Not covered: a stock optimizer's steps (no guard), `check_forward` at the target
+  (the write check runs at trace), a forward whose state depends only on non-floating inputs (the second run rescales
+  floating ones).

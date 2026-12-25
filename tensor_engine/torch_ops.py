@@ -137,31 +137,26 @@ def convolution_patches(x: torch.Tensor, kernel_size: tuple[int, ...], stride: i
 
 class _Embedding(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, x, w, factor, padding_idx, scale_grad_by_freq, transpose):
+    def forward(ctx, x, w, factor, padding_idx, transpose):
         matrix = w.T if transpose else w
         ctx.save_for_backward(x, matrix)
-        ctx.factor, ctx.padding_idx, ctx.scale_grad_by_freq, ctx.transpose = (
-            factor, padding_idx, scale_grad_by_freq, transpose)
+        ctx.factor, ctx.padding_idx, ctx.transpose = factor, padding_idx, transpose
         return (x @ matrix.T) * factor
 
     @staticmethod
     def backward(ctx, grad):
         x, matrix = ctx.saved_tensors
-        weighted = x
-        if ctx.scale_grad_by_freq:
-            counts = x.sum(tuple(range(x.ndim - 1)), keepdim=True).clamp_min(1)
-            weighted = x / counts
-        grad_matrix = torch.einsum("...o,...i->oi", grad, weighted) * ctx.factor
+        grad_matrix = torch.einsum("...o,...i->oi", grad, x) * ctx.factor
         if ctx.padding_idx is not None:
             grad_matrix[:, ctx.padding_idx] = 0
         grad_w = grad_matrix.T if ctx.transpose else grad_matrix
-        return grad @ matrix * ctx.factor, grad_w, None, None, None, None
+        return grad @ matrix * ctx.factor, grad_w, None, None, None
 
 
 def embedding(x: torch.Tensor, w: torch.Tensor, factor: float = 1.0, padding_idx: int | None = None,
-              scale_grad_by_freq: bool = False, transpose: bool = False) -> torch.Tensor:
-    """Dense one-hot embedding with PyTorch's padding and repeated-token gradient semantics."""
-    return _Embedding.apply(x, w, factor, padding_idx, scale_grad_by_freq, transpose)
+              transpose: bool = False) -> torch.Tensor:
+    """Dense one-hot embedding with PyTorch's padding semantics (its padding row gets no gradient)."""
+    return _Embedding.apply(x, w, factor, padding_idx, transpose)
 
 
 def renorm_columns_(stored: torch.Tensor, columns: torch.Tensor, multiplier: float, radius: float, p: float,

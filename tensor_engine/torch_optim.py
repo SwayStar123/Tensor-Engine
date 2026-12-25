@@ -30,7 +30,7 @@ import itertools
 import math
 
 import torch
-from torch.optim import optimizer as optimizer_module
+from torch.optim import lr_scheduler, optimizer as optimizer_module
 
 from .calculus import (Constraint, Manifold, ManifoldPer, ManifoldStep, Optimizer, SpectralBall, Stiefel,
                        check_betas, group_transform, no_unit_ball, with_settings)
@@ -136,11 +136,21 @@ ENGINE_OBJECT_KEYS = ("transform", "optimizer", "guard")   # engine objects a gr
 
 def refuse_step_hooks(optimizer: torch.optim.Optimizer, name: str) -> None:
     """Refuse code that runs in ``optimizer``'s step besides its class's: step pre- and post-hooks (its own or global,
-    e.g. one taking each gradient's sign) and a step set on the instance."""
-    if (optimizer._optimizer_step_pre_hooks or optimizer._optimizer_step_post_hooks or "step" in vars(optimizer)
+    e.g. one taking each gradient's sign) and a step set on the instance, but torch's LR scheduler's wrapper of the
+    class's step (`_scheduler_wrapped`)."""
+    if (optimizer._optimizer_step_pre_hooks or optimizer._optimizer_step_post_hooks
+            or "step" in vars(optimizer) and not _scheduler_wrapped(optimizer)
             or optimizer_module._global_optimizer_pre_hooks or optimizer_module._global_optimizer_post_hooks):
         raise ValueError(f"{name}: a step hook or a step set on the instance runs code in the step that its class's "
                          "update, the one read, does not: remove it")
+
+
+def _scheduler_wrapped(optimizer: torch.optim.Optimizer) -> bool:
+    """Whether ``optimizer``'s instance step is torch's `LRScheduler` wrapper (its code, which only flags the call) of
+    the class's own step, not of a patch."""
+    step = vars(optimizer)["step"]
+    return (getattr(step, "__code__", None) is not None and step.__code__.co_filename == lr_scheduler.__file__
+            and step.__code__.co_name == "wrapper" and getattr(step, "__wrapped__", None) is type(optimizer).step)
 
 
 class EngineOptimizer(torch.optim.Optimizer):

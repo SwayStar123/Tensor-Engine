@@ -1191,6 +1191,27 @@ def _configured(model):
     model.config.temperature = 0.5      # a schedule's write to a config object, before the first step
 
 
+class Tempered(Normed):
+    """`Normed` with a class-level setting and a class-level cache slot."""
+    temperature, cache = 1.0, None
+
+
+def _shadowed(model):
+    model.temperature = 100.0       # an instance override of the class's setting, before the first step
+
+
+@pytest.mark.parametrize("before, refused", [(_shadowed, True), (lambda model: setattr(model, "cache", 2.0), False)],
+                         ids=["class_setting_overridden", "class_cache_filled"])
+def test_an_instance_attribute_shadowing_its_class_is_a_change_unless_the_class_held_none(before, refused):
+    traced, derivation, rules = _normed("train", (0.0, 0.0))
+    model, scale = Tempered(32, 4, (0.0, 0.0)), {"width": 32, "depth": 4}
+    if refused:
+        with pytest.raises(FrontendError, match="the model.s forward state changed since setup \\( attribute temperature"):
+            _set_up(traced, derivation, rules, model, scale, before)
+    else:
+        _set_up(traced, derivation, rules, model, scale, before)
+
+
 def test_a_change_before_the_first_step_is_refused_and_a_filled_cache_is_not():
     traced, derivation, rules = _normed("train", (0.0, 0.0))
     model, scale = Normed(32, 4, (0.0, 0.0)), {"width": 32, "depth": 4}
@@ -1210,3 +1231,14 @@ def test_an_engine_optimizer_with_a_step_hook_is_refused():
     optimizer.register_step_pre_hook(lambda opt, args, kwargs: None)
     with pytest.raises(ValueError, match="EngineOptimizer: a step hook"):
         optimizer.step()
+
+
+def test_an_engine_optimizer_under_torchs_lr_scheduler_steps():
+    """The scheduler wraps the instance's step to flag its call: the class's update still runs, and only it."""
+    traced, derivation, rules = _normed("train", (0.0, 0.0))
+    model = Normed(32, 4, (0.0, 0.0))
+    optimizer = _set_up(traced, derivation, rules, model, {"width": 32, "depth": 4})
+    scheduler = torch.optim.lr_scheduler.StepLR(optimizer, 1)
+    model(torch.randn(2, 3, 8, 8)).square().mean().backward()
+    optimizer.step()
+    scheduler.step()

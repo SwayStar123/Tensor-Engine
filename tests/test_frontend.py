@@ -8068,6 +8068,31 @@ def test_concat_over_spatial_axis_executes_changed_extent_and_gradients():
     _check_graph(traced, model, inputs, gm, recorder.values)
 
 
+def test_concat_over_sliced_batch_tracks_extent_and_executes_changed_batch():
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width, bias=False)
+
+        def forward(self, x):
+            y = self.proj(x)
+            return torch.cat((y[:1], y[1:]), dim=0)
+
+    traced = trace(Model, lambda _: (torch.randn(3, 4, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
+    concat = next(op for op in traced.graph.ops if op.kind == "concat")
+    assert concat.attrs["physical_axis"] == 0
+    ext = extents(traced.graph)
+    # a batch concat leaves the positions alone: the derived extent is the sliced input's
+    assert ext[concat.output].axis == ext[concat.inputs[0]].axis is not None
+
+    model = Model(4)
+    inputs = (torch.randn(7, 5, 3),)
+    gm = _symbolic_trace(model, inputs)
+    recorder = _Recorder(gm)
+    recorder.run(*inputs)
+    _check_graph(traced, model, inputs, gm, recorder.values)
+
+
 @pytest.mark.parametrize("check", [False, True])
 def test_concat_dimension_must_match_exactly_across_builds(check):
     class Model(nn.Module):

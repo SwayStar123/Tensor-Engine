@@ -252,8 +252,8 @@ def test_a_balled_table_in_a_repeated_block_is_compared_at_its_stack_layer(compa
     torch.manual_seed(0)
     traced = trace(StackedTables, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"}, stacks={"blocks": "depth"})
     assert {name for name, param in traced.graph.params.items() if param.ball} == {"blocks.0.embed.weight"}
-    assert [what for what in compared if what.startswith("constrained")] == [
-        "constrained parameter 'blocks.0.embed.weight' after the forward pass"]
+    assert {what for what in compared if what.startswith("constrained")} == {     # at the base and off-base builds
+        "constrained parameter 'blocks.0.embed.weight' after the forward pass"}
 
 
 def test_tracing_does_not_renormalise_the_callers_module():
@@ -783,6 +783,6 @@ def test_both_precision_replays_start_before_the_forward_and_clip_again(monkeypa
     projection = torch.ones(size, dtype=torch.float64) / size
     for lost in roundoff.PRECISIONS:
         seen.clear()
-        run.emulated(projection, parameters, roundoff.seeds(lost)[0], lost)
+        run.emulated(projection, parameters, [], roundoff.seeds(lost)[0], lost)
         assert sorted(kind for kind, _ in seen) == ["graph", "module"]
         assert all(norm > 0.5 for _, norm in seen), (lost, seen)
