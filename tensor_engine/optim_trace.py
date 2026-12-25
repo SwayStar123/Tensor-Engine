@@ -30,7 +30,7 @@ PROBE = (3, 5)      # the probe matrix's (fan-out, fan-in) extents: distinct, so
 ROWS, COLS = (term.feature(Dim(name, Mono.of(**{name: 1}), size)) for name, size in zip(("fan_out", "fan_in"), PROBE))
 PER_STEP = {"foreach": False, "fused": False, "capturable": True}      # how a step is computed, not what it is
 PARAM, GRAD, OTHER = "param", "grad", "another parameter"
-BESIDE = (2, 7)     # the group's second probe: a step reading it steps no parameter by its own history alone
+BESIDE = ((2, 7), (4, 2))     # the probes before and after it in the group: a step reading them couples the group
 SCALED = {"alpha": ("add", "add_", "sub", "sub_"), "value": ("addcmul", "addcmul_", "addcdiv", "addcdiv_")}
 
 
@@ -64,6 +64,9 @@ class _Shadow(TorchFunctionMode):
         if func in (torch.Tensor.__float__, torch.Tensor.__int__, torch.Tensor.__index__):
             raise FrontendError(f"its step reads {', '.join(sorted(reads))} as a Python number (float(), math.*): the "
                                 "value would be fixed at this trace's; compute it with ** or torch functions")
+        if getattr(func, "__name__", None) == "__set__" and func.__self__ is not torch.Tensor.grad:
+            raise FrontendError("its step assigns an attribute of a tensor (.data): a write the trace does not "
+                                "record (write in place: copy_, add_)")
         if func is torch.Tensor.item:
             return args[0]
         if func in (torch.addmm, torch.Tensor.addmm) and any(self._tracked(kwargs.get(k)) for k in ("beta", "alpha")):
@@ -133,10 +136,19 @@ def _settings(group: dict) -> dict[str, float]:
     return found
 
 
-def _held(optimizer) -> dict:
-    """What ``optimizer`` holds beside its groups and state, by identity (a number, a string or None by value)."""
-    return {key: (value,) if isinstance(value, (int, float, str, type(None))) else id(value)
-            for key, value in vars(optimizer).items() if key not in ("param_groups", "state")}
+def _mark(value, summed: bool, depth: int = 3):
+    """What ``value`` holds: a number by value, a tensor by its version (and with ``summed`` its sum: a write
+    through ``.data`` moves no version), a container by its entries' marks (to ``depth``), anything else by
+    identity. Equal marks before and after a step: nothing in it was written."""
+    if isinstance(value, (int, float, str, type(None))):
+        return value
+    if isinstance(value, torch.Tensor):
+        return id(value), value._version, float(value.detach().double().sum()) if summed and value.numel() else None
+    if depth and isinstance(value, dict):
+        return id(value), [(id(key), _mark(entry, summed, depth - 1)) for key, entry in value.items()]
+    if depth and isinstance(value, (list, tuple, set, frozenset)):
+        return id(value), [_mark(entry, summed, depth - 1) for entry in value]
+    return id(value)
 
 
 @contextlib.contextmanager
@@ -144,35 +156,40 @@ def _probing(optimizer: torch.optim.Optimizer, group: dict, settings: dict, prob
     """``optimizer`` itself holding only ``probes`` in a copy of ``group`` at ``settings``, with empty state, then
     restored: what its ``step`` executes then (hooks, a ``step`` replaced on the instance) is what it executes in
     training, which a copy's might not be. Refused where the step writes anything but the probes and their state
-    (the group, the optimizer's attributes, other state keys, the optimizer's own parameters, by their version and
-    with ``summed`` their sums: a write through ``.data`` moves no version): memory the trace does not carry."""
-    own = dict(group) | {key: value for key, value in PER_STEP.items() if key in group} | {"params": list(probes)}
+    (the group, the optimizer's attributes, other state keys, the optimizer's own parameters; `_mark`, ``summed``
+    in a run without the trace): memory the trace does not carry.
+    ``probes``: the stepped one, then the one before and the one after it in the group."""
+    stepped, before, after = probes
+    own = dict(group) | {key: value for key, value in PER_STEP.items() if key in group}
     for name, value in settings.items():
         key, _, index = name.partition(".")
         if index:
             own[key] = tuple(value if k == int(index) else entry for k, entry in enumerate(own[key]))
         else:
             own[key] = value
-    start, attributes = dict(own), _held(optimizer)
     def marks():
-        return [(param._version, float(param.detach().sum()) if summed else None)
-                for held in groups for param in held["params"]]
+        return ({key: _mark(value, summed) for key, value in own.items() if key != "params"},
+                {key: _mark(value, summed) for key, value in vars(optimizer).items()
+                 if key not in ("param_groups", "state")},
+                [_mark(param, summed) for entry in groups for param in entry["params"]])
 
     groups, state = optimizer.param_groups, optimizer.state
-    params = marks()
+    scalars = {key: value for key, value in vars(optimizer).items() if isinstance(value, (int, float, str))}
+    start = marks()
+    own["params"] = [before, stepped, after]
     optimizer.param_groups, optimizer.state = [own], collections.defaultdict(dict)
     try:
-        yield optimizer.state[probes[0]]
+        yield optimizer.state[stepped]
+        end = marks()
         written = [what for what, changed in (
-            ("its param group", own.keys() != start.keys() or any(own[key] is not start[key] for key in own)),
-            ("its own attributes", _held(optimizer) != attributes),
+            ("its param group", end[0] != start[0]),
+            ("its own attributes", end[1] != start[1]),
             ("state beside its parameters'", any(all(key is not probe for probe in probes)
                                                  for key in optimizer.state)),
-            ("the optimizer's parameters themselves (changed by this probe step)",
-             marks() != params)) if changed]
+            ("the optimizer's parameters themselves (changed by this probe step)", end[2] != start[2])) if changed]
     finally:
         optimizer.param_groups, optimizer.state = groups, state
-        vars(optimizer).update({key: value[0] for key, value in attributes.items() if isinstance(value, tuple)})
+        vars(optimizer).update(scalars)
     if written:
         raise FrontendError(f"its step writes {' and '.join(written)}: memory beside its parameter's state, which "
                             "the trace of one step does not carry")
@@ -183,17 +200,17 @@ def _numeric(value) -> bool:
 
 
 def _run(optimizer, group, names, state_keys, reals, log):
-    """The traced function: (parameter, gradient, the group's other parameter, its gradient, *settings, *state) ->
-    (parameter, *state) after one step; without ``state_keys``, from the empty state. ``reals``: each operand's value
-    at the group's settings."""
+    """The traced function: (parameter, gradient, the group's two other parameters each with its gradient,
+    *settings, *state) -> (parameter, *state) after one step; without ``state_keys``, from the empty state.
+    ``reals``: each operand's value at the group's settings."""
     def step(*operands):
         shadow = _Shadow(log)
-        labels = [PARAM, GRAD, OTHER, OTHER, *names, *(f"state {key}" for key in state_keys or ())]
+        labels = [PARAM, GRAD, *[OTHER] * 4, *names, *(f"state {key}" for key in state_keys or ())]
         for operand, real, label in zip(operands, reals, labels):
             shadow.bind(operand, real, label)
-        p, g, other, other_grad, *rest = operands
-        with shadow, _probing(optimizer, group, dict(zip(names, rest)), (p, other)) as state:
-            p.grad, other.grad = g, other_grad
+        p, g, before, before_grad, after, after_grad, *rest = operands
+        with shadow, _probing(optimizer, group, dict(zip(names, rest)), (p, before, after)) as state:
+            p.grad, before.grad, after.grad = g, before_grad, after_grad
             if state_keys is not None:
                 state.update(zip(state_keys, rest[len(names):]))
             optimizer.step()
@@ -241,6 +258,9 @@ def _pure(gm):
     read after the write: the terms read an in-place result as its own tensor's new value."""
     for node in reversed(list(gm.graph.nodes)):      # a shape's symbols, read by a Python branch already taken
         if node.op == "call_function" and not node.users and not isinstance(node.meta.get("val"), torch.Tensor):
+            if getattr(getattr(node.target, "_schema", None), "is_mutable", False):
+                raise FrontendError(f"{node.target} writes in place and returns no tensor: a write the terms do "
+                                    "not read")
             gm.graph.erase_node(node)
     for node in list(gm.graph.nodes):
         if _call(node) and not hasattr(node.target, "_schema"):
@@ -261,7 +281,7 @@ def _pure(gm):
     for position, node in enumerate(nodes):
         if not (_call(node) and node.target._schema.is_mutable):
             continue
-        written = node.args[0]
+        written = node.kwargs.get("out", node.args[0])
         for later in nodes[position + 1:]:
             later.replace_input_with(written, node)
         root = written
@@ -280,8 +300,8 @@ def _pure(gm):
 
 
 def _alone(gm):
-    """``gm`` without what its outputs do not read; refused where they read the group's other parameter (inputs 2
-    and 3): a step coupling the group's tensors, which is not one parameter's map of its own gradient history."""
+    """``gm`` without what its outputs do not read; refused where they read the group's other parameters (inputs 2
+    to 5): a step coupling the group's tensors, which is not one parameter's map of its own gradient history."""
     read, frontier = set(), [node for node in gm.graph.nodes if node.op == "output"]
     while frontier:
         found = frontier.pop()
@@ -289,7 +309,7 @@ def _alone(gm):
             read.add(found)
             frontier += found.all_input_nodes
     placeholders = [node for node in gm.graph.nodes if node.op == "placeholder"]
-    if any(node in read for node in placeholders[2:4]):
+    if any(node in read for node in placeholders[2:6]):
         raise FrontendError("its step on one parameter reads the group's other parameters or their gradients (a "
                             "norm over the group): no per-parameter transform executes it")
     for node in reversed(list(gm.graph.nodes)):
@@ -318,10 +338,12 @@ def trace(optimizer: torch.optim.Optimizer, group: dict, shape: tuple[int, ...] 
     """The step ``optimizer`` takes on a parameter of ``shape`` in ``group`` (one of its param groups), as terms.
     Raises `FrontendError` naming what does not trace or has no law."""
     settings = _settings(group)
+    sizes = (shape, *BESIDE)
     with _compiling(), torch.random.fork_rng():
-        probe, other = (torch.nn.Parameter(torch.randn(size, dtype=torch.float64)) for size in (shape, BESIDE))
-        probe.grad, other.grad = (torch.randn(size, dtype=torch.float64) for size in (shape, BESIDE))
-        with _probing(optimizer, group, {}, (probe, other), summed=True) as state:
+        probes = [torch.nn.Parameter(torch.randn(size, dtype=torch.float64)) for size in sizes]
+        for probe in probes:
+            probe.grad = torch.randn(probe.shape, dtype=torch.float64)
+        with _probing(optimizer, group, {}, probes, summed=True) as state:
             try:
                 optimizer.step()
             except Exception as error:
@@ -336,7 +358,7 @@ def trace(optimizer: torch.optim.Optimizer, group: dict, shape: tuple[int, ...] 
     state_keys = tuple(created)
     log: list = []
     scalars = [torch.tensor(value, dtype=torch.float64) for value in settings.values()]
-    tensors = [probe.detach().clone(), probe.grad.clone(), other.detach().clone(), other.grad.clone()]
+    tensors = [tensor for probe in probes for tensor in (probe.detach().clone(), probe.grad.clone())]
     first = _lower(_run(optimizer, group, settings, None, _copies(tensors + scalars), log), tensors + scalars)
     entries = [value.detach().clone() if isinstance(value, torch.Tensor) else torch.tensor(float(value),
                                                                                            dtype=torch.float64)
@@ -348,9 +370,9 @@ def trace(optimizer: torch.optim.Optimizer, group: dict, shape: tuple[int, ...] 
         raise FrontendError(f"its step branches in Python on a traced value ({'; '.join(branched)}): a law fixed at "
                             "this trace's values (on its state, a schedule switching at a fixed step count), "
                             "which no rule reads (a torch.where on the traced value is read)")
-    leaves = (Leaf(PARAM, "param"), Leaf(GRAD, "grad"), Leaf(OTHER, "param"), Leaf(OTHER, "grad"),
+    leaves = (Leaf(PARAM, "param"), Leaf(GRAD, "grad"), *[Leaf(OTHER, "param"), Leaf(OTHER, "grad")] * 2,
               *(Leaf("setting", name, value) for name, value in settings.items()),
               *(Leaf("state", key) for key in created))
-    shapes = [shape, shape, BESIDE, BESIDE] + [()] * len(scalars)
+    shapes = [size for size in sizes for _ in range(2)] + [()] * len(scalars)
     return Trace(leaves, _terms(general, shapes + [tuple(e.shape) for e in entries], _alone),
                  _terms(first, shapes, _alone), shape)

@@ -196,6 +196,10 @@ def _projected(p):
     (hand.SharedState, "writes state beside its parameters'"),
     (hand.GroupTrust, "reads the group's other parameters"),
     (_projected, "writes the optimizer's parameters themselves"),
+    (lambda p: hand.ForeachDecay(p, wd=0.5), "writes in place and returns no tensor"),
+    (lambda p: hand.AssignedData(p, wd=0.5), "assigns an attribute of a tensor"),
+    (hand.DictCounter, "writes its own attributes"),
+    (hand.RunningShare, "reads the group's other parameters"),
 ], ids=lambda case: getattr(case, "__name__", None))
 def test_a_step_the_trace_of_one_parameter_does_not_carry_is_refused(build, reason):
     """Each was read as plain SGD at its lr: a write lost through a second view, a stale view, rsub's alpha on the
@@ -203,6 +207,12 @@ def test_a_step_the_trace_of_one_parameter_does_not_carry_is_refused(build, reas
     a hook projecting the model."""
     with pytest.raises(ValueError, match=f"group 0: .*{reason}"):
         _read(build)
+
+
+def test_a_write_to_a_scratch_tensor_is_not_read_into_the_step():
+    """An ``out=`` write is the out tensor's, not its first operand's: plain SGD beside an unread look-ahead was
+    read as Nesterov."""
+    assert _read(lambda p: hand.ScratchOut(p, mu=0.9)) == Chain(PLAIN)
 
 
 def test_reading_leaves_the_optimizer_as_it_was():

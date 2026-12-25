@@ -46,7 +46,8 @@ PROBED = Stated(
     f"Each param group's step is its optimizer's own, traced on a float64 {' and a '.join(map(str, SHAPES))} "
     "probe parameter beside a second one and read where the verified core proves its normal form a transform's "
     "executed step. A step that reads the parameter's shape, rank, dtype or identity in Python otherwise than these "
-    "probes show (another law on a vector, at another size, per parameter object) is not seen. Each normal form "
+    "probes show (another law on a vector, at another size, per parameter object), or memory outside the optimizer "
+    "(a module global, a model tensor a hook leaves unchanged on the probe step), is not seen. Each normal form "
     "holds where, at every entry, the step's divisors are nonzero and "
     "the roots it distributes have nonnegative arguments; a reduction or contraction is read as one function of its "
     "argument's form (equal forms at every entry, equal results).")

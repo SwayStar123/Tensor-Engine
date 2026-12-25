@@ -1110,6 +1110,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   flat spectrum: state a conditioning window or cut width-free. (3) `UnitRMS(by="shape")` on a lookup-only table
   reads the read fans in its rule and the stored shape in execution: equal only for d > V, no crossover. Also the
   refereed Muon row-block share (every non-top slice at the gradient ratio) and multi-state `Rec`.
+- **Static findings in optimizer execution (2026-12-25, unexecuted).** State is created in the gradient's dtype:
+  in bf16 with 1 - beta2 < 2^-9 the second moment never decays (moments and Grams in a float32 working dtype, a
+  precision lint on the rendered 1 - beta); `score_clip._new_radius` on stacked members returns silently; the stored
+  layout's view is not checked against the engine shape; an unrouted expert's step depends on `zero_grad`'s
+  `set_to_none` (declare `unseen`); `load_state_dict` casts float32-formed state to the parameter's dtype and
+  Shampoo's `record_damping` resume raises; the spectral ball's radius is rebuilt as norm / (1 - lr wd) under
+  coupled L2 too; eps = 0 is accepted for damped steps.
 - **Step reading (`optim_trace`, `step_law`).** The probe is a wide and a tall matrix: read a vector and a second
   size, or decide shape reads from the trace's shape guards. A step's shape factor is matched to
   `MUON_LR_ADJUSTMENTS` to float rounding: read the factor's law. `Law.same` holds only where the normal forms
@@ -1125,7 +1132,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   false refusal). `run_sound` has no non-vacuity witness, and a root distributed over a product of nonpositive
   atoms reports unsatisfiable premises. Reductions are read by congruence (stated, `PROBED`), not in the theorem;
   `Normal.affine` / `reads` and the form's read-back are Python over the core's forms. A hook writing the model
-  through `.data` is refused only after the probe step ran it once.
+  through `.data` is refused only after the probe step ran it once, and not at all where the write leaves the
+  probe step's weights unchanged (a clamp not yet binding); a module-global counter is not seen (`PROBED`).
   `validate`'s zero-state abstention (1 - beta1 scaling along batch / duration) also fires on dampened SGD, whose first
   tap is exactly G: condition it on the first step depending on the zero state.
   amsgrad's `RUN_MAX_SECOND_MOMENT` could be decided by `onset.peak_gradients` (a step g / g_peak) instead of stated.

@@ -156,3 +156,55 @@ class GroupTrust(_Plain):
         weight = sum(q.pow(2).sum() for q in group["params"]).sqrt()
         grad = sum(q.grad.pow(2).sum() for q in group["params"]).sqrt()
         p.add_(g * weight / grad, alpha=-group["lr"])
+
+
+class ForeachDecay(_Plain):
+    """A decay written by an op that returns nothing."""
+
+    def update(self, p, g, state, group):
+        p.add_(g, alpha=-group["lr"])
+        torch._foreach_mul_([p], 1 - group["lr"] * group["wd"])
+
+
+class AssignedData(_Plain):
+    """A decay assigned to ``.data``."""
+
+    def update(self, p, g, state, group):
+        p.data.add_(g, alpha=-group["lr"])
+        p.data = p.data * (1 - group["lr"] * group["wd"])
+
+
+class ScratchOut(_Plain):
+    """Plain SGD beside a Nesterov look-ahead written with out= to a scratch tensor it never reads."""
+
+    def update(self, p, g, state, group):
+        if not state:
+            state["b"] = torch.zeros_like(p)
+        b = state["b"].mul_(group["mu"]).add_(g)
+        torch.add(g, b, alpha=group["mu"], out=torch.zeros_like(p))
+        p.add_(g, alpha=-group["lr"])
+
+
+class DictCounter(_Plain):
+    """Switches to the sign after 1000 steps counted in a dict it holds."""
+
+    def __init__(self, params):
+        super().__init__(params)
+        self.count = {"k": 0}
+
+    def update(self, p, g, state, group):
+        self.count["k"] += 1
+        p.add_(g if self.count["k"] < 1000 else g.sign(), alpha=-group["lr"])
+
+
+class RunningShare(_Plain):
+    """Each parameter's gradient weighted by its share of the squared norms of those stepped so far."""
+
+    @torch.no_grad()
+    def step(self):
+        for group in self.param_groups:
+            total = 0
+            for p in group["params"]:
+                own = p.grad.pow(2).sum()
+                total = total + own
+                p.add_(p.grad * (own / total), alpha=-group["lr"])

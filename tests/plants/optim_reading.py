@@ -103,7 +103,7 @@ def _late_entry():
 
     def update(p, g, state, group):
         calls.append(None)
-        if len(calls) == 3:     # after the concrete step on the two probes
+        if len(calls) == 5:     # the traced first step's call on the stepped probe, after the concrete step's three
             state["late"] = torch.zeros(())
         _sgd(p, g, state, group)
     return _Written(update)
@@ -159,6 +159,16 @@ def _as_number(read):
         return read(traced)
 
 
+def _assigned(traced):
+    traced.data = torch.zeros(())
+    return traced
+
+
+def _foreach(p, g, state, group):
+    _sgd(p, g, state, group)
+    torch._foreach_mul_([p], 0.5)
+
+
 def _normal_without_core():
     with mock.patch.object(step_law.core, "available", lambda: False):
         return step_law.normal([step_law.leaf(0)])
@@ -178,12 +188,13 @@ PLANTS = {
                                                  FrontendError),
     "tensor_engine.optim_trace:_alone": guards(_traced, (_Written(_sgd),), [(_handwritten(GroupTrust),)],
                                                FrontendError),
-    "tensor_engine.optim_trace:_Shadow.__torch_function__": Plant(
-        lambda: _as_number(float), lambda: _as_number(torch.neg), raises=FrontendError),
+    "tensor_engine.optim_trace:_Shadow.__torch_function__": guards(_as_number, (torch.neg,), [(float,), (_assigned,)],
+                                                                   FrontendError),
     "tensor_engine.optim_trace:_lower": guards(_traced, (_Written(_sgd),), [
         (_Written(_floated),), (_Written(_left_torch),)], FrontendError),
     "tensor_engine.optim_trace:_pure": guards(_traced, (_Written(_sgd),), [
-        (_Written(_counted),), (_stock(torch.optim.Rprop),), (_handwritten(StaleView),)], FrontendError),
+        (_Written(_counted),), (_stock(torch.optim.Rprop),), (_handwritten(StaleView),), (_Written(_foreach),)],
+        FrontendError),
     "tensor_engine.step_law:from_term": Plant(
         lambda: step_law.from_term(term.Fac(), {}), lambda: step_law.from_term(term.Input((), 0), {}),
         raises=FrontendError),
