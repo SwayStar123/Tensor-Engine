@@ -3283,7 +3283,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   exchange certificates are the baseline's; before, a null ablation under SGD changed every peak-sized lr. An
   alternative the optimizer refuses is a `requires` entry (SGD on a residual stream crashed the export); only
   diagnostics new against the baseline fail an alternative; `depends_on` names the whole knob; each entry says whether
-  it was `measured`; `provenance.unablated` lists the fields not toggled; a refused derivation's provenance is not
+  it was `measured`, `provenance.unmeasured` the knobs with an alternative not compared; `provenance.unablated` lists
+  the fields not toggled; a refused derivation's provenance is not
   `computed`; alternatives render with `base`. `parameterize` sizes the eps first and reads settlement and statuses
   on the sized derivation. The loader takes undetermined betas (a no-core training export), keeps `matched_horizon`
   on shares, factors and decay readings, and refuses a malformed past crossover, a stepped rule without its update

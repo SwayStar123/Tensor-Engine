@@ -201,13 +201,13 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
 
 
 def _executed_only(finding: Finding, derivation, whole: set[str]) -> Finding:
-    """A redundant finding of a parameter dead whole that the derivation steps (`Derivation.stepped`): liveness shows
-    the invariance at the executed sizes only and the derivation, which reads every size, none, so its fix is to
-    check it, not to remove the parameter."""
-    if finding.kind != "redundant" or not set(finding.params) <= whole & derivation.stepped:
+    """A redundant finding of a parameter dead whole whose invariance the derivation, which reads every size, does not
+    derive (`Derivation.unstepped`): liveness shows it at the executed sizes only, so its fix is to check it, not to
+    remove the parameter."""
+    if finding.kind != "redundant" or not set(finding.params) <= whole - derivation.unstepped.keys():
         return finding
-    return replace(finding, fix="check the invariance at your sizes before removing it: the derivation steps it (it "
-                                "derives none at every size)")
+    return replace(finding, fix="check the invariance at your sizes before removing it: it is shown at the executed "
+                                "sizes only (the derivation derives none)")
 
 
 def _unstepped(derivation, named: set[str], ran: bool) -> list[Finding]:

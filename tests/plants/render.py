@@ -27,7 +27,7 @@ from tests.plants import Plant, guards
 from tests.test_batch_duration import ranged
 from tests.test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
 from tests.test_frontend_refusals import TOKENS, _Stacked
-from tests.test_rules_data import _premised_export
+from tests.test_rules_data import PAST, _premised_export
 
 FIXED_MEMORY = Chain(Elementwise(memory_class="fixed"))
 # a skewed response below sqrt(duration): lr, eps and weight decay have no scalar transfer rule (`Undetermined`)
@@ -226,13 +226,11 @@ LOAD_FAULTS = (
     lambda data, p: data.update(base_gains={"fc1": 1.0}),
     lambda data, p: data["provenance"].update(computed="yes"),
     lambda data, p: p["entries"]["lr"].update(measured=True),      # in a provenance not computed
-    lambda data, p: data["factors"].update({"plant": {"expression": None, "premises": []}}),
+    lambda data, p: data["provenance"]["requires"].update({"assumption:planted:alternative": ["planted"]}),
     lambda data, p: data["provenance"].update(unablated=["no_such_field"]),
     lambda data, p: p.update(update=None),
     lambda data, p: p["entries"]["lr"].update(conformance=[{"axis": "width", "outcome": "failed", "why": "planted"}]),
 )
-PAST = {"fields": ["lr"], "tensor": "t", "axis": "width", "side": "past", "at": 2.0, "branch": "eps-free",
-        "limit": None, "orders": {"width": "1"}, "premise": [], "tail": None}
 
 
 def _loaded(damage=lambda data, p: None):
@@ -291,7 +289,7 @@ PLANTS = {
         fault=lambda: _unrendered(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM, None),
         clean=lambda: _unrendered(_adam()[0], ADAM, None)),
     "tensor_engine.rules_data:_load_past": guards(_load_past, (PAST, "p"), [
-        (PAST | {"side": "Past"}, "p"), (PAST | {"tensor": 3}, "p"), ({}, "p")]),
+        (PAST | {"tensor": 3}, "p"), ({}, "p"), (PAST | {"side": "Past"}, "p")]),
     "tensor_engine.rules_data:_load_undetermined": guards(
         _load_undetermined, ({"reason": "r", "matched_horizon": "1/2"}, "reason", "p"), [
             ({"reason": ""}, "reason", "p"), ({"reason": "r", "matched_horizon": 1}, "reason", "p")]),

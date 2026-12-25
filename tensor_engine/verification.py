@@ -110,11 +110,16 @@ def failed(rules: Mapping, misses: Iterable[str]) -> dict:
         for c, v in rule.verification.items()}) for name, rule in rules.items()}
 
 
+def cell_miss(name: str, coefficient: str, axis: str, why: str) -> str:
+    """The miss a failed conformance cell is charged as (`conformed`; `rules_data.load_rules` checks it is there)."""
+    return f"{name} {coefficient} ({axis}): {why}"
+
+
 def conformed(rules: Mapping, cells: Mapping) -> dict:
     """``rules`` with each coefficient's executed conformance per axis (`coverage.coverage`'s ``cells``), never silent:
     an `Outcome` with why; a failed cell is a miss charged as `failed` charges one."""
-    misses = [f"{name} {c} ({axis}): {cell.reason}" for name, by_coef in cells.items() for c, by_axis in by_coef.items()
-              for axis, cell in by_axis.items() if cell.status is Outcome.FAILED]
+    misses = [cell_miss(name, c, axis, cell.reason) for name, by_coef in cells.items()
+              for c, by_axis in by_coef.items() for axis, cell in by_axis.items() if cell.status is Outcome.FAILED]
     return failed({name: replace(rule, verification={c: replace(v, conformance=tuple(
         (axis, cell.status, cell.reason) for axis, cell in cells.get(name, {}).get(c, {}).items()))
         for c, v in rule.verification.items()}) for name, rule in rules.items()}, misses)

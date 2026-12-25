@@ -3965,7 +3965,8 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     return d
 
 
-# the `_for` entries a `rederive` takes as given: its caller's variation, not the optimizer's reads
+# the `_for` entries a `rederive` takes as given (its caller's variation, not the optimizer's reads), read by the
+# derivation's own `_for` call only (`derive_uncertified`; a pretraining derivation's are its own optimizer's)
 given_reads: ContextVar[tuple[str, ...]] = ContextVar("given_reads", default=())
 
 
@@ -4503,7 +4504,8 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     if refused := _excluded_derivation(graph, assumptions):
         return refused
     stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
-    d = _derive_stepped(graph, stepped, _for(stepped[0], optimizer, assumptions), init_independent_of, init, optimizer)
+    resolved = _for(stepped[0], optimizer, assumptions, given_reads.get())
+    d = _derive_stepped(graph, stepped, resolved, init_independent_of, init, optimizer)
     if d.outside_domain is not None:
         return d
     graph = d.graph                     # without the parameters it does not step (`unstepped_graph`)
@@ -5257,11 +5259,11 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
     return result
 
 
-def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
+def _for(graph: Graph, optimizer, assumptions: Assumptions, given: tuple[str, ...] = ()) -> Assumptions:
     """The assumptions with ``optimizer``'s matrix-update structure and the transform descriptor it is decided from, its
     rescaled steps and its steps reading a weight other than through products, per parameter (by its geometry). If
-    any trained step grows with the gradient (SGD), no stream is read at its start's change (`_grown_starts_off`). A
-    `rederive`'s varied entries (`given_reads`) stay as given."""
+    any trained step grows with the gradient (SGD), no stream is read at its start's change (`_grown_starts_off`). The
+    ``given`` fields (a `rederive`'s varied ones) stay as they are."""
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
     transforms = tuple((name, optimizer.transform_for(p, geometry[name]).descriptor)
@@ -5276,7 +5278,7 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
     if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()
     filled = dict(zip(FOR_READS, (structures, transforms, ranks, fractions, starts, reads), strict=True))
-    return replace(assumptions, **{name: value for name, value in filled.items() if name not in given_reads.get()})
+    return replace(assumptions, **{name: value for name, value in filled.items() if name not in given})
 
 
 FOR_READS = ("structures", "transforms", "update_ranks", "fraction_steps", "grown_starts", "weight_reads")

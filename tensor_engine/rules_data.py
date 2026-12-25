@@ -8,8 +8,8 @@ import math
 from types import SimpleNamespace
 import typing
 
-from .assumptions import (DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Deduplicated, Propagation, Stated,
-                          supplied)
+from .assumptions import (DESIDERATA, INPUT_TYPES, Assumptions, Beta, Decided, Deduplicated, ParamIssue, Propagation,
+                          Stated, supplied)
 from .capture import Capture, Law, Obligation, Outcome
 from .claims import CLAIMS
 from .exponents import Envelope, Mono, is_mono, mono_max, mono_min
@@ -29,7 +29,7 @@ from .primitives import of
 from .primitives.route import SelectionTail
 from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, RayLimit, Violation, eps_sized_for,
                     gradient_coefficients, rederive, resolve_assumptions, steps_grow_with_gradient)
-from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
+from .verification import Level, Outcome as Conformance, Verification, cell_miss, charged, follows, verified
 
 SCHEMA_VERSION = 39
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
@@ -56,6 +56,8 @@ class LoadedRules:
     # by parameter, the coefficients whose provenance was measured: an empty one elsewhere says nothing (`_provenance`)
     provenance_measured: dict[str, frozenset[str]]
     provenance_unablated: tuple[str, ...]     # the `Assumptions` fields no ablation toggled (`_unablated`)
+    # the knobs with an alternative not compared (`provenance_requires`): no entry is shown not to depend on them
+    provenance_unmeasured: tuple[str, ...]
     numeric_scales: dict[tuple[str, str], tuple[Mono, str]]
     factors: dict[str, Mono | Envelope | Undetermined]     # `Derivation.factors`
     premises: dict[str, tuple[Stated, ...]]     # by parameter and factor (`coefficient_premises`)
@@ -300,10 +302,14 @@ UNABLATED = ("held_selection", "activation_alignments", "route_margin_exponent",
 
 
 def _unablated(derivation: Derivation, optimizer) -> tuple[str, ...]:
-    """The fields ``derivation``'s provenance does not toggle: `UNABLATED`, and the grown starts where a step grows with
-    the gradient (`parameterization.refusal` renders no stream read at its start's change then)."""
+    """The fields ``derivation``'s provenance does not toggle: `UNABLATED`, the grown starts where a step grows with
+    the gradient (`parameterization.refusal` renders no stream read at its start's change then), and the structure
+    fallback where every parameter has its own."""
     grown = ("grown_starts",) if steps_grow_with_gradient(derivation.graph, optimizer) else ()
-    return UNABLATED + grown
+    # the fallback no parameter reads (`derive_for` gives each its own structure)
+    used = {op.param.name for op in derivation.graph.ops if op.param is not None}
+    unread = ("update_alignment",) if used <= set(dict(derivation.assumptions.structures)) else ()
+    return UNABLATED + grown + unread
 
 
 def _ablations(derivation: Derivation, optimizer):
@@ -332,8 +338,6 @@ def _ablations(derivation: Derivation, optimizer):
         if name == "desiderata" or name in skipped:      # desiderata below
             continue
         value = getattr(assumptions, name)
-        if name == "update_alignment" and set(parameters) <= set(dict(assumptions.structures)):
-            continue        # the fallback no parameter reads (`derive_for` gives each its own)
         if name == "structures":
             selected = dict(value)
             for parameter in parameters:
@@ -483,17 +487,13 @@ def _load_undetermined(data: Mapping, key: str, where: str) -> Undetermined:
     return Undetermined(reason, None if matched is None else _rational(matched, f"{where}.matched_horizon"))
 
 
-def _share_data(share) -> dict | None:
-    """A value outside the entries (a step share, a factor, a decay reading's weight decay): null, undetermined with
-    its reason, or its expression."""
-    if share is None:
-        return None
+def _share_data(share) -> dict:
+    """A value outside the entries (a step share, a factor, a decay reading's weight decay): undetermined with its
+    reason, or its expression."""
     return {"undetermined": share.reason, **_matched(share)} if isinstance(share, Undetermined) else _expression(share)
 
 
 def _load_share(data, where: str):
-    if data is None:
-        return None
     if isinstance(data, Mapping) and "undetermined" in data:
         return _load_undetermined(data, "undetermined", where)
     return _decode_expression(data, where)
@@ -542,9 +542,8 @@ def _load_past(c, where: str) -> PastCrossover:
     # or as no field of the rule
     fields, side = lists[0], strings[2]
     if (not fields or set(fields) - set(COEFFICIENTS) or side not in PAST_SIDES
-            or (side == "selection") != (tail is not None) or at is not None and not at > 0):
-        raise ValueError(f"{where}: fields among {COEFFICIENTS}, side one of {PAST_SIDES} (selection: with its tail), "
-                         "at null or a positive ratio")
+            or (side == "selection") != (tail is not None)):
+        raise ValueError(f"{where}: fields among {COEFFICIENTS}, side one of {PAST_SIDES} (selection: with its tail)")
     return PastCrossover(tuple(fields), *strings[:3], at, strings[3],
                          None if limit is None else _rational(limit, f"{where}.limit"),
                          tuple((axis, _rational(order, f"{where}.orders.{axis}")) for axis, order in orders.items()),
@@ -565,17 +564,24 @@ def _diagnostics(derivation: Derivation) -> list[str]:
     return diagnostics
 
 
+def _issue(item) -> tuple:
+    """What makes a diagnostic the same one in an alternative: a parameter issue's kind and parameters (its text quotes
+    exponents the alternative may move), any other's text."""
+    return (type(item), item.params) if isinstance(item, ParamIssue) else (str, str(item))
+
+
 def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, gauge: Gauge,
                 training: TrainingScale | None, decay_radius: DecayRadius | str, run: DecayRun | None,
-                base: BaseHyperparameters | None) -> tuple[dict, dict, set]:
+                base: BaseHyperparameters | None) -> tuple[dict, dict, set, list]:
     """By parameter and coefficient, the knobs (`_ablations`) one of whose alternatives changes it, each re-derived by
     the derivation's own pipeline (`solve.rederive`) and rendered as ``rules`` were; the alternatives not compared, each
-    with why (a refusal, or a diagnostic the baseline does not have); and the (parameter, coefficient) pairs measured:
-    compared against some alternative, or named by a refused one's own reading."""
+    with why (a refusal, or a diagnostic the baseline does not have); the (parameter, coefficient) pairs measured
+    (compared against some alternative, or named by a refused one's own reading); and the knobs with an alternative not
+    compared, on which no coefficient is shown not to depend."""
     result = {name: {coefficient: [] for coefficient in COEFFICIENTS} for name in rules}
-    requires, measured = {}, set()
+    requires, measured, unmeasured = {}, set(), []
     init = derivation.derived_with[1]
-    known = set(map(str, _diagnostics(eps_sized_for(derivation, optimizer))))
+    known = set(map(_issue, _diagnostics(eps_sized_for(derivation, optimizer))))
     for knob, label, assumptions in _ablations(derivation, optimizer):
         try:
             with memoized(dict(init)):              # the derivation's zero set
@@ -592,16 +598,19 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
                     measured.add((name, coefficient))
                     if knob not in result[name][coefficient]:
                         result[name][coefficient].append(knob)
+            unmeasured += [knob] * (knob not in unmeasured)     # no rules to compare the other coefficients with
             continue
         except DerivationError as error:
             requires[label] = [f"solver failure: {error}"]
-            continue
-        if (error := refusal(ablated, optimizer, training)) is not None:
-            requires[label] = [f"not rendered: {error}"]
-            continue
-        sized = eps_sized_for(ablated, optimizer)
-        if new := [str(item) for item in _diagnostics(sized) if str(item) not in known]:
-            requires[label] = new
+        else:
+            if (error := refusal(ablated, optimizer, training)) is not None:
+                requires[label] = [f"not rendered: {error}"]
+            else:
+                sized = eps_sized_for(ablated, optimizer)
+                if new := [str(item) for item in _diagnostics(sized) if _issue(item) not in known]:
+                    requires[label] = new
+        if label in requires:
+            unmeasured += [knob] * (knob not in unmeasured)
             continue
         changed = parameterize(sized, optimizer, gauge, training, decay_radius, run, base)
         for name, rule in rules.items():
@@ -614,7 +623,7 @@ def _provenance(derivation: Derivation, rules: Mapping[str, Rule], optimizer, ga
                         result[name][coefficient].append(knob)
     dependencies = {name: {coefficient: tuple(labels) for coefficient, labels in entries.items()}
                     for name, entries in result.items()}
-    return dependencies, requires, measured
+    return dependencies, requires, measured, unmeasured
 
 
 def base_gains(graph, base_dims: Mapping[str, int]) -> dict[str, float]:
@@ -633,8 +642,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                  base: BaseHyperparameters | None = None, include_provenance: bool = False,
                  base_dims: Mapping[str, int] | None = None) -> dict:
     """Rules must match the rendering options. Provenance re-derives each alternative (`_provenance`: an entry's
-    ``depends_on`` is measured only where its ``measured`` says so); O(1) constants are omitted, but
-    a unit gauge's base gains (`base_gains`, at the base build's dim sizes ``base_dims``, which it requires) are kept;
+    ``depends_on`` is measured only where its ``measured`` says so, and never against a knob in ``unmeasured``); O(1)
+    constants are omitted, but a unit gauge's base gains (`base_gains`, at the base build's dim sizes ``base_dims``, which it requires) are kept;
     its op constants, which read a sequence length, are not (`Traced.unit_factors` computes them)."""
     used = {axis for rule in rules.values() for coefficient in COEFFICIENTS
             for axis in _axes(getattr(rule, coefficient))}
@@ -661,10 +670,10 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
         raise ValueError("a unit gauge's base gains need base_dims, the base build's dim sizes")
     gains = base_gains(derivation.source, base_dims) if unit else {}
     provenance = {name: {coefficient: () for coefficient in COEFFICIENTS} for name in rules}
-    requires, measured = {}, set()
+    requires, measured, unmeasured = {}, set(), []
     computed = include_provenance and derivation.outside_domain is None     # no alternative to a refused derivation
     if computed:
-        provenance, requires, measured = _provenance(
+        provenance, requires, measured, unmeasured = _provenance(
             derivation, rules, optimizer, gauge, training, decay_radius, run, base)
     parameters, qualified_by = {}, coefficient_premises(derivation)
     for name, rule in rules.items():
@@ -723,7 +732,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             },
             "capture": None if rule.capture is None else _capture(rule.capture),
             "past_crossover": [_past_data(c) for c in rule.past_crossover],
-            "step_share": _share_data(rule.step_share),
+            "step_share": None if rule.step_share is None else _share_data(rule.step_share),
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
             "lr_crossovers": list(rule.lr_crossovers),
@@ -752,7 +761,7 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "provenance": {"computed": computed, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
                            "unablated": list(_unablated(derivation, optimizer)) if computed else [],
-                           "requires": requires},
+                           "requires": requires, "unmeasured": unmeasured},
             "derivation_rests_on": rests_on,
             "derivation_conventions": [_stated(item) for item in sized.conventions],
             "derivation_decided": [_decided(item) for item in sized.decided],
@@ -996,7 +1005,7 @@ def load_rules(data: Mapping) -> LoadedRules:
                     entry["level"], parameter.get("verification"), f"{name}.{coefficient}",
                     undetermined=isinstance(values[coefficient], Undetermined)),
                     conformance=_load_conformance(entry.get("conformance"), f"{name}.{coefficient}"))
-                failed |= {f"{name} {coefficient} ({axis}): {why}"
+                failed |= {cell_miss(name, coefficient, axis, why)
                            for axis, outcome, why in verification[coefficient].conformance
                            if outcome is Conformance.FAILED}
             provenance[name][coefficient] = tuple(entry["depends_on"])
@@ -1064,7 +1073,8 @@ def load_rules(data: Mapping) -> LoadedRules:
                             status=rule_status, unit=unit,
                             verification=verification,
                             refused=refused,
-                            step_share=_load_share(parameter["step_share"], f"{name}.step_share"),
+                            step_share=(None if parameter["step_share"] is None
+                                        else _load_share(parameter["step_share"], f"{name}.step_share")),
                             decay_reading=(None if parameter["decay_reading"] is None
                                            else DecayReading(parameter["decay_reading"])),
                             decay_readings=tuple(_load_reading(item, f"{name}.decay_readings[{i}]")
@@ -1088,8 +1098,6 @@ def load_rules(data: Mapping) -> LoadedRules:
             for axis in _axes(getattr(rule, coefficient))}
     used |= {axis for rule in result.values() for axis in rule.exposure.scale.axes}
     used |= {axis for scale, _ in numeric_scales.values() for axis in scale.axes}
-    if valueless := sorted(name for name, entry in data["factors"].items() if entry["expression"] is None):
-        raise ValueError(f"factors {valueless}: a factor has an expression or is undetermined")
     factors = {name: _load_share(entry["expression"], f"factors.{name}.expression")
                for name, entry in data["factors"].items()}
     used |= {axis for factor in factors.values() for axis in _axes(factor)}
@@ -1111,6 +1119,10 @@ def load_rules(data: Mapping) -> LoadedRules:
         notes[key] = tuple(raw)
     requires = {label: tuple(items) for label, items in metadata["requires"].items()}
     unablated = _load_claims(metadata["unablated"], "provenance.unablated")
+    unmeasured = _load_claims(metadata["unmeasured"], "provenance.unmeasured")
+    if unlisted := sorted(label for label in requires if not any(
+            label == knob or label.startswith(knob + ":") for knob in unmeasured)):
+        raise ValueError(f"provenance.unmeasured: the knobs of the alternatives not compared {unlisted} are not listed")
     if unknown := sorted(set(unablated) - {item.name for item in fields(Assumptions)}):
         raise ValueError(f"provenance.unablated: {unknown} are not `Assumptions` fields")
     premises = {name: _load_premises(entry, f"factors.{name}") for name, entry in data["factors"].items()}
@@ -1136,7 +1148,7 @@ def load_rules(data: Mapping) -> LoadedRules:
     return LoadedRules(result, sizes, assumptions, conventions, decided, notes["derivation_assumed"],
                        notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
-                       metadata["computed"], requires, measured, unablated, numeric_scales, factors, premises,
+                       metadata["computed"], requires, measured, unablated, unmeasured, numeric_scales, factors, premises,
                        factor_verification, dict(gains), limits, branches)
 
 

@@ -1552,18 +1552,23 @@ def test_a_size_scalar_is_kept_when_its_parameters_are_dead():
     assert finding.params == () and "norm.eps = 4, 8" in finding.reason
 
 
-def test_a_redundant_parameter_the_derivation_steps_is_not_to_be_removed_unchecked():
-    """Liveness shows an invariance at the executed sizes only. Where the derivation agrees (it does not step b_k) the
-    fix removes the parameter; planted as stepped (the derivation finding no invariance at every size), the fix is to
-    check it."""
-    from types import SimpleNamespace
-    from tensor_engine.linting import _executed_only
-    graph = biased_attention("")
+def test_a_redundant_parameter_is_removed_only_where_the_derivation_derives_its_invariance(monkeypatch):
+    """Liveness shows an invariance at the executed sizes only. Where the derivation derives it too (it does not step
+    b_k) the fix removes the parameter; planted on one the derivation steps, the fix is to check it."""
+    from dataclasses import replace
+
+    from tensor_engine import linting
+    graph, sizes = biased_attention(""), {"vocab": 4, "d_model": 4, "heads": 2, "head_dim": 2}
     derivation = derive_for(graph, ADAM)
-    (redundant,) = [f for f in lint(graph, sizes={"vocab": 4, "d_model": 4, "heads": 2, "head_dim": 2},
-                                    derivation=derivation) if f.kind == "redundant"]
-    assert redundant.params == ("b_k",) and "b_k" not in derivation.stepped
-    assert "at the executed sizes" in redundant.scaling and redundant.fix.startswith("none needed; remove it")
-    stepped = SimpleNamespace(stepped=derivation.stepped | {"b_k"})
-    assert _executed_only(redundant, stepped, {"b_k"}).fix.startswith("check the invariance at your sizes")
-    assert _executed_only(redundant, stepped, set()) == redundant     # a slice of a live parameter: its own fix
+    assert "b_k" in derivation.unstepped and "W_k" not in derivation.unstepped
+    real = linting.dead
+
+    def planted(*args):
+        found, whole = real(*args)
+        (redundant,) = [f for f in found if f.kind == "redundant"]
+        return [*found, replace(redundant, params=("W_k",))], whole | {"W_k"}
+
+    monkeypatch.setattr(linting, "dead", planted)
+    fixes = {f.params: f.fix for f in lint(graph, sizes=sizes, derivation=derivation) if f.kind == "redundant"}
+    assert fixes[("b_k",)].startswith("none needed; remove it")
+    assert fixes[("W_k",)].startswith("check the invariance at your sizes")

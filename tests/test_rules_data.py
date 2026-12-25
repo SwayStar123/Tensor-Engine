@@ -1228,6 +1228,29 @@ def test_rederive_keeps_the_varied_optimizer_reads():
     assert again.assumptions.update_ranks == d.assumptions.update_ranks       # unvaried: the optimizer's
 
 
+def test_rederive_leaves_a_pretraining_derivation_its_own_optimizer_s_reads(monkeypatch):
+    """The varied reads are the derivation's own: a frozen weight's pretraining derivation reads its optimizer's."""
+    from tensor_engine import solve
+    graph = mlp(biases=False)
+    graph.freeze("W_out", pretrained=SGD)
+    d = derive_for(graph, MUON)
+    varied = replace(d.assumptions, structures=tuple(
+        (name, Structure.INDEPENDENT if name == "W_in" else s) for name, s in d.assumptions.structures),
+        transforms=tuple(entry for entry in d.assumptions.transforms if entry[0] != "W_in"))
+    read, real = [], solve._for
+
+    def spy(graph, optimizer, assumptions, given=()):
+        read.append((optimizer, given, dict(real(graph, optimizer, assumptions, given).structures)))
+        return real(graph, optimizer, assumptions, given)
+
+    monkeypatch.setattr(solve, "_for", spy)
+    again = rederive(d, varied)
+    assert dict(again.assumptions.structures)["W_in"] is Structure.INDEPENDENT
+    pretraining = [(given, structures) for optimizer, given, structures in read if optimizer == SGD]
+    assert pretraining and all(given == () and structures["W_in"] is Structure.ALIGNED
+                               for given, structures in pretraining)
+
+
 def test_a_baseline_diagnostic_does_not_empty_the_provenance():
     """The SGD baseline reports its peak gap: an alternative reporting only that is compared, not listed as failed."""
     d = derive_for(_normalised_projection(), SGD)
@@ -1237,6 +1260,10 @@ def test_a_baseline_diagnostic_does_not_empty_the_provenance():
     entries = [entry for p in data["parameters"].values() for entry in p["entries"].values()]
     assert all(entry["measured"] for entry in entries) and any(entry["depends_on"] for entry in entries)
     assert not [why for whys in data["provenance"]["requires"].values() for why in whys if why in baseline]
+    # the gap is the baseline's under another gradient scale too, whatever exponents its text quotes
+    assert "assumption:gradient_scale" not in data["provenance"]["unmeasured"]
+    assert all(any(label == knob or label.startswith(knob + ":") for knob in data["provenance"]["unmeasured"])
+               for label in data["provenance"]["requires"])
     # W_r's lr is sized at its peak in every alternative too: not every knob moves it
     knobs = {knob for knob, _, _ in _ablations(d, SGD)}
     assert set(data["parameters"]["unembed"]["entries"]["lr"]["depends_on"]) < knobs
@@ -1271,6 +1298,12 @@ def test_an_alternative_the_optimizer_refuses_is_a_failed_one_and_nothing_is_mea
     assert not any(entry["measured"] or entry["depends_on"] for entry in entries)
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.provenance_computed and not any(loaded.provenance_measured.values())
+    knobs = {knob for knob, _, _ in _ablations(d, ADAM)}
+    assert set(loaded.provenance_unmeasured) == {
+        knob for knob in knobs for label in data["provenance"]["requires"] if (label + ":").startswith(knob + ":")}
+    data["provenance"]["unmeasured"] = []
+    with pytest.raises(ValueError, match="provenance.unmeasured"):
+        load_rules(data)
 
 
 def test_provenance_renders_each_alternative_with_the_export_s_base(monkeypatch):
@@ -1350,19 +1383,18 @@ def test_an_undetermined_value_keeps_its_matched_horizon_outside_the_entries():
     assert _load_share(json.loads(json.dumps(_share_data(matched))), "share") == matched
     reading = Reading(DecayReading.HORIZON, matched, ())
     assert _load_reading(json.loads(json.dumps(_reading(reading))), "reading") == reading
-    with pytest.raises(ValueError, match="matched_horizon"):
-        _load_share({"undetermined": "r", "matched_horizon": 1}, "share")
+    with pytest.raises(ValueError, match="unknown expression kind"):
+        _load_reading({"reading": "horizon", "weight_decay": None, "holds": []}, "reading")
 
 
 PAST = {"fields": ["lr"], "tensor": "t", "axis": "width", "side": "past", "at": 2.0, "branch": "eps-free",
         "limit": None, "orders": {"width": "1"}, "premise": [], "tail": None}
 
 
-@pytest.mark.parametrize("damage", [{"side": "Past"}, {"side": "selection"}, {"fields": ["LR"]}, {"fields": []},
-                                    {"at": -1.0}, {"orders": {"width": "one"}}, {"tensor": 3}])
-def test_a_malformed_past_crossover_is_refused(damage):
+@pytest.mark.parametrize("damage", [{"side": "Past"}, {"side": "selection"}, {"fields": ["LR"]}, {"fields": []}])
+def test_a_past_crossover_of_another_vocabulary_is_refused(damage):
     """`PastCrossover.excludes` compares ``side`` to "past" and `require_branch` its fields to a rule's: another
-    spelling would silently read as the other side, or as no field."""
+    spelling would silently read as the other side, or as no field (its types: `tests/plants/render.py`)."""
     d = derive(_hand_graph())
     data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32})
     data["parameters"]["out"]["past_crossover"] = [PAST]
@@ -1392,3 +1424,13 @@ def test_a_failed_conformance_cell_does_not_load_at_a_passing_level():
     entry["conformance"] = [{"axis": "width", "outcome": "failed", "why": "fails: own"}]
     with pytest.raises(ValueError, match="failed conformance cells"):
         load_rules(data)
+
+
+def test_a_refused_coherent_reading_is_a_dependency_of_the_gradients_and_unmeasured_for_the_rest():
+    """The alternative reading has no rules: the gradient coefficients depend on it, no other is compared against it."""
+    from tests.test_copy_sum import _identical_copies
+    d = derive_for(_identical_copies(), SGD)
+    data = export_rules(d, parameterize(d, SGD), optimizer=SGD, base_sizes={"width": 32}, include_provenance=True)
+    coherent = {knob for p in data["parameters"].values() for entry in p["entries"].values()
+                for knob in entry["depends_on"] if knob.startswith("assumption:init_coherent:")}
+    assert coherent and coherent <= set(data["provenance"]["unmeasured"])
