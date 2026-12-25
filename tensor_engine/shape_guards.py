@@ -15,8 +15,8 @@ import sympy
 
 from . import core
 
-LOWEST = 2      # Dynamo specialises extents 0 and 1: a dynamic extent is at least 2
-NEAR = 16       # `false_points` tries every extent within this of the traced one and of `LOWEST`
+LOWEST = 2      # `always` proves from here up; Dynamo specialises extents 0 and 1 and guards ``2 <= size``
+NEAR = 16       # `false_points` tries every extent within this of the traced one and of 0
 
 
 class mod(sympy.Function):     # noqa: N801 - sympy's naming of functions
@@ -116,9 +116,9 @@ def conjuncts(guard: sympy.Basic) -> tuple[sympy.Basic, ...]:
 
 def false_points(guard: sympy.Basic, traced: Mapping[sympy.Symbol, int],
                  moves: Callable[[sympy.Symbol], list[frozenset]]) -> list[dict[sympy.Symbol, int]]:
-    """Extents (``traced`` with one move's symbols set to one value >= `LOWEST`) where ``guard`` is false: for each of
+    """Extents (``traced`` with one move's symbols set to one value >= 0) where ``guard`` is false: for each of
     its symbols and each side of its traced value n, the first of ``moves(symbol)`` that falsifies it there (the move's
-    other symbols set to it) at n +- 2^i (i < 63), within `NEAR` of n or of `LOWEST`, or next to a root of one of its
+    other symbols set to it) at n +- 2^i (i < 63), within `NEAR` of n or of 0, or next to a root of one of its
     relations (`_roots`): the falsifying value nearest n, bisected back to the guard's boundary (a bound c: c + 1 or
     c - 1). A side none falsifies gives no point: the search proves nothing (`orthant`, `always` do). `Unsolved` when
     ``guard`` is false at ``traced`` (`holding`)."""
@@ -138,8 +138,8 @@ def _nearest_false(guard, traced, moved, symbol, side) -> dict | None:
         return {**traced, **dict.fromkeys(moved, c)}
     fixed = {s: v for s, v in traced.items() if s not in moved}
     candidates = {n + side * 2 ** i for i in range(63)} | set(range(n - NEAR, n + NEAR + 1)) \
-        | set(range(LOWEST, LOWEST + NEAR)) | _roots(guard.subs(fixed), symbol, moved)
-    nearest = sorted((c for c in candidates if c >= LOWEST and (c - n) * side > 0), key=lambda c: abs(c - n))
+        | set(range(LOWEST + NEAR)) | _roots(guard.subs(fixed), symbol, moved)
+    nearest = sorted((c for c in candidates if c >= 0 and (c - n) * side > 0), key=lambda c: abs(c - n))
     false = next((c for c in nearest if not decided(guard, at(c))), None)
     if false is None:
         return None
@@ -173,8 +173,12 @@ def holding(guard: sympy.Basic, point: Mapping[sympy.Symbol, int]) -> sympy.Basi
 
 
 def decided(guard: sympy.Basic, point: Mapping[sympy.Symbol, int]) -> bool:
-    """``guard``'s truth at ``point``; `Unsolved` where it does not evaluate to one."""
-    value = guard.subs(point)
+    """``guard``'s truth at ``point``, false where Python raises evaluating it (a zero divisor: Dynamo's guard does not
+    hold); `Unsolved` where it does not evaluate to one."""
+    try:
+        value = guard.subs(point)
+    except (ZeroDivisionError, TypeError, ValueError):     # sympy's zero divisor, comparison with zoo, with nan
+        return False
     if value not in (sympy.true, sympy.false):
         raise Unsolved(f"{guard} does not decide at {point}")
     return value is sympy.true

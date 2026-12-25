@@ -567,6 +567,19 @@ def _replayed_equal(value, recorded, resize: str | None) -> bool:
     return type(value) is type(recorded) and value == recorded
 
 
+def _rounding_equal(value: torch.Tensor, expected: torch.Tensor) -> bool:
+    """Whether ``value`` is ``expected`` (its shape and dtype, NaN equal to NaN) up to the rounding a rewritten graph
+    accumulates: sqrt(eps) of its dtype at ``expected``'s scale, as `_compare_check_tensor`'s float64 band; exactly for
+    a non-float."""
+    if value.shape != expected.shape or value.dtype != expected.dtype:
+        return False
+    if not expected.is_floating_point() or not expected.numel():
+        return bool((value == expected).all())
+    band = math.sqrt(torch.finfo(expected.dtype).eps)
+    scale = float(torch.nan_to_num(expected, nan=0.0, posinf=0.0, neginf=0.0).abs().max())
+    return torch.allclose(value, expected, rtol=band, atol=band * scale, equal_nan=True)
+
+
 def _certificate_inputs(n) -> list:
     """`_value_inputs` for `_Builder.extent_free`: a value-free factory (`VALUE_FREE`) reads no values of the tensor it
     takes its shape from, but does read its other arguments' (``new_full``'s fill value)."""
@@ -3533,14 +3546,14 @@ def _same_graph(traced: list, retraced: list, axes: Mapping) -> bool:
 def _dynamo_extents(placeholder, guards) -> tuple[dict[int, int], tuple[str, ...]]:
     """A Dynamo graph input's axes specialised to a literal size, and the graph's shape guards (`_Builder.
     dynamo_guards`): their conjuncts reading an input's size, strides, storage offsets and view base (the example's
-    storage, not the model's) left out, and the lower bound
-    2 every dynamic extent has (Dynamo specialises 0 and 1, not the model)."""
+    storage, not the model's) left out. Each dynamic extent's ``2 <= size`` is one of them: Dynamo specialises 0 and
+    1, so the graph says nothing of a branch the model takes there."""
     value = placeholder.meta.get("example_value")
     static = {k: size for k, size in enumerate(value.shape) if isinstance(size, int)} \
         if isinstance(value, torch.Tensor) else {}
     shape = tuple(part for guard in guards if guard.create_fn_name() == "SHAPE_ENV" for code in guard.code_list
                   for part in code.split(" and ") if ".size()" in part and "stride()" not in part
-                  and "storage_offset()" not in part and "._base" not in part and not re.fullmatch(r"2 <= L\[[^]]+\]\.size\(\)\[\d+\]", part))
+                  and "storage_offset()" not in part and "._base" not in part)
     return static, shape
 
 
@@ -7924,8 +7937,8 @@ class _Builder:
         """Refuse a Dynamo graph (`_dynamo_extents`) that holds at the traced extents only: a batch or position axis
         specialised to a literal, or shape guards (`shape_guards`) leaving an extent where the graph is not the model's
         (control flow on an extent: ``T == 16`` from an unrolled ``range(T)``, ``T <= 64`` or ``9 <= T`` from a
-        branch); `solve_guards` solves them. Every batch axis is the one batch extent (stated where there are
-        several)."""
+        branch, ``2 <= T`` beside every dynamic extent); `solve_guards` solves them. Every batch axis is the one batch
+        extent (stated where there are several)."""
         for k, gm in enumerate(self.gms):
             inputs = [p for p in gm.graph.nodes if p.op == "placeholder" and DYNAMO_EXTENTS in p.meta]
             for p in inputs:
@@ -7955,7 +7968,8 @@ class _Builder:
         refused. At each such extent the model is run: where it raises (a position table of block_size rows), or the
         inputs there outgrow `RUN_GROWTH` (torch's 32-bit indexing bound), the guard bounds the domain the derivation
         covers, stated; elsewhere the graph must compute the model's outputs there, else it is refused. Below the
-        traced extents a graph computing the model is stated (Dynamo's guard bounds the domain). Above them (where
+        traced extents a graph computing the model is stated (Dynamo's guard bounds the domain: every dynamic extent's
+        ``2 <= size`` does, and a branch on an extent of 1 is refused). Above them (where
         scaling goes) Dynamo, re-tracing the model there, must give the same graph, extent arithmetic included
         (`_same_graph`), else it is refused; the re-trace's guards then also cover the traced graph. That is a
         work-list: the traced and re-traced guards' disjunction is falsified above the traced extents and re-traced at
@@ -8071,8 +8085,9 @@ class _Builder:
                 self.g.stated.append(stated)
 
     def graph_is_model(self, k: int, inputs: list) -> bool | None:
-        """Whether build k's graph computes its model's outputs exactly on ``inputs`` (the same draws, the model's
-        state restored); None where the model raises (outside its domain)."""
+        """Whether build k's graph computes its model's outputs on ``inputs`` up to rounding (`_rounding_equal`: the
+        graph is the model's rewritten; the same draws, the model's state restored); None where the model raises
+        (outside its domain)."""
         states = generator_states()
 
         def outputs(run):
@@ -8090,7 +8105,9 @@ class _Builder:
             return False
         finally:
             restore_generators(states)
-        return len(computed) == len(expected) and all(_replayed_equal(c, e, None) for c, e in zip(computed, expected))
+        return len(computed) == len(expected) and all(
+            _rounding_equal(c, e) if isinstance(c, torch.Tensor) and isinstance(e, torch.Tensor)
+            else type(c) is type(e) and c == e for c, e in zip(computed, expected))
 
     def replays(self, read, outs, what: str, fixed: bool = False, shaped=()):
         """`extent_free`'s replays: for each build k and step (``extent``: "" for the recorded inputs, "batch" for their
