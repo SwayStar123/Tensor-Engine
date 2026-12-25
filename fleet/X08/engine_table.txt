@@ -1,0 +1,363 @@
+
+===== noise_dominated, duration_exponent=None =====
+sgd (no momentum)  fixed  source=transform_declared
+    steps                            B^-1 D
+    lr                               UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    eps                              None
+    weight_decay                     UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    step_diffusion                   UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+sgd+momentum       fixed  source=transform_declared
+    steps                            B^-1 D
+    lr                               UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    eps                              None
+    weight_decay                     UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    step_diffusion                   UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+sgd+momentum       slow   source=transform
+    steps                            B^-1 D
+    lr                               UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    eps                              None
+    weight_decay                     UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  B D^-1
+    one_minus_beta2                  B D^-1
+    update                           UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    step_diffusion                   UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+sgd+momentum       hybrid REFUSED: transform sgd cannot use hybrid memory: it has no running second moment
+adam               fixed  source=derived
+    steps                            B^-1 D
+    lr                               UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    eps                              B^(-1/2)
+    weight_decay                     UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    step_diffusion                   UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+adam               slow   source=transform
+    steps                            B^-1 D
+    lr                               UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    eps                              B^(-1/2)
+    weight_decay                     UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  B D^-1
+    one_minus_beta2                  B D^-1
+    update                           UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    step_diffusion                   UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+adam               hybrid source=transform
+    steps                            B^-1 D
+    lr                               UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    eps                              B^(-1/2)
+    weight_decay                     UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  B D^-1
+    update                           UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    step_diffusion                   UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+lion               fixed  source=transform_declared
+    steps                            B^-1 D
+    lr                               UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    eps                              None
+    weight_decay                     UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    step_diffusion                   UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+lion               slow   source=transform
+    steps                            B^-1 D
+    lr                               UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    eps                              None
+    weight_decay                     UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  B D^-1
+    one_minus_beta2                  B D^-1
+    update                           UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    step_diffusion                   UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+lion               hybrid REFUSED: transform lion cannot use hybrid memory: it has no running second moment
+muon               fixed  source=stated
+    steps                            B^-1 D
+    lr                               UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    eps                              B^(-1/2)
+    weight_decay                     UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+    step_diffusion                   UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B^(1/2) D^gamma_D with gamma_D not graph-determined; in [-1,]
+muon               slow   source=transform
+    steps                            B^-1 D
+    lr                               UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    eps                              B^-1 D^(1/2)
+    weight_decay                     UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  B D^-1
+    one_minus_beta2                  B D^-1
+    update                           UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+    step_diffusion                   UNDETERMINED[duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ B D^gamma_D with gamma_D not graph-determined; in [-1, 0] un]
+muon               hybrid REFUSED: transform muon cannot use hybrid memory: it has no running second moment
+
+===== noise_dominated, duration_exponent=-1/2 =====
+sgd (no momentum)  fixed  source=transform_declared
+    steps                            B^-1 D
+    lr                               B D^(-1/2)
+    eps                              None
+    weight_decay                     D^(-1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           B^(1/2) D^(-1/2)
+    step_diffusion                   B^(1/2) D^(-1/2)
+sgd+momentum       fixed  source=transform_declared
+    steps                            B^-1 D
+    lr                               B D^(-1/2)
+    eps                              None
+    weight_decay                     D^(-1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           B^(1/2) D^(-1/2)
+    step_diffusion                   B^(1/2) D^(-1/2)
+sgd+momentum       slow   source=transform
+    steps                            B^-1 D
+    lr                               B^2 D^(-3/2)
+    eps                              None
+    weight_decay                     B^-1 D^(1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  B D^-1
+    one_minus_beta2                  B D^-1
+    update                           B D^-1
+    step_diffusion                   B^(1/2) D^(-1/2)
+sgd+momentum       hybrid REFUSED: transform sgd cannot use hybrid memory: it has no running second moment
+adam               fixed  source=derived
+    steps                            B^-1 D
+    lr                               B^(1/2) D^(-1/2)
+    eps                              B^(-1/2)
+    weight_decay                     B^(1/2) D^(-1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           B^(1/2) D^(-1/2)
+    step_diffusion                   B^(1/2) D^(-1/2)
+adam               slow   source=transform
+    steps                            B^-1 D
+    lr                               B^(1/2) D^(-1/2)
+    eps                              B^(-1/2)
+    weight_decay                     B^(1/2) D^(-1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  B D^-1
+    one_minus_beta2                  B D^-1
+    update                           B D^-1
+    step_diffusion                   B^(1/2) D^(-1/2)
+adam               hybrid source=transform
+    steps                            B^-1 D
+    lr                               B^(1/2) D^(-1/2)
+    eps                              B^(-1/2)
+    weight_decay                     B^(1/2) D^(-1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  B D^-1
+    update                           B^(1/2) D^(-1/2)
+    step_diffusion                   B^(1/2) D^(-1/2)
+lion               fixed  source=transform_declared
+    steps                            B^-1 D
+    lr                               B^(1/2) D^(-1/2)
+    eps                              None
+    weight_decay                     B^(1/2) D^(-1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           B^(1/2) D^(-1/2)
+    step_diffusion                   B^(1/2) D^(-1/2)
+lion               slow   source=transform
+    steps                            B^-1 D
+    lr                               B D^(-1/2)
+    eps                              None
+    weight_decay                     D^(-1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  B D^-1
+    one_minus_beta2                  B D^-1
+    update                           B D^(-1/2)
+    step_diffusion                   UNDETERMINED[step diffusion: transform lion is not linear in its filtered first moment]
+lion               hybrid REFUSED: transform lion cannot use hybrid memory: it has no running second moment
+muon               fixed  source=stated
+    steps                            B^-1 D
+    lr                               B^(1/2) D^(-1/2)
+    eps                              B^(-1/2)
+    weight_decay                     B^(1/2) D^(-1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           B^(1/2) D^(-1/2)
+    step_diffusion                   B^(1/2) D^(-1/2)
+muon               slow   source=transform
+    steps                            B^-1 D
+    lr                               B D^(-1/2)
+    eps                              B^-1 D^(1/2)
+    weight_decay                     D^(-1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  B D^-1
+    one_minus_beta2                  B D^-1
+    update                           B D^(-1/2)
+    step_diffusion                   UNDETERMINED[step diffusion: transform muon is not linear in its filtered first moment]
+muon               hybrid REFUSED: transform muon cannot use hybrid memory: it has no running second moment
+
+===== noise_dominated, duration_exponent=-1 =====
+sgd (no momentum)  fixed  source=transform_declared
+    steps                            B^-1 D
+    lr                               B D^-1
+    eps                              None
+    weight_decay                     1
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           B^(1/2) D^-1
+    step_diffusion                   B^(1/2) D^-1
+sgd+momentum       fixed  source=transform_declared
+    steps                            B^-1 D
+    lr                               B D^-1
+    eps                              None
+    weight_decay                     1
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           B^(1/2) D^-1
+    step_diffusion                   B^(1/2) D^-1
+sgd+momentum       slow   source=transform
+    steps                            B^-1 D
+    lr                               B^2 D^-2
+    eps                              None
+    weight_decay                     B^-1 D
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  B D^-1
+    one_minus_beta2                  B D^-1
+    update                           B D^(-3/2)
+    step_diffusion                   B^(1/2) D^-1
+sgd+momentum       hybrid REFUSED: transform sgd cannot use hybrid memory: it has no running second moment
+adam               fixed  source=derived
+    steps                            B^-1 D
+    lr                               B^(1/2) D^-1
+    eps                              B^(-1/2)
+    weight_decay                     B^(1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           B^(1/2) D^-1
+    step_diffusion                   B^(1/2) D^-1
+adam               slow   source=transform
+    steps                            B^-1 D
+    lr                               B^(1/2) D^-1
+    eps                              B^(-1/2)
+    weight_decay                     B^(1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  B D^-1
+    one_minus_beta2                  B D^-1
+    update                           B D^(-3/2)
+    step_diffusion                   B^(1/2) D^-1
+adam               hybrid source=transform
+    steps                            B^-1 D
+    lr                               B^(1/2) D^-1
+    eps                              B^(-1/2)
+    weight_decay                     B^(1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  B D^-1
+    update                           B^(1/2) D^-1
+    step_diffusion                   B^(1/2) D^-1
+lion               fixed  source=transform_declared
+    steps                            B^-1 D
+    lr                               B^(1/2) D^-1
+    eps                              None
+    weight_decay                     B^(1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           B^(1/2) D^-1
+    step_diffusion                   B^(1/2) D^-1
+lion               slow   source=transform
+    steps                            B^-1 D
+    lr                               B D^-1
+    eps                              None
+    weight_decay                     1
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  B D^-1
+    one_minus_beta2                  B D^-1
+    update                           B D^-1
+    step_diffusion                   UNDETERMINED[step diffusion: transform lion is not linear in its filtered first moment]
+lion               hybrid REFUSED: transform lion cannot use hybrid memory: it has no running second moment
+muon               fixed  source=stated
+    steps                            B^-1 D
+    lr                               B^(1/2) D^-1
+    eps                              B^(-1/2)
+    weight_decay                     B^(1/2)
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  1
+    one_minus_beta2                  1
+    update                           B^(1/2) D^-1
+    step_diffusion                   B^(1/2) D^-1
+muon               slow   source=transform
+    steps                            B^-1 D
+    lr                               B D^-1
+    eps                              B^-1 D^(1/2)
+    weight_decay                     1
+    weight_decay_decoupled           B D^-1
+    weight_decay_gradient_coupled    None
+    one_minus_beta1                  B D^-1
+    one_minus_beta2                  B D^-1
+    update                           B D^-1
+    step_diffusion                   UNDETERMINED[step diffusion: transform muon is not linear in its filtered first moment]
+muon               hybrid REFUSED: transform muon cannot use hybrid memory: it has no running second moment
+
+===== per-parameter uniformity (matched gamma) =====
+mlp2 sgd: 6 params, 1 distinct schedule(s)
+    ['W_in', 'b_in', 'W_h1', 'b_h1', 'W_out', 'b_out'] {'steps': 'B^-1 D', 'lr': 'B^2 D^(-3/2)', 'eps': 'None', 'weight_decay': 'B^-1 D^(1/2)', 'weight_decay_decoupled': 'B D^-1', 'weight_decay_gradient_coupled': 'None', 'one_minus_beta1': 'B D^-1', 'one_minus_beta2': 'B D^-1', 'update': 'B D^-1', 'step_diffusion': 'B^(1/2) D^(-1/2)'}
+mlp2 adam: 6 params, 1 distinct schedule(s)
+    ['W_in', 'b_in', 'W_h1', 'b_h1', 'W_out', 'b_out'] {'steps': 'B^-1 D', 'lr': 'B^(1/2) D^(-1/2)', 'eps': 'B^(-1/2)', 'weight_decay': 'B^(1/2) D^(-1/2)', 'weight_decay_decoupled': 'B D^-1', 'weight_decay_gradient_coupled': 'None', 'one_minus_beta1': 'B D^-1', 'one_minus_beta2': 'B D^-1', 'update': 'B D^-1', 'step_diffusion': 'B^(1/2) D^(-1/2)'}
+mlp2 lion: 6 params, 1 distinct schedule(s)
+    ['W_in', 'b_in', 'W_h1', 'b_h1', 'W_out', 'b_out'] {'steps': 'B^-1 D', 'lr': 'B^(1/2) D^(-1/2)', 'eps': 'None', 'weight_decay': 'B^(1/2) D^(-1/2)', 'weight_decay_decoupled': 'B D^-1', 'weight_decay_gradient_coupled': 'None', 'one_minus_beta1': '1', 'one_minus_beta2': '1', 'update': 'B^(1/2) D^(-1/2)', 'step_diffusion': 'B^(1/2) D^(-1/2)'}
+mlp2 muon: 6 params, 1 distinct schedule(s)
+    ['W_in', 'b_in', 'W_h1', 'b_h1', 'W_out', 'b_out'] {'steps': 'B^-1 D', 'lr': 'B^(1/2) D^(-1/2)', 'eps': 'B^(-1/2)', 'weight_decay': 'B^(1/2) D^(-1/2)', 'weight_decay_decoupled': 'B D^-1', 'weight_decay_gradient_coupled': 'None', 'one_minus_beta1': '1', 'one_minus_beta2': '1', 'update': 'B^(1/2) D^(-1/2)', 'step_diffusion': 'B^(1/2) D^(-1/2)'}
+transformer sgd: 19 params, 1 distinct schedule(s)
+    ['embed', 'ln_attn0', 'W_q0', 'W_k0', 'W_v0', 'W_o0', 'ln_mlp0', 'W_up0', 'W_down0', 'ln_attn1', 'W_q1', 'W_k1', 'W_v1', 'W_o1', 'ln_mlp1', 'W_up1', 'W_down1', 'ln_f', 'unembed'] {'steps': 'B^-1 D', 'lr': 'B^2 D^(-3/2)', 'eps': 'None', 'weight_decay': 'B^-1 D^(1/2)', 'weight_decay_decoupled': 'B D^-1', 'weight_decay_gradient_coupled': 'None', 'one_minus_beta1': 'B D^-1', 'one_minus_beta2': 'B D^-1', 'update': 'B D^-1', 'step_diffusion': 'B^(1/2) D^(-1/2)'}
+transformer adam: 19 params, 1 distinct schedule(s)
+    ['embed', 'ln_attn0', 'W_q0', 'W_k0', 'W_v0', 'W_o0', 'ln_mlp0', 'W_up0', 'W_down0', 'ln_attn1', 'W_q1', 'W_k1', 'W_v1', 'W_o1', 'ln_mlp1', 'W_up1', 'W_down1', 'ln_f', 'unembed'] {'steps': 'B^-1 D', 'lr': 'B^(1/2) D^(-1/2)', 'eps': 'B^(-1/2)', 'weight_decay': 'B^(1/2) D^(-1/2)', 'weight_decay_decoupled': 'B D^-1', 'weight_decay_gradient_coupled': 'None', 'one_minus_beta1': 'B D^-1', 'one_minus_beta2': 'B D^-1', 'update': 'B D^-1', 'step_diffusion': 'B^(1/2) D^(-1/2)'}
+transformer lion: 19 params, 1 distinct schedule(s)
+    ['embed', 'ln_attn0', 'W_q0', 'W_k0', 'W_v0', 'W_o0', 'ln_mlp0', 'W_up0', 'W_down0', 'ln_attn1', 'W_q1', 'W_k1', 'W_v1', 'W_o1', 'ln_mlp1', 'W_up1', 'W_down1', 'ln_f', 'unembed'] {'steps': 'B^-1 D', 'lr': 'B^(1/2) D^(-1/2)', 'eps': 'None', 'weight_decay': 'B^(1/2) D^(-1/2)', 'weight_decay_decoupled': 'B D^-1', 'weight_decay_gradient_coupled': 'None', 'one_minus_beta1': '1', 'one_minus_beta2': '1', 'update': 'B^(1/2) D^(-1/2)', 'step_diffusion': 'B^(1/2) D^(-1/2)'}
+transformer muon: 19 params, 1 distinct schedule(s)
+    ['embed', 'ln_attn0', 'W_q0', 'W_k0', 'W_v0', 'W_o0', 'ln_mlp0', 'W_up0', 'W_down0', 'ln_attn1', 'W_q1', 'W_k1', 'W_v1', 'W_o1', 'ln_mlp1', 'W_up1', 'W_down1', 'ln_f', 'unembed'] {'steps': 'B^-1 D', 'lr': 'B^(1/2) D^(-1/2)', 'eps': 'B^(-1/2)', 'weight_decay': 'B^(1/2) D^(-1/2)', 'weight_decay_decoupled': 'B D^-1', 'weight_decay_gradient_coupled': 'None', 'one_minus_beta1': '1', 'one_minus_beta2': '1', 'update': 'B^(1/2) D^(-1/2)', 'step_diffusion': 'B^(1/2) D^(-1/2)'}
