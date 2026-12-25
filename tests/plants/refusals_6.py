@@ -39,7 +39,7 @@ from tensor_engine.primitives import PRIMITIVES, offset as offset_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.frontend import Value, _Builder
 from tensor_engine.primitives.dropout import drop_path
-from tensor_engine.rulelang import MaxOf, Str, UpdateGains, Var, lean
+from tensor_engine.rulelang import MaxOf, PropagationGain, Str, UpdateGains, Var, lean
 from tensor_engine.score_clip import ScoreClip
 from tensor_engine.sde import Exposure, TrainingScale, parameter_exposures, parameter_schedules, schedule
 from tensor_engine import step_constants as sc_module
@@ -77,6 +77,11 @@ def _evidence(fields):
     return Stated(f"{family} at h", "s", family=family, **fields)._validate_evidence()
 
 
+def _referenced(name, claim="adam_clock_bound"):
+    """The evidence of assumption ``name`` referencing ``claim`` (which discharges the moving-beta step bound)."""
+    return Stated(name, "s", references=(claim,))._validate_evidence()
+
+
 def _premised_evidence():
     """The data law made irreducible where a claim premises it."""
     stated = Stated("data law", "s", irreducible=_supplied_mark())
@@ -85,11 +90,13 @@ def _premised_evidence():
 
 
 ASSUMPTIONS = {
-    "tensor_engine.assumptions:Assumptions.__post_init__": guards(lambda kw: Assumptions(**kw), ({},), [
-        ({"propagation": "x"},), ({"value_independence": "x"},), ({"sinkhorn_defect_decay": Mono.of(width=-1)},),
-        ({"init_coherent": (("h", ()),)},), ({"across_overlaps": (("h", ONE), ("h", ONE))},),
-        ({"broadcast_means": (("h", 1),)},), ({"desiderata": ("bogus",)},), ({"route_margin_exponent": "x"},),
-        ({"route_margin_exponent": 0},), ({"steps": -1},)]),
+    "tensor_engine.assumptions:Assumptions.__post_init__": (
+        *guards(lambda kw: Assumptions(**kw), ({},), [
+            ({"propagation": "x"},), ({"value_independence": "x"},), ({"sinkhorn_defect_decay": Mono.of(width=-1)},),
+            ({"across_overlaps": (("h", ONE), ("h", ONE))},), ({"desiderata": ("bogus",)},),
+            ({"route_margin_exponent": "x"},), ({"route_margin_exponent": 0},), ({"steps": -1},)]),
+        *guards(lambda dims: Assumptions(init_coherent=(("h", dims),)), (("d",),), [((),)]),
+        *guards(lambda mean: Assumptions(broadcast_means=(("h", mean),)), (BroadcastMean(None),), [(1,)])),
     "tensor_engine.assumptions:Beta.__new__": guards(Beta, ("1/2",), [(1.5,), ("x",)]),
     "tensor_engine.assumptions:DataLaw.__post_init__": guards(lambda law: DataLaw(tokens=law), ((0.5, 0.5),),
                                                                [((0.5,),)]),
@@ -99,12 +106,13 @@ ASSUMPTIONS = {
         [({"irreducible": "x"},), ({"irreducible": A.Irreducible(DataLaw, (("tokens", None), ("targets", None)))},),
          ({"irreducible": _supplied_mark((("tokens", None),))},), ({"references": ("a",), "check": "b"},)],
         (TypeError, ValueError, ValueError, ValueError)),
-    "tensor_engine.assumptions:Stated._validate_evidence": guards(_evidence, ({"check": "floor_branch"},), [
-        ({"references": ("no such claim",)},), ({"references": ("adam_clock_bound",)},), ({"check": "bogus"},)]) + (
+    "tensor_engine.assumptions:Stated._validate_evidence": guards(_referenced, ("moving-beta step bound",), [
+        ("moving-beta step bound", "no such claim"), ("data law",)]) + guards(
+        _evidence, ({"check": "floor_branch"},), [({"check": "bogus"},)]) + (
         Plant(_premised_evidence, lambda: _evidence({"check": "floor_branch"}), raises=ValueError),),
     "tensor_engine.assumptions:_declared": guards(A._declared, (DataLaw, "data law"), [(DataLaw, "x")]),
-    "tensor_engine.assumptions:_parse": guards(A._parse, ("aligned", A.Coherence, False, "c"),
-                                               [("x", A.Coherence, False, "c")]),
+    "tensor_engine.assumptions:_parse": guards(A._parse, ("1/2", A.Coherence, True, "c"),
+                                               [("x", A.Coherence, True, "c")]),
     "tensor_engine.assumptions:_unit": guards(A._unit, (Beta("1/2"), "w"), [(Beta(2), "w")]),
 }
 
@@ -150,10 +158,12 @@ def _schedule(transform=ADAM.transform, scale=WEAK, **kw):
 SDE = {
     "tensor_engine.sde:Exposure.__post_init__": guards(lambda c: Exposure(constant=c), (Fraction(1, 2),),
                                                        [(0.5,), (0,)]),
-    "tensor_engine.sde:TrainingScale.__post_init__": guards(lambda kw: TrainingScale(**kw), ({},), [
-        ({"stationary_response": "bogus"},), ({"axis_ranges": (("batch", 0, 1),)},), ({"duration_exponent": 0.5},),
-        ({"mean_noise_ratio": 0},), ({"rho3": -1.0, "innovations": None},), ({"eps_bias": -1.0, "innovations": None},),
-        ({"rho3": 1.0},)]),
+    "tensor_engine.sde:TrainingScale.__post_init__": (
+        *guards(lambda kw: TrainingScale(**kw), ({},), [
+            ({"stationary_response": "bogus"},), ({"mean_noise_ratio": 0},), ({"rho3": -1.0, "innovations": None},),
+            ({"eps_bias": -1.0, "innovations": None},), ({"rho3": 1.0},)]),
+        *guards(lambda low: TrainingScale(axis_ranges=(("batch", low, 2),)), (1,), [(0,)]),
+        *guards(lambda power: TrainingScale(duration_exponent=power), (Fraction(1, 2),), [(0.5,)])),
     "tensor_engine.sde:parameter_exposures": (
         Plant(lambda: parameter_exposures(mlp(2), ["ghost"]), lambda: parameter_exposures(mlp(2), ["W_out"]),
               raises=ValueError),
@@ -172,9 +182,10 @@ SDE = {
         {"exposure": 1}, {"betas": (0.5,)},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(width=1), H))},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono(), H))},
-        {"scale": replace(WEAK, displacement=Mono.of(width=1))},
-        {"transform": Elementwise(memory_class="fixed"),
-         "scale": replace(WEAK, stationary_response="skewed", innovations=None)})) + (
+        {"scale": replace(WEAK, displacement=Mono.of(width=1))})) + guards(
+            lambda regime: _schedule(Elementwise(memory_class="fixed"), replace(
+                WEAK, stationary_response="skewed", innovations=None, skew_batch_regime=regime)),
+            ("below_sqrt_duration",), [(None,)]) + (
              Plant(mock.patch.object(core, "schedule", mock.Mock(side_effect=core.CoreError("protocol")))(
                        _schedule),
                    _schedule, raises=core.CoreError),),
@@ -221,7 +232,7 @@ ZERO_GAP = GAP1 - GAP1
 SYMBOLIC = {
     "tensor_engine.symbolic_betas:Gaps.__array_ufunc__": Plant(lambda: np.sqrt(GAP1), lambda: np.add(GAP1, 1),
                                                                raises=NotRational),
-    "tensor_engine.symbolic_betas:Gaps.__pow__": guards(lambda x, n: x ** n, (GAP1, 2), [(GAP1, 0.5), (ZERO_GAP, -1)],
+    "tensor_engine.symbolic_betas:Gaps.__pow__": guards(lambda x, n: x ** n, (GAP1, -1), [(GAP1, 0.5), (ZERO_GAP, -1)],
                                                         (NotRational, ZeroGap)),
     "tensor_engine.symbolic_betas:Gaps.__truediv__": guards(lambda x: GAP1 / x, (GAP2,), [(ZERO_GAP,)], ZeroGap),
     "tensor_engine.symbolic_betas:_pow": guards(lambda n: _pow(GAP1.num, n, GAP1.size), (2,), [(1000,)], NotEvaluated),
@@ -269,14 +280,16 @@ def _copy_sources(built):
         return PRIMITIVES[op.kind].copy_axes(op)
 
 
-def _joined_copies(built):
-    """Four parts of one singleton joined: copies with no broadcast, unknown without the core."""
+def _unbuilt_flow(joined):
+    """The copy flow without the core of four parts of one singleton joined (copies with no broadcast: unknown), else
+    of a slice (a view: none)."""
     graph = Graph()
     s, members = graph.dim("s", base_size=1), graph.dim("members", base_size=4)
     x = graph.input("x", s, encoding="dense")
-    op = graph.concat([x] * 4, (members,), "copies").producer
-    with mock.patch.object(core, "_LIB", core._LIB if built else None):
-        return PRIMITIVES[op.kind].copy_flow(op, [frozenset()] * 4, True)
+    op = (graph.concat([x] * 4, (members,), "copies") if joined else
+          graph.slice(x, x.dims, "view", position_index=(1, 0))).producer
+    with mock.patch.object(core, "_LIB", None):
+        return PRIMITIVES[op.kind].copy_flow(op, [frozenset()] * len(op.inputs), True)
 
 
 @cache
@@ -315,8 +328,7 @@ SMALL = {
     "tensor_engine.backward_scale:band": guards(band, (1, 2.0), [(1, 0.5)]),
     "tensor_engine.defn.copy:broadcasts": Plant(lambda: _copy_sources(False), lambda: _copy_sources(True),
                                                raises=DerivationError, core=True),
-    "tensor_engine.defn.copy:flow": Plant(lambda: _joined_copies(False), lambda: _joined_copies(True),
-                                         raises=DerivationError, core=True),
+    "tensor_engine.defn.copy:flow": guards(_unbuilt_flow, (False,), [(True,)], DerivationError),
     "tensor_engine.copies:check_weight": guards(_centered, (ONE,), [(None,)], DerivationError),
 }
 
@@ -397,7 +409,6 @@ def _run_keyed(key: str):
 
 GAUSSIAN = torch.randn(3, 4, generator=torch.Generator().manual_seed(0))
 SHAMPOO_BLOCKS = Chain(Kronecker(block=4))      # blocked Shampoo: no torch execution
-TANGENT = {"step": "tangent", "sphere": True}
 
 TORCH_OPTIM = {
     "tensor_engine.torch_optim:update_config": guards(_update_config, (ADAM,), [(SHAMPOO_BLOCKS,)],
@@ -433,10 +444,11 @@ TORCH_OPTIM = {
         _loaded, ("muon", True), [("adam", True), (None, True), ("muon", False), ("muon", True, None, "pre"),
                                   ("muon", True, None, "post")]),
     "tensor_engine.torch_optim:EngineOptimizer._validate_tangent": guards(
-        EngineOptimizer._validate_tangent, ({"step": "raw"},), [({"step": "raw", "tangent_gap": 1e-3},),
-                                                               ({"step": "tangent", "sphere": False},),
-                                                               ({**TANGENT, "transform": ADAM.transform},)],
-        (ValueError, ValueError, UnsupportedMeasurementError)),
+        EngineOptimizer._validate_tangent, ({"step": "raw"},), [({"step": "raw", "tangent_gap": 1e-3},)]) + guards(
+        lambda sphere, transform: EngineOptimizer._validate_tangent(
+            {"step": "tangent", "sphere": sphere, "transform": transform}),
+        (True, MUON.transform), [(False, MUON.transform), (True, ADAM.transform)],
+        (ValueError, UnsupportedMeasurementError)),
     "tensor_engine.torch_optim:EngineOptimizer._validate_constraint": guards(
         EngineOptimizer._validate_constraint, ({"constraint": None},), [
             ({"constraint": "bogus"},), ({"constraint": "stiefel", "sphere": False, "per": "matrix"},),
@@ -450,10 +462,11 @@ TORCH_OPTIM = {
     "tensor_engine.torch_optim:_polar": guards(_polar, (GAUSSIAN,), [
         (torch.full((3, 4), math.nan),), (torch.zeros(3, 4),), (torch.ones(3, 4),), (GAUSSIAN, 1)],
         UnsupportedMeasurementError),
-    "tensor_engine.torch_optim:EngineOptimizer.step": guards(lambda kw: _stepped(**kw), (
-        {"transform": SGD.transform},), [({"transform": SGD.transform, "sparse": True},),
-        ({"transform": SGD.transform, "step": "raw", "constraint": "spectral_ball", "weight_decay": 10.0},)],
-        (UnsupportedMeasurementError, ValueError)),
+    "tensor_engine.torch_optim:EngineOptimizer.step": guards(
+        lambda kw: _stepped(transform=SGD.transform, **kw), ({},), [({"sparse": True},)],
+        UnsupportedMeasurementError) + guards(         # lr 0.1: a decay of 10 erases the ball's init, 1 keeps it
+        lambda decay: _stepped(transform=SGD.transform, step="raw", constraint="spectral_ball", weight_decay=decay),
+        (1.0,), [(10.0,)]),
 }
 
 
@@ -471,11 +484,11 @@ def _mlp_model():
     return _model(mlp(2), MLP_BASE)
 
 
-def _lineage(extent):
-    """An MLP whose readout's recorded physical shape reads ``extent`` as its position count."""
-    graph = mlp(2)
+def _lineage(source):
+    """An MLP whose readout's recorded physical shape ends in the runtime extent of input ``source``'s axis 1."""
+    graph = mlp(2, biases=False)
     op = next(op for op in graph.ops if op.output.name == "W_out")
-    op.attrs["physical_shape"] = ("batch", extent, *op.output.dims)
+    op.attrs["physical_shape"] = ("batch", *op.output.dims, ("input", source, 1))
     return _model(graph, MLP_BASE)
 
 
@@ -528,7 +541,7 @@ TOKENS = torch.zeros(2, 3, dtype=torch.long)
 
 TORCH_MODEL = {
     "tensor_engine.torch_model:GraphModel.__init__.<locals>.validate_lineage": guards(
-        _lineage, (("input", "x", 1),), [(("input", "ghost", 1),)]),
+        _lineage, ("x",), [("ghost",)]),
     "tensor_engine.torch_model:GraphModel._runtime_size": guards(
         lambda name: _alibi_model()._runtime_size(name, 1), ("tokens",), [("ghost",)]),
     "tensor_engine.torch_model:GraphModel.fixed_buffer": guards(_fixed_buffer, ("freqs", torch.ones(4)), [
@@ -639,8 +652,9 @@ DROPOUT = {
     "tensor_engine.step_constants:mask_rule": guards(_dropout_first_step, (), [("example",),
                                                                                             ("coordinate", True)],
                                                                   FirstStepRefused),
-    "tensor_engine.primitives.dropout:Dropout.limit": guards(_dropout_limit, (0, "coordinate"), [
-        (-1, "example"), (Fraction(-1, 4), "coordinate")], LimitRefusal),
+    "tensor_engine.primitives.dropout:Dropout.limit": (
+        *guards(_dropout_limit, (Fraction(-1, 4), "example"), [(-1, "example")], LimitRefusal),
+        *guards(_dropout_limit, (0, "coordinate"), [(Fraction(-1, 4), "coordinate")], LimitRefusal)),
     "tensor_engine.primitives.dropout:Dropout.trace": (
         Plant(lambda: _traced_drop(lambda: _TimmDrop(False), DROP_LIBRARIES["timm"]),
               lambda: _traced_drop(lambda: _TimmDrop(True), DROP_LIBRARIES["timm"]), raises=FrontendError),
@@ -767,11 +781,12 @@ def _aliased_parts():
 
 LEAN = {
     "tensor_engine.rulelang.lean:_modelled_axis": guards(lean._modelled_axis, ("copy_axis",), [("over",)]),
-    "tensor_engine.rulelang.lean:_rank_argument": guards(lean._rank_argument, (Var("rank"),),
+    "tensor_engine.rulelang.lean:_rank_argument": guards(lean._rank_argument, (MaxOf(Var("positions")),),
                                                          [(MaxOf(Var("rank")),)]),
     "tensor_engine.rulelang.lean:expr": guards(lean.expr, (UpdateGains(Var("fan_in"), Var("fan_out"), Str("structure"),
                                                                       Var("positions"), Var("rank")),),
-                                               {(MaxOf(Var("rank")),): ValueError, (Str("how"),): TypeError}),
+                                               [(MaxOf(Var("rank")),)]) + guards(
+        lean.expr, (PropagationGain(Var("fan_in"), Var("fan_out"), Var("share")),), [(Str("how"),)], TypeError),
     "tensor_engine.rulelang.lean:_fold": guards(lean._fold, ("add", (), {}, "zero"), [("add", (), {})]),
     "tensor_engine.rulelang.lean:rule_sets": Plant(_duplicate_rule_set, lean.rule_sets, raises=ValueError),
     "tensor_engine.rulelang.lean:parts": Plant(_aliased_parts, lean.parts, raises=ValueError),
@@ -894,13 +909,13 @@ def _projected(layout):
     return step_constants(projection_model(layout), ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
-def _scaled_probs(factor):
-    """The attention block's step with its softmax output executed at scale ``factor`` (its consumers read its
-    prediction metadata)."""
+def _scaled(name):
+    """The attention block's step with the op of output ``name`` executed at scale 2 (the softmax's consumers read
+    its prediction metadata, the readout has none)."""
     from tests.plants.refusals_0 import attention_model, attention_step
     model = attention_model()
-    op = next(op for op in model.graph.ops if op.kind == "softmax")
-    with mock.patch.dict(model.op_scale, {(op, 0): factor}):
+    op = model.graph.tensors[name].producer
+    with mock.patch.dict(model.op_scale, {(op, 0): 2.0}):
         return attention_step()
 
 
@@ -1027,7 +1042,7 @@ STEP = {
     "tensor_engine.step_constants:ParamStep._one_loss": guards(
         lambda name: _two_losses_once().params[(name, 0)].jacobian_ms, ("head_a",), [("W_h",)], FirstStepRefused),
     "tensor_engine.step_constants:_rule": (
-        *guards(_scaled_probs, (1.0,), [(2.0,)], FirstStepRefused),
+        *guards(_scaled, ("W_out",), [("probs",)], FirstStepRefused),
         Plant(lambda: _step(*_identical_bias_copies()), lambda: _step(transformer(), TRANSFORMER_BASE),
               raises=UnsupportedFirstStepError)),
     "tensor_engine.step_constants:_input_positions": Plant(lambda: _projected("BHWF"), lambda: _projected("BTF"),
@@ -1079,9 +1094,10 @@ STEP = {
     "tensor_engine.step_constants:_law_entries": guards(_law_entries, (np.eye(2), True), [
         (np.eye(2), False), (np.diag([1.0, 2.0]), True)], UnsupportedFirstStepError),
     "tensor_engine.step_constants:_total": guards(sc_module._total, ([Stat(1.0), Stat(1.0)],), [
-        ([Stat(1.0, positions=2), Stat(1.0, positions=3)],), ([Stat(1.0, coupled=Coupling(None, 1.4)), Stat(1.0)],),
-        ([Stat(1.0, profile=np.ones(2)), Stat(1.0, profile=np.ones(3))],)],
-        (ValueError, FirstStepRefused, ValueError)) + guards(        # one coupling of exactly the paths it sums
+        ([Stat(1.0, positions=2), Stat(1.0, positions=3)],), ([Stat(1.0, coupled=Coupling(None, 1.4)), Stat(1.0)],)],
+        (ValueError, FirstStepRefused)) + guards(
+        lambda lengths: sc_module._total([Stat(1.0, profile=np.ones(n)) for n in lengths]), ((2, 2),), [((2, 3),)])
+    + guards(        # one coupling of exactly the paths it sums
         sc_module._total, ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2))] * 2,), [
             ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2)), Stat(0.0, coupled=Coupling(None, 1.4, (), 2))],),
             ([Stat(1.0, coupled=Coupling(None, 1.4, (), 2)), Stat(1.0, coupled=Coupling(None, 1.5, (), 2))],)],
