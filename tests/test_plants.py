@@ -394,33 +394,35 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
     if isinstance(exit, ast.Assert):
         return set(_span(exit.test))
     parents = found.parents()
-
-    def above(node) -> Iterator[ast.AST]:
-        while (node := parents.get(node)) is not None:
-            yield node
-    branch = next((node for node in above(exit) if isinstance(node, BRANCHES)), None)
+    branch = next((node for node in _above(exit, parents) if isinstance(node, BRANCHES)), None)
     while (whole := _always(branch, parents)) is not None:
-        exit, branch = whole, next((node for node in above(whole) if isinstance(node, BRANCHES)), None)
+        exit, branch = whole, next((node for node in _above(whole, parents) if isinstance(node, BRANCHES)), None)
     if branch is None:
         if isinstance(exit, ast.Return) and exit.value is not None and not _fixed(exit.value):
             return set(_span(exit))
         end = found.node.end_lineno + 1 if exit is None else exit.lineno
         before = sorted((node for node in found.own() if isinstance(node, PRECEDING) and node.end_lineno < end
                          and any(isinstance(inner, LEAVES) for inner in (node, *_own(node)))
-                         and not any(isinstance(outer, BRANCHES) for outer in above(node))
+                         and not any(isinstance(outer, BRANCHES) for outer in _above(node, parents))
                          and _always(node, parents) is None),     # a refusal's tail chooses only which refusal
                         key=lambda node: node.end_lineno, reverse=True)     # stable: an outer statement first
         return next(filter(None, (_header(node, parents, lines) for node in before)), set())
     return _header(branch, parents, lines)
 
 
+def _above(node: ast.AST, parents: dict) -> Iterator[ast.AST]:
+    while (node := parents.get(node)) is not None:
+        yield node
+
+
 def _always(branch: ast.AST | None, parents: dict) -> ast.stmt | None:
     """The `if` or loop of ``branch``, or the `try` of its handler, when every way through it, and on, raises:
     it chooses only which refusal, so the branch around it decides."""
-    if isinstance(branch, ast.If) and _raises(branch.body) and (_raises(branch.orelse) or _onward(branch, parents)):
+    if isinstance(branch, ast.If) and _raises(branch.body) and (_raises(branch.orelse) or not _leaves(
+            branch.orelse) and _onward(branch, parents)):
         return branch
     if isinstance(branch, ast.ExceptHandler) and (tried := parents[branch]) and _try_raises(tried) is not False \
-            and (_try_raises(tried) or _onward(tried, parents)):
+            and (_try_raises(tried) or not _leaves(tried.body + tried.orelse) and _onward(tried, parents)):
         return tried
     if isinstance(branch, (ast.While, ast.For)) and _loop_raises(branch, parents):
         return branch
@@ -488,9 +490,9 @@ def _text(value: ast.AST) -> bool:
 
 def _fixed(value: ast.AST) -> bool:
     """Whether a returned ``value``'s reading is fixed by its form, so the statements before it decide: a literal, a
-    nonempty string by its form, a nonempty tuple or list display."""
+    nonempty string by its form, a nonempty tuple or list display of such strings."""
     return isinstance(value, ast.Constant) or _text(value) or isinstance(value, (ast.Tuple, ast.List)) \
-        and bool(value.elts)
+        and bool(value.elts) and all(map(_text, value.elts))
 
 
 def _header(branch: ast.AST, parents: dict, lines: list[int]) -> set[int]:
@@ -702,9 +704,11 @@ def problems(found: Found, code, plant: Plant, named) -> tuple[list[str], int | 
 
 def _passed(found: Found, node: ast.Return, plants: tuple[Plant, ...], ran: list[list[int]]) -> bool:
     """Whether ``node`` returns a literal every verdict plant reads as silent (by its `silent`, else as no fire) from a
-    branch whose decision some fault ran: no case need leave by it (only a clean case could, before any fault's
-    decision), as the faults that went past check it is not taken too broadly, and taking it too narrowly only refuses
-    more."""
+    branch, not a handler, whose decision some fault ran: no case need leave by it (only a clean case could, by
+    leaving at that decision), as the faults that went past check it is not taken too broadly, and taking it too
+    narrowly only refuses more. A handler's silent return swallows an error: some case must take it."""
+    if any(isinstance(outer, ast.ExceptHandler) for outer in _above(node, found.parents())):
+        return False
     try:
         value = None if node.value is None else ast.literal_eval(node.value)
     except (ValueError, TypeError, SyntaxError):
@@ -1184,6 +1188,76 @@ def test_the_harness_takes_the_decision_an_exit_s_own_line_cannot_make():
     _decides(_here(_grouped), lambda: _grouped([-1.0]), {lambda: _grouped([]): False}, raises=ValueError)  # out a loop
 
 
+def _elif(x: float, guarded: bool = True) -> float:
+    if guarded:
+        if x < 0:
+            raise ValueError("negative")
+        elif x == 0:
+            return 0.0
+        raise ValueError("positive")
+    return x
+
+
+def _returning(t: str, guarded: bool = True) -> float:
+    if guarded:
+        try:
+            if t == "1":
+                return 1.0
+            float(t)
+        except ValueError:
+            raise ValueError("unparsed")
+        raise ValueError("parsed")
+    return 0.0
+
+
+def _scanned(xs: list[float], guarded: bool = True) -> float:
+    if guarded:
+        for x in xs:
+            if x < 0:
+                raise ValueError("negative")
+            if x == 0:
+                return 0.0
+        raise ValueError("scanned")
+    return 1.0
+
+
+def _finally(t: str, guarded: bool = True) -> float:
+    if guarded:
+        try:
+            float(t)
+        except ValueError:
+            raise ValueError("unparsed")
+        finally:
+            if not t:
+                return 0.0      # noqa: B012 -- swallows the raise
+        raise ValueError("parsed")
+    return 1.0
+
+
+def _listed(xs: list[float], empty: bool = False) -> list[float]:
+    if empty:
+        return []
+    return [*xs]
+
+
+def test_the_harness_takes_no_branch_with_a_way_out_for_an_always_raising_one():
+    for check, fault, unguarded in ((_elif, lambda: _elif(-1.0), lambda: _elif(1.0, False)),  # an elif returns
+                                    (_returning, lambda: _returning("x"), lambda: _returning("x", False)),  # the try
+                                    (_scanned, lambda: _scanned([-1.0]), lambda: _scanned([], False)),  # the loop
+                                    (_finally, lambda: _finally("x"), lambda: _finally("x", False))):  # its finally
+        _decides(_here(check), fault, {unguarded: True}, raises=ValueError)
+    _decides(_here(_listed), lambda: _listed([1.0]), {lambda: _listed([], True): True},     # a starred display
+             fired=bool, silent=lambda found: not found)
+
+
+def _swallowed(t: str) -> str | None:
+    try:
+        value = float(t)
+    except ValueError:
+        return None
+    return "negative" if value < 0 else ""
+
+
 def _notes(x: float, empty: bool = False) -> dict[str, str]:
     if empty:
         return {}
@@ -1191,6 +1265,12 @@ def _notes(x: float, empty: bool = False) -> dict[str, str]:
 
 
 def test_the_harness_fails_a_verdict_check_with_a_return_no_case_leaves_by():
+    swallowed = _here(_swallowed)       # a handler's silent return swallows an error: some case must take it
+    handler = next(node.lineno for node in swallowed.own() if isinstance(node, ast.Return) and isinstance(
+        node.value, ast.Constant))
+    assert check_problems(swallowed, (Plant(lambda: _swallowed("-1"), lambda: _swallowed("1"), fired=bool,
+                                            silent=lambda found: not found),)) == [
+        f"returns at lines [{handler}] of {swallowed.path} are no case's exit"]
     found = _here(_range)
     guards = tuple(Plant(fault, lambda: _range(0.0, None)) for fault in (
         lambda: _range(None, None), lambda: _range(2.0, None), lambda: _range(0.5, None)))
