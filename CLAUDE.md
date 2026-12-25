@@ -123,6 +123,10 @@ or stated, never filled in empirically. Results resting on an approximation say 
   "Statement quality bar").
   Verified-core code gets one statement review and one code review, never a review-and-fix loop: a hole found
   later becomes a failing test or a corrected statement.
+  The lead that finishes a branch may spawn its reviewer as a native subagent from `docs/cloud_leads/review_prompt.md`
+  (inputs: branch, base and head sha; it reads the diff, never the author's notes). The verdict holds for that exact
+  head sha only; the author cannot post, override or dismiss it, and disputed findings go to the orchestrator, which
+  re-reviews one in five landed verdicts with another model.
 - **Claude** leads, verifies (suites, goldens, probes, all in the cloud), adjudicates review findings, and runs the
   Windows execution golden here. Claude workers run on Sonnet when their output is checkable (tests, Lean build,
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call
@@ -182,6 +186,10 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   touched while developing): `python tools/land.py <branches...>` lands a batch after one full run of the combined tree,
   baseline-relative (a node seen failing on master, even once, is never blamed on a branch; flaky ones are reported), and
   blames a reproduced failure on its branch by a prefix scan. The release still runs the full suite.
+  Master's known failures live in `tests/known_reds.txt` (it only shrinks; an addition needs a reviewed PR); a train
+  passes when its failures are a subset. Once a full run has recorded `tests/file_reads.json`, a train is gated on
+  `tools/affected.py` over master..train, and the full suite runs nightly on master as the audit that refreshes times,
+  memory and reads; a nightly red blocks landing until fixed.
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,
