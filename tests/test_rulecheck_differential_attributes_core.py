@@ -4,6 +4,7 @@ from tests.rulecheck_differential_shared import (
     test_slots_attribute_witness_encoding,
     test_sweep_carries_the_copy_deviations,
     test_record_skips_only_repeated_calls_of_the_recording_rules,
+    test_record_answers_a_repeated_call_again_only_after_a_graph_edit,
     test_record_of_only_one_rule_and_kind_records_the_full_runs_calls_of_it,
     test_sweep_query_reuses_recorded_propagation,
     test_equal_reading_choices_are_exempt_only_when_checked,

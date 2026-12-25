@@ -1257,6 +1257,36 @@ def test_record_skips_only_repeated_calls_of_the_recording_rules(monkeypatch):
         q: v for q, v in first.items() if q.startswith("delta ")}
 
 
+def test_record_answers_a_repeated_call_again_only_after_a_graph_edit(monkeypatch):
+    """A recording answers each exact argument set once per definition table (the probes repeat many, which `once` does
+    not see), and again after a graph edit drops the tables."""
+    args = _final_evaluation(M.mlp(1, "relu"), ADAM, Assumptions())
+    module = importlib.import_module(__name__)
+    real = module._call
+
+    def recorded(edit):
+        queries: dict = {}
+        made: list = []     # (definition table, arguments): the tables kept, so their ids stay theirs
+
+        def spy(impl, fn, op, *rest):
+            made.append((definition_memo.table("rulecheck recording"), _args_key(fn, op, *rest[:8], rest[8:])))
+            if edit:
+                for edited in args[0].ops:
+                    edited.attrs["edited"] = len(made)
+            return real(impl, fn, op, *rest)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(module, "_call", spy)
+            _record(args, queries)
+        return queries, [(id(table), key) for table, key in made]
+
+    queries, made = recorded(False)
+    assert made and len(made) == len(set(made))
+    edited_queries, remade = recorded(True)
+    assert len(remade) > len(made)
+    assert edited_queries == queries
+
+
 @pytest.mark.parametrize("mutated", (False, True))
 def test_record_of_only_one_rule_and_kind_records_the_full_runs_calls_of_it(monkeypatch, mutated):
     """`_record`'s ``only`` filter keeps exactly the full recording's queries of that rule and op kind, under the real
@@ -1844,6 +1874,7 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
 @pytest.mark.parametrize("shard", range(SHARDS))
 def test_lean_rule_model_equals_rules_py(shard):
     queries, failed, *_ = _loaded(corpus_shard(shard)[0])
+    assert queries, "the shard compares nothing"
     mismatches = _mismatches(queries)
     counts: dict = {}
     for q in queries:
