@@ -17,6 +17,7 @@ from tensor_engine.objectives import MSE
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import CARRIES, default_start, term_for
 from tensor_engine.primitives.step import Step
+from tensor_engine.steps import STEPS
 from tests.plants import Plant, guards
 from tests.plants.refusals_3 import context
 from tests.plants.refusals_6 import _model
@@ -159,6 +160,13 @@ def _norm(dims: str = "ee", layout: bool | str = True, over: str = "e", axes: tu
     return of(op).defn(op)
 
 
+def _normalised(axes: int, over: str = "e", named: tuple | None = None):
+    """The executed norm of ones of ``axes`` axes over the trailing dims ``over`` (the axes ``named`` instead) of an
+    input laid out (batch, positions, *over)."""
+    norm = _norm(over, over=over, axes=named, rank=2 + len(over), gain=over[-1])
+    return norm.executes_as([torch.ones((2,) * axes)], torch.ones(2), context())
+
+
 def _spread(axes: int, runs: int = 0):
     """`_spread` of a tensor of ``axes`` axes read with the labels (batch, ``runs`` runs of positions, d)."""
     from tensor_engine.defn.run import _spread as spread
@@ -203,8 +211,8 @@ NOT_CHECKS = {"tensor_engine.defn.bases:_extent.<locals>.leaf":
                                               "value data)"}
 
 
-def _selected(record: bool):
-    """`selection.applies` of a routed op, with its recorded ``eps`` kept or dropped."""
+def _selected(record: bool, **recorded):
+    """`selection.applies` of a routed op, with its recorded ``eps`` kept or dropped and ``recorded`` in its attrs."""
     g = Graph(positions=Mono.of(positions=1))
     d = g.dim("d", width=1)
     experts = g.dim("experts", base_size=8, experts=1, top=1)
@@ -214,7 +222,7 @@ def _selected(record: bool):
     g.route(scores, g.grouped(x, experts, d, "expert"), experts, top, "r")
     op = next(op for op in g.ops if op.kind == "route")
     parts = selection.parts(term_for(of(op), op).out)
-    op = op if record else replace(op, attrs={k: v for k, v in op.attrs.items() if k != "eps"})
+    op = replace(op, attrs={k: v for k, v in (op.attrs | recorded).items() if record or k != "eps"})
     return selection.applies(op, parts)
 
 
@@ -393,21 +401,31 @@ LAWS = {
 }
 
 
-def _step(fn: str, held: bool = True):
-    """`Step.step` of leaf ``fn`` on an input; without ``held``, with a core holding no leaf."""
+def _step(fn: str, **declared):
+    """`Step.step` of leaf ``fn`` on an input, `STEPS` declaring ``declared`` too."""
     g = Graph()
     x = g.input("x", g.dim("in"), encoding=DENSE)
-    with mock.patch.object(core, "step_leaf", core.step_leaf if held else lambda fn: None):
+    with mock.patch.dict(STEPS, declared):
         return Step.step(g, x, fn)
 
 
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
 PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
               _stack_lead, (False,), [(True,)], raises=DerivationError),
-          "tensor_engine.defn.selection:applies": guards(_selected, (True,), [(False,)], DerivationError),
-          # an unknown leaf has no rule; one the verified core holds no range for has no bound
-          "tensor_engine.primitives.step:Step.step": tuple(replace(plant, core=True) for plant in guards(
-              _step, ("positive",), [("sign",), ("positive", False)], raises=(ValueError, DerivationError))),
+          # a selected sum recording no eps is refused; one recording a biased selection its term does not make
+          # does not apply
+          "tensor_engine.defn.selection:applies": (
+              *guards(_selected, (True,), [(False,)], DerivationError),
+              Plant(lambda: _selected(True, selection_bias=True), lambda: _selected(True),
+                    fired=lambda applies: applies is False, silent=lambda applies: applies is True)),
+          # an undeclared leaf has no rule; a declared one the verified core holds no range for, or holds another
+          # slope for, has no bound
+          "tensor_engine.primitives.step:Step.step": tuple(
+              Plant(lambda fn=fn, declared=declared: _step(fn, **declared), lambda: _step("floor"), raises=error,
+                    core=True)
+              for fn, declared, error in (("sign", {}, ValueError),
+                                          ("frac", {"frac": STEPS["floor"]}, DerivationError),
+                                          ("floor", {"floor": STEPS["positive"]}, DerivationError))),
           "tensor_engine.graph:CountContext.check_multiple": guards(_multiple, (8,), [(9,)]),
           "tensor_engine.defn.pointwise:parameter_labels": guards(_broadcast, (1,), [(2,), (None,)], DerivationError),
           "tensor_engine.defn.pointwise:inputs": guards(_added, (slice(0, 1),), [(0,)], DerivationError),
@@ -437,11 +455,10 @@ PLANTS = LAWS | {"tensor_engine.primitives.depth_stack:_lead": guards(
               _undeclared, (False, False), [(True, True), (True, False), (True, False, "named")],
               raises=DerivationError),
           "tensor_engine.defn.counts:_terms": guards(_unknown, (True,), [(False,)], raises=DerivationError),
-          # a reduction naming axes of no recorded rank, or an axis that does not hold the extent it names (the
-          # kernel reduces exactly the named axes), has no labelling
-          "tensor_engine.primitives.norm:_normalise": guards(
-              lambda shape: _norm("e", axes=(1,), rank=2).executes_as([torch.ones(shape)], torch.ones(2), context()),
-              ((2, 2),), [((1, 2, 2),)]),
+          # a view with one more position run than the recorded rank keeps a trailing reduction's axes: named axes
+          # move, and fewer axes than the reduction is wide hold none
+          "tensor_engine.primitives.norm:_normalise": (*guards(_normalised, (4,), [(4, "e", (2,))]),
+                                                       *guards(_normalised, (5, "ef"), [(1, "ef")])),
           "tensor_engine.primitives.norm:_labels": guards(_norm, (), [
               ("e", "links", "e", (2,), 3), ("e", "links", "e", None, 3),
               ("ef", True, "", ()), ("ef", True, "e"), ("ef", "split", "f", None, None), ("ef", "split", "f", None, 4),
@@ -478,13 +495,18 @@ PLANTS["tensor_engine.defn.canonical:same_factor"] = Plant(
     lambda: _product(lambda: term.Input((), 0)))
 
 
-def _unit_power(n):
-    from tensor_engine import core
+def _unit(y):
+    """`regions._unit` of scalar term ``y`` and the slope the core profiles it with."""
     from tensor_engine.defn import regions
-    y = term.co("pow", term.Input((), 0), term.Const((), n))
     _, slope = core.chart_profile(y, False, False)
     regions._unit((y, slope), None)
 
 
-PLANTS["tensor_engine.defn.regions:_unit"] = Plant(
-    lambda: _unit_power(2**18), lambda: _unit_power(2), raises=DerivationError, core=True)
+def _power(n):
+    return term.co("pow", term.Input((), 0), term.Const((), n))
+
+
+# a power past the quadrature budget has no moment certificate; x - x has one, of a second moment bounded below by 0
+PLANTS["tensor_engine.defn.regions:_unit"] = tuple(
+    Plant(lambda y=y: _unit(y), lambda: _unit(_power(2)), raises=DerivationError, core=True)
+    for y in (_power(2**18), term.co("sub", term.Input((), 0), term.Input((), 0))))
