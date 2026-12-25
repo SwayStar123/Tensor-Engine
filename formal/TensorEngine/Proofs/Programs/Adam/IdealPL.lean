@@ -8,7 +8,6 @@
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Adam.AdamMap
 import TensorEngine.Proofs.Programs.Adam.Congr
-import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Tactic.Regularity
 
 open Finset
