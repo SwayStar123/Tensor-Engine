@@ -332,9 +332,9 @@ def require_checked(rule: Rule, sizes: Mapping[str, float] | None, build: str) -
     for axis, low, high in rule.checked_ranges:
         size = None if sizes is None else sizes.get(axis)
         if size is None or not low <= size <= high:
-            given = "not given" if size is None else f"{size:g}"
-            raise DerivationError(f"{rule.param}: its batch/duration factors' A/sigma comparison was checked over "
-                                  f"{axis} in [{low:g}, {high:g}] only; the {build}'s {axis} is {given}")
+            given = "not given: pass sizes= (absolute)" if size is None else f"{float(size):g}"
+            raise DerivationError(f"{rule.param}: its batch/duration factors were checked over {axis} in "
+                                  f"[{float(low):g}, {float(high):g}] only; the {build}'s {axis} is {given}")
 
 
 class Status(Enum):
@@ -400,8 +400,8 @@ class Rule:
     decay_readings: tuple[Reading, ...] = field(default=(), kw_only=True)
     # the claim of the step-one crossover its lr envelope's two branches meet at (`_lr_crossovers`; empty: none)
     lr_crossovers: tuple[str, ...] = field(default=(), kw_only=True)
-    # the axis ranges (absolute units) its batch/duration factors' A/sigma comparison was checked over
-    # (`TrainingScale.checked_ranges`): a build or base outside them is refused (`require_checked`); empty: none read
+    # the axis ranges (absolute units) its batch/duration factors were checked over (`TrainingScale.checked_ranges`):
+    # a build or base outside them is refused (`require_checked`); empty: none
     checked_ranges: tuple[tuple[str, float, float], ...] = field(default=(), kw_only=True)
 
 

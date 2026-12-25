@@ -107,7 +107,7 @@ EXECUTABLE = {
                            "lr undetermined past crossover"),
         # a planted range no build reaches: GraphModel knows no absolute sizes, so it refuses any
         "checked_ranges": ("free", None, _first(lambda r, d: replace(r, checked_ranges=(("width", 1e9, 2e9),))),
-                           EVERY, "A/sigma comparison was checked over width in [1e+09, 2e+09] only"),
+                           EVERY, "factors were checked over width in [1e+09, 2e+09] only"),
         "refused": ("free", None, _first(lambda r, d: replace(r, refused=("planted",))), EVERY,
                     "its coefficients are not derived: planted"),
         "qualified_by": ("free", None, _first(lambda r, d: replace(r, qualified_by=(

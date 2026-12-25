@@ -1288,7 +1288,9 @@ class Traced:
         base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale) /
         F(reference) (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked
         with ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
-        `parameterization.require_branch`). Refused as `init_` is where `apply_multipliers` has not run."""
+        `parameterization.require_branch`). Refused where ``scale`` or ``reference`` lies outside the ranges a rule's
+        batch/duration factors were checked over (`Rule.checked_ranges`), and as `init_` is where `apply_multipliers`
+        has not run."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
             stock, moving), markers=_MULTIPLIERS)

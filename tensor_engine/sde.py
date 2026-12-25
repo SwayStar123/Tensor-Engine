@@ -500,8 +500,9 @@ class TrainingScale:
 
     @property
     def checked_ranges(self) -> tuple[tuple[str, float, float], ...]:
-        """The axis ranges (absolute units) whose corners `dominance` checks A/sigma at: none without a ratio or where
-        every range is one point (the transferred run's side is then asserted, not checked)."""
+        """The axis ranges (absolute units) whose corners the schedule's comparisons read (`dominance`'s A/sigma, the
+        moments' and the offset bound's): none without a ratio or where every range is one point (the transferred
+        run's side is then asserted, not checked)."""
         if self.mean_noise_ratio is None or all(low == high for _, low, high in self.axis_ranges):
             return ()
         return self.axis_ranges
@@ -607,7 +608,7 @@ class ScheduleExponents:
     offset_certificate_status: CertificateStatus = field(default=CertificateStatus.UNCHECKED, repr=False)
     biased_drift: str | None = field(default=None, repr=False)
     augmented_state: str | None = field(default=None, repr=False)
-    # the ranges its A/sigma comparison was checked over (`TrainingScale.checked_ranges`); empty: none read
+    # the ranges its moment comparisons read the corners of (`TrainingScale.checked_ranges`); empty: none
     checked_ranges: tuple[tuple[str, float, float], ...] = field(default=(), repr=False)
 
     @property
@@ -1043,9 +1044,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
 
     lr, gain, damping, decay, per_step, coupled, update, diffusion = (quantity() for _ in range(8))
     assumptions, decided = [AT_LEAST_ONE_STEP, PER_SAMPLE_NOISE], []       # every answer reads K = D/B and the noise
-    offset, compared = CertificateStatus.UNCHECKED, False
+    offset = CertificateStatus.UNCHECKED
     for tag in reply:
-        compared = compared or tag == "dominance"
         if tag in _DECISIONS:
             decided.append(_DECISIONS[tag](betas))
         elif tag in _OFFSET:
@@ -1062,4 +1062,4 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                              corrector_status=scale.corrector_status, offset_certificate_status=offset,
                              biased_drift=biased_drift, augmented_state="integrated Ornstein-Uhlenbeck first moment"
                              if orders[0] is GapOrder.SLOW else None,
-                             checked_ranges=scale.checked_ranges if compared else ())
+                             checked_ranges=scale.checked_ranges)    # every moment and offset read, conservatively

@@ -662,7 +662,8 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "decay_reading": None if rule.decay_reading is None else rule.decay_reading.value,
             "decay_readings": [_reading(item) for item in rule.decay_readings],
             "lr_crossovers": list(rule.lr_crossovers),
-            "checked_ranges": [[axis, low, high] for axis, low, high in rule.checked_ranges],
+            "checked_ranges": [[axis, _rational_data(Fraction(low)), _rational_data(Fraction(high))]
+                               for axis, low, high in rule.checked_ranges],
             "verification": _links(rule.verification),
             "refused": list(rule.refused),
             "entries": entries,
@@ -761,14 +762,16 @@ def _load_claims(data, where: str) -> tuple[str, ...]:
     return tuple(data)
 
 
-def _load_ranges(data, where: str) -> tuple[tuple[str, float, float], ...]:
-    """`Rule.checked_ranges`: a list of [axis, low, high] with 0 < low <= high."""
-    if not isinstance(data, list) or not all(
-            isinstance(item, list) and len(item) == 3 and isinstance(item[0], str)
-            and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in item[1:]) and 0 < item[1] <= item[2]
-            for item in data):
-        raise ValueError(f"{where}: expected a list of [axis, low, high] with 0 < low <= high")
-    return tuple((axis, low, high) for axis, low, high in data)
+def _load_ranges(data, where: str) -> tuple[tuple[str, Fraction, Fraction], ...]:
+    """`Rule.checked_ranges`: a list of [axis, low, high], rationals with 0 < low <= high."""
+    if not isinstance(data, list) or not all(isinstance(item, list) and len(item) == 3 and isinstance(item[0], str)
+                                             for item in data):
+        raise ValueError(f"{where}: expected a list of [axis, low, high]")
+    out = tuple((axis, _load_rational_data(low, f"{where}.{axis}"), _load_rational_data(high, f"{where}.{axis}"))
+                for axis, low, high in data)
+    if not all(0 < low <= high for _, low, high in out):
+        raise ValueError(f"{where}: expected 0 < low <= high")
+    return out
 
 
 def _load_refused(value, name: str) -> tuple[str, ...]:

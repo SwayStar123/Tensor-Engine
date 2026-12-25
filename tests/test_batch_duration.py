@@ -2201,6 +2201,12 @@ def test_a_traced_build_outside_the_ranges_a_side_was_compared_over_is_refused()
         groups(32)
     with pytest.raises(DerivationError, match=r"the base values' build's batch is 32"):
         groups(16, t.bases | {"batch": 32})
+    with pytest.raises(DerivationError, match=r"the build's tokens is not given: pass sizes="):
+        t.param_groups(MLP(64), rules, {"width": 64, "batch": 16}, base_lr=0.2, base_eps=1e-6,
+                       base_betas=(0.9, 0.99), reference=t.bases, stock=True)
+    same_orders = replace(training, mean_gradient=Mono.of(batch="-1/2"))     # = the step noise: no "dominance" tag,
+    assert {r.checked_ranges for r in parameterize(derive_for(t.graph, ADAM), ADAM,      # but its D^-1/2 corners are
+                                                   training=same_orders).values() if r.lr is not None} == {ranges}
     one_point = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 8, 8), ("tokens", 1_000, 1_000)),
                               mean_noise_ratio=100)        # one point: the transferred run's side asserted, stated
     assert all(r.checked_ranges == () for r in parameterize(derive_for(t.graph, ADAM), ADAM,

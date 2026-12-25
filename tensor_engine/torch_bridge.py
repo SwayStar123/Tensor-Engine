@@ -7,6 +7,7 @@ with ratios such as ``{"width": width / base_width}``.
 from __future__ import annotations
 
 import copy
+import math
 from fractions import Fraction
 from typing import Callable, Collection, Mapping
 
@@ -120,6 +121,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                        branch_reference, base_steps)
         require_checked(rule, None if sizes is None else sizes[0], "build")
         require_checked(rule, None if sizes is None else sizes[1], "base values' build")
+        if sizes is not None and (off := [axis for axis, _, _ in rule.checked_ranges if axis in ratios and not
+                                          math.isclose(sizes[0][axis] / sizes[1][axis], ratios[axis], rel_tol=1e-9)]):
+            raise ValueError(f"{name}: sizes {sizes} are not at ratios {dict(ratios)} along {off}")
         lr = read("lr")
         eps = None if rule.eps is None else read("eps")
         if isinstance(rule.weight_decay, Undetermined):     # refused even unread; a determined one renders when read

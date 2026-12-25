@@ -126,7 +126,10 @@ def test_a_growing_examples_clock_is_refused_but_the_renderer_uses_linear_gap_sc
                           {"width": 1, "batch": 4, "tokens": 1}, 1.0, optimizer=optimizer, graph=graph,
                           base_eps=1e-8, base_betas=(0.99, 0.999), base_weight_decay=0.0, sizes=_sized(4))
     assert groups[0]["betas"] == pytest.approx((1 - 4 * 0.01, 1 - 4 * 0.001), rel=1e-12)
-
+    with pytest.raises(ValueError, match=r"W_h1: sizes .* are not at ratios .* along \['batch'\]"):
+        param_groups({"W_h1": torch.nn.Parameter(torch.ones(2, 2))}, {"W_h1": rule},
+                     {"width": 1, "batch": 4, "tokens": 1}, 1.0, optimizer=optimizer, graph=graph, base_eps=1e-8,
+                     base_betas=(0.99, 0.999), base_weight_decay=0.0, sizes=_sized(2))     # sizes at batch ratio 2
 
 def test_the_executed_heavy_ball_runs_the_rendered_beta():
     """Shipped SGD (heavy ball m = beta m + g) on a constant gradient for k steps moves w by

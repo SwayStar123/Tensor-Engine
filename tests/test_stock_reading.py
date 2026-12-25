@@ -454,8 +454,9 @@ def test_coupled_l2_on_some_groups_reads_each_groups_lambda():
                              mean_noise_ratio=1, duration_exponent=Fraction(-1, 2))     # the matched horizon
     rules = parameterize(derive_for(traced.graph, reading.optimizer), reading.optimizer, training=training)
     ratios = {"width": 2, "batch": 1, "tokens": 4}
+    sizes = ({"batch": 16, "tokens": 16384}, {"batch": 16, "tokens": 4096})        # inside the checked ranges
     groups = param_groups(dict(model.named_parameters()), rules, ratios, **reading.bases, optimizer=reading.optimizer,
-                          graph=traced.graph)
+                          graph=traced.graph, sizes=sizes)
     for group in groups:
         rule, coupled = rules[group["name"]], group["name"].endswith("weight")
         assert rule.gradient_coupled_l2 == coupled == group.get("gradient_coupled_l2", False), group["name"]

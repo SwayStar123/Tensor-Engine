@@ -78,9 +78,12 @@ def test_rules_json_round_trip_hand_graphs(graph):
 
 
 def test_training_assumptions_reach_rules_export():
+    """Its checked ranges (`Rule.checked_ranges`), Fraction bounds included, round-trip exactly through JSON."""
     derivation = derive(_hand_graph())
-    training = TrainingScale()
+    ranges = (("batch", Fraction(15, 2), 16), ("tokens", 1024, 1024))
+    training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=ranges, mean_noise_ratio=100)
     rules = parameterize(derivation, ADAM, training=training)
+    assert {r.checked_ranges for r in rules.values() if r.lr is not None} == {ranges}
     assumptions = next(iter(rules.values())).assumes
     # every schedule answer reads K = D/B and the batch noise (`sde.schedule`), then its response source's premises
     assert assumptions[:3] == (AT_LEAST_ONE_STEP, PER_SAMPLE_NOISE, ISO_HORIZON)
