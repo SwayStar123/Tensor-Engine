@@ -213,6 +213,7 @@ def main():
                 "step_rms": [math.sqrt(float(np.mean(sq / n))) for sq in load_sq],          # per-step load error
                 "window_rms": [math.sqrt(float(np.mean((s / n) ** 2))) for s in load_sum],  # of the window mean
                 "max_share": [float(np.max(s / n)) + 1 for s in load_sum],
+                "min_share": [float(np.min(s / n)) + 1 for s in load_sum],
                 "scores": [score_stats(moe) for moe in model.moes()]})
             load_sq = [np.zeros(args.experts) for _ in model.moes()]
             load_sum = [np.zeros(args.experts) for _ in model.moes()]
