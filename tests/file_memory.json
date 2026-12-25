@@ -1,7 +1,6 @@
 {
  "fresh": 0.96,
  "units": {
-
   "tests/test_absint_deps.py": [0.34, 0.0],
   "tests/test_absint_obligations.py": [0.26, -0.0],
   "tests/test_activations.py": [0.0, -0.0],

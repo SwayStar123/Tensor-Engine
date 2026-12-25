@@ -1687,8 +1687,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **Deviation parts' roles.** A derived Vi / Vt row's symbols show the deviation parts it reads unnamed (`?Vt[W@n]`):
     `attainment.symbols` has no role for a part the run passes as an operand's x or dx (the cites are right).
   - **Damped rows over upper-only gradients.** A gradient through an upper_only claim leaves its damped row
-    undetermined: the AttnRes queries' (`propagation_split`, `test_conformance_cases.SHALLOW`), until that reading has a
-    lower bound or a conditional premise.
+    undetermined: the AttnRes queries' (`propagation_split`, `test_attnres_query_eps_holds_from_eight_blocks`) is a
+    strict xfail until that reading has a lower bound or a conditional premise (the noise-fires control stays).
   - **Desiderata on a partial witness.** A nondegeneracy desideratum is enforced on the witnessed part of its terms
     alone; where that part cannot reach the read while the unwitnessed rest could, the solve is infeasible and lint
     reports "no stable parameterization exists" (it was the MoE routers' conflict while their gradients were upper

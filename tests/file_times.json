@@ -1,6 +1,5 @@
 {
  "seconds": {
-
   "tests/test_absint_deps.py": [79.2, 28],
   "tests/test_absint_obligations.py": [13.7, 92],
   "tests/test_activations.py": [7.0, 1],

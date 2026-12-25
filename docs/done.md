@@ -3279,7 +3279,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
 - **Suite cut: dead tests (2026-12-25).** Deleted the strict xfail `test_attnres_query_eps_holds_from_eight_blocks`
-  (status pinned by `SHALLOW`), 4 of 6 padding-mode ids, guards repeating `validate` plants, the unused
+  (the queries' damped rows at 8-32 blocks, undetermined through `propagation_split`, are now unpinned: nothing flags
+  when that closes; `SHALLOW` pins only the 2-8 block depth-range rows), 4 of 6 padding-mode ids, guards repeating `validate` plants, the unused
   `sharpness_deviation` with its tests and plant, one side of `test_frontend`'s `check` axes, the routed-coherence
   Monte Carlo, two reach-count re-tests (FAILED records now asserted by the refusal tests), liveness's optimizer axes
   and four module wrong-rule runs.

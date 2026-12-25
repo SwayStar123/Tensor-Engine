@@ -43,8 +43,7 @@ from tensor_engine.primitives.keymask import keymask, objective
 # subleading 1/sqrt(n) terms bend the fitted slope.
 MODULE_SIZES = 0.4
 # The ReluStack's depth sweep, calibrated on held-out seeds (first_seed=1000): the derived rules' largest |error| is
-# 0.09 and the damped row's margin 0.19; an L^-1/2 init's stream slope is 0.35 +- 0.02 (0.12 at L <= 16, which 0.4
-# passed): 0.2 is the least allowance the damped row's margin is powered at, below that fault's 0.35 - its margin
+# 0.09 and the damped row's margin 0.19, so 0.2 is the least allowance that row is powered at
 DEPTH_RATIOS, DEPTH_SIZES = (8, 32, 128), 0.2
 # Seeds giving every check of these runs k se within MODULE_SIZES (`validate.off`'s power rule; DEPTH_SIZES: the sweep).
 MODULE_SEEDS = powered_seeds(9)     # the subtracting MLP's damped mid.weight at 8
