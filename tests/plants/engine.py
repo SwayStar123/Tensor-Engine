@@ -1109,6 +1109,14 @@ def _unlocated(positions) -> str | None:
     return finite_width.unlocated(first, d)
 
 
+def _shared_mean(param: str) -> str | None:
+    """Why the narrow MLP's read of ``param`` shares a mean across its uses (`tests.test_conformance_coverage`)."""
+    from tests.test_conformance_coverage import _narrow
+    _, _, d, _ = _narrow()
+    (op,) = (op for op in d.graph.ops if op.param is not None and op.param.name == param)
+    return effective_positions.shared_mean(d.graph, op, {})
+
+
 # W_down's lr envelope at the base build (every branch moves alike), then a width move with no P_eff declared
 FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_moving_w_down, (1,), [(2,)],
                                                                          OpenBranchConstants),
@@ -1123,6 +1131,13 @@ FINITE_WIDTH = {"tensor_engine.finite_width:moving.<locals>.read": guards(_movin
                 # a routed read of 128 positions at exposure 1/2, then no position, exposure 0, above 1
                 "tensor_engine.effective_positions:routed": guards(effective_positions.routed, (128, 0.5),
                                                                    [(0, 0.5), (128, 0.0), (128, 1.25)]),
+                # a cap at pair cosine 1/4, then none (the count's case), a constant input
+                "tensor_engine.effective_positions:capped": guards(effective_positions.capped, (0.25,),
+                                                                   [(0.0,), (1.0,)]),
+                # fault: the head reads h + down(relu(..)), which no flip of a token's row negates; clean: up reads
+                # an odd map of it
+                "tensor_engine.effective_positions:shared_mean": Plant(lambda: _shared_mean("head.weight"),
+                                                                       lambda: _shared_mean("up.weight")),
                 # a mixture of 16 uses of 3 sources, then one source (no gradient), no use
                 "tensor_engine.effective_positions:mixture": guards(effective_positions.mixture, (16, 3),
                                                                     [(16, 1), (0, 3)]),

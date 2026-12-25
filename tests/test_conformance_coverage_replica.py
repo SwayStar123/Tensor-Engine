@@ -5,14 +5,13 @@ parameter covered, the open lrs' P_eff declaration, and the width targets' premi
 import dataclasses
 import functools
 import math
-from fractions import Fraction
 
 import pytest
 import torch
 
 from tensor_engine import ADAM, finite_width
 from tensor_engine.coverage import coverage
-from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
+from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved
 from experiments.release import replica_gate
 from experiments.release.replica_gate import gate as _gate, held as _held, open_lrs
 from tests.coverage_replica import MODELS, counted, declared, derived
@@ -175,36 +174,19 @@ def _open(model: str) -> tuple[str, ...]:
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_a_declared_p_eff_decides_each_open_lrs_branch(model):
+def test_an_open_lr_past_a_mean_carrying_map_stays_open_at_the_counted_p_eff(model):
     """Undeclared, each open lr envelope (`open_lrs`) names the P_eff declaration that places its sign-coherence
-    crossover; at the replica's own P_eff (`tests.coverage_replica.counted`, as `declared`) both width builds sit on
-    the side `finite_width.report` reads, and that side's branch is the one executed (`finite_width.branch`)."""
+    crossover. Each reads a gated activation on the stream, whose uses share a mean: the replica's own count
+    (`tests.coverage_replica.counted`) is not certified there (`effective_positions.shared_mean`), so its crossover is
+    undetermined, saying why, no branch is executed and no meeting is placed in the sweep."""
     _, derivation, rules = derived(model)
-    positions = counted(model)
-    sides = {r.param: {w.side for w in r.widths}
-             for r in finite_width.report(derivation, ADAM, positions, "width", (1, 2), damping=0.0)}
-    declared_d = finite_width.declare(derivation, ADAM, positions, damping=0.0)
+    reads = {r.param: r for r in finite_width.report(derivation, ADAM, counted(model), "width", (1, 2), damping=0.0)}
     ratios = {"width": 2, **_held(model)}     # the measured build over the traced base
     for name in _open(model):
         what, lr = f"{name}.lr", rules[name].lr
         chosen, why = finite_width.branch(derivation, name, lr, ratios, "width", what)
         assert chosen is None and "declare P_eff (finite_width.declare)" in why
-        (side,) = sides[name]
-        chosen, why = finite_width.branch(declared_d, name, lr, ratios, "width", what)
-        ray = {"width": Fraction(1 if side == finite_width.AFTER else -1)}
-        assert chosen.at(ray) == lr.at(ray) and f"sit {side}" in why
-
-
-@pytest.mark.parametrize("model", MODELS)
-def test_the_derived_p_eff_puts_the_width_sweep_across_each_open_lrs_crossover(model):
-    """Each open lr's P_eff from the replica's own counts (`tests.coverage_replica.declared`) places its sign-coherence
-    meeting inside the measured width sweep (`validate.DEFAULT_RATIOS`), so conformance measures past it, from the
-    first ratio at or past the meeting (`finite_width.past`, `validate._past_ratios`)."""
-    traced, _, rules = derived(model)
-    held = _held(model)
-    for name in _open(model):
-        at = finite_width.past(declared(model), name, rules[name].lr, {"width": 1, **held}, "width", f"{name}.lr")
-        assert DEFAULT_RATIOS[0] < at <= DEFAULT_RATIOS[-1]
-        beyond = _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
-        assert finite_width.branch(declared(model), name, rules[name].lr, {"width": beyond[-1], **held}, "width",
-                                   f"{name}.lr", (beyond[0], beyond[-1]))[0] is not None
+        assert "carries a mean across its uses" in reads[name].undetermined
+        chosen, why = finite_width.branch(declared(model), name, lr, ratios, "width", what)
+        assert chosen is None and "undetermined at the declared input" in why
+        assert finite_width.past(declared(model), name, lr, {"width": 1, **_held(model)}, "width", what) is None
