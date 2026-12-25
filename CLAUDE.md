@@ -48,6 +48,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
 - **Calculus first.** New capability lands as a rule or an instance of a calculus proved once (primitive, axis,
   assumption, limit, moment, time; todo R10), never as a bespoke per-case procedure or proof. Per-case code and
   proofs migrate into the calculi and are deleted, with their tests, in the same change.
+  A port's gate is sound and at least as tight on the goldens, not equal to the shipped value: a moved coefficient
+  lands with its reason (shipped was wrong, or tighter) and a review; the port is net-negative in its area.
 - **Assumptions are explicit** (`assumptions.py`, `Derivation.stated`), derived from structure where possible.
 - **Formal work verifies the engine.** Each proof says what engine computation or assumption it verifies; a theorem
   about a separate model counts only as far as that model is tied to the shipped code.
