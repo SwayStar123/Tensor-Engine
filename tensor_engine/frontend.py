@@ -409,6 +409,7 @@ SHIFTED_FUNCTIONS, SHIFTED_METHODS = traced_shifted()      # e.g. cos(x) = sin(x
 SHAPE_ONLY = {"expand", "view", "reshape", "repeat", "zeros", "ones"}     # scalar arguments set only the shape
 FACTORIES = {torch.ones, torch.zeros, torch.full}     # a fixed table of the given shape
 COPIES = {"expand", "expand_as", "broadcast_to", "repeat", "tile", "repeat_interleave"}  # sizes: `copy_extents`
+BROADCASTS = {"expand", "expand_as", "broadcast_to"}     # the copies that only broadcast their source
 DYNAMO_EXTENTS = "tensor_engine_dynamo_extents"     # an input node's ``meta`` key: `_dynamo_extents`
 EXPORT_CONSTANT = "_tensor_engine_export_constant_"   # a Dynamo graph's tensor constant, as a module buffer
 EXPONENT_DENOMINATOR = 16     # `exponents` reads the nearest rational exponent with at most this denominator
@@ -4736,6 +4737,12 @@ def _apply_parameter_operation(node, record, source_node, modules, replacement, 
     devices = [replacement.device] if replacement.device.type == "cuda" else []
     dtype = contextlib.nullcontext() if preserve_dtypes else _FloatDtype(replacement.dtype)
     try:
+        if op_key(node) in BROADCASTS and node.args[0].name == source_node.name:     # a source axis not of one
+            # entry is carried (`copy_extents`): the replacement's extent, not the base build's
+            source, output = record[source_node.name].shape, record[node.name].shape
+            lead = len(output) - len(source)
+            return replacement.expand(*output[:lead], *(r if s != 1 else o
+                                                        for o, s, r in zip(output[lead:], source, replacement.shape)))
         with torch.random.fork_rng(devices=devices), dtype:
             return _apply(node, args, kwargs, modules)
     except Exception as exc:
@@ -7035,7 +7042,7 @@ class _Builder:
         rule = _module_rule(mod)
         if rule is None:
             raise FrontendError(f"{path}: unsupported module {type(mod).__name__}")
-        _check_module_flags(path, [modules[path] for modules in self.raw_modules])
+        _check_module_flags(path, [modules[path] for modules in self.modules])
         x = self.val(n.args[0])
         if isinstance(x, Value) and x.kind == "gathered":
             raise FrontendError(f"{path}: {GATHERED_USE}")
@@ -7254,7 +7261,7 @@ class _Builder:
     def feature_norm_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.LayerNorm`, `nn.RMSNorm` and batch norms (batch or running statistics)."""
         # the rules read one epsilon (the probes', held to the target builds by `check_reads`), not a law of it
-        if len({m[path].eps for m in self.raw_modules[:self.probe_count]}) != 1:
+        if len({m[path].eps for m in self.modules[:self.probe_count]}) != 1:
             raise FrontendError(f"{path}: normalization epsilon varies between builds")
         batch_norm = isinstance(mod, _BatchNorm)
         if batch_norm:
@@ -11043,7 +11050,7 @@ class _Builder:
         """``n`` reading a batch part (`check_batch_rows`): a part too, holding the same rows as each batch operand
         (one part), or the whole a cat of one whole's parts end to end makes; refused otherwise (the output too: the
         loss reads wholes)."""
-        (rows, *_), whole = self.batch_rows(n) or [None], parts[0]
+        rows, whole = (self.batch_rows(n) or [None])[0], parts[0]
         if None not in parts and len(set(parts)) == 1 and rows == tuple(b - a for a, b in whole.ranges):
             self.batch_parts[n.name] = whole
             return

@@ -26,6 +26,7 @@ nonzero value raises.
 from __future__ import annotations
 
 import copy
+import inspect
 import itertools
 import math
 
@@ -148,7 +149,7 @@ def refuse_step_hooks(optimizer: torch.optim.Optimizer, name: str) -> None:
 def _scheduler_wrapped(optimizer: torch.optim.Optimizer) -> bool:
     """Whether ``optimizer``'s instance step is torch's `LRScheduler` wrapper (its code, which only flags the call) of
     the class's own step, not of a patch."""
-    step = vars(optimizer)["step"]
+    step = inspect.getattr_static(optimizer, "step")     # the instance's, which shadows the class's
     return (getattr(step, "__code__", None) is not None and step.__code__.co_filename == lr_scheduler.__file__
             and step.__code__.co_name == "wrapper" and getattr(step, "__wrapped__", None) is type(optimizer).step)
 
