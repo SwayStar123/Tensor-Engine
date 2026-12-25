@@ -201,8 +201,8 @@ def weights_logits(t: Tensor) -> Tensor | None:
     rule = of(op)
     logits = rule.logits(op)
     if logits is None and (d := term_for(rule, op)):
-        if rows.candidate(d.out) and rows.row(op, d) is None:
-            why = core.UNAVAILABLE.name if not core.available() else f"unknown exponential row at {t.name}"
+        if rows.candidate(op, d) and rows.row(op, d) is None:
+            why = core.UNAVAILABLE.name if not core.available() else f"unknown weight row at {t.name}"
             raise DerivationError(f"{why}: the score-value overlap needs the verified source of the weights' logits")
     return logits
 
@@ -2297,7 +2297,7 @@ def count_rate_stated(op: Op) -> tuple[Stated, ...]:
     if normalises is None:
         from ..defn.rows import candidate
         d = term_for(of(op), op)
-        return (KEY_COUNT_SCORE_RATE,) if d and candidate(d.out) else ()
+        return (KEY_COUNT_SCORE_RATE,) if d and candidate(op, d) else ()
     count, logits = normalises
     read = range(len(op.inputs)) if logits is None else logits
     return (KEY_COUNT_SCORE_RATE,) if count.powers and trains(op, read) else ()

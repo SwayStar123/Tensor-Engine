@@ -1,11 +1,14 @@
 """Exponential rows: support, score reads, and the inputs cut off by a constant weight."""
+import math
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from functools import lru_cache
 
 from .. import core
-from . import bounds, contractions, term
+from . import bounds, term
 from .canonical import number, rebuild
-from .memo import dependent, fact, term_for
+from .contractions import contracts, has_exponential
+from .memo import dependent, term_for
 from .scalar import _extent, _list, divisor, program
 
 
@@ -30,11 +33,130 @@ def _singular(n) -> bool:
     return n.fn in ("div", "reciprocal", "rsqrt", "log")
 
 
-@fact
-def candidate(out):
-    """Unknown row analyses must not suppress a score premise or substitute the weight scale."""
-    nodes = term.walk(out, auxiliary=True)
-    return contractions.has_exponential(nodes) and any(map(_singular, nodes))
+@dataclass(frozen=True)
+class _Degree:
+    """How a term depends on sums of entries, read through its product structure: the total positive and negative
+    powers at which sums enter it, a dependence of no exact power (``loose``), the log of one (``log``), and an
+    inverse of no exact power (``inverted``)."""
+    up: Fraction = Fraction(0)
+    down: Fraction = Fraction(0)
+    loose: bool = False
+    log: bool = False
+    inverted: bool = False
+
+    def __bool__(self):
+        return bool(self.up or self.down or self.loose or self.log or self.inverted)
+
+    def __mul__(self, other):
+        return _Degree(self.up + other.up, self.down + other.down, self.loose or other.loose, self.log or other.log,
+                       self.inverted or other.inverted)
+
+    def __pow__(self, q):
+        """The ``q``-th power (None: an unknown one, which may invert)."""
+        if q is None:
+            return _Degree(inverted=bool(self))
+        if q == 1:
+            return self
+        loose = self.loose or self.log
+        if q >= 0:
+            return _Degree(q * self.up, q * self.down, loose and q > 0, False, self.inverted)
+        return _Degree(q * self.down, q * self.up, False, False, self.inverted or loose)
+
+    def blurred(self):
+        return _Degree(loose=bool(self), inverted=self.inverted)
+
+    def exp(self):
+        """As an exponent: a subtracted log is an inverse."""
+        return self ** None if self.log else self.blurred()
+
+    def normalises(self) -> bool:
+        """Whether the powers can meet x * (sum x)^-1: the sums inverted to a total power of at least one (they may be
+        one sum in several spellings), or to an unknown power."""
+        return self.inverted or self.down <= -1
+
+
+_POWERS = {"sqrt": Fraction(1, 2), "sqrt0": Fraction(1, 2), "sq": Fraction(2), "rsqrt": Fraction(-1, 2),
+           "reciprocal": Fraction(-1), "neg": Fraction(1), "abs": Fraction(1)}
+_ADDITIVE = ("add", "sub", "max", "min", "clamp")       # with number operands: a regulariser keeps the power
+
+
+def _inverted(n) -> tuple:
+    """The operands ``n`` inverts or exponentiates: where it is singular (`_singular`), and an exponent."""
+    if isinstance(n, term.Co) and n.fn == "exp" or _singular(n) and n.fn == "pow":
+        return n.args
+    return (n.args[n.fn == "div"],) if _singular(n) else ()
+
+
+def _summing(n) -> bool:
+    """A sum, mean or contraction of entries; of coordinates and literals alone it is a count, a constant."""
+    if not (isinstance(n, term.Red) and n.how in ("sum", "mean") or isinstance(n, term.Ein) and contracts(n)):
+        return False
+    return not all(isinstance(x, term.Pred | term.Const | term.Co) for a in n.operands for x in term.walk(a))
+
+
+def _degree(n, xs) -> _Degree:
+    """``n``'s degree from its operands' (an input's, a sum's: `_degrees`)."""
+    match n:
+        case term.Move() | term.Stop() if len(xs) == 1:
+            return xs[0]
+        case term.Ein() | term.Co(fn="mul"):
+            return math.prod(xs, start=_Degree())
+        case term.Co(fn="div"):
+            return xs[0] * xs[1] ** Fraction(-1)
+        case term.Co(fn="pow"):
+            return xs[0] ** number(n.args[1]) * xs[1].exp()
+        case term.Co(fn=fn) if fn in _POWERS and len(xs) == 1:
+            return xs[0] ** _POWERS[fn]
+        case term.Co(fn="log"):
+            return _Degree(log=bool(xs[0]), inverted=xs[0].inverted)
+        case term.Co(fn="exp"):
+            return xs[0].exp()
+        case term.Co(fn=fn) if fn in _ADDITIVE and sum(number(a) is None for a in n.args) == 1:
+            return next(x for x, a in zip(xs, n.args) if number(a) is None)
+        case term.Co(fn="add" | "sub") if any(x.log for x in xs):
+            return _Degree(log=True, inverted=any(x.inverted for x in xs))
+    return math.prod(xs, start=_Degree()).blurred()
+
+
+def _degrees(op, out, below=False) -> dict:
+    """`_Degree` of each (node of ``out``, whether an inverting node reads it). A sum, mean or contraction is a sum at
+    power one, whatever it sums. An input is read through its producer only below an inverting node (`_inverted`) and
+    above any sum: the sum a row divides by may be another op's output; a producer without a term is an unknown
+    dependence."""
+    from ..primitives import of
+    found, todo = {}, [(out, below)]
+    while todo:
+        n, inv = key = todo[-1]
+        args = term.children(n, auxiliary=True)
+        keys = [(a, not _summing(n) and (inv or any(a is b for b in _inverted(n)))) for a in args]
+        if missing := [k for k in keys if k not in found]:
+            todo.extend(missing)
+            continue
+        todo.pop()
+        if _summing(n):
+            found[key] = _Degree(up=Fraction(1))
+        elif not isinstance(n, term.Input):
+            found[key] = _degree(n, [found[k] for k in keys])
+        elif not inv or (p := op.inputs[n.index].producer) is None:
+            found[key] = _Degree()
+        elif (d := term_for(of(p), p)) is None:
+            found[key] = _Degree(loose=True)
+        else:
+            found[key] = _degrees(p, d.out, True)[d.out, True]
+    return found
+
+
+@dependent
+def candidate(op, defn):
+    """Unknown row analyses must not suppress a score premise or substitute the weight scale. Not a candidate only
+    where the structure proves no weight row: no exponential beside a singular node, and no node inverting sums to a
+    total power of one or to an unknown power (`_Degree.normalises`; a norm inverts one to a half)."""
+    if defn is None:
+        return False
+    nodes = term.walk(defn.out, auxiliary=True)
+    if has_exponential(nodes) and any(map(_singular, nodes)):
+        return True
+    return any(d.normalises() for d in _degrees(op, defn.out).values())
 
 
 @dependent
@@ -69,7 +191,7 @@ def _ask(wire):
 
 
 def row(op, defn, graph=None):
-    if not core.available() or not candidate(defn.out):
+    if not core.available() or not candidate(op, defn):
         return None
     return _row(op, defn, graph)
 
@@ -104,7 +226,7 @@ def certified(op, defn):
     core certifies equal to it (`rowReply_sound`), so every term reading sees one spelling. Encoding the row reads the
     op's parameter law, which reads its term: that nested read gets the term as written, so a fact it memoises must not
     depend on the weight's spelling (`memo.term_for` then overwrites the stored term)."""
-    if defn is None or id(op) in _certifying or not core.available() or not candidate(defn.out):
+    if id(op) in _certifying or not core.available() or not candidate(op, defn):
         return defn
     _certifying.add(id(op))
     try:
