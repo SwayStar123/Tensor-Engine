@@ -1,0 +1,11 @@
+control: max/mean median 1.035, q99 1.088, share range [0.863, 1.104], CV median 0.028
+seed 0 layer 0: max/mean median 1.456 (step0 1.361, max 1.750), CV median 0.415, min share over steps 0.203; share first50 [0.577, 1.5, 0.488, 1.436] last50 [0.882, 1.423, 0.41, 1.285]
+seed 0 layer 1: max/mean median 1.737 (step0 1.232, max 1.938), CV median 0.536, min share over steps 0.059; share first50 [1.208, 0.978, 1.389, 0.425] last50 [1.108, 0.862, 1.725, 0.305]
+seed 0: balance |max| over run 0.0, requires_grad False, loss 5.594 -> 2.142, indexer 0.0483
+seed 1 layer 0: max/mean median 1.390 (step0 1.336, max 1.736), CV median 0.369, min share over steps 0.266; share first50 [1.323, 0.522, 1.536, 0.619] last50 [1.357, 0.474, 1.309, 0.86]
+seed 1 layer 1: max/mean median 1.881 (step0 1.375, max 1.951), CV median 0.680, min share over steps 0.021; share first50 [0.666, 0.25, 1.512, 1.572] last50 [0.554, 0.179, 1.382, 1.885]
+seed 1: balance |max| over run 0.0, requires_grad False, loss 5.560 -> 2.206, indexer 0.0616
+seed 2 layer 0: max/mean median 1.353 (step0 1.225, max 1.699), CV median 0.324, min share over steps 0.357; share first50 [1.037, 0.58, 1.041, 1.342] last50 [0.839, 0.543, 1.356, 1.262]
+seed 2 layer 1: max/mean median 1.660 (step0 1.484, max 1.797), CV median 0.558, min share over steps 0.021; share first50 [1.414, 0.304, 1.17, 1.113] last50 [1.143, 0.131, 1.03, 1.696]
+seed 2: balance |max| over run 0.0, requires_grad False, loss 5.913 -> 2.371, indexer 0.0430
+verdicts per seed/layer: ['FAILS', 'FAILS', 'FAILS', 'FAILS', 'FAILS', 'FAILS']
