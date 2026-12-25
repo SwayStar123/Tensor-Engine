@@ -7,7 +7,7 @@ open Matrix
 
 namespace TensorEngine
 
-/-- A row's pre-sign update u = mu + (mean of B i.i.d. zero-mean xi_b), second moment mu mu^T + M / B (M the covariance of xi), tested on a fresh input x independent of it with second moment Sigma, tr Sigma = n: E (u.x)^2 = tr(Sigma (mu mu^T + M / B)) = mu^T Sigma mu + tr(Sigma M) / B and E |u|^2 = |mu|^2 + tr M / B, so with 1/P_eff := E (u.x)^2 / (n E |u|^2), the signal share phi = |mu|^2 / (|mu|^2 + tr M / B) (B s / (1 + B s) at per-sample signal-to-noise s = |mu|^2 / tr M) and the participation rank r(A) = n tr A / tr(A Sigma): 1/P_eff = phi / r(mu mu^T) + (1 - phi) / r(M). Proved: the two trace identities and the decomposition of their ratio; that the traces are those second moments (u independent of x) is the premise, phi = B s / (1 + B s) its arithmetic. The expectation of the ratio and the passage through sign() are approximations (`effective_positions.SIGN_LAW`).
+/-- A row's pre-sign update u = mu + (mean of B i.i.d. zero-mean xi_b), second moment mu mu^T + M / B (M the covariance of xi), tested on a fresh input x independent of it with second moment Sigma, tr Sigma = n: E (u.x)^2 = tr(Sigma (mu mu^T + M / B)) = mu^T Sigma mu + tr(Sigma M) / B and E |u|^2 = |mu|^2 + tr M / B, so with 1/P_eff := E (u.x)^2 / (n E |u|^2), the signal share phi = |mu|^2 / (|mu|^2 + tr M / B) (B s / (1 + B s) at per-sample signal-to-noise s = |mu|^2 / tr M) and the participation rank r(A) = n tr A / tr(A Sigma): 1/P_eff = phi / r(mu mu^T) + (1 - phi) / r(M). Proved: the two trace identities and the decomposition of their ratio at a, c > 0 (finite ranks); that the traces are those second moments (u independent of x) is the premise, phi = B s / (1 + B s) its arithmetic. The expectation of the ratio and the passage through sign() are approximations (`effective_positions.SIGN_LAW`).
     Used by: effective_positions.decomposed (a declared P_eff from the signal share phi and the participation ranks r_s, r_nu, which `finite_width.declare` places a sign read's crossover with). -/
 def update_alignment_decomposition_identity : Prop :=
   ∀ (n : ℕ) (B : ℝ) (μ : Fin n → ℝ) (Sg M : Matrix (Fin n) (Fin n) ℝ),
@@ -21,7 +21,7 @@ def update_alignment_decomposition_identity : Prop :=
     (∀ (hd_positive_argument : 0 < (n : ℝ) ∧ 0 < B ∧ 0 < P ∧ 0 < N ∧ 0 < a ∧ 0 < c),
       (a + c / B) / ((n : ℝ) * (P + N / B)) = φ / ((n : ℝ) * P / a) + (1 - φ) / ((n : ℝ) * N / c))
 
-/-- An input second moment Sigma with eigenvalues lambda_i >= 0 summing to n (unit mean square entries) has participation rank r(Sigma) = n tr Sigma / tr Sigma^2 = n^2 / sum_i lambda_i^2 in [1, n]: n for a flat spectrum, 1 for a rank-one one. A direction family A other than Sigma can exceed n (A on Sigma's small eigendirections): r(A) lies in [1, infinity]. The noise second moment is proportional to Sigma only where the squared cotangent is uncorrelated with x x^T and the mean is negligible: a declared premise.
+/-- An input second moment Sigma with eigenvalues lambda_i >= 0 summing to n (unit mean square entries) has participation rank r(Sigma) = n tr Sigma / tr Sigma^2 = n^2 / sum_i lambda_i^2 in [1, n]: n for a flat spectrum, 1 for a rank-one one. Proved for Sigma only; that the noise second moment is proportional to Sigma is a declared premise.
     Used by: effective_positions.participation_rank (the inputs' r_x = n^2 / tr Sigma^2, the noise direction's rank where the per-sample noise covariance is proportional to Sigma). -/
 def input_participation_rank_identity : Prop :=
   ∀ (n : ℕ) (lam : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),

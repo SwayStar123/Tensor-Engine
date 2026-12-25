@@ -2048,7 +2048,7 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
         raise FirstStepRefused("first-step constants for depth-tied parameters require aggregation of shared-use "
                                "gradient laws, which is not implemented: none exists for a depth-tied graph")
     ctx = replace(model.ctx, seq_len=seq_len, notes={})
-    data = data or DataLaw()
+    data = (data or DataLaw()).meets(graph)
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)
     for t in graph.tensors.values():

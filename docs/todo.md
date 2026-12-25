@@ -1537,33 +1537,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **CE backward over a growing class dim is over-read.** `objectives.seed` is one per entry on all K classes, right
-  for a dense per-class loss, wrong for CE: the init read (LINEAR_BACKWARD_RANDOM) gives K^1/2 and the trained read
-  (LINEAR_BACKWARD_ALIGNED) K^1, against K^0 (claims.CE_COTANGENT_NORMS, CE_HEAD_BACKWARD_BOUND; stated in
-  `UNIT_LOSS_GRADIENT`). The cotangent needs two norm orders along the class axis through the backward rules: RMS
-  K^-1/2 for CLT contractions, l1 K^0 for aligned ones (an RMS-only seed fixes init only). A rule-language change
-  (`defn/matrix.BACKWARD`, `Rules/{Lang,Op,Fields,Query}`). Moves, upstream of a CE head along classes: Adam eps
-  classes^1 -> classes^0, `Derivation.grad` classes^1 -> 1, SGD-family lr loses its inverse class power, the '+'
-  qualifier and unattained flag drop (goldens hdit, rank_auto). The same read gives the head its row law (SGD lr
-  V^(1-s)_+ from the top row, rarest rows at deficit -s); until then `IdGrowth` reaches only rows selected at the
-  input end. Lands together with the head-init change (refereed 2026-12-25): the upstream eps bound is V^0 times the
-  head's init exponent, and the head init along V is to be stated as alternatives from the aggregate participation
-  law (class-specific update directions V^0; shared ones V^max(1/2 - s, 0) for Zipf(s), the shipped vocab^1/2 being
-  the uniform fully-shared corner), as is the head's own eps row (shipped vocab^0). Validation after: samples per
-  token at fixed V, s = 1/2 and 1, at least five vocabularies, the shipped setup path. Proposed form (unrefereed): one
-  class-dim norm order on the loss seed, CE's per-example cotangent (l1, l2) = (0, 0); the readout's graph-only init
-  n^-1 V^0 by Stein's E(W0 dh)_u = n sigma^2 a_u with the label spread, not V, in the maximal init. Validation
-  cells: branch `fleet/X09b` (the shipped V^1/2 init holds for feature changes built by shared matrices, under a
-  premise the engine does not state, and fails for embedding rows, whose target-logit step grows as V^1/2).
-- **In-batch alignment.** A tested input of the batch itself adds (1 + phi)/B - (1 - phi)/(B r_nu) to 1/P_eff at
-  leading order (claims.IN_BATCH_SELF_TERM proves only the split); `effective_positions.decomposed` reads the fresh
-  form. Derive the order-1/B law before reading it. Claim prose still ahead of Lean: `input_participation_rank`'s
-  r(A) in [1, inf] for a general A, and `update_alignment_decomposition` at an infinite rank (its identity needs
-  a, c > 0).
-- **Id growth: row policy and per-row memory.** The eps / lr sizing row is the top row (stated in `id growth`); a
-  declared typical-row policy and per-row beta clocks at exposure B pi_k (claims.SPARSE_ROW_ADAM_MOMENTS) are not
-  selectable; a row's normalised drift is q^1/2 only at exposure q >> 1 - beta2, isolated hits are linear in q. The
-  frontend has no path to declare an input's growth on a traced model (`Graph.input(data=)` only). `IdGrowth` on computed ids refuses.
 - **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
   kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
   read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions

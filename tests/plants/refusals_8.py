@@ -17,7 +17,7 @@ from torch import nn
 from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, derive_for, init_law,
                            parameterize, parametric_explore)
 from tensor_engine.along import Along
-from tensor_engine.assumptions import Stated
+from tensor_engine.assumptions import DataLaw, Stated
 from tensor_engine.buffers import BufferFamily
 from tensor_engine.calculus import MomentStatistic, Sphere
 from tensor_engine.claims import clt
@@ -162,7 +162,8 @@ GRAPH = {
         lambda g, x, name, pretrained: _free(g, x, pretrained) if name == "s" else g.freeze(name),
         ("s", True), [("nowhere", True), ("s", None)]),
     "tensor_engine.graph:Graph.input": _graph_guard(lambda g, x, *how: g.input("z", g.dims["d"], *how),
-                                                    ("dense", "data"), [("bits", "data"), ("dense", "sky")]),
+                                                    ("dense", "data"), [("bits", "data"), ("dense", "sky"),
+                                                                       ("dense", "data", DataLaw())]),
     "tensor_engine.graph:Graph.limit_columns": _graph_guard(
         lambda g, x, ball, linear=False: g.limit_columns(g.linear(x, g.dims["d"], "W"), ball) if linear
         else _lookup(g, x, ball), (NormBall(1.0),), [(NormBall(1.0), True), (NormBall(2.0),)]),

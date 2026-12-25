@@ -24,7 +24,7 @@ lower bound sharpened); the head backward is V^0 only as an upper bound under a 
 and the head's top-row criterion needs calibration E p_k = pi_k; the table RMS is -(1 + tau(1))/2 (the brief's weighted
 form was ill-defined); the sparse-hit moments are exact given i.i.d. ids. The eps-sizing row is a stated policy (top row).
 **Not done:** the engine still reads the CE seed per entry, so the backward through a growing class dim is over-read by
-V^1/2 at init and V^1 trained, upstream Adam eps and SGD lr with it (stated in `UNIT_LOSS_GRADIENT`; todo).
+V^1/2 at init and V^1 trained, upstream Adam eps and SGD lr with it (stated in `UNIT_LOSS_GRADIENT`; open).
 
 Alignment. 1/P_eff = phi/r_s + (1 - phi)/r_nu is exact for a fresh input as a ratio of expectations. The brief's
 in-batch (1 - phi)/B is wrong with a signal: the self term's product with the signal adds 2 phi/B and the other

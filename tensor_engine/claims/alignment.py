@@ -23,7 +23,7 @@ UPDATE_ALIGNMENT_DECOMPOSITION = Claim(
                "E |u|^2 = |mu|^2 + tr M / B, so with 1/P_eff := E (u.x)^2 / (n E |u|^2), the signal share "
                "phi = |mu|^2 / (|mu|^2 + tr M / B) (B s / (1 + B s) at per-sample signal-to-noise s = |mu|^2 / tr M) "
                "and the participation rank r(A) = n tr A / tr(A Sigma): 1/P_eff = phi / r(mu mu^T) + (1 - phi) / "
-               "r(M). Proved: the two trace identities and the decomposition of their ratio; that the traces are "
+               "r(M). Proved: the two trace identities and the decomposition of their ratio at a, c > 0 (finite ranks); that the traces are "
                "those second moments (u independent of x) is the premise, phi = B s / (1 + B s) its arithmetic. "
                "The expectation of the ratio and the passage through sign() are approximations "
                "(`effective_positions.SIGN_LAW`)."),
@@ -49,10 +49,8 @@ INPUT_PARTICIPATION_RANK = Claim(
              "rank where the per-sample noise covariance is proportional to Sigma)"),
     statement=("An input second moment Sigma with eigenvalues lambda_i >= 0 summing to n (unit mean square entries) "
                "has participation rank r(Sigma) = n tr Sigma / tr Sigma^2 = n^2 / sum_i lambda_i^2 in [1, n]: n for "
-               "a flat spectrum, 1 for a rank-one one. A direction family A other than Sigma can exceed n (A on "
-               "Sigma's small eigendirections): r(A) lies in [1, infinity]. The noise second moment is proportional "
-               "to Sigma only where the squared cotangent is uncorrelated with x x^T and the mean is negligible: a "
-               "declared premise."),
+               "a flat spectrum, 1 for a rank-one one. Proved for Sigma only; that the noise second moment is "
+               "proportional to Sigma is a declared premise."),
     terms=(),
     lean_identity="""
 ∀ (n : ℕ) (lam : Fin n → ℝ), ∀ (hr_at_least_one_term : 0 < n),

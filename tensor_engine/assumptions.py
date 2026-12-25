@@ -1144,7 +1144,7 @@ UNIT_LOSS_GRADIENT = Stated(
     "(claims.SOFTMAX_INIT_LOSS). The per-entry reading over-states that backward along a growing class dim, by "
     "classes^1/2 at init (the CLT read) and classes^1 trained (the aligned read): every parameter upstream of the "
     "head reads `Derivation.grad` that much too large, its Adam eps with it, and an SGD-family lr that much too "
-    "small (docs/todo.md); a fixed class count is unaffected.")
+    "small; a fixed class count is unaffected.")
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
@@ -2881,6 +2881,20 @@ class DataLaw:
         if self.tokens is None and not self.id_growth.uniform:
             raise ValueError(f"DataLaw.id_growth: {self.id_growth.describe()} with no token law, which is read as "
                              "uniform: declare tokens too (`IdGrowth.law` at the build's vocabulary)")
+        if self.tokens is not None and not self.id_growth.uniform and not all(
+                math.isclose(p, q, rel_tol=1e-6, abs_tol=1e-12)
+                for p, q in zip(self.tokens, self.id_growth.law(len(self.tokens)))):
+            raise ValueError(f"DataLaw.tokens: not the law of the declared {self.id_growth.describe()} at their "
+                             f"{len(self.tokens)} ids (`IdGrowth.law`)")
+
+    def meets(self, graph) -> "DataLaw":
+        """This law, refused where its id growth is not the one the graph's one-hot inputs declare (`Graph.input`'s
+        ``data``, which the derivation reads): a growth declared on one side only would be silently ignored."""
+        for t in graph.tensors.values():
+            if t.producer is None and t.encoding == "one_hot" and t.growth != self.id_growth:
+                raise ValueError(f"{t.name}: the data law's {self.id_growth.describe()} is not the graph input's "
+                                 f"declared {t.growth.describe()}: declare it on the input, Graph.input(data=)")
+        return self
 
     @classmethod
     def from_counts(cls, tokens=None, targets=None) -> "DataLaw":

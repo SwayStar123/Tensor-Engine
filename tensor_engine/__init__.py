@@ -12,7 +12,7 @@ from ._version import __version__
 
 # submodule -> the public names it defines
 _EXPORTS = {
-    "assumptions": ("Assumptions", "BroadcastMean", "Coherence", "GradientScale", "Propagation", "Structure",
+    "assumptions": ("Assumptions", "BroadcastMean", "Coherence", "DataLaw", "GradientScale", "Propagation", "Structure",
                     "format_stated"),
     "graph": ("Graph",),
     "objectives": ("CROSS_ENTROPY", "MSE", "Objective"),
@@ -30,6 +30,7 @@ _EXPORTS = {
                          "format_table", "parameterize"),
     "rules_data": ("export_rules", "load_rules"),
     "exponents": ("Envelope", "Mono"),
+    "id_growth": ("IdGrowth",),
     "sde": ("Exposure", "TrainingScale", "Undetermined"),
     "solve": ("Derivation", "DerivationError", "derive", "derive_for"),
     "step_damping": ("damping",),
