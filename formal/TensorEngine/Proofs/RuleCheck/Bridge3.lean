@@ -26,13 +26,15 @@ theorem bwdHyp_slots (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {xs : List Exp} {p : 
     (hg : Upper A r qg g) (out : List (Option Exp)) (s' : Effects)
     (h : (backward op xs g p f a).run {} = .ok (out, s')) : List.Forall₂ (SlotOK A r) out qs := by
   cases hyp with
-  | linearAligned hk htr hst hroute hs2 hG hkk hn h0 K hid =>
-    exact slots1 (backward_linear_sound hr op hk a htr hst hroute _ g _ _ _ _ {} out s' h _ qg _ _ _ _ hg hs2 hG hkk hn h0 K hid)
-  | linearInit hk hst hno hs2 hkk hn h0 K hid =>
-    exact slots1 (backward_linear_init_sound hr op hk a _ hst _ g _ _ _ _ hno {} out s' h _ qg _ _ _ hg hs2 hkk hn h0 K
-      hid)
-  | linearNonaligned hk htr hst hna hroute hrank hug hs2 hG hkk hGq hn h0 K hid =>
-    exact slots1 (backward_linear_nonaligned_sound hr op hk a htr _ hst hna hroute _ hrank _ hug _ g _ _ _ _ {} out s' h _ qg
+  | linearAligned hk htr hst hroute hcot hs2 hG hkk hn h0 K hid =>
+    exact slots1 (backward_linear_sound hr op hk a htr hst hroute hcot _ g _ _ _ _ {} out s' h _ qg _ _ _ _ hg hs2 hG hkk hn
+      h0 K hid)
+  | linearInit hk hst hno hcot hs2 hkk hn h0 K hid =>
+    exact slots1 (backward_linear_init_sound hr op hk a _ hst _ g _ _ _ _ hno hcot {} out s' h _ qg _ _ _ hg hs2 hkk hn
+      h0 K hid)
+  | linearNonaligned hk htr hst hna hroute hcot hrank hug hs2 hG hkk hGq hn h0 K hid =>
+    exact slots1 (backward_linear_nonaligned_sound hr op hk a htr _ hst hna hroute hcot _ hrank _ hug _ g _ _ _ _ {} out s'
+      h _ qg
       _ _ _ _ _ hg hs2 hG hkk hGq hn h0 K hid)
   | normRms hk hfb hl hll hw hx h0 K hid =>
     exact slots1 (backward_norm_rms_sound hr op hk hfb hl hll _ _ g _ _ _ _ a {} out s' h _ qg _ _ hg hw hx h0 K hid)

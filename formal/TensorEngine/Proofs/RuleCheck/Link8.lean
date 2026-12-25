@@ -38,6 +38,7 @@ theorem lower_pos' {q : ℝ → ℝ} {e : Exp} (h : Lower A r q e) : ∀ N : ℝ
 theorem bwdHyp_linearInit_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
     (hk : op.kind = "linear") {a : Assumptions} {st : String} {xs : List Exp} {σ k : Exp} {μ gr : Option Exp}
     (hst : structureOf op a = pure st) (hno : a.gradientScale ≠ "training" ∨ gr = none)
+    (hcot : op.cotangentRms = none ∧ op.cotangentL1 = none)
     (m nn : ℝ → ℕ) (hnn : ∀ N, 0 < nn N) (kf sd : ℝ → ℝ) (W : ∀ N, Fin (m N) → Fin (nn N) → Ω N → ℝ)
     (Gy : ∀ N, Ω N → Fin (m N) → ℝ) (hW2 : ∀ N i j, MemLp (W N i j) 2) (hG2 : ∀ N i, MemLp (fun ω => Gy N ω i) 2)
     (horth : ∀ N j i i', i ≠ i' → ∫ ω, W N i j ω * W N i' j ω = 0) (hsd : ∀ N i j, ∫ ω, (W N i j ω) ^ 2 = sd N ^ 2)
@@ -47,7 +48,7 @@ theorem bwdHyp_linearInit_of_claim [∀ N, IsProbabilityMeasure (volume : Measur
     BwdHyp A r op xs (some ⟨some σ, μ, gr⟩) (some k) a (EQ Ω m Gy)
       [EQ Ω nn fun N ω => Ops.linearT (kf N) (fun i j => W N i j ω) (Gy N ω)] := by
   obtain ⟨c2, hc2, hle⟩ := hn.le_rpow
-  refine BwdHyp.linearInit hk hst hno hs hk2 (n := fun N => N ^ val A r (fans op).2) (fun N _ => rfl)
+  refine BwdHyp.linearInit hk hst hno hcot hs hk2 (n := fun N => N ^ val A r (fans op).2) (fun N _ => rfl)
     ⟨EQ_nonneg m Gy, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _⟩ c2 (fun N hN => ?_)
   have hmpos : (0 : ℝ) < m N := count_pos_c hn N hN
   have hnpos : (0 : ℝ) < nn N := by exact_mod_cast hnn N

@@ -2,7 +2,7 @@
 from .. import provenance, rules
 from ..assumptions import (BACKWARD_ALIGNMENT, COMMON_PART_POSITIONS, GAUSSIAN_INIT_DRAWS, GROWN_ROW_ENVELOPE,
                            PER_BLOCK_ACTION, POLAR_ROUTER_ROWS, RANDOM_FORWARD_INDEPENDENCE, SPAN_RANK_POSITIONS,
-                           SPREAD_COTANGENT_UPDATES, UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
+                           UNCORRELATED_COPY_GRADIENTS, UNDRAWN_INIT_READING, VANISHING_Z_DOT)
 from ..param_geometry import lookup_growth, lookup_ids
 from ..rulelang import semantics
 from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Absent, Acting, And, Attr, Cat, Do,
@@ -174,19 +174,10 @@ def _into(channel: str, e: Expr) -> Expr:
     return If(str_eq(Str("channel"), channel), e, Emit(channel, e))
 
 
-# at a sparse-cotangent loss input the part built through W^T (W W^T dy) has the cotangent's shape: read at its largest
-# entry, F^(1/2 - l2) above its RMS (`objectives.relative_norms`), or in RMS under `SPREAD_COTANGENT_UPDATES`
-PEAK = Var("cotangent_peak")
-
-
-def _peak(e: Expr) -> Expr:
-    return If(Absent(PEAK), e, If(Le(PEAK, ONE_), Under((SPREAD_COTANGENT_UPDATES,), e), Sum(e, PEAK)))
-
-
 def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
     """(BUILT, CLT, SPLIT_DELTA, DELTA) with W's init action on dx read on a matrix of ``fan_out`` rows
     (claims.PROPAGATION_SPLIT): the use's own fan-out, or a broadcast stack's (`grouped.PROPAGATION_FAN_OUT`)."""
-    built = If(present_(SHARE), _peak(Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "built"), DX, K)), NOTHING)
+    built = If(present_(SHARE), Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "built"), DX, K), NOTHING)
     clt = Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "clt"), DX, K)
     # a use carrying a route's selection (``support_over``, every such use: values, gates, router): its change splits
     # into parts the route reads aligned across the members in "shared" (an update's and a grown map's coherent action,
@@ -200,8 +191,7 @@ def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
     whole = If(And(StrIn(Str("channel"), ("shared", "local")), present_(Var("support_over_size"))), split,
                Let("updates", Sum(GAINS, K),
                    # random part of W @ dx; a random W rotates a shared change into a local one
-                   Let("random", If(And(present_(PEAK), present_(SHARE)), Cat(built, clt),
-                                    Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE), DX, K)),
+                   Let("random", Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE), DX, K),
                        Do(If(SHARED, Emit("local", Ref("random")), NOTHING),
                           Acting(Cat(Sum(Var("mu"), Ref("updates"), X),                # dW @ x
                                      If(SHARED, NOTHING, Ref("random")),

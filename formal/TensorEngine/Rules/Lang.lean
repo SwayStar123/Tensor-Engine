@@ -21,7 +21,7 @@ inductive Var
   | routedOutput | supportOverSize | group | activeMembers | rank | share | broadcastMean | dominantInputSize
   | stackDepth | blockSize | rowsSize | copyAxisSize | targetsSize | readShare | acrossOverlap | acrossEffectiveCount
   | coherentSize
-  | hiddenDiagonal | cotangentRms | cotangentL1 | cotangentPeak
+  | hiddenDiagonal | cotangentRms | cotangentL1
 
 /-- `rulelang.ATTRS`: monomial attributes of the op (absent if not set). -/
 inductive Attr
@@ -194,7 +194,6 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .hiddenDiagonal => pure env.op.hiddenDiagonal.toList
   | .cotangentRms => pure env.op.cotangentRms.toList
   | .cotangentL1 => pure env.op.cotangentL1.toList
-  | .cotangentPeak => pure env.op.cotangentPeak.toList
 
 /-- `Context.deviation(inputs[input], attrs[axis])` as the protocol carries it (`Rules/Query.lean`): the context's
     copy deviation of each input along the op's recorded `copy_axis` (`OpInfo.copyAxis`) in every channel; `none`

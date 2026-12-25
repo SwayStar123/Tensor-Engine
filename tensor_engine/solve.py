@@ -99,6 +99,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           PROPAGATION_START,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
+                          SPREAD_COTANGENT_UPDATES,
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
@@ -4714,15 +4715,17 @@ def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reaso
     d.decided = rest + (Decided(obligation.name, outcome, "; ".join([o.reason for o in same] + [reason]), ray),)
 
 
-def _cotangent_gain_premises(d: Derivation) -> None:
-    """State `BOUNDED_COTANGENT_GAIN` for the parameters upstream of a growing cotangent carried through a gain."""
-    carried = [t for t in d.graph.tensors.values() if t.cotangent_gains and relative_norms(t) is not None]
-    if not carried:
-        return
-    premise = (BOUNDED_COTANGENT_GAIN,)
-    d.stated = _union(d.stated, premise)
-    for name in gradient_sources(d.graph, carried):
-        d.param_stated[name] = _union(d.param_stated.get(name, ()), premise)
+def _cotangent_premises(d: Derivation) -> None:
+    """State, for the parameters upstream of a growing sparse cotangent, `BOUNDED_COTANGENT_GAIN` where it is carried
+    through a gain and `SPREAD_COTANGENT_UPDATES` where its loss input is declared spread (`objectives.built_peak`)."""
+    spread = d.assumptions.spread_cotangents
+    for premise, holds in ((BOUNDED_COTANGENT_GAIN, lambda t: t.cotangent_gains),
+                           (SPREAD_COTANGENT_UPDATES, lambda t: t.cotangent_of in spread)):
+        carried = [t for t in d.graph.tensors.values() if holds(t) and relative_norms(t) is not None]
+        if carried:
+            d.stated = _union(d.stated, (premise,))
+            for name in gradient_sources(d.graph, carried):
+                d.param_stated[name] = _union(d.param_stated.get(name, ()), (premise,))
 
 
 def _auxiliary_loss_premises(d: Derivation) -> None:
@@ -5367,7 +5370,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
         for name, items in by_param.items():      # each rule rests on the statement about itself
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         _auxiliary_loss_premises(derivation)
-        _cotangent_gain_premises(derivation)
+        _cotangent_premises(derivation)
         _post_solve_premises(derivation)
         _cancelled_sums(derivation)
         _tied_updates(derivation)

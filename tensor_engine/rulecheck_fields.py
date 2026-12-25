@@ -15,6 +15,7 @@ from . import rules
 from .assumptions import Assumptions, ExactRank, Propagation
 from .exponents import Affine, Var, is_envelope
 from .graph import total_size
+from .objectives import built_peak
 from .param_geometry import is_lookup_input
 from .primitives.act import nonpositive_read, subgaussian_read
 from .primitives.spatial_transform import inserts_constant
@@ -185,8 +186,9 @@ def op_fields(op, a: Assumptions, enc: Along | None = None) -> dict:
     for key in _chart_fields(of(op).rule_set):
         f[key] = str(vocabulary.STRS[key](env))
     f["hidden_diagonal"] = opt(vocabulary.VARS["hidden_diagonal"](env) if masked else None, enc)
-    for key in ("cotangent_rms", "cotangent_l1", "cotangent_peak"):
+    for key in ("cotangent_rms", "cotangent_l1"):
         f[key] = opt(vocabulary.VARS[key](env), enc)
+    f["cotangent_peak"] = opt(built_peak(op.output, a.spread_cotangents), enc)
     f["targets"] = mono(total_size(at["targets"]), enc) if at.get("targets") else "_"
     f["kernel"] = mono(at["kernel"].size, enc) if "kernel" in at else "_"
     f["group"] = opt(p.group if p else None, enc)

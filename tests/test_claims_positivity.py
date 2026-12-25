@@ -369,6 +369,15 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: hyper_residual_graph(eps=1e-6)]
 
 
+def _sparse_readout() -> Graph:
+    """A readout to a growing vocab under cross-entropy: its sparse cotangent (`Tensor.cotangent`) reaches the linear
+    backward's Hölder bound."""
+    g = Graph()
+    vocab, d = g.dim("vocab", vocab=1), g.dim("d", width=1)
+    g.loss(g.linear(g.linear(g.input("ids", g.dim("ids", vocab=1)), d, "embed"), vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
 def _floor_bound_norm(kind: str, gain: bool = True) -> Graph:
     """A norm whose input enters through a fixed multiplier of base value 1e-8: its moment sits below its eps at the
     base build, so its rules read the floor-bound branch (`primitives.base.floor_bound`)."""
@@ -385,6 +394,7 @@ GRAPHS.append(lambda: moe_block("sigmoid", normalize=False))     # unnormalised 
 GRAPHS += [pretrained_mlp, pretrained_deep, pretrained_ngpt]                # frozen trained weights
 GRAPHS.append(lambda: pretrained(score_bias_graph(), {"embed"}))          # a pretrained score bias
 GRAPHS.append(nonpositive_graph)                                          # exp read on a nonpositive input
+GRAPHS.append(lambda: _sparse_readout())                                  # a sparse cotangent (Hölder backward)
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
 
 
@@ -758,7 +768,7 @@ def op_signature(op) -> tuple:
             None if p is None else (p.zero_init, p.trainable, repr(p.pretrained), p.is_matrix, bool(p.group_dims)),
             str(op.output.size), tuple(str(x.size) for x in op.inputs), repr(sorted(op.attrs.items())),
             tuple(None if (tail := entry_tail(x)) is None else tail.law for x in op.inputs),
-            tuple(map(entry_ceiling, op.inputs)))
+            tuple(map(entry_ceiling, op.inputs)), op.output.cotangent)
 
 
 def op_key(op, graph, defaults) -> tuple:

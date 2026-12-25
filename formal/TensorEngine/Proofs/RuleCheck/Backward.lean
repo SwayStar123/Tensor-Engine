@@ -21,7 +21,8 @@ variable {A : Finset String} {r : String → ℝ}
     claims.LINEAR_BACKWARD_ALIGNED for the grown part, k c x_j Σ_i g_i² (squared: kk qG n² qg). -/
 theorem backward_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (a : Assumptions)
     (htr : a.gradientScale = "training") (hst : structureOf op a = pure "aligned")
-    (hroute : op.routedOutput = none) (xs : List Exp) (g σ gr k : Exp)
+    (hroute : op.routedOutput = none) (hcot : op.cotangentRms = none ∧ op.cotangentL1 = none) (xs : List Exp)
+    (g σ gr k : Exp)
     (μ : Option Exp) (s : Effects) (out : List (Option Exp)) (s' : Effects)
     (h : (backward op xs g (some ⟨some σ, μ, some gr⟩) (some k) a).run s = .ok (out, s'))
     (qgx qg s2 qG kk n : ℝ → ℝ) (hg : Upper A r qg g) (hs2 : Upper A r s2 σ) (hG : Upper A r qG gr)
@@ -29,11 +30,12 @@ theorem backward_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
     (h0 : Nonneg qg ∧ Nonneg s2 ∧ Nonneg qG ∧ Nonneg kk) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N + kk N * qG N * n N ^ 2 * qg N)) :
     ∃ m, out = [some m] ∧ Upper A r qgx m := by
+  have hg1 : Upper A r qg (g.add one) := by simpa [Upper] using hg
   have heq : (backward op xs g (some ⟨some σ, μ, some gr⟩) (some k) a).run s
-      = (LINEAR_BACKWARD_RANDOM.exponent [("sigma", σ), ("fan_out", (fans op).2), ("g", g), ("factor", k)] >>=
-          fun t1 => LINEAR_BACKWARD_ALIGNED.exponent [("grown", gr), ("fan_out", (fans op).2), ("g", g),
+      = (LINEAR_BACKWARD_RANDOM.exponent [("sigma", σ), ("fan_out", (fans op).2), ("g", g.add one), ("factor", k)] >>=
+          fun t1 => LINEAR_BACKWARD_ALIGNED.exponent [("grown", gr), ("fan_out", (fans op).2), ("g", g.add one),
             ("factor", k)] >>= fun t2 => pure [maxList (t1 ++ t2)]).run s := by
-    simp [backward, hk, htr, hst, hroute, need]
+    simp [backward, hk, htr, hst, hroute, hcot.1, hcot.2, need]
   rw [heq] at h
   obtain ⟨t1, s1, h1, h'⟩ := run_bind_ok' _ _ _ _ _ h
   obtain ⟨t2, st2, h2, h''⟩ := run_bind_ok' _ _ _ _ _ h'
@@ -49,7 +51,7 @@ theorem backward_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
       exacts [h0.2.1 N hN, sq_nonneg _, h0.1 N hN, h0.2.2.2 N hN]
     · simp only [LINEAR_BACKWARD_RANDOM, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q1]
       simp
-      exact ⟨hs2, upper_count hn, hg, hkk⟩
+      exact ⟨hs2, upper_count hn, hg1, hkk⟩
     · have hn0 : 0 ≤ n N := count_nonneg hn N hN
       congr 1
       simp [claimSum, termProd, LINEAR_BACKWARD_RANDOM, Q1]
@@ -63,7 +65,7 @@ theorem backward_linear_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
       exacts [h0.2.2.1 N hN, sq_nonneg _, h0.1 N hN, h0.2.2.2 N hN]
     · simp only [LINEAR_BACKWARD_ALIGNED, List.mem_singleton, forall_eq, Scaled, List.forall_mem_cons, lookupE, Q2]
       simp
-      exact ⟨hG, upper_count hn, hg, hkk⟩
+      exact ⟨hG, upper_count hn, hg1, hkk⟩
     · congr 1
       simp [claimSum, termProd, LINEAR_BACKWARD_ALIGNED, Q2]
       ring

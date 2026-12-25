@@ -8,7 +8,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import (CROSS_ENTROPY, MSE, CotangentNorms, Objective, _count, at_shape, batch_scale,
-                                      cotangent, law, seed_attained)
+                                      law, seed_attained)
 from tensor_engine.sde import sums_batch
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.solve import _at_other_scale, reading_attained, unattained_readings
@@ -67,14 +67,6 @@ def _shifted(both: bool):
     return derive_for(g, ADAM)
 
 
-def _classes(*axes: str):
-    """Cross-entropy over one feature dim per axis, each growing along it: one softmax over one class dim, or not."""
-    g = Graph()
-    dims = tuple(g.dim(f"classes_{axis}", **{axis: 1}) for axis in axes)
-    logits = g.input("logits", dims, encoding="dense")
-    return cotangent(CROSS_ENTROPY, logits)
-
-
 UNDECLARED = Objective()
 WIDE = Mono.of(width=1)
 
@@ -91,7 +83,6 @@ PLANTS = {
         Objective, ("mse", "mean", "mean", "mean"), [("planted",), (None, "planted"),
                                                      ("mse", "mean", "mean", "mean", CotangentNorms(0, 0)),
                                                      (lambda y, t: y, "sum", None, "mean", (0, 0))]),
-    "tensor_engine.objectives:cotangent": guards(_classes, ("vocab",), [("vocab", "heads")]),
     "tensor_engine.objectives:CotangentNorms.__post_init__": guards(CotangentNorms, (0, 0), [("x", 0), (0, 1)]),
     "tensor_engine.objectives:law": guards(lambda o: _read(law, o), (CROSS_ENTROPY,), [(UNDECLARED,)]),
     "tensor_engine.objectives:_count": guards(

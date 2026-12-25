@@ -91,11 +91,13 @@ def acrossEffectiveCount (op : OpInfo) (a : Assumptions) (keys : Exp) : RuleM Ex
     | none => eff
     | some pi => eff.min pi.neg
 
-/-- `rules.built_share`: the share of the change that op's input has built through its weight's transpose. -/
+/-- `vocabulary._share`: the share of the change that op's input has built through its weight's transpose
+    (`rules.built_share`), raised by a sparse cotangent's built peak (`objectives.built_peak`). -/
 def shareOf (op : OpInfo) (a : Assumptions) : Option Exp :=
-  match a.propagation.shares.find? (·.1 == op.outputName) with
-  | some (_, s) => s
-  | none => a.propagation.default
+  let share := match a.propagation.shares.find? (·.1 == op.outputName) with
+    | some (_, s) => s
+    | none => a.propagation.default
+  share.map fun s => (op.cotangentPeak.map s.add).getD s
 
 /-- `rules.broadcast_mean`: the mean a broadcast parameter sum reads at the op's use (none: exactly zero, or built by
     training alone while the gradient scale is the init one). -/

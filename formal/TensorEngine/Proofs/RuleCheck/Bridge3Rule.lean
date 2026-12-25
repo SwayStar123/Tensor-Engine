@@ -19,21 +19,24 @@ inductive BwdHyp (A : Finset String) (r : String → ℝ) : OpInfo → List Exp 
     Assumptions → (ℝ → ℝ) → List (ℝ → ℝ) → Prop
   | linearAligned {op : OpInfo} {a : Assumptions} {xs : List Exp} {σ gr k : Exp} {μ : Option Exp}
       {qg qgx s2 qG kk n : ℝ → ℝ} (hk : op.kind = "linear") (htr : a.gradientScale = "training")
-      (hst : structureOf op a = pure "aligned") (hroute : op.routedOutput = none) (hs2 : Upper A r s2 σ)
+      (hst : structureOf op a = pure "aligned") (hroute : op.routedOutput = none)
+      (hcot : op.cotangentRms = none ∧ op.cotangentL1 = none) (hs2 : Upper A r s2 σ)
       (hG : Upper A r qG gr) (hkk : Upper A r kk k)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).2) (h0 : Nonneg qg ∧ Nonneg s2 ∧ Nonneg qG ∧ Nonneg kk)
       (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N + kk N * qG N * n N ^ 2 * qg N)) :
       BwdHyp A r op xs (some ⟨some σ, μ, some gr⟩) (some k) a qg [qgx]
   | linearInit {op : OpInfo} {a : Assumptions} {st : String} {xs : List Exp} {σ k : Exp} {μ gr : Option Exp}
       {qg qgx s2 kk n : ℝ → ℝ} (hk : op.kind = "linear") (hst : structureOf op a = pure st)
-      (hno : a.gradientScale ≠ "training" ∨ gr = none) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
+      (hno : a.gradientScale ≠ "training" ∨ gr = none) (hcot : op.cotangentRms = none ∧ op.cotangentL1 = none)
+      (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).2) (h0 : Nonneg qg ∧ Nonneg s2 ∧ Nonneg kk) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qgx N ≤ K * (kk N * s2 N * n N * qg N)) :
       BwdHyp A r op xs (some ⟨some σ, μ, gr⟩) (some k) a qg [qgx]
   | linearNonaligned {op : OpInfo} {a : Assumptions} {st : String} {rk : Option RankSetting} {gs xs : List Exp}
       {σ gr k : Exp} {μ : Option Exp} {qg qgx s2 qG kk Gq n : ℝ → ℝ} (hk : op.kind = "linear")
       (htr : a.gradientScale = "training") (hst : structureOf op a = pure st) (hna : st ≠ "aligned")
-      (hroute : op.routedOutput = none) (hrank : rankOf op a = pure rk)
+      (hroute : op.routedOutput = none) (hcot : op.cotangentRms = none ∧ op.cotangentL1 = none)
+      (hrank : rankOf op a = pure rk)
       (hug : updateGains (fans op).2 (fans op).1 st (backwardPositionsOf op) rk = pure gs)
       (hs2 : Upper A r s2 σ) (hG : Upper A r qG gr) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
       (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).2)

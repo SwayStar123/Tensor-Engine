@@ -85,8 +85,8 @@ def norms(objective: Objective) -> CotangentNorms:
 
 def cotangent(objective: Objective, t) -> CotangentNorms | None:
     """Loss input ``t``'s cotangent norms over its feature entries (`norms`); None where dense or not read over ``t``'s
-    dims (a cross-entropy over keys: `seed_attained`). A cross-entropy over more than one growing dim refuses: its
-    norms are one softmax's over one class dim."""
+    dims (a cross-entropy over keys: `seed_attained`, or over more than one growing dim: its norms are one softmax's
+    over one class dim, so the dense reading, an upper bound, stands)."""
     from .primitives.base import loss_key_count, pairwise_contractions     # cycle: primitives import objectives
     found = norms(objective)
     if found.dense:
@@ -95,22 +95,25 @@ def cotangent(objective: Objective, t) -> CotangentNorms | None:
         key_count, keys = loss_key_count(t)
         if keys or key_count is not None or pairwise_contractions(t):
             return None
-        grown = [dim.name for dim in t.dims if dim.size.powers]
-        if len(grown) > 1:
-            raise ValueError(f"{t.name}: cross-entropy over growing dims {grown} is not one softmax over one class dim; "
-                             "declare a supplied law with its CotangentNorms")
+        if sum(bool(dim.size.powers) for dim in t.dims) > 1:
+            return None
     return found
 
 
-def relative_norms(t, spread: bool = False) -> tuple[Mono, Mono, Mono] | None:
+def relative_norms(t) -> tuple[Mono, Mono] | None:
     """Loss input ``t``'s cotangent RMS and mean absolute entry relative to its per-entry seed (`seed`), F^(l2 - 1/2)
-    and F^(l1 - 1) for F its feature count (`Tensor.cotangent`), and the largest entry over the RMS of a change built
-    in its shape, F^(1/2 - l2), or one where ``spread`` (`SPREAD_COTANGENT_UPDATES`); None where all are one."""
+    and F^(l1 - 1) for F its feature count (`Tensor.cotangent`); None where both are one."""
     count = sum((dim.size for dim in t.dims), ONE)
     if t.cotangent is None or not count.powers:
         return None
-    rms = count * (t.cotangent.l2 - Fraction(1, 2))
-    return rms, count * (t.cotangent.l1 - 1), ONE if spread else rms * -1
+    return count * (t.cotangent.l2 - Fraction(1, 2)), count * (t.cotangent.l1 - 1)
+
+
+def built_peak(t, spread: tuple[str, ...]) -> Mono | None:
+    """The largest entry over the RMS of a change built in ``t``'s cotangent shape (W W^T dy), F^(1/2 - l2); None where
+    dense or its loss input is named in ``spread`` (`SPREAD_COTANGENT_UPDATES`: read in RMS)."""
+    norms = relative_norms(t)
+    return None if norms is None or t.cotangent_of in spread else norms[0] * -1
 
 
 def law(graph, t) -> str | Callable:

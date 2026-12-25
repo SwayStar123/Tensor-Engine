@@ -3034,7 +3034,7 @@ class Assumptions:
         (`solve._start_change`); the stream's init scale is unchanged. None (default): derived by `derive` and
         `evaluate` from the parameterization (rule-level calls read none). A tuple overrides it.
     spread_cotangents: loss inputs whose built change is read in RMS under `SPREAD_COTANGENT_UPDATES`; elsewhere a
-        sparse cotangent's built change is read at its largest entry (`objectives.relative_norms`). Naming a tensor
+        sparse cotangent's built change is read at its largest entry (`objectives.built_peak`). Naming a tensor
         whose cotangent norms no rule reads refuses.
     earliest: output names of the ops read at their stream block's earliest layer, an evaluation point as
         ``gradient_scale`` is (`solve.earliest_layer`): a stream op's blocks so far and a read's entries so far are

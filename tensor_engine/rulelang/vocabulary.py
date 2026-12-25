@@ -12,7 +12,7 @@ from ..exponents import ONE, Mono, is_mono, leading, mono_max, mono_min
 from ..graph import as_dims, total_size
 from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, lookup_growth, lookup_ids, sequence_uses
 from ..errors import DerivationError
-from ..objectives import relative_norms
+from ..objectives import built_peak, relative_norms
 
 
 def _param_part(part: str):
@@ -191,6 +191,13 @@ ITEMS: dict[str, Callable] = {
 }
 
 # name -> resolver(env) giving a monomial or None (absent)
+
+def _share(env):
+    """The built share (`rules.built_share`), raised by the peak of a change built in a sparse cotangent's shape: read at
+    its largest entry (`objectives.built_peak`; Lean's `shareOf`)."""
+    share, peak = rules.built_share(env.a, env.op), built_peak(env.op.output, env.a.spread_cotangents)
+    return share if share is None or peak is None else share + peak
+
 VARS: dict[str, Callable] = {
     "sigma": _param_part("sigma"), "mu": _param_part("mu"), "grown": _param_part("grown"),
     "grad": lambda env: _required(env.g, "grad"),
@@ -212,7 +219,7 @@ VARS: dict[str, Callable] = {
     "group": lambda env: env.op.param.group,
     "active_members": _active_members,
     "rank": lambda env: rules.update_rank(env.op, env.a),
-    "share": lambda env: rules.built_share(env.a, env.op),
+    "share": lambda env: _share(env),
     "broadcast_mean": lambda env: rules.broadcast_mean(env.a, env.op),
     # a lookup use's `read_share` (read under `selects` only)
     "read_share": _read_share,
@@ -223,12 +230,10 @@ VARS: dict[str, Callable] = {
     "coherent_size": lambda env: rules.coherent_size(env.op, env.a),
     # keymask: P^1/2 below the scores where it hides a self-contraction's diagonal (`keymask.hidden_diagonal`)
     "hidden_diagonal": _hidden_diagonal,
-    # a loss input's cotangent RMS and mean absolute entry relative to its seed, and a change built in its shape's
-    # largest entry over its RMS (`objectives.relative_norms`; absent: dense)
-    "cotangent_rms": lambda env: (relative_norms(env.op.output) or (None,) * 3)[0],
-    "cotangent_l1": lambda env: (relative_norms(env.op.output) or (None,) * 3)[1],
-    "cotangent_peak": lambda env: (relative_norms(env.op.output, env.op.output.cotangent_of in env.a.spread_cotangents)
-                                   or (None,) * 3)[2],
+    # a loss input's cotangent RMS and mean absolute entry relative to its seed (`objectives.relative_norms`; absent:
+    # dense)
+    "cotangent_rms": lambda env: (relative_norms(env.op.output) or (None, None))[0],
+    "cotangent_l1": lambda env: (relative_norms(env.op.output) or (None, None))[1],
 }
 ATTRS = ("positions", "action_positions", "backward_action_positions", "depth", "support", "keys", "queries", "size", "top",
          "memory", "defect")

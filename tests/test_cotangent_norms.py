@@ -16,7 +16,7 @@ from torch import nn
 from tensor_engine import ADAM, CROSS_ENTROPY, SGD, Assumptions, Mono, Objective, derive_for, parameterize, trace
 from tensor_engine.assumptions import BOUNDED_COTANGENT_GAIN, GROWN_ROW_ENVELOPE, SPREAD_COTANGENT_UPDATES
 from tensor_engine.graph import Graph
-from tensor_engine.objectives import CotangentNorms
+from tensor_engine.objectives import CotangentNorms, cotangent
 
 UPSTREAM = ("fc1.weight", "fc2.weight")
 
@@ -160,3 +160,12 @@ def test_a_logit_scale_passes_the_cotangent_orders():
     assert BOUNDED_COTANGENT_GAIN in derivation.stated
     assert SPREAD_COTANGENT_UPDATES not in derivation.stated
     assert BOUNDED_COTANGENT_GAIN not in derive_for(_scaled_readout(False), ADAM).stated
+
+
+def test_cross_entropy_over_two_growing_dims_reads_dense():
+    """A (K, V) boundary is not one softmax over one class dim: its CE norms are not read, the dense upper bound
+    stands (only one growing dim reads them)."""
+    g = Graph()
+    logits = g.input("logits", (g.dim("heads", heads=1), g.dim("vocab", vocab=1)), encoding="dense")
+    assert cotangent(CROSS_ENTROPY, logits) is None
+    assert cotangent(CROSS_ENTROPY, g.input("one", (g.dim("classes", vocab=1),), encoding="dense")) is not None
