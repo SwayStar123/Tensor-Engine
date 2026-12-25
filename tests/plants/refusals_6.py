@@ -421,7 +421,7 @@ TORCH_OPTIM = {
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate": (
         *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [
-            ({"eps": None},), ({"eps": -1e-8},), ({"eps": math.nan},)]),
+            ({"eps": None},), ({"betas": (0.9, 0.0)},), ({"eps": -1e-8},), ({"eps": math.nan},)]),
         Plant(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), _optimizer, raises=UnsupportedMeasurementError),
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate_contract": guards(

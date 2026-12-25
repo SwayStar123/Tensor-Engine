@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
+import pytest
 import torch
 from torch import nn
 
@@ -192,19 +193,27 @@ def _stepped(fail_at: int):
         return _tiny_measure(step=(1, 2))
 
 
+class _Planted(RuntimeError):
+    """The failure `_limited` plants."""
+
+
 def _limited(fail_at: int):
-    """`measure` of steps 1 and 2, the limiting-unit reading of step ``fail_at`` failing (step 2's is `deferred`'s
-    last call: kept until step 1 is complete, then raised by `measure`, which this swallows)."""
+    """`measure` of steps 1 and 2, the limiting-unit reading of step ``fail_at`` failing."""
     real, read = V._limiting_units, []
 
     def failing(*args):
         read.append(args)
         if len(read) == fail_at:
-            raise RuntimeError(f"planted failure of reading {fail_at}")
+            raise _Planted(f"reading {fail_at}")
         return real(*args)
-    swallowed = (RuntimeError,) if fail_at > 1 else ()
-    with mock.patch.object(V, "_limiting_units", failing), contextlib.suppress(*swallowed):
+    with mock.patch.object(V, "_limiting_units", failing):
         return _tiny_measure(step=(1, 2))
+
+
+def _kept():
+    """Step 2's failure, `deferred`'s last call: kept until step 1 is complete, then raised by `measure`."""
+    with pytest.raises(_Planted):
+        _limited(2)
 
 
 def _routed_measure():
@@ -310,8 +319,7 @@ VALIDATE = {
         Plant(lambda: _stepped(2), lambda: _stepped(0), raises=RuntimeError),
         Plant(lambda: _measured(_fed(FEEDS["untied ones gain"][0]), 4, 8), _tiny_measure, raises=U),
         Plant(lambda: _unfed(True), lambda: _unfed(False), raises=U)),
-    "tensor_engine.validate:measure.<locals>.deferred": Plant(lambda: _limited(1), lambda: _limited(2),
-                                                              raises=RuntimeError),
+    "tensor_engine.validate:measure.<locals>.deferred": Plant(lambda: _limited(1), _kept, raises=_Planted),
     "tensor_engine.validate:measure.<locals>.uses_counted": Plant(_routed_measure, _tiny_measure, raises=U),
     "tensor_engine.validate:measure_first_step": guards(_first_step, (), [("zero",), ("two",)], U),
     "tensor_engine.validate:measure_noise": guards(_noise, ("mean",), [("first",)]),
@@ -438,8 +446,8 @@ A, B, AB = _DIMS.dim("a", base_size=2), _DIMS.dim("b", base_size=3), _DIMS.dim("
 RESHAPE = Reshape()
 
 
-def reshape_op(attrs, before=(A, B), after=(A, B), layout=None, placement=None):
-    x = SimpleNamespace(name="x", dims=before, physical_layout=layout, placement=placement, producer=None)
+def reshape_op(attrs, before=(A, B), after=(A, B), layout=None):
+    x = SimpleNamespace(name="x", dims=before, physical_layout=layout, placement=None, producer=None)
     return SimpleNamespace(kind="reshape", attrs=attrs, inputs=(x,),
                            output=SimpleNamespace(name="y", dims=after, physical_layout=None, placement=None))
 
@@ -492,7 +500,7 @@ RESHAPE_PLANTS = {
         lambda layout: RESHAPE.axis_links(reshape_op({}, layout=layout)), (("batch", A, B),), [(("batch", B, A),)],
         DerivationError),
     "tensor_engine.primitives.reshape:Reshape.limit": guards(
-        lambda attrs, kept=True: _limit(attrs, kept), ({},),
+        _limit, ({},),
         [({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},), ({}, False)], LimitRefusal) + guards(
         _packed_limit, (None,), [(torch.ones(2),)], LimitRefusal),
     "tensor_engine.primitives.reshape:Reshape.slice": guards(_sliced, ((1, 0),), [
