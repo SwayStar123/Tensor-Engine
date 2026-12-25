@@ -613,3 +613,168 @@ def test_a_numeric_write_changes_nothing_in_the_forward_but_the_moved_constants(
     ops = [op.output.name for op in traced.graph.ops if op.kind == "sinkhorn"]
     assert traced.numeric_writes(shared, {(ops[0], "eps"): 1e-7, (ops[1], "eps"): 1e-7}) == (
         ("blocks.0", "eps", 1e-6, 1e-7), ("blocks.1", "eps", 1e-6, 1e-7))
+
+
+class TiedHead(nn.Module):
+    """A tied head read ``reads`` times, with or without a bias (``bias``: its fill)."""
+
+    def __init__(self, width, bias=None, reads=1):
+        super().__init__()
+        self.reads = reads
+        self.emb, self.fc, self.norm = nn.Embedding(16, width), nn.Linear(width, width), nn.LayerNorm(width)
+        self.lm_head = nn.Linear(width, 16, bias=bias is not None)
+        self.lm_head.weight = self.emb.weight
+        if bias is not None:
+            nn.init.constant_(self.lm_head.bias, bias)
+
+    def forward(self, tokens):
+        x = self.emb(tokens)
+        h = self.norm(x + self.fc(torch.relu(x)))
+        return sum(self.lm_head(h if i == 0 else self.norm(x)) for i in range(self.reads))
+
+
+class Wrapped(nn.Module):
+    def __init__(self, width, **kwargs):
+        super().__init__()
+        self.inner = TiedHead(width, **kwargs)
+
+    def forward(self, tokens):
+        return self.inner(tokens)
+
+
+def _head_trace(build, free):
+    return trace(build, lambda m: (torch.randint(0, 16, (8, 4)),), (8, 16), {"tokens": "BT"}, free={free: ("width",)})
+
+
+@pytest.mark.parametrize("build, module, uses", [
+    (Wrapped, "inner.lm_head", ["inner_lm_head"]),
+    (functools.partial(TiedHead, reads=2), "lm_head", ["lm_head", "lm_head_1"])], ids=["nested", "read twice"])
+def test_a_free_module_s_factor_is_hooked_by_its_path_whatever_its_uses_are_named(build, module, uses):
+    """The derivation names a free use by its graph tensor (the FX node), setup hooks the module's path: a nested
+    module's factor was dropped by init_ / param_groups (no refusal) and refused by apply_multipliers as naming no
+    module; a module read twice likewise. One hook per module carries its uses' common factor."""
+    traced = _head_trace(build, module)
+    d = derive_for(traced.graph, ADAM)
+    assert traced.free_uses == dict.fromkeys(uses, module) and set(d.factors) == set(uses)
+    rules, scale = parameterize(d, ADAM, gauge=MultiplierFree()), {"width": 32}
+    model = build(32)
+    tokens = torch.randint(0, 16, (8, 4))
+    plain = model(tokens)
+    with pytest.raises(ValueError, match=rf"factors \['{module}'\].*call apply_multipliers first"):
+        traced.init_(model, rules, scale)
+    with pytest.raises(ValueError, match=rf"free modules' uses \[{', '.join(map(repr, uses))}\]"):
+        traced.apply_multipliers(model, rules, scale)
+    generated = generate(traced, model, rules, scale, 1e-3, 1e-8, base_betas=BETAS,
+                         reference=traced.bases, factors=d.factors, branches=factor_branches(d),
+                         premises=coefficient_premises(d), optimizer=ADAM)
+    factor = d.factors[uses[0]].value(traced.ratios(scale))
+    assert factor != 1 and generated.factors == {module: factor}
+    handles = traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d))
+    assert len(handles) == 1
+    torch.testing.assert_close(model(tokens), plain * factor)
+    differing = {use: d.factors[use] + Mono.from_dict({"width": -i}) for i, use in enumerate(uses)}
+    if len(uses) > 1:
+        with pytest.raises(FrontendError, match=r"free modules \['lm_head'\] each serve uses whose derived factors"):
+            traced.apply_multipliers(build(32), rules, scale, differing, branches=factor_branches(d))
+
+
+class TiedBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.norm, self.a, self.head = nn.LayerNorm(width), nn.Linear(width, width), nn.Linear(width, width, bias=False)
+        self.head.weight = self.a.weight
+
+    def forward(self, h):
+        return h + self.head(torch.relu(self.a(self.norm(h))))
+
+
+class TiedStack(nn.Module):
+    def __init__(self, width, depth=1):
+        super().__init__()
+        self.inp, self.out = nn.Linear(16, width), nn.Linear(width, 4)
+        self.blocks = nn.ModuleList(TiedBlock(width) for _ in range(depth))
+
+    def forward(self, x):
+        x = self.inp(x)
+        for block in self.blocks:
+            x = block(x)
+        return self.out(x)
+
+
+def test_a_free_module_in_a_stack_s_block_is_hooked_in_every_block():
+    """The graph applies a block's free factor at every layer: setup hooks the module's copy in each block."""
+    traced = trace(TiedStack, lambda m: (torch.randn(8, 16),), (8, 16), {"x": "BF"},
+                   free={"blocks.0.head": ("width", "depth")}, stacks={"blocks": "depth"})
+    d = derive_for(traced.graph, ADAM)
+    rules, scale = parameterize(d, ADAM, gauge=MultiplierFree()), {"width": 32, "depth": 3}
+    model = TiedStack(32, 3)
+    plan = frontend.setup_plan(traced, model, rules, scale, multipliers=frontend.Multipliers(
+        d.factors, factor_branches(d)))
+    factor = d.factors["blocks_0_head"].value(traced.ratios(scale))
+    assert factor != 1 and plan.factors == {f"blocks.{k}.head": factor for k in range(3)}
+    x = torch.randn(8, 16)
+    h = model.inp(x)
+    for block in model.blocks:
+        h = h + factor * block.head(torch.relu(block.a(block.norm(h))))
+    assert len(traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d))) == 3
+    torch.testing.assert_close(model(x), model.out(h))
+
+
+@pytest.mark.parametrize("bias", [0.0, 0.5], ids=["zero bias: its gradient", "bias: the output"])
+def test_a_free_module_returning_more_than_its_tied_linear_is_refused(bias):
+    """Setup scales a free module's whole output, f (W h + b), where the graph derives f W h + b: the graph check
+    runs with the factor hooked as setup hooks it, so it sees the bias (a zero one by its gradient). Unchecked, a
+    free module is refused; a mismatch that is not the factors' keeps its own message."""
+    build = functools.partial(TiedHead, bias=bias)
+    with pytest.raises(FrontendError, match=r"graph check .* differs.*a free module \(lm_head\) must return its tied "
+                                            r"linear's output alone"):
+        _head_trace(build, "lm_head")
+    with pytest.raises(FrontendError, match="trace them with check=True"):
+        trace(build, lambda m: (torch.randint(0, 16, (8, 4)),), (8, 16), {"tokens": "BT"},
+              free={"lm_head": ("width",)}, check=False)
+
+
+def test_a_graph_mismatch_that_is_not_a_free_module_s_keeps_its_own_message(monkeypatch):
+    monkeypatch.setattr(frontend, "_compare_check_outputs", lambda *_: (_ for _ in ()).throw(FrontendError("planted")))
+    with pytest.raises(FrontendError, match="^planted$"):
+        _head_trace(TiedHead, "lm_head")
+
+
+class NegativeGain(nn.Module):
+    """A constant gain of -0.5 and a constant log-scale of 2 read through exp."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.inp, self.norm, self.out = nn.Linear(16, width), nn.LayerNorm(width, bias=False), nn.Linear(width, 4)
+        nn.init.constant_(self.norm.weight, -0.5)
+        self.log_scale = nn.Parameter(torch.tensor(2.0))
+
+    def forward(self, x):
+        return self.out(torch.relu(self.norm(self.inp(x)))) * self.log_scale.exp()
+
+
+def test_a_unit_gauge_keeps_a_traced_constant_s_sign_and_size():
+    """A constant gain of -0.5 was stored as +1 with a unit multiplier under a unit gauge: another function than the
+    one the derivation's facts read (and than every other gauge's). It is stored as -1 with the multiplier 0.5, in
+    setup and in the engine's model; a constant read through a value-changing map (multiplier one) is stored whole."""
+    traced = trace(NegativeGain, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"})
+    d = derive_for(traced.graph, ADAM)
+    scale = {"width": 128}
+    effective = {}
+    for name, gauge in (("mup", None), ("unit", UnitInit())):
+        rules = parameterize(d, ADAM) if gauge is None else parameterize(d, ADAM, gauge=gauge)
+        model = NegativeGain(128)
+        traced.apply_multipliers(model, rules, scale, derivation=d, seq_len=1)
+        traced.init_(model, rules, scale)
+        stored = dict(frontend.parameters(model))["norm.weight"]
+        engine = traced.engine_model(scale, rules, d, seq_len=1)
+        op = next(op for op in engine.graph.ops if op.param is not None and op.param.name == "norm.weight")
+        assert torch.equal(stored, engine.params["norm.weight__0"].reshape_as(stored).float())
+        torch.testing.assert_close(model.norm.weight.detach(), stored * engine.use_multiplier(op))
+        effective[name] = model.norm.weight.detach()
+        if gauge is not None:
+            assert torch.equal(stored, torch.full_like(stored, -1.0))
+        assert not hasattr(model, "parametrizations") and model.log_scale.item() == 2.0
+        assert engine.params["log_scale__0"].item() == 2.0
+    torch.testing.assert_close(effective["unit"], effective["mup"])
+    assert torch.equal(effective["mup"], torch.full_like(effective["mup"], -0.5))

@@ -876,7 +876,7 @@ class Traced:
     # name -> ("const", value) | ("normal", std) | ("rescaled", rms) (`init_law.base_law`)
     base_init: dict[str, tuple[str, float]] = field(default_factory=dict)
     multiplier_names: list[str] = field(default_factory=list)
-    free_modules: list[str] = field(default_factory=list)
+    free_uses: dict[str, str] = field(default_factory=dict)  # a free use's output -> its ``free`` module's path
     aliases: dict[str, str] = field(default_factory=dict)   # torch name of a tied parameter -> engine name
     stacks: dict[str, str] = field(default_factory=dict)    # stack container -> depth axis
     # stack container -> the names on it that are not blocks: other children, its own parameters and buffers
@@ -939,6 +939,23 @@ class Traced:
             return torch_name
         prefix, block = member
         return child_path(prefix, self.stack_blocks[prefix]) + torch_name[len(child_path(prefix, block)):]
+
+    def free_paths(self, model: nn.Module) -> dict[str, tuple[str, ...]]:
+        """Each free use's module paths in ``model``: its module's (`free_uses`), in every block of its stack."""
+        found = {}
+        for tensor, module in self.free_uses.items():
+            stacks = [prefix for prefix, names in self.stack_outside.items()
+                      if stack_block(prefix, names, module) is not None]
+            if len(stacks) > 1:
+                raise FrontendError(f"free module {module}: it lies in nested stacks {stacks}, whose blocks' copies of "
+                                    "it are not enumerated")
+            found[tensor] = (module,)
+            for prefix in stacks:
+                inner = module[len(child_path(prefix, stack_block(prefix, self.stack_outside[prefix], module))):]
+                found[tensor] = tuple(child_path(prefix, block) + inner
+                                      for block, _ in model.get_submodule(prefix).named_children()
+                                      if block not in self.stack_outside[prefix])
+        return found
 
     def hold_modes(self, model: nn.Module) -> None:
         """Put every module whose training flag selects its traced function (`held_modes`) in the traced mode."""
@@ -1384,7 +1401,8 @@ class Traced:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation: ``orthogonal`` ones
         carry (std, members, rows) (`setup_runtime.orthogonal_`), ``uniform`` ones the std (`setup_runtime.uniform_`),
         ``rescaled`` ones the RMS the module's own tensor is scaled to. Under a unit gauge's rules (`unit_rules`) every
-        non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains).
+        non-zero base init is unit, not the module's (unit scaling; `parameter_multipliers` carries the base gains): a
+        constant keeps its sign, its size is its base gain (one read through a value-changing map is kept whole).
         ``scale`` must be the one the model is built at; ``confirmed`` as `torch_bridge.param_groups` takes it."""
         law = InitLaw(init_law)
         unit = unit_rules(rules)
@@ -1408,7 +1426,9 @@ class Traced:
                 plan.append((name, "zero", 0.0))
                 continue
             require_branch(rule, ratios, ("init_std",), confirmed)
-            scaled = moved(rule.init_std, ratios, f"{engine}.init_std", 1.0 if unit else value)
+            scaled = moved(rule.init_std, ratios, f"{engine}.init_std",
+                           value if not unit or engine in self.graph.fixed_inits else
+                           math.copysign(1.0, value) if kind == "const" else 1.0)
             if kind == "normal" and law == InitLaw.ORTHOGONAL:
                 numel = functools.partial(self._numel, sizes=built[engine])
                 plan.append((name, "orthogonal", (scaled, *matrices(graph_param, numel, engine in self.transposed))))
@@ -1723,6 +1743,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if module is not None:
         raise FrontendError(f"{path or 'model'}: torch parametrizations of {sorted(module.parametrizations)} are not "
                             "traced (the module uses a computed tensor, not its stored parameter)")
+    if free and not check:
+        raise FrontendError("free modules' factors are applied to their outputs, which only the graph check verifies "
+                            "to be their tied linears' alone: trace them with check=True")
     unknown = sorted(set(free or {}) - {path for path, _ in built[None].named_modules()})
     if unknown:
         raise FrontendError(f"free names {unknown}, which are not modules of the base build")
@@ -2605,17 +2628,46 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
     with torch.random.fork_rng(devices=devices):
         with torch.enable_grad():
             members = _concrete_stack_members(traced, gm) if traced.stacks else None
-            engine, parameters = _build_check_graph(traced, check_model, ratios, gm)
-            engine.train()
-            start = copy.deepcopy((check_model, engine))
-            _manual_seed(CHECK_SEED)
-            module_outputs, engine_outputs = _run_check_graph(
-                traced, check_model, engine, check_inputs, gm, check_recorded)
-            _compare_check_outputs(module_outputs, engine_outputs)
-            _compare_check_constrained_parameters(traced, parameters, engine, members)
-            run = _CheckRun(traced, check_model, engine, start, check_inputs, gm, check_recorded, devices)
-            _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members, check_inputs,
-                                     run)
+            def compare(factored: bool) -> None:
+                """One check on fresh copies; ``factored``: with each free module's factor (`_apply_check_factors`)."""
+                model = copy.deepcopy(check_model)
+                engine, parameters = _build_check_graph(traced, model, ratios, gm)
+                if factored:
+                    _apply_check_factors(traced, model, engine)
+                engine.train()
+                start = copy.deepcopy((model, engine))
+                _manual_seed(CHECK_SEED)
+                module_outputs, engine_outputs = _run_check_graph(
+                    traced, model, engine, check_inputs, gm, check_recorded)
+                _compare_check_outputs(module_outputs, engine_outputs)
+                _compare_check_constrained_parameters(traced, parameters, engine, members)
+                run = _CheckRun(traced, model, engine, start, check_inputs, gm, check_recorded, devices)
+                _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members,
+                                         check_inputs, run)
+
+            try:
+                compare(bool(traced.free_uses))
+            except (FrontendError, TypeError) as error:    # TypeError: a hooked output that is no tensor
+                if not traced.free_uses:
+                    raise
+                compare(False)      # the module is the graph without the factors: they are what differs
+                raise FrontendError(
+                    f"{error}, with a factor on each free module's output as setup applies it "
+                    f"(`setup_runtime.FactorHook`): a free module ({', '.join(sorted(set(traced.free_uses.values())))})"
+                    " must return its tied linear's output alone, a tensor (no bias or later op)") from error
+
+
+def _apply_check_factors(traced: Traced, model: nn.Module, engine) -> None:
+    """Give each free module a distinct non-unit factor (dyadic: exact) in the graph, on its free uses, and on ``model``
+    as the hooks setup registers (`Traced.free_paths`): the check then compares what setup executes with what the graph
+    derives."""
+    modules = dict(model.named_modules(remove_duplicate=False))
+    values = {module: 0.5 + 0.5 ** (i + 2) for i, module in enumerate(dict.fromkeys(traced.free_uses.values()))}
+    for tensor, paths in traced.free_paths(model).items():
+        engine.factors[tensor] = values[traced.free_uses[tensor]]
+        for path in paths:
+            if not any(isinstance(hook, setup_runtime.FactorHook) for hook in modules[path]._forward_hooks.values()):
+                modules[path].register_forward_hook(setup_runtime.FactorHook(engine.factors[tensor]))
 
 
 def _compare_check_constrained_parameters(traced: Traced, parameters, engine,
@@ -7248,8 +7300,6 @@ class _Builder:
         # tied weight: the same tensor used again (e.g. output head = input embedding)
         alias = f"{module}.{name.rsplit('.', 1)[-1]}" if use_module is not None else name
         self.traced.aliases[alias] = owner
-        if free is not None:
-            self.traced.free_modules.append(module)
         stored_orientation = self.param_orientation[owner]
         if orientation == stored_orientation:
             parameter_transpose = False
@@ -7261,6 +7311,8 @@ class _Builder:
                           free_axes=free, uses=uses, base_uses=base_uses, over=over,
                           parameter_transpose=parameter_transpose)
         self.traced.use_names[y.name] = alias
+        if free is not None:
+            self.traced.free_uses[y.name] = module
         if any(op.attrs.get("raw_parameter_view") for op in self.g.ops if op.param is y.producer.param):
             self.use_raw_parameter_storage(owner)
         return y

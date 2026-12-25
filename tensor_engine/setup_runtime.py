@@ -18,7 +18,8 @@ class Scale(torch.nn.Module):
 
 
 class FactorHook:
-    """A free module's derived factor, applied to its output as a forward hook."""
+    """A free module's derived factor, applied to its output as a forward hook (the trace's graph check runs with one
+    hooked: the output is the free use's alone)."""
     tensor_engine_setup = True
 
     def __init__(self, value):

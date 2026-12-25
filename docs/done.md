@@ -1,4 +1,11 @@
 # Done
+- **Free-module factors and the unit gauge's constants (2026-12-25).** A free use is named by its graph tensor (the FX
+  node) and hooked on its module's path (`Traced.free_uses`): a nested or twice-read tied head's factor was dropped
+  by `init_` / `param_groups` and refused by `apply_multipliers`. The graph check runs with setup's `FactorHook` on
+  each free module (every block's copy in a stack), so one returning more than its tied linear (a bias) is refused at
+  trace, as is `free=` with `check=False`; one module whose uses' factors differ is refused at setup. A unit gauge
+  stored every non-zero constant as +1: it keeps the sign, `Primitive.base_gain` the size, and a constant read
+  through a value-changing map whole.
 - **torch 2.16 and LARS / LAMB first steps (2026-12-23).** torch 2.16 has no Python Meta kernel for add / mul, so every
   width-limit expansion raised; the engine now replaces only Python ones. `drawn_action` executed a weight-relative
   wrapper without its weight (`step_constants` raised for LARS and LAMB); it now draws the inner transform.

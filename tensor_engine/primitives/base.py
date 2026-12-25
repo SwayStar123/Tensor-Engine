@@ -2054,11 +2054,16 @@ class Primitive:
 
     def base_gain(self, op: Op, ctx) -> float:
         """The base constant that makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base
-        std of a random init, and unit scaling's forward multiplier."""
+        std of a random init, and unit scaling's forward multiplier; a traced non-zero constant's size (unit scaling
+        stores its sign, `start_value`, so the gauge keeps the traced function)."""
         from ..defn.bases import normalised
         from ..defn.structure import use
         if op.param is None:
             return 1.0
+        if op.value_mapped:
+            return 1.0
+        if op.param.init_law == "const" and op.param.init_constant:
+            return abs(op.param.init_constant)
         p = use(op)
         return 1.0 if p.lookup else normalised(1.0, p.labels("in"), ctx)
 
@@ -2972,10 +2977,12 @@ def refuse_unknown_gain(op: Op) -> None:
 
 def start_value(op: Op, ctx) -> float:
     """A constant-param op's entries per unit init scale: a traced constant (`Param.init_constant`, as `Traced.init_plan`
-    keeps it: unit scaling keeps only whether it is zero), a traced draw's std (`base_std`'s override), else 1."""
+    keeps it: unit scaling keeps its sign, its size is the use's `Primitive.base_gain`, and all of one read through a
+    value-changing map), a traced draw's std (`base_std`'s override), else 1."""
     p = op.param
-    if p.init_law == "const" and (p.init_constant == 0 or not ctx.unit):
-        return p.init_constant
+    if p.init_law == "const":
+        unit = ctx.unit and p.init_constant and not op.value_mapped
+        return math.copysign(1.0, p.init_constant) if unit else p.init_constant
     return 1.0 if ctx.unit else ctx.base_std.get(p.name, 1.0)
 
 

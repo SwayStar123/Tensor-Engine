@@ -55,9 +55,10 @@ class SetupPlan:
     "zero", "const" (fill), "rescaled" (the module's tensor scaled to RMS value), "normal" or "uniform" (std) or
     "orthogonal" ((std, members, rows), `setup_runtime.orthogonal_`). ``parameter_multipliers``: original parameter name
     -> its use's non-unit multiplier. ``multipliers``: marker -> value (`frontend.multiplier`). ``factors``: free module
-    -> its output's derived factor. ``numeric_constants``: op attribute -> its value at the target, its derived scale,
-    the forward's own law (`Traced.numeric_laws`) and why (`Primitive.numeric_scales`); ``writes``: (module path,
-    attribute, traced value, value) of each one the forward holds at its traced value, which setup writes
+    path -> its output's derived factor (`free_factors`). ``numeric_constants``: op attribute -> its value at the
+    target, its derived scale, the forward's own law (`Traced.numeric_laws`) and why (`Primitive.numeric_scales`);
+    ``writes``: (module path, attribute, traced value, value) of each one the forward holds at its traced value, which
+    setup writes
     (`Traced.numeric_writes`; one the forward computes off its scale is refused). ``groups``: one per optimised
     parameter, naming it (`torch_bridge.param_groups`, without tensors). ``qualified_by``: coefficient owner -> its
     premises' statements. ``stated``: what the plan rests on. A section not asked for is None."""
@@ -127,11 +128,12 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
         plan["groups"] = tuple(MappingProxyType({k: v for k, v in group.items() if k != "params"})
                                for group in traced._groups(model, rules, scale, groups, confirmed))
     if premises is not None:
-        owners = _owners(traced, model, rules, plan, premises)
+        owners = _owners(traced, model, rules, plan, premises, multipliers)
+        qualified = {name: tuple(dict.fromkeys(item for owner in owned for item in premises[owner]))
+                     for name, owned in owners.items()}
         plan["qualified_by"] = MappingProxyType({
-            name: tuple(item.line for item in premises[owner])
-            for name, owner in owners.items() if premises[owner]})
-        told += tuple(s for owner in owners.values() for s in premises[owner] if s not in told)
+            name: tuple(item.line for item in items) for name, items in qualified.items() if items})
+        told += tuple(s for items in qualified.values() for s in items if s not in told)
     return SetupPlan(**plan, stated=tuple(dict.fromkeys(told)))
 
 
@@ -142,7 +144,8 @@ def _unapplied(traced, rules, ratios, writes, confirmed) -> list[str]:
     found = []
     if writes:
         found.append(f"numeric constants {sorted(path for path, *_ in writes)}")
-    if factored := [name for name in traced.free_modules if name in traced.reached.tensors]:
+    if factored := sorted({traced.free_uses[op.output.name] for op in traced.reached.free_scales
+                           if op.output.name in traced.free_uses}):
         found.append(f"factors {factored}")
     if unit_rules(rules):
         found.append("unit-gauge multipliers")
@@ -194,15 +197,13 @@ def _unset_markers(traced, ratios, values: Mapping[str, float]) -> str:
 
 def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_law, confirmed) -> dict:
     """The plan's multiplier sections, every factor checked before any is rendered."""
-    reached = traced.reached.tensors
     factors = dict(spec.factors)
-    markers = [name for name in traced.multiplier_names if name in reached]
-    missing = [name for name in (*markers, *traced.free_modules) if name in reached and name not in factors]
-    if missing:
-        raise ValueError(f"the model has multiplier markers or free modules {missing}: pass the derivation's factors")
-    modules = dict(model.named_modules(remove_duplicate=False))
-    if unknown := [name for name in factors if name not in traced.multiplier_names and name not in modules]:
-        raise ValueError(f"derived factors {unknown} name no module of the model")
+    markers = [name for name in traced.multiplier_names if name in traced.reached.tensors]
+    if missing := [op.output.name for op in traced.reached.free_scales if op.output.name not in factors]:
+        raise ValueError(f"the model has multiplier markers or free modules' uses {missing}: pass the derivation's "
+                         "factors")
+    if unknown := [name for name in factors if name not in traced.multiplier_names and name not in traced.free_uses]:
+        raise ValueError(f"derived factors {unknown} name no marker or free module's use of the traced graph")
     if factors:     # a constant factor too: the row it feeds may cross a floor (`require_factor_branch`)
         if spec.branches is None:
             raise ValueError("derived factors are checked against their crossovers: pass branches=factor_branches(d)")
@@ -210,24 +211,44 @@ def _multipliers(traced, model, rules, scale, ratios, spec: Multipliers, init_la
     return {"parameter_multipliers": MappingProxyType(traced.parameter_multipliers(
                 model, rules, ratios, spec.derivation, spec.seq_len, init_law, confirmed)),
             "multipliers": MappingProxyType({name: moved(factors[name], ratios, name) for name in markers}),
-            "factors": MappingProxyType({name: moved(factor, ratios, name) for name, factor in factors.items()
-                                         if name not in traced.multiplier_names})}
+            "factors": MappingProxyType(free_factors(traced, model, {
+                name: moved(factor, ratios, name) for name, factor in factors.items()
+                if name not in traced.multiplier_names}))}
 
 
-def _owners(traced, model, rules, plan: dict, premises) -> dict[str, str]:
-    """Coefficient owner of each torch parameter (original name), marker and free module the plan renders, checked
-    against ``premises`` and the rules' own."""
+def free_factors(traced, model, values: Mapping[str, float]) -> dict[str, float]:
+    """``values`` (free use's graph tensor -> its factor) by the free modules of ``model`` whose outputs a hook scales
+    (`Traced.free_paths`); refused where one module's uses differ in factor."""
+    found: dict[str, dict[str, float]] = {}
+    paths = traced.free_paths(model)
+    for name, value in values.items():
+        for path in paths[name]:
+            found.setdefault(path, {})[name] = value
+    if differ := {module: uses for module, uses in found.items() if len(set(uses.values())) > 1}:
+        raise FrontendError(f"free modules {sorted(differ)} each serve uses whose derived factors differ ({differ}): "
+                            "one factor on the module's output cannot carry them")
+    return {module: next(iter(uses.values())) for module, uses in found.items()}
+
+
+def _owners(traced, model, rules, plan: dict, premises, spec: Multipliers | None) -> dict[str, tuple[str, ...]]:
+    """Coefficient owners of each torch parameter (original name), marker and free module (its uses' factors, of
+    ``spec``) the plan renders, checked against ``premises`` and the rules' own."""
     owners, trainable = {}, {}
     for name, p in parameters(model).items():
         if (engine := traced.engine_name(name)) in traced.graph.params:   # else no coefficient (a frozen zero bias)
             owners[name], trainable[engine] = engine, p.requires_grad
-    factored = {*(plan.get("multipliers") or {}), *(plan.get("factors") or {})}
-    if missing := sorted({*owners.values(), *factored} - premises.keys()):
+    factored = {name: (name,) for name in plan.get("multipliers") or {}}
+    paths = traced.free_paths(model)
+    for name in spec.factors if spec is not None else ():
+        for module in paths.get(name, ()):
+            factored[module] = (*factored.get(module, ()), name)
+    if missing := sorted({*owners.values(), *(name for uses in factored.values() for name in uses)} - premises.keys()):
         raise ValueError(f"coefficients {missing} have no premises: pass the derivation's `coefficient_premises`")
-    if shared := sorted(name for name in owners.keys() & factored if premises[owners[name]] != premises[name]):
+    if shared := sorted(name for name in owners.keys() & factored.keys()
+                        if any(premises[owners[name]] != premises[use] for use in factored[name])):
         raise ValueError(f"factors {shared} are named as torch parameters with other premises")
     if differ := [name for name, grad in trainable.items()
                   if rule_for(rules, name, grad).qualified_by != premises[name]]:
         raise ValueError(f"the rules of {differ} carry other premises than the given ones: pass the "
                          "`coefficient_premises` of the derivation they render")
-    return owners | {name: name for name in factored}
+    return {name: (owner,) for name, owner in owners.items()} | factored
