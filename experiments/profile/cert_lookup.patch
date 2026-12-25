@@ -1,0 +1,51 @@
+--- a/formal/TensorEngine/Core/CertData.lean	2026-12-25 03:52:48.101772995 +0000
++++ b/formal/TensorEngine/Core/CertData.lean	2026-12-25 09:14:35.175585688 +0000
+@@ -207,7 +207,7 @@
+   | Option.none => false
+ 
+ /-- The variable of `kind` that `t` owns. -/
+-def varOf (c : Cert) (kind t : String) : Option Nat := (List.range c.vars.length).find? (isVar c · (· == kind) t)
++def varOf (c : Cert) (kind t : String) : Option Nat := c.vars.findIdx? fun (k, o) => k == kind && o == t
+ 
+ /-- A stream's change variable of `channel`: `Sprop` (init map) or `S` (grown map). -/
+ def streamChange (channel k : String) : Bool :=
+@@ -218,7 +218,7 @@
+ 
+ /-- The variable of `kind` owned by `owner`, as a call writes it (`$i:1`; `_`: none). -/
+ def slot (c : Cert) (kind owner : String) : Option String :=
+-  ((List.range c.vars.length).find? (isVar c · (· == kind) owner)).map (s!"${·}:1")
++  (c.vars.findIdx? fun (k, o) => k == kind && o == owner).map (s!"${·}:1")
+ 
+ /-- Input `t` read at `x` as the recipe reads it: at its forward variable, or `1` for a graph input. -/
+ def forwardRead (c : Cert) (x : Exp) (t : String) : Bool :=
+@@ -761,8 +761,8 @@
+     variable read it: no exact point, each input at its forward variable and, in a change channel, each input's change
+     at its attained part (`A<channel>`) for an attained kind where it has one, else at its change variable
+     (`changeVar`, `_` where none). -/
+-def recipeCall (c : Cert) (kind : String) (op : Nat) (channel : String) (k : Nat) : Bool :=
+-  match c.calls[k]?, c.ops[op]? with
++def recipeCall (c : Cert) (kind : String) (op : Nat) (channel : String) (k : Nat) (got : Option Call) : Bool :=
++  match got, c.ops[op]? with
+   | some call, some g =>
+     let inputs := match Protocol.list call.fields "xs" with
+       | .ok xs => xs.length == g.ins.length && (xs.zip g.ins).all fun (x, t) => forwardRead c x t
+@@ -783,7 +783,7 @@
+ 
+ /-- The calls of op `j` in `channel` that are recipe calls of a `kind` variable (`recipeCall`). -/
+ def recipeCalls (c : Cert) (kind : String) (j : Nat) (channel : String) : List Nat :=
+-  (List.range c.calls.length).filter (recipeCall c kind j channel)
++  c.calls.zipIdx.filterMap fun (call, k) => if recipeCall c kind j channel k (some call) then some k else none
+ 
+ /-! ### Parsing (`tensor_engine/certificate.py` writes it) -/
+ 
+--- a/formal/TensorEngine/Core/Divisor.lean	2026-12-25 03:52:48.101772995 +0000
++++ b/formal/TensorEngine/Core/Divisor.lean	2026-12-25 09:15:02.368974262 +0000
+@@ -86,7 +86,7 @@
+   let call ← c.calls[k]?
+   let g ← c.ops[call.op]?
+   guard (capped kind && ownedBy c g i &&
+-    (callChannels kind).any fun ch => recipeCall c kind call.op ch k)
++    (callChannels kind).any fun ch => recipeCall c kind call.op ch k (some call))
+   pure kind
+ 
+ /-- A require may come from any variable's recipe. -/
