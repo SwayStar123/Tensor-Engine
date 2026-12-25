@@ -9,8 +9,10 @@ from tensor_engine import ADAM, MSE, SGD, Assumptions, Mono, derive, derive_for,
 from tensor_engine.assumptions import DESIDERATA
 from tensor_engine.frontend import multiplier
 from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.objectives import CROSS_ENTROPY
 from tests import references as ref
 from .patching import patch_depth_coherence
+from .test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
 
 BIASES = ("b_q", "b_k", "b_v", "b_o", "b_up", "b_down")
 
@@ -195,3 +197,12 @@ def test_branch_scale_is_the_same_with_and_without_the_residual_marker(desiderat
         return init + derivation.factors["res"] if marked else init    # monomial product
 
     assert branch_scale(True) == branch_scale(False)
+
+
+def test_two_free_multipliers_on_one_chain_share_one_gauge():
+    """Protects the derivation of a tied free head read by a free multiplier: neither output loses its O(1) row, so the
+    two cannot trade without limit (`Graph.factor_interior`)."""
+    traced = trace(lambda width: MarkerGPT(width, n_layer=1, tied=True), GPT_TOKENS, (32, 64), {"idx": "BT"},
+                   free={"lm_head": ("width",)}, check=False, objective=CROSS_ENTROPY)
+    assert {"lm_head", "logits"} <= set(derive_for(traced.graph, ADAM).factors)
+    assert traced.graph.factor_interior() == frozenset()
