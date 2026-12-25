@@ -2,10 +2,10 @@
    the coefficient as `c * n ^ e`". Abstract in the loss family `ℓ n θ` (size `n`, coefficient `θ`): no network is
    modelled, so every statement is about the transfer rule itself.
    (2A) the optimal constant drifts exactly as `n ^ (e* - e)`, and the true exponent is unique;
-   (2B) the regret of a constant tuned at `n₀` is the excess loss at mis-scale `(n / n₀) ^ (e - e*)`, of order
-        `(e - e*)² log² (n / n₀)` in a log-quadratic basin;
-   (2C) under the no-escape hypothesis no single constant serves two sizes, and a plateau loss shows the hypothesis
-        cannot be dropped. -/
+   (2B) the regret of a constant tuned at `n₀` is the excess loss at mis-scale `(n / n₀) ^ (e - e*)`: at least
+        `g |(e - e*) log (n / n₀)|` for a loss with basin profile `g`, exactly `(e - e*)² log² (n / n₀)` on the bowl;
+   (2C) under the no-escape hypothesis (a positive basin profile) no single constant serves two sizes; a one-sided
+        loss escapes at every size, a plateau over any size ratio its floor covers. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import Mathlib.Order.Filter.AtTopBot.Field
@@ -116,47 +116,56 @@ theorem transferRegret_eq (hn₀ : 0 < n₀) (hn : 0 < n) (hc : cstar ≠ 0) (e 
   congr 1
   field_simp
 
-/-- **The no-escape hypothesis**: around its optimum the size-`n` loss grows at least like `m * log² ρ` in the
-    mis-scale `ρ`. With `m > 0` there is no flat direction for the constant to hide an exponent error in. -/
-def LogBasinLower (estar cstar m n : ℝ) : Prop := ∀ ρ, 0 < ρ → m * log ρ ^ 2 ≤ excess ℓ estar cstar n ρ
+/-- **The no-escape hypothesis**, with profile `g`: at every mis-scale `ρ` the size-`n` excess loss is at least
+    `g |log ρ|`. A `g` positive off 0 leaves no flat direction for the constant to hide an exponent error in;
+    `g t = m * min t R ^ 2` is a local bowl (bounded losses qualify), `g t = m * t ^ 2` a global one. -/
+def BasinLower (g : ℝ → ℝ) (estar cstar n : ℝ) : Prop := ∀ ρ, 0 < ρ → g |log ρ| ≤ excess ℓ estar cstar n ρ
 
-/-- The matching upper bound: the loss grows at most like `M * log² ρ`. -/
+/-- A global log-quadratic upper bound: at every mis-scale the excess loss is at most `M * log² ρ`. -/
 def LogBasinUpper (estar cstar M n : ℝ) : Prop := ∀ ρ, 0 < ρ → excess ℓ estar cstar n ρ ≤ M * log ρ ^ 2
 
-/-- No escape with `m > 0` makes `cstar` the unique optimal constant under `estar`. -/
-theorem LogBasinLower.uniqueOpt {ℓ : ℝ → ℝ → ℝ} (hc : 0 < cstar) (hm : 0 < m)
-    (h : LogBasinLower ℓ estar cstar m n) : UniqueOpt ℓ estar n cstar := by
-  have key : ∀ c', 0 < c' → m * log (c' / cstar) ^ 2 ≤ paramLoss ℓ estar n c' - paramLoss ℓ estar n cstar := by
+/-- No escape with a profile positive off 0 makes `cstar` the unique optimal constant under `estar`. -/
+theorem BasinLower.uniqueOpt {ℓ : ℝ → ℝ → ℝ} {g : ℝ → ℝ} (hc : 0 < cstar) (hg : ∀ t, 0 < t → 0 < g t)
+    (h0 : 0 ≤ g 0) (h : BasinLower ℓ g estar cstar n) : UniqueOpt ℓ estar n cstar := by
+  have key : ∀ c', 0 < c' → g |log (c' / cstar)| ≤ paramLoss ℓ estar n c' - paramLoss ℓ estar n cstar := by
     intro c' hc'
     have h1 := h (c' / cstar) (div_pos hc' hc)
     rwa [excess, show cstar * n ^ estar * (c' / cstar) = c' * n ^ estar by field_simp] at h1
+  have hnn : ∀ t, 0 ≤ t → 0 ≤ g t := fun t ht => ht.eq_or_lt.elim (fun h => h ▸ h0) (fun h => (hg t h).le)
   intro c'
   constructor
   · rintro ⟨hc', hmin⟩
     have h1 := key c' hc'
     have h2 := hmin cstar hc
-    have h3 : log (c' / cstar) ^ 2 ≤ 0 := by
-      by_contra hpos
-      have := mul_pos hm (not_le.1 hpos)
-      linarith
-    have h4 : log (c' / cstar) = 0 := by nlinarith [sq_nonneg (log (c' / cstar))]
-    have h5 := eq_one_of_pos_of_log_eq_zero (div_pos hc' hc) h4
-    field_simp at h5
-    exact h5
-  · rintro rfl
-    exact ⟨hc, fun c'' hc'' => by nlinarith [key c'' hc'', sq_nonneg (log (c'' / c'))]⟩
+    by_contra hne
+    have hlog : log (c' / cstar) ≠ 0 := fun h4 =>
+      hne ((div_eq_one_iff_eq hc.ne').1 (eq_one_of_pos_of_log_eq_zero (div_pos hc' hc) h4))
+    linarith [hg _ (abs_pos.2 hlog)]
+  · intro heq
+    rw [heq]
+    exact ⟨hc, fun c'' hc'' => by linarith [key c'' hc'', hnn _ (abs_nonneg (log (c'' / cstar)))]⟩
 
 /-- The regret of any constant under no escape, in terms of its log-offset and the exponent error. -/
-theorem regret_lower (hn : 0 < n) (hcs : 0 < cstar) (hc : 0 < c) (h : LogBasinLower ℓ estar cstar m n) (e : ℝ) :
-    m * (log (c / cstar) + (e - estar) * log n) ^ 2 ≤ regret ℓ e estar cstar n c := by
+theorem regret_lower {g : ℝ → ℝ} (hn : 0 < n) (hcs : 0 < cstar) (hc : 0 < c) (h : BasinLower ℓ g estar cstar n)
+    (e : ℝ) : g |log (c / cstar) + (e - estar) * log n| ≤ regret ℓ e estar cstar n c := by
   have h1 := h _ (mul_pos (div_pos hc hcs) (rpow_pos_of_pos hn (e - estar)))
   rwa [log_mul (div_pos hc hcs).ne' (rpow_pos_of_pos hn _).ne', log_rpow hn, ← regret_eq_excess ℓ hn hcs.ne'] at h1
 
-/-- **2B, rate (lower).** The untuned constant's regret is at least `m * ((e - estar) * log (n / n₀))²`. -/
-theorem transferRegret_lower (hn₀ : 0 < n₀) (hn : 0 < n) (hc : cstar ≠ 0) (h : LogBasinLower ℓ estar cstar m n)
-    (e : ℝ) : m * ((e - estar) * log (n / n₀)) ^ 2 ≤ regret ℓ e estar cstar n (cstar * n₀ ^ (estar - e)) := by
+/-- **2B, rate (lower).** The untuned constant's regret is at least the profile at the log-drift
+    `|(e - estar) * log (n / n₀)|`. -/
+theorem transferRegret_lower {g : ℝ → ℝ} (hn₀ : 0 < n₀) (hn : 0 < n) (hc : cstar ≠ 0)
+    (h : BasinLower ℓ g estar cstar n) (e : ℝ) :
+    g |(e - estar) * log (n / n₀)| ≤ regret ℓ e estar cstar n (cstar * n₀ ^ (estar - e)) := by
   have h1 := h _ (rpow_pos_of_pos (div_pos hn hn₀) (e - estar))
   rwa [log_rpow (div_pos hn hn₀), ← transferRegret_eq ℓ hn₀ hn hc] at h1
+
+/-- **2B, rate (lower), global bowl.** With profile `m * t ^ 2` the regret is at least
+    `m * ((e - estar) * log (n / n₀))²`. -/
+theorem transferRegret_lower_sq (hn₀ : 0 < n₀) (hn : 0 < n) (hc : cstar ≠ 0)
+    (h : BasinLower ℓ (fun t => m * t ^ 2) estar cstar n) (e : ℝ) :
+    m * ((e - estar) * log (n / n₀)) ^ 2 ≤ regret ℓ e estar cstar n (cstar * n₀ ^ (estar - e)) := by
+  have h1 := transferRegret_lower ℓ hn₀ hn hc h e
+  rwa [sq_abs] at h1
 
 /-- **2B, rate (upper).** The untuned constant's regret is at most `M * ((e - estar) * log (n / n₀))²`. -/
 theorem transferRegret_upper (hn₀ : 0 < n₀) (hn : 0 < n) (hc : cstar ≠ 0) (h : LogBasinUpper ℓ estar cstar M n)
@@ -164,21 +173,19 @@ theorem transferRegret_upper (hn₀ : 0 < n₀) (hn : 0 < n) (hc : cstar ≠ 0) 
   have h1 := h _ (rpow_pos_of_pos (div_pos hn hn₀) (e - estar))
   rwa [log_rpow (div_pos hn hn₀), ← transferRegret_eq ℓ hn₀ hn hc] at h1
 
-/-- **2B, divergence.** With any exponent error and no escape at every size from `n₀` on, the regret of the constant
-    tuned at `n₀` is unbounded in the size. -/
-theorem transferRegret_tendsto_atTop (hn₀ : 0 < n₀) (hc : cstar ≠ 0) (hm : 0 < m) (he : e ≠ estar)
-    (h : ∀ n, n₀ ≤ n → LogBasinLower ℓ estar cstar m n) :
+/-- **2B, divergence.** With any exponent error, and no escape at every size from `n₀` on with an unbounded
+    profile, the regret of the constant tuned at `n₀` is unbounded in the size. -/
+theorem transferRegret_tendsto_atTop {g : ℝ → ℝ} (hn₀ : 0 < n₀) (hc : cstar ≠ 0) (hg : Tendsto g atTop atTop)
+    (he : e ≠ estar) (h : ∀ n, n₀ ≤ n → BasinLower ℓ g estar cstar n) :
     Tendsto (fun n => regret ℓ e estar cstar n (cstar * n₀ ^ (estar - e))) atTop atTop := by
   have hlog : Tendsto (fun n : ℝ => log (n / n₀)) atTop atTop :=
     tendsto_log_atTop.comp (tendsto_id.atTop_div_const hn₀)
-  have hsq : Tendsto (fun n : ℝ => m * (e - estar) ^ 2 * log (n / n₀) ^ 2) atTop atTop :=
-    ((tendsto_pow_atTop two_ne_zero).comp hlog).const_mul_atTop
-      (mul_pos hm (sq_pos_of_ne_zero (sub_ne_zero.2 he)))
-  refine tendsto_atTop_mono' _ ?_ hsq
+  have hdrift : Tendsto (fun n : ℝ => |e - estar| * log (n / n₀)) atTop atTop :=
+    hlog.const_mul_atTop (abs_pos.2 (sub_ne_zero.2 he))
+  refine tendsto_atTop_mono' _ ?_ (hg.comp hdrift)
   filter_upwards [eventually_ge_atTop n₀] with n hn
   have h1 := transferRegret_lower ℓ hn₀ (hn₀.trans_le hn) hc (h n hn) e
-  calc m * (e - estar) ^ 2 * log (n / n₀) ^ 2 = m * ((e - estar) * log (n / n₀)) ^ 2 := by ring
-    _ ≤ _ := h1
+  rwa [abs_mul, abs_of_nonneg (log_nonneg ((one_le_div hn₀).2 hn))] at h1
 
 /-! ### 2C: an exponent error the constant cannot compensate -/
 
@@ -193,26 +200,26 @@ theorem no_common_constant (hn₁ : 0 < n₁) (hn₂ : 0 < n₂) (hne : n₁ ≠
   have hd := eq_zero_of_rpow_eq hn₁ hn₂ hne (mul_left_cancel₀ hc.ne' (e₁.symm.trans e₂))
   exact he (sub_eq_zero.1 hd).symm
 
-/-- **2C, quantitative.** Under no escape at two sizes, every constant pays at one of them a regret of at least
-    `m * ((e - estar) * log (n₂ / n₁) / 2)²`: the exponent error cannot be tuned away. -/
-theorem max_regret_lower (hn₁ : 0 < n₁) (hn₂ : 0 < n₂) (hcs : 0 < cstar) (hc : 0 < c) (hm : 0 ≤ m)
-    (h₁ : LogBasinLower ℓ estar cstar m n₁) (h₂ : LogBasinLower ℓ estar cstar m n₂) (e : ℝ) :
-    m * ((e - estar) * log (n₂ / n₁) / 2) ^ 2 ≤
+/-- **2C, quantitative.** Under no escape at two sizes with a profile monotone on `[0, ∞)`, every constant pays at
+    one of them a regret of at least the profile at half the log-drift: the exponent error cannot be tuned away. -/
+theorem max_regret_lower {g : ℝ → ℝ} (hn₁ : 0 < n₁) (hn₂ : 0 < n₂) (hcs : 0 < cstar) (hc : 0 < c)
+    (hg : MonotoneOn g (Set.Ici 0)) (h₁ : BasinLower ℓ g estar cstar n₁) (h₂ : BasinLower ℓ g estar cstar n₂)
+    (e : ℝ) : g (|(e - estar) * log (n₂ / n₁)| / 2) ≤
       max (regret ℓ e estar cstar n₁ c) (regret ℓ e estar cstar n₂ c) := by
   have r₁ := regret_lower ℓ hn₁ hcs hc h₁ e
   have r₂ := regret_lower ℓ hn₂ hcs hc h₂ e
   rw [log_div hn₂.ne' hn₁.ne']
   set a := log (c / cstar) + (e - estar) * log n₁
   set b := log (c / cstar) + (e - estar) * log n₂
-  have hab : (e - estar) * (log n₂ - log n₁) / 2 = (b - a) / 2 := by
+  have hab : (e - estar) * (log n₂ - log n₁) = b - a := by
     simp only [a, b]
     ring
   rw [hab]
-  rcases le_total (a ^ 2) (b ^ 2) with hle | hle
-  · have h3 : ((b - a) / 2) ^ 2 ≤ b ^ 2 := by nlinarith [sq_nonneg (a + b)]
-    exact le_max_of_le_right ((mul_le_mul_of_nonneg_left h3 hm).trans r₂)
-  · have h3 : ((b - a) / 2) ^ 2 ≤ a ^ 2 := by nlinarith [sq_nonneg (a + b)]
-    exact le_max_of_le_left ((mul_le_mul_of_nonneg_left h3 hm).trans r₁)
+  have hsub := abs_sub b a
+  have h0 : (0 : ℝ) ≤ |b - a| / 2 := by positivity
+  rcases le_total |a| |b| with hle | hle
+  · exact le_max_of_le_right ((hg (Set.mem_Ici.2 h0) (Set.mem_Ici.2 (abs_nonneg b)) (by linarith)).trans r₂)
+  · exact le_max_of_le_left ((hg (Set.mem_Ici.2 h0) (Set.mem_Ici.2 (abs_nonneg a)) (by linarith)).trans r₁)
 
 /-! ### Witnesses -/
 
@@ -225,8 +232,9 @@ theorem logSqLoss_excess (hn : 0 < n) (hc : 0 < cstar) (ρ : ℝ) :
   have hpos : cstar * n ^ estar ≠ 0 := (mul_pos hc (rpow_pos_of_pos hn _)).ne'
   simp [excess, logSqLoss, mul_div_cancel_left₀ _ hpos, div_self hpos]
 
-theorem logSqLoss_basinLower (hn : 0 < n) (hc : 0 < cstar) : LogBasinLower (logSqLoss estar cstar) estar cstar 1 n :=
-  fun ρ _ => by rw [logSqLoss_excess hn hc, one_mul]
+theorem logSqLoss_basinLower (hn : 0 < n) (hc : 0 < cstar) :
+    BasinLower (logSqLoss estar cstar) (fun t => t ^ 2) estar cstar n :=
+  fun ρ _ => by simp only [logSqLoss_excess hn hc, sq_abs, le_refl]
 
 theorem logSqLoss_basinUpper (hn : 0 < n) (hc : 0 < cstar) : LogBasinUpper (logSqLoss estar cstar) estar cstar 1 n :=
   fun ρ _ => by rw [logSqLoss_excess hn hc, one_mul]
@@ -266,7 +274,12 @@ theorem plateauLoss_not_uniqueOpt (hn : 0 < n) (hc : 0 < cstar) (hw : 0 < w) :
     exact h2
   exact hw.ne' (exp_eq_one_iff w |>.1 h1)
 
-/-- **2C, the hypothesis is needed.** On the plateau one constant is optimal at both sizes under a wrong exponent
+/-- The plateau satisfies no no-escape hypothesis with a profile positive off 0. -/
+theorem plateauLoss_not_basinLower {g : ℝ → ℝ} (hn : 0 < n) (hc : 0 < cstar) (hw : 0 < w)
+    (hg : ∀ t, 0 < t → 0 < g t) (h0 : 0 ≤ g 0) : ¬ BasinLower (plateauLoss estar cstar w) g estar cstar n :=
+  fun h => plateauLoss_not_uniqueOpt hn hc hw (h.uniqueOpt hc hg h0)
+
+/-- **2C, the hypothesis is needed (two sizes).** On the plateau one constant is optimal at both sizes under a wrong exponent
     `e`, as long as the drift `|(e - estar) * log (n₂ / n₁)|` fits in the floor's width `2 * w`. -/
 theorem plateauLoss_common_constant (hn₁ : 0 < n₁) (hn₂ : 0 < n₂) (hc : 0 < cstar)
     (hw : |(e - estar) * log (n₂ / n₁)| ≤ 2 * w) :
@@ -276,5 +289,25 @@ theorem plateauLoss_common_constant (hn₁ : 0 < n₁) (hn₂ : 0 < n₂) (hc : 
   refine ⟨_, plateauLoss_isOpt hpos ?_, plateauLoss_isOpt hpos ?_⟩ <;>
   · rw [log_ratio (by assumption) hc hpos, log_mul hc.ne' (exp_pos _).ne', log_exp, abs_le]
     constructor <;> linarith
+
+/-- A one-sided bowl: only coefficients above the optimum `cstar * n ^ estar` are penalised. -/
+noncomputable def hingeLoss (estar cstar n θ : ℝ) : ℝ := max 0 (log (θ / (cstar * n ^ estar))) ^ 2
+
+/-- **2C, the hypothesis is needed (all sizes).** On the one-sided bowl an exponent that is too small costs nothing:
+    every constant `c ≤ cstar` is optimal at every size `n ≥ 1`. -/
+theorem hingeLoss_isOpt (hn : 1 ≤ n) (hcs : 0 < cstar) (hc : 0 < c) (hle : c ≤ cstar) (he : e ≤ estar) :
+    IsOpt (hingeLoss estar cstar) e n c := by
+  have hlog : log (c * n ^ e / (cstar * n ^ estar)) ≤ 0 := by
+    rw [log_ratio (zero_lt_one.trans_le hn) hcs hc]
+    linarith [log_le_log hc hle, mul_nonpos_of_nonpos_of_nonneg (sub_nonpos.2 he) (log_nonneg hn)]
+  refine ⟨hc, fun c' _ => ?_⟩
+  rw [paramLoss, hingeLoss, max_eq_left hlog, zero_pow two_ne_zero]
+  exact sq_nonneg (max 0 (log (c' * n ^ e / (cstar * n ^ estar))))
+
+/-- The one-sided bowl satisfies no no-escape hypothesis with a profile positive off 0. -/
+theorem hingeLoss_not_basinLower {g : ℝ → ℝ} (hn : 1 ≤ n) (hc : 0 < cstar) (hg : ∀ t, 0 < t → 0 < g t)
+    (h0 : 0 ≤ g 0) : ¬ BasinLower (hingeLoss estar cstar) g estar cstar n := fun h => by
+  have h1 := (h.uniqueOpt hc hg h0 (cstar / 2)).1 (hingeLoss_isOpt hn hc (half_pos hc) (half_le_self hc.le) le_rfl)
+  linarith
 
 end TensorEngine.Keystone
