@@ -84,7 +84,7 @@ def test_a_bound_as_large_as_the_values_accepts_nothing(scale, roundoff):
     planted = torch.zeros_like(out)
     planted[0] = tau / 2
     (decision,) = rounding_bound.decide([(planted, sides)])
-    assert decision.roundoff is roundoff and (tau < float(out.max())) is roundoff
+    assert decision.roundoff is roundoff and (tau < float(out.detach().max())) is roundoff
     assert roundoff or decision.form == "vacuous"
 
 

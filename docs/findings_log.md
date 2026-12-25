@@ -8,15 +8,18 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `rounding_bound`: per scalar, e = Σ_k a_k δ_k over the recorded ops (a_k from one reverse pass, |δ_k| ≤ u c_k m_k by
 class), accepted within min(Σ u c_k |a_k| m_k, λ sqrt(Σ u² c_k a_k² m_k²)), λ = sqrt(2 ln(2N / 1e-6)). Kill test
 (float32 against float64 of hand programs, depth 2-32, 5 activations x 3 norms, 1,000 draws, 9,000 scalars): no
-violation, largest difference 0.21 of its bound, worst entry within 5-274x; a planted 3 τ refused every time. The graph
+violation, largest difference 0.26 of its bound, farthest entry within 3.9-198x; a planted 3 τ refused every time
+(`experiments/rounding_bound_kill_test.py`). The graph
 check on the three release replicas and the full Kimi K3 deeper build decides every scalar (no refusal, no emulated
 run; largest difference 0.044 of its bound), where the old budget needed the emulated runs. The Lean differential
 tests hold to the torch reference program's bound for both sides (τ a median 0.0012 of the old 1e-12 band).
 Premises (stated in the module): library kernels' documented ulps, mean-independent rounding for the probabilistic
 form, composites no less accurate than their reference programs. Refused: ops outside the class table
-(decompositions, sorts), a gradient of a recorded gradient, attention dropout inside the kernel, a non-finite
-sensitivity (`sqrt_softplus`' gradient at -745). A gradient under a recording is torch's differentiable pass, not bit
-for bit the plain one (silu).
+(decompositions, sorts), a gradient of a recorded gradient, a kernel whose backward torch cannot differentiate
+(batched `scaled_dot_product_attention`, `hardsigmoid`) where an entry needs its own pass, a non-finite term, and a
+vacuous bound: one not below the largest value compared so far on the recording (a finite fill tied with a visible
+score has τ ~ 1e22 on O(1) weights; an annihilated gradient is judged against the output's scale, so it stands).
+A gradient under a recording is torch's differentiable pass, not bit for bit the plain one (silu).
 
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
