@@ -44,6 +44,9 @@ def perturb(rng, opt):
         def add(self, A, B, why="add"):
             return super().add(*mixed((A, B)), why)
 
+        def gather(self, parts):
+            return super().gather(mixed(parts))
+
         def forward(self, model):
             loss = super().forward(model)
             self.params, self.sites = dict(mixed(self.params.items())), mixed(self.sites)

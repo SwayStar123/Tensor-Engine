@@ -34,6 +34,8 @@ def var(name):
 
 def reduce(f, solved):
     """``f`` with every solved variable replaced."""
+    if solved.keys().isdisjoint(f.t):
+        return f
     c, t = f.c, {}
     for v, a in f.t.items():
         e = solved.get(v)

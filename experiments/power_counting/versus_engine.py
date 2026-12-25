@@ -10,7 +10,9 @@ engine's ``Objective`` features field); a zero bias is a leaf without an init pa
 set to zero (the engine's ``zero_init``); a drawn bias is a Gaussian leaf and torch's default init. ``rates``:
 hidden width i is n**rates[i], traced by the engine as one width axis (sizes width**rate) or, with ``axes``, one
 axis per hidden layer read on the ray. In the table "~" marks an engine envelope evaluated on the ray, "zero" a
-zero init."""
+zero init. The transformer block is ``models.block`` (one query position over a few key positions) against the same
+block in torch (every position a query); its row "scale" compares the attention scale the calculus derives with the
+one the torch model is written with."""
 import sys
 import time
 import warnings
@@ -20,6 +22,7 @@ from fractions import Fraction as Q
 import torch
 from torch import nn
 
+import models
 from balance import check, derive
 from calculus import Undecided
 from models import ACTS, OPTS
@@ -29,6 +32,9 @@ TORCH_ACTS = {"relu": torch.relu, "tanh": torch.tanh, "z**2": lambda z: z ** 2, 
               "|z|**2": lambda z: z.abs() ** 2}
 ENGINE_OPTS = {"adam": ADAM, "sgd": SGD}
 IN = 8
+BLOCK = {"embed.weight": "E", "n1.g": "g1", "n2.g": "g2", "wq.weight": "Wq", "wk.weight": "Wk", "wv.weight": "Wv",
+         "wo.weight": "Wo", "w1.weight": "W1", "w2.weight": "W2", "head.weight": "w"}   # torch name: models.block's
+SCALE = -1                          # the torch block's attention logits are (q . k) width**SCALE
 
 
 @dataclass(frozen=True)
@@ -39,7 +45,8 @@ class Case:
     depth: int = 3                  # linear layers, the readout included
     bias: str | None = None         # None, "drawn" (torch's default init) or "zero"
     classes: bool = False           # a readout with n outputs (else one)
-    arch: str = "mlp"               # "mlp", "branch" (two parallel hidden layers summed) or "skip" (z + W3 act(W2 z))
+    arch: str = "mlp"               # "mlp", "branch" (two parallel hidden layers summed), "skip" (z + W3 act(W2 z))
+                                    # or "block" (a pre-norm transformer block)
     rates: tuple = ()
     axes: bool = False              # the engine traces one width axis per hidden layer, read on the ray ``rates``
     reduce: str = "sum"             # the square loss's reduction over the outputs: "sum" or "mean"
@@ -59,7 +66,35 @@ def layers(case):
     return [(f"fc{i + 1}", i, i + 1) for i in range(len(h))] + [("head", len(h), -1)]
 
 
+class Gain(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.g = nn.Parameter(torch.ones(width))
+
+    def forward(self, x):
+        return nn.functional.rms_norm(x, (x.shape[-1],), self.g)
+
+
+class Block(nn.Module):
+    """x + attention(norm x), then x + MLP(norm x), on an embedding; one head as wide as the model."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.width, self.embed, self.head = width, nn.Linear(IN, width, bias=False), nn.Linear(width, 1, bias=False)
+        self.wq, self.wk, self.wv, self.wo, self.w1, self.w2 = (nn.Linear(width, width, bias=False) for _ in range(6))
+        self.n1, self.n2 = Gain(width), Gain(width)
+
+    def forward(self, x):
+        x = self.embed(x)
+        h = self.n1(x)
+        p = torch.softmax(self.wq(h) @ self.wk(h).transpose(-1, -2) * self.width ** SCALE, -1)
+        x = x + self.wo(p @ self.wv(h))
+        return self.head(x + self.w2(torch.relu(self.w1(self.n2(x)))))
+
+
 def torch_build(case):
+    if case.arch == "block":
+        return Block
     act = TORCH_ACTS[case.act]
 
     class Net(nn.Module):
@@ -149,7 +184,7 @@ def engine(case, opt, traced):
 def calculus(case, opt):
     """(state, free, report) of the calculus, the report an exception where ``check`` raised; or the exception
     ``derive`` raised."""
-    model, dims = calc_model(case), calc_dims(case)
+    model, dims = models.CASES["block"] if case.arch == "block" else (calc_model(case), calc_dims(case))
     try:
         state, _, free = derive(model, OPTS[opt], dims)
     except (Undecided, ValueError) as error:
@@ -174,18 +209,21 @@ CASES = [
     Case("classes-n-mean", classes=True, reduce="mean"),
     Case("branch", arch="branch"),
     Case("skip", arch="skip"),
+    Case("block", arch="block"),
 ]
 
 
 def run(case, opts):
-    x = torch.randn(4, IN)
+    block = case.arch == "block"
+    x, alias = torch.randn(4, 6, IN) if block else torch.randn(4, IN), BLOCK if block else {}
     widths = dict(widths=None, axes={f"width_{i}": (4, 8) for i in range(len(case.hidden))}) if case.axes else dict(
         widths=(4, 8))
     rows, notes = [], []
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         objective = Objective("mse", case.reduce, "mean", "mean")
-        traced = trace(torch_build(case), lambda model: (x,), layouts={"x": "BF"}, objective=objective, **widths)
+        traced = trace(torch_build(case), lambda model: (x,), layouts={"x": "BTF" if block else "BF"},
+                       objective=objective, **widths)
         for opt in opts:
             start = time.time()
             got = calculus(case, opt)
@@ -206,11 +244,15 @@ def run(case, opts):
                              f"balanced {all(report['balanced'].values())}, free {sorted(free) or 'none'}, "
                              f"premises {report['premises'] or 'none'}")
             for name, (init, lr, eps, m) in eng.items():
-                mine = (str(state.get(f"init:{name}", "zero" if state else "?")), str(state.get(f"lr:{name}", "?")),
-                        str(state.get(f"eps:{name}", "?")) if opt == "adam" else "-")
+                mine = alias.get(name, name)
+                cells = (str(state.get(f"init:{mine}", "zero" if state else "?")), str(state.get(f"lr:{mine}", "?")),
+                         str(state.get(f"eps:{mine}", "?")) if opt == "adam" else "-")
                 sites = (report or {}).get("sites", ())
-                unproved = [why for why, term, _, _, proved in sites if term == name and not proved]
-                rows.append((case.name, opt, name, mine, (init, lr, eps), m, unproved))
+                unproved = [why for why, term, _, _, proved in sites if term == mine and not proved]
+                rows.append((case.name, opt, name, cells, (init, lr, eps), m, unproved))
+            if block:
+                rows.append((case.name, opt, "scale", (str(state.get("scale", "?")), "-", "-"), (str(SCALE), "-", "-"),
+                             0, []))
     return rows, notes
 
 

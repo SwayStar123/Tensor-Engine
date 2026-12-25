@@ -28,10 +28,11 @@ def problem(E):
 
 def propagate(solved, groups):
     """Reduce each group of alternative equalities by ``solved``, taking every forced one: None if one cannot hold."""
+    step = solved                                                   # groups are kept reduced by all but ``step``
     while True:
         live = {}
         for alts in groups:
-            reduced = {a.key(): a for a in (reduce(a, solved) for a in alts)}
+            reduced = {a.key(): a for a in (reduce(a, step) for a in alts)}
             if (0, ()) in reduced:
                 continue                                            # holds everywhere
             reduced = {key: a for key, a in reduced.items() if a.t}
@@ -41,7 +42,9 @@ def propagate(solved, groups):
         forced = next((alts[0] for alts in live.values() if len(alts) == 1), None)
         if forced is None:
             return solved, list(live.values())
-        solved, groups = eliminate(solved, forced), live.values()
+        before, groups = solved, live.values()
+        solved = eliminate(solved, forced)
+        step = {v: e for v, e in solved.items() if v not in before}
 
 
 def best(f, rows, ors=()):
@@ -85,6 +88,11 @@ def balance(rows, classes, ors=()):
     The result is a set (a union of faces of the stable polyhedron), so no evaluation order can change it."""
     ors, profile = list(ors), {}
     for name, wants in classes:
+        new = [list(loads) for _, loads in wants]
+        if best(Form(0), rows, ors + new) is not None:             # every load can be zero at once: the maximum
+            profile.update({label: Q(0) for label, _ in wants})
+            ors = ors + new
+            continue
         new = []
         for label, loads in wants:
             got = [(best(f, rows, ors)[0], f) for f in loads]
@@ -212,7 +220,7 @@ def check(model, opt, dims, state):
         if names and out["stable"] and not E.size(Z.axes) and Z in E.cot:
             size = Form(max(val(p) for p in E.cot[Z].up.values()))
             cot = E.back(Z, V(Z.axes, {None: (size,)}, size, cap=size, rests=frozenset({"signal"}),
-                              deps=frozenset({(SIGNAL, None)})))
+                              deps=frozenset({(SIGNAL, None, None)})))
             seeded = {name: E.init(cot[E.params[name]]) for name in names if None in cot[E.params[name]].up}
             for name, u in opt(E, seeded).items():
                 pair = E.mul(seeded[name], u, seeded[name].axes, "pairing")

@@ -349,7 +349,8 @@ theorem noise_mask {I : Type*} [Fintype I] (M X t : I → ℝ) :
   Finset.sum_congr rfl fun i _ => by ring
 
 /-- The moved factor enlarges the vector by at most its cap: |M ⊙ t|² ≤ c² |t|². -/
--- justifies: the size in the same rule (the product's upper bound holds the factor's cap)
+-- justifies: the size in the same rule for a factor with an entrywise cap (the product's upper bound holds the cap);
+-- a factor without one enters under the premise "delocalised", which the product's own count states
 theorem noise_mask_norm {I : Type*} [Fintype I] (M t : I → ℝ) {c : ℝ} (hM : ∀ i, |M i| ≤ c) :
     ∑ i, (M i * t i) ^ 2 ≤ c ^ 2 * ∑ i, t i ^ 2 := by
   rw [Finset.mul_sum]
@@ -359,20 +360,25 @@ theorem noise_mask_norm {I : Type*} [Fintype I] (M t : I → ℝ) {c : ℝ} (hM 
   nlinarith [h]
 
 /-- A contraction moves across: Σ_j (Σ_i X_i Y_ij) t_j = Σ_i X_i (Σ_j Y_ij t_j). -/
--- justifies: `Env.mul`, noise carried along the other factor's axes (X meets the vector Y t, free of X's draws)
+-- justifies: `Env.mul`, noise carried along the other factor's axes (X meets the vector Y t, free of X's draws,
+-- and |Y t|² is the sum over rows of the factor's own pairings with t, bounded by its noise). Not proved here: the
+-- leaf's case (a Gaussian's inner product with an independent vector, the "fresh" entry below)
 theorem noise_carry {I J : Type*} [Fintype I] [Fintype J] (X : I → ℝ) (Y : I → J → ℝ) (t : J → ℝ) :
     ∑ j, (∑ i, X i * Y i j) * t j = ∑ i, X i * ∑ j, Y i j * t j := by
   simp_rw [Finset.sum_mul, Finset.mul_sum]
   rw [Finset.sum_comm]
   exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
 
-/-- Rows that pair with t at most as b |t|: |⟨Y_i, t⟩| ≤ b |t| for every i gives |Y t|² ≤ |I| b² |t|². -/
--- justifies: the size in the same rule (the other factor's own noise bounds each row's pairing)
-theorem noise_carry_norm {I J : Type*} [Fintype I] [Fintype J] (Y : I → J → ℝ) (t : J → ℝ) {b : ℝ}
-    (hY : ∀ i, (∑ j, Y i j * t j) ^ 2 ≤ b ^ 2 * ∑ j, t j ^ 2) :
-    ∑ i, (∑ j, Y i j * t j) ^ 2 ≤ Fintype.card I * (b ^ 2 * ∑ j, t j ^ 2) := by
-  have h := Finset.sum_le_card_nsmul Finset.univ (fun i => (∑ j, Y i j * t j) ^ 2) _ fun i _ => hY i
-  simpa using h
+/-- A sum pairs with a vector at most as its two parts do together. -/
+-- justifies: `Env.add`, the noise of a sum: both operands are noise (from the union of their draws), or the other
+-- operand's norm along the free axes is below the first's bound (its pairing is then bounded by Cauchy-Schwarz)
+theorem noise_add {I : Type*} [Fintype I] (X Y t : I → ℝ) {a b : ℝ}
+    (hX : |∑ i, X i * t i| ≤ a) (hY : |∑ i, Y i * t i| ≤ b) : |∑ i, (X i + Y i) * t i| ≤ a + b := by
+  have split : ∑ i, (X i + Y i) * t i = ∑ i, X i * t i + ∑ i, Y i * t i := by
+    rw [← Finset.sum_add_distrib]
+    exact Finset.sum_congr rfl fun i _ => by ring
+  rw [split]
+  exact (abs_add_le _ _).trans (add_le_add hX hY)
 
 /-! ### Probabilistic rules of `calculus.py`: what exists and what does not
 

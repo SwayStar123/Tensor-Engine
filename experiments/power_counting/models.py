@@ -81,6 +81,28 @@ def attention(distinct=("s",)):
     return model
 
 
+def block(E):
+    """A pre-norm transformer block read at one query position: embedding, x + attention(norm x), x + MLP(norm x)."""
+    def norm(x, gain, why):                                         # x / rms(x) over the width, times a gain
+        count = E.hom(E.sum(E.one(("d",)), ("d",), "count"), -1, why="1/count")
+        mean = E.mul(E.sum(E.hom(x, 2, "abs", f"x^2 {why}"), ("d",), f"sum x^2 {why}"), count, why=f"mean {why}")
+        return E.mul(E.mul(x, E.hom(mean, "-1/2", why=f"1/rms {why}"), why=f"x/rms {why}"), gain, why=f"gain {why}")
+    xs, xq, y = E.data(("s", "i"), distinct=("s",)), E.data(("i",)), E.data()
+    emb, g1, g2 = E.param("E", ("d", "i")), E.param("g1", ("d",), init="one"), E.param("g2", ("d",), init="one")
+    x, keys = E.mul(emb, xq, ("i",), "E xq"), norm(E.mul(emb, xs, ("i",), "E xs"), g1, "keys")
+    q = E.mul(E.param("Wq", ("k", "d")), norm(x, g1, "query"), ("d",), "Wq x")
+    k = E.mul(E.param("Wk", ("k", "d")), keys, ("d",), "Wk xs")
+    v = E.mul(E.param("Wv", ("v", "d")), keys, ("d",), "Wv xs")
+    z = E.mul(E.mul(q, k, ("k",), "q.k"), E.hp("scale"), why="logits")
+    e = E.trans(z, "pos", "exp")
+    p = E.mul(e, E.hom(E.sum(e, ("s",), "sum exp"), -1, why="1/sum"), why="softmax")
+    x = E.add(x, E.mul(E.param("Wo", ("d", "v")), E.mul(p, v, ("s",), "p.v"), ("v",), "Wo a"), "x + attn")
+    u = E.hom(E.mul(E.param("W1", ("h", "d")), norm(x, g2, "mlp"), ("d",), "W1 x"), 1, "pos", "relu")
+    x = E.add(x, E.mul(E.param("W2", ("d", "h")), u, ("h",), "W2 u"), "x + mlp")
+    f = E.own(E.mul(E.param("w", ("d",)), x, ("d",), "readout"), "output")
+    return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
+
+
 MLP = {"h1": 1, "h2": 1, "d": 0}
 CASES = {                                                           # every model with its sizes
     **{act: (mlp(act), MLP) for act in ACTS},
@@ -94,6 +116,7 @@ CASES = {                                                           # every mode
     "wide then narrow": (mlp("relu"), {"h1": 2, "h2": 1, "d": 0}),
     "narrow then wide": (mlp("relu"), {"h1": 1, "h2": 2, "d": 0}),
     "attention": (attention(), {"d": 1, "k": 1, "v": 1, "s": 0}),
+    "block": (block, {"d": 1, "k": 1, "v": 1, "h": 1, "s": 0, "i": 0}),
 }
 
 
