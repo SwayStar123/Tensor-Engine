@@ -4,6 +4,9 @@ Revised against the statement review (`results/fleet200/core_build/sv_c.md`), th
 deletion measurements (`del_c.md`), on master bbf02df8f5. **Nothing here was compiled or run**: every statement was
 checked by hand only.
 
+`recur_sound`, `value_sound` and the exact / floor / signal statements verify nothing shipped until
+`Core/TermEval.lean:363` gives `recur` a value.
+
 | File | Content | State |
 |---|---|---|
 | `formal/TensorEngine/Core/Rec.lean` | `Rec.states`, `Rec.output` (Lean core only) | real definitions; increment 1 |
@@ -52,9 +55,9 @@ class Rec(Term):
   `carryOf` return the first recurrence naming it); a stream runs along `along` and precedes its slot; an init
   precedes its slot and reads no slot of the recurrence. `below` now enters a nested recurrence's body.
   Master's `!args.isEmpty` is dropped: the step count is `along`'s extent.
-- Zero-state blocking needs a literal-zero init: `Carry.zero` on the wire, `Recur.zeroSlots` to `below`, `zerosOk`
-  on the valued wire, `first_state_zero` for the value. `send`'s arm over several carries and its soundness are
-  open (section 7).
+- Zero states: `Carry.zero` on the wire, `zerosOk` on the valued wire (a flagged init is a literal-0 leaf), and
+  `first_state_zero`: every slot in `Recur.zeroSlots` holds zero before the first step. The blocking that uses it,
+  `send`'s arm over several carries, is open (section 7).
 
 ## 3. The value and the central claim
 
@@ -99,7 +102,8 @@ Adagrad's constant init (shift −2).
   `signal` where the dominant profile fails. That is a new answer where master returns none: the goldens show it.
 - **Small cases**, each with its value in `apply`: sign leaves (`Step.sign`, the one list of names, which
   `Step.leaf` now reads), `max` / `min` through `plus` with their shifts, `where` with a degree-0 condition
-  (`pick`).
+  (`pick`). The shifted `max` / `min` changes `read`'s answer for `max(v, eps)` to `floor` or `signal`: a behaviour
+  change to check against the goldens.
 
 | step | signal grading | answer |
 |---|---|---|
@@ -120,30 +124,28 @@ no statement here touches.
   gain included); `solved_sound` gives `solved`'s weights at rational gaps. Master's `mom1_eq`, `mom2_eq`,
   `mom1s_eq`, `mom2s_eq` become instances.
 - `extremum_unroll` is exact. amsgrad keeps its shipped pair `(δ, ema β₂)`; `amsgrad_bound` proves the argument in
-  its comment. `maxBound` with `maxBound_sound` is the two-sequence bound Adamax needs (`|y| ≤ x`, eps inside the
+  its comment on a hand-written three-carry step, not on the traced program in `Filter` / `StepBound` form. `maxBound` with `maxBound_sound` is the two-sequence bound Adamax needs (`|y| ≤ x`, eps inside the
   max), convergent for tail ratios below `ρ`.
 - `Sched`: first values, then a limit approached at a ratio in [0, 1) with a nonnegative bound; `debias`, `pad`,
   `mul`.
-- **Memory class.** `admissible m normalised = (m ≠ hybrid) ∨ normalised`, where `normalised` says some carry is
-  under a divisor of the output (`normaliser`). It is `checked_memory_class` (`calculus.py:442`) and no more: `slow`
-  and `fixed` are never refused, so a stateless step (default `slow`, `calculus.py:615`) and amsgrad keep their
-  goldens. `_composed_memory_class` has no counterpart: one program has one carry set.
+- **Memory class.** `admissible m normalised = (m ≠ hybrid) ∨ normalised`. It is `checked_memory_class`
+  (`calculus.py:442`) exactly when `normalised` is the transform's declared `keeps_second_moment` (`:609`), which
+  is what the engine passes: `slow` and `fixed` are never refused, so a stateless step (default `slow`, `:615`)
+  and amsgrad keep their goldens. Reading the flag off the program is open (section 7). `_composed_memory_class` has no counterpart: one program has one carry set.
 - **Who asks what.** `admissible` judges the program when a group declares its class; `Program.valid`
   (`Core/TimeProgram.lean:109`, asked at `TimeProgramApi.lean:57`) judges the declared clocks against the class.
   The engine asks both, in that order. `hybrid_clock` composes them.
-- Gate before the Python check goes: `normaliser` agrees with `keeps_second_moment` on every program-read class
-  (a divisor written as a negative power is not seen).
 
 ## 6. The map onto `Program.Input`
 
-`StepReading.onto` sets nine fields of `Input` (`Core/TimeProgram.lean:53-93`); the rest are the model's and the
-run's.
+A step program supplies nine fields of `Input` (`Core/TimeProgram.lean:53-93`); the rest are the model's and the
+run's. The record that carries them is written with the reader (section 7).
 
 | `Input` field | read from the program | designed here |
 |---|---|---|
 | `momentum` | `solved` of the affine carry the output is linear in | carry only; composition open |
-| `step` | `solved` of the normaliser carry on the squares | carry only |
-| `bounds` | (numerator filter, normaliser filter) per division | open; a max normaliser has no slot in `Input` |
+| `step` | `solved` of the carry the step divides by, on the squares | carry only |
+| `bounds` | (numerator filter, divisor filter) per division | open; a max divisor has no slot in `Input` |
 | `corrected`, `secondCorrected`, `uncorrected` | a `Sched` with `debias_normalises` on the carry | constant betas only |
 | `separateDamping` | more than one leaf with a nonzero weight at the exact read | the weights (`Weights.leaf`); the count is the reader's |
 | `grade`, `damping` | the degree counted per moment (`Grade := Rat × Rat`) | open |
@@ -152,7 +154,12 @@ run's.
 ## 7. Open
 
 - `send`'s recurrence arm over several carries (`settle` on the product of the carries' contexts) and the
-  read-analysis theorems of `Proofs/Core/Term.lean:488,657` with declared inits.
+  read-analysis theorems of `Proofs/Core/Term.lean:488,657` with declared inits. The arm blocks on
+  `Recur.zeroSlots`, which needs `below` over several zero slots.
+- The second-moment flag read off the program (a carry under a divisor of the output) and its tie to the declared
+  `keeps_second_moment`. Known mismatches: `calculus.py:1191` and `:2389` pass False whatever the step executes; a
+  divisor written `pow(v, -1/2)`; a division inside a carry's `next`.
+- The reader's record of the nine `Input` fields (section 6).
 - The feedback-grading uniqueness rule. Each passing grading is a true identity; until the rule is stated in the
   core, the reader reports no degree for a recurrence with a `feedback` carry (`carryKind`).
 - `Input.grade` and `Input.damping` as moment pairs: two reads with the carries' `next` nodes bound, which needs

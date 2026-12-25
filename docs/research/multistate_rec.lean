@@ -22,12 +22,17 @@
      `second_moment_bias_corrected` (`calculus.py:593-594`) at constant betas. The executed correction divides by 1
      minus the product of the betas (`calculus.py:459`): per-step betas are `affine_unroll`'s, not `Sched`'s.
    - `extremum_unroll`, `amsgrad_bound`: amsgrad's `step_bounds` pair, a comment today (`calculus.py:1776-1781`).
-     The shipped pair `(δ, ema β₂)` stays as declared.
+     The shipped pair `(δ, ema β₂)` stays as declared. `amsgrad_bound` is a hand-written three-carry step bounding
+     m against v̂max, not a read of the traced program in `Filter` / `StepBound` form.
    - `maxBound_sound`: the bound Adamax's refusal states and says no claim proves (`stock_reading.py:99-102`).
    - `kind_affine_sound`, `kind_extremum_sound`, `kind_schedule_sound`: nothing shipped; they are the hypotheses of
      the unrolls, read off the term. `evaluate_build`, `valueAt_fuel`, `first_state_zero`, `admit_sound`: nothing
-     shipped; they pin the new value to master's, to the zero-state blocking and to the init shift.
-   - `admissible_refuses`, `hybrid_clock`: `checked_memory_class` (`calculus.py:442-451`).
+     shipped; they pin the new value to master's, to the wire's zero flags (`Carry.zero`, `zerosOk`,
+     `Recur.zeroSlots`) and to the init shift.
+   - `admissible_refuses`, `hybrid_clock`: `checked_memory_class` (`calculus.py:442-451`), only with `normalised`
+     the declared `keeps_second_moment` (`calculus.py:609`). No statement reads that flag off the program (open).
+   - Until `Core/TermEval.lean:363` gives `recur` a value, `recur_sound`, `value_sound` and the exact / floor /
+     signal statements verify nothing shipped.
 
    Python deleted (del_c, measured on master): part A 0; part B with its reader 433 (811 with `symbolic_betas.py`
    243 and `damped.py` 88), all in step 3; 17 reader-refusal lines in step 4. -/
@@ -236,10 +241,14 @@ theorem recur_sound (h : Scanned t c w γ dom ds i args carries at_ out along bo
       (Recur.value args carries at_ out along c (fun n => (ds n).shift) body' outer') := by
   sorry
 
-/-- A literal-zero init gives a zero state before the first step: what `below`'s zero blocking reads. -/
-theorem first_state_zero (shifts : Nat → Shift) {s : Nat} {cr : Term.Carry}
-    (hcr : carries.find? (·.slot == s) = some cr) (h0 : ∀ p, body outer cr.init p = 0) :
-    ∀ p, Recur.states args carries at_ along c shifts body outer 0 s p = 0 := by
+/-- On a wire passing `zerosOk`, each slot a recurrence flags zero holds zero before the first step, under any
+    binding of slot nodes: what a read blocked at `Recur.zeroSlots` may assume. -/
+theorem first_state_zero (ht : Domain t) (hz : zerosOk t.toValued = true) (ctx : Context) (e : Env ℝ) (c : ℝ)
+    (shifts : Nat → Shift) {n : Nat} {ls : List Nat} (hn : n < t.term.nodes.size)
+    (hr : t.nd n = .recur ls args carries at_ out along)
+    (outer : Binding) (houter : ∀ m v, outer m = some v → ∃ ks, t.nd m = .slot ks) {fuel : Nat} (hf : n ≤ fuel) :
+    ∀ s ∈ Term.Recur.zeroSlots carries, ∀ p,
+      Recur.states args carries at_ along c shifts (valueAt t ctx e c shifts fuel) outer 0 s p = 0 := by
   sorry
 
 /-- The invariant at every node under every related pair of bindings: `profile_sound`'s `inv` (`:493`), with
@@ -410,7 +419,7 @@ theorem Sched.mul_holds {a b : Sched} {σ τ : ℕ → ℝ} (ha : a.Holds σ) (h
 
 /-! ### Memory class -/
 
-/-- The one refusal, `checked_memory_class`'s. -/
+/-- The one refusal: `checked_memory_class`'s when `normalised` is the declared `keeps_second_moment`. -/
 theorem admissible_refuses (m : Program.Memory) (normalised : Bool) :
     admissible m normalised = false ↔ m = .hybrid ∧ normalised = false := by
   sorry

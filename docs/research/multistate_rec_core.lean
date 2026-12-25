@@ -15,7 +15,13 @@
    lines of reader refusals (`stock_reading.py:90-106`).
 
    Open (dropped from the first draft or not designed; `multistate_rec.md` section 7):
-   - `send`'s recurrence arm over several carries, and the read-analysis soundness with declared inits.
+   - `send`'s recurrence arm over several carries, and the read-analysis soundness with declared inits. The arm
+     blocks on `Recur.zeroSlots`, which needs `below` over several zero slots; `first_state_zero` is its premise.
+   - The program reading of the second-moment flag (a carry under a divisor of the output) and its tie to the
+     declared `keeps_second_moment`. Known mismatches: `calculus.py:1191` and `:2389` pass False whatever the
+     step executes; a divisor written `pow(v, -1/2)`; a division inside a carry's `next`.
+   - The reader's record of what a program supplies of `Program.Input` (the table in `multistate_rec.md` section
+     6): it is written with the reader that fills it.
    - The feedback-grading uniqueness rule. `recurFact` proves a true identity at any passing grading; until the rule
      is stated the reader reports no degree for a recurrence with a `feedback` carry.
    - `Input.grade` and `Input.damping` as moment pairs; the composition of carry filters into `Input.momentum`,
@@ -53,7 +59,8 @@ end TensorEngine.Core.Step
 namespace TensorEngine.Core.Term
 
 /-- One state: its slot, its value before the first step, its value after a step (node indices). `zero`: the init is
-    the literal 0, as the wire says (the read wire holds no values; `Degree.zerosOk` checks it on the valued one). -/
+    the literal-0 leaf, as the wire says (the read wire holds no values; `Degree.zerosOk` checks it on the valued
+    one). -/
 structure Carry where
   slot : Nat
   init : Nat
@@ -72,7 +79,8 @@ namespace Recur
 def refs (args : List Nat) (carries : List Carry) (at_ : List Nat) (out : Nat) : List Nat :=
   args ++ at_ ++ out :: carries.flatMap fun c => [c.slot, c.init, c.next]
 
-/-- The slots whose state is zero before the first step: `send` passes them to `below`. -/
+/-- The slots whose state is zero before the first step (`Degree.first_state_zero`): what a zero-blocked read may
+    assume of a recurrence. -/
 def zeroSlots (carries : List Carry) : List Nat := (carries.filter (·.zero)).map (·.slot)
 
 end Recur
@@ -89,15 +97,14 @@ def carryOf (t : Term) (n : Nat) : Option Carry :=
     | .recur _ _ carries _ _ _ => carries.find? (·.slot == n)
     | _ => none
 
-/-- Replaces `below` (`Core/Term.lean:179`): a recurrence's body is entered, and a product with a zero state passes
-    only to its zero-state factors. -/
-def below (t : Term) (roots : List Nat) (zero : List Nat := []) : List Nat :=
+/-- Replaces `below` (`Core/Term.lean:179`): one new arm, a recurrence's body is entered. -/
+def below (t : Term) (roots : List Nat) (zero : Option Nat := none) : List Nat :=
   (List.range t.nodes.size).foldr (fun n seen =>
     if !seen.contains n then seen else
-    let args := match node t n with
-      | .co _ "mul" args => if args.any zero.contains then args.filter zero.contains else args
-      | .recur _ args carries _ out _ => args ++ out :: carries.flatMap fun c => [c.init, c.next]
-      | nd => nd.operands
+    let args := match node t n, zero with
+      | .co _ "mul" args, some z => if args.contains z then [z] else args
+      | .recur _ args carries _ out _, _ => args ++ out :: carries.flatMap fun c => [c.init, c.next]
+      | nd, _ => nd.operands
     args ++ seen) roots
 
 /-- `Node.valid`'s arm (`Core/Term.lean:535`). Each slot is a slot node off `along`, owned by this recurrence alone
@@ -287,10 +294,13 @@ def read (t : Diagram) (w : Weights) (γ : Bool → Grading) : Option Answer := 
   | some b => return .floor a b
   | none => return .signal a
 
-/-- The valued wire agrees with each carry's zero flag. Joins `run`'s `valid` (`:245`). -/
+/-- The valued wire agrees with each carry's zero flag: a flagged init is a leaf holding the literal 0 (a `co`
+    node's `val` is an attribute, not its value). Joins `run`'s `valid` (`:245`). -/
 def zerosOk (t : Valued) : Bool :=
   t.term.nodes.toList.all fun nd => match nd with
-    | .recur _ _ carries _ _ _ => carries.all fun c => !c.zero || t.val c.init == .lit 0
+    | .recur _ _ carries _ _ _ => carries.all fun c => !c.zero || match t.nd c.init, t.val c.init with
+      | .leaf _, .lit q => q == 0
+      | _, _ => false
     | _ => true
 
 end TensorEngine.Core.Degree
@@ -349,19 +359,9 @@ def carryKind (t : Term.Term) (carries : List Term.Carry) (at_ : List Nat) (c : 
 /-- An affine carry's filter on its sequence: h_k = gain · ratio ^ k (`Filter.isEma`'s encoding at ratio 1 - g). -/
 def solved (ratio gain : Gaps) : Filter := ⟨[gain], [(gain, ratio)]⟩
 
-/-- What the step divides by: the divisors at or below `out`, and everything below them. -/
-def divisors (t : Term.Term) (out : Nat) : List Nat :=
-  Term.below t ((Term.below t [out]).filterMap fun n => match Term.node t n with
-    | .co _ "div" [_, b] => some b
-    | .co _ fn [a] => if fn == "rsqrt" || fn == "reciprocal" then some a else none
-    | _ => none)
-
-/-- A carry the step divides by runs on the second clock; any other on the first. -/
-def normaliser (t : Term.Term) (out : Nat) (c : Term.Carry) : Bool :=
-  (divisors t out).contains c.next || (divisors t out).contains c.slot
-
-/-- The memory classes a group may declare for a step (`normalised`: some carry is a `normaliser`). It is
-    `checked_memory_class` (`calculus.py:442`) and no more: the hybrid clock is a second moment's. -/
+/-- The memory classes a group may declare for a step. With `normalised` the transform's declared
+    `keeps_second_moment` (`calculus.py:609`) it is `checked_memory_class` (`:442`); reading the flag off the
+    program is open. -/
 def admissible (m : Program.Memory) (normalised : Bool) : Bool := m != .hybrid || normalised
 
 /-- `C` with `Σ_k |a_k| / ρ ^ k ≤ C`: a numerator filter against a decayed running max (`none`: `ρ ≤ 0`, or a tail
@@ -390,24 +390,5 @@ def Sched.pad (s : Sched) (v : Rat) : Sched := {s with heads := s.heads ++ [v]}
 def Sched.mul (a b : Sched) : Sched :=
   ⟨List.zipWith (· * ·) a.heads b.heads, a.limit * b.limit, if a.ratio < b.ratio then b.ratio else a.ratio,
    a.bound * magnitude b.limit + magnitude a.limit * b.bound + a.bound * b.bound⟩
-
-/-- What a step program supplies of `Program.Input` (`Core/TimeProgram.lean:53-93`); every other field is the
-    model's or the run's. -/
-structure StepReading where
-  momentum : Option Filter
-  step : Option Filter
-  bounds : List (Filter × Filter)
-  separateDamping : Bool
-  secondCorrected : Bool
-  corrected : Bool
-  uncorrected : Bool
-  grade : Option Program.Grade
-  damping : List Program.Grade
-
-def StepReading.onto (r : StepReading) (i : Program.Input) : Program.Input :=
-  { i with
-    momentum := r.momentum, step := r.step, bounds := r.bounds, separateDamping := r.separateDamping,
-    secondCorrected := r.secondCorrected, corrected := r.corrected, uncorrected := r.uncorrected,
-    grade := r.grade, damping := r.damping }
 
 end TensorEngine.Core.Time

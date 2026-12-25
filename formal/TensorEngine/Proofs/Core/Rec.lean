@@ -4,7 +4,8 @@
    (`docs/research/multistate_rec.lean`) is `states_graded` at `S = I = Nat` (slot nodes), `V = Tensor ℝ`, with `h0`,
    `hs`, `hx` discharged by `recur_init`, `recur_step`, `recur_streams` from `recurFact`'s pass conditions. A state or
    stream with no degree is unconstrained, which is why the two runs take their own `x`, `x'`: a functional
-   `actIn` cannot relate a stream the scan gave no degree.
+   `actIn` cannot relate a stream the scan gave no degree. The tie applies `states_graded` (`recur_states_sound`)
+   and `output_graded` (the degree of `recur_sound`); nothing applies the `_equivariant` forms yet.
 
    Shipped engine: none of this is read today (a `recur` node evaluates to zero, `Core/TermEval.lean:363`). It is
    what makes the declared homogeneity records (`grades.Homogeneity`, `Transform.below_damping_degree`,
@@ -65,8 +66,8 @@ theorem states_graded {S I V : Type} [SMul ℝ V] (γ : S → Option ℚ) (ω : 
       ∀ s d, γ s = some d → step t σ u s = c ^ (d : ℝ) • step' t σ' u' s)
     (hx : ∀ t j d, ω j = some d → x t j = c ^ (d : ℝ) • x' t j) :
     ∀ t s d, γ s = some d → states init step x t s = c ^ (d : ℝ) • states init' step' x' t s :=
-  states_related (fun σ σ' => ∀ s d, γ s = some d → σ s = c ^ (d : ℝ) • σ' s)
-    (fun u u' => ∀ j d, ω j = some d → u j = c ^ (d : ℝ) • u' j) init init' step step' x x' h0 hs hx
+  states_related (fun (σ σ' : S → V) => ∀ s d, γ s = some d → σ s = c ^ (d : ℝ) • σ' s)
+    (fun (u u' : I → V) => ∀ j d, ω j = some d → u j = c ^ (d : ℝ) • u' j) init init' step step' x x' h0 hs hx
 
 /-- The graded output, of degree `δ` when one output step is. -/
 theorem output_graded {S I V O : Type} [SMul ℝ V] [SMul ℝ O] (γ : S → Option ℚ) (ω : I → Option ℚ) (c : ℝ) (δ : ℚ)
