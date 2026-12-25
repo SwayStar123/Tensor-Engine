@@ -75,7 +75,6 @@ def test_a_parameter_with_an_identically_zero_gradient_is_refused_naming_its_pre
     why = _coefficients(d, rules, f"{dead}.weight")
     assert why is not None, f"{dead}.weight keeps lr {rules[f'{dead}.weight'].lr} on a refuted premise"
     assert any(f"refuted premise: {p}" in why for p in premises)
-    assert not any(s.name in premises for s in d.param_stated.get(f"{dead}.weight", ()))
     assert _coefficients(d, rules, "b.weight") is None      # the live branch beside it keeps its rule
 
 

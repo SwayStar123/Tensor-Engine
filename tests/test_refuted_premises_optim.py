@@ -79,7 +79,7 @@ def test_a_span_below_a_declared_cap_and_the_uses_refuses_the_capped_rank_premis
     d = derive_for(chain(activation, uses=Mono.of(width=1)), CAPPED)
     rule = parameterize(d, CAPPED)["fc2"]
     assert (CAPPED_RANK_GRADIENT.name in str(rule.refused)) == refuted
-    assert (CAPPED_RANK_GRADIENT in d.param_stated.get("fc2", ())) != refuted
+    assert CAPPED_RANK_GRADIENT in d.param_stated["fc2"]
 
 
 @pytest.mark.parametrize("optimizer", [SHAMPOO, MUON_LINEAR], ids=lambda o: o.name)
