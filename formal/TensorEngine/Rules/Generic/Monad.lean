@@ -52,6 +52,8 @@ class RuleMonad (S : outParam Type) (m : Type → Type) extends Monad m, MonadEx
   refHeld : String → m Unit
   /-- `claims.core.gradient_of`. -/
   gradientOf {α : Type} : Nat → m α → m α
+  /-- The context's `saturate(x, cap)` (`ctx.saturate`): the scales' own, or the solver context's exact minimum. -/
+  saturated : S → S → m S
 
 instance : RuleMonad Exp RuleM where
   requireLe := requireLe
@@ -67,6 +69,7 @@ instance : RuleMonad Exp RuleM where
   letScope x := x
   refHeld _ := pure ()
   gradientOf _ x := x
+  saturated x cap := StateT.lift (ScaleAlg.saturate x cap)
 
 /-- Readings held back: `regimes_read`'s (gradient index, regime) pairs and `claims_used`'s claims. -/
 structure HeldReads where
@@ -251,6 +254,7 @@ instance {S : Type} [ScaleAlg S] : RuleMonad S (ReadM S) where
   letScope := ReadM.letScope
   refHeld := ReadM.refHeld
   gradientOf := ReadM.gradientOf
+  saturated x cap := StateT.lift (ScaleAlg.saturate x cap)
 
 namespace ReadShift
 

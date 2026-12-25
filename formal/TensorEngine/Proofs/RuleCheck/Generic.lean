@@ -26,6 +26,7 @@ variable {α : Type}
 @[simp] theorem letScope_ruleM (x : RuleM α) : (letScope x : RuleM α) = x := rfl
 @[simp] theorem refHeld_ruleM (n : String) : (refHeld n : RuleM Unit) = pure () := rfl
 @[simp] theorem gradientOf_ruleM (i : Nat) (x : RuleM α) : (gradientOf i x : RuleM α) = x := rfl
+@[simp] theorem saturated_ruleM (a b : Exp) : (saturated a b : RuleM Exp) = pure (if a.le b then a else b) := rfl
 
 /-! The `Exp` instance's operations are `eval`'s. -/
 

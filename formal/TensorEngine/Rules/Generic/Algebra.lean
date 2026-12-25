@@ -20,7 +20,7 @@ class ScaleAlg (S : Type) where
   le : S → S → Except String Bool
   /-- `rules._prune`'s order: at most on every ray whatever the unknowns are (false where the two differ by one). -/
   pruneBelow : S → S → Except String Bool
-  /-- The evaluation context's `saturate(x, cap)`. -/
+  /-- The scales' own `saturate(x, cap)`; the evaluator takes the context's (`RuleMonad.saturated`). -/
   saturate : S → S → Except String S
   /-- Carries an LP unknown (`exponents.Affine`). -/
   unknown : S → Bool

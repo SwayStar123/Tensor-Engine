@@ -1,7 +1,7 @@
 /- The rule evaluator on any scale algebra (`ScaleAlg`), with the reads `Rules/Lang.lean`'s `eval` leaves out
    (`RExpr`, `RuleMonad`): the Lean counterpart of `tensor_engine/rulelang/semantics.py`'s `evaluate` over `Mono`,
    `Envelope` and `Affine`. At `Exp` in `RuleM` it is `eval` of the erased expression
-   (`Proofs/RuleCheck/Generic.lean`). Not modelled: the solver context's `saturate` and `regime`, `Mono.max`'s hook,
+   (`Proofs/RuleCheck/Generic.lean`). Not modelled: the solver context's `regime`, `Mono.max`'s hook,
    swept axes, `attributing`, the branch arms `semantics.record_branches` records, `requirement_read`, the claim
    reads behind an op's read share (`vocabulary._read_share`: the share is taken from the op). Lean core only. -/
 import TensorEngine.Rules.Generic.Expr
@@ -222,7 +222,7 @@ def evalG (env : EnvG S) : RExpr → m (List S)
   | .saturate a b => do
     let x ← oneTerm (← evalG (atExact env) a)
     let y ← oneTerm (← evalG env b)
-    return [← lift (saturate x y)]
+    return [← saturated x y]
   | .orElse a b => do
     let xs ← evalG env a
     if xs.isEmpty then evalG env b else pure xs
