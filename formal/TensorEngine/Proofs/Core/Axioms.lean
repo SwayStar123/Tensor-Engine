@@ -25,6 +25,7 @@ import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
+import TensorEngine.Proofs.Core.Rec
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
 import TensorEngine.Proofs.Core.ScalarFlat
@@ -873,3 +874,15 @@ namespace TensorEngine.Core.Step
 #print axioms change_sound
 #print axioms value_sound
 end TensorEngine.Core.Step
+namespace TensorEngine.Core.Rec
+#print axioms states_related
+#print axioms states_equivariant
+#print axioms output_equivariant
+#print axioms states_graded
+#print axioms output_graded
+#print axioms states_graded_apply
+#print axioms output_graded_apply
+#print axioms adam_graded
+#print axioms adam_misgraded
+#print axioms adam_output_graded
+end TensorEngine.Core.Rec
