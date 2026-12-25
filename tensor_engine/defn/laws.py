@@ -991,7 +991,14 @@ def evaluate(out, op, xs, ctx, *, supplied=False) -> Law:
                 return Law(rms, gram, image=Image(y.fn, x))
             if y.fn in STEPS and len(y.args) == 1:
                 return _step(y.fn, _even(read(y.args[0]), op), op)
-        if (law := _polynomial(y, op, read, ctx)) is not None or (law := _region(y, op, read)) is not None:
+        try:
+            law = _polynomial(y, op, read, ctx)
+        except FirstStepRefused:        # e.g. dependent operands of one input: its region's law, if it is one
+            from ..scalar_law import region
+            if region(y) is None:
+                raise
+            law = None
+        if law is not None or (law := _region(y, op, read)) is not None:
             return law
         if isinstance(y, t.Red) and y.how in ("sum", "mean") and y.groups == 1:
             law = _clt(y.labels, (y.arg,), y.over, op, read, ctx)

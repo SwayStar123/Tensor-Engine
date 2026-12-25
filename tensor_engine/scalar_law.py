@@ -183,7 +183,8 @@ class Scalar:
         from .defn.canonical import number
         from .defn.regions import _instruction
         x = leaf()
-        shadow = leaf() if torch else x
+        stepped = any(isinstance(n, term.Co) and n.fn in STEPS for n in term.walk(self.out))
+        shadow = leaf() if torch and stepped else x
         built = {}
 
         def value(n, base):
