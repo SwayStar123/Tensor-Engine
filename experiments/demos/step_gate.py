@@ -4,15 +4,16 @@ along width against the engine's derived exponent.
 `gate`: `validate.module_conformance`'s own rows after one update on a `PROBE_TOKENS`-token probe (the update's batch;
 its objective's targets are `module_conformance`'s, uniform classes), each slope less its derived exponent and the sign
 law's finite-size term (`finite_width.report` at the ends of the stated bracket 1 <= P_eff <= the read's uses, read at
-their midpoint), TOST within ±τ, with the planted controls.
+their midpoint), TOST within ±(τ less half the bracket's width), with the planted controls.
 `in_run`: the same reads' change across updates `UPDATES` themselves of the Engine's run configuration (the trainer's
 build and step: `arms`' init, groups and autocast, `train`'s loss, batch order and schedule, one process; no premise
 read, no checkpoint), reported only.
 
-    python -m experiments.demos.step_gate gate [--data DIR] [--out FILE]
+    python -m experiments.demos.step_gate gate --data DIR [--device cuda] [--out FILE]
     python -m experiments.demos.step_gate in-run --log2-lr C [--data DIR] [--device cuda] [--out FILE]
 
-Without --data the tokens are uniform random, and any shape option makes the run a dry run, not the registered one.
+Without --data the tokens are uniform random; that, or any shape option, makes the run a dry run: its verdict is
+"dry run" and never the gate's pass.
 """
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ import math
 from pathlib import Path
 import statistics
 import sys
+import time
 
 import numpy as np
 import torch
@@ -136,6 +138,18 @@ def corrected(check, term):
     return check if term is None else replace(check, engine=check.engine + sum(term) / 2)
 
 
+def slack(term) -> float:
+    """How far the midpoint of ``term`` can be from the read's finite-size term: half the bracket's width."""
+    return 0.0 if term is None else (term[1] - term[0]) / 2
+
+
+def matrix_class(param) -> tuple[bool, bool] | None:
+    """A matrix's class by structure: whether its (output, input) dims grow with width (None: not a matrix)."""
+    if not (param.out_dims and param.in_dims):
+        return None
+    return tuple(all(d.size.get("width") for d in dims) for dims in (param.out_dims, param.in_dims))
+
+
 def untested(check, term) -> str | None:
     """Why the gate reports ``check`` without testing it (None: tested)."""
     if isinstance(term, str):
@@ -147,7 +161,7 @@ def untested(check, term) -> str | None:
     return None if check.bound is None else f"its derived exponent is only a bound ({check.bound.side})"
 
 
-def own_rows(cfg, example, widths, seeds, error=0) -> dict:
+def own_rows(cfg, example, widths, seeds, error=0, device="cpu") -> dict:
     """{parameter: `validate.Check` of its own-output change along width} over ``seeds`` seeds from 1, the planted
     read's lr exponent moved by ``error`` (`planted_param`)."""
     builder, _ = arms._builders(arms._engine_key(cfg))
@@ -156,28 +170,36 @@ def own_rows(cfg, example, widths, seeds, error=0) -> dict:
                                 planted(rules, planted_param(derivation.graph), error), ADAM,
                                 tuple(Fraction(width, widths[0]) for width in widths), base_lr=2 ** cfg.log2_lr,
                                 base_eps=cfg.eps * cfg.seq,     # per position: the run's eps on the probe's tokens
-                                base_betas=tuple(cfg.betas), seeds=seeds, first_seed=1, axes=["width"])
+                                base_betas=tuple(cfg.betas), seeds=seeds, first_seed=1, axes=["width"],
+                                device=device)
     return {check.name: check for check in result["width"] if check.quantity == "own"}
 
 
-def verdict(rows, terms, controls, name, stepped) -> dict:
-    """The gate on ``rows`` (as derived) and ``controls`` ({planted error: the planted read ``name``'s check}): every
-    tested read shown within ±τ and every control fired beyond its margin, the planted read itself tested (else no
-    control is read and the gate fails); every one of the ``stepped`` classes is tested or reported."""
+def verdict(rows, terms, controls, name, graph, stepped) -> dict:
+    """The gate on ``rows`` (as derived) and ``controls`` ({planted error: the planted read ``name``'s check}). Shown:
+    every tested read within ±(τ - `slack`), and every `matrix_class` of ``graph``'s ``stepped`` classes has a tested
+    read. Fired: every control beyond its margin plus the planted read's slack, that read itself tested (else no
+    control is read). Every stepped class is tested or reported."""
     reported = {read: why for read, check in rows.items() if (why := untested(check, terms.get(read))) is not None}
     reported.update({read: "module conformance gives it no own row" for read in stepped if read not in rows})
-    tested = [corrected(check, terms.get(read)) for read, check in rows.items() if read not in reported]
-    shown = verdicts.step_conformance(tested, margin=plan.TAU)
+    tested = {read: corrected(check, terms.get(read)) for read, check in rows.items() if read not in reported}
+    failing = sorted(read for read, check in tested.items() if not verdicts.tost(
+        check.error, check.se, check.seeds, plan.TAU - slack(terms.get(read)), verdicts.LEVEL))
+    classes = {matrix_class(graph.params[read]) for read in stepped} - {None}
+    untested_classes = sorted(classes - {matrix_class(graph.params[read]) for read in tested})
     controls = {} if name in reported else {error: corrected(check, terms.get(name))
                                             for error, check in controls.items()}
-    fired = {str(error): bool(verdicts.step_control(check, error, margin=CONTROLS[abs(error)]))
+    fired = {str(error): bool(verdicts.step_control(check, error,
+                                                    margin=CONTROLS[abs(error)] + slack(terms.get(name))))
              for error, check in controls.items()}
-    return {"pass": shown["shown"] and bool(fired) and all(fired.values()), "shown": shown["shown"],
-            "failing": shown["failing"], "controls": fired, "planted": name, "planted tested": name not in reported,
+    shown = bool(tested) and not failing and not untested_classes
+    return {"shown": shown, "fired": bool(fired) and all(fired.values()), "failing": failing,
+            "matrix classes (output, input grow with width) without a tested read": untested_classes,
+            "tested": len(tested), "controls": fired, "planted": name,
             "seeds": max(check.seeds for check in rows.values()),
-            "slope sd": max((spread(check) for check in tested), default=math.nan),
-            "reads": {check.name: {"error": check.error, "se": check.se, "slope sd": spread(check)}
-                      for check in tested},
+            "slope sd": max((spread(check) for check in tested.values()), default=math.nan),
+            "reads": {read: {"error": check.error, "se": check.se, "slope sd": spread(check),
+                             "margin": plan.TAU - slack(terms.get(read))} for read, check in tested.items()},
             "control errors": {str(error): check.error for error, check in controls.items()},
             "reported": reported, "terms": {read: term for read, term in terms.items() if not isinstance(term, str)}}
 
@@ -187,25 +209,38 @@ def spread(check) -> float:
     return check.se * math.sqrt(check.seeds)
 
 
-def gate(variant, widths, log2_lr, shape, data, tokens=PROBE_TOKENS, looks=SEEDS) -> dict:
+def gate(variant, widths, log2_lr, shape, data, tokens=PROBE_TOKENS, looks=SEEDS, device="cpu") -> dict:
     """Phase S's verdict: the first look's seeds, extended once where a tested read's slope sd exceeds `SPREAD` (the
-    extension reads the scatter only, and the verdict is read once, at the final seeds)."""
+    extension reads the scatter only, and the verdict is read once, at the final seeds). "verdict": PASS / FAIL of
+    the registered gate (the corpus, the plan's shape and widths, `PROBE_TOKENS`, `SEEDS`), else "dry run"."""
     cfg = probe_config(variant, widths, log2_lr, shape, tokens)
     draw = windows(cfg, data, "val")
     example = lambda model: (draw(torch.default_generator, 1)[:, :-1],)
     traced, derivation, rules = arms.engine(cfg)
     terms = finite_size(derivation, tuple(Fraction(width, widths[0]) for width in widths))
     name = planted_param(derivation.graph)
-    rows = own_rows(cfg, example, widths, looks[0])
+    start = time.monotonic()
+    rows = own_rows(cfg, example, widths, looks[0], device=device)
+    cost = (time.monotonic() - start) / looks[0]
+    conditions = 1 + 2 * len(CONTROLS)
+    print(f"{cost:.0f} s per seed and condition on {device}: {cost * looks[0] * conditions / 3600:.2f} h at "
+          f"{looks[0]} seeds, {cost * (looks[0] + looks[1] * conditions) / 3600:.2f} h extended to {looks[1]} "
+          f"({conditions} conditions)", file=sys.stderr, flush=True)
     wide = [read for read, check in rows.items()
             if untested(check, terms.get(read)) is None and spread(check) > SPREAD]
     seeds = looks[1] if wide else looks[0]
     if wide:
-        rows = own_rows(cfg, example, widths, seeds)
-    controls = {side * error: own_rows(cfg, example, widths, seeds, side * error)[name]
+        rows = own_rows(cfg, example, widths, seeds, device=device)
+    controls = {side * error: own_rows(cfg, example, widths, seeds, side * error, device)[name]
                 for error in CONTROLS for side in (1, -1)} if name in rows else {}
-    return {**verdict(rows, terms, controls, name, _class_uses(derivation, rules)), "extended for": wide,
-            "probe tokens": tokens, "data": "uniform random tokens" if data is None else str(data)}
+    found = verdict(rows, terms, controls, name, derivation.graph, _class_uses(derivation, rules))
+    registered = (data is not None and not shape and tuple(widths) == plan.WIDTHS and tokens == PROBE_TOKENS
+                  and tuple(looks) == SEEDS)
+    passed = found["shown"] and found["fired"]
+    return {"verdict": ("PASS" if passed else "FAIL") if registered else
+            f"dry run, not the gate (its logic: {'pass' if passed else 'fail'})", **found, "extended for": wide,
+            "probe tokens": tokens, "data": "uniform random tokens" if data is None else str(data),
+            "seconds per seed and condition": cost}
 
 
 def _step(cfg, model, optimizer, initial, batch, step, steps, device) -> float:
@@ -228,9 +263,10 @@ def own_changes(cfg, batch, probe, updates=UPDATES, error=0, device="cpu") -> di
     """{update: {parameter: the RMS change of its use outputs on ``probe`` from its own part of that update alone (the
     other parameters as before it), per unit of the scheduled base lr; None: no node records its uses}} of ``cfg``'s
     run on ``batch`` (`batches`), the planted read's lr exponent moved by ``error``."""
-    model = arms.construct(cfg).to(device)
+    model = arms.construct(cfg)
+    info = arms.initialize(cfg, model)      # drawn before the move, as the trainer's
+    model.to(device)
     probe = probe.to(device)
-    info = arms.initialize(cfg, model)
     traced, derivation = info["traced"], info["derivation"]
     info["rules"] = planted(info["rules"], planted_param(derivation.graph), error)
     optimizer = torch.optim.AdamW(arms.make_groups(cfg, model, info))
@@ -311,7 +347,7 @@ def main(argv=None):
     parser.add_argument("--widths", type=int, nargs="+", default=list(plan.WIDTHS))
     parser.add_argument("--log2-lr", type=float, default=sweep.PROTOCOL["centres"]["llama"]["engine"],
                         help="the base lr: in-run, the proxy optimum (default: the Engine's release centre)")
-    parser.add_argument("--device", default="cpu", help="in-run's device")
+    parser.add_argument("--device", default="cpu")
     parser.add_argument("--data", help="the preprocessed corpus (default: uniform random tokens, a dry run)")
     parser.add_argument("--shape", type=json.loads, default={}, help="a dry run's RunConfig fields, as JSON")
     parser.add_argument("--probe-tokens", type=int, default=PROBE_TOKENS)
@@ -321,7 +357,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.phase == "gate":
         found = gate(args.variant, args.widths, args.log2_lr, args.shape, args.data, args.probe_tokens,
-                     tuple(args.seeds or SEEDS))
+                     tuple(args.seeds or SEEDS), args.device)
     else:
         found = in_run(args.variant, args.widths, args.log2_lr, args.shape, args.data, args.seeds or range(2, 10),
                        args.plant, args.device)

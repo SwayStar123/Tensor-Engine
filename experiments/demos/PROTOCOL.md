@@ -168,11 +168,16 @@ Ranges over the laws:
   βs, its targets `module_conformance`'s uniform classes), per seed the log-log slope over d256–d2048, minus the derived exponent, minus the sign law's finite-size term. The term is `SignAction.delivered`'s slope
   (`finite_width.report`, Adam's first step at its sign limit) at the ends of the bracket 1 ≤ P_eff ≤ the read's 16
   uses (stated, not derived: correlated uses can exceed their count), read at the ends' midpoint: [−0.019, −0.0005]
-  per doubling at fan 256. A read is tested only where the ends differ by ≤ τ/4 (so the midpoint is off by ≤ τ/8,
-  not subtracted from τ); a read with no law, a one-sided bound, a crossover or no calibration is reported. **Pass**:
-  every stepped read tested or reported, every tested read within ±τ (TOST, t on the seeds' slopes, 0.05 a side; intersection-union, so no split), and the
-  planted controls fire on the planted read, itself tested (the first matrix whose dims all grow with width; its lr
-  exponent moved through the rules): shown beyond τ on the planted side at ±¼ and beyond τ/2 at ±⅛ (one-sided 0.05
+  per doubling at fan 256. A read is tested only where the ends differ by ≤ τ/4; the midpoint can then be off by half
+  that width w, so the read's margin is τ − w/2 and a control's is its threshold plus w/2: the gate certifies
+  |error| ≤ τ. A read with no law, a one-sided bound, a crossover or no calibration is reported. **Pass**: every
+  stepped read tested or reported; every matrix class of the model (by whether its output and its input dims grow with
+  width, `step_gate.matrix_class`) has a tested read; every tested read within its margin (TOST, t on the seeds'
+  slopes, 0.05 a side; intersection-union, so no split); and the planted controls fire on the planted read, itself
+  tested (the first matrix whose dims all grow with width; its lr exponent moved through the rules): shown beyond
+  τ + w/2 on the planted side at ±¼ and beyond τ/2 + w/2 at ±⅛ (one-sided 0.05 each). The verdict prints the tested
+  count and the reported reads with why. Only a run on the corpus at the plan's shape, widths, probe and seeds is the
+  gate: any other (uniform random tokens, a dry run's shape) prints "dry run, not the gate" and passes nothing.
   each). Seeds: 8; where a tested read's slope sd exceeds 0.07, all conditions rerun at 80 (the extension reads the
   scatter only, independent of the mean for Gaussian slopes; the verdict is read once, at the final count). FAIL means
   not shown. The gate tests step one's exponents at init on the probe's law, not the trained optimum. Reported, not
@@ -344,8 +349,8 @@ priced.
   given their premises, K3's apply, and both have a release-tier gate (the replica coverage test); both
   stay not ready on it (lost coverage; DeepSeek also listed width misses). No plan change.
 - 2026-12-09, before any run (review): the readiness table cites its counts' sources. No plan change.
-- 2026-12-25, before any run (finding F200-V20, branch `fleet/V20`, and a design review; **proposed: the owner decides
-  whether it is registered before the GPU run**): the Engine's width gate is step conformance (phase S), not the
+- 2026-12-25, before any run (finding F200-V20, branch `fleet/V20`, and a design review; registered, the owner's
+  decision of the same day): the Engine's width gate is step conformance (phase S), not the
   argmin optimum's drift. Reason: on an SGD MLP with a planted lr-exponent error the argmin sits on a plateau before a
   cliff (curvature share ≈ 0.04, so δ = ⅛ moves the slope by 0.005) and each cell's search adds 0.37 octave that
   seeds do not average (slope se ≥ 0.165 > 2τ): δ = ⅛ has power ≤ 0.34 at any seed count on any 64–2048 design, and
