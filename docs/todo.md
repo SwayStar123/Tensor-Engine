@@ -837,14 +837,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - Adam with raw routing (saturation scales do not cancel, P117 §8).
     - Record the training row's two causes (findings 2026-11-15: the members' √k term's base-constant crossover, the
       weights' unattained alignment) as undetermined, so the gate stops flagging it.
-  - **O10 Muon / HyperP batch and duration rules.** Fixed-momentum Muon derives on its invariant response (findings
-    2026-12-25). Open: the signal-dominated readout's drift-only lr ~ B/D (stated, not issued); the noise floor under
-    an averaging window (refused), on the slow limit and under a centred stated law (neither checked nor stated); the
-    filter's S1²/S2 in the floor check (an O(1) constant outside it; `exact_power_sum(1)` sums |h_k|, the DC gain
-    only for one-signed taps); Lean for Γ ≥ (S1²/S2) j² and the exact polar's j > 0; `floor_sound` stated against the
-    entries' own `dominant` result; J g ≠ 0 off Σ ∝ I; a rank-1 conformance arm across widths for the floor
-    exponent; `Corrected` forwards monotonicity but no invariant response; a floor at `fans=None` reads full rank.
-    424 golden rows violating fixed-memory scalings (`sde.py:107`) not re-counted.
+  - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as
+    underived (`sde.py:1132`), 424 violate fixed-memory scalings (`sde.py:107`); SGD and Adam have none. Derive the
+    response where the quintic is monotone (a premise checked on the user's momentum) or by quadrature over the
+    spectral law.
   - **O11 Fused-parameter gradient support.** `dense_gradient_support` refutes a fused qkv bias's key slice (GPT-2,
     ViT; findings 2026-11-16), now on a liveness proof. Open: the derivation still states the premise there; a
     liveness proof inside every derivation (tried: cost 2.5x on derivation-heavy tests, ran the model during

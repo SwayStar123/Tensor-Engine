@@ -156,6 +156,8 @@ def _calculus_dump() -> str:
     weak = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
     for label, transform in weak_transforms.items():
         buf.append(f"sde weak {label}: {sde.schedule(transform, weak)}")
+    # the quintic's fixed-memory row on its invariant response, the response along the force stated
+    buf.append(f"sde weak muon stated: {sde.schedule(Orthogonal(), replace(weak, force_response=True))}")
     displaced = replace(weak, displacement=Mono.of(tokens="-1/2"))     # the offset quadratic's
     for label in ("id", "adam", "lion"):
         for zero_init in (False, True):

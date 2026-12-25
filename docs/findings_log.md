@@ -12,7 +12,8 @@ Monotonicity is not needed for the exponent, only a nonzero linear response: und
 signed row and column permutations gives J = jI at every finite size, j = E<Q(N), N>/(mnv)
 (`post_filter_invariant_susceptibility`; both sides' flips are needed), and j > 0 for the shipped quintic
 (`post_filter_muon_isotropic_susceptibility`). The gate's invariant route issues the rule for any transform declaring
-`invariant_response`, its refutation of monotonicity still printed. A second referee (2026-12-25): the scaling
+`invariant_response` once the scale states the response along the force (`TrainingScale.force_response`); by default
+(a general Σ) the quintic stays refused, its refutation of monotonicity printed. A second referee (2026-12-25): the scaling
 theorem holds under any Σ, so the gate's premise is the stated J g ≠ 0 with <J g, g> > 0 (`nonzero response along the
 force`), proved only at Σ ∝ I; the exact polar's J is PSD under any Σ (monotone), the quintic's sign off Σ ∝ I is not
 derived. The floor is the isotropic law's value and is stated as such. The two referees' floors, min(m, n)/2 − k/2
@@ -31,6 +32,13 @@ uniform in size up to θ = O(1), flat signal spectrum, the quintic read as the p
 Γ ≥ (S1²/S2) j² ‖·‖² (Hermite expansion, on paper), j > 0 for the exact polar (on paper). Frozen-parameter check
 (n = 32, B = 4–64, 8 seed sets): mean-increment slope 0.5015 ± 0.011 (quintic), 0.5039 ± 0.016 (polar); RMS slope
 −0.001 ± 0.02 (`test_fixed_memory_frozen_increment_batch_exponents`, which also runs a row/column-scaled Σ arm).
+
+Open: the θ-against-θ_x dominance test for every fixed-memory degree-0 readout (its definition and the enclosure of
+c are not in the repo); the floor under an averaging window (refused), on the slow limit and under a centred stated
+law (neither checked nor stated); S1²/S2 in the floor check (`exact_power_sum(1)` sums |h_k|); Lean for
+Γ ≥ (S1²/S2) j² and the exact polar's j > 0; `floor_sound` against the entries' own `dominant` result; a rank-1
+conformance arm across widths; `Corrected` forwards monotonicity but no invariant response; `fans=None` reads full
+rank; the underived refusal names `force_response` on rows it would not open (mean-dominated, dominant eps).
 ## 2026-12-25 — Fixed memory's covariance law is read at the dominant moment; mean-dominated it matches on the family
 
 The 740 golden refusals "scalings violate 2 mean_response - integrated_covariance = batch/tokens" came from reading

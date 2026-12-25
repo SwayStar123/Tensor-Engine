@@ -3279,7 +3279,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
 - **Fixed-momentum Muon's batch schedule (2026-12-25).** The core's gate has an invariant route (`route`): a degree-0
-  readout declaring `Transform.invariant_response` derives the fixed-memory law without monotonicity, on
+  readout declaring `Transform.invariant_response` derives the fixed-memory law without monotonicity where the scale
+  states `force_response`, on
   `.response` (a stated J g ≠ 0), `.equivariant`, `.innovations`, `.spectral` and Mehler; `floorFault` checks the readout ball's noise
   floor (`UnitBall.noise_floor`, `TrainingScale.signal_rank`). Claims `post_filter_degree_zero_scaling`,
   `post_filter_invariant_susceptibility`, `post_filter_muon_equivariant`, `post_filter_muon_isotropic_susceptibility`

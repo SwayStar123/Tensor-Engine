@@ -93,7 +93,8 @@ SCG (arXiv 2603.21191) agrees with the engine's slow class on lr·wd ∝ 1/steps
 
 The theory fuzzer's engine findings (2026-11-04) are fixed or stated (task 77;
 [log](findings_log.md#2026-11-07--fuzzer-c1--c2-a-loss-over-a-scaled-dim-is-not-θ1-per-coordinate-a-traces-example-sets-the-rank));
-the fixed-memory batch rules all derive under stated certificates (Lion, sign, `Dual`, Muon) ([findings
+the fixed-memory batch rules derive under stated certificates (Lion, sign, `Dual`, exact-polar Muon; quintic Muon
+once its response along the force is stated) ([findings
 log](findings_log.md#2026-11-04--the-theory-fuzzer-finds-two-coefficient-bugs-an-unchecked-batch-rule-and-a-validator-artefact)).
 
 One exponent per fused parameter is maximal for every slice only where an exchange reconciles them (fused qkv with
@@ -134,7 +135,8 @@ drift positive from K ≈ 2.4·10⁴ at φ = 1 (1.4·10⁵ at φ = 0.1), diffusi
 moving-parameter limit not derived); the offset is zero for independent sign-symmetric laws. Var M_K = K + (π²/6 +
 o(1))/(1−β1) with bias correction (paper; D3 open in Lean). The executed Muon susceptibility is indefinite near a
 bad-spectrum matrix ray (2x2 sign change at condition number ≈ 1e4), so it has no monotone route; it derives on its
-invariant response on a stated J g ≠ 0 (proved only at Σ ∝ I), its regime read per singular direction
+invariant response where J g ≠ 0 is stated (proved only at Σ ∝ I; refused by default), its regime read per singular
+direction
 ([log](findings_log.md#2026-12-25--fixed-momentum-muon-derives-its-batch-rule-from-degree-0-and-signed-permutation-equivariance-the-regime-is-per-singular-direction))
 ([findings_log](findings_log.md#2026-10-31--adams-batch--duration-exponents-under-gaussian-innovations-fixed-memory-muons-susceptibility-changes-sign)).
 The sign change is the quintic's: it is not monotone, the exact polar factor (an `Orthogonal` option) is

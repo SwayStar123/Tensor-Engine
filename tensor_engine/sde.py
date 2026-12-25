@@ -723,7 +723,7 @@ def spectral_dominance(data: TransformRuleData, scale: TrainingScale, betas, flo
     if isinstance(floor, str):
         read = f"not given ({floor})"
     elif fans is None:
-        read = "1 (no fans given: one fixed shape, read at full rank)"
+        read = "0 (no fans given: one fixed shape, read at full rank)"
     else:
         read = f"{floor} at fans {fans[0]}, {fans[1]} and stated signal rank {scale.signal_rank}"
     return Stated(
@@ -956,7 +956,7 @@ class _Text:
             case "underived":
                 clock = ("fixed-beta" if memory is MemoryClass.FIXED else "fixed-beta1" if first == Mono()
                          else "fast-clock")
-                route = ("" if data.invariant_response is None or scale.force_response else
+                route = ("" if self.data.invariant_response is None or self.scale.force_response else
                          "; its invariant response derives them where the response along the force is stated "
                          "(`TrainingScale.force_response`)")
                 return f"transform {name} {clock} stationary response and integrated covariance are underived{route}"
@@ -1025,7 +1025,7 @@ class _Text:
             case "equivariant":
                 why = data.invariant_response.why
                 if scope is None:
-                    return why
+                    return Stated(why.name, f"{why.statement} No response claim covers this memory class.")
                 return Stated(why.name, f"{why.statement} Lean ({_claim_names(data.response_claims)}): {scope.proved}. "
                                         f"{scope.gaps}")
             case "spectral":
