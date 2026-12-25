@@ -27,7 +27,7 @@ BASE = {"in": 32, "hidden": 128, "out": 32}
 def planted_param(graph):
     """The first hidden-to-hidden matrix: every dim of it grows with width (structure, not a name)."""
     return next(name for name, p in graph.params.items()
-                if all(d.size.get("width") for d in (*p.out_dims, *p.in_dims)))
+                if p.out_dims and p.in_dims and all(d.size.get("width") for d in (*p.out_dims, *p.in_dims)))
 
 
 def reads(graph, planted=0, *, step, seeds, offset):

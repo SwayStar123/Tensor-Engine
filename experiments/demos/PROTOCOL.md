@@ -14,8 +14,9 @@ Per architecture, on its own engine rules:
 
 1. **Width transfer (the headline).** The base lr is tuned at the architecture's own proxy width (d256). Used zero-shot
    at every width up to d2048, is it as good as SP and μP tuned on that architecture at that width?
-2. **Width drift.** Does the Engine's base-lr optimum stay fixed as width grows 256 → 2048, and does each baseline's
-   drift where its exponents differ from the engine's (gate 2.1)?
+2. **Width exponents, by step conformance.** Does each stepped read's own-output change follow the Engine's derived
+   width exponent over 256 → 2048, within ±τ, on a test that sees a planted ⅛ error ("Statistics", phase S)? The
+   base-lr optimum's drift is reported, not gated: the argmin cannot see such an error (change log 2026-12-25).
 
 No base constant crosses architectures (owner, 2026-11-27 / 2026-12-01).
 
@@ -80,11 +81,14 @@ from the finished ones.
 | Px | seed 1's two points beyond the edge of its curve where its best is that edge, repeated until bracketed, at most `plan.EXTENSION_ROUNDS` = 3 times (then the optimum is beyond the grid, `plan.BeyondGrid`) |
 | W1 | d512, d1024, d2048: 7 points centred on the cell's proxy optimum, seed 1 |
 | Wx | as Px at d512–d2048 |
+| S | step conformance (`step_gate.py`, no training run): one update on a 16-token probe of the val split at every width, `step_gate.SEEDS` = 8 model seeds (80 where a tested read's slope sd exceeds 0.07), as derived and with one hidden-to-hidden matrix's lr exponent moved by ±⅛ and ±¼; reported beside it, the same reads across updates 1, 8, 16 and 32 of the Engine's W configuration at its proxy optimum, seeds 2–9 |
 | W2 | every width whose optimum is bracketed: the cell's compared seeds (`plan.compared`) on seed 1's finite block (`sweep.finite_block`), look by look until the cell stops ("Seeds"); the Engine also at its own proxy optimum at every width (the headline's zero-shot point) |
 
 ## Seeds
 
-Gate 2.1's test and τ are unchanged; its level is spent over looks. The calibration laws assume a noise-to-curvature
+The looks govern SP's "falls" only: the Engine's and μP's drift is undetermined and stops at the first look without
+the test, and the Engine's width claim is phase S's ("Statistics"), whose seeds are its own. Gate 2.1's test and τ are
+unchanged; its level is spent over looks. The calibration laws assume a noise-to-curvature
 ratio r = σ/(κh²) (0.3 on the cubic family: sd 0.3, κh² = 1, before the per-seed tilt); at that noise the fixed 40 seeds
 reach 0.87–0.97 power (generated block; `python -m experiments.demos.power` prints the seeds each law needs). `python -m
 experiments.demos.seed_design generate` simulates the Engine's TOST through the shipped path (`power.fixed`,
@@ -158,7 +162,27 @@ Ranges over the laws:
 
 ## Statistics
 
-- **Width drift** (per architecture and arm; `plan.width_gate`): gate 2.1's test, `verdicts.optimum_drift`: the OLS
+- **Step conformance** (phase S, per architecture; `step_gate.gate`): the Engine's width gate. Per stepped read (a
+  parameter's use), `validate.module_conformance`'s own row: the change of its output from its own part of one update
+  on a 16-token probe (one sequence of the val split, drawn per seed and width; the update's batch, at the run's ε and
+  βs, its targets `module_conformance`'s uniform classes), per seed the log-log slope over d256–d2048, minus the derived exponent, minus the sign law's finite-size term. The term is `SignAction.delivered`'s slope
+  (`finite_width.report`, Adam's first step at its sign limit) at the ends of the bracket 1 ≤ P_eff ≤ the read's 16
+  uses (stated, not derived: correlated uses can exceed their count), read at the ends' midpoint: [−0.019, −0.0005]
+  per doubling at fan 256. A read is tested only where the ends differ by ≤ τ/4 (so the midpoint is off by ≤ τ/8,
+  not subtracted from τ); a read with no law, a one-sided bound, a crossover or no calibration is reported. **Pass**:
+  every stepped read tested or reported, every tested read within ±τ (TOST, t on the seeds' slopes, 0.05 a side; intersection-union, so no split), and the
+  planted controls fire on the planted read, itself tested (the first matrix whose dims all grow with width; its lr
+  exponent moved through the rules): shown beyond τ on the planted side at ±¼ and beyond τ/2 at ±⅛ (one-sided 0.05
+  each). Seeds: 8; where a tested read's slope sd exceeds 0.07, all conditions rerun at 80 (the extension reads the
+  scatter only, independent of the mean for Gaussian slopes; the verdict is read once, at the final count). FAIL means
+  not shown. The gate tests step one's exponents at init on the probe's law, not the trained optimum. Reported, not
+  gated (`step_gate.in_run`): the same reads' change across updates 1, 8, 16 and 32 themselves of the W configuration
+  (parameters before and after update k, the other classes held at their values before it; the trainer's batches,
+  loss and schedule) on one held-out val sequence per seed, per unit of scheduled base lr, their slopes along width:
+  the run's P_eff (256 × 1024 uses) is not bracketed, and the probe is no part of the update's batch.
+- **Width drift, reported** (per architecture and arm; `plan.width_gate`): the argmin statistic decides nothing for
+  the Engine or μP: their slope and bounds are one reported line each. It cannot see an exponent error of ⅛ at τ on
+  any 64–2048 design (change log 2026-12-25). SP's "falls" keeps gate 2.1's test, `verdicts.optimum_drift`: the OLS
   slope over log₂ width of the argmins of the local interpolants through each width's expected losses, with the
   compared seeds on seed 1's finite block, a diverged run a missing value (`plan.gate_curve`). τ = h/(2D) with D =
   log₂(2048/256) = 3 doublings: τ = 1/12 octave per doubling. The predicted drift is the engine's (`predictions.drift`;
@@ -320,3 +344,11 @@ priced.
   given their premises, K3's apply, and both have a release-tier gate (the replica coverage test); both
   stay not ready on it (lost coverage; DeepSeek also listed width misses). No plan change.
 - 2026-12-09, before any run (review): the readiness table cites its counts' sources. No plan change.
+- 2026-12-25, before any run (finding F200-V20, branch `fleet/V20`, and a design review; **proposed: the owner decides
+  whether it is registered before the GPU run**): the Engine's width gate is step conformance (phase S), not the
+  argmin optimum's drift. Reason: on an SGD MLP with a planted lr-exponent error the argmin sits on a plateau before a
+  cliff (curvature share ≈ 0.04, so δ = ⅛ moves the slope by 0.005) and each cell's search adds 0.37 octave that
+  seeds do not average (slope se ≥ 0.165 > 2τ): δ = ⅛ has power ≤ 0.34 at any seed count on any 64–2048 design, and
+  paired seeds or sequential looks do not change that. Edits: question 2; phase S; "Statistics" (step conformance
+  added, width drift a reported line); "Seeds" (the looks govern SP's "falls" only). No run, prediction or seed
+  design changes. CPU dry run (`step_gate`, d64–d256, depth 2, vocab 512, uniform random tokens): DRYRUN.
