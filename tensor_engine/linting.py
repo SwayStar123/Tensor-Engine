@@ -72,6 +72,7 @@ def lint(model, optimizer=ADAM, assumptions: Assumptions = Assumptions(), traini
         raise ValueError("lint: the limit run is of another graph")
     rules = failed(parameterize(derivation, optimizer, training=training), conformance)
     found, whole = dead(model, optimizer, rules, sizes, seq)
+    found = [_executed_only(f, derivation, whole) for f in found]
     ran = not any(f.kind == "unchecked" for f in found)
     unstepped = _unstepped(derivation, {p for f in found for p in f.params}, ran)
     found += unstepped
@@ -193,10 +194,20 @@ def dead(model, optimizer, rules, sizes=None, seq: int | None = None) -> tuple[l
         found.append(Finding(
             "redundant", (name,), f"the loss is invariant to every change of it ({locate(name, per_layer)}): "
             f"{'; '.join(map(str, sorted(redundant_cuts[name], key=str)))}",
-            "harmless to the loss in exact arithmetic; its rounding residue ~u times its terms becomes "
-            f"{_residue(name, graph, optimizer, rules, geometry)}", f"none needed; remove it to save its memory and "
-            f"step{part}", (EXACT_CANCELLATION,)))
+            "harmless to the loss in exact arithmetic at the executed sizes; its rounding residue ~u times its terms "
+            f"becomes {_residue(name, graph, optimizer, rules, geometry)}", f"none needed; remove it to save its "
+            f"memory and step{part}", (EXACT_CANCELLATION,)))
     return found, {name for name, live_entry in alive.items() if not live_entry}
+
+
+def _executed_only(finding: Finding, derivation, whole: set[str]) -> Finding:
+    """A redundant finding of a parameter dead whole that the derivation steps (`Derivation.stepped`): liveness shows
+    the invariance at the executed sizes only and the derivation, which reads every size, none, so its fix is to
+    check it, not to remove the parameter."""
+    if finding.kind != "redundant" or not set(finding.params) <= whole & derivation.stepped:
+        return finding
+    return replace(finding, fix="check the invariance at your sizes before removing it: the derivation steps it (it "
+                                "derives none at every size)")
 
 
 def _unstepped(derivation, named: set[str], ran: bool) -> list[Finding]:

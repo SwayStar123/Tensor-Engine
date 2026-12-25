@@ -9,8 +9,8 @@ import pytest
 import torch
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, LION, MUON, Assignment, Assumptions, Graph, Mono, Propagation, Structure, UnitInit,
-                           Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
+from tensor_engine import (ADAM, LION, MUON, SGD, Assignment, Assumptions, Graph, Mono, Propagation, Structure,
+                           UnitInit, Undetermined, derive, derive_for, export_rules, load_rules, parameterize)
 from tensor_engine.frontend import trace
 from tensor_engine.solve import eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
@@ -24,7 +24,7 @@ from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
 from tensor_engine.parameterization import Status
 from tensor_engine.sde import ISO_HORIZON, TrainingScale
-from tensor_engine.solve import resolve_assumptions
+from tensor_engine.solve import rederive, resolve_assumptions
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -435,6 +435,7 @@ def test_undetermined_skew_coefficients_survive_public_export():
         "status": "undetermined",
         "reason": "skewed response below sqrt(duration) has no scalar transfer rule",
         "depends_on": [],
+        "measured": False,
         "level": "undetermined",
         "conformance": [],
     }
@@ -509,7 +510,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 38     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 39     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -568,7 +569,7 @@ def test_statuses_required_sizes_and_version():
         export_rules(derivation, rules, optimizer=ADAM, base_sizes={})
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
     entries = data["parameters"]["in"]["entries"]
-    assert entries["lr"] == {"status": "not_applicable", "depends_on": []}
+    assert entries["lr"] == {"status": "not_applicable", "depends_on": [], "measured": False}
     assert entries["init_std"]["status"] == "exponent"
     assert "base_value" not in str(data)
     data["schema_version"] = 1
@@ -723,13 +724,13 @@ def test_mlp_entry_provenance():
         "in": {
             "init_std": set(), "multiplier": set(), "lr": set(),
             # eps at the run's smallest reading (`solve.size_eps`): the init one, which no alignment moves
-            "eps": {"assumption:propagation"},
+            "eps": {"assumption:propagation:out", "assumption:propagation:default"},
             "weight_decay": set(), "one_minus_beta1": set(), "one_minus_beta2": set(),
         },
         "out": {
-            "init_std": {"assumption:propagation"}, "multiplier": set(),
-            "lr": {"assumption:update_alignment", "assumption:structures"}, "eps": set(),
-            "weight_decay": {"assumption:update_alignment", "assumption:structures"},
+            "init_std": {"assumption:propagation:out", "assumption:propagation:default"}, "multiplier": set(),
+            "lr": {"assumption:update_alignment", "assumption:structures:out"}, "eps": set(),
+            "weight_decay": {"assumption:update_alignment", "assumption:structures:out"},
             "one_minus_beta1": set(), "one_minus_beta2": set(),
         },
     }
@@ -764,8 +765,8 @@ def test_propagation_shares_are_ablated_individually():
     without_b = derive(graph, Assumptions(propagation=Propagation((("a", Mono()),), None)))
     assert parameterize(without_b, ADAM) == rules
     assert not without_b.issues
-    assert "assumption:propagation" in data["parameters"]["embed"]["entries"]["eps"]["depends_on"]
-    assert "assumption:propagation" in data["parameters"]["a"]["entries"]["init_std"]["depends_on"]
+    assert "assumption:propagation:a" in data["parameters"]["embed"]["entries"]["eps"]["depends_on"]
+    assert "assumption:propagation:a" in data["parameters"]["a"]["entries"]["init_std"]["depends_on"]
 
 
 @pytest.mark.parametrize("propagation", [Propagation((("out", Mono.of(width=-1)),), None),
@@ -775,8 +776,8 @@ def test_nonunit_propagation_is_ablated_to_both_values(propagation):
     rules = parameterize(derivation, ADAM)
     assert (rules["in"].eps, rules["out"].init_std) == (Mono.of(width="-1/2"), Mono.of(width="-1/2"))
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}, include_provenance=True)
-    assert "assumption:propagation" in data["parameters"]["in"]["entries"]["eps"]["depends_on"]
-    assert "assumption:propagation" in data["parameters"]["out"]["entries"]["init_std"]["depends_on"]
+    assert "assumption:propagation:out" in data["parameters"]["in"]["entries"]["eps"]["depends_on"]
+    assert "assumption:propagation:out" in data["parameters"]["out"]["entries"]["init_std"]["depends_on"]
 
 
 def test_existing_propagation_share_is_also_flipped():
@@ -789,8 +790,8 @@ def test_existing_propagation_share_is_also_flipped():
     assert (rules["in"].eps, rules["out"].init_std) == (Mono.of(width="-1/2"), Mono.of(width="-1/2"))
     assert (flipped["in"].eps, flipped["out"].init_std) == (Mono.of(width=-1), Mono.of(width=-1))
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}, include_provenance=True)
-    assert "assumption:propagation" in data["parameters"]["in"]["entries"]["eps"]["depends_on"]
-    assert "assumption:propagation" in data["parameters"]["out"]["entries"]["init_std"]["depends_on"]
+    assert "assumption:propagation:out" in data["parameters"]["in"]["entries"]["eps"]["depends_on"]
+    assert "assumption:propagation:out" in data["parameters"]["out"]["entries"]["init_std"]["depends_on"]
 
 
 def test_a_derivation_note_does_not_block_provenance():
@@ -820,8 +821,8 @@ def test_depth_read_structure_override_provenance():
     assert rules["read"].weight_decay == Mono.of(width=1)
     data = export_rules(derivation, rules, optimizer=ADAM,
                         base_sizes={"width": 32, "depth": 4}, include_provenance=True)
-    assert data["parameters"]["read"]["entries"]["lr"]["depends_on"] == ["assumption:structures"]
-    assert data["parameters"]["read"]["entries"]["weight_decay"]["depends_on"] == ["assumption:structures"]
+    assert data["parameters"]["read"]["entries"]["lr"]["depends_on"] == ["assumption:structures:read"]
+    assert data["parameters"]["read"]["entries"]["weight_decay"]["depends_on"] == ["assumption:structures:read"]
 
 
 def test_a_derive_for_derivation_ablates_each_parameters_structure_not_the_unread_fallback():
@@ -831,7 +832,7 @@ def test_a_derive_for_derivation_ablates_each_parameters_structure_not_the_unrea
     derivation = derive_for(graph, MUON)
     structures = dict(derivation.assumptions.structures)
     assert set(structures) == set(graph.params)
-    labels = [label for label, _ in _ablations(derivation)]
+    labels = [label for _, label, _ in _ablations(derivation, MUON)]
     assert not [label for label in labels if label.startswith("assumption:update_alignment:")]
     for name, structure in structures.items():
         assert {label for label in labels if label.startswith(f"assumption:structures:{name}:")} == {
@@ -849,16 +850,17 @@ def test_update_rank_collection_provenance(cap):
     data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
                         base_sizes={"width": 32}, include_provenance=True)
     for coefficient in ("lr", "weight_decay"):
-        assert "assumption:update_ranks" in data["parameters"]["hidden"]["entries"][coefficient]["depends_on"]
+        assert "assumption:update_ranks:hidden" in data["parameters"]["hidden"]["entries"][coefficient]["depends_on"]
 
 
 def test_declared_sinkhorn_iteration_growth_is_ablated_to_the_fixed_count():
     from tensor_engine.primitives.hyper_residual import conformance_graph
     graph = conformance_graph(eps=1e-6)
-    labels = lambda a: [label for label, _ in _ablations(derive(graph, a))]        # noqa: E731
+    labels = lambda a: [label for _, label, _ in _ablations(derive(graph, a), ADAM)]        # noqa: E731
     assert "assumption:sinkhorn_defect_decay:remove" not in labels(Assumptions())
     declared = Assumptions(sinkhorn_defect_decay=Mono.of(width="1/2"))
-    ablated = dict(_ablations(derive(graph, declared)))["assumption:sinkhorn_defect_decay:remove"]
+    ablated = {label: a for _, label, a in _ablations(derive(graph, declared), ADAM)}[
+        "assumption:sinkhorn_defect_decay:remove"]
     assert ablated.sinkhorn_defect_decay == Mono()
 
 
@@ -869,7 +871,8 @@ def test_a_derived_overlap_is_ablated_to_the_coherent_end():
     vocab = Mono.of(width=1)
     derivation = derive(attention_block(vocab=vocab), Assumptions(value_independence="1"))
     assert derivation.assumptions.across_overlaps == (("attn", Mono.of(width="-1/2")),)
-    ablations = {label: a for label, a in _ablations(derivation) if label.startswith("assumption:across_overlaps")}
+    ablations = {label: a for _, label, a in _ablations(derivation, ADAM)
+                 if label.startswith("assumption:across_overlaps")}
     assert set(ablations) == {"assumption:across_overlaps:attn"}
     ablated = derive(derivation.graph, ablations["assumption:across_overlaps:attn"])
     assert ablated.forward["attn"] == ablated.forward["W_v"]
@@ -882,7 +885,8 @@ def test_an_overlap_override_is_one_member_ablated_to_the_coherent_end():
     from tensor_engine.model_zoo.models import attention_block
     override = Assumptions(across_overlaps=(("attn", Mono.of(width="-1/4")),))
     derivation = derive(attention_block(), override)
-    ablations = [(label, a) for label, a in _ablations(derivation) if label.startswith("assumption:across_overlaps")]
+    ablations = [(label, a) for _, label, a in _ablations(derivation, ADAM)
+                 if label.startswith("assumption:across_overlaps")]
     assert [(label, a.across_overlaps) for label, a in ablations] == [("assumption:across_overlaps:attn", ())]
     data = export_rules(derivation, parameterize(derivation, ADAM), optimizer=ADAM,
                         base_sizes={"width": 32, "seq": 8}, include_provenance=True)
@@ -916,7 +920,7 @@ def test_export_preserves_rendering_options_and_validates_rules():
     rules = parameterize(derivation, ADAM, decay_radius="init")
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32},
                         decay_radius="init", include_provenance=True)
-    assert "assumption:propagation" in data["parameters"]["out"]["entries"]["weight_decay"]["depends_on"]
+    assert "assumption:propagation:out" in data["parameters"]["out"]["entries"]["weight_decay"]["depends_on"]
     with pytest.raises(ValueError, match="rendering options"):
         export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32}, gauge=UnitInit())
 
@@ -928,7 +932,7 @@ def test_failed_ablation_diagnostic_round_trip(monkeypatch):
     def impossible(*args, **kwargs):
         raise DerivationError("impossible alternative")
 
-    monkeypatch.setattr("tensor_engine.rules_data.derive", impossible)
+    monkeypatch.setattr("tensor_engine.rules_data.rederive", impossible)
     data = export_rules(derivation, parameterize(derivation, ADAM),
                         optimizer=ADAM, base_sizes={"width": 32},
                         include_provenance=True)
@@ -949,9 +953,9 @@ def test_default_export_does_not_derive_again(monkeypatch):
     def counted(*args, **kwargs):
         nonlocal calls
         calls += 1
-        return derive(*args, **kwargs)
+        return rederive(*args, **kwargs)
 
-    monkeypatch.setattr("tensor_engine.rules_data.derive", counted)
+    monkeypatch.setattr("tensor_engine.rules_data.rederive", counted)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32})
     assert calls == 0
     assert data["provenance"]["computed"] is False
@@ -967,7 +971,7 @@ def test_provenance_propagates_unexpected_derivation_errors(monkeypatch, error):
     def broken(*args, **kwargs):
         raise error
 
-    monkeypatch.setattr("tensor_engine.rules_data.derive", broken)
+    monkeypatch.setattr("tensor_engine.rules_data.rederive", broken)
     with pytest.raises(type(error), match=str(error)):
         export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32},
                      include_provenance=True)
@@ -977,16 +981,16 @@ def test_provenance_derives_each_distinct_alternative_once(monkeypatch):
     derivation = derive(_hand_graph())
     rules = parameterize(derivation, ADAM)
     expected = [resolve_assumptions(derivation.graph, assumptions)
-                for _, assumptions in _ablations(derivation)
+                for _, _, assumptions in _ablations(derivation, ADAM)
                 if resolve_assumptions(derivation.graph, assumptions) != derivation.assumptions]
     assert len(expected) == len(set(expected))
     calls = []
 
-    def counted(graph, assumptions, *args):
-        calls.append(resolve_assumptions(graph, assumptions))
-        return derive(graph, assumptions, *args)
+    def counted(d, assumptions):
+        calls.append(resolve_assumptions(d.graph, assumptions))
+        return rederive(d, assumptions)
 
-    monkeypatch.setattr("tensor_engine.rules_data.derive", counted)
+    monkeypatch.setattr("tensor_engine.rules_data.rederive", counted)
     export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32},
                  include_provenance=True)
     assert calls == expected
@@ -1027,7 +1031,7 @@ def test_multivalued_knobs_enumerate_every_other_value(field, vocabulary):
     baselines = (*vocabulary, Beta("1/2")) if Beta(0) in vocabulary else vocabulary
     for value in baselines:
         baseline = replace(derivation, assumptions=replace(derivation.assumptions, **{field: value}))
-        alternatives = [getattr(assumptions, field) for label, assumptions in _ablations(baseline)
+        alternatives = [getattr(assumptions, field) for _, label, assumptions in _ablations(baseline, ADAM)
                         if label.startswith(f"assumption:{field}:")]
         assert alternatives == [member for member in vocabulary if member != value]
 
@@ -1185,4 +1189,206 @@ def test_a_tampered_deduplicated_record_is_refused(tamper, message):
     parameter = data["parameters"][name]
     tamper(parameter["deduplicated"][0], parameter)
     with pytest.raises(ValueError, match=message):
+        load_rules(data)
+
+
+def _normalised_projection():
+    """A normaliser amplifies W_r's init gradient above its training one: SGD sizes its lr at that peak
+    (`ParamResult.grad_peak`) and reports the gap (`NotMaximal`)."""
+    g = Graph()
+    vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
+    g.loss(g.linear(y, vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON, LION], ids=lambda o: o.name)
+def test_a_null_ablation_renders_the_derivation_s_own_rules(optimizer):
+    """`rederive` runs the derivation's own pipeline: under its own assumptions it gives the same rules, peak-sized
+    steps and issues (a bare `derive` sizes no step at its peak and reports none of `derive_for`'s issues)."""
+    d = derive_for(_normalised_projection(), optimizer)
+    again = rederive(d, d.assumptions)
+    assert again.assumptions == d.assumptions and again.contract == d.contract
+    assert parameterize(again, optimizer) == parameterize(d, optimizer)
+    assert {name: r.grad_peak for name, r in again.params.items()} == {name: r.grad_peak for name, r in d.params.items()}
+    assert list(map(str, again.issues)) == list(map(str, d.issues))
+
+
+def test_rederive_keeps_the_varied_optimizer_reads():
+    """`derive_for` overwrites the structures with its optimizer's; a `rederive` keeps the entries its caller varied."""
+    d = derive_for(_hand_graph(), MUON)
+    assert dict(d.assumptions.structures)["out"] is not Structure.INDEPENDENT
+    varied = replace(d.assumptions, structures=tuple(
+        (name, Structure.INDEPENDENT if name == "out" else s) for name, s in d.assumptions.structures),
+        transforms=tuple(entry for entry in d.assumptions.transforms if entry[0] != "out"))
+    again = rederive(d, varied)
+    assert dict(again.assumptions.structures)["out"] is Structure.INDEPENDENT
+    assert "out" not in dict(again.assumptions.transforms)
+    assert again.assumptions.update_ranks == d.assumptions.update_ranks       # unvaried: the optimizer's
+
+
+def test_a_baseline_diagnostic_does_not_empty_the_provenance():
+    """The SGD baseline reports its peak gap: an alternative reporting only that is compared, not listed as failed."""
+    d = derive_for(_normalised_projection(), SGD)
+    baseline = [str(issue) for issue in d.issues]
+    assert baseline
+    data = export_rules(d, parameterize(d, SGD), optimizer=SGD, base_sizes={"width": 32}, include_provenance=True)
+    entries = [entry for p in data["parameters"].values() for entry in p["entries"].values()]
+    assert all(entry["measured"] for entry in entries) and any(entry["depends_on"] for entry in entries)
+    assert not [why for whys in data["provenance"]["requires"].values() for why in whys if why in baseline]
+    # W_r's lr is sized at its peak in every alternative too: not every knob moves it
+    knobs = {knob for knob, _, _ in _ablations(d, SGD)}
+    assert set(data["parameters"]["unembed"]["entries"]["lr"]["depends_on"]) < knobs
+    loaded = load_rules(json.loads(json.dumps(data)))
+    assert loaded.provenance_measured == {name: frozenset(p["entries"]) for name, p in data["parameters"].items()}
+
+
+def test_sgd_provenance_on_a_residual_stream_lists_the_grown_starts_as_unablated():
+    """A step growing with the gradient renders no stream read at its start's change (`parameterization.refusal`):
+    that alternative is not generated, and the export says the field was not toggled."""
+    from tensor_engine.model_zoo.models import prenorm_mlp_stack
+    d = derive_for(prenorm_mlp_stack(), SGD)
+    assert d.assumptions.grown_starts == ()
+    data = export_rules(d, parameterize(d, SGD), optimizer=SGD, base_sizes={"width": 32, "depth": 4},
+                        include_provenance=True)
+    assert "grown_starts" in data["provenance"]["unablated"]
+    assert not [label for label in data["provenance"]["requires"] if label.startswith("assumption:grown_starts")]
+    loaded = load_rules(json.loads(json.dumps(data)))
+    assert loaded.provenance_unablated == tuple(data["provenance"]["unablated"])
+    adam = derive_for(prenorm_mlp_stack(), ADAM)
+    assert any(knob.startswith("assumption:grown_starts:") for knob, _, _ in _ablations(adam, ADAM))
+
+
+def test_an_alternative_the_optimizer_refuses_is_a_failed_one_and_nothing_is_measured(monkeypatch):
+    d = derive(_hand_graph())
+    rules = parameterize(d, ADAM)
+    monkeypatch.setattr("tensor_engine.rules_data.refusal", lambda *args: ValueError("planted refusal"))
+    data = export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32}, include_provenance=True)
+    assert data["provenance"]["requires"] and all(
+        whys == ["not rendered: planted refusal"] for whys in data["provenance"]["requires"].values())
+    entries = [entry for p in data["parameters"].values() for entry in p["entries"].values()]
+    assert not any(entry["measured"] or entry["depends_on"] for entry in entries)
+    loaded = load_rules(json.loads(json.dumps(data)))
+    assert loaded.provenance_computed and not any(loaded.provenance_measured.values())
+
+
+def test_provenance_renders_each_alternative_with_the_export_s_base(monkeypatch):
+    from tensor_engine import rules_data
+    from tensor_engine.sde import BaseHyperparameters
+    d = derive_for(_hand_graph(), ADAM)
+    training, base = TrainingScale(), BaseHyperparameters((0.9, 0.999), 1e-8)
+    rules = parameterize(d, ADAM, training=training, base=base)
+    rendered = []
+
+    def spy(*args):
+        rendered.append(args)
+        return parameterize(*args)
+
+    monkeypatch.setattr(rules_data, "parameterize", spy)
+    export_rules(d, rules, optimizer=ADAM, training=training, base=base, include_provenance=True,
+                 base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    assert len(rendered) > 1 and all(args[-1] is base for args in rendered)
+
+
+def test_a_refused_derivation_s_provenance_is_not_computed():
+    """Outside the rule domain nothing is re-derived: the export does not claim a computed provenance."""
+    d = derive(_hand_graph())
+    refused = replace(d, outside_domain=Undetermined("planted"))
+    data = export_rules(refused, parameterize(refused, ADAM), optimizer=ADAM, base_sizes={"width": 32},
+                        include_provenance=True)
+    assert data["provenance"]["computed"] is False and data["provenance"]["unablated"] == []
+    assert not any(entry["measured"] for p in data["parameters"].values() for entry in p["entries"].values())
+
+
+def test_the_fields_no_ablation_toggles_are_listed():
+    from tensor_engine.rules_data import UNABLATED
+    d = derive(_hand_graph())
+    toggled = {knob.split(":")[1] for knob, _, _ in _ablations(d, ADAM) if knob.startswith("assumption:")}
+    assert not toggled & set(UNABLATED)
+    data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32}, include_provenance=True)
+    assert data["provenance"]["unablated"] == list(UNABLATED)
+    data["provenance"]["unablated"] = ["no_such_field"]
+    with pytest.raises(ValueError, match="provenance.unablated"):
+        load_rules(data)
+
+
+def test_parameterize_refuses_a_derivation_its_sizing_unsettles(monkeypatch):
+    """A derivation made without an optimizer is sized for this one before it is rendered (`eps_sized_for`); where that
+    finds an over-step (`solve._steps_hold`), the sized copy has no rules, whatever the unsized one read."""
+    from tensor_engine import solve
+    from tensor_engine.parameterization import refusal
+    d = derive(_hand_graph())
+    assert d.settled and d.eps_sized is None
+
+    def over_steps(sized, optimizer):
+        sized.unsettled += ("planted over-step",)
+
+    monkeypatch.setattr(solve, "_steps_hold", over_steps)
+    assert "planted over-step" in str(refusal(d, ADAM))
+    with pytest.raises(DerivationError, match="planted over-step"):
+        parameterize(d, ADAM)
+
+
+def test_a_training_export_without_the_core_loads_its_undetermined_clocks(monkeypatch):
+    from tensor_engine import core, rule_memo
+    monkeypatch.setattr(core, "_LIB", None)
+    with rule_memo.scope(fresh=True):
+        d = derive_for(mlp(), ADAM)
+        rules = parameterize(d, ADAM, training=TrainingScale())
+        assert isinstance(rules["W_in"].one_minus_beta1, Undetermined)
+        data = export_rules(d, rules, optimizer=ADAM, training=TrainingScale(),
+                            base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    assert load_rules(json.loads(json.dumps(data))).rules == rules
+
+
+def test_an_undetermined_value_keeps_its_matched_horizon_outside_the_entries():
+    """A step share, a factor and a decay reading's weight decay are serialised as the entries' undetermined are."""
+    from tensor_engine.decay_reading import DecayReading, Reading
+    from tensor_engine.rules_data import _load_reading, _load_share, _reading, _share_data
+    matched = Undetermined("no joint match", Fraction(-1, 2))
+    assert _load_share(json.loads(json.dumps(_share_data(matched))), "share") == matched
+    reading = Reading(DecayReading.HORIZON, matched, ())
+    assert _load_reading(json.loads(json.dumps(_reading(reading))), "reading") == reading
+    with pytest.raises(ValueError, match="matched_horizon"):
+        _load_share({"undetermined": "r", "matched_horizon": 1}, "share")
+
+
+PAST = {"fields": ["lr"], "tensor": "t", "axis": "width", "side": "past", "at": 2.0, "branch": "eps-free",
+        "limit": None, "orders": {"width": "1"}, "premise": [], "tail": None}
+
+
+@pytest.mark.parametrize("damage", [{"side": "Past"}, {"side": "selection"}, {"fields": ["LR"]}, {"fields": []},
+                                    {"at": -1.0}, {"orders": {"width": "one"}}, {"tensor": 3}])
+def test_a_malformed_past_crossover_is_refused(damage):
+    """`PastCrossover.excludes` compares ``side`` to "past" and `require_branch` its fields to a rule's: another
+    spelling would silently read as the other side, or as no field."""
+    d = derive(_hand_graph())
+    data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    data["parameters"]["out"]["past_crossover"] = [PAST]
+    assert load_rules(data).rules["out"].past_crossover[0].side == "past"
+    data["parameters"]["out"]["past_crossover"] = [PAST | damage]
+    with pytest.raises(ValueError, match="out.past_crossover"):
+        load_rules(data)
+
+
+def test_a_stepped_rule_without_its_update_identity_is_refused():
+    """`param_groups` checks the executed transform against the rule's: a stepped rule loaded without one would run
+    under any."""
+    d = derive(_hand_graph())
+    data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    assert data["parameters"]["out"]["update"]["transform"]
+    data["parameters"]["out"]["update"] = None
+    data["parameters"]["out"]["stock"] = None
+    with pytest.raises(ValueError, match="out.update"):
+        load_rules(data)
+
+
+def test_a_failed_conformance_cell_does_not_load_at_a_passing_level():
+    d = derive(_hand_graph())
+    data = export_rules(d, parameterize(d, ADAM), optimizer=ADAM, base_sizes={"width": 32})
+    entry = data["parameters"]["out"]["entries"]["lr"]
+    assert entry["level"] != "conformance-failed"
+    entry["conformance"] = [{"axis": "width", "outcome": "failed", "why": "fails: own"}]
+    with pytest.raises(ValueError, match="failed conformance cells"):
         load_rules(data)

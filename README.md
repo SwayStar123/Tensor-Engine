@@ -195,8 +195,10 @@ json.dumps(rule_document)  # versioned, JSON-safe coefficients for another train
 ```
 
 Every coefficient is an exact rational monomial or min/max envelope, zero initialization, or not applicable. With
-provenance enabled, entries record observed single-toggle sensitivities; failed alternatives are reported separately;
-untoggleable primitive statements remain global. It intentionally omits O(1) constants
+provenance enabled, entries record observed single-toggle sensitivities, each alternative re-derived by the
+derivation's own pipeline (`depends_on` names the knob: field and member; it is measured only where the entry's
+`measured` is true); failed alternatives (`requires`) and the fields no alternative toggles (`unablated`) are reported
+separately; untoggleable primitive statements remain global. It intentionally omits O(1) constants
 such as the base learning rate: theory does not determine them. Record the optimizer and gauge beside the document.
 `load_rules` reconstructs the rules and their reference sizes. Every rule carries its graph-derived data exposure
 (`Rule.exposure`, exported under `exposure`); a Muon rule also carries its input-capture certificate (`Rule.capture`,

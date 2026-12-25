@@ -3965,6 +3965,25 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     return d
 
 
+# the `_for` entries a `rederive` takes as given: its caller's variation, not the optimizer's reads
+given_reads: ContextVar[tuple[str, ...]] = ContextVar("given_reads", default=())
+
+
+def rederive(d: Derivation, assumptions: Assumptions) -> Derivation:
+    """``d``'s own pipeline run again under ``assumptions``, a variation of its resolved ones (an ablation): `derive_for`
+    for its optimizer where that made it (`Derivation.contract`), `_for` filling only the entries the variation leaves
+    as ``d`` has them; else `derive`, with the optimizer its eps were sized for."""
+    independent, init = d.derived_with
+    if d.contract is None:
+        return derive(d.source, assumptions, independent, init, d.eps_sized)
+    token = given_reads.set(tuple(name for name in FOR_READS
+                                  if getattr(assumptions, name) != getattr(d.assumptions, name)))
+    try:
+        return derive_for(d.source, d.eps_sized, assumptions, independent, init)
+    finally:
+        given_reads.reset(token)
+
+
 def above_somewhere(x: Mono | Envelope, y: Mono | Envelope) -> bool:
     """Whether ``x`` exceeds ``y`` on some ray (is not at most it on every ray)."""
     return not x.le(y)
@@ -5241,7 +5260,8 @@ def _broadcast_param_stated(graph: Graph, assumptions: Assumptions) -> dict[str,
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
     """The assumptions with ``optimizer``'s matrix-update structure and the transform descriptor it is decided from, its
     rescaled steps and its steps reading a weight other than through products, per parameter (by its geometry). If
-    any trained step grows with the gradient (SGD), no stream is read at its start's change (`_grown_starts_off`)."""
+    any trained step grows with the gradient (SGD), no stream is read at its start's change (`_grown_starts_off`). A
+    `rederive`'s varied entries (`given_reads`) stay as given."""
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
     transforms = tuple((name, optimizer.transform_for(p, geometry[name]).descriptor)
@@ -5255,8 +5275,11 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
     starts = assumptions.grown_starts
     if starts is None and steps_grow_with_gradient(graph, optimizer, geometry):
         starts = ()
-    return replace(assumptions, structures=structures, transforms=transforms, update_ranks=ranks,
-                   fraction_steps=fractions, grown_starts=starts, weight_reads=reads)
+    filled = dict(zip(FOR_READS, (structures, transforms, ranks, fractions, starts, reads), strict=True))
+    return replace(assumptions, **{name: value for name, value in filled.items() if name not in given_reads.get()})
+
+
+FOR_READS = ("structures", "transforms", "update_ranks", "fraction_steps", "grown_starts", "weight_reads")
 
 
 def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:

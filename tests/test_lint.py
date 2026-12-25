@@ -475,7 +475,8 @@ def test_detached_parameter_is_dead():
 
 RESIDUE = ("a step ~lr residue / eps (`exact cancellation`: the update is not linear in the gradient), a full-size one "
            "only where eps is below the residue (~u times the terms)")
-CANCELLED = ("harmless to the loss in exact arithmetic; its rounding residue ~u times its terms becomes " + RESIDUE)
+CANCELLED = ("harmless to the loss in exact arithmetic at the executed sizes; its rounding residue ~u times its terms "
+             "becomes " + RESIDUE)
 UNFUSE = ("none needed; remove it to save its memory and step (a slice of a fused parameter: unfuse it and drop that "
           "slice)")
 INVARIANT_SLICE = ("the loss is invariant to every change of it ({}): {} is invariant to its changes", CANCELLED,
@@ -1549,3 +1550,20 @@ def test_a_size_scalar_is_kept_when_its_parameters_are_dead():
     assert ("dead", ("stem.weight",)) in [(f.kind, f.params) for f in found]
     (finding,) = [f for f in found if f.kind == "size_scalar"]
     assert finding.params == () and "norm.eps = 4, 8" in finding.reason
+
+
+def test_a_redundant_parameter_the_derivation_steps_is_not_to_be_removed_unchecked():
+    """Liveness shows an invariance at the executed sizes only. Where the derivation agrees (it does not step b_k) the
+    fix removes the parameter; planted as stepped (the derivation finding no invariance at every size), the fix is to
+    check it."""
+    from types import SimpleNamespace
+    from tensor_engine.linting import _executed_only
+    graph = biased_attention("")
+    derivation = derive_for(graph, ADAM)
+    (redundant,) = [f for f in lint(graph, sizes={"vocab": 4, "d_model": 4, "heads": 2, "head_dim": 2},
+                                    derivation=derivation) if f.kind == "redundant"]
+    assert redundant.params == ("b_k",) and "b_k" not in derivation.stepped
+    assert "at the executed sizes" in redundant.scaling and redundant.fix.startswith("none needed; remove it")
+    stepped = SimpleNamespace(stepped=derivation.stepped | {"b_k"})
+    assert _executed_only(redundant, stepped, {"b_k"}).fix.startswith("check the invariance at your sizes")
+    assert _executed_only(redundant, stepped, set()) == redundant     # a slice of a live parameter: its own fix

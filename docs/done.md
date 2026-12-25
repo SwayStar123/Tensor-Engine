@@ -3278,3 +3278,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Rules export soundness (2026-12-25).** Provenance re-derives each alternative by the derivation's own pipeline
+  (`solve.rederive`: `derive_for` with `_for` filling only the unvaried reads), so peak-sized steps, issues and
+  exchange certificates are the baseline's; before, a null ablation under SGD changed every peak-sized lr. An
+  alternative the optimizer refuses is a `requires` entry (SGD on a residual stream crashed the export); only
+  diagnostics new against the baseline fail an alternative; `depends_on` names the whole knob; each entry says whether
+  it was `measured`; `provenance.unablated` lists the fields not toggled; a refused derivation's provenance is not
+  `computed`; alternatives render with `base`. `parameterize` sizes the eps first and reads settlement and statuses
+  on the sized derivation. The loader takes undetermined betas (a no-core training export), keeps `matched_horizon`
+  on shares, factors and decay readings, and refuses a malformed past crossover, a stepped rule without its update
+  identity and a failed conformance cell that is no miss. Lint's redundant finding states its executed sizes and does
+  not say "remove" where the derivation steps the parameter. Schema 39.

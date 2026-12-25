@@ -442,6 +442,12 @@ def rule_for(rules: Mapping[str, Rule], name: str, trainable: bool) -> Rule:
 def refusal(d: Derivation, optimizer: Optimizer,
             training: TrainingScale | Mapping[str, TrainingScale] | None = None) -> Exception | None:
     """The error `parameterize` refuses ``d`` with under ``optimizer`` and ``training`` (None: it renders it)."""
+    return _mismatch(d, optimizer) or _unrendered(eps_sized_for(d, optimizer), optimizer, training)
+
+
+def _mismatch(d: Derivation, optimizer: Optimizer) -> Exception | None:
+    """Why ``d`` as derived is not ``optimizer``'s to render: read before its eps are sized for it (`eps_sized_for`
+    replaces what `eps_mismatch` compares)."""
     if d.assumptions.grown_starts and steps_grow_with_gradient(d.graph, optimizer):
         streams = ", ".join(d.assumptions.grown_starts)
         return ValueError(f"the derivation reads streams {streams} at their start's change, which a step growing with "
@@ -454,6 +460,12 @@ def refusal(d: Derivation, optimizer: Optimizer,
         r = d.params[name]
         if (why := mismatch(recorded, optimizer, r.param, r.geometry)) is not None:
             return ValueError(f"{name}: the derivation was {why}")
+    return None
+
+
+def _unrendered(d: Derivation, optimizer: Optimizer, training) -> Exception | None:
+    """Why ``d``, its eps sized for ``optimizer`` (the derivation `parameterize` renders: sizing can unsettle it,
+    `solve._steps_hold`), has no rules."""
     if not d.settled:
         return DerivationError("coefficients not derived: the derivation's fixed points did not settle ("
                                + "; ".join(d.unsettled) + ")")
@@ -522,6 +534,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         for name, found in statuses(d, rules, ()).items():
             rules[name].verification = found
         return rules
+    if (error := _mismatch(d, optimizer)) is not None:
+        raise error
+    d = eps_sized_for(d, optimizer)     # the refusals, rules and statuses below read the sized derivation
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
     for name, found in statuses(d, rules, read).items():
@@ -542,7 +557,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
 
 def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay_radius, run,
               base) -> dict[str, Rule]:
-    if (error := refusal(d, optimizer, training)) is not None:
+    if (error := _unrendered(d, optimizer, training)) is not None:
         raise error
     radius = DecayRadius(decay_radius).value
     if run is not None and radius != DecayRadius.UPDATE.value:
@@ -554,7 +569,6 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
     if base is not None and training is None:
         raise ValueError("base betas and eps decide only the batch / duration schedules' moving-beta step bound; "
                          "pass training")
-    d = eps_sized_for(d, optimizer)
     rules = {}
     invariant = None        # the exactly scale-invariant parameters, found once where a decay needs them
     per_token = (PER_TOKEN_POSITIONS,) if d.graph.positions != ONE else ()

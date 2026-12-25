@@ -17,12 +17,13 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.frontend import multiplier, trace
 from tensor_engine.model_zoo.models import mlp, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
-from tensor_engine.rules_data import LINKS, _load_verification, base_gains
+from tensor_engine.parameterization import (MultiplierFree, UnitInit, _mismatch, _unrendered, coefficient_premises,
+                                            factor_branches, refusal, unit_rules)
+from tensor_engine.rules_data import LINKS, _load_past, _load_undetermined, _load_verification, base_gains
 from tensor_engine.sde import HYBRID_LIMIT, TrainingScale, clock_bound_record, filter_record
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.verification import Level, failed
-from tests.plants import Plant
+from tests.plants import Plant, guards
 from tests.test_batch_duration import ranged
 from tests.test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
 from tests.test_frontend_refusals import TOKENS, _Stacked
@@ -206,11 +207,6 @@ LOAD_FAULTS = (
     lambda data, p: p.update(status="bogus"),
     lambda data, p: p["entries"]["init_std"].pop("premises"),
     lambda data, p: p["entries"]["init_std"].update(premises=["other"]),
-    lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "", "depends_on": []}),
-    lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "r", "depends_on": [],
-                                            "matched_horizon": 1}),
-    lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "r", "depends_on": [],
-                                            "matched_horizon": "1/0"}),
     lambda data, p: p["entries"].update(multiplier={"status": "not_applicable"}),
     lambda data, p: p["entries"]["lr"].pop("level"),
     lambda data, p: p["exposure"]["constant"].update(denominator=0),
@@ -228,7 +224,15 @@ LOAD_FAULTS = (
     lambda data, p: data["factors"].update({"fc1.weight": {"expression": {"kind": "mono", "exponents": {}},
                                                            "premises": []}}),
     lambda data, p: data.update(base_gains={"fc1": 1.0}),
+    lambda data, p: data["provenance"].update(computed="yes"),
+    lambda data, p: p["entries"]["lr"].update(measured=True),      # in a provenance not computed
+    lambda data, p: data["factors"].update({"plant": {"expression": None, "premises": []}}),
+    lambda data, p: data["provenance"].update(unablated=["no_such_field"]),
+    lambda data, p: p.update(update=None),
+    lambda data, p: p["entries"]["lr"].update(conformance=[{"axis": "width", "outcome": "failed", "why": "planted"}]),
 )
+PAST = {"fields": ["lr"], "tensor": "t", "axis": "width", "side": "past", "at": 2.0, "branch": "eps-free",
+        "limit": None, "orders": {"width": "1"}, "premise": [], "tail": None}
 
 
 def _loaded(damage=lambda data, p: None):
@@ -281,6 +285,16 @@ PLANTS = {
     "tensor_engine.parameterization:refusal": Plant(
         fault=lambda: refusal(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM),
         clean=lambda: refusal(_adam()[0], ADAM)),
+    "tensor_engine.parameterization:_mismatch": Plant(
+        fault=lambda: _mismatch(_adam()[0], SGD), clean=lambda: _mismatch(_adam()[0], ADAM)),
+    "tensor_engine.parameterization:_unrendered": Plant(
+        fault=lambda: _unrendered(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM, None),
+        clean=lambda: _unrendered(_adam()[0], ADAM, None)),
+    "tensor_engine.rules_data:_load_past": guards(_load_past, (PAST, "p"), [
+        (PAST | {"side": "Past"}, "p"), (PAST | {"tensor": 3}, "p"), ({}, "p")]),
+    "tensor_engine.rules_data:_load_undetermined": guards(
+        _load_undetermined, ({"reason": "r", "matched_horizon": "1/2"}, "reason", "p"), [
+            ({"reason": ""}, "reason", "p"), ({"reason": "r", "matched_horizon": 1}, "reason", "p")]),
     "tensor_engine.parameterization:unit_rules": Plant(
         fault=lambda: unit_rules(_mixed_gauges()),
         clean=lambda: unit_rules(parameterize(_adam()[0], ADAM, gauge=UnitInit())), raises=ValueError),
