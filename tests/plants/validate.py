@@ -3,6 +3,7 @@ the producers on a corrupted measurement or a mutated rule, the assumption check
 refute."""
 from __future__ import annotations
 
+import copy
 import math
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
@@ -25,6 +26,7 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX, Graph
 from tensor_engine.liveness import Liveness
 from tensor_engine.sde import Undetermined
+from tensor_engine.solve import Derivation, RayLimit, _domain_refusal
 from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
@@ -145,6 +147,42 @@ def _fitted(edit=lambda data: data, measured=_mlp_measured, varying=frozenset(),
     data = edit(data)
     return _checks(d.graph, d, rules, "width", tuple(data), data, GradientScale.TRAINING,
                    replace(executed, varying=executed.varying | varying, **executed_fields), step=1)
+
+
+# a growth limit along width the executed graph adds beyond the derived one (no shipped graph is known to)
+GROWN = RayLimit("h0", Mono.of(width=1), "its count grows along width in the executed graph alone")
+
+
+def _grown(target: str, measured=_cheap) -> list[Check]:
+    """`_checks` with validate's ``target`` re-deriving a reading that carries `GROWN`."""
+    real = getattr(validate, target)
+
+    def grown(*args, **kwargs):
+        return tuple(replace(x, ray_limits=(*x.ray_limits, GROWN)) if isinstance(x, Derivation) else x
+                     for x in real(*args, **kwargs))
+    with mock.patch.object(validate, target, grown):
+        return _fitted(measured=measured)
+
+
+class _Unsound(Derivation):
+    """A gradient reading admitted along every ray whose unsound rows are read outside `GROWN`'s domain (only a
+    nondeterministic `ray_refusal` would give one)."""
+
+    def unsound_along(self, rates):
+        return _domain_refusal((GROWN,), rates)
+
+
+def _unsound_gradients() -> list[Check]:
+    """`_checks` whose gradient reading refuses its unsound rows alone."""
+    real = validate.gradient_reading
+
+    def unsound(*args, **kwargs):
+        grads, *rest = real(*args, **kwargs)
+        grads = copy.copy(grads)
+        grads.__class__ = _Unsound
+        return grads, *rest
+    with mock.patch.object(validate, "gradient_reading", unsound):
+        return _fitted(measured=_cheap)
 
 
 def _unexpected_zero(checks) -> bool:
@@ -528,6 +566,10 @@ PLANTS = {
     "tensor_engine.validate:_checks": (
         Plant(lambda: _fitted(STEEPER), _fitted, fired=_mlp_fired, silent=MLP_CLEAN),
         Plant(lambda: _router_checks(OFF_DOMAIN), lambda: _router_checks(ON_DOMAIN), fired=_domain, silent=_in_domain),
+        # a re-derived reading outside the domain the derivation itself is admitted on
+        *(Plant(lambda target=target: _grown(target), lambda: _fitted(measured=_cheap), fired=_domain,
+                silent=_in_domain) for target in ("gradient_reading", "first_step_reading")),
+        Plant(_unsound_gradients, lambda: _fitted(measured=_cheap), fired=_domain, silent=_in_domain),
         *(Plant(lambda edit=edit: _fitted(edit, _cheap), lambda: _fitted(measured=_cheap), raises=error)
           for edit, error in BROKEN),
         Plant(lambda: _fitted(ZERO, _cheap), lambda: _fitted(measured=_cheap), fired=_unexpected_zero,
