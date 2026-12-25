@@ -10,6 +10,7 @@ Shared-source products, previously refused by `Graph.define` on master, derive u
 Oddness does not sign a trained matrix's own-update product: tanh(x) tanh(−x) < 0 for x ≠ 0.
 Without a joint input law the readout coherence assumption there is for generic constants only.
 
+The unasserted duration exponent lies in each family's matched horizon ± ½ (a Θ closure; refereed on the separable class), not [−1, 0] for every transform ([log](findings_log.md#2026-12-25--the-unasserted-duration-interval-is-each-familys-matched-horizon--½-schedule-premises-made-explicit)).
 Fixed memory's covariance law is read at the dominant moment: mean-dominated it matches the family's horizon, jointly where the readout's noise response is nonzero and on the drift alone (bound stated) where Euler makes it vanish ([log](findings_log.md#2026-12-25--fixed-memorys-covariance-law-is-read-at-the-dominant-moment-mean-dominated-it-matches-on-the-family)).
 A model-level loss-rate κ does not predict optimal-lr shifts: a pre-registered replication passes 3/9 (one global lr 5/9, shuffle p = 0.92); the first test's 11/12 most likely reflected the headline-definition choice and a pair set of common-Jacobian rescalings, argued, not tested ([log](findings_log.md#2026-11-18--a-model-level-loss-rate-κ-does-not-predict-optimal-lr-shifts)).
 Adam's √B batch lr holds while B < B_simple at both ends (P135: η* = B^(1−a) g(D)). The duration power γ_D is not graph-determined: measured runs leave the matched horizon (γ_D = −½; optimum D^-0.37 → D^-0.11), so the engine takes γ_D as an assertion and leaves it undetermined without one; depth transfers. O19 ([premise](findings_log.md#2026-11-19--the-duration-lrs-token-power-is-an-asserted-exponent-γ_d-the-batch-power-needs-only-noise-dominance); [log](findings_log.md#2026-11-18--the-duration-lr-rests-on-a-run-premise-matched-d--b_simple-that-measured-runs-violate-b-holds-inside-its-regime); [first miss](findings_log.md#2026-11-18--adams-batch-and-duration-lr-optima-miss-the-engines-rule-at-the-tiny-model-operating-point-the-cause-is-open)).
@@ -736,6 +737,7 @@ before they are relied on.
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [The unasserted duration interval is each family's matched horizon ± ½; schedule premises made explicit](findings_log.md#2026-12-25--the-unasserted-duration-interval-is-each-familys-matched-horizon--½-schedule-premises-made-explicit)
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)
 - [Referee: the onset-sized router ε is not a soundness bug on master](findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master)
 - [A routed member's lr along experts keeps its limit; the MoE case's +0.27 is a located crossover](findings_log.md#2026-12-22--a-routed-members-lr-along-experts-keeps-its-limit-the-moe-cases-027-is-a-located-crossover)

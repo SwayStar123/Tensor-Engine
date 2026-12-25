@@ -3,6 +3,23 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — The unasserted duration interval is each family's matched horizon ± ½; schedule premises made explicit
+
+Referee (fleet C03, `fleet/C03/REPORT.md`): on R(τ) = F (τD)^-π + G τ (τD)^σ (F, G > 0, π > 0, σ > −1, f and S
+independent of D), τ* ∝ D^(−ρ/(1+ρ)), ρ = π + σ, so γ_D = matched + (1 − ρ)/(2(1 + ρ)): the open (matched − ½,
+matched + ½) on exact power laws, its ends reached only by non-power laws (log factors).
+- `_unasserted_duration` printed [−1, 0] for every joint match, right only at matched −½ (Adam, SGD); a slow-clock
+  sign step's is [−3/2, −½]. It now prints matched + [−½, ½] as a Θ closure, with the separable class's premises. The
+  default stays undetermined (a transformer validation was negative); ρ enters only through an asserted γ_D.
+- Two referee corrections with no shipped text to change (grep): the critical-batch bracket r_s ≤ n is wrong, and "the
+  lr exponent tends to 0 past B_crit" fails for the sign step.
+- Static gaps closed: an untied cross-entropy readout's rows are as sparse as lookup rows (`sde.sparse_rows`: ids or
+  class targets; `ROW_MEMORY` / `ROW_STEP_HITS`, checked on `DataLaw.targets`); the precision readers scale the trained
+  weight by the core's `trained` (Δ along batch and tokens, `ScheduleExponents.trained`); `Objective.batch` is the
+  step's reduction over every accumulated microbatch (`step reduction`, and the per-sample noise premise follows it);
+  every schedule states `single pass over the data`; a setting held in steps (AdEMAMix's warmup) refuses a schedule
+  (`Transform.step_counts`), as its fixed-fraction premise needed scaling with D/B.
+
 ## 2026-12-25 — Fixed memory's covariance law is read at the dominant moment; mean-dominated it matches on the family
 
 The 740 golden refusals "scalings violate 2 mean_response - integrated_covariance = batch/tokens" came from reading

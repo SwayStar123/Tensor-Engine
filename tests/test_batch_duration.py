@@ -17,8 +17,9 @@ from tensor_engine import calculus, core, sde
 from tensor_engine.symbolic_betas import Gaps
 from tensor_engine.contract import update_contract
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.assumptions import (LIMITING_MEMBER_TAIL, ROUTED_SELECTION, STEP_DIFFUSION_RESPONSE, Assumptions,
-                                      Monotonicity, Stated)
+from tensor_engine.assumptions import (LIMITING_MEMBER_TAIL, PER_SAMPLE_NOISE, ROUTED_SELECTION, SINGLE_PASS,
+                                      STEP_DIFFUSION_RESPONSE, Assumptions, Monotonicity, Stated, per_sample_noise,
+                                      step_reduction)
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms,
@@ -32,9 +33,10 @@ from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.relative import Relative
+from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS,
                                COVARIANCE_BOUND, MEAN_STATE_NOISE_RESPONSE,
-                               DOMINANT_EPS, PER_SAMPLE_NOISE, NO_JOINT_DRIFT_DIFFUSION_SCALING, EXPOSURE_UNITS,
+                               DOMINANT_EPS, NO_JOINT_DRIFT_DIFFUSION_SCALING, EXPOSURE_UNITS,
                                EpsilonResponse,
                                FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
                                HYBRID_LIMIT, ISO_HORIZON,
@@ -372,18 +374,45 @@ def test_every_decay_schedule_states_the_iso_horizon_choice(transform):
     assert "trajectory-matching choice" in ISO_HORIZON.statement
 
 
-def test_a_schedule_reading_d_over_b_steps_states_at_least_one_full_step():
-    """`sde_steps` pins ceil(D/B) to [D/B, 2D/B] only for B <= D, which no size ratio decides: the read states it."""
-    assert AT_LEAST_ONE_STEP in schedule(Elementwise(), ranged()).assumes
+def test_a_schedule_reading_d_over_b_steps_states_at_least_one_full_step_of_fresh_data():
+    """`sde_steps` pins ceil(D/B) to [D/B, 2D/B] only for B <= D, which no size ratio decides, and its D tokens are
+    read as fresh draws: the read states both."""
+    assumes = schedule(Elementwise(), ranged()).assumes
+    assert AT_LEAST_ONE_STEP in assumes and SINGLE_PASS in assumes
     assert AT_LEAST_ONE_STEP in CLAIMS["sde_steps"].rests
 
 
-def test_a_schedule_averaging_noise_states_independent_per_sample_noise():
-    """`sde_moment_candidate`'s sigma / sqrt(n) reading rests on independent per-sample noise: the read states it."""
+@pytest.mark.parametrize("summed", [False, True], ids=["mean", "sum"])
+def test_a_schedule_averaging_noise_states_the_steps_reduction_and_its_noise(summed):
+    """`sde_moment_candidate`'s sigma / sqrt(n) reading rests on independent per-sample noise under the step's declared
+    reduction over every accumulated microbatch: the read states both, worded for that reduction."""
     from tensor_engine.claims.credit import BRIDGES
-    assert PER_SAMPLE_NOISE in schedule(Elementwise(), ranged()).assumes
-    assert PER_SAMPLE_NOISE in CLAIMS["sde_moment_candidate"].rests
+    reduction = "sum" if summed else "mean"
+    assumes = schedule(Elementwise(), ranged(), summed=summed).assumes
+    assert per_sample_noise(reduction) in assumes and step_reduction(reduction) in assumes
+    assert "B times the mean" in per_sample_noise("sum").statement and "every accumulated microbatch" in (
+        step_reduction(reduction).statement)
+    assert PER_SAMPLE_NOISE == per_sample_noise("mean") in CLAIMS["sde_moment_candidate"].rests
     assert BRIDGES["sde_moment_candidate"] == "conditional"
+
+
+def test_the_step_moment_states_the_declared_reduction():
+    """The precision readers' step moment reads the objectives' batch reduction as the step's: it states it."""
+    d = derive_for(mlp(), ADAM)
+    s = parameter_schedules(d, ADAM, WEAK)["W_out"]
+    assert step_reduction("mean") in step_root_moment(d.graph, WEAK, s)[1]
+
+
+@pytest.mark.parametrize("warmup", [0, 100])
+def test_a_setting_held_in_steps_is_refused_under_a_transfer(warmup):
+    """AdEMAMix's warmup is a step count, which a batch or duration transfer would have to scale as D/B: a nonzero one
+    refuses the whole schedule, naming it; none derives Adam's."""
+    found = schedule(AdEMAMix(warmup=warmup), WEAK, betas=(0.9, 0.999), eps=1e-8)
+    if warmup:
+        assert isinstance(found.lr, Undetermined) and "warmup = 100 steps" in found.lr.reason
+        assert AdEMAMix(warmup=warmup, alpha=0).step_counts == ()
+    else:
+        assert found.lr == schedule(Elementwise(), WEAK, betas=(0.9, 0.999), eps=1e-8).lr
 
 
 def test_optimum_transfer_is_stated_exactly_where_the_schedule_determines_the_lr():

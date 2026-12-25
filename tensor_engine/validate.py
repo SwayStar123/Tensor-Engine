@@ -99,7 +99,7 @@ from .primitives.keymask import objective
 from .lineage import WHOLE
 from .provenance import backward_regimes_at, init_provenance, scoped, zero_set
 from .parts import slices_of
-from .sde import Undetermined, row_premises
+from .sde import Undetermined, row_premises, sparse_rows
 from .readings import reading, step_one_orders
 from .solve import (EARLIEST_DEPTH, Derivation, EpsReading, derive_for, eps_params, evaluate_resolved, excluded_axis,
                     Unsettled, executed_eps_readings, rests_on, step_crossovers, unattained_reasons)
@@ -6012,26 +6012,33 @@ class SweepRun:
 
 
 def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_step: bool) -> CheckReading:
-    """Per lookup parameter stating the premise (`sde.row_premises`, ``per_step``), one margin per run: the least-read
-    row's expected hits (p the least positive token share of the model's declared law, `ShippedModel.data`,
-    `UserModule.data_law`) per step, step_tokens p (``per_step``), else the fewer of those within the normalising
-    statistic's memory, step_tokens p / (1 - beta) (none for a step linear in the gradient, `step_degree` 1), and
-    within the run, tokens p. Exact expectations of the declared law; it fires below one hit, the regime boundary.
-    Unmeasured without a law or runs (as the generic runner calls it), or on computed ids (whose rows' law is the
-    token law's pushforward)."""
+    """Per parameter stating the premise (`sde.row_premises`, ``per_step``), one margin per run: the least-read row's
+    expected hits (p the least positive share of the model's declared law, `ShippedModel.data`, `UserModule.data_law`:
+    the token law for rows read at ids, the target law for readout rows, `sde.sparse_rows`) per step, step_tokens p
+    (``per_step``), else the fewer of those within the normalising statistic's memory, step_tokens p / (1 - beta)
+    (none for a step linear in the gradient, `step_degree` 1), and within the run, tokens p. Exact expectations of the
+    declared law; it fires below one hit, the regime boundary. Unmeasured without a law or runs (as the generic runner
+    calls it), or on computed ids (whose rows' law is the token law's pushforward)."""
     d = model.derivation
     shipped = isinstance(model, ShippedModel)
     data = model.data if shipped else model.data_law
-    sites = [name for name, r in d.params.items() if r.mu is not None and row_premises(d, name, per_step)]
-    why = ("no token law declared" if data is None or data.tokens is None else "no run declared" if not runs else None)
-    if why:
-        return CheckReading({}, dict.fromkeys(sites, why))
-    p = min(share for share in data.tokens if share > 0)
+    sites = {name: sparse_rows(d, name) for name, r in d.params.items()
+             if r.mu is not None and row_premises(d, name, per_step)}
+    laws = {"ids": None if data is None else data.tokens, "targets": None if data is None else data.targets}
     margins, unmeasured, failures = {}, {}, {}
-    for name in sites:
+    for name, sparse in sites.items():
+        law = laws[sparse]
+        if law is None:
+            unmeasured[name] = f"no {'token' if sparse == 'ids' else 'target'} law declared"
+            continue
+        if not runs:
+            unmeasured[name] = "no run declared"
+            continue
+        p = min(share for share in law if share > 0)
         r = d.params[name]
-        if any(op.param is r.param and op.output.name in d.gradient_uses and is_lookup_input(op.inputs[0])
-               and op.inputs[0].ids is not None for op in d.graph.ops):
+        if sparse == "ids" and any(op.param is r.param and op.output.name in d.gradient_uses
+                                   and is_lookup_input(op.inputs[0]) and op.inputs[0].ids is not None
+                                   for op in d.graph.ops):
             unmeasured[name] = "it reads computed ids, whose rows' law is the token law's pushforward"
             continue
         update = None if per_step else (update_descriptor(model.optimizer, r.param, r.geometry) if shipped else

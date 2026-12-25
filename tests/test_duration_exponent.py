@@ -89,7 +89,8 @@ def test_gamma_moves_exactly_the_factors_that_read_it(scale):
 @pytest.mark.parametrize("scale", NOISE, ids=NOISE)
 def test_unasserted_leaves_the_duration_factors_undetermined(scale):
     """Without gamma_D the factors that read it are undetermined, naming the derived batch power and the interval
-    D^[-1, 0]; the batch-only factors stay determined."""
+    matched + [-1/2, 1/2] at each transform's own matched horizon (fleet C03; a sign step on a slow clock: [-3/2,
+    -1/2]); the batch-only factors stay determined."""
     make, exposure, tokens = NOISE[scale]
     asserted, unasserted = (_schedules(make(g), exposure) for g in (MATCHED, None))
     undetermined = set()
@@ -100,11 +101,12 @@ def test_unasserted_leaves_the_duration_factors_undetermined(scale):
             assert u.lr == r.lr
             continue
         reason = u.lr
-        assert isinstance(reason, Undetermined) and "in [-1, 0]" in reason.reason
+        matched = matched_horizon(reason)
+        assert matched == (-1 if label == "lion" else MATCHED), label
+        assert f"in [{matched - Fraction(1, 2)}, {matched + Fraction(1, 2)}] as a Theta closure" in reason.reason
         own = "D" if tokens == D else f"({tokens})"
         effective = r.lr + r.gain * TRANSFORMS[label].output.grade.first
         assert f"~ {effective - tokens * MATCHED} {own}^gamma_D" in reason.reason
-        matched = matched_horizon(reason)
         assert asserted_duration_exponent(MATCHED, matched) in r.assumes      # the premise names the same horizon
         for field in WITH_LR + AGAINST_LR:
             assert getattr(u, field) in (reason, None) or not is_mono(getattr(r, field)), (label, field)

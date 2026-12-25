@@ -3283,3 +3283,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   response is nonzero, drift-only under `COVARIANCE_BOUND` where it vanishes, diffusion refused there); the readout
   filter's sum is certified at the mean state. Proofs: `Proofs/Core/TimeProgramMean.lean`; claim
   `sde_fixed_integrated_covariance` restated. 3,544 underived rows unchanged (todo O10).
+- **Duration premises (refereed) and five batch / duration gaps (H1-H5).** The unasserted γ_D prints matched + [−½, ½]
+  (fleet C03's separable-class reading, ρ only through an asserted γ_D); untied cross-entropy readout rows state the row
+  premises (`sde.sparse_rows`, target law checked); the core exports `trained` and the precision readers scale the
+  trained weight by it; `step reduction` and `single pass over the data` on every schedule, per-sample noise worded
+  by the reduction; a setting held in steps (AdEMAMix warmup) refuses a schedule (`Transform.step_counts`).

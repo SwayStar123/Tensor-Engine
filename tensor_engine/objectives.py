@@ -19,7 +19,9 @@ class Objective:
     """``law``: "cross_entropy" (over the boundary's one class dim, against class targets), "mse" (the squared error
     against real targets), "value" (the boundary's entries are the loss terms, a traced objective: derivative one) or a
     supplied cotangent law ``law(y, targets)`` -> the derivative per entry. ``features``, ``positions``, ``batch``:
-    "sum" or "mean" over each. None: undeclared. A weighted or sparse reduction is not declarable."""
+    "sum" or "mean" over each; ``batch`` is the optimizer step's over all its examples, every accumulated microbatch
+    included (`assumptions.step_reduction`), not the traced microbatch loss's. None: undeclared. A weighted or sparse
+    reduction is not declarable."""
     law: str | Callable | None = None
     features: str | None = None
     positions: str | None = None

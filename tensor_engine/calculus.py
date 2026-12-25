@@ -600,6 +600,9 @@ class Transform:
     stock = None
     normalises_after_filter = False  # the direction is normalised after its momentum filter
     weight_relative = False # the step is a multiple of the weight's own RMS: ``entry`` is per unit of it (`Chain.lr`)
+    # its nonzero settings held as step counts, (name, steps): a batch or duration transfer must scale them as the steps
+    # D/B, which no rendered rule does, so `sde.schedule` refuses them
+    step_counts = ()
     # the premise that its clip of the step's RMS stays inactive (`update_norms.Clipped`), refused where the RMS grows
     # (`clip_binds`); None: no clip, or each step is divided by its own RMS (`UnitRMS` "actual", normalised `Relative`).
     # A composite exposes each part's whose clip reaches the step's size (`Wrapper`'s inner, `Grafted`'s norm)
@@ -992,6 +995,7 @@ class Wrapper(Transform):
     second_moment_bias_corrected = _inner("second_moment_bias_corrected")
     normalises_after_filter = _inner("normalises_after_filter")
     weight_relative = _inner("weight_relative")
+    step_counts = _inner("step_counts")
     keeps_second_moment = _inner("keeps_second_moment")
     second_moment_sized = _inner("second_moment_sized")
     output = _inner("output")

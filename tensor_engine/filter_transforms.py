@@ -24,8 +24,9 @@ from .linear_filter import Filter
 ADEMAMIX_CLOCK = Stated(
     "ademamix slow clock",
     "The slow EMA is a first-moment filter on the declared memory class's first-moment clock: 1 - beta3 = "
-    "(1 - beta1) / memory with memory O(1) (slow: both ~ B/D; hybrid, fixed: O(1)), alpha is O(1), and the alpha / "
-    "beta3 warmup spans a fixed fraction of the steps; the numerator's moment scales are then Adam's in every class.")
+    "(1 - beta1) / memory with memory O(1) (slow: both ~ B/D; hybrid, fixed: O(1)) and alpha is O(1); the "
+    "numerator's moment scales are then Adam's in every class. A warmup is a step count, which a batch or duration "
+    "transfer refuses (`Transform.step_counts`).")
 MARS_APPROXIMATE = Stated(
     "mars approximate correction",
     "Executed: MARS-approx's c_t = g_t + gain (g_t - g_{t-1}), c_1 = g_1 (x_1 = x_0, mars main.tex:460); from step 2 "
@@ -50,6 +51,11 @@ class AdEMAMix(Wrapper):
     @property
     def own_assumptions(self):
         return (ADEMAMIX_CLOCK,) if self.alpha > 0 else ()   # alpha = 0: Adam's step, no slow term
+
+    @property
+    def step_counts(self):
+        own = (("warmup", self.warmup),) if self.warmup and self.alpha > 0 else ()     # alpha = 0 runs no warmup
+        return own + self.inner.step_counts
 
     covariant = _inner("covariant")     # its numerator stays linear in the gradients
 

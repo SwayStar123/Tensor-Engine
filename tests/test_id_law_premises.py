@@ -20,12 +20,14 @@ VOCAB = 64
 TRAINING = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
 
 
-def _zipf(size: int, s: float = 1.2) -> DataLaw:
+def _zipf(size: int, s: float = 1.2) -> tuple[float, ...]:
     law = np.arange(1, size + 1) ** -s
-    return DataLaw(tokens=tuple(map(float, law / law.sum())))
+    return tuple(map(float, law / law.sum()))
 
 
-UNIFORM, ZIPF = DataLaw(tokens=(1 / VOCAB,) * VOCAB), _zipf(VOCAB)
+UNIFORM_LAW = (1 / VOCAB,) * VOCAB
+UNIFORM, ZIPF = DataLaw(tokens=UNIFORM_LAW), DataLaw(tokens=_zipf(VOCAB))
+READ = ("embed", "W_out")       # lookup_mlp's sparse rows: the embedding's at its ids, the readout's at its targets
 
 
 def test_each_premise_is_checked_by_its_function():
@@ -73,7 +75,7 @@ def test_row_memory_margins_are_the_least_read_rows_expected_hits():
     p = min(ZIPF.tokens)
     found = _memory(ZIPF, (SweepRun(512, 0.95, 10 ** 6), SweepRun(64, 0.95, 10 ** 6)))
     assert found.margins["embed"] == pytest.approx((512 * p / 0.05, 64 * p / 0.05))
-    assert found.confirmed
+    assert not found.refuted and found.unmeasured == {"W_out": "no target law declared"}
 
 
 def test_row_memory_fires_on_a_rare_row_and_on_a_short_run():
@@ -88,13 +90,14 @@ def test_only_a_step_linear_in_the_gradient_drops_the_memory_term():
     Adam's v does."""
     run = (SweepRun(8, 0.5, 10 ** 6),)
     sgd = _memory(ZIPF, run, SGD)
-    assert sgd.margins["embed"] == pytest.approx((10 ** 6 * min(ZIPF.tokens),)) and sgd.confirmed
+    assert sgd.margins["embed"] == pytest.approx((10 ** 6 * min(ZIPF.tokens),)) and not sgd.refuted
     assert _memory(ZIPF, run, LION).refuted == _memory(ZIPF, run).refuted == ("embed",)
 
 
 def test_row_memory_without_a_declared_law_or_runs_is_unmeasured():
-    assert _memory(DataLaw(), (SweepRun(8, 0.5, 10),)).unmeasured == {"embed": "no token law declared"}
-    assert _memory(ZIPF, ()).unmeasured == {"embed": "no run declared"}
+    assert _memory(DataLaw(), (SweepRun(8, 0.5, 10),)).unmeasured == {"embed": "no token law declared",
+                                                                      "W_out": "no target law declared"}
+    assert _memory(DataLaw(ZIPF.tokens, ZIPF.tokens), ()).unmeasured == dict.fromkeys(READ, "no run declared")
 
 
 def test_a_position_table_states_no_row_memory():
@@ -138,4 +141,24 @@ def test_row_step_hits_reads_one_step_whatever_the_optimizer():
         found = _memory(ZIPF, runs, optimizer, check=row_step_hits)
         assert found.margins["embed"] == pytest.approx((4096 * p, 64 * p))
         assert found.refuted == ("embed",) and "one step" in found.failures["embed"]
-        assert _memory(ZIPF, runs, optimizer).confirmed
+        assert not _memory(ZIPF, runs, optimizer).refuted
+
+
+@pytest.mark.parametrize("tied", [False, True], ids=["untied", "tied"])
+def test_a_cross_entropy_readouts_rows_are_as_sparse_as_lookup_rows(tied):
+    """An untied readout's row gradient sums its class's target hits (less its softmax mass): it states both row
+    premises and the checks read the target law, not the token law (a uniform token law here; Zipf targets refute at
+    a step of 64 tokens). Tied, the readout is the embedding, read at its ids (its dense use declares no full support,
+    so only its statistics' premise)."""
+    d = derive_for(M.lookup_mlp(vocab_grows=False, tied=tied), ADAM)
+    readout = "embed" if tied else "W_out"
+    assert ROW_MEMORY in parameterize(d, ADAM, training=TRAINING)[readout].assumes
+    law = DataLaw(tokens=UNIFORM_LAW, targets=_zipf(VOCAB))
+    found = row_memory(ShippedModel(d, ADAM, data=law), (SweepRun(64, 0.5, 10 ** 9),))
+    if tied:
+        assert set(found.margins) == {"embed"} and not found.refuted
+        return
+    assert found.margins["W_out"] == pytest.approx((64 * min(law.targets) / 0.5,)) and found.refuted == ("W_out",)
+    stored, _ = stored_tensors(d, ADAM, training=TRAINING)
+    gradient = next(t for t in stored if t.param == readout and t.kind is Kind.GRADIENT and t.regime is Regime.TRAINED)
+    assert ROW_STEP_HITS in gradient.assumes

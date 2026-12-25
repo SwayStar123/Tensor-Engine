@@ -2763,19 +2763,20 @@ FIXED_ID_LAW = Stated(
 
 ROW_MEMORY = Stated(
     "row memory",
-    "Every lookup row the data reads is hit many times within the memory of the statistic normalising its step and "
+    "Every row whose gradient is sparse in the data (a lookup's row at its ids, a cross-entropy readout's row at its "
+    "class targets, `sde.sparse_rows`) is hit many times within the memory of the statistic normalising its step and "
     "within the run: batch x sequence length x p / (1 - beta) >> 1 (beta: Adam's beta2, Lion's or Muon's momentum; "
-    "plain SGD has no such term) and training tokens x p >> 1, p the least-read row's frequency, at every swept batch. "
-    "Check: compute both from the declared token frequencies; below one hit a row's drift grows linearly with the "
-    "batch.",
+    "plain SGD has no such term) and training tokens x p >> 1, p the least-read row's frequency (the token law's for "
+    "ids, the target law's for targets), at every swept batch. Check: compute both from the declared frequencies; "
+    "below one hit a row's drift grows linearly with the batch.",
     check="row_memory")
 
 ROW_STEP_HITS = Stated(
     "row step hits",
-    "Every lookup row the data reads is hit many times in each step: batch x sequence length x p >> 1, p the "
-    "least-read row's frequency, at every swept batch, so a read row's stored gradient is a mean over its hits. Check: "
-    "compute it from the declared token frequencies; below one hit a read entry falls like 1 / batch, not 1 / "
-    "sqrt(batch).",
+    "Every row whose gradient is sparse in the data (`ROW_MEMORY`'s) is hit many times in each step: batch x sequence "
+    "length x p >> 1, p the least-read row's frequency (the token law's for ids, the target law's for targets), at "
+    "every swept batch, so a read row's stored gradient is a mean over its hits. Check: compute it from the declared "
+    "frequencies; below one hit a read entry falls like 1 / batch, not 1 / sqrt(batch).",
     check="row_step_hits")
 
 UNIFORM_GROWTH = Stated(
@@ -3489,18 +3490,40 @@ TYPICAL_MASK_COUNTS = Stated(
     "typical query and key: none exceeds them and a constant fraction attains them (later queries, earlier keys); "
     "an early query or a late key sees or is seen by fewer")
 
-PER_SAMPLE_NOISE = Stated(
-    "independent per-sample noise",
-    "A minibatch gradient is the mean of B per-sample gradients whose noise parts are independent, mean zero and of "
-    "one second moment across the compared batch sizes (claims.SDE_GRADIENT_NOISE); packed or correlated samples "
-    "break it.",
-)
+def per_sample_noise(reduction: str) -> Stated:
+    """The noise premise of a step whose gradient is the ``reduction`` ("mean" or "sum") of its per-sample ones."""
+    form = "mean" if reduction == "mean" else "sum (B times the mean)"
+    return Stated(
+        "independent per-sample noise",
+        f"A step's gradient is the {form} of its B per-sample gradients, whose noise parts are independent, mean zero "
+        "and of one second moment across the compared batch sizes (claims.SDE_GRADIENT_NOISE); packed or correlated "
+        "samples break it.")
+
+
+PER_SAMPLE_NOISE = per_sample_noise("mean")
+
+
+def step_reduction(reduction: str) -> Stated:
+    """What a batch factor reads of the declared reduction ("mean" or "sum", `objectives.Objective.batch`)."""
+    return Stated(
+        "step reduction",
+        f"The step's gradient is the {reduction} over all B examples of one optimizer step, every accumulated "
+        "microbatch included, as `Objective.batch` declares; the traced loss is one microbatch's, so a per-microbatch "
+        "mean summed over accumulation steps is their count times the step's mean and must be declared as executed.")
+
 
 AT_LEAST_ONE_STEP = Stated(
     "at least one full step",
     "The schedule reads K = D/B steps at every size it is applied at, so B <= D there (the executed ceil(D/B) is in "
     "[D/B, 2D/B] only then; for B > D a run is one step, not D/B < 1). `TrainingScale` holds size ratios, with no "
     "absolute B and D to decide it from.",
+)
+
+SINGLE_PASS = Stated(
+    "single pass over the data",
+    "Each of the D training tokens is a fresh draw seen once, at every size: each step's noise is independent of the "
+    "earlier steps', so the mean gradient, its noise and the D/B clocks read the run's tokens. Repeated epochs "
+    "correlate later noise with earlier steps and are not covered.",
 )
 
 STEP_DIFFUSION_RESPONSE = Stated(

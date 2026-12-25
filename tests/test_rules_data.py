@@ -15,8 +15,9 @@ from tensor_engine.frontend import trace
 from tensor_engine.solve import eps_sized_for, evaluate
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.assumptions import (AT_LEAST_ONE_STEP, DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY, DEPTH_COHERENCE,
-                                       EPS_DAMPED_ONSET, GROWN_MAP_NEAR_IDENTITY, PER_SAMPLE_NOISE, Beta, Checked,
-                                       Coherence, DataLaw, Decided, Decision, GradientScale, UNIT_BASE_RATIOS, Verdict)
+                                       EPS_DAMPED_ONSET, GROWN_MAP_NEAR_IDENTITY, PER_SAMPLE_NOISE, SINGLE_PASS, Beta,
+                                       Checked, Coherence, DataLaw, Decided, Decision, GradientScale, UNIT_BASE_RATIOS,
+                                       Verdict, step_reduction)
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT, FLOORED_DIVISOR
 from tensor_engine.param_geometry import is_matrix, is_vector
@@ -82,9 +83,10 @@ def test_training_assumptions_reach_rules_export():
     training = TrainingScale()
     rules = parameterize(derivation, ADAM, training=training)
     assumptions = next(iter(rules.values())).assumes
-    # every schedule answer reads K = D/B and the batch noise (`sde.schedule`), then its response source's premises
-    assert assumptions[:3] == (AT_LEAST_ONE_STEP, PER_SAMPLE_NOISE, ISO_HORIZON)
-    assert assumptions[3].name == "two-moment dominance"
+    # every schedule answer reads K = D/B of fresh data and the step's noise under its reduction (`sde.schedule`), then
+    # its response source's premises
+    assert assumptions[:5] == (AT_LEAST_ONE_STEP, SINGLE_PASS, step_reduction("mean"), PER_SAMPLE_NOISE, ISO_HORIZON)
+    assert assumptions[5].name == "two-moment dominance"
     data = export_rules(derivation, rules, optimizer=ADAM, training=training,
                         base_sizes={"width": 32, "batch": 8, "tokens": 1024})
     loaded = load_rules(json.loads(json.dumps(data)))

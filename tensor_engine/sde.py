@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 
 from .assumptions import (AT_LEAST_ONE_STEP, BATCH_COUPLED_STATISTICS, BETA_CLOCK_KEPT, CENTRED_RESPONSE_LAW, Choice,
                           Decided, Decision, FILTERED_RMS, GradientScale, IN_BATCH_SCORES, LIMITING_MEMBER_TAIL,
-                          MOVING_BETA_STEP_BOUND, PER_SAMPLE_NOISE, REPRESENTABLE_SECOND_MOMENT, ROW_MEMORY,
-                          ROW_STEP_HITS, STEP_DIFFUSION_RESPONSE, Stated)
+                          MOVING_BETA_STEP_BOUND, REPRESENTABLE_SECOND_MOMENT, SINGLE_PASS, ROW_MEMORY, ROW_STEP_HITS,
+                          STEP_DIFFUSION_RESPONSE, Stated, per_sample_noise, step_reduction)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, Transform, TransformRuleData, checked_memory_class, transform_rule_data)
 from .claims import ADAM_CLOCK_BOUND, SDE_MOMENT_CANDIDATE
@@ -199,8 +199,8 @@ UNREAD_DURATION_EXPONENT = (
 
 
 def sums_batch(graph) -> bool:
-    """Whether the objectives sum over the batch (a mean is the step's); undeclared, or differing between loss
-    inputs, raises."""
+    """Whether the step sums its gradient over its examples (`Objective.batch`, the step's reduction over every
+    accumulated microbatch; a mean otherwise); undeclared, or differing between loss inputs, raises."""
     reductions = {graph.objectives[t].batch for t in graph.loss_inputs}
     if None in reductions or len(reductions) != 1:
         raise DerivationError(f"batch rules read the objectives' batch reduction, here {sorted(map(str, reductions))}: "
@@ -224,12 +224,27 @@ def step_root_moment(graph: Graph, scale: TrainingScale, scheduled: ScheduleExpo
                      ) -> tuple[Mono | None, tuple[Stated, ...], str | None]:
     """The parameter's root second moment at its effective batch and tokens, in the rule's gradient units."""
     exposure, unit = scheduled.exposure, scheduled.unit
-    _, b, dominance, error = seen_scale(scale, exposure, sums_batch(graph), unit).moments(
+    summed = sums_batch(graph)
+    _, b, dominance, error = seen_scale(scale, exposure, summed, unit).moments(
         batch=exposure.seen(B), tokens=exposure.seen(D), require_first=False)
+    reduction = step_reduction("sum" if summed else "mean")
     if isinstance(unit, Undetermined):
-        return None, (dominance,), unit.reason
+        return None, (dominance, reduction), unit.reason
     units = (EXPOSURE_UNITS,) if unit != Mono() else ()
-    return b, (dominance, *units), error
+    return b, (dominance, reduction, *units), error
+
+
+DURATION_SEPARABLE = (
+    "on a loss separable as R(tau) = F (tau D)^-pi + G tau (tau D)^sigma in the clock tau and horizon T = tau D (F, G "
+    "> 0, pi > 0, sigma > -1, f and S independent of D: assumed, not derived; refereed) the optimum has gamma_D = "
+    "{matched} + (1 - rho) / (2 (1 + rho)), rho = pi + sigma, in ({low}, {high}) on exact power laws, its ends reached "
+    "only by non-power laws (with log factors). rho is not graph-determined (a transformer validation was negative): "
+    "declare it only through an asserted gamma_D.")
+
+
+def duration_separable(matched: Fraction) -> str:
+    """The refereed separable-loss reading of gamma_D around a family's ``matched`` horizon (fleet C03)."""
+    return DURATION_SEPARABLE.format(matched=matched, low=matched - Fraction(1, 2), high=matched + Fraction(1, 2))
 
 
 def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
@@ -241,7 +256,8 @@ def asserted_duration_exponent(gamma: Fraction, matched: Fraction) -> Stated:
         "The batch power is the family's (the (T, tau) reduction, noise dominance at both ends, refereed); lr, step "
         "RMS and step diffusion move with gamma_D, decay and coupled L2 against it; eps, betas and per-step decay do "
         "not. "
-        f"The matched horizon (D / B_simple fixed) is gamma_D = {matched}.",
+        f"The matched horizon (D / B_simple fixed) is gamma_D = {matched}; "
+        f"{duration_separable(matched)}",
     )
 
 
@@ -286,11 +302,13 @@ def _unasserted_duration(lr: Mono, tokens: Mono) -> Undetermined:
     the parameter's own."""
     matched = lr.get("tokens")
     own = "D" if tokens == D else f"({tokens})"
+    half = Fraction(1, 2)
     return Undetermined(
         f"duration exponent not asserted (`TrainingScale.duration_exponent`): lr * gain^p / Delta ~ "
-        f"{lr - tokens * matched} {own}^gamma_D with gamma_D not graph-determined; in [-1, 0] under a "
-        f"constant or floored schedule with noise dominance (-1 transport-limited, 0 logarithmic loss); the matched "
-        f"horizon is gamma_D = {matched}", matched_horizon=matched)
+        f"{lr - tokens * matched} {own}^gamma_D with gamma_D not graph-determined; under a constant or floored "
+        f"schedule with noise dominance, gamma_D in [{matched - half}, {matched + half}] as a Theta closure: "
+        f"{duration_separable(matched)} The matched horizon is gamma_D = {matched}",
+        matched_horizon=matched)
 
 
 def matched_horizon(lr: Mono | Undetermined) -> Fraction | None:
@@ -562,17 +580,29 @@ class Undetermined:
         return f"undetermined ({self.reason})"
 
 
+def sparse_rows(d: Derivation, name: str) -> str | None:
+    """The data law parameter ``name``'s gradient rows are sparse in: "ids" where a use its gradient reaches reads
+    one-hot ids (a row sums the batch's hits of its id), "targets" where a use's output is a cross-entropy loss input
+    whose class dim indexes its rows (a row sums its class's target hits less its softmax mass, which matches them in
+    expectation), None otherwise (a position table's rows are read by every example)."""
+    graph, param = d.graph, d.params[name].param
+    uses = [op for op in graph.ops if op.param is param and op.output.name in d.gradient_uses]
+    if any(is_lookup_input(op.inputs[0]) and op.inputs[0].encoding == ONE_HOT for op in uses):
+        return "ids"
+    if any(op.output in graph.objectives and graph.objectives[op.output].law == "cross_entropy"
+           and len(op.output.dims) == 1 and op.output.dims[0] in param.out_dims for op in uses):
+        return "targets"
+    return None
+
+
 def row_premises(d: Derivation, name: str, per_step: bool = False) -> tuple[Stated, ...]:
-    """What the minibatch-mean law rests on for parameter ``name`` where a use its gradient reaches looks it up at ids:
-    a read row's gradient sums the batch's hits of its id, so its statistics follow the law on `ROW_MEMORY` and its
-    per-step gradient (``per_step``, admitted only on declared full or column support) on `ROW_STEP_HITS`. Nothing
-    otherwise (a position table's rows are read by every example)."""
-    r = d.params[name]
-    ids = any(op.param is r.param and op.output.name in d.gradient_uses and is_lookup_input(op.inputs[0])
-              and op.inputs[0].encoding == ONE_HOT for op in d.graph.ops)
+    """What the minibatch-mean law rests on for parameter ``name`` where its gradient rows are sparse in the data
+    (`sparse_rows`): its statistics follow the law on `ROW_MEMORY` and its per-step gradient (``per_step``, admitted
+    only on declared full or column support) on `ROW_STEP_HITS`. Nothing otherwise."""
+    sparse = sparse_rows(d, name) is not None
     if per_step:
-        return (ROW_STEP_HITS,) if ids and r.geometry.gradient_support in ("full", "columns") else ()
-    return (ROW_MEMORY,) if ids else ()
+        return (ROW_STEP_HITS,) if sparse and d.params[name].geometry.gradient_support in ("full", "columns") else ()
+    return (ROW_MEMORY,) if sparse else ()
 
 
 def entrywise_batch_law(d: Derivation, name: str, b: Mono, error: str | None) -> tuple[Mono | Undetermined,
@@ -606,6 +636,7 @@ class ScheduleExponents:
     # Internal conversion shared with `step_root_moment`, omitted from the rendered coefficients.
     unit: Mono | Undetermined = field(repr=False)
     step_diffusion: Mono | Undetermined   # RMS lifetime displacement of one step's batch noise (SDE_STEP_DIFFUSION)
+    trained: Mono | Undetermined    # the trained weight's size factor along batch and tokens (the core's `trained`)
     assumes: tuple[Stated, ...] = field(repr=False)
     decided: tuple[Decided, ...] = field(default=(), repr=False)    # obligations decided at this use, under a guard
     response_source: str = "transform"
@@ -984,12 +1015,18 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         raise ValueError("exposure must be an Exposure")
     if not core.available():
         u = Undetermined(core.UNAVAILABLE.statement)
-        return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, u, assumes=(core.UNAVAILABLE,),
+        return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, u, u, assumes=(core.UNAVAILABLE,),
                                  response_source="underived", corrector_status=scale.corrector_status)
     betas = None if betas is None else tuple(betas)
     if betas is not None and len(betas) != 2:
         raise ValueError("base betas must contain two values")
     data = _rule_data(transform)
+    if data.transform.step_counts:
+        held = ", ".join(f"{name} = {steps} steps" for name, steps in data.transform.step_counts)
+        u = Undetermined(f"{data.transform.name}: {held} is held as a step count, while a batch or duration transfer "
+                         "moves the steps as D/B and no rendered rule scales it (`Transform.step_counts`): set it to 0")
+        return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, u, u, assumes=(),
+                                 response_source="underived", corrector_status=scale.corrector_status)
     memory = checked_memory_class(data.transform.name, data.memory_class, data.keeps_second_moment)
     clocks = data.memory_clocks or MemoryClocks.default(memory)
     for moment, clock in (("first", clocks.first), ("second", clocks.second)):
@@ -1049,8 +1086,9 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
             return _unasserted_duration(core.read_mono(reply), tokens)
         return Undetermined(text.reason(tag, reply))
 
-    lr, gain, damping, decay, per_step, coupled, update, diffusion = (quantity() for _ in range(8))
-    assumptions, decided = [AT_LEAST_ONE_STEP, PER_SAMPLE_NOISE], []       # every answer reads K = D/B and the noise
+    lr, gain, damping, decay, per_step, coupled, update, diffusion, trained = (quantity() for _ in range(9))
+    reduction = "sum" if summed else "mean"     # every answer reads K = D/B of fresh data and the step's noise
+    assumptions, decided = [AT_LEAST_ONE_STEP, SINGLE_PASS, step_reduction(reduction), per_sample_noise(reduction)], []
     offset = CertificateStatus.UNCHECKED
     for tag in reply:
         if tag in _DECISIONS:
@@ -1064,7 +1102,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                              eps=damping, weight_decay=decay, weight_decay_decoupled=per_step,
                              weight_decay_gradient_coupled=coupled,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure, unit=unit,
-                             step_diffusion=diffusion, assumes=tuple(assumptions), decided=tuple(decided),
+                             step_diffusion=diffusion, trained=trained, assumes=tuple(assumptions),
+                             decided=tuple(decided),
                              response_source="moment dominance" if source == "dominance" else source,
                              corrector_status=scale.corrector_status, offset_certificate_status=offset,
                              biased_drift=biased_drift, augmented_state="integrated Ornstein-Uhlenbeck first moment"

@@ -183,7 +183,8 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
 
     Activations: at init, plus a trained row where training changes the scale (`Derivation.trained`). Backward
     tensors: the derivation's (training) scale. Weights: at init (a zero init is an `Undetermined` row) and trained
-    (`ParamScales.trained`). Gradients and v: trained, plus `_transient` rows (step 1, the run's largest and smallest
+    (`ParamScales.trained`, times the schedule's trained size along batch and tokens, `ScheduleExponents.trained`).
+    Gradients and v: trained, plus `_transient` rows (step 1, the run's largest and smallest
     readings). Updates: mu, with the schedule's step RMS (`ScheduleExponents.update`) along batch and tokens; an
     undetermined schedule leaves those axes open (`Stored.open`). Frozen parameters have no gradient, update or v. A
     parameter's rows rest on its premises (`Derivation.param_stated`); a trained gradient order resting on the
@@ -220,10 +221,16 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         over_alpha = alpha if isinstance(alpha, Undetermined) else -alpha
-        effective = {Regime.INIT: ZERO_INIT if r.sigma is None else r.sigma, Regime.TRAINED: weight_scale(d, name)}
-        for regime, scale in effective.items():
-            out.append(Stored(name, Kind.EFFECTIVE_WEIGHT, regime, scale, name))
-            out.append(Stored(name, Kind.WEIGHT, regime, _times(scale, over_alpha), name))
+        init = ZERO_INIT if r.sigma is None else r.sigma
+        out += [Stored(name, Kind.EFFECTIVE_WEIGHT, Regime.INIT, init, name),
+                Stored(name, Kind.WEIGHT, Regime.INIT, _times(init, over_alpha), name)]
+        trained, trained_axes, trained_rests = Mono(), (), ()
+        if name in schedules:       # the trained size moves with the displacement along batch and tokens
+            trained, trained_axes, trained_rests = schedules[name].trained, schedules[name].axes, schedules[name].assumes
+        scale = weight_scale(d, name)
+        out += [_stored(name, Kind.EFFECTIVE_WEIGHT, Regime.TRAINED, scale, trained, trained_axes, trained_rests),
+                _stored(name, Kind.WEIGHT, Regime.TRAINED, _times(scale, over_alpha), trained, trained_axes,
+                        trained_rests)]
         if r.mu is None:         # frozen or untrained: no step
             continue
         batch, step, axes, moments, schedule, rows = Mono(), Mono(), (), (), (), ()

@@ -16,7 +16,7 @@ from tensor_engine.precision.stagnation import (STEP_SCALE, Arc, SchedulePiece, 
                                                 ratio, schedule_tail, stagnation, stall_ratio, stays,
                                                 unchanged_fraction)
 from tensor_engine.rules import ParamScales
-from tensor_engine.sde import TrainingScale, row_premises, schedule
+from tensor_engine.sde import TrainingScale, parameter_schedules, row_premises, schedule
 from tests import bands
 
 DTYPES = {BF16: torch.bfloat16, FP16: torch.float16}
@@ -431,3 +431,23 @@ def test_schedule_tail_matches_a_step_by_step_simulation(one_thread, fmt, name):
                  for side in (1, -1))
     assert float(low.lo) - 1 / _SIM_STEPS <= _simulated_tail(_SIM_DTYPES[fmt], peak, shape) <= (
         float(high.hi) + 1 / _SIM_STEPS)
+
+
+def test_the_trained_weight_moves_with_a_growing_displacement_in_every_precision_reader():
+    """A displacement Delta ~ D^(1/4) above the init's scale grows the trained weight by it (the core's `trained`):
+    stagnation's step / weight ratio divides by it, rounding's weight and range's trained weight rows carry it, along
+    batch and tokens, for a random-init and a zero-init group alike."""
+    from tensor_engine.precision.range import Kind, Regime, stored_tensors
+    from tensor_engine.precision.rounding import rounding_noise
+    d, grown = derive(mlp()), replace(WEAK, displacement=Mono.of(tokens="1/4"))
+    schedules = parameter_schedules(d, ADAM, grown)
+    ratios, rounding = ratio(d, ADAM, grown), rounding_noise(d, ADAM, grown, BF16)
+    stored, _ = stored_tensors(d, ADAM, training=grown)
+    for name in ("W_h1", "b_in"):
+        s, weight = schedules[name], d.scales[name].trained
+        assert s.trained == Mono.of(tokens="1/4"), name
+        assert ratios[name][0].exponent == d.params[name].mu - weight + s.update - s.trained, name
+        assert rounding[name].weight.exponent == weight + s.trained, name
+        row = next(t for t in stored if t.param == name and t.kind is Kind.EFFECTIVE_WEIGHT
+                   and t.regime is Regime.TRAINED)
+        assert row.rms == weight + s.trained and row.open is None, name

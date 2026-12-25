@@ -227,7 +227,7 @@ def rounding_noise(d: Derivation, optimizer: Optimizer, training: TrainingScale 
     for name, s in parameter_schedules(d, optimizer, training).items():
         values = (base or {}).get(name, (None, None, None))
         weight, step = weight_scale(d, name), d.params[name].mu
-        parts = (weight if isinstance(weight, Undetermined) else Quantity(weight, values[0]),
+        parts = (scheduled(weight, s.trained, s.axes, values[0]),
                  scheduled(step, s.update, s.axes, values[1]), scheduled(step, s.step_diffusion, s.axes, values[2]))
         result[name] = RoundingNoise(name, fmt, *parts, s.steps, s.one_minus_beta1 + s.steps,
                                      (NORMAL_RANGE, RMS_READING, NOISE_ENTRY_SCALE, GAUSSIAN_ENTRIES, INDEPENDENT_STEP,

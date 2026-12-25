@@ -58,6 +58,15 @@ def weight_scale(d, name: str) -> Scale | Undetermined:
     return Undetermined("no init or accumulated scale derived") if trained is None else trained
 
 
+def per_weight(factor: Mono | Undetermined, trained: Mono | Undetermined) -> Mono | Undetermined:
+    """A schedule ``factor`` over the trained weight's factor along batch and tokens (`ScheduleExponents.trained`), or
+    the first undetermined one."""
+    for part in (factor, trained):
+        if isinstance(part, Undetermined):
+            return part
+    return factor - trained
+
+
 def scheduled(exponent: Scale | Undetermined, factor: Mono | Undetermined, axes: Iterable[str],
               base: float | None = None) -> Quantity | Undetermined:
     """``exponent`` times a schedule ``factor`` along ``axes`` (`ScheduleExponents.axes`): an undetermined factor leaves
