@@ -1,0 +1,70 @@
+c = 16 (p = 0.25, q = 1, q K2 = 100, per-step SNR = 1.35)
+  [ok] law: live chance q = 1 - (1 - p)^P: measured 1, predicted 1, ratio 1.0000, tol 0.03
+  [ok] law: own batch E[n | live] = c / q: measured 16, predicted 16, ratio 1.0000, tol 0.03
+  [ok] law: E g = p mu: measured 0.075001, predicted 0.075, ratio 1.0000, tol 0.03
+  [ok] law: E g^2 = (c / P^2)(sigma^2 + mu^2 (1 - p + c)): measured 0.0097951, predicted 0.0097949, ratio 1.0000, tol 0.03
+  [ok] law: operand E[v | live] = E g^2 (beta2 + (1 - beta2) / q): measured 0.0097951, predicted 0.0097949, ratio 1.0000, tol 0.03
+  [ok] law: Var v / (E v)^2 = (1 - beta2) / (1 + beta2) (E g^4 / (E g^2)^2 - 1): measured 0.0075156, predicted 0.0075153, ratio 1.0000, tol 0.15
+c = 4 (p = 0.0625, q = 0.9839, q K2 = 98.4, per-step SNR = 0.332)
+  [ok] law: live chance q = 1 - (1 - p)^P: measured 0.98392, predicted 0.98392, ratio 1.0000, tol 0.03
+  [ok] law: own batch E[n | live] = c / q: measured 4.0651, predicted 4.0654, ratio 0.9999, tol 0.03
+  [ok] law: E g = p mu: measured 0.01875, predicted 0.01875, ratio 1.0000, tol 0.03
+  [ok] law: E g^2 = (c / P^2)(sigma^2 + mu^2 (1 - p + c)): measured 0.0014104, predicted 0.0014105, ratio 0.9999, tol 0.03
+  [ok] law: operand E[v | live] = E g^2 (beta2 + (1 - beta2) / q): measured 0.0014106, predicted 0.0014108, ratio 0.9999, tol 0.03
+  [ok] law: Var v / (E v)^2 = (1 - beta2) / (1 + beta2) (E g^4 / (E g^2)^2 - 1): measured 0.013877, predicted 0.013892, ratio 0.9989, tol 0.15
+c = 1 (p = 0.0156, q = 0.635, q K2 = 63.5, per-step SNR = 0.0827)
+  [ok] law: live chance q = 1 - (1 - p)^P: measured 0.63507, predicted 0.63501, ratio 1.0001, tol 0.03
+  [ok] law: own batch E[n | live] = c / q: measured 1.5749, predicted 1.5748, ratio 1.0001, tol 0.03
+  [ok] law: E g = p mu: measured 0.0046874, predicted 0.0046875, ratio 1.0000, tol 0.03
+  [ok] law: E g^2 = (c / P^2)(sigma^2 + mu^2 (1 - p + c)): measured 0.00028779, predicted 0.00028774, ratio 1.0002, tol 0.03
+  [ok] law: operand E[v | live] = E g^2 (beta2 + (1 - beta2) / q): measured 0.00028944, predicted 0.0002894, ratio 1.0002, tol 0.03
+  [ok] law: Var v / (E v)^2 = (1 - beta2) / (1 + beta2) (E g^4 / (E g^2)^2 - 1): measured 0.026517, predicted 0.026522, ratio 0.9998, tol 0.15
+c = 0.25 (p = 0.00391, q = 0.2216, q K2 = 22.2, per-step SNR = 0.0206)
+  [ok] law: live chance q = 1 - (1 - p)^P: measured 0.22159, predicted 0.22158, ratio 1.0000, tol 0.03
+  [ok] law: own batch E[n | live] = c / q: measured 1.1283, predicted 1.1283, ratio 1.0000, tol 0.03
+  [ok] law: E g = p mu: measured 0.001172, predicted 0.0011719, ratio 1.0001, tol 0.03
+  [ok] law: E g^2 = (c / P^2)(sigma^2 + mu^2 (1 - p + c)): measured 6.7873e-05, predicted 6.788e-05, ratio 0.9999, tol 0.03
+  [ok] law: operand E[v | live] = E g^2 (beta2 + (1 - beta2) / q): measured 7.0262e-05, predicted 7.0265e-05, ratio 1.0000, tol 0.03
+  [ok] law: Var v / (E v)^2 = (1 - beta2) / (1 + beta2) (E g^4 / (E g^2)^2 - 1): measured 0.071955, predicted 0.071911, ratio 1.0006, tol 0.15
+c = 0.03 (p = 0.000469, q = 0.02956, q K2 = 2.96, per-step SNR = 0.00248)
+  [ok] law: live chance q = 1 - (1 - p)^P: measured 0.029571, predicted 0.029561, ratio 1.0003, tol 0.03
+  [ok] law: own batch E[n | live] = c / q: measured 1.0148, predicted 1.0148, ratio 1.0000, tol 0.03
+  [ok] law: E g = p mu: measured 0.00014077, predicted 0.00014062, ratio 1.0011, tol 0.03
+  [ok] law: E g^2 = (c / P^2)(sigma^2 + mu^2 (1 - p + c)): measured 8.0074e-06, predicted 8.0029e-06, ratio 1.0006, tol 0.03
+  [ok] law: operand E[v | live] = E g^2 (beta2 + (1 - beta2) / q): measured 1.0636e-05, predicted 1.063e-05, ratio 1.0006, tol 0.03
+  [ok] law: Var v / (E v)^2 = (1 - beta2) / (1 + beta2) (E g^4 / (E g^2)^2 - 1): measured 0.51306, predicted 0.51222, ratio 1.0016, tol 0.15
+c = 0.003 (p = 4.69e-05, q = 0.002996, q K2 = 0.3, per-step SNR = 0.000248)
+  [ok] law: live chance q = 1 - (1 - p)^P: measured 0.0029916, predicted 0.0029956, ratio 0.9987, tol 0.08
+  [ok] law: own batch E[n | live] = c / q: measured 1.0015, predicted 1.0015, ratio 1.0000, tol 0.08
+  [ok] law: E g = p mu: measured 1.4086e-05, predicted 1.4062e-05, ratio 1.0017, tol 0.08
+  [ok] law: E g^2 = (c / P^2)(sigma^2 + mu^2 (1 - p + c)): measured 7.9807e-07, predicted 7.9853e-07, ratio 0.9994, tol 0.08
+  [ok] law: operand E[v | live] = E g^2 (beta2 + (1 - beta2) / q): measured 3.459e-06, predicted 3.4563e-06, ratio 1.0008, tol 0.08
+  [ok] law: Var v / (E v)^2 = (1 - beta2) / (1 + beta2) (E g^4 / (E g^2)^2 - 1): measured 5.0079, predicted 5.0143, ratio 0.9987, tol 0.15
+  [ok] control (must be rejected): dense reading E[v | live] = E g^2 in the sparse regime: measured 3.459e-06, predicted 7.9853e-07, ratio 4.3317, tol 0.08
+c = 0.0002 (p = 3.13e-06, q = 0.0002, q K2 = 0.02, per-step SNR = 1.65e-05)
+  [ok] law: live chance q = 1 - (1 - p)^P: measured 0.00019994, predicted 0.00019998, ratio 0.9998, tol 0.08
+  [ok] law: own batch E[n | live] = c / q: measured 1.0001, predicted 1.0001, ratio 1.0000, tol 0.08
+  [ok] law: E g = p mu: measured 9.6527e-07, predicted 9.375e-07, ratio 1.0296, tol 0.08
+  [ok] law: E g^2 = (c / P^2)(sigma^2 + mu^2 (1 - p + c)): measured 5.403e-08, predicted 5.3224e-08, ratio 1.0152, tol 0.08
+  [ok] law: operand E[v | live] = E g^2 (beta2 + (1 - beta2) / q): measured 2.7571e-06, predicted 2.7141e-06, ratio 1.0158, tol 0.08
+  [ok] law: Var v / (E v)^2 = (1 - beta2) / (1 + beta2) (E g^4 / (E g^2)^2 - 1): measured 74.552, predicted 75.046, ratio 0.9934, tol 0.15
+  [ok] control (must be rejected): dense reading E[v | live] = E g^2 in the sparse regime: measured 2.7571e-06, predicted 5.3224e-08, ratio 51.8015, tol 0.08
+exponents of the operand sqrt(E[v | live]) in c at fixed P
+  dense c 4..16: measured 0.699, law 0.699 (1/2 noise-dominated, 1 signal-dominated)
+  sparse-fast c 2e-4..3e-3: measured 0.042, law 0.045 (limit 0: E^0 B^-1)
+drift per step (lr = 1, eps = 0)
+  [ok] law: sparse-fast drift = q G E sign(g_live): measured 0.00049933, predicted 0.000494, ratio 1.0108, tol 0.1
+  [ok] control (must be rejected): slow-memory reading E g / sqrt(E g^2) in the sparse-fast regime: measured 0.00049933, predicted 0.0040637, ratio 0.1229, tol 0.1
+  [ok] law: dense drift = E g / sqrt(E g^2): measured 0.75679, predicted 0.75781, ratio 0.9987, tol 0.1
+  sparse-fast drift exponent in c: measured 0.956 (law 1; the dense noise-dominated law is 1/2)
+negative controls: processes breaking a premise, against the same laws
+  [ok] control (must be rejected): lazy moments (no zero-gradient steps): operand law: measured 0.00016989, predicted 1.063e-05, ratio 15.9818, tol 0.03
+  [ok] control (must be rejected): clumped selection (positions not independent): E g^2 law: measured 0.0016528, predicted 0.00028774, ratio 5.7442, tol 0.03
+per-step reading: mean amplification A = E[(n / c)^-1/2 | live], exact binomial sum, P = 4096
+  [ok] c = 8: A = 1.057656, leading 1.046783, remainder c^2 = 0.696
+  [ok] c = 16: A = 1.025695, leading 1.023346, remainder c^2 = 0.601
+  [ok] c = 32: A = 1.012158, leading 1.011627, remainder c^2 = 0.544
+  [ok] c = 64: A = 1.005894, leading 1.005768, remainder c^2 = 0.516
+  [ok] control (must be rejected): coefficient 1/2 at c = 8: remainder c^2 = -0.310
+ALL LAWS PASS, ALL CONTROLS REJECTED
+exit 0
