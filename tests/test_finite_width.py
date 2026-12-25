@@ -788,7 +788,7 @@ def _narrow_reads():
 
 def test_a_use_count_is_certified_only_for_a_read_whose_uses_inputs_are_centred():
     """The narrow MLP (`tests.test_conformance_coverage._Narrow`): `up` reads an odd map of its use's embedding row, so
-    its count of 64 uses is certified; `head` reads h + down(relu(..)), which no flip of a use's data negates (the
+    its count of 64 uses is certified; `head` reads h + down(relu(..)), which no flip of its data negates (the
     shared direction down E[relu]): `counted` gives its count uncertified, and `declare` and a `routed` declared by
     hand are refused the read, saying why (`effective_positions.UseScope`)."""
     from tensor_engine.effective_positions import UseScope, routed
@@ -818,7 +818,8 @@ def test_a_read_after_a_mean_carrying_activation_is_capped_at_its_pair_cosine():
     assert down.scope == MeanScope(pytest.approx(1 / math.pi)) and not down.certified
     assert down.span == (pytest.approx(math.pi ** -2), 1.0)
     (read,) = (r for r in fw.report(d, ADAM, counted, "width", (1, 2), **SIGN) if r.param == "down.weight")
-    assert {w.side for w in read.widths} == {fw.AFTER} and read.law.ends[1].meeting == pytest.approx(math.pi ** 3 / 2 - 1)
+    assert {w.side for w in read.widths} == {fw.AFTER}
+    assert read.law.ends[1].meeting == pytest.approx(math.pi ** 3 / 2 - 1)
     lr = rules["down.weight"].lr
     chosen, why = fw.branch(fw.declare(d, ADAM, counted, **SIGN), "down.weight", lr, {"width": 2, "granularity": 1},
                             "width", "down.weight.lr")

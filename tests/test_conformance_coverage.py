@@ -1088,7 +1088,9 @@ def test_a_meeting_located_from_a_count_moving_along_the_held_depth_leaves_its_r
     torch.manual_seed(0)
     traced = trace(build, example, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
-    declared_d = finite_width.declare(d, ADAM, finite_width.counted(d), damping=0.0)
+    (read,) = (op.output.name for op in d.graph.ops if op.param is not None and op.param.name == w2)
+    positions = {read: declared(float(BATCH * SEQ), "a test's declared P_eff")}   # w2 reads silu: no count is certified
+    declared_d = finite_width.declare(d, ADAM, positions, damping=0.0)
     moved = replace(declared_d, crossovers={k: tuple(map(deep, cs)) for k, cs in declared_d.crossovers.items()})
     (read,) = {c for cs in moved.crossovers.values() for c in cs
                if c.tensor == w2 and c.claim == "sign_update_coherence" and c.regime == "step one"}

@@ -3,6 +3,26 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — A use count is not P_eff past a mean-carrying map: the pair-cosine cap
+
+`finite_width.counted` certified P_eff = uses per step for every dense read under the stated `uncorrelated inputs`,
+also where the graph refutes it (F200-S24, F200-C06; repros on `fleet/S24`, `fleet/C06`). Features phi(h) of independent
+uses keep the pair cosine khat = (E phi)² / E phi² (relu 1/π), and a sign step on such coordinates (mean m, variance
+q (1 - khat), gradient coordinate Gaussian by the CLT over the uses, white cotangent row) reads on a fresh use
+1/P_eff = (π/2) khat E erf(g √(khat / (2 (1 - khat))))² = khat asin khat >= khat², plus
+(1 - khat)^(3/2) (1 + 2 khat) / (√(1 + khat) T) in batch: P_eff <= 1/khat² (relu 9.87, gelu ~28, silu ~69 at unit
+RMS) whatever the count. C06 measured it over 3 seeds, widths 64-2048, uses 16-1600 (relu 9.0-10.2 against counts to
+1600), with a fan-in term khat-free reads share (kappa1² / n_in). On the suite's narrow MLP the count (64) put both
+width builds before the meeting and executed the incoherent lr branch; the cap puts them after it.
+
+Now: a count is scoped (`effective_positions.UseScope`): a read with an input that no flip of its data negates
+(`shared_mean`, from `init_provenance`'s data parity: a non-odd map upstream) misses it. A read of an activation of a
+centred Gaussian pre-activation gets `capped(khat)` (bracket [khat², 1] on 1/P_eff, khat from `constants.act_corr` at
+rho 0); any other mean-carrying read keeps its count uncertified and `declare` leaves its crossover undetermined,
+saying why. The cap rests on the stated `white cotangents across uses`: a row cancelling across uses lifts it (S24
+finding 3).
+Open (todo R6): the fan-in term, a mean carried through a linear map or a stream, token collisions under a count.
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

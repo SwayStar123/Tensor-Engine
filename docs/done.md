@@ -1,4 +1,8 @@
 # Done
+- **Counted P_eff past a mean-carrying map (2026-12-25).** `finite_width.counted` certified the use count where the
+  graph refutes `uncorrelated inputs` (F200-S24/C06). A read with an input no flip of its data negates now misses
+  `routed`'s scope (`effective_positions.shared_mean`); a read of an activation of a centred Gaussian pre-activation
+  gets the derived cap P_eff <= 1/khat² (`capped`, `pair_cosine`); any other such read is undetermined, with why.
 - **torch 2.16 and LARS / LAMB first steps (2026-12-23).** torch 2.16 has no Python Meta kernel for add / mul, so every
   width-limit expansion raised; the engine now replaces only Python ones. `drawn_action` executed a weight-relative
   wrapper without its weight (`step_constants` raised for LARS and LAMB); it now draws the inner transform.

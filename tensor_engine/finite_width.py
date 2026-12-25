@@ -24,7 +24,7 @@ from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
 from .constants import MOMENT_TOLERANCE, checked, midpoint
 from .crossover import BaseCount, Crossover
-from .effective_positions import EffectivePositions, routed
+from .effective_positions import EffectivePositions, capped, pair_cosine, routed
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
 from .formats import floor_log2
@@ -400,35 +400,49 @@ def counted(d, ratios: Mapping[str, float] | None = None) -> dict[str, Effective
     """Every sign read's P_eff at the build ``ratios`` (to the base's; an axis left out at its base), for `declare`:
     its primitive's own law (`Primitive.positions_law`), else from its own counts (`effective_positions.routed`): over
     the uses per step its hard crossovers count, at its member's exposure k / N (`ParamGeometry.routed`; a dense
-    read's is 1). Each law records the build on the axes its counts move along (`EffectivePositions.built`). A read
-    with an unknown count at the base build, or whose route recorded no exposure, is left out (`declare` then records
-    it as undeclared); one whose crossovers count differently, or whose uses carry several exposures, is refused."""
+    read's is 1). A read whose uses' inputs share a mean (`effective_positions.shared_mean`) gets the cap at their
+    pair cosine (`capped`) where it is derived, else its count uncertified, which `declare` refuses. Each law records
+    the build on the axes its counts move along (`EffectivePositions.built`). A read with an unknown count at the base
+    build, or whose route recorded no exposure, is left out (`declare` then records it as undeclared); one whose
+    crossovers count differently, or whose uses carry several exposures, is refused."""
     ratios = ratios or {}
     if unknown := sorted(set(ratios) - d.graph.scaling_axes):
         raise DerivationError(f"counted: the build's ratios name {unknown}, no scaling axis of the graph")
     out, counts_of = {}, {}
     for c in dict.fromkeys(c for cs in d.crossovers.values() for c in cs if _hard(c, SignAction)):
         counts_of.setdefault(c.tensor, []).extend(b for b in c.base if b.input == SignAction.reads)
-    for op in d.graph.ops:
-        hard = counts_of.get(op.output.name)
-        if op.param is None or op.param.name not in d.params or not hard:
-            continue
-        if (own := primitives.of(op).positions_law(op, d.graph, ratios)) is not None:
-            out[op.output.name] = own
-            continue
-        routes = d.params[op.param.name].geometry.routed
-        counts = {_count_at(b.base, b.size, ratios) for b in hard}
-        shares = {1 if share is None else _count_at(share.constant, share.scale, ratios) for share in routes} or {1}
-        if len(counts - {None}) > 1 or len(shares) > 1:
-            raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))} at exposures "
-                                  f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
-        if len(counts) == 1 and None not in counts | shares:
-            (count,), (share,) = counts, shares
-            axes = {axis for b in hard for axis in b.size.axes} | {
-                axis for route in routes if route is not None and route.scale is not None for axis in route.scale.axes}
-            out[op.output.name] = replace(routed(count, float(share)),
-                                          built=tuple(sorted((axis, float(ratios.get(axis, 1))) for axis in axes)))
+    init = provenance.zero_set(d)
+    with provenance.scoped(init):             # the init provenance once for every read
+        for op in d.graph.ops:
+            hard = counts_of.get(op.output.name)
+            if op.param is None or op.param.name not in d.params or not hard:
+                continue
+            if (own := primitives.of(op).positions_law(op, d.graph, ratios)) is not None:
+                out[op.output.name] = own
+                continue
+            routes = d.params[op.param.name].geometry.routed
+            counts = {_count_at(b.base, b.size, ratios) for b in hard}
+            shares = {1 if share is None else _count_at(share.constant, share.scale, ratios) for share in routes} or {1}
+            if len(counts - {None}) > 1 or len(shares) > 1:
+                raise DerivationError(f"{op.output.name}: counts {sorted(map(str, counts))} at exposures "
+                                      f"{sorted(map(str, shares))}: one read's P_eff needs one of each")
+            if len(counts) == 1 and None not in counts | shares:
+                (count,), (share,) = counts, shares
+                scales = [b.size for b in hard] + [r.scale for r in routes if r is not None and r.scale is not None]
+                axes = {axis for scale in scales for axis in scale.axes}
+                law = replace(routed(count, float(share)),
+                              built=tuple(sorted((axis, float(ratios.get(axis, 1))) for axis in axes)))
+                out[op.output.name] = _structural(d, op, law, init)
     return out
+
+
+def _structural(d, op, law: EffectivePositions, init: dict) -> EffectivePositions:
+    """The counted ``law`` of the read ``op`` where its scope holds (`EffectivePositions.misses`); else the cap at
+    its inputs' pair cosine where derived (`pair_cosine`), else the count uncertified, deciding nothing."""
+    if law.misses(d.graph, op, init) is None:
+        return law
+    cosine, _ = pair_cosine(d.graph, op, init)
+    return replace(law, certified=False, error=None) if cosine is None else capped(cosine)
 
 
 def _count_at(base, size: Mono, ratios: Mapping[str, float]):

@@ -1284,10 +1284,10 @@ def test_a_meeting_whose_count_moves_along_another_scaled_axis_leaves_the_target
 class SeqMlp(nn.Module):
     def __init__(self, width, seq):
         super().__init__()
-        self.seq, self.a, self.b = seq, nn.Linear(8, width), nn.Linear(width, 4)
+        self.seq, self.a, self.b = seq, nn.Linear(8, width, bias=False), nn.Linear(width, 4)
 
     def forward(self, x):
-        return self.b(torch.relu(self.a(x)))
+        return self.b(torch.tanh(self.a(x)))
 
 
 @cache
