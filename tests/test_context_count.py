@@ -99,10 +99,9 @@ def _block(positions, uses, mask="causal"):
 
 def test_each_use_reads_its_cotangents_first_mixing():
     g = _block(SEQ, SEQ)
-    reads = {op.param.name: cc.cotangent_read(g, op) for op in g.ops if op.param is not None}
-    assert reads == {"ln": cc.Cotangent.OTHER, "W_q": cc.Cotangent.POSITION_WISE, "W_k": cc.Cotangent.KEYS,
-                     "W_v": cc.Cotangent.CAUSAL_VALUE, "W_o": cc.Cotangent.POSITION_WISE,
-                     "ln_f": cc.Cotangent.POSITION_WISE, "unembed": cc.Cotangent.POSITION_WISE}
+    wise = cc.Cotangent.POSITION_WISE
+    assert cc.cotangent_reads(g) == {"ln": cc.Cotangent.OTHER, "W_q": wise, "W_k": cc.Cotangent.KEYS,
+                                     "W_v": cc.Cotangent.CAUSAL_VALUE, "W_o": wise, "ln_f": wise, "unembed": wise}
 
 
 def test_the_causal_value_map_reads_t0_where_position_wise_maps_read_the_declared_count():

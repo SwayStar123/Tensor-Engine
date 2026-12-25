@@ -7,7 +7,7 @@ the inputs' and the cotangents' coherences only where the two are independent; a
 input and cotangent depend on one token, is not that case. Counts are stated on levels: an equicorrelated joint kernel
 (off-diagonal rho) has P_eff = T / (1 + (T - 1) rho), within a factor 2 of min(T, 1 / rho).
 
-Along a growing seq a use's count is read from where its cotangent first mixes positions (`cotangent_read`): a
+Along a growing seq a use's count is read from where its cotangent first mixes positions (`cotangent_reads`): a
 position-wise path keeps the graph's declared P_eff; a causal average's values read T^0 (`CAUSAL_VALUE_COUNT`); a
 pairwise score's key side is open (refused). Clocks and weight decay along seq are not derived (`CONTEXT_CLOCKS`).
 """
@@ -44,7 +44,7 @@ CONTEXT_CLOCKS = Stated(
 
 
 class Cotangent(Enum):
-    """Where a use's cotangent first mixes positions (`cotangent_read`)."""
+    """Where a use's cotangent first mixes positions (`cotangent_reads`)."""
     POSITION_WISE = "position-wise"     # never: each position's cotangent is its own output's
     CAUSAL_VALUE = "causal value"       # summed over the queries at or after it by a causal average
     KEYS = "keys"                       # through a pairwise score's key side
@@ -76,9 +76,9 @@ def equicorrelated_count(length: int, rho: float) -> float:
 
 
 def alignment_inverse(signal: float, signal_count: float, noise_count: float, batch: int | None = None) -> float:
-    """1 / P_eff of an input whose energy share ``signal`` (phi) lies in a part of count r_s and the rest in one of count
-    r_nu: phi / r_s + (1 - phi) / r_nu for a fresh tested input, the same law as `inverse_count` (linear in K_x). In
-    batch (``batch`` B: the tested use among the step's), the signal's self cross term 2 phi / B adds."""
+    """1 / P_eff of an input whose energy share ``signal`` (phi) lies in a part of count r_s and the rest in one of
+    count r_nu: phi / r_s + (1 - phi) / r_nu for a fresh tested input, the same law as `inverse_count` (linear in
+    K_x). In batch (``batch`` B: the tested use among the step's), the signal's self cross term 2 phi / B adds."""
     fresh = signal / signal_count + (1 - signal) / noise_count
     return fresh if batch is None else fresh + 2 * signal / batch
 
@@ -112,8 +112,8 @@ def _off_context(count: Mono, axes: frozenset[str]) -> Mono:
 
 
 def _causal(t) -> bool:
-    """Whether pairwise ``t``'s weights show each query only the keys at or before it: some op on its pairwise path reads
-    keys by prefix (`index_maps.Map.keys`)."""
+    """Whether pairwise ``t``'s weights show each query only the keys at or before it: some op on its pairwise path
+    reads keys by prefix (`index_maps.Map.keys`)."""
     from .primitives import of
     from .primitives.base import laid_out_pairwise
     todo, seen = [t], set()
@@ -146,40 +146,41 @@ def _read(consumer, slot: int, m) -> Cotangent | None:
     return Cotangent.OTHER
 
 
-def cotangent_read(graph, op) -> Cotangent:
-    """Where ``op``'s output's cotangent first mixes positions: following each consumer that reads it at its own
-    position (a pairwise one: its query's) to the first that does not (`index_maps.Map`), each path ending there or at
-    a tensor no op reads. KEYS or CAUSAL_VALUE (`_causal` weights) where every path's first mixing read is that one,
-    POSITION_WISE where none mixes, else OTHER."""
+def _first_reads(graph) -> dict[int, frozenset[Cotangent]]:
+    """Per tensor (by id), the first mixing reads its cotangent's paths reach (`_read`), POSITION_WISE for a path ending
+    at a tensor no op reads: one pass over the ops in reverse (topological) order."""
     from .primitives import of
-    consumers: dict[int, list] = {}
-    for c in graph.ops:
-        for x in dict.fromkeys(c.inputs):
-            consumers.setdefault(id(x), []).append(c)
-    found, todo, seen = set(), [op.output], set()
-    while todo:
-        t = todo.pop()
-        if id(t) in seen:
-            continue
-        seen.add(id(t))
-        if id(t) not in consumers:
-            found.add(Cotangent.POSITION_WISE)
-        for consumer in consumers.get(id(t), ()):
-            try:
-                maps = of(consumer).index_map(consumer).inputs
-            except (NotImplementedError, ValueError):
+    reads: dict[int, set[Cotangent]] = {}
+    for op in reversed(graph.ops):
+        if id(op.output) not in reads:
+            reads[id(op.output)] = {Cotangent.POSITION_WISE}
+        try:
+            maps = of(op).index_map(op).inputs
+        except (NotImplementedError, ValueError):
+            maps = None
+        for slot, x in enumerate(op.inputs):
+            found = reads.setdefault(id(x), set())
+            if maps is None:
                 found.add(Cotangent.OTHER)
-                continue
-            for slot, x in enumerate(consumer.inputs):
-                if x is t and not maps[slot].detached:
-                    read = _read(consumer, slot, maps[slot])
-                    if read is None:
-                        todo.append(consumer.output)
-                    else:
-                        found.add(read)
+            elif not maps[slot].detached:
+                read = _read(op, slot, maps[slot])
+                found.update(reads[id(op.output)] if read is None else {read})
+    return {key: frozenset(value) for key, value in reads.items()}
+
+
+def _kind(found: frozenset[Cotangent]) -> Cotangent:
     if len(found) == 1:
-        return found.pop()
+        return next(iter(found))
     return Cotangent.OTHER if found else Cotangent.POSITION_WISE
+
+
+def cotangent_reads(graph) -> dict[str, Cotangent]:
+    """Per parameter use (its output's name), where its cotangent first mixes positions: following each consumer that
+    reads it at its own position (a pairwise one: its query's) to the first that does not (`index_maps.Map`). KEYS or
+    CAUSAL_VALUE (`_causal` weights) where every path's first mixing read is that one, POSITION_WISE where none mixes,
+    else OTHER."""
+    reads = _first_reads(graph)
+    return {op.output.name: _kind(reads[id(op.output)]) for op in graph.ops if op.param is not None}
 
 
 def matrix_uses(graph):
@@ -187,12 +188,15 @@ def matrix_uses(graph):
     return [op for op in graph.ops if op.param is not None and op.param.trainable and "positions" in op.attrs]
 
 
-def refreshed_count(graph, op) -> Mono | None:
-    """A causal value use's P_eff with its context powers dropped (T^0, `CAUSAL_VALUE_COUNT`); None: unchanged."""
+def refreshed_counts(graph) -> dict[str, Mono]:
+    """Each causal value use's P_eff (by its output's name) with its context powers dropped (T^0,
+    `CAUSAL_VALUE_COUNT`)."""
     axes = _context_axes(graph)
-    if not axes or cotangent_read(graph, op) is not Cotangent.CAUSAL_VALUE:
-        return None
-    return _off_context(op.attrs["positions"], axes)
+    if not axes:
+        return {}
+    reads = cotangent_reads(graph)
+    return {op.output.name: _off_context(op.attrs["positions"], axes) for op in matrix_uses(graph)
+            if reads[op.output.name] is Cotangent.CAUSAL_VALUE}
 
 
 def context_reading(graph) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, ...]], list[NotDerived]]:
@@ -202,9 +206,9 @@ def context_reading(graph) -> tuple[tuple[Stated, ...], dict[str, tuple[Stated, 
         return (), {}, []
     per: dict[str, tuple[Stated, ...]] = {}
     keys: dict[str, None] = {}
+    reads = cotangent_reads(graph)
     for op in matrix_uses(graph):
-        read = cotangent_read(graph, op)
-        name = op.param.name
+        read, name = reads[op.output.name], op.param.name
         if read is Cotangent.CAUSAL_VALUE:
             per[name] = tuple(dict.fromkeys(per.get(name, ()) + (CONTEXT_JOINT_COUNT, CAUSAL_VALUE_COUNT)))
         elif read is Cotangent.KEYS:

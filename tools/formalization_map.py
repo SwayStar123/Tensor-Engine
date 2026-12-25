@@ -302,6 +302,9 @@ ASSUMPTION_DISPOSITIONS = {
     "common part along a position axis": "conditional modelling assumption, an upper bound on the gain (stated) — exact for identical copies; for a bounded copy sum the prefix's per-copy parts can make the sign step less coherent than read",
     "use-sum noncancellation": "checked at init on declared data and loss at the base build (`validate.use_sum_noncancellation`) — a parameter's gradient contributions within an example need not be positively aligned beyond independent sign-symmetric ones",
     "use-sum noncancellation beyond the sample": "conditional modelling assumption — a parameter's gradients can cancel across its uses as their count grows and in training",
+    "joint context count": "conditional modelling assumption — a use's count along seq is the joint Gram statistic of its inputs and cotangents, read where its cotangent first mixes positions (`context_count`)",
+    "causal value count": "conditional modelling assumption — a causal average's values read P_eff T^0 up to (ln T)^2 / (3 zeta(3)), for centred i.i.d. cotangents at uniform causal weights",
+    "context clocks not derived": "stated limit — the betas' clocks and weight decay along seq are not derived",
     "use effective positions": "conditional modelling assumption — a use's effective positions are the graph's declared P_eff where its position count is not derived (a pool's, a traced conv's)",
     "use positions": "conditional modelling assumption — a parameter's uses and the loss may sit at different position counts the lineage does not derive",
     "use trace rounding": ("conditional modelling approximation — a use trace within 2^-48 of its absolute trace "
