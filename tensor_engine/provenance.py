@@ -2122,8 +2122,8 @@ class CopySum:
 
 def _routed_members(op: Op) -> str | None:
     """Why identical members of a routed group (`Graph.route` set its ``support`` k over its group of G) are a bound:
-    the gradient reaches k of them, so their coherent sum is sqrt(k G) times its RMS over all, below the G it is read
-    at (claims.GROUPED_MEMBER_SUM)."""
+    the gradient reaches k of them, so their coherent sum, sqrt(k G) times its RMS over all (claims.SPARSE_ALIGNED_SUM),
+    is attained only by equal terms."""
     over = op.attrs.get("support_over")
     if over is None or over not in op.param.group_dims or op.attrs["support"] == op.param.group:
         return None

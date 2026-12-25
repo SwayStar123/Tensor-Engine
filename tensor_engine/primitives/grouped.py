@@ -8,7 +8,8 @@ written as a group over heads (per-head Muon): the same function as a linear map
 Every rule is the linear map's on one member (`primitives.linear`: the fans exclude the group), except two readings of a
 broadcast use. Its input's gradient sums the members' contributions, dx = sum_g W_g^T dy_g (claims.GROUPED_MEMBER_SUM
 of each member's claims.LINEAR_BACKWARD_RANDOM): CLT where `provenance.copy_sums` reads the members' terms mean zero,
-else coherent (``coherent_members``). Its
+else coherent (``coherent_members``), for a routed group over its k active members alone (claims.SPARSE_ALIGNED_SUM:
+the route's gradient vanishes on the others). Its
 init's action on an input change reads claims.PROPAGATION_SPLIT on the stacked matrix: W_h's coherent term W_h W_h^T
 dy_h reaches only the members dy reaches, the other members' terms are independent of W_h, so a routed group's
 (`Graph.route` sets the op's ``support`` = k from the dims) is read on its k active members, k x out rows, the bound for
@@ -40,14 +41,15 @@ ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reac
 PROPAGATION_FAN_OUT = If(Flag("batched"), matrix.FAN_OUT, Sum(ACTIVE, Var("param_fan_out")))
 BUILT, CLT, SPLIT_DELTA, DELTA = matrix.delta(PROPAGATION_FAN_OUT)
 # the members' random parts summed over the whole group, coherent or CLT: the gradient's RMS is over all members, so
-# k active ones add to the CLT G / 2 exactly (coherent: G bounds sqrt(k G), claims.SPARSE_ALIGNED_SUM); each member's
-# grown part on its own gradient, aligned over the active members (`matrix.routed_grown`). The active members are
-# read first: a group routed over another dim is not supported.
+# k active ones add to the CLT G / 2 exactly, and coherently to sqrt(k G) (claims.SPARSE_ALIGNED_SUM, its support the
+# route's); each member's grown part on its own gradient, aligned over the active members (`matrix.routed_grown`). The
+# active members are read first: a group routed over another dim is not supported.
 MEMBER = claim("LINEAR_BACKWARD_RANDOM", sigma=matrix.SIGMA, fan_out=Var("param_fan_out"), g=G, factor=K)
 MEMBER_SUM = claim("GROUPED_MEMBER_SUM", members=MEMBERS, mean=MEMBER, noise=MEMBER)
+SPARSE_MEMBERS = claim("SPARSE_ALIGNED_SUM", active=ACTIVE, total=MEMBERS, x=MEMBER)
 BROADCAST_BACKWARD = Do(ACTIVE, Cat(
     If(Absent(matrix.SIGMA), NOTHING,
-       If(Flag("coherent_members"), Term(MEMBER_SUM, 0),
+       If(Flag("coherent_members"), If(matrix.ROUTED_MEMBER, SPARSE_MEMBERS, Term(MEMBER_SUM, 0)),
           Under((UNCORRELATED_COPY_GRADIENTS,), Term(MEMBER_SUM, 1), MEMBERS))),
     If(matrix.GROWN_ACTS, matrix.routed_grown(ACTIVE, MEMBERS, Var("param_fan_out"), Var("param_fan_in")), NOTHING)))
 

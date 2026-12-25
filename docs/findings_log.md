@@ -3,6 +3,32 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-24 — AutoP differential defects fixed; a one-matrix branch's α is the non-lazy desideratum's
+
+The three defects pinned on `cl-autop-differential` now pass (`test_depth.py`, `test_transformer_width.py`,
+`test_frontend_moe.py`); no derivation golden coefficient moved, only the stated non-lazy premises.
+- **Depth.** A non-lazy row is exempt per comparison: an op whose change reads an unattained claim term
+  (`propagation_split`, W dx) compares its attained init with its attained terms (`_attained_change`: dW x), exempt only
+  where none is. `h + W2 relu(norm(h))` gets branch scale L^-1 marked or not (premise: attained change not cancelled).
+- **QK-norm logit gain.** Every tensor had an absolute O(1) row; those a free multiplier's placement rescales (its factor
+  moving through parameter-free degree-one homogeneous ops, `Graph.factor_interior`: q.k before a logit gain, g q
+  before the product) have none. Both writings derive n^-1/2 with μP lrs and Q/K ε n^-3/2 (the init gradient under that
+  gain). Both still report the conflict with the softmax-input nondegeneracy: a norm's change has no attained lower bound
+  (`attained_delta` None at `norm1`, `q_norm`), so the scores' Θ(1) change is a bound.
+- **Top-k MoE.** A routed broadcast group's coherent member sum reads `SPARSE_ALIGNED_SUM` over its k active members
+  (the route's support, exact zeros elsewhere), not `GROUPED_MEMBER_SUM`'s G: dL/dW0 is Θ(1) in E.
+- **α for a one-matrix branch.** Stability gives α >= 1/2 (CLT over blocks), maximal update a per-block change Θ(1/L)
+  (coherent over blocks); the engine's non-lazy row (own change >= init scale) then needs the branch's init scale
+  <= 1/L, and maximality takes it: α = 1, the row binding (`Derivation.bound["non_lazy"]`). Bordelon et al.'s 1/2 keeps
+  the init terms at scale instead (CompleteP's D3 is silent: the branch is linear in its weight). The choice is the
+  stated desiderata's (`Assumptions.desiderata`), already exposed: without `non_lazy` both writings get L^-1/2. The
+  marked one had kept L^-1: its weight's output kept an absolute step cap, which the init gauge made relative. A factor
+  a parameter absorbs (`Graph.factor_absorbers`: alpha (W x) = (alpha W) x) leaves that output its init row only, the
+  gauge, and is maximised right after that init. Only along one path: a factor on a product could go into either side
+  (scores = alpha q.k), and order probes then left a matrix's lr unbounded.
+- **Desideratum premises.** Every member that did not fail is stated, attained or open: before, attained members were
+  stated only where no member was open, so W_q went unstated in attention shards while W_h1 was stated in MLP ones.
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the
