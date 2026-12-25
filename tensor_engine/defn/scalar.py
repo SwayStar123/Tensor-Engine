@@ -735,8 +735,8 @@ def uniform(op, defn, values, pz=None):
         if series is not None:
             return _uniform_image(defn, values, series.value[0], expression.base)
         require(not op.has_factor, t, "a uniform-input onset support law for a varying factor")
-        require(not any(isinstance(n, (term.Const, term.Buf)) for n in nodes), t,
-                "a uniform-input onset support law for fixed data")
+        if any(isinstance(n, (term.Const, term.Buf)) for n in nodes):
+            return _onset(op, defn, nodes, wire, values)
     if (slot := _flat_port(t)) is not None:
         v = values[slot]
         if v is not None:
@@ -752,6 +752,47 @@ def uniform(op, defn, values, pz=None):
             if leaf is not None and not v.zero:
                 _uniform_support(t, v)
             charts[op.output] = False
+    return None
+
+
+def _onset(op, defn, nodes, wire, values):
+    """The core's uniform-onset law (`scalar.onset`) through one predicate (a coordinate relation or a 0/1 table) and
+    runtime regularizers: one exact value; one value on the visible keys of a mask whose -inf entries the output
+    declares hidden (live through its mask, not one value); or every entry
+    determined and the value not identically zero, though not one rational (a count or a regularizer fixes it): not
+    one value, its readers' uniform paths left unresolved."""
+    from .alternating import Regularizer
+    from .program import require
+    t = defn.out
+    facts = []
+    for i, n in enumerate(nodes):
+        if isinstance(n, term.Const) and isinstance(n.value, Regularizer):
+            eps = op.attrs[n.value.key]     # a runtime numeric moves by a positive scale: its sign is the base's
+            require(eps >= 0, t, "a nonnegative runtime regularizer")
+            facts.append(f"{i} positive" if eps > 0 else f"{i} value 0 1")
+        if isinstance(n, term.Pred):  # an indicator: its 0/1 classes split the entries (a coordinate relation's too)
+            facts.append(f"{i} predicate")
+    counts = []
+    for i, n in enumerate(nodes):
+        sizes = [_extent(lab) for lab in n.over] if isinstance(n, term.Red) else [None]
+        if None not in sizes and math.prod(sizes) % n.groups == 0:
+            counts.append(f"{i} {math.prod(sizes) // n.groups}")
+    inputs = " ".join(_number(0 if v is None else v.exact) for v in values)
+    reply = core.ask(f"scalar.onset {wire} {inputs} {_list(facts)} {_list(counts)}")
+    require(reply != "_", t, "a uniform-input onset support law for fixed data")
+    if reply == "nonzero":
+        return None
+    kind, exact = reply.split()
+    exact = Fraction(exact)
+    if kind == "masked":
+        from ..primitives.base import MASKED, visible_keys
+        keys = visible_keys(op.output)
+        require(keys is not None and keys.hidden == MASKED, t, "the mask's -inf entries read as hidden keys")
+        return None     # live through its mask even at q = 0: its reader's distribution over the visible keys
+    if not any(isinstance(n, term.Red) for n in nodes):
+        return _uniform_image(defn, values, exact, op.attrs.get("base_factor", 1.0))
+    # through a reduction the executions are not read at one scalar point: an exact zero stays refused
+    require(exact != 0, t, "executed zero support for a reduced uniform-input onset value")
     return None
 
 

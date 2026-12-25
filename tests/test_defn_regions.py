@@ -2228,3 +2228,38 @@ def test_uniform_zero_chain_needs_composed_derivative_support():
     g.loss(g.linear(h, g.dim("out"), "last"))
     with pytest.raises(DerivationError, match="derivative support"):
         derive_for(g, ADAM)
+
+
+def test_the_uniform_onset_law_reads_coordinate_predicates_and_runtime_regularizers():
+    """At uniform logits (`scalar.onset`): a causal row is 1/count on its visible keys (key 0 always one), not one
+    value and never zero; Sinkhorn without a regularizer is the exact plan 1/n, with a positive one a positive plan
+    its runtime value fixes; a window's 0/1 table masks zero scores to 0 on its keys, -inf off them, and an
+    undeclared table is no law. A predicate that may hide a whole row (an equality) gives no law."""
+    from tensor_engine.defn.alternating import Regularizer
+    from tensor_engine.defn.scalar import program
+    from tensor_engine.primitives.base import term_for
+
+    def reply(op, value=0, edit=lambda w: w, tables=True):
+        nodes, wire, _ = program(op, term_for(of(op), op))
+        sizes = [(i, n.over) for i, n in enumerate(nodes) if isinstance(n, t.Red)]
+        counts = [f"{i} {math.prod(lab.dim.extent for lab in over)}" for i, over in sizes
+                  if all(lab.dim is not None and lab.dim.extent for lab in over)]
+        facts = [f"{i} {'positive' if op.attrs['eps'] else 'value 0 1'}" for i, n in enumerate(nodes)
+                 if isinstance(n, t.Const) and isinstance(n.value, Regularizer)]
+        facts += [f"{i} predicate" for i, n in enumerate(nodes) if isinstance(n, t.Pred) and tables]
+        inputs = " ".join(f"{value} 1" for _ in op.inputs)
+        return core.ask(f"scalar.onset {edit(wire)} {inputs} {len(facts)} {' '.join(facts)} {len(counts)} "
+                        f"{' '.join(counts)}")
+
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    probs = g.softmax(g.contract(x, x, d, "scores"), "probs", mask="causal").producer
+    assert reply(probs) == reply(probs, 3) == "nonzero"
+    assert reply(probs, edit=lambda w: w.replace("rel <=", "rel =")) == "_"
+    n = g.dim("n", base_size=4)
+    logits = g.input("logits", (n, n), encoding="dense")
+    plans = [g.sinkhorn(logits, n, n, f"B{eps}", eps=eps).producer for eps in (0.0, 1e-6)]
+    assert [reply(op, 2) for op in plans] == ["one 1/4", "nonzero"]
+    near = g.keymask(g.contract(x, x, d, "s"), "near", "window", count=2).producer
+    assert (reply(near), reply(near, tables=False)) == ("masked 0/1", "_")

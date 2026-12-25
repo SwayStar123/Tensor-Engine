@@ -29,6 +29,7 @@ import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
 import TensorEngine.Proofs.Core.ScalarDirection
 import TensorEngine.Proofs.Core.ScalarFlat
+import TensorEngine.Proofs.Core.ScalarOnset
 import TensorEngine.Proofs.Core.ScalarReply
 import TensorEngine.Proofs.Core.ScalarRows
 import TensorEngine.Proofs.Core.ScalarSeries
@@ -187,6 +188,18 @@ namespace TensorEngine.Core
 #print axioms Scalar.Support.kernel_sound
 #print axioms Scalar.Support.consistent_sound
 #print axioms Scalar.Support.margin_sound
+#print axioms Scalar.Onset.neg_sound
+#print axioms Scalar.Onset.add_sound
+#print axioms Scalar.Onset.mul_sound
+#print axioms Scalar.Onset.inv_sound
+#print axioms Scalar.Onset.exp_sound
+#print axioms Scalar.Onset.max2_sound
+#print axioms Scalar.Onset.repeated_sound
+#print axioms Scalar.Onset.max_sound
+#print axioms Scalar.Onset.mean_sound
+#print axioms Scalar.Onset.mixedReduce_spec
+#print axioms Scalar.Onset.mixed_sum_sound
+#print axioms Scalar.Onset.mixed_max_sound
 #print axioms Scalar.uniformMap_sound
 #print axioms Scalar.affinity_sound
 #print axioms Scalar.plain_sound
