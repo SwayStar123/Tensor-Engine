@@ -208,61 +208,63 @@ rules: W_q: init -0.5, lr 0.0, eps None; W_k: init -0.5, lr 0.0, eps None; W_v: 
 |---|---|---|---|---|---|---|
 | gain W_q | 64 | 470.3 (reduced) | 473.6 +- 2.3 | 553.7 | 1.169 +- 0.006 | >>> |
 | gain W_q | 256 | 257.3 (reduced) | 258.1 +- 1.4 | 291.4 | 1.129 +- 0.006 | >>> |
-| gain W_q | 1024 | 130.8 (reduced) | 131 +- 0.96 | - |  |  |
+| gain W_q | 1024 | 130.8 (reduced) | 131 +- 0.96 | refused |  |  |
 | step norm W_q | 64 | 64 (reduced) | 64 +- 0 | 64 | 1.000 +- 0.000 | === |
 | step norm W_q | 256 | 64 (reduced) | 64 +- 0 | 64 | 1.000 +- 0.000 | === |
-| step norm W_q | 1024 | 64 (reduced) | 64 +- 0 | - |  |  |
+| step norm W_q | 1024 | 64 (reduced) | 64 +- 0 | refused |  |  |
 | gain W_k | 64 | 471.7 (reduced) | 475.1 +- 2.4 | 553.7 | 1.165 +- 0.006 | >>> |
 | gain W_k | 256 | 257.4 (reduced) | 257.8 +- 1.4 | 291.4 | 1.130 +- 0.006 | >>> |
-| gain W_k | 1024 | 130.9 (reduced) | 131 +- 0.97 | - |  |  |
+| gain W_k | 1024 | 130.9 (reduced) | 131 +- 0.97 | refused |  |  |
 | step norm W_k | 64 | 64 (reduced) | 64 +- 0 | 64 | 1.000 +- 0.000 | === |
 | step norm W_k | 256 | 64 (reduced) | 64 +- 0 | 64 | 1.000 +- 0.000 | === |
-| step norm W_k | 1024 | 64 (reduced) | 64 +- 0 | - |  |  |
+| step norm W_k | 1024 | 64 (reduced) | 64 +- 0 | refused |  |  |
 | gain W_v | 64 | 762.8 (reduced) | 775.9 +- 3 | 853.7 | 1.100 +- 0.004 | >>> |
 | gain W_v | 256 | 641.7 (reduced) | 646.6 +- 3.7 | 736.7 | 1.139 +- 0.007 | >>> |
-| gain W_v | 1024 | 585.9 (reduced) | 593.8 +- 5.6 | - |  |  |
+| gain W_v | 1024 | 585.9 (reduced) | 593.8 +- 5.6 | refused |  |  |
 | step norm W_v | 64 | 64 (reduced) | 64 +- 0 | 64 | 1.000 +- 0.000 | === |
 | step norm W_v | 256 | 64 (reduced) | 64 +- 0 | 64 | 1.000 +- 0.000 | === |
-| step norm W_v | 1024 | 64 (reduced) | 64 +- 0 | - |  |  |
+| step norm W_v | 1024 | 64 (reduced) | 64 +- 0 | refused |  |  |
 | gain W_o | 64 | 278.6 (reduced) | 281.3 +- 1.1 | 301.9 | 1.073 +- 0.004 | >>> |
 | gain W_o | 256 | 234.2 (reduced) | 234.5 +- 1.4 | 260.5 | 1.111 +- 0.006 | >>> |
-| gain W_o | 1024 | 213.4 (reduced) | 217.6 +- 2.2 | - |  |  |
+| gain W_o | 1024 | 213.4 (reduced) | 217.6 +- 2.2 | refused |  |  |
 | step norm W_o | 64 | 22.63 (reduced) | 22.63 +- 0 | 22.63 | 1.000 +- 0.000 | === |
 | step norm W_o | 256 | 11.31 (reduced) | 11.31 +- 0 | 11.31 | 1.000 +- 0.000 | === |
-| step norm W_o | 1024 | 5.657 (reduced) | 5.657 +- 0 | - |  |  |
+| step norm W_o | 1024 | 5.657 (reduced) | 5.657 +- 0 | refused |  |  |
 | rms dy all | 64 | 131.9 (reduced) | 135.6 +- 0.37 | 121.5 | 0.896 +- 0.002 | <<< |
 | rms dy all | 256 | 97.46 (reduced) | 97.86 +- 0.21 | 86.95 | 0.888 +- 0.002 | <<< |
-| rms dy all | 1024 | 86.14 (reduced) | 86.37 +- 0.17 | - |  |  |
+| rms dy all | 1024 | 86.14 (reduced) | 86.37 +- 0.17 | refused |  |  |
 | rms dscores all | 64 | 95.18 (reduced) | 100.9 +- 0.21 | - |  |  |
 | rms dscores all | 256 | 91.8 (reduced) | 93.24 +- 0.14 | - |  |  |
-| rms dscores all | 1024 | 90.83 (reduced) | 91.26 +- 0.11 | - |  |  |
+| rms dscores all | 1024 | 90.83 (reduced) | 91.26 +- 0.11 | refused |  |  |
 | rms dy W_q | 64 | 37.56 (reduced) | 39.47 +- 0.18 | 38.18 | 0.967 +- 0.004 | <<< |
 | rms dy W_q | 256 | 18.14 (reduced) | 18.46 +- 0.076 | 18.72 | 1.014 +- 0.004 | >>> |
-| rms dy W_q | 1024 | 8.735 (reduced) | 8.729 +- 0.042 | - |  |  |
+| rms dy W_q | 1024 | 8.735 (reduced) | 8.729 +- 0.042 | refused |  |  |
 | rms dscores W_q | 64 | 50.29 (reduced) | 53.3 +- 0.12 | - |  |  |
 | rms dscores W_q | 256 | 46.61 (reduced) | 47.41 +- 0.075 | - |  |  |
-| rms dscores W_q | 1024 | 45.59 (reduced) | 45.81 +- 0.058 | - |  |  |
+| rms dscores W_q | 1024 | 45.59 (reduced) | 45.81 +- 0.058 | refused |  |  |
 | rms dy W_k | 64 | 38.98 (reduced) | 40.87 +- 0.19 | 40.57 | 0.993 +- 0.005 | <<< |
 | rms dy W_k | 256 | 18.32 (reduced) | 18.59 +- 0.077 | 20.85 | 1.122 +- 0.005 | >>> |
-| rms dy W_k | 1024 | 8.756 (reduced) | 8.746 +- 0.043 | - |  |  |
+| rms dy W_k | 1024 | 8.756 (reduced) | 8.746 +- 0.043 | refused |  |  |
 | rms dscores W_k | 64 | 50.27 (reduced) | 53.33 +- 0.12 | - |  |  |
 | rms dscores W_k | 256 | 46.61 (reduced) | 47.31 +- 0.075 | - |  |  |
-| rms dscores W_k | 1024 | 45.6 (reduced) | 45.82 +- 0.057 | - |  |  |
+| rms dscores W_k | 1024 | 45.6 (reduced) | 45.82 +- 0.057 | refused |  |  |
 | rms dy W_v | 64 | 59.53 (reduced) | 60.58 +- 0.16 | 62.14 | 1.026 +- 0.003 | >>> |
 | rms dy W_v | 256 | 55.87 (reduced) | 56.08 +- 0.11 | 64.31 | 1.147 +- 0.002 | >>> |
-| rms dy W_v | 1024 | 56.45 (reduced) | 56.54 +- 0.093 | - |  |  |
+| rms dy W_v | 1024 | 56.45 (reduced) | 56.54 +- 0.093 | refused |  |  |
 | rms dy W_o | 64 | 22.31 (reduced) | 22.56 +- 0.068 | 21.63 | 0.959 +- 0.003 | <<< |
 | rms dy W_o | 256 | 22.27 (reduced) | 22.28 +- 0.059 | 21.92 | 0.984 +- 0.003 | <<< |
-| rms dy W_o | 1024 | 23.42 (reduced) | 23.48 +- 0.063 | - |  |  |
+| rms dy W_o | 1024 | 23.42 (reduced) | 23.48 +- 0.063 | refused |  |  |
 | rms dy W_o+W_v | 64 | 79.25 (reduced) | 80.44 +- 0.2 | 65.79 | 0.818 +- 0.002 | <<< |
 | rms dy W_o+W_v | 256 | 76.24 (reduced) | 76.41 +- 0.15 | 67.94 | 0.889 +- 0.002 | <<< |
-| rms dy W_o+W_v | 1024 | 77.66 (reduced) | 77.93 +- 0.14 | - |  |  |
+| rms dy W_o+W_v | 1024 | 77.66 (reduced) | 77.93 +- 0.14 | refused |  |  |
 | rms dy W_q+W_k | 64 | 75 (reduced) | 78.62 +- 0.34 | 77.12 | 0.981 +- 0.004 | <<< |
 | rms dy W_q+W_k | 256 | 36.24 (reduced) | 36.82 +- 0.15 | 38.47 | 1.045 +- 0.004 | >>> |
-| rms dy W_q+W_k | 1024 | 17.46 (reduced) | 17.45 +- 0.084 | - |  |  |
+| rms dy W_q+W_k | 1024 | 17.46 (reduced) | 17.45 +- 0.084 | refused |  |  |
 | rms dscores W_q+W_k | 64 | 95.18 (reduced) | 100.9 +- 0.21 | - |  |  |
 | rms dscores W_q+W_k | 256 | 91.8 (reduced) | 93.24 +- 0.14 | - |  |  |
-| rms dscores W_q+W_k | 1024 | 90.83 (reduced) | 91.26 +- 0.11 | - |  |  |
+| rms dscores W_q+W_k | 1024 | 90.83 (reduced) | 91.26 +- 0.11 | refused |  |  |
+
+engine refusal: `FirstStepRefused: a use structure with eigenvalue -1.523e-11: not a covariance`
 
 #### exponents sep / adam (MC slope 256 -> 1024)
 
