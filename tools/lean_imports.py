@@ -30,6 +30,12 @@ SIMP_ARGS = re.compile(r"\b(?:simp|simp_all|dsimp|simp_rw|norm_num|field_simp|si
                        r"|\b(?:unfold|delta)\s+([^\n]*?)(?:\s+at\b|$)", re.M)
 IDENT = re.compile(r"[A-Za-z_][\w.'₀-₉]*")
 PRINT_AXIOMS = re.compile(r"^\s*#print\s+axioms\s+(\S+)\s*$", re.M)
+COMMENT = re.compile(r"/-.*?-/|--[^\n]*", re.S)
+# Syntax a module gives its importers (`local` syntax stays in its file).
+SYNTAX = re.compile(r"^\s*(?:scoped\s+)?(?:macro|syntax|elab)\b(?:\s*\([^)\n]*\))*\s*\"\s*([^\"\s]+)", re.M)
+# Attributes that register a declaration with the tactic of the same name.
+TACTIC_ATTRIBUTES = ("gcongr", "positivity", "bound", "fun_prop")
+ATTRIBUTES = re.compile(r"(?:@|\battribute\s*)\[([^\]\n]*)\]")
 
 
 def modules() -> dict[str, Path]:
@@ -119,13 +125,32 @@ def scopes(text: str) -> set[str]:
     return nested | {".".join(filter(None, (a, o))) for a in nested for o in opened}
 
 
+def code(text: str) -> str:
+    """The source without comments (nested block comments are cut at their first close)."""
+    return COMMENT.sub(" ", text)
+
+
+def tactics(text: str) -> set[str]:
+    """The tactic words importers of this source get from it: the leading tokens of its macros, syntax and
+    elaborators, and the tactics whose extension attributes it applies."""
+    applied = {word for attributes in ATTRIBUTES.findall(text) for word in IDENT.findall(attributes)}
+    return set(SYNTAX.findall(text)) | applied & set(TACTIC_ATTRIBUTES)
+
+
+def uses_word(text: str, word: str) -> bool:
+    """Whether `word` stands in `text` as a word of its own, outside a bracketed argument list."""
+    return re.search(rf"(?<![\w.'\"\[])(?<!, ){re.escape(word)}(?![\w.'\"])", text) is not None
+
+
 def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], closure) -> dict[str, set[str]]:
     """Return exact project dependencies; declaration-free modules require none.
 
     Besides recorded declaration uses, named simp/unfold arguments, applicable rfl simp lemmas, and declarations
-    named by ``#print axioms`` are source-level dependencies that Lean's declaration records do not retain. The homes
-    of printed names need only be reachable: a minimal set of the module's imports (and, recursively, theirs) covers
-    them. As in Lean, a printed name resolves in the innermost enclosing namespace that declares it; otherwise the root
+    named by ``#print axioms`` are source-level dependencies that Lean's declaration records do not retain, as are
+    the tactics an imported module supplies (`tactics`) when the source writes their word. The homes of printed
+    names and of such tactics need only be reachable: a minimal set of the module's imports (and, recursively, theirs)
+    covers them. A tactic word is matched textually, so a module that merely writes it keeps its path to every
+    supplier it reaches. As in Lean, a printed name resolves in the innermost enclosing namespace that declares it; otherwise the root
     and opened names must give one module, else it is an error.
     """
     used = defaultdict(set)      # module -> project declarations its declarations use
@@ -142,6 +167,8 @@ def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], clos
             if "@[simp" in head and re.search(r":=\s*(by\s+)?rfl\b", text):
                 rfl_simp.append(c)
     decl = {c for c in uses.module if uses.owner(c) == c}
+    texts = {m: code("\n".join(lines)) for m, lines in sources.items()}
+    supplied = {m: words for m, text in texts.items() if (words := tactics(text))}
     printed = {}
     for m in out:
         reach = closure(m)
@@ -150,6 +177,7 @@ def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], clos
             if home in reach and uses.uses(lemma) & used[m]:
                 out[m].add(home)
         text = "\n".join(sources.get(m, []))
+        homes_tactic = {h for h in supplied if h in reach and any(uses_word(texts[m], w) for w in supplied[h])}
         prefixes, enclosing = scopes(text), sorted(namespaces(text), key=len, reverse=True)
         homes_printed = set()
         for name in PRINT_AXIOMS.findall(text):
@@ -159,7 +187,7 @@ def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], clos
             if len(homes) != 1:
                 raise ValueError(f"{m}: `#print axioms {name}` resolves to {sorted(homes) or 'no project declaration'}")
             homes_printed |= homes
-        printed[m] = homes_printed - {m}
+        printed[m] = (homes_printed | homes_tactic) - {m}
         for args in SIMP_ARGS.findall(text):
             for name in IDENT.findall(" ".join(args)):
                 for prefix in prefixes:
