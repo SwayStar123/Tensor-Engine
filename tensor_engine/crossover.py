@@ -41,8 +41,8 @@ SATURATED = "saturated change"      # `Crossover.claim` of a change read at its 
 SATURATED_CHANGE = Stated(
     SATURATED,
     "A change read at its cap (`rulelang.Saturate`) where the uncapped term grows faster holds its capped exponent "
-    "only past their meeting, set by the base lr and init (unlocated): the change rows its forward path reaches are "
-    "crossed; a step, decay, gradient, parameter or eps row behind it keeps the capped exponent, compared there near "
+    "only past their meeting, set by the base lr and init (unlocated): the change rows its forward path reaches, and "
+    "the own rows reading them, are crossed; a step, decay, gradient, parameter or eps row behind it keeps the capped exponent, compared there near "
     "the meeting. A term-to-cap ratio ∝ η^p n^gap reaches 1 at n_c ∝ η^(-p/gap); past it the width exponent saturates "
     "at the cap's (the capped magnitude may still depend on η), so first-step transfer across n_c is not guaranteed. "
     "E.g. a fixed normed head behind a wide projection on a trained stream: its input's relative change, the ratio to "

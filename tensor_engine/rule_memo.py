@@ -188,6 +188,9 @@ class _View:
         self.effects.append(("saturated", (x, cap)))
         return self.ctx.saturate(op, x, cap)
 
+    def saturated(self, x, cap) -> None:     # a nested memo's replayed observation, recorded for the outer entry
+        self._effect("saturated", x, cap)
+
     def sound(self, x):
         return self._read("sound", x)
 

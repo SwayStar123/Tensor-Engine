@@ -2560,10 +2560,11 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
         crossings = ([c for k in rows for c in (crossed | delta_crossed).get(k, ())]
                      + (own_crossed if quantity == "own" else [])
                      + (eps_crossed[name] if quantity == "damped" else []))
-        # a saturation leaves undetermined only the change rows it reaches (`crossover.SATURATED_CHANGE`); any other
-        # row keeps its record, decided at the capped exponent (a selection tail is no `Crossover`: it always crosses)
+        # a saturation leaves undetermined the change rows it reaches (`crossover.SATURATED_CHANGE`) and the own rows
+        # reading them; any other row keeps its record, decided at the capped exponent (a selection tail is no
+        # `Crossover`: it always crosses)
         saturated_only = all(isinstance(c, Crossover) and c.claim == SATURATED for c in crossings)
-        if crossings and (quantity == "delta" or not saturated_only):
+        if crossings and (quantity in ("delta", "own") or not saturated_only):
             checks.append(undetermined(
                 f"{Unresolved.CROSSOVER.value}, so it has none over ratios {tuple(ratios)}: "
                 + "; ".join(dict.fromkeys(finite_width.unlocated(c, d) or (

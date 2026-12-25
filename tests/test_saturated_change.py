@@ -63,6 +63,11 @@ def traced():
     return trace(NormedProjection, EXAMPLE, (16, 32), {"x": "BF"})
 
 
+@pytest.fixture(scope="module")
+def checks(traced) -> list[Check]:
+    return _checks(traced)
+
+
 def _checks(traced) -> list[Check]:
     d = derive_for(traced.graph, ADAM)
     result = module_conformance(NormedProjection, EXAMPLE, traced, d, parameterize(d, ADAM), ADAM, ratios=RATIOS,
@@ -94,7 +99,7 @@ def test_no_saturation_where_the_cap_does_not_bind():
     assert not [c for cs in d.crossovers.values() for c in cs if c.claim == crossover.SATURATED]
 
 
-def test_first_step_rows_crossed(traced):
+def test_first_step_rows_crossed(traced, checks):
     """The change rows resting on the saturation are undetermined across it, each keeping its capped exponent
     (`Check.capped`) and its crossing the jump its saturation carries (the norm's input's relative change over its
     cap); the step and decay reading them are decided at the capped exponent and fail there (they grow as the uncapped
@@ -102,10 +107,9 @@ def test_first_step_rows_crossed(traced):
     d = derive_for(traced.graph, ADAM)
     resting = {key for key, cs in d.crossovers.items()
                if key[0] == "delta" and any(c.claim == crossover.SATURATED for c in cs)}
-    checks = _checks(traced)
     crossed = {(c.quantity, c.name): c for c in checks
                if c.undetermined is not None and any(x.claim == crossover.SATURATED for x in c.crossings)}
-    assert resting and set(crossed) == resting
+    assert resting and {key for key in crossed if key[0] != "own"} == resting      # own rows: their own test
     by_key = {(c.quantity, c.name): c for c in checks}
     for quantity in ("step", "decay"):
         c = by_key[quantity, "proj.weight"]
@@ -118,6 +122,13 @@ def test_first_step_rows_crossed(traced):
     assert jump == d.delta["proj.weight"].get("width") - d.forward["proj.weight"].get("width") - norm.capped
     assert sorted(f.split()[:2] for f in fired(checks, MODULE_SIZES)) == [["decay", "proj.weight"],
                                                                          ["step", "proj.weight"]]
+
+
+def test_an_own_row_reading_a_saturated_change_is_undetermined(checks):
+    """An own row reads its uses' change rows, which a saturation leaves never passed or failed
+    (`crossover.SATURATED_CHANGE`): an own row crossing one is undetermined too, not decided at the capped exponent."""
+    own = [c for c in checks if c.quantity == "own" and any(x.claim == crossover.SATURATED for x in c.crossings)]
+    assert own and all(c.undetermined is not None and math.isnan(c.engine) for c in own), own
 
 
 def test_a_saturation_reaches_only_the_change_rows_on_its_forward_path(traced):

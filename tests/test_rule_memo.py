@@ -490,13 +490,16 @@ def context_use_fixture():
         saturations.append((x, cap))
         return x.min(cap)
 
-    def call(sound):
-        ctx = SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", tied=False, channel=None, emitted=None,
-                              saturate=saturate, saturated=lambda x, cap: saturations.append((x, cap)),
-                              sound=lambda x: sound, regime=lambda *args: regimes.append(args))
-        change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
-        return rule_memo.delta_terms(compute, op, [ONE], change, None, None, ctx)
+    def context(sound):
+        return SimpleNamespace(assumptions=ASSUMPTIONS, deviation_axis="n", tied=False, channel=None, emitted=None,
+                               saturate=saturate, saturated=lambda x, cap: saturations.append((x, cap)),
+                               sound=lambda x: sound, regime=lambda *args: regimes.append(args))
 
+    def call(sound, ctx=None):
+        change = {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}
+        return rule_memo.delta_terms(compute, op, [ONE], change, None, None, ctx or context(sound))
+
+    call.context = context
     return calls, regimes, saturations, minima, call
 
 
@@ -519,6 +522,27 @@ def test_a_saturation_reaches_the_context_on_a_run_or_a_hit_not_on_a_missed_entr
         call(ONE)
     assert len(calls) == 2 and saturations == [(ONE, L)] * 3 * len(CHANGE_CHANNELS)    # a run, its hit, a miss run
     assert minima == [(ONE, L)] * 2 * len(CHANGE_CHANNELS)      # the two runs only
+
+
+def test_a_nested_hit_replays_its_saturation_into_the_enclosing_recording():
+    """An entry hit inside another call's recording replays its saturation onto that call's view (`_View.saturated`),
+    so the enclosing call stays recordable: its own second call is a hit, replaying the saturation again."""
+    calls, _, saturations, _, call = context_use_fixture()
+    graph = Graph()
+    op = graph.scale(graph.input("y", graph.dim("d", width=1)), None, "t").producer
+    outer_runs = []
+
+    def outer(op_, xs, change, live, frozen, ctx):
+        outer_runs.append(1)
+        return call(MONO, ctx)
+
+    with rule_memo.scope():
+        call(MONO)                                  # the inner entry, recorded on its own
+        for _ in range(2):
+            rule_memo.delta_terms(outer, op, [ONE], {op.inputs[0]: {c: ONE for c in CHANGE_CHANNELS}}, None, None,
+                                  call.context(MONO))
+    assert len(calls) == 1 and len(outer_runs) == 1
+    assert saturations == [(ONE, L)] * 3 * len(CHANGE_CHANNELS)
 
 
 def test_a_recorded_regime_reaches_the_context_on_replay():
