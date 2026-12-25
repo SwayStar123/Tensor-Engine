@@ -703,81 +703,12 @@ def _batched(self, x, members, weights, rows=None, ids=None, sink=None):
     return y.view(-1, k, d).sum(1) if sink is None else sink(y)
 
 
-def _scatter_at_members(self, x, members, weights):
-    ids = members.reshape(-1)
-    inverse = torch.zeros_like(ids)
-    inverse[ids] = torch.arange(ids.size(0))               # a permutation only when the ids are
-    return _batched(self, x, members, weights, rows=x.repeat_interleave(self.k, dim=0)[inverse], ids=ids[inverse])
-
-
-def _offset_target(self, x, members, weights):
-    ids = members.reshape(-1)
-    order = ids.argsort()
-    tokens = order // self.k
-    y = self.evaluate(ids[order], x[tokens]) * weights.reshape(-1)[order].unsqueeze(-1)
-    out = torch.zeros_like(x)
-    out.add_(self.offset)
-    return out.index_add(0, tokens, y)
-
-
-def _rows_as_weight(self, x, members, weights):
-    h = self.evaluate(members.reshape(-1), x.repeat_interleave(self.k, dim=0))
-    g = F.linear(h, h) * weights.reshape(-1).unsqueeze(-1)    # (slots, slots): mixes slots
-    return g.view(-1, self.k, g.shape[-1]).sum(1)[:, :x.shape[-1]]
-
-
 def _over_slots(op):
     """``op`` on each token's (k, d) rows before their weighting."""
     def dispatch(self, x, members, weights):
         h = self.evaluate(members.reshape(-1), x.repeat_interleave(self.k, dim=0)).view(-1, self.k, x.shape[-1])
         return (op(h) * weights.unsqueeze(-1)).sum(1)
     return dispatch
-
-
-def _ranks_mixed(self, x, members, weights):
-    h = self.evaluate(members.reshape(-1), x.repeat_interleave(self.k, dim=0))
-    h = (h + h.unsqueeze(-2)).mean(-2)                  # (slots, slots, d): mixes slots
-    return (h * weights.reshape(-1).unsqueeze(-1)).view(-1, self.k, x.shape[-1]).sum(1)
-
-
-def _descending(self, x, members, weights):
-    ids = members.reshape(-1)
-    order = ids.argsort(descending=True)
-    y = self.evaluate(ids[order], x[order // self.k]) * weights.reshape(-1)[order].unsqueeze(-1)
-    return torch.zeros_like(x).index_add_(0, order // self.k, y)
-
-
-def _cloned_target(self, x, members, weights):
-    ids = members.reshape(-1)
-    order = ids.argsort()
-    inverse = order.clone()
-    inverse[order] = torch.arange(order.size(0))
-    y = self.evaluate(ids[order], x[order // self.k]) * weights.reshape(-1)[order].unsqueeze(-1)
-    return y[inverse].view(-1, self.k, x.shape[-1]).sum(1)
-
-
-def _rows_of_another_order(self, x, members, weights):
-    ids = members.reshape(-1)
-    order = ids.argsort()
-    return _batched(self, x, members, weights, ids=ids[order])
-
-
-def _weights_of_another_order(self, x, members, weights):
-    ids = members.reshape(-1)
-    order = ids.argsort()
-    y = self.evaluate(ids, x.repeat_interleave(self.k, dim=0)) * weights.reshape(-1)[order].unsqueeze(-1)
-    return y.view(-1, self.k, x.shape[-1]).sum(1)
-
-
-def _unrouted(self, x, members, weights):
-    y = x.repeat_interleave(self.k, dim=0) * weights.reshape(-1).unsqueeze(-1)
-    return y.view(-1, self.k, x.shape[-1]).sum(1) + 0 * self.evaluate(members.reshape(-1), x.repeat_interleave(
-        self.k, dim=0)).view(-1, self.k, x.shape[-1]).sum(1)
-
-
-def _shape_read_outside(self, x, members, weights):
-    rows = x.repeat_interleave(self.k, dim=0)
-    return _batched(self, x, members, weights, rows=rows).reshape(-1, rows.shape[-1])
 
 
 @pytest.mark.parametrize("op, key", [

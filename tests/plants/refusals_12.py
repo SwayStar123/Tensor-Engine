@@ -58,10 +58,14 @@ def _gm(*acts):
     return _symbolic_trace(_Stack(*acts), (X,))
 
 
+def _layout(*acts):
+    return V._node_layout(_gm(*acts), STACKS)
+
+
 def _layout_agrees(*acts) -> bool:
     """Whether `_node_layout` takes the stack's blocks to agree (it refuses where `agree` does not)."""
     try:
-        V._node_layout(_gm(*acts), STACKS)
+        _layout(*acts)
     except U:
         return False
     return True
@@ -259,13 +263,12 @@ PLANTS = {
     "tensor_engine.validate:Finding.failure": Plant(
         lambda: Finding("signal", "W", "RMS ratio 1e-9", "rounding residue").failure(MODULE_SIZES, 0.05),
         lambda: Finding("signal", "W", "RMS ratio 1").failure(MODULE_SIZES, 0.05)),
-    "tensor_engine.validate:_node_layout": guards(lambda *acts: V._node_layout(_gm(*acts), STACKS),
-                                                  (torch.relu, torch.relu), [(torch.relu, torch.tanh)], U),
-    # blocks of equal node counts and edges, one's op another: the second against the first, the third against it
-    "tensor_engine.validate:_node_layout.<locals>.agree": (
-        Plant(lambda: _layout_agrees(torch.relu, torch.tanh), lambda: _layout_agrees(torch.relu, torch.relu)),
-        Plant(lambda: _layout_agrees(torch.tanh, torch.relu, torch.relu),
-              lambda: _layout_agrees(torch.relu, torch.relu, torch.relu))),
+    # a block of another op: the second against the first (`agree`), a later one against the second
+    "tensor_engine.validate:_node_layout": (
+        *guards(_layout, (torch.relu, torch.relu), [(torch.relu, torch.tanh)], U),
+        *guards(_layout, (torch.relu, torch.relu, torch.relu), [(torch.relu, torch.relu, torch.tanh)], U)),
+    "tensor_engine.validate:_node_layout.<locals>.agree": Plant(lambda: _layout_agrees(torch.relu, torch.tanh),
+                                                                lambda: _layout_agrees(torch.relu, torch.relu)),
     "tensor_engine.validate:_corresponds": guards(_corresponds, ((None, None), (None, None, None)), [
         ((None, None), (torch.relu, torch.relu)), ((torch.relu, torch.relu), (torch.tanh, torch.tanh))], U),
     "tensor_engine.validate:_live_blocks": guards(

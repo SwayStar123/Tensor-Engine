@@ -9,10 +9,7 @@ import torch.nn.functional as F
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tests.plants import Plant
-from tests.test_frontend_moe import (TOKENS, _MoE, _ParameterBias, _SharedRows, _batched, _cloned_target, _descending,
-                                     _offset_target, _ranks_mixed, _rows_as_weight, _rows_of_another_order,
-                                     _scatter_at_members, _shape_read_outside, _trace, _unrouted,
-                                     _weights_of_another_order)
+from tests.test_frontend_moe import TOKENS, _MoE, _ParameterBias, _SharedRows, _batched, _trace
 
 
 class _Body(_MoE):
@@ -99,69 +96,137 @@ def _scaled_normalised(scale):
     return _dispatch(dispatch, normalize=False)
 
 
+def _scatter_at_members(self, x, members, weights):
+    ids = members.reshape(-1)
+    inverse = torch.zeros_like(ids)
+    inverse[ids] = torch.arange(ids.size(0))               # a permutation only when the ids are
+    return _batched(self, x, members, weights, rows=x.repeat_interleave(self.k, dim=0)[inverse], ids=ids[inverse])
+
+
+def _offset_target(self, x, members, weights):
+    ids = members.reshape(-1)
+    order = ids.argsort()
+    tokens = order // self.k
+    y = self.evaluate(ids[order], x[tokens]) * weights.reshape(-1)[order].unsqueeze(-1)
+    out = torch.zeros_like(x)
+    out.add_(self.offset)
+    return out.index_add(0, tokens, y)
+
+
+def _rows_as_weight(self, x, members, weights):
+    h = self.evaluate(members.reshape(-1), x.repeat_interleave(self.k, dim=0))
+    g = F.linear(h, h) * weights.reshape(-1).unsqueeze(-1)    # (slots, slots): mixes slots
+    return g.view(-1, self.k, g.shape[-1]).sum(1)[:, :x.shape[-1]]
+
+
+def _ranks_mixed(self, x, members, weights):
+    h = self.evaluate(members.reshape(-1), x.repeat_interleave(self.k, dim=0))
+    h = (h + h.unsqueeze(-2)).mean(-2)                  # (slots, slots, d): mixes slots
+    return (h * weights.reshape(-1).unsqueeze(-1)).view(-1, self.k, x.shape[-1]).sum(1)
+
+
+def _descending(self, x, members, weights):
+    ids = members.reshape(-1)
+    order = ids.argsort(descending=True)
+    y = self.evaluate(ids[order], x[order // self.k]) * weights.reshape(-1)[order].unsqueeze(-1)
+    return torch.zeros_like(x).index_add_(0, order // self.k, y)
+
+
+def _cloned_target(self, x, members, weights):
+    ids = members.reshape(-1)
+    order = ids.argsort()
+    inverse = order.clone()
+    inverse[order] = torch.arange(order.size(0))
+    y = self.evaluate(ids[order], x[order // self.k]) * weights.reshape(-1)[order].unsqueeze(-1)
+    return y[inverse].view(-1, self.k, x.shape[-1]).sum(1)
+
+
+def _rows_of_another_order(self, x, members, weights):
+    ids = members.reshape(-1)
+    order = ids.argsort()
+    return _batched(self, x, members, weights, ids=ids[order])
+
+
+def _weights_of_another_order(self, x, members, weights):
+    ids = members.reshape(-1)
+    order = ids.argsort()
+    y = self.evaluate(ids, x.repeat_interleave(self.k, dim=0)) * weights.reshape(-1)[order].unsqueeze(-1)
+    return y.view(-1, self.k, x.shape[-1]).sum(1)
+
+
+def _unrouted(self, x, members, weights):
+    y = x.repeat_interleave(self.k, dim=0) * weights.reshape(-1).unsqueeze(-1)
+    return y.view(-1, self.k, x.shape[-1]).sum(1) + 0 * self.evaluate(members.reshape(-1), x.repeat_interleave(
+        self.k, dim=0)).view(-1, self.k, x.shape[-1]).sum(1)
+
+
+def _shape_read_outside(self, x, members, weights):
+    rows = x.repeat_interleave(self.k, dim=0)
+    return _batched(self, x, members, weights, rows=rows).reshape(-1, rows.shape[-1])
+
+
 BATCHED, SCATTERED = _dispatch("batched"), _dispatch("scattered")
-EXITS = {   # check: (clean, faults)
-    "run": (BATCHED, (lambda: trace(_SharedRows, TOKENS, (8, 16), {"tokens": "BT"}),
+EXITS = [   # (check, clean, its faults): a check has a row per clean case
+    ("run", BATCHED, (lambda: trace(_SharedRows, TOKENS, (8, 16), {"tokens": "BT"}),
                       _dispatch(lambda self, x, members, weights: x, normalize=False))),
-    "transfer": (BATCHED, (partial(_body, lambda self, h, x, scores: torch.topk(scores, 2).values),
+    ("transfer", BATCHED, (partial(_body, lambda self, h, x, scores: torch.topk(scores, 2).values),
                            _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights).type_as(
                                weights)),
                            _dispatch(lambda self, x, members, weights: _batched(
                                self, x, members, (weights * 1000).to(torch.int64))),
                            _dispatch(lambda self, x, members, weights: x * members.cumsum(-1).sum()))),
-    "item": (BATCHED, (partial(_body, lambda self, h, x, scores: self.head(h) + torch.topk(scores, 2)[-1].sum()),
+    ("item", BATCHED, (partial(_body, lambda self, h, x, scores: self.head(h) + torch.topk(scores, 2)[-1].sum()),
                        _dispatch("batched", variant="biased_values"))),
-    "sort": (SCATTERED, (_dispatch(_descending),
+    ("sort", SCATTERED, (_dispatch(_descending),
                          _dispatch(lambda self, x, members, weights: x * members.argsort().sum()),
                          _scattered(lambda x, ids, order, *_: x * ids[order].argsort().sum()))),
-    "token_of": (SCATTERED, (_dispatch("scattered", variant="stride"),)),
-    "index": (BATCHED, (_dispatch(lambda self, x, members, weights: x[members].sum(1)),)),
-    "gathered_weights": (_gathered(), (_gathered(dim=0), _gathered(lambda scores: 2 * scores))),
-    "gather": (BATCHED, (_dispatch(lambda self, x, members, weights: x * x.index_select(1, members.reshape(-1)).sum()),
+    ("token_of", SCATTERED, (_dispatch("scattered", variant="stride"),)),
+    ("index", BATCHED, (_dispatch(lambda self, x, members, weights: x[members].sum(1)),)),
+    ("gathered_weights", _gathered(), (_gathered(dim=0), _gathered(lambda scores: 2 * scores))),
+    ("gather", BATCHED, (_dispatch(lambda self, x, members, weights: x * x.index_select(1, members.reshape(-1)).sum()),
                          _dispatch(lambda self, x, members, weights: x * (2 * self.up)[members.reshape(-1)].sum()),
                          _scattered(lambda x, ids, order, *_: x.repeat(2, 1)[order][:x.shape[0]]))),
-    "scatter": (_dispatch(_unsorted), (_dispatch(_scatter_at_members), _dispatch(partial(
+    ("scatter", _dispatch(_unsorted), (_dispatch(_scatter_at_members), _dispatch(partial(
         _unsorted, source=lambda order: torch.arange(order.size(0)).flip(0))), _dispatch(_cloned_target))),
-    "fresh_target": (SCATTERED, (_dispatch(_offset_target),)),
-    "index_add": (SCATTERED, (_scattered(lambda x, ids, order, tokens, rows, weighted: torch.zeros_like(
+    ("fresh_target", SCATTERED, (_dispatch(_offset_target),)),
+    ("index_add", SCATTERED, (_scattered(lambda x, ids, order, tokens, rows, weighted: torch.zeros_like(
         x).index_add_(0, tokens, rows * weighted, alpha=2)),
                               _scattered(lambda x, ids, order, tokens, rows, weighted: torch.ones_like(x).index_add_(
                                   0, tokens, rows * weighted)))),
-    "sink": (BATCHED, (_scattered(lambda x, ids, order, tokens, rows, weighted: torch.zeros_like(x).index_add_(
+    ("sink", BATCHED, (_scattered(lambda x, ids, order, tokens, rows, weighted: torch.zeros_like(x).index_add_(
         0, tokens, rows)), _dispatch("scattered", variant="misordered"), _dispatch(_unrouted))),
-    "bmm": (BATCHED, (_dispatch(lambda self, x, members, weights: x * torch.bmm(self.up.repeat(4, 1, 1), x[
+    ("bmm", BATCHED, (_dispatch(lambda self, x, members, weights: x * torch.bmm(self.up.repeat(4, 1, 1), x[
         members.reshape(-1).argsort() // self.k].unsqueeze(-1)).sum()),
                       _rows(lambda self, ids, rows: torch.bmm(self.up[ids], self.down[ids])[..., 0]),
                       _dispatch(_rows_of_another_order))),
-    "sum": (BATCHED, (_dispatch(lambda self, x, members, weights: x * weights.sum()),
+    ("sum", BATCHED, (_dispatch(lambda self, x, members, weights: x * weights.sum()),
                       _dispatch(lambda self, x, members, weights: x * weights.sum(0).sum()),
                       _summed(lambda y: y.view(-1, 2, y.shape[-1]).sum(1, keepdim=True).squeeze(1)),
                       _summed(lambda y: y.view(-1, 1, 2, y.shape[-1]).sum(2)))),
-    "weight_op": (BATCHED, (_dispatch(lambda self, x, members, weights: _batched(self, x, members, weights / 0)),
+    ("weight_op", BATCHED, (_dispatch(lambda self, x, members, weights: _batched(self, x, members, weights / 0)),
                             _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights + 1)))),
-    "offset_sum": (_normalised(1e-20), (_normalised(-0.5),)),
-    "selection": (_dispatch("batched", variant="biased"),
+    ("offset_sum", _normalised(1e-20), (_normalised(-0.5),)),
+    ("selection", _dispatch("batched", variant="biased"),
                   (partial(trace, _ParameterBias, TOKENS, (8, 16), {"tokens": "BT"}),)),
-    "weighted": (BATCHED, (_dispatch(lambda self, x, members, weights: _batched(
+    ("weighted", BATCHED, (_dispatch(lambda self, x, members, weights: _batched(
         self, x, members, weights, sink=lambda y: (y * weights.reshape(-1, 1)).view(-1, 2, y.shape[-1]).sum(1))),
                            _dispatch(_weights_of_another_order),
                            _dispatch(lambda self, x, members, weights: x * (self.evaluate(members.reshape(
                                -1), x.repeat_interleave(2, dim=0)) * weights.reshape(-1, 1, 1)).sum()))),
-    "layout": (BATCHED, (_dispatch("scattered", variant="unsorted"),)),
-    "row_wise": (BATCHED, (_summed(lambda y: F.gelu(y).view(-1, 2, y.shape[-1]).sum(1)),
+    ("layout", BATCHED, (_dispatch("scattered", variant="unsorted"),)),
+    ("row_wise", BATCHED, (_summed(lambda y: F.gelu(y).view(-1, 2, y.shape[-1]).sum(1)),
                            _rows(_gated_rows), _dispatch(_rows_as_weight),
                            _rows(lambda self, ids, rows: rows + ids.reshape(-1, 1).float()),
                            _dispatch(_ranks_mixed),
                            _rows(lambda self, ids, rows: self.evaluate(ids, rows) + rows),
                            _dispatch("scattered", variant="capacity"))),
-    "rewrite": (BATCHED, (_dispatch(_shape_read_outside),)),
-}
+    ("rewrite", BATCHED, (_dispatch(_shape_read_outside),)),
+    # a mask over one group, not two; a positive scale under the eps
+    ("selection", _dispatch("batched", variant="grouped"), (_dispatch("batched", variant="grouped", groups=2),)),
+    ("weight_op", _scaled_normalised(2.0), (_scaled_normalised(0.0), _scaled_normalised(-1.0))),
+]
 
-TWINS = {   # faults whose near-twin is not their check's clean case of `EXITS`: a mask over one group, a scale 2
-    "selection": (_dispatch("batched", variant="grouped"), (_dispatch("batched", variant="grouped", groups=2),)),
-    "weight_op": (_scaled_normalised(2.0), (_scaled_normalised(0.0), _scaled_normalised(-1.0))),
-}
-
-PLANTS = {f"tensor_engine.topk_dispatch:_Region.{check}": tuple(
-    Plant(fault, clean, raises=FrontendError) for clean, faults in filter(None, (EXITS[check], TWINS.get(check)))
-    for fault in faults) for check in EXITS}
+PLANTS: dict = {}
+for check, clean, faults in EXITS:
+    key = f"tensor_engine.topk_dispatch:_Region.{check}"
+    PLANTS[key] = PLANTS.get(key, ()) + tuple(Plant(fault, clean, raises=FrontendError) for fault in faults)
