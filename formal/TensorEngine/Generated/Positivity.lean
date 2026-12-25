@@ -79,6 +79,17 @@ def fresh_weight_conditioning_sum_identity : Prop :=
     (∫ z, (Ops.biasAdd (A z.1) (Ops.sumFin K fun i => B i z)) ^ 2 ∂P) = (∫ ω, (A ω) ^ 2 ∂μ) + ∑ i, ∫ z, (B i z) ^ 2 ∂P ∧
     (∫ ω, |A ω| ∂μ) ≤ ∫ z, |Ops.biasAdd (A z.1) (Ops.sumFin K fun i => B i z)| ∂P
 
+/-- A fresh Gaussian draw's innovation is never cancelled. W (m x n, iid N(0, s^2)) read once, as u = W X (X: n x Q, its inputs, Q < n): conditioned on everything but its innovation W'P (W = u X^+ + W'P, P = I - X X^+, W' an independent copy) the gradient sum at its input is S = C + N with C fixed (every other part, any dependence on u) and N = P W'^T g centred Gaussian of covariance s^2 |g|^2 P, so V = E|N|^2 = s^2 |g|^2 (n - Q). In the covariance's eigenbasis, N_j = sigma_j z_j with z iid N(0, 1) and S_j = c_j + sigma_j z_j (the sum as executed: `Ops.biasAdd`): (a) E|S|^2 >= V = sum_j sigma_j^2, (b) P(|S|^2 < eps V) <= sqrt(e eps) for every eps > 0 (Chernoff at t = 1/(2 eps V): E exp(-t (c + sigma z)^2) <= (1 + 2 t sigma^2)^(-1/2), the shift only lowering it, and prod_j (1 + 2 t sigma_j^2) >= 1 + 2 t V). Integrating over the conditioning gives both unconditionally (nesting: every other part, other draws' innovations included, is conditioned on). Lean proves (a) and (b) for the conditioned vector; the Gaussian conditioning and the rotation to the eigenbasis (textbook) are not formalised.
+    Used by: `solve._state_consumer_sums` at init: a consumer sum witnessed by a fresh Gaussian innovation (`backward_scale.innovation`), with no noncancellation or independence premise.
+    Mentioned, not read, by (generated): backward_scale.innovation. -/
+def fresh_gaussian_innovation_identity : Prop :=
+  ∀ (k : ℕ) (c σ : Fin k → ℝ),
+    let P := Measure.pi fun _ : Fin k => gaussianReal 0 1
+    let S := fun z : Fin k → ℝ => ∑ j, (Ops.biasAdd (c j) (σ j * z j)) ^ 2
+    let V := ∑ j, σ j ^ 2
+    V ≤ ∫ z, S z ∂P ∧
+    ∀ ε : ℝ, 0 < ε → (P {z | S z < ε * V}).toReal ≤ Real.sqrt (Real.exp 1 * ε)
+
 /-- A strictly dominant term survives any other term, with NO correlation hypothesis (reverse triangle inequality in L^2): for X, Y in L^2 with 4 E[Y^2] <= E[X^2], E[(X + Y)^2] >= E[X^2] / 4 (the sum as executed: `Ops.biasAdd`; pointwise (x + y)^2 >= x^2 / 2 - y^2). The same holds deterministically for vectors (changes, which are correlated by construction): 4 ms(y) <= ms(x) implies ms(x + y) >= ms(x) / 4. Exponent reading: if E[X^2] = a N^(2e) and E[Y^2] <= b N^(2e') with e' < e (the other terms bounded by the upper-bound soundness of the rules), then 4 b N^(2e') <= a N^(2e) as soon as N >= N0 = (4b/a)^(1/(2(e - e'))), so the sum attains the dominant exponent e (with constant 1/4) for N >= N0. Only TIES (e' = e) with possibly negative correlation need a hypothesis (`noncancel_correlated`); they are the cancellation cases recorded as upper_only in ATTAINS.
     Used by: ATTAINS (any sum whose attained term strictly dominates the others in exponent: add / bias / residual / lerp changes in training, where ties can cancel). -/
 def noncancel_strict_dominance_identity : Prop :=

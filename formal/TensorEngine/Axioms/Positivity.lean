@@ -12,6 +12,7 @@ namespace TensorEngine
 #print axioms centred_sum_noncancel_identity_holds
 #print axioms fresh_weight_conditioning_identity_holds
 #print axioms fresh_weight_conditioning_sum_identity_holds
+#print axioms fresh_gaussian_innovation_identity_holds
 #print axioms noncancel_strict_dominance_identity_holds
 #print axioms noncancel_strict_dominance_scaling_holds
 #print axioms rms_norm_output_lower_identity_holds

@@ -171,6 +171,33 @@ FRESH_WEIGHT_CONDITIONING_SUM = Claim(
 """,
 )
 
+FRESH_GAUSSIAN_INNOVATION = Claim(
+    name="fresh_gaussian_innovation",
+    used_by="`solve._state_consumer_sums` at init: a consumer sum witnessed by a fresh Gaussian innovation "
+            "(`backward_scale.innovation`), with no noncancellation or independence premise",
+    statement=("A fresh Gaussian draw's innovation is never cancelled. W (m x n, iid N(0, s^2)) read once, as u = W X "
+               "(X: n x Q, its inputs, Q < n): conditioned on everything but its innovation W'P (W = u X^+ + W'P, "
+               "P = I - X X^+, W' an independent copy) the gradient sum at its input is S = C + N with C fixed "
+               "(every other part, any dependence on u) and N = P W'^T g centred Gaussian of covariance "
+               "s^2 |g|^2 P, so V = E|N|^2 = s^2 |g|^2 (n - Q). In the covariance's eigenbasis, N_j = sigma_j z_j with "
+               "z iid N(0, 1) and S_j = c_j + sigma_j z_j (the sum as executed: `Ops.biasAdd`): (a) E|S|^2 >= V = "
+               "sum_j sigma_j^2, (b) P(|S|^2 < eps V) <= sqrt(e eps) for every eps > 0 (Chernoff at t = 1/(2 eps V): "
+               "E exp(-t (c + sigma z)^2) <= (1 + 2 t sigma^2)^(-1/2), the shift only lowering it, and "
+               "prod_j (1 + 2 t sigma_j^2) >= 1 + 2 t V). Integrating over the conditioning gives both unconditionally "
+               "(nesting: every other part, other draws' innovations included, is conditioned on). Lean proves (a) "
+               "and (b) for the conditioned vector; the Gaussian conditioning and the rotation to the eigenbasis "
+               "(textbook) are not formalised."),
+    terms=(),
+    lean_identity="""∀ (k : ℕ) (c σ : Fin k → ℝ),
+  let P := Measure.pi fun _ : Fin k => gaussianReal 0 1
+  let S := fun z : Fin k → ℝ => ∑ j, (Ops.biasAdd (c j) (σ j * z j)) ^ 2
+  let V := ∑ j, σ j ^ 2
+  V ≤ ∫ z, S z ∂P ∧
+  ∀ ε : ℝ, 0 < ε → (P {z | S z < ε * V}).toReal ≤ Real.sqrt (Real.exp 1 * ε)
+""",
+    bounds=Bounds.LOWER,
+)
+
 NONCANCEL_STRICT_DOMINANCE = Claim(
     name="noncancel_strict_dominance",
     used_by=("ATTAINS (any sum whose attained term strictly dominates the others in exponent: add / bias / "
@@ -736,7 +763,7 @@ STRUCTURAL = {
 
 CLAIMS: tuple[Claim, ...] = (
     NONCANCEL_CORRELATED, NONCANCEL_SUM, CENTRED_SUM_NONCANCEL, FRESH_WEIGHT_CONDITIONING, FRESH_WEIGHT_CONDITIONING_SUM,
-    NONCANCEL_STRICT_DOMINANCE,
+    FRESH_GAUSSIAN_INNOVATION, NONCANCEL_STRICT_DOMINANCE,
     RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, LAYER_NORM_BACKWARD_LOWER_INIT,
     L2_NORM_BACKWARD_LOWER_INIT,
     SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
