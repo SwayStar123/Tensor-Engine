@@ -10,11 +10,14 @@ toolchain's `libInit_shared.dll` (that variant, built), copied beside it. Both n
 Windows 10 1903 or later).
 
 ``python tools/build_core.py --windows <Lean Windows toolchain dir>`` cross-builds the DLL on Linux, running the
-toolchain's clang.exe under Wine: the Windows path, checked off Windows. Either stamps the library with the digest of
-the quadrature ops' sources, under which the generated quadrature table is read (`tensor_engine/quad_table.py`)."""
+toolchain's clang.exe under Wine: the Windows path, checked off Windows. Either compiles in the digest of the core's
+sources (`tensor_engine/core_sources.py`: `core.py` loads no library of other sources) and stamps the library with the
+digest of the quadrature ops' sources, under which the generated quadrature table is read
+(`tensor_engine/quad_table.py`)."""
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import os
 import re
 import shutil
@@ -28,8 +31,10 @@ ROOT = Path(__file__).resolve().parent.parent
 FORMAL = ROOT / "formal"
 PACKAGE = FORMAL / "core"           # the core-only Lake package: its sources are the main tree's
 QUAD_API = "TensorEngine.Core.NestApi"     # the quadrature ops, whose replies `tensor_engine/quad_table.json` holds
-ROOT_MODULE = "TensorEngine.Core.Api"     # the entry point (`te_core_call`); the core is its import closure
-SHIM = FORMAL / "TensorEngine" / "Core" / "shim.c"
+_SPEC = importlib.util.spec_from_file_location("core_sources", ROOT / "tensor_engine" / "core_sources.py")
+core_sources = importlib.util.module_from_spec(_SPEC)       # by path: importing the package would load the old library
+_SPEC.loader.exec_module(core_sources)
+ROOT_MODULE, SHIM = core_sources.ENTRY, core_sources.SHIM
 OUT = ROOT / "tensor_engine" / "_core"
 CACHE = Path(os.environ.get("TE_CORE_CACHE", Path.home() / ".cache" / "tensor-engine-core"))
 MIMALLOC = "v3.4.4"     # the tag Lean's CMakeLists.txt fetches at the pinned toolchain
@@ -144,7 +149,8 @@ def build(out: Path = OUT, windows: Path | None = None) -> Path:
             compile_ = ["leanc", "-c", "-O3", "-DNDEBUG", "-fPIC"]
         for name, src in zip([*names, "shim"], [*sources, SHIM]):
             obj = Path(objects) / f"{name}.o"
-            exported = ["-DLEAN_EXPORTING"] if src == SHIM else []      # the shim's entry points only
+            # the shim's entry points only, and the digest of the sources this library is of (`te_core_sources`)
+            exported = ["-DLEAN_EXPORTING", f'-DTE_CORE_SOURCES="{core_sources.digest()}"'] if src == SHIM else []
             paths = [src, obj] if platform != "win32" else [spell(src), spell(obj)]
             _run(*compile_, *exported, paths[0], "-o", paths[1])
             built.append(obj)
@@ -162,15 +168,7 @@ def build(out: Path = OUT, windows: Path | None = None) -> Path:
 def sources_digest(formal: Path = FORMAL) -> str:
     """SHA-256 of the toolchain pin and the quadrature ops' Lean sources (`QUAD_API`'s import closure; the dispatch in
     `Api.lean` and the C shim pass its reply through unchanged)."""
-    seen: dict[str, str] = {}
-    todo = [QUAD_API]
-    while todo:
-        module = todo.pop()
-        if module not in seen:
-            seen[module] = (formal / Path(*module.split("."))).with_suffix(".lean").read_text()
-            todo += re.findall(r"^import (TensorEngine\.\S+)", seen[module], re.M)
-    parts = [(formal / "lean-toolchain").read_text()] + [f"{m}\n{seen[m]}" for m in sorted(seen)]
-    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+    return core_sources.closure(QUAD_API, formal)
 
 
 if __name__ == "__main__":
