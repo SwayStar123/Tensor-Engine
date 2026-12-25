@@ -1243,13 +1243,13 @@ ASSUMPTION_DISPOSITIONS = {
     "row step hits": ("checked from the declared token law (`validate.row_step_hits`) — every read row hit many times "
                       "per step, so a lookup's stored gradient follows the dense batch law"),
     "id growth": ("declared modelling input — the Zipf exponent the token ids keep as the vocabulary grows "
-                  "(`assumptions.declared_growth`); its Rényi exponent's bounds are `zipf_renyi_exponent`"),
+                  "(`assumptions.declared_growth`); its Rényi exponent's bounds are `claims.ZIPF_RENYI_EXPONENT`"),
     "declared alignment decomposition": ("declared modelling input — the signal share and participation ranks of a "
                                          "sign-like update (`effective_positions.decomposed`); the decomposition "
-                                         "itself is `update_alignment_decomposition`"),
+                                         "itself is `claims.UPDATE_ALIGNMENT_DECOMPOSITION`"),
     "mean-gradient persistence": ("conditional modelling assumption — noise independent across steps and a mean "
                                   "gradient persisting over the momentum's memory; the EMA's variance is "
-                                  "`normalised_linear_action`"),
+                                  "`claims.NORMALISED_LINEAR_ACTION`"),
     "uniform id growth": ("conditional modelling assumption — a growing vocabulary keeps uniform ids, so a row's "
                           "share falls as 1 / vocabulary"),
     "normalised-stream writes uncorrelated": "conditional modelling assumption — the normalised stream's writes are uncorrelated with it, so it forgets at rate c^2 (memory 1/c^2, measured by fp16 emulation); aligned writes forget over 1/c, which the declared length bounds",
