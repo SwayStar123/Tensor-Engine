@@ -1289,12 +1289,12 @@ class Traced:
         F(reference) (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked
         with ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
         `parameterization.require_branch`). Refused as `init_` is where `apply_multipliers` has not run. The model's
-        parameters are not read: the coefficients are for the rules' init (`UNCHECKED_INIT`, in `setup_plan`'s
-        ``stated``)."""
+        parameters are not read: the coefficients are for the rules' init, which the result states
+        (`ParamGroups.stated`: `UNCHECKED_INIT`)."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
             stock, moving), markers=_MULTIPLIERS)
-        return setup_runtime.param_groups(model, plan.groups)
+        return ParamGroups(setup_runtime.param_groups(model, plan.groups), plan.stated)
 
     def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
                 confirmed: frozenset[str]) -> list[dict]:
@@ -1626,6 +1626,14 @@ def _manual_seed(seed: int) -> None:
     """Seed torch's default CPU generator and, where CUDA is present, its generators (`torch.manual_seed`, which on a
     machine without CUDA also formats and queues a stack per absent device on every call). No other library's RNG."""
     (torch.manual_seed if torch.cuda.device_count() else torch.default_generator.manual_seed)(seed)
+
+
+class ParamGroups(list):
+    """`Traced.param_groups`' groups, a list an optimizer takes, with ``stated``: what they rest on."""
+
+    def __init__(self, groups: list[dict], stated: tuple[Stated, ...]):
+        super().__init__(groups)
+        self.stated = stated
 
 
 def _starts_zero(law: BaseLaw | None) -> bool:

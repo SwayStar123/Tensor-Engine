@@ -17,7 +17,6 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
 from tensor_engine.assumptions import UNCHECKED_INIT
 from tensor_engine.init_law import Recorder, base_law, rms
-from tensor_engine.setup_plan import Groups, setup_plan
 
 KEPT = ("log_bias", "slopes", "shift")
 
@@ -94,7 +93,7 @@ def test_codegen_runtime_matches_init(setup):
     code = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                     base_betas=(0.9, 0.99), reference=traced.bases)
     assert {name for name, kind, _ in code.init if kind == "rescaled"} == set(KEPT)
-    assert code.stated == traced.init_(Tables(64), rules, {"width": 64})
+    assert code.stated == traced.init_(Tables(64), rules, {"width": 64}) + (UNCHECKED_INIT,)
     engine, generated = Tables(64), Tables(64)
     generated.load_state_dict(engine.state_dict())
     torch.manual_seed(1)
@@ -617,12 +616,14 @@ def test_a_fill_refuses_a_parameter_set_to_something_else_after_the_trace(edit, 
 
 
 def test_param_groups_state_that_the_init_is_not_checked():
-    """The groups' plan never reads the parameters: it says so, and a plan that also initialises does not."""
+    """The groups never read the parameters: `Traced.param_groups`' result and the generated setup say so."""
     traced, derivation, rules, build = net()
-    groups = Groups(1e-3, (0.9, 0.99), traced.bases, base_eps=1e-8, stock=True)
     scale = {"width": 64}
-    alone = setup_plan(traced, build(64), rules, scale, groups=groups, markers={})
-    assert alone.stated == (UNCHECKED_INIT,)
-    both = setup_plan(traced, build(64), rules, scale, init=True, groups=groups, markers={})
-    assert UNCHECKED_INIT not in both.stated
-    assert both.groups == alone.groups
+    groups = traced.param_groups(build(64), rules, scale, base_lr=1e-3, base_betas=(0.9, 0.99), base_eps=1e-8,
+                                 reference=traced.bases, stock=True)
+    assert groups.stated == (UNCHECKED_INIT,) and {group["name"] for group in groups} == set(rules)
+    torch.optim.Adam(groups)
+    code = generate(traced, build(64), rules, scale, 1e-3, 1e-8, premises=coefficient_premises(derivation),
+                    base_betas=(0.9, 0.99), reference=traced.bases)
+    assert UNCHECKED_INIT in code.stated
+    assert "which is not checked on this model" in code.load()["param_groups"].__doc__

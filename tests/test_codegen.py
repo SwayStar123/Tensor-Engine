@@ -13,6 +13,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from tensor_engine.assumptions import UNCHECKED_INIT
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, Mono, derive_for, export_rules, load_rules, parameterize,
                            provenance)
@@ -74,7 +75,8 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
                            model, 0)
     factored = tuple(s for s in dict.fromkeys(s for name in (*code.multipliers, *code.factors) for s in premises[name])
                      if s not in told)
-    assert code.stated == tuple(told) + factored        # what init_ returns, then the rendered factors' premises
+    # what init_ returns, the groups' premise, then the rendered factors' premises
+    assert code.stated == tuple(told) + (UNCHECKED_INIT,) + factored
     generated["set_multipliers"]({})        # the markers' values, which the generated init_ requires written
     ours = _states_after(generated["init_"], model, 0)
     assert engine.keys() == ours.keys()

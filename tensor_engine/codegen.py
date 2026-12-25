@@ -68,7 +68,8 @@ def init_(model):
 
 
 def param_groups(model):
-    """One param group per trainable parameter, for STOCK_OPTIMIZER."""
+    """One param group per trainable parameter, for STOCK_OPTIMIZER. The coefficients are derived at the rules' init,
+    which is not checked on this model: they hold for parameters init_ set on a fresh build."""
     _require_applied(model)
     return _groups(model, GROUPS)
 

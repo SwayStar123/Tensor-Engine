@@ -137,8 +137,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     if groups is not None:
         plan["groups"] = tuple(MappingProxyType({k: v for k, v in group.items() if k != "params"})
                                for group in traced._groups(model, rules, scale, groups, confirmed))
-        if not init:
-            told += (UNCHECKED_INIT,)
+        told += (UNCHECKED_INIT,)
     if premises is not None:
         owners = _owners(traced, model, rules, plan, premises)
         plan["qualified_by"] = MappingProxyType({
