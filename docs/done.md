@@ -3190,3 +3190,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   free multiplier's placement-dependent tensors (`Graph.factor_interior`), a routed group's coherent member sum over its
   active members (`grouped.SPARSE_MEMBERS`), a factor a parameter absorbs maximised with its init and no step cap on
   the output between (`Graph.factor_absorbers`), every non-failed desideratum member stated.
+- **Non-lazy at the trained point (2026-12-25).** A tensor's own change is also compared with what each change of an
+  operand without an own change builds of it, both re-read with the operand at that change (`solve._trained_reads`:
+  LP rows and `Derivation.lazy`, `Derivation.trained_reads`); a depth-shrunk init no longer meets `non_lazy`.

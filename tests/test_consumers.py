@@ -136,7 +136,8 @@ RECORDS = {
            "deduplicated"},     # premises dropped beside a parent in ``assumes``: what the rule states, not executes
     Derivation: {
         "graph", "assumptions", "params", "forward", "delta", "own", "grad", "attained_delta", "unattained_delta",
-        "attained_own", "unattained_grads", "unattained_cuts", "issues", "unsound", "violations", "crossovers", "rises",
+        "attained_own", "trained_reads", "unattained_grads", "unattained_cuts", "issues", "unsound", "violations",
+        "crossovers", "rises",
         "assumed", "own_fractions", "write_means", "buffered_means", "coupled", "floated_inits", "held_inits",
         "held_check", "held_maximal", "joint_optimality_unchecked", "capped_shares", "under_read", "built_changes",
         "stated", "param_stated", "decided", "attained_forward", "gradient_sized", "claims_read",

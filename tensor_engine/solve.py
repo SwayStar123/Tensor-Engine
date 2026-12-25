@@ -449,6 +449,9 @@ class Derivation(DesiderataReport):
     # where those alone are unattained, else the whole change (`solve._propagate`)
     unattained_delta: dict[str, Mono | None] = field(default_factory=dict)
     attained_own: dict[str, Mono | None] = field(default_factory=dict)     # `attained_delta`'s own channels' part
+    # per tensor, for each change of an operand that does not learn: (what that change builds of the tensor, the
+    # tensor's own change with the operand read at that change) (`_trained_reads`)
+    trained_reads: dict[str, tuple[tuple[Mono, Mono], ...]] = field(default_factory=dict)
     # the parameters and tensors whose gradient is only an upper bound (`_attained_by_order`)
     unattained_grads: tuple[frozenset[str], frozenset[str]] = (frozenset(), frozenset())
     # the (op output name, input index) edges whose backward is cut by an unattained claim, a coherent copy sum or a
@@ -757,20 +760,27 @@ class Derivation(DesiderataReport):
         return {t: s for t, s in self.forward.items() if s != ONE and s.le(ONE)}
 
     def lazy(self) -> dict[str, Mono | None]:
-        """Computed tensors that do not learn: their change per step is small relative to their
-        natural scale (their init scale, capped at 1), either in total or in the part caused
-        by parameter updates (the layer is then asymptotically linear in its parameters,
-        CompleteP's "lazy" regime). Entries: the offending change."""
+        """Computed tensors that do not learn: their change per step is small relative to their natural scale, in total
+        (against the init scale, capped at 1) or in the part caused by parameter updates (the layer is then
+        asymptotically linear in its parameters, CompleteP's "lazy" regime). That part is read at init against the init
+        scale, and at the trained point against what each change of an operand that does not learn builds of the
+        tensor (`trained_reads`: there the tensor is as large as that). Entries: the offending change."""
         result = {}
         for t in self._learning():
             natural = self.forward[t.name].min(ONE)
             total, own = self.delta[t.name], self.own[t.name]
             if total is None:
                 continue   # a function of the inputs only: no parameter can change it
+            budget = self._own_budget(t.name)
             if not natural.le(total):
                 result[t.name] = total
-            elif own is not None and not natural.le(own + self._own_budget(t.name)):
+            elif own is not None and not natural.le(own + budget):
                 result[t.name] = own
+            elif own is not None:
+                below = [reached for built, reached in self.trained_reads.get(t.name, ())
+                         if not built.min(ONE).le(reached + budget)]
+                if below:
+                    result[t.name] = below[0]
         return result
 
     def _learning(self) -> list[Tensor]:
@@ -804,6 +814,34 @@ class Derivation(DesiderataReport):
         attained, own = self.attained_delta.get(name), self.attained_own.get(name)
         return (attained is not None and natural.le(attained)
                 and (self.own[name] is None or own is not None and natural.le(own + self._own_budget(name))))
+
+
+def _inherited_changes(operands, change: dict) -> list[tuple[Tensor, Channel]]:
+    """Each change (operand, channel) of an operand that does not learn: it has no own change (a stream's view, a
+    parameter-free function of one), so nothing upstream compares what its change builds with an own change."""
+    return [(t, c) for t in dict.fromkeys(operands)
+            if change[t][Channel.SHARED] is None and change[t][Channel.LOCAL] is None
+            for c in (Channel.PROP, Channel.PROP_GROWN) if change[t][c] is not None]
+
+
+def _trained_reads(op: Op, xs: list, change: dict, live, frozen, run: Callable,
+                   skipped: Iterable[Tensor] = ()) -> list[tuple[list, list]]:
+    """Non-laziness at the trained point. In training an operand is as large as its change, and so is what that change
+    builds of ``op``'s output: its own change is compared with that, both read with the operand at that change in
+    place of its init scale. Per `_inherited_changes` entry: (the terms it alone builds, the own terms there). Both read the
+    change at its bound, so where they read it alike the comparison holds whatever part of the bound training attains;
+    an operand that learns carries the comparison in its own row. ``run``: `_delta_terms` on a context that keeps no
+    row; ``skipped``: the operands not read there."""
+    operands = rules.operands(op)
+    found = []
+    for t, c in _inherited_changes(operands, change):
+        if t in skipped:
+            continue
+        there = [change[t][c] if x is t else scale for x, scale in zip(operands, xs)]
+        alone = {x: {**NO_CHANGE, c: change[x][c]} if x is t else dict(NO_CHANGE) for x in operands}
+        built, own = run(op, there, alone, frozen, frozen), run(op, there, change, live, frozen)
+        found.append(([term for terms in built.values() for term in terms], own[Channel.SHARED] + own[Channel.LOCAL]))
+    return found
 
 
 # ----- building the linear program ------------------------------------------------------------
@@ -2247,8 +2285,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             compared = at_exact if attained else {c: witnessed.get(c, []) for c in CHANNELS}
             inherited = [t for t in compared[Channel.PROP] + compared[Channel.PROP_GROWN]
                          if not ctx.read_vars(t) & unwitnessed] + start_terms
-            own = lower(typed(compared[Channel.SHARED] + compared[Channel.LOCAL] or inherited, False, weak_updates),
-                        why)
+            own_terms = compared[Channel.SHARED] + compared[Channel.LOCAL]
+            own = lower(typed(own_terms or inherited, False, weak_updates), why)
             if own is None and (not attained or at_exact[Channel.PROP] + at_exact[Channel.PROP_GROWN]):
                 exempt.append(out.name)
             if start_terms and not at_exact[Channel.SHARED] + at_exact[Channel.LOCAL]:
@@ -2261,6 +2299,23 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             for f in init if own else ():
                 desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - budget - o for o in own.terms), why,
                                               witness=own, form=Below(Affine(ONE) + f - budget)))
+            # (an op reading an unattained claim has no witnessed own terms at another point: left open there)
+            if own and own_terms and attained:
+                scratch = _scratch(ctx, {t.name: exact[t] for t in op.inputs if exact[t] is not None})
+                # (the LP has no lower bound of a change read negatively: an operand the op divides by is left open)
+                divided = [op.inputs[read.input_index] for read in primitives.of(op).regime_reads(op)
+                           if read.divisor and read.input_index is not None]
+                reads = _trained_reads(op, operand_xs, change, live.get(name), frozen.get(name),
+                                       lambda *args: _delta_terms(*args, scratch), divided)
+                if not scratch.known_reads:      # (a bound resting on the previous solve's scales is none)
+                    _keep_minimums(ctx, scratch)
+                    why_there = f"{out.name}'s own change is not below its trained scale"
+                    for built, there in reads:
+                        reached = lower(typed(own_terms + there, False, weak_updates), why_there)
+                        for f in built:
+                            desiderata.append(Desideratum(
+                                "non_lazy", tuple(Affine(ONE) + f - budget - o for o in reached.terms), why_there,
+                                witness=reached, form=Below(Affine(ONE) + f - budget)))
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
@@ -5905,7 +5960,8 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
         d.coupled = {}
         d.ray_binding = []      # the joint solutions are discarded
         return
-    for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",
+    for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own",
+                 "trained_reads", "grad",
                  "gradient_uses", "noise", "issues", "unsound", "violations", "crossovers", "scales", "evaluated_factors"):
         setattr(d, name, getattr(returned, name))
     found = [c for cs in returned.crossovers.values() for c in cs]
@@ -7740,6 +7796,7 @@ class _EvalContext(_Channels):
         self.stream_gradients: dict | None = None      # the streams' solved gradients (`_backward`)
         self.attained_change: dict[str, Mono | None] = {}     # `_propagate`: change resting on attained terms only
         self.attained_own: dict[str, Mono | None] = {}        # `_propagate`: its own channels' part
+        self.trained_reads: dict[str, tuple] = {}             # `_propagate`: `Derivation.trained_reads`
         self.unattained_change: dict[str, Mono | None] = {}   # `_propagate`: a bound on a change's unattained part
         self.weak_params: set[str] = set()                    # parameters with no attained update (`_sweep` fills it)
         self.unattained: set[Tensor] = set()                  # tensors with no attained gradient (`_sweep` fills it)
@@ -8790,8 +8847,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     weak = _attained_by_order(graph, grad, uses, acts, scales, ctx, symmetry, zero, seen, limit)
     if weak != (ctx.weak_params, ctx.unattained):       # the attained changes re-read at the refined sets
         refined = _sweep(graph, scales, assumptions, factors, weak=weak)[0]
-        ctx.attained_change, ctx.unattained_change, ctx.attained_own = (
-            refined.attained_change, refined.unattained_change, refined.attained_own)
+        ctx.attained_change, ctx.unattained_change, ctx.attained_own, ctx.trained_reads = (
+            refined.attained_change, refined.unattained_change, refined.attained_own, refined.trained_reads)
         ctx.weak_params, ctx.unattained = weak
     layers, tensor_layers, missing = _read_earliest(graph, scales, assumptions, factors, fwd, change, solved, seen,
                                                     ctx, grad, param_grads)
@@ -8824,7 +8881,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                    delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()}, streams=streams,
                    grown_operators={op.output.name: reading for op, reading in grown},
                    attained_delta=ctx.attained_change, unattained_delta=ctx.unattained_change,
-                   attained_own=ctx.attained_own,
+                   attained_own=ctx.attained_own, trained_reads=ctx.trained_reads,
                    unattained_grads=(frozenset(ctx.weak_params), frozenset(t.name for t in ctx.unattained)),
                    unattained_cuts=_cut_edges(graph, assumptions, zero),
                    own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
@@ -10649,6 +10706,14 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         else:
             change[out] = {c: mono_max(terms[c]) for c in CHANNELS}
             attained = rest = change[out]
+            ctx.trained_reads[out.name] = ()
+            if moved := terms[Channel.SHARED] + terms[Channel.LOCAL]:
+                reader = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)      # its requirements are dropped
+                reader.deviations = ctx.deviations
+                ctx.trained_reads[out.name] = tuple(
+                    (mono_max(built), mono_max(moved + there)) for built, there in _trained_reads(
+                        op, operand_xs, change, scales.get(name), frozen.get(name),
+                        lambda *args: rule_memo.delta_terms(_delta_terms, *args, reader)) if built)
             if not whole:       # the rule re-run on the attained contributions (`_attained_change`)
                 carried = _carries_attained(op, ctx.unattained)
                 kept = partial | blurred

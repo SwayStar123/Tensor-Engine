@@ -7,6 +7,7 @@ import torch
 from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, derive_for, onset, parameterize, primitives, roles,
                            rules, solve)
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.graph import DENSE
 from tensor_engine.assumptions import (
     DEPTH_COHERENCE, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY, Beta, Coherence, Propagation)
 from tensor_engine.claims.rule_bundles import FORCED_RESPONSE_NEAR_IDENTITY
@@ -40,6 +41,44 @@ def test_zero_init_writer_obeys_one_step_depth_rules(alpha):
     assert sgd.lr.get("depth") == 2 * alpha - 1
     assert adam.lr.get("depth") == alpha - 1
     assert adam.lr.get("width") == -1
+
+
+def _interaction_block(c, join="add"):
+    """One pre-norm block of two MLPs whose second reads H = h + c * (the first's write), c apart from the residual
+    scale (2612.26055's decoupled coefficient; ``c=None``: derived). ``join``: the op joining the two in place of the
+    sum."""
+    g = Graph()
+    d_in, d, ff, d_out = g.dim("in"), g.dim("d", width=1), g.dim("f", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in, encoding=DENSE), d, "embed"), "stream", depth=Mono.of(depth=1))
+    y = g.linear(g.act(g.linear(g.norm(h, "ln_1"), ff, "W_a"), "relu"), d, "W_b")
+    mixed = getattr(g, join)(h, g.scale(y, c, "c", free_axes=("depth",)), "H")
+    z = g.linear(g.act(g.linear(g.norm(mixed, "ln_2"), ff, "W_c"), "relu"), d, "W_d")
+    g.loss(g.linear(g.norm(g.residual(g.residual(h, y, "res_1"), z, "res_2"), "ln_f"), d_out, "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def test_non_lazy_is_not_met_by_shrinking_the_init():
+    """With c = L^-1 imposed, an init free to depend on depth does not meet H's non_lazy: under a shrunk embedding
+    init the stream still trains to its change, which H's own change stays below. The derivation is the
+    depth-independent init's (embedding init, residual factors, H's verdict, on its own part)."""
+    graph = _interaction_block(Mono.of(depth=-1))
+    free_init, fixed_init = derive_for(graph, ADAM), derive_for(graph, ADAM, init_independent_of=("depth",))
+    free, fixed = ((parameterize(d, ADAM)["embed"].init_std, d.factors, d.unmet().get("non_lazy"))
+                   for d in (free_init, fixed_init))
+    assert free == fixed
+    assert set(fixed_init.lazy()) == set(fixed[2]) == {"H"} and fixed[2]["H"] == fixed_init.own["H"]
+
+
+@pytest.mark.parametrize("join, lazy", [("add", True), ("mul", False)])
+def test_non_lazy_reads_the_own_change_at_the_trained_point(join, lazy):
+    """Under an embedding init of L^-1 the stream trains to its Theta(1) change. A sum with it then stays at the
+    other summand's own change (lazy once c = L^-1 puts that below the stream's change); a product's own change grows
+    with the stream as the product does (not lazy, though its init-point own change is below the stream's part)."""
+    shrunk = {"embed": Mono.of(depth=-1)}
+    d = derive_for(_interaction_block(Mono.of(depth=-1 if lazy else 0), join), ADAM, init=shrunk)
+    assert not d.trained("stream").le(d.forward["stream"])
+    assert any(not built.le(d.own["H"]) for built, _ in d.trained_reads["H"])
+    assert set(d.lazy()) == ({"H"} if lazy else set())
 
 
 def _stream_updates(monkeypatch, graph=None, **kwargs):

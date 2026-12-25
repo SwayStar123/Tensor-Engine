@@ -3,6 +3,36 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — Non-laziness is read at the trained point as well as at init
+
+A paper comparison (pinned on `cl-papers-depth-arch`) found that with an attention-to-MLP coefficient c = L^-1 imposed,
+H = h + c y passed `non_lazy` once init could depend on depth: the embedding init shrank to L^-1, so H's own change
+L^-1 met H's init scale, though the stream trains to its Θ(1) change at once. Now both inits derive the same rules
+(embedding init 1, residual factors L^-1) and report H lazy (`test_depth_zero_init.py`); no derivation golden moved.
+- **What the row compares.** A tensor is non-lazy when its own change (its block's parameter updates) is a
+  non-vanishing part of it at every step. At step 0 it is its init (the existing row). In training an operand is as
+  large as its change, and so is what that change builds of the tensor; the own change is compared with that, both
+  re-read with the operand at its change in place of its init scale (`solve._trained_reads`, per channel of each
+  operand without an own change: a stream's view or a parameter-free function of one; an operand with one carries the
+  comparison in its own row).
+- **Why re-read both sides.** Comparing the init-point own change with the trained scale is wrong where the own change
+  reads the grown operand: a product h * g(y), or `readout_stack`'s readout of a stream that starts small, grows with
+  the stream exactly as its inherited part does (that first form flagged `split`, `tanh(split)`, `W_out` there). A sum
+  h + c y does not: its own change stays c dy.
+- **No witness of the stream's change is needed.** Both sides read the operand's change at its bound. Where they read
+  it alike the comparison does not depend on how much of the bound training attains; where the own change does not
+  read it (the sum) the row asks the own change to reach the bound, which is sufficient whatever is attained. A
+  reference of attained terms only (the start's carried change) would leave the same hole one step on: the solver
+  lowers the witnessed part (the embedding's lr) and keeps the blocks' summed writes, an upper bound with no witness.
+- **Read as a bound (approximation).** A pass in which the own terms read the operand's change to a higher degree than
+  the inherited ones rests on that bound being attained, unstated (todo). In the LP an operand the op divides by (a
+  norm's) and an op whose change reads an unattained claim get no trained-point row (the LP has no lower bound of a
+  change read negatively, no witnessed own terms off the init point); `Derivation.lazy` evaluates both.
+- **Open: the gauge.** With a pre-norm stream and depth-dependent init, c = L^-1 at stream scale L^-1 (embedding init
+  and lr L^-1, residual factors L^-2) is the rescaling h -> L^-1 h of c = 1 at scale 1, and is not lazy. The solve does
+  not reach it: the stream's change is maximised first and pinned (`_objective_segments`), under which the row conflicts
+  with stability, as reported. Whether a stream's absolute scale should be a gauge of the solve is undecided.
+
 ## 2026-12-24 — AutoP differential defects fixed; a one-matrix branch's α is the non-lazy desideratum's
 
 The three defects pinned on `cl-autop-differential` now pass (`test_depth.py`, `test_transformer_width.py`,
