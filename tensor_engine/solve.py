@@ -72,7 +72,7 @@ import highspy
 import numpy as np
 
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
-               index_maps, kernel_regularity, measurable, parts, provenance,
+               index_maps, kernel_regularity, measurable, parts, premise_decisions, provenance,
                primitives, rule_memo, rules)
 from .core import UNAVAILABLE, available as core_available, sign_of_product
 from .crossover import BaseCount, Crossover, Rise
@@ -4781,17 +4781,6 @@ def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, s
             NotDerived(f"{reason} (refuted premise: {premise.name})", params))
 
 
-def _cancelled_sums(d: Derivation) -> None:
-    """Decide NONCANCELLING failed at each op its graph makes identically zero (`Correlated.cancels`), withholding the
-    coefficients that read it."""
-    for c in correlated_operands(d.graph)[0]:
-        if c.cancels:
-            decided, refusal = refute_premise(d.graph.tensors[c.op].producer, d, NONCANCELLING, (
-                "a fixed linear combination whose coefficients cancel: identically zero", None))
-            decide(d, decided, decided.outcome, decided.reason)
-            d.issues.append(refusal)
-
-
 def _post_solve_premises(d: Derivation) -> None:
     readers = defaultdict(list)
     for op in d.graph.ops:
@@ -4811,15 +4800,29 @@ def _post_solve_premises(d: Derivation) -> None:
             elif premise not in d.stated:
                 d.stated += (premise,)
     if refuted:
-        d.refuted_premises = frozenset(refuted)
-        still_open = {s.name for op in d.graph.ops for s in primitives.of(op).stated(op, d.assumptions)
-                      if (op.output.name, s.name) not in refuted}
-        withheld = {name for _, name in refuted} - still_open
-        d.stated = tuple(s for s in d.stated if s.name not in withheld)
-        d.param_stated = {p: tuple(s for s in stated if s.name not in withheld)
-                          for p, stated in d.param_stated.items()}
-        d.op_stated = {use: tuple(s for s in stated if (use, s.name) not in refuted)
-                       for use, stated in d.op_stated.items()}
+        withhold(d, refuted)
+
+
+def withhold(d: Derivation, refuted: set[tuple[str, str]]) -> None:
+    """Record the (site, premise name) pairs refuted, and stop stating a premise at its refuted sites: one stated at
+    sites (`Stated.at`) keeps the others, one stated by its ops (`Primitive.stated`) stays while another op states it."""
+    d.refuted_premises |= frozenset(refuted)
+    still_open = {s.name for op in d.graph.ops for s in primitives.of(op).stated(op, d.assumptions)
+                  if (op.output.name, s.name) not in d.refuted_premises}
+    names = {name for _, name in refuted}
+
+    def remaining(s: Stated) -> Stated | None:
+        if s.name not in names:
+            return s
+        at = tuple(site for site in s.at if (site, s.name) not in d.refuted_premises)
+        if s.at:
+            return replace(s, at=at) if at else None
+        return s if s.name in still_open else None
+    d.stated = tuple(r for s in d.stated if (r := remaining(s)) is not None)
+    d.param_stated = {p: tuple(r for s in stated if (r := remaining(s)) is not None)
+                      for p, stated in d.param_stated.items()}
+    d.op_stated = {use: tuple(s for s in stated if (use, s.name) not in d.refuted_premises)
+                   for use, stated in d.op_stated.items()}
 
 
 def _concat_built(d: Derivation, optimizer, geometry, op: Op) -> list | None:
@@ -5356,7 +5359,7 @@ def _derive_stepped(full: Graph, stepped: tuple, assumptions: Assumptions, init_
             derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
         _auxiliary_loss_premises(derivation)
         _post_solve_premises(derivation)
-        _cancelled_sums(derivation)
+        premise_decisions.apply(derivation)
         _tied_updates(derivation)
         certificates = derivation.certificates
         derivation.certification = (
@@ -7871,7 +7874,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     derivation.issues.extend(derivation.degenerate_issues())
     _report_balls(graph, derivation)
     _post_solve_premises(derivation)        # what its rows rest on at these scales, as a derivation's
-    _cancelled_sums(derivation)
+    premise_decisions.apply(derivation)
     _tied_updates(derivation)
     return derivation
 

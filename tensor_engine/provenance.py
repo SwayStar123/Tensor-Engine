@@ -54,7 +54,7 @@ from fractions import Fraction
 from functools import reduce
 from itertools import product
 
-from . import core, exponents, fixpoint, lineage, rule_memo
+from . import core, exponents, fixpoint, lineage, premise_decisions, rule_memo
 from .assumptions import (BroadcastMean, OWN_ROW, Checked, FINITE_PRODUCT_MOMENTS, GRAM_ACROSS_POSITIONS,
                           GradientScale, NESTED_SHARE, Propagation, Stated, Structure,
                           Verdict)
@@ -991,6 +991,13 @@ def _names(sources) -> str:
 def without_sources(parity: dict, names: set | frozenset) -> dict:
     """``parity`` with the keys of ``names`` dropped (a pretrained weight's sign flip is no symmetry of its law)."""
     return {k: v for k, v in parity.items() if k.removesuffix(OWN) not in names}
+
+
+@premise_decisions.decides(NONCANCELLING)
+def _cancelled_sums(d, statement):
+    """Refuted at each op its graph makes identically zero (`Correlated.cancels`)."""
+    return [premise_decisions.Ruling(c.op, False, "a fixed linear combination whose coefficients cancel: identically "
+                                     "zero") for c in correlated_operands(d.graph)[0] if c.cancels]
 
 
 def correlated_operands(graph: Graph, init: dict | None = None) -> tuple[list[Correlated], tuple[Stated, ...]]:
