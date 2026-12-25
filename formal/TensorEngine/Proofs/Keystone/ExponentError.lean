@@ -5,15 +5,19 @@
    at two sizes even at the right exponents. `π` reads the constants modulo gauge, as in `Transfer`.
    - No escape with slack (`BasinLower`): the excess loss is at least g ‖π (x - xs n)‖ - ε. Then near-minimisers are
      near `xs n` (`BasinLower.nearMin`), exactly `xs n` as `π` reads them when ε = 0 (`BasinLower.unique`).
-   - Regret rate: constants tuned at n₀ and reused at n under an exponent error δ have regret equal to the excess at
-     xs n₀ + log (n / n₀) δ (`transferRegret_eq`): at least g (‖π δ‖ log (n / n₀) - drift) - ε, at most
+   - Regret rate: constants exactly tuned at n₀ and reused at n under an exponent error δ have excess loss over
+     `xs n` (`regret`: the regret where `xs n` minimises) equal to that of xs n₀ + log (n / n₀) δ
+     (`transferRegret_eq`): at least g (‖π δ‖ log (n / n₀) - drift) - ε for a monotone g, at most
      M (‖π δ‖ log (n / n₀) + drift)², drift = ‖π (xs n - xs n₀)‖. With the dead-zone profile m max(t, 0)² and drift
-     at most a (1/n₀ - 1/n), the error shows only once ‖π δ‖ log (n / n₀) exceeds a (1/n₀ - 1/n)
-     (`transferRegret_deadZone`); an error equal to the drift costs nothing (`transferRegret_eq_zero`).
-   - No-escape bound: no constants serve two sizes (`max_regret_lower`); the regret diverges with the size
-     (`transferRegret_tendsto_atTop`).
-   - Witnesses: the bowl attains the rate and the dead zone; a plateau and a one-sided loss, which meet no slack-free
-     no-escape hypothesis, hide an exponent error (the plateau meets the slack one).
+     at most a (1/n₀ - 1/n), the lower bound is positive only once ‖π δ‖ log (n / n₀) exceeds a (1/n₀ - 1/n)
+     (`transferRegret_deadZone`); below that it says nothing: the drift may cancel the error
+     (`transferRegret_eq_zero`) or cost regret by itself.
+   - No-escape bound: at one of two sizes any constants lose at least g (gap / 2) - ε, gap the distance between the
+     error's log-drift and the optimum's (`max_regret_lower`); for an unbounded monotone profile, a bounded drift and
+     π δ ≠ 0 the regret diverges with the size (`transferRegret_tendsto_atTop`).
+   - Witnesses: on the bowl the regret is exactly (d log (n / n₀) - drift)²; a plateau and a one-sided loss, which
+     meet no slack-free no-escape hypothesis with a profile positive off 0, hide an exponent error (the plateau
+     meets the slack one).
    No network is modelled: `L` is any loss family, so the statements are about the transfer rule. -/
 import TensorEngine.Proofs.Transfer
 
@@ -27,8 +31,9 @@ open TensorEngine.Transfer
 
 variable {Q F : Type*} [NormedAddCommGroup F] [NormedSpace ℝ F]
 
-/-- The regret at size `n` of log-constants `x` used under exponents `e + δ`, against the optimum `xs` under `e`
-    (whose loss is the retuned optimum's under `e + δ`, `Transfer.isMinOn_shift`). -/
+/-- The excess loss at size `n` of log-constants `x` used under exponents `e + δ` over the reference `xs` under `e`:
+    the regret against retuning where `xs` minimises (its loss is then the retuned optimum's under `e + δ`,
+    `tuned_isMinOn`), otherwise at most that regret. -/
 def regret (L : ℕ → (Q → ℝ) → ℝ) (e δ : Q → ℝ) (n : ℕ) (xs x : Q → ℝ) : ℝ := lossAt L (e + δ) n x - lossAt L e n xs
 
 /-- **No escape, with slack ε and profile g.** Under exponents `e` at size `n`, log-constants `x` lose at least
@@ -100,19 +105,22 @@ theorem transferRegret_lower (hg : Monotone g) (hn₀ : 0 < n₀) (hle : n₀ �
   rw [norm_smul, Real.norm_of_nonneg hl] at h1
   linarith
 
-/-- **Dead zone.** With profile m max(t, 0)² and the optimum drifting by at most a (1/n₀ - 1/n), the exponent error
-    shows in the regret only by what ‖π δ‖ log (n / n₀) exceeds a (1/n₀ - 1/n). -/
+/-- The dead-zone profile is monotone on ℝ. -/
+theorem monotone_deadZone (hm : 0 ≤ m) : Monotone fun t : ℝ => m * max t 0 ^ 2 := fun _ _ hst =>
+  mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (le_max_right _ _) (max_le_max_right 0 hst) 2) hm
+
+/-- **Dead zone.** With profile m max(t, 0)² and the optimum drifting by at most a (1/n₀ - 1/n), the lower bound on
+    the regret is positive only by what ‖π δ‖ log (n / n₀) exceeds a (1/n₀ - 1/n); below that it gives nothing. -/
 theorem transferRegret_deadZone (hm : 0 ≤ m) (hn₀ : 0 < n₀) (hle : n₀ ≤ n)
     (h : BasinLower π L e n xs (fun t => m * max t 0 ^ 2) ε) (δ : Q → ℝ)
     (hd : ‖π (xs - xs₀)‖ ≤ a * (1 / (n₀ : ℝ) - 1 / n)) :
     m * max (‖π δ‖ * Real.log ((n : ℝ) / n₀) - a * (1 / (n₀ : ℝ) - 1 / n)) 0 ^ 2 - ε
       ≤ regret L e δ n xs (xs₀ - Real.log n₀ • δ) := by
-  have hg : Monotone fun t : ℝ => m * max t 0 ^ 2 := fun s t hst =>
-    mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (le_max_right _ _) (max_le_max_right 0 hst) 2) hm
+  have hg := monotone_deadZone hm
   refine le_trans (sub_le_sub_right (hg ?_) ε) (transferRegret_lower hg hn₀ hle h δ xs₀)
   linarith
 
-/-- **Regret rate, upper.** -/
+/-- **Regret rate, upper** (an upper bound on the regret where `xs` minimises). -/
 theorem transferRegret_upper (hM : 0 ≤ M) (hn₀ : 0 < n₀) (hle : n₀ ≤ n) (h : BasinUpper π L e n xs M)
     (δ xs₀ : Q → ℝ) :
     regret L e δ n xs (xs₀ - Real.log n₀ • δ) ≤ M * (‖π δ‖ * Real.log ((n : ℝ) / n₀) + ‖π (xs - xs₀)‖) ^ 2 := by
@@ -183,13 +191,18 @@ theorem bowl_lossAt (e : ℝ) (xs : ℕ → ℝ) (hn : 0 < n) (x : Unit → ℝ)
     lossAt (bowlLoss e xs) (fun _ => e) n x = (x () - xs n) ^ 2 := by
   rw [lossAt, bowlLoss, log_coeff e hn]
 
-/-- The bowl meets no escape with profile t² and no slack, and the quadratic upper bound with constant 1. -/
+/-- The bowl meets no escape with the dead-zone profile max(t, 0)² (monotone, so the lower bounds apply) and no
+    slack, and the quadratic upper bound with constant 1. -/
 theorem bowl_basin (e : ℝ) (xs : ℕ → ℝ) (hn : 0 < n) :
-    BasinLower read (bowlLoss e xs) (fun _ => e) n (fun _ => xs n) (fun t => t ^ 2) 0 ∧
+    BasinLower read (bowlLoss e xs) (fun _ => e) n (fun _ => xs n) (fun t => 1 * max t 0 ^ 2) 0 ∧
       BasinUpper read (bowlLoss e xs) (fun _ => e) n (fun _ => xs n) 1 := by
-  constructor <;> intro x <;> simp [bowl_lossAt e xs hn, Real.norm_eq_abs]
+  constructor <;> intro x
+  · beta_reduce
+    rw [max_eq_left (norm_nonneg _)]
+    simp [bowl_lossAt e xs hn, Real.norm_eq_abs]
+  · simp [bowl_lossAt e xs hn, Real.norm_eq_abs]
 
-/-- **The rate and the dead zone are attained.** On the bowl the regret of the constant tuned at `n₀` is exactly
+/-- **The rate is attained.** On the bowl the regret of the constant tuned at `n₀` is exactly
     (d log (n / n₀) - (xs n - xs n₀))²: zero when the exponent error's log-drift equals the optimum's drift. -/
 theorem bowl_transferRegret (e d : ℝ) (xs : ℕ → ℝ) (hn₀ : 0 < n₀) (hn : 0 < n) :
     regret (bowlLoss e xs) (fun _ => e) (fun _ => d) n (fun _ => xs n) ((fun _ => xs n₀) - Real.log n₀ • fun _ => d)
@@ -205,13 +218,15 @@ theorem plateau_lossAt (e w : ℝ) (hn : 0 < n) (x : Unit → ℝ) :
     lossAt (plateauLoss e w) (fun _ => e) n x = max (|x ()| - w) 0 ^ 2 := by
   rw [lossAt, plateauLoss, log_coeff e hn]
 
-/-- The plateau meets the slack no-escape hypothesis: profile t²/2, slack w². -/
+/-- The plateau meets the slack no-escape hypothesis: dead-zone profile max(t, 0)²/2, slack w². -/
 theorem plateau_basinLower (e : ℝ) {w : ℝ} (hw : 0 ≤ w) (hn : 0 < n) :
-    BasinLower read (plateauLoss e w) (fun _ => e) n 0 (fun t => t ^ 2 / 2) (w ^ 2) := by
+    BasinLower read (plateauLoss e w) (fun _ => e) n 0 (fun t => 1 / 2 * max t 0 ^ 2) (w ^ 2) := by
   intro x
   have h0 : max (|(0 : ℝ)| - w) 0 = 0 := by simpa using hw
-  rw [plateau_lossAt e w hn, plateau_lossAt e w hn, Pi.zero_apply, h0, sub_zero, read_apply]
-  show |x ()| ^ 2 / 2 - w ^ 2 ≤ max (|x ()| - w) 0 ^ 2 - 0 ^ 2
+  beta_reduce
+  rw [max_eq_left (norm_nonneg _), plateau_lossAt e w hn, plateau_lossAt e w hn, Pi.zero_apply, h0, sub_zero,
+    read_apply]
+  show 1 / 2 * |x ()| ^ 2 - w ^ 2 ≤ max (|x ()| - w) 0 ^ 2 - 0 ^ 2
   have hx := abs_nonneg (x ())
   rcases max_cases (|x ()| - w) 0 with ⟨h, _⟩ | ⟨h, h'⟩ <;> rw [h]
   · nlinarith [sq_nonneg (|x ()| - 2 * w)]

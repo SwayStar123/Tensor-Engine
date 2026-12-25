@@ -604,6 +604,7 @@ namespace TensorEngine.Keystone
 #print axioms transferRegret_eq
 #print axioms transferRegret_eq_zero
 #print axioms transferRegret_lower
+#print axioms monotone_deadZone
 #print axioms transferRegret_deadZone
 #print axioms transferRegret_upper
 #print axioms transferRegret_tendsto_atTop
