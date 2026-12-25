@@ -7,7 +7,7 @@ from ..assumptions import NORMALIZED_STREAM_TRANSPORT, UNCORRELATED_WRITES, Stat
 from ..capture import CaptureScales, factor_scale
 from ..checks import Record
 from ..errors import DerivationError
-from ..exponents import Mono, mono_max, ray_label
+from ..exponents import ONE, Mono, mono_max, ray_label
 from ..index_maps import ask
 from ..rulelang import (K, NOTHING, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
@@ -326,18 +326,31 @@ def floored_end(branch):
 
 
 def write_correlation_failure(operands, d) -> Annotated[tuple[str, str | None] | None, Record]:
-    """Compare only with an attained copy scale; fresh centred remainders have zero cross term."""
+    """Whether E[x b] != 0 at the stream x's scale: an attained copy of x in b that no remainder can cancel (fresh
+    centred remainders have zero cross term), or a monotone map of x (`_alignment`)."""
     from .. import affine_lineage, measurable, provenance
     x, b = operands
     rows = measurable.rows(d)
+    lower = d.attained_forward.get(x.name)
+    if d.forward[x.name] != ONE and lower != d.forward[x.name] or rows.zeros[x.name]:
+        return None
     with provenance.scoped(rows.init):
         read = copy_term(x, b, lambda t: rows.zeros[t.name])
-    if not read:
-        return None
-    coefficients, rest = read
-    lower = d.attained_forward.get(x.name)
-    if lower is None or lower != d.forward[x.name] or rows.zeros[x.name]:
-        return None
+    if read and lower == d.forward[x.name] and (found := _copy_failure(x, b, *read, lower, d)):
+        return found
+    # a stream renormalised to unit RMS has its scale whether or not the attainment pass, which cycles through it, says
+    unit_stream = x.producer is not None and x.producer.stream_role is not None and lower is None
+    if d.forward[x.name] == ONE and (lower == ONE or unit_stream) and core.available():
+        with provenance.scoped(rows.init):
+            aligned = _alignment(b, x, d, rows, {})
+        if aligned is not None and aligned[0]:
+            return f"{b.name} holds a monotone map of {x.name} at init, its other terms uncorrelated with it", None
+    return None
+
+
+def _copy_failure(x, b, coefficients, rest, lower, d):
+    from .. import affine_lineage, measurable
+    rows = measurable.rows(d)
     fresh = all(t.source is not None and rows.fresh(t.source, [x], t.source.dims) for t in rest)
     ray = affine_lineage.polynomial_dominance(coefficients, lower, affine_lineage.upper_bound(rest, d.forward),
                                              centred=fresh)
@@ -347,3 +360,64 @@ def write_correlation_failure(operands, d) -> Annotated[tuple[str, str | None] |
     why = ("there is no remainder" if not rest else
            "the centred remainder does not dominate it" if fresh else "the remainder is smaller")
     return f"{b.name} has copy ({polynomial}) * {x.name} at init; {why}", ray_label(ray) if ray else None
+
+
+def _alignment(t, x, d, rows, memo) -> tuple[int, bool] | None:
+    """(sign of E[x t] at t's scale: 0 uncorrelated; whether t is, entry by entry, a monotone map of x up to a shared
+    shift and positive scale), or None where not derived. Monotone maps of x compose (Chebyshev: Cov(x, f(x)) > 0 for
+    a nonconstant nondecreasing f), sums keep a common sign beside fresh centred terms, a root-statistic normaliser
+    rescales."""
+    if t not in memo:
+        memo[t] = _aligned(t, x, d, rows, memo)
+    return memo[t]
+
+
+def _aligned(t, x, d, rows, memo):
+    from .. import affine_lineage, coordinates
+    from ..primitives import of
+    from . import bounds, laws
+    if t is x:
+        return 1, True
+    if rows.zeros[t.name] or rows.fresh(t, [x], t.dims):
+        return 0, False
+    terms = affine_lineage.terms(t, lambda u: rows.zeros[u.name], stop=x)
+    if list(terms) != [affine_lineage.Term(t, coordinates=coordinates.source(t.name, t.dims))]:
+        return _summed_alignment(terms, x, d, rows, memo)
+    op = t.producer
+    if op is None or op.stream_role is not None or (defn := term_for(of(op), op)) is None:
+        return None
+    if (act := bounds.image(defn.out)) is not None:
+        source = op.inputs[defn.out.args[0].index]
+        inner = _alignment(source, x, d, rows, memo)
+        if (not act.monotone or inner is None or not inner[1]
+                or d.forward[source.name] != ONE or d.forward[t.name] != ONE):
+            return None
+        rise = float(act.numpy(10.0)) - float(act.numpy(-10.0))
+        return (inner[0] if rise > 0 else -inner[0], True) if rise else None
+    if (radial := laws.radial(defn.out)) is None or op.param is not None:
+        return None
+    return _alignment(op.inputs[radial.source.index], x, d, rows, memo)
+
+
+def _summed_alignment(terms, x, d, rows, memo):
+    """A sum's: the correlated terms agree in sign and one attains the sum's scale."""
+    from .. import affine_lineage, coordinates
+    signs, attained, pure = set(), [], True
+    for part, coefficient in terms.items():
+        source = part.source
+        if source is None:
+            continue        # a shared constant: no cross moment with the centred stream
+        if part.coordinates != coordinates.source(source.name, source.dims):
+            return None
+        if (found := _alignment(source, x, d, rows, memo)) is None:
+            return None
+        pure = pure and found[1]
+        if found[0]:
+            signs.add(found[0] if coefficient > 0 else -found[0])
+            attained.append(part)
+    if not signs:
+        return 0, False
+    live = [part for part in terms if part.source is not None]
+    if len(signs) > 1 or affine_lineage.upper_bound(attained, d.forward) != affine_lineage.upper_bound(live, d.forward):
+        return None
+    return signs.pop(), pure

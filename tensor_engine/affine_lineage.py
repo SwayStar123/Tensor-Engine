@@ -36,11 +36,12 @@ def _picked(picks: tuple, pick: tuple) -> tuple:
     return (*picks, pick)
 
 
-def terms(t: Tensor, zero, *, stop: Tensor | None = None) -> dict[Term, Fraction]:
-    """Scalar affine terms at init; coordinate maps stay attached to nonconstant terms."""
+def terms(t: Tensor, zero, *, stop: Tensor | None = None, fixed: bool = False) -> dict[Term, Fraction]:
+    """Scalar affine terms at init (``fixed``: at every step, a parameter's op a leaf); coordinate maps stay attached to
+    nonconstant terms."""
     if not core.available():
         raise DerivationError(f"{core.UNAVAILABLE.name}: cannot rule out a refuted affine premise at {t.name}")
-    return _Lineage(zero, stop).read(t)
+    return _Lineage(zero, stop, fixed=fixed).read(t)
 
 
 def identically_zero(t: Tensor) -> Fired:

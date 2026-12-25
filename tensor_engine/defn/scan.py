@@ -1,7 +1,10 @@
 """Rank-one writes and a bilinear read of a recurrent state, with optional decay and erasure."""
+import math
 from dataclasses import dataclass
+from fractions import Fraction
 
-from .. import claims as claim_registry, coordinates
+from .. import affine_lineage, claims as claim_registry, coordinates, core, premise_decisions
+from ..exponents import ONE
 from ..graph import Tensor, total_size
 from ..primitives.base import backward_cuts, kept_inputs, read_through, upstream_fact
 from ..assumptions import ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, Decided, Decision, Stated
@@ -283,16 +286,61 @@ def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
     return unit[1]
 
 
-def erasure_contracts(inputs) -> bool:
-    """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: unit-L2 keys
-    (`_unit_key`; in exact arithmetic both executed l2 forms give ||k|| <= 1 at any eps, their rounding is checked at
-    execution, `_rounds_to_unit`) and a write strength within [0, 2] (`Primitive.value_bounds` along held values;
-    none: 1)."""
-    if _unit_key(inputs["k"]) is None:
-        return False
+def _key_norm(k: Tensor) -> Fraction | None:
+    """c with ||k|| = |c| times a unit-L2 root's norm over the root's normalised axes, ``k`` that
+    root's entries through exact affine maps (`affine_lineage.terms`: copies summed, fixed scales); None: no such root
+    or a factor growing with a size."""
+    from ..primitives import of
+    if not core.available():
+        return None
+    found = affine_lineage.terms(k, lambda t: False, fixed=True)
+    if len(found) != 1:
+        return None
+    (part, coefficient), = found.items()
+    root = part.source
+    if root is None or part.power != ONE or root.producer is None:
+        return None
+    unit = of(root.producer).unit_l2_over(root.producer)
+    if unit is None:
+        return None
+    axes = range(len(root.dims) - len(unit[0]), len(root.dims))
+    if not coordinates.covers(part.coordinates[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
+        return None
+    todo, between = [k], []
+    while todo:
+        if (t := todo.pop()) is not root and t.producer is not None:
+            between.append(t.producer)
+            todo += t.producer.inputs
+    read_through((*between, root.producer))
+    return coefficient
+
+
+def erasure_contracts(inputs) -> bool | None:
+    """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: True for a key c times a
+    unit-L2 root (`_key_norm`; in exact arithmetic both executed l2 forms give ||root|| <= 1 at any eps, their rounding
+    is checked at execution, `_rounds_to_unit`) and a write strength (`Primitive.value_bounds` along held values;
+    none: 1) with c^2 beta within [0, 2]; False where c^2 beta lies wholly outside, the root at its unit norm (what the
+    derivation reads it as, under `unit_l2_over`'s premises); None: not decided."""
+    coefficient = _key_norm(inputs["k"])
+    if coefficient is None:
+        return None
     bounds = (1, 1) if "beta" not in inputs else upstream_fact(
         inputs["beta"], lambda primitive, producer: primitive.value_bounds(producer))
-    return bounds is not None and evidence.proves("erasure", *map(evidence.number, bounds))
+    if bounds is None or not all(map(math.isfinite, bounds)):
+        return None
+    low, high = (Fraction(b) * coefficient ** 2 for b in bounds)
+    if evidence.proves("erasure", evidence.number(low), evidence.number(high)):
+        return True
+    return False if low > 2 or high < 0 else None
+
+
+@premise_decisions.decides(CONTRACTION_PREMISE)
+def _expanding_erasures(d, statement):
+    from ..primitives import of
+    for op in d.graph.ops:
+        if statement in of(op).stated(op, d.assumptions) and erasure_contracts(binding(op)[1]) is False:
+            yield premise_decisions.Ruling(op.output.name, False, "the graph fixes beta ||k||^2 outside [0, 2] at "
+                                           "every step (a unit-L2 key times a fixed factor), so I - beta k k^T expands")
 
 
 def contraction_certificate(tensor: Tensor):
@@ -315,20 +363,20 @@ def _stated(self, op, assumptions=None):
                and bool(laws["decay"].fan_ins))
     return (tuple(a for a in self.assumes if transition.erase or decay or a is not EFFECTIVE_MEMORY)
             + ((WRITE_ERASURE_NONCANCELLATION,) if transition.erase else ())
-            + ((CONTRACTION_PREMISE,) if transition.erase and not erasure_contracts(inputs) else ())
+            + ((CONTRACTION_PREMISE,) if transition.erase and erasure_contracts(inputs) is not True else ())
             + ((POOLED_GATE_ENERGY,) if pooled else ()) + ((ISOTROPIC_SOURCE,) if chained else ())
             + ((NORM_LIMIT,) if limit else ()) + (() if independent_inputs(inputs) else (INDEPENDENT_INPUTS,))
             + ((CHANNEL_COUPLING,) if coupled else ()))
 
 
 def _decided(op, assumptions):
-    """An erasing scan's contraction premise, derived for a unit-L2 key and a write strength within [0, 2] (or none)."""
+    """An erasing scan's contraction premise, derived where `erasure_contracts` holds."""
     transition, inputs = binding(op)
-    if not (transition.erase and erasure_contracts(inputs)):
+    if not (transition.erase and erasure_contracts(inputs) is True):
         return ()
     beta = "no write strength" if "beta" not in inputs else "a write strength in [0, 2]"
     return (Decided(CONTRACTION_PREMISE.name, Decision.DERIVED,
-                    f"{op.output.name}: a unit-L2 key (||k||^2 <= 1) and {beta}: 0 <= beta ||k||^2 <= 2"),)
+                    f"{op.output.name}: a unit-L2 key times a fixed factor and {beta}: 0 <= beta ||k||^2 <= 2"),)
 
 
 def unroll():
@@ -357,7 +405,6 @@ def _self_read_issues(op, transition, inputs):
 
 
 def _decay_issues(op, inputs, memory):
-    from ..exponents import ONE
     if "decay" not in inputs:
         return ()
     gate = inputs["decay"]
