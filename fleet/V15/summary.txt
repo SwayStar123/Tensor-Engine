@@ -1,0 +1,59 @@
+S1 = 20, S2 = 12.1564, S1/sqrt(S2) = 5.7362, draws per point = 2048
+quintic mu=0: slope[0.01,0.1] = 0.9996, slope[10,100] = -0.0163, r(100) = 0.6881, max r = 0.7963 at theta_eff = 1.78, crossover theta_eff = 0.964
+quintic mu=0.95: slope[0.01,0.1] = 0.9994, slope[10,100] = -0.0164, r(100) = 0.6889, max r = 0.7969 at theta_eff = 1.78, crossover theta_eff = 0.967
+polar mu=0: slope[0.01,0.1] = 1.0006, slope[10,100] = 0.0011, r(100) = 0.9995, max r = 0.9999 at theta_eff = 56.2, crossover theta_eff = 1.182
+polar mu=0.95: slope[0.01,0.1] = 0.9983, slope[10,100] = 0.0010, r(100) = 1.0004, max r = 1.0004 at theta_eff = 100, crossover theta_eff = 1.180
+band [lo, hi] = [0.68, 1.21]
+quintic crossover by n: n=16: 0.903, n=64: 0.964, n=128: 0.998 (spread 1.104)
+polar crossover by n: n=16: 1.181, n=64: 1.182, n=128: 1.180 (spread 1.002)
+collapse x5.7362 quintic: within tolerance; worst at theta_eff = 0.0316: momentum 0.022509 vs iid 0.022454 (rel +0.243%, 0.24 tol)
+collapse x5.7362 polar: within tolerance; worst at theta_eff = 0.1: momentum 0.084467 vs iid 0.08471 (rel -0.286%, 0.29 tol)
+collapse x20.0000 quintic: OUTSIDE tolerance; worst at theta_eff = 0.01: momentum 0.0020424 vs iid 0.0071377 (rel -71.386%, 71.39 tol)
+collapse x20.0000 polar: OUTSIDE tolerance; worst at theta_eff = 0.1: momentum 0.024313 vs iid 0.08471 (rel -71.299%, 71.30 tol)
+collapse x6.2450 quintic: OUTSIDE tolerance; worst at theta_eff = 0.01: momentum 0.0065404 vs iid 0.0071377 (rel -8.369%, 8.37 tol)
+collapse x6.2450 polar: OUTSIDE tolerance; worst at theta_eff = 0.1: momentum 0.077615 vs iid 0.08471 (rel -8.376%, 8.38 tol)
+local lr exponent e = 1 - (1/2) dlog r/dlog theta (flat, n = 64, mu = 0), theta_eff: quintic, polar
+    0.0133: 0.504, 0.500
+    0.0237: 0.501, 0.498
+    0.0422: 0.498, 0.502
+     0.075: 0.500, 0.499
+     0.133: 0.503, 0.504
+     0.237: 0.503, 0.505
+     0.422: 0.514, 0.521
+      0.75: 0.566, 0.577
+      1.33: 0.817, 0.819
+      2.37: 1.003, 0.951
+      4.22: 1.055, 0.985
+       7.5: 1.033, 0.996
+      13.3: 1.022, 0.998
+      23.7: 1.009, 1.000
+      42.2: 1.003, 1.000
+        75: 1.001, 1.000
+exploratory rank1 iid quintic: slope[0.01,0.1] = 0.906, r(100) = 0.6925, crossover theta_eff = 0.1218; r = 0.0569 0.1 0.174 0.296 0.449 0.572 0.955 0.69 1.07 0.792 0.749 0.714 0.696 0.7 0.694 0.699 0.693
+exploratory rank1 iid polar: slope[0.01,0.1] = 0.921, r(100) = 0.9961, crossover theta_eff = 0.1479; r = 0.0673 0.12 0.207 0.355 0.554 0.758 0.894 0.957 0.984 0.998 0.996 0.997 0.994 1 0.997 1 0.996
+exploratory rank1 momentum quintic: slope[0.01,0.1] = 0.902, r(100) = 0.6940, crossover theta_eff = 0.1216; r = 0.0571 0.101 0.176 0.295 0.448 0.569 0.954 0.69 1.07 0.788 0.748 0.713 0.699 0.696 0.694 0.694 0.694
+exploratory rank1 momentum polar: slope[0.01,0.1] = 0.918, r(100) = 0.9971, crossover theta_eff = 0.1475; r = 0.0676 0.12 0.209 0.354 0.553 0.755 0.892 0.958 0.983 0.993 0.996 0.997 0.997 0.997 0.997 0.997 0.997
+
+PASS  P1 quintic mu=0
+PASS  P2 quintic mu=0
+PASS  P3 quintic mu=0
+PASS  P1 quintic mu=0.95
+PASS  P2 quintic mu=0.95
+PASS  P3 quintic mu=0.95
+PASS  P1 polar mu=0
+PASS  P2 polar mu=0
+PASS  P3 polar mu=0
+PASS  P1 polar mu=0.95
+PASS  P2 polar mu=0.95
+PASS  P3 polar mu=0.95
+PASS  P2 polar plateau > 0.97
+PASS  P2 quintic plateau in band
+PASS  P3 quintic n-spread
+PASS  P3 polar n-spread
+PASS  P4 quintic collapse at S1/sqrt(S2)
+PASS  P4 polar collapse at S1/sqrt(S2)
+PASS  P4 quintic alternative x20.000 rejected
+PASS  P4 polar alternative x20.000 rejected
+PASS  P4 quintic alternative x6.245 rejected
+PASS  P4 polar alternative x6.245 rejected
+ALL PASS: True
