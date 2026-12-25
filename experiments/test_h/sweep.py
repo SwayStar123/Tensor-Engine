@@ -3,7 +3,7 @@
     python -m experiments.test_h.sweep --out DIR [--models lm,mlp] [--optimizers adam,lion,muon,sgd] [--workers 15]
 
 One cell = (model, optimizer, horizon T): runs of exactly T steps at constant lr, three seeds per point. A global scan
-(all classes at one multiplier, 2x grid) seeds the descent; each round sweeps every class in turn over 1.5^j,
+(all classes at one multiplier, 2x grid; or, from ``--warm-from`` on, the previous horizon's optimum) seeds the descent; each round sweeps every class in turn over 1.5^j,
 j = -4..4, around the current point (extended while the minimum sits on an edge) and moves it to the vertex of the
 parabola through the grid minimum and its neighbours; rounds stop when no class moves a grid step, or after three.
 Every run is cached in ``DIR/runs.jsonl``; cells are written to ``DIR/cells.json``.
@@ -100,12 +100,15 @@ def scan(runner, model, optimizer, steps, centre, cls, js, factor):
     return js, ys, per_seed
 
 
-def cell(runner, model, optimizer, steps, max_rounds=3):
-    start = {c: 1.0 for c in common.CLASSES}
-    js, ys, _ = scan(runner, model, optimizer, steps, start, None, range(-16, 5), 2.0)
-    j0 = js[min(range(len(ys)), key=ys.__getitem__)]
-    current = {c: 2.0 ** j0 for c in common.CLASSES}
-    record = {"global": {"log2": js, "loss": ys}, "rounds": []}
+def cell(runner, model, optimizer, steps, start=None, max_rounds=3):
+    """``start``: the multipliers the descent starts from (a previous horizon's optimum) in place of the global scan."""
+    record = {"rounds": [], "start": start}
+    if start is None:
+        js, ys, _ = scan(runner, model, optimizer, steps, {c: 1.0 for c in common.CLASSES}, None, range(-16, 5), 2.0)
+        j0 = js[min(range(len(ys)), key=ys.__getitem__)]
+        start = {c: 2.0 ** j0 for c in common.CLASSES}
+        record["global"] = {"log2": js, "loss": ys}
+    current = dict(start)
     for _ in range(max_rounds):
         moved, sweeps = 0.0, {}
         for cls in common.CLASSES:
@@ -128,30 +131,37 @@ def main():
     ap.add_argument("--optimizers", default="adam,lion,muon,sgd")
     ap.add_argument("--horizons", default=",".join(map(str, common.HORIZONS)))
     ap.add_argument("--workers", type=int, default=15)
+    ap.add_argument("--warm-from", type=int, default=0, help="horizons from this one on start at the previous optimum")
+    ap.add_argument("--warm-rounds", type=int, default=2)
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    cells = [(m, o, int(t)) for m in args.models.split(",") for o in args.optimizers.split(",")
-             for t in args.horizons.split(",")]
-    for m, o, _ in cells:
+    horizons = sorted(int(t) for t in args.horizons.split(","))
+    chains = [(m, o) for m in args.models.split(",") for o in args.optimizers.split(",")]
+    for m, o in chains:
         common.setup(m, o)          # derived once here; the forked workers inherit them
         common.eval_batch(m)
     runner = Runner(out, args.workers)
     path = out / "cells.json"
     done = json.loads(path.read_text()) if path.exists() else {}
 
-    def work(c):
-        name = "/".join(map(str, c))
-        if name in done:
-            return
-        rec = cell(runner, *c)
-        with LOCK:
-            done[name] = rec
-            path.write_text(json.dumps(done))
-        print(name, {k: round(math.log2(v), 2) for k, v in rec["optimum"].items()}, "rounds", len(rec["rounds"]),
-              flush=True)
-    with ThreadPoolExecutor(len(cells)) as threads:
-        list(threads.map(work, cells))
+    def work(chain):
+        """One (model, optimizer): its horizons in order, those from ``--warm-from`` on started at the previous optimum."""
+        model, optimizer = chain
+        for i, t in enumerate(horizons):
+            name = f"{model}/{optimizer}/{t}"
+            if name in done:
+                continue
+            warm = args.warm_from and t >= args.warm_from and i > 0
+            start = done[f"{model}/{optimizer}/{horizons[i - 1]}"]["optimum"] if warm else None
+            rec = cell(runner, model, optimizer, t, start, args.warm_rounds if warm else 3)
+            with LOCK:
+                done[name] = rec
+                path.write_text(json.dumps(done))
+            print(name, {k: round(math.log2(v), 2) for k, v in rec["optimum"].items()}, "rounds", len(rec["rounds"]),
+                  flush=True)
+    with ThreadPoolExecutor(len(chains)) as threads:
+        list(threads.map(work, chains))
 
 
 if __name__ == "__main__":

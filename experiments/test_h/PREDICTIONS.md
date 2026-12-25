@@ -48,7 +48,15 @@ MLP ratios (multiplier of O over Adam's):
 | sgd | readout | 44.9 | 39.2 | 34.2 | 58.7 | 56.3 | 8.99 |
 | sgd | hidden | 138 | 135 | 131 | 177 | 173 | 30.9 |
 
-LM ratios: appended to this file (and `frozen/predictions_lm.json`) in a commit that precedes every LM run.
+LM ratios, frozen in two commits (amended 2026-12-25 before any LM run; the MLP runs were done):
+
+- **Lion** (this commit, before any LM run): its first step is Adam's sign step, so every first-step ratio is 1 for
+  all four classes by construction (as the MLP's computed numbers show), and `stat_gain` = 0.149, `stat_rms` = 0.229.
+- **Muon**: needs `step_constants` on the GPT, whose certified softmax quadrature had not returned after 45 minutes
+  on the box. Its ratios are appended (with `frozen/predictions_lm.json`) in a commit that precedes every LM Muon
+  run; LM Adam and Lion runs start before it. If it does not return, the LM has no Muon arm.
+- LM budget cuts (a step costs ~0.15 s on the executor): horizons 1, 4, 16, 64, 256, 512; held-out batch 128
+  windows; the descents at T >= 256 start at the previous horizon's optimum with at most two rounds; no SGD arm.
 
 ## Measurement (`sweep.py`, `arms.py`)
 
@@ -63,8 +71,9 @@ LM ratios: appended to this file (and `frozen/predictions_lm.json`) in a commit 
 
 ## Frozen criteria
 
-- H passes at a horizon if, for Muon and for SGD, every class with a resolved optimum (loss rises by more than
-  twice the seed sd within the scanned range on both sides) is within 1.5x of `gain`'s prediction **and** the `gain`
+- H passes at a horizon if, for Muon and for SGD, every class with a resolved optimum (on both sides of the last
+  sweep's minimum some point is higher by more than twice the standard error of the seed-paired difference; amended
+  after the MLP runs: the unpaired seed sd is dominated by the init loss's spread and resolved nothing) is within 1.5x of `gain`'s prediction **and** the `gain`
   arm's regret is at most twice the seed sd. Lion's `gain` ratio is 1 (its first step is Adam's): it passes if
   Lion's optimum is within 1.5x of Adam's.
 - The negative control has power at a horizon if the `perm` arms' mean regret exceeds twice the seed sd; H is

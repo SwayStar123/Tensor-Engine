@@ -31,7 +31,7 @@ HORIZONS = (1, 4, 16, 64, 256, 1024)
 VOCAB, SEQ, BATCH, WIDTH = 256, 32, 16, 64
 MLP_BASE = {"in": 32, "hidden": 128, "out": 16}
 MLP_BATCH = 64
-EVAL_SEQS = 512
+EVAL_SEQS = 128
 
 
 class Mlp:
