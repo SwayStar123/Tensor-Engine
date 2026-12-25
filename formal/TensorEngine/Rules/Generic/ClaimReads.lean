@@ -30,5 +30,7 @@ def Stated.updateInputAlignment : String := "update-input alignment"
 def Stated.testedUseNoncancellation : String := "tested-use noncancellation"
 def Stated.declaredPositions : String := "declared P_eff"
 def Stated.routedSignCoherence : String := "routed sign coherence"
+def Stated.splitDrawLaw : String := "propagation split's draw law"
+def Stated.unbuiltChangeIndependence : String := "unbuilt change independence"
 
 end TensorEngine.Rules

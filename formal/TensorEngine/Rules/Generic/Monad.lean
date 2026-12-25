@@ -1,6 +1,7 @@
 /- The monad the generic rule evaluator (`Rules/Generic/Eval.lean`) runs in: the context's effects, and the reads
    `tensor_engine/claims/core.py` logs (claims used / computed / read, regimes, their holds, the `shifted` hook).
-   `RuleM` is the instance that logs nothing (`eval`'s monad); `ReadM` models the logs. Lean core only. -/
+   `RuleM` is the instance that logs nothing (`eval`'s monad); `ReadM` models the logs, tied to nothing yet: no theorem
+   and no differential check compares its logs with `claims.core`'s (todo R10 step 8, stage 3). Lean core only. -/
 import TensorEngine.Rules.Generic.Algebra
 import TensorEngine.Rules.Generic.ClaimReads
 
@@ -19,9 +20,10 @@ def claimReads (name : String) : ClaimReads :=
   | some (_, regime, over, rests, perUse) => { name, regime, over, rests, perUse }
   | none => { name }
 
-/-- A computing read of a claim: `Claim.exponent` (with its inputs), `Claim.coef` or `Claim.value`. -/
+/-- A computing read of a claim: `Claim.exponent` (the term indices read and its inputs), `Claim.coef` or
+    `Claim.value`. -/
 inductive ReadKind (S : Type)
-  | exponent (inputs : List (String × S))
+  | exponent (indices : List Nat) (inputs : List (String × S))
   | coef
   | value
 
@@ -92,10 +94,10 @@ structure ReadLog (S : Type) where
   log : HeldReads := {}
   hold : Option HeldReads := none
   computed : List String := []
-  reads : List (String × List (String × S)) := []
+  reads : List (String × List Nat × List (String × S)) := []
   bound : List (String × HeldReads) := []
   gradient : Option Nat := none
-  regimes : RegimeLog := .forward
+  regimes : RegimeLog := .closed
   shift : Option (ReadShift S) := none
   issued : Nat := 0
 
@@ -192,7 +194,7 @@ def readRests [ScaleAlg S] (c : ClaimReads) : ReadM S Unit := do
 def claimRead [ScaleAlg S] (claim : Claim) (read : ReadKind S) : ReadM S Unit := do
   let c := claimReads claim.name
   match read with
-  | .exponent inputs =>
+  | .exponent indices inputs =>
     logHeld { used := [claim.name] }
     computed claim.name
     if let some regime := c.regime then
@@ -203,7 +205,7 @@ def claimRead [ScaleAlg S] (claim : Claim) (read : ReadKind S) : ReadM S Unit :=
           | none => throw s!"claim {claim.name}: no value for its count {name}"
       readUnder [regime] over
     readRests c
-    modify fun s => { s with reads := s.reads ++ [(claim.name, inputs)] }
+    modify fun s => { s with reads := s.reads ++ [(claim.name, indices, inputs)] }
   | .coef =>
     computed claim.name
     if let some regime := c.regime then

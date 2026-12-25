@@ -41,7 +41,7 @@ def termValue (c : Claim) (env : List (String × S)) (term : List (String × Rat
 
 /-- `Claim.exponent` of a claim whose terms are those at `indices` of the one it restricts (`Claim.term_indices`). -/
 def exponentAt (c : Claim) (indices : List Nat) (env : List (String × S)) : m (List S) := do
-  claimRead c (.exponent env)
+  claimRead c (.exponent indices env)
   let out ← lift (c.terms.mapM (termValue c env))
   shifted c indices env out
 
@@ -150,8 +150,16 @@ def propagationSplit (fi fo t : S) : m (List S) :=
   exponent PROPAGATION_SPLIT [("sigma", one), ("fan_in", fi), ("fan_out", fo), ("dx", one), ("factor", one),
     ("share", t)]
 
+/-- `rules.propagation_gain`'s stated readings: the split's draw law whenever a part is built, the rest's independence
+    over the fan-in unless only the built part is read. -/
+def propagationReads (fi : S) (share : Option S) (part : String) : m Unit := do
+  if share.isSome then RuleMonad.readUnder (pure ([Stated.splitDrawLaw], none) : m (List String × Option S))
+  if part != "built" then
+    RuleMonad.readUnder (pure ([Stated.unbuiltChangeIndependence], some fi) : m (List String × Option S))
+
 /-- `rules.propagation_gain`. -/
 def propagationGain (fi fo : S) (share : Option S) : m S := do
+  propagationReads fi share "whole"
   match share with
   | none => return smul (← coef LINEAR_INIT_FORWARD 0 "fan_in") fi
   | some t => maxOf (← propagationSplit fi fo t)
@@ -174,8 +182,10 @@ def propagationGainPart (fi fo : S) (share : Option S) (part : String) : m (List
   match share with
   | none =>
     if part == "built" then throw "no part of the change is built through W^T (share None)"
+    propagationReads fi share part
     return [smul (← coef LINEAR_INIT_FORWARD 0 "fan_in") fi]
   | some t =>
+    propagationReads fi share part
     let terms ← propagationSplit fi fo t
     return (terms.drop (if part == "clt" then 1 else 0)).take 1
 

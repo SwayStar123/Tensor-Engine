@@ -2,7 +2,8 @@
    (`RExpr`, `RuleMonad`): the Lean counterpart of `tensor_engine/rulelang/semantics.py`'s `evaluate` over `Mono`,
    `Envelope` and `Affine`. At `Exp` in `RuleM` it is `eval` of the erased expression
    (`Proofs/RuleCheck/Generic.lean`). Not modelled: the solver context's `saturate` and `regime`, `Mono.max`'s hook,
-   swept axes, `attributing`, the branch arms `semantics.record_branches` records. Lean core only. -/
+   swept axes, `attributing`, the branch arms `semantics.record_branches` records, `requirement_read`, the claim
+   reads behind an op's read share (`vocabulary._read_share`: the share is taken from the op). Lean core only. -/
 import TensorEngine.Rules.Generic.Expr
 import TensorEngine.Rules.Generic.Gains
 

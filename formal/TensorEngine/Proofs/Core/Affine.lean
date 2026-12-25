@@ -1,6 +1,8 @@
 /- Soundness of the verified core's scales with LP unknowns (`Core/Affine.lean`), the instance the generic rule
-   evaluator (`Rules/Generic/Eval.lean`) runs the shipped rules on: the value of a scale on a ray at an assignment of
-   the unknowns, and every operation exact for all assignments (the unknowns' signs are free). -/
+   evaluator (`Rules/Generic/Eval.lean`) is meant to run the shipped rules on: the value of a scale on a ray at an
+   assignment of the unknowns, and each of `ofExp`, `add`, `sub`, `smul`, `max`, `min` exact for all assignments (the
+   unknowns' signs are free); `le` and `pruneBelow` sound when they answer `true`. Per operation only: nothing here
+   is about an evaluation, nor about `var`, `unknown`, `isMono`, `isOne` or `rate`. -/
 import TensorEngine.Core.Affine
 import TensorEngine.Proofs.Core.Scale
 import TensorEngine.Proofs.Core.ScaleLaws
@@ -44,7 +46,7 @@ private theorem coeffs_eq (h : a.comparable b = true) : a.coeffs = b.coeffs := b
   simpa [comparable] using h
 
 private theorem max_ok (h : max a b = .ok c) :
-    a.coeffs = b.coeffs ∧ a.wf = true ∧ b.wf = true ∧ c = ⟨Scale.max a.const b.const, a.coeffs⟩ := by
+    a.coeffs = b.coeffs ∧ a.wf = true ∧ b.wf = true ∧ c = ⟨joinMax a.const b.const, a.coeffs⟩ := by
   unfold max at h
   split_ifs at h with hc hw
   cases h
@@ -52,24 +54,47 @@ private theorem max_ok (h : max a b = .ok c) :
   exact ⟨coeffs_eq hc, hw.1, hw.2, rfl⟩
 
 private theorem min_ok (h : min a b = .ok c) :
-    a.coeffs = b.coeffs ∧ a.wf = true ∧ b.wf = true ∧ c = ⟨Scale.min a.const b.const, a.coeffs⟩ := by
+    a.coeffs = b.coeffs ∧ a.wf = true ∧ b.wf = true ∧ c = ⟨joinMin a.const b.const, a.coeffs⟩ := by
   unfold min at h
   split_ifs at h with hc hw
   cases h
   simp only [Bool.not_eq_true, Bool.not_eq_false', Bool.and_eq_true] at hc hw
   exact ⟨coeffs_eq hc, hw.1, hw.2, rfl⟩
 
-theorem max_exact (h : max a b = .ok c) :
+private theorem below_le {f g : Scale} (h : below f g = true) (hr : ∀ x, 0 ≤ r x) :
+    Scale.sval A r f ≤ Scale.sval A r g := by
+  unfold below at h
+  split at h
+  · exact Scale.le_true (by assumption) hr
+  · cases h
+
+private theorem joinMax_exact {f g : Scale} (hf : f.wf = true) (hg : g.wf = true) (hr : ∀ x, 0 ≤ r x) :
+    (joinMax f g).wf = true ∧ Scale.sval A r (joinMax f g) = Max.max (Scale.sval A r f) (Scale.sval A r g) := by
+  unfold joinMax
+  split_ifs with h h'
+  · exact ⟨hg, (max_eq_right (below_le h hr)).symm⟩
+  · exact ⟨hf, (max_eq_left (below_le h' hr)).symm⟩
+  · exact ⟨Scale.wf_max hf hg, Scale.sval_max hf hg⟩
+
+private theorem joinMin_exact {f g : Scale} (hf : f.wf = true) (hg : g.wf = true) (hr : ∀ x, 0 ≤ r x) :
+    (joinMin f g).wf = true ∧ Scale.sval A r (joinMin f g) = Min.min (Scale.sval A r f) (Scale.sval A r g) := by
+  unfold joinMin
+  split_ifs with h h'
+  · exact ⟨hf, (min_eq_left (below_le h hr)).symm⟩
+  · exact ⟨hg, (min_eq_right (below_le h' hr)).symm⟩
+  · exact ⟨Scale.wf_min hf hg, Scale.sval_min hf hg⟩
+
+theorem max_exact (h : max a b = .ok c) (hr : ∀ x, 0 ≤ r x) :
     c.wf = true ∧ den A r U u c = Max.max (den A r U u a) (den A r U u b) := by
   obtain ⟨he, ha, hb, rfl⟩ := max_ok h
-  refine ⟨Scale.wf_max ha hb, ?_⟩
-  simp only [den, Scale.sval_max ha hb, he, max_add_add_right]
+  obtain ⟨hw, hv⟩ := joinMax_exact (A := A) ha hb hr
+  exact ⟨hw, by simp only [den, hv, he, max_add_add_right]⟩
 
-theorem min_exact (h : min a b = .ok c) :
+theorem min_exact (h : min a b = .ok c) (hr : ∀ x, 0 ≤ r x) :
     c.wf = true ∧ den A r U u c = Min.min (den A r U u a) (den A r U u b) := by
   obtain ⟨he, ha, hb, rfl⟩ := min_ok h
-  refine ⟨Scale.wf_min ha hb, ?_⟩
-  simp only [den, Scale.sval_min ha hb, he, min_add_add_right]
+  obtain ⟨hw, hv⟩ := joinMin_exact (A := A) ha hb hr
+  exact ⟨hw, by simp only [den, hv, he, min_add_add_right]⟩
 
 private theorem le_ok {t : Bool} (h : le a b = .ok t) : a.coeffs = b.coeffs ∧ Scale.le a.const b.const = .ok t := by
   unfold le at h
@@ -122,18 +147,18 @@ noncomputable instance : ExactScaleAlg Affine where
   den_sub _ _ _ := den_sub
   den_smul _ k _ := den_smul k
   max_bound p a b c _ _ h := by
-    obtain ⟨hc, he⟩ := max_exact (A := p.A) (r := p.r) (U := p.U) (u := p.u) h
+    obtain ⟨hc, he⟩ := max_exact (A := p.A) (r := p.r) (U := p.U) (u := p.u) h p.r_nonneg
     exact ⟨hc, he ▸ le_max_left _ _, he ▸ le_max_right _ _⟩
   min_bound p a b c _ _ h := by
-    obtain ⟨hc, he⟩ := min_exact (A := p.A) (r := p.r) (U := p.U) (u := p.u) h
+    obtain ⟨hc, he⟩ := min_exact (A := p.A) (r := p.r) (U := p.U) (u := p.u) h p.r_nonneg
     exact ⟨hc, he ▸ min_le_left _ _, he ▸ min_le_right _ _⟩
   le_sound p _ _ _ _ h := le_true h p.r_nonneg
   pruneBelow_sound p _ _ _ _ h := pruneBelow_true h p.r_nonneg
   saturate_bound p x cap c _ _ h := by
-    obtain ⟨hc, he⟩ := min_exact (A := p.A) (r := p.r) (U := p.U) (u := p.u) h
+    obtain ⟨hc, he⟩ := min_exact (A := p.A) (r := p.r) (U := p.U) (u := p.u) h p.r_nonneg
     exact ⟨hc, he.ge, he ▸ min_le_right _ _⟩
-  max_exact _ _ _ _ _ _ h := (max_exact h).2
-  min_exact _ _ _ _ _ _ h := (min_exact h).2
-  saturate_exact _ _ _ _ _ _ h := (min_exact h).2
+  max_exact p _ _ _ _ _ h := (max_exact h p.r_nonneg).2
+  min_exact p _ _ _ _ _ h := (min_exact h p.r_nonneg).2
+  saturate_exact p _ _ _ _ _ h := (min_exact h p.r_nonneg).2
 
 end TensorEngine.Core.Affine

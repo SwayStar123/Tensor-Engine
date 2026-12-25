@@ -168,7 +168,7 @@ def rankExp : Rank Exp → RankSetting
 
 @[simp] theorem propagationGain_ruleM (fi fo : Exp) (share : Option Exp) :
     (propagationGain fi fo share : RuleM Exp) = Rules.propagationGain fi fo share := by
-  cases share <;> simp [propagationGain, Rules.propagationGain, propagationSplit]
+  cases share <;> simp [propagationGain, propagationReads, Rules.propagationGain, propagationSplit]
 
 @[simp] theorem updateGainsPart_ruleM (fi fo : Exp) (how : String) (positions : Exp) (rank : Option (Rank Exp))
     (part : String) : (updateGainsPart fi fo how positions rank part : RuleM (List Exp)) =
@@ -177,7 +177,7 @@ def rankExp : Rank Exp → RankSetting
 
 @[simp] theorem propagationGainPart_ruleM (fi fo : Exp) (share : Option Exp) (part : String) :
     (propagationGainPart fi fo share part : RuleM (List Exp)) = Rules.propagationGainPart fi fo share part := by
-  cases share <;> simp [propagationGainPart, Rules.propagationGainPart, propagationSplit]
+  cases share <;> simp [propagationGainPart, propagationReads, Rules.propagationGainPart, propagationSplit]
 
 /-! The environment's readers. -/
 

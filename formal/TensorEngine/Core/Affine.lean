@@ -1,9 +1,11 @@
 /- The verified core's scales with LP unknowns: `exponents.Affine`, a scale (`Core/Scale.lean`: a `Mono` or an
    `Envelope`) plus a rational combination of unknown exponents; a `Mono` or an `Envelope` is one with no unknown.
-   The instance of the rules' scale algebra (`Rules/Generic/Algebra.lean`) the generic evaluator runs the shipped
-   rules on. Orders and the max / min are taken only between scales with the same unknowns, where they are exact
-   whatever the unknowns are. Results are not reduced (`exponents.normal`): equal on every ray, not in form.
-   Soundness: `Proofs/Core/Affine.lean`. Lean core only. -/
+   The instance of the rules' scale algebra (`Rules/Generic/Algebra.lean`) the generic evaluator is meant to run the
+   shipped rules on (nothing calls it yet: todo R10 step 8, stage 3). Orders and the max / min are taken only between
+   scales with the same unknowns, where they are exact whatever the unknowns are. A max or min drops an operand the
+   other dominates and is otherwise not reduced (`exponents.normal` reduces fully), so `isMono` and `isOne`, which
+   read the form, can answer `false` on a scale equal to a monomial on every ray. `saturate` is the min, not the
+   solver context's. Per-operation soundness: `Proofs/Core/Affine.lean`. Lean core only. -/
 import TensorEngine.Core.Scale
 import TensorEngine.Rules.Generic.Algebra
 
@@ -36,15 +38,22 @@ def smul (k : Rat) (a : Affine) : Affine := ⟨Scale.smul k a.const, Exp.smul k 
 /-- The two carry the same unknowns: their difference is a scale. -/
 def comparable (a b : Affine) : Bool := a.coeffs == b.coeffs
 
+/-- `f ≤ g` on every ray, certified. -/
+def below (f g : Scale) : Bool := Scale.le f g matches .ok true
+
+def joinMax (f g : Scale) : Scale := if below f g then g else if below g f then f else Scale.max f g
+
+def joinMin (f g : Scale) : Scale := if below f g then f else if below g f then g else Scale.min f g
+
 def max (a b : Affine) : Except String Affine :=
   if !a.comparable b then throw "the max of scales that differ by an unknown"
   else if !(a.wf && b.wf) then throw "a malformed scale"
-  else pure ⟨Scale.max a.const b.const, a.coeffs⟩
+  else pure ⟨joinMax a.const b.const, a.coeffs⟩
 
 def min (a b : Affine) : Except String Affine :=
   if !a.comparable b then throw "the min of scales that differ by an unknown"
   else if !(a.wf && b.wf) then throw "a malformed scale"
-  else pure ⟨Scale.min a.const b.const, a.coeffs⟩
+  else pure ⟨joinMin a.const b.const, a.coeffs⟩
 
 def le (a b : Affine) : Except String Bool :=
   if a.comparable b then Scale.le a.const b.const else throw "an order of scales that differ by an unknown"

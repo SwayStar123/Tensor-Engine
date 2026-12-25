@@ -8,7 +8,9 @@ import TensorEngine.Proofs.RuleCheck.Exp
 namespace TensorEngine.Rules
 
 /-- A scale algebra with a value at every point (a ray of growth rates, and an assignment of any unknowns), each
-    operation bounding the value of its result; `Valid` scales are those the laws are stated on and preserve. -/
+    of `ofExp`, `add`, `sub`, `smul`, `max`, `min`, `saturate` bounding the value of its result when it succeeds, `le`
+    and `pruneBelow` sound when they answer `true`; `Valid` scales are those the laws are stated on and preserve.
+    No law forces a partial operation to succeed, and none is about `unknown`, `isMono`, `isOne` or `rate`. -/
 class LawfulScaleAlg (S : Type) [ScaleAlg S] where
   Point : Type
   Valid : S → Prop
@@ -33,7 +35,7 @@ class LawfulScaleAlg (S : Type) [ScaleAlg S] where
   saturate_bound (p) {x cap c : S} : Valid x → Valid cap → ScaleAlg.saturate x cap = .ok c →
     Valid c ∧ min (den p x) (den p cap) ≤ den p c ∧ den p c ≤ den p cap
 
-/-- The operations give the exact value, not only a bound. -/
+/-- `max`, `min` and `saturate` give the exact value when they succeed, not only a bound. -/
 class ExactScaleAlg (S : Type) [ScaleAlg S] extends LawfulScaleAlg S where
   max_exact (p) {a b c : S} : Valid a → Valid b → ScaleAlg.max a b = .ok c → den p c = max (den p a) (den p b)
   min_exact (p) {a b c : S} : Valid a → Valid b → ScaleAlg.min a b = .ok c → den p c = min (den p a) (den p b)

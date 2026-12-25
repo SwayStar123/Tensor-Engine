@@ -92,21 +92,36 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     and a nonzero mean refuse until their joint law is derived.
   - `concat` (two unplaced position labels) and `linear` (grouped conv) keep their hand `constants`: their terms are
     refused.
-  - **Rules evaluated by the core (step 8; attempted 2026-12-25, nothing moved).** Not a routing change: `Rules/Lang.lean`'s
-    `eval` is a one-ray `Exp` model (componentwise max/min), and of 1.05M rule calls on the mlp2_relu, transformer and
-    moe goldens 17% carry an `Affine` or `Envelope` (linear backward: 16,911 Mono calls return an envelope).
-    `semantics.py` is one interpreter over rule data, so no rule set's evaluator deletes alone. Needed first, in order:
-    (1) an evaluator generic over the scale algebra, with a theorem that at `Exp` it is `eval` (10 RuleCheck files,
-    ~15 AbsInt files and `Core/Cert` unfold `eval` / `run*`: a separate definition, not an in-place change), instanced
-    at `Core.Scale` with unknowns; Python normalises envelopes per operation (`exponents.normal`), so the goldens'
-    printed forms need checking; (2) the reads the Lean model lacks: claims used / computed / read and held regimes
-    (`claims.core`; they reach `stated`, `verification` and attainment, all in the goldens), `Under` and
-    `OnTestedInput` (the generator drops them), the `shifted` hook (`solve` crossover probes, `bound_types`), claims
-    patched by name, `Mono.max`'s hook and swept-axis reads, attainment's symbolic values, the branch arms
-    `rule_memo` replays; (3) a compiled-per-op reply (a text request per call is ~350k calls per grid graph).
-    Corpus cost is the recording, not the comparison: shard 11 spends 96 of 100 s deriving in Python, under 4 s in
-    Lean on 11,840 queries; recording during derivations the suite already runs is the cut available now (corpus rows
-    6.17 ks, all rulecheck differential rows 7.79 ks).
+  - **Rules evaluated by the core (step 8; stages 1-2 defined 2026-12-25, nothing routed).** `Rules/Generic/`: `evalG`
+    over `RExpr` (`Expr` plus `Under` / `OnTestedInput`, generated as `Rules/GenReads.lean`), generic over a scale
+    algebra (`ScaleAlg`) and a rule monad (`RuleMonad`: claims used / computed / read, held regimes, `shifted`,
+    `read_under`). Proved: at `Exp` in `RuleM` it is `eval` of the erased rule (`evalG_exp`, `run*_exp`), every
+    generated rule erases to `Rules/Gen.lean`'s, and `Core.Affine` (a `Core.Scale` plus LP unknowns) is exact per
+    operation for every assignment of the unknowns (`ExactScaleAlg Affine`). Nothing calls `evalG` at `Affine` or
+    in `ReadM` yet. Remaining, in order:
+    - **Evaluation-level soundness.** Only per-operation laws exist. Needs a per-point value of an expression, `Valid`
+      carried through `var`, claims, gains and `prune`, laws for `unknown` / `isMono` / `isOne` / `rate` (they steer
+      control flow, none has a law), `den_var`, and branches taken on all-ray answers (`le` / `pruneBelow` `false`
+      is not pointwise, so a naive pointwise statement is false). No law forces a partial operation to succeed.
+    - **Stage 3.** A compiled per-op entry (a text request per call is ~350k calls per grid graph) and the differential
+      check of values and logs against `semantics.py` / `claims.core`: until then `ReadM`, `ReadShift.tagging` /
+      `probe` and the `Affine` instance are checked by nothing.
+    - **Calls not handled** (1.05M recorded on mlp2_relu, transformer, moe; 83.0% handled, 192 of 343 call kinds, by
+      instrumentation, not differentially checked): attainment's symbolic values 14.1%, swept axes 2.6%, the solver
+      context's `saturate` on an `Affine` 0.3%; also `ctx.regime`, `Mono.max`'s hook, `requirement_read`, the claim
+      reads behind `readShare`, the arms `rule_memo` replays. `probe`'s `gap` and `tagging`'s `cut` are parameters.
+    - **`Core.Affine` vs `exponents`.** A max / min drops a dominated operand but is not fully reduced
+      (`exponents.normal`), so `isMono` / `isOne` can differ in form; no monomial cap (`ScaleTooComplex` above 32);
+      it answers max / min / le between scales with equal unknowns where Python's `Affine` raises; `claimTerms` lacks
+      Python's negative-coefficient multi-term check.
+    - **Duplication to delete.** `Rules/Generic/{Eval,Gains}.lean` and `GenReads.lean` restate `Lang.lean`,
+      `Gains.lean` and `Gen.lean` (287 modules unfold the originals): make the originals the `Exp` instances or
+      generate `Gen.x := GenReads.x.erase`, then delete the copies. `rulelang/lean.py`'s reads mode is a module
+      global (`with_reads`); pass it as a parameter. `tools/lean_imports.py` was not run on these modules.
+    - Failing before this change (on `cl-r10-step8`, 28a00d6): `test_rulelang.py`'s
+      `test_the_claims_a_rule_set_reads_are_the_ones_its_generated_rule_names` and
+      `test_update_gains_state_the_tested_use_only_under_tested_use[aligned]`, `test_rulecheck.py`'s
+      `test_model_reads_the_claims_rules_py_reads` (`MONOMIAL_EXPONENT` is read but not exported to Lean).
   - **Term value semantics (lead sms0kc; groups 1-2 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
     `param`/`factor`/`buffer`/`lit q`, reduction `how`); `Env α` (label extents, inputs, supplied leaves, draws);
     `Valued.eval env : Tensor α` (`Tensor α := Coord → α`, a node reads only its labels), `cotangents env dy`,

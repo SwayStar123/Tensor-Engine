@@ -2,6 +2,7 @@
 vocabulary, the ported kinds have no hand-written rule left on either side, and the evaluator's algebra is the one the
 rules relied on (tropical sums, absent quantities, effects in order). That the Lean semantics computes what the Python
 evaluator computes is the differential test's job (`tests/test_rulecheck_differential_*.py`)."""
+import json
 import re
 import types
 from fractions import Fraction
@@ -35,16 +36,30 @@ def test_generated_rules_are_fresh():
 
 def test_the_rules_with_reads_keep_what_the_erased_ones_drop():
     """`Rules/GenReads.lean` carries every `Under` and `OnTestedInput` of the rule sets (each proved there to erase to
-    `Rules/Gen.lean`'s rule), with the count an `Under` sums over."""
+    `Rules/Gen.lean`'s rule) with the fields erasure drops: the stated names, the init-only flag, the summed count,
+    the routing condition, the fan-in and the positions."""
     roots = [r for rs in rule_sets() for _, each in rs.roots() for r in each]
     nodes = [n for r in roots for n in walk(r)]
-    plain = " ".join(expr(r) for r in roots)
+    unders = [n for n in nodes if isinstance(n, Under)]
+    tested = [n for n in nodes if isinstance(n, OnTestedInput)]
+    assert any(n.over is not None for n in unders) and any(n.init_only for n in unders)
+    assert any(n.routed is not None for n in tested) and any(n.fan_in is not None for n in tested)
     with with_reads():
         text = " ".join(expr(r) for r in roots)
-        summed = next(n for n in nodes if isinstance(n, Under) and n.over is not None)
-        assert f"(.some {expr(summed.over)})" in expr(summed)
-    assert text.count("(.under ") == sum(isinstance(n, Under) for n in nodes) > 0
-    assert len(re.findall(r"\(\.onTested(Gains)? ", text)) == sum(isinstance(n, OnTestedInput) for n in nodes) > 0
+        for n in unders:
+            names = ", ".join(json.dumps(s.name) for s in n.stated)
+            over = ".none" if n.over is None else f"(.some {expr(n.over)})"
+            assert expr(n) == f"(.under [{names}] {str(n.init_only).lower()} {over} {expr(n.e)})"
+            assert expr(n) in text
+        for n in tested:
+            routed = ".none" if n.routed is None else f"(.some {cond(n.routed)})"
+            if n.fan_in is None:
+                assert expr(n).startswith("(.onTestedGains ") and expr(n).endswith(f" {routed})")
+            else:
+                positions = ".none" if n.positions is None else f"(.some {expr(n.positions)})"
+                assert expr(n) == f"(.onTested {expr(n.e)} {routed} {expr(n.fan_in)} {positions})"
+            assert expr(n) in text
+    plain = " ".join(expr(r) for r in roots)
     assert "(.under " not in plain and "(.onTested" not in plain
 
 
