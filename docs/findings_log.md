@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — Two depth bounds for a read's sources, reconciled
+
+T03 read a zero-query depth read as its start over k0^2, k0 the last copy's sources at the base build, moving as
+depth^-2; #582 read start / (1 + pushes (B + 1/2) + partials). Sources are affine in the blocks, k = offset + pushes x
+blocks, so a pure power through the base point undercounts above the base for a negative offset (several pushes per
+block) and below it for a positive one; #582's count is right only at ratios >= 1 and loose by its 1/2. Shipped:
+k <= c x ratio with c = base x max(pushes, offset + pushes), the supremum of k / ratio over whole builds
+(`depth_read.sources_bound`), equal to T03's at one base block with one push (Kimi: 1 and 2 sources, crossovers at
+~2.9e3x and ~1.45e3x depth at the float32 eps), looser than #582 above a deeper base.
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

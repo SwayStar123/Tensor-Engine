@@ -31,7 +31,7 @@ from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, RayL
                     eps_sized_for, gradient_coefficients, resolve_assumptions)
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 38
+SCHEMA_VERSION = 39
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -430,7 +430,7 @@ def _crossover(c: Crossover) -> dict:
             "unit": list(c.unit),
             "conservative": c.conservative, "under": [_stated(a) for a in c.under], "holds": c.holds,
             "regime": c.regime, "span": None if c.span is None else [_infinite(x) for x in c.span],
-            "held": [[axis, ratio] for axis, ratio in c.held]}
+            "held": [[axis, ratio] for axis, ratio in c.held], "far": _infinite(c.far)}
 
 
 def _crossovers(derivation: Derivation) -> list[dict]:
@@ -448,7 +448,8 @@ def _load_crossover(c) -> Crossover:
         c["conservative"],
         tuple(_load_stated(a, "crossovers.under") for a in c["under"]), c["holds"], c["regime"],
         None if c["span"] is None else tuple(_load_infinite(x, "crossovers.span") for x in c["span"]),
-        _load_counts(c["others"], "others"), tuple((axis, ratio) for axis, ratio in c["held"]))
+        _load_counts(c["others"], "others"), tuple((axis, ratio) for axis, ratio in c["held"]),
+        _load_infinite(c["far"], "crossovers.far"))
 
 
 def _reading(item: Reading) -> dict:
@@ -485,7 +486,7 @@ def _past_data(c: PastCrossover) -> dict:
             "at": "inf" if c.at is not None and math.isinf(c.at) else c.at, "branch": c.branch,
             "limit": None if c.limit is None else str(c.limit),
             "orders": {axis: str(order) for axis, order in c.orders}, "premise": list(c.premise),
-            "tail": None if c.tail is None else _tail(c.tail), "text": str(c)}
+            "tail": None if c.tail is None else _tail(c.tail), "far": _infinite(c.far), "text": str(c)}
 
 
 def _load_past(c: Mapping) -> PastCrossover:
@@ -493,7 +494,8 @@ def _load_past(c: Mapping) -> PastCrossover:
                          math.inf if c["at"] == "inf" else c["at"], c["branch"],
                          None if c["limit"] is None else Fraction(c["limit"]),
                          tuple((axis, Fraction(order)) for axis, order in c["orders"].items()),
-                         tuple(c["premise"]), None if c["tail"] is None else _load_tail(c["tail"]))
+                         tuple(c["premise"]), None if c["tail"] is None else _load_tail(c["tail"]),
+                         _load_infinite(c["far"], "past_crossovers.far"))
 
 
 def _load_ray_limit(entry: Mapping) -> RayLimit:

@@ -97,7 +97,9 @@ class PastCrossover:
     (sqrt(min(1, m / eps))), a non-binding diagnostic (no solve reads it; None for a selection). ``orders``: the
     moment's (the selected count's) order along each axis it moves on, so a joint move is read as one along ``axis``.
     ``premise``: the ops whose premises its location rests on (`assumptions.lower_premise`: floored norms' rows above
-    eps, Sinkhorn logits within their bound); a build that has not confirmed them reads the location as not derived."""
+    eps, Sinkhorn logits within their bound); a build that has not confirmed them reads the location as not derived.
+    ``far``: the ratio from which the base branch is left, resting on no premise (`crossover.Crossover.far`; None: not
+    derived): with ``at`` the location's bracket (`verdict`)."""
     fields: tuple[str, ...]
     tensor: str
     axis: str
@@ -108,6 +110,7 @@ class PastCrossover:
     orders: tuple[tuple[str, Fraction], ...]
     premise: tuple[str, ...] = ()
     tail: SelectionTail | None = None
+    far: float | None = None
 
     def __post_init__(self):
         if self.tail is None and not dict(self.orders).get(self.axis):
@@ -124,16 +127,33 @@ class PastCrossover:
         `validate.divisor_rows`, `assumptions.DIVISOR_ROWS_AT_BUILD`) on an eps-free base branch. A selection's, a
         transfer to it from ``reference``, the build the base values hold at (None: the base build), of a run
         ``steps`` long there, that its tail refuses (`SelectionTail.refusal`)."""
+        return self.verdict(ratios, confirmed, reference, steps) != "on"
+
+    def verdict(self, ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset(),
+                reference: Mapping[str, float] | None = None, steps: Steps = None) -> str:
+        """Where a build at ``ratios`` lies (`excludes`' arguments): "on" the branch; "past" it (at or beyond ``far``,
+        read where ``ratios``, naming every axis the build moves, move ``axis`` alone: an upstream line moves at its
+        own orders along the others); "bracket": not decided."""
         if self.tail is not None:
-            return self.tail.refusal(reference or {}, ratios, steps) is not None
+            return "on" if self.tail.refusal(reference or {}, ratios, steps) is None else "bracket"
+        moved = self._moved(ratios)
+        if self._off(moved, self.at if set(self.premise) <= confirmed else None, ratios, confirmed):
+            alone = all(ratio == 1 for axis, ratio in ratios.items() if axis != self.axis)
+            beyond = alone and self.far is not None and self._off(moved, self.far, ratios, frozenset())
+            return "past" if beyond else "bracket"
+        return "on"
+
+    def _moved(self, ratios: Mapping[str, float]) -> list[tuple[Fraction, Fraction]]:
         own = dict(self.orders)[self.axis]
         if missing := sorted(axis for axis, _ in self.orders if axis not in ratios):
             raise ValueError(f"{self.tensor}: the ratios {dict(ratios)} omit axes {missing} its crossover moves on: "
                              "name every axis of the build")
-        moved = [(Fraction(ratios[axis]), order / own) for axis, order in self.orders]
+        return [(Fraction(ratios[axis]), order / own) for axis, order in self.orders]
+
+    def _off(self, moved, at: float | None, ratios, confirmed) -> bool:
+        """Whether the build's move along ``axis`` reaches the ratio ``at`` on the far side."""
         if (side := core.sign_of_product(moved)) == 0:
             return False        # the base build: the branch's own
-        at = self.at if set(self.premise) <= confirmed else None
         if at is None:      # no derived location: only this build's own rows at init place it (`DIVISOR_ROWS_AT_BUILD`)
             if self.branch == "eps-dominated" and at_build(self.tensor, ratios) in confirmed:
                 return False
@@ -147,6 +167,8 @@ class PastCrossover:
         if self.tail is not None:
             return f"{', '.join(self.fields)} undetermined {self.tail}"
         at = "an underived ratio" if self.at is None else f"~{self.at:.3g}x"
+        if self.far is not None and f"~{self.far:.3g}x" != at:
+            at += f" (left by ~{self.far:.3g}x)"
         under = f", located under the premises of {', '.join(self.premise)}" if self.premise else ""
         limit = "" if self.limit is None else f" (its limit attenuation exponent {self.limit}, a diagnostic)"
         return (f"{', '.join(self.fields)} undetermined {self.side} crossover at {self.axis} {at}{under}: "
@@ -206,7 +228,7 @@ def _past(d: Derivation, rows: Mapping[tuple[str, str], tuple[str, ...]],
     # a crossover the branch holds below (`Crossover.holds`) ends it: past it is off; one it holds above is an onset
     return tuple(PastCrossover(fields, c.tensor, c.axis, "past" if c.holds == "below" else "below", c.crossover,
                                "eps-free" if c.leading == 0 else "eps-dominated",     # the far side's: off the base's
-                               min(c.leading + c.dropped, Fraction(0)) / 2, orders(c.tensor), premise(c))
+                               min(c.leading + c.dropped, Fraction(0)) / 2, orders(c.tensor), premise(c), far=c.far)
                  for c, fields in found.items())
 
 

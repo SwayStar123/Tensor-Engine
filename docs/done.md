@@ -3278,3 +3278,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **A mixture's base value from below, and the crossover bracket (2026-12-25).** `defn.init.base_value`: weights
+  summing to one give the entries' sum over their count at uniform weights (a zero query) and their RMS over sqrt k
+  for entries alike given the weights (`Core.InitMoment.mixture`, `terms`); k from above at every whole build
+  (`depth_read.sources_bound`). A divisor whose output reads no floor at init bounds no downstream region; each
+  record gains a far end from its suffix lines and `PastCrossover` a three-valued verdict. Kimi replicas: 14,400
+  lines located (12,000 norms behind depth reads at ~1.45e3x / ~2.9e3x depth, 2,400 `kv_norm` at ~4.19e6x width,
+  left by ~8.39e6x), 12,000 still underived (todo O25). A traced constant gain scales its base value (none at 0).
+  `floored_divisor_below_floor` (Lean): the RMS norm's forward floor reading is two-sided per row below eps.

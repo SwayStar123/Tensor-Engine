@@ -9634,21 +9634,25 @@ def _grown_response_unchecked(updates: list[str]) -> Stated:
 
 def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, str], tuple[Crossover, ...]]:
     """At the forward row of each op with a floored divisor (`Primitive.eps_moment`), along each axis its moment's init
-    scale moves on: the ratio where the moment, from its declared base value (`primitives.base.declared_base`), meets
-    eps and the branch the rules read (`primitives.base.floor_bound`) changes, on whichever side of the base the moment
-    moves toward eps: the eps-free branch holds below it for a falling moment and above it (an onset, below the base
-    when the base is above eps) for a growing one; the floor-bound one below it for a growing moment and above it for
-    a falling one. Its location is derived only where the base value bounds the
-    moment on the side that makes it conservative (the eps-free branch: exact or a lower bound; the floor-bound one:
-    exact or an upper bound); a base value not derived (`UNIT`) or bounded the other way leaves it unknown (None). It
-    is read only over the interval where every upstream divisor's reading holds (`_inside`; outside it the moment
-    moves at another order). A moment of exponent 0 has none: both branches share the exponents. Read at init: an
-    input's change adds to the moment. Fields resting on a crossover are undetermined on its far side
-    (`parameterization.PastCrossover`)."""
+    scale moves on: the ratio where the moment meets eps and the branch the rules read (`primitives.base.floor_bound`)
+    ends ("below": a falling eps-free or growing floor-bound moment) or sets in ("above"), as a bracket.
+    ``crossover``, the branch holds to it: from the base value where it bounds the moment conservatively (eps-free:
+    exact or from below; floor-bound: exact or from above; else None), read only where every upstream divisor's
+    reading holds (`_inside`; one whose output reads no floor at init, `defn.init.floor_unread`, bounds nothing).
+    ``far``, an eps-free branch is left from it: where the least suffix line meets eps, the moment's own from its
+    upper base value and one per upstream divisor's line (it eps-dominated too: m / (m + eps) <= m / eps) carried
+    through outputs proportional to their input (`defn.init.proportional`); None where a fade arrives otherwise.
+    A moment of exponent 0 has none. Read at init: an input's change adds to the moment. Fields resting on a
+    crossover are undetermined on its far side (`parameterization.PastCrossover`)."""
+    from .defn import init as init_defn, laws, normalise
+    from .defn.memo import term_for
     out = {}
     supported: dict[Tensor, dict[str, Interval]] = {}     # by axis, where every upstream divisor's reading holds
     premised: dict[Tensor, dict[str, tuple[Stated, ...]]] = {}  # by axis, the premises those readings rest on
     moments: dict[Tensor, tuple[BaseCount, ...]] = {}     # the upstream divisors' moments that region is read from
+    # by axis its reading may fail on, lines (e, s): the mean square is at most the reading's, and its r^s / e;
+    # None: no bound
+    faded: dict[Tensor, dict[str, tuple | None]] = {}
     for op in graph.ops:
         upstream = _intersected([supported.get(t, {}) for t in op.inputs])
         supported[op.output] = upstream
@@ -9658,11 +9662,19 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         upstream_moments = tuple(dict.fromkeys(m for t in op.inputs for m in moments.get(t, ())))
         moments[op.output] = upstream_moments
         primitive = primitives.of(op)
+        definition = term_for(primitive, op)
+        link = None if definition is None else init_defn.proportional(op, definition.out)
+        carried = {}        # by axis, the faded input and its lines
+        for axis in {axis for t in op.inputs for axis in faded.get(t, {})}:
+            fades = [(i, faded[t][axis]) for i, t in enumerate(op.inputs) if axis in faded.get(t, {})]
+            carried[axis] = fades[0] if len(fades) == 1 else (None, None)
+        faded[op.output] = {axis: lines if i == link else None for axis, (i, lines) in carried.items()}
         if primitive.eps_moment(op, [fwd[t] for t in op.inputs], [None] * len(op.inputs)) is None:
             continue        # no floored divisor (whatever its bases): no base value read
-        moment, eps, side = primitive.eps_moment(op, [fwd[t] for t in op.inputs],
-                                                 [declared_base(t, graph) for t in op.inputs])
+        declared = [declared_base(t, graph) for t in op.inputs]
+        moment, eps, side = primitive.eps_moment(op, [fwd[t] for t in op.inputs], declared)
         bound = floor_bound(op)
+        high = eps if side in (EXACT, AT_MOST) and not bound else None    # eps over the moment's upper base value
         sides = (EXACT, AT_MOST) if bound else (EXACT, AT_LEAST)
         under = ("the moment's base constants" if side == EXACT else "the moment's base value",)
         premise = ()
@@ -9678,6 +9690,28 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
         # its location reads its moment and, through the region, its upstream divisors' moments
         moment_count = BaseCount("moment", f"{op.output.name}'s eps moment", moment, None)
 
+        def lines(axis):
+            """The moment's suffix lines over eps along ``axis`` (None: no upper reading)."""
+            i, fades = carried.get(axis, (None, ()))
+            if high is None or fades is None:
+                return None
+            if i is not None:       # the moment must be the faded input's mean square times the others' reading
+                if declared[i] is None:
+                    return None
+                halved = [b.scaled(0.5) if j == i else b for j, b in enumerate(declared)]
+                if primitive.eps_moment(op, [fwd[t] for t in op.inputs], halved)[1] != 4 * high:
+                    return None
+            order = moment.get(axis)
+            return ((high, order), *((high * e, order + s) for e, s in fades))
+
+        def far(axis, holds):
+            found = lines(axis)
+            ends = [_meets(e, s, holds == "below") for e, s in found or () if (s < 0) == (holds == "below") and s]
+            if not ends or None in ends:
+                return None
+            # the lines' constants are float products: widened past their rounding
+            return min(ends) * (1 + FAR_SLACK) if holds == "below" else max(ends) / (1 + FAR_SLACK)
+
         def record(axis, order, leading, dropped, holds):
             kind = "identity" if holds == "below" else "alternatives"
             at = _inside(_meets(eps, order, holds == "above") if known else None, upstream.get(axis, WHOLE), holds)
@@ -9685,7 +9719,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
             rests = premise if at is None else tuple(dict.fromkeys(premise + inherited.get(axis, ())))
             return Crossover(op.output.name, "forward", axis, crossover.FLOORED_DIVISOR, kind, leading, dropped, (),
                              at, 1, None, under, False, rests, holds=holds,
-                             others=(moment_count, *upstream_moments))
+                             others=(moment_count, *upstream_moments), far=far(axis, holds))
         records = []
         for axis in sorted(moment.axes):
             order = moment.get(axis)
@@ -9694,6 +9728,13 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
                 records.append(record(axis, order, leading, dropped, "below" if (order > 0) == bound else "above"))
         if records:
             out["forward", op.output.name] = tuple(records)
+        if init_defn.floor_unread(op, definition.out):
+            continue        # its output reads no floor at init: its branch bounds nothing downstream
+        # an eps-free output is at most its reading whatever fades its input, and its moment's lines over eps
+        capped = () if laws.radial(normalise.divisor_term(primitive, op).out) else None  # a radial output: its gain
+        faded[op.output] = {axis: None if bound and axis in carried else () if bound else lines(axis) or capped
+                            for axis in moment.axes | set(carried)}
+        if records:
             supported[op.output] = _intersected([upstream, {c.axis: _validity(c) for c in records}])
             premised[op.output] = {**inherited, **{c.axis: tuple(dict.fromkeys(inherited.get(c.axis, ()) + c.under))
                                                    for c in records if c.premised}}
@@ -9701,6 +9742,7 @@ def _eps_crossovers(graph: Graph, fwd: dict[Tensor, Mono]) -> dict[tuple[str, st
     return out
 
 
+FAR_SLACK = 1e-12       # relative, above the few ulps a far end's float line constants carry (`_eps_crossovers`)
 Interval = tuple[float, float] | None  # boundary: float — (lowest, highest) ratio where a reading holds; None: not derived
 WHOLE: Interval = (0.0, math.inf)  # boundary: float — every positive ratio
 

@@ -76,7 +76,8 @@ class Crossover:
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
     before which are crossed (`crossed_by`); ``others``: the other counts its location reads (moving along ``axis``,
     or of base 1; `located_by`); ``held``: the build its law's count was read at (`EffectivePositions.built`): the
-    span is that build's, unknown at another (`validate._held_located`)."""
+    span is that build's, unknown at another (`validate._held_located`); ``far``: a floored divisor's ratio from which
+    its branch is left, resting on no premise (None: not derived; ``crossover`` is the ratio the branch holds to)."""
     tensor: str
     quantity: str
     axis: str
@@ -96,6 +97,7 @@ class Crossover:
     span: tuple[float, float] | None = None
     others: tuple[BaseCount, ...] = ()
     held: tuple[tuple[str, float], ...] = ()
+    far: float | None = None
 
     def __post_init__(self):
         if self.holds not in ("above", "below"):
