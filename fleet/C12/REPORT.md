@@ -25,7 +25,7 @@ Rejected rows by first blocker family (322 rows):
 | decided premise (orthogonal addends, `Cert.moment`) | 38 | gpt |
 | credit `init_coherent=…averaged` | 24 | attention_block |
 | update attained | 12 | deep_transformer |
-| other refused (no replayed term; nondegenerate desideratum; non_lazy row unmatched) | 19 | all but gpt |
+| other refused (reading not shown attained 9; no replayed term 10; desideratum row 4) | 23 | all but gpt |
 | desideratum coverage | 9 | deep_transformer |
 | depth | 8 | deep_transformer |
 | across overlap, unstated premise (as a row's first blocker) | 0 | |
@@ -49,6 +49,6 @@ Limits of this measurement:
   row-set comparison `required` vs `_build_rows` (missing or extra rows) is unmeasured; it needs a core op that prints
   `Cert.entries`. Where `required` succeeds it only shows x* satisfies its rows.
 - Blocker = the single what-if family that changes the row's rejection; refused families are named by their text.
-- Replica (llama-dense) not finished inside the budget (>9 CPU min in emission, 4 jobs on 4 cores); stopped.
+- Replica (llama-dense) unmeasured: run alone, it did not finish inside a 14 min cap.
 - gpt-style graphs: rows 92% justified yet 0 coefficients certified, since every dual reads a blocked row; row
   coverage overstates coefficient coverage.
