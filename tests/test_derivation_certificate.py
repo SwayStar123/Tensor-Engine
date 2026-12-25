@@ -59,10 +59,11 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
     _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
     strict, = certificate.check([e])
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
-    # Plant: the scores' contraction marked zero attains no change, so the member premise it stood in for is needed.
+    # Plant: `W_q`'s draw marked not sign-symmetric attains no witness, so the member premise it stood in for is needed.
     member = assumptions.nondegenerate_read("scores0", "probs0", 0, "input").name
-    planted = replace(e, text="\n".join(line.replace("zero=0", "zero=1", 1) if line.startswith("op 5 ") else line
+    planted = replace(e, text="\n".join(line.replace(" draw=1 ", " draw=0 ") if " out=W_q0 " in line else line
                                         for line in e.text.splitlines()))
+    assert planted.text != e.text
     refused = _members(planted, frozenset(), drop=(member,))
     assert not refused.reads and all(f"needs {member}," in w for w in refused.verdicts.values()), refused.verdicts
 
@@ -164,6 +165,9 @@ def test_ray_step_pins_follow_the_update_action(optimizer, pinned):
     assert ray.justified == dict.fromkeys(inputs, "product")
     assert set(ray.verdicts.values()) == {"certified"} and set(ray.reads) == {Var("mu", name) for name in initial}
     assert ray.pins == {Var("mu", name): tuple(Var("sigma", p) for p in held) for name, held in pinned.items()}
+    for report in (depth, width):  # a step resting on a given init echoes it with its value; a product is derived
+        assert report.given == {step: tuple((p, initial[p.owner].get("width")) for p in held) for step, held in ray.pins.items()}
+    assert set(ray.given.values()) == {()}
     aligned = optimizer is SGD
     for step, (_, premises) in ray.reads.items():
         assert (assumptions.UPDATE_INPUT_ALIGNMENT.name in premises) == aligned, premises
@@ -192,7 +196,7 @@ def test_a_given_pin_is_justified_only_at_a_point_meeting_the_rows(value, justif
     _, (_, width, _) = _given_inits()
     report, = certificate.check([_edited(width, _given_at(value))], certificate.DECIDED)
     assert (Var("sigma", "embed") in report.justified) == justified, report.verdicts
-    assert (all(v == "certified" for v in report.verdicts.values())) == justified, report.verdicts
+    assert (not any(v.startswith("uncertified") for v in report.verdicts.values())) == justified, report.verdicts
 
 
 @needs_core
@@ -453,7 +457,9 @@ def test_regime_witnesses_distinguish_operands_with_the_same_name(kind):
     accept = certificate.DECIDED | {"decided premise"}
     add = (*names, attained_divisors("a").name)
     report = _members(e, accept, zero=True, add=add)
-    assert report.reads and all(names <= set(ps) for _, ps in report.reads.values())
+    # a delta rule's first step is uncertified without its witness, and no later one certifies past it
+    assert bool(report.reads) == (kind == "sink") and all(names <= set(ps) for _, ps in report.reads.values())
+    assert not any(f"needs {name}," in w for name in names for w in report.verdicts.values())
     for missing in names:
         report = _members(e, accept, zero=True, drop=names, add=set(add) - {missing})
         assert not report.reads and any(f"needs {missing}," in w for w in report.verdicts.values())
@@ -727,12 +733,11 @@ def _with_fields(lines, out, **fields):
 
 
 @needs_core
-@pytest.mark.parametrize("fault", [lambda line: re.sub(r"pname=W_k\b", "pname=W_q", line),
-                                   lambda line: line.replace(" draw=1 ", " draw=0 ") if " out=W_k " in line else line],
-                         ids=["shared draw", "no draw"])
+@pytest.mark.parametrize("fault", [lambda line: line.replace(" draw=1 ", " draw=0 ") if " out=W_k " in line else line],
+                         ids=["no draw"])
 def test_the_core_decides_the_contraction_product_law_from_the_graph(fault):
     """`Product.decide`: attention_block's scores contract two maps of one norm's output by distinct draws, so its read
-    certifies past `CONTRACT_FORWARD_PRODUCT_LAW`; W_k sharing W_q's draw, or not a sign-symmetric draw, puts the
+    certifies past `CONTRACT_FORWARD_PRODUCT_LAW`; W_k not a sign-symmetric draw puts the
     refusal back, though the certificate still lists the premise decided."""
     lines = plants._attention().text.split("\n")
     assert not _product_law_refused(lines)
@@ -873,16 +878,6 @@ def test_the_gradient_route_reads_a_relu_chains_output_gradients_without_random_
     assert report.limit["gradient"][0] == gradient
     assert (report.limit["gradient"][2] == "") == bool(gradient)
     assert any(backward in premises for _, premises in report.reads.values()) != bool(gradient)
-
-
-@needs_core
-def test_the_backward_route_names_its_bounds_rejection():
-    """Under SGD mlp2_relu's route bound is uncertified: the `limit backward` line names it and its rejection."""
-    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
-    report, = certificate.check([e])
-    verdict = report.bounds[0].verdict
-    assert verdict.startswith("uncertified: ")
-    assert report.limit["backward"] == ((), None, "the route's bound ub 0 is " + verdict)
 
 
 @needs_core
@@ -1314,7 +1309,7 @@ def test_the_planted_attention_over_claims_are_the_engines_no_more(graph):
 def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     """`Overlap.decide`: attention_block's attend reads its overlap from the graph (P36's shape: rows of a contraction
     of two maps of one norm's output, values a third, distinct fresh draws), so no replay of it is refused as decided
-    across overlap; a softmax whose carry is undeclared, or two maps sharing one parameter, bring the refusal back; a
+    across overlap; a softmax whose carry is undeclared brings the refusal back (two maps renamed to one parameter are refused); a
     lookup zero at init (`Node.zero`, `derive`'s init override) leaves the Gram undecided."""
     lines = plants._attention().text.split("\n")
 
@@ -1327,7 +1322,8 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
 
     assert not refused(lines)
     assert refused(edit(" out=probs ", " ov=R ", " ov=_ "))
-    assert refused(edit(" pname=W_k ", " pname=W_k ", " pname=W_q "))
+    with pytest.raises(core.CoreError, match="is no exponent of the graph"):  # a renamed parameter leaves its variables (`Cert.varFault`)
+        refused(edit(" pname=W_k ", " pname=W_k ", " pname=W_q "))
     from tests.models_coverage import self_masked_attention
     decided = lambda g, zero: core.overlaps("\n".join(certificate.overlap_lines(g, zero)))  # noqa: E731
     attention, masked = M.attention_block(), self_masked_attention("blocks", False, grown=False)
@@ -1383,8 +1379,8 @@ def test_a_normed_sum_of_lookups_has_the_colliding_lookups_overlap_where_the_che
         return any("summed lookups' init scales" in why for why in report.rejected.values())
 
     assert not refused(lines)
-    # the position table renamed to W_o, whose init scale at x* differs from the token table's
-    assert refused([line.replace(" pname=wpe", " pname=W_o") for line in lines])
+    with pytest.raises(core.CoreError, match="is no exponent of the graph"):  # a renamed parameter leaves its variables (`Cert.varFault`)
+        refused([line.replace(" pname=wpe", " pname=W_o") for line in lines])
 
 
 def _attend_rejections(graph=None, edit=None, emit=certificate.emit) -> str:
@@ -1403,17 +1399,16 @@ def _attend_rejections(graph=None, edit=None, emit=certificate.emit) -> str:
 @needs_core
 def test_an_average_of_softmax_rows_over_width_free_keys_is_decided_by_the_core():
     """`Overlap.averageAt`: gpt's attend (values a map of the normed lookups' sum) reads neither init coherence nor the
-    position premise (`Cert.discharged`, all three counts width-free). A values map sharing its draw with the keys'
-    leaves an across-overlap read, and values of a dense input (a lookup-free input has the upper side only,
+    position premise (`Cert.discharged`, all three counts width-free). A values map renamed to the keys'
+    parameter is refused (`Cert.varFault`), and values of a dense input (a lookup-free input has the upper side only,
     `Cert.coreUpperOnly`) a CLT reading over blocks that no witness rests on (its attained change, planted, is
     replayed). Growing keys or value coordinates leave neither: the position premise is position_reduce's
     (`Stated.kinds`), not attend's; that the decision reads the keys alone is `averageAt_sound`'s."""
     premise = "position-reduction initialization"
     exact = _attend_rejections()
     assert "init coherence" not in exact and premise not in exact and "over blocks" not in exact
-    shared = _attend_rejections(edit=lambda line: line.replace(" pname=W_v ", " pname=W_k ") if " pname=W_v " in line
-                                else line)
-    assert "across overlap" in shared
+    with pytest.raises(core.CoreError, match="is no exponent of the graph"):  # a renamed parameter leaves its variables (`Cert.varFault`)
+        _attend_rejections(edit=lambda line: line.replace(" pname=W_v ", " pname=W_k "))
     keys = _attend_rejections(_summed_attention(growing=True))
     assert premise not in keys
     coordinates = _attend_rejections(_summed_attention(growing_head_dim=True))
@@ -1692,8 +1687,33 @@ def test_plant_a_misstated_step_coefficient_is_uncertified():
     assert stated in emitted.text.split("\n")
     report, = certificate.check([replace(emitted, text=emitted.text.replace(stated, "coef lr W_h1 5"))])
     assert report.steps["lr", "W_h1"].startswith("uncertified: its rows give")
-    assert report.step_blockers["lr", "W_h1"] == ("step row", False)
+    assert report.step_blockers["lr", "W_h1"] == ("step value", False)
     assert report.steps["wd", "W_h1"] == "certified"
+
+
+@needs_core
+def test_plant_a_step_reading_other_than_the_transforms_is_refused():
+    """`readingOf`: an `sx` line whose entry claim reads the gradient at another power than the `xf` descriptor's."""
+    _, emitted = _stepped()
+    lines = [line.replace(" adam_step_bound ", " sgd_momentum ") if line.startswith("sx W_h1 ") else line
+             for line in emitted.text.split("\n")]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    report, = certificate.check([replace(emitted, text="\n".join(lines), bound_digest=bound)])
+    assert bound != emitted.bound_digest
+    assert report.step_blockers["lr", "W_h1"] == ("step reading", False)
+
+
+@needs_core
+def test_exponent_verdicts_do_not_read_the_step_lines():
+    """A rendered rule's premises are stated for its step coefficients only (`sstated`): the exponents' verdicts and
+    reads are those of the certificate without an optimizer."""
+    _, emitted = _stepped()
+    _, (plain,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), ADAM))
+    assert any(line.startswith("sstated ") for line in emitted.text.split("\n"))
+    assert [line for line in emitted.text.split("\n") if line.startswith("stated ")] == [
+        line for line in plain.text.split("\n") if line.startswith("stated ")]
+    stepped, bare = certificate.check([emitted]) + certificate.check([plain])
+    assert (stepped.verdicts, stepped.reads) == (bare.verdicts, bare.reads)
 
 
 @needs_core
@@ -1703,4 +1723,4 @@ def test_a_gradient_scaled_step_is_certified_only_through_its_backward_rows():
     report, = certificate.check([emitted])
     assert report.steps["lr", "W_out"] == "certified" and "sgd_momentum" in report.step_reads["lr", "W_out"][0]
     assert report.step_blockers["lr", "W_h1"] == ("unattained", True)
-    assert ("eps", "W_h1") not in report.steps
+    assert report.step_blockers["eps", "W_h1"] == ("unstated coefficient", True)

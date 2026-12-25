@@ -9,6 +9,8 @@ from dataclasses import replace
 from functools import reduce
 
 from ..graph import Dim, Op, count_value
+from ..steps import STEPS
+from ..activations import resolve
 from .diff import Differential, Transpose
 from .term import (POSITION, Aff, Bc, Buf, Cat, Co, Const, Defn, Draw, Drop, Ein, Fac, Fold, Gat, Input, Label,
                    Mod, Move, Param, Pred, Radix, Rec, Red, Sel, Slot, Stop, Term, walk)
@@ -173,6 +175,8 @@ class _Interpreter:
             return _Value(win.to(xs[0]) + 0.5 * (xs[0] == xs[1]).to(xs[0]), out)
         if t.fn == "where":
             return _Value(torch.where(xs[0].bool(), xs[1], xs[2]), out)
+        if t.fn in STEPS:
+            return _Value(resolve(STEPS[t.fn].torch)(xs[0]), out)
         if t.fn == "clamp":
             return _Value(xs[0].clamp_min(t.attr), out)
         return _Value(fn(*xs) if fn is not None else torch_ops.act(xs[0], t.fn), out)

@@ -1536,6 +1536,16 @@ FLIP_JUMP_BOUNDS = Stated(
     "Gram bound and matching lower jump bounds would be needed for attainment, not read by the upper rule.")
 
 
+STEP_ATTAINMENT = Stated(
+    "step leaf attainment",
+    "A step leaf's value and change bounds come from its range (the core's, `Core/Step.lean`) and need no premise as "
+    "upper bounds. "
+    "Read as attained, its input puts Theta(1) mass on more than one piece (small ball) and its change moves a "
+    "Theta(1) fraction of entries across a breakpoint; with no input density law the change bound stays O(1) as the "
+    "input change shrinks (a jump law would give Theta(sqrt(change))).",
+)
+
+
 CHART_LAW = Stated(
     "scalar chart law",
     "Squared-multiplier weighted law: bounded 2*growth moment, fixed supported-annulus mass; unit second moments converge to positive Gaussian or signed-atom multiples with tail/inverse control. "
@@ -1901,8 +1911,9 @@ LIMITING_MEMBER_TAIL = Stated(
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
     "A routed member's sign update has coherence Theta(1 / M) over the M = 1 + Binomial(P - 1, k / N) positions "
-    "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions "
-    "(claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves M's law, this step is stated). It needs the M summands' sizes, "
+    "selecting it (widened by O(1) through a fixed positional window), as a dense sign update has over its P positions, "
+    "so P_eff = 1 / E[1 / M] (claims.ROUTED_EFFECTIVE_POSITIONS: Lean proves E[1 / M] and its bounds, this step is "
+    "stated). It needs the M summands' sizes, "
     "each scaled by its position's routing weight, to differ by bounded factors: a router whose weight on the member "
     "concentrates on a few positions lowers the effective count below M at any member count N.")
 
@@ -3076,7 +3087,8 @@ class Assumptions:
             if any(not dims or not all(isinstance(d, str) for d in dims) for _, dims in entries):
                 raise ValueError("init_coherent entries name an output tensor and a nonempty tuple of dim names")
             put("init_coherent", entries)
-        for name in ("across_overlaps", "mean_collisions", "hidden_diagonals", "broadcast_means", "init_coherent"):    # one entry per output (as Lean reads)
+        for name in ("across_overlaps", "mean_collisions", "hidden_diagonals", "broadcast_means", "init_coherent",
+                     "structures", "activation_alignments"):    # one entry per output or parameter (as Lean reads)
             names = [getattr(output, "name", output) for output, _ in getattr(self, name) or ()]
             duplicates = sorted(output for output in set(names) if names.count(output) > 1)
             if duplicates:

@@ -20,9 +20,12 @@ factor, own-change budget and fields; `stream`: block start, output, local param
 `roles.blocks` and `provenance.local_sources`; `var`: kind and owner), which
 `frontend.trace` builds and checks equal to the module in Python (differential tests, not Lean), and the derivation's
 axis (a ray's rates included), assumptions (enabled desiderata included), each parameter's transform descriptor (`xf`,
-`Transform.descriptor`), lex order, pins, given exponents, stated premises and decided list. Their SHA-256
-(computed in Lean) is echoed; `check` refuses any other, a verdict set other than the solve's solved and pinned
-exponents, and a certified value other than the engine's.
+`Transform.descriptor`), pins, given exponents, stated premises and decided list. Their SHA-256
+(computed in Lean) is echoed; `check` refuses any other and a verdict set other than the solve's solved and pinned
+exponents. The lex order is the core's (`Cert.objective`: op rank, each parameter's init then update scale at first
+use, then a free multiplier; unjustified pins stay objectives), and a `var` line naming no exponent of the graph is
+refused (`Cert.varFault`). The certified value is the core's (`Report.values`); a given exponent reads `given`, echoed
+with its value by each step holding it.
 
 Checked: each row is rebuilt from the graph and a replay of the Lean rule model (`Rules/Model.lean`) or rejected; call
 fields come from the graph's op; a call's parameter scales and input changes are fixed by its op, direction and channel,
@@ -34,7 +37,7 @@ an attained update (`Core/Gradient.lean`), a non-contraction's share (`Env.share
 the op line's `selects` ignored), update structure and rank from the `xf` lines (`Core/Structure.lean`,
 `Core/Rank.lean`, the engine's own source; `st` and `ur` ignored there, but an exact rank's value, which only `ur`
 carries), a whole propagation gain's share at its bound 1 in an upper-bound position (below) and desideratum coverage
-(below); `x*` satisfies every row; the steps follow the bound order.
+(below); `x*` satisfies every row; the steps up to a certified one are the start of the core's lex order and each certifies (`verdict_prefix`), so its value is the only lex maximum (`certified_unique`).
 
 Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
 bound; per owning op, the terms (own and emitted) and requires of its recipe calls in every channel the variable's rows
@@ -166,10 +169,12 @@ unknown), and a `prune` over unknowns replays as the terms it keeps (`pruneKept_
 
 ## Step coefficients
 
-`certificate.emit(run, optimizer)` also states, per stepped parameter, its gradient, lr, eps and weight-decay exponents
-along the solve's axis (`coef <kind> <param> <q>`, the rendered rules' in the multiplier-free gauge; unbound, as the
-point is) and its transform's step reading (`sx`, bound: entry claim, damped claim and power, weight-relative;
-`Transform.step_reading`). `Core/Step.lean` re-derives each and reports `coef ... certified <value> <claims> <premises>
+`certificate.emit(run, optimizer)` also states, per parameter, its gradient, lr, eps and weight-decay exponents along
+the solve's axis (`coef <kind> <param> <q>`, the rendered rules' in the multiplier-free gauge, `-` where the engine
+states no one scale; unbound, as the point is), and binds its step reading (`sx`: entry claim, damped claim and power,
+weight-relative, sized at the peak gradient, eps sized at another gradient; `Transform.step_reading`) and its rendered
+rule's premises (`sstated`, read by its step coefficients only: the exponents' verdicts do not depend on the
+optimizer passed). `Core/StepCoef.lean` re-derives each and reports `coef ... certified <value> <claims> <premises>
 <vars>` or `coef ... uncertified: <first rejection>` with its `cblocker` family:
 
 - **grad**: every op's generated backward rule replayed at the forward scales and `x*`, its output gradient a stand-in
@@ -182,18 +187,22 @@ point is) and its transform's step reading (`sx`, bound: entry claim, damped cla
   division from the certified gradient.
 - **wd**: `weight_decay_equilibrium` at ratio 1 and the lr.
 
-Certified: the re-derived value is the stated one, every LP variable read is settled, step claims are credited exact
-and backward-row claims from above (their lower side is the attained readings'; a reading-carried or what-if-accepted
-claim is exempt, as for rows). Trusted beside the boundary above: the
-`sx` reading (as `xf`), the op lines' `seed` (the objective's), that `Rules/Step.lean` is `calculus.Optimizer`'s lr,
-eps and weight decay (hand-written over the generated claims) and that the generated rules are the engine's rows; a
-refinement the rows do not rebuild (a repeated read's depth sum, a bounded copy sum, a manifold or count-reading step)
-is a rejection, never a value. A certified coefficient's premises are its claims' rests (`Generated/Rests.lean`), each
-stated: with an optimizer, the rendered rules' `assumes` are `stated` lines too, scoped to the parameter's uses, which
-the exponent rows may then also rest on. Not certified: the 1 - beta clocks (the SDE schedules are outside the solves' LPs).
+Certified: the re-derived value is the stated one, every LP variable read is settled (the prefix-closed step
+verdicts and justified pins), step claims are credited exact and backward-row claims from above (their lower side is
+the attained readings'; a reading-carried or what-if-accepted claim is exempt, as for rows). Families: `step value`
+(another value than stated) and `step reading` (an `sx` entry claim reading the gradient at another power than the
+`xf` descriptor's) are refusals; `not implemented` (a refinement the rows do not rebuild: a repeated read's depth sum,
+a bounded copy sum, a manifold, count-reading, weight-relative or non-entrywise step, a step sized at the peak
+gradient, an eps sized at another gradient) and `unstated coefficient` are open: a limitation, never a refutation or a
+value. Trusted beside the boundary above: the `sx` line's damped claim, power and flags (its entry claim is checked
+against `xf`), the op lines' `seed` (the objective's), and that the generated rules are the engine's rows. Debt:
+`Rules/Step.lean` is hand-written over the generated claims, a second source of `calculus.Optimizer`'s lr, eps and
+weight decay; it omits `step_gradient`'s peak and `eps_gradient` (hence the two flags). A certified coefficient's
+premises are its claims' rests (`Generated/Rests.lean`), each stated. Not certified: the 1 - beta clocks (the SDE
+schedules are outside the solves' LPs).
 
-A broadcast sum's mean is no decided read where its coherent and independent terms coincide and the mean is at most 1
-(`meanFree`): a use without growing copies.
+A broadcast sum's mean is no decided read where its larger term evaluates to its independent term alone, its
+coherent and independent terms coincide and the mean is at most 1 (`meanFree`): a use without growing copies.
 
 ## Proved (`Proofs/Core`)
 
@@ -275,9 +284,10 @@ exponent zero on this projection. Other decided facts have no core checker yet
 (a contraction's share in an upper-bound row);
 of `parameterize`, the lr, eps and weight decay are checked ("Step coefficients"): a certified one matches its
 re-derivation, with settled variables and credited claims (`coefVerdict_sound`, `Derived.uncredited_sound`), and the
-gradients are the least meeting the rows that rebuilt (`sweep_least` over `MaxPlus.solve_holds` / `solve_least`). Not
-proved: that a `none` from `MaxPlus.solve` means no solution, that `Derived.vars` lists every variable read, that
-`meanFree`'s larger term is the independent one (`meanFree_terms` gives only the guard's facts). The multipliers, init
+gradients are the least meeting the rows that rebuilt (`sweep_least` over `MaxPlus.solve_holds` / `solve_least`). The
+mean-free rewrite changes no evaluated term at the bound mean (`meanFree_eval`). Not proved: that a `none` from
+`MaxPlus.solve` means no solution, that `Derived.vars` lists every variable read, that the mean-free rewrite holds at
+every mean at most the bound one (`meanFree_terms` gives the guard's facts). The multipliers, init
 and 1 - beta clocks are not checked.
 
 Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as

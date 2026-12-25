@@ -109,7 +109,7 @@ def test_a_finite_fill_matches_native_softmax_at_a_visible_score_equal_to_it(exa
 
 @pytest.mark.parametrize("form, reason", [
     ("large_negative", re.escape("read only by softmaxes over their last (key) axis (fills [-1000000000.0]")),
-    ("masked_fill_", "unsupported op masked_fill_")])
+    ("masked_fill_", "masked_fill_ at masked_fill_ lowered to Core ATen reads _tensor_constant0, a fixed table")])
 def test_a_finite_or_in_place_score_fill_is_refused(form, reason):
     with pytest.raises(FrontendError, match=reason):
         derived("masked", form, "causal")

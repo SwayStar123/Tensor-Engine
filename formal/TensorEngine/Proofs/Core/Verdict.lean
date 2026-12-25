@@ -1,7 +1,8 @@
 /- Soundness of a coefficient's verdict (`Core/Verdict.lean`): a coefficient it certifies is lexicographically maximal,
    in closure order holding the pins read, over the listed rows and the disjunctions its proofs split on, and over its
    masked LP, every row of which is `0 ≤ 0` or a listed row whose rejection is none (`Proofs/Core/Cert.lean` adds the
-   recipe's rows and shows the disjunctions hold). -/
+   recipe's rows and shows the disjunctions hold); the verdict is prefix-closed (`verdict_prefix`) and the targets a step's
+   LP fixes are earlier lex steps' (`sub_order_before`). -/
 import TensorEngine.Core.Chain
 import TensorEngine.Proofs.Solver
 
@@ -238,6 +239,130 @@ theorem reach_isSome (c : Cert) (ds : List (List Row)) (k : Nat) :
       · rcases List.mem_cons.mp hx with rfl | hx
         exacts [ht _ (hsub List.mem_cons_self), hs _ hx]
 
+private theorem dropWhile_nil {p : Nat → Bool} : ∀ (l : List Nat), l.dropWhile p = [] → ∀ x ∈ l, p x = true
+  | [], _, x, hx => by simp at hx
+  | a :: l, h, x, hx => by
+    by_cases ha : p a = true
+    · rw [List.dropWhile_cons_of_pos ha] at h
+      rcases List.mem_cons.mp hx with rfl | hx
+      exacts [ha, dropWhile_nil l h x hx]
+    · rw [List.dropWhile_cons_of_neg ha] at h
+      cases h
+
+private theorem takeWhile_mem {p : Nat → Bool} : ∀ (l : List Nat), ∀ x ∈ l.takeWhile p, p x = true
+  | [], x, hx => by simp at hx
+  | a :: l, x, hx => by
+    by_cases ha : p a = true
+    · rw [List.takeWhile_cons_of_pos ha] at hx
+      rcases List.mem_cons.mp hx with rfl | hx
+      exacts [ha, takeWhile_mem l x hx]
+    · rw [List.takeWhile_cons_of_neg ha] at hx
+      simp at hx
+
+private theorem findSome?_congr {α β : Type} {f g : α → Option β} :
+    ∀ {l : List α}, (∀ x ∈ l, f x = g x) → l.findSome? f = l.findSome? g
+  | [], _ => rfl
+  | a :: l, h => by
+    rw [List.findSome?_cons, List.findSome?_cons, h a List.mem_cons_self,
+      findSome?_congr fun x hx => h x (List.mem_cons_of_mem _ hx)]
+
+/-- `reach` keeps what it has seen and adds what it was asked for. -/
+theorem reach_mem (c : Cert) (ds : List (List Row)) : ∀ (fuel : Nat) (todo seen r : List Nat),
+    reach c ds fuel todo seen = some r → ∀ x, x ∈ seen ∨ x ∈ todo → x ∈ r := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro todo seen r h x hx
+    rw [reach.eq_def] at h
+    rcases hd : todo.dropWhile seen.contains with _ | ⟨j, rest⟩
+    · simp only [hd, Option.some.injEq] at h
+      subst h
+      rcases hx with hx | hx
+      · exact hx
+      · simpa using dropWhile_nil _ hd x hx
+    · simp [hd] at h
+  | succ fuel ih =>
+    intro todo seen r h x hx
+    rw [reach.eq_def] at h
+    rcases hd : todo.dropWhile seen.contains with _ | ⟨j, rest⟩
+    · simp only [hd, Option.some.injEq] at h
+      subst h
+      rcases hx with hx | hx
+      · exact hx
+      · simpa using dropWhile_nil _ hd x hx
+    · simp only [hd] at h
+      rcases hx with hx | hx
+      · exact ih _ _ _ h x (Or.inl (List.mem_cons_of_mem _ hx))
+      · rw [← List.takeWhile_append_dropWhile (p := seen.contains) (l := todo), hd] at hx
+        rcases List.mem_append.mp hx with hx | hx
+        · exact ih _ _ _ h x (Or.inl (List.mem_cons_of_mem _ (by simpa using takeWhile_mem _ x hx)))
+        · rcases List.mem_cons.mp hx with rfl | hx
+          · exact ih _ _ _ h _ (Or.inl List.mem_cons_self)
+          · exact ih _ _ _ h x (Or.inr (List.mem_append_right _ hx))
+
+/-- A step's closure holds it. -/
+theorem mem_closure (c : Cert) (ds : List (List Row)) (k : Nat) : k ∈ closure c ds k := by
+  obtain ⟨r, hr⟩ := Option.isSome_iff_exists.mp (reach_isSome c ds k)
+  simp only [closure, hr, Option.getD_some, List.mem_mergeSort]
+  exact reach_mem c ds _ _ _ _ hr k (Or.inr List.mem_cons_self)
+
+/-- A step's closure is ascending. -/
+theorem closure_sorted (c : Cert) (ds : List (List Row)) (k : Nat) : (closure c ds k).Pairwise (· ≤ ·) := by
+  have h := List.pairwise_mergeSort (le := fun a b : Nat => decide (a ≤ b))
+    (fun a b c hab hbc => by simpa using Nat.le_trans (by simpa using hab) (by simpa using hbc))
+    (fun a b => by simpa using Nat.le_total a b)
+    ((reach c ds (c.lp.order.length + 1) [k] []).getD [])
+  exact h.imp (by simp)
+
+/-- In an ascending list's image, what comes before the image of `j` is the image of smaller entries. -/
+theorem take_idxOf_filterMap {g : Nat → Option Nat} {j t : Nat} (hg : g j = some t) :
+    ∀ {l : List Nat}, l.Pairwise (· ≤ ·) → j ∈ l →
+      ∀ v ∈ (l.filterMap g).take ((l.filterMap g).idxOf t), ∃ i ∈ l, i < j ∧ g i = some v := by
+  intro l
+  induction l with
+  | nil => intro _ hj; simp at hj
+  | cons a l ih =>
+    intro hl hj v hv
+    obtain ⟨ha, hl⟩ := List.pairwise_cons.mp hl
+    cases hga : g a with
+    | none =>
+      have hj' : j ∈ l := by
+        rcases List.mem_cons.mp hj with rfl | hj
+        · rw [hga] at hg; cases hg
+        · exact hj
+      rw [List.filterMap_cons_none hga] at hv
+      obtain ⟨i, hi, hlt, hgi⟩ := ih hl hj' v hv
+      exact ⟨i, List.mem_cons_of_mem _ hi, hlt, hgi⟩
+    | some u =>
+      rw [List.filterMap_cons_some hga] at hv
+      by_cases hut : u = t
+      · subst hut; simp at hv
+      · have hj' : j ∈ l := by
+          rcases List.mem_cons.mp hj with rfl | hj
+          · rw [hga] at hg; exact absurd (Option.some.inj hg) hut
+          · exact hj
+        rw [List.idxOf_cons_ne _ hut, List.take_succ_cons] at hv
+        rcases List.mem_cons.mp hv with rfl | hv
+        · refine ⟨a, List.mem_cons_self, lt_of_le_of_ne (ha j hj') ?_, hga⟩
+          rintro rfl
+          rw [hga] at hg; exact hut (Option.some.inj hg)
+        · obtain ⟨i, hi, hlt, hgi⟩ := ih hl hj' v hv
+          exact ⟨i, List.mem_cons_of_mem _ hi, hlt, hgi⟩
+
+/-- In a step's LP, the targets ahead of its own are earlier lex steps'. -/
+theorem sub_order_before (c : Cert) (ds : List (List Row)) (rows : List Row) {j : Nat} {s : Step}
+    (hs : c.lp.steps[j]? = some s) :
+    ∀ v ∈ (sub c ds rows j).order.take ((sub c ds rows j).order.idxOf s.target),
+      ∃ i < j, ∃ t, c.lp.steps[i]? = some t ∧ t.target = v := by
+  have hord : (sub c ds rows j).order = (closure c ds j).filterMap fun i => (c.lp.steps[i]?).map (·.target) := by
+    simp [sub, Certificate.order, closureSteps, List.map_filterMap, Option.map_map, Function.comp_def]
+  rw [hord]
+  intro v hv
+  obtain ⟨i, -, hi, hgi⟩ := take_idxOf_filterMap (g := fun i => (c.lp.steps[i]?).map (·.target)) (by simp [hs])
+    (closure_sorted c ds j) (mem_closure c ds j) v hv
+  obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.mp hgi
+  exact ⟨i, hi, t, ht, rfl⟩
+
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
 theorem masked_row (rows : List Row) (errs : List (Option Rejection)) (i : Nat) (r : Row)
     (h : (masked rows errs)[i]? = some r) : r = ⟨[], 0⟩ ∨ (rows[i]? = some r ∧ errs[i]? = some none) := by
@@ -312,6 +437,78 @@ theorem checkP_sound (ds : List (List Row)) (lp : Certificate) (steps : List (St
     simpa [Certificate.order, ← hsteps, Function.comp_def] using hfix)
   simpa [Certificate.order, ← hsteps] using this
 
+/-- A step's prefix-closed verdict reads the own verdicts up to it only. -/
+theorem prefixVerdict_congr {objective : Option (List Nat)} {order : List Nat} {why : Nat → Option Rejection}
+    {own own' : List (Option Rejection)} {k : Nat} (h : ∀ j ≤ k, own.getD j none = own'.getD j none) :
+    prefixVerdict objective order why own k = prefixVerdict objective order why own' k := by
+  unfold prefixVerdict
+  congr 1
+  funext _
+  refine findSome?_congr fun j hj => ?_
+  have hle : j ≤ k := by
+    rcases List.mem_cons.mp hj with rfl | h'
+    · exact le_rfl
+    · exact (List.mem_range.mp h').le
+  rw [h j hle]
+
+/-- A certified coefficient's steps follow the graph's lex order and each step up to it certifies. -/
+theorem verdict_none {c : Cert} {ds : List (List Row)} {errs : List (Option Rejection)} {recipe : Option Rejection}
+    {why : Nat → Option Rejection} {k : Nat} (h : verdict c ds errs recipe why k = none) :
+    orderFault (c.objective (heldPins c why)) c.lp.order why k = none ∧ ∀ j ≤ k, stepVerdict c ds errs recipe why j = none := by
+  unfold verdict prefixVerdict at h
+  cases ho : orderFault (c.objective (heldPins c why)) c.lp.order why k with
+  | some e => simp [ho] at h
+  | none =>
+    simp only [ho, Option.orElse_none] at h
+    refine ⟨rfl, fun j hj => ?_⟩
+    have hmem : j ∈ k :: List.range k := by
+      rcases Nat.lt_or_eq_of_le hj with h' | h'
+      · exact List.mem_cons_of_mem _ (List.mem_range.mpr h')
+      · simp [h']
+    have := List.findSome?_eq_none_iff.mp h j hmem
+    simpa [List.getD_eq_getElem?_getD, List.getElem?_range (show j < k + 1 by omega)] using this
+
+/-- A step that certifies on its own has every pin its closure reads justified. -/
+theorem stepVerdict_pins {c : Cert} {ds : List (List Row)} {errs : List (Option Rejection)} {recipe : Option Rejection}
+    {why : Nat → Option Rejection} {k : Nat} (h : stepVerdict c ds errs recipe why k = none) :
+    ∀ p ∈ pinReads c ds k, why p = none := by
+  unfold stepVerdict at h
+  split at h
+  · simp at h
+  · intro p hp
+    cases hf : (sub c ds (masked c.lp.rows errs) k).pins.findSome? why with
+    | some r => simp [hf] at h
+    | none => exact List.findSome?_eq_none_iff.mp hf p hp
+
+/-- **The verdict is prefix-closed**: a certified coefficient has every earlier lex step certified, at the certificate's
+    one `x*`, over the same rows and under the same recipe and pin justifications. -/
+theorem verdict_prefix {c : Cert} {ds : List (List Row)} {errs : List (Option Rejection)} {recipe : Option Rejection}
+    {why : Nat → Option Rejection} {j k : Nat} (h : verdict c ds errs recipe why k = none) (hj : j ≤ k) :
+    verdict c ds errs recipe why j = none := by
+  obtain ⟨ho, hs⟩ := verdict_none h
+  have hoj : orderFault (c.objective (heldPins c why)) c.lp.order why j = none := by
+    unfold orderFault at ho ⊢
+    split at ho
+    · rename_i heq
+      cases hobj : c.objective (heldPins c why) with
+      | none => simp [hobj] at heq
+      | some o =>
+        simp only [hobj, Option.map_some, beq_iff_eq, Option.some.injEq] at heq
+        have : o.take (j + 1) = c.lp.order.take (j + 1) := by
+          have := congrArg (List.take (j + 1)) heq
+          rwa [List.take_take, List.take_take, Nat.min_eq_left (by omega)] at this
+        simp [this]
+    · simp at ho
+  unfold verdict prefixVerdict
+  simp only [hoj, Option.orElse_none]
+  refine List.findSome?_eq_none_iff.mpr fun i hi => ?_
+  have hi' : i < j + 1 := by
+    rcases List.mem_cons.mp hi with rfl | h'
+    · omega
+    · have := List.mem_range.mp h'
+      omega
+  simp [List.getD_eq_getElem?_getD, List.getElem?_range hi', hs i (by omega)]
+
 /-- The listed and masked LPs are lexicographically maximal with the pins read in the closure fixed.
     The recipe checked and none of these pins was refused. -/
 theorem verdict_none_lexMax (c : Cert) (ds : List (List Row)) (errs : List (Option Rejection))
@@ -322,7 +519,8 @@ theorem verdict_none_lexMax (c : Cert) (ds : List (List Row)) (errs : List (Opti
       LexMaxU ds lp.rows lp.pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧ recipe = none ∧
       (∀ p ∈ pinReads c ds k, why p = none) ∧ ∃ t, c.lp.steps[k]? = some t ∧ t.target ∈ lp.order := by
   intro lp
-  unfold verdict at h
+  replace h := (verdict_none h).2 k le_rfl
+  unfold stepVerdict at h
   split at h
   · simp at h
   · rename_i hv

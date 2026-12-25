@@ -1,0 +1,352 @@
+/- The step coefficients of a certificate (`coef` lines: each parameter's gradient, lr, eps and weight decay exponents
+   as the engine renders them in the multiplier-free gauge), re-derived at `x*` and reported certified or uncertified
+   with the first rejection (`docs/research/derivation_certificates.md`, "Step coefficients").
+
+   Backward: every op's backward rule is replayed at the forward scales (`scales`, with the premises they rest on) and its parameter's values at
+   `x*`, its output gradient a stand-in axis, so each term is that gradient times a gain; the tensors' gradients are the
+   least values meeting those rows and the loss seeds (`MaxPlus.solve`, `Proofs/Core/MaxPlus.lean`), a stream's ops
+   sharing one. A parameter's gradient is its uses' largest. Step: lr, eps and weight decay are read off their claims
+   on the parameter's step reading (`Rules/Step.lean`).
+
+   A coefficient is certified where its rows give the stated value, every reading is attained with its premises
+   stated, every LP variable it reads is settled, its step claims are credited exact and its backward rows' from above
+   (`coefVerdict`; `Proofs/Core/StepCoef.lean` proves the verdict's gate, not `rowRun`'s checks). Trusted beside the checker's (`Core/Cert.lean`): the rows are the generated rules' (the
+   engine's refinements of them are not rebuilt: where one moves a value the coefficient is uncertified), the `sx`
+   readings' damping and flags are the transforms' (`readingOf` checks the entry against `xf`), the seeds the
+   objectives'. `Rules/Step.lean` is a hand-written second source of the optimizer's step rules. Lean core only. -/
+import TensorEngine.Core.Cert
+import TensorEngine.Core.MaxPlus
+import TensorEngine.Core.Pins
+
+namespace TensorEngine.Core.Cert
+
+open TensorEngine.Rules
+
+/-- The stand-in axis of an op's output gradient in a backward replay. -/
+def gradAxis : String := "#g"
+
+/-- A coefficient the checker does not rebuild: a limitation, never a refutation (an open family). -/
+def unbuilt (why : String) : Rejection := ⟨"not implemented", why⟩
+
+/-- `q` along the certificate's axis. -/
+def Cert.along (c : Cert) (q : Rat) : Exp := Exp.normalize [(c.axis, q)]
+
+/-- The variable of `kind` that `owner` owns, at `x*`. -/
+def Cert.varAt (c : Cert) (kind owner : String) : Option Exp :=
+  (varOf c kind owner).map fun i => c.along (c.lp.at i)
+
+/-- Tensor `t`'s forward scale at `x*`: an op output's attained scale (`scales`), a graph input's 1. -/
+def scaleAt (c : Cert) (ss : Scales) (t : String) : Checked Exp :=
+  if !produced c t then pure Exp.one else match ss.lookup t with
+    | some (.ok q) => pure (c.along q)
+    | some (.error e) => throw (e.prefixed s!"the forward scale of {t}: ")
+    | none => throw (unbuilt s!"no forward scale of {t}")
+
+/-- `t`'s exponent along the axis where it is the output gradient to the power `k` times a gain along it. -/
+def Cert.gain (c : Cert) (k : Rat) (t : Exp) : Option Rat :=
+  if t.get gradAxis == k && t.axes.all (fun a => a == gradAxis || a == c.axis) then some (t.get c.axis) else none
+
+/-- A rule expression's terms in `env`, the claims they read and the premises they rest on: every branch fixed by a
+    bound field or a fact the core decides, every claim's premises stated (`restsOn`) and every reading attained
+    (`witnesses`), so the terms bound the result from both sides. No term: nothing read. -/
+def rowRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (pass : Pass) (direction : String) (slot : Option Nat)
+    (env : Env) (e : Expr) : Checked (List Exp × List String × List Source) := do
+  let result ← (((e.specialize env own []).run ([], [])).run.run' {}).mapError .other
+  let (taken, chosen, branches) ← result.mapError (Rejection.mk "symbolic branch")
+  if !taken.linear [] then
+    throw (Rejection.mk "symbolic branch" s!"the {direction} rule of {env.op.kind} compares an unknown")
+  let ts ← ((eval env taken).run' {}).mapError .other
+  if let some item := (chosen ++ taken.decided env own false).find? fun item => !c.acceptsDecided (label item) then
+    throw (Rejection.mk (label item)
+      s!"the {direction} rule of {env.op.kind} reads {item}, decided by the engine: no core fact checker")
+  let some used := (usedExpr env [] taken).all | throw (.other s!"{g.out}: cannot resolve a gain helper's claims")
+  let claims := (branchClaims branches ++ used).eraseDups
+  let rests := gradientRests c j pass direction env claims
+  if let some why := unstated c j rests then throw why
+  if ts.isEmpty then return ([], claims, rests.map fun (claim, premise) => { premise, claim := some claim })
+  let some ps := witnesses c { g, channel := env.ctx.channel } direction [taken] claims slot
+    | throw (Rejection.mk "unattained" s!"a {direction} reading of {g.out} is not shown attained")
+  let sources := (ps.map fun premise => ({ premise } : Source)) ++
+    rests.map fun (claim, premise) => ({ premise, claim := some claim } : Source)
+  pure (ts, claims, sources.eraseDups.map fun s => { s with site := some (j, pass) })
+
+/-- Op `j`'s rule environment at `x*`: its inputs at their forward scales, its parameter and factor at their variables'
+    values, its output gradient the stand-in axis. -/
+def backEnv (c : Cert) (ss : Scales) (j : Nat) (g : GOp) : Checked (Env × Own) := do
+  let (_, f, own) ← fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩
+  -- both sides are read: a CLT reading over blocks or an above-only average bounds from above only
+  let own := { own with coherent := own.coherent && !c.coreUpperOnly j,
+                        fixedAverage := own.fixedAverage.filter (· == true) }
+  let op ← (Protocol.opInfo f).mapError .other
+  let ctx ← (Protocol.context f).mapError .other
+  let xs ← (g.ins.take op.inputSizes.length).mapM (scaleAt c ss)
+  let p := g.param.map fun n =>
+    ({ sigma := c.varAt "sigma" n, mu := c.varAt "mu" n,
+       grown := (c.varAt "grown" n).orElse fun _ => c.varAt "mu" n } : ParamScales)
+  let factor ← match g.factor with
+    | none => pure none
+    | some (some e) => pure (some e)
+    | some none => match c.varAt "alpha" g.out with
+      | some e => pure (some e)
+      | none => throw (.other s!"no multiplier variable of {g.out}")
+  let a := c.withRanks (c.withStructures ctx.assumptions)
+  pure ({ op, xs, g := some [(gradAxis, 1)], p, ctx := { assumptions := a, factor } }, own)
+
+/-- A rebuilt row: the gains its terms carry, the claims they read and the premises they rest on. -/
+structure BackRow where
+  gains : List Rat
+  claims : List String
+  premises : List Source
+
+/-- The row op `j` sends input `i`: its backward rule's terms there, each its output gradient times a gain. -/
+def backRow (c : Cert) (ss : Scales) (j : Nat) (g : GOp) (i : Nat) : Checked BackRow := do
+  if g.csum then throw (unbuilt s!"{g.out} sends its inputs' gradients through a bounded copy sum")
+  let (env, own) ← backEnv c ss j g
+  let some rs := Gen.backwardRules env.op.kind | throw (unbuilt s!"no backward rule for {env.op.kind}")
+  let (env, e) ← match rs.backward with
+    | .each e => pure ({ env with item := some i }, e)
+    | .inputs es => match es[i]? with
+      | some e => pure (env, e)
+      | none => throw (unbuilt s!"no backward rule for input {i} of {g.out}")
+  let (ts, claims, premises) ← rowRun c j g own .backward "backward" (some i) env e
+  let some gains := ts.mapM (c.gain 1)
+    | throw (unbuilt s!"a backward term of {g.out} is not its output gradient times a gain along {c.axis}")
+  pure { gains, claims, premises }
+
+/-- The row op `j` sends its parameter: its `param_activation` terms, each a gain on its output gradient. -/
+def useRow (c : Cert) (ss : Scales) (j : Nat) (g : GOp) : Checked BackRow := do
+  if g.osum then throw (unbuilt s!"{g.out} sends its parameter's gradient through a bounded copy sum")
+  let (env, own) ← backEnv c ss j g
+  let some e := (Gen.paramActivationRules env.op.kind).bind (·.paramActivation)
+    | throw (unbuilt s!"no parameter rule for {env.op.kind}")
+  let env := { env with g := none, p := none, ctx := { env.ctx with factor := some (env.ctx.factor.getD Exp.one) } }
+  let (ts, claims, premises) ← rowRun c j g own .change "param_activation" Option.none env e
+  let some gains := ts.mapM (c.gain 0)
+    | throw (unbuilt s!"a parameter term of {g.out} is not a gain along {c.axis}")
+  pure { gains, claims, premises }
+
+/-- A gradient edge of the graph: from an op's output to an input it sends a gradient (its rebuilt row), or between
+    two ops of one stream, which share the stream's gradient (no row: gain 0 both ways). -/
+structure Sent where
+  src : String
+  dst : String
+  row : Checked BackRow
+
+/-- The backward pass: the tensors (op outputs, then graph inputs), every gradient edge, and the least gradients
+    meeting the rebuilt rows and the loss seeds (`MaxPlus.solve`; none: they do not settle). -/
+structure Swept where
+  names : List String
+  sent : List Sent
+  values : Option MaxPlus.Values
+
+/-- The ops of each stream in turn, each sharing its gradient with the next and the last with the first. -/
+def streamEdges (c : Cert) : List Sent :=
+  ((c.ops.filterMap (·.stream)).eraseDups).flatMap fun s =>
+    let outs := (c.ops.filter (·.stream == some s)).map (·.out)
+    (outs.zip (outs.rotateLeft 1)).filterMap fun (a, b) =>
+      if a == b then none else some ⟨a, b, .ok { gains := [0], claims := [], premises := [] }⟩
+
+/-- A tensor a block's op reads from outside the block and its stream: read once per block, its gradient sums over the
+    depth, which the rows do not rebuild. -/
+def repeatedRead (c : Cert) : Option String :=
+  c.streams.findSome? fun carry => c.ops.findSome? fun g =>
+    if !carry.block.contains g.out then none else
+      g.ins.find? fun t => produced c t && !carry.block.contains t && t != carry.start && t != carry.output &&
+        (streamOf c t).isNone
+
+/-- The rebuilt rows of `sent` as max-plus edges over `names`: one per gain, none for a row not rebuilt. -/
+def edgesOf (names : List String) (sent : List Sent) : List MaxPlus.Edge :=
+  sent.flatMap fun s => match s.row with
+    | .ok row => row.gains.map fun gain => ⟨names.idxOf s.src, names.idxOf s.dst, gain⟩
+    | .error _ => []
+
+/-- Each tensor's seed: a loss input's stated one. -/
+def seedsOf (c : Cert) (names : List String) : MaxPlus.Values :=
+  names.map fun t => (c.ops.find? (·.out == t)).bind fun g =>
+    if g.loss && !g.ignored then g.seed.map (·.get c.axis) else none
+
+def sweep (c : Cert) (ss : Scales) : Swept :=
+  let names := (c.ops.map (·.out)) ++ ((c.ops.flatMap (·.ins)).filter (!produced c ·)).eraseDups
+  let sent := (c.ops.zipIdx.flatMap fun (g, j) =>
+      if g.ignored then [] else (List.range g.ins.length).filterMap fun i =>
+        if g.sends.getD i false then (g.ins[i]?).map fun t => ⟨g.out, t, backRow c ss j g i⟩ else none) ++
+    streamEdges c
+  ⟨names, sent, MaxPlus.solve (edgesOf names sent) (seedsOf c names)⟩
+
+/-- The tensors whose gradient reaches `ts`: those sending along a chain of edges into one of them. -/
+def Swept.above (w : Swept) (ts : List String) : List String :=
+  (List.range w.names.length).foldl (init := ts.eraseDups) fun found _ =>
+    (found ++ (w.sent.filter (found.contains ·.dst)).map (·.src)).eraseDups
+
+/-- A re-derived coefficient: its value, the claims its backward rows (`rows`) and step rules (`claims`) read, their
+    premises, the LP variables it reads at `x*` and the outputs of the ops whose rows it reads. -/
+structure Derived where
+  value : Rat
+  rows : List String := []
+  claims : List String := []
+  premises : List Source := []
+  vars : List Nat := []
+  ops : List String := []
+
+/-- The variables the rows of ops `outs` read at `x*`: the parameter and multiplier variables of the ops and of every
+    op their inputs descend from (`backEnv`), those in these ops' forward terms and exact forms (`scales`), less the
+    forward scales (read at `scales`), and every exact minimum. -/
+def readVars (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (outs : List String) : List Nat :=
+  let needed := c.ops.foldr (init := outs) fun g needed => if needed.contains g.out then g.ins ++ needed else needed
+  let owners := needed ++ (c.ops.filter (needed.contains ·.out)).filterMap (·.param)
+  let forms := c.ops.zipIdx.flatMap fun (g, j) => if !needed.contains g.out then [] else
+    (((forwardTerms c rs j g true).toOption.getD []).flatMap fun p => p.1.form ++ p.2.form) ++
+      match ex.lookup g.out with
+      | some (.ok (some (fs, _))) => (fs.filterMap (termRow c.axis · [])).flatMap (·.form)
+      | _ => []
+  (List.range c.vars.length).filter fun i => (c.vars[i]?).any fun (kind, owner) =>
+    kind == "M" || (free kind && owners.contains owner) || (kind != "F" && forms.any (·.1 == i))
+
+/-- Parameter `p`'s gradient exponent: the largest over its uses of the use's row on its output's gradient. -/
+def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) : Checked Derived := do
+  if let some t := repeatedRead c then
+    throw (unbuilt s!"{t} is read once per block: its gradient's depth sum is not rebuilt")
+  if let some g := c.ops.find? fun g => g.loss && !g.ignored && g.seed.isNone then
+    throw (unbuilt s!"the loss input {g.out} states no seed")
+  let some values := w.values | throw (unbuilt "the backward rows do not settle")
+  let uses := c.ops.zipIdx.filter fun (g, _) => g.param == some p && g.live && !g.ignored
+  let outs := uses.map (·.1.out)
+  let above := w.above outs
+  let sent := w.sent.filter (above.contains ·.dst)
+  let rows ← sent.mapM fun s => s.row.mapError (·.prefixed s!"the backward row of {s.src} to {s.dst}: ")
+  let own ← uses.mapM fun (g, j) => do
+    let row ← (useRow c ss j g).mapError (·.prefixed s!"the parameter row of {g.out}: ")
+    pure (row, (values.at (w.names.idxOf g.out)).map fun v => row.gains.map (v + ·))
+  let some value := ((own.flatMap fun (_, vs) => vs.getD []).foldl
+      (fun m v => MaxPlus.omax m (some v)) none)
+    | throw (unbuilt s!"no gradient reaches {p}")
+  let read := rows ++ own.map (·.1)
+  let ex := exacts c
+  let scaled := (scalePremises c rs ex above).map fun premise => ({ premise } : Source)
+  pure { value, rows := (read.flatMap (·.claims)).eraseDups, premises := (read.flatMap (·.premises) ++ scaled).eraseDups,
+         vars := readVars c rs ex above, ops := above }
+
+/-- The (claim, premise) pairs step claims `claims` rest on at parameter `p`'s uses, each stated for the use or for
+    `p`'s step (`stepStated`: its rendered rule's, which no exponent row reads) and not decided by the engine. -/
+def stepRests (c : Cert) (p : String) (claims : List String) : Checked (List Source) :=
+  (c.ops.zipIdx.filter (·.1.param == some p)).flatMapM fun (g, j) => do
+    let rests := restsOn c j .change claims
+    if let some (claim, premise) := rests.find? fun (_, premise) =>
+        !(c.statedFor g.out premise || c.stepStated.contains (premise, p)) || (c.decided.lookup premise).isSome then
+      throw ⟨"unstated premise", s!"{claim} rests on {premise}, not stated undecided for {p}'s step"⟩
+    pure (rests.map fun (claim, premise) => ({ premise, claim := some claim, site := some (j, .change) } : Source))
+
+/-- A step rule `rule` of the stored gradient, read on `claims` at parameter `p` over `base`: evaluated on the stand-in
+    gradient first, so one that does not read the gradient (a scale-invariant step) rests on no backward row. -/
+def stepRule (c : Cert) (p : String) (claims : List String) (rule : Exp → Except String Exp)
+    (grad : Checked Derived) (base : Derived) : Checked Derived := do
+  let probe ← (rule [(gradAxis, 1)]).mapError unbuilt
+  let (e, g) ← if probe.get gradAxis == 0 then pure (probe, ({ value := 0 } : Derived)) else do
+    let g ← grad
+    pure (← (rule (c.along g.value)).mapError unbuilt, g)
+  let some value := c.gain 0 e | throw (unbuilt s!"a step rule of {p} is not along {c.axis}")
+  let uses := (c.ops.filter (·.param == some p)).map (·.out)
+  pure { value, rows := (base.rows ++ g.rows).eraseDups, claims := (claims ++ base.claims).eraseDups,
+         premises := ((← stepRests c p claims) ++ base.premises ++ g.premises).eraseDups,
+         vars := (base.vars ++ g.vars).eraseDups, ops := (uses ++ base.ops ++ g.ops).eraseDups }
+
+/-- The power of the stored gradient a step of transform descriptor `d` reads (`Structure.Desc`): a plain step is
+    linear in it, an entrywise normalised one scale-invariant; none: a descriptor the step rules do not rebuild. -/
+def entryPower : Structure.Desc → Option Rat
+  | .plain => some 1
+  | .elementwise => some 0
+  | _ => none
+
+/-- Parameter `p`'s step reading, one the rules rebuild, cross-checked against its transform descriptor (`xf`): the
+    entry claim reads the stored gradient at the descriptor's power. Its damping and flags are trusted as stated. -/
+def readingOf (c : Cert) (p : String) : Checked Rules.Step.Reading := do
+  let some r := c.sxs.lookup p | throw (unbuilt s!"no step reading of {p}")
+  if r.relative then throw (unbuilt s!"{p}'s step is per unit of its weight's scale, which the rules do not rebuild")
+  let desc := (c.ops.filter (·.param == some p)).findSome? fun g => c.xfOf (Protocol.str g.fields "pname" "_")
+  let some power := desc.bind entryPower | throw (unbuilt s!"{p}'s transform descriptor is not one the step rules rebuild")
+  let probe ← (Rules.Step.entry r [(gradAxis, 1)]).mapError unbuilt
+  if probe.get gradAxis != power then
+    throw ⟨"step reading", s!"{p}'s step reading enters at gradient power {probe.get gradAxis}, its transform at {power}"⟩
+  pure r
+
+/-- Parameter `p`'s lr exponent (`Step.lr`) at its update's value. -/
+def lrOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := do
+  let r ← readingOf c p
+  if r.peak then throw (unbuilt s!"{p}'s step is sized at its run's peak gradient, which the rows do not rebuild")
+  let some i := varOf c "mu" p | throw (unbuilt s!"no update variable of {p}")
+  stepRule c p [r.entry] (Rules.Step.lr r (c.along (c.lp.at i))) grad { value := 0, vars := [i] }
+
+/-- Parameter `p`'s eps exponent (`Step.eps`) at its gradient. -/
+def epsOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := do
+  let r ← readingOf c p
+  let some (claim, _) := r.eps | throw ⟨"step reading", s!"{p}'s step reading is undamped, the certificate states an eps"⟩
+  if r.epsSized then throw (unbuilt s!"{p}'s eps is sized at another gradient than the stored one, not rebuilt")
+  stepRule c p [claim] (fun g => do
+    match ← Rules.Step.eps r g with
+    | some e => pure e
+    | none => throw "undamped") grad { value := 0 }
+
+/-- Parameter `p`'s weight-decay exponent (`Step.weightDecay`) at its lr. -/
+def wdOf (c : Cert) (grad : Checked Derived) (p : String) : Checked Derived := do
+  let lr ← lrOf c grad p
+  stepRule c p [Claims.WEIGHT_DECAY_EQUILIBRIUM.name] (fun _ => Rules.Step.weightDecay (c.along lr.value)) grad lr
+
+/-- Coefficient `kind` of parameter `p`, re-derived. -/
+def derive (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (kind p : String) : Checked Derived :=
+  let grad := gradOf c rs ss w p
+  match kind with
+  | "grad" => grad
+  | "lr" => lrOf c grad p
+  | "eps" => epsOf c grad p
+  | "wd" => wdOf c grad p
+  | _ => throw (unbuilt s!"no rule for coefficient {kind}")
+
+/-- The first claim of `d` not credited for its ops on its premises (`creditFault`): a step claim exact, a backward
+    row's from above (`rowRun` shows it attained from below). -/
+def Derived.uncredited (c : Cert) (d : Derived) : Option Rejection :=
+  ((d.rows.map (·, Generated.Side.upper)) ++ d.claims.map (·, Generated.Side.exact)).findSome? fun (name, side) =>
+    if Generated.readingsAt.any (·.1 == name) || c.accepts s!"credit {name}" then none
+    else (creditFault c side d.ops (d.premises.map (·.premise)) name).map fun why =>
+      ⟨s!"credit {name}", s!"{name}: {why}"⟩
+
+/-- A coefficient stated at `stated` is certified (`none`) where its rows re-derive that value, every variable they
+    read is settled (`settled`, else `refusal`) and every claim is credited; one the engine states no one scale for
+    (`none`) is not. -/
+def coefVerdict (c : Cert) (settled : List Nat) (refusal : Nat → Rejection) (stated : Option Rat) :
+    Checked Derived → Option Rejection
+  | r => if stated.isNone then some ⟨"unstated coefficient", "the engine states no one scale for it"⟩ else match r with
+  | .error e => some e
+  | .ok d =>
+    if some d.value != stated then
+      some ⟨"step value", s!"its rows give {d.value}, the certificate states {stated.getD 0}"⟩
+    else match d.vars.find? (!settled.contains ·) with
+      | some i => some ((refusal i).prefixed s!"reads variable {i}: ")
+      | none => d.uncredited c
+
+/-- A rejected coefficient's report lines: its first rejection, and that rejection's family. -/
+def rejectedLines (kind p : String) (why : Rejection) : List String :=
+  let state := if refusedFamilies.contains why.family then "refused" else "open"
+  [s!"coef {kind} {Protocol.pctEncode p} uncertified: {Protocol.pctEncode why.text}",
+   s!"cblocker {kind} {Protocol.pctEncode p} {Protocol.pctEncode why.family} {state}"]
+
+/-- A coefficient's report lines: certified at its value with its claims, premises (`solve`: the solve's shared ones)
+    and the variables it reads, or rejected (`rejectedLines`). -/
+def coefLines (s : Solved) (rs : List Replay) (solve : List Source) (ss : Scales) (w : Swept)
+    (coef : String × String × Option Rat) : List String :=
+  let (kind, p, stated) := coef
+  let d := derive s.cert rs ss w kind p
+  match coefVerdict s.cert s.settled s.refusal stated d, d with
+  | none, .ok d =>
+    let premises := ((solve ++ d.premises).map (·.premise)).eraseDups
+    [s!"coef {kind} {Protocol.pctEncode p} certified {d.value} {encode (d.claims ++ d.rows)} {encode premises} {
+      encode (d.vars.map toString)}"]
+  | some why, _ | none, .error why => rejectedLines kind p why
+
+/-- The report's lines for the certificate's `coef` lines, in order. -/
+def stepLines (s : Solved) (rs : List Replay) (solve : List Source) : List String :=
+  if s.cert.coefs.isEmpty then [] else
+    let ss := scales s.cert rs (exacts s.cert)
+    let w := sweep s.cert ss
+    s.cert.coefs.flatMap (coefLines s rs solve ss w)
+
+end TensorEngine.Core.Cert

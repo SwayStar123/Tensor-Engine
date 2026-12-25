@@ -1,75 +1,73 @@
-/- What a certified step coefficient (`Core/Step.lean`, a `coef ... certified` report line) rests on. `coefVerdict`
-   certifies only a derived value equal to the stated one, every variable in its `vars` settled, its step claims
-   credited exact and its backward rows' from above, a reading-carried or what-if-accepted claim aside
-   (`coefVerdict_sound`, `Derived.uncredited_sound`); a rejected one's report lines are its rejection
-   (`coefLines_rejected`). The backward gradients are the least values meeting the rows that rebuilt and the loss seeds
-   (`sweep_least`). Not proved: that the rebuilt rows are the engine's (the generated rules are trusted, as in
-   `Core/Cert.lean`), `rowRun`'s premise and attainment checks, that `vars` lists every variable read, that a row
-   which did not rebuild cannot reach a certified gradient (`gradOf` refuses every such row above the parameter's
-   uses), nor the claims themselves (`Generated/Credit.lean` credits those). -/
+/- The step leaves' real semantics as torch executes them (comparisons as 0/1 indicators, false at NaN, which no real
+   is; floor, ceil, round half to even, trunc) and the laws `step.leaf`'s reply gives the rule (`defn.rules.step`): the
+   residual phi x - slope x lies in [low, high], so a change is at most |slope| |dx| + (high - low) and a value at most
+   |slope| |x| + max |low| |high|, never through phi'. Over ℝ only: a lowered comparison reads the indicator of a
+   difference, which differs from torch at infinities (`aten_lowering._compare`). -/
+import Mathlib.Algebra.Order.Floor.Ring
+import Mathlib.Algebra.Order.Archimedean.Real.Basic
 import TensorEngine.Core.Step
-import TensorEngine.Proofs.Core.MaxPlus
 
-namespace TensorEngine.Core.Cert
+namespace TensorEngine.Core.Step
 
-/-- A certified coefficient was re-derived at the stated value, reads only settled variables and has no uncredited
-    claim. -/
-theorem coefVerdict_sound {c : Cert} {settled : List Nat} {refusal : Nat → Rejection} {stated : Rat}
-    {r : Checked Derived} (h : coefVerdict c settled refusal stated r = none) :
-    ∃ d, r = .ok d ∧ d.value = stated ∧ (∀ i ∈ d.vars, i ∈ settled) ∧ d.uncredited c = none := by
-  cases r with
-  | error e => simp [coefVerdict] at h
-  | ok d =>
-    simp only [coefVerdict] at h
-    split at h
-    · simp at h
-    · next hv =>
-      split at h
-      · simp at h
-      · next hf =>
-        refine ⟨d, rfl, by simpa using hv, fun i hi => ?_, h⟩
-        have := List.find?_eq_none.mp hf i hi
-        simpa using this
+/-- torch.round: the nearest integer, ties to even. -/
+noncomputable def roundEven (x : ℝ) : ℝ :=
+  if x - ⌊x⌋ < 1/2 then ⌊x⌋ else if 1/2 < x - ⌊x⌋ then ⌊x⌋ + 1 else if Even ⌊x⌋ then ⌊x⌋ else ⌊x⌋ + 1
 
-/-- No uncredited claim: each backward-row claim is credited from above and each step claim exact, for the
-    coefficient's ops on its premises, unless a reading carries it or a what-if accepts it. -/
-theorem Derived.uncredited_sound {c : Cert} {d : Derived} (h : d.uncredited c = none) :
-    (∀ name ∈ d.rows, Generated.readingsAt.any (·.1 == name) = true ∨ c.accepts s!"credit {name}" = true ∨
-      creditFault c .upper d.ops (d.premises.map (·.premise)) name = none) ∧
-    ∀ name ∈ d.claims, Generated.readingsAt.any (·.1 == name) = true ∨ c.accepts s!"credit {name}" = true ∨
-      creditFault c .exact d.ops (d.premises.map (·.premise)) name = none := by
-  unfold Derived.uncredited at h
-  rw [List.findSome?_eq_none_iff] at h
-  have key : ∀ name side, (name, side) ∈ d.rows.map (·, Generated.Side.upper) ++ d.claims.map (·, Generated.Side.exact) →
-      Generated.readingsAt.any (·.1 == name) = true ∨ c.accepts s!"credit {name}" = true ∨
-        creditFault c side d.ops (d.premises.map (·.premise)) name = none := by
-    intro name side hm
-    have := h (name, side) hm
-    simp only at this
-    by_cases hr : Generated.readingsAt.any (·.1 == name) = true
-    · exact Or.inl hr
-    by_cases ha : c.accepts s!"credit {name}" = true
-    · exact Or.inr (Or.inl ha)
-    · refine Or.inr (Or.inr ?_)
-      have hcond : (Generated.readingsAt.any (·.1 == name) || c.accepts s!"credit {name}") = false := by
-        simp only [Bool.not_eq_true] at hr ha
-        simp [hr, ha]
-      simpa [hcond] using this
-  exact ⟨fun name hn => key name _ (List.mem_append_left _ (List.mem_map.mpr ⟨name, hn, rfl⟩)),
-         fun name hn => key name _ (List.mem_append_right _ (List.mem_map.mpr ⟨name, hn, rfl⟩))⟩
+open Classical in
+noncomputable def sem (fn : String) (x : ℝ) : ℝ :=
+  if fn = "positive" then (if 0 < x then 1 else 0)
+  else if fn = "negative" then (if x < 0 then 1 else 0)
+  else if fn = "nonnegative" then (if 0 ≤ x then 1 else 0)
+  else if fn = "nonpositive" then (if x ≤ 0 then 1 else 0)
+  else if fn = "floor" then ⌊x⌋
+  else if fn = "ceil" then ⌈x⌉
+  else if fn = "round" then roundEven x
+  else if fn = "trunc" then (if 0 ≤ x then ⌊x⌋ else ⌈x⌉)
+  else 0
 
-/-- A rejected coefficient's report lines are its rejection and blocker: never a certified line. -/
-theorem coefLines_rejected {s : Solved} {rs : List Replay} {solve : List Source} {ss : Scales} {w : Swept}
-    {kind p : String} {stated : Rat} {why : Rejection}
-    (h : coefVerdict s.cert s.settled s.refusal stated (derive s.cert rs ss w kind p) = some why) :
-    coefLines s rs solve ss w (kind, p, stated) = rejectedLines kind p why := by
-  simp only [coefLines, h]
+theorem roundEven_residual (x : ℝ) : -(1/2 : ℝ) ≤ roundEven x - x ∧ roundEven x - x ≤ 1/2 := by
+  have h0 := Int.floor_le x
+  have h1 := Int.lt_floor_add_one x
+  unfold roundEven
+  split_ifs <;> constructor <;> linarith
 
-/-- A swept backward pass's gradients meet every rebuilt row and seed, and are at most any other values that do. -/
-theorem sweep_least {c : Cert} {ss : Scales} {v : MaxPlus.Values} (h : (sweep c ss).values = some v) :
-    MaxPlus.holds (edgesOf (sweep c ss).names (sweep c ss).sent) (seedsOf c (sweep c ss).names) v = true ∧
-    ∀ w, MaxPlus.holds (edgesOf (sweep c ss).names (sweep c ss).sent) (seedsOf c (sweep c ss).names) w = true →
-      MaxPlus.Below v w :=
-  ⟨MaxPlus.solve_holds h, fun _ hw => MaxPlus.solve_least h hw⟩
+theorem leaf_sound {fn : String} {l : Leaf} (h : leaf fn = some l) (x : ℝ) :
+    (l.low : ℝ) ≤ sem fn x - l.slope * x ∧ sem fn x - l.slope * x ≤ l.high := by
+  have f0 := Int.floor_le x
+  have f1 := Int.lt_floor_add_one x
+  have c0 := Int.le_ceil x
+  have c1 := Int.ceil_lt_add_one x
+  unfold leaf at h
+  split at h <;> (try simp only [Option.some.injEq] at h) <;> (try subst h) <;> (try contradiction)
+  all_goals simp only [sem, ite_true, ite_false, String.reduceEq]
+  all_goals norm_num
+  all_goals first
+    | (split_ifs <;> constructor <;> linarith)
+    | (have := roundEven_residual x; constructor <;> linarith)
 
-end TensorEngine.Core.Cert
+/-- A change is bounded by the slope part plus the residual's range width, whatever phi' is. -/
+theorem change_sound {fn : String} {l : Leaf} (h : leaf fn = some l) (x d : ℝ) :
+    |sem fn (x + d) - sem fn x| ≤ |(l.slope : ℝ)| * |d| + (l.high - l.low) := by
+  obtain ⟨a0, a1⟩ := leaf_sound h (x + d)
+  obtain ⟨b0, b1⟩ := leaf_sound h x
+  have split : sem fn (x + d) - sem fn x = l.slope * d
+      + ((sem fn (x + d) - l.slope * (x + d)) - (sem fn x - l.slope * x)) := by ring
+  rw [split]
+  refine (abs_add_le _ _).trans ?_
+  rw [abs_mul]
+  gcongr
+  rw [abs_le]
+  constructor <;> linarith
+
+/-- A value is bounded by the slope part plus the residual's largest magnitude. -/
+theorem value_sound {fn : String} {l : Leaf} (h : leaf fn = some l) (x : ℝ) :
+    |sem fn x| ≤ |(l.slope : ℝ)| * |x| + max |(l.low : ℝ)| |(l.high : ℝ)| := by
+  obtain ⟨a0, a1⟩ := leaf_sound h x
+  have split : sem fn x = l.slope * x + (sem fn x - l.slope * x) := by ring
+  rw [split]
+  refine (abs_add_le _ _).trans ?_
+  rw [abs_mul]
+  gcongr
+  exact abs_le_max_abs_abs a0 a1
+
+end TensorEngine.Core.Step

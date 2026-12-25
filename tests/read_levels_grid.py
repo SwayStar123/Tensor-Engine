@@ -65,8 +65,9 @@ SEQUENCE = {
     "position means joined, folded, second": lambda m, x: means(m, x).flatten(1)[:, m.w:],
     "cat keys, first part": lambda m, x: scores(m, x)[:, :, :x.shape[1]],
     "cat keys, second part": lambda m, x: scores(m, x)[:, :, x.shape[1]:],
-    "cat batch, first part": lambda m, x: torch.cat([m.p(x), m.q(x)], 0)[:x.shape[0]],
-    "cat batch, second part": lambda m, x: torch.cat([m.p(x), m.q(x)], 0)[x.shape[0]:],
+    # literal bounds at the batch of 2 every run executes: a bound read from x.shape[0] is a batch extent baked in
+    "cat batch, first part": lambda m, x: torch.cat([m.p(x), m.q(x)], 0)[:2],
+    "cat batch, second part": lambda m, x: torch.cat([m.p(x), m.q(x)], 0)[2:],
 }
 
 # over a (batch, row, column, feature) input

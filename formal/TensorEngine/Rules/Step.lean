@@ -9,12 +9,16 @@ import TensorEngine.Rules.Claims.WeightDecayEquilibrium
 
 namespace TensorEngine.Rules.Step
 
-/-- A transform's step reading: the claim its entry exponent is, the claim and power of what its damping is added to
-    (none: undamped), and whether its step is per unit of its weight's scale. -/
+/-- A parameter's step reading: the claim its transform's entry exponent is, the claim and power of what its damping
+    is added to (none: undamped), whether its step is per unit of its weight's scale, and whether the engine sizes its
+    step at its run's peak gradient (`Optimizer.step_gradient`) or its eps at another gradient than the stored one
+    (`ParamResult.eps_gradient`): neither is rebuilt here. -/
 structure Reading where
   entry : String
   eps : Option (String × Rat)
   relative : Bool
+  peak : Bool
+  epsSized : Bool
 deriving BEq, Repr
 
 /-- The claims a step reading may name. -/
@@ -43,11 +47,11 @@ def eps (r : Reading) (g : Exp) : Except String (Option Exp) :=
 def weightDecay (lr : Exp) : Except String Exp :=
   read Claims.WEIGHT_DECAY_EQUILIBRIUM.name [("ratio", Exp.one), ("lr", lr)] [Claims.WEIGHT_DECAY_EQUILIBRIUM]
 
-/-- `sx` fields: `<entry claim> <eps claim|-> <power> <0|1>`. -/
+/-- `sx` fields: `<entry claim> <eps claim|-> <power> <relative 0|1> <peak 0|1> <eps sized 0|1>`. -/
 def Reading.parse (rat : String → Except String Rat) : List String → Except String Reading
-  | [entry, eps, power, relative] => do
+  | [entry, eps, power, relative, peak, epsSized] => do
     let power ← rat power
-    pure ⟨entry, if eps == "-" then none else some (eps, power), relative == "1"⟩
+    pure ⟨entry, if eps == "-" then none else some (eps, power), relative == "1", peak == "1", epsSized == "1"⟩
   | ts => throw s!"bad step reading {ts}"
 
 end TensorEngine.Rules.Step

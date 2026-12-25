@@ -227,11 +227,10 @@ structure Own where
   /-- The decided-read families the check accepts (`Cert.acceptsDecided`): such a read is noted, never charged. -/
   accepts : String → Bool := fun _ => false
 
-/-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set, the op's entry not the core's;
-    unset, the recipe's default reads every sum incoherent). -/
-def Env.coherenceDecided (env : Env) (own : Own) : Option String :=
-  if env.ctx.assumptions.initCoherent.isSome && !own.coherent then some "init coherence (Assumptions.init_coherent)"
-  else none
+/-- Init coherence read where the core does not decide the op's (`Assumptions.init_coherent`: the engine's entry, or
+    unset, which the engine resolves itself and no line may pass off as every sum incoherent). -/
+def Own.coherenceDecided (own : Own) : Option String :=
+  if own.coherent then none else some "init coherence (Assumptions.init_coherent)"
 
 /-- The reading an averaged count read coherent rests on (`provenance.AVERAGED_READING`, `Generated.rests`). -/
 def averagedReading : String := s!"init_coherent={averagedCount}"
@@ -251,7 +250,7 @@ def Var.decided (env : Env) (own : Own) : Var → Option String
   | .broadcastMean => some "broadcast mean (Assumptions.broadcast_means)"
   | .acrossOverlap | .acrossEffectiveCount =>
     if own.overlap then none else some "across overlap (Assumptions.across_overlaps, Assumptions.mean_collisions)"
-  | .coherentSize => env.coherenceDecided own
+  | .coherentSize => own.coherenceDecided
   | _ => none
 
 def Attr.decided : Attr → Option String
@@ -273,9 +272,9 @@ def Flag.decided (env : Env) (own : Own) : Flag → Option String
   | .nonpositiveInput => some "nonpositive input (act.nonpositive_read)"
   | .floorBound => if own.floorPremised then none else some "floor bound (base.floor_bound)"
   | .privateInput => some "private input (route.member_private)"
-  | .initCoherent => env.coherenceDecided own
+  | .initCoherent => own.coherenceDecided
   | .coherentAverage =>
-    if own.averaged || (own.fixedAverage.isSome && !env.flag .coherentAverage) then none else env.coherenceDecided own
+    if own.averaged || (own.fixedAverage.isSome && !env.flag .coherentAverage) then none else own.coherenceDecided
   | .depthTied => some "depth tying (Assumptions.depth_tied)"
   | .copyCommon => if env.ctx.assumptions.copyCommon.isSome then some "copy common part (Assumptions.copy_common)"
     else none
@@ -527,12 +526,15 @@ def branchesAgree (env : Env) (a b : Expr) : Bool :=
     | .ok xs, .ok ys => xs == ys
     | _, _ => false
 
-/-- A broadcast sum's mean no result depends on: its coherent term `t` and independent term `b` are the same one term
-    (the copies do not grow) and the mean is none or at most 1 (a mean part is at most the whole), so the larger of
-    `t` times the mean and `b` is `b` at every such mean (read off the guard's facts, `meanFree_terms` in
-    `Proofs/Core/Undecided.lean`; not proved). -/
+/-- A broadcast sum's mean no result depends on: the larger of its coherent term `t` times the mean and its
+    independent term `b` evaluates to `b` alone (`meanFree_eval`, `Proofs/Core/Undecided.lean`), `t` and `b` being the
+    same one term (the copies do not grow) and the mean none or at most 1; a mean part is at most the whole, so the same
+    holds at every such mean (that last step is an argument, not a proof). -/
 def meanFree (env : Env) (t b : Expr) : Bool :=
   !t.has Expr.effect &&
+    (match (eval env (.maxOf (.cat (.sum t (.var .broadcastMean)) b))).run' {}, (eval env (.maxOf b)).run' {} with
+      | .ok xs, .ok ys => xs == ys
+      | _, _ => false) &&
     match (eval env t).run' {}, (eval env b).run' {}, (broadcastMeanOf env.op env.ctx.assumptions).run' {} with
     | .ok [x], .ok [y], .ok m => x == y && m.all (·.le Exp.one)
     | _, _, _ => false

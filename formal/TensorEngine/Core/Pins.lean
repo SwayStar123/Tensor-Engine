@@ -100,8 +100,15 @@ def Solved.route (s : Solved) : Except String (Nat × List Bool) :=
     | Option.none => .error s!"the route's bound ub {j} is not in the solve"
   | Option.none => .error s.lift.why
 
-/-- A certified step lists its claims, premises and pins; a certified bound also its value at `x*`. A certified pin
-names its justification. -/
+/-- The given exponents among `pins` with their values (`i:value`): inputs a verdict rests on, never derived. -/
+def Solved.givens (s : Solved) (pins : List Nat) : String :=
+  let given := pins.filter fun i => match s.pins.lookup i with
+    | some (.ok how) => how == "given"
+    | _ => false
+  if given.isEmpty then "-" else ",".intercalate (given.map fun i => s!"{i}:{s.cert.lp.at i}")
+
+/-- A certified step lists its claims, premises, pins and the given exponents among them; a certified bound also its
+value at `x*`. A certified pin names its justification. -/
 def Solved.lines (s : Solved) (covered : List String)
     (read readUb : Nat → List String × List String × Bool) : List String :=
   let c := s.cert
@@ -128,16 +135,17 @@ def Solved.lines (s : Solved) (covered : List String)
     | Option.none =>
       let (claims, premises, frag) := read k
       let fragment := if frag then "fragment" else "syntactic"
-      let pins := encode ((pinReads c s.splits k).map toString)
-      [s!"{k} {target} certified {c.lp.at target} {fragment} {encode claims} {encode premises} {pins}"]
+      let pins := pinReads c s.splits k
+      [s!"{k} {target} certified {c.lp.at target} {fragment} {encode claims} {encode premises} " ++
+        s!"{encode (pins.map toString)} {s.givens pins}"]
     | some why => [s!"{k} {target} uncertified: {Protocol.pctEncode why.text}", blocker target why.family]
   let ubs := s.ubs.zipIdx.flatMap fun (error, j) =>
     match error, c.ubs[j]? with
     | Option.none, some (form, _) =>
       let (claims, premises, frag) := readUb j
-      let pins := encode ((c.ubPins s.splits j).map toString)
+      let pins := c.ubPins s.splits j
       [s!"ub {j} certified {Solver.eval form c.lp.at} {if frag then "fragment" else "syntactic"} {encode claims} " ++
-        s!"{encode premises} {pins}"]
+        s!"{encode premises} {encode (pins.map toString)} {s.givens pins}"]
     | some why, _ => [s!"ub {j} uncertified: {Protocol.pctEncode why.text}"]
     | Option.none, Option.none => []
   let pins := s.pins.flatMap fun (i, result) =>

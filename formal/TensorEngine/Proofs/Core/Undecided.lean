@@ -5,8 +5,8 @@
    `partial def` with no equations, so this is read from the code, where `branchesAgree` itself guards it.
    `eval ... |>.run' {}` runs from an empty effect state: `eval` only appends effects and never reads the state (no
    `get` in `Rules/Lang.lean`), so its terms do not depend on it; also by inspection, not proved.
-   A broadcast sum's mean is no read where its copies do not grow: `meanFree_terms` gives the guard's facts, and
-   `specialize` drops the coherent term there, read from the code as above.
+   A broadcast sum's mean is no read where its copies do not grow: `specialize` drops the coherent term there, and
+   the larger term evaluates the same without it (`meanFree_eval`; at the bound mean, `meanFree_terms` for every other).
    An averaged count the engine reads coherent on its stated premise (`Cert.averagePremised`) is named nowhere
    (`averaged_read`): its entry is that count alone (`averagedPremised_entry`), its premise stated and not decided
    (`averagePremised_stated`). -/
@@ -34,15 +34,25 @@ theorem branchesAgree_pure {env : Env} {a b : Expr} (h : branchesAgree env a b =
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
   exact h.1
 
-/-- The guard's facts for a mean-free broadcast sum: its coherent and independent terms are one same term `x`, read
-    without effects, and its mean is none or at most 1. That the larger of `x` times the mean and `x` is then `x` is
-    read off these, not proved. -/
+/-- A mean-free broadcast sum's larger term evaluates to its independent term alone: the rewrite `Expr.specialize`
+    makes (dropping the coherent term and its read of the mean) changes no evaluated term. -/
+theorem meanFree_eval {env : Env} {t b : Expr} (h : meanFree env t b = true) :
+    (eval env (.maxOf (.cat (.sum t (.var .broadcastMean)) b))).run' {} = (eval env (.maxOf b)).run' {} := by
+  unfold meanFree at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨⟨-, hm⟩, -⟩ := h
+  split at hm
+  · next xs ys hx hy => rw [hx, hy, beq_iff_eq.mp hm]
+  · exact absurd hm (by simp)
+
+/-- The guard's other facts: the coherent and independent terms are one same term `x`, read without effects, and the
+    mean is none or at most 1 (why the rewrite holds at every such mean, an argument and not a proof). -/
 theorem meanFree_terms {env : Env} {t b : Expr} (h : meanFree env t b = true) :
     t.has Expr.effect = false ∧ ∃ x m, (eval env t).run' {} = .ok [x] ∧ (eval env b).run' {} = .ok [x] ∧
       (broadcastMeanOf env.op env.ctx.assumptions).run' {} = .ok m ∧ ∀ e ∈ m, e.le Exp.one = true := by
   unfold meanFree at h
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-  obtain ⟨hp, hm⟩ := h
+  obtain ⟨⟨hp, -⟩, hm⟩ := h
   refine ⟨hp, ?_⟩
   split at hm
   · next x y m ht hb hmean =>

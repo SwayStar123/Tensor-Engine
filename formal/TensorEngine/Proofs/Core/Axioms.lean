@@ -43,6 +43,7 @@ import TensorEngine.Proofs.Core.SlotPolynomial
 import TensorEngine.Proofs.Core.Slots
 import TensorEngine.Proofs.Core.Solver
 import TensorEngine.Proofs.Core.Step
+import TensorEngine.Proofs.Core.StepCoef
 import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
@@ -131,6 +132,7 @@ namespace TensorEngine.Core
 #print axioms Scalar.direction_sound
 #print axioms Scalar.windowGuard_sound
 #print axioms Scalar.facts_sound
+#print axioms Scalar.step_activation_sound
 #print axioms Scalar.Sample.jet_sound
 #print axioms Scalar.Sample.still_sound
 #print axioms Slots.Diagram.shift_sound
@@ -837,6 +839,7 @@ namespace TensorEngine.Rules
 #print axioms branchesAgree_eval
 #print axioms branchesAgree_pure
 #print axioms averaged_read
+#print axioms meanFree_eval
 #print axioms meanFree_terms
 #print axioms averagedPremised_entry
 
@@ -890,3 +893,9 @@ namespace TensorEngine.Core.Witness
 #print axioms all_sound
 
 end TensorEngine.Core.Witness
+
+namespace TensorEngine.Core.Step
+#print axioms leaf_sound
+#print axioms change_sound
+#print axioms value_sound
+end TensorEngine.Core.Step

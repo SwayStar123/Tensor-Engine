@@ -710,6 +710,29 @@ theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]
   have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible (splits_disjOk hstrict hy) hfix
   simpa only [List.getElem_idxOf] using! hb
 
+/-- Strict check only. **The certified values are the unique lex maximum.** A point that meets the recipe at any capped
+    divisor scales, agrees with the solved point on the justified pins (an unjustified one stays a lex objective, `heldPins`), and at no lex step up to `k` falls below it where it
+    agrees on every earlier step, agrees with it on every lex step up to `k`. The lex order is the certificate's steps,
+    which a certified coefficient has as the graph's (`verdict_none`, `Cert.objective`). -/
+theorem certified_unique (c : Cert) (k : ℕ) {why : Nat → Option Rejection}
+    (h : verdict c (splitsOf c (replays c)) (errors c) (unmet c) why k = none) (hstrict : c.whatIf = [])
+    {s y : ℕ → ℝ} (hs : CappedScales c s) (hy : Holds c (replays c) s y) (hpins : ∀ p ∈ c.lp.pins, why p = none → y p = solved c p)
+    (hge : ∀ j ≤ k, ∀ t, c.lp.steps[j]? = some t →
+      (∀ i < j, ∀ u, c.lp.steps[i]? = some u → y u.target = solved c u.target) → solved c t.target ≤ y t.target) :
+    ∀ j ≤ k, ∀ t, c.lp.steps[j]? = some t → y t.target = solved c t.target := by
+  intro j
+  induction j using Nat.strong_induction_on with
+  | _ j ih =>
+    intro hj t ht
+    have hprev : ∀ i < j, ∀ u, c.lp.steps[i]? = some u → y u.target = solved c u.target :=
+      fun i hi u hu => ih i hi (by omega) u hu
+    refine le_antisymm ?_ (hge j hj t ht hprev)
+    refine (certified_maximal c j ht (verdict_prefix h hj) hstrict).2.2 s y hs hy fun v hv => ?_
+    rcases List.mem_append.mp hv with hp | ho
+    · exact hpins v (List.mem_filter.mp hp).1 (stepVerdict_pins ((verdict_none h).2 j hj) v hp)
+    · obtain ⟨i, hi, u, hu, rfl⟩ := sub_order_before c _ _ ht v ho
+      exact hprev i hi u hu
+
 /-- Strict check only. **A certified bound** (`ubVerdict` none): at every capped divisor scales that meet the recipe,
     the form is at most its value at the solved point, wherever the pins it holds fixed agree with it. -/
 theorem certified_ub (c : Cert) (j : ℕ) {why : Nat → Option Rejection}

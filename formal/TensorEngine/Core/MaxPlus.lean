@@ -1,7 +1,7 @@
 /- Max-plus rows over a graph: node `dst` is at least node `src` plus `gain` (an edge), and at least its seed. `solve`
    gives their least solution, or none where its passes find none (`Proofs/Core/MaxPlus.lean`: `solve_holds`,
    `solve_least`). The certificate's
-   backward pass is one instance (`Core/Step.lean`): a tensor's gradient is the largest of what its readers send it.
+   backward pass is one instance (`Core/StepCoef.lean`): a tensor's gradient is the largest of what its readers send it.
    Lean core only. -/
 
 namespace TensorEngine.Core.MaxPlus

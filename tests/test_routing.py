@@ -34,7 +34,8 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, EngineOptimizer, Exposure, Graph, Mono, Propagation,
                            copies, derive_for, export_rules, primitives, provenance, rules, trace)
 from tensor_engine.activations import ACTIVATIONS, bounded_decay, resolve, sqrt_softplus
-from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, EXACT_CANCELLATION,
+from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,
+                                       EXACT_CANCELLATION,
                                        FIXED_COUNT_ROUTER_UPDATE, LIMITING_MEMBER_TAIL, LOSS_INVARIANT_PARAMETER,
                                        ORDERED_SCORE_RANGE, POLAR_ROUTER_ROWS, TAIL_CHANCE,
                                        TAIL_SHORTFALL,
@@ -1311,6 +1312,69 @@ def test_sparse_routing_changes_adams_expert_lr_below_one_routed_position():
     rules_by_param = parameterize(derive_for(graph, ADAM), ADAM)
     assert rules_by_param["expert"].lr == Mono.of(t=-1)
     assert rules_by_param["expert"].eps == Mono.of(t=-1)
+
+
+def test_routed_members_sign_gain_onsets_read_their_own_fan_in():
+    """Along experts (P = 32 uses, k = 2 of N = 4) each routed member's sign gain turns coherent at (pi/2) P k / n of
+    its own fan-in (`route.coherence_crossovers`): W_up at n = d_model = 32, W_down at n = ff = 128, both below P_eff's
+    crossover at P k / N = 16x; the band between is reported, the lr keeps its limit's experts^0 and nothing is refused.
+    Muon reads no P_eff: no onset."""
+    from tensor_engine.primitives.route import MOE_BASE
+    from tensor_engine.validate import at_measurement
+    graph = at_measurement(moe_block("sqrt_softplus", shared_act="softplus"), {**MOE_BASE, "ff": 128}, {}, batch=2,
+                           seq=16)
+
+    def onsets(d):
+        return {c.tensor: c.crossover for name in ("W_up", "W_down") for c in d.crossovers["delta", name]
+                if (c.tensor, c.axis, c.claim) == (name, "experts",
+                                                   "sign_update_coherence of routed_effective_positions")}
+    d = derive_for(graph, ADAM)
+    assert onsets(d) == pytest.approx({"W_up": math.pi / 2 * 16 / 32, "W_down": math.pi / 2 * 16 / 128}, rel=1e-12)
+    bands = d.coherence_bands()
+    assert [b for b in bands if b.startswith("W_down:")] == [
+        "W_down: from 0.1963x to 16x the base experts its sign gain grows as experts^1/2 (P_eff ~ P k / N): its lr's "
+        "local exponent tends to -1/2 below the limit's"]
+    rules = parameterize(d, ADAM)
+    assert all(not rules[n].refused and rules[n].lr.get("experts") == 0 for n in ("W_gate", "W_up", "W_down"))
+    assert onsets(derive_for(graph, MUON)) == {}
+
+
+def test_crossover_reach_does_not_probe_a_composed_onset(monkeypatch):
+    """A probe shifts one claim's reading, so it cannot move the composed sign-gain onset (`crossover.composed`): reach
+    probes P_eff's crossover along experts and never the onset's, which it reports for no row."""
+    from tensor_engine import solve
+    d = derive_for(moe_block(), ADAM)
+    onset = "sign_update_coherence of routed_effective_positions"
+    assert any(c.claim == onset and c.axis == "experts" for found in d.crossovers.values() for c in found)
+    probed, real = set(), solve._probed_rows
+
+    def spy(along, probe, *args):
+        if probe is not None:
+            probed.update(claim for kinds in probe[0].values() for claim, _, _ in kinds)
+        return real(along, probe, *args)
+    monkeypatch.setattr(solve, "_probed_rows", spy)
+    reached = d.crossover_reach("experts")
+    assert "routed_effective_positions" in probed and onset not in probed
+    assert all(r.crossover.claim != onset for found in reached.values() for r in found)
+
+
+def test_route_case_gates_its_routed_row_at_the_sum_laws_slope():
+    """`Route`'s case expects its routed row along experts at the least-squares slope of
+    1/2 ln(1 + (2/pi) (n - 1) E[1 / M]) over its sizes, E[1 / M] = (1 - (1 - q)^P) / (P q) (n = 32, P = 32, k = 2,
+    N = 4, 8, 16: +0.35 above the limit's 0), a prediction derived under the sign law's Gaussian coherence (sign runs
+    only), not a capped miss."""
+    from tensor_engine.primitives import conformance_cases
+    case = conformance_cases()["route"]
+    kwargs = dict(case.kwargs)
+    ratios = kwargs["ratios"]
+
+    def law(r):
+        q = 2 / (4 * r)
+        return 0.5 * math.log1p(2 / math.pi * 31 * -math.expm1(32 * math.log1p(-q)) / (32 * q))
+    expected = np.polyfit(np.log(ratios), [law(r) for r in ratios], 1)[0]
+    (routed,) = [d for d in case.deviations() if (d.quantity, d.name, d.axis) == ("delta", "routed", "experts")]
+    assert routed.offset == pytest.approx(expected, abs=1e-9) and expected == pytest.approx(0.348, abs=1e-3)
+    assert routed.derived and routed.cap is None and routed.rests_on == CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
 
 
 def _measure_sign_coherence(observe, experts, top, positions):

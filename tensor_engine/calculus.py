@@ -1166,19 +1166,49 @@ HYBRID_FALLING_STEP = Stated(
     "hold only up to that H^(1/2) factor (a theorem from a referee report).")
 
 
+class Momentum(Choice):
+    """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
+    EMA (M, c = 1 - mu) or a Nesterov EMA (mu M + (1 - mu) G, c = 1 - mu; `update_norms.Balanced`)."""
+    NESTEROV = "nesterov"
+    HEAVY_BALL = "heavy_ball"
+    EMA = "ema"
+    NESTEROV_EMA = "nesterov_ema"
+
+    def filter(self, mu: float) -> Filter:  # boundary: float — executed filter taps
+        """The step's linear filter on the gradient sequence."""
+        if self is Momentum.NESTEROV:
+            return Filter.geometric(1 + mu, mu, mu)
+        if self is Momentum.NESTEROV_EMA:
+            # h_0 = 1 - mu^2 (both G terms), h_k = mu (1 - mu) mu^k (mu M_{t-1})
+            return Filter.geometric(1 - mu * mu, mu * (1 - mu), mu)
+        return Filter.ema(mu) if self is Momentum.EMA else Filter.geometric(1.0, 1.0, mu)
+
+    def step(self, g, state: dict, mu: float):
+        """The filtered gradient the step transforms, updating ``state`` (the returned tensor may be its own)."""
+        import torch
+
+        if "m" not in state:
+            state["m"] = torch.zeros_like(g)
+        state["m"].mul_(mu).add_(g, alpha=1 - mu if self in (Momentum.EMA, Momentum.NESTEROV_EMA) else 1)
+        if self is Momentum.NESTEROV:
+            return g + mu * state["m"]
+        return state["m"] * mu + g * (1 - mu) if self is Momentum.NESTEROV_EMA else state["m"]
+
+
 @dataclass(frozen=True)
 class Identity(Transform):
-    """SGD: Q(G) = G (heavy-ball momentum when executed). Vectors run SGD too."""
+    """SGD: Q(G) = G, executed through ``form`` momentum (`Momentum`; heavy ball by default, torch.optim.SGD's; None:
+    no momentum buffer, no beta read). Every form is a fixed linear filter of the gradients, so the exponents do not read
+    it. Vectors run SGD too."""
+    memory_class: MemoryClass = MemoryClass.SLOW
+    form: Momentum | None = Momentum.HEAVY_BALL
     executable = True
     entrywise = True
-    linear = True               # heavy ball: a fixed linear filter of the gradients
+    linear = True               # every form is a fixed linear filter of the gradients
     plain_step = True
-    stock = "SGD"
-    step_form = StepForm.SGD
     keeps_row_space = True      # U = M
     one_use_direction = OneUseDirection.GRADIENT
     row_blocks = RowBlocks.OWN
-    memory_class: MemoryClass = MemoryClass.SLOW
     output = MOMENTUM
     centred_response = True
     covariant = True
@@ -1187,11 +1217,35 @@ class Identity(Transform):
         return False        # linear in the gradient
 
     def __post_init__(self):
+        try:
+            object.__setattr__(self, "form", None if self.form is None else Momentum(self.form))
+        except ValueError:
+            raise ValueError(f"transform sgd: unknown momentum form {self.form!r}") from None
         object.__setattr__(self, "memory_class", checked_memory_class(self.name, self.memory_class, False))
+
+    def __repr__(self):
+        form = "" if self.form is Momentum.HEAVY_BALL else f", form={self.form!r}"     # default unprinted: goldens
+        return f"{type(self).__qualname__}(memory_class={self.memory_class!r}{form})"
 
     @property
     def name(self):
-        return "sgd"
+        if self.form is Momentum.HEAVY_BALL:
+            return "sgd"
+        return f"sgd_{'no_momentum' if self.form is None else self.form.value}"
+
+    @property
+    def _unit_first_step(self) -> bool:
+        """Whether the first step is lr G: heavy ball's, and no momentum's."""
+        return self.form in (None, Momentum.HEAVY_BALL)
+
+    @property
+    def stock(self):
+        return "SGD" if self._unit_first_step else None     # `torch_bridge` renders no Nesterov
+
+    @property
+    def step_form(self):
+        # the first-step certificates read lr G; Nesterov's first step is lr (1 + mu) G (an EMA's lr (1 - mu) G)
+        return StepForm.SGD if self._unit_first_step else None
 
     def entry(self, g, fi, fo):
         (out,) = SGD_MOMENTUM.exponent(grad=g)
@@ -1202,13 +1256,13 @@ class Identity(Transform):
 
     @classmethod
     def variants(cls):
-        return (cls(),)
+        return cls(), cls(form=Momentum.NESTEROV)
 
     def vectors(self):
         return self
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
-        return Momentum.HEAVY_BALL.step(g, state, betas[0]).clone()
+        return (g if self.form is None else self.form.step(g, state, betas[0])).clone()
 
     def limit_rule(self):
         from .tp.limits import LINEAR
@@ -1217,10 +1271,11 @@ class Identity(Transform):
     def first_step(self, law, betas):  # boundary: float — numeric first-step constants
         from .step_constants import StepResponse
         gain = law.grad_f2()                    # <G, G> = ||G||_F^2 (claims.STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN)
-        return StepResponse(gain, math.sqrt(gain))
+        h0 = self.momentum_filter(betas)(0)     # the first step is h_0 G (M starts at zero)
+        return StepResponse(h0 * gain, h0 * math.sqrt(gain))
 
     def momentum_filter(self, betas):
-        return Momentum.HEAVY_BALL.filter(betas[0])
+        return Filter((1,)) if self.form is None else self.form.filter(betas[0])
 
 FACTORED_SECOND_MOMENT = Stated(
     "factored second moment tracks g^2",
@@ -1401,6 +1456,13 @@ SIGN_MONOTONICITY = Monotonicity(True, Stated(
     "Sign(A) is a subgradient of the l1 norm (|Sign(A)|_inf <= 1, <Sign(A), A> = |A|_1), so by the l1 / l-infinity "
     "duality |B|_1 >= <Sign(A), B> = |A|_1 + <Sign(A), B - A>; exchanging A and B and adding gives "
     "<Sign(A) - Sign(B), A - B> >= 0."))
+RUN_MAX_SECOND_MOMENT = Stated(
+    "run-max second moment tracks V",
+    "AMSGrad divides by the root of the running max of V over the run, max_s V_s >= V_t, so its step is at most Adam's "
+    "(the step bound holds) and degree 0; it reads that bound as attained, which needs max_s V_s = Theta(V_t): the "
+    "gradient's entry scale at its run's peak and in training share one exponent. Where the gradient falls below its "
+    "peak the step falls by g / g_peak, below the derived update (the run max never forgets, unlike an EMA on any "
+    "clock); its step one is Adam's (max V_1 = V_1).")
 LINE_MONOTONICITY = Monotonicity(True, Stated(
     "unit lines monotone",
     "Each line u / (|u| + eps) is the gradient of the convex phi(u) = |u| - eps log(1 + |u| / eps) (at eps = 0 a "
@@ -1413,7 +1475,8 @@ class Elementwise(Transform):
     """The Adam family: Q(G) = m_hat / (sqrt(V_hat) + eps), every entry normalised by a running second moment, so
     entries are O(1). ``moment`` (`SecondMoment`): V per entry (Adam), factored (Adafactor, Shazeer & Stern 2018,
     Alg. 4) or per block (Adam-mini, Zhang et al. 2025; "block" is read off the parameter, `resolved`, before it
-    executes). ``power``: where eps sits (1: sqrt(V) + eps; 2: Adafactor's eps1 on g^2). ``damped=False``: sign descent
+    executes). ``amsgrad``: divide by the running max of the per-entry V (Reddi et al. 2018; `RUN_MAX_SECOND_MOMENT`).
+    ``power``: where eps sits (1: sqrt(V) + eps; 2: Adafactor's eps1 on g^2). ``damped=False``: sign descent
     and Lion (executed as Lion). Vectors run the same transform as a (1, n) row.
 
     Every estimator keeps Adam's exponents: degree 0 (`ADAM_STEP_BOUND`'s scaling reading), eps tracking g^power, a
@@ -1424,10 +1487,15 @@ class Elementwise(Transform):
     damped: bool = True
     memory_class: MemoryClass | None = None
     moment: SecondMoment = SecondMoment.ENTRY
+    amsgrad: bool = False
     descriptor = "elementwise"
     keeps_sign = True           # g over a positive per-entry, factored or block denominator, or Sign(g)
 
     covariant = True
+
+    def __repr__(self):
+        shown = (f.name for f in dataclasses.fields(self) if f.name != "amsgrad" or self.amsgrad)  # default unprinted
+        return f"{type(self).__qualname__}({', '.join(f'{name}={getattr(self, name)!r}' for name in shown)})"
 
     @property
     def bias_corrected(self) -> bool:
@@ -1445,6 +1513,8 @@ class Elementwise(Transform):
             raise ValueError(f"Elementwise power {self.power}: eps is added to sqrt(V) (1) or to g^2 (2)")
         if not self.damped and (not self.moment.entrywise or self.power != 1):
             raise ValueError("an undamped (sign) step has no second moment to shape and no damping to place")
+        if self.amsgrad and not (self.damped and self.moment.entrywise and self.power == 1):
+            raise ValueError("amsgrad keeps the running max of a per-entry V with eps on its root")
 
     @property
     def entrywise(self):
@@ -1517,7 +1587,9 @@ class Elementwise(Transform):
         # not identical, laws; tests/test_adam_sde_variants.py ties the executed step); not factored, not eps on g²
         if self.step_form is StepForm.ADAM:
             return ADAM_SDE_EXECUTED_TIE, ADAM_SDE_CENTRING
-        return (ADAM_SDE_CENTRING,) if self.damped and self.power == 1 and self.moment.squares_mean else ()
+        # amsgrad's run max is no window's EMA: not that form
+        forms = self.damped and self.power == 1 and self.moment.squares_mean and not self.amsgrad
+        return (ADAM_SDE_CENTRING,) if forms else ()
 
     @property
     def response_claims(self):
@@ -1545,14 +1617,15 @@ class Elementwise(Transform):
         assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) + (() if self.damped else (NONZERO_SIGN_ARGUMENTS,))
         if self.moment.assumption is not None:
             assumptions += (self.moment.assumption,)
-        return assumptions
+        return assumptions + ((RUN_MAX_SECOND_MOMENT,) if self.amsgrad else ())
 
     @property
     def name(self):
         """By estimator, with the damping's place when it is not the published one (Adafactor: g^2; else sqrt(V))."""
         if not self.damped:
             return "lion"
-        return self.moment.family + ("" if self.power == self.moment.published_power else f"_power{self.power}")
+        return (self.moment.family + ("" if self.power == self.moment.published_power else f"_power{self.power}")
+                + ("_amsgrad" if self.amsgrad else ""))
 
     @property
     def executable(self):
@@ -1560,7 +1633,8 @@ class Elementwise(Transform):
 
     @property
     def plain_step(self):
-        return self.entrywise and self.power == 1     # torch's Adam (eps on sqrt(v)) or Lion
+        # torch's Adam (eps on sqrt(v)) or Lion; amsgrad is a setting beyond the group's lr, betas, eps and decay
+        return self.entrywise and self.power == 1 and not self.amsgrad
 
     @property
     def stock(self):
@@ -1578,7 +1652,8 @@ class Elementwise(Transform):
     @classmethod
     def variants(cls):
         # Adafactor's estimator unclipped (`update_norms.ADAFACTOR` adds the clip)
-        return (cls(), cls(damped=False), cls(power=2, moment="factored"), cls(moment="rows"), cls(moment="columns"))
+        return (cls(), cls(damped=False), cls(power=2, moment="factored"), cls(moment="rows"), cls(moment="columns"),
+                cls(amsgrad=True))
 
     def resolved(self, geometry: ParamGeometry) -> Transform:
         moment = self.moment.resolved(geometry)
@@ -1625,6 +1700,8 @@ class Elementwise(Transform):
     def moments(self, g, state: dict, betas, eps: float):
         """Adam's step on g as (m_hat, its divisor sqrt(V_hat) + eps, or sqrt(V_hat) with eps on g^2), updating
         ``state``: what `execute` divides, read by transforms that add to the numerator (`AdEMAMix`)."""
+        import torch
+
         self._resolved()
         if not self.damped:
             raise ValueError(f"transform {self.name}: an undamped step has no second moment")
@@ -1634,6 +1711,9 @@ class Elementwise(Transform):
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
         on_square = (lambda operand: consumed(eps, self._estimate, operand, rows=True)) if self.power == 2 else None
         v = self.moment.update(g, state, b2, on_square)
+        if self.amsgrad:
+            state["v_max"] = v.clone() if "v_max" not in state else torch.maximum(state["v_max"], v)
+            v = state["v_max"]
         m_correction = _bias_correction(state, "m", b1)
         v_correction = _bias_correction(state, "v", b2)
         root = (v / v_correction).sqrt()
@@ -1725,6 +1805,13 @@ class Elementwise(Transform):
         if self.damped:
             return Filter.ema(betas[0])
         return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
+
+    def step_bounds(self, betas):
+        # amsgrad: |m_hat| / sqrt(max_s V_s) <= max_s |g_s| / sqrt(V_s) (m_hat a convex combination of past g, each V_s
+        # <= max V): the pair on g itself, bounded at every betas, where Adam's pair may grow
+        if self.amsgrad:
+            return ((Filter((1.0,)), self.second_moment_filter(betas)),)
+        return super().step_bounds(betas)
 
     def second_moment_filter(self, betas):
         # per entry the step bound itself; a factored or block V is the entry EMA on a gradient even over the matrix or
@@ -2283,35 +2370,6 @@ DAMPING_ABOVE_ROUNDOFF = Stated(
     "gaps (tests/test_soap_premises.py). At a fixed eps base the floor grows with r, a width crossover the derivation "
     "reports undetermined, past which the operator gains up to sqrt(r) (findings 2026-10-02, 2026-11-19).",
     gradient_rank=True, rank_floor=True)
-
-class Momentum(Choice):
-    """How a momentum M <- mu M + c G feeds the step: Nesterov (G + mu M, c = 1), heavy ball (M, c = 1; SGD's), an
-    EMA (M, c = 1 - mu) or a Nesterov EMA (mu M + (1 - mu) G, c = 1 - mu; `update_norms.Balanced`)."""
-    NESTEROV = "nesterov"
-    HEAVY_BALL = "heavy_ball"
-    EMA = "ema"
-    NESTEROV_EMA = "nesterov_ema"
-
-    def filter(self, mu: float) -> Filter:  # boundary: float — executed filter taps
-        """The step's linear filter on the gradient sequence."""
-        if self is Momentum.NESTEROV:
-            return Filter.geometric(1 + mu, mu, mu)
-        if self is Momentum.NESTEROV_EMA:
-            # h_0 = 1 - mu^2 (both G terms), h_k = mu (1 - mu) mu^k (mu M_{t-1})
-            return Filter.geometric(1 - mu * mu, mu * (1 - mu), mu)
-        return Filter.ema(mu) if self is Momentum.EMA else Filter.geometric(1.0, 1.0, mu)
-
-    def step(self, g, state: dict, mu: float):
-        """The filtered gradient the step transforms, updating ``state`` (the returned tensor may be its own)."""
-        import torch
-
-        if "m" not in state:
-            state["m"] = torch.zeros_like(g)
-        state["m"].mul_(mu).add_(g, alpha=1 - mu if self in (Momentum.EMA, Momentum.NESTEROV_EMA) else 1)
-        if self is Momentum.NESTEROV:
-            return g + mu * state["m"]
-        return state["m"] * mu + g * (1 - mu) if self is Momentum.NESTEROV_EMA else state["m"]
-
 
 UNCERTIFIED_INPUT_CAPTURE = Stated(
     "uncertified input capture",
@@ -3419,7 +3477,8 @@ def reads_rank(transform: Transform) -> bool:
 
 
 def transform_named(name: str, **settings) -> Transform:
-    """The executed transform called ``name`` (`Transform.name`), with ``settings`` (`with_settings`)."""
+    """The executed transform called ``name`` (`Transform.name`), with ``settings`` (`with_settings`). A name carries
+    any setting it does not default (RMSprop's alpha: ``..._beta0.9``), so such a name is unknown, not rebuilt."""
     transform = next((t for t in executed_transforms() if t.name == name), None)
     if transform is None:
         known = ", ".join(t.name for t in executed_transforms())
@@ -4030,9 +4089,11 @@ class Assignment(Optimizer):
         return optimizer.weight_decay(r, lr, radius) if manifold is None or not manifold.fixed_radius else None
 
 
-STOCK_TRANSFORMS = (Identity(), Elementwise())      # the transforms a `torch.optim` class executes (`Transform.stock`)
-STOCK_CLASSES = tuple(transform.stock for transform in STOCK_TRANSFORMS)
-STOCK_UPDATES = {transform.stock: transform.name for transform in STOCK_TRANSFORMS}   # class -> its transform's name
+# the transforms a `torch.optim` class executes (`Transform.stock`)
+STOCK_TRANSFORMS = (Identity(), Identity(memory_class=MemoryClass.FIXED, form=None), Elementwise())
+STOCK_CLASSES = tuple(dict.fromkeys(transform.stock for transform in STOCK_TRANSFORMS))
+STOCK_UPDATES = {cls: tuple(t.name for t in STOCK_TRANSFORMS if t.stock == cls)     # class -> its transforms' names
+                 for cls in STOCK_CLASSES}
 
 
 def stock_class(optimizer: Optimizer, param, geometry: ParamGeometry) -> str | None:

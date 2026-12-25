@@ -1,4 +1,7 @@
 # Done
+- **torch 2.16 and LARS / LAMB first steps (2026-12-23).** torch 2.16 has no Python Meta kernel for add / mul, so every
+  width-limit expansion raised; the engine now replaces only Python ones. `drawn_action` executed a weight-relative
+  wrapper without its weight (`step_constants` raised for LARS and LAMB); it now draws the inner transform.
 - **Scalar regions (2026-12-20).** `Graph.define` reads one-input coordinate DAGs through verified signed charts and certified unit moments; unsupported slopes refuse.
 - **depth_read's partial pair (2026-12-19).** `DepthRead.dependence` declared nothing, so a partial sharing the stack's
   source went unrecorded: `depth_read(depth_stack(x), partial=x)` executes to x but was predicted at RMS 1/sqrt(2). It
@@ -3181,6 +3184,23 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (the hand rule refused); sums over a growing axis still refuse, naming the gradient identical along it.
   Plants (`tests/plants/step_transport.py`) found a port error in the copy rule (the projected gradient read the `Stat` for
   its along), fixed.
+- Per-group base values (2026-12-23): `read_optimizer` returns a `Reading` (descriptor, `bases`): each group's lr, eps,
+  betas and weight decay per engine name (no decay: None), which `param_groups` / `generate` take as one value or a
+  mapping (`sde.base_of`), as `parameterize`'s `run` and `base` do; every check against a base reads the parameter's
+  own. AdamW without decay on biases and norms, and coupled L2 on some groups, render; only SGD groups differing in
+  momentum stay refused (torch holds no beta2, so the caller's `base_betas` is one).
+- Stock torch.optim readings (2026-12-23): `stock_reading.read_optimizer` reads a torch optimizer's groups as a
+  composition of existing transforms: SGD (heavy ball; Nesterov via the new `Identity.form`; no momentum: fixed memory),
+  Adam and AdamW (L2 coupled unless decoupled), ASGD with `lambd=0`; momentum-free is `Identity(form=None)`, which
+  reads no beta; groups reading different descriptors key an `Assignment` by the trace's engine names, and groups with
+  different base values or a trained parameter in none are refused. Only heavy ball and no momentum have the SGD closed
+  first step. NAdam, RAdam, Adamax, Adagrad, Adadelta, RMSprop, Rprop, SparseAdam, LBFGS, Muon,
+  Adafactor, `amsgrad`, `dampening` and `maximize` are refused naming the missing rule. `tests/test_stock_reading.py`.
+- Stock readings, round 2 (2026-12-23): `amsgrad` derives as `Elementwise(amsgrad=True)` (Adam's exponents, stated
+  `RUN_MAX_SECOND_MOMENT`: the run max tracks V); RMSprop (uncentred, momentum 0) as `PostSecondMoment` over plain SGD
+  (alpha fixed; a post-moment over an entrywise inner now normalises vectors too). Adamax, Adagrad, NAdam, RAdam,
+  Muon, centred RMSprop and its momentum keep sharper refusals naming the missing claim or rule.
+  `tests/test_stock_reading.py`.
 - **Fixed-count reads state their terms' moments (2026-12-22).** `claims.core.read_under` dropped every regime of a read
   over a count that does not grow, including its per-term part (`contract_backward_keys` at a fixed sequence: E[(dS b)^2]
   against E[dS^2] E[b^2] with dS built from the keys). `SUM_TERM_MOMENTS` is now stated at every counted read; the counted
@@ -3194,7 +3214,85 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   from claims.MONOMIAL_UPPER at k = (1, 1) for any coupling (K = (H_X H_Y)²); `forward_mul_sound` keeps the declared
   arm's exact identity. `forward_add_sound`, `forward_add_lower` and the `add` / `mul` AbsInt kinds read both arms.
 - **Step coefficients certified (2026-12-25).** The certificate states each stepped parameter's gradient, lr, eps and
-  weight-decay exponents; the core re-derives them (`Core/Step.lean`: backward rules replayed at `x*` as max-plus rows,
+  weight-decay exponents; the core re-derives them (`Core/StepCoef.lean`: backward rules replayed at `x*` as max-plus rows,
   `MaxPlus.solve_least`; lr / eps / wd off the generated step claims, `Rules/Step.lean`) and reports each certified or
   uncertified with its first rejection. Zoo, Adam, strict: lr 34, wd 34, grad 7, eps 7 of 177 each (none before);
   exponents unchanged at 71 of 355. `weight_decay_equilibrium` rests on decay step stationarity too.
+- ATen lowering I1 (2026-12-22): a traced call no frontend arm reads is lowered to Core ATen on each build's recorded
+  operands (`aten_lowering`) and read as one term: registry activations by their ATen key, `SCALAR` definitions over
+  existing leaves (each value/VJP spot-checked), Scalar literals; reductions (`REDUCTIONS`: amin = −amax(−x), var over
+  `Red`) are read but refuse in `Graph.define` until it binds `Red`. Newly derived: expm1, sinh, cosh, elu (selu),
+  maximum, minimum; clamp / hardtanh read through max/min state their tie gradient (`aten_lowering.TIES`).
+  Reciprocal, tan, rsqrt, log, fractional / negative / literal-base powers, amin and var refuse naming the missing law;
+  runtime extents, non-finite literals, tensor constants and multi-result calls refuse by name. Deleted the `unsupported op` fallback and the log, rsqrt and power refusal arms
+  (each replaced spelling refuses on both paths, with and without the core); what stays is in `todo.md`.
+- ATen lowering I1b (2026-12-22): lowered reductions read in `Graph.define`. A sum builder's emitted multiplier is
+  stripped when `Fac` times its count correction is 1 or exactly 1 / the executed count (`correspondence._checked_unscaled`:
+  sum to mean); a reduced value read back in a pointwise region is broadcast by explicit `Bc`; a square of a graph
+  operand binds as the graph product, as the hand arm does. Derive-must-match (with the core; without it both refuse):
+  `aten.mean` / `x.mean` / `sum / n`, `torch.var` / mean of squared deviations, centring and variance over two axes.
+  Deleted the `reduction` arm's amax branch (its growing-count refusal moved to the lowered reader); what stays is in
+  `todo.md`.
+
+- ATen lowering I2 (2026-12-22): step leaves and masks (`docs/research/aten_lowering.md`). Comparisons, sign, heaviside,
+  floor/ceil/round/trunc, fmod/remainder, rounding `div`, logical/bitwise algebra on bools, `where` and `any` lower to
+  definitions over eight step leaves read by one rule (`defn.rules.step`, primitive `step`). The verified core holds
+  each leaf's slope and residual range with soundness proofs for the value and change bounds (`Core/Step.lean`); no
+  pull, so a mask's gradient reaches the selected branch only. Without the core a step leaf refuses. Respellings derive
+  alike: `x*(x>0)` / `where(x>0,x,0)` / relu, `where(x>0,x,.1x)` / leaky_relu, `x*sign(x)` / abs, `logical_and` / product.
+  Finite `masked_fill` / literal `where` fills leave the score-mask arm.
+- ATen lowering I1, batch literals (2026-12-22): a scalar argument or position pad read from the batch size refuses
+  (`reject_runtime_literal`, `extent_expression`); it was baked in as a Θ(1) constant (`a * a.shape[0]`,
+  `F.elu(a, alpha=a.shape[0])`). The fixed-table route stays open (`todo.md`).
+- ATen lowering I1, extent certificate (2026-12-22): a lowered call's baked operands and the arithmetic arms' fixed
+  tables (`fixed_table_values`) are accepted only if their ancestor computation, replayed on clones, reproduces the
+  record and holds its value with the inputs' batch axes grown, then position axes cut (`_Builder.extent_free`); else
+  refused naming the extent. Replaces the denylist `reads_extent` and closes `a / a.new_full((), a.shape[0])` and
+  `addcmul`'s tables; batch-shaped masks pass.
+- ATen lowering I1, certificate fixes (2026-12-22): `extent_free`'s batch step requires equivariance (the replay
+  equals the record with rows repeated alike), so batch-index tables (`ones(B).cumsum(0)`) refuse; it refuses a
+  value read from a model input's values (`_value_inputs`), runs under `fork_rng`, and certifies every literal
+  scalar node (`reject_runtime_literal`; `torch.numel(a)` fills), keeping the denylist only for view sizes.
+- ATen lowering I2, review fixes (2026-12-22): a fill of -inf or the dtype's lowest, or one read by a softmax or exp,
+  goes to `score_mask` again (`masks_scores`; HF's `finfo.min` causal mask had reached the lowering); comparisons and
+  `where` state they are exact on finite reals only, and the safe-log / safe-divide idioms refuse by their leaves'
+  domains; `x * (x > 0)` derives as relu with a depth axis too (a unit change term crashed `read_vars`: `sound` lifts
+  a constant to its affine form); the scalar kernel contract takes step leaves from `Step.sem`, their ranges proved
+  (`step_activation_sound`), not assumed.
+- ATen lowering I1, copy sizes certified (2026-12-22): every copy / broadcast (`expand`, `expand_as`, `broadcast_to`,
+  `repeat`, `tile`, `repeat_interleave`) has its sizes certified by replay whatever their spelling
+  (`_Builder.copy_extents`): each output axis keeps its extent, carries its source's, or follows the batch (n -> 2n + 1)
+  or position extents, and the traced value must give it that role (`check_copy_roles`). Replaces the spelling
+  parsers `param_copies`, `reject_fixed_count` and the ids size lists; closes counts spelled as `torch.ones(B, W).shape`
+  or `torch.full((), B)`. A parameter copied along the batch axis now executes as one copy broadcast (its map baked
+  the traced batch); a position table broadcast over the batch traces as the batch axis.
+- Extent certificate, second batch point: replays also run at batch n - 1, so a count saturating at the traced batch
+  (`min(B, 4)` at B = 4) refuses; `repeat_interleave` of counts alone (length = their sum, uncertified) refuses.
+- Routed crossovers (2026-12-22, referee #586): `ROUTED_EFFECTIVE_POSITIONS` states P_eff = 1/E[1/M] (Lean: the binomial
+  sum and max(1, P q) <= P_eff <= 1 + n q); each routed sign member records its coherence onset along experts
+  (`crossover.composed`, `route.coherence_crossovers`, reported as a band), and the MoE case gates its routed row at the
+  sum law's slope (`route.coherence_offset`): the route/experts known miss is retired, no coefficient changed.
+- Extent certificate replays only the values it reads (2026-12-23): a tensor read only for its metadata, and a copy's
+  source, stand in as their records sized at the step by the extents their traced axes carry (`_Builder.stand_in`;
+  replayed where the trace does not give every axis's). Llama's and HDiT's fixed rope / position tables no longer fail
+  a replay at extents the model cannot run. A fixed table's copies are certified by its readers (T5's mask).
+- Extent stand-in soundness (2026-12-23): `reshape` refuses folding a batch axis or a runtime position axis into
+  features (as `flatten` does; a (B, T * F) or (B * w) feature extent read back baked B or T in), `stand_in` replays any
+  non-batch/position axis carrying a runtime lineage, and only a fixed table's position copies skip `check_copy_roles`
+  (its batch copies are deferred to their uses again; a use that is itself a fixed or gathered table, T5's mask merged
+  into its position bias, is certified by its readers).
+- **A normalised row read from its value, not its spelling (2026-12-23).** The core's `rowAt` read only `div(e, Σe)`;
+  it now reads the weight through a product reader over the kernel laws (`factors`: mul, div, reciprocal, pow by -1,
+  exp(a - log d)) and accepts one shifted exponential over the sum, so `e * pow(Σe, -1)`, `reciprocal(Σe) * e` and
+  `exp(z - log Σe)` are rows. `RowRun` gained a mul law, reciprocal, pow(-1) and log laws on
+  their domain only, and the divisor guard on a row's denominator in any spelling (a masked log elsewhere keeps runs);
+  `rowReply_sound` also states the reported parts are the summed exponential row and its sum (plus the sink) and the
+  weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
+  any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
+  premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Certificate trust boundary (2026-12-25).** The core's verdict is prefix-closed (`verdict_prefix`) over the lex
+  order it derives from the op lines (`Cert.objective`; the `order` line is gone, an unjustified pin stays an
+  objective), so a certified value is the only lex maximum (`certified_unique`); `var` lines naming no exponent of the
+  graph are refused (`Cert.varFault`), unset init coherence is undecided, a given exponent reads `given` and is echoed
+  by each step holding it. Python's comparison with the engine's value is deleted. Strict: 71 → 67 of 355 (four sat
+  behind an uncertified earlier step). Duplicate `structures` / `activation_alignments` entries are refused.

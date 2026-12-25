@@ -25,6 +25,8 @@ namespace TensorEngine.Core.Cert
 #print axioms entry_scales
 #print axioms entry_spec
 #print axioms certified_maximal
+#print axioms verdict_prefix
+#print axioms certified_unique
 #print axioms certified_ub
 #print axioms checkP_sound
 #print axioms splits_disjOk

@@ -387,8 +387,10 @@ before they are relied on.
   any power of N is the law's form, not checked asymptotically); its slope correction vanishes at low logit RMS (the
   factor itself need not). Quadrature on the shipped route against 128 seeds in four normalised cases, three score maps
   (the fourth is sqrt-softplus at a tenth of its logits); not yet an engine rule.
-- A routed parameter's sign-update P_eff is its routed count Theta(1 + P k/N), router-dependent weights included
-  (Lean count mean and variance; stated balance, independent selections and spread weights; executed-route slopes),
+- A routed parameter's sign-update P_eff is its harmonic routed count 1/E[1/M] = Theta(1 + P k/N), router-dependent
+  weights included (Lean E[1/M] and bounds; stated balance, independent selections and spread weights; executed-route
+  slopes); along experts its lr's local exponent tends to −1/2 between the sign gain's onset and P k/N = 1, the
+  coefficient keeping its limit ([log](findings_log.md#2026-12-22--a-routed-members-lr-along-experts-keeps-its-limit-the-moe-cases-027-is-a-located-crossover)),
   capped by the rank of a fixed span its inputs lie in ([log](findings_log.md#2026-12-08--a-routed-use-whose-inputs-lie-in-a-fixed-rank-span-takes-that-rank-as-its-p_eff-not-m)).
 - A top-k step's re-selection part is √p times the swapped members' contrast, p ~ (step / margin)^β at the logits
   (Lean on the executed route; β stated, 1 for Gaussian margins; calibrated 6-seed checks). It sets the routed change
@@ -735,6 +737,7 @@ before they are relied on.
 
 - [The d6 finite-depth law is cut from the engine](findings_log.md#2026-12-22--the-d6-finite-depth-law-is-cut-from-the-engine)
 - [Referee: the onset-sized router ε is not a soundness bug on master](findings_log.md#2026-12-22--referee-the-onset-sized-router-ε-is-not-a-soundness-bug-on-master)
+- [A routed member's lr along experts keeps its limit; the MoE case's +0.27 is a located crossover](findings_log.md#2026-12-22--a-routed-members-lr-along-experts-keeps-its-limit-the-moe-cases-027-is-a-located-crossover)
 - [A floored norm keeps shared input scale](findings_log.md#2026-12-18--a-floored-norm-keeps-shared-input-scale)
 - [Which propagation fallbacks real graphs reach](findings_log.md#2026-12-18--which-propagation-fallbacks-real-graphs-reach)
 - [No coefficient moved with the propagation iteration's path on the goldens (observed, not proved)](findings_log.md#2026-12-17--no-coefficient-moved-with-the-propagation-iterations-path-on-the-goldens-observed-not-proved)

@@ -82,6 +82,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     if unrepeated.
   - norm's `Along(0.0)` for LayerNorm ignores centring's -1/(N-1) correlation, which a sum over the normalised axis
     now consumes (about 2.4% at base): fix in norm.
+  - A softmax respelled in `Graph.define` (`e * pow(sum e, -1)`, `reciprocal(sum e) * e`, `exp(z - log sum e)`) still
+    refuses: correspondence accepts an exact match or `Core/Canonical`'s equivalence, which has no reciprocal, pow, log
+    or `Stop`. A primitive's respelled term derives (`rows.certified`, core `rowAt`).
   - `step_transport._gated` reads the op's shipped term (`copy.broadcasts`), not the term read: a respelled copy gets
     `gated=None`; derive it from the entry map (an input entry read more than once into a growing axis).
   - The sum's Gaussian gate (`step_transport.summed_rule`) checks field spelling, so linear -> expand -> feature_reduce
@@ -241,17 +244,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Strict: 71 of 355 exponents (`tools/cert_whatif.py --strict`), each
-  claim a certified row reads Lean-credited (O33); step coefficients (Adam, per solve): lr 34, wd 34, grad 7, eps 7 of
-  177 each (`research/derivation_certificates.md`, "Step coefficients").
-  Step coefficients, open: the 1 - beta clocks (a certificate for `sde.schedule`: exposures and memory classes are
-  outside the solves' LPs); grad / eps stop at the exponent rows' own families (orthogonal addends decided, depth
-  tying) and at backward readings not shown attained (`witnesses`: name the missing premise); a lookup's `read_share`
-  has no core decider; `meanFree`'s max is read off its guard, not proved (needs `eval` free of its effect state);
-  `Rules/Step.lean`'s claim list and lr / eps / wd formulas are hand-written beside `calculus.Optimizer` (generate
-  them); `emit` with an optimizer needs `parameterize` to succeed; `coefLines` re-derives the gradient per kind.
-  Pre-existing on `cl-core-cert-separation`: `test_a_transformer_certifies_strictly_...`'s plant edits an op field
-  (`zero=`) the op line no longer has, and `test_the_backward_route_names_its_bounds_rejection`'s bound certifies.
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: 67 of 355 (`tools/cert_whatif.py --strict`), each
+  claim a certified row reads Lean-credited (O33).
   Structure fields (`research/defn_groups.md` step 6): each is a decider on `GOp` (`Core/CertData.lean`) from the op
   line's term scalar program (`prog`, `ScalarApi.guarded`) and the graph's declared init (`law`, `mapped`), returning
   the field's old type with a `*_spec` lemma; consumers read `g.field`. Done: `zero` (`GOp.decideZero`, the jet swept
@@ -354,6 +348,25 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - The attained guard (`Replayed.upperOn`) checks every claim a lower replay reads and every direct term's passthrough
   row (`directPremises`); what it refuses is the remaining attainment gaps above.
   → `research/derivation_certificates.md`
+- **R0a Certificate trust boundary, open (2026-12-25).** After the prefix-closed verdict (`verdict_prefix`,
+  `certified_unique`), read by review or static hunt, unverified unless said:
+  - The certified value (`Report.values`) is tied to nothing the engine ships: `point` is unbound and the Python
+    comparison is gone (both reviewers objected). Bind the shipped exponents, or have the consumer read `values`.
+  - `Cert.objective`: order within one depth is the trusted `ord`; ordered stream changes and deferred parameters are
+    not derived (such a solve is uncertified); a missing `var` line is skipped, not refused (missing mu = frozen,
+    sigma = zero init, D<channel> = no change term): derive the expected variable set from the op lines.
+  - `depths` assumes topologically ordered op lines; `call` lines are unbound, so uniqueness is per certificate.
+  - A given init reached through a product pin is not echoed (`Solved.givens`); the coherence plant's clean case is
+    another graph; a step echoes the givens it reads, not those its lex prefix reads.
+  - Verdict kinds `sufficient` / `bounded` (only after a certified prefix) and a per-entry rejection dump (`required`
+    aborts at the first refusal).
+  - One-axis replay vs multi-axis branch choice (write Python's taken arms into `call`, refuse a mismatch);
+    `factorUnknown` false in Lean vs Python's `not is_mono`; `Call.assumptions` never encoded.
+  - A stale core library loads silently (bind a source digest); `addends`, `chart_*`, exact update rank and missing op
+    fields default permissively; `lossDim` counts every loss-input entry; `capture` drops ray solves; product pins
+    accept a mismatched ray graph.
+  - 'update attained' (`Attained.structuralHolds` ports only `Premises.room`'s growing-group branch): `grpn` op field
+    and `roomAt_sound`, its own change.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** G5 necessity with zero pivots and transposes
   is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean: the
   first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is exactly
@@ -1099,9 +1112,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Stock optimizers still refused (`stock_reading.REFUSED`).** torch Muon needs an orthogonaliser rule for its bfloat16
+  `max(||M||_F, eps)` normalisation (its `adjust_lr_fn` factors are lr exponents, given in the refusal); Adamax a
+  running-max step-bound claim and estimator; Adagrad, NAdam, RAdam, Adafactor step-indexed schedules (RAdam: a step-one
+  degree differing from the steady one); RMSprop's momentum a filter after a normaliser, `centered` an SNR-sized step.
+  amsgrad's `RUN_MAX_SECOND_MOMENT` could be decided by `onset.peak_gradients` (a step g / g_peak) instead of stated.
 - **Mapped-parameter term.** `reads.py:70` puts `_` on the certificate's value wire for a mapped Param, which `NetsorTermCompile` refuses as "a buffer leaf" (conservative, misnamed: the wire should encode a mapped parameter); `Param.differential` is the derivative at init (step 1 only); the `value_mapped` predicates in init / writes / bounds / rescaling / affine_lineage / queries / `laws.whole` could read the term.
 - **Core claim lists (O34 review).** `branchClaims` drops `.helper` reads in decided branch conditions (latent: nothing enforces no gain helper there). Mechanise `Replayed.used`: `evalProv` + `usedExpr_covers`, so `matching`'s credit lemma discharges "the row's claims list holds every claim its check relies on". `usedExpr .require` drops the bound's claims under an absent sum/sub (no generated bound reads one today). Plant `_require_unstated`: match only the dropped premise on `require` rows, and its clean case should assert certified verdicts. `test_a_covered_ops_non_lazy_row_needs_no_member_premise`: tie the justified row to W_in.
-- **Product moment alternative (cert-separation review).** Where the core does not show `independent product factors` the engine reads `monomial_exponent` under the monomial premises, but the checker replays `mul_forward` on the independence premise; `Generated.momentAlternatives` covers only `add_forward` (Theta, `Proofs/Core/Alternative.lean`). Add the product row, with its Theta lemma, once its replay reads the monomial claim.
 - **Counterfactual premise reach (readout-norm review).** `onset._raise_bears` (a premise reaches p iff p's readings differ without it) is one shadow run for one premise group: make it a shared rule or fold it away. W_out in copy-sum `readout_norm` lists 'attained change not cancelled' twice (the derivation's and the raised corner's): merge same-named statements.
 - **Routed experts' late sqrt(v) along N (findings 2026-11-30).** It falls faster than N^-1/2 late in training
   (eps / sqrt(v) ~ N^0.42 for w_up), with the unrouted embedding drifting too. Separate the N-dependent trajectory
@@ -1539,7 +1556,25 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
+  kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
+  read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions
+  (lowered operands carry runtime position extents, not the power-law layout `position_reduce` verifies), and
+  feature means without the core (lowered `Red(mean)` needs the core's correspondence; the arm builds it directly).
+  Missing laws: `Red(max)` over a fixed count (value, change and winner adjoint), `var` with correction c != 0 (n / (n - c)
+  is no exact binary64 literal at a fixed count and no literal at a growing one). Kept until the lowered path matches:
+  `CLAMPS` (clamp_max(x, 0) refuses lowered: a kink off a port), `neg`, `SHIFTED_*`, the integer-power product
+  (without the core the lowered chart refuses), and `ACTIVATION_FUNCTIONS/METHODS` (coefficients match with and
+  without the core; still read by `_activation_names`, capped-node analysis, the layout `entrywise` check and
+  `_leaf_functions`). `2**x` refuses lowered (exp of a computed argument) while `exp(x*ln 2)` derives.
+- **Extent certificate (`_Builder.extent_free`) is a finite check.** Baked operands, fixed tables and literal
+  scalars and copy sizes replay at batch extents 2B + 1 (rows repeated) and B - 1 (none at B = 1) and position extent
+  T // 2 only: a value equal at B - 1, B and 2B + 1 (resized alike; positions on the common prefix) passes though it
+  depends on the extent elsewhere, e.g. `min(B, c)` with c < B. A symbolic replay (sizes as symbols) would close it.
 - **Scalar regions.** Extend the proved slope language to jumps and tie conventions before lowering general pointwise FX subgraphs.
+- **ATen lowering I2 leftovers.** argmax/argmin (a winner index read as `Stop`) and the `max_eq` mask (needs amax);
+  isnan/isinf; the score-mask `masked_fill`/`where` arm and `MASK_HINT` (a non-finite fill) stay until step 5; the
+  `clamp` arm refuses bounds that `where`-spelt clamps derive. The jump law (§4) would tighten the O(1) step change.
 
 - **Origins through dropout may outlive `DROPOUT_EVAL_SUPPORT`.** `solve._conditional_read_edges` / `_eps_support` drop
   the eval-mode premise edge by edge; check that a life carried through dropout's origins is withdrawn with it.

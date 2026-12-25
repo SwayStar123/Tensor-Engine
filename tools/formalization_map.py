@@ -1019,6 +1019,17 @@ ASSUMPTION_DISPOSITIONS = {
                                    "position only while r <= T: true at operating shapes, not in the limit along a "
                                    "growing compression; assumed where the core certifies none "
                                    "(`index_maps.fitted_blocks`, `index_maps.rests_on_fitted`)"),
+    "step leaf attainment": ("conditional modelling assumption, not proved — the value and change bounds are proved "
+                             "upper bounds (value_sound, change_sound in Proofs/Core/Step.lean, read by "
+                             "`core.step_leaf`); read as attained they need Theta(1) input mass on more than one piece "
+                             "and a change moving a Theta(1) fraction across a breakpoint (small ball, no density law)"),
+    "run-max second moment tracks V": ("conditional modelling assumption, not proved — AMSGrad's step is at most "
+                                       "Adam's (`calculus.RUN_MAX_SECOND_MOMENT`); read as attained it needs the "
+                                       "run max of V to share V's exponent (the gradient's peak scale its training "
+                                       "scale)"),
+    "lowered clamp ties": ("conditional modelling assumption, not proved — a lowered clamp's Scalar bound is read as "
+                           "max/min (`aten_lowering.TIES`), whose gradient at a tie (1/2) differs from torch's (none): "
+                           "ties are taken to carry no gradient mass"),
     "verified core unavailable": ("environment, not an assumption — the verified core's library is not built in "
                                   "this process (`tensor_engine.core`): its conservative fallbacks answered, so an "
                                   "order between scales reads as unknown and the derivation proves no more than with "

@@ -1,5 +1,5 @@
 /- `MaxPlus.solve` (`Core/MaxPlus.lean`) returns values meeting every seed and edge row (`solve_holds`), below every
-   other such values at every node (`solve_least`): the certificate's backward gradients (`Core/Step.lean`, `sweep`)
+   other such values at every node (`solve_least`): the certificate's backward gradients (`Core/StepCoef.lean`, `sweep`)
    are the least the rebuilt rows allow. -/
 import TensorEngine.Core.MaxPlus
 import Mathlib.Tactic

@@ -20,6 +20,7 @@ from tools.derivation_certificate import ZOO, checked, plain
 
 MODELS = ("llama-dense", *ZOO)
 SEARCH = 200_000        # family sets tried per size before the search falls back to greedy
+GIVEN = {"given": "given input"}  # a given exponent's stack ends at once: an input, never certified
 CREDIT = "credit "       # a claim's credit blocker family (`Core/Credit.lean`)
 
 
@@ -37,7 +38,8 @@ def stacks(emitted: dict) -> dict:
             reports = checked(emitted[m], accept)
             for k, v in names:
                 report = reports[k]
-                family, open_ = (None, False) if report.verdicts[v] == "certified" else report.blockers[v]
+                verdict = report.verdicts[v]
+                family, open_ = report.blockers[v] if verdict.startswith("uncertified") else (GIVEN.get(verdict), False)
                 if open_ and family not in accept:
                     need[m, k, v] = accept | {family}
                 else:
@@ -117,7 +119,8 @@ def main() -> None:
     if args.strict:
         with ProcessPoolExecutor(max_workers=4) as pool:
             exponents, steps = map(sum, zip(*pool.map(strict, args.models)), (Counter(), Counter()))
-        print(f"coefficients {sum(exponents.values())}, certified strictly {exponents['certified']}")
+        print(f"coefficients {sum(exponents.values())}, certified strictly {exponents['certified']}, "
+              f"given {exponents['given']}")
         for family, n in exponents.most_common():
             print(f"  {n:4d}  {family}")
         for kind in certificate.STEP_KINDS:
