@@ -919,6 +919,18 @@ def test_a_tensor_read_by_every_block_sums_their_gradients():
         assert init.grad[name].get("depth") == Mono.of(depth="-1/2").get("depth"), name
 
 
+def test_a_tied_block_sums_a_tensor_read_by_every_block_coherently_at_init():
+    """#309: decoder blocks sharing their matrices across depth (their gains' ones are the same in every block) have
+    one init map, so the KV's init gradient adds the L blocks' 1/L coherently (L^0), not as independent draws (L^-1/2;
+    a tied torch MLP stack reading one vector per block executes 0.68 -> 0.70 over L = 4 -> 64, untied 0.37 -> 0.09)."""
+    g = cross_kv_graph()
+    g.tie_depth("W_q", "W_o", "W_up", "W_down")
+    init = derive(g, Assumptions(gradient_scale="init"), init_independent_of=("depth",))
+    assert init.factors["res_x"] == L(-1)
+    for name in OUTSIDE:
+        assert init.grad[name].get("depth") == 0, name
+
+
 def test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block():
     """HDiT's AdaRMSNorm projections read the conditioning vector, not the stream: written inside the block, they
     are per-layer (own parameters per block) and the conditioning vector, computed before, is read by every block."""

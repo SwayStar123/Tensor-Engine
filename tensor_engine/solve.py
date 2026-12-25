@@ -9256,8 +9256,9 @@ def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
     stated += [_depth_copy_stated(c, a) for c in _depth_copy_sums(graph, a)]
     names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
     if names:
-        stated.append(Stated("depth-tied blocks", "These streams' layers share every weight, and their inputs "
-                             "are taken as near-identical (the stream is dominated by what precedes the blocks' "
+        stated.append(Stated("depth-tied blocks", "These streams' layers share every weight that differs across "
+                             "blocks at init (copies training moves apart read as shared, an upper bound), and their "
+                             "inputs are taken as near-identical (the stream is dominated by what precedes the blocks' "
                              "writes), so the branch outputs at init, the propagated and rotated changes and the tied "
                              "weights' gradient contributions are read as coherent sums over depth (L, not sqrt L: "
                              "claims.RESIDUAL_DEPTH_SUMS' worst case); how near-identical the inputs are is not "
@@ -11330,10 +11331,10 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     (`Primitive.keeps_writes`, a depth stack) and the op reads it (is not a stream op), paired with that start (at the
     earliest layer it sends its one copy, `_backward`; else None). The executor runs the block once per layer, every
     copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the multivariate chain
-    rule). The sum's coherence is that of the copies' backward signals: independent at init (``gradient_scale`` "init":
-    each block's own random weights), else that of their grown parts, which carry the stream's gradient (the init parts
-    do not, an upper bound): the transpose of the grown maps acting on a change, so read as the forward reads those
-    ("prop_grown", `rules.depth_coherence`). A read into a gate zero at init (`_built_repeated_reads`) reads at that
+    rule). The sum's coherence is that of the copies' backward signals: at init (``gradient_scale`` "init") that of
+    the blocks' init maps (`rules.depth_coherence` "prop": independent per block, aligned where tied), else that of
+    their grown parts, which carry the stream's gradient (the init parts do not, an upper bound): the transpose of the
+    grown maps acting on a change, so read as the forward reads those ("prop_grown", `rules.depth_coherence`). A read into a gate zero at init (`_built_repeated_reads`) reads at that
     coherence at init too: its term is already the gate's grown part. Any other stream tensor is left out: a stream op's
     output stands for the stream at one typical layer, read once per layer."""
     found = _block_reads(graph)
@@ -11351,9 +11352,11 @@ def _depth_sums(graph: Graph, a: Assumptions, found: list[tuple[Block, Iterable[
         start = block.stream.producer
         hows = {rules.depth_coherence(rules.Channel.PROP_GROWN, op, a) for op in block.updates}   # aligned if tied
         grown = Coherence.ALIGNED if Coherence.ALIGNED in hows else hows.pop()
+        inits = {rules.depth_coherence(rules.Channel.PROP, op, a) for op in block.updates}       # aligned if tied
+        init = Coherence.ALIGNED if Coherence.ALIGNED in inits else Coherence.INDEPENDENT
         depth = primitives.of(start).stream_depth(start)
         for key in keys:
-            how = Coherence.INDEPENDENT if built is not None and key not in built else grown
+            how = init if built is not None and key not in built else grown
             out[key] = rules.sum_gains(depth, how)
     return out
 

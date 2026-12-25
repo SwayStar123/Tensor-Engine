@@ -35,7 +35,7 @@ def _deep(tied, optimizer=ADAM, assumptions=Assumptions()):
     return derive_for(M.deep_transformer(tied_depth=tied), optimizer, assumptions, init_independent_of=("depth",))
 
 
-def test_a_tied_block_is_one_whose_every_weight_is_shared_across_depth():
+def test_a_tied_block_is_one_whose_every_weight_differing_at_init_is_shared_across_depth():
     assert roles.depth_tied_streams(M.deep_transformer()) == []
     assert roles.depth_tied_streams(M.deep_transformer(tied_depth=True)) == ["stream"]
     g = M.deep_transformer()
@@ -43,6 +43,18 @@ def test_a_tied_block_is_one_whose_every_weight_is_shared_across_depth():
     assert roles.depth_tied_streams(g) == []
     with pytest.raises(ValueError, match="unknown parameters"):
         g.tie_depth("nope")
+
+
+@pytest.mark.parametrize("gain", [False, True])
+def test_an_untied_gain_the_same_in_every_block_at_init_does_not_untie_a_tied_block(gain):
+    """#309: weights shared across depth beside an untied norm gain (ones in every block) give every layer the same
+    Jacobian at init, so the imposed alpha = 1/2 has no stable parameterization, as without the gain (executed, the
+    stream gradient grows alike with depth, 1.74 -> 9.18)."""
+    graph = M.prenorm_mlp_stack(branch_scale=HALF, gain=gain)
+    graph.tie_depth("W_a", "W_b")
+    assert roles.depth_tied_streams(graph) == ["stream"]
+    with pytest.raises(DerivationError):
+        derive_for(graph, ADAM)
 
 
 @pytest.mark.parametrize("opt", [ADAM, SGD])
@@ -528,14 +540,16 @@ def _two_streams(b_first: bool) -> Graph:
 def test_another_streams_updates_evolve_with_depth_inside_a_block(b_first):
     """``res_b`` is read by ``sa``'s block, but it is another stream's update, whose value changes with depth: it is
     neither listed as ``sa``'s write nor a constant input to it (``res_a`` reads it through the tied ``W_x``: not
-    the same vector in every block). Neither write is derived as one vector. With ``sb`` started first ``res_b`` is
-    an update of the other stream; with ``sa`` first ``sb``'s start is also inside ``sa``'s block."""
+    the same vector in every block), so no write is identical. ``sa``'s block uses only the tied ``W_x`` and ``ln_b``'s
+    gain, ones in every block: it is depth tied, its writes read coherently (``res_b`` moves by L^-1 per block, so
+    they nearly coincide: the coherent sum, an upper bound). With ``sb`` started first ``res_b`` is an update of the
+    other stream; with ``sa`` first ``sb``'s start is also inside ``sa``'s block."""
     g = _two_streams(b_first)
     assert "res_b" in {op.output.name for op in roles.blocks(g)["sa"].ops}
     assert [op.output.name for op in roles.blocks(g)["sa"].updates] == ["res_a"]
     assert roles.identical_writes(g) == []
-    assert roles.depth_tied_residuals(g) == []
-    assert derive_for(g, ADAM).assumptions.depth_tied == ()
+    assert roles.depth_tied_residuals(g) == ["res_a"]
+    assert derive_for(g, ADAM).assumptions.depth_tied == ("res_a",)
 
 
 def test_a_stream_finished_before_this_one_starts_is_read_once_by_every_block():
@@ -988,14 +1002,17 @@ def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, fro
                                                                                                     zero)
     (c, updates), = [(c, u) for c, u in provenance.depth_copy_sums(tied) if c.site == SHARED[kind]]
     assert (c.site, c.identical, c.common, c.bound, updates) == (SHARED[kind], identical, common, None, ("res",))
+    block_tied = roles.depth_tied_streams(tied) == ["stream"]      # a zero-init W_l is the same in every block
     for scale in GradientScale:
         bounded = common and scale == GradientScale.TRAINING      # coherent, an upper bound on the common part
-        how = "aligned" if identical or bounded else "independent"
+        how = "aligned" if identical or bounded or block_tied else "independent"
         d, u = _at_scale(tied, scale), _at_scale(untied, scale)
         assert _shared_gain(kind, frozen, zero, scale) == mono_max(rules.sum_gains(Mono.of(depth=1), how))
         own = {(s.name, s.at) for s in d.param_stated.get(SHARED[kind], ())}
-        assert (("common part of depth copies", (SHARED[kind],)) in own) == bounded
-        assert (SHARED[kind] in unattained_paths(tied, d.assumptions, set()).uses) == bounded     # one-sided
+        site = bounded and not block_tied           # a tied block's coherent reading is its stated premise instead
+        assert (("common part of depth copies", (SHARED[kind],)) in own) == site
+        assert ("depth-tied blocks" in {s.name for s in d.stated}) == block_tied
+        assert (SHARED[kind] in unattained_paths(tied, d.assumptions, set()).uses) == site     # one-sided
         assert d.params[SHARED[kind]].grad == u.params[SHARED[kind]].grad + _shared_gain(kind, frozen, zero, scale)
 
 
