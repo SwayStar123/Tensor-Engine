@@ -693,11 +693,14 @@ def test_a_chained_guard_is_falsified_on_both_sides():
     assert points == [[{T: 8}], [{T: 65}]]
 
 
-def test_a_guard_python_raises_on_does_not_hold_there():
-    """``64 // T >= 3`` divides by zero at T = 0: false there, as past T = 21."""
+@pytest.mark.parametrize("guard, above", [("64 // L['x'].size()[1] >= 3", 22), ("64 // L['x'].size()[1] != 3", 17),
+                                          ("1 // (64 // L['x'].size()[1] + 1) == 0", 65)])
+def test_a_guard_python_raises_on_does_not_hold_there(guard, above):
+    """A division by zero at T = 0 makes the guard false there in any relation (sympy's ``Ne(zoo, 3)`` is true and
+    ``1 / zoo`` is 0), as past its bound above."""
     T = sympy.Symbol("T", integer=True)
-    guard = shape_guards.formula("64 // L['x'].size()[1] >= 3", {("x", 1): T}, lambda source: 0)
-    assert shape_guards.false_points(guard, {T: 16}, lambda s: [frozenset([s])]) == [{T: 0}, {T: 22}]
+    guard = shape_guards.formula(guard, {("x", 1): T}, lambda source: 0)
+    assert shape_guards.false_points(guard, {T: 16}, lambda s: [frozenset([s])]) == [{T: 0}, {T: above}]
 
 
 def _mixed_while_short(m, x):

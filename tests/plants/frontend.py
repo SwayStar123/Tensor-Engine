@@ -558,6 +558,10 @@ PLANTS = {
               clean=lambda: _literal_reads(lambda m, x: x + m.table, False), raises=FrontendError)
         for body in (lambda m, x: x * x.new_tensor(x.shape[1] // 100 + 1.0),
                      lambda m, x: x * x.new_tensor(x.shape[1] ** 0.5))),
+    # a float64 output off by 2e-8 of its value, past the graph check's 1e-8; within it at 5e-9
+    "tensor_engine.frontend:_same_outputs": Plant(
+        fault=lambda: frontend._same_outputs([SEQUENCE.double()], [SEQUENCE.double() * (1 + 2e-8)]),
+        clean=lambda: frontend._same_outputs([SEQUENCE.double()], [SEQUENCE.double() * (1 + 5e-9)])),
     "tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf": tuple(
         Plant(fault=lambda e=e: _stand_in_leaf()(e), clean=lambda: _stand_in_leaf()(("input", "x", 1)),
               raises=ValueError) for e in ("batch", None)),       # no input's axis: the stand-in is declined
