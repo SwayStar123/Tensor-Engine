@@ -5027,8 +5027,10 @@ def _state_consumer_sums(d: Derivation) -> None:
         d.stated += (stated,) if stated not in d.stated else ()
         for name in sorted({n for t in tensors for n in upstream[t]}):
             d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (stated,)))
+    from .onset import gradient_reach       # cycle: onset imports solve
+    reached = gradient_reach(graph)[0]      # a gradient identically zero (`constancy`) sums nothing: no premise
     upstream = {t.name: [n for n in upstream_params([t]) if n in d.params] for t, uses in found.items()
-                if len(uses) > 1}
+                if len(uses) > 1 and t.name in reached}
     how = {t: witness(found[graph.tensors[t]]) for t, names in upstream.items() if names}
     if fresh := [t for t, w in how.items() if w == "fresh"]:
         charge(RANDOM_BACKWARD_INDEPENDENCE, fresh)

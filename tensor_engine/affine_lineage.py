@@ -24,6 +24,16 @@ class Term:
     source: Tensor | None              # None: scalar constant
     power: Mono = ONE
     coordinates: tuple = ()
+    positions: tuple = ()              # the fixed position picks read from ``source``, in order (`_picked`)
+
+
+def _picked(picks: tuple, pick: tuple) -> tuple:
+    """``picks`` then ``pick`` (axis, index): a pick of an axis the last one kept (a tuple index) composes with it."""
+    axis, index = pick
+    if picks and picks[-1][0] == axis and isinstance(picks[-1][1], tuple):
+        kept = picks[-1][1]
+        return (*picks[:-1], (axis, kept[index] if isinstance(index, int) else tuple(kept[i] for i in index)))
+    return (*picks, pick)
 
 
 def terms(t: Tensor, zero, *, stop: Tensor | None = None) -> dict[Term, Fraction]:
@@ -63,6 +73,11 @@ class _Lineage:
             return leaf
         if p.adds_param(op) and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
             return self.read(op.inputs[0])
+        if self.fixed and (pick := p.position_pick(op)) is not None:     # the same entries of its source, at every step
+            out = defaultdict(Fraction)
+            for term, coef in self.read(op.inputs[0]).items():
+                out[term if term.source is None else replace(term, positions=_picked(term.positions, pick))] += coef
+            return {term: coef for term, coef in out.items() if coef}
         if multiplier := p.scalar_multiplier(op):
             slot, coef, power = multiplier
             if not coef:

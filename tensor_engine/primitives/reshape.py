@@ -619,6 +619,17 @@ class Reshape(Gather, Primitive):
             return None
         return len({math.prod(e if isinstance(e, int) else e.base_size for e in t.elements()) for t in tails}) == 1
 
+    def position_pick(self, op):
+        pick = position_pick(op.attrs)
+        if pick is None or set(op.attrs) - {"slice", "position_index"} or op.output.dims != op.inputs[0].dims:
+            return None
+        axis, index = pick
+        if isinstance(index, int) and not isinstance(index, bool):
+            return axis, index
+        if isinstance(index, (list, tuple)) and all(type(i) is int for i in index):
+            return axis, tuple(index)
+        return None
+
     def keeps_entries(self, op):
         return not op.attrs.get("slice")
 

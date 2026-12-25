@@ -55,6 +55,8 @@ def apply(d, optimizer=None) -> None:
         for statement in _statements(d, name):
             rulings: Iterable[Ruling] = decider(d, statement, optimizer) if transform else decider(d, statement)
             for ruling in rulings:
+                if (ruling.site, statement.name) in refuted | held:     # ruled under another statement of the name
+                    continue
                 if ruling.holds:
                     decide(d, statement, Decision.DERIVED, f"{ruling.site}: {ruling.reason}")
                     held.add((ruling.site, statement.name))

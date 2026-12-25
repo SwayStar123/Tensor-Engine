@@ -1282,6 +1282,12 @@ class Primitive:
         links = reduction_links(op, term_for(self, op))
         return self.axis_links(op) if links is None else links
 
+    def position_pick(self, op: Op) -> tuple[int, int | tuple[int, ...]] | None:
+        """(axis, index) where the output is its one input at fixed positions, every feature kept (the index an int
+        or a tuple of ints, as recorded); None otherwise.
+        Top: not read as a pick of positions."""
+        return None
+
     def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.
@@ -1682,15 +1688,20 @@ class Primitive:
     def forward_value(self, op: Op, values: list, pz: bool | None):
         """The output's one value at every entry (`uniform_value.Uniform`; None: not known one) from the inputs' (None:
         not known one). Default: zero where `forward_zero` holds."""
-        if self.forward_zero(op, [v is not None and v.zero for v in values], pz):
+        from .. import constancy
+        if self.forward_zero(op, [v is not None and v.zero for v in values], pz) or constancy.identically_zero(op.output):
             return ZERO_VALUE
         defn = term_for(self, op)
         return None if defn is None else uniform(op, defn, values)
 
     def flat_at(self, op: Op, values: list, graph: Graph) -> tuple[list[bool], bool]:
         """(per input, the parameter's) whether the output's Jacobian in it is exactly zero in ``graph`` at the inputs'
-        one values (`forward_value`'s; None: not known one), beyond `backward_zero`."""
+        one values (`forward_value`'s; None: not known one), beyond `backward_zero`. An output that cannot vary
+        (`constancy.constant`) is flat in every input: its total derivative in anything upstream is zero."""
+        from .. import constancy
         from ..defn import rows
+        if constancy.constant(op.output) is not None:
+            return [True] * len(op.inputs), False
         if d := term_for(self, op):
             return rows.flat_at(op, d, values, graph)
         return [False] * len(op.inputs), False
