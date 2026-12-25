@@ -51,6 +51,7 @@ import TensorEngine.Proofs.Core.Transport
 import TensorEngine.Proofs.Core.Undecided
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Witness
+import TensorEngine.Proofs.Keystone.ExponentError
 
 namespace TensorEngine.Core
 
@@ -594,6 +595,31 @@ namespace TensorEngine.Transfer
 #print axioms grid_transfer_width
 
 end TensorEngine.Transfer
+
+namespace TensorEngine.Keystone
+
+#print axioms BasinLower.nearMin
+#print axioms BasinLower.unique
+#print axioms tuned_isMinOn
+#print axioms transferRegret_eq
+#print axioms transferRegret_eq_zero
+#print axioms transferRegret_lower
+#print axioms transferRegret_deadZone
+#print axioms transferRegret_upper
+#print axioms transferRegret_tendsto_atTop
+#print axioms max_regret_lower
+#print axioms bowl_lossAt
+#print axioms bowl_basin
+#print axioms bowl_transferRegret
+#print axioms plateau_lossAt
+#print axioms plateau_basinLower
+#print axioms plateau_not_basinLower
+#print axioms plateau_common_constant
+#print axioms hinge_lossAt
+#print axioms hinge_regret_eq_zero
+#print axioms hinge_not_basinLower
+
+end TensorEngine.Keystone
 
 namespace TensorEngine.Programs.GenX.NonSmooth
 

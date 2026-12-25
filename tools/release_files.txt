@@ -1985,6 +1985,7 @@ formal/TensorEngine/Proofs/HyperFeedback/Rms.lean
 formal/TensorEngine/Proofs/HyperFeedback/Secant.lean
 formal/TensorEngine/Proofs/HyperFeedback/Sinkhorn.lean
 formal/TensorEngine/Proofs/HyperFeedback/Truncation.lean
+formal/TensorEngine/Proofs/Keystone/ExponentError.lean
 formal/TensorEngine/Proofs/L2Basics.lean
 formal/TensorEngine/Proofs/LearningRateTransfer.lean
 formal/TensorEngine/Proofs/LearningRateTransfer/BackpropUI.lean
