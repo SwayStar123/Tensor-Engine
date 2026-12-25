@@ -179,6 +179,30 @@ def test_a_hook_or_a_step_replaced_on_the_instance_is_traced(build):
         _read(build)
 
 
+def _scheduled(p):
+    optimizer = torch.optim.AdamW(p, lr=0.01)
+    torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=0.1)
+    return optimizer
+
+
+def _cycled(p):
+    optimizer = torch.optim.SGD(p, lr=0.1, momentum=0.9)
+    torch.optim.lr_scheduler.OneCycleLR(optimizer, max_lr=0.1, total_steps=10)
+    return optimizer
+
+
+def _negative(p):
+    optimizer = torch.optim.SGD(p, lr=0.1)
+    optimizer.param_groups[0]["lr"] = -0.1
+    return optimizer
+
+
+def _hooked_parameter(p):
+    params = list(p)
+    params[0].register_hook(torch.sign)
+    return torch.optim.SGD(params, lr=0.1)
+
+
 def _projected(p):
     params = list(p)
     optimizer = torch.optim.SGD(params, lr=0.1)
@@ -200,11 +224,16 @@ def _projected(p):
     (lambda p: hand.AssignedData(p, wd=0.5), "assigns an attribute of a tensor"),
     (hand.DictCounter, "writes its own attributes"),
     (hand.RunningShare, "reads the group's other parameters"),
+    (_scheduled, "an lr scheduler is attached"),            # read base_lr 0.001 for the user's 0.01
+    (_cycled, "an lr scheduler is attached"),               # read beta1 0.95 for the user's 0.9, cycled each step
+    (_hooked_parameter, "carries a gradient hook"),         # signSGD read as SGD
+    (_negative, "lr is negative"),
 ], ids=lambda case: getattr(case, "__name__", None))
 def test_a_step_the_trace_of_one_parameter_does_not_carry_is_refused(build, reason):
     """Each was read as plain SGD at its lr: a write lost through a second view, a stale view, rsub's alpha on the
     wrong operand, a branch on the gradient baked in, memory outside the parameter's state, a norm over the group,
-    a hook projecting the model."""
+    a hook projecting the model; a scheduler's point on its schedule read as the base lr or beta1, a tensor hook
+    changing the gradient before the step, a negative lr's ascent."""
     with pytest.raises(ValueError, match=f"group 0: .*{reason}"):
         _read(build)
 
@@ -342,43 +371,6 @@ def test_a_parameter_stepped_without_a_derived_rule_is_refused(case, match):
     model, traced = case()
     with pytest.raises(ValueError, match=match):
         read_optimizer(torch.optim.AdamW(model.parameters()), traced, model)
-
-
-def _scheduled(p):
-    optimizer = torch.optim.AdamW(p, lr=0.01)
-    torch.optim.lr_scheduler.LinearLR(optimizer, start_factor=0.1)
-    return optimizer
-
-
-def _cycled(p):
-    optimizer = torch.optim.SGD(p, lr=0.1, momentum=0.9)
-    torch.optim.lr_scheduler.OneCycleLR(optimizer, max_lr=0.1, total_steps=10)
-    return optimizer
-
-
-def _negative(p):
-    optimizer = torch.optim.SGD(p, lr=0.1)
-    optimizer.param_groups[0]["lr"] = -0.1
-    return optimizer
-
-
-def _hooked_parameter(p):
-    params = list(p)
-    params[0].register_hook(torch.sign)
-    return torch.optim.SGD(params, lr=0.1)
-
-
-@pytest.mark.parametrize("build, match", [
-    (_scheduled, "an lr scheduler is attached"),            # read base_lr 0.001 for the user's 0.01
-    (_cycled, "an lr scheduler is attached"),               # read beta1 0.95 for the user's 0.9, cycled each step
-    (_hooked_parameter, "carries a gradient hook"),         # signSGD read as SGD
-    (_negative, "lr is negative"),
-], ids=["LinearLR", "OneCycleLR momentum", "parameter hook", "negative lr"])
-def test_a_base_value_or_gradient_the_group_does_not_show_is_refused(build, match):
-    """A scheduler leaves the group's lr and momentum points on its schedule, a tensor hook changes the gradient
-    before the step, a negative lr ascends: each was read as the class's plain step at the group's values."""
-    with pytest.raises(ValueError, match=f"group 0: .*{match}"):
-        _read(build)
 
 
 def test_a_parameter_frozen_after_the_trace_is_refused():

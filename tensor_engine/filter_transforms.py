@@ -316,7 +316,7 @@ class ScheduledNesterov(Wrapper):
         products = [s for s in law.states.values() if not s.entry and s.new != law.t]
         if (read := Elementwise.adam_moments(law)) is None or read[2] is not read[1] or len(products) != 1:
             return None
-        (m, v, _, b1, b2), (product,), t = read, products, law.t
+        (m, v, b1, b2), (product,), t = (*read[:2], *read[3:]), products, law.t
         for decay in [*(e for e, _ in law.settings.values()), lift(0)]:
             def mu(at):
                 return cls.mu(SimpleNamespace(decay=decay), at, b1)

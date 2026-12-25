@@ -1293,7 +1293,7 @@ class Identity(Transform):
         betas = (mu, mu)
         if law.same(m.first, g):
             if law.same(law.direction, m.new):
-                return Read(cls(form=Momentum.HEAVY_BALL, dampening=float(law.value(1 - gain))), betas)
+                return Read(cls(form=Momentum.HEAVY_BALL, dampening=law.value(1 - gain)), betas)
             if law.same(law.direction, g + mu * m.new) and law.same(gain, 1):
                 return Read(cls(form=Momentum.NESTEROV), betas)
         if law.ema(m, 1) is not None:
@@ -2661,7 +2661,7 @@ class Orthogonal(Transform):
             for form, argument in filtered.items():
                 eps = law.bound(lambda eps: law.executed(run, argument, eps), fixed=True)
                 if eps is not None:
-                    return Read(cls(momentum=float(law.value(mu)), form=form, orthogonaliser=orthogonaliser),
+                    return Read(cls(momentum=law.value(mu), form=form, orthogonaliser=orthogonaliser),
                                 (mu, mu), eps)
         return None
 
