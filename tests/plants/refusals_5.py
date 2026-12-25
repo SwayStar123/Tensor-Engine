@@ -824,6 +824,10 @@ REST = {
                                                   ((_dims("a")[0], {"a": None}),), raises=LimitRefusal),
     "tensor_engine.unit_ball:UnitBall.__post_init__": guards(UnitBall, ("entries",), (("cells",),)),
     "tensor_engine.unit_ball:UnitBall.of": guards(UnitBall.of, ("sign", False), (("nuclear", False),)),
+    "tensor_engine.unit_ball:UnitBall.noise_floor": guards(
+        UnitBall("matrix").noise_floor, (Mono.of(width=1), Mono.of(width=1), Mono()),
+        [(Mono.of(width=1), Mono.of(depth=1), Mono()), (Mono.of(width=1), Mono.of(width=1), None),
+         (Mono.of(width=1), Mono.of(width=1), Mono.of(width=2))], raises=DerivationError),
 }
 
 def _role_destinations(cycle: bool) -> dict:
