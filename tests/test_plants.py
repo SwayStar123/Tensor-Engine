@@ -490,9 +490,9 @@ def _text(value: ast.AST) -> bool:
 
 def _fixed(value: ast.AST) -> bool:
     """Whether a returned ``value``'s reading is fixed by its form, so the statements before it decide: a literal, a
-    nonempty string by its form, a nonempty tuple or list display of such strings."""
+    nonempty string by its form, a tuple or list display led by one (a message and its detail), none starred."""
     return isinstance(value, ast.Constant) or _text(value) or isinstance(value, (ast.Tuple, ast.List)) \
-        and bool(value.elts) and all(map(_text, value.elts))
+        and bool(value.elts) and _text(value.elts[0]) and not any(isinstance(e, ast.Starred) for e in value.elts)
 
 
 def _header(branch: ast.AST, parents: dict, lines: list[int]) -> set[int]:
@@ -1115,6 +1115,12 @@ def _paired(x: float) -> tuple[str, str] | None:
     return "negative", f"{x}"
 
 
+def _detailed(x: float) -> tuple[str, str | None] | None:
+    if x >= 0:
+        return None
+    return f"negative: {x}", "far" if x < -1 else None
+
+
 def _natural(x: object) -> str | None:
     match x:
         case None:
@@ -1240,6 +1246,12 @@ def _listed(xs: list[float], empty: bool = False) -> list[float]:
     return [*xs]
 
 
+def _ranked(x: float) -> tuple[bool, str] | None:
+    if x >= 0:
+        return None
+    return x < -1, "negative"
+
+
 def test_the_harness_takes_no_branch_with_a_way_out_for_an_always_raising_one():
     for check, fault, unguarded in ((_elif, lambda: _elif(-1.0), lambda: _elif(1.0, False)),  # an elif returns
                                     (_returning, lambda: _returning("x"), lambda: _returning("x", False)),  # the try
@@ -1248,6 +1260,10 @@ def test_the_harness_takes_no_branch_with_a_way_out_for_an_always_raising_one():
         _decides(_here(check), fault, {unguarded: True}, raises=ValueError)
     _decides(_here(_listed), lambda: _listed([1.0]), {lambda: _listed([], True): True},     # a starred display
              fired=bool, silent=lambda found: not found)
+    _decides(_here(_detailed), lambda: _detailed(-2.0), {lambda: _detailed(1.0): False},   # a message, its detail
+             fired=lambda found: found is not None, silent=lambda found: found is None)
+    _decides(_here(_ranked), lambda: _ranked(-2.0), {lambda: _ranked(1.0): True},          # led by a computed value
+             fired=lambda found: found is not None and found[0], silent=lambda found: found is None)
 
 
 def _swallowed(t: str) -> str | None:
