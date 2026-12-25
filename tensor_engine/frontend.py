@@ -8089,13 +8089,14 @@ class _Builder:
         graph is the model's rewritten; the same draws, the model's state restored); None where the model raises
         (outside its domain)."""
         states = generator_states()
+        model = self.raw_modules[k][""]     # the module itself: its forward's reads there are not the traced graph's
 
         def outputs(run):
             restore_generators(states)
-            with _state_restored(self.models[k]), torch.no_grad():
+            with _state_restored(model), torch.no_grad():
                 return torch.utils._pytree.tree_leaves(run(*inputs))
         try:
-            expected = outputs(self.models[k])
+            expected = outputs(model)
         except Exception:     # noqa: BLE001 - the model does not run there
             restore_generators(states)
             return None
