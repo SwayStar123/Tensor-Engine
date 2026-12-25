@@ -12,13 +12,13 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import derive, lipschitz as L, lipschitz_growth as G
+from tensor_engine import claims, derive, lipschitz as L, lipschitz_growth as G
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph, Reduction
 from tensor_engine.activations import ACTIVATIONS, numpy_functions
 from tensor_engine.assumptions import bounded_data, subgaussian_input
-from tensor_engine.claims import lipschitz as lipschitz_claims
+from tensor_engine.claims import ACT_LIPSCHITZ_DECLARED, lipschitz as lipschitz_claims
 from tensor_engine.model_zoo import models
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.parameterization import Status
@@ -107,9 +107,10 @@ def test_conversions_hold_and_are_attained(source, target):
 
 @pytest.mark.parametrize("name", list(ACTIVATIONS))
 def test_activation_constants_hold_on_a_grid(name):
-    """sup |phi'| (by divided differences on a fine grid) is at most the declared constant and within 1e-4 of it; the
-    magnitude bound holds. An activation bounded only on a range: both on several ranges |x| <= m, within 1e-3, and on
-    x <= 0 where it declares them there (`Activation.nonpositive`)."""
+    """sup |phi'| (by divided differences on a fine grid) is at most the declared constant and within 1e-4 of it, unless
+    its `Activation.slope_claim` proves it (`act_lipschitz_declared_identity_holds`); the magnitude bound holds.
+    An activation bounded only on a range: both on several ranges |x| <= m, within 1e-3, and on x <= 0 where it declares
+    them there (`Activation.nonpositive`)."""
     act, phi = ACTIVATIONS[name], numpy_functions()[name]
     if act.floored:          # on x >= m: slope at most 1 / (2 sqrt m), attained at m; value at least sqrt m
         for m in (0.5, 1.0, 3.0):
@@ -133,12 +134,29 @@ def test_activation_constants_hold_on_a_grid(name):
             assert max(slopes[inside[1:] & inside[:-1]].max(), np.abs(y[inside]).max()) <= c * TOL
             assert max(slopes[inside[1:] & inside[:-1]].max(), np.abs(y[inside]).max()) >= c * (1 - 1e-3)
         return
-    assert slopes.max() <= act.lipschitz * TOL
-    assert slopes.max() >= act.lipschitz - 1e-4
+    if act.slope_claim is None:
+        assert act.lipschitz - 1e-4 <= slopes.max() <= act.lipschitz * TOL
     a, b, cap = act.magnitude
     assert np.all(np.abs(y) <= a + b * np.abs(x) + 1e-12)
     if cap is not None:
         assert np.abs(y).max() <= cap * TOL
+
+
+def test_the_slope_claim_drives_the_bound(monkeypatch):
+    """An activation with a `slope_claim` has that claim's constant, rounded up, in its `OpBound`."""
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    op = g.act(x, "silu").producer
+    measured = [L.Measured("rms", L.const(1.0), L.const(4.0))]
+
+    def bound():
+        return of(op).lipschitz(op, measured, None, None).inputs[0].evaluate({})
+    proved = ACT_LIPSCHITZ_DECLARED.value("lipschitz_silu")
+    assert proved < Fraction(bound()) < proved + Fraction(1, 10 ** 12)
+    doubled = tuple((name, 2 * value) for name, value in ACT_LIPSCHITZ_DECLARED.constants)
+    patch_claim(monkeypatch, claims, "ACT_LIPSCHITZ_DECLARED",
+                dataclasses.replace(ACT_LIPSCHITZ_DECLARED, constants=doubled))
+    assert 2 * proved < Fraction(bound()) < 2 * proved + Fraction(1, 10 ** 12)
 
 
 # ----- each rule checked numerically --------------------------------------------------------------------------------

@@ -5,7 +5,7 @@
    moment-only integrals (`Gaussian`), the rational bracket checks and their soundness (`Check`, `Brackets`), the
    independence factorisation of the backward maps and the kernel positivity (`Compose`), the relu6 / gelu_tanh /
    hardswish / sin moments (`Moments`), bounded_decay's slope (`BoundedDecay`), the remaining backward maps' Gaussian
-   lower bounds (`Backward`), the declared Lipschitz constants (`Slope`, `SlopeActs`); the deterministic leaky ReLU
+   lower bounds (`Backward`), the Lipschitz constants `OpBound` reads (`Slope`, `SlopeActs`); the deterministic leaky ReLU
    bounds are here. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Probability.Moments.Basic

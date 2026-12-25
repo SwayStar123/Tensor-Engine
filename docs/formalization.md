@@ -2716,8 +2716,8 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
     proved); the O(1) step of a running second moment with b2 moving and b1 != b2 (`moving-beta step bound`; `adam_clock_bound`
     proves it at `schedule(betas=, eps=)` with 0 ≤ b1 < b2 < 1 on one clock and eps > 0);
     product change moments, both directions, for every product (`product change moments`);
-  - `act_lipschitz`'s quantitative constants used by `OpBound` are the declared, grid-checked ones (Lean proves finite
-    constants ≥ them).
+  - gelu's and sqrt_softplus's constants in `OpBound` are declared and grid-checked (Lean proves larger ones); silu,
+    gelu_tanh and bounded_decay read `act_lipschitz_declared`.
 - **Pinned-override certificates:** extend beyond the adapter residual / init: certify the per-parameter structures of
   a pretrained derivation on the adapter stack and a case where an override changes a rule (see "Round 6 (T5), pinned
   multipliers / per-parameter structures").

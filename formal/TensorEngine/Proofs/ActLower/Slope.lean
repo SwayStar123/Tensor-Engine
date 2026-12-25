@@ -1,6 +1,6 @@
 /- A certified bound of a program slot over an interval: |g| ≤ num/den on [a, b]·2^−P, by bisection; a cell passes
    when the value's enclosure at its midpoint plus the slope's enclosure (`Core/Program.lean` jets) times the half
-   width is within the bound. Verifies the declared Lipschitz constants of `act_lipschitz_declared`
+   width is within the bound. Verifies the constants of `act_lipschitz_declared`
    (`Proofs/ActLower/SlopeActs.lean`): g is the activation's derivative. -/
 import Mathlib.Analysis.Calculus.MeanValue
 import TensorEngine.Proofs.Core.Program

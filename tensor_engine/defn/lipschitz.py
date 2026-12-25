@@ -346,7 +346,7 @@ class _Walk:
         return self.fixed(out)
 
     def act(self, t, fn, x) -> _State:
-        from ..primitives.act import NONPOSITIVE_RANGE, input_regime
+        from ..primitives.act import NONPOSITIVE_RANGE, input_regime, lipschitz_constant
         a, ones = ACTIVATIONS[fn], self.ones()
         if a.floored:
             return self.no(f"{fn}'s constant 1 / (2 sqrt m) needs its input floor m, which the certificate does not "
@@ -375,7 +375,8 @@ class _Walk:
             bounds = [b for b in (_sum(_times(unit, const(lo)) if lo else ZERO, _times(const(hi), s)),
                                   None if cap is None else _times(unit, const(cap))) if b is not None]
             return least(*bounds) if bounds else None
-        return _entrywise(x, const(a.lipschitz), size(x.size, ones), size(x.top, UNIT_BOUND), x.own or cap is not None)
+        return _entrywise(x, const(lipschitz_constant(fn)), size(x.size, ones), size(x.top, UNIT_BOUND),
+                          x.own or cap is not None)
 
 
 def numerator_rms(primitive, op, xs: list, w, ctx):

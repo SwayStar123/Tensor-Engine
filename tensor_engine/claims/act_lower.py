@@ -292,31 +292,26 @@ ACT_LEAKY_RELU_CHANGE_LOWER = Claim(
 """,
 )
 
-# ----- the declared Lipschitz constants `OpBound` reads -------------------------------------------------------------
-
-# rationals at most the floats `Activation.lipschitz` of silu, gelu_tanh and bounded_decay (`activations.py`: 1.09984,
-# 1.129, 0.30197; the float 1.09984 is below the decimal, so silu's is 1.0998399)
-DECLARED_LIPSCHITZ = (("declared_silu", F(10998399, 10000000)), ("declared_gelu_tanh", F(1129, 1000)),
-                      ("declared_bounded_decay", F(30197, 100000)))
+# ----- the tight Lipschitz constants `OpBound` reads ----------------------------------------------------------------
 
 ACT_LIPSCHITZ_DECLARED = Claim(
     name="act_lipschitz_declared",
     bounds=Bounds.UPPER,
-    used_by=("primitives.act (`OpBound`: the declared `Activation.lipschitz` of silu, gelu_tanh and bounded_decay "
-             "are Lipschitz constants)"),
+    used_by=("primitives.act.lipschitz_constant (the constant in the `OpBound` of silu, gelu_tanh and bounded_decay, "
+             "their `Activation.slope_claim`)"),
     statement=("The activations as executed (`Ops.silu`, `Ops.geluTanh`, `Ops.boundedDecay`) are Lipschitz with "
-               "constants 1.0998399, 1.129 and 0.30197, each at most the declared float (true sups 1.0998393, "
-               "1.1289931, 0.3019624). Proof: sup |phi'| <= c, on [-16, 16] by a bisection the kernel runs on the "
-               "interval jets of `Core/Program.lean` (`ActLower.slopeOk`), beyond it by exponential tails. "
+               "constants 1.0998399, 1.129 and 0.30197 (true sups 1.0998393, 1.1289931, 0.3019624). "
+               "Proof: sup |phi'| <= c, on [-16, 16] by a bisection the kernel runs on the interval jets of `Core/Program.lean` (`ActLower.slopeOk`), beyond it by exponential tails. "
                "Deterministic. gelu's declared constant, the float of the exact sup Phi(sqrt 2) + sqrt 2 "
                "phi(sqrt 2), is not covered: its proved constant stays `act_lipschitz`'s 5/4. No exponent reading."),
     terms=(),
-    constants=DECLARED_LIPSCHITZ,
+    constants=(("lipschitz_silu", F(10998399, 10000000)), ("lipschitz_gelu_tanh", F(1129, 1000)),
+               ("lipschitz_bounded_decay", F(30197, 100000))),
     lean_identity="""
 ∀ (a b : ℝ),
-  |Ops.silu a - Ops.silu b| ≤ {k_declared_silu} * |a - b| ∧
-  |Ops.geluTanh a - Ops.geluTanh b| ≤ {k_declared_gelu_tanh} * |a - b| ∧
-  |Ops.boundedDecay a - Ops.boundedDecay b| ≤ {k_declared_bounded_decay} * |a - b|
+  |Ops.silu a - Ops.silu b| ≤ {k_lipschitz_silu} * |a - b| ∧
+  |Ops.geluTanh a - Ops.geluTanh b| ≤ {k_lipschitz_gelu_tanh} * |a - b| ∧
+  |Ops.boundedDecay a - Ops.boundedDecay b| ≤ {k_lipschitz_bounded_decay} * |a - b|
 """,
 )
 

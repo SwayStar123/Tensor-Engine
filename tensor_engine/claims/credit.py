@@ -16,6 +16,7 @@ BRIDGES = {
     'act_hardsigmoid_forward': 'conditional',
     'act_leaky_relu_forward': 'rule',
     'act_lipschitz': 'one-sided',
+    'act_lipschitz_declared': 'one-sided',
     'act_relu_change': 'conditional',
     'act_relu_forward': 'rule',
     'act_saturating_change': 'conditional',

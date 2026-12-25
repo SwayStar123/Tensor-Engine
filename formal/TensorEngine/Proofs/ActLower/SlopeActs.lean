@@ -1,6 +1,6 @@
-/- The declared Lipschitz constants of silu, gelu_tanh and bounded_decay (`Activation.lipschitz`, what `OpBound`
-   reads): sup |φ′| on [−16, 16] by the certified bisection of `Slope.lean`, the tails by hand. Proves
-   `act_lipschitz_declared` (`Proofs/ActLower.lean`). -/
+/- The Lipschitz constants of silu, gelu_tanh and bounded_decay that their `OpBound` reads
+   (`primitives.act.lipschitz_constant`): sup |φ′| on [−16, 16] by the certified bisection of `Slope.lean`, the tails
+   by hand. Proves `act_lipschitz_declared` (`Proofs/ActLower.lean`). -/
 import TensorEngine.OpsReal.Gates
 import TensorEngine.OpsReal.GeluTanh
 import TensorEngine.Proofs.ActLower.Pointwise
@@ -127,7 +127,7 @@ theorem silu_slope (x : ℝ) : |Real.sigmoid x * (1 + x * (1 - Real.sigmoid x))|
   rw [abs_of_pos h0]
   linarith
 
-/-- `Ops.silu` is 1.0998399-Lipschitz (below the float 1.09984). -/
+/-- `Ops.silu` is 1.0998399-Lipschitz. -/
 theorem silu_lipschitz_declared (x y : ℝ) : |Ops.silu x - Ops.silu y| ≤ 10998399 / 10000000 * |x - y| := by
   simp only [Ops.silu_real]
   exact abs_sub_le_of_deriv (f := fun z => z * Real.sigmoid z)

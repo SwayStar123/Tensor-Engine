@@ -39,6 +39,7 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   what it leaves open, `constants` integrates numerically, checked inside ``program``'s certified enclosure.
 * ``lipschitz`` / ``magnitude``: sup |phi'| (rounded up) and (a, b, cap) with |phi(x)| <= min(a + b |x|, cap) (cap None:
   none), what the Lipschitz certificate's rule reads (`lipschitz`; checked on a grid by `tests/test_lipschitz.py`).
+  ``slope_claim`` in place of ``lipschitz``: the claim proving the constant (`primitives.act.lipschitz_constant`).
 * ``on_range``: for an activation Lipschitz and bounded only on a bounded input range (exp), the map from a bound M
   on the input's entries to a bound on |phi| and |phi'| there (a `lipschitz.Bound`), in place of ``lipschitz`` /
   ``magnitude``; the derivation states `assumptions.bounded_input_range` or `assumptions.subgaussian_input` and
@@ -391,7 +392,8 @@ class Activation:
     preserves_values: bool = False           # the executed activation returns its input unchanged
     strictly_positive: bool = False          # every finite executed output is positive
     gaussian_mean_nonzero: bool | None = None # exact property under a nondegenerate centred Gaussian
-    lipschitz: float | None = None           # sup |phi'|, rounded up (required unless on_range)
+    lipschitz: float | None = None           # sup |phi'|, rounded up (required unless slope_claim or on_range)
+    slope_claim: str | None = None           # the claim proving it instead, as its constant "lipschitz_<name>"
     magnitude: tuple | None = None           # (a, b, cap): |phi(x)| <= min(a + b |x|, cap) (required unless on_range)
     on_range: Callable | None = None         # M -> sup over |x| <= M of |phi| and |phi'| (exp: e^M)
     floored: bool = False                    # Lipschitz only on inputs bounded below by a positive constant (sqrt)
@@ -419,14 +421,15 @@ class Activation:
     def __post_init__(self):
         if self.scale not in SCALE_CLASSES:
             raise ValueError(f"activation scale {self.scale!r} is not one of {SCALE_CLASSES}")
-        # everywhere, on a range, floored
-        bounds = (self.lipschitz is not None, self.on_range is not None, self.floored)
-        paired = ((self.lipschitz is None) == (self.magnitude is None)
+        # everywhere (declared or proved), on a range, floored
+        bounds = (self.lipschitz is not None, self.slope_claim is not None, self.on_range is not None, self.floored)
+        paired = ((self.on_range is not None or self.floored) == (self.magnitude is None)
                   and (self.on_range is None) == (self.reaches is None))
         regimes = self.subgaussian_claims is not None or self.nonpositive is not None
         if sum(bounds) != 1 or not paired or regimes and self.on_range is None:
-            raise ValueError("an activation states its Lipschitz constant and magnitude bound, or (only) their bound "
-                             "on a range with where it reaches a magnitude, or that it is floored")
+            raise ValueError("an activation states its Lipschitz constant (or the claim proving it) and magnitude "
+                             "bound, or (only) their bound on a range with where it reaches a magnitude, or that it "
+                             "is floored")
         if (self.program is None) != self.floored:
             raise ValueError("an activation has a Gaussian-expectation program exactly when it is not floored")
         if self.positive_floor and not self.nonnegative or self.nonnegative and not self.one_signed:
@@ -586,12 +589,12 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        gaussian_mean_nonzero=True, lipschitz=GELU_LIPSCHITZ, magnitude=(0.0, 1.0, None), program=_gelu_program),
     # tanh-approximated GELU, 0.5 x (1 + tanh(sqrt(2/pi) (x + 0.044715 x^3))): within 0.0005 of exact GELU,
     # |gelu_tanh z| <= |z|; no forward claim (output ~ input), attained by claims.ACT_GELU_TANH_LOWER.
-    # phi'(z) + phi'(-z) = 1, so sup |phi'| = phi'(1.41850...) = 1.1289931 (the root of phi''), rounded up.
     "gelu_tanh": Activation("bounded_input", gelu_tanh, _gelu_tanh_numpy,
                             modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
                             options=(("approximate", "tanh"),), formulas=(_gelu_tanh_formula,),
                             derivative_at_zero=0.5, derivative=_gelu_tanh_derivative, gaussian_mean_nonzero=True,
-                            lipschitz=1.12900, magnitude=(0.0, 1.0, None), program=_gelu_tanh_program),
+                            slope_claim="ACT_LIPSCHITZ_DECLARED", magnitude=(0.0, 1.0, None),
+                            program=_gelu_tanh_program),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
                        modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
                        forward_claim="ACT_BOUNDED_FORWARD", derivative_at_zero=0.5,
@@ -600,7 +603,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                        readout_bracket=ReadoutBracketFacts(
                            "Ops.siluVjp", "Coefficients.measurable_siluD", "Coefficients.siluD_neg",
                            "Coefficients.siluD_ge_half", "Coefficients.siluD_abs"),
-                       gaussian_mean_nonzero=True, lipschitz=1.09984, magnitude=(0.0, 1.0, None), program=lambda b, x: b.mul(x, _sigmoid_program(b, x))),
+                       gaussian_mean_nonzero=True, slope_claim="ACT_LIPSCHITZ_DECLARED",
+                       magnitude=(0.0, 1.0, None), program=lambda b, x: b.mul(x, _sigmoid_program(b, x))),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",), monotone=True, strictly_monotone=True, one_signed=True,
@@ -649,7 +653,8 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 strictly_monotone=True, one_signed=True, nonnegative=True,
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5), derivative=_bounded_decay_derivative,
-                                positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,
+                                positive_floor="always", gaussian_mean_nonzero=True,
+                                slope_claim="ACT_LIPSCHITZ_DECLARED",
                                 magnitude=(1.0, 0.0, 1.0), program=_bounded_decay_program),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2 up to the executed
     # threshold's jump; for a large input softplus is linear and for a very negative one exponentially small, hence the

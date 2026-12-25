@@ -30,7 +30,7 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   RESHAPE_BACKWARD_SCATTER, RESHAPE_FORWARD, SELECT_BACKWARD_SCATTER, SELECT_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
-from tensor_engine.primitives.act import Act
+from tensor_engine.primitives.act import Act, lipschitz_constant
 from tensor_engine.rulelang import Claim, walk
 from tests import bands
 from tests.lean_runner import FORMAL, executed_activations
@@ -314,14 +314,15 @@ def test_act_bounded_forward_claim_drives_the_rule(monkeypatch):
                                                             (ACT_BACKWARD, "backward", "backward_claim", True)])
 def test_shared_act_claims_bound_every_activation_routed_to_them(claim, prefix, field, backward):
     """Each registry activation that reads a shared act claim (its own claim unset) has a constant there, at least its
-    declared sup |phi'|, and the conjunct carrying it states the activation's executed op (forward for the delta,
-    backward map for the gradient), as the differential test runs it under that name (`executed_activations`)."""
+    sup |phi'| as its `OpBound` reads it, and the conjunct carrying it states the activation's executed op (forward
+    for the delta, backward map for the gradient), as the differential test runs it under that name
+    (`executed_activations`)."""
     constants = dict(claim.constants)
     executed = executed_activations(backward)
     conjuncts = claim.lean_identity.split("∧\n")
     routed = [name for name, act in ACTIVATIONS.items() if getattr(act, field) is None]
     for name in routed:
-        assert float(constants[f"{prefix}_{name}"]) >= ACTIVATIONS[name].lipschitz, name
+        assert float(constants[f"{prefix}_{name}"]) >= lipschitz_constant(name), name
         (conjunct,) = [c for c in conjuncts if f"{{k_{prefix}_{name}}}" in c]
         assert executed[name] in conjunct, (name, executed[name], conjunct)
     assert set(constants) == {f"{prefix}_{name}" for name in routed}

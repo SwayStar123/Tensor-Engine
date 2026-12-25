@@ -1,6 +1,8 @@
 """act: an elementwise nonlinearity phi(x), named by ``fn`` in the activation registry (`activations.py`)."""
 from __future__ import annotations
 
+import math
+
 from .. import claims, provenance
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input,
@@ -167,6 +169,15 @@ def ranged(fn: str) -> bool:
 def lipschitz_claim(fn: str):
     """The claim the delta rule reads for ``fn``."""
     return getattr(claims, ACTIVATIONS[fn].lipschitz_claim or "ACT_LIPSCHITZ")
+
+
+def lipschitz_constant(fn: str) -> float:
+    """sup |phi'| as ``fn``'s `OpBound` reads it (neither on-range nor floored): its `Activation.slope_claim`'s proved
+    constant, rounded up to a float, or its declared `Activation.lipschitz`."""
+    a = ACTIVATIONS[fn]
+    if a.slope_claim is None:
+        return a.lipschitz
+    return math.nextafter(float(getattr(claims, a.slope_claim).value(f"lipschitz_{fn}")), math.inf)
 
 
 class _Registry:

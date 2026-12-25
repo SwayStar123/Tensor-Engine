@@ -164,8 +164,10 @@ def act_leaky_relu_change_lower_scaling : Prop :=
     s ^ 2 * (N ^ ((1 : ℝ) * δ)) ^ 2
       ≤ Ops.meanSquare n (fun i => Ops.leakyRelu s (x i + d i) - Ops.leakyRelu s (x i))
 
-/-- The activations as executed (`Ops.silu`, `Ops.geluTanh`, `Ops.boundedDecay`) are Lipschitz with constants 1.0998399, 1.129 and 0.30197, each at most the declared float (true sups 1.0998393, 1.1289931, 0.3019624). Proof: sup |phi'| <= c, on [-16, 16] by a bisection the kernel runs on the interval jets of `Core/Program.lean` (`ActLower.slopeOk`), beyond it by exponential tails. Deterministic. gelu's declared constant, the float of the exact sup Phi(sqrt 2) + sqrt 2 phi(sqrt 2), is not covered: its proved constant stays `act_lipschitz`'s 5/4. No exponent reading.
-    Used by: primitives.act (`OpBound`: the declared `Activation.lipschitz` of silu, gelu_tanh and bounded_decay are Lipschitz constants). -/
+/-- The activations as executed (`Ops.silu`, `Ops.geluTanh`, `Ops.boundedDecay`) are Lipschitz with constants 1.0998399, 1.129 and 0.30197 (true sups 1.0998393, 1.1289931, 0.3019624). Proof: sup |phi'| <= c, on [-16, 16] by a bisection the kernel runs on the interval jets of `Core/Program.lean` (`ActLower.slopeOk`), beyond it by exponential tails. Deterministic. gelu's declared constant, the float of the exact sup Phi(sqrt 2) + sqrt 2 phi(sqrt 2), is not covered: its proved constant stays `act_lipschitz`'s 5/4. No exponent reading.
+    Used by: primitives.act.lipschitz_constant (the constant in the `OpBound` of silu, gelu_tanh and bounded_decay, their `Activation.slope_claim`).
+    Read by (generated): primitives.act.lipschitz_constant.
+    Mentioned, not read, by (generated): activations.Activation.__post_init__. -/
 def act_lipschitz_declared_identity : Prop :=
   ∀ (a b : ℝ),
     |Ops.silu a - Ops.silu b| ≤ ((10998399 : ℝ) / 10000000) * |a - b| ∧
