@@ -152,6 +152,7 @@ def _entry(root: Path, name: str, key: str, builder: str, args: tuple, env: dict
 def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: dict) -> memoryview | bytes:
     """``path``'s entry, built now (its caller holds its lock); the body alone, stored nowhere, when a file it read was
     modified while it was built."""
+    from tensor_engine import core
     fd, temp = tempfile.mkstemp(dir=path.parent)
     os.close(fd)
     journal = Path(f"{temp}.reads")
@@ -171,7 +172,8 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
         recorded = read_stamp.journal(journal)
         if not recorded["files"]:
             raise RuntimeError(f"building {name} with {builder} left no record of what it read")
-        stamped = read_stamp.stamp(REPO, recorded, repo_input)
+        # the core's library is probed by `exists`, which no audit event reports
+        stamped = read_stamp.stamp(REPO, recorded, repo_input, (core.LIBRARY,))
         read_stamp.merge(REPO, stamped)
         if read_stamp.modified_since(REPO, stamped, start):
             return Path(temp).read_bytes()[64:]

@@ -127,6 +127,7 @@ def _windows_compiler(prefix: Path, cross: bool) -> tuple[list[str], Callable[[P
 def build(out: Path = OUT, windows: Path | None = None) -> Path:
     """The library for this platform, or with ``windows`` (a Lean Windows toolchain) the DLL, cross-built here."""
     _check_toolchain()
+    stamp = core_sources.digest()      # before the build: a source edited while it runs leaves a mismatch
     names = modules()
     lake = shutil.which("lake")
     if lake is None:
@@ -150,7 +151,7 @@ def build(out: Path = OUT, windows: Path | None = None) -> Path:
         for name, src in zip([*names, "shim"], [*sources, SHIM]):
             obj = Path(objects) / f"{name}.o"
             # the shim's entry points only, and the digest of the sources this library is of (`te_core_sources`)
-            exported = ["-DLEAN_EXPORTING", f'-DTE_CORE_SOURCES="{core_sources.digest()}"'] if src == SHIM else []
+            exported = ["-DLEAN_EXPORTING", f'-DTE_CORE_SOURCES="{stamp}"'] if src == SHIM else []
             paths = [src, obj] if platform != "win32" else [spell(src), spell(obj)]
             _run(*compile_, *exported, paths[0], "-o", paths[1])
             built.append(obj)

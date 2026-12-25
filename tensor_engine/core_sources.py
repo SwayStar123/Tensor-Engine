@@ -18,12 +18,12 @@ def closure(module: str, formal: Path = FORMAL, *extra: Path) -> str:
         name = todo.pop()
         if name not in seen:
             seen[name] = (formal / Path(*name.split("."))).with_suffix(".lean").read_text(encoding="utf-8")
-            todo += re.findall(r"^import (TensorEngine\.\S+)", seen[name], re.M)
+            todo += re.findall(r"^import\s+(TensorEngine\.\S+)", seen[name], re.M)
     parts = [(formal / "lean-toolchain").read_text(encoding="utf-8")] + [f"{m}\n{seen[m]}" for m in sorted(seen)]
     return hashlib.sha256("\0".join(parts + [path.read_text(encoding="utf-8") for path in extra]).encode()).hexdigest()
 
 
-def digest() -> str | None:
-    """The digest of the checkout's core sources (`ENTRY`'s closure and the C shim); None without them (an installed
+def digest() -> str:
+    """The digest of the checkout's core sources (`ENTRY`'s closure and the C shim); empty without them (an installed
     package: its library is the one it was built with)."""
-    return closure(ENTRY, FORMAL, SHIM) if (FORMAL / "lean-toolchain").exists() else None
+    return closure(ENTRY, FORMAL, SHIM) if (FORMAL / "lean-toolchain").exists() else ""

@@ -69,13 +69,6 @@ def _load():
         lib = ctypes.PyDLL(str(LIBRARY))    # PyDLL keeps the GIL: one request at a time per process
     except OSError as e:
         raise CoreError(f"the core at {LIBRARY} does not load (rebuild it with tools/build_core.py): {e}") from e
-    sources = core_sources.digest()
-    if sources is not None:
-        if not hasattr(lib, "te_core_sources"):
-            return None
-        lib.te_core_sources.restype = ctypes.c_char_p
-        if lib.te_core_sources().decode() != sources:
-            return None
     lib.te_core_request.restype = ctypes.c_void_p
     lib.te_core_request.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
     lib.te_core_text.restype = ctypes.c_char_p
@@ -83,6 +76,13 @@ def _load():
     lib.te_core_release.argtypes = [ctypes.c_void_p]
     if lib.te_core_init():
         raise CoreError("the core's initialisation failed")
+    sources = core_sources.digest()
+    if sources:
+        if not hasattr(lib, "te_core_sources"):
+            return None
+        lib.te_core_sources.restype = ctypes.c_char_p
+        if lib.te_core_sources().decode() != sources:
+            return None
     return lib
 
 

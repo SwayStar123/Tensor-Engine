@@ -493,7 +493,7 @@ def test_a_failed_non_lazy_member_cannot_pass_as_a_constant():
 
     # A separator in an axis name must not transfer its failure to width.
     other = token("|width:1")
-    assert scoped(other).reads
+    assert not any(f"{member} failed" in w for w in scoped(other).verdicts.values())
     for scope in (other + "|" + token("width:1"), other + "|", "%XX", token("bad")):
         assert any(f"{member} failed" in w for w in scoped(scope).verdicts.values())
 
@@ -1589,6 +1589,9 @@ def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault
     unstated = [v for v in verdicts if f"rests on {premise}, not stated" in v]
     if fault == "kind=linear":
         assert verdicts and any(v != "certified" for v in verdicts), verdicts
+        return
+    if fault == "law=gaussian":     # declared drawn with no init exponent numbered: refused before any row
+        assert verdicts and all("sigma[b] is no variable" in v for v in verdicts), verdicts
         return
     assert verdicts and unstated == ([] if fault is None else verdicts), verdicts
 

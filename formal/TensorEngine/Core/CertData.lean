@@ -68,7 +68,7 @@ structure GOp where
                                           -- classification is proved, the term's labelling and lookups trusted)
   joint : List (Nat × List (Nat × Nat))   -- joint carries (`Node.joint`): its valued term's (`Valued.carries`)
   addends : Bool                          -- adds its inputs (and parameter) with unit weights (`Program.addends`)
-  joins : Bool                            -- its terms may cancel (`Program.joins`; without `prog`, with two operands)
+  joins : Bool                            -- its terms may cancel (`Program.joins`; always without `prog`)
   group : Option Exp := none              -- the size of the group its reduction runs over, on every axis (`over`)
   moves : Option (List String) := none    -- the position maps its term applies (`position_moves`, `Core/Selection.lean`)
   overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
@@ -1016,7 +1016,7 @@ def gop (tokens : List String) : Except String GOp := do
       carry := [], blocks := [], regroup := [], sums := [[]],
       joint := [],
       addends := program.any (·.2.addends),
-      joins := program.elim (decide (arity + (if param then 1 else 0) > 1)) (·.2.joins), overlap := ← overlapData f,
+      joins := program.all (·.2.joins), overlap := ← overlapData f,
       group := ← match Protocol.str f "grp" "_" with
         | "_" => pure none
         | m => some <$> Protocol.parseMono m,
