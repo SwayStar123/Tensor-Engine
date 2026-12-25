@@ -92,10 +92,11 @@ def post_solve_premises(out, primitive, op, d, readers):
     match out:
         case term.Co(fn="add", args=args) if all(isinstance(a, term.Input) or number(a) is not None for a in args):
             from .. import measurable
-            # a sum of inputs and fixed scalars; without the core its lineage is not read (`core.UNAVAILABLE`, stated)
-            if core.available() and (reason := measurable.cancelled_constant(d, op)):
+            if reason := measurable.cancelled_sum(d, op):      # a sum of inputs and fixed scalars
                 constant = any(isinstance(a, term.Const) for a in args)
                 return refute_premise(op, d, OFFSET_MEAN_KEPT if constant else INIT_SUM_SEPARATION, reason)
+            if not core.available():        # the lineage was not read: the sum's premise stays stated
+                return (core.UNAVAILABLE,)
         case term.Co(fn="where", args=(visible, _, _)):
             nodes = term.walk(visible)
             selectors = [node for node in nodes if isinstance(node, term.Sel)]

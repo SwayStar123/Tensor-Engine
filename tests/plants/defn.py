@@ -251,6 +251,13 @@ def _two_inputs():
     return op, term.Input((term.B, term.P, term.feature(d)), 0)
 
 
+def _layer_norm(shared):
+    """A LayerNorm's moments over a unit-RMS input whose entries share ``shared`` of their mean square as a mean."""
+    g = Graph()
+    op = g.norm(g.input("x", g.dim("d", width=1), encoding=DENSE), "ln", gain=False, kind="layer").producer
+    return laws.evaluate(term_for(of(op), op).out, op, [laws.opaque((1.0, 0.0), shared)], context()).moments
+
+
 def _product(out, *given):
     """The moments of ``out(x, y)`` over the inputs x, y of `_two_inputs` (independent, RMS 1 unless ``given`` laws)."""
     op, x = _two_inputs()
@@ -350,6 +357,7 @@ LAWS = {
     "tensor_engine.defn.laws:evaluate.<locals>.read": guards(_product, (lambda x, y: term.co("mul", x, y),), {
         (lambda x, y: term.co("mul", x, term.Buf(x.labels)),): FirstStepRefused,
         (lambda x, y: term.red("max", x.labels[-1:], x),): FirstStepRefused}),
+    "tensor_engine.defn.laws:_normalised": guards(_layer_norm, (0.25,), [(None,)], FirstStepRefused),
     "tensor_engine.defn.laws:_even": guards(_product, (_relu, laws.opaque((1.0, 0.0)), laws.opaque((1.0, 0.0))),
                                             [(_relu, _drawn(), laws.opaque((1.0, 0.0)))], FirstStepRefused),
     # a read atom of uneven entries needs one profiled field per axis its labels name once, over positions alone

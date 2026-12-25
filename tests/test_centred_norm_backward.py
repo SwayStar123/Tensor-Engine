@@ -13,7 +13,6 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Assumptions, Graph, constants, derive_for, parameterize, rules, torch_ops
-from tensor_engine.along import Along
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE,
                                       FIXED_NORM_GROUP_ENTRIES)
@@ -30,7 +29,7 @@ from tensor_engine.primitives.base import ANY
 from tensor_engine.primitives.norm import Norm
 from tensor_engine.solve import resolve_assumptions, unattained_gradients, unattained_paths
 from tensor_engine.errors import FirstStepRefused
-from tensor_engine.step_constants import ENCLOSURE_TOLERANCE, Stat, step_constants
+from tensor_engine.step_constants import Stat, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tests import bands
@@ -133,7 +132,7 @@ def first_step_coefficient(graph, h):
     op = next(op for op in graph.ops if op.kind == "norm")
     context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: h.shape[-1], multiplier=lambda op: 1.0,
                                                   init_scale=lambda op: 1.0), state=lambda assumption: None)
-    rule = Norm().first_step(op, [Stat(h.pow(2).mean().sqrt().item(), along=Along(0.0))], None, context)
+    rule = Norm().first_step(op, [Stat(h.pow(2).mean().sqrt().item())], None, context)
     return rule.backward(Stat(1.0))[0].rms ** 2
 
 
@@ -432,26 +431,32 @@ def mean_constants(fn=None, shift=None):
     return step_constants(mean_model(fn, shift), ADAM, batch=8, seq_len=1, betas=DEFAULT_BETAS)
 
 
-def test_layer_norm_first_step_is_invariant_to_a_constant_shift_of_its_input():
-    """LayerNorm(x + c) is LayerNorm(x): centring removes the shared mean, so the rule's output RMS and correlations and
-    the gradient it hands x are those of the unshifted graph (c small: the centred kurtosis is enclosed, not exact)."""
-    plain, shifted = mean_constants(), mean_constants(shift=0.02)
+@pytest.mark.parametrize("shift", [0.02, 1.0])
+def test_layer_norm_first_step_is_invariant_to_a_constant_shift_of_its_input(shift):
+    """LayerNorm(x + c) is LayerNorm(x): centring removes the shared mean, so the rule's output statistics and the
+    gradient it hands x are those of the unshifted graph."""
+    plain, shifted = mean_constants(), mean_constants(shift=shift)
     assert shifted.forward["shifted"][0].along.mean > 0
     a, b = plain.forward["ln"][0], shifted.forward["ln"][0]
-    assert (b.rms, b.rho, b.rho_across) == pytest.approx((a.rms, a.rho, a.rho_across), rel=1e-9)
-    assert b.kurt == pytest.approx(a.kurt, rel=ENCLOSURE_TOLERANCE)
+    assert (b.rms, b.rho, b.rho_across, b.kurt) == pytest.approx((a.rms, a.rho, a.rho_across, a.kurt), rel=1e-9)
     assert shifted.backward["W1"][0] == pytest.approx(plain.backward["W1"][0], rel=1e-9)
 
 
-@pytest.mark.parametrize("fn, derived", [("tanh", True), ("sigmoid", False), ("gelu", False), ("softplus", False)])
-def test_layer_norm_first_step_never_reads_a_shared_mean_as_centred(fn, derived):
-    """The centred entries of phi(z) with E phi != 0 have a kurtosis the carried moments (to order 4, no third) only
-    enclose: refused, never read as phi(z)'s own; an odd phi's entries are centred already."""
-    if derived:
-        assert mean_constants(fn).forward["ln"][0].rms > 0
-    else:
-        with pytest.raises(FirstStepRefused, match="ln: the kurtosis of its centred entries"):
-            mean_constants(fn)
+@pytest.mark.parametrize("fn", ["tanh", "sigmoid", "gelu", "softplus", "relu"])
+def test_layer_norm_first_step_reads_the_central_moments_of_an_activations_output(fn):
+    """phi(z) with E phi != 0: the statistic is phi's variance, the output's kurtosis its central one, and the
+    backward's 1 / (m + eps) reads that statistic, all from the Gaussian moments E phi^k (`constants.act_moment`)."""
+    constants_ = mean_constants(fn)
+    z = constants_.forward["W1"][0].rms
+    m1, m2, m3, m4 = (constants.act_moment(fn, k, z) for k in (1, 2, 3, 4))
+    variance = (m2 - m1 ** 2) * (1 - 1 / MEAN_WIDTH)
+    out = constants_.forward["ln"][0]
+    assert out.rms == pytest.approx(math.sqrt(variance / (variance + MEAN_EPS)), rel=1e-9)
+    central = m4 - 4 * m1 * m3 + 6 * m1 ** 2 * m2 - 3 * m1 ** 4
+    assert out.kurt == pytest.approx(central / (m2 - m1 ** 2) ** 2, rel=1e-4)
+    # the backward keeps all but O(1 / n) (the constant and radial directions) of 1 / (m + eps)
+    kept = constants_.backward["phi"][0] / constants_.backward["ln"][0] * (variance + MEAN_EPS)
+    assert 1 - 4 / MEAN_WIDTH <= kept <= 1
 
 
 @pytest.mark.parametrize("fn", ["sigmoid", "gelu", "tanh"])
@@ -465,3 +470,57 @@ def test_layer_norm_forward_law_centres_an_activations_mean(fn):
     variance = (second - mean ** 2) * (1 - 1 / MEAN_WIDTH)
     assert out == pytest.approx(math.sqrt(variance / (variance + MEAN_EPS)), rel=1e-9)
     assert rho_out == pytest.approx((rho * second - mean ** 2) / (second - mean ** 2), rel=1e-9, abs=1e-12)
+
+
+def stream_model(fns=("gelu",), p=None):
+    """embed -> x; x + W2 gelu(W1 LayerNorm(x)) [dropped at rate p] -> LayerNorm (a second block's), or the sum of two
+    activations' outputs where ``fns`` has two."""
+    g = Graph()
+    din, d, out = g.dim("din", base_size=16), g.dim("d", width=1), g.dim("out", base_size=4)
+    x = g.linear(g.input("tokens", din), d, "embed")
+    if len(fns) == 2:
+        total = g.add(*(g.act(g.linear(x, d, "W" + fn), fn, name=fn) for fn in fns), "sum")
+    else:
+        branch = g.linear(g.act(g.linear(g.norm(x, "ln0", kind="layer"), d, "W1"), fns[0], name="phi"), d, "W2")
+        total = g.add(x, branch if p is None else g.dropout(branch, p, "drop"), "sum")
+    g.loss(g.linear(g.norm(total, "ln", gain=False, kind="layer", eps=MEAN_EPS), out, "head"), CROSS_ENTROPY)
+    derivation, rule = derivation_of(g)
+    return GraphModel(g, derivation, rule, Shape({"din": 16, "d": MEAN_WIDTH, "out": 4}, {"width": 1.0}, {}))
+
+
+@pytest.mark.parametrize("p", [None, 0.1])
+def test_layer_norm_reads_a_residual_stream_of_zero_mean_writes_as_centred(p):
+    """x + [dropout] W2 phi(W1 LN(x)): every summand is odd in a fresh draw, so its mean is exactly 0 though no rule
+    carries one, and both readings centre it by 1 - 1/n alone."""
+    model = stream_model(p=p)
+    laws = model.predicted_rms(4, with_rho=True)
+    variance = laws["sum"][0][0] ** 2 * (1 - 1 / MEAN_WIDTH)
+    expected = math.sqrt(variance / (variance + MEAN_EPS))
+    assert laws["ln"][0][0] == pytest.approx(expected, rel=1e-9)
+    if p is None:       # the dropped stream's first step is refused for its atom, as on any norm
+        constants_ = step_constants(model, ADAM, batch=8, seq_len=4, betas=DEFAULT_BETAS)
+        assert constants_.forward["ln"][0].rms == pytest.approx(expected, rel=1e-9)
+
+
+def test_a_mask_keeps_its_inputs_mean_and_third_moment():
+    """Inverted dropout at keep rate q: E y = E x and E y^3 = E x^3 / q^2 against an RMS grown by 1 / sqrt(q)."""
+    g = Graph()
+    din, d, out = g.dim("din", base_size=16), g.dim("d", width=1), g.dim("out", base_size=4)
+    h = g.act(g.linear(g.input("tokens", din), d, "W1"), "sigmoid", name="phi")
+    g.loss(g.linear(g.dropout(h, 0.25, "drop"), out, "head"), CROSS_ENTROPY)
+    derivation, rule = derivation_of(g)
+    model = GraphModel(g, derivation, rule, Shape({"din": 16, "d": MEAN_WIDTH, "out": 4}, {"width": 1.0}, {}))
+    forward = step_constants(model, ADAM, batch=8, seq_len=1, betas=DEFAULT_BETAS).forward
+    x, y = forward["phi"][0], forward["drop"][0]
+    assert y.along.mean * y.rms == pytest.approx(x.along.mean * x.rms, rel=1e-12)
+    assert y.third * y.rms ** 3 == pytest.approx(x.third * x.rms ** 3 / 0.75 ** 2, rel=1e-12)
+
+
+def test_layer_norm_refuses_a_shared_mean_no_reading_derives():
+    """sigmoid(a) + softplus(b): the sum has a mean neither the forward law nor the statistics carry, so both readings
+    refuse where they would centre it as zero-mean."""
+    model = stream_model(("sigmoid", "softplus"))
+    with pytest.raises(FirstStepRefused, match="ln: its entries' shared mean is not derived"):
+        model.predicted_rms(4, with_rho=True)
+    with pytest.raises(FirstStepRefused, match="ln: its entries' shared mean is not derived"):
+        step_constants(model, ADAM, batch=8, seq_len=1, betas=DEFAULT_BETAS)

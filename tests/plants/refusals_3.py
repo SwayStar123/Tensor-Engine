@@ -386,12 +386,10 @@ NORM = {
         (1,), [(3,)], DerivationError),
     "tensor_engine.primitives.norm:Norm.limit": guards(_norm_limit, (2,), [(3,)], LimitRefusal),
     "tensor_engine.primitives.norm:Norm.first_step": guards(
-        _first_step, ("l2",), [("rms", 3), ("rms", 1, True), ("layer", 1, True, False, 8, 1.0, 0.5)],
-        (FirstStepRefused, UnsupportedFirstStepError, UnsupportedFirstStepError)),
+        _first_step, ("l2",), [("rms", 3), ("rms", 1, True)],
+        (FirstStepRefused, UnsupportedFirstStepError)),
     "tensor_engine.primitives.norm:Norm._shared_mean": guards(
-        _centred, ("_shared_mean", _stat(along=Along(0.5))), [("_shared_mean", _stat())], UnsupportedFirstStepError),
-    "tensor_engine.primitives.norm:Norm._centred_uses": guards(
-        _centred, ("_centred_uses", _stat(), 0.5, 0.75), [("_centred_uses", _stat(), 1.0, 0.0)],
+        _centred, ("_shared_mean", _stat(along=Along(0.5))), [("_shared_mean", _stat()), ("_shared_mean", _stat(along=Along(1.0)))],
         UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._clamp_negligible": guards(_first_step, ("l2", 1, False, True), [
         ("l2", 1, True, True), ("l2", 1, True, True, 4, 1.0), ("l2", 1, False, True, 2, 10.0)], FirstStepRefused),

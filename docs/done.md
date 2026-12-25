@@ -3279,12 +3279,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
 - **Cancelled constants and centred means decided from structure (2026-12-25, fleet S08, S10).** A sum of inputs
-  and fixed scalars (an offset, an add) whose output's exact init lineage lost a constant an input carries, the rest
-  smaller on a ray, refutes its premise (`measurable.cancelled_constant`: `offset mean not cancelled`,
-  `init sum separation`) and withholds the coefficients reading it: `(s + 1) - 1` and `(1 + s1) - (1 + s2)` no longer
-  ship a forward scale of 1. `Graph.offset(value=0)` is refused. A LayerNorm's first step reads its entries' shared
-  mean (`Along.mean`): the centred mean square is the fluctuations', its output's RMS and use correlations are
-  centred (`StepRule.correlations`), the centred kurtosis is a Gaussian's or a Cauchy-Schwarz enclosure (refused
-  where wide: sigmoid, gelu, silu, softplus into a LayerNorm), an underived mean is refused; `laws._normalised`
-  centres an activation image's mean. Without the core the lineage is not read (the derivation states the core
-  was unavailable). `shift_rule`'s c = 0 branches went with the zero offset.
+  and fixed scalars (an offset, an add) refutes its premise (`measurable.cancelled_sum`: `offset mean not cancelled`,
+  `init sum separation`) and withholds the coefficients reading it where its output's exact init lineage lost a
+  constant an input carries, the rest smaller on a ray (`(s + 1) - 1`, `(1 + s1) - (1 + s2)`), or where a derived
+  mean opposes an offset's constant past a nonlinearity (`sigmoid(s) - 1/2`). `Graph.offset(value=0)` is refused.
+  A centring reads its entries' shared mean (first step: `Along.mean`, `Stat.third`; forward law: `Law.shared`;
+  both: exactly 0 where the graph decides it, `measurable.zero_mean`): the centred mean square, use correlations
+  (`StepRule.correlations`) and kurtosis are the central moments', exact for an activation's output, a mask's and a
+  shift's; an underived mean is refused in both readings. Without the core the lineage is not read and the
+  derivation states it. `shift_rule`'s c = 0 branches went with the zero offset.

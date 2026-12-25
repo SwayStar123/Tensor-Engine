@@ -229,6 +229,8 @@ class Stat:
     score_classes: ScoreClasses | None = field(default=None, compare=False, repr=False)
     # its entries' second moments over its fixed-size feature axes (`along.Along`; None: not derived, possibly correlated)
     along: Along | None = field(default=Along(), compare=False, repr=False)
+    # E x^3 / RMS^3 of a forward tensor's entries (None: not derived), which a shift's and a centring's fourth moment read
+    third: float | None = None
     # a gradient's: E (g . x)^2 / E g^2 per unit vector x along its forward tensor (1: independent of it; 0: orthogonal
     # to it at every use, as a normalisation's input gradient; None: not derived). ``projected``: a computed or
     # underived share (a direction removed upstream, or the share reweighted); False: exactly 1 by structure, which
@@ -463,11 +465,15 @@ def shift_rule(sc: "StepContext", op, x: Stat, c: float) -> StepRule:
     fourth = x.kurt * ms ** 2
     spread = 0.0 if derived or gaussian else 2 * abs(c) * x.abs
     power = ms + c * c + 2 * c * mu
+    # E x^3: carried (`Stat.third`, beside a derived mean), or the Gaussian law's
+    cube = mu ** 3 + 3 * mu * sd * sd if gaussian else x.third * x.rms ** 3 if derived and x.third is not None else None
     if power - spread <= 0:
         raise FirstStepRefused(f"{op.output.name}: x + c may vanish (E y^2 down to {power - spread:g}): its "
                                "kurtosis is undefined")
     elif gaussian:
         kurt = affine_gaussian_moments(c + mu, 1.0, sd)[2] / power ** 2
+    elif cube is not None:
+        kurt = (fourth + 4 * c * cube + 6 * c * c * ms + 4 * c ** 3 * mu + c ** 4) / power ** 2
     else:
         centre = fourth + 4 * c * mu * ms + 6 * c * c * ms + 4 * c ** 3 * mu + c ** 4
         third = sd * sd * max(fourth - ms * ms, 0.0) if derived else ms * fourth
@@ -485,8 +491,9 @@ def shift_rule(sc: "StepContext", op, x: Stat, c: float) -> StepRule:
     def backward(g):                    # x is one summand of the output, along which g's radial share is
         return (summand_gradient(g, cosine),)
     # a shift keeps a gated statistic's per-use factors (`Stat.gated`) and raises an atom's floor by c^2
+    third = None if cube is None or power <= 0 else (cube + 3 * c * ms + 3 * c * c * mu + c ** 3) / power ** 1.5
     return StepRule(backward, abs_mean=abs_mean, kurt=kurt, uses=uses, structured=True, along=along, rms=rms,
-                    **raised(x, c * c))
+                    third=third, **raised(x, c * c))
 
 
 def mask_rule(sc: "StepContext", op, x: Stat, q: float, coordinate: bool) -> StepRule:
@@ -518,7 +525,10 @@ def mask_rule(sc: "StepContext", op, x: Stat, q: float, coordinate: bool) -> Ste
     atoms = {} if q == 1 else {"atom": PointMass(1.0 - q * (1.0 - held), zero=x.atom is None or x.atom.zero),
                                "row_atom": None if x.row_atom is None
                                else PointMass(x.row_atom.mass, zero=x.row_atom.zero)}
-    return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses, **atoms)
+    # E y = E x and E y^3 = E x^3 / q^2 against an RMS grown by 1 / sqrt(q); independent masks keep independent entries
+    along = None if structured(x.along) or x.along.mean is None else Along(x.along.mean * math.sqrt(q))
+    return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses, along=along,
+                    third=None if x.third is None else x.third / math.sqrt(q), **atoms)
 
 
 def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
@@ -545,7 +555,8 @@ def scale_rule(rule: StepRule, c: float, xs: Sequence[Stat]) -> StepRule:
         along = replace(along, mean=-along.mean)
     return replace(rule, backward=lambda g: rule.backward(through(g)), gradient=gradient, covariance=None, along=along,
                    abs_mean=None if rule.abs_mean is None else abs(c) * rule.abs_mean,
-                   rms=None if rule.rms is None else abs(c) * rule.rms, **atoms)
+                   rms=None if rule.rms is None else abs(c) * rule.rms,
+                   third=None if rule.third is None else math.copysign(rule.third, c * rule.third), **atoms)
 
 
 def parameter_gradient(sc: "StepContext", op, x: Stat, labels, seed_labels, dense: bool, derivative: float) -> Callable[[Stat], GradientLaw]:
@@ -767,9 +778,10 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, fn: str) -> StepRule:
                     for lo, hi in activation.zero_pieces)
         held = 0.0 if atom is None else atom.mass
         atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
+    third = 0.0 if activation.odd or r == 0 else constants.act_moment(fn, 3, r) / constants.act_moment(fn, 2, r) ** 1.5
     return StepRule(backward, abs_mean=constants.act_abs(fn, r), kurt=constants.act_kurtosis(fn, r),
                     uses=mapped_uses(z, h), structured=True, along=_forward_along(x.along, correlation, h, mean),
-                    atom=atom, row_atom=row_atom)
+                    atom=atom, row_atom=row_atom, third=third)
 
 
 def _correlation(mixed: np.ndarray, parts: int) -> np.ndarray:
@@ -1267,6 +1279,7 @@ class StepRule:
     inherit: bool = False               # its output's uses and score classes are its first input's (a position-wise map)
     positions: int | None = None        # output position extent when it is not the first input's
     rms: float | None = None            # output RMS where it depends on concrete position extents
+    third: float | None = None          # its output's `Stat.third`
     # its output's (rho, rho_across) where its forward law cannot read them (a norm centring a shared mean)
     correlations: tuple[float, float] | None = None
     classes: ScoreClasses | None = None     # its output's score classes, if not its first input's
@@ -2391,13 +2404,13 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
     uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
     classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
     positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
-    along = rule.along if rule.structured else _undeclared(xs)
+    along = rule.along if rule.structured or rule.along is not None else _undeclared(xs)
     inherited = inherited_atoms(xs)
     atoms = {k: inherited[k] if getattr(rule, k) is INHERITED else getattr(rule, k) for k in inherited}
     rho, rho_across = (y[1], y1[1]) if rule.correlations is None else rule.correlations
     stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, rho, rule.abs_mean, rule.kurt, rho_across, uses,
                             spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
-                            positions=positions, score_classes=classes, along=along,
+                            positions=positions, score_classes=classes, along=along, third=rule.third,
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
@@ -2622,7 +2635,8 @@ def _input_stat(t, sc) -> Stat:
     if not is_lookup_input(t):           # dense inputs are drawn i.i.d. standard normal
         dense = t.encoding == DENSE
         return Stat(rms, rho, positions=positions, row=GAUSSIAN_ROWS if dense else None,
-                    covariance=(1.0, 1.0 / n) if dense else None)
+                    covariance=(1.0, 1.0 / n) if dense else None, along=INDEPENDENT if dense else Along(),
+                    third=0.0 if dense else None)
     if t.ids is not None:
         rho = across = float((id_law(t, lambda d: sc.ctx.numel((d,)), sc.token_probs, positions) ** 2).sum())
     elif enc.from_ids and sc.token_probs is not None:

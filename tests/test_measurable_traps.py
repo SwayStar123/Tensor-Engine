@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from tensor_engine import ADAM, Graph, Mono, derive_for, measurable
+from tensor_engine import ADAM, Graph, Mono, core, derive_for, measurable
 from tensor_engine.provenance import par_mul
 from tensor_engine.assumptions import (INIT_SUM_SEPARATION, OFFSET_MEAN_KEPT, SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT,
                                       Decision, NotDerived,
@@ -568,3 +568,36 @@ def test_a_sum_cancelling_its_operands_constants_withholds_the_coefficients_read
     refused = [issue for issue in d.issues if isinstance(issue, NotDerived) and INIT_SUM_SEPARATION.name in issue]
     assert [set(issue.params) for issue in refused] == ([{"W1", "W2", "W_out"}] if cancelled else [])
     assert (INIT_SUM_SEPARATION in d.op_stated.get("sum", ())) is not cancelled
+
+
+def _offset_activation(fn, c, power=-1):
+    g = Graph()
+    hidden = g.dim("hidden", width=1)
+    s = g.scale(g.linear(g.input("x", g.dim("in")), hidden, "W1"), Mono.of(width=power), name="s")
+    g.loss(g.linear(g.offset(g.act(s, fn, name="a"), "m", value=c), g.dim("out"), "W_out"))
+    return derive_for(g, ADAM)
+
+
+@pytest.mark.parametrize("c, opposed", [(-0.5, True), (0.5, False)])
+def test_an_offset_opposing_an_activations_derived_mean_withholds_the_coefficients_reading_it(c, opposed):
+    """sigmoid(s) + c, E sigmoid = 1/2: c = -1/2 leaves the odd part alone (size s, not the 1 the rule reads), which
+    the lineage cannot see past the activation, so the decided premise withholds."""
+    d = _offset_activation("sigmoid", c)
+    refused = [issue for issue in d.issues if isinstance(issue, NotDerived) and OFFSET_MEAN_KEPT.name in issue]
+    assert [set(issue.params) for issue in refused] == ([{"W1", "W_out"}] if opposed else [])
+    assert OFFSET_MEAN_KEPT not in d.stated
+
+
+def test_an_offset_on_an_underived_mean_states_its_premise():
+    """exp(s) - 1: no mean of exp is derived, so the premise is neither passed nor refuted: it is stated."""
+    assert OFFSET_MEAN_KEPT in _offset_activation("exp", -1.0).stated
+
+
+def test_a_sum_whose_lineage_is_not_read_states_the_missing_core(monkeypatch):
+    """Without the verified core the operands' constants are not compared: the derivation says so."""
+    monkeypatch.setattr(core, "_LIB", None)
+    g = Graph()
+    hidden, x = g.dim("hidden", width=1), g.input("x", g.dim("in"))
+    a, b = (g.offset(g.linear(x, hidden, w), "c" + w, value=1.0) for w in ("W1", "W2"))
+    g.loss(g.linear(g.add(a, b, "sum"), g.dim("out"), "W_out"))
+    assert core.UNAVAILABLE in derive_for(g, ADAM).stated

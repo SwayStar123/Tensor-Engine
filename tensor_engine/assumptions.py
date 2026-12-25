@@ -2625,8 +2625,9 @@ LAYER_NORM_UNCORRELATED = Stated(
     "LayerNorm uncorrelated coordinates",
     "A LayerNorm input's feature coordinates have off-diagonal products summing to zero in expectation (sum_{i != j} "
     "E[x_i x_j] = 0), so centring multiplies its expected mean square by 1 - 1/n; a common mean or correlations, "
-    "including those created by an earlier LayerNorm, violate this. The first-step rule plugs this expected mean "
-    "square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed width), as does "
+    "including those created by an earlier LayerNorm, violate this. The first-step rule and the forward law remove "
+    "a derived common mean first (`Along.mean`, `Law.shared`) and refuse an underived one; they plug the expected "
+    "mean square into ms / (ms + eps) and 1 / sqrt(ms + eps) (a concentration step, O(1/sqrt n) at fixed width), as does "
     "its backward's (1 + r(2 - r))/n (`layer_norm_backward_lower_init`).")
 
 # Stated by every non-centred norm (`primitives.norm.Norm`), read by its backward rule.

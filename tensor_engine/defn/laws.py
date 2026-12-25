@@ -90,6 +90,8 @@ class Law:
     image: Image | None = None
     selected: tuple[float, float] | None = None  # bracket on the contracted weights' squared length
     coords: Coords | None = None
+    # (E x)^2 / E x^2 of entries sharing one mean, which a centring removes; None: not derived (`predict` settles it)
+    shared: float | None = None
 
     @property
     def moments(self):
@@ -127,8 +129,15 @@ class Law:
         return None, None
 
 
-def opaque(moments):
-    return Law(moments[0], {t.POSITION: Gram(moments[1])})
+def opaque(moments, shared=None):
+    return Law(moments[0], {t.POSITION: Gram(moments[1])}, shared=shared)
+
+
+def settled(law, op):
+    """``law`` of ``op``'s output with its shared mean decided where the reader left it open: 0 where the graph makes
+    the output's mean at init exactly 0 (`measurable.zero_mean`), else still not derived."""
+    from ..measurable import zero_mean
+    return replace(law, shared=0.0) if law.shared is None and zero_mean(op.output) else law
 
 
 @dataclass(frozen=True)
@@ -199,7 +208,10 @@ def _normalised(r, op, x, ctx, n=None):
     from ..primitives.norm import CENTRED_MEAN_SQUARE, reduction_count
     n, eps = reduction_count(op, ctx) if n is None else n, r.eps(ctx)
     # centring removes the entries' shared mean: its share of the mean square and of each Gram
-    shared = _mean_share(x) if r.centred else 0.0
+    if r.centred and x.shared is None and x.rms:
+        raise FirstStepRefused(f"{op.output.name}: its entries' shared mean is not derived (`Law.shared`), so neither "
+                               "is the mean square its centring leaves")
+    shared = x.shared or 0.0 if r.centred else 0.0
     ms = CENTRED_MEAN_SQUARE.evaluate(ms=x.rms ** 2 * (1 - shared), n=n) if r.centred else x.rms ** 2
     total = n * ms if r.summed else ms
     if r.clamp:
@@ -217,16 +229,7 @@ def _normalised(r, op, x, ctx, n=None):
         if not r.centred and gain and (op.param is None or unknown_value(op) is None):
             rows[r.dims] = Iso(n, not eps, x, r.dims, (low, high))
     gram = {k: Gram((g.rho - shared) / (1 - shared) if 0 < shared < 1 else g.rho) for k, g in x.gram.items()}
-    return Law(rms * abs(gain), gram, rows)
-
-
-def _mean_share(law) -> float:
-    """(E x)^2 / E x^2 of a law's entries where they share a mean: an activation image's of its Gaussian source
-    (`constants.act_moment`); 0 for any other law, read at mean zero (`_even`)."""
-    image = law.image
-    if image is None or law.rms == 0:
-        return 0.0
-    return min((image.scale * constants.act_moment(image.fn, 1, image.source.rms) / law.rms) ** 2, 1.0)
+    return Law(rms * abs(gain), gram, rows, shared=0.0 if r.centred else x.shared)
 
 
 @dataclass(frozen=True)
@@ -731,7 +734,9 @@ def evaluate(out, op, xs, ctx) -> Law:
                 x = _even(read(y.args[0]), op)
                 rms = constants.act_rms(y.fn, x.rms)
                 gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
-                return Law(rms, gram, image=Image(y.fn, x))
+                # an image of mean-zero Gaussian entries shares the mean E f
+                mean = constants.act_moment(y.fn, 1, x.rms) if x.shared == 0 and rms else None
+                return Law(rms, gram, image=Image(y.fn, x), shared=None if mean is None else min((mean / rms) ** 2, 1.0))
             if y.fn in STEPS and len(y.args) == 1:
                 return _step(y.fn, _even(read(y.args[0]), op), op)
             if (parts := selection.parts(y)) and selection.matches(None, parts):
@@ -763,8 +768,9 @@ def _step(fn: str, x: Law, op) -> Law:
 
 def predict(out, op, xs, ctx):
     state = getattr(ctx, "moments", None)
-    inputs = [state[x] for x in op.inputs] if state is not None else list(map(opaque, xs))
-    law = evaluate(out, op, inputs, ctx)
+    # without a state (`step_constants`) the inputs read mean zero: `Norm.first_step` reads the mean from `Stat`
+    inputs = [state[x] for x in op.inputs] if state is not None else [opaque(x, 0.0) for x in xs]
+    law = settled(evaluate(out, op, inputs, ctx), op)
     for x, law_x in zip(op.inputs, inputs):
         if law is law_x and x in ctx.notes:            # the identity carries its input's row law
             ctx.notes[op.output] = ctx.notes[x]

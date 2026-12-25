@@ -341,7 +341,7 @@ class GraphModel(torch.nn.Module):
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``; with
         ``with_laws`` return each tensor's law. Its ``stated(dims)`` gives the variance dropped when its energy
         and Gram over those features are read at their means, under the indicated assumptions."""
-        from .defn.laws import Law, opaque
+        from .defn.laws import Law, opaque, settled
         state: dict[Tensor, Law] = {}
         ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=None if unit_inputs else state)
         own: dict[Tensor, dict[Op, float]] = {}        # each tensor's coefficient on an own-row source's output
@@ -381,7 +381,7 @@ class GraphModel(torch.nn.Module):
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             factor = self.op_scale.get((op, layer), 1.0)
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
-            law = state.get(op.output) or opaque(y)
+            law = state.get(op.output) or settled(opaque(y), op)
             state[op.output] = law = law.scaled(factor)
             out.setdefault(op.output.name, []).append(law if with_laws else law.moments if with_rho else law.rms)
 
@@ -392,10 +392,11 @@ class GraphModel(torch.nn.Module):
             if t.name in stated and t.encoding != DENSE:
                 raise ValueError(f"input {t.name!r} is {t.encoding}: only a dense input has a stated mean square")
             if t.name in stated:
-                state[t] = opaque((math.sqrt(stated.pop(t.name)), 0.0))
+                state[t] = opaque((math.sqrt(stated.pop(t.name)), 0.0), 0.0)
             else:
                 rho = input_rho if t.ids is None else self._collision(t, seq_len)
-                state[t] = opaque(ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), rho))
+                state[t] = opaque(ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), rho),
+                                  0.0 if t.encoding == DENSE else None)
         if stated:
             raise ValueError(f"no graph input named {sorted(stated)}")
         self._walk(run, state, own)

@@ -9,7 +9,8 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from .. import core, rules
+from .. import core, measurable, rules
+from ..along import Along
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS, FIXED_EPS_PARTICLES,
                            LAYER_NORM_UNCORRELATED, NORMALISER_TAIL,
                            SHARED_BATCH_MEAN, Coherence, Stated)
@@ -456,7 +457,7 @@ class Norm(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..along import Along, fixed_dims
+        from ..along import fixed_dims
         from ..step_constants import (GAUSSIAN_ROWS, GradientLaw, StepRule, Stat, chi2_mean, dense_columns, scaled,
                                       with_profile)
         refuse_unknown_gain(op)
@@ -496,9 +497,6 @@ class Norm(Primitive):
         # the statistic's degrees of freedom over Gaussian entries: n, centred n (1 - 1/n) (claim `centred_mean_square`)
         dof = n * CENTRED_MEAN_SQUARE.evaluate(ms=1.0, n=n) if kind == "layer" else n
         gaussian = x.row == GAUSSIAN_ROWS
-        if gaussian and mean:
-            raise UnsupportedFirstStepError(self.kind, op, "Gaussian rows (`Stat.row`) with a shared mean: the law of "
-                                            "its centred statistic is not derived")
         fixed = kind != "layer" and grouped and isinstance(x.row, frozenset) and x.row <= dims
         if op.attrs.get("clamp"):
             self._clamp_negligible(op, ms, n, floor, gaussian, fixed, sc)
@@ -563,29 +561,40 @@ class Norm(Primitive):
                         rms=abs(gain) * math.sqrt(r) if mean else None, **centred)
 
     def _shared_mean(self, op, x) -> float:
-        """E x / RMS of the entries a centred statistic reads (`Along.mean`), refused where it is not derived: centring
-        removes its share of the mean square, which the statistic, its backward and its output's moments all read."""
-        if x.rms == 0:
+        """E x / RMS of the entries a centred statistic reads: 0 for a zero input or Gaussian rows (`Stat.row`), the
+        carried one (`Along.mean`), else 0 where the graph decides the input's mean at init exactly 0
+        (`measurable.zero_mean`; a nonzero constant would be in the rules' units, not the executed ones).
+        Refused where none is derived, or where the entries are that mean alone (`varies`): centring leaves nothing."""
+        from ..step_constants import GAUSSIAN_ROWS, varies
+        if x.rms == 0 or x.row == GAUSSIAN_ROWS:
             return 0.0
-        if x.along is None or x.along.mean is None:
+        if x.along is not None and x.along.mean is not None:
+            mean = x.along.mean
+        elif measurable.zero_mean(op.inputs[0]):
+            mean = 0.0
+        else:
             raise UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: its entries' shared mean is not derived "
-                                            "(`Along.mean`), so neither is the mean square its centring leaves")
-        return x.along.mean
+                                            "(`Along.mean`, `measurable.zero_mean`), so neither is the mean square "
+                                            "its centring leaves")
+        if abs(mean) >= 1 or not varies(replace(x, along=Along(mean))):
+            raise UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: its entries are their shared mean "
+                                            f"({mean:g} RMS), which centring removes entirely")
+        return mean
 
     def _centred_kurtosis(self, op, x, mean: float) -> float:
-        """The kurtosis of x - E x per `Stat` moments of x (RMS 1, mean ``mean``, kurtosis k): a Gaussian law's 3; else
-        E (x - m)^4 = k - 4 m E x^3 + 6 m^2 - 3 m^4 with E x^3 = m + Cov(x, x^2) enclosed by Cauchy-Schwarz
-        (Cov^2 <= Var x Var x^2 = (1 - m^2)(k - 1)), refused where that is wider than `ENCLOSURE_TOLERANCE`."""
-        from ..step_constants import affine_gaussian_moments, enclosed_midpoint
-        spread = (1 - mean) * (1 + mean)
-        if not mean or spread <= 0:
+        """The kurtosis of x - E x from `Stat` moments of x per RMS (mean m, kurtosis k, third moment t):
+        (k - 4 m t + 6 m^2 - 3 m^4) / (1 - m^2)^2; without a carried t (`Stat.third`), t = m + Cov(x, x^2) enclosed by
+        Cauchy-Schwarz (Cov^2 <= Var x Var x^2 = (1 - m^2)(k - 1)), refused where wider than `ENCLOSURE_TOLERANCE`."""
+        from ..step_constants import enclosed_midpoint
+        if not mean:
             return x.kurt
-        if x.abs_mean is None and math.isclose(x.kurt, affine_gaussian_moments(mean, 1.0, math.sqrt(spread))[2]):
-            return 3.0
+        spread = (1 - mean) * (1 + mean)
+        if x.third is not None:
+            return (x.kurt - 4 * mean * x.third + 6 * mean ** 2 - 3 * mean ** 4) / spread ** 2
         centre = x.kurt + 2 * mean ** 2 - 3 * mean ** 4
         reach = 4 * abs(mean) * math.sqrt(spread * max(x.kurt - 1, 0.0))
         return enclosed_midpoint(f"{op.output.name}: the kurtosis of its centred entries, of an input whose law is "
-                                 f"carried only by its mean ({mean:g} RMS) and moments to order 4",
+                                 f"carried only by its mean ({mean:g} RMS) and moments to order 4, without the third",
                                  (centre - reach) / spread ** 2, (centre + reach) / spread ** 2)
 
     def _centred_uses(self, op, x, mean: float, spread: float) -> dict:
@@ -593,9 +602,6 @@ class Norm(Primitive):
         input is the centred part (energy share ``spread``) plus a constant, so `mix_uses` inverted: each uncentred
         correlation c becomes (c - mean^2) / spread, its spread over spread^2."""
         from ..use_kernels import Uses
-        if spread <= 0:
-            raise UnsupportedFirstStepError(self.kind, op, f"{op.output.name}: its entries are their shared mean, "
-                                            "which centring removes entirely")
 
         def centre(c):
             return (c - mean ** 2) / spread

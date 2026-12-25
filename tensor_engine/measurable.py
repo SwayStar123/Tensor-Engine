@@ -429,16 +429,43 @@ def offset_mean(facts: Facts, op: Op) -> bool | None:
     return True if (entry_floor(x) if c > 0 else entry_ceiling(x)) else None
 
 
-def cancelled_constant(d, op: Op) -> tuple[str, str | None] | None:
-    """(why, ray) where a fixed linear combination ``op`` (its caller's premise) cancels a constant of an input's exact
-    init lineage (`affine_lineage.terms`: its output has none at that size) and what is left is smaller on the ray
-    (None: nothing is left); None where no constant cancels, the rest reaches it, or the lineage stops at ``op``."""
+def zero_mean(t: Tensor) -> bool:
+    """Whether every entry of ``t`` has mean exactly 0 at init, decided from the graph: odd in a fresh draw
+    (`conditional_mean`), or a fixed linear combination without a constant (`affine_lineage.terms`) of such tensors."""
     from . import affine_lineage
+    from .primitives.base import conditional_mean     # cycle: primitives import measurable
+    if conditional_mean(t) == 0:
+        return True
+    if not core.available():
+        return False
+    return all(term.source is not None and term.source is not t and conditional_mean(term.source) == 0
+               for term in affine_lineage.terms(t, lambda u: False))
+
+
+def cancelled_sum(d, op: Op) -> tuple[str, str | None] | None:
+    """(why, ray) where ``op``, a sum of its inputs and fixed scalars, cancels below the terms its rule reads attained.
+    Its inputs' exact init lineage (`affine_lineage.terms`) decides it where it holds their whole mean (every leaf
+    `zero_mean`): a constant the output no longer has, the rest smaller on the ray (None: nothing is left). Where it
+    does not (a nonlinearity's mean), an offset whose constant a derived mean or positive floor opposes
+    (`offset_mean`) is refuted: what is left may be a fluctuation of underived size. None where at most one operand
+    has a mean to cancel, or without the core unless `offset_mean` fails (the caller states the core's absence)."""
+    from . import affine_lineage
+    from .primitives.base import centred_write, conditional_mean     # cycle: primitives import measurable
     held = rows(d)
     with provenance.scoped(held.init):
+        facts = held.facts
+        kept = offset_mean(facts, op) if "value" in op.attrs else None
+        loose = [x for x in op.inputs if not (facts.symmetric(x) or centred_write(x) is not None)]
+        if kept or len(loose) + ("value" in op.attrs) < 2:
+            return None
+        opposed = (f"{op.inputs[0].name}: its mean or positive floor opposes the constant, which may leave only a "
+                   "fluctuation of underived size", None)
+        if not core.available():
+            return opposed if kept is False else None
         out, *inputs = (affine_lineage.terms(t, lambda u: held.zeros[u.name]) for t in (op.output, *op.inputs))
-    if any(term.source is op.output for term in out):
-        return None
+        whole = all(term.source is None or conditional_mean(term.source) == 0 for terms in inputs for term in terms)
+    if any(term.source is op.output for term in out) or not whole:
+        return opposed if kept is False else None
     for x, terms in zip(op.inputs, inputs):
         for constant in (term for term in terms if term.source is None and term not in out):
             why = f"{x.name}: its constant at init is cancelled"
