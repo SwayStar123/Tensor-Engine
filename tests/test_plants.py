@@ -404,7 +404,8 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
             return set(_span(exit))
         end = found.node.end_lineno + 1 if exit is None else exit.lineno
         before = sorted((node for node in found.own() if isinstance(node, PRECEDING) and node.end_lineno < end
-                         and any(isinstance(inner, LEAVES) for inner in (node, *_own(node)))),
+                         and any(isinstance(inner, LEAVES) for inner in (node, *_own(node)))
+                         and not (isinstance(node, LEAVES) and any(isinstance(a, BRANCHES) for a in above(node)))),
                         key=lambda node: node.end_lineno, reverse=True)     # stable: an outer statement first
         return next(filter(None, (_header(node, parents, lines) for node in before)), set())
     return _header(branch, parents, lines)
@@ -537,7 +538,8 @@ def problems(found: Found, code, plant: Plant, named) -> tuple[list[str], int | 
             elif not isinstance(error, plant.raises):
                 wrong.append(f"fault raised {error!r}, not {plant.raises.__name__}")
             elif (site := _site(outcome)) is not None:
-                fault = (next(node for node in found.own() if isinstance(node, GUARDS) and node.lineno == site),
+                start = found.sites()[site]     # an assert raises at its test's line
+                fault = (next(node for node in found.own() if isinstance(node, GUARDS) and node.lineno == start),
                          outcome.lines)
             else:
                 callee = True
@@ -819,7 +821,26 @@ def _literal(x: float, ok: bool) -> str | None:
 def _asserted(x: float, skip: bool = False) -> None:
     if skip:
         return
-    assert x >= 0
+    assert (
+        x >= 0
+    ), "negative"
+
+
+def _skipped(text: str, skip: bool = False) -> str | None:
+    if skip:
+        return None
+    if not text:
+        return "empty"
+    try:
+        float(text)
+    except ValueError:
+        pass
+    else:
+        try:
+            float(text[1:] or "x")
+        except ValueError:
+            return "a tail not a number"
+    return "fired"
 
 
 def _computed(x: float, skip: bool = False) -> str | None:
@@ -912,6 +933,8 @@ def test_the_harness_fails_a_clean_case_that_leaves_before_the_fault_s_decision(
         lambda: _literal(1.0, True): False, lambda: _literal(-1.0, True): True}, silent=lambda v: v != "fired")
     _decides(_here(_passes), lambda: _passes(-1.0), {lambda: _passes(1.0): False, lambda: _passes(1.0, skip=True): True},
              raises=ValueError, via="tests.test_plants:_early_guard")
+    _decides(_here(_skipped), lambda: _skipped("x"), {     # a handler of a try the fault never ran decides nothing
+        lambda: _skipped(""): False, lambda: _skipped("x", skip=True): True}, silent=lambda v: v != "fired")
 
 
 def test_the_harness_fails_a_verdict_check_with_a_return_no_case_leaves_by():
@@ -920,6 +943,8 @@ def test_the_harness_fails_a_verdict_check_with_a_return_no_case_leaves_by():
         lambda: _range(None, None), lambda: _range(2.0, None), lambda: _range(0.5, None)))
     last = max(node.lineno for node in found.own() if isinstance(node, ast.Return))
     assert check_problems(found, guards) == [f"returns at lines [{last - 1}, {last}] of {found.path} are no case's exit"]
+    guard = Plant(lambda: _early_guard(-1.0), lambda: _early_guard(1.0), raises=ValueError)
+    assert check_problems(_here(_early_guard), (guard,)) == []      # no verdict read: its returns need no case
     assert check_problems(found, (*guards, Plant(lambda: _range(0.5, 1.0, False), lambda: _range(0.5, 1.0)))) == []
     cleaned = (Plant(lambda: _cleaned(-1.0), lambda: _cleaned(0.5)), Plant(lambda: _cleaned(2.0), lambda: _cleaned(0.5)))
     assert check_problems(_here(_cleaned), cleaned) == []       # a return's way out through a `with` and a `finally`
