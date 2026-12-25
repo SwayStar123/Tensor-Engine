@@ -108,7 +108,8 @@ def build(arm, n, log2_lr, gen):
 
 
 def run(job):
-    arm, n, log2_lr, seed = job
+    """Full run, or with `aux` only the step-0/step-1 covariates (their means E C for the control variates)."""
+    arm, n, log2_lr, seed, aux = job
     torch.set_num_threads(1)
     cdf = source()
     model, opt = build(arm, n, log2_lr, torch.Generator().manual_seed(seed))
@@ -124,6 +125,8 @@ def run(job):
         if step == 1:
             with torch.no_grad():
                 rec["dlogit1"] = float((model(probe) - logits0).pow(2).mean().sqrt())
+            if aux:
+                return rec
         loss = F.cross_entropy(model(s[:, :-1]).flatten(0, 1), s[:, 1:].flatten())
         if step == 0:
             rec["loss0"] = loss.item()
@@ -149,12 +152,13 @@ def main():
     ap.add_argument("--arms", default="engine,sp")
     ap.add_argument("--out", required=True)
     ap.add_argument("--jobs", type=int, default=4)
+    ap.add_argument("--aux", action="store_true", help="covariates only")
     a = ap.parse_args()
     lo, hi = map(int, a.seeds.split("-"))
     done = set()
     if Path(a.out).exists():
         done = {(r["arm"], r["width"], r["log2_lr"], r["seed"]) for r in map(json.loads, open(a.out))}
-    jobs = [(arm, n, x, s) for s in range(lo, hi + 1) for n in sorted(map(int, a.widths.split(",")), reverse=True)
+    jobs = [(arm, n, x, s, a.aux) for s in range(lo, hi + 1) for n in sorted(map(int, a.widths.split(",")), reverse=True)
             for arm in a.arms.split(",") for x in LOG2_LRS[arm] if (arm, n, x, s) not in done]
     with Pool(a.jobs) as pool, open(a.out, "a") as f:
         for rec in pool.imap_unordered(run, jobs):
