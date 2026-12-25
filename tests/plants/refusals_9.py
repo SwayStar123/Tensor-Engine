@@ -622,7 +622,7 @@ def _router_ray(excluded: bool):
     return along_ray(d, ray)
 
 
-def _router_build(width: int, experts: int, projected: bool = False):
+def _router_build(width: int, experts: int | Fraction, projected: bool = False):
     g = joint_router(-1)
     if projected:
         g = g.along({"width": Fraction(2), "experts": Fraction(1)})
@@ -660,7 +660,9 @@ FEATURE_SOFTMAX = {
                                                 raises=DerivationError),
     "tensor_engine.solve:require_ray_domain": (
         Plant(lambda: _router_build(4, 2), lambda: _router_build(2, 2), raises=DerivationError),
-        Plant(lambda: _router_build(2, 2, projected=True), lambda: _router_build(2, 2), raises=DerivationError)),
+        Plant(lambda: _router_build(2, 2, projected=True), lambda: _router_build(2, 2), raises=DerivationError),
+        # experts below the base while the width is above it: off the orthant the scales are read on
+        Plant(lambda: _router_build(2, Fraction(1, 2)), lambda: _router_build(2, 2), raises=DerivationError)),
     "tensor_engine.solve:_excluded_cone": Plant(
         lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "experts")),
         lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "depth")), fired=bool),

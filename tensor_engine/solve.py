@@ -6462,6 +6462,10 @@ def require_ray_domain(limits: tuple[RayLimit, ...], ratios: Mapping[str, float]
     """Refuse applying the engine's rules at a build outside their joint-ray domain."""
     if refused is not None:
         raise DerivationError(str(refused))
+    if shrinking := shrinking_axes(ratios, build=True):
+        raise DerivationError(f"outside the rule domain at ratios {dict(ratios)}: {', '.join(shrinking)} below the "
+                              f"base while another axis is above it; {ORTHANT} (take each axis's base at its smallest "
+                              "size)")
     if outside := check_ray_domain(limits, ratios, build=True):
         raise DerivationError(f"outside the rule domain at ratios {dict(ratios)}: "
                               + "; ".join(limit.reason for limit in outside))
@@ -6470,8 +6474,24 @@ def require_ray_domain(limits: tuple[RayLimit, ...], ratios: Mapping[str, float]
 EXCLUDED_RULE_DIRECTIONS = "excluded rule directions"
 
 
+ORTHANT = "scales are exact on the nonnegative orthant of rates only (`exponents`)"
+
+
+def shrinking_axes(rates: Mapping[str, Fraction | float], *, build: bool = False) -> tuple[str, ...]:
+    """The axes a direction shrinks along, outside the orthant every scale is read on; for a build (ratios to the base),
+    those below the base while another is above it (all below is the base read from the build)."""
+    if not build:
+        return tuple(sorted(axis for axis, rate in rates.items() if rate < 0))
+    below = tuple(sorted(axis for axis, ratio in rates.items() if ratio < 1))
+    return below if any(ratio > 1 for ratio in rates.values()) else ()
+
+
 def _domain_refusal(limits, rates) -> Undetermined | None:
+    """The one decision of the rays a derivation reads: the nonnegative orthant less its excluded directions."""
     from .sde import Undetermined
+    if shrinking := shrinking_axes(rates):
+        return Undetermined(f"outside the rule domain along {ray_label(rates)}: {', '.join(shrinking)} shrink; "
+                            + ORTHANT)
     if found := check_ray_domain(limits, rates):
         return Undetermined(f"outside the rule domain along {ray_label(rates)}: "
                             + "; ".join(limit.reason for limit in found))
