@@ -1952,6 +1952,16 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
+- **Premises the graph refutes are decided, not stated (2026-12-25).** One registry (`premise_decisions`: a decider
+  per premise, its own definition on the traced graph; `apply` records held as derived, withholds the coefficients on
+  a refuted one with the premise named, leaves the rest stated). Alternative branch: a tensor that cannot vary
+  (`constancy`) cuts its backward, so a parameter reached only through it is unstepped (consumer sum, activation
+  gradient, change terms, monomial small ball); a gate whose input range misses its premised range is read as an
+  upper bound; a positive-floor write (sigmoid, softplus) adds coherently over depth (L^-1, was L^-1/2 under
+  `INDEPENDENT`); AMSGrad's run-max above the training gradient is `NotMaximal`; `rank="auto"` reads the gradient's
+  span. Refused, premise named: a cancelling sum (also a position selected twice), erasure outside its contraction,
+  correlated normalised-stream writes, a gradient span below full rank, a decayed gradient-free slice the forward
+  reads; at trace: ids of unread tokens reaching too few rows, a noise-free loaded table that drifts.
 - **Generality audit g2 (2026-11-09):** the score statement and per-head bias invariance read the contractions behind a
   scale (`pairwise_contractions`); every routed parameter's weight gradient counts its k / N share (`weight_gradient`).
 - **Task 105 engine (2026-11-10):** attend reads its score-value covariance, o ~ max(m^½, sd(logits)·P^½) v, over one
