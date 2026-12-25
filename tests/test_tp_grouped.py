@@ -124,8 +124,9 @@ def test_grouped_heads_limit(optimizer, monkeypatch):
     record = record_muon(monkeypatch)
     d = _derived(grouped_heads(), optimizer)
     ratios = (8, 32) if optimizer is MUON else (32,)
-    pilot = {(1, "explicit"): (3.83, 0.06), (1, "grown"): (1.49, 0.34), (1, "member"): (2.52, 0.23),  # moe's: lr 0.02,
-             (2, "explicit"): (5.6, 0.28), (2, "grown"): (3.96, 0.96), (2, "member"): (2.59, 0.21)}    # sizing only
+    pilot = {(1, "explicit"): (3.83, 0.06), (1, "grown"): (1.49, 0.34), (1, "member"): (2.40, 0.31),  # moe's: lr 0.02,
+             (2, "explicit"): (5.6, 0.28), (2, "grown"): (3.96, 0.96), (2, "member"): (2.38, 0.32)}    # sizing only;
+    # "member": this model's, over 48 limit draws
     cmp = limit_vs_finite(d.graph, optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02,
                           ratios=ratios, derivation=d, seeds=Sizing(32, 0.19 if optimizer is ADAM else 0.24, 28,
                                                                     least=polar_seeds(pilot) if optimizer is MUON else 0))

@@ -26,12 +26,13 @@ has; a block that lies in the span adds nothing) with the Cholesky factor of its
 product then costs O(n s m) for a basis of s <= n directions instead of re-factoring every earlier column, which is what
 makes long training runs (hundreds of steps, a basis that saturates at the virtual width) affordable.
 
-No direction is dropped by a tolerance. ``tol`` (`PINV_RTOL`) only says where the Schur complement, a difference of
-Gram entries, stops resolving a direction's residual (in units of the columns, normalised to unit RMS): below it the
-part of the column outside the span is computed directly (`_Basis.outside`: the column minus its regression on the
-basis) and applied as a unit-RMS column of its own, whose residual is O(1). So a small change x0 + c d keeps the
-Gaussian part of W d at any c. A direction is in the span only where that difference is within the rounding bound of
-the subtraction that computed it (`_Basis.outside`); `REFINEMENTS` rounds that do not get there are refused.
+No direction of positive residual is dropped by a tolerance. ``tol`` (`PINV_RTOL`) only says where the Schur
+complement, a difference of Gram entries, stops resolving a direction's residual (in units of the columns, normalised
+to unit RMS): below it the part of the column outside the span is computed directly (`_Basis.outside`: the column minus
+its regression on the basis, refined) and applied as a unit-RMS column of its own, whose residual is O(1). So a small
+change x0 + c d keeps the Gaussian part of W d at any c. A direction is in the span only where that difference is within
+the rounding bound of the subtraction that computed it (`_Basis.outside`); `REFINEMENTS` rounds that do not get there
+are refused.
 
 Arrays are (coordinates, columns): coordinates are the particles of a space (a virtual width), columns
 the vectors applied at once (batch x positions).
@@ -49,8 +50,8 @@ from ..provenance import source, without_own, zdot_parity
 from .claim_bridge import hat_covariance, zdot_coefficient
 from .series import Families, Parity, odd_product, par_merge, par_mul
 
-PINV_RTOL = 1e-9
-REFINEMENTS = 4     # rounds of `_Basis.outside` (each shrinks the in-span rounding of the last) before a refusal
+PINV_RTOL = 1e-6    # above sqrt(eps): residuals above it keep the Schur complement accurate to ~eps / it
+REFINEMENTS = 4     # rounds of `_Basis.outside`, and of conditioning a part outside the span, before a refusal
 UNRESOLVED = ("Gaussian conditioning: a direction's residual is below what its Gram entries resolve, and its part "
               f"outside the span neither vanishes to rounding nor resolves in {REFINEMENTS} refinements")
 
@@ -181,18 +182,32 @@ class _Basis:
         self.parity_of = torch.cat([self.parity_of, torch.full((k,), self._parity_index(parity), dtype=torch.long)])
         return u, v[:, unresolved]
 
-    def outside(self, x: torch.Tensor, u: torch.Tensor, coefficients: torch.Tensor,
-                rounding: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """(remainder, its RMS, rounding bound) per combination ``u`` (m x k) of the columns x (n x m), given its
-        regression ``coefficients`` (s x k) on the first s basis columns: x u - basis coefficients, computed directly, so
-        x u = basis coefficients + remainder holds whatever the coefficients' accuracy. The bound is the subtraction's:
-        (m + s + 1) eps times the sizes of the terms it sums, plus x's own ``rounding`` (per column, None: exact). A
-        remainder within it is rounding of a combination in the span."""
-        cols = self.cols.value[:, :coefficients.shape[0]]
-        remainder = x @ u - cols @ coefficients
-        sizes = x.pow(2).mean(0).sqrt() @ u.abs() + cols.pow(2).mean(0).sqrt() @ coefficients.abs()
-        bound = (sum(u.shape) + coefficients.shape[0]) * torch.finfo(x.dtype).eps * sizes
-        return remainder, remainder.pow(2).mean(0).sqrt(), bound if rounding is None else bound + rounding @ u.abs()
+    def outside(self, x: torch.Tensor, parity,
+                rounding: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """(coefficients, remainder, its RMS, rounding bound) per column of x (n x k): x = basis coefficients +
+        remainder, the remainder computed directly (x minus its regression on the basis, repeated on the remainder while
+        that halves it: each round removes the in-span rounding of the last), so the identity holds whatever the
+        regression's accuracy. The bound is the subtractions': (s + 2) eps times the sizes of the terms they sum, plus
+        x's own ``rounding`` (per column, None: exact). A remainder within it is rounding of a column in the span."""
+        cols = self.cols.value
+        sizes = cols.pow(2).mean(0).sqrt()
+        remainder, size = x, x.pow(2).mean(0).sqrt()
+        coefficients, terms = x.new_zeros(self.size, x.shape[1]), size
+        for _ in range(REFINEMENTS):
+            step = self.coefficients(self.whiten(self.gram_with(remainder, parity)))
+            closer = remainder - cols @ step
+            closer_size = closer.pow(2).mean(0).sqrt()
+            better = closer_size < size
+            if not bool(better.any()):
+                break
+            remainder = torch.where(better, closer, remainder)
+            coefficients, terms = coefficients + step * better, terms + (sizes @ step.abs()) * better
+            halved = closer_size < size / 2
+            size = torch.where(better, closer_size, size)
+            if not bool(halved.any()):
+                break
+        bound = (self.size + 2) * torch.finfo(x.dtype).eps * terms
+        return coefficients, remainder, size, bound if rounding is None else bound + rounding
 
     def parities_of(self, used: torch.Tensor) -> list:
         """The distinct parities of the columns ``used`` (a boolean mask over the first columns)."""
@@ -364,23 +379,22 @@ class GaussianMatrix:
             same.leaves.append(z_hat @ added)
             same.blocks.append((used, added.shape[1], parity, self._leaf_parity(parity), dependencies))
         if unresolved.shape[1]:
-            beyond, more = self._beyond(x, parity, unresolved, coefficients @ unresolved, same, var, n_out,
-                                        dependencies, rounding, depth)
-            if beyond is not None:
-                z_hat, grew = z_hat + beyond @ unresolved.T, grew or more
+            beyond, more = self._beyond(x @ unresolved, parity, same, var, n_out, dependencies,
+                                        None if rounding is None else rounding @ unresolved.abs(), depth)
+            z_hat, grew = z_hat + (beyond - z_hat @ unresolved) @ unresolved.T, grew or more
         return z_hat, grew
 
-    def _beyond(self, x, parity: Parity, u, coefficients, same: _Family, var: float, n_out: int,
-                dependencies: Families, rounding, depth: int) -> tuple[torch.Tensor | None, bool]:
-        """(Z-hat of the parts of the combinations ``u`` of x's columns outside the basis columns their
-        ``coefficients`` read, whether the basis grew): each part, computed directly (`_Basis.outside`), is conditioned
-        as a unit-RMS column of its own, of the merged parity and dependencies of what it sums. None: every one is
-        rounding of a combination in the span."""
+    def _beyond(self, x, parity: Parity, same: _Family, var: float, n_out: int, dependencies: Families, rounding,
+                depth: int) -> tuple[torch.Tensor, bool]:
+        """(Z-hat of the columns x the Schur complement did not resolve, whether the basis grew): their regression on
+        the leaves, plus the Z-hat of each part outside the basis (`_Basis.outside`) that is not rounding, conditioned as
+        a unit-RMS column of its own, of the merged parity and dependencies of what it sums."""
         basis = same.basis
-        remainder, size, bound = basis.outside(x, u, coefficients, rounding)
+        coefficients, remainder, size, bound = basis.outside(x, parity, rounding)
+        z_hat = same.leaves.value @ coefficients
         live = size > bound
         if not bool(live.any()):
-            return None, False
+            return z_hat, False
         if depth == REFINEMENTS:
             raise LimitRefusal(f"{self.source}: {UNRESOLVED}")
         reads = torch.any(coefficients[:, live] != 0, dim=1)
@@ -388,9 +402,8 @@ class GaussianMatrix:
         dependencies = dependencies.union(*(d for start, k, _, _, d in same.blocks if bool(reads[start:start + k].any())))
         inner, grew = self._conditioned(remainder[:, live] / size[live], parity, same, var, n_out, dependencies,
                                         rounding=bound[live] / size[live], depth=depth + 1)
-        out = inner.new_zeros(n_out, u.shape[1])
-        out[:, live] = inner * size[live]
-        return out, grew
+        z_hat[:, live] += inner * size[live]
+        return z_hat, grew
 
     def _zdot(self, x, parity, same: _Family, other: _Family, direction: str, application: int):
         """sum_y y E[dx / dZ-hat^{W^T y}] over the other family's inputs y (the regression of x on their Gaussian parts,
@@ -462,16 +475,14 @@ class GaussianMatrix:
         tolerance: where the Schur complement does not resolve a residual, the Gram matrix of the remainders computed
         directly (`_Basis.outside`) does, down to their rounding bound; below it the regression is refused. A full
         basis adds nothing (the saturation its readers report)."""
-        def whitened(x):
-            return reg.whiten(reg.cols.value.T @ x / x.shape[0])
-        a = whitened(u)
+        a = reg.whiten(reg.cols.value.T @ u / u.shape[0])
         kept, unresolved = reg.extend(u, leaf_par, a, u.T @ u / u.shape[0] - a.T @ a, _residual_tolerance(u, self.tol))
         if not unresolved.shape[1] or reg.size == reg.cols.data.shape[0]:
             return kept
         rest = u @ unresolved
-        a = whitened(rest)
-        remainder, _, bound = reg.outside(u, unresolved, reg.coefficients(a))
-        more, lost = reg.extend(rest, leaf_par, a, remainder.T @ remainder / u.shape[0], float(bound.max()) ** 2)
-        if lost.shape[1]:
+        coefficients, remainder, _, bound = reg.outside(rest, leaf_par)
+        more, lost = reg.extend(rest, leaf_par, reg.L.T @ coefficients, remainder.T @ remainder / u.shape[0],
+                                float(bound.max()) ** 2)
+        if lost.shape[1] and reg.size < reg.cols.data.shape[0]:
             raise LimitRefusal(f"{self.source}: {UNRESOLVED}")
         return torch.cat([kept, unresolved @ more], dim=1)

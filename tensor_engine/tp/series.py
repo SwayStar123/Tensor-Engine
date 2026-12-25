@@ -512,18 +512,27 @@ class Series:
         live = [(c, p, d) for c, p, d in t.comps or () if bool(c.any())]
         return Term.of(live, t.origin) if live and len(live) < len(t.comps or ()) else t
 
-    def flush(self, reference: float, rtol: float = ROUNDING) -> "Series":
-        """Move the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
-        series the result was computed from; lower orders can be orders of magnitude larger) into the floor, on their
-        nonzero coordinates: no larger than what an exact cancellation (a derivative that annihilates its input, e.g. a
-        Sinkhorn projection's on column-constant gradients) leaves as rounding error, which a sign-like update (Adam)
-        would otherwise normalise to O(1), and not told from it by size (a small Jacobian gives the same): unknown,
-        never a decided zero."""
-        small = {e: t for e, t in self.terms.items() if float(t.coef.abs().max()) <= rtol * reference}
+    def small(self, reference: float, rtol: float = ROUNDING) -> list[Fraction]:
+        """The orders whose largest entry is at most ``rtol`` times ``reference`` (`flush`)."""
+        return [e for e, t in self.terms.items() if float(t.coef.abs().max()) <= rtol * reference]
+
+    def flush(self, reference: float, sizes: dict | None = None, rtol: float = ROUNDING) -> "Series":
+        """Remove the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of
+        the series the result was computed from; lower orders can be orders of magnitude larger): no larger than what an
+        exact cancellation (a derivative that annihilates its input, e.g. a Sinkhorn projection's on column-constant
+        gradients) leaves as rounding error, which a sign-like update (Adam) would otherwise normalise to O(1). An entry
+        is that rounding, exactly zero, only where it is within ``rtol`` of ``sizes`` (per order, a lower bound of the
+        sum of the |terms| it sums); a small Jacobian gives the same size with no cancellation, so every other nonzero
+        entry goes to the floor: unknown, never a decided zero."""
+        small = self.small(reference, rtol)
         if not small:
             return self
+        unknown = functools.reduce(torch.logical_or, (
+            (self.terms[e].coef != 0) & ~(e in (sizes or {}) and self.terms[e].coef.abs() <= rtol * sizes[e])
+            for e in small))
+        floor = floor_of({e: self.terms[e] for e in small}, unknown) if bool(unknown.any()) else None
         self.terms = {e: t for e, t in self.terms.items() if e not in small}
-        return self.floored(floor_of(small, functools.reduce(torch.logical_or, (t.coef != 0 for t in small.values()))))
+        return self.floored(floor)
 
     def rms(self) -> dict[Fraction, float]:
         """RMS of each kept order's coefficient (over particles and all entries); raw: incomplete orders included."""

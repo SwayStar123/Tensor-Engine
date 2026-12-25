@@ -1114,7 +1114,8 @@ def test_ready_copy_deviation_orders_are_reported():
     smaller = [(name, step) for name in ("xh@n", "W_pre@n", "S_pre@n", "A@n", "W_post@n", "S_post@n", "C@n", "W_res@n",
                                          "S_res@n", "B@n", "res@n", "xf@n", "W_head_pre@n", "S_head_pre@n", "head_pre@n")
                for step in (1, 2)]
-    read = {("W_pre@n", 1), ("S_pre@n", 1), ("A@n", 1)}     # the orders read before the refusal
+    # the orders read before the refusal (a rounding-size r^0 term hides none of them, `compare.lead_past_rounding`)
+    read = {("W_pre@n", 1), ("S_pre@n", 1), ("A@n", 1), ("W_post@n", 1), ("S_post@n", 1)}
     # C@n's step-1 order rests on a rounding-scale cancellation (W_up's unit gain squared times its fan-in, 1 +- 1 ulp):
     # -1/2 or undecided by one ulp of that gain (docs/todo.md, TP pruning at roundoff)
     noise = ("C@n", 1)

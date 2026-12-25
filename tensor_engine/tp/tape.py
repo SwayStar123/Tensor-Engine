@@ -25,7 +25,7 @@ from fractions import Fraction
 
 import torch
 
-from .series import (UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, Series, Term,
+from .series import (ROUNDING, UNDETERMINED, Families, Floor, Origin, Saturated, Scalar, Series, Term,
                      bilinear as series_bilinear, derivation_origin, merged, moment_floor, par_mul, product_floor,
                      linear_floor, product_origin, smooth as series_smooth, sum_origin)
 from .nulltest import Resolution
@@ -503,6 +503,28 @@ class _Entry:
     pure: bool = False          # vjp only pulls: no null test (`nulltest.Resolution`), no other effect
 
 
+def _cancelled(total: torch.Tensor, size: torch.Tensor) -> torch.Tensor:
+    """``total`` with its entries within `ROUNDING` of ``size`` (at most the sum of the |terms| it sums: the same map of
+    them with nonnegative weights, or of a sign-flipped twin, `_signs`) exactly zero: an exact cancellation's rounding."""
+    return torch.where(total.abs() <= ROUNDING * size.abs(), torch.zeros_like(total), total)
+
+
+def _signs(c: torch.Tensor) -> torch.Tensor:
+    """Fixed random signs of ``c``'s shape: a linear map of a cotangent with its entries' signs flipped is, in size, at
+    most the sum of the |terms| the map of the cotangent sums (`_sizes`), and cancels nothing the map's structure does."""
+    return (2 * torch.randint(2, c.shape, generator=torch.Generator().manual_seed(0)) - 1).to(c.dtype)
+
+
+def _sizes(twin: Series, orders: list) -> dict:
+    """Per order of a VJP, a lower bound of the sum of the |terms| it sums (`Series.flush`): ``twin`` is the same
+    expansion of the sign-flipped cotangents (`_signs`), stacked along its first axis, each at its entry of ``orders``."""
+    sizes: dict = {}
+    for k, e in enumerate(orders):
+        for d, t in twin.terms.items():
+            sizes[e + d] = sizes.get(e + d, 0) + t.coef[k].abs()
+    return sizes
+
+
 def _scale(g: Series) -> float:
     """The scale of a series' leading order (lower ones may be huge): the reference of `Series.flush`; 0 for one with no
     term (an undetermined cotangent: nothing to flush)."""
@@ -725,7 +747,7 @@ class Tape:
         out = Series(floor=self._sum_floor(g.floor, dims, kept, collapse))
         for e, t in g.terms.items():
             for c, p, d in t.parts():
-                total, second = (c, None) if mapfn is None else (mapfn(c), mapfn(c * c))
+                total, second = (c, None) if mapfn is None else (_cancelled(mapfn(c), mapfn(c.abs())), mapfn(c * c))
                 self._add_sum(out, e, total, p, dims, kept, second, name, d, t.origin, collapse, fluctuations, kind)
         return out.prune()
 
@@ -761,7 +783,7 @@ class Tape:
         node.set_noise(x.noise)
 
         def vjp(out: Node):     # x . g is unchanged: s x . g / s (a covered part stays covered)
-            plain = [] if out.grad is None else [(out.grad.times(s), _scale(out.cotangent()))]
+            plain = [] if out.grad is None else [(out.grad.times(s), abs(s.coef) * _scale(out.cotangent()))]
             if out.cov is None:
                 return [Pull(plain)]
             return [Pull(plain, out.cov.times(s), out.rad, out.over, out.split)]
@@ -950,6 +972,7 @@ class Tape:
             for eo, to in other.terms.items():
                 for co, po, do in to.parts():
                     once = squared = None
+                    peak = float(dense(co).abs().max())
                     for eg, tg in g.terms.items():
                         for cg, pg, dg in tg.parts():
                             sides = (False, True) if squares else (False,)
@@ -960,6 +983,9 @@ class Tape:
                                 if squares:
                                     squared = squared or through(co * co)
                                     back.append(squared(cg * cg)[0])
+                            if bool(((back[0] != 0) & (back[0].abs() <= ROUNDING * peak * float(cg.abs().max()))).any()):
+                                once = once or through(co)      # a sum over rows that cancel: certified by its twin
+                                back[0] = _cancelled(back[0], once(cg * _signs(cg))[0])
                             origin = derivation_origin((eg, g, tg), (eo, other, to))
                             self._add_gradient(out, node, inp, eg + eo + shift, back[0], pg, po,
                                                back[1] if squares else None, dg | do, origin)
@@ -1235,16 +1261,19 @@ class Tape:
                 outs[i].floored(linear_floor(g.floor, values, derivative_degrees + [1], derivative_roles, shift))
                 if not parts:
                     continue
-                stacked = Series.of(torch.stack([c for _, c, *_ in parts]))
-                batch = series_smooth(pull, values + [stacked], derivative_degrees + [1], shift=shift,
-                                      roles=derivative_roles, all_orders=True,
-                                      like=likes + [stacked.terms[0].coef], name=f"{name} VJP input {i}",
-                                      active=active + [True])
+                def pulled(cotangents: torch.Tensor) -> Series:
+                    return series_smooth(pull, values + [Series.of(cotangents)], derivative_degrees + [1], shift=shift,
+                                         roles=derivative_roles, all_orders=True, like=likes + [cotangents],
+                                         name=f"{name} VJP input {i}", active=active + [True])
+                stacked = torch.stack([c for _, c, *_ in parts])
+                batch = pulled(stacked)
                 for k, (eg, _, pg, dg, source_origin) in enumerate(parts):
                     for e, term in batch.terms.items():
                         origin = source_origin if e == batch.lead else product_origin(source_origin, term.origin)
                         outs[i].add_parts(eg + e, [(c[k], par_mul(p, pg), dg | d) for c, p, d in term.parts()], origin)
                 outs[i].floored(product_floor(Series(g.terms), batch))
+                if outs[i].small(_scale(g)):
+                    outs[i].flush(_scale(g), _sizes(pulled(stacked * _signs(stacked)), [eg for eg, *_ in parts]))
             # Keep each cotangent part's retained window here; Node.accept combines and prunes the total gradient.
             return [self._rescale_broadcast(o, node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
@@ -1260,14 +1289,22 @@ class Tape:
 
         def back(xs, gs):
             return torch.func.vjp(fn, xs)[1](gs)[0]
+
+        def pulled(c, origin=Origin.ALGEBRAIC, dependencies=Families()) -> Series:
+            cotangent = Series.of(c, origin=origin, dependencies=dependencies)
+            return series_smooth(back, [x.value, cotangent], [None, 1], roles=["even", "linear"], all_orders=True)
         cov = Series(floor=linear_floor(g.floor, [x.value], [None, 1], ["even", "linear"]))
         for e, c, p, dependencies, source_origin in parts:
-            cotangent = Series.of(c, origin=source_origin, dependencies=dependencies)
-            batch = series_smooth(back, [x.value, cotangent], [None, 1], roles=["even", "linear"], all_orders=True)
+            batch = pulled(c, source_origin, dependencies)
             for d, t in batch.terms.items():
                 origin = source_origin if d == batch.lead else product_origin(source_origin, t.origin)
                 cov.add_parts(e + d, [(value, par_mul(q, p), td) for value, q, td in t.parts()], origin)
             cov.floored(product_floor(Series.of(c, e, p), batch))
+        sizes: dict = {}
+        if cov.small(_scale(g)):
+            for e, c, *_ in parts:
+                for d, t in pulled(c * _signs(c)).terms.items():
+                    sizes[e + d] = sizes.get(e + d, 0) + t.coef.abs()
 
         x_value, name, out_value, out_axes = x.value, x.name, out.value, out.axes    # x.rad holds radial: no nodes
 
@@ -1291,7 +1328,7 @@ class Tape:
                                           total(cf * cf * cg * cg), name, df | dg, origin,
                                           groups=1 if split is None else split[1])
             return series_bilinear(lambda r, m: r * m, rho, moment.prune())
-        return [Pull([], cov.flush(_scale(g)).prune(), [radial], over, split)]
+        return [Pull([], cov.flush(_scale(g), sizes).prune(), [radial], over, split)]
 
 
 def _diagnose_radial(radial: Series, rest: Series) -> Series:

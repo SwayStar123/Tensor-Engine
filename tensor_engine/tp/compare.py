@@ -99,12 +99,25 @@ def by_tensor(d: dict) -> dict[str, list]:
 
 
 def rounding(coefficient: float, reference: float) -> str | None:
-    """How a leading coefficient reads beside its tensor's ``reference``: "zero" within float64 forward rounding
-    (`MOVED_TOL`: an exactly unchanged value recomputed), `UNRESOLVED` up to `ZERO_TOL` (neither a decided zero nor a
-    decided order), None above."""
+    """How a coefficient reads beside its tensor's ``reference``: "zero" within float64 forward rounding (`MOVED_TOL`:
+    an exactly unchanged value recomputed), `UNRESOLVED` up to `ZERO_TOL` (neither a decided zero nor a decided order),
+    None above."""
     if coefficient <= MOVED_TOL * reference:
         return "zero"
     return UNRESOLVED if coefficient <= ZERO_TOL * reference else None
+
+
+def lead_past_rounding(series_by_layer: list[Series], reference: float) -> tuple[Fraction | None, float, str | None]:
+    """`lead_over_layers` with the orders that are `rounding` "zero" beside ``reference`` passed over (an exact
+    cancellation's residue hides no lower order), and how the order found reads (`rounding`)."""
+    orders = {e for s in series_by_layer for e, t in s.terms.items() if s.decided(e, t)}
+    for e in sorted(orders, reverse=True):
+        sq = [s.terms[e].coef.double().pow(2).mean().item() for s in series_by_layer if e in s.terms]
+        c = (sum(sq) / len(series_by_layer)) ** 0.5
+        small = rounding(c, reference)
+        if small != "zero":
+            return e, c, small
+    return None, 0.0, None
 
 
 def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | None, float]]:
@@ -129,12 +142,9 @@ def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | 
     for t in range(1, steps + 1):
         prev, cur = by_tensor(trace.values[t - 1]), by_tensor(trace.values[t])
         for name in cur:
-            e, c = lead_over_layers([b - a for a, b in zip(prev[name], cur[name])])
-            _, ref = lead_over_layers(cur[name])
-            small = None if e is None else rounding(c, ref)
-            if small == "zero":
-                e, c = None, 0.0
-            elif small is not None:
+            e, c, small = lead_past_rounding([b - a for a, b in zip(prev[name], cur[name])],
+                                             lead_over_layers(cur[name])[1])
+            if small is not None:
                 for key in (key for key in trace.values[t] if key[0] == name):
                     trace.refused[("delta", t, key)] = trace.refused.get(("delta", t, key), frozenset()) | {small}
             rows.append(("delta", name, t, e, c))
@@ -208,10 +218,7 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
             series = [value - value.map(lambda x: x.mean(coordinate, keepdim=True)) for value in values]
             if not series:
                 raise ValueError(f"copy deviation {name}@{axis}: tensor is absent from TP trace step {step}")
-            actual, coefficient = lead_over_layers(series)
-            small = None if actual is None else rounding(coefficient, lead_over_layers(values)[1])
-            if small == "zero":
-                actual, coefficient = None, 0.0
+            actual, coefficient, small = lead_past_rounding(series, lead_over_layers(values)[1])
             verdict = "agree" if actual == claim else "TP LARGER" if claim is None or (
                 actual is not None and actual > claim) else "TP smaller"
             row = Row("deviation", f"{name}@{axis}", step, claim, actual, coefficient, verdict,
@@ -222,7 +229,7 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
             if any(s.undetermined for s in series):
                 row.verdict, row.kind = f"{OPEN}{row.verdict}", "refused"
                 _add_note(row, f"reads: {name}@{axis} (deviation {step}): {UNDETERMINED}")
-            elif small not in (None, "zero"):
+            elif small is not None:
                 row.verdict, row.kind = f"{OPEN}{row.verdict}", "refused"
                 _add_note(row, f"reads: {name}@{axis} (deviation {step}): {small}")
             rows.append(row)
