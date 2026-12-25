@@ -207,6 +207,11 @@ def _capture(damage=lambda c: None):
     return rules_data._load_capture(data, "W_q", ())
 
 
+def _deep_capture():
+    """The certificate with a depth obligation (its own): every obligation read whole."""
+    return _capture(lambda c: c.update(depth=c["own"]))
+
+
 def _chained_floor():
     """Attainment -> the floor -> a planted child, one claim declaring both pairs: a chain at one use."""
     claim = claims.CLAIMS["attained_damping_floor"]
@@ -272,7 +277,8 @@ RULES_DATA = {
     "tensor_engine.rules_data:_decode_mono": guards(rules_data._decode_mono, (MONO, "f"), (({"kind": "mono"}, "f"),)),
     "tensor_engine.rules_data:_decode_monomial_expression": guards(
         rules_data._decode_monomial_expression, (MONO, "f"), (({"kind": "max", "terms": [MONO]}, "f"),)),
-    "tensor_engine.rules_data:_decode_expression": guards(rules_data._decode_expression, (MONO, "f"), (
+    "tensor_engine.rules_data:_decode_expression": guards(
+        rules_data._decode_expression, ({"kind": "min", "terms": [MONO]}, "f"), (
         ({"kind": "min", "terms": []}, "f"), ({"kind": "sum", "terms": [MONO]}, "f"))),
     "tensor_engine.rules_data:_validate_base_sizes": guards(
         rules_data._validate_base_sizes, ({"width": 8}, {"width"}), (({}, {"width"}), ({"width": -8}, {"width"}))),
@@ -285,7 +291,7 @@ RULES_DATA = {
     "tensor_engine.rules_data:_load_premises": guards(
         rules_data._load_premises, (json.loads(premised_json())["parameters"]["fc1.weight"], "p"),
         (({"premises": None}, "p"), ({"premises": [_item()]}, "p"))),
-    **{f"tensor_engine.rules_data:{key}": tuple(Plant(lambda d=d: _capture(d), _capture, raises=ValueError)
+    **{f"tensor_engine.rules_data:{key}": tuple(Plant(lambda d=d: _capture(d), _deep_capture, raises=ValueError)
                                                for d in faults) for key, faults in CAPTURE_FAULTS.items()},
     "tensor_engine.rules_data:_load_deduplicated": guards(
         rules_data._load_deduplicated, (_floor_record(), (ATTAINED_STEP_MAGNITUDE,), "p"),
@@ -347,9 +353,9 @@ def _geometry(uses):
     return ParamGeometry(WIDTH, WIDTH, base_fan_in=64, base_fan_out=64, base_uses=8, uses=uses)
 
 
-def _constructed(cls, faults: dict, clean=None) -> tuple[Plant, ...]:
-    """``faults``: keyword arguments of ``cls`` -> the refusal its constructor raises."""
-    return tuple(Plant(lambda k=k: cls(**dict(k)), lambda: cls(**(clean or {})), raises=raises)
+def _constructed(cls, faults: dict, **clean) -> tuple[Plant, ...]:
+    """``faults``: keyword arguments of ``cls`` -> the refusal its constructor raises; ``clean``: the silent ones."""
+    return tuple(Plant(lambda k=k: cls(**dict(k)), lambda: cls(**clean), raises=raises)
                  for k, raises in faults.items())
 
 
@@ -365,10 +371,11 @@ UPDATE_NORMS = {
     "tensor_engine.update_norms:Balanced.__post_init__": _constructed(Balanced, {
         (("rank", WIDTH),): ValueError, (("iterations", 2),): ValueError, (("side", "both"),): ValueError,
         (("tau", -1.0),): ValueError}),
-    "tensor_engine.update_norms:PostSecondMoment.__post_init__": _constructed(PostSecondMoment, {
-        (("block", SecondMoment.FACTORED),): ValueError,
-        (("inner", TRANSFORMS["ademamix_adam"]), ("beta", None)): DerivationError,
-        (("inner", Orthogonal(rank=Mono.of(width="1/2"))),): DerivationError}),
+    "tensor_engine.update_norms:PostSecondMoment.__post_init__": (
+        *_constructed(PostSecondMoment, {(("block", SecondMoment.FACTORED),): ValueError,
+                                         (("inner", Orthogonal(rank=Mono.of(width="1/2"))),): DerivationError}),
+        *_constructed(PostSecondMoment, {(("inner", TRANSFORMS["ademamix_adam"]), ("beta", None)): DerivationError},
+                      beta=None)),
     "tensor_engine.update_norms:PostSecondMoment._beta": guards(     # memory 1: its two tails' ratios round apart
         lambda betas: PostSecondMoment(inner=AdEMAMix(memory=1.0), beta=None)._beta(betas), ((0.9, 0.999),),
         [((0.3, 0.999),)], DerivationError),
@@ -487,6 +494,13 @@ def _env(**change):
     return replace(_op_env(_act(), [ONE]), **change)
 
 
+def _weight_read():
+    """The regime read of a linear's own weight, recorded."""
+    op = next(op for op in mlp().ops if op.kind == "linear")
+    env = replace(_op_env(op, [ONE]), p=semantics.rules.ParamScales(ONE, ONE, ONE), ctx=semantics._Recorder())
+    return semantics._eval_Regime(lang.Regime(None, "weight"), env)
+
+
 def _evaluated(evaluator, clean, faults, raises=ValueError, **env) -> tuple[Plant, ...]:
     """``evaluator(node, env)`` on the relu op, per fault node, against the ``clean`` node."""
     return tuple(Plant(lambda node=node: evaluator(node, _env(**env)), lambda: evaluator(clean, _env(**env)),
@@ -505,8 +519,8 @@ RULELANG = {
     "tensor_engine.rulelang.semantics:_claim_combinations": _evaluated(
         semantics._claim_combinations, lang.claim("BLOCK_SOFTMAX_WEIGHTS", size=lang.Unit()),
         (lang.claim("BLOCK_SOFTMAX_WEIGHTS", size=lang.Cat(lang.Unit(), lang.Unit())),)),
-    "tensor_engine.rulelang.semantics:_components": _evaluated(semantics._components, lang.Cat(lang.Unit()),
-                                                               (lang.claim("ATTEND_MEAN_PLUS_NOISE"),)),
+    "tensor_engine.rulelang.semantics:_components": _evaluated(     # the fault's claim declares counts
+        semantics._components, lang.claim("ACT_ABS_FORWARD", x=lang.Unit()), (lang.claim("ATTEND_MEAN_PLUS_NOISE"),)),
     "tensor_engine.rulelang.semantics:_eval_Term": _evaluated(semantics._eval_Term, lang.Term(lang.Unit(), 0),
                                                               (lang.Term(lang.Unit(), 1),)),
     "tensor_engine.rulelang.semantics:_eval_Times": (
@@ -516,9 +530,11 @@ RULELANG = {
     "tensor_engine.rulelang.semantics:_eval_Case": _evaluated(
         semantics._eval_Case, lang.Case(lang.Str("fn"), ((("relu",), lang.Unit()),)),
         (lang.Case(lang.Str("fn"), ((("tanh",), lang.Unit()),)),), raises=DerivationError),
-    "tensor_engine.rulelang.semantics:_eval_Regime": _evaluated(
-        semantics._eval_Regime, lang.Regime(0, "input"), (lang.Regime(None, "weight"), lang.Regime(3, "input")),
-        raises=DerivationError, ctx=semantics._Recorder()),
+    "tensor_engine.rulelang.semantics:_eval_Regime": (
+        Plant(lambda: semantics._eval_Regime(lang.Regime(None, "weight"), _env(ctx=semantics._Recorder())),
+              _weight_read, raises=DerivationError),      # the relu op has no parameter
+        *_evaluated(semantics._eval_Regime, lang.Regime(0, "input"), (lang.Regime(3, "input"),),
+                    raises=DerivationError, ctx=semantics._Recorder())),
     "tensor_engine.rulelang.semantics:_regime_effects": Plant(
         lambda: _regime_rules(lambda: lang.Regime(0, "input")),
         lambda: _regime_rules(lambda: lang.Do(lang.Regime(0, "input"), lang.Unit())), raises=ValueError),
@@ -539,10 +555,19 @@ def _joined(out, along="features", **dims):
     return Concat.concat(graph, parts, out(graph, parts), "joined", along)
 
 
+def _one_part_twice():
+    """A positions concat of one part with itself."""
+    graph, (part,) = _parts(a=1)
+    return Concat.concat(graph, [part, part], part.dims, "joined", "positions")
+
+
+AXES = {"recorded": 2, "beyond": 3}
+
+
 def _positions_joined(kind):
     """`_joined_axis` of a positions concat of two conv outputs (channels-first, placed alike); ``kind``: the second a
-    linear's (placed tokens-first), both re-stored as (batch, hidden) with no position axis, or a recorded axis one
-    beyond their three."""
+    linear's (placed tokens-first), both re-stored as (batch, hidden) with no position axis, or a recorded axis (their
+    last, or one beyond their three)."""
     from tensor_engine.primitives.concat import _joined_axis, _rank
     g = Graph()
     x, n, kernel = g.input("x", g.dim("in")), g.dim("hidden", width=1), g.dim("kernel")
@@ -551,7 +576,7 @@ def _positions_joined(kind):
         for i, part in enumerate(parts):
             parts[i] = g.reshape(part, part.dims, f"flat{i}")
             parts[i].producer.attrs.update(physical_shape=("batch", *part.dims), source_batch_axis=0)
-    recorded = {"physical_axis": 3} if kind == "beyond" else {}
+    recorded = {"physical_axis": AXES[kind]} if kind in AXES else {}
     op = g._op(Concat.kind, tuple(parts), (n,), "cat", along="positions", **recorded).producer
     return _joined_axis(op, _rank(parts[0]))
 
@@ -610,9 +635,17 @@ def _physical_tensors():
     return _stored(("batch", feature, 3, 5), feature), _stored(None, feature), _extents(feature=2, taps=3), feature
 
 
-def _grid():
-    grid, _, model, _ = _physical_tensors()
-    return PhysicalLayout(grid, model)
+def _grid(executed=False):
+    """The stored grid's layout; ``executed``: checked against its executed shape."""
+    grid, _, model, feature = _physical_tensors()
+    return PhysicalLayout(grid, model, *((("batch", feature, 3, 5),) if executed else ()))
+
+
+def _packed_layout():
+    """The layout of a tensor whose feature and taps dims share one physical axis of 6 entries."""
+    graph = Graph()
+    feature, taps = graph.dim("feature"), graph.dim("taps")
+    return PhysicalLayout(_stored(("batch", ("mul", feature, taps), 6), feature, taps), _extents(feature=2, taps=3))
 
 
 def _bare(sized=False):
@@ -627,13 +660,15 @@ def _zeros(*shape):
 
 CONCAT = {
     "tensor_engine.primitives.concat:Concat.concat": tuple(
-        Plant(lambda f=fault: f(), lambda: _joined(_both(), a=1, b=1), raises=raises) for fault, raises in (
-            (lambda: _joined(_both(), "diagonal", a=1, b=1), ValueError),
-            (lambda: _joined(lambda graph, parts: parts[0].dims, "positions", a=1, b=1), ValueError),
-            (lambda: _joined(lambda graph, parts: parts[0].dims, a=1, a2=1), DerivationError),
-            (lambda: _joined(_both(width=0), a=1, b=1), ValueError))),
-    "tensor_engine.primitives.concat:_joined_axis": guards(
-        _positions_joined, ("clean",), [("placed apart",), ("no positions",), ("beyond",)], raises=DerivationError),
+        Plant(fault, clean, raises=raises) for fault, clean, raises in (
+            (lambda: _joined(_both(), "diagonal", a=1, b=1), lambda: _joined(_both(), a=1, b=1), ValueError),
+            (lambda: _joined(lambda graph, parts: parts[0].dims, "positions", a=1, b=1), _one_part_twice, ValueError),
+            (lambda: _joined(lambda graph, parts: parts[0].dims, a=1, a2=1), lambda: _joined(_both(), a=1, b=1),
+             DerivationError),
+            (lambda: _joined(_both(width=0), a=1, b=1), lambda: _joined(_both(), a=1, b=1), ValueError))),
+    "tensor_engine.primitives.concat:_joined_axis": (
+        *guards(_positions_joined, ("clean",), [("placed apart",), ("no positions",)], raises=DerivationError),
+        *guards(_positions_joined, ("recorded",), [("beyond",)], raises=DerivationError)),
     "tensor_engine.primitives.concat:Concat.limit": Plant(lambda: _concat_limit("features"),
                                                           lambda: _concat_limit("positions"), raises=LimitRefusal),
     "tensor_engine.primitives.concat:Concat.first_step": tuple(
@@ -650,11 +685,15 @@ CONCAT = {
         lambda: _concat_first_step("features").backward(Stat(1.0)), raises=UnsupportedFirstStepError),
     "tensor_engine.physical_layout:PhysicalLayout.__init__": (
         Plant(_bare, _grid, raises=LimitRefusal),
-        *(Plant(_physical(i), _grid, raises=ValueError) for i in range(4))),
+        *(Plant(_physical(i), _grid, raises=ValueError) for i in range(2)),
+        *(Plant(_physical(i), lambda: _grid(executed=True), raises=ValueError) for i in (2, 3))),
     "tensor_engine.physical_layout:PhysicalLayout.pack": tuple(
         Plant(_physical(i), lambda: _grid().pack(_zeros(2, 2, 3, 5)), raises=ValueError) for i in (4, 5)),
     "tensor_engine.physical_layout:PhysicalLayout.unpack": tuple(
-        Plant(_physical(i), lambda: _grid().unpack(_zeros(2, 2, 3, 5)), raises=ValueError) for i in (6, 7, 8)),
+        Plant(_physical(i), clean, raises=ValueError)
+        for i, clean in ((6, lambda: _grid().unpack(_zeros(2, 2, 3, 5))),
+                         (7, lambda: _packed_layout().unpack(_zeros(2, 6, 6))),
+                         (8, lambda: _grid().unpack(_zeros(2, 2, 3, 5))))),
     "tensor_engine.physical_layout:PhysicalLayout.physical": tuple(
         Plant(_physical(i), lambda: _bare(sized=True).physical(_zeros(2, 15, 2)), raises=raises)
         for i, raises in ((9, LimitRefusal), (10, ValueError))),
@@ -703,15 +742,16 @@ def _tradeoff(other_pivot=False):
     return uq._tradeoff(space, call, pivots, 1 - p if other_pivot else p, names)
 
 
-def _unbeaten(space, *_):
-    """A search lying that x* itself beats the bound (an upstream bug `_tradeoff` catches): no point lowers the pivot."""
-    return uq.Unproved(list(space.x), [float(value) for value in space.x])
+def _rounded_tradeoff(beaten: bool):
+    """`_tradeoff` of a search whose float point is x* itself, so no piece of it lowers the pivot; ``beaten``: its
+    exact point is the real one, else x* too (an upstream bug `_tradeoff` catches)."""
+    search = uq.Space.search
 
-
-def _unbeaten_tradeoff():
-    args = _tradeoff_args()
-    with mock.patch.object(uq.Space, "search", _unbeaten):
-        return uq._tradeoff(*args)
+    def rounded(space, *args):
+        found = search(space, *args)
+        return found and uq.Unproved(found.point if beaten else list(space.x), [float(value) for value in space.x])
+    with mock.patch.object(uq.Space, "search", rounded):
+        return uq._tradeoff(*_tradeoff_args())
 
 
 LP = {
@@ -736,14 +776,14 @@ LP = {
         Plant(lambda: _proved({0: Fraction(1)}, (uq, "MAX_LPS", 0)), lambda: _proved({0: Fraction(1)}),
               raises=DerivationError),
         Plant(lambda: _proved({1: Fraction(1)}, (uq, "recession", raiser(lp.Inexact("planted")))),
-              lambda: _proved({0: Fraction(1)}), raises=CertificateValidationError)),
+              lambda: uq.Space(_chain()).search({1: Fraction(1)}, ()), raises=CertificateValidationError)),
     "tensor_engine.uniqueness:Space._farkas": tuple(
-        Plant(lambda a=added: _farkas(*a), lambda: _farkas(({0: Fraction(-1)}, Fraction(-1))),
-              raises=CertificateValidationError)
-        for added in ((), (({0: Fraction(-1), 1: -1 - TINY}, Fraction(-1)),))),
+        Plant(lambda a=added: _farkas(*a), lambda c=clean: _farkas(c), raises=CertificateValidationError)
+        for added, clean in (((), ({0: Fraction(-1)}, Fraction(-1))),       # the second pair's multipliers need repair
+                             ((({0: Fraction(-1), 1: -1 - TINY}, Fraction(-1)),), ({0: -1 - TINY}, Fraction(-1))))),
     "tensor_engine.uniqueness:_tradeoff": (
         Plant(lambda: _tradeoff(other_pivot=True), _tradeoff, raises=ValueError),
-        Plant(_unbeaten_tradeoff, _tradeoff, raises=ValueError)),
+        Plant(lambda: _rounded_tradeoff(beaten=False), lambda: _rounded_tradeoff(beaten=True), raises=ValueError)),
 }
 
 
