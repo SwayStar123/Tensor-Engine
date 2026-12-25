@@ -1,0 +1,36 @@
+{
+ "C2": {
+  "B1_rmsnorm_search_max_Ky_minus_Kx": {
+   "0.0": 2.220446049250313e-16,
+   "1e-05": 6.661338147750939e-16,
+   "1.0": 2.220446049250313e-16
+  },
+  "B2_layernorm_constant_row": {
+   "law": "x = (1,1,1,1) or (1,-1,1,-1), each 1/2",
+   "K_x": 1.0,
+   "K_y": {
+    "1e-05": 2.0,
+    "1e-12": 2.0
+   }
+  },
+  "B2_layernorm_small_variance": {
+   "law": "x = 1 + s (1,-1,1,-1), s = 1e-4 or 1e-3, each 1/2; default eps 1e-5",
+   "K_x": 1.0000000000002447,
+   "K_y": 1.9569943289225,
+   "K_y_rmsnorm_same_rows": 0.9999999999999999
+  },
+  "B3_batchnorm_one_hot": {
+   "law": "1000 rows 2 e_j, channel frequencies (.7,.1,.1,.1)",
+   "K_x": 0.9999999999999996,
+   "K_y_torch_batch_norm": 2.52910052910017,
+   "K_y_uncentred_batch_rms": 1.9642857142857144,
+   "predicted_uncentred": 1.9642857142857144
+  },
+  "B4_rmsnorm_gain": {
+   "law": "x = 3 e_j uniform, gain (2,1,1,.5)",
+   "K_x": 1.0,
+   "K_y": 1.8496,
+   "K_y_unit_gain": 1.0
+  }
+ }
+}
