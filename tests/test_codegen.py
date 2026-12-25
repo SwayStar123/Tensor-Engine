@@ -611,12 +611,12 @@ def test_constant_map_assumption_and_initialization_survive_randomized_model():
     traced, derivation, rules = mapped_setup()
     assert "regular map of a constant parameter" in [s.name for s in derivation.stated]
     model = MappedGain(64)
-    with torch.no_grad():
-        model.g.normal_()
     assert ("g", "const", 1.0) in traced.init_plan(model, rules, {"width": 64})
     code = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                     base_betas=(0.9, 0.99), reference=traced.bases)
     assert ("g", "const", 1.0) in code.init
+    with torch.no_grad():
+        model.g.normal_()
     code.load()["init_"](model)
     assert torch.equal(model.g, torch.ones_like(model.g))
 

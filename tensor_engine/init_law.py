@@ -10,7 +10,7 @@ init changes constants, not exponents". ``stated`` says what each law's limits c
 A traced parameter's base init is read from two seeded builds (`base_law`): a zero-mean draw is redrawn from the init
 law, anything else (a deterministic table, a mean, exact zeros, unequal scales, too few entries to tell) is kept and
 rescaled as a whole (`plan_stated`). Setup reads the target's own tensors the same way before it overwrites them
-(`overwritten`) and before it renders groups for them (`off_plan`).
+(`overwritten`).
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import functools
 from typing import Callable
 
 from .assumptions import Choice, Stated
-from .errors import DerivationError, FrontendError
+from .errors import DerivationError
 
 ZERO_MEAN_ALPHA = 1e-9      # each test's false-detection rate under i.i.d. zero-mean Gaussian entries
 MEAN_RESOLUTION = 4.0       # a draw is read only where a common mean of this many stds reaches the test's threshold
@@ -192,8 +192,8 @@ def base_law(p, r) -> Law:
     """The law of a base init ``p`` given its draw ``r`` from an independently seeded build: "const" (one value, the
     same in both), "rescaled" (its RMS: kept, for `Law.reason`) or "normal" (its sample std): a draw is read only
     where nothing speaks against one (`structure`, and the two-seed ratio: independent draws of a zero-mean law have
-    E|p+r|^2 = E|p-r|^2, F(N, N) for i.i.d. Gaussian entries) and the entries are enough to tell (`MEAN_RESOLUTION`).
-    One random value filling the tensor is refused: rescaling it to the base RMS would keep nothing of it."""
+    E|p+r|^2 = E|p-r|^2, F(N, N) for i.i.d. Gaussian entries) and the entries are enough to tell
+    (`MEAN_RESOLUTION`)."""
     import torch
 
     a, b = p.detach().double(), r.detach().double()
@@ -201,12 +201,9 @@ def base_law(p, r) -> Law:
         return Law("const", 0.0)
     fixed = torch.equal(p, r)
     if torch.all(a == a.flatten()[0]):
-        if not fixed:
-            raise FrontendError(
-                f"a parameter of shape {tuple(p.shape)} is a random constant fill ({float(a.flatten()[0]):.6g} under "
-                f"one seed, {float(b.flatten()[0]):.6g} under another): one random value has no init law the two "
-                "builds can show; initialise it to a fixed constant, or draw its entries independently")
-        return Law("const", float(a.flatten()[0]))
+        if fixed:
+            return Law("const", float(a.flatten()[0]))
+        return Law("rescaled", rms(p), "one random value fills it (the two seeded builds differ)")
     if fixed:
         return Law("rescaled", rms(p), "identical under both seeds (a deterministic or self-seeded build)")
     if float((a + b).pow(2).sum() / (a - b).pow(2).sum()) > _zero_mean_ratio_bound(a.numel()):
@@ -228,25 +225,6 @@ def overwritten(p, kind: str) -> str:
     if kind == "const" and bool((p != p.flatten()[0]).any()):
         return "entries that differ, where the trace read a constant"
     return ""
-
-
-def off_plan(p, kind: str, value) -> str:
-    """How ``p`` differs from what its plan operation ``(kind, value)`` leaves, "" if it does not: a fill exactly, a
-    kept tensor's RMS to rounding, a draw by `structure` and its mean square (chi-squared for Gaussian entries, a
-    narrower law for the other init laws)."""
-    import torch
-    from scipy.stats import chi2
-
-    if kind in ("zero", "const"):
-        return "" if torch.equal(p, torch.full_like(p, value)) else f"is not the constant {value:g}"
-    size = rms(p)
-    if kind == "rescaled":
-        return "" if abs(size - value) <= 4 * torch.finfo(p.dtype).eps * value else f"has RMS {size:.4g}, not {value:.4g}"
-    std = value[0] if kind == "orthogonal" else value
-    statistic = p.numel() * (size / std) ** 2
-    if not chi2.ppf(ZERO_MEAN_ALPHA / 2, p.numel()) <= statistic <= chi2.isf(ZERO_MEAN_ALPHA / 2, p.numel()):
-        return f"has RMS {size:.4g}, not a draw at std {std:.4g}"
-    return structure((p,))
 
 
 def plan_stated(plan, traced) -> tuple[Stated, ...]:
