@@ -674,7 +674,7 @@ def _moved(kind: str = ""):
     elif kind:
         at = next(i for i, line in enumerate(lines) if line.startswith("var ") and line.split()[2] == kind)
         lines[at] = " ".join(lines[at].split()[:3] + ["x"])
-    return certificate.check([certificate.rebound(e, lines)], frozenset({"depth tying"}))[0]
+    return certificate.check([certificate.rebound(e, lines)], frozenset({"depth tying", "depth"}))[0]
 
 
 def _unnumbered(name: str = ""):

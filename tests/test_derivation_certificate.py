@@ -1572,6 +1572,9 @@ def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
     if fault == "kind=linear":      # the rules refuse the relabelled op as well: no pass, so no coefficient behind it certifies
         assert verdicts and any(v != "certified" for v in verdicts), verdicts
         return
+    if fault == "law=gaussian":     # declared drawn with no init exponent numbered: refused before any row
+        assert verdicts and all("sigma[b] is no variable" in v for v in verdicts), verdicts
+        return
     assert verdicts and (not refused if fault is None else refused == verdicts), verdicts
 
 
