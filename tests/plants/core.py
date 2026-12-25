@@ -157,7 +157,7 @@ PLANTS = {
         Plant(lambda: _sign("error undecided"), lambda: _sign("ok 0"), raises=ValueError)),
     "tensor_engine.core:_time_reply": Plant(lambda: _time(False), lambda: _time(True), raises=DerivationError),
     "tensor_engine.core:filter_reply.<locals>.result": Plant(
-        lambda: _filter("invalid"), lambda: _filter("pole"), raises=core.CoreError),
+        lambda: _filter("invalid"), lambda: _filter("empty"), raises=core.CoreError),     # past the last tag
     "tensor_engine.core:_filter_report": Plant(
         lambda: _filter("pole trailing"), lambda: _filter("pole"), raises=core.CoreError),
     "tensor_engine.core:time_round": (
@@ -210,5 +210,5 @@ PLANTS = {
         Plant(lambda: index_maps._Encoder().map(_regrouped(scaled=True, fixed=True)),
               lambda: index_maps._Encoder().map(_regrouped(fixed=True)), raises=ValueError)),
     "tensor_engine.index_maps:_Encoder.rel": Plant(lambda: index_maps._Encoder().rel(("unknown", 0)),
-                                                  lambda: index_maps._Encoder().rel(("pick", 0)), raises=ValueError),
+                                                  lambda: index_maps._Encoder().rel(("table", ())), raises=ValueError),
 }

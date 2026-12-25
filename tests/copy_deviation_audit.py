@@ -270,18 +270,20 @@ def executed_slopes(build: type, scale: str) -> Mean:
     return Mean.of(slopes)
 
 
-def deviation_misses(case: Case) -> Fired:
-    """Whether ``case``'s derived deviation misses its expectation: another exponent than the exact one, or outside the
-    executed slope's band (`Mean.within`); a refused derivation misses."""
+def deviation_misses(case: Case) -> str | None:
+    """How ``case``'s derived deviation misses its expectation (None: it meets it): the derivation refused, another
+    exponent than the exact one, or one outside the executed slope's band (`Mean.within`)."""
     try:
         found = derived(case)
-    except DerivationError:
-        return True
+    except DerivationError as refusal:
+        return f"refused: {refusal}"
     if case.executed:
-        return found is None or not executed_slopes(case.build, case.scale).within(float(found.get("width")))
-    if case.expected is None or found is None:
-        return found is not case.expected
-    return found != Mono.of(width=case.expected)
+        slopes = executed_slopes(case.build, case.scale)
+        if found is None or not slopes.within(float(found.get("width"))):
+            return f"derived {found}, executed {slopes}"
+    elif found != (exact := None if case.expected is None else Mono.of(width=case.expected)):
+        return f"derived {found}, exactly {exact}"
+    return None
 
 
 def _lp_deviations(graph: Graph) -> tuple[dict, list]:
@@ -465,7 +467,5 @@ def tie_refuted(graph: Graph) -> Fired:
     per copy) whose copies one executed SGD step (`stepped_copies`) leaves differing: a tie the execution refutes."""
     tied = [(name, flow.axis) for flow in copies.flows(graph) if flow.tie
             for name, drawn in flow.per_copy.items() if not drawn and graph.params[name].trainable]
-    if not tied:
-        return False
-    values = stepped_copies(graph)
+    values = stepped_copies(graph) if tied else {}
     return any(copy_spread(graph, values, name, axis) != 0 for name, axis in tied)

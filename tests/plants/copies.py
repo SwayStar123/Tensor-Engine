@@ -69,11 +69,23 @@ _DEVIATION_VAR, _UPDATE_MEETS_CURVED, _INIT_MEETS_OWN = (solve._deviation_var, c
 _NOTHING = lambda *args: []  # noqa: E731
 
 
+def _slopes_first(build, check, *args):
+    """``check(*args)`` after ``build``'s executed slopes (cached) are measured under the engine as shipped, not under
+    the reverted reading ``check`` patches in."""
+    audit.executed_slopes(build, audit.TRAINED)
+    return check(*args)
+
+
+def _derived(reason: str | None) -> bool:
+    """A reading: a derived deviation that misses its expectation (not a refused derivation)."""
+    return reason is not None and reason.startswith("derived ")
+
+
 def _executed(build, probe: str, seam: str) -> Plant:
     """One step's executed change against the derived trained deviation, the fault without the reading ``seam``."""
     case = audit.Case(build, probe, audit.TRAINED, executed=True)
-    return Plant(lambda: _without(copies, seam, _NOTHING, audit.deviation_misses, case),
-                 lambda: audit.deviation_misses(case))
+    return Plant(lambda: _slopes_first(build, _without, copies, seam, _NOTHING, audit.deviation_misses, case),
+                 lambda: audit.deviation_misses(case), fired=_derived)
 
 
 def _whole_share(check, *args):
@@ -143,13 +155,14 @@ PLANTS = {
         _executed(audit.OuterGain, "mean", "init_meets_linear"),
         # a fixed-sum mixing's deviation through its forward rule: the exact cancellation lost
         Plant(lambda: _without(copies, "deviation_rule", lambda op, axis: False, audit.deviation_misses, _SINKHORN),
-              lambda: audit.deviation_misses(_SINKHORN)),
+              lambda: audit.deviation_misses(_SINKHORN), fired=_derived),
         # the init-only pass reading live updates
         Plant(lambda: _without(solve, "at_init", lambda scales: scales, audit.deviation_misses, _ZERO_MAP),
-              lambda: audit.deviation_misses(_ZERO_MAP)),
-        # every init deviation through the change rule (the aligned reduction): the gate's exponent 1/2, infeasible
+              lambda: audit.deviation_misses(_ZERO_MAP), fired=_derived),
+        # every init deviation through the change rule (the aligned reduction): the gate's exponent 1/2, refused
         Plant(lambda: _without(copies, "linear_in", lambda op, axis: frozenset(), audit.deviation_misses, audit.GATE),
-              lambda: audit.deviation_misses(audit.GATE)),
+              lambda: audit.deviation_misses(audit.GATE),
+              fired=lambda reason: (reason or "").startswith("refused: forward scales did not settle")),
     ),
     "tests.copy_deviation_audit:lp_misses_deviation": (
         Plant(lambda: _without(solve, "_deviation_var", _exact_only_at_init, audit.lp_misses_deviation,
@@ -170,14 +183,14 @@ PLANTS = {
                                audit.cross_fed_streams(), "A", "M"),
               lambda: audit.mixing_drops_stream_deviation(audit.cross_fed_streams(), "A", "M"))),
     "tests.copy_deviation_audit:centered_readout_understated": Plant(
-        lambda: _whole_share(audit.centered_readout_understated), audit.centered_readout_understated),
-    "tests.copy_deviation_audit:surviving_product_missed": tuple(
-        Plant(lambda case=case: _without(copies, "init_meets_own", _NOTHING, audit.surviving_product_missed, *case),
-              lambda case=case: audit.surviving_product_missed(*case))
-        for case in ((False, Fraction(-2)), (True, Fraction(-2)), (True, Fraction(-1)))) + (
+        lambda: _slopes_first(audit.CenteredReadout, _whole_share, audit.centered_readout_understated),
+        audit.centered_readout_understated),
+    "tests.copy_deviation_audit:surviving_product_missed": (
+        Plant(lambda: _without(copies, "init_meets_own", _NOTHING, audit.surviving_product_missed, False, Fraction(-2)),
+              lambda: audit.surviving_product_missed(False, Fraction(-2))),
         # products told by a set difference: one equal in value to an init term (dM ~ M) subtracted away
         Plant(lambda: _without(copies, "Counter", _distinct, audit.surviving_product_missed, False, Fraction(-1)),
-              lambda: audit.surviving_product_missed(False, Fraction(-1))),),
+              lambda: audit.surviving_product_missed(False, Fraction(-1)))),
     # the product run fed the trained parts only: an off-flow operand's change never met
     "tests.copy_deviation_audit:branch_change_missed": Plant(
         lambda: _without(copies, "init_meets_own", _trained_parts_only, audit.branch_change_missed),

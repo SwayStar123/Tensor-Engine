@@ -37,7 +37,12 @@ def _unstated_before_the_fixes():
         return _audit()
 
 
+def _not_rescaled(found: dict) -> bool:
+    """The ray compared, and a tensor moving by no rescaling (not a ray unread or with nothing to compare)."""
+    return any("is not rescaled" in problem for problem in found.get(tuple(sorted(RAY[0])), ()))
+
+
 PLANTS = {
     "tests.ray_restriction_audit:check_ray_restriction": (
-        Plant(_unstated_before_the_fixes, _audit, fired=bool, silent=lambda found: not found, core=True),),
+        Plant(_unstated_before_the_fixes, _audit, fired=_not_rescaled, silent=lambda found: found == {}, core=True),),
 }

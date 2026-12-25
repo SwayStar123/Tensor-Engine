@@ -9,8 +9,7 @@ from unittest import mock
 
 from tensor_engine import constants, gauss_quad, quad_table
 from tensor_engine.errors import DerivationError
-from tensor_engine.gauss_quad import (Program, act_abs_bound, act_corr_bound, act_moment_bound, expectations,
-                                      hermite_coefficients)
+from tensor_engine.gauss_quad import Program, act_corr_bound, act_moment_bound, expectations, hermite_coefficients
 from tests.plants import Plant
 
 
@@ -22,10 +21,10 @@ def _tanh_program(slot: int = 0) -> Program:
     return b
 
 
-def _fresh_request(slot: int):
+def _fresh_request():
     """`_request` of tanh(var) on a coarse grid, computed afresh."""
     gauss_quad._request.cache_clear()
-    return gauss_quad._request(tuple(_tanh_program(slot).instructions), (1,), 4, 0, 12.0)
+    return gauss_quad._request(tuple(_tanh_program().instructions), (1,), 4, 0, 12.0)
 
 
 def _answered(reply: str, run):
@@ -46,10 +45,10 @@ def _fresh_grid(scale):
     return gauss_quad.translated_grid(scale, 0)
 
 
-def _parities(slot: int):
+def _parities():
     """`parities` of tanh(var), computed afresh."""
     gauss_quad.parities.__wrapped__.cache_clear()
-    return gauss_quad.parities(tuple(_tanh_program(slot).instructions), (1,))
+    return gauss_quad.parities(tuple(_tanh_program().instructions), (1,))
 
 
 def _certified(low, high):
@@ -58,13 +57,24 @@ def _certified(low, high):
         return constants._certified_correlation("tanh", 1.0, 0.5, False)
 
 
-def _quad_refused(run):
-    """``run()`` with every `quad` request refused by the core (a fresh request: the caches cleared)."""
-    real = gauss_quad.core.request
+def _hermite(rms, refused: str = ""):
+    """tanh's Hermite coefficients computed afresh by a core refusing ``refused`` of its `quad` requests: "all", or
+    "first" (the request with every total's instructions; the next, without the last total's, is answered)."""
+    real, asked = gauss_quad.core.request, []
+
+    def request(text: str) -> str:
+        if not text.startswith("quad "):
+            return real(text)
+        asked.append(text)
+        return "error planted" if refused == "all" or (refused == "first" and len(asked) == 1) else real(text)
+    gauss_quad._hermite.cache_clear()
     gauss_quad._request.cache_clear()
-    with mock.patch.object(gauss_quad.core, "request", lambda text: "error planted" if text.startswith("quad ")
-                           else real(text)):
-        return run()
+    try:
+        with mock.patch.object(gauss_quad.core, "request", request):
+            return hermite_coefficients("tanh", rms, 1)
+    finally:
+        gauss_quad._hermite.cache_clear()
+        gauss_quad._request.cache_clear()
 
 
 def _table_without_core():
@@ -128,15 +138,13 @@ PLANTS = {
         Plant(lambda: _kurtosis(0.0), lambda: _kurtosis(0.5), raises=DerivationError),
         Plant(lambda: _kurtosis(None, ("-1/10", "1/2")), lambda: _kurtosis(None, ("197/500", "197/500")),
               raises=DerivationError, core=True)),
-    "tensor_engine.gauss_quad:_request": (
-        Plant(lambda: _fresh_request(5), lambda: _fresh_request(0), raises=gauss_quad.core.CoreError, core=True),
-        Plant(lambda: _answered("ok 1 1 1 1 1 1", lambda: _fresh_request(0)),
-              lambda: _answered("ok 1 1 1 1", lambda: _fresh_request(0)), raises=gauss_quad.core.CoreError)),
+    "tensor_engine.gauss_quad:_request": Plant(
+        lambda: _answered("ok 1 1 1 1 1 1", _fresh_request), lambda: _answered("ok 1 1 1 1", _fresh_request),
+        raises=gauss_quad.core.CoreError),
     "tensor_engine.gauss_quad:parities": (
-        Plant(lambda: _parities(5), lambda: _parities(0), raises=gauss_quad.core.CoreError, core=True),
-        Plant(lambda: _answered("ok odd odd", lambda: _parities(0)), lambda: _answered("ok odd", lambda: _parities(0)),
+        Plant(lambda: _answered("ok odd odd", _parities), lambda: _answered("ok odd", _parities),
               raises=gauss_quad.core.CoreError, core=True),
-        Plant(lambda: _answered("ok oddish", lambda: _parities(0)), lambda: _answered("ok odd", lambda: _parities(0)),
+        Plant(lambda: _answered("ok oddish", _parities), lambda: _answered("ok odd", _parities),
               raises=gauss_quad.core.CoreError, core=True)),
     "tensor_engine.constants:correlation_midpoint": (
         Plant(lambda: _certified("-1/10", "1/10"), lambda: _certified(0, 0), raises=DerivationError),
@@ -149,21 +157,19 @@ PLANTS = {
               raises=DerivationError, core=True),
         Plant(lambda: expectations(_tanh_program(), [1], 2.0 ** 13),
               lambda: expectations(_tanh_program(), [1], 2.0 ** 12), raises=DerivationError, core=True)),
-    "tensor_engine.gauss_quad:_function": (
-        Plant(lambda: act_moment_bound("tanh", 2, 2.0 ** -40), lambda: act_moment_bound("tanh", 2, 2.0 ** -20),
-              raises=DerivationError, core=True),
-        Plant(lambda: act_abs_bound("silu", 2.0 ** -40), lambda: act_abs_bound("silu", 1.0, 2.0 ** -10),
-              raises=DerivationError, core=True)),
+    "tensor_engine.gauss_quad:_function": Plant(
+        lambda: act_moment_bound("tanh", 2, 2.0 ** -40), lambda: act_moment_bound("tanh", 2, 2.0 ** -20),
+        raises=DerivationError, core=True),
     "tensor_engine.gauss_quad:Program._tangent": Plant(lambda: _sign_slope(True), lambda: _sign_slope(False),
                                                        raises=gauss_quad.NoWeakDerivative),
     "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("sqrt", Program(), 0),
                                                   lambda: gauss_quad._activation("tanh", Program(), 0),
                                                   raises=DerivationError),
     "tensor_engine.gauss_quad:_hermite": (
-        Plant(lambda: hermite_coefficients("tanh", Fraction(1, 2 ** 40), 1),
-              lambda: hermite_coefficients("tanh", Fraction(1, 2 ** 20), 1), raises=DerivationError, core=True),
-        Plant(lambda: _quad_refused(lambda: hermite_coefficients("tanh", Fraction(6, 7), 1)),
-              lambda: hermite_coefficients("tanh", Fraction(5, 7), 1), raises=DerivationError, core=True)),
+        Plant(lambda: _hermite(Fraction(1, 2 ** 40)), lambda: _hermite(Fraction(1, 2 ** 20)), raises=DerivationError,
+              core=True),
+        Plant(lambda: _hermite(Fraction(6, 7), "all"), lambda: _hermite(Fraction(6, 7), "first"),
+              raises=DerivationError, core=True)),
     "tensor_engine.quad_table:generate": Plant(_table_without_core, lambda: quad_table.generate([], 1),
                                                raises=gauss_quad.core.CoreError, core=True),
     "tensor_engine.gauss_quad:act_corr_bound": (

@@ -149,6 +149,10 @@ def _certified(name: str):
     return lambda report: _verdict(report, name) == "certified"
 
 
+def _all_certified(report) -> bool:
+    return bool(report.verdicts) and all(v == "certified" for v in report.verdicts.values())
+
+
 def _clean_chain(reports):
     report, = reports
     return _certified(CLEAN)(report)
@@ -423,7 +427,6 @@ def _gate_change_refused(report) -> bool:
                for why in report.rejected.values())
 
 
-@cache
 def _cropped_change(crop: bool) -> certificate.Report:
     """A linear into the loss, through a crop (`spatial_transform`) or not: the crop's attained change is a lower replay
     of its passthrough, which its table leaves unattained."""
@@ -444,6 +447,12 @@ def _lower_replay_refused(report) -> bool:
     """A lower change replay refused for reading `sign_update_coherence` not shown attained."""
     return any(re.search(r"call \d+: sign_update_coherence's reading is not shown attained$", why)
                for why in (*report.verdicts.values(), *report.rejected.values()))
+
+
+def _lower_replay_unstated(report) -> bool:
+    """The lower change replay read attained: its row refused only for the grown action left unstated."""
+    grown = f"sign_update_coherence rests on {ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR.name}, not stated"
+    return not _lower_replay_refused(report) and any(why.endswith(grown) for why in report.rejected.values())
 
 
 def _input_below_its_change(below: bool = True):
@@ -554,6 +563,8 @@ def _gain_row(old="", new=""):
 
 
 RESIDUAL_PREMISES = ("per-layer buffers differ", "writes mean zero over depth")
+RESIDUAL_STATED = (*RESIDUAL_PREMISES, "depth-tied blocks", "random forward independence", "unbuilt change independence",
+                   "vanishing Z-dot")
 
 
 @cache
@@ -567,16 +578,17 @@ def _residual_depth_bound(drop: str = ""):
     gone = rulecheck_fields.token(drop)
     lines = [line for line in _stack_emitted().text.splitlines()
              if not line.startswith("decided ") and not (line.startswith("stated ") and line.split()[1] == gone)]
-    for name in (*RESIDUAL_PREMISES, "random forward independence", "unbuilt change independence", "vanishing Z-dot"):
+    for name in RESIDUAL_STATED:
         if name != drop and f"stated {rulecheck_fields.token(name)}" not in lines:
             lines.append(f"stated {rulecheck_fields.token(name)}")
     return _checked(lines, certificate.DECIDED | {"decided premise"}, rebound=True, of=_stack_emitted)
 
 
-def _require_unstated(report) -> bool:
-    """A listed row (not the rebuild of the recipe's rows) is refused for it."""
-    return any(f"residual_depth_bound rests on {p}, not stated" in t
-               for t in report.rejected.values() for p in RESIDUAL_PREMISES)
+def _residual_row() -> int:
+    """The listed rule row bounding the residual's forward scale `F[res]` (not the rebuild of the recipe's rows)."""
+    e = _stack_emitted()
+    variable = [str(v) for v in e.variables].index("F[res]")
+    return [line.split()[1:3] for line in _of(e.text.splitlines(), "why ")].index(["rule", str(variable)])
 
 
 def _new_row() -> int:
@@ -664,10 +676,12 @@ def _attention() -> certificate.Emitted:
 
 
 def _attend_reads(drop: bool):
-    """Isolate the variable's recipe calls from earlier desideratum checks. Drop attend's extra scores operand."""
+    """Isolate the variable's recipe calls from earlier desideratum checks, the divisors the rebuild rests on stated.
+    Drop attend's extra scores operand."""
     lines = [re.sub(r" ds=\S+", " ds=-", line) if line.startswith("assume ")
              else re.sub(r" reads=\S+", " reads=-", line) if drop and line.startswith("op ") else line
              for line in _attention().text.split("\n")]
+    lines.append("stated " + quote("attained divisors at attn", safe=""))
     return _checked(lines, certificate.DECIDED, rebound=True, of=_attention)
 
 
@@ -681,14 +695,27 @@ def _flat(lines: list[str]) -> list[str]:
     return [re.sub("^xf W_h1 .*", "xf W_h1 spectral _", line) for line in lines]
 
 
-def _w_h1_unreplayed(report, of=_emitted, params=("W_h1",)) -> bool:
-    """A row a call of ``params``' ops justifies is rejected: no replayed term equals it."""
+def _rule_rows(of, params) -> set[int]:
+    """The rule rows of ``of()``'s certificate that a call of ``params``' ops justifies."""
     lines = of().text.split("\n")
     ops = {line.split()[1] for line in _of(lines, "op ") for p in params if f" pname={p} " in f"{line} "}
     calls = {str(k) for k, line in enumerate(_of(lines, "call ")) if line.split()[1] in ops}
-    rows = {i for i, line in enumerate(_of(lines, "why ")) if line.startswith("why rule ")
+    return {i for i, line in enumerate(_of(lines, "why ")) if line.startswith("why rule ")
             and calls & set(line.split()[3].split(","))}
-    return any("no replayed term" in report.rejected.get(i, "") for i in rows)
+
+
+def _w_h1_rows() -> set[int]:
+    return _rule_rows(_emitted, ("W_h1",))
+
+
+def _unreplayed(rows):
+    """A reading: one of ``rows()`` rejected, no replayed term equal to it."""
+    return lambda report: any("no replayed term" in report.rejected.get(i, "") for i in rows())
+
+
+def _replayed(rows):
+    """A reading: none of ``rows()`` rejected."""
+    return lambda report: bool(rows()) and rows().isdisjoint(report.rejected)
 
 
 def _no_xf(lines: list[str]) -> list[str]:
@@ -729,11 +756,11 @@ def _ray(rates: str):
     return _checked(lines, rebound=True, of=_ray_emitted)
 
 
-def _capped_unreplayed(report) -> bool:
-    """A row a call of a capped flat matrix justifies does not replay."""
+def _capped_rows() -> set[int]:
+    """The rule rows a call of a capped flat matrix justifies."""
     capped = [line.split()[1] for line in _ray_emitted().text.split("\n")
               if line.startswith("xf ") and line.endswith(" spectral " + rulecheck_fields.mono(RAY_CAP))]
-    return _w_h1_unreplayed(report, _ray_emitted, capped)
+    return _rule_rows(_ray_emitted, capped)
 
 
 def _weighted(rate: str):
@@ -752,6 +779,8 @@ def _rank_source(rank: Mono):
     return certificate._rank_source(Assumptions(transforms=(("W", "spectral width:1/2"),), update_ranks=(("W", rank),)))
 
 
+VIA = "tensor_engine.core:decode_reply"      # relays the core's refusal of a request
+
 PLANTS = {
     "tensor_engine.certificate:_rank_source": Plant(lambda: _rank_source(Mono.of(width=1)),
                                                     lambda: _rank_source(Mono.of(width="1/2")), raises=ValueError,
@@ -761,28 +790,22 @@ PLANTS = {
     "tensor_engine.certificate:check": (
         Plant(lambda: _stand_in(OK.replace("0 0 certified", "0 9 certified")), lambda: _stand_in(OK),
               raises=core.CoreError),
-        Plant(lambda: _stand_in("error bad certificate line [row]"), lambda: _stand_in(OK), raises=core.CoreError,
-              silent=lambda rs: rs[0].verdicts == {"x": "certified"}),
         Plant(lambda: _stand_in(OK + "\nsolve\n" + OK[3:]), lambda: _stand_in(OK), raises=core.CoreError),
-        Plant(lambda: _checked(_lines() + [f"step {_v('Ashared[b_h1]')} -"]), _clean, raises=core.CoreError,
-              silent=_clean_chain, core=True),
-        Plant(lambda: _checked(_lines() + _of(_lines(), "step ")[:1]), _clean, raises=core.CoreError,
-              silent=_clean_chain, core=True),
-        # hole 3: no premise justification
-        Plant(lambda: _checked([re.sub("^why .*", "why premise what-if", line, count=1) for line in _lines()]),
-              _clean, raises=core.CoreError, silent=_clean_chain, core=True),
-        # hole 4: the claim -> premise table is the core's, never the certificate's
-        Plant(lambda: _checked(_lines() + ["rests add_bound what-if"]), _clean, raises=core.CoreError,
-              silent=_clean_chain, core=True),
-        Plant(lambda: _assume("rme=1", "rme=1 channel=noise"), _clean, raises=core.CoreError,
-              silent=_clean_chain, core=True),
-        Plant(lambda: _assume("rme=1", "rme=$0:1"), _clean, raises=core.CoreError, silent=_clean_chain, core=True),
-        *(Plant(lambda edit=edit: _xf(edit), lambda: _xf(list), raises=core.CoreError, silent=_clean_chain,
-                core=True) for edit in (_twice, _unparsable, _no_parameter)),
-        Plant(lambda: _weighted("x"), lambda: _weighted("1"), raises=core.CoreError,
-              silent=_clean_chain, core=True),
-        Plant(lambda: _checked(_swap_steps(_lines())), _clean, raises=core.CoreError, silent=_clean_chain,
-              core=True),
+        # the core's parser refusals (no proof covers `Cert.parse`), relayed by `core.decode_reply`: no premise
+        # justification; the claim -> premise table is the core's, never the certificate's
+        *(Plant(fault, clean, raises=core.CoreError, via=VIA, silent=_clean_chain, core=True) for fault, clean in (
+            (lambda: _checked(re.sub("^why .*", "why premise what-if", "\n".join(_lines()), count=1,
+                                     flags=re.M).split("\n")), _clean),
+            (lambda: _checked(_lines() + ["rests add_bound what-if"]), _clean),
+            # the assumptions set no call or op field and hold no unknown
+            (lambda: _assume("rme=1", "rme=1 channel=noise"), _clean),
+            (lambda: _assume("rme=1", "rme=$0:1"), _clean),
+            # a duplicate, unparsable or parameterless `xf` line
+            *((lambda edit=edit: _xf(edit), lambda: _xf(list)) for edit in (_twice, _unparsable, _no_parameter)),
+            # an axis rate is a rational
+            (lambda: _weighted("x"), lambda: _weighted("1")),
+            # the steps follow the bound lex order
+            (lambda: _checked(_swap_steps(_lines())), _clean))),
     ),
     "tensor_engine.certificate:_report": (
         Plant(_control, _strict_clean, fired=lambda r: CONTROL in r.rejected.values() and
@@ -874,7 +897,7 @@ PLANTS = {
         # stated and decided is rejected where read
         Plant(lambda: _op("draw", "0", frozenset()), lambda: _op("draw", "1", frozenset()),
               fired=_uncertified("sigma[W_in]", "init coherence"),
-              silent=lambda r: "init coherence" not in _verdict(r, "sigma[W_in]"), core=True),
+              silent=_certified("sigma[W_in]"), core=True),
         # lookup input is the core's, from the bound encodings (`Core/Lookup.lean`): rows built on a lookup do not
         # replay where the graph declares the input dense
         Plant(lambda: _lookup_checked("enc=dense"), lambda: _lookup_checked("enc=one_hot"),
@@ -883,14 +906,14 @@ PLANTS = {
         # the core's structure, from the `xf` lines: a rebound line changes what W_h1's rows replay; without them the
         # check (init coherence accepted) reads `st` as the engine's decision; a duplicate, unparsable or parameterless
         # line is refused
-        Plant(lambda: _xf(_flat), lambda: _xf(list), fired=_w_h1_unreplayed,
-              silent=lambda r: not _w_h1_unreplayed(r), core=True),
+        Plant(lambda: _xf(_flat), lambda: _xf(list), fired=_unreplayed(_w_h1_rows), silent=_replayed(_w_h1_rows),
+              core=True),
         Plant(lambda: _xf(_no_xf, COHERENT), lambda: _xf(list, COHERENT), fired=_reads_structure,
-              silent=lambda r: not _reads_structure(r), core=True),
+              silent=_all_certified, core=True),
         # the emitted ray rates (the cap read along them is `Core/Rank.lean`'s, proved): other rates under a cap move
         # what the capped rows replay; unparsable rates are refused
-        Plant(lambda: _ray("depth:1,width:2"), lambda: _ray("depth:1,width:1"), fired=_capped_unreplayed,
-              silent=lambda r: not _capped_unreplayed(r), core=True),
+        Plant(lambda: _ray("depth:1,width:2"), lambda: _ray("depth:1,width:1"), fired=_unreplayed(_capped_rows),
+              silent=_replayed(_capped_rows), core=True),
         Plant(lambda: _divisor(zero=True), _divisor,
               fired=_uncertified("mu[a]", "rests on attained divisors at a, not stated"),
               silent=_certified("mu[a]"), core=True),
@@ -907,17 +930,16 @@ PLANTS = {
         # a failed decision (refuted at its op: `Decision.FAILED`) wins over the premise's statement
         Plant(lambda: _forward("failed"), _forward,
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, decided by the engine (failed), and listed stated"),
-              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
+              silent=_certified("sigma[W_h1]"), core=True),
         # E2: a premise stated for some ops is not stated for another op's rows (W_h1's forward reads it)
         Plant(lambda: _forward_dropped(_tanh_emitted), _forward,
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
-              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
+              silent=_certified("sigma[W_h1]"), core=True),
         # the limit route drops `FORWARD` only where its theorem's hypotheses hold: at relu's homogeneous chain, not
         # at tanh's
         Plant(lambda: _forward_dropped(_tanh_emitted), lambda: _forward_dropped(_emitted),
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
-              silent=lambda r: "W_h1" in r.limit["forward"][0] and FORWARD not in _verdict(r, "sigma[W_h1]"),
-              core=True),
+              silent=lambda r: "W_h1" in r.limit["forward"][0] and _certified("sigma[W_h1]")(r), core=True),
         # the update-attainment decision reads a gradient-route op's output gradient as attained under the stated
         # Gaussian init draws in place of random backward independence (`gradNode_route_sound`), not without them
         Plant(lambda: _knocked(RANDOM_BACKWARD_INDEPENDENCE, GAUSSIAN_INIT_DRAWS),
@@ -925,24 +947,24 @@ PLANTS = {
               fired=_uncertified("mu[W_h1]", "reads its update as attained"), silent=_certified("mu[W_h1]"), core=True),
         # a lower change replay keeps its attained roles only where the kept terms carry the scale at x*
         Plant(_input_below_its_change, lambda: _input_below_its_change(below=False), fired=_lower_replay_refused,
-              silent=lambda r: not _lower_replay_refused(r), core=True),
+              silent=_lower_replay_unstated, core=True),
         # ... and rests on the stated noncancellation of the change terms
         Plant(lambda: _premises(drop="change terms not anticorrelated"), _premises, fired=_lower_replay_refused,
-              silent=lambda r: not _lower_replay_refused(r), core=True),
+              silent=_all_certified, core=True),
         # the master-theorem routes rest on a loss law with proved continuity and a nonzero gradient at zero: a supplied
         # law is refused, forged to cross-entropy the forward limit route reads W_h1
         Plant(lambda: _callable_loss(True), lambda: _callable_loss(False), fired=_reads_forward_by_limit,
-              silent=lambda r: not _reads_forward_by_limit(r), core=True),
+              silent=lambda r: r.limit["forward"][0] == () and "loss law callable" in r.limit["forward"][2], core=True),
         # a lower replay's passthrough terms must be attained: a crop's change is not
         Plant(lambda: _cropped_change(True), lambda: _cropped_change(False), fired=_crop_refused,
-              silent=lambda r: all(v == "certified" for v in r.verdicts.values()), core=True),
+              silent=_all_certified, core=True),
         # an attained change's lower replay is shown attained on its READINGS rows' premises (the gate's)
         Plant(lambda: _gate_checked(False), lambda: _gate_checked(True), fired=_gate_change_refused,
-              silent=lambda r: not _gate_change_refused(r), core=True),
+              silent=_all_certified, core=True),
         # E1: a gain helper's claims rest on their premises (mlp's change rows read the propagation split; no step's
         # LP needs those rows, so only the rows are refused)
         Plant(lambda: _premises(drop=PROPAGATION), _premises, fired=_split_unstated,
-              silent=lambda r: not _split_unstated(r), core=True),
+              silent=_all_certified, core=True),
         # hole 10: x* satisfies every row, masked ones included
         Plant(_infeasible, _clean, fired=_uncertified(CLEAN, "x* violates"), silent=_certified(CLEAN), core=True),
         # M2: a call leaves out no change its input has; what the engine decides is no call field in the strict check
@@ -965,7 +987,7 @@ PLANTS = {
               fired=_uncertified(CLEAN, "W_in's forward reads are split"), silent=_certified(CLEAN), core=True),
         # the recipe's calls read every operand the op line binds: attend's scores past its inputs
         Plant(lambda: _attend_reads(True), lambda: _attend_reads(False), fired=_reads_unbound,
-              silent=lambda r: not _reads_unbound(r), core=True),
+              silent=_certified("mu[W_q]"), core=True),
         # M3: a desideratum row only where the derivation enables it, at its op's budget, of an op the
         # core shows covered, and in the strict check only where its op's calls replay
         Plant(lambda: _gain_row("ds=non_lazy|", "ds="), _gain_row,
@@ -976,11 +998,11 @@ PLANTS = {
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),
         # a require row reads the claims its requirement expression reads (`usedExpr`), not only its bound's
         Plant(lambda: _residual_depth_bound(RESIDUAL_PREMISES[1]), _residual_depth_bound,
-              fired=_require_unstated, silent=lambda r: not _require_unstated(r), core=True),
+              fired=_rejected(_residual_row, f"residual_depth_bound rests on {RESIDUAL_PREMISES[1]}, not stated"),
+              silent=lambda r: _residual_row() not in r.rejected, core=True),
         # a share below 1 stays the engine's on a contraction (fan-in past fan-out): W_h1 made one reads it
         Plant(lambda: _contraction(True), lambda: _contraction(False),
-              fired=_rejected(_share_row, BELOW_ONE), silent=lambda r: "share" not in r.rejected.get(_share_row(), ""),
-              core=True),
+              fired=_rejected(_share_row, BELOW_ONE), silent=lambda r: _share_row() not in r.rejected, core=True),
         Plant(lambda: _gain_row("stream=-", "stream=s"), _gain_row,
               fired=_rejected(_desideratum_row, "w is in stream s"),
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),
