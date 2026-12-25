@@ -2486,6 +2486,26 @@ Cited, read by none (research areas):
 - [x] `reflection_odd_cross_zero`: a law-preserving map that flips one member's term and keeps another's zeroes their
   cross moment (the frozen-stream rho -> 0 of `ALIGNED_ROUTED_PRODUCT`; P78 (19), P85 (9.1)).
 
+## Hyperparameter transfer (`Proofs/Transfer.lean`, `Proofs/Core/NetsorTransfer.lean`; 2026-12-25)
+What the width limits buy the engine's workflow (tune the base constants small, transfer). No claim is registered: the
+engine reads none of it. It verifies the use of the emitted coefficients c_q n^(e_q) on programs `compile` and
+`trainCheck` accept.
+- Deterministic (`TensorEngine.Transfer`): `nearMin_of_close`, `transfer_regret` (regret 2ε_n + 2ε_N + η, no
+  compactness or uniqueness), `isMinOn_of_mapClusterPt`, `tendsto_infDist_argmin`, `tendsto_of_unique_min`,
+  `infDist_le_of_quadratic_growth` (to the argmin set; 2√(ε/m) attained by a continuous witness,
+  `infDist_le_two_sqrt_tight`).
+- Exponents: `lossAt_add` (L_n^(e+δ)(x) = L_n^e(x + δ log n)), `isMinOn_shift`, `nearMin_shift`,
+  `eventually_not_mem_of_exponent_error`, `exponent_unique` (modulo a linear map's kernel, the gauge). Abstract in the
+  loss: that the engine's vector is the one with convergent optima is not proved.
+- Grid: `grid_transfer` (limit loss), `grid_transfer_width` (tuned at n, used at N, any coupling), in the `CvI`
+  calculus.
+- Traced SGD network: `train_out_converge`, `train_logit_converge`, `train_functional_converge` (outputs, loss inputs
+  and any functional continuous at their limits, at iterates t < T); `sgd_grid_transfer`, `sgd_grid_transfer_width`
+  (hypotheses per grid point: the trained tape's pivots and `NoKink`); `sgd_grid_transfer_two` (T = 2, from the
+  witness deciders' booleans, κ ≠ 0, η > 0, ℓ′ continuous and nonzero at 0).
+- Limits: single example, full batch, the grid's shared draw; Φ is the reader's loss, not derived from ℓ′; T ≥ 3
+  keeps the tape hypotheses (O34); that the limit loss varies across the grid is not proved.
+
 ## Engine soundness (task 43; `formal/TensorEngine/Soundness/`, claims `soundness`)
 The engine's claim is general: `derive()` returns the maximal-update parametrization. Its pointwise reading ("exactly the
 exponents with every tensor Θ(1) and every update moving its output Θ(1)") is false: x* has O(1)-but-not-Θ(1) tensors

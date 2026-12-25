@@ -3278,3 +3278,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Hyperparameter transfer stated and proved in Lean (2026-12-25).** `Proofs/Transfer.lean`: transfer regret,
+  convergence of tuned constants, the exponent shift identity and uniqueness modulo gauge, grid transfer in the `CvI`
+  calculus (limit loss and between two widths). `Proofs/Core/NetsorTransfer.lean`: the SGD tape's outputs and loss
+  inputs converge, so grid tuning transfers on a `trainCheck` certificate; one step needs only the witness booleans.
