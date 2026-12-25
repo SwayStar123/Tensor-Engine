@@ -127,6 +127,7 @@ rules = parameterize(derivation, ADAM)
 print(format_table(rules))                      # init std, multiplier, lr, eps, wd, betas per parameter
 print(format_stated(derivation.stated))         # what the coefficients rest on, and how to check each
 print(format_stated(derivation.conventions))    # the engine's conventions it read: no premises on the model
+print(derivation.check({"fc2.weight": {"lr": 0}}, ADAM))    # a given table: the rows it misses, by how much, where
 
 model, scale = MLP(64), {"width": 64}           # the target, built at its scale
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors,
@@ -139,6 +140,13 @@ for _ in range(100):
     (model(x) - y).square().mean().backward()
     optimizer.step()
 ```
+
+`format_table` opens with a one-line summary; an undetermined cell prints `?k` (after its determined part where only
+γ_D is open, e.g. `B^(1/2) n^-1 D^gamma_D ?1`) and each distinct reason is printed once below. `Derivation.check`
+takes any exponent table (per parameter, any of init, multiplier, lr, eps, wd along one axis; the rest the derived
+ones), evaluates the derivation's own rows there and lists each row it misses by how much, with the row's premises
+and the source line that made it (`TableCheck`); it also names an init or update below the derived maximum, which no
+row misses. Every traced op records its source line (`Graph.sites`); lowering refusals, rule refusals and row violations name it.
 
 `widths=(4, 8)` are the two builds the trace reads each dimension's width exponent from, plus a third at 8²/4 = 16 that
 checks every exponent read; the smaller is the trace's base build. `reference={"width": 8}` is the build the base
@@ -654,7 +662,7 @@ before any run. Protocol: `experiments/demos/PROTOCOL.md`; CPU dry run: `tests/t
 
 | | |
 |---|---|
-| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance; the batch power is derived, the lr's token power is an asserted exponent γ_D, `TrainingScale.noise_dominated(duration_exponent=...)`, undetermined without it), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n) (step one's action, not the loss-optimal lr: "Finite-width sign crossover"). |
+| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (two-moment scaling from stated mean-gradient/noise dominance; the batch power is derived, the lr's token power is an asserted exponent γ_D, `TrainingScale.noise_dominated(duration_exponent=...)`; without it the batch power is still printed and only D^γ_D is open, `Undetermined.partial`), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n) (step one's action, not the loss-optimal lr: "Finite-width sign crossover"). |
 | **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax (over attention keys or a feature dim such as a router's experts), learned score biases, attention (including SDPA grouped-query key/value broadcasting), residual and normalised streams, gains, lerp, concat / reshape, dropout, and the frontier primitives below. |
 | **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor (factored second moment, update clipping), Adam-mini (block second moments from the parameter's structure), Muon, NorMuon, AdaMuon, Shampoo, SOAP, AdEMAMix, MARS (approximate form), LAMB and LARS (weight-relative steps), plus blocking and grafting, update-RMS matching and QK-Clip. Momentum filters are taps plus geometric tails (`linear_filter.py`). `DUAL` (`dual.py`) takes steepest-descent steps in each parameter's norm read off the graph (spectral, unit-RMS columns, rows, sign): Muon for any architecture, the steepest-descent form of Modula's normalised updates (Scalable Optimization in the Modular Norm, arXiv:2405.14813) without per-layer choices. A tied or packed parameter takes its governing use's step rescaled into every use's ball (`max_norm`). `Sphere(...)` puts any of them on a hypersphere (`step="tangent"`: steepest descent on its tangent space, with a certified gap, for a transform whose direction is a norm ball's LMO; for a tied parameter within max(1, C) / (1 - gap) of it); `Stiefel` and `SpectralBall` hold a matrix's singular values equal to, or under, its init's. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). Batch/duration rules read each transform's declared memory class. |
 | **Precision** (`formats.py`, `precision/`) | Number formats as spec constants (fp32, bf16, fp16, fp8 E4M3 / E5M2, MX block scaling) against each tensor's exponents: update stagnation, stochastic rounding against batch noise, overflow / underflow, per-group fp16 loss-scale windows, fixed-scale drift per gauge (any format; fp8 the main case), accumulation error from each primitive's declared sums. Crossing sizes are evaluated only at base values the caller supplies. |

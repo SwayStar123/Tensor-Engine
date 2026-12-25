@@ -16,7 +16,7 @@ from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, Memor
 from .claims import ADAM_CLOCK_BOUND, SDE_MOMENT_CANDIDATE
 from . import certified, core
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
-from .exponents import Mono
+from .exponents import Envelope, Mono, is_mono
 from .grades import MARK, Expression
 from .param_geometry import UNRECORDED, op_share
 from .symbolic_betas import Gaps, NotEvaluated, as_gaps
@@ -293,6 +293,23 @@ def _unasserted_duration(lr: Mono, tokens: Mono) -> Undetermined:
         f"horizon is gamma_D = {matched}", matched_horizon=matched)
 
 
+def _open_duration(quantities: tuple, matched: Fraction, asserted) -> tuple[tuple, ScheduleExponents]:
+    """``quantities`` (lr, gain, eps, decay, per-step decay, coupled L2, update, diffusion) with each one left open
+    by the unasserted gamma_D given its determined part and open power, and the schedule at the matched horizon, whose
+    premises those parts rest on: every time form is affine in the duration shift (`Core/TimeForms.lean`), so the
+    schedules ``asserted`` at gamma_D = ``matched`` and ``matched`` + 1 fix both."""
+    low, high = asserted(matched), asserted(matched + 1)
+    fields = ("lr", "gain", "eps", "weight_decay", "weight_decay_decoupled", "weight_decay_gradient_coupled",
+              "update", "step_diffusion")
+
+    def filled(q, field: str):
+        at, above = getattr(low, field), getattr(high, field)
+        if not isinstance(q, Undetermined) or q.matched_horizon is None or not is_mono(at) or not is_mono(above):
+            return q
+        return replace(q, determined=at - (above - at) * matched, open=above - at)
+    return tuple(filled(q, field) for q, field in zip(quantities, fields)), low
+
+
 def matched_horizon(lr: Mono | Undetermined) -> Fraction | None:
     """The matched-horizon gamma_D an unasserted lr names (its family's own), or None for any other lr."""
     return lr.matched_horizon if isinstance(lr, Undetermined) else None
@@ -540,11 +557,35 @@ class TrainingScale:
 
 @dataclass(frozen=True)
 class Undetermined:
+    """A coefficient the theory leaves open, and why. Where only an unasserted duration exponent is open
+    (`_open_duration`), it is ``determined`` times ``open`` to the power gamma_D."""
     reason: str
     matched_horizon: Fraction | None = None    # an unasserted joint match's own gamma_D (`_unasserted_duration`)
+    determined: Mono | Envelope | None = None
+    open: Mono | None = None
 
     def __str__(self):
         return f"undetermined ({self.reason})"
+
+    @property
+    def partial(self) -> str | None:
+        """Its determined part with the open power, e.g. ``B^(1/2) D^gamma_D`` (None: nothing determined)."""
+        if self.determined is None:
+            return None
+        (axis, sign), *others = self.open.powers
+        if others or abs(sign) != 1 or not is_mono(self.determined):
+            return f"{self.determined} ({self.open})^gamma_D"
+        known = self.determined.get(axis)
+        exponent = ("-" if sign < 0 else "") + "gamma_D" if not known else f"({known}{'-' if sign < 0 else '+'}gamma_D)"
+        power = f"{Mono.of(**{axis: 1})}^{exponent}"
+        cofactor = self.determined - Mono.of(**{axis: known})
+        return power if cofactor == Mono() else f"{cofactor} {power}"
+
+    def along(self, axis: str) -> Fraction | None:
+        """Its exponent along ``axis`` where the open power does not move it (None: open there, or no part known)."""
+        if self.determined is None or self.open.get(axis):
+            return None
+        return self.determined.get(axis)
 
 
 def row_premises(d: Derivation, name: str, per_step: bool = False) -> tuple[Stated, ...]:
@@ -963,6 +1004,7 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     ``unit_error`` blocks a selected-token gradient conversion, not a response already stated in the rule's units."""
     if not isinstance(exposure, Exposure):
         raise ValueError("exposure must be an Exposure")
+    given = scale
     if not core.available():
         u = Undetermined(core.UNAVAILABLE.statement)
         return ScheduleExponents(u, u, u, u, u, u, u, u, u, u, exposure, u, u, assumes=(core.UNAVAILABLE,),
@@ -1032,6 +1074,13 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
 
     lr, gain, damping, decay, per_step, coupled, update, diffusion = (quantity() for _ in range(8))
     assumptions, decided = [AT_LEAST_ONE_STEP, PER_SAMPLE_NOISE], []       # every answer reads K = D/B and the noise
+    if (matched := matched_horizon(lr)) is not None:        # the determined parts rest on the matched horizon's premises
+        (lr, gain, damping, decay, per_step, coupled, update, diffusion), probe = _open_duration(
+            (lr, gain, damping, decay, per_step, coupled, update, diffusion), matched, lambda gamma: schedule(
+                transform, replace(given, duration_exponent=gamma), betas=betas, eps=eps, exposure=exposure,
+                unit_error=unit_error, summed=summed, parameter_scale=parameter_scale, zero_init=zero_init))
+        assumptions += [s for s in probe.assumes if s.name != "asserted duration exponent"]
+        decided += probe.decided
     offset = CertificateStatus.UNCHECKED
     for tag in reply:
         if tag in _DECISIONS:
@@ -1045,7 +1094,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
                              eps=damping, weight_decay=decay, weight_decay_decoupled=per_step,
                              weight_decay_gradient_coupled=coupled,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure, unit=unit,
-                             step_diffusion=diffusion, assumes=tuple(assumptions), decided=tuple(decided),
+                             step_diffusion=diffusion, assumes=tuple(dict.fromkeys(assumptions)),
+                             decided=tuple(dict.fromkeys(decided)),
                              response_source="moment dominance" if source == "dominance" else source,
                              corrector_status=scale.corrector_status, offset_certificate_status=offset,
                              biased_drift=biased_drift, augmented_state="integrated Ornstein-Uhlenbeck first moment"

@@ -506,6 +506,15 @@ class Graph:
         self.base_depths: dict[str, int] = {}
         self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
         self.init_constants: dict[str, float] = {}      # a traced "const" base init's value (`Param.init_constant`)
+        # tensor -> the user's ``file:line (function)`` whose call made it (`frontend.trace`; empty for a built graph)
+        self.sites: dict[str, str] = {}
+
+    def site(self, name: str) -> str:
+        """`` (at file:line (function))``: the user's call making tensor ``name``, or parameter ``name``'s first use
+        (`sites`; empty where not traced)."""
+        if name in self.params:
+            name = next((op.output.name for op in self.ops if op.param is not None and op.param.name == name), name)
+        return f" (at {self.sites[name]})" if name in self.sites else ""
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, *, base_size: int | None = None, built_gcd: int | None = None, **axes: Number) -> Dim:

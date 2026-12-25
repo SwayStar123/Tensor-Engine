@@ -114,7 +114,7 @@ def test_export_and_load():
 def test_format_table():
     _, d, refused = _routed()
     lines = format_table(parameterize(d, ADAM)).splitlines()
-    assert lines[2].startswith("W_out!") and f"! W_out: not derived, not to be applied: {refused}" in lines
+    assert lines[3].startswith("W_out!") and f"! W_out: not derived, not to be applied: {refused}" in lines
 
 
 def test_rescaling_placements():

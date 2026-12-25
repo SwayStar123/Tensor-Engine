@@ -32,6 +32,7 @@ _EXPORTS = {
     "exponents": ("Envelope", "Mono"),
     "sde": ("Exposure", "TrainingScale", "Undetermined"),
     "solve": ("Derivation", "DerivationError", "derive", "derive_for"),
+    "table_check": ("Finding", "TableCheck"),
     "step_damping": ("damping",),
     "frontend": ("trace", "Traced"),
     "errors": ("CoreUnavailableWarning", "FrontendError"),

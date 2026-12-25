@@ -3278,3 +3278,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Four AutoP gaps closed (2026-12-25).** `Derivation.check(table, optimizer)` evaluates the derivation's own rows at a
+  given exponent table (init, multiplier, lr set sigma, alpha, mu; eps and decay held to their rules, moved as their
+  readings move) and lists each missed row with its excess, premises and source line, and each update below the derived
+  maximum (`table_check`). Every traced op records its user `file:line (function)` (`Graph.sites`, `sites`); lowering
+  refusals, violations and rule refusals name it. An lr or decay open only through gamma_D carries its determined part
+  and open power, read off the core at two asserted gamma_D (`Undetermined.partial`, `along`). `format_table` opens
+  with a summary and prints an undetermined cell as `?k` with each reason once; per-parameter footers are grouped.

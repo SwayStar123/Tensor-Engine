@@ -4755,6 +4755,7 @@ tensor_engine/setup_plan.py
 tensor_engine/setup_runtime.py
 tensor_engine/sinkhorn_defect.py
 tensor_engine/sinkhorn_moments.py
+tensor_engine/sites.py
 tensor_engine/softmax_moments.py
 tensor_engine/solve.py
 tensor_engine/soundness.py
@@ -4763,6 +4764,7 @@ tensor_engine/step_constants.py
 tensor_engine/step_damping.py
 tensor_engine/structural.py
 tensor_engine/symbolic_betas.py
+tensor_engine/table_check.py
 tensor_engine/tangent.py
 tensor_engine/topk_dispatch.py
 tensor_engine/torch_bridge.py
@@ -5179,6 +5181,7 @@ tests/test_float_decisions_coefficients.py
 tests/test_float_decisions_lp.py
 tests/test_float_decisions_numeric.py
 tests/test_formalization_map.py
+tests/test_format_table.py
 tests/test_forward_check.py
 tests/test_forward_state.py
 tests/test_frontend.py
@@ -5395,6 +5398,7 @@ tests/test_sharing.py
 tests/test_sign_flip.py
 tests/test_sign_response.py
 tests/test_sinkhorn_first_step.py
+tests/test_sites.py
 tests/test_soap_premises.py
 tests/test_soap_spread.py
 tests/test_softmax_moments.py
@@ -5420,6 +5424,7 @@ tests/test_streammix.py
 tests/test_structural.py
 tests/test_structural_premise_violations.py
 tests/test_symbolic_betas.py
+tests/test_table_check.py
 tests/test_tangent.py
 tests/test_tied_head_gauge.py
 tests/test_torch_ops.py

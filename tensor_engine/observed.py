@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import functools
 import math
-import os
-import re
 import sys
 import threading
 import types
@@ -28,12 +26,8 @@ from torch.utils._python_dispatch import (TorchDispatchMode, _get_current_dispat
                                           is_traceable_wrapper_subclass)
 from torch.utils.weak import WeakTensorKeyDictionary
 
-from . import frontend, fx_rewrites
+from . import sites
 from .frontend import _leaf_functions, _state_restored, owned_inputs
-
-# frames of no user call site: torch's own, the tracer's (its proxies') and the observer's
-_SKIPPED = (os.path.dirname(torch.__file__) + os.sep, frontend.__file__, fx_rewrites.__file__, __file__)
-_FRAME = re.compile(r'File "(.+)", line (\d+)')
 
 
 def _scope(node: fx.Node) -> str:
@@ -53,16 +47,15 @@ def _key(node: fx.Node, functions: Collection) -> tuple | None:
 
 
 def _traced_site(node: fx.Node) -> tuple | None:
-    """The (file, line) of the innermost user frame making ``node``'s call, from its recorded stack trace."""
-    frames = [(path, int(line)) for path, line in _FRAME.findall(node.meta.get("stack_trace") or "")
-              if not path.startswith(_SKIPPED)]
-    return frames[-1] if frames else None
+    """The (file, line) of the innermost user frame making ``node``'s call (`sites.traced`)."""
+    site = sites.traced(node)
+    return None if site is None else site[:2]
 
 
 def _calling_site() -> tuple | None:
     """The (file, line) of the innermost user frame of the running call."""
     frame = sys._getframe(1)
-    while frame is not None and frame.f_code.co_filename.startswith(_SKIPPED):
+    while frame is not None and frame.f_code.co_filename.startswith(sites.SKIPPED):
         frame = frame.f_back
     return None if frame is None else (frame.f_code.co_filename, frame.f_lineno)
 

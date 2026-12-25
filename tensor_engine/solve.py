@@ -598,6 +598,16 @@ class Derivation(DesiderataReport):
     carried_reads: dict[str, str] = field(default_factory=dict)
     met: dict[str, tuple[str, ...]] = field(default_factory=dict)    # `Build.met` (`_unresolved_meetings`)
 
+    def check(self, table: Mapping[str, Mapping[str, object]], optimizer, *, axis: str | None = None,
+              gauge=None):
+        """Which of its rows a given coefficient table misses, by how much, on which premises and at which source
+        line (`table_check.TableCheck`). ``table``: per parameter, the exponents along ``axis`` (needed with several
+        axes) of any of "init", "multiplier", "lr", "eps", "wd" (the others its own, as `parameterize` renders them
+        under ``optimizer`` and ``gauge``, default `MultiplierFree`)."""
+        from . import table_check       # it imports parameterization, which imports this module
+        return table_check.check(self, table, optimizer, axis=axis,
+                                 **({} if gauge is None else {"gauge": gauge}))
+
     def stated_at(self, op: Op, facts) -> tuple[Stated, ...]:
         """The premises stated at ``op``: its readings left undischarged (`measurable.stated`) but those refuted there,
         and the derived ones its rows' reads logged (`op_stated`)."""
@@ -5876,7 +5886,7 @@ def _at_returned_rules(graph: Graph, d: Derivation, refuse: bool = False) -> Der
 
 def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
     """`_at_returned_rules`' evaluation of ``d`` (with coupled rules), in place."""
-    scales = {name: _returned_scales(s, d.params[name].sigma, d.params[name].mu) for name, s in d.scales.items()}
+    scales = {name: returned_scales(s, d.params[name].sigma, d.params[name].mu) for name, s in d.scales.items()}
     try:
         returned = _evaluated(graph, scales, d.assumptions, dict(d.factors), unsettled=True)
         failed = list(returned.unsettled) + [
@@ -5911,7 +5921,7 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
     d.conventions = tuple(dict.fromkeys(d.conventions + crossover.conventions(found)))
 
 
-def _returned_scales(s: ParamScales, sigma, mu) -> ParamScales:
+def returned_scales(s: ParamScales, sigma, mu) -> ParamScales:
     """A parameter's scales ``s`` at the init ``sigma`` and update ``mu`` a derivation returns."""
     return replace(s, sigma=sigma) if s.mu is None else replace(s, sigma=sigma, mu=mu, grown=mu)
 
@@ -5954,7 +5964,7 @@ def _sampled_readers(d: Derivation, optimizer, slices, steps) -> dict[str, Verdi
                 factors[v.owner] = product
             else:
                 s = scales[v.owner]
-                scales[v.owner] = _returned_scales(s, *((product, s.mu) if v.kind == "sigma" else (s.sigma, product)))
+                scales[v.owner] = returned_scales(s, *((product, s.mu) if v.kind == "sigma" else (s.sigma, product)))
         try:      # settled evaluations only: an unsettled one's last iterate is a diagnostic, not a reading
             e = _evaluated(d.graph, scales, d.assumptions, factors) if moved else d
             row_steps = parts.row_block_steps(e, optimizer, slices) if moved and optimizer is not None else steps
@@ -7754,9 +7764,10 @@ class _EvalContext(_Channels):
         if self.checking and self.reading is not None and expr.le(bound):
             self.required.setdefault(self.reading, set()).add(why)
         if self.checking and not expr.le(bound):
-            issue = f"violated: {why} (scale {expr})"
+            row = self.reading or at
+            issue = f"violated: {why} (scale {expr})" + ("" if row is None else self.graph.site(row[0]))
             self.issues.append(issue)
-            if (row := self.reading or at) is not None:
+            if row is not None:
                 self.violations.append(Violation(*row, issue, expr - bound, self.reading is not None))
 
     @contextmanager
@@ -10441,7 +10452,7 @@ def _own_fractions(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, Para
                      f"({attained}, its coefficients' signs certified: attained) exceeds the input's scale {x}: the "
                      "forward reads a tensor carrying it below that component (e.g. a residual's depth sum reading a "
                      "write every block repeats as a CLT sum), and the parameterization rests on the coherent reading "
-                     "at it")
+                     f"at it{graph.site(target.output.name)}")
             issues[target.output.name] = issue
             ctx.violations.append(Violation(target.output.name, "forward", issue, attained - x))
             if own.missing:         # the part derived already exceeds the input: no reading to report

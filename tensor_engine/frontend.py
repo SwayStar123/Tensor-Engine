@@ -69,7 +69,7 @@ from torch.nn.parameter import UninitializedTensorMixin
 from torch.nn.utils import parametrize
 
 
-from . import aten_lowering, certified
+from . import aten_lowering, certified, sites
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
@@ -1766,7 +1766,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
     examples = [example(m) for m in models]
     with torch.enable_grad():       # Dynamo records grad mode changes: trace as `Traced.check_forward` binds a target
-        gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
+        # the base build's with stack traces, so each op and refusal names its user source line (`sites`)
+        gms = [_symbolic_trace(m, inputs, use_export=use_export, stack_traces=not k)
+               for k, (m, inputs) in enumerate(zip(models, examples))]
     def block_of(node):
         return node_block(node, outside)
 
@@ -5564,43 +5566,16 @@ class _Builder:
         self.by_name = [{m.name: m for m in build} for build in nodes]
         creator = {}            # engine tensor -> the node whose lowering made it
         for group in zip(*nodes):
-            n1 = group[0]
-            read = next((m for m in _value_inputs(n1) if writes.get(m, n1) is not n1), None)
-            if read is not None:
-                writer = writes[read]
-                raise FrontendError(f"{n1.name}: reads {read.name}, which {writer.name} "
-                                    f"({op_key(writer) or writer.target}) writes in place while another node reads it; "
-                                    f"{IN_PLACE_REMEDY}")
-            given = next((m for m, writer in writes.items() if writer is n1 and m.op == "placeholder"), None)
-            if given is not None:
-                raise FrontendError(f"{n1.name} ({op_key(n1) or n1.target}) writes the input {given.name} in place, "
-                                    f"which the caller reads; {IN_PLACE_REMEDY}")
-            self.current_stack = self.stack_of(n1)
-            self.current_node = n1.name
-            self.groups[n1.name] = group
+            site = sites.traced(group[0])
             first_op = len(self.g.ops)
-            self.continue_streams(n1)       # first: a stack may start at another's mapped stream
-            self.note_feedback(n1)
-            if self.current_stack is not None:
-                self.start_stream(self.current_stack, n1)
-            if op_key(n1) in COPIES:
-                self.copy_roles[n1.name] = self.copy_extents(n1)
-            value = self.visit(n1)
-            self.values[n1.name] = value
-            if self.copy_roles.get(n1.name):
-                self.check_copy_roles(n1)
-            if not n1.users:
-                self.hand_on(None, n1)
-            for op in self.g.ops[first_op:]:
-                self.alias_layout(op)
-                creator[op.output.name] = n1.name
-                if op.output.name in self.traced.internal_nodes:
-                    self.observe(op.output.name)
-            if isinstance(value, Value) and value.tensor is not None:
-                name = value.tensor.name
-                self.traced.tensor_nodes[name] = n1.name
-                self.record_layout(value)
-                self.observe(name)
+            try:
+                self.lower(group, writes, creator)
+            except (FrontendError, DerivationError, ValueError) as error:      # its type and fields kept, located
+                if site is not None and error.args and isinstance(error.args[0], str):
+                    error.args = (f"{error.args[0]} (at {sites.text(site)})", *error.args[1:])
+                raise
+            if site is not None:
+                self.g.sites.update(dict.fromkeys((op.output.name for op in self.g.ops[first_op:]), sites.text(site)))
         self.current_stack = None
         streams = {stack_stream(prefix) for prefix in self.stacks}      # measured at the stack (`validate`)
         observed = (self.traced.tensor_nodes.keys() | self.traced.layout_nodes.keys()
@@ -5619,6 +5594,47 @@ class _Builder:
                          if ops and all(op.attrs.get("parameter_detached") for op in ops)}
         self.g.freeze(*(name for name in self.g.params if self.frozen(name) or name in detached_only),
                       pretrained=self.pretrained)
+
+    def lower(self, group: tuple, writes: dict, creator: dict) -> None:
+        """Lower ``group`` (one node in every build, the base build's first) into the graph's ops; ``writes`` and
+        ``creator`` as `run` keeps them."""
+        n1 = group[0]
+        read = next((m for m in _value_inputs(n1) if writes.get(m, n1) is not n1), None)
+        if read is not None:
+            writer = writes[read]
+            raise FrontendError(f"{n1.name}: reads {read.name}, which {writer.name} "
+                                f"({op_key(writer) or writer.target}) writes in place while another node reads it; "
+                                f"{IN_PLACE_REMEDY}")
+        given = next((m for m, writer in writes.items() if writer is n1 and m.op == "placeholder"), None)
+        if given is not None:
+            raise FrontendError(f"{n1.name} ({op_key(n1) or n1.target}) writes the input {given.name} in place, "
+                                f"which the caller reads; {IN_PLACE_REMEDY}")
+        self.current_stack = self.stack_of(n1)
+        self.current_node = n1.name
+        self.groups[n1.name] = group
+        first_op = len(self.g.ops)
+        self.continue_streams(n1)       # first: a stack may start at another's mapped stream
+        self.note_feedback(n1)
+        if self.current_stack is not None:
+            self.start_stream(self.current_stack, n1)
+        if op_key(n1) in COPIES:
+            self.copy_roles[n1.name] = self.copy_extents(n1)
+        value = self.visit(n1)
+        self.values[n1.name] = value
+        if self.copy_roles.get(n1.name):
+            self.check_copy_roles(n1)
+        if not n1.users:
+            self.hand_on(None, n1)
+        for op in self.g.ops[first_op:]:
+            self.alias_layout(op)
+            creator[op.output.name] = n1.name
+            if op.output.name in self.traced.internal_nodes:
+                self.observe(op.output.name)
+        if isinstance(value, Value) and value.tensor is not None:
+            name = value.tensor.name
+            self.traced.tensor_nodes[name] = n1.name
+            self.record_layout(value)
+            self.observe(name)
 
     def tie_outside_reads(self) -> None:
         """A parameter outside every stack block that a block's op reads is one tensor at every layer

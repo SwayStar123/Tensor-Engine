@@ -615,6 +615,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
                                         "depends_on": list(provenance[name][coefficient])}
                 if value.matched_horizon is not None:
                     entries[coefficient]["matched_horizon"] = str(value.matched_horizon)
+                if value.determined is not None:
+                    entries[coefficient] |= {"determined": _expression(value.determined),
+                                             "open": _mono_data(value.open)}
             elif kinds and coefficient in PRODUCT_COEFFICIENTS:     # qualified (`Rule.qualified_by`)
                 status = "restricted" if EXCLUDED_RULE_DIRECTIONS in kinds else "qualified"
                 entries[coefficient] = {"status": status, "expression": _expression(value),
@@ -918,8 +921,12 @@ def load_rules(data: Mapping) -> LoadedRules:
                 matched = entry.get("matched_horizon")
                 if matched is not None and not isinstance(matched, str):
                     raise ValueError(f"{name}.{coefficient}: matched_horizon must be a rational string")
+                if ("determined" in entry) != ("open" in entry):
+                    raise ValueError(f"{name}.{coefficient}: a determined part goes with its open power")
                 values[coefficient] = Undetermined(
-                    reason, None if matched is None else _rational(matched, f"{name}.{coefficient}.matched_horizon"))
+                    reason, None if matched is None else _rational(matched, f"{name}.{coefficient}.matched_horizon"),
+                    *((_decode_expression(entry["determined"], f"{name}.{coefficient}.determined"),
+                       _decode_mono(entry["open"], f"{name}.{coefficient}.open")) if "open" in entry else ()))
             else:
                 raise ValueError(f"{name}.{coefficient}: invalid status {status!r}")
             if (values[coefficient] is None) != ("level" not in entry):

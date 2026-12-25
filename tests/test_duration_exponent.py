@@ -9,9 +9,8 @@ import tensor_engine as te
 from tensor_engine.calculus import Elementwise, Identity, Orthogonal
 from tensor_engine.exponents import is_mono
 from tensor_engine.model_zoo.models import mlp
-from tensor_engine.sde import (BETA_CLOCK_KEPT, COUPLED_L2_BALANCE, FILTERED_RMS, NO_ISO_HORIZON_FAMILY,
-                               STEP_DIFFUSION_RESPONSE, UNREAD_DURATION_EXPONENT, Exposure, Undetermined,
-                               asserted_duration_exponent, matched_horizon, schedule)
+from tensor_engine.sde import (BETA_CLOCK_KEPT, NO_ISO_HORIZON_FAMILY, UNREAD_DURATION_EXPONENT, Exposure,
+                               Undetermined, asserted_duration_exponent, matched_horizon, schedule)
 
 MATCHED, OTHER = Fraction(-1, 2), Fraction(-1, 5)
 B, D = te.Mono.of(batch=1), te.Mono.of(tokens=1)
@@ -89,7 +88,8 @@ def test_gamma_moves_exactly_the_factors_that_read_it(scale):
 @pytest.mark.parametrize("scale", NOISE, ids=NOISE)
 def test_unasserted_leaves_the_duration_factors_undetermined(scale):
     """Without gamma_D the factors that read it are undetermined, naming the derived batch power and the interval
-    D^[-1, 0]; the batch-only factors stay determined."""
+    D^[-1, 0], each with its determined part and its open power, the parameter's own tokens (inverted for decay and
+    coupled L2): at the matched horizon they are the asserted factors. The batch-only factors stay determined."""
     make, exposure, tokens = NOISE[scale]
     asserted, unasserted = (_schedules(make(g), exposure) for g in (MATCHED, None))
     undetermined = set()
@@ -106,12 +106,15 @@ def test_unasserted_leaves_the_duration_factors_undetermined(scale):
         assert f"~ {effective - tokens * MATCHED} {own}^gamma_D" in reason.reason
         matched = matched_horizon(reason)
         assert asserted_duration_exponent(MATCHED, matched) in r.assumes      # the premise names the same horizon
-        for field in WITH_LR + AGAINST_LR:
-            assert getattr(u, field) in (reason, None) or not is_mono(getattr(r, field)), (label, field)
-        assert not any(s.name == "asserted duration exponent" for s in u.assumes)
-        assert not {STEP_DIFFUSION_RESPONSE, COUPLED_L2_BALANCE} & set(u.assumes), label
-        reads_first = any(g.first for quantity in TRANSFORMS[label].damping or () for g in quantity.grades)
-        assert (FILTERED_RMS in u.assumes) == (reads_first and is_mono(u.eps)), label
+        for field, sign in [(f, 1) for f in WITH_LR] + [(f, -1) for f in AGAINST_LR]:
+            value, open_ = getattr(r, field), getattr(u, field)
+            if not is_mono(value):
+                continue
+            assert open_.reason == reason.reason and open_.open == tokens * sign, (label, field)
+            assert open_.determined + open_.open * MATCHED == value, (label, field)
+            assert open_.along("batch") == value.get("batch") and open_.along("tokens") is None
+        # the determined parts rest on the matched horizon's premises, all but its assertion
+        assert set(u.assumes) == set(r.assumes) - {asserted_duration_exponent(MATCHED, matched)}, label
         undetermined.add(label)
     assert undetermined == _joint(scale)
 
@@ -179,15 +182,24 @@ def test_shipped_api_carries_the_premise_into_rules_and_export():
 
 
 def test_shipped_api_leaves_the_duration_factors_undetermined_without_the_assertion():
-    """Unasserted, lr and decay are undetermined in the shipped rules, while eps and the betas keep their batch law."""
-    _, rules = _rules(te.TrainingScale.noise_dominated(duration_exponent=None))
+    """Unasserted, lr and decay are undetermined in the shipped rules, each its asserted rule at the matched horizon
+    with its D power open (an export keeps both), while eps and the betas keep their batch law."""
+    training = te.TrainingScale.noise_dominated(duration_exponent=None)
+    d, rules = _rules(training)
     _, asserted = _rules(te.TrainingScale.noise_dominated(duration_exponent=MATCHED))
     assert rules
     for name, rule in rules.items():
-        assert isinstance(rule.lr, Undetermined) and rule.weight_decay == rule.lr
+        assert isinstance(rule.lr, Undetermined) and rule.weight_decay.reason == rule.lr.reason
+        for field, sign in (("lr", 1), ("weight_decay", -1)):
+            open_ = getattr(rule, field)
+            assert open_.open == D * sign and open_.determined + open_.open * MATCHED == getattr(asserted[name], field)
         assert (rule.eps, rule.one_minus_beta1, rule.one_minus_beta2) == (
             asserted[name].eps, asserted[name].one_minus_beta1, asserted[name].one_minus_beta2)
         assert rule.one_minus_beta2 == B - D and BETA_CLOCK_KEPT in rule.assumes
+        assert set(rule.assumes) == set(asserted[name].assumes) - {asserted_duration_exponent(MATCHED, MATCHED)}
+    data = te.export_rules(d, rules, optimizer=te.ADAM, training=training,
+                           base_sizes={"width": 32, "batch": 8, "tokens": 1024})
+    assert te.load_rules(json.loads(json.dumps(data))).rules == rules
 
 
 def test_shipped_api_negative_control():

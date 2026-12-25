@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import math
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -73,12 +74,17 @@ class UnitInit(Gauge):
         return ONE if r.sigma is None else r.sigma
 
 
+def _known(m) -> bool:
+    """A coefficient with a determined part: given, or open only through gamma_D (`Undetermined.determined`)."""
+    return m is not None and (not isinstance(m, Undetermined) or m.determined is not None)
+
+
 def _schedule_factor(base, factor):
     """Compose a coefficient with its schedule without hiding an undetermined premise."""
     if base is None or isinstance(base, Undetermined):
         return base
     if isinstance(factor, Undetermined):
-        return factor
+        return factor if factor.determined is None else replace(factor, determined=base + factor.determined)
     return base + factor
 
 
@@ -534,7 +540,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         for name in issue.params if isinstance(issue, NotDerived) else ():
             if name not in rules:
                 raise DerivationError(f"a refusal names {name!r}, which has no rule: {issue}")
-            rules[name].refused += (str(issue),)
+            rules[name].refused += (f"{issue}{d.graph.site(name)}",)
     if misfiled := {s.name for s in d.stated + tuple(s for r in rules.values() for s in r.assumes) if s.convention}:
         raise EngineBug(f"conventions filed as premises: {sorted(misfiled)}")
     return rules
@@ -620,9 +626,8 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                                  for a in alternatives)
             eps = _schedule_factor(eps, extra.eps)
             if coupled_l2:
-                wd = (extra.weight_decay_gradient_coupled if isinstance(extra.weight_decay_gradient_coupled, Undetermined)
-                      else alpha + r.grad + extra.weight_decay_gradient_coupled)
-        decayed = wd is not None and not isinstance(wd, Undetermined) and not coupled_l2
+                wd = _schedule_factor(alpha + r.grad, extra.weight_decay_gradient_coupled)
+        decayed = _known(wd) and not coupled_l2
         capture = d.capture.get(name)
         manifold = optimizer.manifold_for(r.param, r.geometry)
         # certificates hold for the derivation's contract, which `refusal` requires; they rest on execution arithmetic
@@ -630,7 +635,7 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
         stated = (d.param_stated.get(name, ()) + exchanges
                   + tuple(s for tail in selections.get(name, ()) for s in tail.under))
         # a determined SDE lr factor is a trajectory match; transferring a tuned optimum with it is stated on top
-        transfer = () if extra is None or isinstance(extra.lr, Undetermined) else (OPTIMUM_TRANSFER,)
+        transfer = (OPTIMUM_TRANSFER,) if extra is not None and _known(extra.lr) else ()
         # an eps at an onset reading below the trained gradient, scaled by the training noise's batch law
         onset_eps = (() if extra is None or eps is None or r.eps_gradient is None or r.grad.le(r.eps_gradient)
                      else (ONSET_EPS_SCHEDULE,))
@@ -696,17 +701,25 @@ def _shape(param) -> str:
 
 
 def format_table(rules: dict[str, Rule]) -> str:
-    """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
-    `PRODUCT_COEFFICIENTS` are not shown maximal, a ``~`` one with excluded ray directions
-    (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
-    one with fields valid only on one side of a floored divisor's crossover (`Rule.past_crossover`), a ``!`` one the
-    derivation refuses (`Rule.refused`: its coefficients are not derived), each with its footer. A traced shape names
-    each dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
+    """Display symbolic coefficients from :func:`parameterize` as a plain-text table under a one-line summary. An
+    undetermined cell prints ``?k`` (after its determined part, `Undetermined.partial`), with one ``?k`` footnote per
+    distinct reason. A ``*`` marks a rule whose `PRODUCT_COEFFICIENTS` are not shown maximal, a ``~`` one with excluded
+    ray directions (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^`` one with fields valid
+    only on one side of a floored divisor's crossover (`Rule.past_crossover`), a ``!`` one the derivation refuses
+    (`Rule.refused`: its coefficients are not derived), each with its footer, a footer shared by several rules once. A
+    traced shape names each dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
     if not isinstance(rules, Mapping):
         raise TypeError("format_table takes the rules parameterize(derivation, optimizer) returns")
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta1", "1-beta2")
+    reasons: dict[str, int] = {}        # an undetermined cell's reason -> its footnote's number
+
     def cell(m) -> str:
-        return "-" if m is None else str(m)
+        if m is None:
+            return "-"
+        if not isinstance(m, Undetermined):
+            return str(m)
+        code = f"?{reasons.setdefault(m.reason, len(reasons) + 1)}"
+        return code if m.partial is None else f"{m.partial} {code}"
 
     def name(r) -> str:
         premises = {s.name for s in r.qualified_by}
@@ -714,24 +727,47 @@ def format_table(rules: dict[str, Rule]) -> str:
                 + "~" * (EXCLUDED_RULE_DIRECTIONS in premises) + "+" * (UNIT_LOSS_GRADIENT in r.assumes)
                 + "^" * bool(r.past_crossover) + "!" * bool(r.refused))
 
-    rows = [header] + [(name(r), r.shape, str(r.multiplier),
-                        "0" if r.init_std is None else str(r.init_std), cell(r.lr), cell(r.eps),
-                        cell(r.weight_decay), cell(r.one_minus_beta1), cell(r.one_minus_beta2))
+    rows = [header] + [(name(r), r.shape, cell(r.multiplier), "0" if r.init_std is None else cell(r.init_std),
+                        cell(r.lr), cell(r.eps), cell(r.weight_decay), cell(r.one_minus_beta1),
+                        cell(r.one_minus_beta2))
                        for r in rules.values()]
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
     lines.insert(1, "  ".join("-" * w for w in widths))
+    lines.insert(0, _summary(rules, len(reasons)))
+    lines += [f"?{k} {reason}" for reason, k in reasons.items()]
     qualified = {s.name for r in rules.values() for s in r.qualified_by}
     if qualified - {EXCLUDED_RULE_DIRECTIONS}:
         lines.append(f"* {MAXIMALITY_UNCHECKED} (Rule.qualified_by)")
     if EXCLUDED_RULE_DIRECTIONS in qualified:
         lines.append("~ excluded rule directions: coefficients not derived on those rays (Rule.qualified_by)")
-    lines += [f"^ {r.param}: {p}" for r in rules.values() for p in r.past_crossover]
+    lines += _once(("^ ", r.param, f": {p}") for r in rules.values() for p in r.past_crossover)
     if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
         lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
-    lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
-    lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
-              "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
-              if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "
-              "input decides" for r in rules.values() if is_envelope(r.lr)]
+    lines += _once(("! ", r.param, f": not derived, not to be applied: {reason}")
+                   for r in rules.values() for reason in r.refused)
+    lines += _once(("", r.param, f": its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} "
+                    "crossover); declare P_eff (finite_width.declare); finite_width.moving decides the branch for "
+                    "given builds" if r.lr_crossovers else ": its lr's branch depends on the build's sizes, which no "
+                    "declared input decides") for r in rules.values() if is_envelope(r.lr))
     return "\n".join(lines)
+
+
+def _once(footers) -> list[str]:
+    """Each distinct (prefix, parameter, suffix) footer once per (prefix, suffix), naming all its parameters."""
+    by_text: dict[tuple[str, str], list[str]] = {}
+    for prefix, param, suffix in footers:
+        by_text.setdefault((prefix, suffix), []).append(param)
+    return [f"{prefix}{', '.join(params)}{suffix}" for (prefix, suffix), params in by_text.items()]
+
+
+def _summary(rules: Mapping[str, Rule], reasons: int) -> str:
+    """One line: the rules by status, their coefficients by level, and the refused rules."""
+    statuses = Counter(r.status.value for r in rules.values())
+    cells = [getattr(r, c) for r in rules.values() for c in COEFFICIENTS if getattr(r, c) is not None]
+    open_ = [c for c in cells if isinstance(c, Undetermined)]
+    partial = sum(c.determined is not None for c in open_)
+    refused = sum(bool(r.refused) for r in rules.values())
+    return (f"{len(rules)} parameters ({', '.join(f'{n} {s}' for s, n in statuses.items())}): "
+            f"{len(cells) - len(open_)} coefficients determined, {partial} up to gamma_D, {len(open_) - partial} "
+            f"undetermined; {reasons} open reason{'s' * (reasons != 1)} below; {refused} rules refused")

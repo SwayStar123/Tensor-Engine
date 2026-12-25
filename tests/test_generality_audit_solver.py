@@ -56,7 +56,7 @@ def test_a_sampled_rule_whose_product_point_cannot_be_evaluated_rests_every_rule
     evaluation is refused, the derivation stands and every rule states the sampled rule, saying why."""
     from tensor_engine import solve
     from tensor_engine.errors import DerivationError
-    real_scales, real_evaluated, armed = solve._returned_scales, solve._evaluated, []
+    real_scales, real_evaluated, armed = solve.returned_scales, solve._evaluated, []
 
     def returned_scales(s, sigma, mu):
         if isinstance(mu, Mono) and s.mu is not None and not isinstance(s.mu, Mono):   # a sampled rule's product
@@ -69,7 +69,7 @@ def test_a_sampled_rule_whose_product_point_cannot_be_evaluated_rests_every_rule
             raise DerivationError("refused for the test")
         return real_evaluated(*args, **kwargs)
 
-    monkeypatch.setattr(solve, "_returned_scales", returned_scales)
+    monkeypatch.setattr(solve, "returned_scales", returned_scales)
     monkeypatch.setattr(solve, "_evaluated", evaluated)
     d = derive_for(moe_block(fixed_top=True), ADAM)
     verdict = d.coupled["mu[W_down]"]
@@ -82,14 +82,14 @@ def test_sampled_rules_above_the_probe_cap_rest_every_rule_without_evaluating_pr
     """Above `MAX_SAMPLED_PROBES` joint points no product point is evaluated: every sampled rule is read by every rule
     (owners undecided, the cap as the reason), and each rule's exported assumptions state it, saying why."""
     from tensor_engine import solve
-    real_scales, products = solve._returned_scales, []
+    real_scales, products = solve.returned_scales, []
 
     def returned_scales(s, sigma, mu):
         if isinstance(mu, Mono) and s.mu is not None and not isinstance(s.mu, Mono):   # a sampled rule's product
             products.append(mu)
         return real_scales(s, sigma, mu)
 
-    monkeypatch.setattr(solve, "_returned_scales", returned_scales)
+    monkeypatch.setattr(solve, "returned_scales", returned_scales)
     uncapped = derive_for(moe_block(fixed_top=True), ADAM)
     sampled = [k for k, v in uncapped.coupled.items() if v.kind is Checked.SAMPLED]
     assert sampled and products
@@ -114,7 +114,7 @@ def test_an_unsettled_product_point_rests_every_rule_on_the_sampled_rule(monkeyp
     """Where the point with a sampled rule at its per-axis product evaluates but does not settle, its last iterate is
     no reading: every rule states the sampled rule, saying why."""
     from tensor_engine import solve
-    real_scales, real_evaluated, armed = solve._returned_scales, solve._evaluated, []
+    real_scales, real_evaluated, armed = solve.returned_scales, solve._evaluated, []
 
     def returned_scales(s, sigma, mu):
         if isinstance(mu, Mono) and s.mu is not None and not isinstance(s.mu, Mono):   # a sampled rule's product
@@ -128,7 +128,7 @@ def test_an_unsettled_product_point_rests_every_rule_on_the_sampled_rule(monkeyp
             return solve._settled(replace(point, unsettled=("not settled for the test",)), unsettled)
         return real_evaluated(graph, scales, assumptions, factors, unsettled)
 
-    monkeypatch.setattr(solve, "_returned_scales", returned_scales)
+    monkeypatch.setattr(solve, "returned_scales", returned_scales)
     monkeypatch.setattr(solve, "_evaluated", evaluated)
     d = derive_for(moe_block(fixed_top=True), ADAM)
     verdict = d.coupled["mu[W_down]"]

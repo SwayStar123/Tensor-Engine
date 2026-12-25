@@ -1126,7 +1126,8 @@ def test_an_lr_envelope_names_its_crossovers_in_the_table_and_the_json():
     raw = json.loads(json.dumps(export_rules(derivation, rules, optimizer=ADAM, base_sizes={"width": 32, "experts": 4, "granularity": 1})))
     assert load_rules(raw).rules["W_down"].lr_crossovers == rules["W_down"].lr_crossovers
     notes = [line for line in format_table(rules).splitlines() if "finite_width.moving decides the branch" in line]
-    assert [line.split(":")[0] for line in notes] == sorted(enveloped, key=list(rules).index)
+    # one note per distinct text, naming its parameters (`format_table`)
+    assert [name for line in notes for name in line.split(":")[0].split(", ")] == sorted(enveloped, key=list(rules).index)
     assert SIGN_UPDATE_COHERENCE.name in notes[0] and "declare P_eff (finite_width.declare)" in notes[0]
 
 
