@@ -707,7 +707,7 @@ def _expand(t: term.Term, target: list) -> term.Term:
 
 
 def _reduce(node, a: dict, x: Lowered, counts: list[int]) -> Lowered:
-    """A reduction's term over the labels of its reduced axes (`REDUCTIONS`)."""
+    """A reduction's term over the labels of its reduced axes (`REDUCTIONS`, `NORMALISERS`)."""
     if a.get("dtype") not in (None, node.args[0].meta["val"].dtype):
         raise FrontendError(f"{node.target}: a reduction in another dtype")
     dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim")

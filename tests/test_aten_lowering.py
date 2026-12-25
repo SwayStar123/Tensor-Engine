@@ -166,7 +166,7 @@ def test_every_law_is_spot_checked():
     for fn in SPOT.values():
         gm = aten_lowering.lower(fn, [torch.randn(2, 3, 6)] * 2)
         seen |= {aten_lowering.packet(n.target) for n in gm.graph.nodes if n.op == "call_function"}
-    assert set(aten_lowering.SCALAR) | set(aten_lowering.REDUCTIONS) <= seen
+    assert set(aten_lowering.SCALAR) | set(aten_lowering.REDUCTIONS) | set(aten_lowering.NORMALISERS) <= seen
 
 
 def test_registered_activations_keep_their_registry_name():
