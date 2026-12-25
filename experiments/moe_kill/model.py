@@ -13,8 +13,10 @@ VOCAB, SEQ, HEAD_DIM, K, LAYERS = 256, 64, 16, 2, 2
 
 
 class MoE(nn.Module):
-    """``balancer``: a routing configuration (`tensor_engine.torch_routing`). ``sparse`` runs only the selected
-    experts (the training executor); the dense path is the traced one, equal to it (`run.assert_sparse_matches`)."""
+    """``balancer``: a routing configuration (`tensor_engine.torch_routing`); the traced dense path reads its bias
+    buffer as the route's selection bias (zero at the trace: the frontend refuses a configured route). ``sparse`` runs
+    only the selected experts and updates the balancer (the training executor), equal to the dense path at a held
+    bias (`run.assert_sparse_matches`)."""
 
     def __init__(self, width: int, experts: int, balancer: nn.Module):
         super().__init__()
@@ -31,7 +33,7 @@ class MoE(nn.Module):
             return self.selected(x, scores)
         hidden = F.gelu(grouped_linear(x, self.w_up))
         return route(scores, grouped_linear(hidden, self.w_down, batched=True), K, normalize=True,
-                     configuration=self.balancer, update_state=self.training)
+                     bias=self.balancer.bias)
 
     def selected(self, x, scores):
         index = self.balancer.selection(scores, K, None)
