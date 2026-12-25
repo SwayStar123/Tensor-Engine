@@ -1,7 +1,7 @@
 /- `mul_forward`, `add_forward` and `reshape_backward_scatter` with their stated premise replaced by the verified
    core's certificate fact (`Cert.moment`'s reply, `GOp.shows`), under the model boundary of
    `Proofs/Core/Moments.lean` (independent draws, `MomentEntry`, `AddRun`) and `Core/Selection.lean` (the moves'
-   maps) only. No concrete certificate is exhibited here. -/
+   maps) only. `mul_forward_cert_example` shows the moment reply's premise holding of a concrete certificate. -/
 import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.Core.Moments
 
@@ -79,5 +79,37 @@ theorem reshape_backward_scatter_of_cert {g : GOp} (h : g.shows selectionPremise
     refine ⟨kinds, rfl, fun fs all m n ι π σ dy hι hσ => ?_⟩
     refine reshape_backward_scatter_identity_holds m n σ dy fun i i' e => ?_
     exact hι (moves_injective all (eq ▸ once) (by rw [← hσ i, ← hσ i', e]))
+
+/-- An op reading `ins` with its parameter `param` a sign-symmetric draw of unknown value, as `parse` would hold it
+    without a term. -/
+private def drawOp (ins encs : List String) (out : String) (param : Option String)
+    (fields : Rules.Protocol.Fields) : GOp :=
+  { ins, encs, out, stream := none, param, factor := none, budget := [], unit := false, mapped := false, split := false,
+    zero := false, prog := none, draw := param.isSome, unknown := param.isSome, psum := false, odd := [], carry := [],
+    blocks := [], regroup := [], sums := [], joint := [], addends := false, overlap := {}, loss := false, sends := [],
+    csum := false, osum := false, live := false, ignored := false, cut := [], fields }
+
+/-- The product of a position embedding (draw `W`) and a linear map (draw `V`) of the data `h`: two cones with no
+    common draw. -/
+private def mulCert : Cert :=
+  { graph := [],
+    ops := [drawOp ["pos"] ["position_index"] "x" (some "W") [],
+      drawOp ["h"] ["_"] "y" (some "V") [],
+      drawOp ["x", "y"] ["_", "_"] "z" none [("kind", "mul")]],
+    vars := [("sigma", "W"), ("sigma", "V")], axis := "width", order := [],
+    lp := { names := [], rows := [], baseRowCount := 0, pins := [], point := [], steps := [] },
+    calls := [], whys := [], assume := [], stated := [], decided := [] }
+
+/-- `mul_forward_of_cert`'s premise holds: `mulCert`'s reply at its product is `independent product factors`, so the
+    product law holds of every model of it. -/
+theorem mul_forward_cert_example {Ω : Type} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    {law : MomentDraw → MeasurableSpace Ω} (le : ∀ i, law i ≤ MeasureSpace.toMeasurableSpace)
+    (ind : iIndep law (volume : Measure Ω)) (X Y : Ω → ℝ) (hx : MomentEntry mulCert law "x" X)
+    (hy : MomentEntry mulCert law "y" Y) (hX : MemLp X 2 volume) (hY : MemLp Y 2 volume) :
+    (∫ ω : Ω, (Ops.mulElem (X ω) (Y ω)) ^ 2) = (∫ ω : Ω, (X ω) ^ 2) * ∫ ω : Ω, (Y ω) ^ 2 := by
+  have reply : mulCert.moment 2 = some "independent product factors" := by decide
+  obtain ⟨x, y, ins, law_holds⟩ := mul_forward_of_cert (c := mulCert) (j := 2) rfl reply le ind
+  obtain ⟨rfl, rfl⟩ : "x" = x ∧ "y" = y := by simpa [drawOp] using ins
+  exact law_holds X Y hx hy hX hY
 
 end TensorEngine

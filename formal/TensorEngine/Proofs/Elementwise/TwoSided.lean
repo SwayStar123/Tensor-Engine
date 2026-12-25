@@ -1,10 +1,9 @@
 /- The copy-sum and depth-sum readings two-sided at unequal noise moments: with every term's second moment in
    [s_min², s_max²] the executed sum's mean square lies between the reading at s_min and the reading at s_max
-   (`broadcast_backward_sum`, `residual_forward`, `grouped_member_sum`; `gain_param_gradient`: its noise term, the
+   (`broadcast_backward_sum`, `residual_forward`; `gain_param_gradient`: its noise term, the
    coherent (∑ x)² m² exact, and the whole reading for entries of one sign and scale). Corollaries of the
    claims' identities; the moment bounds are hypotheses, not derived. -/
 import TensorEngine.Proofs.Elementwise
-import TensorEngine.Proofs.Linear
 
 open MeasureTheory ProbabilityTheory
 
@@ -96,25 +95,5 @@ theorem residual_forward_two_sided {Ω : Type*} [MeasureSpace Ω]
   have ha : 0 ≤ a ^ 2 := sq_nonneg _
   rw [residual_forward_identity_holds L a x0 b hL2 horth hmean]
   exact ⟨by nlinarith [mul_le_mul_of_nonneg_left lo ha], by nlinarith [mul_le_mul_of_nonneg_left hi ha]⟩
-
-/-- `grouped_member_sum`'s reading G² μ² + G s², two-sided for member noise moments in [smin², smax²]. -/
-theorem grouped_member_sum_two_sided {Ω : Type*} [MeasureSpace Ω]
-    [IsProbabilityMeasure (volume : Measure Ω)]
-    (G m n : ℕ) (k μ smin smax : ℝ) (W : Fin G → Fin m → Fin n → Ω → ℝ) (g : Fin G → Fin m → Ω → ℝ) (j : Fin n)
-    (hL2 : ∀ c, MemLp (fun ω => Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) 2 volume)
-    (horth : ∀ c c', c ≠ c' →
-      ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ)
-        * (Ops.linearT k (fun i j' => W c' i j' ω) (fun i => g c' i ω) j - μ) = 0)
-    (hmean : ∀ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) = 0)
-    (hlo : ∀ c, smin ^ 2 ≤ ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) ^ 2)
-    (hhi : ∀ c, ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) ^ 2 ≤ smax ^ 2) :
-    (G : ℝ) ^ 2 * μ ^ 2 + (G : ℝ) * smin ^ 2
-        ≤ ∫ ω, (∑ c, Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j) ^ 2 ∧
-      ∫ ω, (∑ c, Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j) ^ 2
-        ≤ (G : ℝ) ^ 2 * μ ^ 2 + (G : ℝ) * smax ^ 2 := by
-  obtain ⟨lo, hi⟩ := sandwich
-    (fun c => ∫ ω, (Ops.linearT k (fun i j' => W c i j' ω) (fun i => g c i ω) j - μ) ^ 2) _ _ hlo hhi
-  rw [grouped_member_sum_identity_holds G m n k μ W g j hL2 horth hmean]
-  exact ⟨by linarith, by linarith⟩
 
 end TensorEngine

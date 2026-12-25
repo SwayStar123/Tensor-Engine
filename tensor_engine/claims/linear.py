@@ -12,6 +12,8 @@ from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 AREA = "Linear"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
                                  "TensorEngine.Ops")
+# the two-sided reading of `grouped_member_sum` at unequal moments (`EXTRA_THEOREMS`)
+AXIOM_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Linear.TwoSided",)
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 LINEAR_INIT_FORWARD = Claim(
@@ -406,8 +408,10 @@ CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LIN
           LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_RANDOM, LINEAR_BACKWARD_ALIGNED, GROUPED_MEMBER_SUM)
 
 # further Lean theorems whose axioms the tests check: the round-1 statements (fixed input, independent mean-zero
-# weights) as corollaries of the weakened claims (pairwise uncorrelated weights, random input)
-EXTRA_THEOREMS: tuple[str, ...] = ("linear_init_forward_independent", "linear_backward_random_independent")
+# weights) as corollaries of the weakened claims (pairwise uncorrelated weights, random input);
+# and `grouped_member_sum` two-sided
+EXTRA_THEOREMS: tuple[str, ...] = ("linear_init_forward_independent", "linear_backward_random_independent",
+                                   "grouped_member_sum_two_sided")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

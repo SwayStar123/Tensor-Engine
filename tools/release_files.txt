@@ -1913,6 +1913,8 @@ formal/TensorEngine/Proofs/DyckTracking/Uniform.lean
 formal/TensorEngine/Proofs/DyckTracking/Variance.lean
 formal/TensorEngine/Proofs/DyckTracking/Witness.lean
 formal/TensorEngine/Proofs/Elementwise.lean
+formal/TensorEngine/Proofs/Elementwise/Cert.lean
+formal/TensorEngine/Proofs/Elementwise/TwoSided.lean
 formal/TensorEngine/Proofs/ElementwiseBasic.lean
 formal/TensorEngine/Proofs/ElementwiseClaims.lean
 formal/TensorEngine/Proofs/ErfBridge.lean
@@ -2163,6 +2165,7 @@ formal/TensorEngine/Proofs/Limits/PLn.lean
 formal/TensorEngine/Proofs/Limits/ProgramLaw.lean
 formal/TensorEngine/Proofs/Limits/PseudoLipschitz.lean
 formal/TensorEngine/Proofs/Linear.lean
+formal/TensorEngine/Proofs/Linear/TwoSided.lean
 formal/TensorEngine/Proofs/LinearAdjoint.lean
 formal/TensorEngine/Proofs/LinearRows.lean
 formal/TensorEngine/Proofs/Lipschitz.lean

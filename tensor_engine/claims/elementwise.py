@@ -26,7 +26,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Basic.Real.Sign", "Mathlib.Probability
                                  "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh", "TensorEngine.Ops.Gates",
                                  "TensorEngine.Serves")
 # the two-sided readings at unequal moments and the premises replaced by the core's certificate facts (`EXTRA_THEOREMS`)
-AXIOM_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.ElementwiseTwoSided", "TensorEngine.Proofs.ElementwiseCert")
+AXIOM_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Elementwise.TwoSided", "TensorEngine.Proofs.Elementwise.Cert")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- activations ---------------------------------------------------------------------------------------
@@ -1604,13 +1604,12 @@ EXTRA_THEOREMS: tuple[str, ...] = ("integral_odd_gaussian", "Ops.residualStack_e
                                    "gain_param_gradient_identity_equal_moments",
                                    "residual_forward_identity_equal_moments",
                                    # the readings two-sided at moments in [s_min^2, s_max^2]
-                                   # (`grouped_member_sum` is `claims.linear`'s; its sum is these copies')
                                    "broadcast_backward_sum_two_sided", "gain_param_gradient_two_sided",
                                    "gain_param_gradient_two_sided_one_sign", "residual_forward_two_sided",
-                                   "grouped_member_sum_two_sided",
-                                   # the stated premise replaced by the verified core's certificate fact
+                                   # the stated premise replaced by the verified core's certificate fact; `_example`: one
+                                   # certificate showing it can hold
                                    "mul_forward_of_cert", "add_forward_of_cert", "add_forward_offset_of_cert",
-                                   "reshape_backward_scatter_of_cert")
+                                   "reshape_backward_scatter_of_cert", "mul_forward_cert_example")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

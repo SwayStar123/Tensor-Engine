@@ -3,6 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.Linear
+import TensorEngine.Proofs.Linear.TwoSided
 
 namespace TensorEngine
 
@@ -25,5 +26,6 @@ namespace TensorEngine
 #print axioms grouped_member_sum_scaling_holds
 #print axioms linear_init_forward_independent
 #print axioms linear_backward_random_independent
+#print axioms grouped_member_sum_two_sided
 
 end TensorEngine

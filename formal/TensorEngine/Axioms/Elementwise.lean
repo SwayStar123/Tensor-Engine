@@ -3,8 +3,8 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.Elementwise
-import TensorEngine.Proofs.ElementwiseTwoSided
-import TensorEngine.Proofs.ElementwiseCert
+import TensorEngine.Proofs.Elementwise.TwoSided
+import TensorEngine.Proofs.Elementwise.Cert
 
 namespace TensorEngine
 
@@ -120,10 +120,10 @@ namespace TensorEngine
 #print axioms gain_param_gradient_two_sided
 #print axioms gain_param_gradient_two_sided_one_sign
 #print axioms residual_forward_two_sided
-#print axioms grouped_member_sum_two_sided
 #print axioms mul_forward_of_cert
 #print axioms add_forward_of_cert
 #print axioms add_forward_offset_of_cert
 #print axioms reshape_backward_scatter_of_cert
+#print axioms mul_forward_cert_example
 
 end TensorEngine
