@@ -1,0 +1,43 @@
+
+[1] a norm gain read by a pointwise activation (one use; per-coordinate moments, a ~ N(0, 1))
+  tanh: E[(phi' a)^2] = 0.1078 vs E[phi'^2] E[a^2] = 0.4644 (SGD gain x4.308); E|phi' a| = 0.3042 vs E|phi'| E|a| = 0.4849 (Adam gain x1.594)
+  relu: E[(phi' a)^2] = 0.5000 vs E[phi'^2] E[a^2] = 0.5000 (SGD gain x1.000); E|phi' a| = 0.4003 vs E|phi'| E|a| = 0.4003 (Adam gain x1.000)
+
+[2] E|G_ij| with the uses' cotangents read as independent, over the law given the targets (B = 4, V = 4, uniform softmax, distinct inputs)
+  constant input (a bias): independent / correct = 1.0894
+  Gaussian input: independent / correct = 1.0515
+  tanh input: independent / correct = 1.0629
+  relu input: independent / correct = 1.0213
+  a bias, B -> infinity: sqrt(V - 1) / chi_mean(V - 1) = 1.0854 (the effect does not vanish with the batch)
+
+[3] relu inputs at B = 4 independent uses
+  P(column identically zero) = 2^-B = 0.0625: step norm sqrt(1 - 2^-B) = 0.9682 of the engine's (which counts every entry)
+  E sqrt(Sum_u relu(z_u)^2) / rms: exact binomial mixture of chi means 1.6771; Gamma-matched (`gamma_root`) 1.7237 (x1.0278)
+
+[4] pre/rms+g+b/one/tanh/a=1/ce, n = 256, L = 4, B = 4: Adam gain of layer 0
+  U       limit law 2.6428   with independent uses 2.6530   engine 2.6536   engine / law 1.004   independent / law 1.004
+  W       limit law 3.2003   with independent uses 3.3807   engine 3.4022   engine / law 1.063   independent / law 1.056
+  ln      limit law 0.1052   with independent uses 0.1115   engine 0.2101   engine / law 1.997   independent / law 1.060
+  ln_b    limit law 0.2184   with independent uses 0.2294   engine 0.2313   engine / law 1.059   independent / law 1.050
+  ln_f    limit law 1.2325   with independent uses 1.2941   engine 1.3091   engine / law 1.062   independent / law 1.050
+  ln_f_b  limit law 1.2928   with independent uses 1.3917   engine 1.3945   engine / law 1.079   independent / law 1.076
+  v       limit law 10.6051   with independent uses 10.6051   engine 10.6888   engine / law 1.008   independent / law 1.000
+
+[4] pre/layer+g+b/two/relu/a=1/2/ce, n = 256, L = 4, B = 4: Adam gain of layer 0
+  U       limit law 2.6212   with independent uses 2.6312   engine 2.6306   engine / law 1.004   independent / law 1.004
+  W_a     limit law 2.9655   with independent uses 3.0328   engine 3.1929   engine / law 1.077   independent / law 1.023
+  W_b     limit law 2.9838   with independent uses 3.0364   engine 3.1971   engine / law 1.071   independent / law 1.018
+  ln      limit law 0.2138   with independent uses 0.2160   engine 0.2176   engine / law 1.018   independent / law 1.010
+  ln_b    limit law 0.2294   with independent uses 0.2320   engine 0.2319   engine / law 1.011   independent / law 1.011
+  ln_f    limit law 1.2313   with independent uses 1.2898   engine 1.3099   engine / law 1.064   independent / law 1.048
+  ln_f_b  limit law 1.2993   with independent uses 1.3917   engine 1.3977   engine / law 1.076   independent / law 1.071
+  v       limit law 10.6698   with independent uses 10.6698   engine 10.6949   engine / law 1.002   independent / law 1.000
+
+[4] pre/rms+g+b/one/tanh/a=1/ce, n = 256, L = 4, B = 1: Adam gain of layer 0
+  U       limit law 2.8009   with independent uses 2.8009   engine 2.8021   engine / law 1.000   independent / law 1.000
+  W       limit law 6.1463   with independent uses 6.1463   engine 6.1434   engine / law 1.000   independent / law 1.000
+  ln      limit law 0.2080   with independent uses 0.2080   engine 0.3338   engine / law 1.605   independent / law 1.000
+  ln_b    limit law 0.4177   with independent uses 0.4177   engine 0.4183   engine / law 1.002   independent / law 1.000
+  ln_f    limit law 2.2220   with independent uses 2.2220   engine 2.2222   engine / law 1.000   independent / law 1.000
+  ln_f_b  limit law 2.7779   with independent uses 2.7779   engine 2.7851   engine / law 1.003   independent / law 1.000
+  v       limit law 19.1490   with independent uses 19.1490   engine 19.1492   engine / law 1.000   independent / law 1.000
