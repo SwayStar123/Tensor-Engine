@@ -778,3 +778,19 @@ def test_a_dense_law_at_a_held_build_is_capped_and_judged_at_that_build():
     wide = fw.SignAction(replace(law, built=(("width", 2.0),)))     # a build holding the fan-in's axis off its base
     assert fw._unread(along, wide, fw.fan_in(op, d.graph)) == (
         "its fan-in or another count its location reads moves along width, which its law's build holds off the base")
+
+
+def test_a_fan_in_shrinking_along_an_axis_reads_no_crossover_there():
+    """#580: a fan-in falling along an axis (128 x width / compression) never reaches the law's meeting as the axis
+    grows: `report` and `declare` leave its step-one crossover along it undetermined, not placed at a ratio."""
+    g = Graph()
+    d = g.dim("d", base_size=128, width=1, compression=-1)
+    h = g.linear(g.input("x", d, encoding="dense"), g.dim("ff", width=1, base_size=64), "W", base_uses=200)
+    g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=200))
+    derived = derive_for(g, ADAM)
+    given = {"W": declared(40.0, "a test's")}
+    (read,) = fw.report(derived, ADAM, given, "compression", (1, 2), damping=0.0)
+    assert read.crossover is None and "its fan-in does not grow along compression" in read.undetermined
+    first = {c for cs in fw.declare(derived, ADAM, given, damping=0.0).crossovers.values() for c in cs
+             if c.tensor == "W" and c.axis == "compression" and c.span is not None}
+    assert first and all(c.crossover is None and c.span == (0, math.inf) for c in first)

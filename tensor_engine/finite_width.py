@@ -340,7 +340,8 @@ def _check(d, op, law, fan_in: BaseCount, axis: str) -> None:
 
 def _unread(c: Crossover, law, fan_in: BaseCount | None = None) -> str | None:
     """Why ``law`` does not read ``c`` of its claim (None: it does): above, every step, no unit, the count it replaces
-    fixed along the axis and the fan-in (where known) growing along it."""
+    fixed along the axis and the fan-in (where known) growing along it (a fixed or shrinking one never reaches
+    the law's meeting as the axis grows)."""
     ray = {c.axis: Fraction(1)}
     if c.axis in dict(law.positions.built):
         return f"P_eff is not fixed along {c.axis} (its law's counts move along it)"
@@ -356,8 +357,8 @@ def _unread(c: Crossover, law, fan_in: BaseCount | None = None) -> str | None:
         return f"its crossover reads {', '.join(c.unit)} at 1"
     if not any(b.input == law.reads and b.size.at(ray) == 0 for b in c.base):
         return f"P_eff is not fixed along {c.axis} (no fixed {law.reads} count sets its crossover there)"
-    if fan_in is not None and fan_in.size.at(ray) == 0:
-        return f"its fan-in is fixed along {c.axis}"
+    if fan_in is not None and fan_in.size.at(ray) <= 0:
+        return f"its fan-in does not grow along {c.axis}"
     return None
 
 
