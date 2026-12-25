@@ -23,7 +23,7 @@ from tensor_engine.validate import DEFAULT_RATIOS, DEPARTURE, SMALL_SIZES, UPPER
 from tensor_engine.verification import Outcome
 from tests.plants import Plant, guards, raiser
 from tests.plants.validate import AT
-from tests.plants.validate_objectives import RESOLVING_SEEDS, RESOLVING_SIZES
+from tests.plants.validate_objectives import RESOLVING_SEEDS
 from tests.test_module_conformance import EXAMPLE, MODULE_SEEDS, MODULE_SIZES, BiaslessMLP
 from tests.tp_models import mlp_zero_readout
 
@@ -206,9 +206,9 @@ def _confirmed(wrong: bool = False, **options):
 
 
 def _gated(found) -> bool:
-    """Whether a confirmation's checks fail at `RESOLVING_SIZES` and the pilot's level."""
+    """Whether a confirmation's checks fail at `MODULE_SIZES` and the pilot's level."""
     result = found[0]
-    return any(V.gate(checks, RESOLVING_SIZES, result.level)[0] for checks in result.values())
+    return any(V.gate(checks, MODULE_SIZES, result.level)[0] for checks in result.values())
 
 
 def _powered(found) -> bool:
@@ -217,8 +217,7 @@ def _powered(found) -> bool:
     traced, d, _ = _mlp()
     result = found[0]
     return set(result) == set(traced.build_axes) and all(
-        V.expected_quantities(d.graph) <= V.measured(checks)
-        and V.gate(checks, RESOLVING_SIZES, result.level) == ([], [])
+        V.expected_quantities(d.graph) <= V.measured(checks) and V.gate(checks, MODULE_SIZES, result.level) == ([], [])
         for checks in result.values())
 
 

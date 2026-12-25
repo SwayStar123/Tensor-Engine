@@ -24,7 +24,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.base import base_std
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.validate import expected_quantities, measured, fired, off
+from tensor_engine.validate import expected_quantities, measured, fired, off, powered_seeds
 
 
 @pytest.mark.parametrize("members, rows, cols", [(1, 64, 16), (1, 16, 64), (1, 32, 32), (3, 24, 8)])
@@ -218,7 +218,7 @@ class MLP(nn.Module):
 
 # Finite-size allowance (`validate.off`): widths 64-256 around two tanh layers, the layers' subleading terms; and the
 # seeds giving every check k se within it (`validate.off`'s power rule)
-MODULE_SIZES, MODULE_SEEDS = 0.4, 40
+MODULE_SIZES, MODULE_SEEDS = 0.25, powered_seeds(52)     # 52 needed at 40 (orthogonal)
 
 
 def _module_checks(init_law, seeds, edit=lambda rules: rules):

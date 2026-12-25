@@ -16,7 +16,7 @@ from tensor_engine.linting import lint
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.stream_map import conformance_graph
 from tensor_engine.roles import IDENTITY, NORMALISER
-from tensor_engine.validate import SMALL_SIZES, conformance, expected_quantities, fired, measured, off
+from tensor_engine.validate import SMALL_SIZES, conformance, expected_quantities, fired, measured, off, unchecked_lines
 from tests.test_conformance import _shifted
 
 DEPTH = dict(PRIMITIVES["stream_map"].conformance_case().kwargs)
@@ -136,7 +136,7 @@ def test_in_stream_parameters_alone_move_the_stream_at_the_derived_rate(gain):
     assert stepped == (["ln1", "ln2"] if gain else ["b1", "b2"])        # nothing upstream of the maps steps
     checks = conformance(build(), ADAM, "depth", **DEPTH)
     assert measured(checks) == expected_quantities(graph, first_step=True)
-    assert off(checks, SMALL_SIZES) == []
+    assert off(checks, SMALL_SIZES) == unchecked_lines(checks)
     # the changes' bounds are the derivation's one-sided types (`bound_types.quantity_types`)
     typed = {name for quantity, name in quantity_types(derive_for(graph, ADAM), ("delta",))}
     changes = [c for c in checks if c.quantity == "delta"]

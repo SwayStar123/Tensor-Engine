@@ -41,8 +41,9 @@ from tensor_engine.primitives.keymask import keymask, objective
 
 
 # Finite-size allowance (`validate.off`) of these tiny modules: widths 16-128, a few channels or two blocks, where
-# subleading 1/sqrt(n) terms bend the fitted slope.
-MODULE_SIZES = 0.4
+# subleading 1/sqrt(n) terms bend the fitted slope; below `validate.SHIFT` by enough that the power rule resolves a
+# half-unit shift at tens of seeds.
+MODULE_SIZES = 0.25
 # The ReluStack's depth sweep, calibrated on held-out seeds (first_seed=1000): the derived rules' largest |error| is
 # 0.09 and the damped row's margin 0.19; an L^-1/2 init's stream slope is 0.35 +- 0.02 (0.12 at L <= 16, which 0.4
 # passed): 0.2 is the least allowance the damped row's margin is powered at, below the fault's 0.35 - its margin
@@ -305,7 +306,7 @@ def _assert_internals_measured_and_conform(traced, result, names):
 
 
 def test_the_internals_of_a_fused_gqa_attention_are_measured_by_a_reference_path_and_conform():
-    traced, result = _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=MODULE_SEEDS)
+    traced, result = _conformance(SharedHeadsAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=powered_seeds(16))  # 16
     names = [SDPA + part for part in ("scores", "probs", "key_shared", "value_shared")]
     assert {name: traced.internal_nodes[name][1] for name in names} == {
         SDPA + "scores": SCORES, SDPA + "probs": PROBS, SDPA + "key_shared": KEY_SHARED,
@@ -328,7 +329,8 @@ class SharedHeadsMatmulAttention(SharedHeadsAttention):
 
 
 def test_the_broadcast_operands_of_a_matmul_attention_are_measured_by_a_reference_path_and_conform():
-    traced, result = _conformance(SharedHeadsMatmulAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=MODULE_SEEDS)
+    traced, result = _conformance(SharedHeadsMatmulAttention, SDPA_EXAMPLE, {"x": "BTF"},
+                                  seeds=powered_seeds(16))      # 16 needed
     names = ["matmul_key_shared", "matmul_1_value_shared"]
     assert {name: traced.internal_nodes[name][1] for name in names} == dict.fromkeys(names, OPERAND_SHARED)
     _assert_internals_measured_and_conform(traced, result, names)
@@ -356,7 +358,7 @@ def test_the_subtraction_reference_adds_the_negated_subtrahend():
 def test_a_float_subtraction_is_measured_through_its_node_and_its_negated_subtrahend_and_conforms():
     """GA2-F-3: the module's FX nodes are the trace's (no inserted nodes), the negated subtrahend is measured on the
     subtraction's reference path, and every quantity conforms."""
-    traced, result = _conformance(SubtractingMLP, EXAMPLE, {"x": "BF"}, seeds=MODULE_SEEDS)
+    traced, result = _conformance(SubtractingMLP, EXAMPLE, {"x": "BF"}, seeds=powered_seeds(17))     # 17 needed
     assert traced.internal_nodes == {"sub_scaled": ("sub", SUBTRAHEND)}
     _assert_internals_measured_and_conform(traced, result, ["sub_scaled"])
     assert expected_quantities(traced.graph) <= measured(result["width"])
@@ -1225,7 +1227,7 @@ def test_a_unit_gauge_biased_linear_is_measured_through_its_parametrized_weight(
     derivation = derive_for(traced.graph, unit.optimizer)
     rules = parameterize(derivation, unit.optimizer, unit.gauge)
     assert any(rule.unit and rule.multiplier != Mono() for rule in rules.values())
-    result = module_conformance(UnitBiased, example, traced, derivation, rules, unit.optimizer, seeds=MODULE_SEEDS,
+    result = module_conformance(UnitBiased, example, traced, derivation, rules, unit.optimizer, seeds=powered_seeds(23),
                                 seq_len=4)
     assert traced.internal_nodes["up.weight"] == ("up", UNBIASED)
     assert ("forward", "up.weight") in measured(result["width"])
@@ -1291,7 +1293,7 @@ BIASED_INTERNALS = {"up.weight": ("up", UNBIASED), "norm.weight": ("norm", UNBIA
 
 
 def test_the_pre_bias_tensors_of_biased_ops_are_measured_by_a_reference_path_and_conform():
-    traced, result = _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=powered_seeds(17))  # norm.weight's damped row
+    traced, result = _conformance(BiasedMLP, EXAMPLE, {"x": "BF"}, seeds=powered_seeds(26))  # 26 needed
     assert traced.internal_nodes == BIASED_INTERNALS
     _assert_internals_measured_and_conform(traced, result, list(BIASED_INTERNALS))
     assert expected_quantities(traced.graph) <= measured(result["width"])
@@ -1549,7 +1551,7 @@ def test_the_recorded_roles_are_the_attention_tensors_of_the_engine_graph(cls, s
 
 def test_a_fixed_window_mask_of_a_fused_sdpa_is_measured_and_conforms():
     # 12: the key_shared gradient's seed SE (0.11 at 10, the loss's random cotangent) needs ~12 for MODULE_SIZES
-    traced, result = _conformance(WindowAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=12)
+    traced, result = _conformance(WindowAttention, SDPA_EXAMPLE, {"x": "BTF"}, seeds=powered_seeds(20))   # 20 needed
     names = [SDPA + part for part in ("scores", "mask", "probs", "key_shared", "value_shared")]
     assert [traced.internal_nodes[name][1] for name in names] == [SCORES, MASKED, PROBS, KEY_SHARED, VALUE_SHARED]
     _assert_internals_measured_and_conform(traced, result, names)
@@ -2014,7 +2016,7 @@ def test_coord_check_cli_smoke(monkeypatch, capsys):
     monkeypatch.setitem(cli.PROBES, "mlp", type("Spec", (), {
         "build": staticmethod(BiaslessMLP), "example": staticmethod(EXAMPLE), "layouts": {"x": "BF"}})())
     monkeypatch.setattr("sys.argv", ["coord_check_frontend", "--arch", "mlp",
-                                    "--widths", "7,29,56", "--seeds", str(MODULE_SEEDS), "--device", "cpu"])
+                                    "--widths", "7,29,56", "--seeds", str(powered_seeds(13)), "--device", "cpu"])
     cli.main()
     output = capsys.readouterr().out
     assert "PASS: all 0 checks" not in output
@@ -2062,7 +2064,7 @@ def test_user_module_conformance_detects_wrong_width_update_exponent(mlp_case):
 def test_user_module_conformance_multiple_steps_and_explicit_cpu(mlp_case):
     traced, derivation, rules = mlp_case
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
-                                seeds=MODULE_SEEDS, steps=2, device="cpu")
+                                seeds=powered_seeds(17), steps=2, device="cpu")
     assert checks["width"] and off(checks["width"], MODULE_SIZES) == []
 
 
@@ -2109,7 +2111,7 @@ def test_user_module_conformance_handles_dropout_with_eval_probes():
     traced = trace(DropoutMLP, EXAMPLE, (16, 32), {"x": "BF"})
     derivation = derive_for(traced.graph, ADAM)
     checks = module_conformance(DropoutMLP, EXAMPLE, traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, seeds=MODULE_SEEDS, steps=2)
+                                parameterize(derivation, ADAM), ADAM, seeds=powered_seeds(17), steps=2)
     assert checks["width"] and off(checks["width"], MODULE_SIZES) == []
 
 
@@ -2128,7 +2130,7 @@ def test_user_module_conformance_covers_grouped_convolution(groups):
     traced = trace(GroupedConv, example, (8, 16), {"x": "BCHW"}, objective=READOUT)
     derivation = derive_for(traced.graph, ADAM)
     checks = module_conformance(GroupedConv, example, traced, derivation,
-                                parameterize(derivation, ADAM), ADAM, seeds=powered_seeds(17))   # 17 needed at 12
+                                parameterize(derivation, ADAM), ADAM, seeds=powered_seeds(54))   # 54 needed at 48
     assert expected_quantities(traced.graph) <= measured(checks["width"])     # (the depthwise kernel's damped row)
     assert off(checks["width"], MODULE_SIZES) == []
 
@@ -2219,7 +2221,7 @@ def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     with pytest.raises(ValueError, match="missing scaling axis 'depth'"):
         traced.set_multipliers(derivation.factors, {"width": 8}, factor_branches(derivation))
     checks = module_conformance(marked, example, traced, derivation, rules, ADAM, ratios=(4, 8, 16),
-                                seeds=MODULE_SEEDS)
+                                seeds=powered_seeds(26))
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
     unscaled = replace(derivation, factors={"branch": Mono.of(**{a: factor.get(a) for a in factor.axes - {"depth"}})})
@@ -2295,8 +2297,8 @@ def _prenorm_case():
 def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(15))
-    # the gain's damped row: run at 13 seeds, the power rule asked for 15 on seed sets 0 and 1000, 14 on 2000
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(50))
+    # the power rule's need at 44 seeds: 50
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
@@ -2325,10 +2327,9 @@ def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
                    objective=READOUT)
     assert traced.stacks == {"": "depth"} and stack_stream("") in traced.graph.tensors
     derivation = derive_for(traced.graph, ADAM)
-    # the power rule's need at 17 seeds: layer 0's damped gain and up rows (eps sized on the smallest layer's), 19 / 18
-    # on seed set 0, 33 / 23 and 31 / 25 on held-out sets 1000 and 2000: the largest
+    # the power rule's need at 80 seeds (a half-unit shift resolved on every row): 87
     checks = module_conformance(RootPreNormStack, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(33))
+                                ratios={"depth": (2, 4, 8)}, seeds=powered_seeds(87))
     assert expected_quantities(traced.graph) <= measured(checks["depth"])
     assert off(checks["depth"], MODULE_SIZES) == []
 
@@ -2637,10 +2638,8 @@ def pre_norm_stack(bias, pooled, gain=False, second=False, head_bias=False):
     return Stack
 
 
-POOLED_SEEDS = powered_seeds(12)    # the biased pooled stack's step and decay rows' `Check.seeds_needed` (11, 12)
-
-
-@pytest.mark.parametrize("bias, pooled, seeds", [(False, False, MODULE_SEEDS), (True, True, POOLED_SEEDS)])
+# the plain and the biased pooled stack's power rule needs (13 at 12 seeds, 28 at 15)
+@pytest.mark.parametrize("bias, pooled, seeds", [(False, False, powered_seeds(13)), (True, True, powered_seeds(28))])
 def test_a_gainless_pre_norm_stack_conforms_along_depth(bias, pooled, seeds):
     """Archfuzz seed 430: the stream start's change reaches every view of the stream (a gainless norm, a pooled
     read), so the embedding's init has no depth factor (it was L^-1/2: the norms' changes grew like L^1/2)."""

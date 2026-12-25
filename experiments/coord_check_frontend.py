@@ -15,8 +15,9 @@ from tensor_engine.frontend import trace
 from tensor_engine.validate import module_conformance, off
 
 
-# Finite-size allowance (`validate.off`) of a probe's small widths: subleading 1/sqrt(n) terms bend the fitted slopes.
-FINITE_SIZE = 0.4
+# Finite-size allowance (`validate.off`) of a probe's small widths: subleading 1/sqrt(n) terms bend the fitted slopes;
+# below `validate.SHIFT` by enough that the power rule resolves a half-unit shift at tens of seeds.
+FINITE_SIZE = 0.25
 
 
 def main():

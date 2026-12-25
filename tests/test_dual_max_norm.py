@@ -27,7 +27,7 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.unit_ball import UnitBall, operator_norm
 from tensor_engine import validate
 from tensor_engine.validate import (Check, Deviation, conformance, expect, expected_quantities, measured, off,
-                                     powered_seeds, stale)
+                                     powered_seeds, stale, unchecked_lines)
 
 STILL = DUAL.with_settings(momentum=0.0)      # a momentum-free step, derived for as run
 n = Mono.of(width=1)
@@ -661,7 +661,7 @@ def test_tied_transformer_conformance_across_widths():
     assert measured(checks) == expected_quantities(graph, first_step=True)
     checks = expect(checks, HEAD_CROSSOVER, "width")
     clt = [dataclasses.replace(c, engine=CLT_CLASSES, expected=None) for c in checks if c.expected]
-    assert off(checks, TIED_SIZES) == [] and stale([checks], HEAD_CROSSOVER, TIED_SIZES) == []
+    assert off(checks, TIED_SIZES) == unchecked_lines(checks) and stale([checks], HEAD_CROSSOVER, TIED_SIZES) == []
     assert off(clt, TIED_SIZES) == []
 
 

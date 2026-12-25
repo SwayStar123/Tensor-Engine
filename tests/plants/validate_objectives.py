@@ -236,9 +236,8 @@ def _biasless() -> tuple:
     return _traced(BiaslessMLP)
 
 
-# The module run's allowance and seeds at which every row resolves a `validate.SHIFT` (17 needed at 12 seeds): at
-# MODULE_SIZES and MODULE_SEEDS 20 of its 28 rows have power 0.2 to 0.78 against it.
-RESOLVING_SIZES, RESOLVING_SEEDS = 0.25, V.powered_seeds(17)
+# The module run's seeds at which every row resolves a `validate.SHIFT` (17 needed at 12 seeds).
+RESOLVING_SEEDS = V.powered_seeds(17)
 
 
 def _module_clean(result) -> bool:
@@ -246,7 +245,7 @@ def _module_clean(result) -> bool:
     neither failing nor underpowered; nothing unobservable."""
     traced, d, _ = _biasless()
     return set(result) == set(traced.build_axes) and not result.unobservable and all(
-        expected_quantities(d.graph) <= measured(checks) and gate(checks, RESOLVING_SIZES) == ([], [])
+        expected_quantities(d.graph) <= measured(checks) and gate(checks, MODULE_SIZES) == ([], [])
         for checks in result.values())
 
 
@@ -402,7 +401,7 @@ PLANTS = {
         Plant(lambda: _slices_lost(True), lambda: _slices_lost(False), raises=ValueError)),
     "tensor_engine.validate:module_conformance": (
         Plant(lambda: _module_run(True), lambda: _module_run(False),
-              fired=lambda result: any(V.fired(checks, RESOLVING_SIZES) for checks in result.values()),
+              fired=lambda result: any(V.fired(checks, MODULE_SIZES) for checks in result.values()),
               silent=_module_clean),
         Plant(lambda: _biased_run(True), lambda: _biased_run(False),
               fired=lambda result: any(V.fired(checks, MODULE_SIZES) for checks in result.values()),
