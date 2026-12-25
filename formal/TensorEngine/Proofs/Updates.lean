@@ -192,7 +192,7 @@ theorem flat_update_action_identity_holds : flat_update_action_identity := by
   intro m n k Q x
   simp only [linear_apply, mul_pow]
   rw [← Finset.sum_mul]
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
   · intro hQ
     set y : Fin m → ℝ := fun i => ∑ j, Q i j * x j with hy
     -- Σ_j x_j (Qᵀ y)_j = |y|²  and  |Qᵀ y|² = |y|² (rows of Q orthonormal = columns of Qᵀ)
@@ -246,61 +246,63 @@ theorem flat_update_action_identity_holds : flat_update_action_identity := by
         _ = ∑ j, ∑ c, V j c ^ 2 := Finset.sum_congr rfl fun j _ => sum_sq_of_orthonormal U (fun c => V j c) hU
         _ = ∑ c, ∑ j, V j c * V j c := by rw [Finset.sum_comm]; simp [sq]
         _ = r := by simp [hV]
-  · -- the executed step: Q = U diag(s) Vᵀ with singular values in [lo, hi]
-    intro r U V s lo hi hU hV hlo hs hs'
-    rw [← Finset.sum_mul]
-    set w : Fin r → ℝ := fun c => ∑ j', V j' c * x j' with hw
-    have hy : ∀ i, ∑ j, (∑ c, U i c * s c * V j c) * x j = ∑ c, U i c * (s c * w c) := fun i => by
-      simp only [hw, Finset.mul_sum, Finset.sum_mul]
-      rw [Finset.sum_comm]
-      exact Finset.sum_congr rfl fun c _ => Finset.sum_congr rfl fun j _ => by ring
-    have h1 : ∑ j, x j * ∑ c, V j c * w c = ∑ c, w c ^ 2 := by
-      simp only [Finset.mul_sum]
-      rw [Finset.sum_comm]
-      refine Finset.sum_congr rfl fun c _ => ?_
-      rw [sq, hw]
-      simp only [Finset.sum_mul]
+
+theorem flat_update_band_identity_holds : flat_update_band_identity := by
+  intro m n k x r U V s lo hi hU hV hlo hs hs'
+  simp only [linear_apply, mul_pow]
+  rw [← Finset.sum_mul]
+  set w : Fin r → ℝ := fun c => ∑ j', V j' c * x j' with hw
+  have hy : ∀ i, ∑ j, (∑ c, U i c * s c * V j c) * x j = ∑ c, U i c * (s c * w c) := fun i => by
+    simp only [hw, Finset.mul_sum, Finset.sum_mul]
+    rw [Finset.sum_comm]
+    exact Finset.sum_congr rfl fun c _ => Finset.sum_congr rfl fun j _ => by ring
+  have h1 : ∑ j, x j * ∑ c, V j c * w c = ∑ c, w c ^ 2 := by
+    simp only [Finset.mul_sum]
+    rw [Finset.sum_comm]
+    refine Finset.sum_congr rfl fun c _ => ?_
+    rw [sq, hw]
+    simp only [Finset.sum_mul]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  have h2 : ∑ j, (∑ c, V j c * w c) ^ 2 = ∑ c, w c ^ 2 := sum_sq_of_orthonormal V w hV
+  have hP : ∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * w c) ^ 2 = ∑ c, w c ^ 2 := by
+    have h3 : ∑ j, (x j - ∑ c, V j c * w c) ^ 2
+        = ∑ j, x j ^ 2 - 2 * ∑ j, x j * ∑ c, V j c * w c + ∑ j, (∑ c, V j c * w c) ^ 2 := by
+      rw [Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
       exact Finset.sum_congr rfl fun j _ => by ring
-    have h2 : ∑ j, (∑ c, V j c * w c) ^ 2 = ∑ c, w c ^ 2 := sum_sq_of_orthonormal V w hV
-    have hP : ∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * w c) ^ 2 = ∑ c, w c ^ 2 := by
-      have h3 : ∑ j, (x j - ∑ c, V j c * w c) ^ 2
-          = ∑ j, x j ^ 2 - 2 * ∑ j, x j * ∑ c, V j c * w c + ∑ j, (∑ c, V j c * w c) ^ 2 := by
-        rw [Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
-        exact Finset.sum_congr rfl fun j _ => by ring
-      rw [h3, h1, h2]; ring
-    have hact : ∑ i, (∑ j, (∑ c, U i c * s c * V j c) * x j) ^ 2 = ∑ c, s c ^ 2 * w c ^ 2 := by
-      simp only [hy]
-      rw [sum_sq_of_orthonormal U (fun c => s c * w c) hU]
-      exact Finset.sum_congr rfl fun c _ => by ring
-    have hfro : ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2 = ∑ c, s c ^ 2 := by
-      calc ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2
-          = ∑ j, ∑ i, (∑ c, U i c * (s c * V j c)) ^ 2 := by
-            rw [Finset.sum_comm]
-            simp only [mul_assoc]
-        _ = ∑ j, ∑ c, (s c * V j c) ^ 2 :=
-            Finset.sum_congr rfl fun j _ => sum_sq_of_orthonormal U (fun c => s c * V j c) hU
-        _ = ∑ c, s c ^ 2 * ∑ j, V j c * V j c := by
-            rw [Finset.sum_comm]
-            refine Finset.sum_congr rfl fun c _ => ?_
-            rw [Finset.mul_sum]
-            exact Finset.sum_congr rfl fun j _ => by ring
-        _ = ∑ c, s c ^ 2 := by simp [hV]
-    have hslo : ∀ c, lo ^ 2 ≤ s c ^ 2 := fun c => pow_le_pow_left₀ hlo (hs c) 2
-    have hshi : ∀ c, s c ^ 2 ≤ hi ^ 2 := fun c => pow_le_pow_left₀ (hlo.trans (hs c)) (hs' c) 2
-    rw [hP, hact, hfro]
-    refine ⟨?_, ?_, ?_, ?_⟩
-    · rw [mul_comm (k ^ 2), mul_assoc, mul_comm (k ^ 2), ← mul_assoc]
-      refine mul_le_mul_of_nonneg_right ?_ (sq_nonneg k)
-      rw [Finset.mul_sum]
-      exact Finset.sum_le_sum fun c _ => mul_le_mul_of_nonneg_right (hslo c) (sq_nonneg _)
-    · rw [mul_comm (k ^ 2), mul_assoc, mul_comm (k ^ 2), ← mul_assoc]
-      refine mul_le_mul_of_nonneg_right ?_ (sq_nonneg k)
-      rw [Finset.mul_sum]
-      exact Finset.sum_le_sum fun c _ => mul_le_mul_of_nonneg_right (hshi c) (sq_nonneg _)
-    · calc lo ^ 2 * r = ∑ _c : Fin r, lo ^ 2 := by simp [mul_comm]
-        _ ≤ ∑ c, s c ^ 2 := Finset.sum_le_sum fun c _ => hslo c
-    · calc ∑ c, s c ^ 2 ≤ ∑ _c : Fin r, hi ^ 2 := Finset.sum_le_sum fun c _ => hshi c
-        _ = hi ^ 2 * r := by simp [mul_comm]
+    rw [h3, h1, h2]; ring
+  have hact : ∑ i, (∑ j, (∑ c, U i c * s c * V j c) * x j) ^ 2 = ∑ c, s c ^ 2 * w c ^ 2 := by
+    simp only [hy]
+    rw [sum_sq_of_orthonormal U (fun c => s c * w c) hU]
+    exact Finset.sum_congr rfl fun c _ => by ring
+  have hfro : ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2 = ∑ c, s c ^ 2 := by
+    calc ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2
+        = ∑ j, ∑ i, (∑ c, U i c * (s c * V j c)) ^ 2 := by
+          rw [Finset.sum_comm]
+          simp only [mul_assoc]
+      _ = ∑ j, ∑ c, (s c * V j c) ^ 2 :=
+          Finset.sum_congr rfl fun j _ => sum_sq_of_orthonormal U (fun c => s c * V j c) hU
+      _ = ∑ c, s c ^ 2 * ∑ j, V j c * V j c := by
+          rw [Finset.sum_comm]
+          refine Finset.sum_congr rfl fun c _ => ?_
+          rw [Finset.mul_sum]
+          exact Finset.sum_congr rfl fun j _ => by ring
+      _ = ∑ c, s c ^ 2 := by simp [hV]
+  have hslo : ∀ c, lo ^ 2 ≤ s c ^ 2 := fun c => pow_le_pow_left₀ hlo (hs c) 2
+  have hshi : ∀ c, s c ^ 2 ≤ hi ^ 2 := fun c => pow_le_pow_left₀ (hlo.trans (hs c)) (hs' c) 2
+  rw [hP, hact, hfro]
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [mul_comm (k ^ 2), mul_assoc, mul_comm (k ^ 2), ← mul_assoc]
+    refine mul_le_mul_of_nonneg_right ?_ (sq_nonneg k)
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun c _ => mul_le_mul_of_nonneg_right (hslo c) (sq_nonneg _)
+  · rw [mul_comm (k ^ 2), mul_assoc, mul_comm (k ^ 2), ← mul_assoc]
+    refine mul_le_mul_of_nonneg_right ?_ (sq_nonneg k)
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun c _ => mul_le_mul_of_nonneg_right (hshi c) (sq_nonneg _)
+  · calc lo ^ 2 * r = ∑ _c : Fin r, lo ^ 2 := by simp [mul_comm]
+      _ ≤ ∑ c, s c ^ 2 := Finset.sum_le_sum fun c _ => hslo c
+  · calc ∑ c, s c ^ 2 ≤ ∑ _c : Fin r, hi ^ 2 := Finset.sum_le_sum fun c _ => hshi c
+      _ = hi ^ 2 * r := by simp [mul_comm]
 
 /-! ### Newton-Schulz (Muon's `orthogonalise`) -/
 

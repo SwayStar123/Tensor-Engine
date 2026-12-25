@@ -79,7 +79,7 @@ def sign_update_coherence_scaling : Prop :=
       (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2)
         ≤ (N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2 + (N ^ (((1 : ℝ) / 2) * f)) ^ 2
 
-/-- A flat-spectrum update dW = sigma Q acts on x through the executed linear map (`Ops.linear`, fused factor k). Full rank r = min(m, n) (Q semi-orthogonal: rows orthonormal if m <= n, columns orthonormal if m >= n): rows orthonormal: sum_i y_i^2 = k^2 (||x||^2 - ||x - Q^T Q x||^2) <= k^2 ||x||^2, with equality iff x lies in the row space; columns orthonormal: sum_i y_i^2 = k^2 ||x||^2; ||Q||_F^2 = r. Any rank r (Muon's U V^T of a gradient of rank r, e.g. r ~ the positions per step when they are fewer than the fans): Q_ij = sum_c U_ic V_jc with r orthonormal columns in U (m x r) and in V (n x r): sum_i y_i^2 = k^2 (||x||^2 - ||x - V V^T x||^2) and ||Q||_F^2 = r (exact). So update entries of RMS u have sigma^2 = u^2 m n / r, and an input of RMS x in the row space (the maximal-update case: the update is built from inputs) gives an output of RMS u n x / sqrt(r): exponent u + f - rank/2 + x for n = N^f, r = N^rank. The rule's rank is r = min(R, fan_in, fan_out): rank = min(fan_in, fan_out) (componentwise) and cap = R (absent: R >= every fan, the 'full' default), and N^(-min(rank, cap)/2) = max(N^(-rank/2), N^(-cap/2)) for N >= 1, hence two terms (plus the factor's exponent, which the rule adds). R = 1 gives the aligned gain f. An input outside the row space acts more weakly (the rule's gain is the maximum): the exact reading rests on the row space holding a width-uniform share of the input (`ROW_SPACE_SHARE`). The three exact conjuncts are the polar factor's (unit singular values: an exact-polar step). Fourth conjunct, any singular values: Q = U diag(s) V^T with 0 <= lo <= s_c <= hi over its rank r (lo, hi the least and greatest singular value, so no restriction): k^2 lo^2 P <= sum_i y_i^2 <= k^2 hi^2 P with P = ||x||^2 - ||x - V V^T x||^2 the row-space part, and lo^2 r <= ||Q||_F^2 <= hi^2 r: the same exponents wherever hi/lo stays bounded in the width (not proved here; Muon's quintic maps the normalised singular values above 1/500 into [0.68, 1.21], `newton_schulz_band`, and a rank-one gradient to 0.6964, `step_first_order_gain`; a decaying spectrum, or normalised singular values below 1/500 as at a large rank, leave every such band).
+/-- A flat-spectrum update dW = sigma Q acts on x through the executed linear map (`Ops.linear`, fused factor k). Full rank r = min(m, n) (Q semi-orthogonal: rows orthonormal if m <= n, columns orthonormal if m >= n): rows orthonormal: sum_i y_i^2 = k^2 (||x||^2 - ||x - Q^T Q x||^2) <= k^2 ||x||^2, with equality iff x lies in the row space; columns orthonormal: sum_i y_i^2 = k^2 ||x||^2; ||Q||_F^2 = r. Any rank r (Muon's U V^T of a gradient of rank r, e.g. r ~ the positions per step when they are fewer than the fans): Q_ij = sum_c U_ic V_jc with r orthonormal columns in U (m x r) and in V (n x r): sum_i y_i^2 = k^2 (||x||^2 - ||x - V V^T x||^2) and ||Q||_F^2 = r (exact). So update entries of RMS u have sigma^2 = u^2 m n / r, and an input of RMS x in the row space (the maximal-update case: the update is built from inputs) gives an output of RMS u n x / sqrt(r): exponent u + f - rank/2 + x for n = N^f, r = N^rank. The rule's rank is r = min(R, fan_in, fan_out): rank = min(fan_in, fan_out) (componentwise) and cap = R (absent: R >= every fan, the 'full' default), and N^(-min(rank, cap)/2) = max(N^(-rank/2), N^(-cap/2)) for N >= 1, hence two terms (plus the factor's exponent, which the rule adds). R = 1 gives the aligned gain f. An input outside the row space acts more weakly (the rule's gain is the maximum): the exact reading rests on the row space holding a width-uniform share of the input (`ROW_SPACE_SHARE`).
     Used by: rules.update_gains ('flat': orthogonalised update, Muon, of rank r = min(R, fan_in, fan_out) with R the rank of the orthogonalised gradient (`calculus.Orthogonal.rank`); gain fan_in - r/2; an exact rank `assumptions.ExactRank` is r itself: the rank term alone).
     Read by (generated): rules.update_gains, primitives.linear.Linear.rule_set.forward, primitives.linear.Linear.rule_set.delta, primitives.linear.Linear.rule_set.backward, primitives.shortconv.ShortConv.rule_set.forward, primitives.shortconv.ShortConv.rule_set.delta, primitives.grouped.Grouped.rule_set.forward, primitives.grouped.Grouped.rule_set.delta, primitives.grouped.Grouped.rule_set.backward, primitives.depth_read.DepthRead.rule_set.delta. -/
 def flat_update_action_identity : Prop :=
@@ -96,18 +96,7 @@ def flat_update_action_identity : Prop :=
       ∀ (hd_partial_isometry : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
       ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * V j c) x i) ^ 2
         = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
-      ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = r) ∧
-    (∀ (r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ) (s : Fin r → ℝ) (lo hi : ℝ),
-      ∀ (hd_singular_value_decomposition : ∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0),
-      ∀ (hd_singular_value_decomposition : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
-      ∀ (hd_singular_value_band : 0 ≤ lo), ∀ (hd_singular_value_band : ∀ c, lo ≤ s c),
-      ∀ (hd_singular_value_band : ∀ c, s c ≤ hi),
-      k ^ 2 * lo ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2)
-          ≤ ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * s c * V j c) x i) ^ 2 ∧
-        ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * s c * V j c) x i) ^ 2
-          ≤ k ^ 2 * hi ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
-        lo ^ 2 * r ≤ ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2 ∧
-        ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2 ≤ hi ^ 2 * r)
+      ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = r)
 
 /-- Exponent reading of `flat_update_action_identity` (coefficients generated from the engine). -/
 def flat_update_action_scaling : Prop :=
@@ -115,6 +104,22 @@ def flat_update_action_scaling : Prop :=
     ((N ^ α) ^ 2 * N ^ o * N ^ f / N ^ (min q p)) * (N ^ f * (N ^ ξ) ^ 2) / N ^ o
       = max ((N ^ ((1 : ℝ) * α + (1 : ℝ) * f + ((-1 : ℝ) / 2) * q + (1 : ℝ) * ξ)) ^ 2)
             ((N ^ ((1 : ℝ) * α + (1 : ℝ) * f + ((-1 : ℝ) / 2) * p + (1 : ℝ) * ξ)) ^ 2)
+
+/-- Q = U diag(s) V^T with r orthonormal columns in U (m x r) and in V (n x r) and 0 <= lo <= s_c <= hi (lo, hi the least and greatest singular value, so no restriction), acting through the executed linear map (`Ops.linear`, fused factor k): k^2 lo^2 P <= sum_i y_i^2 <= k^2 hi^2 P with P = ||x||^2 - ||x - V V^T x||^2 the row-space part, and lo^2 r <= ||Q||_F^2 <= hi^2 r. So `flat_update_action`'s exponents hold with constants within (hi/lo)^2 wherever hi/lo stays bounded in the width (not proved here: Muon's quintic maps the normalised singular values above 1/500 into [0.68, 1.21], `newton_schulz_band`, and a rank-one gradient to 0.6964, `step_first_order_gain`; a decaying spectrum, or normalised singular values below 1/500 as at a large rank, leave every such band).
+    Used by: no rule reads it: what `flat_update_action`'s exact reading becomes at the executed step's singular values (Muon's quintic, a preconditioned spectrum), which are not unit. -/
+def flat_update_band_identity : Prop :=
+  ∀ (m n : ℕ) (k : ℝ) (x : Fin n → ℝ) (r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ) (s : Fin r → ℝ)
+      (lo hi : ℝ),
+    ∀ (hd_singular_value_decomposition : ∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0),
+    ∀ (hd_singular_value_decomposition : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
+    ∀ (hd_singular_value_band : 0 ≤ lo), ∀ (hd_singular_value_band : ∀ c, lo ≤ s c),
+    ∀ (hd_singular_value_band : ∀ c, s c ≤ hi),
+    k ^ 2 * lo ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2)
+        ≤ ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * s c * V j c) x i) ^ 2 ∧
+      ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * s c * V j c) x i) ^ 2
+        ≤ k ^ 2 * hi ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
+      lo ^ 2 * r ≤ ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2 ∧
+      ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2 ≤ hi ^ 2 * r
 
 /-- Muon's Newton-Schulz as executed (`Ops.orthogonalise`, = torch_optim.orthogonalise: x = g / (||g||_F + eps), transposed if rows > cols, `steps` times x <- a x + (b x x^T + (c x x^T)(x x^T)) x with (a, b, c) = (3.4445, -4.7750, 2.0315)) acts on singular values only: for g = U diag(s) V^T with U^T U = I and V^T V = I (any thin SVD, zero singular values allowed, any eps), the output is U diag(p^steps(s_k / (||s||_2 + eps))) V^T, p(t) = a t + b t^3 + c t^5 (exact, over the reals; ||g||_F = ||s||_2). The transpose for tall matrices changes nothing in exact arithmetic. (`Matrix.of` / `Matrix.of.symm` only convert between matrices and the ops' functions.)
     Used by: torch_optim.orthogonalise (executes calculus.Orthogonal, whose rules assume unit singular values; the band is in `newton_schulz_band`). -/

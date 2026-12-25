@@ -1037,6 +1037,8 @@ def test_a_flat_steps_rank_premises_reach_the_stated_lines(optimizer):
             reached |= premises
     assert bool(reached) == (optimizer is SHAMPOO), reached
     assert not plants._w_h1_unreplayed(report, lambda: emitted)
+    # the flat rows read claims.FLAT_UPDATE_ACTION, whose credit carries no condition a row cannot state
+    assert not any("flat_update_action" in why for why in [*report.rejected.values(), *report.verdicts.values()])
 
 
 def _unbuilt_unstated(e, accept=frozenset()):

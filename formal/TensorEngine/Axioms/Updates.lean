@@ -14,6 +14,7 @@ namespace TensorEngine
 #print axioms sign_update_coherence_scaling_holds
 #print axioms flat_update_action_identity_holds
 #print axioms flat_update_action_scaling_holds
+#print axioms flat_update_band_identity_holds
 #print axioms newton_schulz_spectral_identity_holds
 #print axioms newton_schulz_band_identity_holds
 #print axioms sign_stein_identity

@@ -160,19 +160,7 @@ FLAT_UPDATE_ACTION = Claim(
                "every fan, the 'full' default), and N^(-min(rank, cap)/2) = max(N^(-rank/2), N^(-cap/2)) for N >= 1, "
                "hence two terms (plus the factor's exponent, which the rule adds). R = 1 gives the aligned gain f. "
                "An input outside the row space acts more weakly (the rule's gain is the maximum): the exact reading "
-               "rests on the row space holding a width-uniform share of the input (`ROW_SPACE_SHARE`). The three exact "
-               "conjuncts are the polar factor's (unit singular values: an exact-polar step). Fourth conjunct, any "
-               "singular values: Q = U diag(s) V^T with 0 <= lo <= s_c <= hi over its rank r (lo, hi the least and "
-               "greatest singular value, so no restriction): "
-               "k^2 lo^2 P <= sum_i y_i^2 <= k^2 hi^2 P with P = ||x||^2 - ||x - V V^T x||^2 the row-space part, "
-               "and lo^2 r <= ||Q||_F^2 <= hi^2 r: the same exponents wherever hi/lo stays bounded in the width "
-               "(not proved here; Muon's quintic maps the normalised singular values above 1/500 into "
-               "[0.68, 1.21], `newton_schulz_band`, and a rank-one gradient to 0.6964, `step_first_order_gain`; a "
-               "decaying spectrum, or normalised singular values below 1/500 as at a large rank, leave every such "
-               "band)."),
-    conditional_on=("the executed step's singular values over its rank lying in a band whose ratio hi/lo is bounded "
-                    "in the width (1 for an exact polar factor; else what the step's own stated premise says: "
-                    "`orthogonal_flat_spectrum`, `flat_gradient_spectrum`, `spectrum_sized_eps`)",),
+               "rests on the row space holding a width-uniform share of the input (`ROW_SPACE_SHARE`)."),
     terms=((("update", F(1)), ("fan_in", F(1)), ("rank", F(-1, 2)), ("x", F(1))),
            (("update", F(1)), ("fan_in", F(1)), ("cap", F(-1, 2)), ("x", F(1)))),
     counts=("fan_in", "rank", "cap"),   # the rank is min(rank, cap): alternatives, not a sum
@@ -191,18 +179,7 @@ FLAT_UPDATE_ACTION = Claim(
     ∀ (hd_partial_isometry : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
     ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * V j c) x i) ^ 2
       = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
-    ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = r) ∧
-  (∀ (r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ) (s : Fin r → ℝ) (lo hi : ℝ),
-    ∀ (hd_singular_value_decomposition : ∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0),
-    ∀ (hd_singular_value_decomposition : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
-    ∀ (hd_singular_value_band : 0 ≤ lo), ∀ (hd_singular_value_band : ∀ c, lo ≤ s c),
-    ∀ (hd_singular_value_band : ∀ c, s c ≤ hi),
-    k ^ 2 * lo ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2)
-        ≤ ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * s c * V j c) x i) ^ 2 ∧
-      ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * s c * V j c) x i) ^ 2
-        ≤ k ^ 2 * hi ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
-      lo ^ 2 * r ≤ ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2 ∧
-      ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2 ≤ hi ^ 2 * r)
+    ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = r)
 """,
     lean_scaling="""
 ∀ (N o f q p α ξ : ℝ), 1 ≤ N →
@@ -211,6 +188,37 @@ FLAT_UPDATE_ACTION = Claim(
           ((N ^ ({c1_update} * α + {c1_fan_in} * f + {c1_cap} * p + {c1_x} * ξ)) ^ 2)
 """,
     rests=(ROW_SPACE_SHARE,),
+)
+
+FLAT_UPDATE_BAND = Claim(
+    name="flat_update_band",
+    used_by=("no rule reads it: what `flat_update_action`'s exact reading becomes at the executed step's singular "
+             "values (Muon's quintic, a preconditioned spectrum), which are not unit"),
+    statement=("Q = U diag(s) V^T with r orthonormal columns in U (m x r) and in V (n x r) and 0 <= lo <= s_c <= hi "
+               "(lo, hi the least and greatest singular value, so no restriction), acting through the executed "
+               "linear map (`Ops.linear`, fused factor k): k^2 lo^2 P <= sum_i y_i^2 <= k^2 hi^2 P with P = "
+               "||x||^2 - ||x - V V^T x||^2 the row-space part, and lo^2 r <= ||Q||_F^2 <= hi^2 r. So "
+               "`flat_update_action`'s exponents hold with constants within (hi/lo)^2 wherever hi/lo stays "
+               "bounded in the width (not proved here: Muon's quintic maps the normalised singular values above "
+               "1/500 into [0.68, 1.21], `newton_schulz_band`, and a rank-one gradient to 0.6964, "
+               "`step_first_order_gain`; a decaying spectrum, or normalised singular values below 1/500 as at a "
+               "large rank, leave every such band)."),
+    conditional_on=("a singular-value band whose ratio hi/lo is bounded in the width",),
+    terms=(),
+    lean_identity="""
+∀ (m n : ℕ) (k : ℝ) (x : Fin n → ℝ) (r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ) (s : Fin r → ℝ)
+    (lo hi : ℝ),
+  ∀ (hd_singular_value_decomposition : ∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0),
+  ∀ (hd_singular_value_decomposition : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
+  ∀ (hd_singular_value_band : 0 ≤ lo), ∀ (hd_singular_value_band : ∀ c, lo ≤ s c),
+  ∀ (hd_singular_value_band : ∀ c, s c ≤ hi),
+  k ^ 2 * lo ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2)
+      ≤ ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * s c * V j c) x i) ^ 2 ∧
+    ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * s c * V j c) x i) ^ 2
+      ≤ k ^ 2 * hi ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
+    lo ^ 2 * r ≤ ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2 ∧
+    ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2 ≤ hi ^ 2 * r
+""",
 )
 
 NEWTON_SCHULZ_SPECTRAL = Claim(
@@ -272,7 +280,7 @@ NEWTON_SCHULZ_BAND = Claim(
 )
 
 CLAIMS = (ALIGNED_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION, SIGN_UPDATE_COHERENCE, FLAT_UPDATE_ACTION,
-          NEWTON_SCHULZ_SPECTRAL, NEWTON_SCHULZ_BAND)
+          FLAT_UPDATE_BAND, NEWTON_SCHULZ_SPECTRAL, NEWTON_SCHULZ_BAND)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ("sign_stein_identity", "Ops.Stored.get_ofFn", "Ops.nsStep_get",
