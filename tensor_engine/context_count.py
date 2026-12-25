@@ -1,15 +1,16 @@
-"""The context axis (sequence length T): which parameters' step coefficients hold along a growing seq.
+"""The context axis (sequence length T): which parameters' step coefficients hold along a moving context.
 
 One sequence's gradient G = sum_u g_u x_u^T has P_eff = T sum_u |x_u|^2 |g_u|^2 / tr(K_x K_g): a joint Gram statistic of
 inputs and cotangents (findings 2026-12-25), the product of their own counts only where the two are independent. The
-engine derives no count along seq from its read analysis, which only refuses: a parameter whose cotangent mixes positions
-on some path (`mixing_reads`) has its step not derived where seq moves (`Rule.step_limits`); the others read the declared
-P_eff under `CONTEXT_JOINT_COUNT` and `CONTEXT_IN_BATCH`. Clocks and decay along seq are not derived (`CONTEXT_CLOCKS`).
+engine derives no count along the context from its read analysis, which only refuses: a parameter whose cotangent mixes
+positions on some path (`mixing_reads`) has its step not derived where the context moves, up or down (`Rule.step_limits`);
+the others read the declared P_eff under `CONTEXT_JOINT_COUNT` and `CONTEXT_IN_BATCH`. Clocks and decay along the
+context are not derived (`CONTEXT_CLOCKS`).
 """
 from __future__ import annotations
 
 from .assumptions import Stated
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, is_mono
 
 CONTEXT_JOINT_COUNT = Stated(
     "joint context count",
@@ -29,8 +30,8 @@ CONTEXT_CLOCKS = Stated(
 
 
 def _mixes(consumer, slot: int, m) -> str | None:
-    """Why ``consumer`` reading its input ``slot`` through Map ``m`` mixes its cotangent over positions; None: it reads
-    each position (a pairwise output's: its query's) at its own, every key kept."""
+    """Why ``consumer`` reading its input ``slot`` through Map ``m`` mixes its cotangent over positions; None: each entry
+    reads its own position (a pairwise output's: its query's)."""
     from .index_maps import KEY_KEEPS
     from .primitives.base import laid_out_pairwise
     if m.kind == "identity" and m.keys in KEY_KEEPS and not (m.moves or m.through or m.unsure):
@@ -39,11 +40,23 @@ def _mixes(consumer, slot: int, m) -> str | None:
     return f"{side} at {consumer.output.name}"
 
 
-def mixing_reads(graph) -> dict[int, frozenset[str]]:
-    """Per tensor (by id), every mixing read (`_mixes`) some path of its cotangent reaches, an op with no index map
-    counting as one: one pass over the ops in reverse (topological) order."""
+def _couples_keys(consumer, slot: int, m) -> str | None:
+    """Why ``consumer``, reading a pairwise input into a pairwise output at its own query, couples the cotangents of one
+    query's keys (a softmax over keys: its Jacobian mixes the row); None: it reads each key at its own."""
+    from .primitives.base import laid_out_pairwise
+    if laid_out_pairwise(consumer.output) and laid_out_pairwise(consumer.inputs[slot]) and m.keys != "identity":
+        return f"a coupling across keys at {consumer.output.name}"
+    return None
+
+
+def mixing_reads(graph) -> dict[int, frozenset[tuple[str, bool]]]:
+    """Per tensor (by id), every mixing read some path of its cotangent reaches, as (why, keyed): position mixing
+    (`_mixes`, an op of no index map counting as one) or, keyed, a coupling of one query's keys (`_couples_keys`). A
+    keyed read stays at its query, so it is dropped where a pairwise output reads a per-position input (a score's
+    query). One pass over the ops in reverse (topological) order."""
     from .primitives import of
-    reads: dict[int, set[str]] = {}
+    from .primitives.base import laid_out_pairwise
+    reads: dict[int, set[tuple[str, bool]]] = {}
     for op in reversed(graph.ops):
         downstream = reads.setdefault(id(op.output), set())
         try:
@@ -53,23 +66,37 @@ def mixing_reads(graph) -> dict[int, frozenset[str]]:
         for slot, x in enumerate(op.inputs):
             found = reads.setdefault(id(x), set())
             if maps is None:
-                found.add(f"an op of no index map at {op.output.name}")
-            elif not maps[slot].detached:
-                why = _mixes(op, slot, maps[slot])
-                found.update(downstream if why is None else {why})
+                found.add((f"an op of no index map at {op.output.name}", False))
+            elif maps[slot].detached:
+                continue
+            elif (why := _mixes(op, slot, maps[slot])) is not None:
+                found.add((why, False))
+            else:
+                if (keyed := _couples_keys(op, slot, maps[slot])) is not None:
+                    found.add((keyed, True))
+                summed = laid_out_pairwise(op.output) and not laid_out_pairwise(x)
+                found.update(r for r in downstream if not (summed and r[1]))
     return {key: frozenset(value) for key, value in reads.items()}
 
 
-def context_reading(graph) -> tuple[Mono, dict[str, str]]:
-    """(the context's growth, each trained parameter whose cotangent mixes positions -> why) of a graph whose seq grows;
-    (ONE, {}) where it does not."""
-    growth = graph.counts.seq
-    if growth == ONE:
-        return ONE, {}
+def context_growths(graph) -> tuple[Mono, ...]:
+    """How the context grows: the declared seq, each traced input's position extent and each op's key count."""
+    found = [graph.counts.seq, *(scale for _, scale in graph.counts.position_extents.values() if scale is not None),
+             *(op.attrs["keys"] for op in graph.ops if is_mono(op.attrs.get("keys")))]
+    return tuple(dict.fromkeys(g for g in found if g != ONE))
+
+
+def context_reading(graph) -> tuple[tuple[Mono, ...], dict[str, str]]:
+    """(the context's growths, each trained parameter whose cotangent mixes positions -> why); ((), {}) where the context
+    is fixed."""
+    growths = context_growths(graph)
+    if not growths:
+        return (), {}
     reads = mixing_reads(graph)
     found: dict[str, set[str]] = {}
     for op in graph.ops:
         if op.param is not None and op.param.trainable and reads[id(op.output)]:
-            found.setdefault(op.param.name, set()).update(reads[id(op.output)])
-    return growth, {name: "not derived along seq: its cotangent mixes positions through " + ", ".join(sorted(why)[:3])
-                    + (f" and {len(why) - 3} more" if len(why) > 3 else "") for name, why in found.items()}
+            found.setdefault(op.param.name, set()).update(why for why, _ in reads[id(op.output)])
+    return growths, {name: "not derived along the context: its cotangent mixes positions through "
+                     + ", ".join(sorted(why)[:3]) + (f" and {len(why) - 3} more" if len(why) > 3 else "")
+                     for name, why in found.items()}

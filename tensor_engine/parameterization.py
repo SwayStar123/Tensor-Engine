@@ -545,19 +545,20 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
 
 
 def _read_context(d: Derivation, rules: dict[str, Rule]) -> None:
-    """Along a growing seq (`context_count.context_reading`): a stepped parameter whose cotangent mixes positions gets
-    its step not derived where seq moves (``step_limits``; its other axes' exponents and its forward kept), another
-    whose step reads seq its declared count stated; clocks and decay stated as not derived."""
-    growth, mixed = context_reading(d.graph)
-    if growth == ONE:
+    """Along a moving context (`context_count.context_reading`): a stepped parameter whose cotangent mixes positions gets
+    its step not derived where the context grows or shrinks (``step_limits``; its other axes' exponents and its forward
+    kept), another whose step reads a context axis its declared count stated; clocks and decay stated as not derived."""
+    growths, mixed = context_reading(d.graph)
+    if not growths:
         return
+    axes = {axis for growth in growths for axis in growth.axes}
     for name, rule in rules.items():
         if rule.lr is None:
             continue
         clocks = (CONTEXT_CLOCKS,) if rule.one_minus_beta1 is not None or rule.weight_decay is not None else ()
         if name in mixed:
-            rule.step_limits += (RayLimit(name, growth, mixed[name]),)
-        reads = name not in mixed and any(isinstance(c, (Mono, Envelope)) and c.axes & growth.axes
+            rule.step_limits += tuple(RayLimit(name, sign * growth, mixed[name]) for growth in growths for sign in (1, -1))
+        reads = name not in mixed and any(isinstance(c, (Mono, Envelope)) and c.axes & axes
                                           for c in (rule.lr, rule.eps, rule.weight_decay))
         rule.assumes = tuple(dict.fromkeys(rule.assumes + clocks + (CONTEXT_JOINT_COUNT, CONTEXT_IN_BATCH) * reads))
 
@@ -723,7 +724,7 @@ def format_table(rules: dict[str, Rule]) -> str:
     (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
     one with fields valid only on one side of a floored divisor's crossover (`Rule.past_crossover`), a ``!`` one the
     derivation refuses (`Rule.refused`: its coefficients are not derived), a ``%`` one whose step is not derived where
-    an axis moves (`Rule.step_limits`), each with its footer. A traced shape names
+    an axis moves (`Rule.step_limits`; the footer lists each limit once, its growing direction), each with its footer. A traced shape names
     each dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
     if not isinstance(rules, Mapping):
         raise TypeError("format_table takes the rules parameterize(derivation, optimizer) returns")
@@ -753,8 +754,8 @@ def format_table(rules: dict[str, Rule]) -> str:
     if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
         lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
     lines += [f"! {r.param}: not derived, not to be applied: {reason}" for r in rules.values() for reason in r.refused]
-    lines += [f"% {r.param}: its lr, eps and decay where {limit.growth} grows: {limit.reason}" for r in rules.values()
-              for limit in r.step_limits]
+    lines += [f"% {r.param}: its lr, eps and decay where {limit.growth} grows or shrinks: {limit.reason}" for r in rules.values()
+              for limit in r.step_limits if limit.growth.at({a: Fraction(1) for a in limit.growth.axes}) > 0]
     lines += [f"{r.param}: its lr's branch depends on the build's sizes ({', '.join(r.lr_crossovers)} crossover); "
               "declare P_eff (finite_width.declare); finite_width.moving decides the branch for given builds"
               if r.lr_crossovers else f"{r.param}: its lr's branch depends on the build's sizes, which no declared "

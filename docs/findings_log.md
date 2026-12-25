@@ -13,8 +13,9 @@ brief's V13 "up to 5.8x joint over product" is not reproduced: no count or coher
 On a causal value map the law gives P = T for distinct inputs and H_T ~ ln T for identical ones. The (ln T)²/(3ζ(3))
 of an earlier draft (Σ_j (Σ_{i≥j} 1/i²)² → 3ζ(3), not the brief's ζ(2)) is a participation ratio of energies, not this
 statistic, so it is not stated. The engine's read analysis only refuses: a stepped parameter whose cotangent reaches
-any mixing read (a key side, a value average, a pool, an op of no index map; any path) has its lr, eps and decay
-refused where seq moves (`Rule.step_limits`), their other axes' exponents and its forward kept. Equal causal weighting
+any mixing read (a key side, a value average, a pool, an op of no index map, a softmax coupling one query's keys for a
+use on the scores; any path) has its lr, eps and decay refused where the context grows or shrinks (`Rule.step_limits`:
+the declared seq, a traced input's position extent, a key count), their other axes' exponents and its forward kept. Equal causal weighting
 is not decided from the graph (ALiBi gives an O(1) window, so Θ(T)), so no value map reads T^0. The others read the
 declared P_eff, stated with the in-batch 2φ/B omitted. Clocks and decay along seq are not derived. Position-row
 gradient T^−1 holds (V13 −0.99, −1.00).

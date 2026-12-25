@@ -3278,6 +3278,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
-- **Context axis (2026-12-25).** `context_count`: along a growing seq, a stepped parameter whose cotangent mixes
-  positions on any path has its step refused where seq moves (`Rule.step_limits`, checked by `require_branch`); the
-  others read the declared P_eff (joint Gram count stated). Clocks and decay along seq are stated as not derived.
+- **Context axis (2026-12-25).** `context_count`: along a moving context (declared seq, traced position extents, key
+  counts), a stepped parameter whose cotangent mixes positions on any path has its step refused where the context grows
+  or shrinks (`Rule.step_limits`, checked by `require_branch`); the others read the declared P_eff (joint Gram count
+  stated). Clocks and decay along the context are stated as not derived.
