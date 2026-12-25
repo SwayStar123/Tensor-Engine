@@ -132,7 +132,9 @@ def test_a_library_of_other_lean_sources_is_not_loaded():
     assert core.available() and core._LIB.te_core_sources().decode() == core_sources.digest()
     with mock.patch.object(core_sources, "digest", lambda: "0" * 64):
         assert core._load() is None
-    with mock.patch.object(core.ctypes, "PyDLL", lambda path: object()):
+    unstamped = mock.Mock(spec=["te_core_request", "te_core_text", "te_core_release", "te_core_init"])
+    unstamped.te_core_init.return_value = 0
+    with mock.patch.object(core.ctypes, "PyDLL", lambda path: unstamped):
         assert core._load() is None
 
 
