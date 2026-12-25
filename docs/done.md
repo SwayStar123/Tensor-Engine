@@ -1952,16 +1952,17 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
-- **Premises the graph refutes are decided, not stated (2026-12-25).** One registry (`premise_decisions`: a decider
-  per premise, its own definition on the traced graph; `apply` withholds the coefficients on a refuted one with the
-  premise named and leaves the rest stated: these Python deciders only refute, a core decision alone discharges). Alternative branch: a tensor that cannot vary
-  (`constancy`) cuts its backward, so a parameter reached only through it is unstepped (consumer sum, activation
-  gradient, change terms, monomial small ball); a gate whose input range misses its premised range is read as an
-  upper bound; a positive-floor write (sigmoid, softplus) adds coherently over depth (L^-1, was L^-1/2 under
-  `INDEPENDENT`); AMSGrad's run-max above the training gradient is `NotMaximal`; `rank="auto"` reads the gradient's
-  span. Refused, premise named: a cancelling sum (also a position selected twice), erasure outside its contraction,
-  correlated normalised-stream writes, a gradient span below full rank, a decayed gradient-free slice the forward
-  reads; at trace: ids of unread tokens reaching too few rows, a noise-free loaded table that drifts.
+- **Premises the graph refutes are refused, not relied on (2026-12-25).** One registry (`premise_decisions`: a
+  decider per premise, its own definition on the traced graph; `apply` withholds the coefficients on a refuted one with
+  the premise named and leaves the rest stated). The deciders are Python, so they only refute: no premise is dropped,
+  no backward cut and no parameter left unstepped on their ruling. Refused: a gradient through a tensor that cannot
+  vary (`constancy`: consumer sum, activation gradient, change terms, monomial small ball), a gate whose input range
+  misses its premised range, a cancelling sum (also a position picked twice), erasure outside its contraction,
+  correlated normalised-stream writes, a gradient span below the full or capped rank, a retracted gradient-free slice
+  the forward reads (a nonzero base weight decay on one is refused at the groups); at trace: ids of unread tokens
+  reaching too few rows, a noise-free loaded table that drifts. Alternative branches: a positive-floor write (sigmoid,
+  softplus) adds coherently over depth (L^-1, was L^-1/2 under `INDEPENDENT`); `rank="auto"` reads the gradient's
+  span; AMSGrad's run-max above the training gradient is also reported `NotMaximal`, its premise still stated.
 - **Generality audit g2 (2026-11-09):** the score statement and per-head bias invariance read the contractions behind a
   scale (`pairwise_contractions`); every routed parameter's weight gradient counts its k / N share (`weight_gradient`).
 - **Task 105 engine (2026-11-10):** attend reads its score-value covariance, o ~ max(m^½, sd(logits)·P^½) v, over one

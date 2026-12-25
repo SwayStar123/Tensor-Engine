@@ -4,10 +4,10 @@ import pytest
 import torch
 from torch import nn
 
-from tensor_engine import (ADAM, ADAMUON, MSE, SGD, SHAMPOO, Chain, Elementwise, Graph, Orthogonal, derive_for,
-                           parameterize, trace)
-from tensor_engine.calculus import FULL_RANK_GRADIENT, RUN_MAX_SECOND_MOMENT
-from tensor_engine.exponents import ONE
+from tensor_engine import (ADAM, ADAMUON, MSE, SGD, SHAMPOO, Chain, Elementwise, Graph, Orthogonal, Sphere,
+                           derive_for, parameterize, trace)
+from tensor_engine.calculus import CAPPED_RANK_GRADIENT, FULL_RANK_GRADIENT, RUN_MAX_SECOND_MOMENT, ExactRank
+from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import readout_into_stack
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.solve import NotMaximal
@@ -48,9 +48,9 @@ def test_amsgrad_without_a_peak_gap_keeps_the_run_max_premise_stated():
     assert RUN_MAX_SECOND_MOMENT.name in names(derivation.stated)
 
 
-def chain(activation=None):
-    """x (fixed dim) -> n -> n -> fixed dim; the middle gradient is W3^T dL/dy (W1 x)^T."""
-    graph = Graph()
+def chain(activation=None, uses=ONE):
+    """x (fixed dim) -> n -> n -> fixed dim; the middle gradient is W3^T dL/dy (W1 x)^T; ``uses`` per step."""
+    graph = Graph(uses=uses)
     n = graph.dim("n", width=1)
     h = graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), n, "fc1")
     if activation:
@@ -68,6 +68,18 @@ def test_a_gradient_spanned_by_fixed_dims_refuses_the_full_rank_premise(optimize
     rules = parameterize(derive_for(chain(), optimizer), optimizer)
     assert FULL_RANK_GRADIENT.name in str(rules["fc2"].refused)
     assert not rules["fc3"].refused
+
+
+CAPPED = Sphere(Chain(Orthogonal(rank=ExactRank(Mono.of(width=1))), "capped"))
+
+
+@pytest.mark.parametrize("activation, refuted", [(None, True), ("tanh", False)])
+def test_a_span_below_a_declared_cap_and_the_uses_refuses_the_capped_rank_premise(activation, refuted):
+    """Uses, fans and cap all grow with the width; a linear chain's spans stay fixed below them."""
+    d = derive_for(chain(activation, uses=Mono.of(width=1)), CAPPED)
+    rule = parameterize(d, CAPPED)["fc2"]
+    assert (CAPPED_RANK_GRADIENT.name in str(rule.refused)) == refuted
+    assert (CAPPED_RANK_GRADIENT in d.param_stated.get("fc2", ())) != refuted
 
 
 @pytest.mark.parametrize("optimizer", [SHAMPOO, MUON_LINEAR], ids=lambda o: o.name)

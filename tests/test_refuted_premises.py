@@ -133,11 +133,15 @@ def test_two_positions_differenced_keep_their_coefficients():
 GATE = ("attained gate gradient", "attained gate change")
 
 
+def _gated(shift):
+    return _derived(lambda a, b: bounded_decay(torch.tanh(a) - shift) * torch.tanh(b))
+
+
 @pytest.mark.parametrize("shift, refuted", [(25.0, True), (0.0, False)])
 def test_a_gate_whose_input_never_enters_its_premised_range_is_refused(shift, refuted):
     """The gate premises place the input in [-1, 1] (gradient) and [-2, 2] (change); tanh(.) - 25 lies in [-26, -24]:
     the coefficients resting on them are refused, the premises named."""
-    d, rules = _derived(lambda a, b: bounded_decay(torch.tanh(a) - shift) * torch.tanh(b))
+    d, rules = _gated(shift)
     failed = {o.name for o in d.decided if o.outcome is Decision.FAILED}
     assert (set(GATE) <= failed) == refuted
     assert any(f"refuted premise: {name}" in why for why in rules["a.weight"].refused for name in GATE) == refuted

@@ -45,7 +45,7 @@ LAYER = ("tensor_engine.validate", "tensor_engine.verification", "tests.branch_c
 RENDERERS = ("tensor_engine.codegen", "tensor_engine.torch_bridge", "tensor_engine.rules_data",
              "tensor_engine.parameterization")
 VERDICT = re.compile(r"\b(Fired|Passed|Record|CheckReading|Check|ModuleConformance|Finding|Verdict|"
-                     r"Verification)\b"
+                     r"Verification|Ruling)\b"
                      r"|^((str|Exception) \| None|None \| (str|Exception)|Optional\[(str|Exception)\])$")
 # builtins a raise of which signals a programming error, not a refusal; every other raised value refuses
 NOT_REFUSALS = frozenset({"NotImplementedError", "TypeError", "KeyError", "AttributeError", "IndexError",
