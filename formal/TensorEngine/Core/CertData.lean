@@ -130,7 +130,7 @@ structure Lift where
 structure Cert where
   graph : List String                     -- the bound lines, in order (the digest's input)
   ops : List GOp
-  vars : List (String × String)           -- each variable's (kind, owner), by index
+  vars : Array (String × String)          -- each variable's (kind, owner), by index
   axis : String
   weights : Exp := []                     -- the ray's rate per scaling axis (`axis`; a named axis: itself at rate 1)
   given : List (Nat × Rat) := []          -- exponents given to the derivation, not solved
@@ -138,7 +138,7 @@ structure Cert where
   disjs : List (List Row) := []           -- the disjunctions a proof may split on, one row per alternative (`disj`)
   proofs : List (Nat × Proof) := []       -- a step's case-split proof, in place of its duals (`proof`)
   ubs : List (Form × Proof) := []         -- upper bounds on linear forms of the variables over the feasible set (`ub`)
-  calls : List Call
+  calls : Array Call
   whys : List Why
   assume : Protocol.Fields                -- the derivation's assumptions (rulecheck fields, `aas` per op), echoed
   stated : List String                    -- premises stated for the whole derivation
@@ -212,7 +212,7 @@ def isVar (c : Cert) (i : Nat) (kind : String → Bool) (owner : String) : Bool 
   | Option.none => false
 
 /-- The variable of `kind` that `t` owns. -/
-def varOf (c : Cert) (kind t : String) : Option Nat := (List.range c.vars.length).find? (isVar c · (· == kind) t)
+def varOf (c : Cert) (kind t : String) : Option Nat := c.vars.findIdx? fun (k, o) => k == kind && o == t
 
 /-- A stream's change variable of `channel`: `Sprop` (init map) or `S` (grown map). -/
 def streamChange (channel k : String) : Bool :=
@@ -223,7 +223,7 @@ def changeIn (channel k : String) : Bool := k == "D" ++ channel || k == "A" ++ c
 
 /-- The variable of `kind` owned by `owner`, as a call writes it (`$i:1`; `_`: none). -/
 def slot (c : Cert) (kind owner : String) : Option String :=
-  ((List.range c.vars.length).find? (isVar c · (· == kind) owner)).map (s!"${·}:1")
+  (varOf c kind owner).map (s!"${·}:1")
 
 /-- Input `t` read at `x` as the recipe reads it: at its forward variable, or `1` for a graph input. -/
 def forwardRead (c : Cert) (x : Exp) (t : String) : Bool :=
@@ -493,7 +493,7 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
   let factor ← match g.factor with
     | Option.none => pure "_"
     | some (some e) => pure e.toStr
-    | some Option.none => match (List.range c.vars.length).find? (isVar c · (· == "alpha") g.out) with
+    | some Option.none => match varOf c "alpha" g.out with
       | some i => pure s!"${i}:1"
       | Option.none => throw (Rejection.other s!"no multiplier variable of {g.out}")
   let entries := (Protocol.str c.assume "aas" "-").splitOn "|"
@@ -760,26 +760,26 @@ def attainedUpdate : String :=
     there. -/
 def changeVar (c : Cert) (channel t : String) : Option Nat :=
   (varOf c ("D" ++ channel) t).orElse fun _ => (streamOf c t).bind fun s =>
-    (List.range c.vars.length).find? (isVar c · (streamChange channel) s)
+    c.vars.findIdx? fun (k, o) => streamChange channel k && o == s
 
 /-- Call `k` is op `op`'s call in `channel` (`forward`: its forward call, in channel `shared`) as the rows of a `kind`
     variable read it: no exact point, each input at its forward variable and, in a change channel, each input's change
     at its attained part (`A<channel>`) for an attained kind where it has one, else at its change variable
     (`changeVar`, `_` where none). -/
 def recipeCall (c : Cert) (kind : String) (op : Nat) (channel : String) (k : Nat) : Bool :=
-  match c.calls[k]?, c.ops[op]? with
-  | some call, some g =>
-    let inputs := match Protocol.list call.fields "xs" with
-      | .ok xs => xs.length == g.ins.length && (xs.zip g.ins).all fun (x, t) => forwardRead c x t
-      | .error _ => false
-    let read := if channel == "forward" then "shared" else channel
-    let changes := Protocol.str call.fields "channel" "shared" == read && (channel == "forward" ||
-      (changeVars c k).length == g.ins.length && ((changeVars c k).zip g.ins).all fun (d, t) =>
-        d == if kind.startsWith "A" then (varOf c ("A" ++ channel) t).orElse fun _ => changeVar c channel t
-          else changeVar c channel t)
+  match c.calls[k]? with
+  | some call =>
     call.op == op && call.fn == (if channel == "forward" then "forward" else "delta") &&
-      (call.fields.lookup "exact").isNone && inputs && changes
-  | _, _ => false
+      (call.fields.lookup "exact").isNone && (c.ops[op]?).any fun g =>
+        (match Protocol.list call.fields "xs" with
+          | .ok xs => xs.length == g.ins.length && (xs.zip g.ins).all fun (x, t) => forwardRead c x t
+          | .error _ => false) &&
+        Protocol.str call.fields "channel" "shared" == (if channel == "forward" then "shared" else channel) &&
+        (channel == "forward" ||
+          (changeVars c k).length == g.ins.length && ((changeVars c k).zip g.ins).all fun (d, t) =>
+            d == if kind.startsWith "A" then (varOf c ("A" ++ channel) t).orElse fun _ => changeVar c channel t
+              else changeVar c channel t)
+  | Option.none => false
 
 /-- The channels whose calls a `kind` variable's rows are built from: its forward call for `F`, else the delta calls in
     every change channel (each emits into the others: `solve._delta_terms`). -/
@@ -788,7 +788,7 @@ def callChannels (kind : String) : List String :=
 
 /-- The calls of op `j` in `channel` that are recipe calls of a `kind` variable (`recipeCall`). -/
 def recipeCalls (c : Cert) (kind : String) (j : Nat) (channel : String) : List Nat :=
-  (List.range c.calls.length).filter (recipeCall c kind j channel)
+  (List.range c.calls.size).filter (recipeCall c kind j channel)
 
 /-! ### The lex order and the variables, from the graph -/
 
@@ -1051,8 +1051,8 @@ def line (c : Cert) (l : String) : Except String Cert := do
       ⟨← Protocol.pctDecode start, ← Protocol.pctDecode output, ← names own, ← names block⟩
     pure { c with graph := c.graph ++ [l], streams := c.streams ++ [carry] }
   | ["var", i, k, o] => do
-    if (← nat i) != c.vars.length then throw s!"variable {i} out of order"
-    pure { c with graph := c.graph ++ [l], vars := c.vars ++ [(k, ← Protocol.pctDecode o)] }
+    if (← nat i) != c.vars.size then throw s!"variable {i} out of order"
+    pure { c with graph := c.graph ++ [l], vars := c.vars.push (k, ← Protocol.pctDecode o) }
   | ["axis", a] => pure { c with graph := c.graph ++ [l], axis := a, weights := [(a, 1)] }
   | ["axis", a, w] => pure { c with graph := c.graph ++ [l], axis := a, weights := ← Protocol.parseMono w }
   | ["row", b, f] => pure { c with lp.rows := c.lp.rows ++ [⟨← pairs f, ← rat b⟩] }
@@ -1069,7 +1069,7 @@ def line (c : Cert) (l : String) : Except String Cert := do
     pure { c with ubs := c.ubs ++ [(← pairs f, p)] }
   | "point" :: qs => pure { c with graph := c.graph ++ [l], lp.point := ← qs.mapM rat }
   | ["step", t, d] => pure { c with lp.steps := c.lp.steps ++ [⟨← nat t, ← pairs d⟩] }
-  | "call" :: op :: fn :: fs => pure { c with calls := c.calls ++ [⟨← nat op, fn, Protocol.parseFields fs⟩] }
+  | "call" :: op :: fn :: fs => pure { c with calls := c.calls.push ⟨← nat op, fn, Protocol.parseFields fs⟩ }
   | "why" :: w => pure { c with whys := c.whys ++ [← why w] }
   | "assume" :: fs => do
     let f := Protocol.parseFields fs
@@ -1092,9 +1092,9 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ts => throw s!"bad certificate line {ts.take 3}"
 
 def parse (text : String) : Except String Cert := do
-  let empty : Cert := { graph := [], ops := [], vars := [], axis := "",
+  let empty : Cert := { graph := [], ops := [], vars := #[], axis := "",
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
-                        calls := [], whys := [], assume := [], stated := [], decided := [] }
+                        calls := #[], whys := [], assume := [], stated := [], decided := [] }
   let c ← (text.splitOn "\n").foldlM line empty
   let c := { c with ops := decideLives (decideZeros c.ops) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
@@ -1102,8 +1102,8 @@ def parse (text : String) : Except String Cert := do
   if let some why := c.varFault then throw why
   let targets := c.lp.steps.map (·.target)
   if let some (k, _) := c.proofs.find? (·.1 ≥ c.lp.steps.length) then throw s!"a proof of no step {k}"
-  if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
-  if let some e := (c.ubs.flatMap (·.1)).find? (·.1 ≥ c.vars.length) then throw s!"no variable {e.1}"
+  if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.size) then throw s!"no variable {t}"
+  if let some e := (c.ubs.flatMap (·.1)).find? (·.1 ≥ c.vars.size) then throw s!"no variable {e.1}"
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let overlaps := Overlap.decide (c.ops.map (·.overlapOp c)) c.streams

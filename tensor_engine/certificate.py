@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from . import core, measurable, overlap, primitives, rules, solve
+from . import core, measurable, overlap, primitives, rule_memo, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .defn import reads, term
@@ -410,51 +410,52 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     with solve.row_log(_record) as log:
         lexes = sc.capture(lambda: box.setdefault("d", run()), returned_only=True)
     derivation = box["d"]
-    _rank_source(derivation.assumptions)
-    graph = derivation.graph
-    zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
-    stated = _premise_lines(derivation)
-    decided = list(_decisions(derivation, lexes))
-    passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
-    ops = {id(op): i for i, op in enumerate(graph.ops)}
-    out = []
-    for k, lex in enumerate(lexes):
-        build = log.builds[id(lex.rows)]
-        cert = sc.certify(lex, f"solve{k}")
-        calls: dict[Call, int] = {}
-        for made in build[2].values():
-            for call in made:
-                calls.setdefault(call, len(calls))
-        axis = lex.axis if isinstance(lex.axis, str) else "ray"
-        weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
-        enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros)
-        lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
-                  f"assume {_assume(derivation.assumptions, enc)}",
-                  *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms)]
-        if isinstance(lex.axis, str):
-            lines += _given(derivation, axis, enc.index)
-        pins = [f"pin {i}" for i in cert.pins]
-        premises = list(stated)
-        premises += [f"decided {token(name)} {token(why)}" for name, why in decided]
-        point = "point " + " ".join(str(q) for q in cert.point)
-        bound = digest(lines + pins + [point] + premises)
-        lines += [f"row {b} {sc.form_text(form)}" for form, b in cert.rows[:cert.base_row_count]]
-        lines += pins
-        lines.append(point)
-        tail = [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
-        tail += [f"why {w}" for w in _whys(lex, cert, build, calls)]
-        solution = {i: lex.solution[lex.variables[i]] for i in cert.pins + cert.order}
+    with rule_memo.scope():      # one memo over the rules the lines evaluate: each term built once, not per call
+        _rank_source(derivation.assumptions)
+        graph = derivation.graph
+        zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
+        stated = _premise_lines(derivation)
+        decided = list(_decisions(derivation, lexes))
+        passed = core.passes("\n".join(overlap_lines(graph, zero_params)))
+        ops = {id(op): i for i, op in enumerate(graph.ops)}
+        out = []
+        for k, lex in enumerate(lexes):
+            build = log.builds[id(lex.rows)]
+            cert = sc.certify(lex, f"solve{k}")
+            calls: dict[Call, int] = {}
+            for made in build[2].values():
+                for call in made:
+                    calls.setdefault(call, len(calls))
+            axis = lex.axis if isinstance(lex.axis, str) else "ray"
+            weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
+            enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
+            lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros)
+            lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
+                      f"assume {_assume(derivation.assumptions, enc)}",
+                      *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms)]
+            if isinstance(lex.axis, str):
+                lines += _given(derivation, axis, enc.index)
+            pins = [f"pin {i}" for i in cert.pins]
+            premises = list(stated)
+            premises += [f"decided {token(name)} {token(why)}" for name, why in decided]
+            point = "point " + " ".join(str(q) for q in cert.point)
+            bound = digest(lines + pins + [point] + premises)
+            lines += [f"row {b} {sc.form_text(form)}" for form, b in cert.rows[:cert.base_row_count]]
+            lines += pins
+            lines.append(point)
+            tail = [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
+            tail += [f"why {w}" for w in _whys(lex, cert, build, calls)]
+            solution = {i: lex.solution[lex.variables[i]] for i in cert.pins + cert.order}
 
-        space = Space(cert)
-        steps, proofs = _bounds(cert, space)
-        ubs = _upper_bounds(graph, cert, [source for _, _, source in build[1]], lex.variables, space, passed)
-        ub_lines = [f"ub {sc.form_text(form)} " + " ".join(_proof_tokens(proof)) for form, proof in ubs]
-        disjunctions = [f"disj {'|'.join(f'{b}@{sc.form_text(form)}' for form, b in alternatives)}"
-                        for alternatives in cert.disjunctions]
-        step_lines = [f"step {t} {sc.form_text(y)}" for t, y in steps]
-        text = "\n".join(lines + step_lines + disjunctions + proofs + ub_lines + tail + premises)
-        out.append(Emitted(text, list(lex.variables), bound, solution))
+            space = Space(cert)
+            steps, proofs = _bounds(cert, space)
+            ubs = _upper_bounds(graph, cert, [source for _, _, source in build[1]], lex.variables, space, passed)
+            ub_lines = [f"ub {sc.form_text(form)} " + " ".join(_proof_tokens(proof)) for form, proof in ubs]
+            disjunctions = [f"disj {'|'.join(f'{b}@{sc.form_text(form)}' for form, b in alternatives)}"
+                            for alternatives in cert.disjunctions]
+            step_lines = [f"step {t} {sc.form_text(y)}" for t, y in steps]
+            text = "\n".join(lines + step_lines + disjunctions + proofs + ub_lines + tail + premises)
+            out.append(Emitted(text, list(lex.variables), bound, solution))
     return derivation, redual(out)
 
 

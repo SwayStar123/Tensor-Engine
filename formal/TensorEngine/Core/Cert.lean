@@ -395,7 +395,7 @@ def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : Li
 def lazyData (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : Checked (List Lazy) := do
   let inputs ← inputExacts ex g
   -- every call of the op at its inputs' forward variables (those at other points are the reruns' to rebuild)
-  let calls := (List.range c.calls.length).filter fun k => (c.calls[k]?).any fun call => call.op == j &&
+  let calls := (List.range c.calls.size).filter fun k => (c.calls[k]?).any fun call => call.op == j &&
     match fieldsOf c k call with
     | .ok (g, f, _) => match unboundKey c g call.fn f with
       | .ok none => true
@@ -606,7 +606,7 @@ def entries (c : Cert) (rs : List Replay) : List Entry :=
   let absent := ((absent c rs).filter fun why => !c.accepts why.family).map .error
   let refused := c.ops.filterMap fun g => (refusedOp c g).map .error
   let ss := scales c rs (exacts c)
-  let byVar := (List.range c.vars.length).flatMap fun i => match c.vars[i]? with
+  let byVar := (List.range c.vars.size).flatMap fun i => match c.vars[i]? with
     | some (kind, _) =>
       if capped kind then varEntries (lowerCall c) c rs ss i kind
       else if free kind || c.accepts s!"kind {kind}" then []
@@ -619,7 +619,7 @@ def required (c : Cert) (rs : List Replay) : Checked (List (String × Row)) := (
 
 /-! ### The report -/
 
-def replays (c : Cert) : List Replay := (List.range c.calls.length).zipWith (replay c) c.calls
+def replays (c : Cert) : List Replay := (List.range c.calls.size).zipWith (replay c) c.calls.toList
 
 /-- Why `x*` is not shown to satisfy every row the recipe imposes (`none`: it is). -/
 def unmet (c : Cert) : Option Rejection :=

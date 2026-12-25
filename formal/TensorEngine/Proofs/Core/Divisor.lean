@@ -108,7 +108,7 @@ theorem candidate_meets (hy : Satisfies lower lazyRead c rs s y) {k : Nat}
       simp only [Bool.and_eq_true, List.any_eq_true] at hh
       obtain ⟨⟨hc, ho⟩, ch, hch, hr⟩ := hh
       exact hy.calls i knd o hv hc call.op g hg ho ch hch k
-        (List.mem_filter.mpr ⟨List.mem_range.mpr (List.getElem?_eq_some_iff.mp hk).1, hr⟩) d hi
+        (List.mem_filter.mpr ⟨List.mem_range.mpr (Array.getElem?_eq_some_iff.mp hk).1, hr⟩) d hi
     · cases hu
   · simp at hi
 

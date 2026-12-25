@@ -134,7 +134,7 @@ theorem mem_entries_var {c : Cert} {rs : List Replay} {i : Nat} {kind o : String
     (hv : c.vars[i]? = some (kind, o)) (hc : capped kind = true)
     (he : e ∈ varEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind) :
     e ∈ entries c rs := by
-  have hi : i < c.vars.length := (List.getElem?_eq_some_iff.mp hv).1
+  have hi : i < c.vars.size := (Array.getElem?_eq_some_iff.mp hv).1
   simp only [entries, List.mem_append]
   refine Or.inl (Or.inr (List.mem_flatMap.mpr ⟨i, List.mem_range.mpr hi, ?_⟩))
   simpa [hv, hc] using he
@@ -143,9 +143,8 @@ theorem mem_varEntries_slot {c : Cert} {rs : List Replay} {i : Nat} {kind : Stri
     {channel : String} {e : Entry} (hg : c.ops[j]? = some g) (ho : ownedBy c g i = true)
     (hch : channel ∈ callChannels kind) (he : e ∈ slotEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind j channel) :
     e ∈ varEntries (lowerCall c) c rs (scales c rs (exacts c)) i kind := by
-  have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
-  refine List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨j, List.mem_range.mpr hj, ?_⟩)
-  simp only [hg, Option.any_some, ho, ite_true]
+  refine List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨(g, j), List.mem_zipIdx_iff_getElem?.mpr hg, ?_⟩)
+  simp only [ho, ite_true]
   exact List.mem_flatMap.mpr ⟨channel, hch, he⟩
 
 private def Imposes (rows : List Row) (es : List Entry) : Prop :=
@@ -482,7 +481,7 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
       apply noError m
       simp only [entries, List.mem_append]
       exact Or.inl (Or.inl (Or.inr (List.mem_filterMap.mpr ⟨g, hg, by simp [hr]⟩)))
-  · have hi : i < c.vars.length := (List.getElem?_eq_some_iff.mp hv).1
+  · have hi : i < c.vars.size := (Array.getElem?_eq_some_iff.mp hv).1
     by_contra hk
     rw [not_or, not_or, Bool.not_eq_true, Bool.not_eq_true, Bool.not_eq_true] at hk
     apply noError

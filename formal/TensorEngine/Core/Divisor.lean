@@ -91,7 +91,7 @@ def feeds (c : Cert) (i k : Nat) : Option String := do
 
 /-- A require may come from any variable's recipe. -/
 def candidates (c : Cert) (rs : List Replay) (own : Option Nat) (k : Nat) : List (Checked Demand) :=
-  let vars := own.elim (List.range c.vars.length) fun i => [i]
+  let vars := own.elim (List.range c.vars.size) fun i => [i]
   vars.flatMap fun i => match feeds c i k with
     | some kind => demands lowerCall c rs i kind k
     | Option.none => []
@@ -250,7 +250,7 @@ def scalePremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (r
 
 /-- The solve depends on the forward calls behind every divisor, even when its dual does not. -/
 def divisorPremises (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : List Source :=
-  let used := (List.range c.calls.length).flatMap fun k =>
+  let used := (List.range c.calls.size).flatMap fun k =>
     (candidates lowerCall c rs Option.none k).filterMap Except.toOption
   let roots := used.flatMap fun d =>
     (divisors c d.own d.left ++ divisors c d.own d.right).filterMap fun e => (c.vars[e.1]?).map (·.2)
@@ -282,8 +282,8 @@ def slotEntries (c : Cert) (rs : List Replay) (ss : Scales) (i : Nat) (kind : St
 
 /-- Capped variable `i`'s rows: its bound, and each owning op's rows from its calls in each of `callChannels`. -/
 def varEntries (c : Cert) (rs : List Replay) (ss : Scales) (i : Nat) (kind : String) : List Entry :=
-  .ok (s!"the bound of variable {i}", ⟨[(i, 1)], 0⟩) :: (List.range c.ops.length).flatMap fun j =>
-    if (c.ops[j]?).any (ownedBy c · i) then (callChannels kind).flatMap (slotEntries lowerCall c rs ss i kind j) else []
+  .ok (s!"the bound of variable {i}", ⟨[(i, 1)], 0⟩) :: c.ops.zipIdx.flatMap fun (g, j) =>
+    if ownedBy c g i then (callChannels kind).flatMap (slotEntries lowerCall c rs ss i kind j) else []
 
 /-- Why op `j` rightly has no variable of capped `kind` is not shown (`none`: it has one, or its one recipe call in each
     of the kind's channels replays to no term of it: `solve._bound_var` makes none). -/
