@@ -1,12 +1,14 @@
 /- `fun_prop` for the project's regularity predicates: each predicate and its closure lemmas are registered, so a
    regularity side goal about a composite row function is closed by `fun_prop` from the leaves.
 
-   Registered: `GenX.Lip`, `GenX.Plx`, `GenX.Muon.PlxM`, `GenX.NonSmooth.PB`, `Measurable.PolyBounded`,
-   `Measurable.Controlled`, `DriftHalf.Mom` / `MomV` / `MomM`. Mathlib already registers `Measurable`,
+   `GenX.Plx` and its closure lemmas are tagged where they are declared (`Programs/General/X/MlpStep.lean`; finite
+   sums: `AttnNet.Plx.sum'`, `AttentionLimit/LinProg.lean`). Registered here: `GenX.Lip`, `GenX.Muon.PlxM`,
+   `GenX.NonSmooth.PB`, `Measurable.PolyBounded`, `Measurable.Controlled`, `DriftHalf.Mom` / `MomV` / `MomM`. Mathlib already registers `Measurable`,
    `AEMeasurable`, `StronglyMeasurable`, `AEStronglyMeasurable`, `Continuous`, `Differentiable`, ...; it does not
    register `Integrable` or `MemLp`. `PseudoLipschitz f L p` and `LocPL` carry constants or a base point that a
    composite does not share with its parts, so they are not `fun_prop` predicates: go through `Plx` and `Plx.pl`. -/
 import Mathlib.Tactic.FunProp
+import TensorEngine.Proofs.AttentionLimit.LinProg
 import TensorEngine.Proofs.DepthRay.DriftHalf
 import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.Measurable.Controlled
@@ -20,15 +22,7 @@ namespace TensorEngine.Programs.GenX
 
 attribute [fun_prop] Lip lip_relu lip_const_mul lip_neg lip_sub
 
-attribute [fun_prop] Plx plx_const plx_coord Plx.add Plx.sub Plx.mul Plx.comp
-
 variable {m : ℕ}
-
-/-- Finite sums, in the form `fun_prop` applies. -/
-@[fun_prop]
-lemma Plx.finset_sum {ι : Type*} (S : Finset ι) {f : ι → (Fin m → ℝ) → ℝ} (hf : ∀ i ∈ S, Plx (f i)) :
-    Plx fun v => ∑ i ∈ S, f i v :=
-  LocPL.finset_sum S (F := fun i _ v => f i v) hf
 
 /-- A zero-padded coordinate read `eg (u v) b` of a vector with pseudo-Lipschitz coordinates. -/
 @[fun_prop]
