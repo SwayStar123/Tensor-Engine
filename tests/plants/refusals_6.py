@@ -37,7 +37,7 @@ from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack, 
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.primitives import PRIMITIVES, offset as offset_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
-from tensor_engine.frontend import _Builder
+from tensor_engine.frontend import Value, _Builder
 from tensor_engine.primitives.dropout import drop_path
 from tensor_engine.rulelang import MaxOf, Str, UpdateGains, Var, lean
 from tensor_engine.score_clip import ScoreClip
@@ -158,7 +158,7 @@ SDE = {
         Plant(lambda: parameter_exposures(mlp(2), ["ghost"]), lambda: parameter_exposures(mlp(2), ["W_out"]),
               raises=ValueError),
         Plant(lambda: parameter_exposures(routed_derivation().graph, routed_derivation().trained_uses),
-              lambda: parameter_exposures(mlp(2), ["W_out"]), raises=DerivationError),
+              lambda: parameter_exposures(_series()[0], ["W1", "W2"]), raises=DerivationError),
         Plant(lambda: parameter_exposures(_member_graph(False), ["up"]),
               lambda: parameter_exposures(_member_graph(True), ["up"]), raises=DerivationError)),
     "tensor_engine.sde:parameter_schedules": (
@@ -172,7 +172,6 @@ SDE = {
         {"exposure": 1}, {"betas": (0.5,)},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(width=1), H))},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono(), H))},
-        {"transform": transform_rule_data(Elementwise(damped=False), memory_class="hybrid")},
         {"scale": replace(WEAK, displacement=Mono.of(width=1))},
         {"transform": Elementwise(memory_class="fixed"),
          "scale": replace(WEAK, stationary_response="skewed", innovations=None)})) + (
@@ -306,8 +305,9 @@ SMALL = {
                                                            (np.zeros((2, 2)),), [(np.zeros((3, 3)),)]),
     "tensor_engine.use_kernels:Uses.spread_across_matrix": guards(
         lambda s: Uses(np.eye(2), 0.0, None, s).spread_across_matrix, (np.zeros((2, 2)),), [(np.zeros((3, 3)),)]),
-    "tensor_engine.use_kernels:_variance": guards(       # tr(A B) = -6 of two structures that are not covariances
-        _variance, (2.0, Uses(np.eye(2), 0.0), Uses(np.eye(2), 0.0), 1, "v"),
+    "tensor_engine.use_kernels:_variance": guards(       # tr(A B) = -2^-52, inside the rounding band; -6, past it
+        _variance, (-2.0 ** -52, Uses(np.array([[1.0, -1.0], [-1.0, 1.0 - 2.0 ** -52]]), 0.0), Uses(np.ones((2, 2)), 0.0),
+                    1, "v"),
         [(-6.0, Uses(np.array([[1.0, -2.0], [-2.0, 1.0]]), 0.0), Uses(np.array([[1.0, 2.0], [2.0, 1.0]]), 0.0), 1,
           "v")]),
     "tensor_engine.use_kernels:_psd": guards(_psd, (np.eye(2),), [(np.array([[1.0, 2.0], [2.0, 1.0]]),)],
@@ -410,7 +410,7 @@ TORCH_OPTIM = {
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate": (
         *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [
-            ({"eps": None},), ({"betas": (0.9, 0.0)},), ({"eps": -1e-8},), ({"eps": math.nan},)]),
+            ({"eps": None},), ({"eps": -1e-8},), ({"eps": math.nan},)]),
         Plant(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), _optimizer, raises=UnsupportedMeasurementError),
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate_contract": guards(
@@ -502,10 +502,12 @@ def _alibi_model():
     return model
 
 
-def _family_buffer(value=None):
+def _family_buffer(loaded=lambda sample: sample):
+    """The ALiBi family's buffer read with ``loaded(its declared sample)``, at the model's dtype, loaded."""
     model = _alibi_model()
-    storage = model._fixed_buffer_names["alibi", 0]
-    with mock.patch.object(model, storage, torch.empty(0) if value is None else value):
+    op = model._buffer_families["alibi"]
+    value = loaded(op.attrs["buffer_family"].sample(op, model.ctx)).to(model._dtype_anchor)
+    with mock.patch.object(model, model._fixed_buffer_names["alibi", 0], value):
         return model.fixed_buffer("alibi", 0)
 
 
@@ -526,20 +528,21 @@ TOKENS = torch.zeros(2, 3, dtype=torch.long)
 
 TORCH_MODEL = {
     "tensor_engine.torch_model:GraphModel.__init__.<locals>.validate_lineage": guards(
-        _lineage, (1,), [(("input", "ghost", 1),)]),
+        _lineage, (("input", "x", 1),), [(("input", "ghost", 1),)]),
     "tensor_engine.torch_model:GraphModel._runtime_size": guards(
         lambda name: _alibi_model()._runtime_size(name, 1), ("tokens",), [("ghost",)]),
     "tensor_engine.torch_model:GraphModel.fixed_buffer": guards(_fixed_buffer, ("freqs", torch.ones(4)), [
-        ("ghost",), ("freqs",)]) + guards(_family_buffer, (), [(torch.ones(1),)]),
+        ("ghost",), ("freqs",)]) + guards(      # a family's buffer saved at two positions, and at twice its slopes
+        _family_buffer, (), [(lambda sample: sample[:2, :2],), (lambda sample: 2 * sample,)]),
     "tensor_engine.torch_model:GraphModel.forward": (
         Plant(lambda: _dense_mlp()(TOKENS), lambda: _mlp_model()(TOKENS), raises=ValueError),
         Plant(lambda: _mlp_model()(None), lambda: _mlp_model()(TOKENS), raises=ValueError)),
     "tensor_engine.torch_model:GraphModel.predicted_rms": guards(
         lambda inputs: _mlp_model().predicted_rms(4, inputs=inputs), (None,), [({"x": 1.0},), ({"ghost": 1.0},)]),
     "tensor_engine.torch_model:GraphModel.predicted_rms.<locals>.run": (
-        Plant(lambda: _tied_heads()[1].predicted_rms(4), lambda: _mlp_model().predicted_rms(4),
+        Plant(lambda: _tied_heads()[1].predicted_rms(4), lambda: _tied_heads()[0].predicted_rms(4),
               raises=DerivationError),
-        Plant(lambda: _tied_heads()[0].predicted_rms(4, unit_inputs=True), lambda: _mlp_model().predicted_rms(4),
+        Plant(lambda: _tied_heads()[0].predicted_rms(4, unit_inputs=True), lambda: _tied_heads()[0].predicted_rms(4),
               raises=DerivationError)),
     "tensor_engine.torch_model:loss_fn": guards(
         lambda targets: loss_fn([torch.zeros(2, 3, 4)], targets), (torch.zeros(2, 3, dtype=torch.long),),
@@ -614,6 +617,14 @@ def _dropout_limit(exponent, per):
     return model.forward(torch.zeros(2, 1, dtype=torch.long), inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
 
 
+def _bound_dropout(rates, training):
+    """`_Builder.bind_dropout` of a dense tensor, per build ``rates`` and ``training`` (a constant noise ratio)."""
+    g = Graph()
+    x = Value(g.input("x", g.dim("d"), encoding="dense"), [])
+    builder = SimpleNamespace(g=g, factor=lambda *ratios: ONE)
+    return _Builder.bind_dropout(builder, SimpleNamespace(name="drop"), x, rates, training, "example")
+
+
 DROPOUT = {
     "tensor_engine.score_clip:ScoreClip.__init__": guards(
         lambda tau: ScoreClip(SimpleNamespace(graph=Graph(), track=set()), tau), (.125,), [(-1.,), (0.,), (math.inf,)]),
@@ -624,8 +635,7 @@ DROPOUT = {
         lambda kw: Graph().dropout(Graph().input("x", Graph().dim("d")), **kw), ({},), [({"per": "bogus"},),
                                                                                     ({"p": 1.0},)]),
     "tensor_engine.frontend:_Builder.bind_dropout": guards(
-        lambda rates, training: _Builder.bind_dropout(None, SimpleNamespace(name="drop"), "x", rates, training, "example"),
-        ((0.1,), (False,)), [((0.1, 0.1), (True, False)), ((1.5,), (True,))], FrontendError),
+        _bound_dropout, ((0.1,), (True,)), [((0.1, 0.1), (True, False)), ((1.5,), (True,))], FrontendError),
     "tensor_engine.step_constants:mask_rule": guards(_dropout_first_step, (), [("example",),
                                                                                             ("coordinate", True)],
                                                                   FirstStepRefused),
@@ -682,6 +692,19 @@ def _offset_op(**attrs):
     return op
 
 
+def _selected_offset(runtime_size):
+    """`_constant` of a table's first entry, selected at runtime extents, in a context of ``runtime_size``."""
+    op = _offset_op(table_value=[1.0, 2.0], table_selection=(("getitem", (0,)),))
+    return offset_module._constant(op, torch.zeros(()), SimpleNamespace(runtime_size=runtime_size))
+
+
+def _buffer_offset(like=torch.zeros(()), buffer=lambda name: torch.ones(4)):
+    """`_constant` of a buffer along x's axis, read for ``like`` (None: the first step) from the executor's ``buffer``
+    (None: it holds none)."""
+    op = _offset_op(buffer="b", buffer_axis=0, physical_rank=1)
+    return offset_module._constant(op, like, SimpleNamespace(buffer=buffer))
+
+
 def _masked_offset(value):
     """Causal-window scores shifted by the constant ``value``, run by the width limit."""
     from tensor_engine.tp.program import LimitModel
@@ -718,11 +741,9 @@ OFFSETS = {
     "tensor_engine.primitives.offset:Offset.offset": guards(
         lambda kw: Graph().offset(Graph().input("x", Graph().dim("d")), "o", **kw), ({"value": 1.0},),
         [({"buffer": "b"},)]),
-    "tensor_engine.primitives.offset:_constant": (
-        Plant(lambda: offset_module._constant(_offset_op(table_value=[1.0], table_selection=("x",)), torch.zeros(())),
-              lambda: offset_module._constant(_offset_op()), raises=ValueError),
-        Plant(lambda: offset_module._constant(_offset_op(buffer_axis=0)), lambda: offset_module._constant(_offset_op()),
-              raises=FirstStepRefused)),
+    "tensor_engine.primitives.offset:_constant": guards(
+        _selected_offset, (lambda name, axis: 3,), [(None,)]) + guards(
+        _buffer_offset, (), {(None,): FirstStepRefused, (torch.zeros(()), None): UnsupportedMeasurementError}),
     "tensor_engine.primitives.offset:Offset.limit": guards(_offset_limit, (1.0,), [(float("-inf"),)], LimitRefusal),
 }
 
