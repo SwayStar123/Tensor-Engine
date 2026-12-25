@@ -1,7 +1,7 @@
 /- The executed multi-stream stack's writes' part under fixed mixings and writes orthogonal across blocks
    (`hyper_depth_bound`): it unrolls into fixed kernels acting on each block's write (`hyper_stack_unroll`), so its
    second moment is the sum of the blocks' (`hyper_stack_second_moment`), each within the write's band
-   (`kernel_write_sq_le`, `kernel_write_sq_ge`). Also the transport in the summed square over the streams, which
+   (`hyper_block_moment_le`, `hyper_block_moment_ge`: moments of the write's envelope and floor times the branch). Also the transport in the summed square over the streams, which
    costs the stream count (`transport_sq_sum_le`, `transport_adjoint_sq_sum_le`). -/
 import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
@@ -230,48 +230,58 @@ lemma hyper_stack_second_moment {n d : ℕ} (L : ℕ) (s : ℝ) (K : ℕ → Fin
   congr 1
   exact (Finset.sum_congr rfl fun k _ => Finset.sum_comm).trans Finset.sum_comm
 
-/-- One block's write through its kernel, upper: at most n χ² times the branch's second moment. -/
+/-- The envelope's moment as a sum of square-integrable terms: u² Σ_r b_r² = Σ_r (u b_r)². -/
+lemma envelope_integrable {d : ℕ} (u : Ω → ℝ) (b : Ω → Fin d → ℝ) (hub : ∀ r, MemLp (fun ω => u ω * b ω r) 2) :
+    Integrable (fun ω => u ω ^ 2 * ∑ r, b ω r ^ 2) := by
+  have h : Integrable (fun ω => ∑ r, (u ω * b ω r) ^ 2) := integrable_finsetSum _ fun r _ => (hub r).integrable_sq
+  have e : (fun ω => u ω ^ 2 * ∑ r, b ω r ^ 2) = fun ω => ∑ r, (u ω * b ω r) ^ 2 := funext fun ω => by
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun r _ => (mul_pow _ _ _).symm
+  rw [e]
+  exact h
+
+/-- One block's write through its kernel, upper: at most n times the moment of the write's envelope times the
+    branch, E[u² ||b||²], for |c_j| ≤ u sample by sample. -/
 lemma hyper_block_moment_le {n d : ℕ} (K : Fin n → Fin n → ℝ) (c : Ω → Fin n → ℝ) (b : Ω → Fin d → ℝ)
-    (chi shi : ℝ) (h0 : ∀ j k, 0 ≤ K j k) (hcol : ∀ k, ∑ j, K j k ≤ 1)
-    (hW : ∀ k r, MemLp (fun ω => c ω k * b ω r) 2) (hb : ∀ r, MemLp (fun ω => b ω r) 2)
-    (hc : ∀ ω k, |c ω k| ≤ chi) (hshi : ∫ ω, ∑ r, b ω r ^ 2 ≤ shi ^ 2) :
-    ∫ ω, ∑ k, ∑ r, (∑ j, K j k * (c ω j * b ω r)) ^ 2 ≤ (n : ℝ) * (chi ^ 2 * shi ^ 2) := by
+    (u : Ω → ℝ) (shi : ℝ) (h0 : ∀ j k, 0 ≤ K j k) (hcol : ∀ k, ∑ j, K j k ≤ 1)
+    (hW : ∀ k r, MemLp (fun ω => c ω k * b ω r) 2) (hub : ∀ r, MemLp (fun ω => u ω * b ω r) 2)
+    (hc : ∀ ω k, |c ω k| ≤ u ω) (hshi : ∫ ω, u ω ^ 2 * ∑ r, b ω r ^ 2 ≤ shi ^ 2) :
+    ∫ ω, ∑ k, ∑ r, (∑ j, K j k * (c ω j * b ω r)) ^ 2 ≤ (n : ℝ) * shi ^ 2 := by
   have hint : Integrable (fun ω => ∑ k, ∑ r, (∑ j, K j k * (c ω j * b ω r)) ^ 2) :=
     integrable_finsetSum _ fun k _ => integrable_finsetSum _ fun r _ =>
       (memLp_finsetSum _ fun j _ => (hW j r).const_mul (K j k)).integrable_sq
-  have hbi : Integrable (fun ω => ∑ r, b ω r ^ 2) := integrable_finsetSum _ fun r _ => (hb r).integrable_sq
-  have hrhs : Integrable (fun ω => (n : ℝ) * (chi ^ 2 * ∑ r, b ω r ^ 2)) := (hbi.const_mul _).const_mul _
+  have hrhs : Integrable (fun ω => (n : ℝ) * (u ω ^ 2 * ∑ r, b ω r ^ 2)) := (envelope_integrable u b hub).const_mul _
   calc ∫ ω, ∑ k, ∑ r, (∑ j, K j k * (c ω j * b ω r)) ^ 2
-      ≤ ∫ ω, (n : ℝ) * (chi ^ 2 * ∑ r, b ω r ^ 2) := integral_mono hint hrhs fun ω => by
+      ≤ ∫ ω, (n : ℝ) * (u ω ^ 2 * ∑ r, b ω r ^ 2) := integral_mono hint hrhs fun ω => by
         beta_reduce
         rw [Finset.sum_comm]
-        calc ∑ r, ∑ k, (∑ j, K j k * (c ω j * b ω r)) ^ 2 ≤ ∑ r, (n : ℝ) * (chi ^ 2 * b ω r ^ 2) :=
-              Finset.sum_le_sum fun r _ => kernel_write_sq_le K (c ω) (b ω r) chi h0 hcol (hc ω)
-          _ = (n : ℝ) * (chi ^ 2 * ∑ r, b ω r ^ 2) := by simp_rw [← Finset.mul_sum]
-    _ = (n : ℝ) * (chi ^ 2 * ∫ ω, ∑ r, b ω r ^ 2) := by rw [integral_const_mul, integral_const_mul]
-    _ ≤ (n : ℝ) * (chi ^ 2 * shi ^ 2) := by gcongr
+        calc ∑ r, ∑ k, (∑ j, K j k * (c ω j * b ω r)) ^ 2 ≤ ∑ r, (n : ℝ) * (u ω ^ 2 * b ω r ^ 2) :=
+              Finset.sum_le_sum fun r _ => kernel_write_sq_le K (c ω) (b ω r) (u ω) h0 hcol (hc ω)
+          _ = (n : ℝ) * (u ω ^ 2 * ∑ r, b ω r ^ 2) := by simp_rw [← Finset.mul_sum]
+    _ = (n : ℝ) * ∫ ω, u ω ^ 2 * ∑ r, b ω r ^ 2 := integral_const_mul _ _
+    _ ≤ (n : ℝ) * shi ^ 2 := mul_le_mul_of_nonneg_left hshi (Nat.cast_nonneg n)
 
-/-- One block's write through its kernel, lower: at least n χ² times the branch's second moment for column mass
-    exactly one and write entries at least χ ≥ 0. -/
+/-- One block's write through its kernel, lower: at least n times the moment of the write's floor times the
+    branch, E[m² ||b||²], for column mass exactly one and c_j ≥ m ≥ 0 sample by sample. -/
 lemma hyper_block_moment_ge {n d : ℕ} (K : Fin n → Fin n → ℝ) (c : Ω → Fin n → ℝ) (b : Ω → Fin d → ℝ)
-    (clo slo : ℝ) (h0 : ∀ j k, 0 ≤ K j k) (hcol : ∀ k, ∑ j, K j k = 1)
-    (hW : ∀ k r, MemLp (fun ω => c ω k * b ω r) 2) (hb : ∀ r, MemLp (fun ω => b ω r) 2)
-    (hclo : 0 ≤ clo) (hc : ∀ ω k, clo ≤ c ω k) (hslo : slo ^ 2 ≤ ∫ ω, ∑ r, b ω r ^ 2) :
-    (n : ℝ) * (clo ^ 2 * slo ^ 2) ≤ ∫ ω, ∑ k, ∑ r, (∑ j, K j k * (c ω j * b ω r)) ^ 2 := by
+    (m : Ω → ℝ) (slo : ℝ) (h0 : ∀ j k, 0 ≤ K j k) (hcol : ∀ k, ∑ j, K j k = 1)
+    (hW : ∀ k r, MemLp (fun ω => c ω k * b ω r) 2) (hmb : ∀ r, MemLp (fun ω => m ω * b ω r) 2)
+    (hm : ∀ ω, 0 ≤ m ω) (hc : ∀ ω k, m ω ≤ c ω k) (hslo : slo ^ 2 ≤ ∫ ω, m ω ^ 2 * ∑ r, b ω r ^ 2) :
+    (n : ℝ) * slo ^ 2 ≤ ∫ ω, ∑ k, ∑ r, (∑ j, K j k * (c ω j * b ω r)) ^ 2 := by
   have hint : Integrable (fun ω => ∑ k, ∑ r, (∑ j, K j k * (c ω j * b ω r)) ^ 2) :=
     integrable_finsetSum _ fun k _ => integrable_finsetSum _ fun r _ =>
       (memLp_finsetSum _ fun j _ => (hW j r).const_mul (K j k)).integrable_sq
-  have hbi : Integrable (fun ω => ∑ r, b ω r ^ 2) := integrable_finsetSum _ fun r _ => (hb r).integrable_sq
-  have hlhs : Integrable (fun ω => (n : ℝ) * (clo ^ 2 * ∑ r, b ω r ^ 2)) := (hbi.const_mul _).const_mul _
-  calc (n : ℝ) * (clo ^ 2 * slo ^ 2) ≤ (n : ℝ) * (clo ^ 2 * ∫ ω, ∑ r, b ω r ^ 2) := by gcongr
-    _ = ∫ ω, (n : ℝ) * (clo ^ 2 * ∑ r, b ω r ^ 2) := by rw [integral_const_mul, integral_const_mul]
+  have hlhs : Integrable (fun ω => (n : ℝ) * (m ω ^ 2 * ∑ r, b ω r ^ 2)) := (envelope_integrable m b hmb).const_mul _
+  calc (n : ℝ) * slo ^ 2 ≤ (n : ℝ) * ∫ ω, m ω ^ 2 * ∑ r, b ω r ^ 2 :=
+        mul_le_mul_of_nonneg_left hslo (Nat.cast_nonneg n)
+    _ = ∫ ω, (n : ℝ) * (m ω ^ 2 * ∑ r, b ω r ^ 2) := (integral_const_mul _ _).symm
     _ ≤ ∫ ω, ∑ k, ∑ r, (∑ j, K j k * (c ω j * b ω r)) ^ 2 := integral_mono hlhs hint fun ω => by
         beta_reduce
         rw [Finset.sum_comm]
-        calc (n : ℝ) * (clo ^ 2 * ∑ r, b ω r ^ 2) = ∑ r, (n : ℝ) * (clo ^ 2 * b ω r ^ 2) := by
+        calc (n : ℝ) * (m ω ^ 2 * ∑ r, b ω r ^ 2) = ∑ r, (n : ℝ) * (m ω ^ 2 * b ω r ^ 2) := by
               simp_rw [← Finset.mul_sum]
           _ ≤ ∑ r, ∑ k, (∑ j, K j k * (c ω j * b ω r)) ^ 2 :=
-              Finset.sum_le_sum fun r _ => kernel_write_sq_ge K (c ω) (b ω r) clo h0 hcol hclo (hc ω)
+              Finset.sum_le_sum fun r _ => kernel_write_sq_ge K (c ω) (b ω r) (m ω) h0 hcol (hm ω) (hc ω)
 
 /-- The executed stack's writes' part under fixed mixings and writes orthogonal across blocks: its second moment is
     s² times the sum over the blocks of each write's through a fixed kernel of the mixings. -/

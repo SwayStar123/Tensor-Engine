@@ -253,13 +253,6 @@ def test_hyper_stream_deviation_over_depth_forcing_and_leak():
     assert floors[1e-6] > 0 and 0.5 < floors[1e-3] / floors[1e-6] / 1e3 < 2
 
 
-def test_hyper_depth_bound_arithmetic():
-    for alpha in (0.5, 0.75, 1.0):
-        for L in (1, 4, 64, 1024):
-            assert L * (1.3 * L ** -alpha) ** 2 * 0.7 ** 2 <= 1.3 ** 2 * 0.7 ** 2 + 1e-12
-    assert 1024 * (1.3 * 1024 ** -0.25) ** 2 > 30 * 1.3 ** 2
-
-
 def test_hyper_depth_sum_coherent_identity():
     """The executed stack (`hyper_update`, executed Sinkhorn mixings): its writes' part is within n L s^2 sum_l
     ||c_l||^2 ||b_l||^2 for random writes and branches; at eps = 0 one write c = 1, b in every block gives s L b on
@@ -409,7 +402,8 @@ def test_lean_templates_fill(claim):
         filled = claim._fill(template)
         assert "{c" not in filled and "{k_" not in filled
     # the executed-map claims read the Lean executed ops checked against `torch_ops` (`Ops.sinkhorn`, `Ops.hyperUpdate`)
-    executed = {SINKHORN_EXECUTED: "Ops.sinkhorn", HYPER_DEPTH_SUM_COHERENT: "Ops.hyperUpdate"}
+    executed = {SINKHORN_EXECUTED: "Ops.sinkhorn", HYPER_DEPTH_BOUND: "Ops.hyperUpdate",
+                HYPER_DEPTH_SUM_COHERENT: "Ops.hyperUpdate"}
     assert ("Ops." in claim.lean_identity) == (claim in executed)
     assert "Ops." not in claim.lean_identity.replace(executed.get(claim, "Ops."), "")
     assert claim.lean_identity.count("(") == claim.lean_identity.count(")")

@@ -27,6 +27,7 @@ namespace TensorEngine
 #print axioms column_substochastic_transport_scaling_holds
 #print axioms hyper_depth_bound_identity_holds
 #print axioms hyper_depth_bound_scaling_holds
+#print axioms hyper_depth_bound_lower_holds
 #print axioms hyper_depth_sum_coherent_identity_holds
 #print axioms hyper_depth_sum_coherent_scaling_holds
 #print axioms sinkhorn_cross_ratio_invariant

@@ -1912,6 +1912,7 @@ FACT_TAGS = {               # `hf_<key>`: key -> the function deciding it (`modu
     "decay_log_floor": "activations._bounded_decay_core",
     "exchangeable_norm_input": "measurable._sliced",
     "exp_exponent_sign": "claims.lipschitz._growth",
+    "fixed_stream_count": "primitives.hyper_residual.HyperResidual.hyper_residual",     # refuses a growing stream axis
     "fixed_weight_sum": "rulelang.vocabulary.fixes_sums",
     "gaussian_bracket": "claims.act_lower.bracket_ok",
     "governing_use": "max_norm.governing",

@@ -3429,6 +3429,7 @@ formal/TensorEngine/Proofs/StepShare/RankFraction.lean
 formal/TensorEngine/Proofs/StepShare/RankWindow.lean
 formal/TensorEngine/Proofs/Steps.lean
 formal/TensorEngine/Proofs/StreamMix.lean
+formal/TensorEngine/Proofs/StreamMix/DepthStack.lean
 formal/TensorEngine/Proofs/StreamTransport.lean
 formal/TensorEngine/Proofs/StreamTransport/BlockFrame.lean
 formal/TensorEngine/Proofs/StreamTransport/Doob.lean

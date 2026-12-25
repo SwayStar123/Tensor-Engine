@@ -2024,66 +2024,69 @@ lemma hyper_depth_share (L : ℕ) (a α : ℝ) (hL : 1 ≤ L) :
   rw [mul_pow, rpow_sq_eq hLpos, show (1 : ℝ) - 2 * α = 1 + 2 * (-α) by ring, Real.rpow_add hLpos, Real.rpow_one]
   ring
 
-/-- The executed stack's writes' part, at least n L^(1-2α) a² χ² σ² for unit column sums, write entries at least
-    χ ≥ 0 and branch second moments at least σ². -/
-lemma hyper_depth_lower {Ω : Type*} [MeasureSpace Ω] {n d : ℕ} (L : ℕ) (a α clo slo : ℝ)
+/-- The executed stack's writes' part, at least n L^(1-2α) a² σ² for unit column sums and a write floor m ≥ 0 with
+    E[m² ||b||²] ≥ σ². -/
+lemma hyper_depth_lower {Ω : Type*} [MeasureSpace Ω] {n d : ℕ} (L : ℕ) (a α slo : ℝ)
     (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Ω → Fin n → ℝ) (b : ℕ → Ω → Fin d → ℝ)
-    (X Y : ℕ → Ω → Fin n → Fin d → ℝ) (h0 : ∀ l j k, 0 ≤ M l j k) (hone : ∀ l k, ∑ j, M l j k = 1)
-    (hY : Y 0 = X 0)
+    (X Y : ℕ → Ω → Fin n → Fin d → ℝ) (m : ℕ → Ω → ℝ) (h0 : ∀ l j k, 0 ≤ M l j k)
+    (hone : ∀ l k, ∑ j, M l j k = 1) (hY : Y 0 = X 0)
     (hX : ∀ l ω, X (l + 1) ω = Ops.hyperUpdate (a * (L : ℝ) ^ (-α)) (X l ω) (M l) (c l ω) (b l ω))
     (hYs : ∀ l ω, Y (l + 1) ω = Ops.hyperUpdate 0 (Y l ω) (M l) (c l ω) (b l ω))
-    (hW : ∀ l k r, MemLp (fun ω => c l ω k * b l ω r) 2) (hb : ∀ l r, MemLp (fun ω => b l ω r) 2)
+    (hW : ∀ l k r, MemLp (fun ω => c l ω k * b l ω r) 2)
     (horth : ∀ l l', l ≠ l' → ∀ j k r, ∫ ω, (c l ω j * b l ω r) * (c l' ω k * b l' ω r) = 0)
-    (hc : ∀ l ω k, clo ≤ c l ω k) (hclo : 0 ≤ clo) (hslo : ∀ l, slo ^ 2 ≤ ∫ ω, ∑ r, b l ω r ^ 2) (hL : 1 ≤ L) :
-    (n : ℝ) * ((L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * (clo ^ 2 * slo ^ 2)))
-      ≤ ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2 := by
+    (hm : ∀ l ω, 0 ≤ m l ω) (hc : ∀ l ω k, m l ω ≤ c l ω k) (hmb : ∀ l r, MemLp (fun ω => m l ω * b l ω r) 2)
+    (hslo : ∀ l, slo ^ 2 ≤ ∫ ω, m l ω ^ 2 * ∑ r, b l ω r ^ 2) (hL : 1 ≤ L) :
+    (n : ℝ) * ((L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * slo ^ 2)) ≤ ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2 := by
   obtain ⟨K, hK0, -, hKone, heq⟩ := StreamMix.hyper_stack_moment_eq L _ M c b X Y h0
     (fun l k => (hone l k).le) hY hX hYs hW horth
   rw [heq]
-  calc (n : ℝ) * ((L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * (clo ^ 2 * slo ^ 2)))
-      = (a * (L : ℝ) ^ (-α)) ^ 2 * ∑ _l ∈ Finset.range L, (n : ℝ) * (clo ^ 2 * slo ^ 2) := by
+  calc (n : ℝ) * ((L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * slo ^ 2))
+      = (a * (L : ℝ) ^ (-α)) ^ 2 * ∑ _l ∈ Finset.range L, (n : ℝ) * slo ^ 2 := by
         rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
-        linear_combination (-((n : ℝ) * (clo ^ 2 * slo ^ 2))) * hyper_depth_share L a α hL
+        linear_combination (-((n : ℝ) * slo ^ 2)) * hyper_depth_share L a α hL
     _ ≤ _ := mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun l _ =>
-        StreamMix.hyper_block_moment_ge (K l) (c l) (b l) clo slo (hK0 l) (hKone hone l) (hW l) (hb l) hclo (hc l)
-          (hslo l)) (sq_nonneg _)
+        StreamMix.hyper_block_moment_ge (K l) (c l) (b l) (m l) slo (hK0 l) (hKone hone l) (hW l) (hmb l) (hm l)
+          (hc l) (hslo l)) (sq_nonneg _)
 
 theorem hyper_depth_bound_identity_holds : hyper_depth_bound_identity := by
-  refine ⟨?_, fun a α clo slo B hα hne hclo => ?_⟩
-  · intro Ω _ _ L n d a α clo chi slo shi M c b X Y h0 hcol hY hX hYs hW hb horth hc hshi hL
-    obtain ⟨K, hK0, hKcol, -, heq⟩ := StreamMix.hyper_stack_moment_eq L _ M c b X Y h0 hcol hY hX hYs hW horth
-    have hup : ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2
-        ≤ (n : ℝ) * ((L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * (chi ^ 2 * shi ^ 2))) := by
-      rw [heq]
-      calc (a * (L : ℝ) ^ (-α)) ^ 2 * ∑ l ∈ Finset.range L,
-            ∫ ω, ∑ k, ∑ r, (∑ j, K l j k * (c l ω j * b l ω r)) ^ 2
-          ≤ (a * (L : ℝ) ^ (-α)) ^ 2 * ∑ _l ∈ Finset.range L, (n : ℝ) * (chi ^ 2 * shi ^ 2) :=
-            mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun l _ =>
-              StreamMix.hyper_block_moment_le (K l) (c l) (b l) chi shi (hK0 l) (hKcol l) (hW l) (hb l) (hc l)
-                (hshi l)) (sq_nonneg _)
-        _ = _ := by
-            rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
-            linear_combination ((n : ℝ) * (chi ^ 2 * shi ^ 2)) * hyper_depth_share L a α hL
-    refine ⟨⟨K, hK0, hKcol, heq⟩, hup, fun hα => hup.trans ?_, fun hone hclo' h0clo hslo =>
-      hyper_depth_lower L a α clo slo M c b X Y h0 hone hY hX hYs hW hb horth hclo' h0clo hslo hL⟩
-    have h1 : (L : ℝ) ^ (1 - 2 * α) ≤ 1 :=
-      Real.rpow_le_one_of_one_le_of_nonpos (by exact_mod_cast hL) (by linarith)
-    have h2 : 0 ≤ a ^ 2 * (chi ^ 2 * shi ^ 2) := by positivity
-    exact mul_le_mul_of_nonneg_left (by nlinarith) (Nat.cast_nonneg n)
-  · have hpos : 0 < a ^ 2 * (clo ^ 2 * slo ^ 2) := by
-      rw [← mul_pow, ← mul_pow]
+  intro Ω _ _ L n d a α shi M c b X Y u h0 hcol hY hX hYs hW horth hc hub hshi hL
+  obtain ⟨K, hK0, hKcol, -, heq⟩ := StreamMix.hyper_stack_moment_eq L _ M c b X Y h0 hcol hY hX hYs hW horth
+  have hup : ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2
+      ≤ (n : ℝ) * ((L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * shi ^ 2)) := by
+    rw [heq]
+    calc (a * (L : ℝ) ^ (-α)) ^ 2 * ∑ l ∈ Finset.range L,
+          ∫ ω, ∑ k, ∑ r, (∑ j, K l j k * (c l ω j * b l ω r)) ^ 2
+        ≤ (a * (L : ℝ) ^ (-α)) ^ 2 * ∑ _l ∈ Finset.range L, (n : ℝ) * shi ^ 2 :=
+          mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun l _ =>
+            StreamMix.hyper_block_moment_le (K l) (c l) (b l) (u l) shi (hK0 l) (hKcol l) (hW l) (hub l) (hc l)
+              (hshi l)) (sq_nonneg _)
+      _ = _ := by
+          rw [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
+          linear_combination ((n : ℝ) * shi ^ 2) * hyper_depth_share L a α hL
+  refine ⟨⟨K, hK0, hKcol, heq⟩, hup, fun hα => hup.trans ?_⟩
+  have h1 : (L : ℝ) ^ (1 - 2 * α) ≤ 1 :=
+    Real.rpow_le_one_of_one_le_of_nonpos (by exact_mod_cast hL) (by linarith)
+  have h2 : 0 ≤ a ^ 2 * shi ^ 2 := by positivity
+  exact mul_le_mul_of_nonneg_left (by nlinarith) (Nat.cast_nonneg n)
+
+theorem hyper_depth_bound_lower_holds : hyper_depth_bound_lower := by
+  refine ⟨?_, fun a α slo B hα hne => ?_⟩
+  · intro Ω _ _ L n d a α slo M c b X Y m h0 hone hY hX hYs hW horth hm hc hmb hslo hL
+    exact hyper_depth_lower L a α slo M c b X Y m h0 hone hY hX hYs hW horth hm hc hmb hslo hL
+  · have hpos : 0 < a ^ 2 * slo ^ 2 := by
+      rw [← mul_pow]
       exact lt_of_le_of_ne (sq_nonneg _) (Ne.symm (pow_ne_zero 2 hne))
     have ht := (tendsto_rpow_atTop (show (0 : ℝ) < 1 - 2 * α by linarith)).comp tendsto_natCast_atTop_atTop
-    obtain ⟨L0, hL0⟩ := Filter.eventually_atTop.mp (ht.eventually_gt_atTop (B / (a ^ 2 * (clo ^ 2 * slo ^ 2))))
+    obtain ⟨L0, hL0⟩ := Filter.eventually_atTop.mp (ht.eventually_gt_atTop (B / (a ^ 2 * slo ^ 2)))
     refine ⟨max L0 1, ?_⟩
-    intro Ω _ _ L n d M c b X Y h0 hone hY hX hYs hW hb horth hc hslo hn hL
+    intro Ω _ _ L n d M c b X Y m h0 hone hY hX hYs hW horth hm hc hmb hslo hn hL
     have h := hL0 L (le_of_max_le_left hL)
     simp only [Function.comp] at h
     rw [div_lt_iff₀ hpos] at h
     have hn1 : (1 : ℝ) ≤ n := by exact_mod_cast hn
-    have hlow := hyper_depth_lower L a α clo slo M c b X Y h0 hone hY hX hYs hW hb horth hc hclo hslo
+    have hlow := hyper_depth_lower L a α slo M c b X Y m h0 hone hY hX hYs hW horth hm hc hmb hslo
       (le_of_max_le_right hL)
-    have hnn : 0 ≤ (L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * (clo ^ 2 * slo ^ 2)) :=
+    have hnn : 0 ≤ (L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * slo ^ 2) :=
       mul_nonneg (Real.rpow_nonneg (Nat.cast_nonneg L) _) hpos.le
     nlinarith
 

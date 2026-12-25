@@ -183,7 +183,7 @@ def sinkhorn_executed_scaling : Prop :=
 def sinkhorn_executed_eps_zero_column_sums_one : Prop :=
   ∀ (n iters : ℕ) (Z : Fin n → Fin n → ℝ) (j : Fin n), ∑ i, Ops.sinkhorn iters 0 Z i j = 1
 
-/-- A change D of weights acting on values X splits exactly into its action on the values' deviation and its sums times the mean: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) + (sum_j D_jk) m_r for every m. Weights whose sums over the summed index stay fixed (sum_j D_jk = 0) therefore annihilate values equal along it, and the change moves the output only through the values' deviation from their mean. With |X_jr - m_r| <= R the fixed-sum action is at most (sum_j |D_jk|) R. Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + deviation, an upper bound (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`): a change orthogonal to the deviation along the index cancels, so it is attained only where the rule's ATTAINS rows say.
+/-- A change D of weights acting on values X splits exactly into its action on the values' deviation and its sums times the mean: sum_j D_jk X_jr = sum_j D_jk (X_jr - m_r) + (sum_j D_jk) m_r for every m. Weights whose sums over the summed index stay fixed (sum_j D_jk = 0) therefore annihilate values equal along it, and the change moves the output only through the values' deviation from their mean. With |X_jr - m_r| <= R the fixed-sum action is at most (sum_j |D_jk|) R. Deterministic. Exponent reading with the change N^change and the deviation N^deviation: change + deviation (the sum over the index is the rule's gain; the sums' part is `hyper_stream_deviation`).
     Used by: the change of a weighted sum (`mix`, the multi-stream residual's mixing) when the values are copies plus a deviation: the weights' change acts on the deviation, and on the mean only through its sums.
     Read by (generated): primitives.mix.Mix.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.delta. -/
 def fixed_sum_annihilation_identity : Prop :=
@@ -245,53 +245,68 @@ def column_substochastic_transport_scaling : Prop :=
   ∀ (N ξ : ℝ), 0 < N →
     (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * ξ)) ^ 2
 
-/-- The executed stack X_(l+1) = `Ops.hyperUpdate` s X_l M_l c_l b_l (`torch_ops.hyper_update`), s = a L^-alpha, L >= 1, with fixed nonnegative mixings of column sums at most one and random writes c_l (x) b_l whose entries are uncorrelated across blocks within a feature (`mixing independent of the writes`, which reads the writes as orthogonal across blocks): its writes' part X_L - Y_L (Y the same stack at s = 0) has E||X_L - Y_L||_F^2 = s^2 sum_(l<L) E||K_l^T (c_l (x) b_l)||_F^2 for nonnegative kernels K_l of column sums at most one (no cross terms). With |c_l| <= chi and E||b_l||^2 <= shi^2 it is <= n L^(1 - 2 alpha) a^2 chi^2 shi^2, so <= n a^2 chi^2 shi^2 at every L for alpha >= 1/2. With column sums exactly one (the executed Sinkhorn at eps = 0), write entries c_l >= clo >= 0 and E||b_l||^2 >= slo^2 it is >= n L^(1 - 2 alpha) a^2 clo^2 slo^2, so for alpha < 1/2 and a clo slo != 0 it exceeds every constant from some depth on. The reading, at a fixed stream count n, is the gap of the rule's constraint: factor + depth/2 + write + branch - stream <= 0 (branch and stream both summed over the features), two-sided for the bands clo, chi = Theta(N^write) and slo, shi = Theta of the branch's norm over its features; a write without a positive floor (a sign change across streams, entries reaching zero) or a column defect leaves the upper side only.
+/-- The executed stack X_(l+1) = `Ops.hyperUpdate` s X_l M_l c_l b_l (`torch_ops.hyper_update`), s = a L^-alpha, L >= 1, with fixed nonnegative mixings of column sums at most one and random writes c_l (x) b_l whose entries are uncorrelated across blocks within a feature (`mixing independent of the writes`, which reads the writes as orthogonal across blocks): its writes' part X_L - Y_L (Y the same stack at s = 0) has E||X_L - Y_L||_F^2 = s^2 sum_(l<L) E||K_l^T (c_l (x) b_l)||_F^2 for nonnegative kernels K_l of column sums at most one (no cross terms). With an envelope |c_l| <= u_l sample by sample and E[u_l^2 ||b_l||^2] <= shi^2 it is <= n L^(1 - 2 alpha) a^2 shi^2, so <= n a^2 shi^2 at every L for alpha >= 1/2. The reading, at a fixed stream count n, is the gap of the rule's constraint: factor + depth/2 + write + branch - stream <= 0 (shi = Theta of the write's envelope times the branch's norm over its features, the stream's norm over them too). Below, with column sums exactly one (the executed Sinkhorn at eps = 0) and a floor c_l >= m_l >= 0 sample by sample with E[m_l^2 ||b_l||^2] >= slo^2 (a moment floor: a sigmoid write of Gaussian logits has one, a write changing sign across streams none), it is >= n L^(1 - 2 alpha) a^2 slo^2, so for alpha < 1/2 and a slo != 0 it exceeds every constant from some depth on.
     Used by: the multi-stream residual's forward (the constraint require_le(gap, ONE): the writes summed over depth stay within the stream's scale).
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.forward. -/
 def hyper_depth_bound_identity : Prop :=
-  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-      (L n d : ℕ) (a α clo chi slo shi : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Ω → Fin n → ℝ)
-      (b : ℕ → Ω → Fin d → ℝ) (X Y : ℕ → Ω → Fin n → Fin d → ℝ),
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+      (L n d : ℕ) (a α shi : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Ω → Fin n → ℝ)
+      (b : ℕ → Ω → Fin d → ℝ) (X Y : ℕ → Ω → Fin n → Fin d → ℝ) (u : ℕ → Ω → ℝ),
       ∀ (hd_substochastic : ∀ l j k, 0 ≤ M l j k), ∀ (hd_substochastic : ∀ l k, ∑ j, M l j k ≤ 1),
       ∀ (hd_stream_trajectory : Y 0 = X 0),
       ∀ (hd_stream_trajectory : ∀ l ω,
         X (l + 1) ω = Ops.hyperUpdate (a * (L : ℝ) ^ (-α)) (X l ω) (M l) (c l ω) (b l ω)),
       ∀ (hd_stream_trajectory : ∀ l ω, Y (l + 1) ω = Ops.hyperUpdate 0 (Y l ω) (M l) (c l ω) (b l ω)),
       ∀ (hr_memlp_two : ∀ l k r, MemLp (fun ω => c l ω k * b l ω r) 2 volume),
-      ∀ (hr_memlp_two : ∀ l r, MemLp (fun ω => b l ω r) 2 volume),
       ∀ (hp_mixing_independent_of_the_writes : ∀ l l', l ≠ l' → ∀ j k r,
         ∫ ω, (c l ω j * b l ω r) * (c l' ω k * b l' ω r) = 0),
-      ∀ (hd_entry_envelope : ∀ l ω k, |c l ω k| ≤ chi),
-      (∀ l, ∫ ω, ∑ r, b l ω r ^ 2 ≤ shi ^ 2) →
+      ∀ (hd_entry_envelope : ∀ l ω k, |c l ω k| ≤ u l ω),
+      ∀ (hr_memlp_two : ∀ l r, MemLp (fun ω => u l ω * b l ω r) 2 volume),
+      (∀ l, ∫ ω, u l ω ^ 2 * ∑ r, b l ω r ^ 2 ≤ shi ^ 2) →
       ∀ (hr_at_least_one_term : 1 ≤ L),
       (∃ K : ℕ → Fin n → Fin n → ℝ, (∀ l j k, 0 ≤ K l j k) ∧ (∀ l k, ∑ j, K l j k ≤ 1) ∧
           ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2 = (a * (L : ℝ) ^ (-α)) ^ 2 *
             ∑ l ∈ Finset.range L, ∫ ω, ∑ k, ∑ r, (∑ j, K l j k * (c l ω j * b l ω r)) ^ 2) ∧
-        ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2
-          ≤ (n : ℝ) * ((L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * (chi ^ 2 * shi ^ 2))) ∧
-        (1 / 2 ≤ α →
-          ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2 ≤ (n : ℝ) * (a ^ 2 * (chi ^ 2 * shi ^ 2))) ∧
-        (∀ (hf_unit_sinkhorn_columns : ∀ l k, ∑ j, M l j k = 1), (∀ l ω k, clo ≤ c l ω k) →
-          0 ≤ clo → (∀ l, slo ^ 2 ≤ ∫ ω, ∑ r, b l ω r ^ 2) →
-          (n : ℝ) * ((L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * (clo ^ 2 * slo ^ 2)))
-            ≤ ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2)) ∧
-    ∀ (a α clo slo B : ℝ), α < 1 / 2 → a * (clo * slo) ≠ 0 → 0 ≤ clo → ∃ L0 : ℕ,
-      ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-        (L n d : ℕ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Ω → Fin n → ℝ) (b : ℕ → Ω → Fin d → ℝ)
-        (X Y : ℕ → Ω → Fin n → Fin d → ℝ),
-        (∀ l j k, 0 ≤ M l j k) → (∀ l k, ∑ j, M l j k = 1) → Y 0 = X 0 →
-        (∀ l ω, X (l + 1) ω = Ops.hyperUpdate (a * (L : ℝ) ^ (-α)) (X l ω) (M l) (c l ω) (b l ω)) →
-        (∀ l ω, Y (l + 1) ω = Ops.hyperUpdate 0 (Y l ω) (M l) (c l ω) (b l ω)) →
-        (∀ l k r, MemLp (fun ω => c l ω k * b l ω r) 2 volume) → (∀ l r, MemLp (fun ω => b l ω r) 2 volume) →
-        (∀ l l', l ≠ l' → ∀ j k r, ∫ ω, (c l ω j * b l ω r) * (c l' ω k * b l' ω r) = 0) →
-        (∀ l ω k, clo ≤ c l ω k) → (∀ l, slo ^ 2 ≤ ∫ ω, ∑ r, b l ω r ^ 2) → 1 ≤ n → L0 ≤ L →
-        B < ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2
+        ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2 ≤ (n : ℝ) * ((L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * shi ^ 2)) ∧
+        (1 / 2 ≤ α → ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2 ≤ (n : ℝ) * (a ^ 2 * shi ^ 2))
 
 /-- Exponent reading of `hyper_depth_bound_identity` (coefficients generated from the engine). -/
 def hyper_depth_bound_scaling : Prop :=
   ∀ (N D φ ω β ς : ℝ), 0 < N →
     N ^ D * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2)) / (N ^ ς) ^ 2
       = (N ^ ((1 : ℝ) * φ + ((1 : ℝ) / 2) * D + (1 : ℝ) * ω + (1 : ℝ) * β + (-1 : ℝ) * ς)) ^ 2
+
+/-- A lower bound of `hyper_depth_bound_identity`'s change, on the premises mixing independent of the writes. -/
+def hyper_depth_bound_lower : Prop :=
+  (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+      (L n d : ℕ) (a α slo : ℝ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Ω → Fin n → ℝ)
+      (b : ℕ → Ω → Fin d → ℝ) (X Y : ℕ → Ω → Fin n → Fin d → ℝ) (m : ℕ → Ω → ℝ),
+      ∀ (hd_substochastic : ∀ l j k, 0 ≤ M l j k), ∀ (hf_unit_sinkhorn_columns : ∀ l k, ∑ j, M l j k = 1),
+      ∀ (hd_stream_trajectory : Y 0 = X 0),
+      ∀ (hd_stream_trajectory : ∀ l ω,
+        X (l + 1) ω = Ops.hyperUpdate (a * (L : ℝ) ^ (-α)) (X l ω) (M l) (c l ω) (b l ω)),
+      ∀ (hd_stream_trajectory : ∀ l ω, Y (l + 1) ω = Ops.hyperUpdate 0 (Y l ω) (M l) (c l ω) (b l ω)),
+      ∀ (hr_memlp_two : ∀ l k r, MemLp (fun ω => c l ω k * b l ω r) 2 volume),
+      ∀ (hp_mixing_independent_of_the_writes : ∀ l l', l ≠ l' → ∀ j k r,
+        ∫ ω, (c l ω j * b l ω r) * (c l' ω k * b l' ω r) = 0),
+      (∀ l ω, 0 ≤ m l ω) →
+      ∀ (hd_entry_envelope : ∀ l ω k, m l ω ≤ c l ω k),
+      ∀ (hr_memlp_two : ∀ l r, MemLp (fun ω => m l ω * b l ω r) 2 volume),
+      (∀ l, slo ^ 2 ≤ ∫ ω, m l ω ^ 2 * ∑ r, b l ω r ^ 2) →
+      ∀ (hr_at_least_one_term : 1 ≤ L),
+      (n : ℝ) * ((L : ℝ) ^ (1 - 2 * α) * (a ^ 2 * slo ^ 2)) ≤ ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2) ∧
+    ∀ (a α slo B : ℝ), α < 1 / 2 → a * slo ≠ 0 → ∃ L0 : ℕ,
+      ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+        (L n d : ℕ) (M : ℕ → Fin n → Fin n → ℝ) (c : ℕ → Ω → Fin n → ℝ) (b : ℕ → Ω → Fin d → ℝ)
+        (X Y : ℕ → Ω → Fin n → Fin d → ℝ) (m : ℕ → Ω → ℝ),
+        (∀ l j k, 0 ≤ M l j k) → (∀ l k, ∑ j, M l j k = 1) → Y 0 = X 0 →
+        (∀ l ω, X (l + 1) ω = Ops.hyperUpdate (a * (L : ℝ) ^ (-α)) (X l ω) (M l) (c l ω) (b l ω)) →
+        (∀ l ω, Y (l + 1) ω = Ops.hyperUpdate 0 (Y l ω) (M l) (c l ω) (b l ω)) →
+        (∀ l k r, MemLp (fun ω => c l ω k * b l ω r) 2 volume) →
+        (∀ l l', l ≠ l' → ∀ j k r, ∫ ω, (c l ω j * b l ω r) * (c l' ω k * b l' ω r) = 0) →
+        (∀ l ω, 0 ≤ m l ω) → (∀ l ω k, m l ω ≤ c l ω k) → (∀ l r, MemLp (fun ω => m l ω * b l ω r) 2 volume) →
+        (∀ l, slo ^ 2 ≤ ∫ ω, m l ω ^ 2 * ∑ r, b l ω r ^ 2) → 1 ≤ n → L0 ≤ L →
+        B < ∫ ω, ∑ k, ∑ r, (X L ω k r - Y L ω k r) ^ 2
 
 /-- The executed stack X_(l+1) = `Ops.hyperUpdate` s X_l M_l c_l b_l (`torch_ops.hyper_update`) with nonnegative mixings whose column sums are at most one, in real arithmetic, any mixings, writes and branches (no independence): its writes' part X_L - Y_L (Y the same stack at s = 0) has ||X_L - Y_L||_F^2 <= n L s^2 sum_(l<L) ||c_l||^2 ||b_l||^2 (each feature's streams move by at most the largest write per block, then Cauchy-Schwarz over the blocks). Column sums exactly one (the executed Sinkhorn at eps = 0) and one write c = 1, b in every block give X_L - Y_L = s L b on every stream, n s^2 L^2 ||b||^2. The reading (n = O(1), the sum over blocks at most L times the largest) is the gap of the rule's constraint: factor + depth + write + branch - stream <= 0.
     Used by: the multi-stream residual's forward for writes read as one vector (`Assumptions.depth_tied`): the constraint require_le(gap, ONE) in place of `hyper_depth_bound`'s orthogonal reading.
