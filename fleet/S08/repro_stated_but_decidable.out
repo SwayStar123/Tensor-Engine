@@ -1,0 +1,35 @@
+== control: got forward 1, expected 0
+param   shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------  ------------  ----------  --------  ----  ----  --  -------  -------
+W1!     hidden x in   1           1         1     n^-1  1   1        1
+W_out!  out x hidden  1           n^-1      n^-1  1     n   1        1
+! W1: not derived, not to be applied: W1+neg: a fixed linear combination whose coefficients cancel: identically zero (refuted premise: correlated operands do not cancel)
+! W_out: not derived, not to be applied: W1+neg: a fixed linear combination whose coefficients cancel: identically zero (refuted premise: correlated operands do not cancel)
+  stated: []
+  decided: (Decided(name='multiplier scale bounds', outcome='derived', reason='neg: a fixed nonzero finite multiplier per entry', ray=None), Decided(name='random forward independence', outcome='derived', reason='W_out (weight W_out): `measurable.independent_where_read`', ray=None), Decided(name='vanishing Z-dot', outcome='derived', reason='W_out (weight W_out): `measurable.independent_where_read`', ray=None), Decided(name='auxiliary selector objective', outcome='failed', reason='W_out: visible key count not derived', ray=None), Decided(name='correlated operands do not cancel', outcome='failed', reason='W1+neg: a fixed linear combination whose coefficients cancel: identically zero', ray=None), Decided(name='random backward independence', outcome='undecided', reason='W_out: its fans at the base build are unknown', ray=None), Decided(name='trained random backward independence', outcome='undecided', reason='W_out: its fans at the base build are unknown', ray=None))
+  issues: ['W1+neg: a fixed linear combination whose coefficients cancel: identically zero (refuted premise: correlated operands do not cancel)']
+== disjoint_supports: got forward 1, expected 0
+param  shape         multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+-----  ------------  ----------  --------  ----  ----  --  -------  -------
+W1     hidden x in   1           1         1     n^-1  1   1        1
+W_out  out x hidden  1           n^-1      n^-1  1     n   1        1
+  stated: ['correlated operands do not cancel']
+  decided: (Decided(name='multiplier scale bounds', outcome='derived', reason='neg: a fixed nonzero finite multiplier per entry', ray=None), Decided(name='random forward independence', outcome='derived', reason='W_out (weight W_out): `measurable.independent_where_read`', ray=None), Decided(name='vanishing Z-dot', outcome='derived', reason='W_out (weight W_out): `measurable.independent_where_read`', ray=None), Decided(name='auxiliary selector objective', outcome='failed', reason='W_out: visible key count not derived', ray=None), Decided(name='random backward independence', outcome='undecided', reason='W_out: its fans at the base build are unknown', ray=None), Decided(name='trained random backward independence', outcome='undecided', reason='W_out: its fans at the base build are unknown', ray=None))
+  issues: []
+== constants_cancel: got forward 1, expected n^-1
+param  shape         multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+-----  ------------  ----------  --------  ----  --------  --  -------  -------
+W1     hidden x in   1           1         1     n^(-3/2)  1   1        1
+W2     hidden x in   1           1         1     n^(-3/2)  1   1        1
+W_out  out x hidden  1           n^(-1/2)  n^-1  1         n   1        1
+  stated: []
+  decided: (Decided(name='orthogonal addends', outcome='derived', reason='p, q: `Cert.moment`', ray=None), Decided(name='non-lazy tensor at neg', outcome='failed', reason='neg', ray=None), Decided(name='non-lazy tensor at p', outcome='failed', reason='p', ray=None), Decided(name='non-lazy tensor at p+neg', outcome='failed', reason='p+neg', ray=None), Decided(name='non-lazy tensor at q', outcome='failed', reason='q', ray=None), Decided(name='multiplier scale bounds', outcome='derived', reason='neg: a fixed nonzero finite multiplier per entry; s_W1: a fixed nonzero finite multiplier per entry; s_W2: a fixed nonzero finite multiplier per entry', ray=None), Decided(name='random forward independence', outcome='derived', reason='W_out (weight W_out): `measurable.independent_where_read`', ray=None), Decided(name='vanishing Z-dot', outcome='derived', reason='W_out (weight W_out): `measurable.independent_where_read`', ray=None), Decided(name='auxiliary selector objective', outcome='failed', reason='W_out: visible key count not derived', ray=None), Decided(name='random backward independence', outcome='undecided', reason='W_out: its fans at the base build are unknown', ray=None), Decided(name
+  issues: []
+== offsets_cancel: got forward 1, expected n^-1
+param  shape         multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+-----  ------------  ----------  --------  ----  --------  --  -------  -------
+W1     hidden x in   1           1         1     n^(-3/2)  1   1        1
+W_out  out x hidden  1           n^(-1/2)  n^-1  1         n   1        1
+  stated: ['orthogonal addends']
+  decided: (Decided(name='orthogonal addends', outcome='derived', reason='p: `Cert.moment`', ray=None), Decided(name='offset mean not cancelled', outcome='failed', reason='fails from the graph at m: the entries resting on it read unattained', ray=None), Decided(name='non-lazy tensor at m', outcome='failed', reason='m', ray=None), Decided(name='non-lazy tensor at p', outcome='failed', reason='p', ray=None), Decided(name='multiplier scale bounds', outcome='derived', reason='s_W1: a fixed nonzero finite multiplier per entry', ray=None), Decided(name='random forward independence', outcome='derived', reason='W_out (weight W_out): `measurable.independent_where_read`', ray=None), Decided(name='vanishing Z-dot', outcome='derived', reason='W_out (weight W_out): `measurable.independent_where_read`', ray=None), Decided(name='auxiliary selector objective', outcome='failed', reason='W_out: visible key count not derived', ray=None), Decided(name='random backward independence', outcome='undecided', reason='W_out: its fans at the base build are unknown', ray=None), Decided(name='trained random backward independence', outcome='undecided', reason='W_out: its fans at the base build are unknown', ray=
+  issues: []

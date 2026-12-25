@@ -1,0 +1,14 @@
+got (offset value=0.0)
+param  shape         multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+-----  ------------  ----------  --------  ----  --------  --  -------  -------
+W1     hidden x in   1           1         1     n^(-3/2)  1   1        1
+W_out  out x hidden  1           n^(-1/2)  n^-1  1         n   1        1
+  forward of W_out's input: 1 | issues: []
+  offset/addend premises stated: []
+expected (same function, no offset)
+param  shape         multiplier  init std  lr  eps   wd  1-beta1  1-beta2
+-----  ------------  ----------  --------  --  ----  --  -------  -------
+W1     hidden x in   1           1         1   n^-1  1   1        1
+W_out  out x hidden  1           1         1   n^-1  1   1        1
+  forward of W_out's input: n^-1 | issues: []
+  offset/addend premises stated: []
