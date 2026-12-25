@@ -214,7 +214,46 @@ def optimizer_hook():
     print(f"measured: the distinct entry step sizes of one step are {steps} (lr = 0.1: a sign step)")
 
 
-CASES = {f.__name__: f for f in (custom_function, step_buffer, embedding_frequency, batch_slice, optimizer_hook)}
+class Summed(nn.Module):
+    """``h + sum of h over the feature axis``, the sum spelled directly or over a duplicated / zero-padded copy."""
+
+    SPELLINGS = {
+        "sum": lambda h: h.sum(-1, keepdim=True),
+        "half_cat_sum": lambda h: 0.5 * torch.cat([h, h], -1).sum(-1, keepdim=True),
+        "pad_sum": lambda h: F.pad(h, (0, h.shape[-1])).sum(-1, keepdim=True),
+    }
+
+    def __init__(self, width, spelling="sum"):
+        super().__init__()
+        self.a = nn.Linear(8, width)
+        self.out = nn.Linear(width, 4)
+        self.spelling = self.SPELLINGS[spelling]
+
+    def forward(self, x):
+        h = self.a(x)
+        return self.out(h + self.spelling(h))
+
+
+def sum_spelling():
+    for spelling in Summed.SPELLINGS:
+        _, table = rules(lambda width: Summed(width, spelling), pick=("multiplier", "init_std", "eps"))
+        show(f"engine, ADAM, {spelling} (multiplier, init_std, eps):", table)
+    x = lambda: torch.randn(64, 5, 8)  # noqa: E731
+    widths = (256, 1024, 4096)
+    for parameter in ("a.weight", "out.weight"):
+        rms = []
+        for width in widths:
+            torch.manual_seed(0)
+            model = Summed(width)
+            with torch.no_grad():  # the engine's shared init: a ~ n^-1; nn.Linear's out.weight is already n^-1/2
+                model.a.weight.mul_(8 / width)
+                model.a.bias.mul_(8 / width)
+            rms.append(gradient_rms(model, x, parameter))
+        print(f"    measured {parameter} gradient RMS slope over width at the engine's init: {slope(widths, rms):+.2f}")
+
+
+CASES = {f.__name__: f for f in (custom_function, step_buffer, embedding_frequency, batch_slice, optimizer_hook,
+                                 sum_spelling)}
 if __name__ == "__main__":
     for name in sys.argv[1:] or CASES:
         print(f"\n== {name}")
