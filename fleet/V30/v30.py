@@ -114,16 +114,23 @@ def probe(args):
 
 
 def sweep(args):
+    """The reference lr (rank-probed, the prediction's input) runs first at every width, then the rest of the grid."""
     data = data_for(args.task, args.data)
     path = Path(args.out)
     done = {(r["width"], r["seed"], r["lr"]) for r in map(json.loads, path.read_text().splitlines())} if path.exists() else set()
-    for width in args.widths:
-        for lr in args.lrs:
-            for seed in range(args.seeds):
+    log_steps = [s for s in (1, 2, 4, 8, 16, 32, 64, 128, 256, 512) if s <= args.steps] + [args.steps]
+    order = [args.lr] + [lr for lr in args.lrs if lr != args.lr]
+    for lr in order:
+        for width in args.widths:
+            for seed in args.seed_list:
                 if (width, seed, 2.0 ** lr) in done:
                     continue
+                p = RankProbe(log_steps) if lr == args.lr else None
                 rec = xc.run(args.task, args.method, width, args.depth, seed, args.steps, 2.0 ** lr, (args.widths[0], args.depth),
-                             data=data)
+                             data=data, batch_size=args.batch, step_callback=p)
+                if p is not None:
+                    rec["median_r_eff"] = float(np.median([row["r_eff"] for row in p.rows if row["step"] >= args.steps // 8]))
+                    rec["rank_rows"] = p.rows
                 with path.open("a") as f:
                     f.write(json.dumps(rec) + "\n")
                 print(width, lr, seed, rec["val_loss"], round(rec["seconds"], 1), flush=True)
@@ -132,7 +139,7 @@ def sweep(args):
 def report(args):
     """Drift from the sweeps, against the frozen prediction from the probes."""
     out = {}
-    for task, method, sweep_file, probe_file in (a.split(":") for a in args.pairs):
+    for task, method, sweep_file in (a.split(":") for a in args.pairs):
         recs = [json.loads(line) for line in Path(sweep_file).read_text().splitlines()]
         widths = sorted({r["width"] for r in recs})
         seeds = sorted({r["seed"] for r in recs})
@@ -156,7 +163,7 @@ def report(args):
         drift = float(np.polyfit(lw, mean_fits, 1)[0]) if None not in mean_fits else None
         seed_drifts = [float(np.polyfit(lw, [fits[w]["seed_fits"][i] for w in widths], 1)[0]) for i in range(len(seeds))
                        if None not in [fits[w]["seed_fits"][i] for w in widths]]
-        pr = json.loads(Path(probe_file).read_text())
+        pr = [r for r in recs if "median_r_eff" in r]
         pw = sorted({r["width"] for r in pr})
         med = [float(np.median([r["median_r_eff"] for r in pr if r["width"] == w])) for w in pw]
         gamma = float(np.polyfit(np.log2(pw), np.log2(med), 1)[0])
@@ -173,8 +180,10 @@ def main():
     a.add_argument("--method", default="hyperp")
     a.add_argument("--widths", type=lambda s: [int(x) for x in s.split(",")], default=[64, 128, 256, 512])
     a.add_argument("--depth", type=int, default=2)
-    a.add_argument("--steps", type=int, default=400)
+    a.add_argument("--steps", type=int, default=150)
     a.add_argument("--seeds", type=int, default=3)
+    a.add_argument("--seed-list", type=lambda s: [int(x) for x in s.split(",")], default=[0, 1, 2])
+    a.add_argument("--batch", type=int, default=16)
     a.add_argument("--lr", type=float, default=-5.0)
     a.add_argument("--lrs", type=lambda s: [float(x) for x in s.split(",")], default=[-7, -6, -5, -4, -3])
     a.add_argument("--data", default=str(Path(xc.data_root())))

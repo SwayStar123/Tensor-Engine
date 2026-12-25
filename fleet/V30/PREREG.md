@@ -27,3 +27,9 @@ reported for spread).
 - Otherwise inconclusive (reported as such): e.g. no negative drift reproduced at this scale, or grids unbracketed.
 - Caveat stated now: 400 CPU steps at 16×16 is far below the findings' runs (CIFAR 32×32, 2000 steps); a missing drift
   here is not a refutation of the original observation.
+
+**Amendment 1 (compute; before any rank or sweep result was read).** Width 512 at batch 64 cost ~1 s/step on one CPU
+thread, so the runs use batch 16 and 150 steps (cosine, 5% warmup), lr grid 2^-7..2^-3, no edge extension. The
+reference-lr cells (2^-5, rank-probed) run first at every width; D_pred is computed from them and committed before the
+rest of the grid is read. The control is learning slowly (val ≈ 2.28 vs ln 10 = 2.30 at width 64-128); if its val-loss
+curve over lr is flat within seed noise, the control is reported as uninformative, not as a pass.
