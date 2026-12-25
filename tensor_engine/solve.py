@@ -4008,24 +4008,29 @@ def _column_blocks_unread(d: Derivation, other: Derivation, name: str) -> bool:
 
 def _joins_unequal_parts(d: Derivation, other: Derivation, t, axis: int) -> bool:
     """Whether ``t``'s ``axis`` is a feature concat's joined axis with parts of differing scales
-    (`_column_blocks_unread`), followed back through each op that links it to one input's axis alone
-    (`Primitive.axis_links`: an elementwise map, a norm) or holds that axis's coordinates as it whole (`_held_whole`: a
-    regroup into another dim), which keeps every coordinate in its part's block."""
-    while (op := t.producer) is not None:
+    (`_column_blocks_unread`), followed back through each op along its axis links (`Primitive.axis_links`: an
+    elementwise map, a norm, a sum of several inputs: its blocks join each linked input's, unequal if any is) or one
+    input's axis whose coordinates it holds whole (`_held_whole`: a regroup into another dim)."""
+    seen, todo = set(), [(t, axis)]
+    while todo:
+        t, axis = todo.pop()
+        if (op := t.producer) is None or (t.name, axis) in seen:
+            continue
+        seen.add((t.name, axis))
         if _unequal_concat(d, other, op):
             joined = {dim.name for dim in op.output.dims} - set.intersection(
                 *({dim.name for dim in part.dims} for part in op.inputs))
-            return t.dims[axis].name in joined
+            if t.dims[axis].name in joined:
+                return True
+            continue
         try:
             links = primitives.of(op).axis_links(op)
         except (NotImplementedError, DerivationError):  # links undeclared or underived: any upstream such concat counts
-            return _unequal_concat_upstream(d, other, op)
+            if _unequal_concat_upstream(d, other, op):
+                return True
+            continue
         linked = [slot[1:] for group in links if ("out", axis) in group for slot in group if slot[0] == "in"]
-        linked = linked or _held_whole(op, axis)
-        if len(linked) != 1:
-            return False
-        (index, axis), = linked
-        t = op.inputs[index]
+        todo += [(op.inputs[index], at) for index, at in linked or _held_whole(op, axis)]
     return False
 
 
