@@ -62,14 +62,14 @@ def _sums():
 
 def _rows(method: str, *names, level=EVERY):
     """``method`` of `measurable.Rows` on `_sums`'s tensors ``names`` at rows over the first one's last dim (`kept`:
-    the second one a step reading the first)."""
+    the others steps reading the first, held at ``level``)."""
     d = _sums()
     found, t = Rows(d), d.graph.tensors   # exercise the rule, not the derivation's cached level
     over = (t[names[0]].dims[-1],)
     if method == "of":
         return found.of(t[names[0]], over)
     if method == "kept":
-        return found.kept(t[names[0]], over, level, [t[names[1]]])
+        return found.kept(t[names[0]], over, level, [t[name] for name in names[1:]])
     if method == "fresh":
         return found.fresh(t[names[0]], [t[name] for name in names[1:]], over)
     return found.summed([(t[name], d.forward[name]) for name in names], over)
@@ -260,7 +260,8 @@ PLANTS = {
     "tensor_engine.measurable:Rows.of": (Plant(lambda: _rows("of", "x"), lambda: _rows("of", "fresh_sum"), **NONE),
                                          Plant(lambda: _rows("of", "echo_sum"), lambda: _rows("of", "fresh_sum"),
                                                **NONE)),
-    "tensor_engine.measurable:Rows.kept": Plant(lambda: _rows("kept", "W_in", "fresh_sum", level=None),
+    # the hypothesis holds; the echo sum reads it and keeps no floor
+    "tensor_engine.measurable:Rows.kept": Plant(lambda: _rows("kept", "W_in", "fresh_sum", "echo_sum"),
                                                 lambda: _rows("kept", "W_in", "fresh_sum"), **NONE),
     "tensor_engine.measurable:Rows.fresh": Plant(lambda: _rows("fresh", "W_in", "W_mid"),
                                                  lambda: _rows("fresh", "W_mid", "W_in"), **NONE),
