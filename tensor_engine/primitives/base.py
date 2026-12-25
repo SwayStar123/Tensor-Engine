@@ -2221,6 +2221,7 @@ def refresh_use_attrs(graph: Graph) -> None:
     (copy sums, absorption, `_bases`) read none of these attrs
     (`test_the_copy_sums_do_not_read_what_their_refresh_writes`)."""
     from . import of            # cycle: the registry imports this module
+    from ..context_count import refreshed_count
     sums = [c for c in provenance.copy_sums(graph) if c.identical or c.bound]
     coherent = {c.site: c.over for c in sums if not c.members}
     members = {c.site for c in sums if c.members}
@@ -2233,6 +2234,9 @@ def refresh_use_attrs(graph: Graph) -> None:
             op.attrs["coherent_members"] = True
         if attrs := of(op).refreshed_positions(op, coherent.get(op.output.name, ())):
             op.attrs.update(attrs, builder_positions=op.attrs["positions"])
+        if op.param is not None and "positions" in op.attrs and (count := refreshed_count(graph, op)) is not None:
+            op.attrs.setdefault("builder_positions", op.attrs["positions"])
+            op.attrs["positions"] = count
 
 
 def rederive_positions(graph: Graph) -> None:

@@ -1093,6 +1093,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Context axis (seq), open parts (`context_count`, findings 2026-12-25).** The key map's joint count (refused along
+  seq); the clocks and decay along seq (stated, not derived); the in-batch 2φ/B term (taken from the referee, not
+  derived); a non-causal average's values and other mixing reads keep the declared P_eff; RoPE-rotated queries and keys
+  (V13: no saturation, slope −0.16 to −0.26) are not read apart from learned positions.
 - **Stock optimizers still refused (`stock_reading.REFUSED`).** torch Muon needs an orthogonaliser rule for its bfloat16
   `max(||M||_F, eps)` normalisation (its `adjust_lr_fn` factors are lr exponents, given in the refusal); Adamax a
   running-max step-bound claim and estimator; Adagrad, NAdam, RAdam, Adafactor step-indexed schedules (RAdam: a step-one

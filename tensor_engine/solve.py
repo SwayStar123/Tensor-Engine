@@ -4479,6 +4479,17 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + below))
 
 
+def _state_context(d: Derivation) -> None:
+    """The context axis's reading (`context_count.context_reading`): its clocks stated, its causal value uses' counts
+    stated, its key-side uses refused."""
+    from .context_count import context_reading
+    whole, per, refused = context_reading(d.graph)
+    d.stated += tuple(s for s in whole if s not in d.stated)
+    for name, stated in per.items():
+        d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + stated))
+    d.issues.extend(refused)
+
+
 def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
     if refused := _excluded_derivation(graph, assumptions):
@@ -4495,6 +4506,7 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     _export_premises(d, d.gradient_sized, decided)
     d.issues.extend(manifold_issues(graph, optimizer, geometry))
     d.issues.extend(overdrive_issues(d, optimizer))
+    _state_context(d)
     _state_one_sided_gradients(d, optimizer, geometry)
     _state_consumer_sums(d)
     _state_upstream_premises(d, optimizer)
