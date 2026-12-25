@@ -458,42 +458,6 @@ def member_moments(n: int, logit_rms: float) -> MemberMoments:
                          _root(n, logit_rms), average((w ** 2).sum()))
 
 
-SHARP_FORWARD = ("the engine's predicted weights' RMS (`GraphModel.predicted_rms`: `SPREAD_MEMBERS`' factor over "
-                 "Gaussian logits at their predicted RMS) against the exponent's 1 / N, slope over the measured sizes")
-
-
-def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict, ratios, batch: int, seq: int,
-                        base_depth=None, init_independent_of=("depth",)) -> tuple:
-    """Feature softmax ``softmax``'s forward row's derived offset along ``axis`` for a `validate.measure` run with these
-    settings and its defaults otherwise (gauge, init law, fixed positions, rules unedited; any other setting is no
-    argument): the least-squares slope over ``ratios`` of its predicted RMS over its exponent's value, the RMS pooled
-    over its layers as the measurement pools them. Empty where that correction does not move (beyond roundoff); refused
-    where a ratio rounds a count, whose rounding the correction would read as sharpness."""
-    from ..parameterization import parameterize
-    from ..solve import derive_for
-    from ..torch_model import GraphModel, Shape
-    from ..validate import LOWER, UPPER, Deviation, _ratios, _unrefused, at_measurement
-    base_depth = base_depth or {}
-    d = derive_for(at_measurement(graph, base, base_depth, batch=batch, seq=seq), optimizer,
-                   init_independent_of=init_independent_of)
-    rules, exponent = _unrefused(parameterize(d, optimizer)), d.forward[softmax]
-    correction = []
-    for r in ratios:
-        model = GraphModel(d.graph, d, rules, Shape(base, _ratios(axis, r), base_depth))
-        rounded = [dim.name for dim in d.graph.dims.values()
-                   if model.ctx.size(dim) != base[dim.name] * dim.size.value(_ratios(axis, r))]
-        if rounded:
-            raise DerivationError(f"sharpness_deviation: ratio {r} along {axis} rounds the counts of {rounded}: only "
-                                  "an exact-count sweep separates the weights' sharpness from count rounding")
-        pooled = math.sqrt(np.mean(np.square(model.predicted_rms(seq, batch=batch)[softmax])))
-        correction.append(pooled / exponent.value(_ratios(axis, r)))
-    if math.isclose(max(correction), min(correction), rel_tol=1e-12):     # roundoff: uniform or fixed weights
-        return ()
-    offset = float(np.polyfit(np.log(ratios), np.log(correction), 1)[0])
-    return (Deviation("forward", softmax, UPPER if offset < 0 else LOWER, SHARP_FORWARD, axis=axis, offset=offset,
-                      derived=True, rests_on=SPREAD_MEMBERS),)
-
-
 @cache
 def _series(n: int, logit_rms: float, backward: bool, level: int) -> MehlerSeries:
     return MehlerSeries(n, logit_rms, BACKWARD if backward else FORWARD, level)

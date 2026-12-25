@@ -16,7 +16,6 @@ from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.parameterization import COEFFICIENTS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.primitives.delta_rule import _rounds_to_unit
-from tensor_engine.primitives.feature_softmax import (sharpness_deviation)
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
@@ -24,7 +23,7 @@ from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import _growth_limits, check_ray_domain
 from tensor_engine.validate import (SMALL_SIZES, compare, conformance, fired, gate, param_uses)
-from tests.joint_router import EMPIRICAL_RAY, SETTINGS, frozen_input_router, joint_router, with_independent_linear
+from tests.joint_router import EMPIRICAL_RAY, SETTINGS, joint_router, with_independent_linear
 
 
 N = Mono.of(experts=1)       # a growing member count
@@ -530,41 +529,6 @@ def test_unrelated_coefficients_and_certificates_remain_on_an_admitted_axis():
     assert fired(compare(d.graph, d, "depth", ratios, data), SMALL_SIZES)
 
 
-def fed_router(logits_input: bool, members) -> Graph:
-    """A softmax over ``members`` whose logits are a dense graph input or a matrix use of one."""
-    g = Graph()
-    m = g.dim("members", **members)
-    x = g.input("x", m if logits_input else g.dim("source", width=1), encoding="dense")
-    g.loss(g.linear(g.feature_softmax(x if logits_input else g.linear(x, m, "W"), m, "p"), g.dim("vocab"), "out"),
-           CROSS_ENTROPY)
-    return g
-
-
-def test_sharpness_deviation_is_empty_where_its_correction_is_fixed_and_reads_an_input_fed_softmax():
-    """One member fixed along the width: its weight is 1 at every size, so no offset; logits a graph input or of a
-    frozen weight: no own step, so the forward's offset only, and the members growing with their logits fixed give
-    one."""
-    settings = {"ratios": (1, 2, 4), "batch": 2, "seq": 4}
-    assert sharpness_deviation(fed_router(False, {}), ADAM, "p", "width",
-                               base={"members": 1, "source": 8, "vocab": 16}, **settings) == ()
-    (found,) = sharpness_deviation(fed_router(True, {"experts": 1}), ADAM, "p", "experts",
-                                   base={"members": 8, "vocab": 16}, **settings)
-    assert found.quantity == "forward" and found.derived, found
-    frozen = joint_router()
-    frozen.freeze("W_logits")
-    assert [d.quantity for d in sharpness_deviation(frozen, ADAM, "p", "width", ratios=(1, 2, 4), **SETTINGS)] == [
-        "forward"]
-    with pytest.raises(DerivationError, match="rounds the counts of"):     # 2 members at 1.25: still 2
-        sharpness_deviation(fed_router(True, {"experts": 1}), ADAM, "p", "experts",
-                            base={"members": 2, "vocab": 16}, **{**settings, "ratios": (1, 1.25, 2)})
-    zero = Graph()      # zero logits never reach it: the derivation refuses a softmax of a zero-init map's entries
-    m = zero.dim("members", experts=1)
-    logits = zero.linear(zero.input("x", zero.dim("source"), encoding="dense"), m, "W", zero_init=True)
-    zero.loss(zero.linear(zero.feature_softmax(logits, m, "p"), zero.dim("vocab"), "out"), CROSS_ENTROPY)
-    with pytest.raises(DerivationError, match="uncorrelated at init"):
-        sharpness_deviation(zero, ADAM, "p", "experts", base={"members": 2, "source": 8, "vocab": 16}, **settings)
-
-
 @pytest.mark.parametrize(("detached", "uses"), [(False, 2), (True, 1)])
 def test_a_detached_read_of_a_weight_is_not_one_of_its_gradient_uses(detached, uses):
     """`validate.param_uses` counts the reads of W its gradient flows through: a tied read marked detached (as the
@@ -576,15 +540,6 @@ def test_a_detached_read_of_a_weight_is_not_one_of_its_gradient_uses(detached, u
     second.producer.attrs["parameter_detached"] = detached
     g.loss(g.linear(g.add(h, second, "sum"), (k,), "W_out"), CROSS_ENTROPY)
     assert len(param_uses(g, "W")) == uses
-
-
-def test_no_change_offset_reaches_a_gate_even_where_the_own_step_is_the_whole_step():
-    """`frozen_input_router`'s own step is its whole step, but its readout's cross-entropy makes the weights' cotangent
-    depend on p: `sharpness_deviation` attaches no change offset there (its forward is fixed, so nothing), nor on
-    `joint_router` (the forward's alone)."""
-    kwargs = {"ratios": (1, 2, 4), **SETTINGS}
-    assert sharpness_deviation(frozen_input_router(), ADAM, "p", "width", **kwargs) == ()
-    assert [d.quantity for d in sharpness_deviation(joint_router(), ADAM, "p", "width", **kwargs)] == ["forward"]
 
 
 def test_a_normalised_one_hot_row_concentrates_the_softmax():

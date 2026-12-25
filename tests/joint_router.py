@@ -26,11 +26,3 @@ def with_independent_linear(graph: Graph, fan, out, *, name: str = "unrelated", 
     x = graph.input("other", fan, encoding="dense")
     graph.loss(graph.linear(x, out, name), loss)
     return graph
-
-
-def frozen_input_router() -> Graph:
-    """`joint_router` with its logits' input frozen (embedding and norm gain): its logits' own step is its whole
-    step."""
-    g = joint_router()
-    g.freeze("embed", "ln")
-    return g

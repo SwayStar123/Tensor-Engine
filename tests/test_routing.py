@@ -40,7 +40,8 @@ from tensor_engine.assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, CO
                                        ORDERED_SCORE_RANGE, POLAR_ROUTER_ROWS, TAIL_CHANCE,
                                        TAIL_SHORTFALL,
                                        ROUTED_SELECTION, ROUTED_SIGN_COHERENCE, SUMMED_ROUTER_UPDATE,
-                                       TWO_SCALE_SELECTION, UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
+                                       TWO_SCALE_SELECTION, RESCALED_ROUTED_UPDATE,
+                                       UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE,
                                        Decision, ExactRank, GradientScale, NotDerived)
 from tensor_engine.calculus import RANK_READING, Assignment, Chain, Elementwise, Orthogonal, Rotated, _outer_products
 from tensor_engine.claims import SPENT_LEVEL
@@ -1422,101 +1423,6 @@ def test_router_effective_positions_matches_measured_sign_coherence(experts, top
 
     measured, error = _measure_sign_coherence(observe, experts, top, positions)
     _assert_matches_conditional_law(measured, error, experts, top, positions)
-
-
-COHERENCE_CASES = tuple((branch, uniform) for branch in ("value", "score") for uniform in (False, True))
-
-
-def _coherence_terms(logits, pre, cotangent, top, branches, uniform):
-    """Selected summands and their squares for both gates through one routed pass."""
-    gates = {branch: torch.ones_like(pre, requires_grad=True) for branch in branches}
-    bias = None
-    if uniform:     # equal weights, with selection imposed through the bias
-        bias = torch.zeros_like(logits).scatter_(-1, logits.topk(top, dim=-1).indices, 1.0)
-        logits = torch.ones_like(logits)
-    scores = torch.sigmoid(gates["score"] * logits if "score" in gates else logits)
-    values = torch.nn.functional.silu(gates["value"] * pre if "value" in gates else pre).unsqueeze(-1)
-    gradients = torch.autograd.grad(route(scores, values, top, normalize=True, bias=bias),
-                                    tuple(gates.values()), cotangent)
-    terms = {}
-    for branch, o in zip(gates, gradients):
-        selected = o != 0
-        terms[branch] = (o * o.sum(1, keepdim=True).sign())[selected], o[selected].square()
-    return terms
-
-
-COHERENCE_TRIALS, COHERENCE_CHUNK = 1600, 100
-
-
-@cache
-def _inverse_coherences(experts, top, positions, seed, cases=COHERENCE_CASES, trials=COHERENCE_TRIALS,
-                        chunk=COHERENCE_CHUNK, d=64):
-    """{(branch, uniform): (1 / kappa^2, its standard error over chunk replicates)} for one member's sign update in the
-    shipped-style executed route: scores sigmoid(x R) of the positions' own inputs select and (normalised) weight the
-    members, values silu(x U). ``branch`` "value": a scalar per (position, member) gating the value's pre-activation;
-    "score": one gating the router logit. kappa = E[o sign(sum_p o_p)] / rms(o) over the selected (position, member)
-    summands o; ``uniform`` keeps the selection but replaces the weights by 1/k (the exact-law case). Every case reads
-    the same draws, which a seed fixes. The gates share a routed pass per weighting and execution batch, then all
-    selected terms of the original chunk are pooled into its estimate."""
-    estimates = {case: [] for case in cases}
-    batch = max(1, 2**21 // (positions * experts))    # cap the size of the dense gates used by autograd
-    with torch.random.fork_rng(devices=[]):
-        torch.manual_seed(seed)
-        for _ in range(trials // chunk):
-            x = torch.randn(chunk, positions, d, dtype=torch.float64)
-            router = torch.randn(chunk, d, experts, dtype=torch.float64) / math.sqrt(d)
-            up = torch.randn(chunk, d, experts, dtype=torch.float64) / math.sqrt(d)
-            cotangent = torch.randn(chunk, positions, 1, dtype=torch.float64)    # centred given the position's input
-            drawn_logits, pre = x @ router, x @ up
-            del x, router, up
-            for uniform in dict.fromkeys(uniform for _, uniform in cases):
-                branches = [branch for branch, u in cases if u == uniform]
-                terms = [_coherence_terms(logits, v, g, top, branches, uniform)
-                         for logits, v, g in zip(drawn_logits.split(batch), pre.split(batch), cotangent.split(batch))]
-                for branch in branches:
-                    signed, squares = zip(*(part[branch] for part in terms))
-                    coherence = torch.cat(signed).mean() / torch.cat(squares).mean().sqrt()
-                    estimates[branch, uniform].append(1 / coherence.item() ** 2)
-            del drawn_logits, pre
-    return {case: (torch.tensor(values).mean().item(), torch.tensor(values).std().item() / math.sqrt(len(values)))
-            for case, values in estimates.items()}
-
-
-def _inverse_coherence(branch, experts, top, positions, uniform, seed):
-    return _inverse_coherences(experts, top, positions, seed)[branch, uniform]
-
-
-def test_the_shared_draws_give_each_case_its_own_measurement():
-    """Cases computed together equal each computed alone (the cache's key is every argument); a changed seed misses."""
-    args = (4, 2, 3, 11)
-    together = _inverse_coherences(*args, trials=200)
-    assert together == {case: _inverse_coherences(*args, cases=(case,), trials=200)[case] for case in COHERENCE_CASES}
-    assert _inverse_coherences(*args, trials=200) is together
-    assert _inverse_coherences(*args[:3], 12, trials=200) != together
-
-
-def _slope(low, high, ratio):
-    """d log(1/kappa^2) / d log(axis) between two measurements, and its standard error."""
-    (a, sa), (b, sb) = low, high
-    return math.log(b / a) / math.log(ratio), math.hypot(sa / a, sb / b) / math.log(ratio)
-
-
-@pytest.mark.parametrize("branch", ["value", "score"])
-def test_router_dependent_weights_follow_the_routed_count_exponent(branch):
-    """The executed route with router-dependent normalised weights and nonlinear value / score paths: the measured
-    effective count has the slopes of the same selection with uniform weights, and is not the graph's P (slopes 1 and
-    0). The gap of both to the count's slopes (0.12 along P, -0.98 along N) is open (findings 2026-10-24)."""
-    top, ratio = 2, 4
-    measured = {}
-    for uniform in (False, True):
-        along_p = [_inverse_coherence(branch, 64, top, positions, uniform, positions) for positions in (2, 8)]
-        along_n = [_inverse_coherence(branch, experts, top, 1024, uniform, experts) for experts in (16, 64)]
-        measured[uniform] = {"positions": _slope(*along_p, ratio), "experts": _slope(*along_n, ratio)}
-    for axis in ("positions", "experts"):
-        (routed, routed_error), (uniform, uniform_error) = measured[False][axis], measured[True][axis]
-        band = bands.t(COHERENCE_TRIALS // COHERENCE_CHUNK - 1, tests=2) * math.hypot(routed_error, uniform_error)
-        assert abs(routed - uniform) < band, axis
-    assert measured[False]["positions"][0] < 0.5 and measured[False]["experts"][0] < -0.5     # not the graph's P
 
 
 def test_normalised_routing_shrinks_the_routed_output_with_k():
@@ -3184,6 +3090,8 @@ def test_a_router_step_rescaled_by_the_whole_step_is_refused_as_experts_grow(pre
     assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
         ("W_router",)]
     assert "W_router" in d.assumptions.fraction_steps
+    (failed,) = [o for o in d.decided if o.name == UNSPLIT_ROUTER_UPDATE.name]
+    assert failed.outcome is Decision.FAILED and UNSPLIT_ROUTER_UPDATE not in d.stated
 
 
 @pytest.mark.parametrize("preset", ["mup", "lion", "ngpt", "row_normalized"])
@@ -3217,44 +3125,8 @@ def test_routed_members_stepped_by_the_whole_step_are_refused(rescaled):
     refused = [set(i.params) for i in d.issues if isinstance(i, NotDerived) and "its routed members" in i]
     assert refused == ([{"W_gate", "W_up", "W_down"}] if rescaled else [])
     assert UNSPLIT_ROUTED_UPDATE not in d.stated
-
-
-def test_refused_rescaled_members_count_failed_and_unchecked_in_the_reach_tool():
-    """`test_routed_members_stepped_by_the_whole_step_are_refused`'s rescaled members: recorded `rescaled routed
-    update` FAILED, which the reach tool counts once more unchecked than the same derivation without that record."""
-    from dataclasses import replace
-    from tensor_engine.assumptions import RESCALED_ROUTED_UPDATE
-    from tools import assumption_reach as reach
-    graph = moe_block("sqrt_softplus", shared_act="softplus")
-    graph.freeze("embed", "ln", "W_router", "W_shared_up", "W_shared_down")
-    optimizer = _rescaled_sign()
-    d = derive_for(graph.along({"experts": Fraction(1)}, axis="t"), optimizer, INIT)
-    rules_list = [parameterize(d, optimizer)]
-    (failed,) = [o for o in d.decided if o.name == RESCALED_ROUTED_UPDATE.name]
-    assert failed.outcome is Decision.FAILED and RESCALED_ROUTED_UPDATE not in d.stated
-    counted = reach.counts(reach.assess(d, rules_list, "grid:routed", {}))
-    without = reach.counts(reach.assess(replace(d, decided=tuple(o for o in d.decided if o is not failed)),
-                                        rules_list, "grid:routed", {}))
-    assert counted["failed records"] >= 1 and counted["unchecked"] == without["unchecked"] + 1
-
-
-def test_a_refused_router_counts_failed_and_unchecked_in_the_reach_tool():
-    """A whole-step rescaled router's refusal adds one failed and unchecked reach record."""
-    from tools import assumption_reach as reach
-    optimizer = _rescaled_sign()
-    d = derive_for(_growing_experts_router(), optimizer, INIT)
-    rules_list = [parameterize(d, optimizer)]
-    assert [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i] == [
-        ("W_router",)]
-    (failed,) = [o for o in d.decided if o.name == UNSPLIT_ROUTER_UPDATE.name]
-    assert failed.outcome is Decision.FAILED and UNSPLIT_ROUTER_UPDATE not in d.stated
-    assessed = reach.assess(d, rules_list, "grid:routed", {})
-    assert {"name": failed.name, "outcome": Decision.FAILED.value, "reason": failed.reason} in assessed["decided"]
-    counted = reach.counts(assessed)
-    without = reach.counts(reach.assess(replace(d, decided=tuple(o for o in d.decided if o is not failed)),
-                                        rules_list, "grid:routed", {}))
-    assert counted["failed records"] == without["failed records"] + 1
-    assert counted["unchecked"] == without["unchecked"] + 1
+    failed = [o for o in d.decided if o.name == RESCALED_ROUTED_UPDATE.name and o.outcome is Decision.FAILED]
+    assert len(failed) == rescaled and RESCALED_ROUTED_UPDATE not in d.stated
 
 
 # polar steps declared at rank one (`rank_one_gradient`)

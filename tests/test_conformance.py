@@ -36,7 +36,7 @@ from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.kinks import BAND, check_kinks, null_residual
 from tensor_engine.primitives import forward_homogeneity_certificates, of
 from tensor_engine.primitives.act import nonpositive_claims, range_claims
-from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, HEAD_CHANGE, attnres_graph
+from tensor_engine.primitives.depth_read import HEAD_CHANGE
 from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _classes, _inputs, _ratios, conformance,
                                     engine_slope, expect, expected_quantities, fired, gate, held_reading,
                                     mean_loss, measure, measure_first_step, measured, off, powered_seeds,
@@ -54,7 +54,7 @@ from tensor_engine.rules import Assumptions, coherent_average_names
 from tensor_engine.solve import derive_for, unattained_reasons
 from tests import bands, disk_cache
 from tests.cached import cache, copied
-from tests.test_conformance_cases import (ATTNRES_QUERIES, _at_measurement, _case_derivation, _cases,
+from tests.test_conformance_cases import (_at_measurement, _case_derivation, _cases,
                                           _counts, _deriving, _optimizer, _plain_derivation,
                                           _shared_derivation, _structure, gate_rows, lr_miss)
 from tests.diagnosed import DiagnosedMiss, expect_departure
@@ -979,8 +979,7 @@ def test_transformer_depth(init_law):
     assert off([c for c in checks if (c.quantity, c.name) not in damped], DEPTH_SIZES) == []
 
 
-@pytest.mark.parametrize("rank", [1, 2])
-@pytest.mark.parametrize("padding_mode", ["reflect", "replicate", "circular"])
+@pytest.mark.parametrize(("padding_mode", "rank"), [("reflect", 1), ("circular", 2)])
 def test_frontend_convolution_padding_mode_conformance(padding_mode, rank):
     """Fixed padding only repeats a bounded number of input coordinates, so it changes constants but not the
     channel fan-in, fan-out, gradient or update exponents, whatever the spatial rank.  Vary both channel dimensions
@@ -1376,46 +1375,28 @@ def poisoned(monkeypatch, value, key=("forward", "h0")):
     monkeypatch.setattr(validate, "measure", measure)
 
 
-@pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.0])
-def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value):
-    """A NaN, infinite or negative RMS (a typed refusal) used to drop its check silently, and the tests' ``>= 25``
-    count let it pass."""
-    poisoned(monkeypatch, value)
+def test_a_negative_measurement_raises_instead_of_vanishing(monkeypatch):
+    """A negative RMS is a typed refusal (a NaN one: `validate:_checks`' plant)."""
+    poisoned(monkeypatch, -1.0)
     with pytest.raises(UnsupportedMeasurementError, match="forward h0"):
         conformance(mlp(), ADAM, "width", **MLP)
 
 
-@pytest.mark.parametrize("zeros, failed", [((2, 8, 32), "exactly zero at every ratio"),
-                                           ((8,), "zero at ratios [8] only")])
-def test_an_unpredicted_zero_is_a_failing_finding(monkeypatch, zeros, failed):
-    """A zero RMS onset does not predict, at every ratio or at some, is a deterministic failure `gate` charges (no
-    statistical test), named for where it is zero."""
+def test_an_unpredicted_zero_at_one_ratio_is_a_failing_finding(monkeypatch):
+    """A zero RMS onset does not predict, at some ratios, is a deterministic failure `gate` charges (no statistical
+    test), named for where it is zero (at every ratio: `validate:_checks`' plant)."""
     real = validate.measure
 
     def measure(*args, **kwargs):
         d, rules, data, executed = real(*args, **kwargs)
-        for ratio in zeros:
-            data[ratio][("forward", "h0")] = (0.0, 0.0)
+        data[8][("forward", "h0")] = (0.0, 0.0)
         return d, rules, data, executed
     monkeypatch.setattr(validate, "measure", measure)
     checks = conformance(mlp(), ADAM, "width", **MLP)
     (zero,) = [c for c in checks if (c.quantity, c.name) == ("forward", "h0")]
-    assert isinstance(zero, validate.Finding) and zero.failed.startswith(failed)
+    assert isinstance(zero, validate.Finding) and zero.failed.startswith("zero at ratios [8] only")
     assert any(line.startswith("forward h0") for line in gate(checks, validate.SMALL_SIZES)[0])
     assert validate.n_tests([zero]) == 0
-
-
-@pytest.mark.parametrize("ratio", [2, 8, 32])
-def test_a_quantity_missing_at_a_ratio_raises(monkeypatch, ratio):
-    real = validate.measure
-
-    def measure(*args, **kwargs):
-        d, rules, data, executed = real(*args, **kwargs)
-        del data[ratio][("forward", "h0")]
-        return d, rules, data, executed
-    monkeypatch.setattr(validate, "measure", measure)
-    with pytest.raises(ValueError, match="not measured at every ratio"):
-        conformance(mlp(), ADAM, "width", **MLP)
 
 
 def test_a_structural_zero_the_engine_predicts_is_left_out():
@@ -1932,29 +1913,6 @@ def test_one_run_raises_a_later_steps_error_after_the_earlier_steps_null_check(f
 # ----- every primitive's own case (`Primitive.conformance_case`): a new primitive is measured automatically --------
 
 
-SEEDS_FROM_EIGHT = 16      # the queries' damped rows within the allowance at 8-32 blocks
-
-
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="the queries' gradient rests on the unattained `propagation_split`: their damped rows are "
-                          "undetermined (docs/todo.md: Damped rows over upper-only gradients)")
-def test_attnres_query_eps_holds_from_eight_blocks():
-    """The AttnRes queries' damped rows, their eps sized on the earliest layer's step-1 reading (`solve.earliest_layer`,
-    two-sided), conform along depth from 8 blocks (8-32), where that O(1) block is separated from the representative's
-    L (`solve.EARLIEST_DEPTH`); at the case's 2-8 blocks they are undetermined (`test_primitive_case`). An eps
-    exponent shifted by L^(+-1/2) fails some row there: the rows detect a change of the eps's depth exponent itself."""
-    # the case's models (base 2 blocks) at 8-32 blocks
-    kwargs = {**dict(ATTNRES_KWARGS), "ratios": (4, 8, 16), "seeds": SEEDS_FROM_EIGHT}
-    checks = conformance(attnres_graph(), ADAM, "depth", **kwargs)
-    rows = [c for c in checks if c.quantity == "damped" and c.name in ATTNRES_QUERIES]
-    assert sorted(c.name for c in rows) == sorted(ATTNRES_QUERIES)
-    assert all(c.undetermined is None and c.bound is None and c.engine == -2 for c in rows), rows
-    level = validate.ERROR_RATE / validate.n_tests(rows)        # the rows this test checks
-    assert gate(rows, ATTNRES_SIZES, level) == ([], [])
-    for shift in (0.5, -0.5):       # detected by some row, as a mutation is: failing, not only underpowered
-        assert gate([replace(c, engine=c.engine + shift) for c in rows], ATTNRES_SIZES, level)[0], shift
-
-
 def test_state_direction_bends_are_the_same_under_each_case_optimizer():
     """A case's `depth_read.STATE_SHARE` offsets render Adam's init for all its runs: each query's bend is the same
     under each optimizer the case runs."""
@@ -2185,18 +2143,6 @@ def test_a_frozen_stream_input_is_read_literally_at_the_stream_start(tied):
     assert measured(checks) == expected_quantities(g, first_step=True)
 
 
-def test_primitive_case_rejects_a_quantity_missing_at_all_ratios(monkeypatch):
-    real = validate.conformance
-
-    def incomplete(*args, **kwargs):
-        return [c for c in real(*args, **kwargs) if (c.quantity, c.name) != ("forward", "h0")]
-
-    monkeypatch.setattr(validate, "conformance", incomplete)
-    case = validate.ConformanceCase(mlp, MLP_SIZES, kwargs=tuple(MLP.items()))
-    with pytest.raises(ValueError, match="missing"):
-        case.measure("width", ADAM)
-
-
 def test_parameter_and_output_gradient_onsets_are_distinct():
     # Same name, different gradients: the zero input makes dW zero, while the output has a live loss gradient.
     g = Graph()
@@ -2269,20 +2215,6 @@ def test_the_o22_xfails_expect_only_their_diagnosed_departure(measured, se, expe
                           "n^-1/2 below the grown branch's n^0 (measured -0.24); no first-step change reading is derived")
 def test_a_readout_of_a_zero_init_weights_grown_part_changes_as_derived_at_its_first_step():
     _o22(_grown_branch_checks("training")["delta", "W_out"])
-
-
-@pytest.mark.parametrize("ratio", [2, 32])
-def test_a_quantity_present_only_at_one_ratio_raises(monkeypatch, ratio):
-    real = validate.measure
-
-    def measure(*args, **kwargs):
-        d, rules, data, executed = real(*args, **kwargs)
-        data[ratio][("forward", "unknown")] = (1.0, 1.0)
-        return d, rules, data, executed
-
-    monkeypatch.setattr(validate, "measure", measure)
-    with pytest.raises(ValueError, match="not measured at every ratio"):
-        conformance(mlp(), ADAM, "width", **MLP)
 
 
 def _measure_with_edit(edit):

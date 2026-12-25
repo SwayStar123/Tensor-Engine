@@ -79,7 +79,7 @@ ATTNRES_QUERIES = ("read_attn0", "read_mlp0", "read_attn1", "read_mlp1")
 
 
 # the damped rows `test_primitive_case`'s runs leave undetermined below their eps reading's depth range
-# (`solve.EARLIEST_DEPTH`; checked from 8 blocks by `test_attnres_query_eps_holds_from_eight_blocks`), by run
+# (`solve.EARLIEST_DEPTH`), by run
 SHALLOW = {run: {("damped", query) for query in ATTNRES_QUERIES}
            for run in (("depth_push", "depth", "adam"), ("depth_stack", "depth", "muon"))}
 

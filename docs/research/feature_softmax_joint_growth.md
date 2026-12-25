@@ -73,7 +73,7 @@ prediction -1 for the weights' change missed under Muon (-0.61 ± 0.014); Adam's
 Along the width alone the same row measured -0.49 (Adam), -0.47 (Muon) against 0. N is fixed there, so no sum grows
 with it. The miss is P1 at the base: the logits' RMS is 1 over 32 members and falls as width^-1/2, so the factors the
 rules read at 1 move along the width. P2 holds, and dp = p (ds - <p, ds>), a differential identity, reproduces the
-measured finite step to 4 digits. The forward's factor is predicted (`sharpness_deviation`); the change's is not
+measured finite step to 4 digits. The forward's factor is predicted (`GraphModel.predicted_rms`); the change's is not
 (todo O30; findings 2026-11-28).
 
 When some sum adds terms growing on N's axis, the logits' law, or its init/change balance, is a limit over that count:
@@ -130,7 +130,7 @@ The premise is per weight: each of the N weights in [a/N, b/N]. A logit RMS rate
 (`test_a_logit_rms_rate_does_not_give_the_spread_derivative`). Gaussian logits of scale O(1 / sqrt(log N)) meet it
 with high probability. At O(1) logits of RMS sigma the rules omit e^{sigma sqrt(2 ln N)} on the largest weights: an
 effective exponent of +sigma / sqrt(2 ln N), 0.5 at N = 8 and 0.3 at N = 256 for sigma = 1. A sharp softmax is
-therefore under-estimated: along an axis that moves it, the forward's factor is `sharpness_deviation` and the change's
+therefore under-estimated: along an axis that moves it, the forward's factor is `GraphModel.predicted_rms`'s and the change's
 is not derived (todo O30). A sharp pooling (its weight on O(1) of the n slots) keeps the values' independent part, an
 output up to n^1/2 larger, and its derivatives O(1) instead of ~1/n.
 The derivative's two-sided reading adds a second premise (`SPREAD_MEMBERS_DERIVATIVE`, `SPREAD_POOLING_DERIVATIVE`):

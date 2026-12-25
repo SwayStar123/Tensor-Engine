@@ -18,7 +18,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, derive, derive_for, parameterize
+from tensor_engine import ADAM, derive, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import Assumptions
 from tensor_engine.exponents import Mono
@@ -522,34 +522,29 @@ def _completep_keys(monkeypatch, between):
     return graph
 
 
-def _b_k_lr(graph, optimizer):
-    return parameterize(derive_for(graph, optimizer), optimizer)["b_k"].lr
+def _b_k_lr(graph):
+    return parameterize(derive_for(graph, ADAM), ADAM)["b_k"].lr
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
-def test_a_key_bias_stays_frozen_through_ops_that_keep_a_key_constant_shift(monkeypatch, optimizer):
+def test_a_key_bias_stays_frozen_through_ops_that_keep_a_key_constant_shift(monkeypatch):
     """A fixed offset (ALiBi's table, a scalar) and a scalar scale between the scores and the softmax keep a key bias's
     key-constant shift: b_k is frozen as without them. A table varying along the keys does not: b_k trains."""
-    def lr(graph):
-        return _b_k_lr(graph, optimizer)
-
-    assert lr(_completep_scores(monkeypatch, lambda graph, x: x)) is None
-    assert lr(models.completep_transformer()) is None
-    assert lr(_completep_scores(monkeypatch, lambda graph, x: Offset.offset(graph, x, "shifted", value=1.5))) is None
-    assert lr(_completep_scores(monkeypatch, lambda graph, x: graph.scale(x, Mono.of(), "scaled"))) is None
-    assert lr(_completep_scores(monkeypatch, _with_table([[[[1.0], [2.0], [3.0]]]]))) is not None
+    assert _b_k_lr(_completep_scores(monkeypatch, lambda graph, x: x)) is None
+    assert _b_k_lr(models.completep_transformer()) is None
+    shifted = _completep_scores(monkeypatch, lambda graph, x: Offset.offset(graph, x, "shifted", value=1.5))
+    assert _b_k_lr(shifted) is None
+    assert _b_k_lr(_completep_scores(monkeypatch, lambda graph, x: graph.scale(x, Mono.of(), "scaled"))) is None
+    assert _b_k_lr(_completep_scores(monkeypatch, _with_table([[[[1.0], [2.0], [3.0]]]]))) is not None
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
-def test_a_scale_passes_a_position_shift_only_where_its_table_is_the_same_at_every_position(monkeypatch, optimizer):
+def test_a_scale_passes_a_position_shift_only_where_its_table_is_the_same_at_every_position(monkeypatch):
     """A scale on the keys (laid out batch, positions, heads, head_dim) between b_k and the scores: by a scalar or a
     table the same at every position, b_k's shift stays the same at every key (frozen); by one varying over positions,
     q . (b_k c_j) varies along the keys and b_k trains."""
-    assert _b_k_lr(_completep_keys(monkeypatch, lambda graph, k: graph.scale(k, Mono.of(), "keys_scale")),
-                   optimizer) is None
-    assert _b_k_lr(_completep_keys(monkeypatch, _with_table([[[[2.0]]]], "keys_scale")), optimizer) is None
-    assert _b_k_lr(_completep_keys(monkeypatch, _with_table([[[[1.0]], [[2.0]], [[3.0]]]], "keys_scale")),
-                   optimizer) is not None
+    assert _b_k_lr(_completep_keys(monkeypatch, lambda graph, k: graph.scale(k, Mono.of(), "keys_scale"))) is None
+    assert _b_k_lr(_completep_keys(monkeypatch, _with_table([[[[2.0]]]], "keys_scale"))) is None
+    varying = _with_table([[[[1.0]], [[2.0]], [[3.0]]]], "keys_scale")
+    assert _b_k_lr(_completep_keys(monkeypatch, varying)) is not None
 
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))

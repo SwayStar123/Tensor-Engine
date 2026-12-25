@@ -490,7 +490,7 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
     depth (Muon). Expected deviations, measured and explained (`_deviations`): along depth, the pushed stack's
     recorded entries; along width, two the plain pre-norm transformer shows at the same settings. Its 2-8 blocks are
     below the depth range of the queries' eps reading (`solve.EARLIEST_DEPTH`): their damped rows are undetermined
-    there, checked at 8-32 by `test_attnres_query_eps_holds_from_eight_blocks`."""
+    there."""
     from ..validate import ConformanceCase, Miss
     return ConformanceCase(graph=attnres_graph, allowance=ATTNRES_SIZES, axes=axes, optimizers=optimizers,
                            kwargs=ATTNRES_KWARGS,
