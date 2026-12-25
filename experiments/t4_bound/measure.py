@@ -31,12 +31,12 @@ def checked(step: int, steps: int) -> bool:
     return step < 3 or step % 25 == 0 or step == steps - 1
 
 
-def run(model: str, width: int, seed: int, frozen: dict) -> dict:
+def run(model: str, width: int, seed: int, frozen: dict, steps: int | None = None) -> dict:
     built = build(model, "stiefel", width, seed)
     cert = built.certificate
     x, y, probe = data(built, seed)
     probe_inputs = inputs(built, probe)
-    steps = STEPS.get(width, HORIZON)
+    steps = steps or STEPS.get(width, HORIZON)
     deltas, horizon = frozen["deltas"], frozen["horizon"]["norms"]
     changes, losses, checks = [], [], []
     with torch.no_grad():
@@ -75,6 +75,7 @@ def main():
     ap.add_argument("--models", default=",".join(MODELS))
     ap.add_argument("--widths", default=",".join(map(str, WIDTHS)))
     ap.add_argument("--seeds", default=",".join(map(str, SEEDS)))
+    ap.add_argument("--steps", type=int, default=None, help="measure fewer steps than the protocol's (a deviation)")
     args = ap.parse_args()
     frozen = json.loads((OUT / "frozen.json").read_text())
     (OUT / "measured").mkdir(exist_ok=True)
@@ -84,7 +85,7 @@ def main():
                 path = OUT / "measured" / f"{model}_{width}_{seed}.json"
                 if path.exists():
                     continue
-                result = run(model, width, seed, frozen[f"{model}/stiefel/{width}/{seed}"])
+                result = run(model, width, seed, frozen[f"{model}/stiefel/{width}/{seed}"], args.steps)
                 path.write_text(json.dumps(result))
                 print(f"{model} {width} seed {seed}: max change {max(result['changes']):.4g} over {result['steps']} "
                       f"steps, loss {result['losses'][0]:.3f} -> {result['losses'][-1]:.3f}", flush=True)

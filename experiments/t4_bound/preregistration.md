@@ -78,3 +78,77 @@ and step, with width exponent 0.
 - derived growth of the constants (`lipschitz_growth`, worst case / spreads Theta(1)): ['n^0', 'n^1', 'n^1/2'] / ['n^0']
 - largest terms at 2048: unconditional: embed__0 100%, W_q__0 0%, W_k__0 0%; premised: embed__0 88%, W_k__0 6%, W_q__0 6%
 - Frobenius sphere, largest certified weight norm at [64, 128, 256, 512]: [11.3, 16.0, 22.6, 32.0] (fitted exponent +0.50)
+
+# Outcome (measured after the freeze above; commit b6a78c8 holds the frozen part)
+
+Deviations from the protocol, for run time (~25 s a step at 2048): tf and tf_heads at width 1024 were measured for 25
+steps, not 200; tf_heads at 2048 was not measured (its kill is by the frozen exponent). Rows say their steps.
+
+Verdict: **killed** on all three arms. The certified bound is sound (no fault: no change above a bound, no weight
+change above its step bound, no norm above its horizon value) but vacuous: 1e18 (mlp) to 1e40 (transformer) times the
+measured maximum. Its width exponent is 0 for mlp and tf with fixed heads, and +1.18 fitted (n^1 derived) when heads
+grow with width. The measured change is flat or falling in width (exponent -0.04 to -0.31).
+
+What dominates, largest first:
+
+- Normalisers' 1/sqrt(eps) = 1e6 each (eps 1e-12), multiplied along the path: 3 on the mlp's (1e18), 7 on the
+  transformer's embedding path. Nothing in the certificate floors a normaliser's input, so the constraint on the
+  weights does not reach it. Stating floors at half their first-step values removes all of it (premised column), but
+  that is a premise, and it broke in training (`branch_norm`'s input RMS fell below half its first-step value at
+  every mlp width up to 1024; `res_mlp_norm`'s at two tf widths).
+- Unconstrained gain vectors. The stream's step gains and the QK-norm gains take a sign step of lr per step, so their
+  certified norm grows linearly in the step count (1.0 to 5.0 over 200 steps): the bound is not uniform in the step.
+  This costs 4x on the mlp and 1,300x on the transformer (premised bound, horizon against one step), since the score
+  path carries both QK gains and the stream gains.
+- Attention's head spread. With no premise each of the two head-reading ops takes sqrt(heads): the constants in
+  embed, W_q, W_k and the QK gains grow like heads (n^1), W_v and W_o like n^1/2. At spread 1 the transformer's
+  structural constant is 34 (embedding), 12.5 (W_q), with no dependence on the sequence length.
+- Step bounds: the matrices move 0.4 to 0.47 of delta (half is the retraction's triangle inequality, the rest the
+  Newton-Schulz band's 1.21); the embedding 0.06 (kappa = sqrt(vocab) for a column lookup on a Stiefel matrix).
+- Left after measured norms, premises and weight changes (local bound / change): 19 to 31x on the mlp, 1e3 to 2e4x
+  on the transformer: sums of per-parameter worst cases over a composition of normalisers.
+- A Frobenius sphere (`Manifold`) certifies a spectral norm of its Frobenius radius: n^1/2 per matrix, so that
+  constraint has no width-0 certificate at all. A spectral ball's is 2 to 3x looser than Stiefel's.
+
+A tighter bound would need: a derived floor for each normaliser's input (the normalised residual h + a(b - h) has
+RMS >= 1 - 2|a| once the gains are capped, which the rules do not derive; the branch and QK norms have none without
+a lower singular-value bound, which Stiefel gives for tall matrices but a relu or a head slice loses); a constraint
+or clip on the gain vectors; a derived head-spread bound; and the retraction's own bound in place of the triangle
+inequality.
+## mlp: measured (max over 3 seeds and steps) vs frozen bound
+| width | steps | measured max | max, first 25 | unconditional / measured | premised / measured | local bound / change, worst | stated premises broken |
+|---|---|---|---|---|---|---|---|
+| 64 | 200 | 0.614 | 0.163 | 2.44e+18 | 97.4 | 31.3 | 1/rms|branch_norm |
+| 128 | 200 | 0.614 | 0.167 | 2.37e+18 | 85.5 | 24.9 | 1/rms|branch_norm |
+| 256 | 200 | 0.505 | 0.151 | 2.85e+18 | 99.6 | 26.5 | 1/rms|branch_norm |
+| 512 | 200 | 0.547 | 0.144 | 2.65e+18 | 89.8 | 25.4 | 1/rms|branch_norm |
+| 1024 | 200 | 0.496 | 0.145 | 2.91e+18 | 94.5 | 23.8 | 1/rms|branch_norm |
+| 2048 | 25 | 0.145 | 0.145 | 9.95e+18 | 317 | 19 | none |
+- measured width exponent (first 25 steps): -0.043
+- verdict: KILLED (constant 9.95e+18x the measured maximum)
+- soundness faults: none
+
+## tf: measured (max over 3 seeds and steps) vs frozen bound
+| width | steps | measured max | max, first 25 | unconditional / measured | premised / measured | local bound / change, worst | stated premises broken |
+|---|---|---|---|---|---|---|---|
+| 64 | 200 | 0.626 | 0.165 | 1.54e+40 | 6.56e+07 | 2.42e+03 | none |
+| 128 | 200 | 0.336 | 0.105 | 2.8e+40 | 6.56e+07 | 2.66e+03 | 1/rms|res_mlp_norm |
+| 256 | 200 | 0.309 | 0.0929 | 3.09e+40 | 6.06e+07 | 2.7e+03 | none |
+| 512 | 200 | 0.296 | 0.0787 | 3.2e+40 | 5.05e+07 | 2.41e+03 | 1/rms|res_mlp_norm |
+| 1024 | 25 | 0.0741 | 0.0741 | 1.27e+41 | 1.89e+08 | 1.1e+03 | none |
+| 2048 | 25 | 0.075 | 0.075 | 1.26e+41 | 1.69e+08 | 1.03e+03 | none |
+- measured width exponent (first 25 steps): -0.212
+- verdict: KILLED (constant 1.27e+41x the measured maximum)
+- soundness faults: none
+
+## tf_heads: measured (max over 3 seeds and steps) vs frozen bound
+| width | steps | measured max | max, first 25 | unconditional / measured | premised / measured | local bound / change, worst | stated premises broken |
+|---|---|---|---|---|---|---|---|
+| 64 | 200 | 0.626 | 0.165 | 1.54e+40 | 6.56e+07 | 2.42e+03 | none |
+| 128 | 200 | 0.423 | 0.11 | 6.28e+40 | 1.82e+08 | 5.09e+03 | none |
+| 256 | 200 | 0.312 | 0.0844 | 2.44e+41 | 5.42e+08 | 8.6e+03 | none |
+| 512 | 200 | 0.237 | 0.0731 | 6.38e+41 | 9.46e+08 | 2.45e+04 | none |
+| 1024 | 25 | 0.0681 | 0.0681 | 4.44e+42 | 3.99e+09 | 6.59e+03 | none |
+- measured width exponent (first 25 steps): -0.314
+- verdict: KILLED (width exponent +1.18; constant 4.44e+42x the measured maximum)
+- soundness faults: none
