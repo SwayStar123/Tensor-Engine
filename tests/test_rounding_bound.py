@@ -88,6 +88,21 @@ def test_a_bound_as_large_as_the_values_accepts_nothing(scale, roundoff):
     assert roundoff or decision.form == "vacuous"
 
 
+def test_a_vacuous_comparison_beside_a_huge_one_is_refused():
+    """A larger value compared in the same call, or earlier on the recording, lends a vacuous bound nothing."""
+    recording, out = _cancelled(1e30)
+    with recording:
+        huge = 1e40 * out
+    sides, beside = [rounding_bound.Values(recording, out)] * 2, [rounding_bound.Values(recording, huge)] * 2
+    tau, _ = rounding_bound.tolerance(*(2 * term for term in sides[0].bound(0)), 2 * out.numel())
+    planted = torch.zeros_like(out)
+    planted[0] = tau / 2
+    together = rounding_bound.decide([(torch.zeros_like(huge), beside), (planted, sides)])
+    assert together[0].roundoff and not together[1].roundoff and together[1].form == "vacuous"
+    (after,) = rounding_bound.decide([(planted, sides)], 2 * out.numel())
+    assert not after.roundoff and after.form == "vacuous"
+
+
 X = torch.linspace(-1.5, 2.0, 24, dtype=torch.float64).reshape(2, 3, 4)
 Y, GAIN, WIDE = X.flip(-1) * 0.7, torch.linspace(0.5, 1.5, 3, dtype=torch.float64), torch.linspace(0.5, 1.5, 4, dtype=torch.float64)
 # per reference: the kernel it stands for and the arguments after the differentiated operand

@@ -17,8 +17,9 @@ Premises (stated in the module): library kernels' documented ulps, mean-independ
 form, composites no less accurate than their reference programs. Refused: ops outside the class table
 (decompositions, sorts), a gradient of a recorded gradient, a kernel whose backward torch cannot differentiate
 (batched `scaled_dot_product_attention`, `hardsigmoid`) where an entry needs its own pass, a non-finite term, and a
-vacuous bound: one not below the largest value compared so far on the recording (a finite fill tied with a visible
-score has τ ~ 1e22 on O(1) weights; an annihilated gradient is judged against the output's scale, so it stands).
+vacuous bound: one not below the largest value of its own comparison (a finite fill tied with a visible score has
+τ ~ 1e22 on O(1) weights); a gradient, which may be annihilated, is judged with its `Gradient`'s other targets
+compared in the call and the outputs it differentiates.
 A gradient under a recording is torch's differentiable pass, not bit for bit the plain one (silu).
 
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
