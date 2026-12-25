@@ -15,7 +15,7 @@ from tensor_engine.exponents import mono_max
 from tensor_engine.model_zoo.models import deep_transformer, prenorm_mlp_stack, prenorm_tanh_stack
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.relative import Relative
-from tensor_engine.sde import parameter_exposures, schedule
+from tensor_engine.sde import parameter_exposures
 from tensor_engine.update_norms import NORMUON_STEP
 from tests import references as ref
 from tests.cached import copied
@@ -300,12 +300,11 @@ def test_moe_expert_exposure():
 
 
 def test_surge_small_batch_sign_lr():
-    """The paper's law is the greedy per-step optimum at a fixed gradient state. On the engine's noise-dominated family
-    the state is fixed with the tokens (A / sigma ~ D^-1/2), and its matched-trajectory lr there is also sqrt(B); at
-    equal steps the state moves along the family and the lr is batch-free."""
+    """A differing objective: the paper's sqrt(B) is the greedy per-step optimum at a fixed gradient state, compared
+    at equal steps; the engine's matched-trajectory Adam lr is batch-free there."""
     lr = _schedule(ADAM)["lr"]
-    _compare("SURGE", {"sign_lr_small_batch": _batch(lr, "tokens")})
-    assert _batch(lr, "steps") == Mono()
+    _compare("SURGE", {"sign_lr_small_batch": _batch(lr, "steps")})
+    assert lr == Mono.of(batch="1/2", tokens="-1/2")
 
 
 def test_feature_speed_resnet_table():

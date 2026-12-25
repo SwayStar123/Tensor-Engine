@@ -6,12 +6,13 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-25 — Six transfer-theory papers against the engine: no engine bug
 
 fast_transfer, transfer_embedding_lr, transfer_mechanisms, surge, feature_speed and depth_mup_lr: the muP MLP
-of the second-order Tensor Program paper, the embedding-lr paper's muP rows (decay included), Muon's sqrt(m / n), the
-sign optimizer's sqrt(B) lr at a fixed state (greedy per step there, matched trajectory here) and the feature-speed ResNet's init and hidden GD lr all agree. Differing
+of the second-order Tensor Program paper, the embedding-lr paper's muP rows (decay included), Muon's sqrt(m / n) and
+the feature-speed ResNet's init and hidden GD lr agree. Differing objective: the surge paper's sqrt(B) sign lr is
+greedy per step at a fixed gradient state, compared at equal steps; the engine matches trajectories and its Adam lr
+B^1/2 D^-1/2 is B^0 there (its sqrt(B) at equal tokens is no agreement). Differing
 desideratum: the feature-speed input and output lr carry an equal-share 1 / L the engine does not (depth-muP, which
 that paper says it matches, has the engine's values). No coefficient: the
-plain MLP's L^-3/2 global lr, finite-width gaps of the optimum, the large-batch plateau (a formula; the engine's
-signal-dominated lr is B D^-1, batch-free at equal steps like it). The second-order paper proves no O(1 / n) shift of the optimal hyperparameter (the gap is
+plain MLP's L^-3/2 global lr, finite-width gaps of the optimum, the surge paper's large-batch plateau (a formula). The second-order paper proves no O(1 / n) shift of the optimal hyperparameter (the gap is
 O_P(n^-1/2), the transfer penalty O_P(n^-1)); the depth paper's sharp c2 eta^2 l^3 bound fails at fixed l / n (exact
 recursion), its Theta(L^-3/2) survives.
 

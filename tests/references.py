@@ -772,9 +772,9 @@ TRANSFER_EMBEDDING_MUP = {
                              ("adam_weight_decay", (ONE, n(1), n(1))))
     for role, value in zip(("input", "hidden", "output"), values)
 }
-# Surge phenomenon (`docs/papers/surge.md`, [intro:87]): the optimal lr of a sign-like optimizer at one state,
-# (fixed gradient mean and noise, greedy per step), below the noise batch size. Its large-batch plateau is a formula
-# in the Hessian, not an exponent.
+# Surge phenomenon (`docs/papers/surge.md`, [intro:87]): the optimal lr of a sign-like optimizer at one state
+# (fixed gradient mean and noise, greedy per step), below the noise batch size, compared across batch sizes at equal
+# steps [exp:118-122]. Its large-batch plateau is a formula in the Hessian, not an exponent.
 SURGE = {"sign_lr_small_batch": Mono.of(batch="1/2")}
 # Feature speed formula (`docs/papers/feature_speed.md`, the ResNet table [main:536-537]): GD on one-weight blocks
 # f_l = sqrt(1 - beta^2) f_{l-1} + beta W_l phi(f_{l-1}), init std and per-layer lr, read at beta ~ L^-1/2.
@@ -817,6 +817,11 @@ KNOWN_DISAGREEMENTS.update({
         "Theta(1) update (one step at lr ~ n / d moves f_1 by Theta(1), which the skip path carries to the output), "
         "and the total stays Theta(1). Hidden layers agree. Depth-muP, which the paper says its table coincides with "
         "[main:528], has the engine's values (`docs/papers/depthwise.md:51`).") for role in ("input", "output")},
+    ("SURGE", "sign_lr_small_batch"): (
+        "A differing objective, not an engine bug: the paper's sqrt(B) maximises one step's loss drop at a fixed "
+        "gradient state [intro:87]; the engine matches trajectories, and its Adam lr B^1/2 D^-1/2 is batch-free at "
+        "equal steps (D ~ B), the paper's protocol. The engine's sqrt(B) at equal tokens is the same power from that "
+        "other objective, not an agreement."),
     ("AM_MUP", "resnet_sgd_lr"): (
         "Paper error (VERIFIED for the fully connected analogue, `docs/papers/am_mup.md` 9a.1): the per-layer SGD "
         "updates add with one sign, so the pre-activation change grows as eta * l and the mean criterion as eta^2 L^2 "
