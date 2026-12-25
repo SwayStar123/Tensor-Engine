@@ -263,16 +263,26 @@ def test_a_tensor_the_desideratum_is_not_enforced_on_stays_open(optimizer):
     assert "routed" in _listed(d, "non-lazy tensor")[0]
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
-def test_coupled_rules_classify_attainment_at_the_returned_scales(optimizer):
-    """Where the returned rules are coupled (`solve._at_returned_rules`), the attained and unattained changes, and the
-    non-lazy classification read from them, are those of a fresh evaluation at the returned scales."""
-    d = derive_for(readout_into_stack(), optimizer)
+@pytest.mark.parametrize("make", [lambda: derive_for(readout_into_stack(), ADAM),
+                                  lambda: derive_for(readout_into_stack(), MUON),
+                                  lambda: derive_for(readout_into_stack(final_norm=True), SGD,
+                                                     init_independent_of=("depth",))],
+                         ids=["adam", "muon", "final-norm-sgd"])
+def test_coupled_rules_classify_attainment_at_the_returned_scales(make):
+    """Where the returned rules are coupled (`solve._at_returned_rules`), every quantity the evaluation computes at the
+    scales (the attained and unattained changes and the non-lazy classification read from them, the writes' identical
+    parts the depth sums read, the rows' regimes) is that of a fresh evaluation at the returned scales, and every
+    premise it states and regime its rows log is the derivation's. The final-norm stack's write mean of mid.res was the
+    per-axis product's outer^-1/2."""
+    d = make()
     assert d.coupled
     fresh = evaluate(d.graph, d.scales, d.assumptions, dict(d.factors))
-    for field in ("attained_delta", "unattained_delta", "attained_own"):
+    for field in ("attained_delta", "unattained_delta", "attained_own", "write_means", "buffered_means", "own_fractions",
+                  "streams", "tensor_layers", "deviation", "unattained_grads", "unattained_cuts"):
         assert getattr(d, field) == getattr(fresh, field), field
     assert d.uncancelled_non_lazy() == fresh.uncancelled_non_lazy()
+    assert {s.name for s in fresh.stated} <= {s.name for s in d.stated}
+    assert all(set(regimes) <= set(d.row_regimes.get(row, ())) for row, regimes in fresh.row_regimes.items())
 
 
 def _reads(d) -> list[tuple[str, str]]:

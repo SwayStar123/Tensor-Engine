@@ -101,7 +101,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
                           USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
-                          Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
+                          ParamIssue, Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensor, nondegenerate_read, propagation_start,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
@@ -5736,9 +5736,9 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
     onset(graph, zero)                        # raises DegenerateInit, a DerivationError
     if not pretrained:
-        pretrained["factors"], pretrained["trained_with"] = {}, {}
+        pretrained["factors"], pretrained["trained_with"], pretrained["rests"] = {}, {}, []
         pretrained["pretraining"] = _pretraining(graph, given, init_independent_of, init, pretrained["factors"],
-                                                 pretrained["trained_with"])
+                                                 pretrained["trained_with"], pretrained["rests"])
     pretraining, pinned_factors, trained_with = (pretrained[k] for k in ("pretraining", "factors", "trained_with"))
     if trained_with:       # a pretrained weight's grown part acts with the structure of the update that grew it
         structures = {**dict(assumptions.structures), **{name: how for name, (how, _, _) in trained_with.items()}}
@@ -5826,6 +5826,7 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
                 # kept: those that certify a returned value (each axis, and each ray whose point the returned rules take)
                 derivation.certificates = tuple(c for c in made if len(c.weights) == 1 or _reproduces(derivation, c))
             derivation.pretraining = pretraining
+            _carry_pretraining(derivation, pretrained["rests"])
             derivation.derived_with = derived_with
             derivation.given_inits = fixed
             derivation.issues.extend(_unresolved_meetings(derivation))
@@ -5915,12 +5916,16 @@ def _evaluate_returned(graph: Graph, d: Derivation, refuse: bool) -> None:
         d.coupled = {}
         d.ray_binding = []      # the joint solutions are discarded
         return
+    # every quantity the evaluation computes at the scales; its premises join the solve's
     for name in ("params", "forward", "delta", "own", "attained_delta", "unattained_delta", "attained_own", "grad",
-                 "gradient_uses", "noise", "issues", "unsound", "violations", "crossovers", "scales", "evaluated_factors"):
+                 "gradient_uses", "noise", "issues", "unsound", "violations", "crossovers", "scales", "evaluated_factors",
+                 "streams", "grown_operators", "unattained_grads", "unattained_cuts", "tensor_layers", "assumed",
+                 "own_fractions", "write_means", "buffered_means", "numeric_scales", "deviation"):
         setattr(d, name, getattr(returned, name))
-    found = [c for cs in returned.crossovers.values() for c in cs]
-    d.stated += tuple(s for s in crossover.stated(found) if s not in d.stated)
-    d.conventions = tuple(dict.fromkeys(d.conventions + crossover.conventions(found)))
+    d.row_regimes = {row: tuple(dict.fromkeys(d.row_regimes.get(row, ()) + returned.row_regimes.get(row, ())))
+                     for row in {**d.row_regimes, **returned.row_regimes}}
+    d.stated = tuple(dict.fromkeys(d.stated + returned.stated))
+    d.conventions = tuple(dict.fromkeys(d.conventions + returned.conventions))
 
 
 def _returned_scales(s: ParamScales, sigma, mu) -> ParamScales:
@@ -6149,7 +6154,8 @@ def _scales(p: Param, sigma, mu, grown=None) -> ParamScales:
 
 
 def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, init,
-                 factors: dict[str, Mono] | None = None, updates: dict[str, tuple] | None = None) -> dict[str, tuple]:
+                 factors: dict[str, Mono] | None = None, updates: dict[str, tuple] | None = None,
+                 rests: list | None = None) -> dict[str, tuple]:
     """(sigma, grown) of every pretrained parameter (`Graph.freeze(pretrained=...)`): its init and update scales when
     trained, derived on a copy of the graph in which it is trainable (under the optimizer it was trained with, if one
     is declared), every other parameter as declared. The grown part is one update's scale, as for a trained parameter
@@ -6158,7 +6164,9 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
     ``factors``: filled with the derived value of every pretrained free multiplier (``Graph.freeze`` of its output
     tensor), from the same derivation as the parameters frozen alongside it. ``updates``: filled with the (matrix-update
     structure, rank cap, transform descriptor) each pretrained parameter was trained under, which is the structure its
-    grown part acts with."""
+    grown part acts with. ``rests``: filled with each group's (pinned names, pretraining derivation), whose premises,
+    issues and unsettled reasons the pinned values rest on (`_carry_pretraining`); a coefficient issue naming a pinned
+    value (`NotDerived`) is refused here, as nothing derived it."""
     groups: dict[int, tuple[list[str], list[str]]] = {}
     for name, p in graph.params.items():
         if not p.trainable and p.pretrained:
@@ -6180,6 +6188,13 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
         if how is not True:
             _refreshed(pre, own)        # `_for` reads it as trained, before `derive` refreshes it
         d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
+        pinned = (*names, *multipliers)
+        if refused := next((issue for issue in d.unresolved if isinstance(issue, ParamIssue)
+                            and set(issue.params) & set(pinned)), None):
+            raise DerivationError(f"pretrained {', '.join(pinned)}: the pretraining derivation does not derive their "
+                                  f"trained scales ({refused})")
+        if rests is not None:
+            rests.append((pinned, d))
         for name in names:
             if name in d.unstepped:
                 why = "; ".join(s.name for s in d.unstepped[name]) or "its gradient is cut by the graph's structure"
@@ -6200,6 +6215,19 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             if factors is not None:
                 factors[name] = d.factors[name]
     return result
+
+
+def _carry_pretraining(d: Derivation, rests: list) -> None:
+    """``d`` rests on what each pretraining derivation's pinned values rest on (`_pretraining`'s ``rests``): its premises
+    and the pinned names' own, as premises of the whole model, since every rule reads the pinned scales; its unsettled
+    reasons and issues but the coefficient ones (`ParamIssue`: of rules ``d`` derives again, or refused), as ``d``'s."""
+    for pinned, pre in rests:
+        d.stated = tuple(dict.fromkeys(d.stated + pre.stated + tuple(
+            s for name in pinned for s in pre.param_stated.get(name, ()))))
+        carried = [f"pretraining of {', '.join(pinned)}: {issue}" for issue in pre.issues
+                   if not isinstance(issue, ParamIssue)]
+        d.issues.extend(issue for issue in carried if issue not in d.issues)
+        d.unsettled += tuple(f"pretraining of {', '.join(pinned)}: {why}" for why in pre.unsettled)
 
 
 def _check_admitted(graph: Graph, zero: frozenset[str]) -> None:
