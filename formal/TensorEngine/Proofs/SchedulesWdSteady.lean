@@ -1,9 +1,10 @@
 /- Proof of the claim `weight_decay_steady_state` (area Schedules, `tensor_engine/claims/schedules.py`): what coupled
-   decay `W' = a W - η u` fixes with no orthogonality or correlation premise. It verifies that at a norm-steady step
-   `assumptions.DECAY_EQUILIBRIUM`'s `K = Θ(1)` follows from `lr wd = Θ(1)` (`steady`, the reading
+   decay `W' = a W - η u` fixes with no orthogonality or correlation premise. It verifies that at a live norm-steady
+   step (`u ≠ 0`) `assumptions.DECAY_EQUILIBRIUM`'s `K = Θ(1)` follows from `lr wd = Θ(1)` (`steady`, the reading
    `calculus.Optimizer.weight_decay` takes under radius "update"), and states the radius "init" reading on the step
-   share and the radial share (`share`), both gauge-invariant (`gauge`). Both ends of the band and `share`'s branch are attained
-   (`weight_decay_steady_state_attained`). Imported by `Proofs/Schedules.lean`. -/
+   share and the radial share (`share`: `K = 1` exactly at a tangent step), both gauge-invariant (`gauge`). Both ends
+   of the band and `share`'s window are attained (`weight_decay_steady_state_attained`). Imported by
+   `Proofs/Schedules.lean`. -/
 import Mathlib.Analysis.InnerProductSpace.Basic
 import Mathlib.Analysis.Complex.Basic
 import TensorEngine.Generated.Schedules
@@ -57,7 +58,8 @@ theorem path (a η lo U : ℝ) (W u : ℕ → E) (ha0 : 0 < a) (ha1 : a < 1) (h�
       nlinarith [mul_nonneg hη hU0, pow_nonneg ha0.le t]
     linarith [hb t]
 
-/-- (b) A norm-steady step's radius, and its coherence `K`, lie in the band of the decay rate alone. -/
+/-- A live norm-steady step's radius, and its coherence `K`, lie in the band of the decay rate alone
+    (`decay_coherence_certificate` (b) in vector form); the claim's (b) is the last conjunct. -/
 theorem steady (a η : ℝ) (W u : E) (ha0 : 0 < a) (ha1 : a < 1) (hη : 0 < η) (hu : u ≠ 0)
     (hs : ‖a • W - η • u‖ = ‖W‖) :
     η * ‖u‖ / (1 + a) ≤ ‖W‖ ∧ ‖W‖ ≤ η * ‖u‖ / (1 - a) ∧
@@ -108,30 +110,34 @@ theorem balance (η wd : ℝ) (W u : E) (hη : η ≠ 0) :
 
 /-- The real arithmetic of (d): step share `s`, radial share `c`, balance `1 - a² = s² - 2 a c s`. -/
 lemma share_real (a s c : ℝ) (ha0 : 0 < a) (ha1 : a < 1) (hs0 : 0 < s) (H : 1 - a ^ 2 = s ^ 2 - 2 * a * c * s) :
-    c < s / (2 * a) ∧ a * -c * s ≤ 1 - a ∧ (|c| ≤ s / 4 → s ^ 2 / 4 ≤ 1 - a ∧ 1 - a ≤ s ^ 2) := by
+    c < s / (2 * a) ∧ a * -c * s ≤ 1 - a ∧
+      ∀ C : ℝ, 0 ≤ C → -(C * s) ≤ c → c ≤ s / 4 → s ^ 2 / 4 ≤ 1 - a ∧ 1 - a ≤ (1 + 2 * C) * s ^ 2 := by
   have h1a : (0 : ℝ) < 1 - a := by linarith
-  refine ⟨?_, ?_, fun hc => ?_⟩
+  refine ⟨?_, ?_, fun C hC hlo hhi => ⟨?_, ?_⟩⟩
   · rw [lt_div_iff₀ (by linarith)]
     by_contra hcon
     nlinarith [mul_le_mul_of_nonneg_right (not_lt.mp hcon) hs0.le, mul_pos h1a ha0]
   · nlinarith [sq_nonneg s, mul_pos h1a h1a]
-  · have hacs : |a * (c * s)| ≤ a * s ^ 2 / 4 := by
-      rw [abs_mul, abs_mul, abs_of_pos ha0, abs_of_pos hs0]
-      nlinarith [mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right hc hs0.le) ha0.le]
-    obtain ⟨hl, hr⟩ := abs_le.mp hacs
-    constructor
-    · nlinarith [mul_pos h1a h1a, mul_nonneg (sq_nonneg s) h1a.le]
-    · by_contra h
-      nlinarith [mul_pos (sub_pos.mpr (not_le.mp h)) (by linarith : (0 : ℝ) < 1 + a), mul_nonneg (sq_nonneg s) ha0.le]
+  · have h1 : c * s ≤ s / 4 * s := mul_le_mul_of_nonneg_right hhi hs0.le
+    have h2 : s ^ 2 / 2 ≤ 1 - a ^ 2 := by
+      nlinarith [mul_le_mul_of_nonneg_left h1 ha0.le, mul_nonneg h1a.le (sq_nonneg s)]
+    nlinarith [sq_nonneg (1 - a)]
+  · have h3 : -(C * s) * s ≤ c * s := mul_le_mul_of_nonneg_right hlo hs0.le
+    have hCs : 0 ≤ C * s ^ 2 := mul_nonneg hC (sq_nonneg s)
+    have h4 : -(a * (c * s)) ≤ C * s ^ 2 := by
+      nlinarith [mul_le_mul_of_nonneg_left h3 ha0.le, mul_nonneg hCs h1a.le]
+    nlinarith [mul_pos ha0 h1a]
 
-/-- (d) A norm-steady step on its step share and radial share. -/
+/-- (d) A live norm-steady step on its step share and radial share. -/
 theorem share (a η : ℝ) (W u : E) (ha0 : 0 < a) (ha1 : a < 1) (hη : 0 < η) (hW : W ≠ 0) (hu : u ≠ 0)
     (hs : ‖a • W - η • u‖ = ‖W‖) :
     1 - a ^ 2 = (η * ‖u‖ / ‖W‖) ^ 2 - 2 * a * (inner ℝ W u / (‖W‖ * ‖u‖)) * (η * ‖u‖ / ‖W‖) ∧
     (inner ℝ W u / (‖W‖ * ‖u‖)) < (η * ‖u‖ / ‖W‖) / (2 * a) ∧
     a * -(inner ℝ W u / (‖W‖ * ‖u‖)) * (η * ‖u‖ / ‖W‖) ≤ 1 - a ∧
-    (|(inner ℝ W u / (‖W‖ * ‖u‖))| ≤ (η * ‖u‖ / ‖W‖) / 4 →
-      (η * ‖u‖ / ‖W‖) ^ 2 / 4 ≤ 1 - a ∧ 1 - a ≤ (η * ‖u‖ / ‖W‖) ^ 2) := by
+    (inner ℝ W u = 0 → (1 - a ^ 2) * ‖W‖ ^ 2 = (η * ‖u‖) ^ 2) ∧
+    ∀ C : ℝ, 0 ≤ C → -(C * (η * ‖u‖ / ‖W‖)) ≤ (inner ℝ W u / (‖W‖ * ‖u‖)) →
+      (inner ℝ W u / (‖W‖ * ‖u‖)) ≤ (η * ‖u‖ / ‖W‖) / 4 →
+      (η * ‖u‖ / ‖W‖) ^ 2 / 4 ≤ 1 - a ∧ 1 - a ≤ (1 + 2 * C) * (η * ‖u‖ / ‖W‖) ^ 2 := by
   have hx : 0 < ‖W‖ := norm_pos_iff.mpr hW
   have hy : 0 < ‖u‖ := norm_pos_iff.mpr hu
   have hsq : ‖a • W - η • u‖ ^ 2 = a ^ 2 * ‖W‖ ^ 2 - 2 * a * η * inner ℝ W u + η ^ 2 * ‖u‖ ^ 2 := by
@@ -145,7 +151,8 @@ theorem share (a η : ℝ) (W u : E) (ha0 : 0 < a) (ha1 : a < 1) (hη : 0 < η) 
   have H : 1 - a ^ 2 = (η * ‖u‖ / ‖W‖) ^ 2 - 2 * a * (inner ℝ W u / (‖W‖ * ‖u‖)) * (η * ‖u‖ / ‖W‖) := by
     rw [e, eq_div_iff (by positivity)]
     linarith
-  exact ⟨H, share_real a _ _ ha0 ha1 (by positivity) H⟩
+  obtain ⟨h1, h2, h3⟩ := share_real a _ _ ha0 ha1 (by positivity) H
+  exact ⟨H, h1, h2, fun hin => by linear_combination hsq - 2 * a * η * hin, h3⟩
 
 /-- (e) The recursion, the step share and the radial share are unchanged between stored and effective weights. -/
 theorem gauge (κ a η : ℝ) (W u : E) (hκ : κ ≠ 0) :
@@ -166,7 +173,7 @@ theorem gauge (κ a η : ℝ) (W u : E) (hκ : κ ≠ 0) :
 
 theorem identity : weight_decay_steady_state_identity :=
   ⟨fun a η lo U W u ha0 ha1 hη hW hlo hU t => path a η lo U W u ha0 ha1 hη hW hlo hU t,
-    fun a η W u ha0 ha1 hη hu hs => steady a η W u ha0 ha1 hη hu hs,
+    fun a η W u ha0 ha1 hη hu hs δ hδ hδa => (steady a η W u ha0 ha1 hη hu hs).2.2.2.2 δ hδ hδa,
     fun η wd W u hη => balance η wd W u hη,
     fun a η W u ha0 ha1 hη hW hu hs => share a η W u ha0 ha1 hη hW hu hs,
     fun κ a η W u hκ => gauge κ a η W u hκ⟩
@@ -174,8 +181,8 @@ theorem identity : weight_decay_steady_state_identity :=
 end SchedWdSteady
 
 /-- Both ends of `SchedWdSteady.steady`'s band are norm-steady steps: the fixed point `W = a W - η u` (top) and the
-sign flip `-W = a W - η u` (bottom), at `a = 1/2`; an orthogonal one in `ℂ` (`W = 5`, `u = 4 i`, `a = 3/5`) meets
-`SchedWdSteady.share`'s `|c| ≤ s / 4`. -/
+sign flip `-W = a W - η u` (bottom), at `a = 1/2`; an orthogonal one in `ℂ` (`W = 5`, `u = 4 i`, `a = 3/5`) lies in
+`SchedWdSteady.share`'s window (`c = 0`). -/
 theorem weight_decay_steady_state_attained :
     (∃ a η W u : ℝ, 0 < a ∧ a < 1 ∧ 0 < η ∧ W ≠ 0 ∧ u ≠ 0 ∧ ‖a • W - η • u‖ = ‖W‖ ∧
       ‖W‖ = η * ‖u‖ / (1 - a)) ∧
