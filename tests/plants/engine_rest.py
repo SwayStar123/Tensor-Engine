@@ -11,6 +11,9 @@ import torch
 
 from tensor_engine import ADAM, SGD, MultiplierFree, derive_for, lint, lp, parameterize, provenance, solve
 from tensor_engine import exchange, linting, min_width, own_rows
+from tensor_engine.assumptions import Assumptions
+from tensor_engine.errors import DerivationError
+from tensor_engine.primitives.depth_read import DepthRead, attnres_graph
 from tensor_engine.calculus import ADAM_MINI, MUON, SHAMPOO, Chain, Identity
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import _exchangeable_producer, _unsupported_norm
@@ -299,7 +302,17 @@ def _producer(fault=None):
     return _exchangeable_producer(t, cfg)
 
 
+def _flat_query_stated(capped: bool):
+    """A depth read's premises under a flat query update, with or without an O(1) rank cap."""
+    op = next(op for op in attnres_graph().ops if op.kind == "depth_read")
+    ranks = ((op.param.name, Mono()),) if capped else ()
+    return DepthRead().own_stated(op, Assumptions(update_alignment="flat", update_ranks=ranks))
+
+
 PLANTS = {
+    # a flat query update without an O(1) rank cap: its rank-one update's row-space share falls with width
+    "tensor_engine.primitives.depth_read:DepthRead.own_stated": Plant(
+        fault=lambda: _flat_query_stated(False), clean=lambda: _flat_query_stated(True), raises=DerivationError),
     "tensor_engine.tp.compare:check_robust": (
         Plant(fault=lambda: check_robust(1), clean=lambda: check_robust(2, {"virtual": FEWER, "sample": 2 * FEWER}),
               raises=ValueError),
