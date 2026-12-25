@@ -1537,6 +1537,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Three-valued zero / change flags** (fleet C05 F1). The core-less fallback reads every zero flag as nonzero (sound for
+  "may move", unsound for `Onset.never`), so `Onset.check` refuses any zero set without the core. Make the flags zero /
+  nonzero / unknown, each reader naming the side it needs, and derive what the structure alone decides.
 - **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
   kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
   read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions

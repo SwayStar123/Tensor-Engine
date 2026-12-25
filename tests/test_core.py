@@ -25,7 +25,9 @@ from tensor_engine.defn import scalar as defn_scalar
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tensor_engine.graph import DENSE, Graph
+from tensor_engine.model_zoo import models as M
 from tensor_engine.model_zoo.models import transformer
+from tensor_engine.onset import DegenerateInit
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.sde import Exposure, TrainingScale, Undetermined, schedule
@@ -487,8 +489,9 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
 def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_assumptions(monkeypatch):
     """The MLP keeps its init, step and gradient scales but loses epsilon sizing: its onset recurrence, which only
     the core steps, is refused (what it states of the regimes it reads goes with it), and some reads are unproven; it
-    reads every update aligned and lacks the slot sign proof for all-constants readout coherence."""
-    graph = GRAPHS["mlp2_relu"]()
+    reads every update aligned and lacks the slot sign proof for all-constants readout coherence. Its biases are random:
+    zero ones would refuse (`Onset.check`)."""
+    graph = GRAPHS["mlp2_unitbias"]()
     with warnings.catch_warnings(), rule_memo.scope(fresh=True):
         warnings.simplefilter("error", CoreUnavailableWarning)      # the built core warns of nothing
         verified = derive_for(graph, ADAM)
@@ -514,7 +517,8 @@ def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_a
         "random backward independence", "dense gradient support", "dense gradient support beyond the sample",
         READOUT_COHERENCE}
     assert names(fallback) - names(aligned) == {
-        "eps-damped onset", "attainment unknown: recurrence refused", core.UNAVAILABLE.name, READOUT_COHERENCE_GENERIC}
+        "eps-damped onset", "attainment unknown: recurrence refused", core.UNAVAILABLE.name, READOUT_COHERENCE_GENERIC,
+        "vanishing Z-dot", "random forward independence", "orthogonal addends"}
     generic, = (s for s in fallback.stated if s.name == READOUT_COHERENCE_GENERIC)
     assert generic.at == ("W_out",) and "linear has no sign rule" in generic.reasons[0]
     assert fallback.factors == verified.factors
@@ -525,6 +529,20 @@ def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_a
         assert (f.sigma, f.mu, f.grad) == (p.sigma, p.mu, p.grad), name
         assert f.proven_grad is None and f.eps_gradient is None and p.eps_gradient is not None, name
         assert (f.unproven, p.unproven) == (name in lost, False), name
+
+
+def test_without_the_core_a_zero_init_saddle_is_refused(monkeypatch):
+    """W_h1 and W_out zero, no biases: every gradient is 0 forever (the core: `DegenerateInit`). Without it every zero
+    flag read nonzero, so the dead network got settled Adam rules (fleet C05 F1); a zero set now refuses."""
+    zero = {"W_h1": "zero", "W_out": "zero"}
+    with pytest.raises(DegenerateInit):
+        derive_for(M.mlp(2, biases=False), ADAM, init=zero)
+    core.clear_cache()
+    monkeypatch.setattr(core, "_LIB", None)
+    with warnings.catch_warnings(), rule_memo.scope(fresh=True):
+        warnings.simplefilter("ignore", CoreUnavailableWarning)
+        with pytest.raises(DerivationError, match="zero-init liveness undecided without the verified core"):
+            derive_for(M.mlp(2, biases=False), ADAM, init=zero)
 
 
 def test_without_the_core_a_term_that_is_no_norm_has_no_floor_question(monkeypatch):
@@ -574,7 +592,7 @@ def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):
     """Without the core Muon's flat matrices read aligned, the largest gain (`rules.update_gains`): an lr moves, only
     down and only on a flat matrix whose smaller fan grows (the gains' ratio); init and gradient scales stay; the
     derivation states the aligned reading."""
-    graph = GRAPHS["mlp2_relu"]()
+    graph = GRAPHS["mlp2_unitbias"]()
     with rule_memo.scope(fresh=True):
         verified = derive_for(graph, MUON)
     core.clear_cache()

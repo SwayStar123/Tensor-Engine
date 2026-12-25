@@ -108,7 +108,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
 from .checks import Fired, Passed
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
                      DerivationError, EngineBug, ScaleTooComplex)
-from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
+from .exponents import (AXIS_SYMBOLS, ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         normal, search_steps_remaining, sweeping, unswept, vanishes_where_grows, witness)
 from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
@@ -4456,7 +4456,7 @@ def _peak_onset(run, name: str, peak: Scale, degree: Fraction) -> tuple[Decision
 def _steps_hold(d: Derivation, optimizer) -> None:
     """Unsettled where a step over-steps its steady update in the executed (damped) recurrence: no stable lr (a
     peak-sized step's peak is read off the undamped one, a falling step's cap off its eps, `TimeStep.lean` `stepOrder`); another
-    refusal of it is stated (`onset.alignment_params`)."""
+    refusal of it is stated on every stepped parameter, the check not run included (`onset.REFUSED_RECURRENCE`)."""
     from .onset import Overstep, orders     # cycle: onset imports solve
     try:
         orders(d, optimizer)
@@ -4512,6 +4512,7 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
 
 def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
+    _check_request(graph, init_independent_of, init)
     if refused := _excluded_derivation(graph, assumptions):
         return refused
     stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
@@ -5323,6 +5324,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     does), so `parameterize` refuses it (no `Derivation.contract`). An unsettled result (`Derivation.unsettled`) is a
     diagnostic: its raw ``params`` / ``factors`` are not usable coefficients."""
     from .provenance import memoized     # cycle: provenance imports solve
+    _check_request(graph, init_independent_of, init)
     if refused := _excluded_derivation(graph, assumptions):
         return refused
     stepped = unstepped_graph(graph, init)
@@ -5347,6 +5349,31 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         _state_ray_limits(d)
     d.claims_read = frozenset(read)
     return d
+
+
+def _check_request(graph: Graph, init_independent_of, init: dict | None) -> None:
+    """Refuses a derive request the solve would misread: ``init_independent_of`` a string, or naming neither one of
+    the graph's scaling axes nor an engine axis (`AXIS_SYMBOLS`; one the graph does not scale with holds vacuously);
+    an ``init`` naming no parameter, valued neither ``"zero"`` nor a `Mono` on the graph's scaling axes, or a `Mono`
+    for a parameter the graph initialises at zero."""
+    if isinstance(init_independent_of, str):
+        raise DerivationError(f"init_independent_of={init_independent_of!r}: give a tuple of axis names")
+    axes = graph.scaling_axes
+    if unknown := sorted(set(init_independent_of) - axes - AXIS_SYMBOLS.keys()):
+        raise DerivationError(f"init_independent_of names {unknown}, not a scaling axis (the graph's: {sorted(axes)})")
+    init = init or {}
+    if unknown := sorted(set(init) - set(graph.params)):
+        raise DerivationError(f"init given for unknown parameters: {unknown}")
+    for name, value in init.items():
+        if value == "zero":
+            continue
+        if not is_mono(value):
+            raise DerivationError(f"init[{name!r}] = {value!r}: give \"zero\" or a Mono")
+        if value.axes - axes:
+            raise DerivationError(f"init[{name!r}] = {value} names {sorted(value.axes - axes)}, not a scaling axis "
+                                  f"of the graph (its: {sorted(axes)})")
+        if graph.params[name].zero_init:
+            raise DerivationError(f"init[{name!r}] = {value}: the graph initialises it at zero")
 
 
 def _stepped_init(full: Graph, stepped: tuple, init: dict[str, Mono | str] | None) -> dict:
@@ -5753,9 +5780,6 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     # lower bound. Solve with unit scales assumed, then re-solve with the scales found,
     # until they stop changing.
     init = dict(init or {})
-    unknown = set(init) - set(graph.params)
-    if unknown:
-        raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
     # the solver's zero init scales (a pretrained one's grown part is its init: `build`)
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     pinned = graph.fixed_inits
@@ -11431,8 +11455,9 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
     (`Primitive.keeps_writes`, a depth stack) and the op reads it (is not a stream op), paired with that start (at the
     earliest layer it sends its one copy, `_backward`; else None). The executor runs the block once per layer, every
     copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the multivariate chain
-    rule). The sum's coherence is that of the copies' backward signals: independent at init (``gradient_scale`` "init":
-    each block's own random weights), else that of their grown parts, which carry the stream's gradient (the init parts
+    rule). The sum's coherence is that of the copies' backward signals: independent at init (``gradient_scale`` "init")
+    where each block's own odd draw lies between the read and the stream (`_drawn_reads`) or a random parameter gates it
+    (`_gated_reads`, `RANDOM_READER_CLT`), else that of their grown parts, which carry the stream's gradient (the init parts
     do not, an upper bound): the transpose of the grown maps acting on a change, so read as the forward reads those
     ("prop_grown", `rules.depth_coherence`). A read into a gate zero at init (`_built_repeated_reads`) reads at that
     coherence at init too: its term is already the gate's grown part. Any other stream tensor is left out: a stream op's
@@ -11446,7 +11471,9 @@ def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], tuple
 def _depth_sums(graph: Graph, a: Assumptions, found: list[tuple[Block, Iterable[tuple[int, int]]]]) -> dict:
     """(id(op), input index) -> the gain terms of the sum over its block's copies of each read ``found`` lists per
     block, at the coherence `_repeated_reads` reads."""
-    built = _built_repeated_reads(graph) if a.gradient_scale == GradientScale.INIT else None
+    init = a.gradient_scale == GradientScale.INIT
+    built = _built_repeated_reads(graph) if init else None
+    drawn = _drawn_reads(graph) | _gated_reads(graph)[1] if init else None     # behind a random gate: stated
     out = {}
     for block, keys in found:
         start = block.stream.producer
@@ -11454,7 +11481,7 @@ def _depth_sums(graph: Graph, a: Assumptions, found: list[tuple[Block, Iterable[
         grown = Coherence.ALIGNED if Coherence.ALIGNED in hows else hows.pop()
         depth = primitives.of(start).stream_depth(start)
         for key in keys:
-            how = Coherence.INDEPENDENT if built is not None and key not in built else grown
+            how = Coherence.INDEPENDENT if init and key not in built and key in drawn else grown
             out[key] = rules.sum_gains(depth, how)
     return out
 
@@ -11503,6 +11530,33 @@ def _block_reads(graph: Graph) -> list[tuple[Block, dict[tuple[int, int], bool]]
                 elif t not in inside:
                     reads[(id(op), i)] = False
     return out
+
+
+def _drawn_reads(graph: Graph) -> frozenset[tuple[int, int]]:
+    """The reads of `_block_reads` and `_branch_reads` whose backward signal each block sends is mean zero given the
+    others': the reading op is no stream op and every forward path from its output stays in the block and ends at a
+    stream op's input odd under a sign flip of one of the block's own symmetric draws (provenance's parity, as
+    `roles._block_means` reads it), so its Jacobian in the read is odd there too. Elsewhere the copies share the
+    stream's gradient (a branch computed before the stream and added by every block)."""
+    from .provenance import cached, init_provenance     # cycle: provenance imports solve
+    from .roles import _local_draws
+
+    def compute():
+        parity, consumers, out = init_provenance(graph).parity, _consumers(graph), set()
+        losses = {t.name for t in graph.loss_inputs}
+        for block, reads in (*_block_reads(graph), *_branch_reads(graph)):
+            inside, local, memo = {id(op): op for op in block.ops}, _local_draws(graph, block)[0], {}
+
+            def odd_writes(t) -> bool:
+                if id(t) not in memo:
+                    uses = consumers.get(id(t), ())
+                    memo[id(t)] = bool(uses) and t.name not in losses and all(
+                        id(c) in inside and (any(parity.get(t.name, {}).get(k) == -1 for k in local) if _in_stream(c)
+                                             else odd_writes(c.output)) for c, _ in uses)
+                return memo[id(t)]
+            out.update(key for key in reads if not _in_stream(op := inside[key[0]]) and odd_writes(op.output))
+        return frozenset(out)
+    return cached(("drawn reads",), graph, compute)
 
 
 def _built_repeated_reads(graph: Graph) -> frozenset[tuple[int, int]]:

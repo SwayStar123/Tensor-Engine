@@ -3,7 +3,7 @@
 Maximal sigma is the default; ``derive(init=...)`` pins a chosen init scale or zero."""
 import pytest
 
-from tensor_engine import ADAM, DerivationError, Graph, Mono, derive, parameterize, derive_for
+from tensor_engine import ADAM, DerivationError, Graph, Mono, derive, derive_for, parameterize
 
 from tensor_engine.model_zoo.models import mlp
 
@@ -53,3 +53,14 @@ def test_an_unstable_set_of_inits_is_reported():
     """Pin both layers at unit std: activations must blow up, no stable parameterisation exists."""
     with pytest.raises(DerivationError):
         derive(mlp(), init={"W_in": Mono(), "W_h1": Mono()})
+
+
+@pytest.mark.parametrize("request_", [
+    {"init": {"W_h1": "Zero"}}, {"init": {"W_h1": 0.5}}, {"init": {"W_h1": Mono.of(widht=-1)}},
+    {"init": {"b_h1": n(-1)}}, {"init_independent_of": ("widht",)}, {"init_independent_of": "depth"}],
+    ids=["misspelt_zero", "float", "axis_absent", "zero_init_param", "axis_typo", "bare_string"])
+@pytest.mark.parametrize("entry", [derive, lambda g, **kw: derive_for(g, ADAM, **kw)], ids=["derive", "derive_for"])
+def test_a_request_the_solve_would_misread_is_refused(entry, request_):
+    """Each was dropped or held at 1 (fleet S03): the baseline rules came back as if honouring it."""
+    with pytest.raises(DerivationError):
+        entry(mlp(), **request_)

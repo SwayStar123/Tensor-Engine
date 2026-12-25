@@ -574,6 +574,11 @@ SOLVE = {
         Plant(lambda: solve._check_assumed_names(mlp(), Assumptions(
             broadcast_means=(("missing", BroadcastMean(Mono())),))),
               lambda: solve._check_assumed_names(*_assumed_mean()), raises=DerivationError)),
+    "tensor_engine.solve:_check_request": guards(
+        lambda independent, init: solve._check_request(mlp(), independent, init),
+        (("width", "depth"), {"W_h1": Mono.of(width=-1), "W_out": "zero"}), [
+            ("width", {}), (("widht",), {}), ((), {"nope": "zero"}), ((), {"W_h1": "Zero"}), ((), {"W_h1": 0.5}),
+            ((), {"W_h1": Mono.of(widht=-1)}), ((), {"b_h1": Mono.of(width=-1)})], DerivationError),
     "tensor_engine.solve:_check_coherent_tensors": tuple(
         Plant(lambda fault=fault: _coherent(_two_summed, fault),
               lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError)
@@ -920,6 +925,12 @@ def _saddle(second_zero: bool = True) -> Graph:
     return g
 
 
+def _coreless_onset(graph: Graph):
+    """`onset` of ``graph`` without the verified core."""
+    with mock.patch.object(core, "_LIB", None):
+        return onset(graph)
+
+
 def _copied_ranking(copied: bool, zero: bool = False) -> Graph:
     """`test_routing`'s route whose one score per position is broadcast to every member (``copied``), or whose scores'
     map is ``zero`` at init: it ties."""
@@ -949,7 +960,8 @@ STRUCTURE = {
         Plant(lambda: onset(_saddle()), lambda: onset(_saddle(False)), raises=DegenerateInit),
         Plant(lambda: onset(_copied_ranking(True)), lambda: onset(_copied_ranking(False)), raises=DegenerateInit),
         Plant(lambda: onset(_copied_ranking(False, zero=True)), lambda: onset(_copied_ranking(False)),
-              raises=DegenerateInit)),
+              raises=DegenerateInit),
+        Plant(lambda: _coreless_onset(_saddle(False)), lambda: onset(_saddle(False)), raises=DerivationError)),
     "tensor_engine.fixpoint:check_monotone": (
         Plant(lambda: check_monotone({"v": Mono.of(v=-1)}), lambda: check_monotone({"v": Mono.of(v=1)}),
               raises=Unsolved),

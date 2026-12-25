@@ -83,7 +83,8 @@ REFUSED_RECURRENCE = Stated(
     "attainment unknown: recurrence refused",
     "onset's recurrence refuses a state (its rules raise issues there, `solve.InvalidState`, its forward has no "
     "limit as a parameter still zero vanishes, `NoLimit`, or it outgrows the scale cap, `ScaleTooComplex`), so no "
-    "order of the parameter is derived attained at any step, the steady order included.",
+    "order of the parameter is derived attained at any step, the steady order included, and its step is not checked "
+    "against over-stepping its steady update in the damped recurrence (`solve._steps_hold`).",
 )
 
 @dataclass(frozen=True)
@@ -685,6 +686,10 @@ class Onset:
         return sorted(p for p, k in self.update.items() if k is None and p not in self.unused and p not in self.frozen)
 
     def check(self) -> "Onset":
+        if self.zero and not core.available():      # the fallback reads every zero flag as nonzero: all live
+            raise DerivationError(f"zero-initialised parameters {sorted(self.zero)}: zero-init liveness undecided "
+                                  f"without the verified core ({core.UNAVAILABLE.name}); an exact saddle would be "
+                                  "read as training")
         if self.never:
             raise DegenerateInit(
                 f"zero-initialised parameters {sorted(self.zero)} make the gradient of {self.never} identically "

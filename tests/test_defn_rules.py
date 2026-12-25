@@ -178,7 +178,7 @@ def test_stream_solve_refuses_unverified_scope(monkeypatch, kind):
         graph = Graph()
         x = graph.input("x", graph.dim("d", base_size=4), encoding="dense")
         stack = graph.depth_stack(x, "stack", depth=Mono.of(depth=1))
-        graph.loss(graph.norm(graph.depth_read(stack, "read"), "norm", gain=False))
+        graph.loss(graph.norm(graph.depth_read(stack, "read", zero_init=False), "norm", gain=False))
     else:
         graph = prenorm_mlp_stack()
     monkeypatch.setattr(core, "_LIB", None)
