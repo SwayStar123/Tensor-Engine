@@ -1,0 +1,7 @@
+adam  alpha/r, lr r^0 (AutoP)                  slopes -0.125 -0.078 -0.090  mean -0.097
+adam  alpha r^0, lr_B r^-1 (engine)            slopes -0.125 -0.078 -0.090  mean -0.097
+adam  alpha/sqrt r, lr r^0 (rsLoRA)            slopes +0.374 +0.420 +0.406  mean +0.400
+sgd   alpha/r, lr r^1 (AutoP)                  slopes -0.036 -0.178 -0.060  mean -0.092
+sgd   alpha r^0, lr_A r^1, lr_B r^-1 (engine)  slopes -0.036 -0.178 -0.060  mean -0.092
+sgd   alpha/r, lr r^0                          slopes -1.046 -1.193 -1.065  mean -1.101
+sgd   alpha/sqrt r, lr r^0 (rsLoRA)            slopes -0.047 -0.193 -0.065  mean -0.102

@@ -1,0 +1,7 @@
+sgd_plain {'lr': 'B D^(-1/2)', 'eps': 'None', 'weight_decay': 'D^(-1/2)', 'one_minus_beta1': '1', 'one_minus_beta2': '1'}
+rmsprop_eps_in_root {'lr': 'B^(1/2) D^(-1/2)', 'eps': 'B^-1', 'weight_decay': 'B^(1/2) D^(-1/2)', 'one_minus_beta1': 'B D^-1', 'one_minus_beta2': 'B D^-1'}
+ademamix {'lr': 'B^(1/2) D^(-1/2)', 'eps': 'B^(-1/2)', 'weight_decay': 'B^(1/2) D^(-1/2)', 'one_minus_beta1': 'B D^-1', 'one_minus_beta2': 'B D^-1'}
+normuon {'lr': 'undetermined (transform muon_rows_moment_rms fixed-beta stationary response and integrated covariance are underived)', 'eps': 'undetermined (transform muon_rows_moment_rms fixed-beta stationary response and integrated covariance are underived)', 'weight_decay': 'undetermined (transform muon_rows_moment_rms fixed-beta stationary response and integrated covariance are underived)', 'one_minus_beta1': '1'
+adafactor {'lr': 'B^(1/2) D^(-1/2)', 'eps': 'B^-1', 'weight_decay': 'B^(1/2) D^(-1/2)', 'one_minus_beta1': 'B D^-1', 'one_minus_beta2': 'B D^-1'}
+adam_mini {'lr': 'B^(1/2) D^(-1/2)', 'eps': 'B^(-1/2)', 'weight_decay': 'B^(1/2) D^(-1/2)', 'one_minus_beta1': 'B D^-1', 'one_minus_beta2': 'B D^-1'}
+mars {'lr': 'B^(1/2) D^(-1/2)', 'eps': 'B^(-1/2)', 'weight_decay': 'B^(1/2) D^(-1/2)', 'one_minus_beta1': 'B D^-1', 'one_minus_beta2': 'B D^-1'}
