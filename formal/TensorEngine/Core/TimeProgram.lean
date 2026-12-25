@@ -26,7 +26,8 @@ inductive Premise where
   | exactOffset | cumulants | noBetas | noInputs | noRanges (axes : List String) | noSums | badSums | openOffset
   | offset (pass : Bool) (lhs : List (Rat × Rat))
   | balance | rms | diffusion | clip | dominant | coscaled | shared | duration (matched : Rat)
-  | statedInputs | statedCentred | symmetric | fixedEps | outside | noJoint
+  | statedInputs | statedCentred | symmetric | fixedEps | outside | notWeak
+  | covarianceBound | noiseResponse
 deriving Repr
 
 inductive Reason where
@@ -41,7 +42,7 @@ inductive Reason where
   | underived | law | unbounded | ball | weight (negative : Bool)
   | rank | floor (why : Reason) | split | averaged
   | incomplete | rows | unread | relative | unasserted (effective : Exp)
-  | damping (scales : List Exp) | init | trained | coupled | nonlinear | clipUnknown (why : Reason) | clip (rms : Exp)
+  | damping (scales : List Exp) | init | trained | coupled | nonlinear | bounded | clipUnknown (why : Reason) | clip (rms : Exp)
 deriving Repr
 
 abbrev Grade := Rat × Rat
@@ -78,6 +79,7 @@ structure Input extends Demand where
   covariance : Option Exp
   centred : Bool
   monotone : Option Bool
+  -- declares an invariant response (degree 0, signed-permutation equivariant) whose response along the force is stated
   invariant : Bool
   -- the readout ball's noise floor under the entry one: none where it has none, some none where it is not given
   floor : Option (Option Exp)
@@ -163,6 +165,20 @@ def regime (i : Input) (b : Exp) : Regime :=
   else if b == i.stepNoise then .weak else .drift
 
 def whenP (b : Bool) (p : Premise) : List Premise := if b then [p] else []
+
+def readsGradient (g : Grade) := g.1 + g.2 != 0
+
+/-- Whether the readout's first-order response to its states' common noise has a nonzero DC gain at the mean state:
+    its total grade times phi / A (Euler; claim `sde_fixed_integrated_covariance`). A co-scaled eps breaks the
+    homogeneity and a readout across entries of grade 0 responds transversally: neither is decided. -/
+def Input.susceptible (i : Input) (g : Grade) : Option Bool :=
+  if !(i.damping.isEmpty || i.zeroEps || i.dominant == some true) then none
+  else if readsGradient g then some true
+  else if i.entrywise then some false else none
+
+/-- Mean-dominated fixed memory, where the covariance law is an equality only under a nonzero noise response. -/
+def Input.atMean (i : Input) (b : Exp) (g : Grade) (chi : Option Bool) :=
+  i.fixed && regime i b == .drift && i.susceptible g == chi
 
 /-- `ema`: a bias-corrected EMA over an EMA, Adam's step. -/
 inductive Bound where
@@ -370,8 +386,6 @@ def Reading.transmitted (r : Reading) := Exp.smul r.g.1 r.gain
 def clipBinds (bounded : Option Bool) (rms : Option Exp) : Bool :=
   bounded == some false && !rms.any (·.le [])
 
-def readsGradient (g : Grade) := g.1 + g.2 != 0
-
 def Input.epsReadsUnit (i : Input) := i.dominant != some true && i.damping.any readsGradient
 
 def Input.missingResponse (i : Input) := i.unit.isNone && !i.declared
@@ -407,12 +421,16 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
     let first := if r.g.1 == 0 then .ok [] else r.size.map (Exp.smul r.g.1)
     first.map fun f => Forms.step_rms l f (Exp.smul r.g.2 r.b)
   let diffusion := lr.bind fun l =>
-    if joint then .ok (Forms.step_diffusion l (Exp.smul (1/2) (r.cov.getD [])) [])
+    if joint then match r.cov with
+      | some c => .ok (Forms.step_diffusion l (Exp.smul (1/2) c) [])
+      | none => .error .bounded
     else if r.g.1 == 1 then .ok (Forms.step_diffusion l (Exp.smul r.g.2 r.b + i.stepNoise) r.gain)
     else .error Reason.nonlinear
   let epsRms := firstDamped && i.dominant != some true && eps.isOk
   let ps := ps ++ whenP (i.parameter.isSome && !joint && lr.isOk) .balance ++
-    whenP (epsRms || (update.isOk && r.g.1 != 0)) .rms ++ whenP diffusion.isOk .diffusion
+    whenP (epsRms || (update.isOk && r.g.1 != 0)) .rms ++ whenP diffusion.isOk .diffusion ++
+    whenP (i.atMean r.b r.g (some false) && lr.isOk) .covarianceBound ++
+    whenP (i.atMean r.b r.g none && lr.isOk) .noiseResponse
   if let .ok l := lr then
     if clipBinds i.boundedClip (update.toOption.map (· - l)) then
       let cause := match update with
@@ -476,6 +494,11 @@ def needed (i : Input) (step useSum signs : Bool) (src : Source) (ps : List Prem
   let r ← result.mapError fun e => Failure.mk (if step then .scale e else .readout e) src ps
   return (if useSum then some r else none, bound)
 
+/-- At the mean state the mean passes the readout filter: its sum is certified as on the weak force. -/
+def passes (i : Input) (atMean : Bool) (src : Source) (ps : List Premise) :
+    Except Failure (Option Filter.Report × Bool) :=
+  if atMean then needed i false true false src ps else pure (none, false)
+
 def prepare (i : Input) : Except Failure Reading := do
   let a := if i.fixed then .ok i.mean else dominant i.toDemand (Forms.moment_candidate i.noise i.tokens)
   let b := dominant i.toDemand i.stepNoise
@@ -505,7 +528,8 @@ def prepare (i : Input) : Except Failure Reading := do
   let signs := weak && !i.centred && i.stationary != .centred && g.1 != 1 && (i.monotone == some true || i.invariant)
   let (mom, mb) ← needed i false weak signs src ps
   let (step, sb) ← needed i true (weak || sized) false src ps
-  let ps := ps ++ whenP (mb || sb) .filterBase
+  let (_, db) ← passes i (i.fixed && mode == .drift) src ps
+  let ps := ps ++ whenP (mb || sb || db) .filterBase
   let k ← (step.elim (.ok []) (gain i)).mapError fun e => ⟨.scale e, src, ps⟩
   let size := if sized then step.elim (.ok []) (firstSize i · k) else .ok []
   let measured := mom.mapM ratio
@@ -519,8 +543,9 @@ def prepare (i : Input) : Except Failure Reading := do
   let joint := v.isSome || i.fixed
   let m := if i.declared then i.meanResponse.getD []
     else if joint then Forms.fixed_mean_response i.mean k f u else u
+  let bound := i.atMean root g (some false)
   let cov := if i.declared then i.covariance else
-    if joint then some (Forms.fixed_integrated_covariance u (v.getD [])) else none
+    if joint && !bound then some (Forms.fixed_integrated_covariance u root i.stepNoise (v.getD [])) else none
   let fault := (failure measured <|> failure carrier).map .readout
   return { g, b := root, gain := k, v, nonneg := mom.bind (·.nonneg), size, fault, meanResponse := m, cov,
            rests := ps }
@@ -535,7 +560,7 @@ def schedule (i : Input) : Output :=
   | .ok r =>
     let o := issue i r
     let tail := if !i.fixed then [] else unused i ++
-      whenP (gaussian i && i.centred && !derived i r.b) .noJoint
+      whenP (gaussian i && i.centred && !derived i r.b) .notWeak
     let units := whenP (i.unit.any (· != []) && readsUnit i r.g o) .units
     {o with rests := o.rests ++ tail ++ units}
 

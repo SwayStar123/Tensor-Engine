@@ -433,8 +433,9 @@ def test_fixed_memory_frozen_increment_batch_exponents(transform, deviation):
     """The fixed-memory schedule's batch exponents against the executed step at a frozen parameter (per-sample
     Gaussian noise, theta << 1, eps co-scaled as derived): the K-step mean increment scales as 1 / (lr steps) and its
     RMS as 1 / (lr sqrt(steps)), so the derived lr holds both Theta(1). The anisotropic arm is outside the proved
-    J = j I and reads the stated nonzero response along the force."""
-    rule = sde.schedule(transform, sde.TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2)))
+    J = j I and reads the response along the force the scale states."""
+    scale = sde.TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
+    rule = sde.schedule(transform, replace(scale, force_response=True))
     lr, steps = (float(mono.get("batch")) for mono in (rule.lr, rule.steps))
     damping = 0.0 if rule.eps is None else float(rule.eps.get("batch"))
     mean = 1e-3 * torch.eye(32, dtype=torch.float64)

@@ -36,6 +36,8 @@ def charges (i : Input) (r : Reading) (x : Exp) (o : Output) : List Premise :=
   let first := i.damping.any (·.1 != 0) && i.dominant != some true && eps.isOk
   whenP (i.parameter.isSome && !joint i r && o.lr.isOk) .balance ++
     whenP (first || (o.update.isOk && r.g.1 != 0)) .rms ++ whenP o.diffusion.isOk .diffusion ++
+    whenP (i.atMean r.b r.g (some false) && o.lr.isOk) .covarianceBound ++
+    whenP (i.atMean r.b r.g none && o.lr.isOk) .noiseResponse ++
     whenP (i.boundedClip.isSome && o.lr.isOk) .clip ++
     whenP (!i.damping.isEmpty && eps.isOk) (if i.dominant == some true then .dominant else .coscaled) ++
     whenP (i.dominant != some true && eps.isOk && ((candidates i r).toOption.getD []).length > 1) .shared ++
@@ -58,7 +60,9 @@ structure Quoted (i : Input) (r : Reading) (x : Exp) (o : Output) : Prop where
     (if r.g.1 == 0 then Except.ok [] else r.size.map (Exp.smul r.g.1)).map fun f =>
       step_rms l f (Exp.smul r.g.2 r.b)
   diffusion : o.diffusion = o.lr.bind fun l =>
-    if joint i r then .ok (step_diffusion l (Exp.smul (1/2) (r.cov.getD [])) [])
+    if joint i r then match r.cov with
+      | some c => .ok (step_diffusion l (Exp.smul (1/2) c) [])
+      | none => .error .bounded
     else if r.g.1 == 1 then .ok (step_diffusion l (Exp.smul r.g.2 r.b + moment_candidate i.noise i.batch) r.gain)
     else .error .nonlinear
 
@@ -128,6 +132,11 @@ private theorem clip_ok {u : Result} {l : Exp} (h : ¬clipBinds i.boundedClip (u
   intro hb
   cases u <;> simp_all [clipBinds, Except.toOption]
 
+private theorem at_mean (hr : ReadingSpec i r) (chi : Option Bool) (hc : i.atMean r.b r.g chi = true) :
+    ∃ b, dominant i.toDemand i.stepNoise = .ok b ∧ ∃ a c, i.grade = some (a,c) ∧ i.atMean b (a,c) chi = true := by
+  obtain ⟨_,_,_,_,_,h⟩ := hr
+  exact ⟨r.b,h.second,r.g.1,r.g.2,h.grade,hc⟩
+
 private theorem paid {ps} (hp : Granted i ps) (hr : ReadingSpec i r) (src : Source) (hs : SourceOK i src)
     (eq : o.rests = ps ++ charges i r x o) (he : o.source = if i.missingResponse then .underived else src) :
     Authorized i o := by
@@ -136,12 +145,13 @@ private theorem paid {ps} (hp : Granted i ps) (hr : ReadingSpec i r) (src : Sour
     split
     · simp [SourceOK]
     · exact hs
+  have mean := at_mean hr
   obtain ⟨_,_,_,_,_,h⟩ := hr
   rw [eq,granted_append]
   refine ⟨hp,?_⟩
   have guard := h.guards.eps
   unfold charges
-  split_ifs <;> simp [Certified]
+  split_ifs <;> simp +contextual [Certified, mean]
   grind
 
 private theorem finish_spec (hr : ReadingSpec i r) {src : Source} {ps : List Premise}
@@ -178,7 +188,7 @@ private theorem finish_spec (hr : ReadingSpec i r) {src : Source} {ps : List Pre
       cases lr
       case' ok =>
         dsimp only
-        refine clip_guard hs (by simp [hp, Certified]) fun hclip => ?_
+        refine clip_guard hs (by simp +contextual [hp, Certified, at_mean hr]) fun hclip => ?_
       all_goals
         refine ⟨paid (x := x) hp hr src hs ?_ rfl,Or.inr ⟨hf,Or.inr ⟨x,⟨hrow,hmode,hc,dur,rel,?_,
           ⟨hl.symm,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩, ?_⟩⟩⟩
@@ -234,9 +244,10 @@ private theorem granted_limit (hr : ReadingSpec i r) : Granted i (r.rests ++ lim
   rw [granted_append]
   constructor
   · obtain ⟨_,_,_,_,_,hp⟩ := hr
-    rw [hp.premises]
+    obtain ⟨_,hq,hdb,_⟩ := hp.premises
+    rw [hq]
     simp [granted_clock,Certified]
-    exact Or.rec hp.momentum.recorded hp.stepScale.recorded
+    exact Or.rec (Or.rec hp.momentum.recorded hp.stepScale.recorded) hdb
   · have := law_of_gaussian (i := i)
     unfold limitTags
     cases r.limitOf i <;> simp [Certified,movingLimit]
@@ -292,7 +303,7 @@ private theorem issue_spec (hr : ReadingSpec i r) :
 
 def diagnostics (i : Input) (r : Reading) :=
   if !i.fixed then [] else unused i ++
-    whenP (gaussian i && i.centred && !derived i r.b) .noJoint
+    whenP (gaussian i && i.centred && !derived i r.b) .notWeak
 
 def unitTags (i : Input) (g : Grade) (o : Output) :=
   whenP (i.unit.any (· != []) && readsUnit i g o) .units

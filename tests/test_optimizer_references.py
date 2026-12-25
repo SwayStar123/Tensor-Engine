@@ -196,8 +196,9 @@ def test_scg_batch_against_the_normalised_after_filter_transforms():
     lion, muon = (_scg_engine(ref.at_matched_horizon(transform, SCALE))
                   for transform in (LION.transform, MUON.transform))
     _compare("SCG_BATCH_LION", lion, "SCG_BATCH")     # Lion's monotone sign readout derives its response
-    _compare("SCG_BATCH_QUINTIC_MUON", muon, "SCG_BATCH")     # the quintic's invariant response derives the same
-    assert muon["fw_stepsize"] == lion["fw_stepsize"]
+    assert isinstance(muon["fw_stepsize"], Undetermined)
+    assert "fixed-beta stationary response" in muon["fw_stepsize"].reason   # the quintic is not monotone: A10
+    _compare("SCG_BATCH_QUINTIC_MUON", muon, "SCG_BATCH")
     assert all(transform_rule_data(optimizer.transform).memory_class is MemoryClass.FIXED for optimizer in (LION, MUON))
     assert lion["one_minus_beta1"] == muon["one_minus_beta1"]
     assert lion["one_minus_beta1"].at(bst) == paper.at(bst)    # fixed memory meets the paper on the BST line

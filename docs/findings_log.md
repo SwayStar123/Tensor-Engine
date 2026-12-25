@@ -31,6 +31,17 @@ uniform in size up to θ = O(1), flat signal spectrum, the quintic read as the p
 Γ ≥ (S1²/S2) j² ‖·‖² (Hermite expansion, on paper), j > 0 for the exact polar (on paper). Frozen-parameter check
 (n = 32, B = 4–64, 8 seed sets): mean-increment slope 0.5015 ± 0.011 (quintic), 0.5039 ± 0.016 (polar); RMS slope
 −0.001 ± 0.02 (`test_fixed_memory_frozen_increment_batch_exponents`, which also runs a row/column-scaled Σ arm).
+## 2026-12-25 — Fixed memory's covariance law is read at the dominant moment; mean-dominated it matches on the family
+
+The 740 golden refusals "scalings violate 2 mean_response - integrated_covariance = batch/tokens" came from reading
+Gamma = 2u - v in every regime. The delta method at the readout's state gives Gamma <= 2(u - b + s) - v (b the dominant
+moment, s the step's noise), so 2m - Gamma = 2(A - s) = B/D on the iso-horizon family at every b
+(`sde_fixed_integrated_covariance`, `Program.fixed_rows`). Mean-dominated it is an equality iff the readout's
+first-order noise response has nonzero DC gain chi; by Euler chi = (p_a + p_b) phi / A for a homogeneous entrywise
+readout, zero at total grade 0 with no eps (sign, zero-eps Adam): there only the bound holds, the lr matches the drift
+alone under `COVARIANCE_BOUND` (c undetermined) and no diffusion is issued. A co-scaled eps or a grade-0 readout across
+entries is not decided by the grade: joint, stated (`MEAN_STATE_NOISE_RESPONSE`). Open: T06's dominance test (theta
+against theta_x) for fixed-memory degree-0 readouts, todo O10.
 
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 

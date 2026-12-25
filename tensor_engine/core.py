@@ -773,7 +773,7 @@ def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, par
         flags(dominant_eps), stationary or "_", _optional(scale.stationary_mean_response, _mono),
         _optional(scale.integrated_covariance, _mono),
         flags(data.centred_response, None if data.monotonicity is None else data.monotonicity.monotone,
-              data.invariant_response is not None),
+              data.invariant_response is not None and scale.force_response),
         "_" if floor is None else "0" if isinstance(floor, str) else f"1 {_mono(floor)}",
         flags(entries, gaussian, window, scale.regime_change, t.weight_relative,
               None if t.clip_premise is None else t.gradient_free_step),

@@ -254,19 +254,8 @@ theorem schedule_diffusion {u} (hu : (schedule i).diffusion = .ok u) :
   refine ⟨r,x,l,h,hl,?_⟩
   split at e
   · rename_i hj
-    cases e
-    have hc : r.cov.isSome := by
-      by_cases hd : i.declared
-      · exact (h.complete hd).2
-      have j : r.v.isSome || i.fixed := by
-        simp only [joint, Reading.limitOf, limit, hd] at hj
-        cases hv : r.v <;> cases hf : i.fixed <;> simp [hv, hf] at hj ⊢
-        split at hj <;> simp at hj
-      obtain ⟨_,_,_,_,_,hs⟩ := h.spec
-      rw [hs.covariance,ite_eq_right hd,ite_eq_left j]
-      rfl
-    refine Or.inl ⟨hj,?_⟩
-    cases he : r.cov <;> simp_all
+    cases hc : r.cov <;> rw [hc] at e <;> cases e
+    exact Or.inl ⟨hj,_,rfl,rfl⟩
   split at e
   · rename_i he
     cases e
@@ -387,7 +376,8 @@ theorem schedule_size (h : Emitted i (schedule i) r x) (need : needsSize i r.g) 
     obtain ⟨o,u,ho,hle,hd,he⟩ := firstSize_ok (i := i) (p := p) (k := r.gain) hf
     refine ⟨sb,p,o,u,hc,?_,ho,hle,hd,dominant_sound hd,hp.gainEq,he⟩
     intro b
-    simp [hp.premises,whenP,b]
+    obtain ⟨_,hq,_⟩ := hp.premises
+    simp [hq,whenP,b]
 
 /-- On the weak branch the actual momentum report supplies v. An off-horizon ratio also
     requires its carrier check to clear. -/
@@ -410,7 +400,8 @@ theorem schedule_readout (h : Emitted i (schedule i) r x) :
     rw [← hh] at hc
     refine ⟨by simpa using hh,mb,p,o,hc,?_,ho,hle,hv,hp.signs,hcarr⟩
     intro b
-    simp [hp.premises,whenP,b]
+    obtain ⟨_,hq,_⟩ := hp.premises
+    simp [hq,whenP,b]
 
 
 private theorem dominant_choice {d : Demand} {b n : Exp} (h : dominant d n = .ok b) :

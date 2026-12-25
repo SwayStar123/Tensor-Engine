@@ -17,8 +17,8 @@ def transform_response (first_contribution second_contribution : Exp) : Exp :=
 def fixed_mean_response (mean_gradient gain filtered readout : Exp) : Exp :=
   mean_gradient + gain - filtered + readout
 
-def fixed_integrated_covariance (readout averaging : Exp) : Exp :=
-  (Exp.smul (2) readout) - averaging
+def fixed_integrated_covariance (readout dominant step_noise averaging : Exp) : Exp :=
+  (Exp.smul (2) readout) - (Exp.smul (2) dominant) + (Exp.smul (2) step_noise) - averaging
 
 def fixed_matching (mean_response integrated_covariance : Exp) : Exp :=
   (Exp.smul (2) mean_response) - integrated_covariance

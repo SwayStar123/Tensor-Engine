@@ -13,11 +13,12 @@ import torch
 from tensor_engine import (ADAM, LION, MUON, EngineOptimizer, Exposure, Mono,
                            SGD, Sphere, MultiplierFree, TrainingScale, UnitInit,
                            Graph, derive_for, parameterize)
-from tensor_engine import calculus, core
+from tensor_engine import calculus, core, sde
 from tensor_engine.symbolic_betas import Gaps
 from tensor_engine.contract import update_contract
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, ROUTED_SELECTION, Assumptions, Monotonicity, Stated
+from tensor_engine.assumptions import (LIMITING_MEMBER_TAIL, ROUTED_SELECTION, STEP_DIFFUSION_RESPONSE, Assumptions,
+                                      Monotonicity, Stated)
 from tensor_engine.calculus import (DECLARED_MOMENTUM_FILTER, MOMENTUM, SIGN_MONOTONICITY, Chain, Elementwise,
                                     Grafted, Identity, MemoryClass, Kronecker, MemoryClocks, Momentum, Orthogonal,
                                     Rotated, TransformRuleData, executed_transforms,
@@ -32,6 +33,7 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.relative import Relative
 from tensor_engine.sde import (AT_LEAST_ONE_STEP, CENTRED_RESPONSE_LAW, CENTRED_RESPONSE_SUSCEPTIBILITY, CO_SCALED_EPS,
+                               COVARIANCE_BOUND, MEAN_STATE_NOISE_RESPONSE,
                                DOMINANT_EPS, PER_SAMPLE_NOISE, NO_JOINT_DRIFT_DIFFUSION_SCALING, EXPOSURE_UNITS,
                                EpsilonResponse,
                                FAST_STATE_DIFFUSION_LIMIT, DISPLACEMENT_READING, FILTERED_RMS, FORGETTING_CONDITION,
@@ -900,7 +902,7 @@ def test_an_undetermined_gaussian_schedule_is_not_called_derived_nor_proved(scal
     assert not assumption(result, "iid Gaussian innovations, frozen parameter")
     assert CENTRED_RESPONSE_LAW in result.assumes
     (stays,) = assumption(result, "Gaussian response not derived")
-    assert "violate 2 * mean_response - integrated_covariance = batch/tokens" in stays.statement
+    assert "not noise-dominated on the iso-horizon family" in stays.statement
     assert "proved weak-force class does not apply" in stays.statement
 
 
@@ -1327,7 +1329,7 @@ def test_step_rms_hand_derived(transform, scale, lr, update):
 
 
 def test_step_rms_undetermined():
-    # no fixed-memory matching with the mean dominant: lr and step both undetermined, with the same reason
+    # MEAN is off the iso-horizon family: lr and step both undetermined, with the same reason
     exps = schedule(Elementwise(memory_class="fixed"), MEAN)
     assert isinstance(exps.update, Undetermined) and exps.update == exps.lr
     # the bias-corrected first moment averages max(1 - beta, 1/steps): a first clock (B/D)^2, slower than the run,
@@ -1349,6 +1351,65 @@ def test_step_rms_undetermined():
               "(K = steps)")
     assert exps.lr == exps.update == Undetermined(reason)
     assert FILTERED_RMS not in exps.assumes
+
+
+def test_mean_dominated_fixed_memory_matches_jointly_where_the_noise_response_is_nonzero():
+    """`CENTRED_RESPONSE_LAW` at the mean state (claim sde_fixed_integrated_covariance): Gamma = 2 (u - A + s) - v, so
+    2 m - Gamma = 2 (A - s) = h on the family and fixed memory takes the drift rule's lr with a joint match. A total
+    grade p_a + p_b != 0 gives the nonzero noise response (Euler), a dominant eps's linear readout included; at grade
+    0 a positive co-scaled eps or a readout across entries does, stated."""
+    drift = schedule(Elementwise(memory_class="hybrid"), SIGNAL).lr
+    centred = replace(SIGNAL, stationary_response="centred")
+    linear = schedule(Identity(memory_class="fixed"), SIGNAL)
+    cases = ((schedule(FIXED_ADAM, SIGNAL), drift, True),
+             (schedule(SignOrthogonal(memory_class="fixed"), centred), drift, True),
+             (linear, drift - SIGNAL.mean_gradient, False),       # a linear step's mean response is A
+             (schedule(FIXED_ADAM, replace(SIGNAL, epsilon_response=EpsilonResponse.FIXED_DOMINANT)), linear.lr, False))
+    for fixed, lr, stated in cases:
+        assert fixed.lr == lr
+        # joint: diffusion = lr + Gamma / 2 with Gamma = 2 m - h and lr = h - m, so h / 2 whatever m is
+        assert fixed.step_diffusion == drift / 2
+        assert COVARIANCE_BOUND not in fixed.assumes
+        assert (MEAN_STATE_NOISE_RESPONSE in fixed.assumes) == stated
+
+
+def test_mean_dominated_fixed_memory_matches_only_the_drift_where_the_noise_response_vanishes():
+    """An entrywise readout of total grade 0 with no eps (zero-eps Adam, sign) has chi = 0 (Euler): the covariance law
+    is only an upper bound, so the lr matches the drift alone, under the stated bound, and no diffusion is issued."""
+    joint = schedule(FIXED_ADAM, SIGNAL)
+    for transform, extra in ((FIXED_ADAM, dict(eps=0.0)),
+                             (Elementwise(damped=False, memory_class="fixed"), {})):
+        scale = replace(SIGNAL, stationary_response=None if transform.centred_response else "centred")
+        bound = schedule(transform, scale, **extra)
+        assert bound.lr == joint.lr
+        assert COVARIANCE_BOUND in bound.assumes and MEAN_STATE_NOISE_RESPONSE not in bound.assumes
+        assert bound.step_diffusion == Undetermined(sde._REASONS["bounded"])
+        assert STEP_DIFFUSION_RESPONSE not in bound.assumes
+
+
+def test_a_refused_mean_state_schedule_states_neither_covariance_premise():
+    refused = (schedule(Elementwise(damped=False, memory_class="fixed"), SIGNAL),        # response not stated centred
+               schedule(FIXED_ADAM, replace(SIGNAL, duration_exponent=MATCHED)))        # no joint power to assert
+    for result in refused:
+        assert isinstance(result.lr, Undetermined)
+        assert COVARIANCE_BOUND not in result.assumes and MEAN_STATE_NOISE_RESPONSE not in result.assumes
+
+
+def test_the_mean_state_checks_the_readout_filters_sum():
+    """The mean passes the readout's first-moment filter at the mean state as on the weak force: a sum that may cancel
+    is refused there too, whatever the step-scale filter."""
+    def readout(coefficients):
+        with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+            class Constructed(Elementwise):
+                def momentum_filter(self, betas):
+                    return Filter.geometric(*coefficients, betas[0])
+
+                def step_scale_filter(self, betas):
+                    return Filter.geometric(1.0, 1 - betas[0], betas[0])
+        return Constructed(memory_class="fixed")
+    assert schedule(readout((1.0, 0.1)), SIGNAL).lr == schedule(FIXED_ADAM, SIGNAL).lr
+    cancelling = schedule(readout((-0.9, 0.1)), SIGNAL).lr      # h_0 = -0.9 against 0.1 beta / (1 - beta) = 0.9
+    assert isinstance(cancelling, Undetermined) and "readout filter" in cancelling.reason
 
 
 def _geometric(transform) -> bool:
@@ -2065,7 +2126,8 @@ def test_a_readout_without_a_positive_susceptibility_is_refused():
     assert data.monotonicity.why in rule.assumes
 
 
-NOISY = ranged(Mono.of(tokens="-1/2"))          # mean over step noise in [1/32, 1/8] over its ranges
+NOISY = ranged(Mono.of(tokens="-1/2"), force_response=True)   # mean over step noise in [1/32, 1/8] over its ranges
+STATED = replace(WEAK, force_response=True)
 SQUARE = (Mono.of(width=1), Mono.of(width=1))
 HALF = Mono.of(batch="1/2", tokens="-1/2")
 
@@ -2079,7 +2141,10 @@ def test_an_invariant_response_derives_without_monotonicity():
     invariant route: the fixed-memory law, on its refutation, the stated nonzero response, the equivariance
     declaration and spectral dominance."""
     data = transform_rule_data(Orthogonal())
-    rule = schedule(data, WEAK)
+    default = schedule(data, WEAK)      # under a general innovation covariance the response is not derived
+    assert default.response_source == "underived" and "`TrainingScale.force_response`" in default.lr.reason
+    assert data.monotonicity.why in default.assumes
+    rule = schedule(data, STATED)
     assert (rule.lr, rule.eps, rule.weight_decay, rule.weight_decay_decoupled) == (
         HALF, Mono.of(batch="-1/2"), HALF, DRIFT)
     assert rule.response_source == "transform_declared"
@@ -2087,8 +2152,8 @@ def test_an_invariant_response_derives_without_monotonicity():
     assert {data.monotonicity.why.name, "nonzero response along the force", data.invariant_response.why.name,
             "nondegenerate Gaussian innovations", "spectral dominance", "Mehler covariance sandwich"} <= names
     assert not {"sign-sensitivity ratio", "norm-sensitivity ratio"} & names
-    assert schedule(dataclasses.replace(data, invariant_response=None), WEAK).response_source == "underived"
-    refused = schedule(data, replace(WEAK, innovations="sign_symmetric"))
+    assert schedule(dataclasses.replace(data, invariant_response=None), STATED).response_source == "underived"
+    refused = schedule(data, replace(STATED, innovations="sign_symmetric"))
     assert isinstance(refused.lr, Undetermined) and "needs Gaussian innovations" in refused.lr.reason
 
 
@@ -2123,7 +2188,7 @@ def test_a_manifold_normalised_step_has_no_invariant_route():
     graph = mlp(biases=False)
     data = Sphere(MUON).rule_data_for(graph.params["W_h1"], param_geometry(graph)["W_h1"])
     assert data.invariant_response is None and MUON.transform.invariant_response is not None
-    assert schedule(data, WEAK).response_source == "underived"
+    assert schedule(data, STATED).response_source == "underived"
 
 
 def test_a_signal_rank_outgrowing_its_fans_is_refused():
@@ -2136,7 +2201,7 @@ def test_only_the_orthogonaliser_on_the_filtered_gradient_declares_an_invariant_
     sign = SignOrthogonal()
     assert (sign.invariant_response, sign.centring_claims, sign.response_claims, sign.response_scope) == (
         None, (), (), None)
-    assert schedule(sign, WEAK).response_source == "underived"
+    assert schedule(sign, STATED).response_source == "underived"
 
 
 def test_a_floor_under_an_averaging_window_is_refused():
@@ -2147,7 +2212,7 @@ def test_a_floor_under_an_averaging_window_is_refused():
 
 
 def test_the_invariant_route_states_what_its_claims_leave_open():
-    (premise,) = assumption(schedule(Orthogonal(), WEAK), "newton-schulz invariant response")
+    (premise,) = assumption(schedule(Orthogonal(), STATED), "newton-schulz invariant response")
     assert "post_filter_muon_isotropic_susceptibility" in premise.statement and "Not proved:" in premise.statement
 
 
