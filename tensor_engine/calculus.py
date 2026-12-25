@@ -2653,9 +2653,10 @@ class Orthogonal(Transform):
             return None
         (m,) = law.entries
         filtered = {Momentum.EMA: m.new, Momentum.NESTEROV_EMA: mu * m.new + (1 - mu) * law.g}
+        def of(orthogonaliser):
+            return lambda x, e: orthogonaliser(x, eps=e)
         for orthogonaliser in Orthogonaliser:
-            def run(x, e, orthogonaliser=orthogonaliser):
-                return orthogonaliser(x, eps=e)
+            run = of(orthogonaliser)
             for form, argument in filtered.items():
                 eps = law.bound(lambda eps: law.executed(run, argument, eps), fixed=True)
                 if eps is not None:

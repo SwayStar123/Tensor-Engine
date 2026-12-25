@@ -132,20 +132,24 @@ def _settings(group: dict) -> dict[str, float]:
     return found
 
 
-def _clone(optimizer: torch.optim.Optimizer, group: dict, settings: dict) -> torch.optim.Optimizer:
-    """``optimizer`` over one copy of ``group``, without state or hooks' effects on the original."""
-    twin = object.__new__(type(optimizer))
-    twin.__dict__.update(optimizer.__dict__)
-    own = dict(group) | {key: value for key, value in PER_STEP.items() if key in group}
+@contextlib.contextmanager
+def _probing(optimizer: torch.optim.Optimizer, group: dict, settings: dict, probe):
+    """``optimizer`` itself holding only ``probe`` in a copy of ``group`` at ``settings``, with empty state, then
+    restored: what its ``step`` executes then (hooks, a ``step`` replaced on the instance) is what it executes in
+    training, which a copy's might not be."""
+    own = dict(group) | {key: value for key, value in PER_STEP.items() if key in group} | {"params": [probe]}
     for name, value in settings.items():
         key, _, index = name.partition(".")
         if index:
             own[key] = tuple(value if k == int(index) else entry for k, entry in enumerate(own[key]))
         else:
             own[key] = value
-    twin.param_groups = [own]
-    twin.state = collections.defaultdict(dict)
-    return twin
+    held = optimizer.param_groups, optimizer.state
+    optimizer.param_groups, optimizer.state = [own], collections.defaultdict(dict)
+    try:
+        yield optimizer.state[probe]
+    finally:
+        optimizer.param_groups, optimizer.state = held
 
 
 def _numeric(value) -> bool:
@@ -161,16 +165,13 @@ def _run(optimizer, group, names, state_keys, reals, log):
         for operand, real, label in zip(operands, reals, labels):
             shadow.bind(operand, real, label)
         p, g, *rest = operands
-        twin = _clone(optimizer, group, dict(zip(names, rest)))
-        twin.param_groups[0]["params"] = [p]
-        with shadow:
+        with shadow, _probing(optimizer, group, dict(zip(names, rest)), p) as state:
             p.grad = g
             if state_keys is not None:
-                twin.state[p] = dict(zip(state_keys, rest[len(names):]))
-            twin.step()
-        after = twin.state[p]
-        return (p, *(after[key] for key in (after if state_keys is None else state_keys)
-                     if isinstance(after[key], torch.Tensor)))
+                state.update(zip(state_keys, rest[len(names):]))
+            optimizer.step()
+            return (p, *(state[key] for key in (state if state_keys is None else state_keys)
+                         if isinstance(state[key], torch.Tensor)))
     return step
 
 
@@ -213,6 +214,10 @@ def _pure(gm):
             continue
         if not hasattr(node.target, "_schema"):
             raise FrontendError(f"its step computes {node.target} of a tensor's shape: a number no term reads")
+        if aten_lowering.packet(node.target) == "_local_scalar_dense":
+            raise FrontendError("its step passes a setting or a state entry as a number to "
+                                f"{', '.join(sorted({str(user.target) for user in node.users}))}, which takes no "
+                                "tensor there: the value would be fixed at this trace's")
         schema = node.target._schema
         if schema.name.startswith("profiler::"):
             for user in list(node.users):
@@ -255,14 +260,16 @@ def trace(optimizer: torch.optim.Optimizer, group: dict, shape: tuple[int, ...] 
     Raises `FrontendError` naming what does not trace or has no law."""
     settings = _settings(group)
     probe = torch.nn.Parameter(torch.randn(shape, dtype=torch.float64))
-    twin = _clone(optimizer, group, {})
-    twin.param_groups[0]["params"] = [probe]
     probe.grad = torch.randn(shape, dtype=torch.float64)
-    with _compiling(), torch.random.fork_rng():
-        twin.step()
-    created = {key: value for key, value in twin.state[probe].items()
-               if isinstance(value, torch.Tensor) or _numeric(value)}
-    unread = sorted(set(twin.state[probe]) - set(created))
+    with _compiling(), torch.random.fork_rng(), _probing(optimizer, group, {}, probe) as state:
+        try:
+            optimizer.step()
+        except Exception as error:
+            raise FrontendError(f"its step does not run on one dense gradient of a {shape} parameter "
+                                f"({type(error).__name__}: {str(error).splitlines()[0][:200]}): not a map of the "
+                                "gradient history alone") from None
+        created = {key: value for key, value in state.items() if isinstance(value, torch.Tensor) or _numeric(value)}
+        unread = sorted(set(state) - set(created))
     if unread:
         raise FrontendError(f"its state holds {unread}, neither tensors nor numbers: no term reads them")
     state_keys = tuple(created)
