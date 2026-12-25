@@ -1163,6 +1163,9 @@ ASSUMPTION_DISPOSITIONS = {
     "declared response convergence": "conditional convergence on the stated response law",
     "own batch domain": "domain of the filter bounds — effective batch at least one as steps grow",
     "joint limit on nonstandard clocks": "conditional modelling assumption — limit for the declared memory clocks",
+    "adagrad accumulation": ("conditional modelling assumption, not proved — the undecayed sum is read as t times a "
+                             "uniform-mean second moment at a fixed fraction of the run; the accumulated noise's "
+                             "log K is not carried by any exponent"),
     "optimizer memory class": "transform declaration — the memory class (slow, hybrid or fixed) that selects the clock rules is declared, not derived",
     "orthogonal init law": ("conditional modelling assumption — the Gaussian init's limits are proved for orthogonal "
                             "init only on square layered forward passes (`init_law.stated`); Jacobians' anisotropy "
@@ -1837,7 +1840,6 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "scan_transition": "the transition propagator starts at the identity and composes one scan step at a time",
     "score_tie": "z is the common score at the tie being evaluated",
     "second_moment_average": "v is defined as the average second moment of the terms",
-    "selection_indicator": "a membership indicator takes only the values zero and one",
     "selection_size": "k names the number selected, including the swapped member",
     "share_case": "selects the present or absent case of the optional built share",
     "significand_bits": "the significand bit count includes the implicit leading bit",

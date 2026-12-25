@@ -31,6 +31,6 @@ class Step:
 
 
 STEPS = {
-    **{fn: Step(0, f"tensor_engine.steps.{fn}") for fn in ("positive", "negative", "nonnegative", "nonpositive")},
+    **{fn.__name__: Step(0, f"{__name__}.{fn.__name__}") for fn in (positive, negative, nonnegative, nonpositive)},
     **{fn: Step(1, f"torch.{fn}") for fn in ("floor", "ceil", "round", "trunc")},
 }

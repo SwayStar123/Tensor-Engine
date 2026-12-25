@@ -94,7 +94,7 @@ from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonic
                           slice_writes_as_cat, stacks_as_cat, summed_stacks_promote_nothing)
 from .objectives import REDUCTIONS, Objective
 from .graph import (DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, IdMap, Op, Param, Reduction, Tensor,
-                    count_value)
+                    _Unfixed, count_value)
 from .init_law import InitLaw, base_law, matrices
 from .norm_ball import NormBall
 from .param_geometry import contracted
@@ -7851,9 +7851,9 @@ class _Builder:
 
         def extent(expression, resized: bool) -> int:
             def leaf(e):
-                if not (isinstance(e, tuple) and e[0] == "input"):
-                    raise ValueError(e)
-                name = self.traced.integer_inputs.get(e[1], e[1])
+                name = self.traced.integer_inputs.get(e[1], e[1]) if isinstance(e, tuple) and e[0] == "input" else None
+                if name not in inputs or resized and name not in self.layouts:
+                    raise _Unfixed
                 n = self.records[k][inputs[name].name].shape[e[2]]
                 return size(n) if resized and LAYOUT_ROLES.get(self.layouts[name][e[2]]) == role else n
             return count_value(expression, leaf)
@@ -7869,7 +7869,7 @@ class _Builder:
                     return None
                 if role is not None and axis.role == role:
                     sizes[j] = size(x.shape[j]) if role == "batch" else extent(axis.runtime_position, True)
-            except (KeyError, ValueError, TypeError):      # a leaf other than a model input's axis
+            except _Unfixed:      # a leaf other than a model input's axis
                 return None
         return _resized(x.detach().clone(), sizes)
 
@@ -10194,16 +10194,17 @@ class _Builder:
             node, record = self.groups[n.name][k], self.records[k]
             replayed = {**record, **{self.groups[m.name][k].name: value for m, value in zip(inputs, values)}}
             operand = self.groups[source.name][k]
+            refused = None
             for x in (values[-1], record[operand.name]):
                 try:
                     shape = _recorded_call(node, replayed, [operand], x).shape
                     shapes.setdefault(k, {}).setdefault(extent, []).append((shape, x.shape))
                     break
-                except Exception:      # noqa: BLE001 - the next source, or the refusal below
-                    continue
+                except (RuntimeError, ValueError, IndexError, TypeError) as error:   # torch's refusal of the source
+                    refused = error
             else:
                 raise FrontendError(f"{what}: {n.name} could not be replayed at other batch and position extents, so "
-                                    "its sizes are not certified free of them")
+                                    "its sizes are not certified free of them") from refused
         roles = {}
         for steps in shapes.values():
             [(out, src)] = steps[""]

@@ -1181,7 +1181,7 @@ class Momentum(Choice):
         dampening) G_1 by dampening G_1, carried on as dampening mu^T G_1 (None: zero-initialised, no difference)."""
         return Filter.geometric(-dampening, -dampening, mu) if dampening else None
 
-    def step(self, g, state: dict, mu: float, dampening: float = 0.0):
+    def step(self, g, state: dict, mu: float, dampening: float = 0.0):  # boundary: float — executed momentum recurrence
         """The filtered gradient the step transforms, updating ``state`` (the returned tensor may be its own)."""
         import torch
 
@@ -1203,7 +1203,7 @@ class Identity(Transform):
     the gradients, so the exponents do not read it. Vectors run SGD too."""
     memory_class: MemoryClass = MemoryClass.SLOW
     form: Momentum | None = Momentum.HEAVY_BALL
-    dampening: float = 0.0
+    dampening: float = 0.0  # boundary: float — executed momentum dampening
     executable = True
     entrywise = True
     linear = True               # every form is a fixed linear filter of the gradients
@@ -1218,7 +1218,7 @@ class Identity(Transform):
     def sign_type(self, eps_vanishing):
         return False        # linear in the gradient
 
-    def __post_init__(self):
+    def __post_init__(self):  # boundary: float — executed momentum dampening
         try:
             object.__setattr__(self, "form", None if self.form is None else Momentum(self.form))
         except ValueError:
@@ -1264,7 +1264,7 @@ class Identity(Transform):
 
     @classmethod
     def variants(cls):
-        return cls(), cls(form=Momentum.NESTEROV), cls(dampening=0.5)
+        return cls(), cls(form=Momentum.NESTEROV), cls(dampening=0.5)  # boundary: float — executed momentum dampening
 
     def vectors(self):
         return self
@@ -1818,7 +1818,7 @@ class Elementwise(Transform):
             return Filter.ema(betas[0])
         return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
 
-    def step_bounds(self, betas):
+    def step_bounds(self, betas):  # boundary: float — executed filter taps
         # amsgrad: |m_hat| / sqrt(max_s V_s) <= max_s |g_s| / sqrt(V_s) (m_hat a convex combination of past g, each V_s
         # <= max V): the pair on g itself, bounded at every betas, where Adam's pair may grow
         if self.amsgrad:
@@ -4191,4 +4191,6 @@ class Sphere(Assignment):
 
 # the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
 # registration order: `executed_transforms`
-from . import dual, relative, update_norms, filter_transforms, step_schedules  # noqa: E402,F401
+from . import dual, relative, update_norms, filter_transforms, step_schedules  # noqa: E402
+
+TRANSFORM_MODULES = (dual, relative, update_norms, filter_transforms, step_schedules)     # imported to register

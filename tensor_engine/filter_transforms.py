@@ -270,6 +270,7 @@ class ScheduledNesterov(Wrapper):
     decay: float = NADAM_DECAY
     imposed_memory = (MemoryClass.FIXED,)   # its transients are fixed in steps (`NADAM_SCHEDULE`)
     own_assumptions = (NADAM_SCHEDULE,)
+    bias_corrected = False  # not the inner's: m's partial sum 1 - beta1^t is divided by the schedule's 1 - P_(t+1)
     covariant = _inner("covariant")         # its numerator stays linear in the gradients
 
     def __post_init__(self):
@@ -282,7 +283,7 @@ class ScheduledNesterov(Wrapper):
 
     @property
     def name(self):
-        return "nadam" if self.decay == NADAM_DECAY else f"nadam_decay{self.decay}"     # a non-default psi named
+        return {NADAM_DECAY: "nadam"}.get(self.decay, f"nadam_decay{self.decay}")    # a non-default psi is named
 
     @property
     def row_blocks(self):

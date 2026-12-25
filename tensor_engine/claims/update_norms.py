@@ -81,7 +81,8 @@ SHAPE_SCALED_ENTRY = Claim(
                "the fans' meeting (`ShapeScaled.entry_crossovers`)."),
     terms=((("rows", F(1)), ("cols", F(1)), ("entry", F(1))),),
     lean_identity="""
-∀ (N γ x y : ℝ), 1 ≤ N → 0 < γ → max (γ * N ^ x) (γ * N ^ y) = γ * N ^ (max x y)
+∀ (N γ x y : ℝ), ∀ (hd_scale_base : 1 ≤ N), ∀ (hd_positive_rescaling : 0 < γ),
+  max (γ * N ^ x) (γ * N ^ y) = γ * N ^ (max x y)
 """,
     lean_scaling="""
 ∀ (N r c e : ℝ), 0 < N → N ^ r * N ^ c * N ^ e = N ^ ({c0_rows} * r + {c0_cols} * c + {c0_entry} * e)
