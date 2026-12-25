@@ -46,10 +46,12 @@ def chosen(model: str) -> regime.Sweep | regime.NoSweep:
 
 
 def derived(model: str):
+    """``model``'s trace, derivation and rules on its `chosen` example."""
     return coverage_replica.derived(model, **chosen(model).sizes)
 
 
 def declared(model: str):
+    """``model``'s declared derivation on its `chosen` example (`tests.coverage_replica.declared`)."""
     return chosen(model).derivation
 
 

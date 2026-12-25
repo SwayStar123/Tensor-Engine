@@ -161,16 +161,8 @@ secrets and local paths out of the tree at every commit.
    It also refuses while a release model has a known conformance miss (`tests/known_misses.py`).
 3. In the exported tree (`git init`, one commit), on Linux:
    - the full suite: `pip install -r tests/requirements-corpus.txt`, then `python -m pytest -n auto --dist loadfile`;
-   - the release tier, left out of that run, over ~8 VMs (each building its own pinned measurement of every release
-     replica, one after another: DeepSeek-V4.1's ~2.5 h, Kimi K3's ~4.5 h at 12.7 GB, plus the second sweep). The
-     VM's declared memory caps that sweep's widest build (`TENSOR_ENGINE_RUNNER_MEMORY_GB`, default 16: ratio 16;
-     64 or more: uncapped), refused where the process's cgroup or physical memory is below the tier's need; a sweep
-     capped below its widest meeting fails the gate. VM I of 8
-     runs `TENSOR_ENGINE_RUNNER_MEMORY_GB=64 python -m pytest --release -m release -n 3 --dist loadfile --shard I/8
-     --junitxml=<file>`
-     (`tools/shard_run.py` runs train tiers only);
-   - `python tools/replica_digests.py --machines 8 <every VM's JUnit>` must find one digest per replica, the same on
-     every VM that read it;
+   - the replica gate, once per release replica: `python -m experiments.release.replica_gate --model <model>`
+     (8 seeds, one width sweep on the example `tensor_engine.regime.sweep` puts past every located meeting);
    - `python tools/package_check.py`: builds the sdist and wheel twice, checks they reproduce, installs each into fresh
      venvs with and without `[torch]` and runs the README's library workflow (active pip configuration; never uploads);
    - Lean: `python tools/lean_cache.py build --no-cache`, then `lake build TwoStepCert` in `formal/`;
