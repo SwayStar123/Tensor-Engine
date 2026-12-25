@@ -1,0 +1,29 @@
+seed-mean loss (sd) per warmup W
+profile   ref       sel W=50   1:0.619(0.055)  6:0.599(0.022)  12:0.604(0.023)  25:0.600(0.037)  50:0.593(0.019)  100:0.593(0.020)  200:0.627(0.029)
+profile   duration4 sel W=50   1:0.455(0.003)  6:0.456(0.003)  12:0.456(0.002)  25:0.455(0.003)  50:0.455(0.003)  100:0.455(0.003)  200:0.456(0.001)  400:0.457(0.002)  800:0.465(0.003)
+profile   width8    sel W=25   1:0.488(0.003)  6:0.487(0.001)  12:0.488(0.001)  25:0.487(0.001)  50:0.487(0.001)  100:0.487(0.003)  200:0.496(0.004)
+profile   batch16   sel W=50   1:1.613(0.050)  2:1.509(0.198)  3:1.353(0.028)  6:0.947(0.118)  12:0.729(0.070)  25:0.674(0.058)  50:0.606(0.017)  100:0.654(0.014)  200:0.824(0.005)  400:1.113(0.012)
+stability ref       sel W=200  1:1.156(0.022)  6:0.925(0.136)  12:0.898(0.020)  25:0.892(0.118)  50:0.778(0.094)  100:0.624(0.039)  200:0.560(0.006)
+stability duration4 sel W=50   1:0.524(0.020)  6:0.493(0.018)  12:0.499(0.016)  25:0.496(0.024)  50:0.483(0.011)  100:0.467(0.005)  200:0.466(0.005)  400:0.464(0.004)  800:0.466(0.005)
+stability width8    sel W=50   1:0.610(0.018)  6:0.552(0.008)  12:0.538(0.005)  25:0.523(0.002)  50:0.500(0.000)  100:0.490(0.002)  200:0.490(0.004)
+stability batch16   sel W=100  1:2.089(0.155)  2:2.129(0.059)  3:2.225(0.111)  6:1.880(0.153)  12:1.430(0.110)  25:0.934(0.077)  50:0.657(0.072)  100:0.571(0.025)  200:0.597(0.016)  400:0.681(0.010)
+
+transfers: regret of each clock at the target, and paired clock differences (per seed)
+profile   duration up   source W=50   target direct W=50   exponent=+0.00  steps->W=50 regret=+0.000  fraction->W=200 regret=+0.002
+                        steps - fraction: [-0.004, -0.002, -0.0] mean -0.002 not measurable
+profile   duration down source W=50   target direct W=50   exponent=-0.00  steps->W=50 regret=+0.000  fraction->W=12 regret=+0.012
+                        steps - fraction: [-0.023, -0.009, -0.003] mean -0.012 MEASURABLE
+profile   batch         source W=50   target direct W=50   exponent=-0.00  steps->W=50 regret=+0.000  fraction->W=3 regret=+0.747  slope->W=200 regret=+0.217
+                        steps - fraction: [-0.731, -0.723, -0.785] mean -0.747 MEASURABLE
+                        steps - slope: [-0.231, -0.201, -0.221] mean -0.217 MEASURABLE
+                        fraction - slope: [0.501, 0.522, 0.564] mean +0.529 MEASURABLE
+profile   width         source W=50   target direct W=25   exponent=+nan  unchanged->W=50 regret=+0.001
+stability duration up   source W=200  target direct W=50   exponent=-1.00  steps->W=200 regret=+0.002  fraction->W=800 regret=+0.002
+                        steps - fraction: [-0.0, -0.001, 0.0] mean -0.000 not measurable
+stability duration down source W=50   target direct W=200  exponent=-1.00  steps->W=50 regret=+0.218  fraction->W=12 regret=+0.338
+                        steps - fraction: [-0.178, -0.156, -0.026] mean -0.120 MEASURABLE
+stability batch         source W=50   target direct W=100  exponent=-0.25  steps->W=50 regret=+0.087  fraction->W=3 regret=+1.655  slope->W=200 regret=+0.026
+                        steps - fraction: [-1.563, -1.457, -1.685] mean -1.568 MEASURABLE
+                        steps - slope: [0.002, 0.115, 0.063] mean +0.060 MEASURABLE
+                        fraction - slope: [1.565, 1.572, 1.748] mean +1.628 MEASURABLE
+stability width         source W=200  target direct W=50   exponent=+nan  unchanged->W=200 regret=+0.000
