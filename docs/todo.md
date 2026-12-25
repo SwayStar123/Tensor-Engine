@@ -837,10 +837,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - Adam with raw routing (saturation scales do not cancel, P117 §8).
     - Record the training row's two causes (findings 2026-11-15: the members' √k term's base-constant crossover, the
       weights' unattained alignment) as undetermined, so the gate stops flagging it.
-  - **O10 Muon / HyperP batch and duration rules.** 1932 golden rows read the fixed-beta stationary response as
-    underived (`sde.py:1132`), 424 violate fixed-memory scalings (`sde.py:107`); SGD and Adam have none. Derive the
-    response where the quintic is monotone (a premise checked on the user's momentum) or by quadrature over the
-    spectral law.
+  - **O10 Muon / HyperP batch and duration rules.** 3,544 golden rows read the fixed-beta stationary response as
+    underived (recount 2026-12-25; the 740 mean-dominated rows-violation refusals are discharged, done.md). Open, in
+    order: (1) the fixed-memory degree-0 dominance test compares theta = phi S1 / sqrt(S2) with theta_x =
+    |T-bar(u)| / (c |u|) (T06), which needs the base betas and a certified enclosure of c in the core, and moves or
+    refuses rows the shipped mean/noise comparison derives today: an owner decision; (2) on it, signal-dominated
+    drift-only lr B/D under the T-bar C^1 premise; (3) noise-dominated non-monotone readouts (the quintic) only
+    behind a user-declared isotropic (or tau-near-isotropic, tau's bound proved) innovation law, never by default:
+    false under general Sigma (findings 2026-10-31). Stays refused: degree 1, c not certified positive, the band
+    around theta_x.
   - **O11 Fused-parameter gradient support.** `dense_gradient_support` refutes a fused qkv bias's key slice (GPT-2,
     ViT; findings 2026-11-16), now on a liveness proof. Open: the derivation still states the premise there; a
     liveness proof inside every derivation (tried: cost 2.5x on derivation-heavy tests, ran the model during
