@@ -1,0 +1,60 @@
+=== identity baseline
+--- tanh: same
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1  1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+=== clamp
+--- clamp: same
+REFUSED FrontendError: clamp: clamp to [-1, 1] has no rule: only clamp_min(x, 0) = relu(x) and clamp_max(x, 0) = -relu(-x) are identities of maps the engine reads; any other bound shifts values by rounding, passes a vanishing input's scale below a cap, or rounds the bound in low precision; other clamps are not supported y
+--- method: same
+--- hardtanh: DIFFERS
+REFUSED FrontendError: hardtanh: hardtanh to [-1.0, 1.0] has no rule: only clamp_min(x, 0) = relu(x) and clamp_max(x, 0) = -relu(-x) are identities of maps the engine reads; any other bound shifts values by rounding, passes a vanishing input's scale below a cap, or rounds the bound in low precision; other clamps are not s
+--- minmax: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.maximum at maximum lowered to Core ATen: Co(abs)[b, n4]: need a support and cotangent transfer across a registry boundary
+--- clamp_min_max: DIFFERS
+REFUSED FrontendError: clamp_min: clamp_min to [-1, None] has no rule: only clamp_min(x, 0) = relu(x) and clamp_max(x, 0) = -relu(-x) are identities of maps the engine reads; any other bound shifts values by rounding, passes a vanishing input's scale below a cap, or rounds the bound in low precision; other clamps are not 
+--- where: DIFFERS
+REFUSED DerivationError: Co(sub)[b, n4]: need a uniform-input onset certificate for the value and derivative
+--- relu-form: DIFFERS
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1  1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+=== relu
+--- relu: same
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1  1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- clamp_min0: same
+--- where: same
+--- where-scalar: same
+--- maximum: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.maximum at maximum lowered to Core ATen: Co(abs)[b, n4]: need a support and cotangent transfer across a registry boundary
+--- mask-mul: same
+--- mask-float: same
+--- abs-form: same
+--- threshold: same
+=== abs
+--- abs: same
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1  1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- torch.abs: same
+--- sign-mul: same
+--- sqrt-sq: DIFFERS
+REFUSED FrontendError: sqrt: sqrt: sqrt is Lipschitz only on inputs at least a positive constant (its derivative blows up at 0), and the graph derives no positive floor for its input mul: floor it, e.g. var + eps (a nonnegative value plus a positive constant) or a strictly positive activation of a capped activation's outp
+--- pow: DIFFERS
+REFUSED FrontendError: pow at pow_2 lowered to Core ATen: Co(pow)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- relu2: same
+--- where: same

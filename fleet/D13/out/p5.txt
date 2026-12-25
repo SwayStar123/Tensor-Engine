@@ -1,0 +1,104 @@
+=== learned scalar
+--- h*t: same
+param         shape    multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  --------  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1      1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1      n   1        1
+t+                     1           1         1     n^(-1/2)  1   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1         n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- t*h: same
+--- h*t1: DIFFERS
+param         shape    multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  --------  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1      1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1      n   1        1
+t1+                    1           1         1     n^(-1/2)  1   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1         n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- mul: same
+--- expand: DIFFERS
+REFUSED FrontendError: expand_as at expand_as lowers to different Core ATen graphs in different builds
+--- h/(1/t): DIFFERS
+REFUSED FrontendError: truediv_1: division involving a parameter is not supported
+--- view: same
+--- addcmul: same
+=== learned temperature (division)
+--- h/t: same
+REFUSED FrontendError: truediv: division involving a parameter is not supported
+--- h*(1/t): DIFFERS
+param         shape    multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  --------  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1      1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1      n   1        1
+t+                     1           1         1     n^(-1/2)  1   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1         n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- h*t.reciprocal: DIFFERS
+param         shape    multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  --------  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1      1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1      n   1        1
+t+                     1           1         1     n^(-1/2)  1   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1         n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- h*t**-1: DIFFERS
+param         shape    multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  --------  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1      1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1      n   1        1
+t+                     1           1         1     n^(-1/2)  1   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1         n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- div: DIFFERS
+REFUSED FrontendError: div: division involving a parameter is not supported
+=== log temperature (CLIP)
+--- h*exp(lt): same
+param         shape    multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  --------  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1      1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1      n   1        1
+lt+                    1           1         1     n^(-1/2)  1   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1         n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- exp(lt)*h: same
+--- h/exp(-lt): DIFFERS
+REFUSED FrontendError: neg: value-changing map neg of parameter 'lt' requires finite, nonzero f and f' at its initial values (in torch.float64)
+--- clamped: DIFFERS
+REFUSED FrontendError: clamp: clamp to [None, 100] has no rule: only clamp_min(x, 0) = relu(x) and clamp_max(x, 0) = -relu(-x) are identities of maps the engine reads; any other bound shifts values by rounding, passes a vanishing input's scale below a cap, or rounds the bound in low precision; other clamps are not support
+--- softplus: same
+=== learned sigmoid gate (scalar)
+--- sig(g)*h: same
+param         shape    multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  --------  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1      1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1      n   1        1
+gate+                  1           1         1     n^(-1/2)  1   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1         n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- h*sig(g): same
+--- h/(1+exp(-g)): DIFFERS
+REFUSED FrontendError: neg: value-changing map neg of parameter 'gate' requires finite, nonzero f and f' at its initial values (in torch.float64)
+--- tanh gate (Flamingo): DIFFERS
+REFUSED FrontendError: tanh_1: value-changing map tanh of parameter 'gate' requires finite, nonzero f and f' at its initial values (in torch.float64)
+--- lerp: DIFFERS
+REFUSED AttributeError: 'NoneType' object has no attribute 'dims'
+--- mix: same
+--- mix-lerp: DIFFERS
+REFUSED FrontendError: lerp: parameter map on 'gate' is unsupported for lerp
+--- mix-rearr: same
+=== gain vector
+--- h*g: same
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1  1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+gv+           n4       1           1         1     n^-1  1   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- g*h: same
+--- diag: DIFFERS
+REFUSED FrontendError: diag: operation diag on parameter 'gv' is not an elementwise map
+--- einsum: DIFFERS
+REFUSED FrontendError: einsum: an einsum with no contracted label (an outer product) is modelled only as rope's angle table
+--- h*sig(gv): same

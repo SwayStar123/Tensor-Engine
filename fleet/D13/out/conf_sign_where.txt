@@ -1,0 +1,4 @@
+### sign_where (15s) refused="UnsupportedMeasurementError: gt: FX nodes ['gt'] did not produce floating tensors"
+0 proved, 0 derived, 11 stated, 0 conformance-failed, 0 undetermined
+stated: fc1.weight, fc2.weight, head.weight
+conformance refused: UnsupportedMeasurementError: gt: FX nodes ['gt'] did not produce floating tensors: fc1.weight multiplier (width), fc1.weight init_std (width), fc2.weight multiplier (width), fc2.weight init_std (width), head.weight multiplier (width), head.weight init_std (width), head.weight lr (width), head.weight eps (width), head.weight weight_decay (width), head.weight one_minus_beta1 (width), head.weight one_minus_beta2 (width)

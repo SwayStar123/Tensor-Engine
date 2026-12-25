@@ -1,0 +1,123 @@
+=== pow fractional/negative
+--- square: same
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1  1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- pow2: same
+--- pow2.0: same
+--- square(): same
+--- exp2log|h|: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.log at log lowered to Core ATen: Co(log)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+=== sqrt of floored
+--- sqrt: same
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1  1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- pow.5: DIFFERS
+REFUSED FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- pow(1/2): DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.pow at pow_1 lowered to Core ATen: Co(pow)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- exp-half-log: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.log at log lowered to Core ATen: Co(log)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- 1/rsqrt: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.rsqrt at rsqrt lowered to Core ATen: Co(rsqrt)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- rsqrt-mul: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.rsqrt at rsqrt lowered to Core ATen: Co(rsqrt)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+=== rsqrt
+--- rsqrt: same
+REFUSED FrontendError: _VariableFunctionsClass.rsqrt at rsqrt lowered to Core ATen: Co(rsqrt)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- pow-.5: DIFFERS
+REFUSED FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- div-sqrt: DIFFERS
+REFUSED FrontendError: truediv: division of two tensors is not supported
+--- div-pow: DIFFERS
+REFUSED FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- reciprocal: DIFFERS
+REFUSED FrontendError: reciprocal at reciprocal lowered to Core ATen: Co(reciprocal)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- exp-log: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.log at log lowered to Core ATen: Co(log)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- exp-log1p: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.log1p at log1p lowered to Core ATen: aten.log1p.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+=== pow -1 / reciprocal
+--- div: same
+REFUSED FrontendError: truediv: division of two tensors is not supported
+--- pow-1: DIFFERS
+REFUSED FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- reciprocal: DIFFERS
+REFUSED FrontendError: reciprocal at reciprocal lowered to Core ATen: Co(reciprocal)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- pow-1.0: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.pow at pow_1 lowered to Core ATen: Co(pow)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- exp-neg-log: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.log at log lowered to Core ATen: Co(log)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+=== pow 1.5 / cube / frac of unfloored
+--- cube: same
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1  1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- pow3: same
+--- abs^1.5: DIFFERS
+REFUSED FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- abs*sqrtabs: DIFFERS
+REFUSED FrontendError: sqrt: sqrt: sqrt is Lipschitz only on inputs at least a positive constant (its derivative blows up at 0), and the graph derives no positive floor for its input abs_2: floor it, e.g. var + eps (a nonnegative value plus a positive constant) or a strictly positive activation of a capped activation's ou
+--- pow1.5: DIFFERS
+REFUSED FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- pow0.5: DIFFERS
+REFUSED FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- pow-1 raw: DIFFERS
+REFUSED FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- pow1/3 abs: DIFFERS
+REFUSED FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- pow0: DIFFERS
+REFUSED FrontendError: pow at pow_1 lowered to Core ATen: Co(pow)[b, n4]: need a positive derivative second-moment certificate at reference precision (possible cancellation)
+--- pow1: same
+=== exp/log
+--- exp(-h^2): same
+REFUSED FrontendError: exp: exp: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input mul (e.g. exp of an exp, of a random linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are i
+--- exp(neg(sq)): DIFFERS
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1  1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- 1/exp(h^2): same
+--- exp().reciprocal: same
+--- pow(e,-h2): DIFFERS
+REFUSED FrontendError: pow at pow_1 lowered to Core ATen: Co(exp)[b, n4]: need a bounded range law for a computed argument
+--- exp2: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.exp2 at exp2 lowered to Core ATen: aten.exp2.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+--- expm1+1: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.expm1 at expm1 lowered to Core ATen: Co(sub)[b, n4]: need a bounded range or sub-Gaussian input law for exp
+--- exp raw: DIFFERS
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1  1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- expm1 raw: DIFFERS
+REFUSED DerivationError: Co(sub)[b, n4]: need a uniform-input onset certificate for the value and derivative
+--- log raw: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.log at log lowered to Core ATen: Co(log)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- softplus: DIFFERS
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+fc1.weight+   n4 x f8  1           1         1     n^-1  1   1        1
+fc2.weight+   n4 x n4  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n4  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+--- log1p-exp: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.log1p at log1p lowered to Core ATen: aten.log1p.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+--- log(1+exp): DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.log at log lowered to Core ATen: Co(log)[b, n4]: need a value and derivative in the verified scalar chart calculus with certified domain and within the term budget
+--- logaddexp: DIFFERS
+REFUSED FrontendError: _VariableFunctionsClass.logaddexp at logaddexp lowered to Core ATen: the non-finite literal inf: a term states finite rationals only

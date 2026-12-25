@@ -1,0 +1,9 @@
+### clamp_relu_form (98s) refused=''
+0 proved, 0 derived, 21 stated, 0 conformance-failed, 0 undetermined
+stated: fc1.weight, fc2.weight, head.weight
+conformance passed: a larger multiplier by 0.5 in its exponent is detected at power 0.8; a smaller multiplier by 0.5 in its exponent is detected at power 0.8: fc1.weight multiplier (width), fc2.weight multiplier (width), head.weight multiplier (width)
+conformance passed: a larger init_std by 0.5 in its exponent is detected at power 0.8; a smaller init_std by 0.5 in its exponent is detected at power 0.8: fc1.weight init_std (width)
+conformance onset: a larger lr by 0.5 in its exponent is detected at power 0.8; a smaller lr by 0.5 in its exponent is detected at power 0.8; trained regime unchecked: its checks observe the first step (a gradient law that holds there and fails once the gradient grows is not seen): fc1.weight lr (width), fc2.weight lr (width), head.weight lr (width)
+conformance underpowered: trained regime unchecked: its checks observe the first step (a gradient law that holds there and fails once the gradient grows is not seen): fc1.weight eps (width), fc1.weight weight_decay (width), fc2.weight eps (width), fc2.weight weight_decay (width), head.weight eps (width), head.weight weight_decay (width)
+conformance unchecked: no check reads the moment clocks (a measured run's first steps are bias-corrected): fc1.weight one_minus_beta1 (width), fc1.weight one_minus_beta2 (width), fc2.weight one_minus_beta1 (width), fc2.weight one_minus_beta2 (width), head.weight one_minus_beta1 (width), head.weight one_minus_beta2 (width)
+conformance underpowered: fc2.weight init_std (width), head.weight init_std (width)
