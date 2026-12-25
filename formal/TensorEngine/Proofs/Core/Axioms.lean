@@ -1,5 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.Affine
 import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
@@ -24,6 +25,8 @@ import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
+import TensorEngine.Proofs.RuleCheck.Generic
+import TensorEngine.Rules.GenReads
 import TensorEngine.Proofs.Core.ReadsLevels
 import TensorEngine.Proofs.Core.ScalarAffine
 import TensorEngine.Proofs.Core.ScalarBounds
@@ -245,6 +248,35 @@ namespace TensorEngine.Core.Scale
 #print axioms AtLeast.mul
 
 end TensorEngine.Core.Scale
+
+namespace TensorEngine.Core.Affine
+
+#print axioms den_ofExp
+#print axioms den_add
+#print axioms den_sub
+#print axioms den_smul
+#print axioms wf_add
+#print axioms wf_sub
+#print axioms wf_smul
+#print axioms max_exact
+#print axioms min_exact
+#print axioms le_true
+#print axioms le_false
+#print axioms pruneBelow_true
+
+end TensorEngine.Core.Affine
+
+namespace TensorEngine.Rules
+
+#print axioms maxList_bound
+#print axioms maxList_exact
+#print axioms Generic.evalG_exp
+#print axioms RRuleSet.runForward_exp
+#print axioms RRuleSet.runDelta_exp
+#print axioms RRuleSet.runBackward_exp
+#print axioms RRuleSet.runParamActivation_exp
+
+end TensorEngine.Rules
 
 namespace TensorEngine.Core.Time
 

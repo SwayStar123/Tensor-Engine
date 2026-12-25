@@ -20,7 +20,7 @@ def claimReads (name : String) : ClaimReads :=
   | none => { name }
 
 /-- A computing read of a claim: `Claim.exponent` (with its inputs), `Claim.coef` or `Claim.value`. -/
-inductive ClaimRead (S : Type)
+inductive ReadKind (S : Type)
   | exponent (inputs : List (String × S))
   | coef
   | value
@@ -31,7 +31,7 @@ class RuleMonad (S : outParam Type) (m : Type → Type) extends Monad m, MonadEx
   emit : String → S → m Unit
   /-- A reader of the op and the assumptions alone: no effect. -/
   reader {α : Type} : RuleM α → m α
-  claimRead : Claim → ClaimRead S → m Unit
+  claimRead : Claim → ReadKind S → m Unit
   /-- `claims.core.shifted`'s hook on an exponent reading's terms (the claim's term indices, its inputs, the terms). -/
   shifted : Claim → List Nat → List (String × S) → List S → m (List S)
   /-- `claims.core.read_under` of the regimes and summed count the computation gives (run only where reads are logged). -/
@@ -67,11 +67,11 @@ instance : RuleMonad Exp RuleM where
   gradientOf _ x := x
 
 /-- Readings held back: `regimes_read`'s (gradient index, regime) pairs and `claims_used`'s claims. -/
-structure Held where
+structure HeldReads where
   regimes : List (Option Nat × String) := []
   used : List String := []
 
-def Held.append (a b : Held) : Held := ⟨a.regimes ++ b.regimes, a.used ++ b.used⟩
+def HeldReads.append (a b : HeldReads) : HeldReads := ⟨a.regimes ++ b.regimes, a.used ++ b.used⟩
 
 /-- Which `regimes_read` is open: none, the forward and change one (`inputs` None) or a backward one. -/
 inductive RegimeLog
@@ -81,38 +81,38 @@ inductive RegimeLog
 
 /-- `claims.core.shifted`'s hook: claim name, term indices, inputs, terms and the tags issued so far to the shifted
     terms and the tags issued. -/
-structure Shift (S : Type) where
+structure ReadShift (S : Type) where
   run : String → List Nat → List (String × S) → List S → Nat → Except String (List S × Nat)
 
 /-- The context's effects and `claims.core`'s logs. `log` is what `regimes_read` and `claims_used` yield (the sinks),
     `hold` the innermost open hold (`held_readings`); `computed` and `reads` are never held. -/
-structure Reads (S : Type) where
+structure ReadLog (S : Type) where
   requires : List (S × S) := []
   emits : List (String × S) := []
-  log : Held := {}
-  hold : Option Held := none
+  log : HeldReads := {}
+  hold : Option HeldReads := none
   computed : List String := []
   reads : List (String × List (String × S)) := []
-  bound : List (String × Held) := []
+  bound : List (String × HeldReads) := []
   gradient : Option Nat := none
   regimes : RegimeLog := .forward
-  shift : Option (Shift S) := none
+  shift : Option (ReadShift S) := none
   issued : Nat := 0
 
-abbrev ReadM (S : Type) := StateT (Reads S) (Except String)
+abbrev ReadM (S : Type) := StateT (ReadLog S) (Except String)
 
 namespace ReadM
 
 variable {S : Type} {α : Type}
 
 /-- `claims.core.log_held`: into the open hold, else the logs. -/
-def logHeld (h : Held) : ReadM S Unit :=
+def logHeld (h : HeldReads) : ReadM S Unit :=
   modify fun s => match s.hold with
     | some o => { s with hold := some (o.append h) }
     | none => { s with log := s.log.append h }
 
 /-- `claims.core.held_readings`: the computation's value and the readings it held. -/
-def holding (x : ReadM S α) : ReadM S (α × Held) := do
+def holding (x : ReadM S α) : ReadM S (α × HeldReads) := do
   let outer := (← get).hold
   modify fun s => { s with hold := some {} }
   let a ← x
@@ -189,7 +189,7 @@ def readRests [ScaleAlg S] (c : ClaimReads) : ReadM S Unit := do
   readUnder c.rests none
 
 /-- `Claim.exponent` / `coef` / `value`'s logging. -/
-def claimRead [ScaleAlg S] (claim : Claim) (read : ClaimRead S) : ReadM S Unit := do
+def claimRead [ScaleAlg S] (claim : Claim) (read : ReadKind S) : ReadM S Unit := do
   let c := claimReads claim.name
   match read with
   | .exponent inputs =>
@@ -250,12 +250,12 @@ instance {S : Type} [ScaleAlg S] : RuleMonad S (ReadM S) where
   refHeld := ReadM.refHeld
   gradientOf := ReadM.gradientOf
 
-namespace Shift
+namespace ReadShift
 
 variable {S : Type} [ScaleAlg S]
 
 /-- `bound_types.tagging`: each term whose index `cut` lists for the claim gets a fresh axis `?upper<n>` to `power`. -/
-def tagging (cut : String → List Nat) (power : Rat) : Shift S where
+def tagging (cut : String → List Nat) (power : Rat) : ReadShift S where
   run name indices _ out issued :=
     let marked := (indices.zip out).foldl (init := ([], issued)) fun (acc, n) (index, t) =>
       if (cut name).contains index then
@@ -266,7 +266,7 @@ def tagging (cut : String → List Nat) (power : Rat) : Shift S where
 /-- `crossover.probe` along `axis`: where `gap` gives the read's crossover gap, `share` > 0 caps every term at the top
     rate minus `share` of it, `share` < 0 raises the top terms by `-share` of it. `gap` is the engine's
     (`crossover.crossovers` of the read, met with the carried kinds), not modelled here. -/
-def probe (axis : String) (share : Rat) (gap : String → List (String × S) → Option Rat) : Shift S where
+def probe (axis : String) (share : Rat) (gap : String → List (String × S) → Option Rat) : ReadShift S where
   run name _ inputs out issued :=
     match gap name inputs with
     | none => pure (out, issued)
@@ -281,6 +281,6 @@ def probe (axis : String) (share : Rat) (gap : String → List (String × S) →
         if share < 0 then (if rate == top then moved t (-share * gap) else t)
         else if rate > cap then moved t (cap - rate) else t, issued)
 
-end Shift
+end ReadShift
 
 end TensorEngine.Rules

@@ -17,7 +17,7 @@ from tensor_engine.rulelang import (NOTHING, ONE_, Absent, Acting, Case, Cat, Ch
                                     Each, EffectiveCount, Emit, Fail, FixedSums, If, Input, Item, Le, Let, MaxOf,
                                     OnCopies, OnTestedInput, Prune, Ref, Regime, Require, RuleSet, Scale, Str, Sub, Sum,
                                     Term, Under, UpdateGains, Var, claim, present, walk)
-from tensor_engine.rulelang.lean import TARGET, arms, camel, cond, dispatch, expr, render
+from tensor_engine.rulelang.lean import TARGET, arms, camel, cond, dispatch, expr, generated, render, rule_sets, with_reads
 from tensor_engine.rulelang.semantics import delta as run_delta
 from tensor_engine.rulelang.semantics import forward as run_forward
 from tensor_engine.rulelang.semantics import record_branches
@@ -29,8 +29,23 @@ W, L = Mono.of(width=1), Mono.of(depth=1)
 
 
 def test_generated_rules_are_fresh():
-    assert TARGET.read_text(encoding="utf-8") == render(), \
-        "formal/TensorEngine/Rules/Gen.lean is stale: run python -m tensor_engine.rulelang --write"
+    stale = [path.name for path, text in generated().items() if path.read_text(encoding="utf-8") != text]
+    assert not stale, f"{stale} stale: run python -m tensor_engine.rulelang --write"
+
+
+def test_the_rules_with_reads_keep_what_the_erased_ones_drop():
+    """`Rules/GenReads.lean` carries every `Under` and `OnTestedInput` of the rule sets (each proved there to erase to
+    `Rules/Gen.lean`'s rule), with the count an `Under` sums over."""
+    roots = [r for rs in rule_sets() for _, each in rs.roots() for r in each]
+    nodes = [n for r in roots for n in walk(r)]
+    plain = " ".join(expr(r) for r in roots)
+    with with_reads():
+        text = " ".join(expr(r) for r in roots)
+        summed = next(n for n in nodes if isinstance(n, Under) and n.over is not None)
+        assert f"(.some {expr(summed.over)})" in expr(summed)
+    assert text.count("(.under ") == sum(isinstance(n, Under) for n in nodes) > 0
+    assert len(re.findall(r"\(\.onTested(Gains)? ", text)) == sum(isinstance(n, OnTestedInput) for n in nodes) > 0
+    assert "(.under " not in plain and "(.onTested" not in plain
 
 
 def _constructors(inductive: str) -> set[str]:

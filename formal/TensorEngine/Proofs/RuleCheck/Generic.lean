@@ -15,7 +15,7 @@ variable {α : Type}
 @[simp] theorem requireLe_ruleM (a b : Exp) : (RuleMonad.requireLe a b : RuleM Unit) = Rules.requireLe a b := rfl
 @[simp] theorem emit_ruleM (c : String) (a : Exp) : (RuleMonad.emit c a : RuleM Unit) = Rules.emit c a := rfl
 @[simp] theorem reader_ruleM (x : RuleM α) : (reader x : RuleM α) = x := rfl
-@[simp] theorem claimRead_ruleM (c : Claim) (r : ClaimRead Exp) : (claimRead c r : RuleM Unit) = pure () := rfl
+@[simp] theorem claimRead_ruleM (c : Claim) (r : ReadKind Exp) : (claimRead c r : RuleM Unit) = pure () := rfl
 @[simp] theorem shifted_ruleM (c : Claim) (i : List Nat) (e : List (String × Exp)) (out : List Exp) :
     (shifted c i e out : RuleM (List Exp)) = pure out := rfl
 @[simp] theorem readUnder_ruleM (x : RuleM (List String × Option Exp)) : (readUnder x : RuleM Unit) = pure () := rfl
@@ -418,6 +418,3 @@ theorem runParamActivation_exp (rs : RRuleSet) (op : OpInfo) (xs : List Exp) (a 
     rfl
 
 end TensorEngine.Rules.RRuleSet
-
-/-- info: 'TensorEngine.Rules.Generic.evalG_exp' depends on axioms: [propext, Classical.choice, Quot.sound] -/
-#guard_msgs in #print axioms TensorEngine.Rules.Generic.evalG_exp
