@@ -387,7 +387,8 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
     falling off its end, or the line a callee's refusal entered at), ``lines`` being what that call ran: the header
     of the innermost branch around it (an `if`, or a handler's `try`, every way through which, with what follows it,
     raises is itself the exit, `_always`); outside any, a computed return's own lines, else the header of the last
-    branch before it that returns or raises (a return or raise in no branch: its lines). Empty: unconditional."""
+    branch before it that returns or raises, not every way (a return or raise in no branch: its lines). Empty:
+    unconditional."""
     if isinstance(exit, int):
         return {exit}
     if isinstance(exit, ast.Assert):
@@ -406,7 +407,8 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
         end = found.node.end_lineno + 1 if exit is None else exit.lineno
         before = sorted((node for node in found.own() if isinstance(node, PRECEDING) and node.end_lineno < end
                          and any(isinstance(inner, LEAVES) for inner in (node, *_own(node)))
-                         and not any(isinstance(outer, BRANCHES) for outer in above(node))),
+                         and not any(isinstance(outer, BRANCHES) for outer in above(node))
+                         and _always(node, parents) is None),     # a refusal's tail chooses only which refusal
                         key=lambda node: node.end_lineno, reverse=True)     # stable: an outer statement first
         return next(filter(None, (_header(node, parents, lines) for node in before)), set())
     return _header(branch, parents, lines)
@@ -1127,6 +1129,14 @@ def _unbounded(x: float) -> float:
     return x
 
 
+def _tail(x: float) -> str:
+    if x > 1:
+        return "above one"
+    if x < 0:
+        raise ValueError("negative")
+    raise ValueError("at most one")
+
+
 def test_the_harness_takes_the_decision_an_exit_s_own_line_cannot_make():
     via = {"raises": ValueError, "via": "tests.test_plants:_refuse"}
     _decides(_here(_refuses), lambda: _refuses(2.0), {lambda: _refuses(0.5): False}, **via)   # an always-raising call
@@ -1140,6 +1150,7 @@ def test_the_harness_takes_the_decision_an_exit_s_own_line_cannot_make():
     _decides(_here(_either), lambda: _either(-2.0), {lambda: _either(1.0): False}, raises=ValueError)  # both arms raise
     _decides(_here(_parsed), lambda: _parsed(""), {lambda: _parsed("1"): False}, raises=ValueError)    # then a raise
     _decides(_here(_unbounded), lambda: _unbounded(1.0), {lambda: _unbounded(-1.0): False}, raises=ValueError)  # a try
+    _decides(_here(_tail), lambda: _tail(0.5), {lambda: _tail(2.0): False}, raises=ValueError)   # after a raising if
 
 
 def _notes(x: float, empty: bool = False) -> dict[str, str]:
