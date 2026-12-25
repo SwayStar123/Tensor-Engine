@@ -1,8 +1,8 @@
-"""The engine descriptor a `torch.optim` optimizer's update is (`read_optimizer`): each stock class's step as a
-composition of the calculus's transforms, read off its param groups' settings, or a refusal naming what no transform
-rule expresses. A torch optimizer exposes its update only through its class (Adam and NAdam share every setting's
-name), so each class maps to a reader of its settings; a subclass, whose step may differ, is refused. Settings that
-change only how the step is computed (``foreach``, ``fused``, ``capturable``, ``differentiable``) are not read."""
+"""The engine descriptor a torch optimizer's update is (`read_optimizer`), read from its own ``step``: each param
+group's step is traced into the term calculus (`optim_trace`), its law read off the verified core's normal form
+(`step_law`) and recognised by the transform whose executed step it is (`calculus.Transform.reads`). Nothing reads
+the optimizer's class: a subclass or a hand-written optimizer with a transform's update reads as that transform, and
+one whose law no transform executes is refused with the law it has."""
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -10,167 +10,69 @@ from dataclasses import dataclass
 
 import torch
 
-from .calculus import (Assignment, Chain, Elementwise, Identity, MemoryClass, Momentum, Optimizer, Orthogonal,
-                       SecondMoment)
+from . import calculus, optim_trace, step_law
+from .calculus import Assignment, Chain, Optimizer
+from .errors import FrontendError
 from .exponents import Mono
-from .filter_transforms import ScheduledNesterov
 from .frontend import Traced
-from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, Orthogonaliser
-from .step_schedules import Accumulated, Rectified
-from .update_norms import MUON_LR_ADJUSTMENTS, PostSecondMoment, ShapeScaled
-
-# each group's base values, as `Traced.param_groups` takes them, by the group setting holding each; SGD's and RMSprop's
-# torch groups hold no betas: SGD's momentum is its beta1 (`_bases`), a momentum-free reading's base betas the caller's
-BASES = {"base_lr": "lr", "base_eps": "eps", "base_weight_decay": "weight_decay", "base_betas": "betas"}
 
 
 @dataclass(frozen=True)
 class Reading:
     """A torch optimizer as the engine reads it: the descriptor to derive with (`derive_for`, `parameterize`) and its
     groups' base values, the keywords `Traced.param_groups` and `codegen.generate` take (each one value where every
-    trained parameter's group holds the same, else one per engine name). A group without weight decay reads None: its
-    parameters get none. ``base_betas`` is absent where the caller passes it: RMSprop, Adagrad, ASGD, momentum-free SGD."""
+    trained parameter's group holds the same, else one per engine name): the lr, and the eps, betas and weight decay
+    its step reads (a step reading none has none; without decay ``base_weight_decay`` is None)."""
     optimizer: Optimizer
     bases: dict
 
 
-def _coupled(transform, decay: float) -> Chain:
-    """``transform``'s chain with ``decay`` added to the gradient as L2 before it (torch's ``weight_decay`` there)."""
-    return Chain(transform, gradient_coupled_l2=True, coupled_decay=decay) if decay else Chain(transform)
-
-
-def _plain_sgd() -> Identity:
-    # no momentum buffer: no beta read, no memory for a clock to scale
-    return Identity(memory_class=MemoryClass.FIXED, form=None)
-
-
-def _sgd(group: dict) -> Chain:
-    if not group["momentum"]:
-        return _coupled(_plain_sgd(), group["weight_decay"])     # torch reads no dampening either
-    # torch refuses Nesterov with dampening; heavy ball's M_1 = G, then M <- mu M + (1 - dampening) G
-    form = Momentum.NESTEROV if group["nesterov"] else Momentum.HEAVY_BALL
-    return _coupled(Identity(form=form, dampening=group["dampening"]), group["weight_decay"])
-
-
-def _adam(group: dict) -> Chain:
-    if "decoupled_weight_decay" not in group:
-        raise ValueError("the group holds no decoupled_weight_decay (this torch's Adam predates it), so whether its "
-                         "weight_decay is coupled is not read: use a newer torch")
-    step = Elementwise(amsgrad=group["amsgrad"])
-    return Chain(step) if group["decoupled_weight_decay"] else _coupled(step, group["weight_decay"])
-
-
-def _nadam(group: dict) -> Chain:
-    step = ScheduledNesterov(decay=group["momentum_decay"])
-    return Chain(step) if group["decoupled_weight_decay"] else _coupled(step, group["weight_decay"])
-
-
-def _adamw(group: dict) -> Chain:
-    return _adam({"decoupled_weight_decay": True, **group})     # decoupled by class where the group does not say
-
-
-def _rmsprop(group: dict) -> Chain:
-    if group["centered"]:
-        raise ValueError("centered=True divides by sqrt(V - mean(g)^2), the gradient's noise rather than its size: "
-                         "degree 0, but g / std(g) is unbounded where the gradient's mean dominates its noise, so no "
-                         "step bound sizes it (its size is the gradient's signal-to-noise ratio, which no rule "
-                         "derives)")
-    if group["momentum"]:
-        raise ValueError(f"momentum={group['momentum']} filters the normalised step g / (sqrt(V) + eps) (heavy ball "
-                         "after the division): a fixed filter of O(1) entries, so the momentum-0 exponents with gain "
-                         "1 / (1 - momentum), but no wrapper executes a filter after a normaliser and the duration "
-                         "rule reads the filter of the gradient before it")
-    # the gradient over its own uncorrected, zero-initialised running RMS; alpha is held fixed (fixed memory)
-    step = PostSecondMoment(_plain_sgd(), SecondMoment.ENTRY, beta=group["alpha"])
-    return _coupled(step, group["weight_decay"])
-
-
-def _asgd(group: dict) -> Chain:
-    if group["lambd"]:
-        raise ValueError(f"lambd={group['lambd']}: torch.optim.ASGD steps by lr / (1 + lambd lr t)^alpha, a "
-                         "step-indexed schedule, and decays theta (1 - lambd eta_t) beside its L2: no transform rule "
-                         "(lambd=0 is plain SGD)")
-    return _coupled(_plain_sgd(), group["weight_decay"])     # its average ax is not read by the step
-
-
-def _radam(group: dict) -> Chain:
-    Rectified.rho_limit(group["betas"][1])
-    step = Rectified()
-    return Chain(step) if group["decoupled_weight_decay"] else _coupled(step, group["weight_decay"])
-
-
-def _adagrad(group: dict) -> Chain:
-    if group["lr_decay"]:
-        raise ValueError(f"lr_decay={group['lr_decay']}: lr / (1 + (t - 1) lr_decay) crosses from constant to t^-1 at "
-                         "t ~ 1 / lr_decay, a schedule fixed in steps, not in the run's normalised time")
-    if group["initial_accumulator_value"]:
-        raise ValueError(f"initial_accumulator_value={group['initial_accumulator_value']}: a constant inside the root "
-                         "of the sum, a damping on g^2 the reading does not place")
-    return _coupled(Accumulated(), group["weight_decay"])
-
-
-def _muon(group: dict) -> Chain:
-    coefficients, steps = tuple(map(float, group["ns_coefficients"])), group["ns_steps"]
-    if (coefficients, steps) != (NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS):
-        raise ValueError(f"ns_coefficients={coefficients}, ns_steps={steps}: the Newton-Schulz band and first-step "
-                         f"readings are derived for the quintic {NEWTON_SCHULZ} at {NEWTON_SCHULZ_STEPS} steps only")
-    # buf.lerp_(g, 1 - mu): an EMA; Nesterov's g.lerp(buf, mu); bfloat16 Newton-Schulz over max(||M||_F, eps)
-    form = Momentum.NESTEROV_EMA if group["nesterov"] else Momentum.EMA
-    step = Orthogonal(momentum=float(group["momentum"]), form=form, orthogonaliser=Orthogonaliser.NEWTON_SCHULZ_BF16)
-    adjust = group["adjust_lr_fn"] or "original"
-    if adjust not in MUON_LR_ADJUSTMENTS:      # torch checks only the constructor's; a group's other name scales by 1
-        raise ValueError(f"adjust_lr_fn={adjust!r}: one of {sorted(MUON_LR_ADJUSTMENTS)}")
-    gamma, terms = MUON_LR_ADJUSTMENTS[adjust]
-    return Chain(ShapeScaled(step, gamma, terms))     # decay lr * weight_decay, the unadjusted lr: decoupled
-
-
-READERS = {torch.optim.SGD: _sgd, torch.optim.Adam: _adam, torch.optim.AdamW: _adamw, torch.optim.ASGD: _asgd,
-           torch.optim.RMSprop: _rmsprop, torch.optim.NAdam: _nadam, torch.optim.RAdam: _radam,
-           torch.optim.Adagrad: _adagrad, **({torch.optim.Muon: _muon} if hasattr(torch.optim, "Muon") else {})}
-_REFUSALS = {
-    "Adamax": "it divides by u = max(beta2 u, |g| + eps), degree 0 and bounded (|m_t| <= (1 - beta1) / (1 - beta1 / "
-        "beta2) u_t for beta1 < beta2, since u_t >= beta2^k |g_{t-k}|), so at fixed betas its width exponents would be "
-        "Adam's with eps tracking g; but u is its window's largest |g|, ~ sqrt(2 ln(1 / (1 - beta2))) times the RMS "
-        "on Gaussian noise, a log factor along a slow memory's clock, no claim proves its run bound (`step_bound` and "
-        "`adam_step_bound` read the root of an EMA of squares) and no `SecondMoment` estimator executes it",
-    "Adadelta": "its step is sqrt(E[dx^2] + eps) / sqrt(E[g^2] + eps) g, sized by eps and its own past "
-        "steps: no transform is lr times a map of the gradient history alone",
-    "Rprop": "its per-entry step sizes are state multiplied by etas on sign agreement and bounded in absolute "
-        "units (step_sizes): the step is not lr times a map of the gradient history",
-    "SparseAdam": "its moments decay only on rows the step's sparse gradient holds, so each row's memory "
-        "runs on its own clock: no transform rule",
-    "LBFGS": "its step is the inverse-Hessian estimate of its stored curvature pairs (s, y) applied to the gradient "
-        "of all parameters at once, re-evaluating the loss through a closure up to max_iter times per step (line "
-        "search only if line_search_fn is set; none by default): not a per-parameter map of a gradient history",
-    "Adafactor": "its width exponents are the factored estimator's under `relative.Relative` (`update_norms.ADAFACTOR`), "
-        "but its schedules are step-indexed: 1 - beta2_t = t^beta2_decay, a second-moment clock (s K)^-0.8 at a fixed "
-        "fraction s of the run, and rho_t = min(lr, t^-1/2), which crosses from constant to t^-1/2 at t = lr^-2, so "
-        "the duration rule's lr reading depends on K against lr^-2 (no `Transform.step_clock` holds over both); and "
-        "torch floors V at eps1^2 rather than adding eps (`Elementwise(power=2)`), with no first moment",
-}
-
 _SIDES = (Mono(), Mono.of(fan_in=1), Mono.of(fan_out=1))     # a gradient and two distinct sides
-# classes whose momentum setting is the descriptor's beta1
-MOMENTUM_BETA1 = tuple(c for c in (torch.optim.SGD, getattr(torch.optim, "Muon", None)) if c)
-# older torch lacks some (Muon, Adafactor)
-REFUSED = {cls: _REFUSALS[name] for name, cls in vars(torch.optim).items() if name in _REFUSALS}
 
 
-def _base(setting: str, value):
-    """A group's base value of ``setting``: betas as a tuple, no weight decay as None."""
-    if setting == "betas":
-        return tuple(map(float, value))
-    return None if setting == "weight_decay" and not value else float(value)
+def _settings(group: dict) -> tuple:
+    return tuple(sorted((key, repr(value)) for key, value in group.items() if key != "params"))
 
 
-def _bases(group: dict, momentum: float | None) -> dict:
-    """``group``'s base values. ``momentum``: None, or where SGD groups hold momentum, the one a momentum-free group's
-    unread base betas take. SGD's and Muon's beta1 is its momentum; they hold and read no beta2, given as beta1."""
-    bases = {key: _base(setting, group[setting]) for key, setting in BASES.items() if setting in group}
-    if momentum is not None:
-        beta1 = float(group["momentum"]) or momentum
-        bases["base_betas"] = (beta1, beta1)
-    return bases
+def _running_maxima(law: step_law.Law) -> list[str]:
+    return [state.name for state in law.entries if state.decay is None]
+
+
+def read_group(optimizer: torch.optim.Optimizer, group: dict) -> tuple[Chain, dict]:
+    """The descriptor ``group``'s step executes and the base values it reads. Raises ValueError naming what its step
+    is that no transform executes."""
+    try:
+        law = step_law.read(optim_trace.trace(optimizer, group))
+        reads = [read for cls in calculus.transform_classes() if (read := cls.reads(law)) is not None]
+    except FrontendError as refusal:
+        raise ValueError(str(refusal)) from None
+    if len(reads) != 1:
+        maxima = _running_maxima(law)
+        missing = (f"it divides by a running maximum ({', '.join(maxima)}), whose run bound no claim proves and no "
+                   "second-moment estimator executes" if maxima and not reads else
+                   "no transform executes it" if not reads else
+                   f"{[read.transform.name for read in reads]} each execute it")
+        raise ValueError(f"its step is lr times {law.describe()}: {missing}")
+    (read,) = reads
+    wd = None
+    if not law.same(law.decay, 1):
+        wd = law.setting((1 - law.decay) / law.lr)
+        if wd is None:
+            raise ValueError("its step scales the parameter by a factor that is not 1 - lr * (one setting): no "
+                             "decoupled weight decay")
+    if law.coupled is not None and wd is not None:
+        raise ValueError("its step both adds an L2 term to the gradient and decays the parameter")
+    if law.coupled is not None:
+        chain = Chain(read.transform, gradient_coupled_l2=True, coupled_decay=law.value(law.coupled))
+    else:
+        chain = Chain(read.transform)
+    decay = law.value(law.coupled) if law.coupled is not None else law.settings[wd][1] if wd else None
+    bases = {"base_lr": law.settings["lr"][1], "base_weight_decay": decay}
+    if read.eps is not None:
+        bases["base_eps"] = float(law.value(read.eps))
+    if read.betas is not None:
+        bases["base_betas"] = tuple(float(law.value(beta)) for beta in read.betas)
+    return chain, bases
 
 
 def read_optimizer(optimizers: torch.optim.Optimizer | Sequence[torch.optim.Optimizer], traced: Traced,
@@ -185,32 +87,21 @@ def read_optimizer(optimizers: torch.optim.Optimizer | Sequence[torch.optim.Opti
         optimizers = (optimizers,)
     if not optimizers:
         raise ValueError("no optimizer to read")
-    kinds = [type(optimizer) for optimizer in optimizers]
-    name = " + ".join(f"torch.optim.{kind.__name__}" for kind in kinds)
-    groups, descriptors = [], []
-    for optimizer, kind in zip(optimizers, kinds):
-        own = f"torch.optim.{kind.__name__}"
-        if kind in REFUSED:
-            raise ValueError(f"{own}: {REFUSED[kind]}")
-        if kind not in READERS:
-            raise ValueError(f"{kind.__qualname__}: not a stock torch.optim class the engine reads (a subclass's step "
-                             f"may differ from its base's; read: {sorted(c.__name__ for c in READERS)})")
+    name = " + ".join(type(optimizer).__qualname__ for optimizer in optimizers)
+    read, descriptors, cache = {}, [], {}
+    for optimizer in optimizers:
         for index, group in enumerate(optimizer.param_groups):
-            if group.get("maximize"):
-                raise ValueError(f"{own} group {index}: maximize=True ascends the traced loss, which the derivation "
-                                 "descends: trace the negated objective")
-            try:
-                descriptors.append(READERS[kind](group))
-            except ValueError as refusal:
-                raise ValueError(f"{own} group {index}: {refusal}") from None
-            groups.append((kind, group))
-    held_by = [id(p) for _, group in groups for p in group["params"]]
-    if len(held_by) != len(set(held_by)):
-        raise ValueError(f"{name}: a parameter is held by two optimizers")
-    # SGD's and Muon's momentum is its beta1, which a momentum-free SGD group's unread betas take
-    momentum = next((float(g["momentum"]) for kind, g in groups if kind in MOMENTUM_BETA1 and g["momentum"]), None)
-    read = {id(p): (descriptor, _bases(group, momentum if kind in MOMENTUM_BETA1 else None))
-            for (kind, group), descriptor in zip(groups, descriptors) for p in group["params"]}
+            key = (id(optimizer), _settings(group))
+            if key not in cache:
+                try:
+                    cache[key] = read_group(optimizer, group)
+                except ValueError as refusal:
+                    raise ValueError(f"{type(optimizer).__qualname__} group {index}: {refusal}") from None
+            descriptors.append(cache[key][0])
+            for p in group["params"]:
+                if id(p) in read:
+                    raise ValueError(f"{name}: a parameter is held by two optimizers")
+                read[id(p)] = cache[key]
     named = list(model.named_parameters(remove_duplicate=False))
     if not read.keys() <= {id(p) for _, p in named}:
         raise ValueError(f"{name}: a parameter of its groups is not one of model's")
@@ -239,7 +130,7 @@ def read_optimizer(optimizers: torch.optim.Optimizer | Sequence[torch.optim.Opti
             raise ValueError(f"{name}: {torch_name} reads {mine} where another parameter the engine derives as {engine} "
                              f"(a stacked block, a tied weight) reads {theirs}")
     bases = {}
-    for key in BASES:
+    for key in ("base_lr", "base_eps", "base_weight_decay", "base_betas"):
         values = {engine: own[key] for engine, (_, own) in held.items() if key in own}
         if values:
             bases[key] = next(iter(values.values())) if len(set(values.values())) == 1 else values
@@ -251,6 +142,6 @@ def read_optimizer(optimizers: torch.optim.Optimizer | Sequence[torch.optim.Opti
         names = frozenset(engine for engine, own in chosen.items() if own == descriptor)
         rules.append((lambda param, geometry, names=names: param.name in names, descriptor, None))
     rules.append((lambda param, geometry: not param.trainable, descriptors[0], None))     # frozen: takes no step
-    named = " + ".join(kind.__name__.lower() for kind in dict.fromkeys(kinds))
+    named = " + ".join(dict.fromkeys(type(optimizer).__name__.lower() for optimizer in optimizers))
     return Reading(Assignment(rules, f"{named} groups"),
                    bases)

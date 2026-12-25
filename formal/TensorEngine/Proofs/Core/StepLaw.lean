@@ -453,12 +453,13 @@ lemma evalMono_ne_zero {v : Nat → ℝ} {m : Mono} (h : ∀ f ∈ m, v f.1 ≠ 
 
 lemma common_mem {p : Poly} : ∀ f ∈ common p, ∃ x ∈ p, ∃ g ∈ x.1, g.1 = f.1 := by
   intro f hf
-  cases p with
-  | nil => simp [common] at hf
-  | cons x p =>
-    simp only [common, List.mem_filter, List.mem_map] at hf
-    obtain ⟨⟨g, hg, rfl⟩, -⟩ := hf
-    exact ⟨x, List.mem_cons_self, g, hg, rfl⟩
+  simp only [common, List.mem_filter, List.mem_map] at hf
+  obtain ⟨⟨a, ha, rfl⟩, -⟩ := hf
+  have ha' := (List.mergeSort_perm _ _).mem_iff.mp ha
+  rw [List.mem_eraseDups] at ha'
+  obtain ⟨x, hx, hax⟩ := List.mem_flatMap.mp ha'
+  obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hax
+  exact ⟨x, hx, g, hg, rfl⟩
 
 lemma inverse_spec {p : Poly} {s : State} {r : Poly × State} (h : inverse p s = some r)
     (hs : AtomsWF s.atoms.toList) (hp : PolyWF s.atoms.size p) (hneg : negatives p ⊆ s.nonzero) :

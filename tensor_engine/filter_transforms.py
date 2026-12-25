@@ -307,6 +307,27 @@ class ScheduledNesterov(Wrapper):
         product = state["product"] = state.get("product", 1.0) * mu
         return ((1 - mu) / (1 - product) * g + following / (1 - product * following) * inner["m"]) / divisor
 
+    @classmethod
+    def reads(cls, law):
+        """[(1 - mu_t) / (1 - P_t) g + mu_{t+1} / (1 - P_t mu_{t+1}) m] / (sqrt(v_hat) + eps) over Adam's EMAs and the
+        per-tensor product P_t = P_{t-1} mu_t from mu_1 (`execute`), at the decay psi its schedule `mu` runs on."""
+        from types import SimpleNamespace
+        from .step_law import Read, lift, root
+        products = [s for s in law.states.values() if not s.entry and s.new != law.t]
+        if (read := Elementwise.adam_moments(law)) is None or read[2] is not read[1] or len(products) != 1:
+            return None
+        (m, v, _, b1, b2), (product,), t = read, products, law.t
+        for decay in [*(e for e, _ in law.settings.values()), lift(0)]:
+            def mu(at):
+                return cls.mu(SimpleNamespace(decay=decay), at, b1)
+            if not (law.same(product.next, product.old * mu(law.states_count + 1)) and law.same(product.first, mu(1))):
+                continue
+            numerator = (1 - mu(t)) / (1 - product.new) * law.g + mu(t + 1) / (1 - product.new * mu(t + 1)) * m.new
+            eps = law.bound(lambda eps: numerator / (root(v.new / (1 - b2 ** t)) + eps))
+            if eps is not None:
+                return Read(cls(decay=float(law.value(decay))), (b1, b2), eps)
+        return None
+
     def first_step(self, law, betas):
         """m_1 = (1 - beta1) g and P_1 = mu_1: the inner's first step times 1 + mu_2 (1 - beta1) / (1 - mu_1 mu_2)."""
         from .step_constants import StepResponse

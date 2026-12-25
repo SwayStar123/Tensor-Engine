@@ -844,6 +844,12 @@ class Transform:
         preprocessing."""
         return "its running second moment's statistics are not declared" if self.keeps_second_moment else ()
 
+    @classmethod
+    def reads(cls, law):
+        """Its reading (`step_law.Read`) of a traced optimizer step's ``law`` where that is this transform's executed
+        step at some settings; None where it is not."""
+        return None
+
     def execute(self, g, state: dict, t: int, betas, eps: float, *, weight=None):
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
         ``state`` (`torch_optim`). ``betas``, ``eps``: the param group's; ``weight``: the stored (rows, cols)
@@ -1271,6 +1277,30 @@ class Identity(Transform):
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         return (g if self.form is None else self.form.step(g, state, betas[0], self.dampening)).clone()
+
+    @classmethod
+    def reads(cls, law):
+        """`Momentum.step`'s recurrences: no buffer; M <- mu M + c G from M_1 = G fed as M (heavy ball, c = 1 -
+        dampening) or G + mu M (Nesterov, c = 1); a zero-started EMA fed as M or mu M + (1 - mu) G."""
+        from .step_law import Read
+        g, states = law.g, law.entries
+        if not states:
+            return Read(cls(memory_class=MemoryClass.FIXED, form=None)) if law.same(law.direction, g) else None
+        if len(states) != 1 or (read := law.moment(states[0], 1, zero_start=False)) is None:
+            return None
+        (m,), (mu, gain) = states, read
+        betas = (mu, mu)
+        if law.same(m.first, g):
+            if law.same(law.direction, m.new):
+                return Read(cls(form=Momentum.HEAVY_BALL, dampening=float(law.value(1 - gain))), betas)
+            if law.same(law.direction, g + mu * m.new) and law.same(gain, 1):
+                return Read(cls(form=Momentum.NESTEROV), betas)
+        if law.ema(m, 1) is not None:
+            if law.same(law.direction, m.new):
+                return Read(cls(form=Momentum.EMA), betas)
+            if law.same(law.direction, mu * m.new + (1 - mu) * g):
+                return Read(cls(form=Momentum.NESTEROV_EMA), betas)
+        return None
 
     def limit_rule(self):
         from .tp.limits import LINEAR
@@ -1740,6 +1770,46 @@ class Elementwise(Transform):
             numerator, divisor = self.moments(g, state, betas, eps)
             return numerator / divisor
         return torch.sign(self.filtered(g, state, betas))
+
+    @classmethod
+    def adam_moments(cls, law):
+        """(m, v, divided V, beta1, beta2) of a law keeping Adam's two zero-started EMAs, V the second moment its
+        step divides by: v, or (a third entry) its running maximum from v's first value or from zero, which agree
+        as v >= 0. None: other state."""
+        from .step_law import lift, maximum
+        firsts = {s: law.ema(s, 1) for s in law.entries}
+        seconds = {s: law.ema(s, 2) for s in law.entries}
+        ms = [s for s in law.entries if firsts[s] is not None]
+        vs = [s for s in law.entries if seconds[s] is not None]
+        rest = [s for s in law.entries if s not in ms + vs]
+        if len(ms) != 1 or len(vs) != 1 or len(rest) > 1 or law.t is None:
+            return None
+        (m,), (v,), divided = ms, vs, vs[0]
+        if rest:
+            (divided,) = rest
+            if not law.same(divided.next, maximum(divided.old, v.next)) or not (
+                    law.same(divided.first, v.first) or law.same(divided.first, maximum(lift(0), v.first))):
+                return None
+        return m, v, divided, firsts[m], seconds[v]
+
+    @classmethod
+    def reads(cls, law):
+        """Adam's m_hat / (sqrt(V_hat) + eps) over its bias-corrected EMAs (`moments`), V the running max for
+        amsgrad; Lion's sign(b1 m + (1 - b1) g) with m <- b2 m + (1 - b2) g (`filtered`)."""
+        from .step_law import Read, fn, root
+        if (read := cls.adam_moments(law)) is not None:
+            m, v, divided, b1, b2 = read
+            eps = law.bound(lambda eps: m.new / (1 - b1 ** law.t) / (root(divided.new / (1 - b2 ** law.t)) + eps))
+            return None if eps is None else Read(cls(amsgrad=divided is not v), (b1, b2), eps)
+        if len(law.entries) == 1 and (b2 := law.ema(law.entries[0], 1)) is not None:
+            (m,) = law.entries
+
+            def sign(b1):
+                argument = b1 * m.old + (1 - b1) * law.g
+                return fn("positive", argument) - fn("negative", argument)
+            b1 = law.bound(sign)
+            return None if b1 is None else Read(cls(damped=False), (b1, b2))
+        return None
 
     def unit_ball(self):
         """Lion's sign is the ℓ∞ ball's LMO; the Adam family (per entry, factored, per block) divides by a running
@@ -3456,6 +3526,11 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
         proof = ", proved on its executed step by `Core.Time.stepBound_adam_unbounded`" if transform.stock == "AdamW" else ""
         raise ValueError(f"param group {name!r}: betas {tuple(betas)}: {transform.name}'s step is unbounded over the "
                          f"run (claim {STEP_BOUND.name} (e){reading}{factor}{proof}): {witness}")
+
+
+def transform_classes() -> tuple[type[Transform], ...]:
+    """Every transform class, in definition order."""
+    return tuple(_TRANSFORMS)
 
 
 def executed_transforms() -> tuple[Transform, ...]:

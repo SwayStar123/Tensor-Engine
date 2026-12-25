@@ -901,6 +901,16 @@ class PostSecondMoment(Wrapper):
         """None: dividing by a running second moment is a preconditioner, not a norm."""
         return None
 
+    @classmethod
+    def reads(cls, law):
+        """The plain gradient over the root of its own zero-started, uncorrected EMA of squares, plus eps."""
+        from .step_law import Read, root
+        if len(law.entries) != 1 or (beta := law.ema(law.entries[0], 2)) is None:
+            return None
+        eps = law.bound(lambda eps: law.g / (root(law.entries[0].new) + eps))
+        plain = Identity(memory_class=MemoryClass.FIXED, form=None)
+        return None if eps is None else Read(cls(plain, SecondMoment.ENTRY, beta=float(law.value(beta))), eps=eps)
+
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch
 

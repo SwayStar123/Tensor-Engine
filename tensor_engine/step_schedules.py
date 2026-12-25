@@ -113,6 +113,27 @@ class Rectified(Wrapper):
         rectified = self.rectification(t, betas[1])
         return numerator if rectified is None else rectified * numerator / divisor
 
+    @classmethod
+    def reads(cls, law):
+        """m_hat, times r_t sqrt(1 - beta2^t) / (sqrt(v) + eps) where rho_t > 5 (`execute`)."""
+        from .step_law import Read, fn, root, where
+        if (read := Elementwise.adam_moments(law)) is None or read[2] is not read[1]:
+            return None
+        m, v, _, b1, b2 = read
+        t = law.t
+        rho_inf = 2 / (1 - b2) - 1
+        rho_t = rho_inf - 2 * t * b2 ** t / (1 - b2 ** t)
+        rect = ((rho_t - 4) * (rho_t - 2) * rho_inf / ((rho_inf - 4) * (rho_inf - 2) * rho_t)) ** Fraction(1, 2)
+        m_hat = m.new / (1 - b1 ** t)
+
+        def step(eps):
+            adaptive = (1 - b2 ** t) ** Fraction(1, 2) / (root(v.new) + eps)
+            return m_hat * where(fn("positive", rho_t - RECTIFIED_THRESHOLD), rect * adaptive, 1)
+        if (eps := law.bound(step)) is None:
+            return None
+        cls.rho_limit(law.value(b2))
+        return Read(cls(), (b1, b2), eps)
+
     def first_step(self, law, betas):
         return self.first_step_transform.first_step(law, betas)
 
@@ -155,6 +176,17 @@ class Accumulated(PostSecondMoment):
     @property
     def own_assumptions(self):
         return super().own_assumptions + (ADAGRAD_ACCUMULATION,)
+
+    @classmethod
+    def reads(cls, law):
+        """The plain gradient over the root of its undecayed sum of squares, plus eps."""
+        from .step_law import Read, root
+        if len(law.entries) != 1 or (read := law.moment(law.entries[0], 2)) is None:
+            return None
+        if not (law.same(read[0], 1) and law.same(read[1], 1)):
+            return None
+        eps = law.bound(lambda eps: law.g / (root(law.entries[0].new) + eps))
+        return None if eps is None else Read(cls(), eps=eps)
 
     def execute(self, g, state, t, betas, eps, *, weight=None):
         import torch

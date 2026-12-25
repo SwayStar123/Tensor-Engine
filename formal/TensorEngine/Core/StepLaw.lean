@@ -80,11 +80,11 @@ def lowest (a : Nat) (p : Poly) : Int :=
   let es := p.map fun x => ((x.1.find? (·.1 == a)).map (·.2)).getD 0
   es.foldl min (es.headD 0)
 
-/-- The monomial every term of `p` is a multiple of with nonnegative exponents left. -/
+/-- The monomial every term of `p` is a multiple of with nonnegative exponents left, one of them 0: per atom of
+    `p`, its lowest exponent. -/
 def common (p : Poly) : Mono :=
-  match p with
-  | [] => []
-  | x :: _ => (x.1.map fun f => (f.1, lowest f.1 p)).filter (·.2 != 0)
+  let atoms := (p.flatMap fun x => x.1.map (·.1)).eraseDups.mergeSort
+  (atoms.map fun a => (a, lowest a p)).filter (·.2 != 0)
 
 /-- The rational square root of a nonnegative rational square. -/
 def squareRoot (c : Rat) : Option Rat :=

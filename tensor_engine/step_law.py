@@ -73,7 +73,8 @@ class Expr:
         return out
 
     def __rpow__(self, base):
-        return lift(base) ** self
+        """c ** x = exp(x ln c) at a positive literal c, as `aten_lowering` reads it."""
+        return fn("exp", self * lift(math.log(base)))
 
 
 def lift(value) -> Expr:
@@ -336,11 +337,16 @@ class Law:
     states: dict[str, State]
     settings: dict[str, tuple[Expr, float]]
     premises: set[str] = field(default_factory=set)
+    states_count: Expr | None = None        # the step count before the step (``t`` - 1 as the state holds it)
 
     def same(self, a, b) -> bool:
         """Whether the core gives ``a`` and ``b`` one normal form (their values then agree under `premises`)."""
         forms = self._normal((lift(a), lift(b)))
-        return forms.forms[0] == forms.forms[1]
+        if forms.forms[0] == forms.forms[1]:
+            return True
+        # a form's nested sums are as their program built them: read back and normalised again, they are their own
+        again = self._normal(tuple(forms.expr(poly) for poly in forms.forms))
+        return again.forms[0] == again.forms[1]
 
     def _normal(self, exprs) -> Normal:
         out = normal(exprs)
@@ -375,6 +381,34 @@ class Law:
     def reads(self, e) -> frozenset[Expr]:
         form = self._normal((lift(e),))
         return frozenset(leaf(k) for k in form.reads(form.forms[0]))
+
+    @property
+    def entries(self) -> list[State]:
+        """The per-entry state, without the step count's and schedules' per-tensor entries."""
+        return [state for state in self.states.values() if state.entry]
+
+    def moment(self, state: State, power: int, zero_start: bool = True) -> tuple[Expr, Expr] | None:
+        """(decay, gain) where ``state`` <- decay state + gain g^power per entry (``zero_start``: from zero, so its
+        first value is gain g^power); None where it is not."""
+        if state.decay is None or not state.entry:
+            return None
+        gain = state.input / self.g ** power
+        if not self.reads(gain) <= {e for e, _ in self.settings.values()} or self.reads(state.decay) - {
+                e for e, _ in self.settings.values()}:
+            return None
+        if zero_start and not self.same(state.first, gain * self.g ** power):
+            return None
+        return state.decay, gain
+
+    def ema(self, state: State, power: int) -> Expr | None:
+        """beta where ``state`` is the zero-started EMA of g^power: beta state + (1 - beta) g^power."""
+        read = self.moment(state, power)
+        return read[0] if read is not None and self.same(read[1], 1 - read[0]) else None
+
+    def bound(self, expected) -> Expr | None:
+        """The setting (or 0) at which ``expected(setting)`` is the direction; None: none, or several."""
+        found = [e for e in [*(e for e, _ in self.settings.values()), lift(0)] if self.same(expected(e), self.direction)]
+        return found[0] if len(found) == 1 else None
 
     def describe(self) -> str:
         names = {e.name: name for name, e in self.names.items()}
@@ -424,6 +458,24 @@ def _show(e: Expr, names: dict) -> str:
     return f"{e.name}({', '.join(args)})"
 
 
+def _leaves(e: Expr, seen: set | None = None) -> set[Expr]:
+    seen = set() if seen is None else seen
+    if e not in seen:
+        seen.add(e)
+        for a in e.args:
+            _leaves(a, seen)
+    return {x for x in seen if x.op == "l"}
+
+
+@dataclass(frozen=True)
+class Read:
+    """A transform's reading of a law: itself at the settings it read, and the law's expressions that are its betas
+    and its eps (None: it reads none)."""
+    transform: object
+    betas: tuple[Expr, Expr] | None = None
+    eps: Expr | None = None
+
+
 def _refuse(why: str):
     raise FrontendError(why)
 
@@ -444,13 +496,23 @@ def read(trace: Trace) -> Law:
     memo: dict = {}
     nexts = {k: from_term(out, {}, memo) for k, out in zip(state_ids, trace.outputs[1:])}
     stepped = from_term(trace.outputs[0], cuts)
+    # a state entry the parameter's update never reads (an average of the iterates) is no part of the law
+    live, frontier = set(), _leaves(stepped)
+    while frontier - live:
+        live |= frontier
+        frontier = set().union(*(_leaves(nexts[k]) for k in state_ids if leaf(k) in live or new[k] in live))
+    dead = [k for k in state_ids if leaf(k) not in live and new[k] not in live]
+    keep = [position for position, k in enumerate(state_ids) if k not in dead]
+    state_ids = tuple(state_ids[position] for position in keep)
+    nexts = {k: nexts[k] for k in state_ids}
+    first_terms = (trace.first[0], *(trace.first[1 + position] for position in keep))
     first_memo: dict = {}
-    firsts = [from_term(out, {}, first_memo) for out in trace.first]
-    # the first step's new parameter over its new per-entry state too, so the two directions compare unexpanded
-    firsts[0] = from_term(trace.first[0], {id(out): new[k] for k, out in zip(state_ids, trace.first[1:])
-                                           if out.labels})
-    if len(firsts) != len(trace.outputs):
+    if len(trace.first) != len(trace.outputs):
         _refuse("its first step creates other state entries than its later steps keep")
+    firsts = [from_term(out, {}, first_memo) for out in first_terms]
+    # the first step's new parameter over its new per-entry state too, so the two directions compare unexpanded
+    firsts[0] = from_term(first_terms[0], {id(out): new[k] for k, out in zip(state_ids, first_terms[1:])
+                                           if out.labels})
     if "lr" not in settings:
         _refuse("its group holds no nonzero float lr: the rules scale the group's lr")
     lr = settings["lr"][0]
@@ -479,7 +541,7 @@ def read(trace: Trace) -> Law:
     if factor != first_factor:
         _refuse("its first step's decay factor is not its later steps'")
     names = {k: leaves[k].name for k in state_ids}
-    entry = {k: len(out.labels) > 0 for k, out in zip(state_ids, trace.outputs[1:])}
+    entry = {k: len(out.labels) > 0 for k, out in zip(trace.state(), trace.outputs[1:])}
     swap = {g: effective - coupled * p} if coupled is not None else {g: effective}
     counters = []
     for position, k in enumerate(state_ids):
@@ -496,7 +558,7 @@ def read(trace: Trace) -> Law:
         (k,) = counters
         if not law.same(law.states[names[k]].first, 1):
             _refuse("its step count does not start at 1")
-        law.t = new[k]
+        law.t, law.states_count = new[k], leaf(k)
     for part, poly in (("direction", update), ("first", first_update)):
         over_lr = form.affine(poly, lr.name)
         if over_lr is None or over_lr[1]:
