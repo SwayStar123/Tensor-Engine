@@ -30,16 +30,17 @@ RMS_BUDGET = {("sgd", "both"): 0.08, ("sgd", "W1"): 0.10, ("sgd", "W2"): 0.08,
 FRO_BUDGET = 0.01
 
 
-def _mlp() -> Graph:
+def _mlp(bias: bool = False) -> Graph:
     g = Graph()
-    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("width", width=1), "W1"), "relu", name="act")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("width", width=1), "W1")
+    h = g.act(g.bias(h, "b", dims=h.dims, zero_init=True) if bias else h, "relu", name="act")
     g.loss(g.linear(h, g.dim("classes"), "W2"), MSE)
     return g
 
 
 @functools.cache
-def _measured(optimizer: str, batch: int = 1, seeds: int = SEEDS):
-    g = _mlp()
+def _measured(optimizer: str, batch: int = 1, seeds: int = SEEDS, bias: bool = False):
+    g = _mlp(bias)
     derivation = derive_for(g, OPTIMIZERS[optimizer], init_independent_of=("depth",))
     return [measure_first_step(g, OPTIMIZERS[optimizer], BASE, {}, batch=batch, seq=1, seed=s, derivation=derivation,
                                data=DATA, groups=GROUPS)
@@ -79,9 +80,9 @@ def test_the_function_space_rms_of_each_group_and_both_layers(optimizer):
 def test_the_sign_step_counts_the_entries_of_zero_mass(batch):
     """||Sign G||_F^2 = Sum_ij P(G_ij != 0) = Sum_ij 1 - (1 - (1 - q_delta)(1 - q_x))^K over K uses, ReLU zeroing half
     of W2's columns and half of W1's rows at each use (at one use sqrt 2 high when either zero mass was dropped; at 16
-    uses 1/sqrt 2 low when a row's zeros were read as one use's)."""
-    sc = predict(_mlp(), ADAM, BASE, {}, batch, 1, data=DATA)
-    predicted = {key: sc.params[key].step_fro for key in (("W1", 0), ("W2", 0))}
-    measured = {key: _root_mean_square([m.step_fro[key] for m in _measured("adam", batch, FRO_SEEDS)])
+    uses 1/sqrt 2 low when a row's zeros were read as one use's; a bias, of constant input, likewise)."""
+    sc = predict(_mlp(bias=True), ADAM, BASE, {}, batch, 1, data=DATA)
+    predicted = {key: sc.params[key].step_fro for key in (("W1", 0), ("b", 0), ("W2", 0))}
+    measured = {key: _root_mean_square([m.step_fro[key] for m in _measured("adam", batch, FRO_SEEDS, bias=True)])
                 for key in predicted}
     assert not _within(predicted, measured, dict.fromkeys(predicted, FRO_BUDGET), FRO_SEEDS)

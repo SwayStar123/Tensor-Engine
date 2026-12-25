@@ -570,7 +570,7 @@ def parameter_gradient(sc: "StepContext", op, x: Stat, labels, seed_labels, dens
     factor = x if dense else Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
 
     def gradient(g):
-        columns = dense_columns(1, uses, x) if dense else (Column(1, uses, uses ** 0.5),)
+        columns = dense_columns(1, uses, x) if dense else (Column(1, uses, uses ** 0.5, zero=0.0),)
         return GradientLaw(rows, columns, ctx.multiplier(op) * derivative, g, uses, False, factor, stored,
                            corr=sc.pair_correlation(x) if dense else 0.0, coherence=sc.coherence(op, factor, g))
     return gradient
@@ -960,7 +960,7 @@ class Column:
     not identically zero (a one-hot input's column that no position selects has X = 0). A one-hot input's columns also
     carry ``selected``, E c X for the number c of uses selecting the column: the energy of the column a use selects,
     summed over the uses (None: not derived). A dense input's columns carry ``zero``, the zero mass of an entry at one
-    use (None: not a dense column)."""
+    use (None: a lookup column; a constant input's is 0)."""
     count: float
     energy: float
     root: float
