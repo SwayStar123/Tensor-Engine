@@ -178,8 +178,10 @@ CITED_NOT_PREMISE = {
         "the claim is the band that certifies a use (`backward_scale._per_token`), with its own hypotheses; the "
         "Stated is what is read beyond it (coefficient 1, delocalisation)"),
     ("random depth query", "depthmix_spread_weights"): (
-        "cites the claim's weight bound as a step of its own argument; the Stated's premise is the entries' "
-        "near-orthogonality, which the claim does not assume"),
+        "restates the claim's bounded-logit hypothesis (part 1) for a random query at init, beside its own "
+        "near-orthogonality premise; the claim is also read at a zero query's logit change (part 2), where this Stated "
+        "is not stated, so it cannot rest on it; both parts' bounded logits are read from an O(1) logit exponent "
+        "(the rules' `Require`s), a sup bound taken from an RMS one (todo)"),
 }
 
 # These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
@@ -2607,16 +2609,22 @@ def _sites(calls, cited=()) -> dict[str, dict]:
     return dict(sites)
 
 
+def _lower_conditions(claim) -> set[str]:
+    return set() if claim.lower is None else set(claim.lower.conditions)
+
+
 def check_citation_links(sites: dict[str, dict], claims: dict, bridges: dict[str, str],
                          reviewed: dict[tuple[str, str], str]) -> list[str]:
-    """A `Stated` whose text cites a claim (``claims.X``) credited an engine bridge or one-sided (``bridges``) that
-    neither rests on it (`Claim.premises`, ``conditional_on``) nor is listed in its ``special_cases``: a premise the
-    claim's credit may not carry. ``reviewed``: (Stated, claim) -> why the citation names the claim in another role."""
+    """A `Stated` whose text cites a claim as ``claims.X`` (not a backticked name) credited an engine bridge or
+    one-sided (``bridges``) that neither rests on it (`Claim.premises`, ``conditional_on``, its `LowerCredit`'s
+    conditions) nor is listed in its ``special_cases``: a premise the claim's credit may not carry. ``reviewed``:
+    (Stated, claim) -> why the citation names the claim in another role."""
     return [f"{name!r} cites claims.{cited.upper()} ({bridges[cited]}), which neither rests on it nor is its special case"
             for name, info in sorted(sites.items()) for cited in info["cites"]
             if bridges.get(cited) in (*ENGINE, ONE_SIDED) and (name, cited) not in reviewed
             and cited not in info["special_cases"]
-            and name not in claims[cited].premises | set(claims[cited].conditional_on)]
+            and name not in claims[cited].premises | set(claims[cited].conditional_on)
+            | _lower_conditions(claims[cited])]
 
 
 def _resting(claims) -> dict[str, list[str]]:

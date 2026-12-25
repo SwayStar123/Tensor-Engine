@@ -459,8 +459,10 @@ def _eval_OnTestedInput(node, env) -> list:
         return evaluate(node.e, env)
     fan_in, fan_out, how, positions, rank = _update_gains_args(node.e, env)
     routed = node.routed is not None and holds(node.routed, env)
-    read_under(*rules.tested_use_stated(how, positions, fan_in, routed, tied))
-    return rules.update_gains(fan_in, fan_out, how, positions, rank, node.e.part)
+    gains = rules.update_gains(fan_in, fan_out, how, positions, rank, node.e.part)
+    if gains:                   # an empty part (a whole-read structure's "own") reads nothing, so rests on nothing
+        read_under(*rules.tested_use_stated(how, positions, fan_in, routed, tied))
+    return gains
 
 
 def _eval_SumGains(node, env) -> list:

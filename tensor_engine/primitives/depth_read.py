@@ -37,7 +37,8 @@ import math
 from fractions import Fraction
 
 from .. import provenance, rulelang, rules
-from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Stated
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, ExactRank, Stated,
+                           Structure)
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
@@ -240,7 +241,14 @@ class DepthRead(Primitive):
         return sums
 
     def own_stated(self, op, assumptions=None):
-        """Conditions behind depth mixing and the query update's action on tested keys."""
+        """Conditions behind depth mixing and the query update's action on tested keys. A flat query update is rank one
+        (fan-out 1): each of the s = min(R, features) inputs it is built from keeps about 1/s of its energy in its row
+        space, a width-uniform share (`row-space share`) only under a rank cap R that is O(1): refused otherwise."""
+        if assumptions is not None and rules.param_structure(op, assumptions) == Structure.FLAT:
+            cap = rules.update_rank(op, assumptions)
+            if cap is None or (cap.r if isinstance(cap, ExactRank) else cap) != ONE:
+                raise DerivationError(f"{op.param.name}: a flat query update is rank one, so the keys it is built from "
+                                      "keep a width-uniform share of its row space only under an O(1) rank cap")
         update = (() if assumptions is None else rules.tested_use_stated(
             rules.param_structure(op, assumptions), op.attrs["positions"], op.output.size))
         random = () if op.param.zero_init else (RANDOM_QUERY,)

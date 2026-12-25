@@ -1775,8 +1775,11 @@ UPDATE_INPUT_ALIGNMENT = Stated(
 
 def _row_space_share(op, size, uses: int, degrees) -> float:
     """`ROW_SPACE_SHARE`'s factor at most: (r / s)^1/2, r = min(R, fan_in, fan_out), s = min(R, fan_in), the rank cap R
-    at most the uses per step."""
+    at most the uses per step. A scalar output's (no fan-out dims) update is rank one at every size, its share fixed by
+    the O(1) rank cap it needs (`depth_read`): nothing rises."""
     from .primitives.linear import fan_dims
+    if not fan_dims(op)[1]:
+        return 1.0
     fan_in, fan_out = (math.prod(size(d) for d in dims) for dims in fan_dims(op))
     return math.sqrt(min(uses, fan_in, fan_out) / min(uses, fan_in))
 
