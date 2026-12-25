@@ -1,0 +1,21 @@
+[PASS] C1 share identity |Q_i|^2 = sum phi_k^2 w_ik (polar, quintic): max rel err 3.09e-15
+[PASS] C2 tall polar: shares resolve I, tr(A_i A^-1), CS/GSVD singular values: resolution 1.8e-15, trace 5.4e-16, gsvd 4.4e-16
+[PASS] C3 wide polar: every block at unit singular values for rho in [1e-4, 1]: max |Q_i Q_i^T - I| 2.2e-15
+[PASS] C3b wide polar: Q_2 -> polar(G_2 P_perp): distance 5.9e-05 at rho 1e-4, decay exponent 1.00
+[PASS] C4a gapped heavier block (4n x n): |Q_2|_F ~ rho^1: exponent 0.999
+[PASS] C4b its constant: |Q_2|^2 = rho^2 m_2 n / (m_1 - n - 1): max rel dev 0.000 for rho <= 1e-2
+[PASS] C4c rank-deficient heavier block (rank n/2): |Q_2|^2 -> min(m_2, n - r_1), exponent 0: max rel dev from n - r_1 = 64: 0.0015
+[PASS] C4d ... capped by its own rows (m_2 = n/4 < n - r_1): |Q_2|^2 -> m_2: max rel dev from m_2 = 32: 0.0000
+[PASS] C4e hard-edge heavier block (square iid): |Q_2|_F ~ rho^(1/2), not rho: exponent 0.444
+[PASS] C5 isotropic weak block: |Q_1|^2 = d_eff(A_1, tau), |Q_2|^2 = n - d_eff: max rel err 1.0e-12
+[PASS] C6a wide quintic, a^K t_k <= 0.05 on the weak block's directions: phi_k = a^K t_k, |Q_2|_F ~ rho: max rel dev 0.0002, exponent 1.000
+[PASS] C6b wide exact polar at the same rho: |Q_2|^2 = m_2: max rel dev 2.2e-16
+[PASS] C6c wide quintic, rho = 0.5 (in band): |Q_2|^2 / m_2 in p^K's band [0.68, 1.13]^2: 0.870
+[PASS] C6d hard-edge heavier block under the quintic: |Q_2|_F ~ rho^1 (exact polar: rho^(1/2), C4e): exponent 0.997
+[PASS] C7 unit-RMS scalar: |Q|^2 = rank (polar), sum p^K(t_k)^2 (quintic): polar 2.2e-16, quintic 1.1e-15
+[PASS] N1 control: an own-row step violates the share identity: rel err 6150.7 (rejected)
+[PASS] N2 control: the law with blocks swapped misses the executed step: rel err 30756.6 (rejected)
+[PASS] N3 control: 'own step' misses the starved block (tall, gapped, rho 1e-2): own / executed = 30759 (rejected)
+[PASS] N4 control: 'gradient ratio' misses the spared block (wide, rho 1e-2): executed / ratio law = 100 (rejected)
+[PASS] N5 control: rho^2 scaling misses the hard-edge block: |Q_2|^2 / (rho^2 m_2) = 34 (rho^1 law rejected)
+20/20 passed
