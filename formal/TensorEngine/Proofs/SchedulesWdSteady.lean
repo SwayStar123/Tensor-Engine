@@ -3,7 +3,7 @@
    step (`u ≠ 0`) `assumptions.DECAY_EQUILIBRIUM`'s `K = Θ(1)` follows from `lr wd = Θ(1)` (`steady`, the reading
    `calculus.Optimizer.weight_decay` takes under radius "update"), and states the radius "init" reading on the step
    share and the radial share (`share`: `K = 1` exactly at a tangent step), both gauge-invariant (`gauge`). Both ends
-   of the band and `share`'s window are attained (`weight_decay_steady_state_attained`). Imported by
+   of the band are attained, and `share`'s window holds a tangent step (`weight_decay_steady_state_attained`). Imported by
    `Proofs/Schedules.lean`. -/
 import Mathlib.Analysis.InnerProductSpace.Basic
 import Mathlib.Analysis.Complex.Basic
@@ -168,7 +168,7 @@ theorem gauge (κ a η : ℝ) (W u : E) (hκ : κ ≠ 0) :
       mul_div_mul_left _ _ (mul_pos hk hk).ne']
 
 theorem identity : weight_decay_steady_state_identity :=
-  ⟨fun a η lo U W ha0 ha1 hlo hU t => path a η lo U W ha0 ha1 hlo hU t,
+  ⟨fun a η lo U W ha0 ha1 _ hlo hU t => path a η lo U W ha0 ha1 hlo hU t,
     fun a η W u ha0 ha1 hη hu hs δ hδ hδa => (steady a η W u ha0 ha1 hη hu hs).2.2.2.2 δ hδ hδa,
     fun η wd W u hη => balance η wd W u hη,
     fun a η W u ha0 ha1 hη hW hu hs => share a η W u ha0 ha1 hη hW hu hs,
