@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Core.Alternating
 import TensorEngine.Proofs.Core.AxisImage
 import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Canonical
+import TensorEngine.Proofs.Core.StepLaw
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
@@ -83,6 +84,7 @@ namespace TensorEngine.Core
 #print axioms InitMoment.budget_sound
 #print axioms Alternating.check_sound
 #print axioms Term.Canonical.equivalent_sound
+#print axioms StepLaw.run_sound
 #print axioms Degree.ray_sound
 #print axioms Degree.exact_sound
 #print axioms Degree.floor_sound
