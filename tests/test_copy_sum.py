@@ -33,7 +33,7 @@ from tensor_engine.graph import total_size
 from tensor_engine.bounds import bounds
 from tensor_engine.rules import sum_gains
 from tensor_engine.tp.finite import finite_trace
-from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.program import KINK_DENSITY, LimitModel
 from tensor_engine.validate import Check, gradient_reading
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.model_zoo import models as M
@@ -609,7 +609,7 @@ def test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train(opti
     # the finite RMS follows the limit's, its r^-1/2 correction included, at both ratios
     with Family() as family:
         for r in (16, 64):
-            family.match(trained_cmp, r, keys=[GRADIENT_V])
+            family.match(trained_cmp, r, keys=[GRADIENT_V], stated=(KINK_DENSITY,))      # relu of the trained z
         family.match(frozen_cmp, 64, keys=[GRADIENT_V])
 
 
