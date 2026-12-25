@@ -1,0 +1,8 @@
+ce whole slope of dp -0.490 +- 0.023
+ce whole slope of F  -0.347 +- 0.019
+ce whole slope of ds -0.144 +- 0.010
+ce whole slope of s  -0.495 +- 0.009
+ce own   slope of dp -0.490 +- 0.021
+ce own   slope of F  -0.321 +- 0.018
+ce own   slope of ds -0.168 +- 0.010
+ce own   slope of s  -0.495 +- 0.009
