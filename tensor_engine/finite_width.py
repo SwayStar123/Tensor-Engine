@@ -340,8 +340,7 @@ def _check(d, op, law, fan_in: BaseCount, axis: str) -> None:
 
 def _unread(c: Crossover, law, fan_in: BaseCount | None = None) -> str | None:
     """Why ``law`` does not read ``c`` of its claim (None: it does): above, every step, no unit, the count it replaces
-    fixed along the axis and the fan-in (where known) growing along it (a fixed or shrinking one never reaches
-    the law's meeting as the axis grows)."""
+    fixed along the axis and the fan-in (where known) growing along it."""
     ray = {c.axis: Fraction(1)}
     if c.axis in dict(law.positions.built):
         return f"P_eff is not fixed along {c.axis} (its law's counts move along it)"
@@ -357,8 +356,8 @@ def _unread(c: Crossover, law, fan_in: BaseCount | None = None) -> str | None:
         return f"its crossover reads {', '.join(c.unit)} at 1"
     if not any(b.input == law.reads and b.size.at(ray) == 0 for b in c.base):
         return f"P_eff is not fixed along {c.axis} (no fixed {law.reads} count sets its crossover there)"
-    if fan_in is not None and fan_in.size.at(ray) <= 0:
-        return f"its fan-in does not grow along {c.axis}"
+    if fan_in is not None and fan_in.size.at(ray) == 0:
+        return f"its fan-in is fixed along {c.axis}"
     return None
 
 
@@ -502,7 +501,8 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
            ratios: Sequence[float], *, tolerance: float = 0.1, **options) -> tuple[Read, ...]:
     """Each read's finite-width reading along ``axis`` at ``ratios`` (to the base build), onsets at ``tolerance``:
     the coefficient is its parameter's lr, whose derived exponent keeps the step only after the meeting (init, eps and
-    betas do not read the action). Refused as `declare` refuses."""
+    betas do not read the action). Refused as `declare` refuses; undetermined along an axis the fan-in falls along
+    (`declare` still locates its crossover there)."""
     out = []
     ray = {axis: Fraction(1)}
     for op, law, fan_in, why in _laws(d, optimizer, declared, options):
@@ -510,6 +510,9 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
                 if c.tensor == op.output.name and c.axis == axis and _hard(c, SignAction)]
         base = None if fan_in is None else fan_in.base
         rate = 0.0 if fan_in is None else float(fan_in.size.at(ray))
+        if why is None and rate < 0:
+            why = (f"its fan-in falls along {axis}, so the derived exponent past the meeting is the incoherent term's, "
+                   "while the widths, onsets and delivered step are written relative to the coherent lr")
         if why is None and hard and not any(_readable(c, law, fan_in) for c in hard):
             why = "; ".join(sorted({_along(c, law, fan_in) for c in hard}))
         if why is not None:

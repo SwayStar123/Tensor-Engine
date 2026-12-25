@@ -780,9 +780,10 @@ def test_a_dense_law_at_a_held_build_is_capped_and_judged_at_that_build():
         "its fan-in or another count its location reads moves along width, which its law's build holds off the base")
 
 
-def test_a_fan_in_shrinking_along_an_axis_reads_no_crossover_there():
-    """#580: a fan-in falling along an axis (128 x width / compression) never reaches the law's meeting as the axis
-    grows: `report` and `declare` leave its step-one crossover along it undetermined, not placed at a ratio."""
+def test_a_fan_in_falling_along_an_axis_is_located_by_declare_and_undetermined_in_report():
+    """#580: a fan-in falling along an axis (128 x width / compression) reaches the law's meeting at compression 2.07
+    (fan-in ~62), past which the incoherent term leads: `declare` locates that crossover (holds above, leading -1/2),
+    while `report`, whose widths and onsets are relative to the coherent lr, leaves the read undetermined there."""
     g = Graph()
     d = g.dim("d", base_size=128, width=1, compression=-1)
     h = g.linear(g.input("x", d, encoding="dense"), g.dim("ff", width=1, base_size=64), "W", base_uses=200)
@@ -790,7 +791,10 @@ def test_a_fan_in_shrinking_along_an_axis_reads_no_crossover_there():
     derived = derive_for(g, ADAM)
     given = {"W": declared(40.0, "a test's")}
     (read,) = fw.report(derived, ADAM, given, "compression", (1, 2), damping=0.0)
-    assert read.crossover is None and "its fan-in does not grow along compression" in read.undetermined
+    assert read.crossover is None and read.undetermined.startswith("its fan-in falls along compression")
     first = {c for cs in fw.declare(derived, ADAM, given, damping=0.0).crossovers.values() for c in cs
              if c.tensor == "W" and c.axis == "compression" and c.span is not None}
-    assert first and all(c.crossover is None and c.span == (0, math.inf) for c in first)
+    assert first and all(c.holds == "above" and c.leading == Fraction(-1, 2) and c.crossover == c.span[0] == c.span[1]
+                         for c in first)
+    (crossing,) = {c.crossover for c in first}
+    assert 128 / crossing == pytest.approx(law(40.0).meeting)       # the fan-in there is the law's meeting
