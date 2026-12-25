@@ -1,0 +1,84 @@
+== mlp: 1 solves, 5 s
+rows 68, core-justified strictly 67 (98.5%); with every what-if family accepted 67 (98.5%); coefficients certified 9/9
+per row family: justified/rows
+     40/   40 100.0%  term
+     26/   26 100.0%  bound
+      1/    2  50.0%  desideratum non_lazy
+rejected rows per first blocker family (row family: count)
+      1   1.5%  recipe row  (desideratum non_lazy: 1)
+`required` rebuild, per solve, the families stopping it in turn:
+    1 solves  -
+commonest rejection texts:
+      1  no op's forward term and single own-change term (from its recipe calls) make the row
+== transformer: 1 solves, 100 s
+rows 321, core-justified strictly 317 (98.8%); with every what-if family accepted 317 (98.8%); coefficients certified 40/40
+per row family: justified/rows
+    188/  189  99.5%  term
+    116/  116 100.0%  bound
+     12/   15  80.0%  require
+      1/    1 100.0%  desideratum non_lazy
+rejected rows per first blocker family (row family: count)
+      4   1.2%  other (refused)  (require: 3, term: 1)
+`required` rebuild, per solve, the families stopping it in turn:
+    1 solves  -
+commonest rejection texts:
+      3  a row reads an exact minimum, which no justification may
+      1  no replayed term of calls [#, #, #, #, #, #, #, #] in the variable's channels justifies the row
+== gpt: 1 solves, 163 s
+rows 496, core-justified strictly 458 (92.3%); with every what-if family accepted 496 (100.0%); coefficients certified 0/57
+per row family: justified/rows
+    265/  303  87.5%  term
+    179/  179 100.0%  bound
+     12/   12 100.0%  require
+      2/    2 100.0%  desideratum non_lazy
+rejected rows per first blocker family (row family: count)
+     38   7.7%  decided premise  (term: 38)
+`required` rebuild, per solve, the families stopping it in turn:
+    1 solves  desideratum coverage > decided premise > -
+commonest rejection texts:
+     30  call #: add_forward rests on orthogonal addends, decided by the engine (Cert.moment), and listed stated: no core fact checker
+      8  call #: add_forward rests on orthogonal addends, decided by the engine (Cert.moment): no core fact checker
+== attention_block: 3 solves, 35 s
+rows 360, core-justified strictly 324 (90.0%); with every what-if family accepted 348 (96.7%); coefficients certified 17/51
+per row family: justified/rows
+    180/  207  87.0%  term
+    132/  132 100.0%  bound
+      9/   18  50.0%  require
+      3/    3 100.0%  desideratum non_lazy
+rejected rows per first blocker family (row family: count)
+     24   6.7%  credit init_coherent=#averaged  (term: 24)
+     12   3.3%  other (refused)  (require: 9, term: 3)
+`required` rebuild, per solve, the families stopping it in turn:
+    2 solves  unstated premise (refused)
+    1 solves  -
+commonest rejection texts:
+     24  init_coherent=#averaged: undeclared (no side its Lean statements are credited for)
+      9  a row reads an exact minimum, which no justification may
+      3  no replayed term of calls [#, #, #, #, #, #, #, #] in the variable's channels justifies the row
+== deep_transformer: 3 solves, 127 s
+rows 954, core-justified strictly 711 (74.5%); with every what-if family accepted 780 (81.8%); coefficients certified 1/87
+per row family: justified/rows
+    366/  435  84.1%  term
+    309/  309 100.0%  bound
+     30/  150  20.0%  require
+      3/   45   6.7%  stream
+      3/   12  25.0%  desideratum non_lazy
+      0/    3   0.0%  desideratum nondegenerate
+rejected rows per first blocker family (row family: count)
+    156  16.4%  other (refused)  (require: 102, term: 51, desideratum nondegenerate: 3)
+     58   6.1%  depth tying  (stream: 42, require: 12, term: 4)
+     12   1.3%  update attained  (term: 12)
+      9   0.9%  desideratum coverage  (desideratum non_lazy: 9)
+      8   0.8%  depth  (require: 6, term: 2)
+`required` rebuild, per solve, the families stopping it in turn:
+    2 solves  depth tying > depth > update attained > other (refused)
+    1 solves  depth > update attained > other (refused)
+commonest rejection texts:
+    138  a row reads an exact minimum, which no justification may
+     42  call #: the delta rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+     16  call #: the forward rule of residual reads depth tying (Assumptions.depth_tied), decided by the engine: no core fact checker
+     12  call # reads its update as attained, decided by the engine (solve.unattained_gradients): the core shows no attained gradient path to it (Core/Gradient.lean)
+      9  call #: passthrough mu's reading is not shown attained
+      8  call #: the forward rule of residual reads depth (vocabulary.earliest), decided by the engine: no core fact checker
+      6  no replayed term of calls [#, #, #, #, #, #, #, #, #, #] in the variable's channels justifies the row
+      3  the core does not show the desideratum covers ln_attn: call #'s claim readings are not shown attained
