@@ -8,8 +8,8 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective, _count, at_shape, batch_scale, law, seed_attained
-from tensor_engine.sde import sums_batch
-from tensor_engine.model_zoo.models import deep_transformer
+from tensor_engine.sde import sparse_rows, sums_batch
+from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.solve import _at_other_scale, reading_attained, unattained_readings
 from tests.plants import Plant, guards
 
@@ -95,4 +95,8 @@ PLANTS = {
                                                           lambda: DataLaw(gaussian_target_rms=1.0).mse_targets(),
                                                           raises=ValueError),
     "tensor_engine.solve:_bypass": guards(_shifted, (False,), [(True,)], DerivationError),
+    # a readout behind a logit bias still indexes the classes; a hidden layer's rows do not
+    "tensor_engine.sde:sparse_rows": Plant(lambda: sparse_rows(derive_for(mlp(), ADAM), "W_out"),
+                                           lambda: sparse_rows(derive_for(mlp(), ADAM), "W_h1"),
+                                           fired=lambda found: found == "targets", silent=lambda found: found is None),
 }

@@ -449,18 +449,18 @@ PLANTS = {
         Plant(lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF}),
               lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": ids.ZIPF}), raises=ValueError)),
     "tensor_engine.validate:row_memory": (
-        Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(8, 0.5, 10 ** 6),)),
-              lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 10 ** 6),))),
-        Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 16),)),
-              lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 10 ** 6),)))),
+        Plant(lambda: ids._memory(ids.DECLARED, (SweepRun(8, 0.5, 10 ** 6),)),
+              lambda: ids._memory(ids.DECLARED, (SweepRun(512, 0.95, 10 ** 6),))),
+        Plant(lambda: ids._memory(ids.DECLARED, (SweepRun(512, 0.95, 16),)),
+              lambda: ids._memory(ids.DECLARED, (SweepRun(512, 0.95, 10 ** 6),)))),
     "tensor_engine.validate:_row_hits": (
         # one step at 64 tokens misses the rarest row; v's memory at beta2 0.999 holds it
-        Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(64, 0.999, 10 ** 9),), check=lambda m, r: _row_hits(m, r, True)),
-              lambda: ids._memory(ids.ZIPF, (SweepRun(64, 0.999, 10 ** 9),),
+        Plant(lambda: ids._memory(ids.DECLARED, (SweepRun(64, 0.999, 10 ** 9),), check=lambda m, r: _row_hits(m, r, True)),
+              lambda: ids._memory(ids.DECLARED, (SweepRun(64, 0.999, 10 ** 9),),
                                   check=lambda m, r: _row_hits(m, r, False))),),
     "tensor_engine.validate:row_step_hits": (
-        Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(64, 0.999, 10 ** 9),), check=row_step_hits),
-              lambda: ids._memory(ids.ZIPF, (SweepRun(4096, 0.999, 10 ** 9),), check=row_step_hits)),),
+        Plant(lambda: ids._memory(ids.DECLARED, (SweepRun(64, 0.999, 10 ** 9),), check=row_step_hits),
+              lambda: ids._memory(ids.DECLARED, (SweepRun(4096, 0.999, 10 ** 9),), check=row_step_hits)),),
     "tensor_engine.validate:_verify_use_counts": (
         Plant(lambda: _use_counts(True), _use_counts, fired=bool),
         Plant(lambda: _count(expected={"W": 4}), _count, raises=ValueError),

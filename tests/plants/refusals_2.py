@@ -187,6 +187,11 @@ def _rounding(step):
                          ()).variance({})
 
 
+def _accumulated(memory):
+    return RoundingNoise("W", BF16, Quantity(Mono(), 1.0), Quantity(Mono(), 1e-3), Quantity(Mono(), 1e-4), Mono(),
+                         memory, ()).accumulated({}, lambda u: 1.0, 1.0, points=10)
+
+
 @cache
 def _bottlenecked():
     return derive_for(bottlenecked_halves(), ADAM)
@@ -763,6 +768,8 @@ PLANTS = {
     "tensor_engine.precision.rounding:RoundingNoise.variance": Plant(
         lambda: _rounding(Undetermined("step RMS: open")), lambda: _rounding(Quantity(Mono(), 1e-3)),
         raises=DerivationError),
+    "tensor_engine.precision.rounding:RoundingNoise.accumulated": Plant(
+        lambda: _accumulated(Undetermined("1 - beta1: open")), lambda: _accumulated(Mono()), raises=DerivationError),
     "tensor_engine.precision.rounding:neighbours": Plant(
         lambda: neighbours(BF16, Fraction(2) * BF16.max), lambda: neighbours(BF16, Fraction(3, 7)), raises=ValueError),
     "tensor_engine.claims.schedules:_filter_dc_gain": Plant(

@@ -27,6 +27,7 @@ def _zipf(size: int, s: float = 1.2) -> tuple[float, ...]:
 
 UNIFORM_LAW = (1 / VOCAB,) * VOCAB
 UNIFORM, ZIPF = DataLaw(tokens=UNIFORM_LAW), DataLaw(tokens=_zipf(VOCAB))
+DECLARED = DataLaw(_zipf(VOCAB), _zipf(VOCAB))      # targets declared too: every site measured (the plants' law)
 READ = ("embed", "W_out")       # lookup_mlp's sparse rows: the embedding's at its ids, the readout's at its targets
 
 

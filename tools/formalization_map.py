@@ -704,6 +704,8 @@ ASSUMPTION_DISPOSITIONS = {
                                    "scales as D^gamma_D over the transfer range; gamma_D is not graph-determined "
                                    "(P135) and measured local exponents drift (findings 2026-11-19)"),
     "at least one full step": "conditional modelling assumption — the schedule reads B <= D at every size it is applied at (the training scale holds size ratios only), the range where the executed ceil(D/B) is within [D/B, 2D/B]",
+    "single pass over the data": "conditional modelling assumption — each training token is a fresh draw seen once at every size, so each step's noise is independent of the earlier steps'; repeated epochs are not covered",
+    "step reduction": "conditional modelling assumption — the declared batch reduction is the optimizer step's over every accumulated microbatch, not the traced microbatch loss's",
     "independent per-sample noise": "conditional modelling assumption — per-sample gradient noise is independent, mean zero and of bounded variance; correlated samples (repeated data, shared augmentation) break the 1/B variance",
     "sign arguments nonzero": ("conditional modelling assumption — a constant fraction of a sign step's argument "
                                "entries is nonzero at every step (claims.SIGN_STEP reads +-1 entries)"),
