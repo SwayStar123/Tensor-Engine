@@ -240,13 +240,13 @@ class DesiderataReport:
 
     def _conflict_report(self, conflict):
         """`deficit.report` of a conflicted ray."""
-        from .deficit import Unenforced, report
+        from .deficit import Report, Unenforced
         weights = conflict.weights
         silent = {op.output.name for op in self.graph.ops if op.attrs.get("silent")}
         unenforced = tuple(Unenforced(t.name, "absorbs every change" if t.name in silent else
                                       "no attained comparison: no non-lazy row applies", self._lazy_gap(t.name, weights))
                            for t in self._learning() if t.name in set(self.exempt) | silent)
-        return report(conflict, weights, lambda member: self._upper_shortfall(member, weights), unenforced)
+        return Report(conflict, weights, lambda member: self._upper_shortfall(member, weights), unenforced)
 
     def _upper_shortfall(self, member: Desideratum, weights) -> Fraction | None:
         """How far ``member``'s upper-bound reading at this derivation falls below Theta(1) along ``weights`` (None: it

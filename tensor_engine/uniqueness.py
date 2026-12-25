@@ -204,8 +204,9 @@ def _beyond(rows: list[Row], n: int, fixed, form, limit) -> list[Fraction] | Non
 class Space:
     """The feasible set of one solve: the certificate's rows and its disjunctions (a union of polyhedra)."""
 
-    def __init__(self, cert: sc.Certificate):
+    def __init__(self, cert: sc.Certificate, max_lps: int = MAX_LPS):
         self.cert = cert
+        self.max_lps = max_lps
         self.n = len(cert.names)
         self.rows = cert.rows[:cert.base_row_count] if cert.base_row_count is not None else cert.rows
         self.poly = Polyhedron(self.rows, self.n)
@@ -243,7 +244,7 @@ class Space:
 
     def _prove(self, form, fixed, limit, added: list[Row], done: frozenset):
         self.lps += 1
-        if self.lps > MAX_LPS:
+        if self.lps > self.max_lps:
             raise DerivationError("the proof search over the desiderata's alternatives is too large")
         rows = self.rows + added
         result = self.poly.maximize({i: float(c) for i, c in form.items()}, fixed, added)

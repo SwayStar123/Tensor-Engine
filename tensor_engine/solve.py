@@ -64,7 +64,7 @@ import math
 import re
 import sys
 import warnings
-from functools import cache, cached_property, reduce, wraps
+from functools import cache, cached_property, partial, reduce, wraps
 from math import gcd
 from typing import TYPE_CHECKING
 
@@ -228,8 +228,13 @@ class DesiderataConflict:
     conflict: Conflict | None
     unnamed: str | None = None
     frozen: str = ""
-    deficits: Deficits | None = None     # the least-deficit report of the requirements (`deficit.least_deficit`)
     weights: dict[str, Fraction] = field(default_factory=dict)       # the ray's rates
+    pending: Callable[[], Deficits] | None = field(default=None, compare=False, repr=False)
+
+    @cached_property
+    def deficits(self) -> Deficits | None:
+        """The least-deficit report of the requirements (`deficit.least_deficit`), found when first read."""
+        return None if self.pending is None else self.pending()
 
     def __str__(self) -> str:
         reason = _infeasible_reason(self.message, self.conflict, self.unnamed)
@@ -6850,8 +6855,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         found = _conflict(error, _frozen_note(error, requested, tuple(item for item in requested if item.frozen)))
         build = desiderata_build()
         return replace(found, weights={axis: Fraction(1)} if isinstance(axis, str) else dict(axis),
-                       deficits=_deficits(graph, rows, variables, axis, pins(axis),
-                                          stability + mandatory(axis) + build.splits, build.pruning.before))
+                       pending=partial(_deficits, graph, list(rows), list(variables), axis, dict(pins(axis)),
+                                       stability + mandatory(axis) + build.splits, build.pruning.before))
 
     abandoned: dict[str, str] = {}
     conflicts: dict[str, DesiderataConflict] = {}

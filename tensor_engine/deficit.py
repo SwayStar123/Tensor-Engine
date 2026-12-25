@@ -13,7 +13,8 @@ is spelled, the staged levels do not."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from functools import cached_property
 from fractions import Fraction
 
 from . import core
@@ -26,6 +27,7 @@ from .lp import Certificate, NoAlternatives, Row, carriers, combination, complet
 DEFICIT_PRIORITY = ("Where the desiderata conflict, earlier requirements (upstream first, then by family) keep the least "
                     "shortfall stability allows them, and a traded requirement's shortfall is the least given theirs.")
 MAX_IMPROVEMENTS = 64       # points a stage's search may move through before its level is left unsettled
+MAX_LPS = 2000              # LPs one report's proof searches may spend (past it a stage is unsettled, never forced)
 
 
 @dataclass(frozen=True)
@@ -104,18 +106,27 @@ def _trades(proof, base: list[Row], disjunctions, earlier: list[int], pins: dict
     return tuple(found)
 
 
-def _space(names, base, pins, point, disjunctions):
+def _outcome(budget: list[int], names, base, pins, point, disjunctions, slack: int, extra: list[int]):
+    """`uniqueness.Space.outcome` of the least ``slack``, charged to ``budget`` (raises `DerivationError` past it)."""
+    space = _space(names, base, pins, point, disjunctions, budget[0])
+    try:
+        return space.outcome({slack: Fraction(-1)}, tuple(extra))
+    finally:
+        budget[0] -= space.lps
+
+
+def _space(names, base, pins, point, disjunctions, max_lps: int):
     from .uniqueness import Space      # (it imports solve, which imports this module)
-    return Space(Certificate("deficit", names, [""] * len(base), base, sorted(pins), point, [], disjunctions))
+    return Space(Certificate("deficit", names, [""] * len(base), base, sorted(pins), point, [], disjunctions), max_lps)
 
 
-def _least(names, base, pins, point, disjunctions, slack: int, earlier: list[int]):
+def _least(budget, names, base, pins, point, disjunctions, slack: int, earlier: list[int]):
     """The least ``slack`` over the rows and disjunctions with the pins and ``earlier`` fixed at ``point``: (its point,
     its proof), or (a point with slack <= 0, None) once one is found."""
     for _ in range(MAX_IMPROVEMENTS):
         if point[slack] <= 0:
             return point, None
-        outcome = _space(names, base, pins, point, disjunctions).outcome({slack: Fraction(-1)}, tuple(earlier))
+        outcome = _outcome(budget, names, base, pins, point, disjunctions, slack, earlier)
         if isinstance(outcome, tuple):
             return point, outcome
         point = outcome.point
@@ -138,6 +149,7 @@ def least_deficit(graph, base: list[Row], names: list[str], pins: dict[int, Frac
     point = complete_point(base + chosen, n, pins) + [Fraction(0)] * len(grouped)
     disjunctions = list(hard)
     found: list[Stage] = []
+    budget = [MAX_LPS]
     for k, members in enumerate(grouped):
         slack = n + k
         relaxed = [_relaxed(rows_of[id(m)], slack) for m in members]
@@ -147,7 +159,7 @@ def least_deficit(graph, base: list[Row], names: list[str], pins: dict[int, Frac
         earlier = list(range(n, slack))
         held = [point[s] for s in earlier]
         try:
-            point, proof = _least(names, base, pins, point, disjunctions, slack, earlier)
+            point, proof = _least(budget, names, base, pins, point, disjunctions, slack, earlier)
         except CertificateValidationError:
             raise
         except DerivationError as error:     # a case-split limit included
@@ -160,7 +172,12 @@ def least_deficit(graph, base: list[Row], names: list[str], pins: dict[int, Frac
             continue
         level = point[slack]
         reduced = list(hard) + relaxed
-        forced = _space(names, base, pins, point, reduced).outcome({slack: Fraction(-1)}, ())
+        try:
+            forced = _outcome(budget, names, base, pins, point, reduced, slack, [])
+        except CertificateValidationError:
+            raise
+        except DerivationError:     # past the budget: traded (its trades hold whether or not it is forced)
+            forced = None
         if isinstance(forced, tuple):
             certified = _certify(names, base, pins, point, reduced, slack, [], forced)
             found.append(Stage(members, level, True, certified=certified))
@@ -218,8 +235,15 @@ class Report:
     tensors."""
     conflict: object                    # `solve.DesiderataConflict`
     weights: dict[str, Fraction]
-    stages: tuple[tuple[Stage, bool], ...]
-    unenforced: tuple[Unenforced, ...]
+    upper: Callable[[Desideratum], Fraction | None] = field(compare=False)  # a member's upper-bound shortfall (None: none)
+    unenforced: tuple[Unenforced, ...] = ()
+
+    @cached_property
+    def stages(self) -> tuple[tuple[Stage, bool], ...]:
+        """Each stage, found when first read, and whether it is proved: some member's upper shortfall reaches the level."""
+        found = () if self.conflict.deficits is None else self.conflict.deficits.stages
+        return tuple((stage, bool(stage.short) and any((u := self.upper(m)) is not None and u >= stage.level
+                                                        for m in stage.members)) for stage in found)
 
     def _by(self, level: Fraction) -> str:
         if len(self.weights) == 1:
@@ -261,14 +285,4 @@ class Report:
     def __str__(self) -> str:
         return "\n".join(self.lines())
 
-    __repr__ = __str__      # `Derivation.unmet` maps are printed as diagnostics (`rules_data`)
-
-
-def report(conflict, weights: dict[str, Fraction], upper: Callable[[Desideratum], Fraction | None],
-           unenforced: tuple[Unenforced, ...]) -> Report:
-    """The `Report` of a conflicted ray: a short stage is proved where some member's ``upper`` shortfall (its upper-bound
-    reading at the returned point, None: not shown) reaches the level."""
-    stages = () if conflict.deficits is None else conflict.deficits.stages
-    return Report(conflict, weights, tuple(
-        (stage, stage.short and any((u := upper(m)) is not None and u >= stage.level for m in stage.members))
-        for stage in stages), unenforced)
+    __repr__ = __str__

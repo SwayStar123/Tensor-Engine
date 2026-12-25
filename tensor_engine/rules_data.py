@@ -503,10 +503,16 @@ def _load_ray_limit(entry: Mapping) -> RayLimit:
     return RayLimit(entry["output"], _decode_expression(entry["growth"], "ray_limits.growth"), entry["reason"])
 
 
+def _conflicts(reports) -> dict[str, str]:
+    """Each conflicted ray's conflict (its least-deficit report, `deficit.Report`, is read from the derivation)."""
+    return {ray: str(report.conflict) for ray, report in reports.items()}
+
+
 def _diagnostics(derivation: Derivation) -> list[str]:
     diagnostics = list(derivation.issues)
     if derivation.outside_domain is None:
-        diagnostics.extend(f"unmet {family}: {bad}" for family, bad in derivation.unmet().items())
+        diagnostics.extend(f"unmet {family}: {_conflicts(bad) if family == 'conflict' else bad}"
+                           for family, bad in derivation.unmet().items())
     return diagnostics
 
 

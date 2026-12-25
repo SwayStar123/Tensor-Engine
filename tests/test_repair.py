@@ -50,7 +50,7 @@ def test_qk_norm_shortfalls_are_the_scores_reads_traded_against_upstream_require
     assert f"premise: {deficit.DEFICIT_PRIORITY}" in lines and not any("falls short by" in line for line in lines)
 
 
-def test_the_core_checks_a_stage_level_and_rejects_a_lowered_one():
+def test_the_core_checks_a_stage_level_and_rejects_a_lowered_one(monkeypatch):
     """Lean-vs-Python boundary of the `deficit` request: the level the search proved is accepted, the same proof for a
     point half an exponent lower is rejected (the proof bounds the slack by the point's value)."""
     captured = []
@@ -59,11 +59,8 @@ def test_the_core_checks_a_stage_level_and_rejects_a_lowered_one():
     def spy(*args):
         captured.append(args)
         return real(*args)
-    deficit._certify = spy
-    try:
-        derive_for(M.transformer(qk_norm=True, n_layers=1), ADAM)
-    finally:
-        deficit._certify = real
+    monkeypatch.setattr(deficit, "_certify", spy)
+    assert derive_for(M.transformer(qk_norm=True, n_layers=1), ADAM).desiderata_conflicts["width=1"].deficits.stages
     assert captured
     names, base, pins, point, disjunctions, slack, earlier, proof = captured[0]
     text = deficit.request(base, sorted(pins), point, disjunctions, slack, earlier, proof)
