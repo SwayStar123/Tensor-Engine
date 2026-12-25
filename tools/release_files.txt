@@ -1634,6 +1634,7 @@ formal/TensorEngine/Proofs/Core/NetsorTrainBackward.lean
 formal/TensorEngine/Proofs/Core/NetsorTrainGauge.lean
 formal/TensorEngine/Proofs/Core/NetsorTrainKink.lean
 formal/TensorEngine/Proofs/Core/NetsorTrainPivots.lean
+formal/TensorEngine/Proofs/Core/NetsorTransfer.lean
 formal/TensorEngine/Proofs/Core/Orthogonal.lean
 formal/TensorEngine/Proofs/Core/Overlap.lean
 formal/TensorEngine/Proofs/Core/ParamUse.lean
@@ -3724,6 +3725,7 @@ formal/TensorEngine/Proofs/TrainingNoAtom/Piece.lean
 formal/TensorEngine/Proofs/TrainingNoAtom/SGD.lean
 formal/TensorEngine/Proofs/TrainingNoAtom/Sharp.lean
 formal/TensorEngine/Proofs/TrainingNoAtom/State.lean
+formal/TensorEngine/Proofs/Transfer.lean
 formal/TensorEngine/Proofs/Transformer/Cfg.lean
 formal/TensorEngine/Proofs/Transformer/ExecEq.lean
 formal/TensorEngine/Proofs/Transformer/ExecFwd.lean

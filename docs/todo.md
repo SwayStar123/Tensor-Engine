@@ -433,6 +433,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`Core/Api` calls neither `compile` nor `trainCheck`); the step-0 backward and the readout
     (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
+    - Transfer (`Proofs/Core/NetsorTransfer.lean`, statement review 2026-12-25): tie `Transfer.lossAt` to `Prog` so
+      `exponent_unique` names the engine's exponents; a draw per grid point (pull `CvI` back along measure-preserving
+      maps); the step-1 limit loss is not constant in η; `exponent_unique` under o(log n) drift; T ≥ 3 with its
+      pivots and `NoKink`; a held-out input and minibatches.
     - `limit` from `compileTerm` (H3's scoping, 2026-12-16; `limit`, `limit_masked`, `limit_fluctuation`: 68 hook
       entries, generated from it or deleted with `tp/`). Per instruction: Input/Param (a Param read by an Ein is
       `model.grown`, a one-hot input `model.lookup`); Fac -> `scale` (never folded: its width exponent); input-free
