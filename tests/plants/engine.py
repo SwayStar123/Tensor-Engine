@@ -588,11 +588,12 @@ CALCULUS = {
               raises=DerivationError),
         Plant(lambda: _rank_one(_growing_counted(), "W"), lambda: _rank_one(_growing_counted(), "W", first_step=True),
               raises=DerivationError)),
-    # a block's rank left to its fans, a shrinking rank, an unknown name; clean: a growing rank, a known name
+    # a block's rank left to its fans, a shrinking rank, an unknown name; clean: a block's given rank, a growing
+    # rank, a known name
     "tensor_engine.calculus:_checked_rank": tuple(
         Plant(lambda rank=rank, block=block: _checked_rank("Kronecker", rank, block),
-              lambda clean=clean: _checked_rank("Kronecker", clean), raises=ValueError)
-        for rank, block, clean in (("auto", 2, Mono.of(width=1)), (Mono.of(width=-1), None, Mono.of(width=1)),
+              lambda clean=clean, block=block: _checked_rank("Kronecker", clean, block), raises=ValueError)
+        for rank, block, clean in (("auto", 2, "full"), (Mono.of(width=-1), None, Mono.of(width=1)),
                                    ("half", None, "full"))),
     "tensor_engine.calculus:_check_spectral_cap": (
         Plant(lambda: _check_spectral_cap(replace(_hidden(ADAM), mu=Mono.of(width=Fraction(-1, 2))), None),
@@ -785,10 +786,10 @@ PRIMITIVE_CHECKS = {
     "tensor_engine.primitives.base:Primitive.bilinear_score": Plant(
         _missing_slots, lambda: of(_linear_op()).bilinear_score(_linear_op()), raises=core.CoreError, core=True),
     "tensor_engine.defn.structure:support": (
-        Plant(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), _support, fired=lambda v: v is None,
-              silent=lambda v: v == "full"),
-        Plant(_stacked_support, _support, fired=lambda v: v is None, silent=lambda v: v == "full"),
-        Plant(lambda: _unbuilt(_support), _support, fired=lambda v: v is None, silent=lambda v: v == "full")),
+        Plant(lambda: _support(lambda op: op.attrs.update(kernel=(3,))), _support, fired=_none,
+              silent=lambda v: v == "full", core=True),
+        Plant(_stacked_support, _support, fired=_none, silent=lambda v: v == "full", core=True),
+        Plant(lambda: _unbuilt(_support), _support, fired=_none, silent=lambda v: v == "full", core=True)),
     "tensor_engine.primitives:check_rule_sets": (
         Plant(lambda: _own_forward("act", False), lambda: check_rule_sets(PRIMITIVES), raises=TypeError),
         Plant(lambda: _own_forward("act", True), lambda: check_rule_sets(PRIMITIVES), raises=TypeError)),
@@ -964,9 +965,9 @@ def _narrow(graph: Graph):
     return graph.dim("narrow", base_size=16)
 
 
-def _bias_source():
+def _mlp_source(name: str):
     graph = mlp()
-    return _refusal(graph.params["b_h1"], _uses_of(graph, "b_h1"))
+    return _refusal(graph.params[name], _uses_of(graph, name))
 
 
 def _stack_source(batched: bool):
@@ -1012,7 +1013,8 @@ CERTIFICATES = {
             ("a norm ball", lambda graph, op: setattr(op.param, "ball", NormBall(1.0))),
             ("a mapped view", lambda graph, op: op.attrs.update(parameter_map="a map")),
             ("a convolution", lambda graph, op: op.attrs.update(kernel=(3,))))) + (
-        Plant(_bias_source, _source, fired=lambda v: v == "read other than through a product (bias b_h1)",
+        Plant(lambda: _mlp_source("b_h1"), lambda: _mlp_source("W_h1"),
+              fired=lambda v: v == "read other than through a product (bias b_h1)",
               silent=_none),
         Plant(lambda: _stack_source(True), lambda: _stack_source(False),
               fired=lambda v: v == "read both batched and broadcast", silent=_none)),
