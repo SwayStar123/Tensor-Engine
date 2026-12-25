@@ -108,20 +108,25 @@ def test_a_reduced_position_axis_is_not_broadcast_back(body):
         _evaluate(body, torch.randn(2, 3, 6))
 
 
-def test_a_clamp_tie_splits_the_gradient_as_its_premise_states():
-    """At an input exactly on a Scalar bound the lowered clamp passes 1/2 where torch's passes none
+@pytest.mark.parametrize("body", [
+    lambda v: v.clamp(-1, 0.5), lambda v: v.clamp(min=-1), lambda v: v.clamp(max=0.5), lambda v: (v * 1).clamp_(-1, 0.5),
+    lambda v: F.hardtanh(v, -1, 0.5), lambda v: F.hardtanh(v * 1, -1, 0.5, inplace=True)])
+def test_a_clamp_tie_splits_the_gradient_as_its_premise_states(body):
+    """At an input exactly on a Scalar bound the lowered clamp passes 1/2 where torch's passes none or all
     (`aten_lowering.TIES`); off the bounds it is torch's."""
     x = torch.randn(2, 3, 6, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
     x[..., 0], x[..., 1] = -1.0, 0.5
     x.requires_grad_()
-    gm = aten_lowering.lower(lambda v: v.clamp(-1, 0.5), [x.detach()])
+    gm = aten_lowering.lower(body, [x.detach()])
     assert aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_LABELS, 0), list(_LABELS))], _dim).stated == {
         aten_lowering.TIES}
-    got, want = _evaluate(lambda v: v.clamp(-1, 0.5), x), x.clamp(-1, 0.5)
+    got, want = _evaluate(body, x), body(x)
     torch.testing.assert_close(got, want)
     tie = (x == -1) | (x == 0.5)
     (law,), (native,) = torch.autograd.grad(got.sum(), x), torch.autograd.grad(want.sum(), x)
-    assert tie.any() and torch.equal(law[tie], torch.full_like(law[tie], 0.5)) and not native[tie].any()
+    split = law[tie] == 0.5
+    assert split.any() and ((native[tie] == 0) | (native[tie] == 1))[split].all()
+    assert (law[tie] == native[tie])[~split].all()      # the bound a one-sided clamp lacks
     torch.testing.assert_close(law[~tie], native[~tie])
 
 

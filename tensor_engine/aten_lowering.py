@@ -225,15 +225,15 @@ SCALAR = {
     "where": _where,
     "detach": lambda a: term.Stop(a["self"]),
 }
-# the overloads whose torch gradient at a tie with a Scalar bound (none) their law (a + b ± |a - b|) / 2 (1/2) differs
-# from; clamp.Tensor splits a tie as the law does
+# the (packet, overload)s whose torch gradient at a tie with a Scalar bound (none at a two-sided clamp, all at a
+# one-sided one) their law (a + b ± |a - b|) / 2 (1/2) differs from; clamp.Tensor splits a tie as the law does
 TIES = Stated(
     "lowered clamp ties",
     "a lowered clamp or hardtanh with a Scalar bound reads it through max/min = (a + b ± |a - b|) / 2, whose gradient "
-    "at a tie (the input exactly at the bound) is 1/2, where torch's passes none: the derivation takes ties to carry "
-    "no gradient mass (it fails where an input sits at a bound with positive probability and its own gradient there "
-    "is nonzero)")
-TIED = {torch.ops.aten.clamp.default, torch.ops.aten.hardtanh.default}
+    "at a tie (the input exactly at the bound) is 1/2, where torch's passes none (all, at a one-sided clamp): the "
+    "derivation takes ties to carry no gradient mass (it fails where an input sits at a bound with positive "
+    "probability and its own gradient there is nonzero)")
+TIED = {("clamp", "default"), ("hardtanh", "default")}
 
 
 FOLD_LIMIT = 16     # entries of a fixed axis folded pair by pair: one graph instruction each
@@ -825,6 +825,6 @@ def _node_term(node, k: int, graphs, replayed, env, dim, parameters, stated: set
         | {"booleans": booleans})
     if out is None:
         raise FrontendError(f"{node.target}: no scalar law for these operands")
-    if name is None and node.target in TIED:
+    if name is None and (key, node.target._overloadname) in TIED:
         stated.add(TIES)
     return Lowered(out, labels)
