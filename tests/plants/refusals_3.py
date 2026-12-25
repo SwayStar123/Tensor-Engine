@@ -1029,6 +1029,11 @@ DERIVE = {
         ("mlp", [("_known", _changing())])], DerivationError),
         *guards(_derive_with, (), [([_FAILED_CHECK],), ([_FAILED_CHECK], True)],
                 (solve.CertificateValidationError, solve._UnverifiedInits))),
+    "tensor_engine.solve:_zdot_uncovered": tuple(
+        Plant(fault, lambda: _zdot(("t0",))) for fault in (
+            lambda: _zdot(("t0", "s0"), fed_twice=True),    # two fed vectors
+            lambda: _zdot(("t1",)),                         # the fed vector reads B
+            lambda: _zdot(("x0",)))),                       # Bt's input reads B through a use of t0, not of x0
     "tensor_engine.solve:_build_rows": guards(_derive, ("mlp",), [
         ("unit_sum",), ("mlp", [("_delta_terms", _minimum_added(solve._delta_terms))]),
         ("mlp", [("_binding_reads", lambda ctx: [Var("F", "planted")])])], (DerivationError, AssertionError,
@@ -1220,6 +1225,13 @@ def _least(**sweep):
 
 def _solve_rows(graph="mlp", patches=(), options=None):
     return _derive(graph, patches, options)
+
+
+def _zdot(fed: tuple[str, ...], fed_twice: bool = False):
+    """`_zdot_uncovered` at the transposed use Bt of B, the vectors fed to B's other side ``fed``."""
+    from tests.test_claims_linear import _zdot_carried
+    graph = _zdot_carried(fed_twice)
+    return solve._zdot_uncovered(graph, next(op for op in graph.ops if op.param and op.inputs[0].name == "t1"), fed)
 
 
 def _imposed():
