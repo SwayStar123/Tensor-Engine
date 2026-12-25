@@ -168,14 +168,20 @@ HALF_DEPTH = [case[:4] for case in derivation_cases()
 @pytest.mark.parametrize("label, make, optimizer, assumptions", HALF_DEPTH, ids=[case[0] for case in HALF_DEPTH])
 def test_a_failed_desideratum_is_decided_not_stated(label, make, optimizer, assumptions):
     """A read the derived point makes vanish on a ray (`degenerate`: the half-depth stacks' softmax scores) and a lazy
-    tensor are failures, not discharges: the derivation records each
-    as FAILED (never DERIVED), and the reach tool counts each failure unchecked once."""
+    tensor are failures, not discharges: the derivation records each as FAILED (never DERIVED), states every other
+    member, and the reach tool counts each failure unchecked once."""
     d = derive_for(make(), optimizer, assumptions)
     degenerate = {f"{r.tensor} (read by {r.op})" for r in d.degenerate()}
     lazy = set(d.lazy())
     assert degenerate and len(d.degenerate_issues()) == len(degenerate)
     assert _listed(d, "nondegenerate read")[1] == degenerate
     assert _listed(d, "non-lazy tensor")[1] == lazy
+    # every other member stays stated beside the failures: a failure shows nothing about the others' absorption
+    covered = {t.name for t in d.graph.tensors.values() if t.producer is not None
+               and not solve._in_stream(t.producer) and d.delta[t.name] is not None}
+    enforced = {f"{r.tensor} (read by {r.op})" for r in d.reads if r.enforced}
+    assert _listed(d, "non-lazy tensor")[0] == covered - lazy
+    assert _listed(d, "nondegenerate read")[0] == enforced - degenerate
     names = {f"non-lazy tensor at {t}" for t in lazy} | {
         solve.nondegenerate_read(r.tensor, r.op, r.input_index, r.what).name for r in d.degenerate()}
     assert _decisions(d).keys() == names
