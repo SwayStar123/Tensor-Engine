@@ -4,15 +4,20 @@
    of cl-r10-generic-eval: no second evaluator, no second Affine.
 
    What each statement verifies
-   - `Aff.atPoint_den`: the value the rows read is `Core.Affine.den` on the axis ray, so the per-operation laws
-     already proved (`ExactScaleAlg Affine`, `Proofs/Core/Affine.lean`) are the ones the evaluation theorems use.
-   - `Aff.row_eval`, `Aff.term_row_iff`, `ExactMin.rows_iff`: `Aff.row`, `ExactMin.below`, `ExactMin.attained` state
-     their term (today `termRow`, `operandRows`, `matchesDemand` in `Core/CertData.lean`, `Core/Divisor.lean`).
-   - `EnvG.sizesAlong_sound`: the checked `Bool` is the size premise.
-   - `evalG_known`: what no unknown can reach holds none (the closure `evalG_subst`'s prune case needs).
+   - `Aff.atPoint_den`: the value the rows read is `Core.Affine.den` on the axis ray. No statement here reads it:
+     it is the bridge by which the proofs of the evaluation theorems use the per-operation laws already proved
+     (`ExactScaleAlg Affine`, `Proofs/Core/Affine.lean`).
+   - `Aff.row_exists`, `Aff.row_eval`, `Aff.term_row_iff`, `ExactMin.rows_iff`: `Aff.row`, `ExactMin.below`,
+     `ExactMin.attained` exist where they should and state their term (today `termRow`, `operandRows`,
+     `matchesDemand` in `Core/CertData.lean`, `Core/Divisor.lean`).
+   - `EnvG.sizesAlong_sound`: the checked `Bool` is the size premise. It covers every size of the op, read by the
+     rule or not: the binder projects them all onto the axis.
+   - `evalG_known`: what no unknown can reach holds none. Read only through the proof of `evalG_subst` (its prune
+     and comparison cases).
    - `evalG_subst`: the Affine terms and effects at a point are `Rules.eval`'s on the substituted call, term for
-     term. Supersedes `eval_subst` (`Proofs/Core/Replay.lean`, the comparison-free `substFrag` only): comparisons
-     of sizes, and `saturate` anywhere, are covered.
+     term. Covers what `eval_subst` (`Proofs/Core/Replay.lean`, the comparison-free `substFrag` only) does not:
+     comparisons of sizes, and `saturate` anywhere. It replaces `eval_subst` only where the Affine run succeeds:
+     `eval_subst` is an equation including errors, and nothing here forces `runAff` to succeed.
    - `evalG_subst_tail`: the same with a data prune at the result (attend.forward, pool.forward): same max.
    - `rows_eval` (M1), `eval_rows` (M2): a point satisfying a call's rows is one `Rules.eval` accepts with every term
      bounded, and every point of `Rules.eval` extends to the minimum variables so that the rows describe it.
@@ -21,7 +26,8 @@
    `evalOf_exp`, over every `Env`), the `LawfulScaleAlg` / `ExactScaleAlg` laws for `Exp` and `Core.Affine`
    (real-valued, `Valid` = well-formed: sv_a's corrected form), `maxList_bound`, `maxList_exact`. None of its
    statements disagrees with sv_a. This design changes it in one place: `saturate` at the evaluator is the context's
-   (`RuleMonad.saturated`), since the solver context's mints a variable.
+   (`RuleMonad.saturated`), since the solver context's mints a variable. `evalG_exp`'s saturate case now closes by
+   `saturated_ruleM` in place of the deleted `saturate_exp`: edited, not rebuilt.
 
    Deleted from the design: `evalOf`, `ScaleCtx`, `EnvOf`, the second `Aff` (the branch's `evalG`, `RuleMonad`,
    `EnvG`, `Core.Affine`); `LawfulScaleAlg` over `Rat` (9 fields false, unread); `Sim`, `evalOf_sim`,
@@ -78,6 +84,13 @@ theorem Aff.atPoint_den (axis : String) (x : Nat → Rat) (a : Aff) :
 /-! ### Rows -/
 
 def rowHolds (y : Nat → Rat) (r : Solver.Row) : Prop := Solver.eval r.form y ≤ r.bound
+
+/-- The row exists for a one-monomial constant on the axis whose `coeffs` keys are all unknowns, whatever `sub` is
+    (so `Aff.row := none` does not satisfy the statements below). -/
+theorem Aff.row_exists {axis : String} {a : Aff} {e : Exp} (sub : Solver.Form) (hc : a.const = [[e]])
+    (hk : ∀ k ∈ a.coeffs.axes, (Aff.unknownOf k).isSome = true) (he : Exp.onAxis axis e = true) :
+    ∃ r, Aff.row axis a sub = some r := by
+  sorry
 
 /-- A row states its term: its residual at any point is the term's exponent there.
     checked: duplicate and zero `coeffs` entries (`form` and `lin` both read `get` once per key). -/
@@ -231,10 +244,12 @@ theorem rows_eval {axis : String} {b : AffBind} {env : EnvG Aff} {e : RExpr} {y 
 
 /-- M2, evaluator ⇒ rows. With the minimum variables distinct, uncapped and named nowhere in the call, every point
     `y` extends to them (`y'`, equal to `y` elsewhere) so that every minimum holds, hence its rows where they exist
-    (`ExactMin.rows_iff`), and `Rules.eval` at `y` is the Affine run at `y'`: by `Aff.term_row_iff` and
-    `Aff.row_eval` a term or require row then holds at `y'` exactly where `eval`'s terms meet the bound. The rows
-    cut no point of `eval`.
-    checked: a constant `minVar` fails `hinj`; a minimum variable that is an input's unknown fails `hfresh`. -/
+    (`ExactMin.rows_iff`), and `Rules.eval` at `y` is the Affine run at `y'`. The last three conjuncts are the rows:
+    at `y'` every existing minimum row holds, every existing require row holds where `eval`'s require does, and
+    every existing term row under `v` holds where `eval`'s terms in `channels` are at most `y' v`. So the rows cut
+    no point of `eval`.
+    checked: a constant `minVar` fails `hinj`; a minimum variable that is an input's unknown fails `hfresh`; on
+    `saturate (saturate x₀ x₁) x₂` (minima `⟨m₀, x₀, x₁⟩`, `⟨m₁, m₀, x₂⟩`) `y'` is set in minting order. -/
 theorem eval_rows {axis : String} {b : AffBind} {env : EnvG Aff} {e : RExpr} {y : Nat → Rat}
     (hs : Sound axis b env e y) (hp : e.erase.pruneTail = true)
     (hinj : ∀ m n v, b.minVar m = some v → b.minVar n = some v → m = n)
@@ -244,7 +259,16 @@ theorem eval_rows {axis : String} {b : AffBind} {env : EnvG Aff} {e : RExpr} {y 
       (∀ d ∈ o.effects.minimums, d.holds axis y') ∧
       (eval (env.subst axis y) e.erase).run {} = .ok (es, o.effects.subst axis y') ∧
       es.isEmpty = o.terms.isEmpty ∧ (∀ t ∈ es, t ∈ o.terms.map (Aff.subst axis y')) ∧
-      Exp.maxList es = Exp.maxList (o.terms.map (Aff.subst axis y')) := by
+      Exp.maxList es = Exp.maxList (o.terms.map (Aff.subst axis y')) ∧
+      (∀ d ∈ o.effects.minimums, ∀ r₁ r₂ alts, d.below axis = some (r₁, r₂) → d.attained axis = some alts →
+        rowHolds y' r₁ ∧ rowHolds y' r₂ ∧ ∃ r ∈ alts, rowHolds y' r) ∧
+      (∀ p ∈ o.effects.requires, Exp.le (Aff.subst axis y' p.1) (Aff.subst axis y' p.2) = true →
+        ∀ r, Aff.row axis (Core.Affine.sub p.1 p.2) = some r → rowHolds y' r) ∧
+      ∀ (channels : List String) (channel : String) (v : Nat),
+        (channels.contains channel = true → ∀ t ∈ es, Exp.get t axis ≤ y' v) →
+        (∀ p ∈ (o.effects.subst axis y').emits, channels.contains p.1 = true → Exp.get p.2 axis ≤ y' v) →
+        ∀ t ∈ o.inChannels channels channel,
+          ∀ r, Aff.row axis (Core.Affine.sub t (Aff.var v)) = some r → rowHolds y' r := by
   sorry
 
 end TensorEngine.Rules

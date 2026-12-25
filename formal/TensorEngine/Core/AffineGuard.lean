@@ -1,8 +1,9 @@
 /- DESIGN (not built). The checked premises of the emitter's soundness (`Proofs/Core/AffineEval.lean`): what the
    checker must run on a call before its rows are read as the rule model's.
    - `EnvG.along`: every scale and size of the call is on the certificate's axis, in canonical form. Excludes
-     sv_a's size counterexamples (`[("w",0)]`, an off-axis `positions`); the binder (`Proposal.instantiate`) must
-     produce such calls. Replaces `Env.Fixed` (`Proofs/Core/Replay.lean`), which nothing checks.
+     sv_a's size counterexamples (`[("w",0)]`, an off-axis `positions`). It asks every size `Var` and `Attr` of the
+     op, whether or not the rule reads it: the binder (`Proposal.instantiate`) must project all of them onto the
+     axis. Replaces `Env.Fixed` (`Proofs/Core/Replay.lean`), which nothing checks.
    - `Expr.gainsKnown`, `Expr.dataPrune`, `Expr.pruneTail`, `flagFree`: where the Affine carrier decides without
      refusing (a gain's count check and prune, `rules._prune` on terms with different unknowns, the
      `factor_unknown` flag). Read from the erased rule through `Expr.tainted` and `Expr.has` (`Core/Linear.lean`),

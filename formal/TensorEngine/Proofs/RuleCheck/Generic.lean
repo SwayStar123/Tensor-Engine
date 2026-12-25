@@ -39,7 +39,6 @@ variable {α : Type}
 @[simp] theorem min_exp (a b : Exp) : ScaleAlg.min a b = pure (a.min b) := rfl
 @[simp] theorem le_exp (a b : Exp) : le a b = pure (a.le b) := rfl
 @[simp] theorem pruneBelow_exp (a b : Exp) : ScaleAlg.pruneBelow a b = pure (Rules.pruneBelow a b) := rfl
-@[simp] theorem saturate_exp (a b : Exp) : saturate a b = pure (if a.le b then a else b) := rfl
 @[simp] theorem unknown_exp (a : Exp) : unknown a = false := rfl
 @[simp] theorem isMono_exp (a : Exp) : isMono a = true := rfl
 

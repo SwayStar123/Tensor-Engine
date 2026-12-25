@@ -21,6 +21,8 @@
       `evalOf`; `instantiate` returns `List (EnvG Aff × RExpr)`.
    3. `Aff.row` is `none` also for a constant that is not one monomial, or a `coeffs` key that is not `$i`.
    4. `AffEffects.reads` holds every claim read (exponent, coefficient or value), in order, with repeats.
+   The binder owes: every size of the op (each size `Var` and `Attr`, read by the rule or not) projected onto the
+   axis (`EnvG.along`, `Core/AffineGuard.lean`); `minVar` injective, uncapped and fresh (`eval_rows`).
    Lean core only. -/
 import TensorEngine.Core.Lp
 import TensorEngine.Core.Scale
