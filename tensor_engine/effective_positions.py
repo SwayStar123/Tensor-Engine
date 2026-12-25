@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Sequence
+from typing import NamedTuple, Sequence
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
@@ -208,6 +208,62 @@ def declared(p_eff: float, law: str, *, bounded: bool = False) -> EffectivePosit
                                       "row moving; P_eff <= the read's uses per step "
                                       + ("established by the law, checked" if bounded else "not checked")), SIGN_LAW),
                               bounded=bounded)
+
+
+MEAN_GRADIENT_PERSISTENCE = Stated(
+    "mean-gradient persistence",
+    "A noise-dominated normalised step whose second-moment statistic has concentrated (a long beta2 memory) is "
+    "linear in its first moment, whose noise the momentum averages over independent steps while the mean gradient "
+    "persists over its 1 / (1 - beta1) memory: the signal share is read at the batch B (1 + beta1) / (1 - beta1) "
+    "(claims.NORMALISED_LINEAR_ACTION). Neither the independence across steps nor the persistence is derived.")
+
+
+def participation_rank(spectrum: Sequence[float]) -> float:
+    """r_x = (sum lambda)^2 / sum lambda^2 of an input second moment's eigenvalues, in [1, their count]
+    (claims.INPUT_PARTICIPATION_RANK: n^2 / tr Sigma^2 at tr Sigma = n)."""
+    values = [float(v) for v in spectrum]
+    if not values or any(not math.isfinite(v) or v < 0 for v in values) or not any(values):
+        raise ValueError("participation rank: a nonempty spectrum of finite nonnegative eigenvalues, not all zero")
+    return math.fsum(values) ** 2 / math.fsum(v * v for v in values)
+
+
+class Share(NamedTuple):
+    """A signal share phi and what reading it rests on (`signal_share`)."""
+    value: float
+    stated: tuple[Stated, ...] = ()
+
+
+def signal_share(batch: float, signal_to_noise: float, beta1: float = 0.0) -> Share:
+    """phi = B s / (1 + B s) of a batch-mean gradient at per-sample signal-to-noise power ``signal_to_noise``
+    (claims.UPDATE_ALIGNMENT_DECOMPOSITION), B read at B (1 + beta1) / (1 - beta1) under a momentum ``beta1``, which
+    states `MEAN_GRADIENT_PERSISTENCE`."""
+    if not (batch >= 1 and signal_to_noise >= 0 and 0 <= beta1 < 1 and math.isfinite(batch * signal_to_noise)):
+        raise ValueError(f"signal share: batch >= 1, a finite signal-to-noise >= 0 and beta1 in [0, 1), got {batch}, "
+                         f"{signal_to_noise}, {beta1}")
+    ratio = batch * (1 + beta1) / (1 - beta1) * signal_to_noise
+    return Share(ratio / (1 + ratio), (MEAN_GRADIENT_PERSISTENCE,) if beta1 else ())
+
+
+def decomposed(share: float | Share, signal_rank: float, noise_rank: float) -> EffectivePositions:
+    """P_eff from a declared decomposition of the update (claims.UPDATE_ALIGNMENT_DECOMPOSITION):
+    1/P_eff = phi / r_s + (1 - phi) / r_nu, ``share`` = phi the signal's share of the batch-mean gradient's power
+    (declared, or `signal_share` with what it states), ``signal_rank`` and ``noise_rank`` the participation ranks
+    r(A) = n tr A / tr(A Sigma) >= 1 of the signal's and the noise's second moments against the inputs' (math.inf: no
+    overlap; the noise's is the inputs' own `participation_rank` where the squared cotangent is uncorrelated with
+    x x^T). Exact for the linear update on a fresh input as a ratio of expectations; read through the sign by
+    `SIGN_LAW`. An input of the batch itself adds terms of order 1 / B no law here gives
+    (claims.IN_BATCH_SELF_TERM)."""
+    phi, rests = share if isinstance(share, Share) else (share, ())
+    if not (0 <= phi <= 1 and signal_rank >= 1 and noise_rank >= 1):
+        raise ValueError(f"decomposed P_eff: a share in [0, 1] and ranks >= 1, got {phi}, {signal_rank}, {noise_rank}")
+    law = Stated("declared alignment decomposition",
+                 f"The update's signal share phi = {phi:g} of its batch-mean gradient's power, and the participation "
+                 f"ranks r_s = {signal_rank:g} of its signal and r_nu = {noise_rank:g} of its noise against the "
+                 "inputs' second moment, as declared, fixed along the axis: 1/P_eff = phi / r_s + (1 - phi) / r_nu "
+                 "for the pre-sign update on a fresh input, a ratio of expectations "
+                 "(claims.UPDATE_ALIGNMENT_DECOMPOSITION); every output row moving. A tested input of the batch "
+                 "itself adds terms of order 1 / batch, not read (claims.IN_BATCH_SELF_TERM).")
+    return EffectivePositions(phi / signal_rank + (1 - phi) / noise_rank, (law, *rests, SIGN_LAW))
 
 
 UNCORRELATED_INPUTS = Stated(

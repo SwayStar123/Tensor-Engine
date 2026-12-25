@@ -174,7 +174,8 @@ LINEAR_LOOKUP_ROWS = Claim(
                "C N^max(share, -uses); the floor is sound because a read row has c_t / U >= 1/U (above). "
                "Deterministic except which bound the share obeys: c_t / U <= 1 for any id law, so a fixed V gives "
                "the exponent of max(1/V, 1/U) whatever the law (FIXED_ID_LAW holds its constants); where V grows, a "
-               "token id's c_t / U <= C max(1/V, 1/U) is the stated UNIFORM_GROWTH (Zipf ids with s >= 1 break it; "
+               "token id's c_t / U <= C max(V^-(1 - s)_+, 1/U) is its declared growth's top row (`IdGrowth.top`, "
+               "claims.ZIPF_RENYI_EXPONENT; s = 0 the stated UNIFORM_GROWTH, which every s > 0 breaks by V^min(s, 1); "
                "at U ~ V the largest row carries a log factor, balls into bins); a position index's share is 1/U by "
                "the injective case."),
     terms=((("share", F(1)),), (("uses", F(-1)),)),

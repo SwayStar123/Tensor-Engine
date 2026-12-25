@@ -728,3 +728,73 @@ def test_a_saturated_crossover_scaled_by_a_factor_below_one_is_unknown_not_nan()
     assert above.min_ratio(tolerance) is None and below.max_ratio(tolerance) is None
     assert replace(above, leading=Fraction(1)).min_ratio(0.1) == math.inf       # factor 9
     assert replace(above, crossover=1.0).min_ratio(tolerance) == 5e-324     # 0.5^(20000/3), rounded up
+
+
+def test_a_sign_read_reports_both_readings_and_its_crossover_only_where_p_eff_is_declared():
+    """`finite_width.readings`: each sign read's aligned step (the derived rule's) and its decorrelated one, apart by
+    the sign law's two terms at the rule's sizes, each with the decay held beside it; the crossover is the declared
+    decomposition's meeting pi P_eff / 2 - 1 over the base fan-in, None undeclared (no default P_eff)."""
+    from tensor_engine import effective_positions, finite_width, parameterize
+    d = derive_for(head(), ADAM)
+    rules = parameterize(d, ADAM)
+    bare = {r.param: r for r in finite_width.readings(d, ADAM, "width")}
+    assert set(bare) == {"W1", "head"} and all(r.crossover is None and r.why == "P_eff undeclared" for r in bare.values())
+    term = {name: sum(SIGN_UPDATE_COHERENCE.coef(i, name) for i in (0,)) - SIGN_UPDATE_COHERENCE.coef(1, name)
+            for name in ("fan_in", "positions")}
+    gap = Mono.of(width=term["fan_in"])                 # the positions' count is fixed along width
+    for name, r in bare.items():
+        assert r.aligned == (rules[name].lr, rules[name].weight_decay)
+        assert r.decorrelated == (r.aligned[0] + gap, r.aligned[1] - gap)
+    law = effective_positions.decomposed(effective_positions.signal_share(8, 0.05), 4.0, 64.0)
+    placed = {r.param: r for r in finite_width.readings(d, ADAM, "width", law, damping=0.0)}
+    meeting = math.pi * law.value / 2 - 1
+    for name, fan_in in (("W1", 32), ("head", 64)):
+        assert placed[name].why is None and placed[name].crossover == pytest.approx((meeting / fan_in,) * 2)
+        assert (placed[name].aligned, placed[name].decorrelated) == (bare[name].aligned, bare[name].decorrelated)
+    init = {r.param: r for r in finite_width.readings(d, ADAM, "width", decay_radius="init")}
+    assert init["W1"].decorrelated == bare["W1"].decorrelated      # the two radius readings coincide there only
+    assert init["W1"].aligned[1] != bare["W1"].aligned[1]
+
+
+def _two_layer(rates, **first):
+    g = Graph(uses=Mono.of(batch=1, seq=1))
+    features, hidden = g.dim("features", width=1, base_size=32), g.dim("d", width=1, base_size=64)
+    h = g.linear(g.input("x", features, encoding="dense"), hidden, "W1", **first)
+    g.loss(g.linear(h, g.dim("vocab", base_size=50), "head"), CROSS_ENTROPY)
+    return derive_for(g.along(rates), ADAM)
+
+
+def _terms(d, name):
+    (pair,) = {(c.leading, c.dropped) for cs in d.crossovers.values() for c in cs
+               if c.tensor == name and c.claim == SIGN_UPDATE_COHERENCE.name}
+    return pair
+
+
+@pytest.mark.parametrize("seq", [Fraction(1, 2), Fraction(2)], ids=str)
+def test_both_readings_read_the_rules_terms_where_the_positions_grow(seq):
+    """Positions growing along the ray leave the readings at the terms the rule read (`Crossover.leading`,
+    ``dropped``): the decorrelated lr stays the fan-in's half power above the aligned one, not the count's bound."""
+    from tensor_engine import finite_width, parameterize
+    d = _two_layer({"width": Fraction(1), "seq": seq})
+    rules = parameterize(d, ADAM)
+    found = {r.param: r for r in finite_width.readings(d, ADAM, "t")}
+    assert set(found) == {"W1", "head"}
+    for name, r in found.items():
+        leading, dropped = _terms(d, name)
+        assert r.aligned == (rules[name].lr, rules[name].weight_decay)
+        assert r.decorrelated[0] == r.aligned[0] + Mono.of(t=leading - dropped) and leading > dropped
+
+
+def test_the_rules_reading_is_the_decorrelated_one_where_it_read_the_fan_ins_own_term():
+    """A fixed fan-in under a growing count: the rule read the incoherent term (the fan-in's own, the larger there),
+    so its lr is the decorrelated reading and the aligned one sits the terms' gap above it."""
+    from tensor_engine import finite_width, parameterize
+    d = _two_layer({"width": Fraction(0), "seq": Fraction(1)}, positions=Mono.of(seq=1))
+    rules = parameterize(d, ADAM)
+    found = {r.param: r for r in finite_width.readings(d, ADAM, "t")}
+    assert set(found) == {"W1"}
+    for name, r in found.items():
+        leading, dropped = _terms(d, name)
+        assert leading == 0 > dropped       # the fan-in's own term, fixed along the ray
+        assert r.decorrelated == (rules[name].lr, rules[name].weight_decay)
+        assert r.aligned[0] == r.decorrelated[0] + Mono.of(t=leading - dropped)

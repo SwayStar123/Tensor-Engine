@@ -346,6 +346,7 @@ formal/TensorEngine/Axioms/AdamRelu.lean
 formal/TensorEngine/Axioms/AdamSde.lean
 formal/TensorEngine/Axioms/AdamSdeLimit.lean
 formal/TensorEngine/Axioms/AdamSdeVariants.lean
+formal/TensorEngine/Axioms/Alignment.lean
 formal/TensorEngine/Axioms/Attention.lean
 formal/TensorEngine/Axioms/AttentionAdam.lean
 formal/TensorEngine/Axioms/AttentionHeads.lean
@@ -463,6 +464,7 @@ formal/TensorEngine/Axioms/VardimPoincare.lean
 formal/TensorEngine/Axioms/VardimStretched.lean
 formal/TensorEngine/Axioms/VardimUniform.lean
 formal/TensorEngine/Axioms/VardimZdot.lean
+formal/TensorEngine/Axioms/Vocabulary.lean
 formal/TensorEngine/Axioms/WidthRegion.lean
 formal/TensorEngine/Axioms/ZeroPivotExec.lean
 formal/TensorEngine/Axioms/ZeroPivotNoGo.lean
@@ -596,6 +598,7 @@ formal/TensorEngine/Generated/AdamRelu.lean
 formal/TensorEngine/Generated/AdamSde.lean
 formal/TensorEngine/Generated/AdamSdeLimit.lean
 formal/TensorEngine/Generated/AdamSdeVariants.lean
+formal/TensorEngine/Generated/Alignment.lean
 formal/TensorEngine/Generated/Attention.lean
 formal/TensorEngine/Generated/AttentionAdam.lean
 formal/TensorEngine/Generated/AttentionHeads.lean
@@ -718,6 +721,7 @@ formal/TensorEngine/Generated/VardimPoincare.lean
 formal/TensorEngine/Generated/VardimStretched.lean
 formal/TensorEngine/Generated/VardimUniform.lean
 formal/TensorEngine/Generated/VardimZdot.lean
+formal/TensorEngine/Generated/Vocabulary.lean
 formal/TensorEngine/Generated/WidthRegion.lean
 formal/TensorEngine/Generated/ZeroPivotExec.lean
 formal/TensorEngine/Generated/ZeroPivotNoGo.lean
@@ -879,6 +883,8 @@ formal/TensorEngine/Proofs/AdamSdeLimit/Step.lean
 formal/TensorEngine/Proofs/AdamSdeLimit/TwoPoint.lean
 formal/TensorEngine/Proofs/AdamSdeLimit/Variance.lean
 formal/TensorEngine/Proofs/AdamSdeVariants.lean
+formal/TensorEngine/Proofs/Alignment.lean
+formal/TensorEngine/Proofs/Alignment/Decomposition.lean
 formal/TensorEngine/Proofs/Attention.lean
 formal/TensorEngine/Proofs/AttentionAdam.lean
 formal/TensorEngine/Proofs/AttentionAdam/Bridge.lean
@@ -4120,6 +4126,11 @@ formal/TensorEngine/Proofs/VardimReal/UniformNet.lean
 formal/TensorEngine/Proofs/VardimStretched.lean
 formal/TensorEngine/Proofs/VardimUniform.lean
 formal/TensorEngine/Proofs/VardimZdot.lean
+formal/TensorEngine/Proofs/Vocabulary.lean
+formal/TensorEngine/Proofs/Vocabulary/Cotangent.lean
+formal/TensorEngine/Proofs/Vocabulary/Loss.lean
+formal/TensorEngine/Proofs/Vocabulary/Renyi.lean
+formal/TensorEngine/Proofs/Vocabulary/Rows.lean
 formal/TensorEngine/Proofs/WidthRegion.lean
 formal/TensorEngine/Proofs/WidthRegion/Anticonc.lean
 formal/TensorEngine/Proofs/WidthRegion/ClassB.lean
@@ -4407,6 +4418,7 @@ tensor_engine/claims/adam_relu.py
 tensor_engine/claims/adam_sde.py
 tensor_engine/claims/adam_sde_limit.py
 tensor_engine/claims/adam_sde_variants.py
+tensor_engine/claims/alignment.py
 tensor_engine/claims/attainment.py
 tensor_engine/claims/attention.py
 tensor_engine/claims/attention_adam.py
@@ -4533,6 +4545,7 @@ tensor_engine/claims/vardim_recursion.py
 tensor_engine/claims/vardim_stretched.py
 tensor_engine/claims/vardim_uniform.py
 tensor_engine/claims/vardim_zdot.py
+tensor_engine/claims/vocabulary.py
 tensor_engine/claims/width_region.py
 tensor_engine/claims/zero_pivot_exec.py
 tensor_engine/claims/zero_pivot_nogo.py
@@ -4628,6 +4641,7 @@ tensor_engine/grades.py
 tensor_engine/gradient_spectrum.py
 tensor_engine/gram_softmax.py
 tensor_engine/graph.py
+tensor_engine/id_growth.py
 tensor_engine/index_maps.py
 tensor_engine/init_law.py
 tensor_engine/input_set.py
@@ -5460,6 +5474,7 @@ tests/test_validate_dropout.py
 tests/test_vanish.py
 tests/test_verification.py
 tests/test_violations.py
+tests/test_vocabulary.py
 tests/test_weight_decay.py
 tests/test_working_precision.py
 tests/test_zero_limit_loss.py

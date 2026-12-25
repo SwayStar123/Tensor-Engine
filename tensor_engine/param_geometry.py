@@ -33,33 +33,38 @@ from dataclasses import dataclass
 from fractions import Fraction
 from itertools import groupby
 
-from .assumptions import DENSE_GRADIENT_SUPPORT, FIXED_ID_LAW, UNIFORM_GROWTH, Stated, beside
+from .assumptions import DENSE_GRADIENT_SUPPORT, FIXED_ID_LAW, UNIFORM_GROWTH, Stated, beside, declared_growth
 from .errors import DerivationError
 from .exponents import ONE, Mono, is_mono
+from .id_growth import IdGrowth
 from .graph import ONE_HOT, POSITION_INDEX, Graph, Param, batch_factor, total_size, use_batch
 from .unit_ball import UnitBall
 
 
 @dataclass(frozen=True)
 class LookupLaw:
-    """A column-lookup encoding's ``share``: the share of an example's uses holding one given id, an exponent of (the
-    input's size, the uses per example); ``collision``: the exponent (of the input's size) of the chance two distinct
-    uses hold one id, None: never; ``stated``: what they rest on, at the ids' size (`lookup_ids`)."""
-    share: Callable[[Mono, Mono], Mono]
-    collision: Callable[[Mono], Mono] | None = None
-    stated: Callable[[Mono], tuple[Stated, ...]] = lambda size: ()
+    """A column-lookup encoding's readers of its ids' growth (`id_growth.IdGrowth`). ``share``: the largest share of
+    an example's uses holding one given id, an exponent of (the input's size, the uses per example); ``collision``:
+    the exponent (of the input's size) of the chance two distinct uses hold one id, None: never; ``stated``: what they
+    rest on, at the ids' size (`lookup_ids`)."""
+    share: Callable[[Mono, Mono, IdGrowth], Mono]
+    collision: Callable[[Mono, IdGrowth], Mono] | None = None
+    stated: Callable[[Mono, IdGrowth], tuple[Stated, ...]] = lambda size, growth: ()
 
 
-def _token_law(size: Mono) -> tuple[Stated, ...]:
-    """A fixed table's exponents hold for any id law held fixed; a growing one's read the uniform law's."""
-    return (FIXED_ID_LAW,) if size == ONE else (UNIFORM_GROWTH,)
+def _token_law(size: Mono, growth: IdGrowth) -> tuple[Stated, ...]:
+    """A fixed table's exponents hold for any id law held fixed; a growing one's read its declared growth's."""
+    if size == ONE:
+        return (FIXED_ID_LAW,)
+    return (UNIFORM_GROWTH,) if growth.uniform else (declared_growth(growth),)
 
 
-# the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token
-# id holds 1 / size of the uses (two share it with chance 1 / size; size: the ids reached, `lookup_ids`), a position
-# index one
-LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses: -size, lambda size: -size, _token_law),
-                    POSITION_INDEX: LookupLaw(lambda size, uses: -uses)}
+# the only source of which inputs a matrix reads by column lookup (`Graph.input`, `is_lookup_input`): a token id's
+# readers are its growth's Rényi exponent's (the top row's share, two uses' collision chance; size: the ids reached,
+# `lookup_ids`); a position index holds one use
+LOOKUP_ENCODINGS = {ONE_HOT: LookupLaw(lambda size, uses, growth: size * growth.top,
+                                       lambda size, growth: size * growth.collision, _token_law),
+                    POSITION_INDEX: LookupLaw(lambda size, uses, growth: -uses)}
 PARAM_ROLES = ("in", "out", "diag")                    # `Primitive.param_roles`
 
 
@@ -72,6 +77,14 @@ def sequence_uses(op) -> Mono:
 def lookup_ids(t) -> Mono:
     """How the ids lookup input ``t`` reaches grow: its one-hot size, or its computed ids' rows (`graph.IdMap`)."""
     return t.size if t.ids is None else t.ids.count
+
+
+def lookup_growth(t) -> IdGrowth:
+    """How lookup input ``t``'s id law scales with its table (`Graph.input`'s ``data``). Computed ids' rows
+    (`graph.IdMap`) are read under their own premises, uniform over the reached rows: a declared growth is refused."""
+    if t.ids is not None and not t.growth.uniform:
+        raise DerivationError(f"{t.name}: rows of computed ids under {t.growth.describe()} are not derived")
+    return t.growth
 
 
 def step_uses(op, graph) -> tuple[Mono, int | None]:

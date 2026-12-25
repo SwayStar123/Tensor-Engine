@@ -3278,3 +3278,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Declared id growth and both alignment readings (2026-12-25).** `id_growth.IdGrowth` (a Zipf exponent on
+  `DataLaw.id_growth`); the lookup share and collision read its Rényi exponent, `UNIFORM_GROWTH` is the s = 0 instance
+  (its statement corrected: findings 2026-12-25). `effective_positions.decomposed` evaluates a declared
+  (phi, r_s, r_nu); `finite_width.readings` reports the aligned and decorrelated lr / wd per sign-read parameter and
+  the crossover where P_eff is declared. Claims `Vocabulary` (6) and `Alignment` (4), all proved.

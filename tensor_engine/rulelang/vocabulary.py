@@ -10,7 +10,7 @@ from ..assumptions import Coherence, GradientScale
 from ..claims import LINEAR_LOOKUP_ROWS
 from ..exponents import ONE, Mono, is_mono, leading, mono_max, mono_min
 from ..graph import as_dims, total_size
-from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, lookup_ids, sequence_uses
+from ..param_geometry import LOOKUP_ENCODINGS, is_lookup_input, lookup_growth, lookup_ids, sequence_uses
 from ..errors import DerivationError
 
 
@@ -59,12 +59,13 @@ def _required(value, what):
 
 def read_share(op) -> Mono:
     """The mean-loss gradient of a lookup use's row read in a step over one use's (`claims.LINEAR_LOOKUP_ROWS`): the
-    share of an example's uses holding its id (`param_geometry.LookupLaw`), at least the one use reading it,
-    max(1 / size, 1 / uses) for a token id (any id law at a fixed size, `FIXED_ID_LAW`; `UNIFORM_GROWTH` where it
-    grows; an envelope where the two grow along different axes) and 1 / uses for a position index. The rule model
-    reads it as the op's input (`readShare`)."""
+    share of an example's uses holding its id (`param_geometry.LookupLaw`), at least the one use reading it: for a
+    token id max(the top row's share, 1 / uses) (any id law at a fixed size, `FIXED_ID_LAW`; where it grows the
+    declared `IdGrowth`'s size^-(1 - s)_+, 1 / size under `UNIFORM_GROWTH`; an envelope where the two grow along
+    different axes) and 1 / uses for a position index. The rule model reads it as the op's input (`readShare`)."""
     uses = sequence_uses(op)
-    share = LOOKUP_ENCODINGS[op.inputs[0].encoding].share(lookup_ids(op.inputs[0]), uses)
+    ids = op.inputs[0]
+    share = LOOKUP_ENCODINGS[ids.encoding].share(lookup_ids(ids), uses, lookup_growth(ids))
     return mono_max(LINEAR_LOOKUP_ROWS.exponent(share=share, uses=uses))
 
 

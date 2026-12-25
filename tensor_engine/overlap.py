@@ -11,7 +11,7 @@ from enum import Enum, auto
 from . import core
 from .exponents import Mono
 from .graph import DENSE, Op, Tensor
-from .param_geometry import LOOKUP_ENCODINGS, lookup_ids
+from .param_geometry import LOOKUP_ENCODINGS, lookup_growth, lookup_ids
 
 
 class Role(Enum):
@@ -73,7 +73,7 @@ def positions(t: Tensor) -> Tensor:
 def _collision(ids: Tensor) -> Mono | None:
     """The chance two positions hold one id (`LookupLaw.collision`; None: never, position indices)."""
     collision = LOOKUP_ENCODINGS[ids.encoding].collision
-    return None if collision is None else collision(lookup_ids(ids))
+    return None if collision is None else collision(lookup_ids(ids), lookup_growth(ids))
 
 
 def _fixed(t: Tensor) -> bool:

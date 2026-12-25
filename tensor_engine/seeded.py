@@ -19,7 +19,8 @@ from .copies import computed, exact_axes
 from .errors import DerivationError, LimitRefusal
 from .exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from .graph import Graph, Op, total_size
-from .param_geometry import LOOKUP_ENCODINGS, is_lookup_input, lookup_ids, op_share, sequence_uses, use_terms
+from .param_geometry import (LOOKUP_ENCODINGS, is_lookup_input, lookup_growth, lookup_ids, op_share, sequence_uses,
+                             use_terms)
 from .parameterization import Rule, parameterize
 from .primitives import of
 from .primitives.base import backward_cuts
@@ -283,7 +284,7 @@ def reductions(graph: Graph, name: str) -> dict[str, Mono]:
         raise DerivationError(f"{name}: {op.kind} {op.output.name} reads lookup input {lookups[0].name} without "
                               "declaring a column gradient, so the addends one entry's gradient sums are not derived")
     for t in lookups:
-        examples += LOOKUP_ENCODINGS[t.encoding].share(lookup_ids(t), sequence_uses(op))
+        examples += LOOKUP_ENCODINGS[t.encoding].share(lookup_ids(t), sequence_uses(op), lookup_growth(t))
     if not of(op).applies_matrix(op):
         return {"examples": examples}
     fan_in, fan_out = _fans(op)

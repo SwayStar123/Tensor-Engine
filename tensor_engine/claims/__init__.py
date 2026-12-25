@@ -112,6 +112,8 @@ from . import step_share
 from . import attention_scale
 from . import sign_laws
 from . import routed_count
+from . import vocabulary
+from . import alignment
 from . import sign_flip
 from . import fixpoint_rules
 from . import tp4_class
@@ -241,6 +243,8 @@ from .step_share import *  # noqa: F401,F403
 from .attention_scale import *  # noqa: F401,F403
 from .sign_laws import *  # noqa: F401,F403
 from .routed_count import *  # noqa: F401,F403
+from .vocabulary import *  # noqa: F401,F403
+from .alignment import *  # noqa: F401,F403
 from .sign_flip import (NORM_SIGN_EQUIVARIANT as NORM_SIGN_EQUIVARIANT,
                         ROPE_PAIR_ZERO_CROSS_MOMENT as ROPE_PAIR_ZERO_CROSS_MOMENT,
                         SLICE_FLIP_ZERO_CROSS_MOMENT as SLICE_FLIP_ZERO_CROSS_MOMENT)
@@ -312,7 +316,8 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, monomia
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, sign_flip, fixpoint_rules,
                              tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot,
                              vardim_modes, vardim_stretched, char_support, dyck_region, width_region, zero_pivot_exec,
-                             zero_pivot_nogo, dyck_converse, dyck_tower, dyck_tracking, chart)}
+                             zero_pivot_nogo, dyck_converse, dyck_tower, dyck_tracking, chart, vocabulary,
+                             alignment)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

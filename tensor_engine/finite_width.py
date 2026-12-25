@@ -532,6 +532,65 @@ def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePo
     return tuple(out)
 
 
+class Readings(NamedTuple):
+    """Both readings of a sign-like read's step (`readings`): ``aligned`` (lr, weight decay), whose update acts
+    coherently on its input (the derived rule's where the fan-in outgrows P_eff), and ``decorrelated``, whose
+    update's own fluctuation acts (the fan-in's own term: the rule's where the count outgrows the fan-in); ``crossover``: the ``axis`` ratios
+    (to the base build) of the meeting fan-in pi P_eff / 2 - 1 at the ends of the declared P_eff's interval, None
+    where none is declared or its law decides none (``why``)."""
+    param: str
+    tensor: str
+    axis: str
+    aligned: tuple[Scale, Scale | None]
+    decorrelated: tuple[Scale, Scale | None]
+    crossover: tuple[float, float] | None
+    why: str | None
+
+
+def readings(d, optimizer, axis: str, declared: EffectivePositions | Mapping[str, EffectivePositions] | None = None,
+             *, decay_radius: str = "update", **options) -> tuple[Readings, ...]:
+    """Per parameter whose update rule read `SIGN_UPDATE_COHERENCE`'s crossover along ``axis``, both of its step
+    readings: the lr under each of the claim's two terms at the exponents the rule read (`Crossover.leading`,
+    ``dropped``; an open lr envelope's two branches, `sign_branches`) with the weight decay `Optimizer.weight_decay`
+    holds beside it (``decay_radius``), the aligned one the larger term's; and where ``declared`` gives its P_eff
+    (`report`, e.g. `effective_positions.decomposed`) the crossover between them. No default P_eff: undeclared is
+    None. Uses that read different term pairs have no one pair of readings: refused."""
+    claim = SIGN_UPDATE_COHERENCE
+    located = {} if declared is None else {r.tensor: r for r in report(d, optimizer, declared, axis, (), **options)}
+    out = []
+    for name, r in d.params.items():
+        ops = [op for op in d.graph.ops if op.param is not None and op.param.name == name]
+        outputs = [op.output.name for op in ops]
+        signs = [c for cs in d.crossovers.values() for c in cs
+                 if c.tensor in outputs and c.axis == axis and _hard(c, SignAction)]
+        if not signs:
+            continue
+        lr = optimizer.lr(r, ONE)
+        fans = {None if (count := _fan_in(op, d.graph)) is None else count.size.get(axis) for op in ops}
+        terms = {(c.leading, c.dropped) for c in signs}
+        pair = rule = None
+        if is_envelope(lr):         # an open envelope: its two branches, their weight's size read at neither
+            pair = sign_branches(d, name, lr) if decay_radius == "update" else None
+        elif len(terms) == 1 and len(fans) == 1 and None not in fans:
+            # the incoherent term reads the fan-in alone: which of the rule's two terms it is labels the rule's lr
+            (leading, dropped), (fan,) = terms.pop(), fans
+            incoherent = fan * min(claim.coef(t, "fan_in") for t in range(len(claim.terms)))
+            other, rule = lr + Mono.of(**{axis: leading - dropped}), lr
+            pair = {leading: (other, lr), dropped: (lr, other)}.get(incoherent) if leading != dropped else None
+        if pair is None:
+            raise DerivationError(f"{name}: no one pair of step readings along {axis}: its uses read different "
+                                  "sign-update terms, neither is the fan-in's own, or an open lr envelope has no "
+                                  "init-radius decay")
+        # a term's update is the rule's over the lrs' ratio
+        steps = tuple((step, optimizer.weight_decay(r if rule is None else replace(r, mu=r.mu + step - rule), step,
+                                                    decay_radius)) for step in pair)
+        read = next((located[t] for t in outputs if t in located), None)
+        why = ("P_eff undeclared" if declared is None else "no P_eff declared at this use's input" if read is None
+               else read.undetermined)
+        out.append(Readings(name, outputs[0], axis, *steps, None if read is None else read.crossover, why))
+    return tuple(out)
+
+
 class Branch(NamedTuple):
     """An open lr envelope's branch a declared P_eff decides (`branch`): the executed ``value``, the ``side`` of the
     meeting its builds sit on, why, and the ``premises`` it rests on (its sign crossovers' `Crossover.under`)."""

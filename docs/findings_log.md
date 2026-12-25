@@ -3,6 +3,38 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — Uniform id growth is the tau = theta instance; Zipf ids move the top row at every s > 0; alignment stays declared
+
+Referee (opus) of an unrefereed derivation, then implemented where it held.
+
+Vocabulary. For Zipf ids pi_k = k^-s / H_V every reader is one Rényi value sum_k pi_k^(1+theta) = Theta(V^-tau(theta)),
+tau(theta) = (1 + theta)(1 - s)_+ - (1 - s(1 + theta))_+ (the brief's min(theta, (1 + theta)(1 - s)_+) for theta >= 0,
+extended to all real theta; ln V at s(1 + theta) = 1, (ln V)^-(1+theta) at s = 1): top row V^-(1-s)_+ (slope at
++infinity), mass-typical row -1 for s < 1, 0 for s > 1, [-1, 0] at s = 1 (subdifferential at 0), rarest row -max(1, s),
+collision V^-tau(1) (critical at s = 1/2 and 1). **Correction:** `UNIFORM_GROWTH` said a growing id law keeps every
+share within a constant of 1/V and named s >= 1 as the break; the top row breaks it at every s > 0, by V^min(s, 1), the
+typical row keeps 1/V only for s < 1 and the collision only for s < 1/2. It is now the s = 0 instance of a declared
+`IdGrowth` (`DataLaw.id_growth`); the lookup share and the across-position collision read tau. Master's coefficients
+at uniform growth are unchanged; under a declared s > 0 the top-row share moves a coefficient only where uses per
+example grow too (the one-use floor `max(share size, -uses)`).
+
+Held with corrections: softmax - e_y has l1 = 2(1 - p_y) and (V/(V-1))(1 - p_y)^2 <= l2^2 <= 2(1 - p_y)^2 (the brief's
+lower bound sharpened); the head backward is V^0 only as an upper bound under a max-row-norm premise; init loss
+<= ln V + sigma^2 / 2 needs only an mgf bound and a centred target logit; SGD's minibatch top-row lr is min(1/pi_1, B)
+and the head's top-row criterion needs calibration E p_k = pi_k; the table RMS is -(1 + tau(1))/2 (the brief's weighted
+form was ill-defined); the sparse-hit moments are exact given i.i.d. ids. The eps-sizing row is a stated policy (top row).
+**Not done:** the engine still reads the CE seed per entry, so the backward through a growing class dim is over-read by
+V^1/2 at init and V^1 trained, upstream Adam eps and SGD lr with it (stated in `UNIT_LOSS_GRADIENT`; todo).
+
+Alignment. 1/P_eff = phi/r_s + (1 - phi)/r_nu is exact for a fresh input as a ratio of expectations. The brief's
+in-batch (1 - phi)/B is wrong with a signal: the self term's product with the signal adds 2 phi/B and the other
+samples number B - 1 (a further -(1 - phi)/(B r_nu)), all order 1/B (second referee); `effective_positions.decomposed`
+reads the fresh form only and states the omission. Noise proportional to Sigma is a premise. Exponents (aligned lr
+n^-1 sqrt(P_eff), wd n^1; decorrelated lr n^-1/2, wd n^1/2) hold under the update-radius decay; under the init radius
+the two coincide only in the decorrelated branch. The brief's (pi/2) P_eff meeting constant fails; the engine's
+pi P_eff / 2 - 1 (P300) stays. Adam's B -> B(1 + b1)/(1 - b1) needs mean-gradient persistence (stated).
+`finite_width.readings` reports both readings per sign-read parameter and a crossover only where P_eff is declared.
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

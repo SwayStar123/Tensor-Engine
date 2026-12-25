@@ -596,6 +596,8 @@ DEFECTS: tuple[Site, ...] = (
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .residual_limit import *', 1, STAR),
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .route_flips import *', 1, STAR),
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .routed_count import *', 1, STAR),
+    Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .vocabulary import *', 1, STAR),
+    Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .alignment import *', 1, STAR),
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .routing import *', 1, STAR),
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .rule_bundles import *', 1, STAR),
     Site('star-import', 'tensor_engine/claims/__init__.py', '<module>', 'from .rulecheck import *', 1, STAR),

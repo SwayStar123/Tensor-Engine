@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
 from .checks import Passed
 from .exponents import ONE, Envelope, Mono, Var, is_mono, ray_label
+from .id_growth import UNIFORM, IdGrowth
 
 if TYPE_CHECKING:
     from .graph import Tensor
@@ -1136,7 +1137,14 @@ UNIT_LOSS_GRADIENT = Stated(
     "The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a "
     "growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose "
     "derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: "
-    "an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2).")
+    "an example on paper). Cross-entropy's softmax - e_y over a scaled class dim is one in max norm, at most 2 in "
+    "l1 and at most (2 / classes)^1/2 in RMS, exactly (1 - 1/classes)^1/2 in l2 at uniform logits "
+    "(claims.CE_COTANGENT_NORMS), so the backward through the rows the target selects is free of the class count "
+    "(claims.CE_HEAD_BACKWARD_BOUND) and Theta(1) logits keep the loss at most ln classes + sigma^2 / 2 "
+    "(claims.SOFTMAX_INIT_LOSS). The per-entry reading over-states that backward along a growing class dim, by "
+    "classes^1/2 at init (the CLT read) and classes^1 trained (the aligned read): every parameter upstream of the "
+    "head reads `Derivation.grad` that much too large, its Adam eps with it, and an SGD-family lr that much too "
+    "small (docs/todo.md); a fixed class count is unaffected.")
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
@@ -2767,7 +2775,8 @@ ROW_MEMORY = Stated(
     "within the run: batch x sequence length x p / (1 - beta) >> 1 (beta: Adam's beta2, Lion's or Muon's momentum; "
     "plain SGD has no such term) and training tokens x p >> 1, p the least-read row's frequency, at every swept batch. "
     "Check: compute both from the declared token frequencies; below one hit a row's drift grows linearly with the "
-    "batch.",
+    "batch (claims.SPARSE_ROW_ADAM_MOMENTS: at exposure q per step the first moment keeps q g, its fluctuation "
+    "q (1 - q) g^2 (1 - beta1) / (1 + beta1), the second moment q g^2).",
     check="row_memory")
 
 ROW_STEP_HITS = Stated(
@@ -2780,8 +2789,32 @@ ROW_STEP_HITS = Stated(
 
 UNIFORM_GROWTH = Stated(
     "uniform id growth",
-    "Where the vocabulary grows along the sweep, token ids stay uniform over it, so a row's share of them falls as 1 / "
-    "vocabulary (Zipf ids with s >= 1 keep the top row's share fixed).")
+    "Where the vocabulary V grows along the sweep, token ids stay uniform over it (`id_growth.IdGrowth` at s = 0, "
+    "sum_k p_k^(1 + theta) = V^-theta): every row's share falls as 1 / V and two uses hold one id with chance 1 / V. "
+    "Zipf ids break it at every exponent s > 0: the top row's share exceeds C / V by V^min(s, 1), the mass-typical "
+    "row keeps 1 / V only for s < 1 and the collision chance only for s < 1/2 (claims.ZIPF_RENYI_EXPONENT). Declare "
+    "the ids' growth (`DataLaw.id_growth`) to read their own exponents.")
+
+
+def declared_growth(growth: IdGrowth) -> Stated:
+    """The premise of a lookup's rows read under the declared non-uniform ``growth`` (`id_growth.IdGrowth`), with
+    every reader's exponent of the vocabulary V."""
+    low, high = growth.typical
+    typical = f"V^{low}" if low == high else f"spread over V^[{low}, {high}] (no exponent)"
+    logs = [what for what, theta in (("the collision chance", 1),) if growth.critical(theta)]
+    logs += ["the top and rarest rows' shares"] if growth.zipf == 1 else []
+    stated = Stated(
+        "id growth",
+        f"Where the vocabulary V grows along the sweep, token ids keep Zipf's law p_k ~ k^-s with s = {growth.zipf} "
+        f"at every size (claims.ZIPF_RENYI_EXPONENT: sum_k p_k^(1 + theta) ~ V^-tau(theta)). A read row's share is "
+        f"bounded by the top row's, V^{growth.top}, which sizes its step and eps (a stated policy: the top row); two "
+        f"uses hold one id with chance V^{growth.collision}; the mass-typical row's share is {typical}, the rarest "
+        f"row's V^{growth.rarest}, so under the top row's step the rarest rows move V^{growth.rarest_deficit} below "
+        "maximal (where the uses outgrow the table: a read row's share is at least one use) and the table's RMS "
+        "share is "
+        f"V^{growth.table_rms}." + (f" Up to a power of ln V: {', '.join(logs)}." if logs else ""))
+    return supplied(growth, stated)
+
 
 WINDOW_IDS = Stated(
     "window ids",
@@ -2819,6 +2852,7 @@ class DataLaw:
     targets: tuple[float, ...] | None = None
     targets_filled: bool = False
     gaussian_target_rms: float | None = None    # a squared error's real targets: Gaussian (`mse_targets`)
+    id_growth: IdGrowth = UNIFORM       # the family ``tokens`` keeps as the vocabulary grows (all `Graph.input` reads)
     declares: ClassVar = {"data law": ("tokens", "targets")}    # `supplied`: both laws given decide it
 
     def __post_init__(self):
@@ -2828,6 +2862,9 @@ class DataLaw:
                                         and all(type(p) is float and math.isfinite(p) and p >= 0 for p in law)
                                         and math.isclose(math.fsum(law), 1.0, rel_tol=0, abs_tol=1e-9)):
                 raise ValueError(f"DataLaw.{name}: not a probability vector (a tuple of finite nonnegative floats summing to 1)")
+        if self.tokens is None and not self.id_growth.uniform:
+            raise ValueError(f"DataLaw.id_growth: {self.id_growth.describe()} with no token law, which is read as "
+                             "uniform: declare tokens too (`IdGrowth.law` at the build's vocabulary)")
 
     @classmethod
     def from_counts(cls, tokens=None, targets=None) -> "DataLaw":
@@ -2860,7 +2897,7 @@ class DataLaw:
         return (stated if self.targets_filled else supplied(self, stated)), INDEPENDENT_TOKENS
 
 
-INPUT_TYPES = (DataLaw,)    # the user-input types whose ``declares`` decide assumptions (`supplied`)
+INPUT_TYPES = (DataLaw, IdGrowth)    # the user-input types whose ``declares`` decide assumptions (`supplied`)
 
 
 @dataclass(frozen=True)
@@ -3256,7 +3293,7 @@ GRAM_ACROSS_POSITIONS = Stated(
     "kernel, E[K(x_s, x_r)^2] = Theta(1); a vanishing kernel leaves an upper bound. A score-value covariance read "
     "(`Assumptions.across_overlaps`; claims.attention_score_scale_moment) needs one normed input of fresh i.i.d. "
     "Gaussian q, k, v maps, every op from it declared (`overlap`; P its Gram's inverse effective rank: through a "
-    "lookup max(pi, 1 / width), pi the ids' collision chance, 1 / vocab for uniform ids, any fixed law a constant at a "
+    "lookup max(pi, 1 / width), pi the ids' collision chance, vocab^-tau(1) of their declared growth (1 / vocab for uniform ids), any fixed law a constant at a "
     "fixed vocab), score variance lambda <= s_0, head_dim > 32 s_0 eventually (stated, not checked from exponents), "
     "and a stated value_independence beta; it holds along a ray, exponents only (at Theta(1) scores, zeta = 0, no "
     "unit-scaling constant comes from m + lambda P: it needs a further integral), the crossover (the values' common "

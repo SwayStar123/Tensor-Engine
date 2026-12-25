@@ -15,6 +15,7 @@ from tensor_engine.graph import ONE_HOT, POSITION_INDEX, Graph, along_scale
 from tensor_engine.linting import _seeded
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.onset import DegenerateInit, linearized_log_growth_factor
+from tensor_engine.id_growth import UNIFORM
 from tensor_engine.param_geometry import LOOKUP_ENCODINGS, op_share, sequence_uses
 from tensor_engine.parameterization import parameterize
 from tensor_engine.relative import Relative
@@ -561,7 +562,7 @@ def test_a_lookups_examples_count_one_entrys_addends():
         table = next(op for op in g.ops if op.param.name == "table")
         assert reductions(g, "table") == {
             "fan-out": Mono.of(width=1),
-            "examples": g.batch + sequence_uses(table) + LOOKUP_ENCODINGS[encoding].share(ids, sequence_uses(table))}
+            "examples": g.batch + sequence_uses(table) + LOOKUP_ENCODINGS[encoding].share(ids, sequence_uses(table), UNIFORM)}
         assert reductions(g, "W")["examples"] == Mono.of(batch=1, seq=1)
     assert reductions(g, "table")["examples"] == Mono.of(batch=1, seq=1, vocab=-1)
     # a gain on the ids declares no column gradient: refused, not counted densely

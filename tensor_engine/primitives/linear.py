@@ -11,7 +11,7 @@ from .. import lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (ALIGNED_MEMBERS, BACKWARD_CLT_CONSTANT, TRAINED_GAIN_READING)
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, lookup_ids, sequence_uses)
+from ..param_geometry import LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, lookup_growth, lookup_ids, sequence_uses
 from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
 from ..rulelang import semantics
 from ..defn import matrix, structure, term
@@ -578,5 +578,5 @@ def _row_gradient(op, d) -> Accumulation:
             "(independent of it: the id's share times k / N; the router reading the id's own embedding: all or none "
             "of the id's positions), which the graph structure does not give")
     law = lookup_law(op)
-    s = weight_gradient(op, d, use_positions(op, d.graph), law.share(lookup_ids(op.inputs[0]), sequence_uses(op)))
-    return replace(s, what="row gradient", assumes=s.assumes + law.stated(lookup_ids(op.inputs[0])))
+    s = weight_gradient(op, d, use_positions(op, d.graph), law.share(lookup_ids(op.inputs[0]), sequence_uses(op), lookup_growth(op.inputs[0])))
+    return replace(s, what="row gradient", assumes=s.assumes + law.stated(lookup_ids(op.inputs[0]), lookup_growth(op.inputs[0])))

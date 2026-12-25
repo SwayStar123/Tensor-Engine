@@ -25,9 +25,10 @@ from collections.abc import Callable
 from typing import Any, Union
 
 from .attributes import Editable
-from .assumptions import Stated
+from .assumptions import DataLaw, Stated
 from .errors import DerivationError
 from .exponents import ONE, RESERVED_AXIS_PREFIXES, Mono, Number, is_mono
+from .id_growth import UNIFORM, IdGrowth
 from .norm_ball import NormBall, is_column_lookup
 from .objectives import Objective
 
@@ -325,6 +326,7 @@ class Tensor(Editable):
     layout: tuple | None = None     # verified physical axes; None until established by the producer
     origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
     ids: IdMap | None = None            # a lookup input's computed ids, enumerated; None: token ids or not enumerated
+    growth: IdGrowth = UNIFORM          # a one-hot input's id law as its dim grows (`Graph.input`'s ``data``)
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
     placement: tuple | None = field(default=None, init=False, repr=False)  # axis links only, never extents
 
@@ -521,12 +523,16 @@ class Graph:
         self.dims[name] = d
         return d
 
-    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data") -> Tensor:
+    def input(self, name: str, dims: Dim | tuple[Dim, ...], encoding: str = ONE_HOT, origin: str = "data",
+              data: DataLaw | None = None) -> Tensor:
         """A graph input with O(1) entries. ``encoding`` says what the data is: "one_hot" (ids, e.g. tokens,
         one-hot over the input dim), "position_index" (each position's own index, one-hot: e.g. the input
         of a learned position embedding) or "dense" (features); ``origin`` where it comes from (`INPUT_ORIGINS`). The
         derivation only needs O(1) entries; the executor (`GraphModel`) builds the input and its base constants from
-        the encoding."""
+        the encoding. ``data``: one-hot ids' declared law, read here only for how it scales as the input dim grows
+        (`DataLaw.id_growth`; None: uniform growth, stated)."""
+        if data is not None and encoding != ONE_HOT:
+            raise ValueError(f"{name}: a data law's id growth is declared for one-hot ids, not a {encoding} input")
         if encoding not in INPUT_ENCODINGS:
             raise ValueError(f"unknown input encoding {encoding!r}; one of {INPUT_ENCODINGS}")
         if origin not in INPUT_ORIGINS:
@@ -534,6 +540,7 @@ class Graph:
         t = self._tensor(name, as_dims(dims), None)
         t.encoding = encoding
         t.origin = origin
+        t.growth = UNIFORM if data is None else data.id_growth
         t.layout = ("batch", self.counts.seq, *t.dims)
         return t
 

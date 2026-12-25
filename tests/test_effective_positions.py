@@ -528,3 +528,42 @@ def test_a_mixture_p_eff_is_bracketed_from_one_to_uses_times_sources_less_one(us
 def test_a_mixture_of_one_source_has_no_p_eff():
     with pytest.raises(ValueError, match="one source has no gradient"):
         ep.mixture(16, 1)
+
+
+@pytest.mark.parametrize("share, signal, noise", [(0.0, 3.0, 40.0), (0.25, 3.0, 40.0), (1.0, 3.0, math.inf)])
+def test_a_decomposed_p_eff_is_the_claims_ratio(share, signal, noise):
+    """`decomposed` on a fresh input is claims.UPDATE_ALIGNMENT_DECOMPOSITION's ratio of expectations, evaluated on a
+    mean and noise covariance with those ranks against a diagonal input moment; certified, stated as declared."""
+    n = 6
+    sigma = np.array([3.0, 1.0, 1.0, 0.5, 0.25, 0.25])                      # tr Sigma = n
+    mean = np.eye(n)[0] * (share > 0)                                        # r_s = n / sigma_0 = 2
+    noise_power = 1.0 if share == 0 else (1 - share) / share                 # phi = |mean|^2 / (|mean|^2 + tr noise)
+    second = np.outer(mean, mean) + np.diag(sigma) * noise_power / n         # noise covariance proportional to Sigma
+    exact = float(np.trace(np.diag(sigma) @ second) / (n * np.trace(second)))
+    ranks = (n / sigma[0], ep.participation_rank(sigma))
+    found = ep.decomposed(share, *ranks)
+    assert found.inverse == pytest.approx(exact, rel=1e-12) and found.certified and found.span == (found.inverse,) * 2
+    assert found.stated[0].name == "declared alignment decomposition" and found.stated[-1] is ep.SIGN_LAW
+    assert ep.decomposed(share, signal, noise).inverse == pytest.approx(share / signal + (1 - share) / noise)
+
+
+def test_the_participation_rank_and_signal_share_readers():
+    """r_x in [1, n], n flat and 1 rank one (claims.INPUT_PARTICIPATION_RANK); phi = B s / (1 + B s), the batch read
+    (1 + beta1) / (1 - beta1) larger under a momentum (claims.NORMALISED_LINEAR_ACTION)."""
+    assert ep.participation_rank([1.0] * 8) == pytest.approx(8) and ep.participation_rank([5.0, 0, 0]) == 1
+    assert 1 < ep.participation_rank([4.0, 1.0, 1.0]) < 3
+    assert ep.signal_share(32, 1 / 32) == (pytest.approx(0.5), ())
+    lagged = ep.signal_share(32, 1 / 32, beta1=0.9)
+    assert lagged == (pytest.approx(19 / 20), (ep.MEAN_GRADIENT_PERSISTENCE,))
+    assert ep.MEAN_GRADIENT_PERSISTENCE in ep.decomposed(lagged, 2, 4).stated
+    assert ep.decomposed(lagged, 2, 4).inverse == ep.decomposed(lagged.value, 2, 4).inverse
+    assert ep.MEAN_GRADIENT_PERSISTENCE not in ep.decomposed(0.5, 2, 4).stated
+
+
+@pytest.mark.parametrize("call", [
+    lambda: ep.decomposed(1.5, 2, 2), lambda: ep.decomposed(0.5, 0.5, 2),
+    lambda: ep.participation_rank([]), lambda: ep.participation_rank([0.0]), lambda: ep.participation_rank([-1.0, 2]),
+    lambda: ep.signal_share(0, 1), lambda: ep.signal_share(8, 1, beta1=1.0)])
+def test_the_decomposition_rejects(call):
+    with pytest.raises(ValueError):
+        call()
