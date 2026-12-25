@@ -92,6 +92,21 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     and a nonzero mean refuse until their joint law is derived.
   - `concat` (two unplaced position labels) and `linear` (grouped conv) keep their hand `constants`: their terms are
     refused.
+  - **Rules evaluated by the core (step 8; attempted 2026-12-25, nothing moved).** Not a routing change: `Rules/Lang.lean`'s
+    `eval` is a one-ray `Exp` model (componentwise max/min), and of 1.05M rule calls on the mlp2_relu, transformer and
+    moe goldens 17% carry an `Affine` or `Envelope` (linear backward: 16,911 Mono calls return an envelope).
+    `semantics.py` is one interpreter over rule data, so no rule set's evaluator deletes alone. Needed first, in order:
+    (1) an evaluator generic over the scale algebra, with a theorem that at `Exp` it is `eval` (10 RuleCheck files,
+    ~15 AbsInt files and `Core/Cert` unfold `eval` / `run*`: a separate definition, not an in-place change), instanced
+    at `Core.Scale` with unknowns; Python normalises envelopes per operation (`exponents.normal`), so the goldens'
+    printed forms need checking; (2) the reads the Lean model lacks: claims used / computed / read and held regimes
+    (`claims.core`; they reach `stated`, `verification` and attainment, all in the goldens), `Under` and
+    `OnTestedInput` (the generator drops them), the `shifted` hook (`solve` crossover probes, `bound_types`), claims
+    patched by name, `Mono.max`'s hook and swept-axis reads, attainment's symbolic values, the branch arms
+    `rule_memo` replays; (3) a compiled-per-op reply (a text request per call is ~350k calls per grid graph).
+    Corpus cost is the recording, not the comparison: shard 11 spends 96 of 100 s deriving in Python, under 4 s in
+    Lean on 11,840 queries; recording during derivations the suite already runs is the cut available now (corpus rows
+    6.17 ks, all rulecheck differential rows 7.79 ks).
   - **Term value semantics (lead sms0kc; groups 1-2 landed, build against this).** `Core/TermEval.lean`: `Valued` = `Term` + per-node `Val` (leaf source
     `param`/`factor`/`buffer`/`lit q`, reduction `how`); `Env α` (label extents, inputs, supplied leaves, draws);
     `Valued.eval env : Tensor α` (`Tensor α := Coord → α`, a node reads only its labels), `cotangents env dy`,
