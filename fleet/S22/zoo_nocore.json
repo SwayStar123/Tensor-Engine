@@ -1,0 +1,2864 @@
+{
+ "attention_block/ADAM": {
+  "build": {
+   "refused": "ValueError: softmax of scores: its keys are restricted upstream (verified core unavailable)"
+  }
+ },
+ "attention_block/SGD": {
+  "build": {
+   "refused": "ValueError: softmax of scores: its keys are restricted upstream (verified core unavailable)"
+  }
+ },
+ "cat_norm/ADAM": {
+  "derive": {
+   "refused": "DerivationError: cat: verified core unavailable: cannot track copies"
+  },
+  "warned": 1
+ },
+ "cat_norm/SGD": {
+  "derive": {
+   "refused": "DerivationError: cat: verified core unavailable: cannot track copies"
+  },
+  "warned": 1
+ },
+ "completep/ADAM": {
+  "build": {
+   "refused": "ValueError: softmax of scores_alibi: its keys are restricted upstream; use mask='none'"
+  }
+ },
+ "completep/SGD": {
+  "build": {
+   "refused": "ValueError: softmax of scores_alibi: its keys are restricted upstream; use mask='none'"
+  }
+ },
+ "copy_sum/ADAM": {
+  "derive": {
+   "refused": "DerivationError: v_rep: verified core unavailable: cannot track broadcast copies"
+  },
+  "warned": 1
+ },
+ "copy_sum/SGD": {
+  "derive": {
+   "refused": "DerivationError: v_rep: verified core unavailable: cannot track broadcast copies"
+  },
+  "warned": 1
+ },
+ "core": false,
+ "deep_transformer/ADAM": {
+  "build": {
+   "refused": "ValueError: softmax of scores: its keys are restricted upstream (verified core unavailable)"
+  }
+ },
+ "deep_transformer/SGD": {
+  "build": {
+   "refused": "ValueError: softmax of scores: its keys are restricted upstream (verified core unavailable)"
+  }
+ },
+ "dropout_mlp/ADAM": {
+  "factors": {},
+  "forward": {
+   "W_h1": "1",
+   "W_in": "1",
+   "W_out": "n^(-1/2)",
+   "drop0": "1",
+   "drop1": "1",
+   "h0": "1",
+   "h1": "1",
+   "x": "1"
+  },
+  "issues": [],
+  "params": {
+   "W_h1": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "False"
+   }
+  },
+  "rule_assumes": {
+   "W_h1": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fresh masks",
+    "mask-independent gradient",
+    "propagation split's draw law",
+    "random forward independence",
+    "rank-stable limit",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_in": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fresh masks",
+    "mask-independent gradient",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_out": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fresh masks",
+    "mask-independent gradient",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ]
+  },
+  "rules": {
+   "W_h1": {
+    "eps": "n^-1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   },
+   "W_in": {
+    "eps": "n^-1",
+    "lr": "1",
+    "multiplier": "1",
+    "weight_decay": "1"
+   },
+   "W_out": {
+    "eps": "1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   }
+  },
+  "stated": [
+   "Gaussian init draws",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attained step magnitude",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "conditionally Gaussian update coherence",
+   "eps-damped onset",
+   "fresh masks",
+   "mask-independent gradient",
+   "non-lazy tensor at W_h1",
+   "non-lazy tensor at W_out",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "()",
+  "warned": 1
+ },
+ "dropout_mlp/SGD": {
+  "factors": {},
+  "forward": {
+   "W_h1": "1",
+   "W_in": "1",
+   "W_out": "n^(-1/2)",
+   "drop0": "1",
+   "drop1": "1",
+   "h0": "1",
+   "h1": "1",
+   "x": "1"
+  },
+  "issues": [
+   "the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built"
+  ],
+  "params": {
+   "W_h1": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "False"
+   }
+  },
+  "rules": {
+   "refused": "DerivationError: coefficients not derived: the derivation's fixed points did not settle (the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built)"
+  },
+  "stated": [
+   "Gaussian init draws",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "fresh masks",
+   "mask-independent gradient",
+   "non-lazy tensor at W_h1",
+   "non-lazy tensor at W_out",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "('the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built',)",
+  "warned": 1
+ },
+ "file": "/tmp/claude-0/s/643603735028/scratchpad/nocore/tensor_engine/__init__.py",
+ "gated_residual/ADAM": {
+  "derive": {
+   "refused": "DerivationError: res: verified core unavailable; cannot establish stream write or history scope"
+  },
+  "warned": 1
+ },
+ "gated_residual/SGD": {
+  "derive": {
+   "refused": "DerivationError: res: verified core unavailable; cannot establish stream write or history scope"
+  },
+  "warned": 1
+ },
+ "gpt/ADAM": {
+  "build": {
+   "refused": "ValueError: softmax of scores0: its keys are restricted upstream (verified core unavailable)"
+  }
+ },
+ "gpt/MUON": {
+  "build": {
+   "refused": "ValueError: softmax of scores0: its keys are restricted upstream (verified core unavailable)"
+  }
+ },
+ "gpt/SGD": {
+  "build": {
+   "refused": "ValueError: softmax of scores0: its keys are restricted upstream (verified core unavailable)"
+  }
+ },
+ "hourglass/ADAM": {
+  "derive": {
+   "refused": "ValueError: propagation share for merge: cannot verify min(1, inner^(-1/2) outer^(1/2)) <= 0 without the verified core"
+  },
+  "warned": 1
+ },
+ "hourglass/SGD": {
+  "derive": {
+   "refused": "ValueError: propagation share for merge: cannot verify min(1, inner^(-1/2) outer^(1/2)) <= 0 without the verified core"
+  },
+  "warned": 1
+ },
+ "lookup_mlp/ADAM": {
+  "factors": {},
+  "forward": {
+   "W_h": "1",
+   "W_out": "n^(-1/2)",
+   "embed": "1",
+   "h": "1",
+   "tokens": "1"
+  },
+  "issues": [],
+  "params": {
+   "W_h": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "False"
+   },
+   "embed": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   }
+  },
+  "rule_assumes": {
+   "W_h": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "propagation split's draw law",
+    "random forward independence",
+    "rank-stable limit",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "uniform id growth",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_out": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "uniform id growth",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "embed": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "uniform id growth",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ]
+  },
+  "rules": {
+   "W_h": {
+    "eps": "n^-1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   },
+   "W_out": {
+    "eps": "1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   },
+   "embed": {
+    "eps": "n^-1",
+    "lr": "1",
+    "multiplier": "1",
+    "weight_decay": "1"
+   }
+  },
+  "stated": [
+   "Gaussian init draws",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attained step magnitude",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "conditionally Gaussian update coherence",
+   "eps-damped onset",
+   "non-lazy tensor at W_h",
+   "non-lazy tensor at W_out",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "uniform id growth",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "()",
+  "warned": 1
+ },
+ "lookup_mlp/MUON": {
+  "factors": {},
+  "forward": {
+   "W_h": "1",
+   "W_out": "n^(-1/2)",
+   "embed": "1",
+   "h": "1",
+   "tokens": "1"
+  },
+  "issues": [],
+  "params": {
+   "W_h": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "False"
+   },
+   "embed": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   }
+  },
+  "rule_assumes": {
+   "W_h": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "orthogonal input-covariance capture",
+    "orthogonal saturated Newton-Schulz branch",
+    "orthogonal_flat_spectrum",
+    "post-filter normalisation memory class",
+    "propagation split's draw law",
+    "random forward independence",
+    "rank-stable limit",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "uniform id growth",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_out": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "orthogonal input-covariance capture",
+    "orthogonal saturated Newton-Schulz branch",
+    "orthogonal_flat_spectrum",
+    "post-filter normalisation memory class",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "uniform id growth",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "embed": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "orthogonal input-covariance capture",
+    "orthogonal saturated Newton-Schulz branch",
+    "orthogonal_flat_spectrum",
+    "post-filter normalisation memory class",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "uniform id growth",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ]
+  },
+  "rules": {
+   "W_h": {
+    "eps": "1",
+    "lr": "n^(-1/2)",
+    "multiplier": "1",
+    "weight_decay": "n^(1/2)"
+   },
+   "W_out": {
+    "eps": "n^(1/2)",
+    "lr": "n^(-1/2)",
+    "multiplier": "1",
+    "weight_decay": "n^(1/2)"
+   },
+   "embed": {
+    "eps": "n^(-1/2)",
+    "lr": "n^(1/2)",
+    "multiplier": "1",
+    "weight_decay": "n^(-1/2)"
+   }
+  },
+  "stated": [
+   "Gaussian init draws",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attained step magnitude",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "dictionary frame gap",
+   "eps-damped onset",
+   "non-lazy tensor at W_h",
+   "non-lazy tensor at W_out",
+   "orthogonal input-covariance capture",
+   "orthogonal saturated Newton-Schulz branch",
+   "orthogonal_flat_spectrum",
+   "own-frame gap",
+   "post-filter normalisation memory class",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "uniform id growth",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "()",
+  "warned": 1
+ },
+ "lookup_mlp/SGD": {
+  "factors": {},
+  "forward": {
+   "W_h": "1",
+   "W_out": "n^(-1/2)",
+   "embed": "1",
+   "h": "1",
+   "tokens": "1"
+  },
+  "issues": [
+   "the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built"
+  ],
+  "params": {
+   "W_h": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "False"
+   },
+   "embed": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   }
+  },
+  "rules": {
+   "refused": "DerivationError: coefficients not derived: the derivation's fixed points did not settle (the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built)"
+  },
+  "stated": [
+   "Gaussian init draws",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "non-lazy tensor at W_h",
+   "non-lazy tensor at W_out",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "uniform id growth",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "('the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built',)",
+  "warned": 1
+ },
+ "mlp2/ADAM": {
+  "factors": {},
+  "forward": {
+   "W_h1": "1",
+   "W_in": "1",
+   "W_out": "n^(-1/2)",
+   "b_h1": "1",
+   "b_in": "1",
+   "b_out": "1",
+   "h0": "1",
+   "h1": "1",
+   "x": "1"
+  },
+  "issues": [],
+  "params": {
+   "W_h1": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "b_h1": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "None",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "b_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "None",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "b_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "None",
+    "structure": "aligned",
+    "unproven": "False"
+   }
+  },
+  "rule_assumes": {
+   "W_h1": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attained training-scale gradient sum",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "orthogonal addends",
+    "propagation split's draw law",
+    "random forward independence",
+    "rank-stable limit",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_in": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attained training-scale gradient sum",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "orthogonal addends",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_out": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attained training-scale gradient sum",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "orthogonal addends",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "b_h1": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attained training-scale gradient sum",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "orthogonal addends",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "b_in": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attained training-scale gradient sum",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "orthogonal addends",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "b_out": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attained training-scale gradient sum",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "orthogonal addends",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ]
+  },
+  "rules": {
+   "W_h1": {
+    "eps": "n^-1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   },
+   "W_in": {
+    "eps": "n^-1",
+    "lr": "1",
+    "multiplier": "1",
+    "weight_decay": "1"
+   },
+   "W_out": {
+    "eps": "1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   },
+   "b_h1": {
+    "eps": "n^-1",
+    "lr": "1",
+    "multiplier": "1",
+    "weight_decay": "1"
+   },
+   "b_in": {
+    "eps": "n^-1",
+    "lr": "1",
+    "multiplier": "1",
+    "weight_decay": "1"
+   },
+   "b_out": {
+    "eps": "1",
+    "lr": "1",
+    "multiplier": "1",
+    "weight_decay": "1"
+   }
+  },
+  "stated": [
+   "Gaussian init draws",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attained step magnitude",
+   "attained training-scale gradient sum",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "conditionally Gaussian update coherence",
+   "eps-damped onset",
+   "fixed id law",
+   "non-lazy tensor at W_h1",
+   "non-lazy tensor at W_out",
+   "orthogonal addends",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "()",
+  "warned": 1
+ },
+ "mlp2/MUON": {
+  "factors": {},
+  "forward": {
+   "W_h1": "1",
+   "W_in": "1",
+   "W_out": "n^(-1/2)",
+   "b_h1": "1",
+   "b_in": "1",
+   "b_out": "1",
+   "h0": "1",
+   "h1": "1",
+   "x": "1"
+  },
+  "issues": [],
+  "params": {
+   "W_h1": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "b_h1": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "None",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "b_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "None",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "b_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "None",
+    "structure": "aligned",
+    "unproven": "False"
+   }
+  },
+  "rule_assumes": {
+   "W_h1": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attained training-scale gradient sum",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "orthogonal addends",
+    "orthogonal input-covariance capture",
+    "orthogonal saturated Newton-Schulz branch",
+    "orthogonal_flat_spectrum",
+    "post-filter normalisation memory class",
+    "propagation split's draw law",
+    "random forward independence",
+    "rank-stable limit",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_in": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attained training-scale gradient sum",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "orthogonal addends",
+    "orthogonal input-covariance capture",
+    "orthogonal saturated Newton-Schulz branch",
+    "orthogonal_flat_spectrum",
+    "post-filter normalisation memory class",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_out": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attained training-scale gradient sum",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "orthogonal addends",
+    "orthogonal input-covariance capture",
+    "orthogonal saturated Newton-Schulz branch",
+    "orthogonal_flat_spectrum",
+    "post-filter normalisation memory class",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "b_h1": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attained training-scale gradient sum",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "orthogonal addends",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "b_in": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attained training-scale gradient sum",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "orthogonal addends",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "b_out": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attained training-scale gradient sum",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "orthogonal addends",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ]
+  },
+  "rules": {
+   "W_h1": {
+    "eps": "1",
+    "lr": "n^(-1/2)",
+    "multiplier": "1",
+    "weight_decay": "n^(1/2)"
+   },
+   "W_in": {
+    "eps": "n^(-1/2)",
+    "lr": "n^(1/2)",
+    "multiplier": "1",
+    "weight_decay": "n^(-1/2)"
+   },
+   "W_out": {
+    "eps": "n^(1/2)",
+    "lr": "n^(-1/2)",
+    "multiplier": "1",
+    "weight_decay": "n^(1/2)"
+   },
+   "b_h1": {
+    "eps": "n^-1",
+    "lr": "1",
+    "multiplier": "1",
+    "weight_decay": "1"
+   },
+   "b_in": {
+    "eps": "n^-1",
+    "lr": "1",
+    "multiplier": "1",
+    "weight_decay": "1"
+   },
+   "b_out": {
+    "eps": "1",
+    "lr": "1",
+    "multiplier": "1",
+    "weight_decay": "1"
+   }
+  },
+  "stated": [
+   "Gaussian init draws",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attained step magnitude",
+   "attained training-scale gradient sum",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "conditionally Gaussian update coherence",
+   "dictionary frame gap",
+   "eps-damped onset",
+   "fixed id law",
+   "non-lazy tensor at W_h1",
+   "non-lazy tensor at W_out",
+   "orthogonal addends",
+   "orthogonal input-covariance capture",
+   "orthogonal saturated Newton-Schulz branch",
+   "orthogonal_flat_spectrum",
+   "own-frame gap",
+   "post-filter normalisation memory class",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "()",
+  "warned": 1
+ },
+ "mlp2/SGD": {
+  "factors": {},
+  "forward": {
+   "W_h1": "1",
+   "W_in": "1",
+   "W_out": "n^(-1/2)",
+   "b_h1": "1",
+   "b_in": "1",
+   "b_out": "1",
+   "h0": "1",
+   "h1": "1",
+   "x": "1"
+  },
+  "issues": [
+   "the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built"
+  ],
+  "params": {
+   "W_h1": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "b_h1": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "None",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "b_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "None",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "b_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "None",
+    "structure": "aligned",
+    "unproven": "False"
+   }
+  },
+  "rules": {
+   "refused": "DerivationError: coefficients not derived: the derivation's fixed points did not settle (the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built)"
+  },
+  "stated": [
+   "Gaussian init draws",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attained training-scale gradient sum",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "fixed id law",
+   "non-lazy tensor at W_h1",
+   "non-lazy tensor at W_out",
+   "orthogonal addends",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "('the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built',)",
+  "warned": 1
+ },
+ "mlp3_tanh/ADAM": {
+  "factors": {},
+  "forward": {
+   "W_h1": "1",
+   "W_h2": "1",
+   "W_in": "1",
+   "W_out": "n^(-1/2)",
+   "h0": "1",
+   "h1": "1",
+   "h2": "1",
+   "x": "1"
+  },
+  "issues": [],
+  "params": {
+   "W_h1": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_h2": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "False"
+   }
+  },
+  "rule_assumes": {
+   "W_h1": [
+    "Gaussian activation input",
+    "Gaussian init draws",
+    "activation change in range",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "propagation split's draw law",
+    "random forward independence",
+    "rank-stable limit",
+    "sum term moments",
+    "summed backward noncancellation",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_h2": [
+    "Gaussian activation input",
+    "Gaussian init draws",
+    "activation change in range",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "propagation split's draw law",
+    "random forward independence",
+    "rank-stable limit",
+    "sum term moments",
+    "summed backward noncancellation",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_in": [
+    "Gaussian activation input",
+    "Gaussian init draws",
+    "activation change in range",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "propagation split's draw law",
+    "random forward independence",
+    "sum term moments",
+    "summed backward noncancellation",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_out": [
+    "Gaussian activation input",
+    "Gaussian init draws",
+    "activation change in range",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "propagation split's draw law",
+    "random forward independence",
+    "sum term moments",
+    "summed backward noncancellation",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ]
+  },
+  "rules": {
+   "W_h1": {
+    "eps": "n^-1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   },
+   "W_h2": {
+    "eps": "n^-1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   },
+   "W_in": {
+    "eps": "n^-1",
+    "lr": "1",
+    "multiplier": "1",
+    "weight_decay": "1"
+   },
+   "W_out": {
+    "eps": "1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   }
+  },
+  "stated": [
+   "Gaussian activation input",
+   "Gaussian init draws",
+   "activation change in range",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attained step magnitude",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "conditionally Gaussian update coherence",
+   "eps-damped onset",
+   "fixed id law",
+   "non-lazy tensor at W_h1",
+   "non-lazy tensor at W_h2",
+   "non-lazy tensor at W_out",
+   "nondegenerate read at W_h1 (input 0, input) at h1",
+   "nondegenerate read at W_h2 (input 0, input) at h2",
+   "nondegenerate read at W_in (input 0, input) at h0",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "sum term moments",
+   "summed backward noncancellation",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "()",
+  "warned": 1
+ },
+ "mlp3_tanh/SGD": {
+  "factors": {},
+  "forward": {
+   "W_h1": "1",
+   "W_h2": "1",
+   "W_in": "1",
+   "W_out": "n^(-1/2)",
+   "h0": "1",
+   "h1": "1",
+   "h2": "1",
+   "x": "1"
+  },
+  "issues": [
+   "the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built"
+  ],
+  "params": {
+   "W_h1": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_h2": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "False"
+   }
+  },
+  "rules": {
+   "refused": "DerivationError: coefficients not derived: the derivation's fixed points did not settle (the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built)"
+  },
+  "stated": [
+   "Gaussian activation input",
+   "Gaussian init draws",
+   "activation change in range",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "fixed id law",
+   "non-lazy tensor at W_h1",
+   "non-lazy tensor at W_h2",
+   "non-lazy tensor at W_out",
+   "nondegenerate read at W_h1 (input 0, input) at h1",
+   "nondegenerate read at W_h2 (input 0, input) at h2",
+   "nondegenerate read at W_in (input 0, input) at h0",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "sum term moments",
+   "summed backward noncancellation",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "('the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built',)",
+  "warned": 1
+ },
+ "mlp_positions/ADAM": {
+  "factors": {},
+  "forward": {
+   "W_h": "1",
+   "W_in": "1",
+   "W_out": "n^(-1/2)",
+   "relu(W_h)": "1",
+   "relu(W_in)": "1",
+   "x": "1"
+  },
+  "issues": [],
+  "params": {
+   "W_h": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "False"
+   }
+  },
+  "rule_assumes": {
+   "W_h": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "propagation split's draw law",
+    "random forward independence",
+    "rank-stable limit",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_in": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "use-sum noncancellation",
+    "use-sum noncancellation beyond the sample",
+    "vanishing Z-dot"
+   ],
+   "W_out": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ]
+  },
+  "rules": {
+   "W_h": {
+    "eps": "n^-1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   },
+   "W_in": {
+    "eps": "n^-1",
+    "lr": "1",
+    "multiplier": "1",
+    "weight_decay": "1"
+   },
+   "W_out": {
+    "eps": "1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   }
+  },
+  "stated": [
+   "Gaussian init draws",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attained step magnitude",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "conditionally Gaussian update coherence",
+   "eps-damped onset",
+   "fixed id law",
+   "non-lazy tensor at W_h",
+   "non-lazy tensor at W_out",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "update-input alignment",
+   "use-sum noncancellation",
+   "use-sum noncancellation beyond the sample",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "()",
+  "warned": 1
+ },
+ "mlp_positions/SGD": {
+  "factors": {},
+  "forward": {
+   "W_h": "1",
+   "W_in": "1",
+   "W_out": "n^(-1/2)",
+   "relu(W_h)": "1",
+   "relu(W_in)": "1",
+   "x": "1"
+  },
+  "issues": [
+   "the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built"
+  ],
+  "params": {
+   "W_h": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_out": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "False"
+   }
+  },
+  "rules": {
+   "refused": "DerivationError: coefficients not derived: the derivation's fixed points did not settle (the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built)"
+  },
+  "stated": [
+   "Gaussian init draws",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "fixed id law",
+   "non-lazy tensor at W_h",
+   "non-lazy tensor at W_out",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "update-input alignment",
+   "use-sum noncancellation",
+   "use-sum noncancellation beyond the sample",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "('the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built',)",
+  "warned": 1
+ },
+ "parallel_block/ADAM": {
+  "build": {
+   "refused": "DerivationError: the keys of scores are needed: verified core unavailable"
+  }
+ },
+ "parallel_block/SGD": {
+  "build": {
+   "refused": "DerivationError: the keys of scores are needed: verified core unavailable"
+  }
+ },
+ "prenorm_mlp_stack/ADAM": {
+  "derive": {
+   "refused": "DerivationError: res: verified core unavailable; cannot establish stream write or history scope"
+  },
+  "warned": 1
+ },
+ "prenorm_mlp_stack/SGD": {
+  "derive": {
+   "refused": "DerivationError: res: verified core unavailable; cannot establish stream write or history scope"
+  },
+  "warned": 1
+ },
+ "prenorm_tanh_stack/ADAM": {
+  "derive": {
+   "refused": "DerivationError: res: verified core unavailable; cannot establish stream write or history scope"
+  },
+  "warned": 1
+ },
+ "prenorm_tanh_stack/SGD": {
+  "derive": {
+   "refused": "DerivationError: res: verified core unavailable; cannot establish stream write or history scope"
+  },
+  "warned": 1
+ },
+ "tied_roundtrip/ADAM": {
+  "factors": {},
+  "forward": {
+   "R": "1",
+   "V0": "1",
+   "V1": "1",
+   "W": "1",
+   "Wf": "1",
+   "Wt": "n^(-1/2)",
+   "a_detached": "n^(-1/2)",
+   "h0": "1",
+   "logits": "1",
+   "s12": "1",
+   "x": "1"
+  },
+  "issues": [],
+  "params": {
+   "R": {
+    "eps_gradient": "None",
+    "grad": "n^(-1/2)",
+    "grad_peak": "None",
+    "mu": "n^(-1/2)",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "V0": {
+    "eps_gradient": "None",
+    "grad": "n^(-1/2)",
+    "grad_peak": "None",
+    "mu": "None",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "V1": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   }
+  },
+  "rule_assumes": {
+   "R": [
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "init sum separation",
+    "nested built share",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "signed sum separation",
+    "sum term moments",
+    "summed backward noncancellation",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "V0": [],
+   "V1": [
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "init sum separation",
+    "nested built share",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "signed sum separation",
+    "sum term moments",
+    "summed backward noncancellation",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W": [
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay box",
+    "decay equilibrium",
+    "decay horizon",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "init sum separation",
+    "nested built share",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "signed sum separation",
+    "sum term moments",
+    "summed backward noncancellation",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ]
+  },
+  "rules": {
+   "R": {
+    "eps": "n^(-1/2)",
+    "lr": "n^(-1/2)",
+    "multiplier": "1",
+    "weight_decay": "n^(1/2)"
+   },
+   "V0": {
+    "eps": "None",
+    "lr": "None",
+    "multiplier": "1",
+    "weight_decay": "None"
+   },
+   "V1": {
+    "eps": "1",
+    "lr": "1",
+    "multiplier": "1",
+    "weight_decay": "1"
+   },
+   "W": {
+    "eps": "1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   }
+  },
+  "stated": [
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attained step magnitude",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "conditionally Gaussian update coherence",
+   "correlated operands do not cancel",
+   "eps-damped onset",
+   "fixed id law",
+   "init sum separation",
+   "nested built share",
+   "non-lazy tensor at R",
+   "non-lazy tensor at Wf",
+   "non-lazy tensor at Wt",
+   "non-lazy tensor at a_detached",
+   "own-row readout",
+   "propagation split's draw law",
+   "random forward independence",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "signed sum separation",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "uncancelled entrywise paths",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "()",
+  "warned": 1
+ },
+ "tied_roundtrip/SGD": {
+  "factors": {},
+  "forward": {
+   "R": "1",
+   "V0": "1",
+   "V1": "1",
+   "W": "1",
+   "Wf": "1",
+   "Wt": "n^(-1/2)",
+   "a_detached": "n^(-1/2)",
+   "h0": "1",
+   "logits": "1",
+   "s12": "1",
+   "x": "1"
+  },
+  "issues": [
+   "the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built"
+  ],
+  "params": {
+   "R": {
+    "eps_gradient": "None",
+    "grad": "n^(-1/2)",
+    "grad_peak": "None",
+    "mu": "n^(-1/2)",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "V0": {
+    "eps_gradient": "None",
+    "grad": "n^(-1/2)",
+    "grad_peak": "None",
+    "mu": "None",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "V1": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   }
+  },
+  "rules": {
+   "refused": "DerivationError: coefficients not derived: the derivation's fixed points did not settle (the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built)"
+  },
+  "stated": [
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "correlated operands do not cancel",
+   "fixed id law",
+   "init sum separation",
+   "nested built share",
+   "non-lazy tensor at R",
+   "non-lazy tensor at Wf",
+   "non-lazy tensor at Wt",
+   "non-lazy tensor at a_detached",
+   "own-row readout",
+   "propagation split's draw law",
+   "random forward independence",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "signed sum separation",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "uncancelled entrywise paths",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "('the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built',)",
+  "warned": 1
+ },
+ "transformer/ADAM": {
+  "build": {
+   "refused": "ValueError: softmax of scores0: its keys are restricted upstream (verified core unavailable)"
+  }
+ },
+ "transformer/MUON": {
+  "build": {
+   "refused": "ValueError: softmax of scores0: its keys are restricted upstream (verified core unavailable)"
+  }
+ },
+ "transformer/SGD": {
+  "build": {
+   "refused": "ValueError: softmax of scores0: its keys are restricted upstream (verified core unavailable)"
+  }
+ },
+ "two_heads/ADAM": {
+  "factors": {},
+  "forward": {
+   "W_h": "1",
+   "W_in": "1",
+   "W_main": "n^(-1/2)",
+   "W_side": "n^(-1/2)",
+   "h0": "1",
+   "h1": "1",
+   "logits": "n^(-1/2)",
+   "x": "1"
+  },
+  "issues": [],
+  "params": {
+   "W_h": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_main": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_side": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "True"
+   }
+  },
+  "rule_assumes": {
+   "W_h": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "consumer-sum noncancellation",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "init sum separation",
+    "propagation split's draw law",
+    "random forward independence",
+    "rank-stable limit",
+    "relu change unmasked",
+    "signed sum separation",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_in": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "consumer-sum noncancellation",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "init sum separation",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "signed sum separation",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_main": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "init sum separation",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "signed sum separation",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ],
+   "W_side": [
+    "Gaussian init draws",
+    "activation gradient independence",
+    "attained accumulated update",
+    "attained change not cancelled",
+    "attained grown action on a new vector",
+    "attained step magnitude",
+    "attainment unknown: recurrence refused",
+    "backward alignment",
+    "change terms not anticorrelated",
+    "conditionally Gaussian update coherence",
+    "decay equilibrium",
+    "decay step stationarity",
+    "eps-damped onset",
+    "fixed id law",
+    "init sum separation",
+    "propagation split's draw law",
+    "random forward independence",
+    "relu change unmasked",
+    "signed sum separation",
+    "sum term moments",
+    "summed backward noncancellation",
+    "symmetric activation input",
+    "trained random backward independence",
+    "unbuilt change independence",
+    "update-input alignment",
+    "vanishing Z-dot"
+   ]
+  },
+  "rules": {
+   "W_h": {
+    "eps": "n^-1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   },
+   "W_in": {
+    "eps": "n^-1",
+    "lr": "1",
+    "multiplier": "1",
+    "weight_decay": "1"
+   },
+   "W_main": {
+    "eps": "1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   },
+   "W_side": {
+    "eps": "1",
+    "lr": "n^-1",
+    "multiplier": "1",
+    "weight_decay": "n"
+   }
+  },
+  "stated": [
+   "Gaussian init draws",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attained step magnitude",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "conditionally Gaussian update coherence",
+   "consumer-sum noncancellation",
+   "correlated operands do not cancel",
+   "eps-damped onset",
+   "fixed id law",
+   "init sum separation",
+   "non-lazy tensor at W_h",
+   "non-lazy tensor at W_main",
+   "non-lazy tensor at W_side",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "signed sum separation",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "uncancelled entrywise paths",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "()",
+  "warned": 1
+ },
+ "two_heads/SGD": {
+  "factors": {},
+  "forward": {
+   "W_h": "1",
+   "W_in": "1",
+   "W_main": "n^(-1/2)",
+   "W_side": "n^(-1/2)",
+   "h0": "1",
+   "h1": "1",
+   "logits": "n^(-1/2)",
+   "x": "1"
+  },
+  "issues": [
+   "the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built"
+  ],
+  "params": {
+   "W_h": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^(-1/2)",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_in": {
+    "eps_gradient": "None",
+    "grad": "n^-1",
+    "grad_peak": "None",
+    "mu": "1",
+    "proven_grad": "None",
+    "sigma": "1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_main": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "True"
+   },
+   "W_side": {
+    "eps_gradient": "None",
+    "grad": "1",
+    "grad_peak": "None",
+    "mu": "n^-1",
+    "proven_grad": "None",
+    "sigma": "n^-1",
+    "structure": "aligned",
+    "unproven": "True"
+   }
+  },
+  "rules": {
+   "refused": "DerivationError: coefficients not derived: the derivation's fixed points did not settle (the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built)"
+  },
+  "stated": [
+   "Gaussian init draws",
+   "activation gradient independence",
+   "attained accumulated update",
+   "attained change not cancelled",
+   "attained grown action on a new vector",
+   "attainment unknown: recurrence refused",
+   "backward alignment",
+   "canonical built part",
+   "change terms not anticorrelated",
+   "conditional projection moments",
+   "consumer-sum noncancellation",
+   "correlated operands do not cancel",
+   "fixed id law",
+   "init sum separation",
+   "non-lazy tensor at W_h",
+   "non-lazy tensor at W_main",
+   "non-lazy tensor at W_side",
+   "propagation split's draw law",
+   "random forward independence",
+   "rank-stable limit",
+   "readout coherence, generic constants",
+   "relu change unmasked",
+   "signed sum separation",
+   "sum term moments",
+   "summed backward noncancellation",
+   "symmetric activation input",
+   "trained random backward independence",
+   "unbuilt change independence",
+   "uncancelled entrywise paths",
+   "update-input alignment",
+   "vanishing Z-dot",
+   "verified core unavailable"
+  ],
+  "unavailable_stated": true,
+  "unsettled": "('the onset recurrence the steps are sized by was refused: orders: the onset recurrence is stepped in the verified core, which is not built',)",
+  "warned": 1
+ },
+ "two_stage_stack/ADAM": {
+  "derive": {
+   "refused": "DerivationError: a.res: verified core unavailable; cannot establish stream write or history scope"
+  },
+  "warned": 1
+ },
+ "two_stage_stack/SGD": {
+  "derive": {
+   "refused": "DerivationError: a.res: verified core unavailable; cannot establish stream write or history scope"
+  },
+  "warned": 1
+ }
+}

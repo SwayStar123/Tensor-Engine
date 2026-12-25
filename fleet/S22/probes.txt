@@ -1,0 +1,52 @@
+
+== P1 axis-name codec round trip (_name/_unname, scale ops)
+ok 15 names
+
+== P2 malformed %-escape decoding
+'%' raises ValueError
+'%4' -> '\x04'
+'%ZZ' raises ValueError
+'a%FF' raises UnicodeDecodeError
+
+== P3 rank-cap descriptor: axis names written raw (rulecheck_fields._powers)
+'width' 'spectral width:2' -> n^2 ROUND-TRIP
+   structure: flat
+'a b' 'spectral a b:2' raises CoreError rank: bad transform descriptor [spectral, a, b:2]
+   structure raises CoreError structure: bad transform descriptor [spectral, a, b:2]
+'a,b' 'spectral a,b:2' raises CoreError rank: bad monomial item 'a' in 'a,b:2'
+   structure raises CoreError structure: bad monomial item 'a' in 'a,b:2'
+'a:b' 'spectral a:b:2' raises CoreError rank: bad monomial item 'a:b:2' in 'a:b:2'
+   structure raises CoreError structure: bad monomial item 'a:b:2' in 'a:b:2'
+':free x%' 'spectral :free x%:2' raises CoreError rank: bad transform descriptor [spectral, :free, x%:2]
+   structure raises CoreError structure: bad transform descriptor [spectral, :free, x%:2]
+'x:1,y' 'spectral x:1,y:2' -> x y^2 MISMATCH
+   structure: flat
+
+== P4 clear_cache coverage: lru caches of core.py it leaves
+not cleared: proved CacheInfo(hits=0, misses=0, maxsize=None, currsize=0)
+not cleared: _cached.__wrapped__ CacheInfo(hits=0, misses=45, maxsize=65536, currsize=45)
+not cleared: _overlap_reply CacheInfo(hits=0, misses=0, maxsize=256, currsize=0)
+not cleared: _passes_reply CacheInfo(hits=0, misses=0, maxsize=256, currsize=0)
+not cleared: _moment_reply CacheInfo(hits=0, misses=0, maxsize=256, currsize=0)
+not cleared: _product_reply CacheInfo(hits=0, misses=0, maxsize=256, currsize=0)
+not cleared: half_line_moments.__wrapped__ CacheInfo(hits=0, misses=0, maxsize=None, currsize=0)
+
+== P5 TE_CORE_LOG replay of a real derivation's log
+196 log lines; first tokens: ['add', 'alternating', 'box.corner', 'chart', 'chart.action', 'chart.leaf', 'chart.profile', 'copies', 'degrees', 'equivalent', 'fold', 'fold.history', 'init.moment', 'max', 'mehler', 'moment', 'moments', 'op', 'overlap', 'param.support', 'parity', 'passes', 'premise', 'proved', 'quad', 'quad.cells', 'rank', 'ray', 'reads.atleast', 'reads.combine', 'reads.demand', 'reads.flow', 'reads.join', 'reads.mask', 'reads.member', 'reads.pull', 'reads.pullev', 'reads.seed', 'reads.seedev', 'reads.term', 'scalar', 'scalar.affine', 'scalar.bounds', 'scalar.direction', 'scalar.flat', 'scalar.jet', 'scalar.keys', 'scalar.map', 'scalar.pass', 'scalar.powers', 'scalar.row', 'scalar.series', 'scalar.window', 'separable', 'separate', 'sign-log', 'slots', 'solver', 'step.leaf', 'structure']
+lines without exactly one tab: 94
+replay raises ValueError invalid literal for int() with base 0: '_'
+
+== P6 replay on single ops outside its prefix list
+moment replay raises ValueError invalid literal for int() with base 10: 'pow'
+box.corner replay raises ValueError invalid literal for int() with base 0: 'width'
+step.leaf replay raises ValueError invalid literal for int() with base 10: 'floor'
+structure replay differences: 0
+
+== P7 big / odd rationals through the scale codec
+ok
+
+== P8 cached-message keys: equal keys, different text (_filter_report)
+'base betas (0.5, 1) are not in [0, 1)' | 'base betas (0.5, 1) are not in [0, 1)'
+
+== P9 scale reply cache under a changed monomial cap (normal form read at each call)
+add: max(min(L n^2, L^4), min(L^3 n, n^3)) cache CacheInfo(hits=0, misses=5, maxsize=65536, currsize=5)

@@ -1,0 +1,44 @@
+attention_block/ADAM | refusal names core | {'refused': 'ValueError: softmax of scores: its keys are restricted upstream (verified core unavailable)'}
+attention_block/SGD | refusal names core | {'refused': 'ValueError: softmax of scores: its keys are restricted upstream (verified core unavailable)'}
+cat_norm/ADAM | refusal names core | {'refused': 'DerivationError: cat: verified core unavailable: cannot track copies'}
+cat_norm/SGD | refusal names core | {'refused': 'DerivationError: cat: verified core unavailable: cannot track copies'}
+completep/ADAM | refusal FINDING: does NOT name the core | {'refused': "ValueError: softmax of scores_alibi: its keys are restricted upstream; use mask='none'"}
+completep/SGD | refusal FINDING: does NOT name the core | {'refused': "ValueError: softmax of scores_alibi: its keys are restricted upstream; use mask='none'"}
+copy_sum/ADAM | refusal names core | {'refused': 'DerivationError: v_rep: verified core unavailable: cannot track broadcast copies'}
+copy_sum/SGD | refusal names core | {'refused': 'DerivationError: v_rep: verified core unavailable: cannot track broadcast copies'}
+deep_transformer/ADAM | refusal names core | {'refused': 'ValueError: softmax of scores: its keys are restricted upstream (verified core unavailable)'}
+deep_transformer/SGD | refusal names core | {'refused': 'ValueError: softmax of scores: its keys are restricted upstream (verified core unavailable)'}
+dropout_mlp/ADAM | derived | W_h1: {'structure': ('sign', 'aligned')}; W_in: {'structure': ('sign', 'aligned')}; W_out: {'structure': ('sign', 'aligned')}
+dropout_mlp/SGD | derived | rules refused: names core
+gated_residual/ADAM | refusal names core | {'refused': 'DerivationError: res: verified core unavailable; cannot establish stream write or history scope'}
+gated_residual/SGD | refusal names core | {'refused': 'DerivationError: res: verified core unavailable; cannot establish stream write or history scope'}
+gpt/ADAM | refusal names core | {'refused': 'ValueError: softmax of scores0: its keys are restricted upstream (verified core unavailable)'}
+gpt/MUON | refusal names core | {'refused': 'ValueError: softmax of scores0: its keys are restricted upstream (verified core unavailable)'}
+gpt/SGD | refusal names core | {'refused': 'ValueError: softmax of scores0: its keys are restricted upstream (verified core unavailable)'}
+hourglass/ADAM | refusal names core | {'refused': 'ValueError: propagation share for merge: cannot verify min(1, inner^(-1/2) outer^(1/2)) <= 0 without the verified cor
+hourglass/SGD | refusal names core | {'refused': 'ValueError: propagation share for merge: cannot verify min(1, inner^(-1/2) outer^(1/2)) <= 0 without the verified cor
+lookup_mlp/ADAM | derived | W_h: {'structure': ('sign', 'aligned')}; W_out: {'structure': ('sign', 'aligned')}; embed: {'structure': ('sign', 'aligned')}
+lookup_mlp/MUON | derived | W_h: {'mu': ('n^(-1/2)', 'n^-1'), 'structure': ('flat', 'aligned')}; W_out: {'structure': ('flat', 'aligned')}; embed: {'structure': ('flat', 'aligned')}; rule W_h: {'lr': ('1', 'n^(-1/2)'), 'weight_decay': ('1', 'n^(1/2)')}
+lookup_mlp/SGD | derived | rules refused: names core
+mlp2/ADAM | derived | W_h1: {'structure': ('sign', 'aligned')}; W_in: {'structure': ('sign', 'aligned')}; W_out: {'structure': ('sign', 'aligned')}; b_h1: {'structure': ('sign', 'aligned')}; b_in: {'structure': ('sign', 'aligned')}; b_out: {'structure': ('sign', 'aligned')}
+mlp2/MUON | derived | W_h1: {'mu': ('n^(-1/2)', 'n^-1'), 'structure': ('flat', 'aligned')}; W_in: {'structure': ('flat', 'aligned')}; W_out: {'structure': ('flat', 'aligned')}; b_h1: {'structure': ('sign', 'aligned')}; b_in: {'structure': ('sign', 'aligned')}; b_out: {'structure': ('sign', 'aligned')}; rule W_h1: {'lr': ('1', 'n^(-1/2)'), 'weight_decay': ('1', 'n^(1/2)')}
+mlp2/SGD | derived | rules refused: names core
+mlp3_tanh/ADAM | derived | W_h1: {'structure': ('sign', 'aligned')}; W_h2: {'structure': ('sign', 'aligned')}; W_in: {'structure': ('sign', 'aligned')}; W_out: {'structure': ('sign', 'aligned')}
+mlp3_tanh/SGD | derived | rules refused: names core
+mlp_positions/ADAM | derived | W_h: {'mu': ('min(positions^(1/2) n^-1, n^(-1/2))', 'n^-1'), 'grad': ('min(positions^(1/2) n^-1, n^(-1/2))', 'n^-1'), 'structure': ('sign', 'aligned')}; W_in: {'grad': ('min(positions^(1/2) n^-1, n^(-1/2))', 'n^-1'), 'structure': ('sign', 'aligned')}; W_out: {'mu': ('min(positions^(1/2) n^-1, n^(-1/2))', 'n^-1'), 'structure': ('sign', 'aligned')}; rule W_h: {'lr': ('min(positions^(1/2) n^-1, n^(-1/2))', 'n^-1'), 'weight_decay': ('max(positions^(-1/2) n, n^(1/2))', 'n')}; rule W_out: {'lr': ('min(positions^(1/2) n^-1, n^(-1/2))', 'n^-1'), 'weight_decay': ('max(positions^(-1/2) n, n^(1/2))', 'n')}
+mlp_positions/SGD | derived | rules refused: names core
+parallel_block/ADAM | refusal names core | {'refused': 'DerivationError: the keys of scores are needed: verified core unavailable'}
+parallel_block/SGD | refusal names core | {'refused': 'DerivationError: the keys of scores are needed: verified core unavailable'}
+prenorm_mlp_stack/ADAM | refusal names core | {'refused': 'DerivationError: res: verified core unavailable; cannot establish stream write or history scope'}
+prenorm_mlp_stack/SGD | refusal names core | {'refused': 'DerivationError: res: verified core unavailable; cannot establish stream write or history scope'}
+prenorm_tanh_stack/ADAM | refusal names core | {'refused': 'DerivationError: res: verified core unavailable; cannot establish stream write or history scope'}
+prenorm_tanh_stack/SGD | refusal names core | {'refused': 'DerivationError: res: verified core unavailable; cannot establish stream write or history scope'}
+tied_roundtrip/ADAM | derived | R: {'structure': ('sign', 'aligned')}; V0: {'structure': ('sign', 'aligned')}; V1: {'structure': ('sign', 'aligned')}; W: {'structure': ('sign', 'aligned')}
+tied_roundtrip/SGD | derived | rules refused: names core
+transformer/ADAM | refusal names core | {'refused': 'ValueError: softmax of scores0: its keys are restricted upstream (verified core unavailable)'}
+transformer/MUON | refusal names core | {'refused': 'ValueError: softmax of scores0: its keys are restricted upstream (verified core unavailable)'}
+transformer/SGD | refusal names core | {'refused': 'ValueError: softmax of scores0: its keys are restricted upstream (verified core unavailable)'}
+two_heads/ADAM | derived | W_h: {'structure': ('sign', 'aligned')}; W_in: {'structure': ('sign', 'aligned')}; W_main: {'structure': ('sign', 'aligned')}; W_side: {'structure': ('sign', 'aligned')}
+two_heads/SGD | derived | rules refused: names core
+two_stage_stack/ADAM | refusal names core | {'refused': 'DerivationError: a.res: verified core unavailable; cannot establish stream write or history scope'}
+two_stage_stack/SGD | refusal names core | {'refused': 'DerivationError: a.res: verified core unavailable; cannot establish stream write or history scope'}
