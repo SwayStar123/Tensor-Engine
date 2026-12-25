@@ -19,7 +19,7 @@ from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.sde import EpsilonResponse, StationaryResponse, TrainingScale, Undetermined, parameter_schedules
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.relative import Relative
-from tensor_engine.stock_reading import read_group, read_optimizer
+from tensor_engine.stock_reading import PROBED, read_group, read_optimizer
 from tensor_engine.filter_transforms import ScheduledNesterov
 from tensor_engine.step_schedules import Accumulated, Rectified
 from tensor_engine.update_norms import PostSecondMoment, ShapeScaled
@@ -88,7 +88,7 @@ READINGS = [
 def test_each_read_setting_gives_its_composition_of_transforms(build, expected):
     """Momentum form, no momentum (no beta read), coupled vs decoupled decay, read off the groups; execution flags
     (foreach) are not read."""
-    assert _read(build) == expected
+    assert _read(build) == expected.resting_on(PROBED)
 
 
 REFUSALS = [
@@ -142,7 +142,7 @@ class SignedSGD(torch.optim.SGD):
 def test_a_subclass_reads_the_step_it_executes():
     """Nothing reads the class: a subclass with its base's step is its base's descriptor, one overriding the step is
     read by the overriding law (a sign step no transform executes without a filter: refused, not read as SGD)."""
-    assert _read(Renamed) == ADAM
+    assert _read(Renamed) == ADAM.resting_on(PROBED)
     with pytest.raises(ValueError, match="positive.*no transform executes it"):
         _read(lambda p: SignedSGD(p, lr=0.1))
 
@@ -228,12 +228,22 @@ def _projected(p):
     (_cycled, "an lr scheduler is attached"),               # read beta1 0.95 for the user's 0.9, cycled each step
     (_hooked_parameter, "carries a gradient hook"),         # signSGD read as SGD
     (_negative, "lr is negative"),
+    (hand.BufferOnParameter, "keeps memory on the parameter's object"),
+    (hand.BufferInClass, "step 2 on the probe is not the same step on new tensors"),
+    (hand.GlobalAccumulator, "step 1 on the probe is not the same step on new tensors"),
+    (lambda p: hand.DataBranch(p, lambda g: torch.equal(g, torch.zeros_like(g))), "does not trace .*equal"),
+    (lambda p: hand.DataBranch(p, lambda g: torch.allclose(g, torch.zeros_like(g))), "does not trace .*allclose"),
+    (lambda p: hand.DataBranch(p, lambda g: not torch.is_nonzero(g.sum())), "does not trace .*data-dependent"),
+    (lambda p: hand.DataBranch(p, lambda g: g.flatten().tolist()[0] == 0), "branches in Python on a traced value"),
+    (hand.CoupledLARS, "weight-relative step .* carries an L2 term"),
 ], ids=lambda case: getattr(case, "__name__", None))
 def test_a_step_the_trace_of_one_parameter_does_not_carry_is_refused(build, reason):
     """Each was read as plain SGD at its lr: a write lost through a second view, a stale view, rsub's alpha on the
     wrong operand, a branch on the gradient baked in, memory outside the parameter's state, a norm over the group,
     a hook projecting the model; a scheduler's point on its schedule read as the base lr or beta1, a tensor hook
-    changing the gradient before the step, a negative lr's ascent."""
+    changing the gradient before the step, a negative lr's ascent; a heavy ball's buffer kept on the parameter, in a
+    class dict or a module global, a branch on a Python value of the gradient's data; LARS on an L2 gradient, whose
+    relative step is derived with decoupled decay only."""
     with pytest.raises(ValueError, match=f"group 0: .*{reason}"):
         _read(build)
 
@@ -241,7 +251,7 @@ def test_a_step_the_trace_of_one_parameter_does_not_carry_is_refused(build, reas
 def test_a_write_to_a_scratch_tensor_is_not_read_into_the_step():
     """An ``out=`` write is the out tensor's, not its first operand's: plain SGD beside an unread look-ahead was
     read as Nesterov."""
-    assert _read(lambda p: hand.ScratchOut(p, mu=0.9)) == Chain(PLAIN)
+    assert _read(lambda p: hand.ScratchOut(p, mu=0.9)) == Chain(PLAIN).resting_on(PROBED)
 
 
 def test_reading_leaves_the_optimizer_as_it_was():
@@ -252,6 +262,42 @@ def test_reading_leaves_the_optimizer_as_it_was():
     read_optimizer(optimizer, TRACED(), model)
     assert optimizer.param_groups is groups and optimizer.state is state and not state
     assert all(torch.equal(p, q) for p, q in zip(model.parameters(), before))
+
+
+def test_a_refused_step_that_wrote_the_model_or_the_optimizer_leaves_both_as_they_were():
+    """A post-step hook halving the weights and appending to a list the optimizer holds runs on the probe steps: the
+    reading is refused and both are put back."""
+    model = MLP(4)
+    optimizer = torch.optim.SGD(model.parameters(), lr=0.1)
+    optimizer.seen = []
+
+    def hook(*_):
+        optimizer.seen.append(None)
+        for p in model.parameters():
+            p.data.mul_(0.5)
+    optimizer.register_step_post_hook(hook)
+    before = [p.detach().clone() for p in model.parameters()]
+    with pytest.raises(ValueError, match="writes its own attributes and the optimizer's parameters themselves"):
+        read_optimizer(optimizer, TRACED(), model)
+    assert optimizer.seen == [] and all(torch.equal(p, q) for p, q in zip(model.parameters(), before))
+
+
+def test_a_group_is_read_at_its_own_place_among_the_optimizers():
+    """A step reading its group's index is each group's own: the first reads SGD, the second's 3 lr g is refused."""
+    model = MLP(4)
+    first, *rest = model.parameters()
+    optimizer = hand.LaterGroupsTripled([{"params": [first]}, {"params": rest}])
+    assert read_group(optimizer, optimizer.param_groups[0])[0] == Chain(PLAIN)
+    with pytest.raises(ValueError, match="group 1: .*a factor of the parameter's shape .*3.0"):
+        read_optimizer(optimizer, TRACED(), model)
+
+
+def test_a_read_optimizers_derivation_states_that_its_step_was_read_on_probes():
+    """`PROBED` rides on the descriptor (`Optimizer.rests_on`) into `Derivation.stated`; a preset's states none."""
+    reading = _read(torch.optim.AdamW)
+    assert reading == ADAM.resting_on(PROBED) != ADAM
+    assert PROBED in derive_for(TRACED().graph, reading).stated
+    assert PROBED not in derive_for(TRACED().graph, ADAM).stated
 
 
 HANDWRITTEN = [
@@ -445,7 +491,7 @@ def test_tied_weights_read_under_their_engine_name():
     tokens = torch.randint(0, 8, (16,))
     traced = trace(Tied, lambda model: (tokens,), widths=(4, 8), layouts={"tokens": "B"}, objective=CROSS_ENTROPY)
     model = Tied(4)
-    assert read_optimizer(torch.optim.AdamW(model.parameters()), traced, model).optimizer == ADAM
+    assert read_optimizer(torch.optim.AdamW(model.parameters()), traced, model).optimizer == ADAM.resting_on(PROBED)
 
 
 def test_a_parametrized_modules_stored_parameters_are_matched_by_their_original_names():
@@ -686,7 +732,7 @@ def test_adamw_without_decay_on_biases_and_norms_renders_each_groups_base():
     traced, model = GPT_TRACED(), GPT(32, n_layer=2)
     optimizer = _nanogpt_adamw(model)
     reading = read_optimizer(optimizer, traced, model)
-    assert reading.optimizer == ADAM
+    assert reading.optimizer == ADAM.resting_on(PROBED)
     assert reading.bases["base_betas"] == (0.9, 0.95) and reading.bases["base_eps"] == 1e-8
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)

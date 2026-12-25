@@ -25,18 +25,13 @@ class Reading:
     """A torch optimizer as the engine reads it: the descriptor to derive with (`derive_for`, `parameterize`) and its
     groups' base values, the keywords `Traced.param_groups` and `codegen.generate` take (each one value where every
     trained parameter's group holds the same, else one per engine name): the lr, and the eps, betas and weight decay
-    its step reads (a step reading none has none; without decay ``base_weight_decay`` is None). ``stated``: what
-    the reading rests on."""
+    its step reads (a step reading none has none; without decay ``base_weight_decay`` is None). The descriptor
+    rests on `PROBED` (`Optimizer.rests_on`), which its derivations state."""
     optimizer: Optimizer
     bases: dict
-    stated: tuple[Stated, ...] = ()
 
 
 _SIDES = (Mono(), Mono.of(fan_in=1), Mono.of(fan_out=1))     # a gradient and two distinct sides
-
-
-def _settings(group: dict) -> tuple:
-    return tuple(sorted((key, repr(value)) for key, value in group.items() if key != "params"))
 
 
 SHAPES = (optim_trace.PROBE, optim_trace.PROBE[::-1])     # a wide and a tall probe: a step may read its matrix's shape
@@ -44,10 +39,13 @@ SHAPES = (optim_trace.PROBE, optim_trace.PROBE[::-1])     # a wide and a tall pr
 PROBED = Stated(
     "optimizer step read at probe shapes",
     f"Each param group's step is its optimizer's own, traced on a float64 {' and a '.join(map(str, SHAPES))} "
-    "probe parameter beside a second one and read where the verified core proves its normal form a transform's "
-    "executed step. A step that reads the parameter's shape, rank, dtype or identity in Python otherwise than these "
-    "probes show (another law on a vector, at another size, per parameter object), or memory outside the optimizer "
-    "(a module global, a model tensor a hook leaves unchanged on the probe step), is not seen. Each normal form "
+    "probe parameter between two others, in its group's place among the optimizer's, and read where the verified "
+    "core proves its normal form a transform's executed step. Its first steps on the probe are checked to be the "
+    "same steps on new tensors holding the same value, gradient and state. A step that reads the parameter's shape, "
+    "rank, dtype, identity or place in its group in Python otherwise than these probes show (another law on a "
+    "vector, at another size, for the group's first parameter), or memory outside the optimizer that those steps "
+    "leave unchanged (a module global, a model tensor), is not seen. The reading runs the step on the probes: what "
+    "the step advances outside the optimizer (a global counter, a logger) has advanced. Each normal form "
     "holds where, at every entry, the step's divisors are nonzero and "
     "the roots it distributes have nonnegative arguments; a reduction or contraction is read as one function of its "
     "argument's form (equal forms at every entry, equal results).")
@@ -97,6 +95,8 @@ def read_group(optimizer: torch.optim.Optimizer, group: dict) -> tuple[Chain, di
     """The descriptor ``group``'s step executes and the base values it reads, the same on each of `SHAPES` up to a
     factor of the shape a `ShapeScaled` declares. Raises ValueError naming what its step is that no transform
     executes."""
+    if not any(entry is group for entry in optimizer.param_groups):
+        raise ValueError("the group is not one of the optimizer's param_groups")
     if "initial_lr" in group:
         raise ValueError("an lr scheduler is attached (the group holds initial_lr): its lr, and a cycled momentum, "
                          "are points on a schedule, not base values; read the optimizer before attaching it")
@@ -118,6 +118,9 @@ def read_group(optimizer: torch.optim.Optimizer, group: dict) -> tuple[Chain, di
             raise ValueError(f"its step scales by a factor of the parameter's shape ({factors}) that no declared "
                              "`ShapeScaled` adjustment gives")
     if coupled is not None:
+        if transform.weight_relative:
+            raise ValueError(f"its weight-relative step ({transform.name}) carries an L2 term in its gradient: the "
+                             "relative step is derived with decoupled decay only")
         return Chain(transform, gradient_coupled_l2=True, coupled_decay=coupled), bases
     return Chain(transform), bases
 
@@ -135,20 +138,18 @@ def read_optimizer(optimizers: torch.optim.Optimizer | Sequence[torch.optim.Opti
     if not optimizers:
         raise ValueError("no optimizer to read")
     name = " + ".join(type(optimizer).__qualname__ for optimizer in optimizers)
-    read, descriptors, cache = {}, [], {}
+    read, descriptors = {}, []
     for optimizer in optimizers:
-        for index, group in enumerate(optimizer.param_groups):
-            key = (id(optimizer), _settings(group))
-            if key not in cache:
-                try:
-                    cache[key] = read_group(optimizer, group)
-                except ValueError as refusal:
-                    raise ValueError(f"{type(optimizer).__qualname__} group {index}: {refusal}") from None
-            descriptors.append(cache[key][0])
+        for index, group in enumerate(optimizer.param_groups):     # each at its own place: a step may read it
+            try:
+                own = read_group(optimizer, group)
+            except ValueError as refusal:
+                raise ValueError(f"{type(optimizer).__qualname__} group {index}: {refusal}") from None
+            descriptors.append(own[0])
             for p in group["params"]:
                 if id(p) in read:
                     raise ValueError(f"{name}: a parameter is held by two optimizers")
-                read[id(p)] = cache[key]
+                read[id(p)] = own
     named = list(model.named_parameters(remove_duplicate=False))
     if not read.keys() <= {id(p) for _, p in named}:
         raise ValueError(f"{name}: a parameter of its groups is not one of model's")
@@ -188,11 +189,11 @@ def read_optimizer(optimizers: torch.optim.Optimizer | Sequence[torch.optim.Opti
             bases[key] = next(iter(values.values())) if len(set(values.values())) == 1 else values
     chosen = {engine: descriptor for engine, (descriptor, _) in held.items()}
     if all(d == descriptors[0] for d in descriptors):
-        return Reading(descriptors[0], bases, (PROBED,))
+        return Reading(descriptors[0].resting_on(PROBED), bases)
     rules = []
     for descriptor in dict.fromkeys(chosen.values()):
         names = frozenset(engine for engine, own in chosen.items() if own == descriptor)
         rules.append((lambda param, geometry, names=names: param.name in names, descriptor, None))
     rules.append((lambda param, geometry: not param.trainable, descriptors[0], None))     # frozen: takes no step
     named = " + ".join(dict.fromkeys(type(optimizer).__name__.lower() for optimizer in optimizers))
-    return Reading(Assignment(rules, f"{named} groups"), bases, (PROBED,))
+    return Reading(Assignment(rules, f"{named} groups").resting_on(PROBED), bases)

@@ -459,13 +459,15 @@ def to_terms(gms: list[fx.GraphModule], inputs: list[Lowered]) -> list[Lowered]:
         if node.op == "placeholder":
             env[node] = next(placeholders)
             continue
+        # a tensor the code itself builds from a number (``torch.tensor(1.0)``: read only through its fresh copy)
         if node.op == "get_attr" and (constant := getattr(gms[0], node.target)).numel() \
-                and (constant == constant.reshape(-1)[0]).all():
-            env[node] = Lowered(literal(constant.reshape(-1)[0].item()), [None] * constant.ndim)   # one value: a literal
+                and (constant == constant.reshape(-1)[0]).all() \
+                and all(user.op == "call_function" and packet(user.target) == "lift_fresh_copy" for user in node.users):
+            env[node] = Lowered(literal(constant.reshape(-1)[0].item()), [None] * constant.ndim)
             continue
         if node.op != "call_function":
             raise FrontendError(f"it reads the tensor constant {node.target}: a lowered call reads its operands, "
-                                "Scalar literals and constants of one value only")
+                                "Scalar literals and one-value tensors built in the code only")
         val = node.meta.get("val")
         if not isinstance(val, torch.Tensor) or val.dtype.is_complex:
             raise FrontendError(f"{node.target} computes a {getattr(val, 'dtype', type(val).__name__)} value; a "

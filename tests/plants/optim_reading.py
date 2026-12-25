@@ -8,7 +8,8 @@ import torch
 from tensor_engine import optim_trace, step_law, stock_reading
 from tensor_engine.defn import term
 from tensor_engine.errors import FrontendError
-from tests.handwritten_optimizers import GroupCounter, GroupTrust, NormBranch, StaleView
+from tests.handwritten_optimizers import (BufferInClass, BufferOnParameter, CoupledLARS, GlobalAccumulator, GroupCounter,
+                                          GroupTrust, NormBranch, StaleView)
 from tests.plants import Plant, guards
 
 _LR = 0.1
@@ -97,16 +98,12 @@ def _two_counters(p, g, state, group):
     p.sub_(group["lr"] * state["a"] / state["b"] * g)
 
 
-def _late_entry():
-    """A step creating a state entry at a call counted outside its state: in the traced first step only."""
-    calls = []
-
-    def update(p, g, state, group):
-        calls.append(None)
-        if len(calls) == 5:     # the traced first step's call on the stepped probe, after the concrete step's three
-            state["late"] = torch.zeros(())
-        _sgd(p, g, state, group)
-    return _Written(update)
+def _late_entry(p, g, state, group):
+    """A second state entry created at the second step."""
+    if "early" in state:
+        state["late"] = torch.zeros(())
+    state["early"] = torch.zeros(())
+    _sgd(p, g, state, group)
 
 
 def _parameter_scaled(p, g, state, group):
@@ -183,7 +180,9 @@ def _power_of_sum(squarings):
 
 PLANTS = {
     "tensor_engine.optim_trace:trace": guards(_traced, (_Written(_sgd),), [
-        (_stock(torch.optim.LBFGS),), (_Written(_noted),), (_handwritten(NormBranch, max_norm=1.0),)], FrontendError),
+        (_stock(torch.optim.LBFGS),), (_Written(_noted),), (_handwritten(NormBranch, max_norm=1.0),),
+        (_handwritten(BufferOnParameter),), (_handwritten(BufferInClass),), (_handwritten(GlobalAccumulator),)],
+        FrontendError),
     "tensor_engine.optim_trace:_probing": guards(_traced, (_Written(_sgd),), [(_handwritten(GroupCounter),)],
                                                  FrontendError),
     "tensor_engine.optim_trace:_alone": guards(_traced, (_Written(_sgd),), [(_handwritten(GroupTrust),)],
@@ -201,7 +200,7 @@ PLANTS = {
     "tensor_engine.step_law:read": tuple(
         Plant(lambda fault=fault: _law(fault()), lambda: _law(_Written(_sgd)), raises=FrontendError, core=True)
         for fault in (
-            lambda: _Written(_sgd, lr=0.0), lambda: _Written(_two_counters), _late_entry,
+            lambda: _Written(_sgd, lr=0.0), lambda: _Written(_two_counters), lambda: _Written(_late_entry),
             lambda: _Written(_parameter_scaled), lambda: _Written(_counted_from_one), lambda: _Written(_warm_started),
             lambda: _Written(_lr_squared), lambda: _Written(_doubled_first))),
     "tensor_engine.step_law:normal": (
@@ -215,5 +214,8 @@ PLANTS = {
         Plant(lambda fault=fault: _grouped(fault), lambda: _grouped(_stock(torch.optim.SGD)), raises=ValueError,
               core=True)
         for fault in (
-            _scheduled(), _hooked(), _stock(torch.optim.LBFGS), _Written(_by_shape), _Written(_per_row))),
+            _scheduled(), _hooked(), _stock(torch.optim.LBFGS), _Written(_by_shape), _Written(_per_row),
+            _handwritten(CoupledLARS)))
+    + (Plant(lambda: stock_reading.read_group(_stock(torch.optim.SGD), _stock(torch.optim.SGD).param_groups[0]),
+             lambda: _grouped(_stock(torch.optim.SGD)), raises=ValueError, core=True),),
 }

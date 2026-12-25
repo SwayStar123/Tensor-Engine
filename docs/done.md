@@ -3300,3 +3300,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   refusals kept, by law), subclasses and hand-written Adam / heavy ball / Lion / LARS / LAMB derive. A trust ratio's
   schedule is its inner step's at the lr with its step RMS (`sde.TRUST_RATIO_SCHEDULE`): LARS and LAMB at fixed
   betas lr ~ B^1/2 at fixed tokens, LAMB on Adam's horizon clock lr ~ B.
+- Step reading, soundness review: a step must be the same step on new tensors holding its value, gradient and state
+  (memory on the parameter's object, in a class, closure or global is refused); the group is probed at its own place;
+  `PROBED` rides on the read descriptor into `Derivation.stated` (`Optimizer.rests_on`); what probe steps wrote to the
+  optimizer or its parameters is put back; a weight-relative step on an L2 gradient is refused; one-value tensor
+  constants are literals in step traces only; `run_sound_witness`.

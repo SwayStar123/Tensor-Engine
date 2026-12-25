@@ -339,7 +339,10 @@ and weight decay its law reads, per engine name: the keywords `param_groups` and
 so AdamW without decay on biases and norms renders no decay there; a law reading no beta has no `base_betas` (the
 caller passes it). Groups are matched to the trace's parameters (stacked blocks, tied and parametrized weights; one
 engine name read with two descriptors or bases is refused), and every parameter the trace trains must be in one, by
-one optimizer. The reading rests on `stock_reading.PROBED` (the step is read at a wide and a tall probe matrix).
+one optimizer. The read descriptor rests on `stock_reading.PROBED`, stated by its derivations: the step is read at a
+wide and a tall probe matrix in its group's place, its first steps checked to be the same steps on new tensors (a
+buffer kept on the parameter's object, in a closure or a global is refused); the probe steps run hooks, and what
+they wrote to the optimizer or its parameters is put back.
 Without the verified core nothing is read. No `torch.optim` class renders RAdam's, Adagrad's or Muon's reading under
 `stock=True`: use `EngineOptimizer`. A Nesterov or NAdam step has no first-step certificate (its first step is not
 lr G or Adam's).

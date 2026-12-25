@@ -208,3 +208,72 @@ class RunningShare(_Plain):
                 own = p.grad.pow(2).sum()
                 total = total + own
                 p.add_(p.grad * (own / total), alpha=-group["lr"])
+
+
+class _HeavyBall(_Plain):
+    """Heavy ball whose buffer `buffer` keeps outside the optimizer's state."""
+
+    def __init__(self, params, lr=0.1, mu=0.9):
+        super().__init__(params, lr, mu=mu)
+
+    def update(self, p, g, state, group):
+        buffer = self.buffer(p)
+        buffer.mul_(group["mu"]).add_(g)
+        p.add_(buffer, alpha=-group["lr"])
+
+
+class BufferOnParameter(_HeavyBall):
+    def buffer(self, p):
+        if not hasattr(p, "buffer"):
+            p.buffer = torch.zeros_like(p)
+        return p.buffer
+
+
+class BufferInClass(_HeavyBall):
+    buffers: dict = {}
+
+    def buffer(self, p):
+        return self.buffers.setdefault(p, torch.zeros_like(p))
+
+
+_TOTAL = torch.zeros(())
+
+
+class GlobalAccumulator(_Plain):
+    """lr k g, k a module-global tensor counted in place."""
+
+    def update(self, p, g, state, group):
+        _TOTAL.add_(1.0)
+        p.add_(g * _TOTAL, alpha=-group["lr"])
+
+
+class DataBranch(_Plain):
+    """Skips the step where ``test(g)``, a Python value of the gradient's data, holds."""
+
+    def __init__(self, params, test):
+        super().__init__(params)
+        self.test = test
+
+    def update(self, p, g, state, group):
+        if not self.test(g):
+            p.add_(g, alpha=-group["lr"])
+
+
+class LaterGroupsTripled(_Plain):
+    """lr g in the first param group, 3 lr g in the others."""
+
+    @torch.no_grad()
+    def step(self):
+        for index, group in enumerate(self.param_groups):
+            for p in group["params"]:
+                p.add_(p.grad, alpha=-group["lr"] * (3.0 if index else 1.0))
+
+
+class CoupledLARS(HandLARS):
+    """`HandLARS` on g + weight_decay p."""
+
+    def __init__(self, params, lr=1e-2, momentum=0.9, weight_decay=0.01):
+        Optimizer.__init__(self, params, dict(lr=lr, momentum=momentum, weight_decay=weight_decay))
+
+    def update(self, p, g, state, group):
+        super().update(p, g + group["weight_decay"] * p, state, group)

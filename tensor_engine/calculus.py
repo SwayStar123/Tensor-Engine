@@ -86,6 +86,13 @@ class Optimizer:
     ``r.geometry``).
     """
     name = "optimizer"
+    rests_on: tuple = ()        # what the descriptor itself rests on (`resting_on`), stated for every parameter
+
+    def resting_on(self, *stated) -> Optimizer:
+        """This optimizer resting on ``stated`` too (a step read from a torch optimizer: its reading's premise)."""
+        out = copy.copy(self)
+        out.rests_on = self.rests_on + stated
+        return out
 
     def __eq__(self, other) -> bool:
         """The same descriptor: its type and settings (a copy is the optimizer it copies)."""
@@ -284,7 +291,7 @@ class Optimizer:
         reading = self.rank_reading(param, geometry)
         if reading is not None and reading.rank == "one":     # read off the declared counts: stated by the reading
             assumptions = tuple(s for s in assumptions if s != RANK_ONE_GRADIENT)
-        return tuple(dict.fromkeys(assumptions))
+        return tuple(dict.fromkeys(assumptions + self.rests_on))
 
     def step_entry(self, r: ParamResult, alpha: Mono, gradient: Scale, *, first: bool = False) -> Mono:
         """The stored step's entry scale per unit lr at the effective gradient entry ``gradient`` (an `sde.Undetermined`
