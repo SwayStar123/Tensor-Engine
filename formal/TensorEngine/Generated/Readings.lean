@@ -626,7 +626,7 @@ def readings : List Reading := [
   ⟨"linear", "backward", "flat_update_action", "", 0, "in0: factor+g+gain+grown", "0", ["0"], false, [], []⟩,
   ⟨"linear", "backward", "independent_update_action", "", 0, "in0: factor+g+gain+grown", "0", ["0"], true, [], ["attained grown action on a new vector"]⟩,
   ⟨"linear", "backward", "linear_backward_aligned", "", 0, "in0: factor+g+grown", "0", ["0"], false, [], []⟩,
-  ⟨"linear", "backward", "linear_backward_holder", "", 0, "in0: factor+g+grown+l1", "0", ["0"], false, [], []⟩,
+  ⟨"linear", "backward", "linear_backward_holder", "", 0, "in0: factor+g+grown", "0", ["0"], false, [], []⟩,
   ⟨"linear", "backward", "linear_backward_random", "", 0, "in0: factor+g+sigma", "0", ["0"], true, [], []⟩,
   ⟨"linear", "backward", "linear_lookup", "", 0, "in0: factor+g+gain+grown", "0", ["0"], false, [], []⟩,
   ⟨"linear", "backward", "sign_update_coherence", "", 0, "in0: factor+g+gain+grown", "0", ["0"], false, [], []⟩,
