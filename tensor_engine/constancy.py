@@ -220,14 +220,15 @@ def value_range(t: Tensor) -> Range:
     return of_tensor(t)
 
 
-def _lineage_constant(t: Tensor) -> Fraction | None:
-    """``t``'s one value where it is a fixed linear combination whose non-constant terms cancel exactly."""
+def _lineage_constant(t: Tensor) -> bool:
+    """Whether ``t`` is a fixed linear combination whose non-constant terms cancel exactly, leaving constants. One
+    whose every term cancels is zero, which `provenance.NONCANCELLING`'s decider refutes: not read here."""
     if t.producer is None or not core.available():
-        return None
+        return False
     memo = table("constancy lineage")
     if t not in memo:
         terms = affine_lineage._Lineage(lambda u: False, None, fixed=True).read(t)
-        memo[t] = None if any(key.source is not None for key in terms) else sum(terms.values(), Fraction(0))
+        memo[t] = bool(terms) and all(key.source is None for key in terms)
     return memo[t]
 
 
@@ -255,13 +256,8 @@ def _primitive(op: Op):
     return of(op)
 
 
-def constant(t: Tensor) -> tuple[Fraction, ...] | None:
-    """The values ``t``'s entries can take where it cannot vary: one, or one per sign of its shared source; None: it
-    may vary."""
-    if (value := _lineage_constant(t)) is not None:
-        return (value,)
-    if core.available() and (exponent := _exponent(t)) is not None and not any(k.source is not None for k in exponent):
-        return (Fraction(1) if not exponent else math.exp(sum(exponent.values())),)
+def _points(t: Tensor) -> tuple[Fraction, ...] | None:
+    """The values ``t``'s entry range pins it to, one per sign of its shared source; None: it may vary."""
     if t.producer is None or _entrywise(t.producer) is None:
         return None
     r = value_range(t)
@@ -269,5 +265,13 @@ def constant(t: Tensor) -> tuple[Fraction, ...] | None:
     return None if not values or None in values else values
 
 
+def constant(t: Tensor) -> bool:
+    """Whether ``t`` cannot vary with the data or the parameters, at each size."""
+    if _lineage_constant(t) or _points(t) is not None:
+        return True
+    return core.available() and (exponent := _exponent(t)) is not None and not any(k.source is not None
+                                                                                    for k in exponent)
+
+
 def identically_zero(t: Tensor) -> bool:
-    return constant(t) == (Fraction(0),)
+    return _points(t) == (Fraction(0),)

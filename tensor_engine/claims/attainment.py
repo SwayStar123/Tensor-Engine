@@ -9,7 +9,8 @@ from fractions import Fraction
 from typing import NamedTuple
 
 from .. import constancy, measurable, primitives, provenance, roles, rules
-from ..assumptions import (ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS, OFFSET_MEAN_KEPT,
+from ..assumptions import (ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, NONCANCELLING_CHANGE_TERMS,
+                           NONCANCELLING_SUM_TERMS, OFFSET_MEAN_KEPT,
                            SYMMETRIC_ACT_INPUT, Assumptions)
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError

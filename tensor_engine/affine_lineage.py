@@ -1,5 +1,5 @@
-"""Exact init affine lineage (every step: `identically_zero`). These witnesses can only add refusals, never admit a
-coefficient."""
+"""Exact init affine lineage (every step: `identically_zero`). Its witnesses add refusals, and through `constancy`
+leave a parameter no gradient reaches unstepped; they never admit a coefficient."""
 from __future__ import annotations
 
 import math

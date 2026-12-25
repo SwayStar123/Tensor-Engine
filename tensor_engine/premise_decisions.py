@@ -23,16 +23,18 @@ class Ruling:
     ray: str | None = None
 
 
-DECIDERS: dict[str, tuple[Callable, bool]] = {}     # premise (or family) name -> (decider, reads the optimizer)
+# premise (or family) name -> (decider, reads the optimizer, the premise where every reading rests on it unstated)
+DECIDERS: dict[str, tuple[Callable, bool, Stated | None]] = {}
 
 
-def decides(premise: Stated, *, optimizer: bool = False):
+def decides(premise: Stated, *, optimizer: bool = False, implicit: bool = False):
     """Register ``decider(d, statement) -> Iterable[Ruling]`` for ``premise`` (``decider(d, statement, optimizer)``
-    for a premise on the optimizer's step, decided once the transforms' premises are stated)."""
+    for a premise on the optimizer's step, decided once the transforms' premises are stated). ``implicit``: the
+    engine's readings rest on it where it is not stated too, so it is decided on every derivation."""
     def register(decider):
         if premise.name in DECIDERS:
             raise EngineBug(f"{premise.name}: two graph deciders")
-        DECIDERS[premise.name] = (decider, optimizer)
+        DECIDERS[premise.name] = (decider, optimizer, premise if implicit else None)
         return decider
     return register
 
@@ -49,10 +51,10 @@ def apply(d, optimizer=None) -> None:
     on the optimizer's step with it."""
     from .solve import decide, refute_premise, withhold     # cycle: solve applies this module
     refuted, held, refused = set(), set(), set()
-    for name, (decider, transform) in DECIDERS.items():
+    for name, (decider, transform, implicit) in DECIDERS.items():
         if transform != (optimizer is not None):
             continue
-        for statement in _statements(d, name):
+        for statement in _statements(d, name) or [s for s in (implicit,) if s is not None]:
             rulings: Iterable[Ruling] = decider(d, statement, optimizer) if transform else decider(d, statement)
             for ruling in rulings:
                 if (ruling.site, statement.name) in refuted | held | refused | d.refuted_premises:

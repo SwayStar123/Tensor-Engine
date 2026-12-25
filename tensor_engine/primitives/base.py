@@ -1709,7 +1709,7 @@ class Primitive:
         (`constancy.constant`) is flat in every input: its total derivative in anything upstream is zero."""
         from .. import constancy
         from ..defn import rows
-        if constancy.constant(op.output) is not None:
+        if constancy.constant(op.output):
             return [True] * len(op.inputs), False
         if d := term_for(self, op):
             return rows.flat_at(op, d, values, graph)

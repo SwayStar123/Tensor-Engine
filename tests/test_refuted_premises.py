@@ -9,7 +9,7 @@ from torch import nn
 from tensor_engine import ADAM, MSE, derive_for, parameterize, trace
 from tensor_engine.activations import bounded_decay
 from tensor_engine.assumptions import GRADIENT_CUT_PARAMETER, LOSS_INVARIANT_PARAMETER, Decision
-from tensor_engine.errors import DerivationError
+from tensor_engine.provenance import NONCANCELLING
 
 NOT_STEPPED = {GRADIENT_CUT_PARAMETER.name, LOSS_INVARIANT_PARAMETER.name}
 
@@ -75,11 +75,7 @@ LIVE = {
 def test_a_parameter_with_an_identically_zero_gradient_gets_no_coefficients(kind):
     body, dead, premises = DEAD[kind]
     assert _gradient(body, dead) < 1e-15      # the graph's own refutation, executed
-    try:
-        d, rules = _derived(body)
-    except DerivationError as refusal:
-        assert any(p in str(refusal) for p in premises) or "identically zero" in str(refusal)
-        return
+    d, rules = _derived(body)
     why = _coefficients(d, rules, f"{dead}.weight")
     assert why is not None, f"{dead}.weight keeps lr {rules[f'{dead}.weight'].lr} on a refuted premise"
     assert any(p in why for p in (*premises, *NOT_STEPPED))
@@ -120,12 +116,14 @@ def _twice(picks):
 
 def test_one_position_selected_twice_and_differenced_is_refused():
     """`correlated operands do not cancel` at a difference of the same entries of one tensor: identically zero, so
-    nothing is trained and no coefficient is emitted."""
+    every coefficient resting on it is refused with the premise named."""
     executed, traced = _twice([0, 0])
     assert executed == 0.0
-    with pytest.raises(DerivationError, match="identically zero|no trainable|zero gradient"):
-        d = derive_for(traced().graph, ADAM)
-        parameterize(d, ADAM)
+    d = derive_for(traced().graph, ADAM)
+    rules = parameterize(d, ADAM)
+    assert any(o.name == NONCANCELLING.name and o.outcome is Decision.FAILED for o in d.decided)
+    for name in ("inp.weight", "head.weight"):
+        assert any(f"refuted premise: {NONCANCELLING.name}" in why for why in rules[name].refused)
 
 
 def test_two_positions_differenced_keep_their_coefficients():
@@ -150,3 +148,28 @@ def test_a_gate_whose_input_never_enters_its_premised_range_is_read_as_an_upper_
     assert stated.isdisjoint(GATE) == refuted
     assert ("a.weight" in d.unattained_grads[0]) == refuted
     assert "b.weight" not in d.unattained_grads[0]
+
+
+def _scaled(width, cancelling):
+    """``head(u * tanh(b x) + tanh(b x))`` with ``u = 1 - (width / 16)^-1/2`` (zero at the base width only), or
+    ``u = h - h``, ``h = tanh(a x)``."""
+    def body(a, b):
+        h = torch.tanh(a)
+        one = h + (1 - h)
+        return (h - h if cancelling else one - one * (width / 16) ** -0.5) * torch.tanh(b) + torch.tanh(b)
+    return Net(width, body)
+
+
+def test_a_constant_that_is_zero_at_the_base_size_only_keeps_what_it_scales_trained():
+    x = torch.randn(16, 8, generator=torch.Generator().manual_seed(0))
+    d = derive_for(trace(lambda width: _scaled(width, False), lambda m: (x,), (16, 64), {"x": "BF"}).graph, ADAM)
+    rules = parameterize(d, ADAM)
+    assert rules["b.weight"].lr is not None and not rules["b.weight"].refused
+    assert "b.weight" not in d.unstepped
+
+
+def test_a_sum_whose_only_correlated_operands_cancel_is_refused_though_nothing_states_the_premise():
+    x = torch.randn(16, 8, generator=torch.Generator().manual_seed(0))
+    d = derive_for(trace(lambda width: _scaled(width, True), lambda m: (x,), (16, 64), {"x": "BF"}).graph, ADAM)
+    rules = parameterize(d, ADAM)
+    assert any(f"refuted premise: {NONCANCELLING.name}" in why for why in rules["head.weight"].refused)
