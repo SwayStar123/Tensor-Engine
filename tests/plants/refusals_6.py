@@ -421,7 +421,10 @@ TORCH_OPTIM = {
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate": (
         *guards(lambda kw: EngineOptimizer([_group(), _group(**kw)]), ({},), [
-            ({"eps": None},), ({"betas": (0.9, 0.0)},), ({"eps": -1e-8},), ({"eps": math.nan},)]),
+            ({"eps": None},), ({"eps": -1e-8},), ({"eps": math.nan},)]),
+        # b2 = 0, outside the step bound's hypothesis: refused by the claim's own beta check
+        Plant(lambda: EngineOptimizer([_group(), _group(betas=(0.9, 0.0))]), lambda: EngineOptimizer([_group(), _group()]),
+              raises=ValueError, via="tensor_engine.calculus:check_betas"),
         Plant(lambda: _optimizer(transform=SHAMPOO_BLOCKS.transform), _optimizer, raises=UnsupportedMeasurementError),
     ),
     "tensor_engine.torch_optim:EngineOptimizer._validate_contract": guards(
