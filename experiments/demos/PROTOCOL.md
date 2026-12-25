@@ -358,6 +358,7 @@ priced.
   added, width drift a reported line); "Seeds" (the looks govern SP's "falls" only). No run, prediction or seed
   design changes. CPU dry run (`step_gate`, d64–d256, depth 2, vocab 512, head dim 16, uniform random tokens): at the
   16-token probe the brackets are 0.08 wide (> τ/4), so no sign read is tested and the gate fails by rule; at a
-  4-token probe (brackets 0.019, the registered geometry's 0.018) it passes at 80 seeds (two reads' slope sd 0.14 and
-  0.16 at 8): 16 reads tested, errors −0.023..+0.004, se ≤ 0.018; controls +0.241 / −0.259 at ±¼ and +0.116 / −0.134
+  4-token probe (brackets 0.019, the registered geometry's 0.018) its logic passes at 80 seeds (two reads' slope sd
+  0.14 and 0.16; a dry run, not the gate): 16 reads tested, every matrix class among them, errors −0.023..+0.004,
+  se ≤ 0.018, margins ≥ 0.074; controls +0.241 / −0.259 at ±¼ and +0.116 / −0.134
   at ±⅛, all four fired. In-run slopes (8 seeds, 128 uses): −0.39..−0.54 at update 1, −0.37..−0.54 at update 32.
