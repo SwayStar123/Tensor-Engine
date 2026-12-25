@@ -76,7 +76,7 @@ class Crossover:
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
     before which are crossed (`crossed_by`); ``others``: the other counts its location reads (moving along ``axis``,
     or of base 1; `located_by`); ``held``: the build its law's count was read at (`EffectivePositions.built`): the
-    span is that build's, unknown at another (`validate._held_located`)."""
+    span is that build's, unknown at another (`validate.held_located`)."""
     tensor: str
     quantity: str
     axis: str

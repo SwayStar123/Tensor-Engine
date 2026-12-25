@@ -264,10 +264,10 @@ def test_a_pseudo_query_not_read_by_one_normaliser_has_no_law(through):
 def test_a_reads_bound_is_its_builds_and_unknown_at_another():
     """The bound moves with the stack's depth, so its law records the build it was read at
     (`EffectivePositions.built`), its crossovers carry it and `report` says it. One rule reads it at the measured
-    builds (`validate._held_located`): held at the law's depth the location is kept, though its count moves along the
+    builds (`validate.held_located`): held at the law's depth the location is kept, though its count moves along the
     held depth (the law read it there; a base count's would be unknown); held at another depth it is unknown."""
     from tensor_engine import finite_width
-    from tensor_engine.validate import Executed, _evidenced, _held_located
+    from tensor_engine.validate import Executed, _evidenced, held_located
     d = _derived(True)
     final = _reads(d)[-1]
     counted = finite_width.counted(d, {"depth": 2})
@@ -283,14 +283,14 @@ def test_a_reads_bound_is_its_builds_and_unknown_at_another():
         (found,) = _step_one(_evidenced(declared, Executed((0.0,), None, True, held=held)), norm.output.name, final)
         assert (found.crossover == behind.crossover) if located else found.crossover is None, held
     along = replace(behind, base=tuple(replace(b, size=b.size + Mono.of(depth=1)) for b in behind.base))
-    assert _held_located(along, {"depth": 2.0}) is along                            # its law read the count there
-    assert _held_located(replace(along, held=()), {"depth": 2.0}).crossover is None     # a base count's: unknown
+    assert held_located(along, {"depth": 2.0}) is along                            # its law read the count there
+    assert held_located(replace(along, held=()), {"depth": 2.0}).crossover is None     # a base count's: unknown
     # the other counts its location reads (`Crossover.others`) are base values: one moving along an axis held off
     # base that the law does not name is unknown, and a law whose build would move one is not read at all
     other = BaseCount("fan_in", "another count", Mono.of(experts=1), 4)
     beside = replace(behind, others=(*behind.others, other))
-    assert _held_located(beside, {"depth": 2.0}) is beside
-    assert _held_located(beside, {"depth": 2.0, "experts": 2.0}).crossover is None
+    assert held_located(beside, {"depth": 2.0}) is beside
+    assert held_located(beside, {"depth": 2.0, "experts": 2.0}).crossover is None
     hard = next(c for c in d.crossovers[("delta", norm.output.name)] if c.tensor == final.output.name
                 and finite_width._hard(c, finite_width.SignAction))
     deep = replace(hard, others=(*hard.others, replace(other, size=Mono.of(depth=1))))
@@ -298,29 +298,18 @@ def test_a_reads_bound_is_its_builds_and_unknown_at_another():
         deep, finite_width.SignAction(counted[final.output.name]), None)
 
 
-def test_a_reads_undetermined_own_row_does_not_hide_its_meeting_from_the_second_sweep():
-    """The second sweep is planned past the read's located meeting (the rows behind its normaliser) although its own
-    row's is unknown, and its rows still name that row as crossed (`validate._past_sweep`, `_unplaced`)."""
-    import math
-    from tensor_engine import finite_width
-    from tensor_engine.validate import DEFAULT_RATIOS, SMALL_SIZES, Check, _past_sweep, _unplaced
+def test_a_reads_undetermined_own_row_does_not_hide_its_located_meeting():
+    """The final read's meeting behind its normaliser is located inside the default sweep though its own row's is
+    unknown: `regime.crossed` reports both, so a sweep crossing it is rejected (`regime.crosses`)."""
+    from tensor_engine import finite_width, regime
+    from tensor_engine.validate import DEFAULT_RATIOS
     d = _derived(True)
-    final = _reads(d)[-1]
+    final = _reads(d)[-1].output.name
     declared = finite_width.declare(d, ADAM, finite_width.counted(d, {"depth": 4}), damping=0.0)
-
-    def rows(ratios) -> list:
-        crossed = {c for cs in declared.crossovers.values() for c in cs if c.tensor == final.output.name
-                   and c.claim == "sign_update_coherence" and c.axis == "width" and c.applies(1)
-                   and c.crossed_by(min(ratios), max(ratios), SMALL_SIZES)}
-        return [Check("delta", c.tensor, math.nan, math.nan, undetermined="crossed", crossings=(c,)) for c in crossed]
-    first = rows(DEFAULT_RATIOS)
-    ends = {c.crossover for check in first for c in check.crossings}
-    (located,) = ends - {None}
-    assert None in ends and DEFAULT_RATIOS[0] < located < DEFAULT_RATIOS[-1]
-    sweep = _past_sweep(first, "width", DEFAULT_RATIOS, d.graph.dims[final.output.dims[-1].name].base_size, {}, None)
-    assert sweep.ratios[0] >= located > sweep.ratios[0] / 2
-    assert _unplaced(rows(sweep.ratios)) == (f"sign_update_coherence of {final.output.name} along width at an "
-                                             "unknown ratio")
+    found = regime.crossed(declared, "width", held={"depth": 4})
+    (located,) = {c.crossover for c in found.located if c.tensor == final}
+    assert DEFAULT_RATIOS[0] < located < DEFAULT_RATIOS[-1] and regime.crosses(found)
+    assert any(c.tensor == final for c in found.unlocated)
 
 
 @pytest.mark.parametrize("blocks", [1, 2, 3])

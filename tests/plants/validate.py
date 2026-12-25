@@ -309,15 +309,12 @@ def _single(bias: bool = False) -> Graph:
     return g
 
 
-def _unplaced(ratios_of):
-    """`validate._unplaced` on the rows `_narrow`'s reads (declared so the default sweep crosses three meetings) are
-    crossed at the sweep ``ratios_of`` picks: the default (meetings inside it) or the second sweep `_past_sweep`
-    plans."""
-    from tests.test_conformance_coverage import _crossed, _narrow_declared
-    traced, d = _narrow_declared(up=128.0, head=128.0, down=30.0)
-    rows = _crossed(d, validate.DEFAULT_RATIOS)
-    sweep = validate._past_sweep(rows, "width", validate.DEFAULT_RATIOS, traced.bases["width"], {}, None)
-    return validate._unplaced(_crossed(d, ratios_of(sweep)))
+def _crosses(declared: str):
+    """`regime.crosses` on `_narrow`'s default width sweep at the P_eff declarations
+    `tests.test_conformance_coverage` names ``declared``: its meetings inside the sweep, or before it."""
+    from tensor_engine import regime
+    from tests import test_conformance_coverage as dense
+    return regime.crosses(regime.crossed(dense._narrow_declared(**getattr(dense, declared))[1], "width"))
 
 
 def _read_ahead(*names: str, fork_fails: int = 0, lock=None):
@@ -354,8 +351,7 @@ PLANTS = {
         Plant(lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5) - 1),
               lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5)))
         for missing in (1, 2)),
-    "tensor_engine.validate:_unplaced": Plant(lambda: _unplaced(lambda sweep: validate.DEFAULT_RATIOS),
-                                              lambda: _unplaced(lambda sweep: sweep.ratios)),
+    "tensor_engine.regime:crosses": Plant(lambda: _crosses("INSIDE"), lambda: _crosses("PAST")),
     "tensor_engine.validate:_decoded": Plant(
         lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", Unrebuilt(1, 2)))), "a"),
         lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", 1))), "a"), raises=validate.Undecoded),

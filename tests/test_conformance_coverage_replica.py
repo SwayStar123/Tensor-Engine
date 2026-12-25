@@ -1,45 +1,24 @@
 """Each release replica's conformance coverage along width (`tensor_engine.coverage`; the release models that are
 frontier replicas, `tests.coverage_replica.MODELS`) that needs no replica measurement: every replica gated and every
-parameter covered, the open lrs' P_eff declaration, and the width targets' premises. The measured gate is
-`python -m experiments.release.replica_gate`."""
+parameter covered, the example the gate measures on (`replica_gate.chosen`), the open lrs' P_eff declaration, and
+the width targets' premises. The measured gate is `python -m experiments.release.replica_gate`."""
 import dataclasses
 import functools
-import math
 from fractions import Fraction
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, finite_width
+from tensor_engine import ADAM, finite_width, regime
+from tensor_engine.claims import SIGN_UPDATE_COHERENCE
+from tensor_engine.crossover import FLOORED_DIVISOR
 from tensor_engine.coverage import coverage
-from tensor_engine.validate import DEFAULT_RATIOS, Check, Unresolved, _past_ratios
+from tensor_engine.validate import Check
 from experiments.release import replica_gate
 from experiments.release.replica_gate import gate as _gate, held as _held, open_lrs
-from tests.coverage_replica import MODELS, counted, declared, derived
+from tests.coverage_replica import DEPTH, LATTICE, MODELS, counted, declared, derived
 
 PARAMETERS = {"deepseek_v41": 83, "kimi_k3": 60}     # each model's parameters
-
-
-def test_a_past_row_unread_at_roundoff_beside_a_decided_base_row_is_lost_to_the_cell():
-    """A decided base damped row beside the past sweep's row mixed at roundoff: the cell judges the base row and
-    carries the past row as lost (`Cell.lost`), by kind."""
-    from tensor_engine.coverage import READS
-    from tensor_engine.validate import ModuleConformance, param_uses
-    from tests import test_conformance_coverage as dense
-    _, _, _, rules, _, derivation = dense._dense(2, 8)
-    unlisted = "w.weight"
-    decided = Check("damped", unlisted, -1.0, -1.0, 0.01, 8)
-    mixed = Check("damped", unlisted, math.nan, math.nan, math.nan, 8, undetermined=Unresolved.MIXED_ROUNDOFF.value,
-                  unresolved=frozenset({Unresolved.MIXED_ROUNDOFF}))
-    uses = [op.output.name for op in param_uses(derivation.graph, unlisted)]
-    unread = {(q, y): "not measured here" for qs in READS.values() for q in qs for y in (*uses, unlisted)}
-    result, beyond = ModuleConformance(), ModuleConformance()
-    for sweep, check, ratios in ((result, decided, DEFAULT_RATIOS), (beyond, mixed, (8, 16, 32))):
-        sweep["width"], sweep.ratios["width"], sweep.level = [check], ratios, 0.01
-        sweep.unchecked["width"] = {k: why for k, why in unread.items() if k != ("damped", unlisted)}
-    result.opened["width"], result.past["width"] = frozenset(), beyond
-    eps = coverage(derivation, {unlisted: rules[unlisted]}, result, ("width",))[unlisted]["eps"]["width"]
-    assert eps.lost == ((Unresolved.MIXED_ROUNDOFF, str(mixed)),) and str(mixed) not in eps.checks, eps
 
 
 class _Crossing:
@@ -51,7 +30,7 @@ class _Crossing:
 
 
 def test_an_update_row_losing_coverage_beside_another_reason_fails_the_gate(monkeypatch):
-    """An update row with a reason a wider run would not resolve (its first step undetermined) beside a coverage loss
+    """An update row with a reason no other size would resolve (its first step undetermined) beside a coverage loss
     (a first-step crossover) keeps the loss's kind, and the gate reports its coverage lost."""
     from tensor_engine import validate
     from tensor_engine.sde import Undetermined
@@ -176,35 +155,48 @@ def _open(model: str) -> tuple[str, ...]:
 
 @pytest.mark.parametrize("model", MODELS)
 def test_a_declared_p_eff_decides_each_open_lrs_branch(model):
-    """Undeclared, each open lr envelope (`open_lrs`) names the P_eff declaration that places its sign-coherence
-    crossover; at the replica's own P_eff (`tests.coverage_replica.counted`, as `declared`) both width builds sit on
-    the side `finite_width.report` reads, and that side's branch is the one executed (`finite_width.branch`)."""
-    _, derivation, rules = derived(model)
-    positions = counted(model)
+    """On the gate's example (`replica_gate.chosen`): undeclared, each open lr envelope (`open_lrs`) names the P_eff
+    declaration that places its sign-coherence crossover; at the replica's own P_eff (`counted`, as `declared`) the
+    measured width builds all sit after it, and the coherent branch is the one executed (`finite_width.branch`)."""
+    sizes = replica_gate.chosen(model).sizes
+    _, derivation, rules = replica_gate.derived(model)
+    positions = counted(model, **sizes)
     sides = {r.param: {w.side for w in r.widths}
              for r in finite_width.report(derivation, ADAM, positions, "width", (1, 2), damping=0.0)}
-    declared_d = finite_width.declare(derivation, ADAM, positions, damping=0.0)
     ratios = {"width": 2, **_held(model)}     # the measured build over the traced base
     for name in _open(model):
         what, lr = f"{name}.lr", rules[name].lr
         chosen, why = finite_width.branch(derivation, name, lr, ratios, "width", what)
         assert chosen is None and "declare P_eff (finite_width.declare)" in why
-        (side,) = sides[name]
-        chosen, why = finite_width.branch(declared_d, name, lr, ratios, "width", what)
-        ray = {"width": Fraction(1 if side == finite_width.AFTER else -1)}
-        assert chosen.at(ray) == lr.at(ray) and f"sit {side}" in why
+        assert sides[name] == {finite_width.AFTER}
+        chosen, why = finite_width.branch(replica_gate.declared(model), name, lr, ratios, "width", what)
+        assert chosen.at({"width": Fraction(1)}) == lr.at({"width": Fraction(1)}) and "sit after" in why
 
 
 @pytest.mark.parametrize("model", MODELS)
-def test_the_derived_p_eff_puts_the_width_sweep_across_each_open_lrs_crossover(model):
-    """Each open lr's P_eff from the replica's own counts (`tests.coverage_replica.declared`) places its sign-coherence
-    meeting inside the measured width sweep (`validate.DEFAULT_RATIOS`), so conformance measures past it, from the
-    first ratio at or past the meeting (`finite_width.past`, `validate._past_ratios`)."""
-    traced, _, rules = derived(model)
-    held = _held(model)
-    for name in _open(model):
-        at = finite_width.past(declared(model), name, rules[name].lr, {"width": 1, **held}, "width", f"{name}.lr")
-        assert DEFAULT_RATIOS[0] < at <= DEFAULT_RATIOS[-1]
-        beyond = _past_ratios(DEFAULT_RATIOS, traced.bases["width"], at)
-        assert finite_width.branch(declared(model), name, rules[name].lr, {"width": beyond[-1], **held}, "width",
-                                   f"{name}.lr", (beyond[0], beyond[-1]))[0] is not None
+def test_the_gate_measures_on_the_first_example_whose_width_sweep_is_past_every_located_meeting(model):
+    """`replica_gate.chosen` accepts `LATTICE`'s first example on its own crossovers: no located meeting inside the
+    measured widths; what it still crosses is unlocated (a sign read's own row, O31; a floored divisor's, read from
+    the run's evidence)."""
+    found = replica_gate.chosen(model)
+    assert isinstance(found, regime.Sweep) and found.sizes == LATTICE[0] and found.rejected == ()
+    assert not found.crossed.located
+    assert {c.claim for c in found.crossed.unlocated} <= {SIGN_UPDATE_COHERENCE.name, FLOORED_DIVISOR}
+
+
+@pytest.mark.parametrize("model", MODELS)
+def test_the_release_examples_sweep_crosses_located_meetings_and_its_rules_are_the_measured_examples(model):
+    """The release example's width sweep crosses located sign-coherence meetings (`regime.crosses`: why the gate does
+    not measure on it), and the measured example's rules are its rules (`replica_gate.same_rules`); a rule differing
+    (planted) is named."""
+    held = {axis: ratios[0] for axis, ratios in DEPTH.items()}
+    crossed = regime.crossed(declared(model), "width", held=held)
+    assert regime.crosses(crossed) and {c.claim for c in crossed.located} == {SIGN_UPDATE_COHERENCE.name}
+    assert replica_gate.same_rules(model) == []
+    traced, derivation, rules = replica_gate.derived(model)
+    name, rule = next((n, r) for n, r in rules.items() if r.multiplier != r.lr)
+    planted = (traced, derivation, {**rules, name: dataclasses.replace(rule, multiplier=rule.lr)})
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(replica_gate, "derived", lambda m: planted)
+        (problem,) = replica_gate.same_rules(model)
+    assert problem.startswith(f"{name}: ") and "on the release example" in problem
