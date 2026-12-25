@@ -24,9 +24,8 @@ T^ = min(1, mu / eps). Logs: k_i, e_i, rho.
 4. **Decided or bracket.** With suffix j* active at the end, its log-width is sum_(i>=j*) dk_i / |B_j*|.
    - j* = n (the divisor crosses where every upstream one is eps-free): no upstream interval enters; the location
      is its own constant's, a point if that is exact.
-   - j* < n: a bracket; upstream link i passes its own location width w_i on with gain |b-order of i| / |B_j*|
-     (contracting when the downstream orders add to the upstream's, amplifying when they oppose it, unbounded as
-     B_j* -> 0, where the existence of a crossing is what is bracketed).
+   - j* < n: a bracket; each link i >= j* adds dk_i / |B_j*| (small when the orders past j* add up, large
+     when they cancel, unbounded as B_j* -> 0, where the existence of a crossing is what is bracketed).
    - Existence is undetermined exactly when the low corner's region is empty and the high corner's is not.
 5. **Executed constant.** x / (1 + x) lies in [min(1, x) / 2, min(1, x)], so mu_n lies in [2^-(n-1) mu^_n, mu^_n].
 6. **Build verdict at r.** On the branch if 2^-(n-1) mu^_n(r; K^lo) > eps_n; past it if mu^_n(r; K^hi) < eps_n;
