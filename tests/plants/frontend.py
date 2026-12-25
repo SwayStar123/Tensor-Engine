@@ -463,8 +463,8 @@ def _postnorm(build=PostNorm, **declared):
     return trace(build, postnorm_example, None, {"x": "BF"}, **(declared or DECLARED[1]))
 
 
-def _size_scalars(eps):
-    traced, _ = _unscaled(lambda w: nn.LayerNorm(w, eps=eps(w)))
+def _size_scalars(slope):
+    traced, _ = _unscaled(lambda w: nn.LeakyReLU(slope(w)))
     return linting._size_scalars(traced, traced.graph)
 
 
@@ -675,7 +675,7 @@ PLANTS = {
         Plant(lambda build=build: _edges(build), _edges, raises=FrontendError)
         for build in (LaterGated, _Broadcast, TupleStack)),
     "tensor_engine.linting:_size_scalars": Plant(
-        lambda: _size_scalars(lambda w: 1.0 / w), lambda: _size_scalars(lambda w: 1e-5),
+        lambda: _size_scalars(lambda w: 0.02 * w / 4), lambda: _size_scalars(lambda w: 0.02),
         fired=lambda found: [f.kind for f in found] == ["size_scalar"], silent=lambda found: found == []),
     "tensor_engine.frontend:_carried_out": Plant(
         lambda: frontend._carried_out(_stashed_on(nn.Linear(2, 2), torch.ones(2, requires_grad=True).sum()), "",
