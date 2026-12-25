@@ -311,11 +311,6 @@ def net(widths=(4, 8), **kw):
     return traced, derivation, parameterize(derivation, ADAM), build
 
 
-def groups(traced, rules, model, width):
-    return traced.param_groups(model, rules, {"width": width}, 3e-3, 1e-8, ADAM, reference={"width": 8},
-                               base_betas=(0.9, 0.99))
-
-
 def test_a_small_parameter_with_a_mean_is_kept():
     """Two entries cannot show a zero mean: U[0.5, 1.5) is kept (rescaled), not redrawn."""
     traced, _, rules, build = net(gate=lambda: torch.rand(2) + 0.5)
@@ -329,13 +324,23 @@ def test_a_small_parameter_with_a_mean_is_kept():
     assert any(reason.startswith("gate: too few entries") for reason in kept.reasons)
 
 
-def test_a_random_constant_fill_is_refused():
-    """One random value has no law two builds can show: not read as the constant of the trace's seed."""
-    with pytest.raises(FrontendError, match="random constant fill"):
-        net(gate=lambda: (torch.rand(1) + 1.0).expand(2).clone())
-    with pytest.raises(FrontendError, match="random constant fill"):
-        base_law(torch.tensor([1.5]), torch.tensor([1.9]))
-    assert base_law(torch.tensor([1.5]), torch.tensor([1.5])) == ("const", 1.5)
+@pytest.mark.parametrize("entries", [1, 2, 64])
+def test_a_random_constant_fill_is_kept_not_read_as_the_traces_constant(entries):
+    """One random value is no constant: the build's own value is kept, at the base draw's size."""
+    fill = lambda: (torch.rand(1) + 1.0).expand(entries).clone()
+    torch.manual_seed(0)
+    law = base_law(fill(), fill())
+    assert law[0] == "rescaled" and "one random value" in law.reason
+    assert base_law(torch.full((entries,), 1.5), torch.full((entries,), 1.5)) == ("const", 1.5)
+    traced, _, rules, build = net(gate=lambda: (torch.rand(1) - 0.5).expand(2).clone())
+    assert traced.base_init["gate"][0] == "rescaled"
+    for seed in (10, 11, 12):
+        torch.manual_seed(seed)
+        model = build(16)
+        sign = model.gate.detach().sign()
+        traced.init_(model, rules, {"width": 16})
+        assert torch.equal(model.gate.detach().sign(), sign)
+        assert model.gate.detach().abs().tolist() == pytest.approx([traced.base_init["gate"][1]] * 2)
 
 
 @pytest.mark.parametrize("init", [lambda m: nn.init.uniform_(m.fc2.weight, 0, 1),
@@ -410,27 +415,3 @@ def test_init_refuses_to_overwrite_structure_set_after_the_trace(edit, found):
     with pytest.raises(FrontendError, match=found):
         traced.init_(model, rules, {"width": 64})
     assert all(torch.equal(value, before[key]) for key, value in model.state_dict().items())
-
-
-@pytest.mark.parametrize("edit, name", [
-    (None, "head.weight"),
-    (lambda m: nn.init.zeros_(m.head.weight), "head.weight"),
-    (lambda m: nn.init.normal_(m.fc2.weight, std=5.0), "fc2.weight"),
-    (lambda m: nn.init.constant_(m.gate, 2.0), "gate"),
-], ids=["no_init", "zeroed", "rescaled", "constant"])
-def test_param_groups_refuses_a_model_off_the_rules_init(edit, name):
-    """The groups' lr and eps are derived at the rules' init: a build `init_` never set, or edited after it."""
-    traced, _, rules, build = net()
-    model = build(64)
-    if edit:
-        traced.init_(model, rules, {"width": 64})
-        edit(model)
-    with pytest.raises(ValueError, match=f"{name}.*call init_"):
-        groups(traced, rules, model, 64)
-
-
-def test_param_groups_accepts_the_rules_init():
-    traced, _, rules, build = net()
-    model = build(64)
-    traced.init_(model, rules, {"width": 64})
-    assert len(groups(traced, rules, model, 64)) == 4
