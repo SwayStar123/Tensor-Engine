@@ -7,9 +7,11 @@ import pytest
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, measurable
 from tensor_engine.provenance import par_mul
-from tensor_engine.assumptions import (OFFSET_MEAN_KEPT, SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT, Decision,
+from tensor_engine.assumptions import (INIT_SUM_SEPARATION, OFFSET_MEAN_KEPT, SYMMETRIC_ACT_INPUT, VANISHING_Z_DOT,
+                                      Decision, NotDerived,
                                       attained_divisors)
 from tensor_engine.claims import attainment
+from tensor_engine.exponents import ONE
 from tensor_engine.claims.positivity import READINGS, SYMMETRIC_READS
 from tensor_engine.primitives.base import parameter_law
 from tensor_engine.primitives.route import UNCORRELATED_MEMBERS
@@ -521,3 +523,48 @@ def test_offset_mean_is_decided_from_its_inputs_mean(kind, zero, decision):
     assert any(item.name == OFFSET_MEAN_KEPT.name and item.outcome is Decision.FAILED
                for item in d.decided) is (decision is False)
     assert (attained_divisors("y") in d.stated) is (decision is False)
+
+
+def _shifted_twice(scale: Mono, second: float) -> Graph:
+    """(s + 1) + second, s = scale * W1 x, read by a linear map."""
+    g = Graph()
+    hidden = g.dim("hidden", width=1)
+    s = g.scale(g.linear(g.input("x", g.dim("in")), hidden, "W1"), scale, name="s")
+    g.loss(g.linear(g.offset(g.offset(s, "p", value=1.0), "m", value=second), g.dim("out"), "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("scale, second, cancelled", [(Mono.of(width=-1), -1.0, True), (Mono.of(width=-1), -2.0, False),
+                                                      (ONE, -1.0, False)])
+def test_an_offset_cancelling_its_inputs_constant_withholds_the_coefficients_reading_it(scale, second, cancelled):
+    """(s + 1) - 1 is s: where s vanishes, the offset's reading max(x, 1) is attained by neither term, so the premise
+    is refuted on a ray and the coefficients that read the output are withheld; a constant that survives (-2) or a
+    remainder of the constant's size (s of order 1) keeps the reading."""
+    d = derive_for(_shifted_twice(scale, second), ADAM)
+    refused = [issue for issue in d.issues if isinstance(issue, NotDerived) and OFFSET_MEAN_KEPT.name in issue]
+    assert [set(issue.params) for issue in refused] == ([{"W1", "W_out"}] if cancelled else [])
+    rays = [item.ray for item in d.decided if item.name == OFFSET_MEAN_KEPT.name and item.outcome is Decision.FAILED]
+    assert any(rays) is cancelled
+
+
+def test_a_zero_offset_is_refused():
+    """x + 0 is x: read as an attained O(1) constant it would lift a vanishing x to 1."""
+    g = Graph()
+    x = g.linear(g.input("x", g.dim("in")), g.dim("hidden", width=1), "W1")
+    with pytest.raises(ValueError, match="nonzero"):
+        g.offset(x, "c", value=0.0)
+
+
+@pytest.mark.parametrize("second, cancelled", [(1.0, True), (2.0, False)])
+def test_a_sum_cancelling_its_operands_constants_withholds_the_coefficients_reading_it(second, cancelled):
+    """(1 + s1) - (second + s2) of independent vanishing s1, s2: equal constants cancel exactly, which refutes the sum's
+    separation premise on a ray (the operands' correlation tends to -1); unequal ones leave a constant."""
+    g = Graph()
+    hidden, x = g.dim("hidden", width=1), g.input("x", g.dim("in"))
+    a, b = (g.offset(g.scale(g.linear(x, hidden, w), Mono.of(width=-1), name="s" + w), "c" + w, value=c)
+            for w, c in (("W1", 1.0), ("W2", second)))
+    g.loss(g.linear(g.add(a, g.scale(b, ONE, name="neg", base_factor=-1.0), "sum"), g.dim("out"), "W_out"))
+    d = derive_for(g, ADAM)
+    refused = [issue for issue in d.issues if isinstance(issue, NotDerived) and INIT_SUM_SEPARATION.name in issue]
+    assert [set(issue.params) for issue in refused] == ([{"W1", "W2", "W_out"}] if cancelled else [])
+    assert (INIT_SUM_SEPARATION in d.op_stated.get("sum", ())) is not cancelled

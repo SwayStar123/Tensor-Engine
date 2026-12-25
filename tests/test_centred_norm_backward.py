@@ -5,13 +5,14 @@ scale), so the rule's reading (`layer_norm_backward`) is exact in exponent only 
 attainment is conditional on the stated `bounded centred share`, never a proved lower bound. Negative control: a graph
 that violates the premise states it and classifies the attainment as conditional. Positive control: a fresh random
 cotangent attains the shipped first-step coefficient (`Norm.first_step`, `LAYER_NORM_BACKWARD_LOWER_INIT`)."""
+import math
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADAM, Assumptions, Graph, derive_for, parameterize, rules, torch_ops
+from tensor_engine import ADAM, Assumptions, Graph, constants, derive_for, parameterize, rules, torch_ops
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE,
                                       FIXED_NORM_GROUP_ENTRIES)
@@ -27,8 +28,10 @@ from tensor_engine.onset import zero_at_init
 from tensor_engine.primitives.base import ANY
 from tensor_engine.primitives.norm import Norm
 from tensor_engine.solve import resolve_assumptions, unattained_gradients, unattained_paths
-from tensor_engine.step_constants import Stat
+from tensor_engine.errors import FirstStepRefused
+from tensor_engine.step_constants import ENCLOSURE_TOLERANCE, Stat, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_optim import DEFAULT_BETAS
 from tests import bands
 
 WIDTHS = (64, 128, 256, 512, 1024)
@@ -404,3 +407,60 @@ def test_traced_fixed_spatial_group_norm_gates_both_attainment_readers(spatial, 
     assert classification(graph)[0] == ("conditional" if enough else "upper_only")
     assert norm_backward_status(graph, assumptions) == ("conditional" if enough else "upper_only")
     assert (op.inputs[0] in unattained_gradients(graph, assumptions, set())[1]) == (not enough)
+
+
+# ----- a shared mean of the centred entries (`Along.mean`, a `laws.Image`'s) ------------------------------------------
+MEAN_WIDTH, MEAN_EPS = 256, 0.5
+
+
+def mean_model(fn=None, shift=None):
+    """tokens -> embed -> W1 -> [fn] -> [+ shift] -> LayerNorm(eps comparable to its statistic) -> head."""
+    g = Graph()
+    din, d, out = g.dim("din", base_size=16), g.dim("d", width=1), g.dim("out", base_size=4)
+    h = g.linear(g.linear(g.input("tokens", din), d, "embed"), d, "W1")
+    if fn is not None:
+        h = g.act(h, fn, name="phi")
+    if shift is not None:
+        h = g.offset(h, "shifted", value=shift)
+    g.loss(g.linear(g.norm(h, "ln", gain=False, kind="layer", eps=MEAN_EPS), out, "head"), CROSS_ENTROPY)
+    derivation, rule = derivation_of(g)
+    return GraphModel(g, derivation, rule, Shape({"din": 16, "d": MEAN_WIDTH, "out": 4}, {"width": 1.0}, {}))
+
+
+def mean_constants(fn=None, shift=None):
+    return step_constants(mean_model(fn, shift), ADAM, batch=8, seq_len=1, betas=DEFAULT_BETAS)
+
+
+def test_layer_norm_first_step_is_invariant_to_a_constant_shift_of_its_input():
+    """LayerNorm(x + c) is LayerNorm(x): centring removes the shared mean, so the rule's output RMS and correlations and
+    the gradient it hands x are those of the unshifted graph (c small: the centred kurtosis is enclosed, not exact)."""
+    plain, shifted = mean_constants(), mean_constants(shift=0.02)
+    assert shifted.forward["shifted"][0].along.mean > 0
+    a, b = plain.forward["ln"][0], shifted.forward["ln"][0]
+    assert (b.rms, b.rho, b.rho_across) == pytest.approx((a.rms, a.rho, a.rho_across), rel=1e-9)
+    assert b.kurt == pytest.approx(a.kurt, rel=ENCLOSURE_TOLERANCE)
+    assert shifted.backward["W1"][0] == pytest.approx(plain.backward["W1"][0], rel=1e-9)
+
+
+@pytest.mark.parametrize("fn, derived", [("tanh", True), ("sigmoid", False), ("gelu", False), ("softplus", False)])
+def test_layer_norm_first_step_never_reads_a_shared_mean_as_centred(fn, derived):
+    """The centred entries of phi(z) with E phi != 0 have a kurtosis the carried moments (to order 4, no third) only
+    enclose: refused, never read as phi(z)'s own; an odd phi's entries are centred already."""
+    if derived:
+        assert mean_constants(fn).forward["ln"][0].rms > 0
+    else:
+        with pytest.raises(FirstStepRefused, match="ln: the kurtosis of its centred entries"):
+            mean_constants(fn)
+
+
+@pytest.mark.parametrize("fn", ["sigmoid", "gelu", "tanh"])
+def test_layer_norm_forward_law_centres_an_activations_mean(fn):
+    """The centred mean square of phi(z) is its variance (E phi^2 - (E phi)^2)(1 - 1/n), and two positions correlate by
+    the centred kernel, both from the same Gaussian moments the activation's own law reads."""
+    laws = mean_model(fn).predicted_rms(4, with_rho=True)
+    (z, rho_z), (rms, rho), (out, rho_out) = laws["W1"][0], laws["phi"][0], laws["ln"][0]
+    mean, second = constants.act_moment(fn, 1, z), constants.act_moment(fn, 2, z)
+    assert rms ** 2 == pytest.approx(second, rel=1e-9)
+    variance = (second - mean ** 2) * (1 - 1 / MEAN_WIDTH)
+    assert out == pytest.approx(math.sqrt(variance / (variance + MEAN_EPS)), rel=1e-9)
+    assert rho_out == pytest.approx((rho * second - mean ** 2) / (second - mean ** 2), rel=1e-9, abs=1e-12)
