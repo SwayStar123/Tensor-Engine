@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import time
 import traceback
 from dataclasses import replace
@@ -24,8 +25,8 @@ from tensor_engine.parametric_verify import verify_region
 
 OTHER_LOG2 = Fraction(4)        # every axis off the path sits at size 16
 PATHS = {"width": (Fraction(8), Fraction(11)), "depth": (Fraction(2), Fraction(5))}     # log2 of 256 -> 2048, 4 -> 32
-STEP = Fraction(1, 10 ** 6)     # how far past a guard's breakpoint the next cell is sampled
-MAX_CELLS = 200
+GRID = 2 ** 12      # the next cell is sampled at the first grid point past a guard's breakpoint (small denominators)
+MAX_CELLS = 60
 
 
 def captured(derive):
@@ -62,9 +63,9 @@ def pin_changes(call, hold: bool) -> dict:
     return {"support": support, "values": values}
 
 
-def export(call, hold: bool):
-    """The family over every axis of the solve, inits floated (``hold`` False) or held."""
-    axes = call["axes"]
+def export(call, hold: bool, reserved: tuple[str, ...] = ()):
+    """The family over every axis of the solve and the ``reserved`` '@' axes, inits floated (``hold`` False) or held."""
+    axes = [*call["axes"], *reserved]
     branches = call["stability"] + call["mandatory"](axes)
     return solve._cone_family(call["variables"], call["order"], call["rows"], branches, axes,
                               lambda w: call["pins"](w, hold))
@@ -107,7 +108,8 @@ def cell(family, point):
 
 
 def walk(family, start, end, rule_stages):
-    """The cells the segment ``start`` -> ``end`` crosses: (t entered, the rule stages' duals, branch choices)."""
+    """The cells the segment ``start`` -> ``end`` crosses, sampled on a grid of `GRID` steps (a narrower cell is
+    skipped): (t sampled, the certificate's kind, the rule stages' duals, branch choices)."""
     direction = tuple(b - a for a, b in zip(start, end))
     t, cells = Fraction(0), []
     while t <= 1 and len(cells) < MAX_CELLS:
@@ -125,22 +127,28 @@ def walk(family, start, end, rule_stages):
                 leave = min(leave, t - value / slope) if leave is not None else t - value / slope
         if leave is None:
             break
-        t = leave + STEP
+        t = Fraction(math.floor(leave * GRID) + 1, GRID)
     return cells
 
 
-def measure(name: str, derive, mix: bool = True) -> dict:
+def measure(name: str, derive, mix: bool = True, progress=lambda label, found: None, paths: bool = True) -> dict:
     out = {"model": name}
     started = time.perf_counter()
     d, calls, cones = captured(derive)
     out["derive_seconds"] = round(time.perf_counter() - started, 2)
     out["engine_cone_calls"] = [{"axes": list(axes), "exported": ok} for axes, ok in cones]
     out["crossovers"] = crossover_census(d)
+    progress("derived", {k: out[k] for k in ("derive_seconds", "engine_cone_calls", "crossovers")})
     if not calls:
         return out | {"note": "no coupled solve"}
     call = calls[-1]
     axes = call["axes"]
     out["axes"] = axes
+    try:        # a reserved axis no row reads, through the engine's own export
+        family = export(call, False, ("@reserved",))
+        out["reserved_axis"] = "None" if family is None else f"exported, {len(family.parameters)} parameters"
+    except Exception as error:
+        out["reserved_axis"] = f"{type(error).__name__}: {error}"
     for label, hold in (("floated", False), ("held", True)):
         try:
             family = export(call, hold)
@@ -149,6 +157,7 @@ def measure(name: str, derive, mix: bool = True) -> dict:
             continue
         if family is None:
             out[label] = {"exported": False, "changes": pin_changes(call, hold)}
+            progress(label, out[label])
             continue
         names = family.names
         free = [names[i] for i in family.order]
@@ -173,8 +182,9 @@ def measure(name: str, derive, mix: bool = True) -> dict:
                     timing["verify_problems"] = len(verify_region(replace(linear, disjunctions=()), certificate))
                     timing["verify_seconds"] = round(time.perf_counter() - started, 3)
                 info.setdefault("solve_region", []).append(timing)
+            progress(label, info)
             for axis, (low, high) in PATHS.items():
-                if axis not in axes:
+                if axis not in axes or not paths:
                     continue
                 start = tuple(low if a == axis else OTHER_LOG2 for a in axes)
                 end = tuple(high if a == axis else OTHER_LOG2 for a in axes)
@@ -185,7 +195,9 @@ def measure(name: str, derive, mix: bool = True) -> dict:
                                         "kinds": sorted({c[1] for c in cells}),
                                         "unmet_disjunctions": max(sum(x is None for x in c[3]) for c in cells),
                                         "breaks": [float(c[0]) for c in distinct[1:]],
+                                        "capped": len(cells) == MAX_CELLS,
                                         "seconds": round(time.perf_counter() - started, 2)}
+                progress(f"{label} path_{axis}", info[f"path_{axis}"])
         except Exception as error:
             info["error"] = f"{type(error).__name__}: {error}"
             info["trace"] = traceback.format_exc(limit=4)
@@ -259,15 +271,19 @@ def main():
     parser.add_argument("--only", nargs="*")
     parser.add_argument("--out")
     parser.add_argument("--no-mix", action="store_true")
+    parser.add_argument("--no-paths", action="store_true")
     args = parser.parse_args()
     results = []
     for name, derive in models().items():
         if args.only and not any(key in name for key in args.only):
             continue
         try:
-            result = measure(name, derive, not args.no_mix)
+            result = measure(name, derive, not args.no_mix,
+                             lambda label, found: print(f"# {name} {label}: {json.dumps(found)}", flush=True),
+                             not args.no_paths)
         except Exception as error:
-            result = {"model": name, "error": f"{type(error).__name__}: {error}", "trace": traceback.format_exc(limit=6)}
+            result = {"model": name, "error": f"{type(error).__name__}: {error}",
+                      "trace": traceback.format_exc(limit=6)}
         results.append(result)
         print(json.dumps(result), flush=True)
         if args.out:

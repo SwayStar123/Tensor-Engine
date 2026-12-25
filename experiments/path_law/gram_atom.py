@@ -19,9 +19,10 @@ from tensor_engine import ADAM, derive_for, solve
 from tensor_engine import finite_width as fw
 from tensor_engine.assumptions import Assumptions, Beta
 from tensor_engine.effective_positions import declared
-from tensor_engine.parametric import ParametricBranch, ParametricFamily, ParametricPin, ParametricRow, RegionalCertificate
+from tensor_engine.parametric import (ParametricBranch, ParametricFamily, ParametricPin, ParametricRow,
+                                      RegionalCertificate)
 
-from .stage0 import walk
+from .stage0 import cell, walk
 
 BETAS = ("0", "1/4", "1/2", "3/4", "1")
 RHOS = (0.0, 0.01, 0.05, 0.25, 1.0)
@@ -104,7 +105,8 @@ def tightest(rows, axis: str) -> dict:
 
 def tau_family(coherent, independent, axis: str):
     """The one-parameter family b(tau) = b_coh + tau (b_ind - b_coh) of the two ends' solves, or why there is none."""
-    (rows0, variables, order, pins0, splits0, _), (rows1, variables1, order1, pins1, splits1, _) = coherent, independent
+    rows0, variables, order, pins0, splits0 = coherent[:5]
+    rows1, variables1, order1, pins1, splits1 = independent[:5]
     if variables != variables1 or order != order1:
         return None, "the ends differ in variables or order"
     ends = tightest(rows0, axis), tightest(rows1, axis)
@@ -153,7 +155,6 @@ def depth(name: str, make, optimizer) -> dict:
     out["certificates"] = sorted({c[1] for c in cells})
     out["unmet_splits"] = max(sum(x is None for x in c[3]) for c in cells)
     # the family's optimum at each beta against the engine's own solve there
-    from .stage0 import cell
     mismatches, values = {}, {}
     for beta in BETAS:
         tau = Fraction(beta)
