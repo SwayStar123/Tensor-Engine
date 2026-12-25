@@ -22,9 +22,10 @@ private theorem clocks_in (h : Emitted i o r x) : clockPremises i ⊆ o.rests :=
   obtain ⟨_,_,_,_,_,p⟩ := h.spec
   intro tag ht
   apply prefix_rest h
-  simp [p.premises,ht]
+  obtain ⟨_,hq,_⟩ := p.premises
+  simp [hq,ht]
 
-private theorem charges_in (h : Emitted i o r x) : charges i r x o ⊆ o.rests := by
+theorem charges_in (h : Emitted i o r x) : charges i r x o ⊆ o.rests := by
   intro tag ht
   rw [h.rests]
   simp [ht]
@@ -156,7 +157,8 @@ private theorem limit_names (h : Emitted i o r x) :
     o.rests.filter limitTag = limitNames i r (r.limitOf i) := by
   have none : r.rests.filter limitTag = [] := by
     obtain ⟨_,_,_,_,_,hp⟩ := h.spec
-    rw [hp.premises]
+    obtain ⟨_,hq,_⟩ := hp.premises
+    rw [hq]
     simp [no_clock_tags,whenP,limitTag,apply_ite (List.filter limitTag)]
   have nu : (unitTags i r.g o).filter limitTag = [] := by simp [unitTags,charge_filter,limitTag]
   rw [h.rests,List.filter_append,nu,List.append_nil]
@@ -238,7 +240,8 @@ theorem schedule_premises (ho : AnyOK (schedule i)) :
   · intro hn
     obtain ⟨_,_,_,_,_,hs⟩ := h.spec
     apply sub
-    simp [hs.premises,whenP,hn]
+    obtain ⟨_,hq,_⟩ := hs.premises
+    simp [hq,whenP,hn]
   · refine ⟨r.limitOf i,⟨(applies ..).mpr rfl,limit_names h⟩,?_⟩
     exact fun _ hl => ((applies ..).mp hl.1).symm
 

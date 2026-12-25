@@ -401,8 +401,7 @@ COVARIANCE_BOUND = Stated(
     "Mean-dominated, the entrywise readout of total grade 0 has no first-order response to its states' noise (Euler: "
     "chi = (p_a + p_b) phi / A = 0), so its integrated covariance is below the law's (`CENTRED_RESPONSE_LAW`) and "
     "the lr matches the drift alone: diffusion^2 / drift^2 <= c (sigma / (A sqrt(D)))^2 over the stated ranges, a "
-    "bounded error, not a limit, with c undetermined (refereed; no power law in sigma_step / A holds across "
-    "innovation laws). On a fixed step count D/B the ratio does not move, so the match is joint there.",
+    "bounded error, not a limit, with c undetermined.",
 )
 FORGETTING_CONDITION = Stated(
     "first-moment forgetting condition",
@@ -976,7 +975,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              unit_error: str | None = None, summed: bool = False, parameter_scale: Mono | None = None,
              zero_init: bool | None = None) -> ScheduleExponents:
     """Match drift and diffusion in units of Delta at the weak force. The user may set the matched lr's duration
-    power; otherwise it stays open. Mean dominance admits only drift, on standard moving clocks. Off the iso-horizon
+    power; otherwise it stays open. Mean dominance matches the drift alone on moving clocks and where a
+    fixed-memory readout's noise response vanishes; fixed memory otherwise matches jointly. Off the iso-horizon
     family a declared response is required. ``betas`` and ``eps`` are the group's base values; ``summed`` marks a
     batch sum instead of a mean. ``zero_init`` tells decay whether the displacement alone sets the trained size.
     ``unit_error`` blocks a selected-token gradient conversion, not a response already stated in the rule's units."""

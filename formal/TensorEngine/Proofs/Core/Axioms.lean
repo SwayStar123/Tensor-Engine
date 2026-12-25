@@ -293,6 +293,9 @@ namespace TensorEngine.Core.Time
 #print axioms Program.schedule_bounded
 #print axioms Program.schedule_mean_state
 #print axioms Program.fixed_match
+#print axioms Program.fixed_rows
+#print axioms Program.fixed_covariance
+#print axioms Program.mean_filter
 #print axioms Program.susceptible_sound
 #print axioms Program.schedule_eps
 #print axioms Program.schedule_damping

@@ -209,9 +209,9 @@ SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
     used_by=("core.schedule (Gamma = 2 (r - b + s) - v: b the dominant moment, s the step's noise, v the exponent of "
              "the readout filter's squared-weight ratio)"),
     statement=("Algebra of the stated covariance law (delta method at the readout's typical state): the readout's "
-               "first-order response to its states' noise, its scale r = p_a f + p_b b per unit of state b times the "
-               "step's noise s, squared and summed over its filter's correlation length, which the squared-weight "
-               "ratio of exponent v shortens: Gamma = 2 (r - b + s) - v. Noise-dominated (b = s) it is 2 r - v, the "
+               "first-order response to its states' noise has scale r - b + s (its size r = p_a f + p_b b, per unit of "
+               "its state's scale b, times the step's noise s), squared and summed over its filter's correlation "
+               "length, which the squared-weight ratio of exponent v shortens: Gamma = 2 (r - b + s) - v. Noise-dominated (b = s) it is 2 r - v, the "
                "readout's squared size; for p_a = 1 a linear filter's integrated covariance, the DC gain squared "
                "times the per-step covariance; for a nonlinear readout of Gaussian states Mehler's sandwich gives it "
                "for nonnegative taps (stated, not proved here). Mean-dominated (b = A) it holds with equality iff the "
@@ -220,8 +220,9 @@ SDE_FIXED_INTEGRATED_COVARIANCE = Claim(
                "+ gamma (sde_fixed_mean_response, sde_filtered_noise) the matching side 2 m - Gamma is 2 (A - s) at "
                "every b, the horizon on the iso-horizon family; and Euler's identity for chi: a readout phi "
                "homogeneous of degree p along its state's ray (a, b) answers a common relative shift x of both "
-               "states with slope p phi(a, b), so chi vanishes iff p = 0 (the shift is the common noise of two "
-               "unit-DC-gain filters of the gradient at the mean state: stated)."),
+               "states with slope p phi(a, b), so where phi(a, b) != 0 chi vanishes iff p = 0 (the shift is the common "
+               "noise of two unit-DC-gain filters of the gradient at the mean state, and a readout across entries of "
+               "nonzero grade is read on the same radial shift: both stated)."),
     terms=((("readout", F(2)), ("dominant", F(-2)), ("step_noise", F(2)), ("averaging", F(-1))),),
     constants=(("filtered_noise", dict(SDE_FILTERED_NOISE.terms[0])["noise"]),
                ("filtered_averaging", dict(SDE_FILTERED_NOISE.terms[0])["averaging"])),

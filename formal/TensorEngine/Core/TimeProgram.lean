@@ -401,7 +401,9 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
     else .error Reason.nonlinear
   let epsRms := firstDamped && i.dominant != some true && eps.isOk
   let ps := ps ++ whenP (i.parameter.isSome && !joint && lr.isOk) .balance ++
-    whenP (epsRms || (update.isOk && r.g.1 != 0)) .rms ++ whenP diffusion.isOk .diffusion
+    whenP (epsRms || (update.isOk && r.g.1 != 0)) .rms ++ whenP diffusion.isOk .diffusion ++
+    whenP (i.atMean r.b r.g (some false) && lr.isOk) .covarianceBound ++
+    whenP (i.atMean r.b r.g none && lr.isOk) .noiseResponse
   if let .ok l := lr then
     if clipBinds i.boundedClip (update.toOption.map (· - l)) then
       let cause := match update with
@@ -465,6 +467,11 @@ def needed (i : Input) (step useSum signs : Bool) (src : Source) (ps : List Prem
   let r ← result.mapError fun e => Failure.mk (if step then .scale e else .readout e) src ps
   return (if useSum then some r else none, bound)
 
+/-- At the mean state the mean passes the readout filter: its sum is certified as on the weak force. -/
+def passes (i : Input) (atMean : Bool) (src : Source) (ps : List Premise) :
+    Except Failure (Option Filter.Report × Bool) :=
+  if atMean then needed i false true false src ps else pure (none, false)
+
 def prepare (i : Input) : Except Failure Reading := do
   let a := if i.fixed then .ok i.mean else dominant i.toDemand (Forms.moment_candidate i.noise i.tokens)
   let b := dominant i.toDemand i.stepNoise
@@ -494,7 +501,8 @@ def prepare (i : Input) : Except Failure Reading := do
   let signs := weak && !i.centred && i.stationary != .centred && g.1 != 1 && i.monotone == some true
   let (mom, mb) ← needed i false weak signs src ps
   let (step, sb) ← needed i true (weak || sized) false src ps
-  let ps := ps ++ whenP (mb || sb) .filterBase
+  let (_, db) ← passes i (i.fixed && mode == .drift) src ps
+  let ps := ps ++ whenP (mb || sb || db) .filterBase
   let k ← (step.elim (.ok []) (gain i)).mapError fun e => ⟨.scale e, src, ps⟩
   let size := if sized then step.elim (.ok []) (firstSize i · k) else .ok []
   let measured := mom.mapM ratio
@@ -513,7 +521,7 @@ def prepare (i : Input) : Except Failure Reading := do
     if joint && !bound then some (Forms.fixed_integrated_covariance u root i.stepNoise (v.getD [])) else none
   let fault := (failure measured <|> failure carrier).map .readout
   return { g, b := root, gain := k, v, nonneg := mom.bind (·.nonneg), size, fault, meanResponse := m, cov,
-           rests := ps ++ whenP bound .covarianceBound ++ whenP (i.atMean root g none) .noiseResponse }
+           rests := ps }
 
 /-- A declared response already uses rule units. Only its actual size consumers need the conversion. -/
 def readsUnit (i : Input) (g : Grade) (o : Output) :=

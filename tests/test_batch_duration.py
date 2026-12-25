@@ -1323,7 +1323,7 @@ def test_step_rms_hand_derived(transform, scale, lr, update):
 
 
 def test_step_rms_undetermined():
-    # no fixed-memory matching with the mean dominant: lr and step both undetermined, with the same reason
+    # MEAN is off the iso-horizon family: lr and step both undetermined, with the same reason
     exps = schedule(Elementwise(memory_class="fixed"), MEAN)
     assert isinstance(exps.update, Undetermined) and exps.update == exps.lr
     # the bias-corrected first moment averages max(1 - beta, 1/steps): a first clock (B/D)^2, slower than the run,
@@ -1350,15 +1350,21 @@ def test_step_rms_undetermined():
 def test_mean_dominated_fixed_memory_matches_jointly_where_the_noise_response_is_nonzero():
     """`CENTRED_RESPONSE_LAW` at the mean state (claim sde_fixed_integrated_covariance): Gamma = 2 (u - A + s) - v, so
     2 m - Gamma = 2 (A - s) = h on the family and fixed memory takes the drift rule's lr with a joint match. A total
-    grade p_a + p_b != 0 gives the nonzero noise response (Euler); at grade 0 a positive co-scaled eps does, stated."""
-    adam, sgd = schedule(FIXED_ADAM, SIGNAL), schedule(Identity(memory_class="fixed"), SIGNAL)
-    assert adam.lr == schedule(Elementwise(memory_class="hybrid"), SIGNAL).lr == DRIFT
-    assert sgd.lr == DRIFT - SIGNAL.mean_gradient       # a linear step's mean response is A
-    for fixed, euler in ((adam, False), (sgd, True)):
-        # joint: diffusion = lr + Gamma / 2 with Gamma = 2 m - h and lr = h - m, so (B/D)^1/2 whatever m is
-        assert fixed.step_diffusion == DRIFT / 2
+    grade p_a + p_b != 0 gives the nonzero noise response (Euler), a dominant eps's linear readout included; at grade
+    0 a positive co-scaled eps or a readout across entries does, stated."""
+    drift = schedule(Elementwise(memory_class="hybrid"), SIGNAL).lr
+    centred = replace(SIGNAL, stationary_response="centred")
+    linear = schedule(Identity(memory_class="fixed"), SIGNAL)
+    cases = ((schedule(FIXED_ADAM, SIGNAL), drift, True),
+             (schedule(SignOrthogonal(memory_class="fixed"), centred), drift, True),
+             (linear, drift - SIGNAL.mean_gradient, False),       # a linear step's mean response is A
+             (schedule(FIXED_ADAM, replace(SIGNAL, epsilon_response=EpsilonResponse.FIXED_DOMINANT)), linear.lr, False))
+    for fixed, lr, stated in cases:
+        assert fixed.lr == lr
+        # joint: diffusion = lr + Gamma / 2 with Gamma = 2 m - h and lr = h - m, so h / 2 whatever m is
+        assert fixed.step_diffusion == drift / 2
         assert COVARIANCE_BOUND not in fixed.assumes
-        assert (MEAN_STATE_NOISE_RESPONSE in fixed.assumes) == (not euler)
+        assert (MEAN_STATE_NOISE_RESPONSE in fixed.assumes) == stated
 
 
 def test_mean_dominated_fixed_memory_matches_only_the_drift_where_the_noise_response_vanishes():
@@ -1373,6 +1379,31 @@ def test_mean_dominated_fixed_memory_matches_only_the_drift_where_the_noise_resp
         assert COVARIANCE_BOUND in bound.assumes and MEAN_STATE_NOISE_RESPONSE not in bound.assumes
         assert bound.step_diffusion == Undetermined(sde._REASONS["bounded"])
         assert STEP_DIFFUSION_RESPONSE not in bound.assumes
+
+
+def test_a_refused_mean_state_schedule_states_neither_covariance_premise():
+    refused = (schedule(Elementwise(damped=False, memory_class="fixed"), SIGNAL),        # response not stated centred
+               schedule(FIXED_ADAM, replace(SIGNAL, duration_exponent=MATCHED)))        # no joint power to assert
+    for result in refused:
+        assert isinstance(result.lr, Undetermined)
+        assert COVARIANCE_BOUND not in result.assumes and MEAN_STATE_NOISE_RESPONSE not in result.assumes
+
+
+def test_the_mean_state_checks_the_readout_filters_sum():
+    """The mean passes the readout's first-moment filter at the mean state as on the weak force: a sum that may cancel
+    is refused there too, whatever the step-scale filter."""
+    def readout(coefficients):
+        with mock.patch.object(calculus, "_TRANSFORMS", list(calculus._TRANSFORMS)):
+            class Constructed(Elementwise):
+                def momentum_filter(self, betas):
+                    return Filter.geometric(*coefficients, betas[0])
+
+                def step_scale_filter(self, betas):
+                    return Filter.geometric(1.0, 1 - betas[0], betas[0])
+        return Constructed(memory_class="fixed")
+    assert schedule(readout((1.0, 0.1)), SIGNAL).lr == schedule(FIXED_ADAM, SIGNAL).lr
+    cancelling = schedule(readout((-0.9, 0.1)), SIGNAL).lr      # h_0 = -0.9 against 0.1 beta / (1 - beta) = 0.9
+    assert isinstance(cancelling, Undetermined) and "readout filter" in cancelling.reason
 
 
 def _geometric(transform) -> bool:

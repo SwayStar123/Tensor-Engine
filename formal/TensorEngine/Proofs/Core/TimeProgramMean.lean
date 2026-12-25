@@ -1,5 +1,5 @@
-/- Mean-dominated fixed memory. The covariance law read at the dominant moment matches the family's horizon at
-   every regime, and `Input.susceptible` decides by Euler's identity whether it is an equality (joint match)
+/- Mean-dominated fixed memory, derived covariance. The covariance law read at the dominant moment matches the
+   family's horizon, and `Input.susceptible` decides by Euler's identity whether it is an equality (joint match)
    or a bound (drift row alone, no diffusion issued). The law itself stays stated (`CENTRED_RESPONSE_LAW`). -/
 import TensorEngine.Proofs.Core.TimeProgramPremises
 import TensorEngine.Proofs.Schedules
@@ -13,11 +13,13 @@ variable {i : Input} {o : Output} {r : Reading} {x : Exp}
 /-- `susceptible` answers only for a readout homogeneous in its states (no co-scaled eps), by its total grade. -/
 theorem susceptible_spec (i : Input) (g : Grade) :
     match i.susceptible g with
-    | some true => g.1 + g.2 ≠ 0
-    | some false => g.1 + g.2 = 0 ∧ i.entrywise
+    | some true => (i.damping.isEmpty || i.zeroEps || i.dominant == some true) ∧ g.1 + g.2 ≠ 0
+    | some false => (i.damping.isEmpty || i.zeroEps || i.dominant == some true) ∧ g.1 + g.2 = 0 ∧ i.entrywise
     | none => True := by
   unfold Input.susceptible readsGradient
   split_ifs <;> simp_all
+  all_goals
+    by_cases hd : i.damping = [] <;> by_cases hz : i.zeroEps <;> simp_all
 
 /-- The decision is the Euler slope: every readout homogeneous of the step's total grade along its states' ray
     answers their common relative shift with slope zero where `susceptible` says false, and with a nonzero
@@ -31,9 +33,9 @@ theorem susceptible_sound {g : Grade} {chi : Bool} (h : i.susceptible g = some c
     intro hc
     have spec := susceptible_spec i g
     rw [h, hc] at spec
-  · simp [spec.1]
+  · simp [spec.2.1]
   · intro hv
-    exact mul_ne_zero (by exact_mod_cast spec) hv
+    exact mul_ne_zero (by exact_mod_cast spec.2) hv
 
 /-- A derived fixed-memory covariance meets the matching row at every dominant moment: the row's left side is
     the family's horizon B/D at the parameter's own batch and tokens. -/
@@ -59,19 +61,53 @@ theorem fixed_match (hs : ReadingSpec i r) (hf : i.fixed) (hd : ¬i.declared) (h
     get_plus, get_minus, get_smul, state]
   ring
 
-/-- At the mean state the reading states what its covariance rests on: a vanishing response drops the covariance
-    row and states the bound, an undecided one states the response. -/
-theorem schedule_mean_state (h : Emitted i (schedule i) r x) :
-    (i.atMean r.b r.g (some false) → r.cov = none ∧ .covarianceBound ∈ (schedule i).rests) ∧
+/-- So the matching row passes on the family, at every dominant moment, for a parameter whose batch and tokens
+    are the family's own (B/D = H). -/
+theorem fixed_rows (hs : ReadingSpec i r) (hf : i.fixed) (hd : ¬i.declared) (hm : regime i r.b ≠ .off)
+    (hH : ∀ a, i.batch.get a - i.tokens.get a = H.get a) :
+    rows r.meanResponse r.cov i.delta = .ok (horizon_response H r.meanResponse i.delta []) := by
+  have eq : ∀ c, r.cov = some c → fixed_matching r.meanResponse c = H := fun c hc =>
+    eq_of_canon (canon_build _ _) (canon_build _ _) fun a => (fixed_match hs hf hd hm hc a).trans (hH a)
+  unfold rows
+  cases hc : r.cov with
+  | none => simp
+  | some c => simp [eq c hc]
+
+/-- The covariance row is dropped only where the noise response vanishes at the mean state. -/
+theorem fixed_covariance (hs : ReadingSpec i r) (hf : i.fixed) (hd : ¬i.declared)
+    (hn : ¬i.atMean r.b r.g (some false)) : ∃ c, r.cov = some c := by
+  obtain ⟨a, _, _, _, _, p⟩ := hs
+  refine ⟨fixed_integrated_covariance (response i r a) r.b i.stepNoise (r.v.getD []), ?_⟩
+  rw [p.covariance, ite_eq_right hd]
+  simp [hf, hn]
+
+/-- The mean passes the readout filter at the mean state: its sum is certified nonzero there too. -/
+theorem mean_filter (hs : ReadingSpec i r) (hf : i.fixed) (hm : regime i r.b = .drift) :
+    ∃ db p, CheckedFilter i false true db (some p) := by
+  obtain ⟨_, _, _, _, _, p⟩ := hs
+  obtain ⟨db, _, _, hc⟩ := p.premises
+  exact ⟨db, hc (by simp [hf, hm])⟩
+
+/-- An issued lr at the mean state states what its covariance rests on: a vanishing response drops the covariance
+    row, states the bound and refuses the diffusion; an undecided one states the response. -/
+theorem schedule_mean_state (h : Emitted i (schedule i) r x) {l : Exp} (hl : (schedule i).lr = .ok l) :
+    (i.atMean r.b r.g (some false) → r.cov = none ∧ .covarianceBound ∈ (schedule i).rests ∧
+      (schedule i).diffusion = .error .bounded) ∧
     (i.atMean r.b r.g none → .noiseResponse ∈ (schedule i).rests) := by
   obtain ⟨_, _, _, _, _, p⟩ := h.spec
-  have sub : r.rests ⊆ (schedule i).rests := fun _ ht => prefix_rest h (List.mem_append_left _ ht)
-  refine ⟨fun hb => ⟨?_, sub (by simp [p.premises, whenP, hb])⟩, fun hn => sub (by simp [p.premises, whenP, hn])⟩
+  refine ⟨fun hb => ?_, fun hn => charges_in h (by simp [charges, whenP, hn, hl, Except.isOk, Except.toBool])⟩
+  have hf : i.fixed := by
+    simp only [Input.atMean, Bool.and_eq_true] at hb
+    exact hb.1.1
   have hd : ¬i.declared := by
     intro hd
     simp [Input.atMean, regime, hd] at hb
-  rw [p.covariance, ite_eq_right hd]
-  simp [hb]
+  have hc : r.cov = none := by
+    rw [p.covariance, ite_eq_right hd]
+    simp [hb]
+  refine ⟨hc, charges_in h (by simp [charges, whenP, hb, hl, Except.isOk, Except.toBool]), ?_⟩
+  rw [h.fields.diffusion, hl]
+  simp [Except.bind, joint, Reading.limitOf, limit, hf, hc]
 
 /-- The only diffusion refused as bounded is the mean-dominated fixed-memory reading whose noise response
     vanishes: its lr meets the drift row alone (`schedule_lr` at `r.cov = none`). -/
@@ -115,6 +151,6 @@ theorem schedule_bounded (hu : (schedule i).diffusion = .error .bounded) :
       rw [hc, ite_eq_right hd] at cov
       by_contra hn
       simp [j, hn] at cov
-    exact ⟨r, x, l, h, rfl, hc, at_mean, ((schedule_mean_state h).1 at_mean).2⟩
+    exact ⟨r, x, l, h, rfl, hc, at_mean, ((schedule_mean_state h hl).1 at_mean).2.1⟩
 
 end TensorEngine.Core.Time.Program
