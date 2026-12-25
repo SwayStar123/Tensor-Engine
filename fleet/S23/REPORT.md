@@ -1,7 +1,7 @@
 # F200-S23: static soundness read of `tensor_engine/tp/`
 
-Master bbf02df, torch 2.16.0. Five findings, four with a runnable repro here (`python fleet/S23/reproN_*.py` from the
-repo root). Verified core: see "Not done".
+Master bbf02df, torch 2.16.0, verified core built (`tools/build_core.py`). Five findings, four with a runnable repro
+here (`python fleet/S23/reproN_*.py` from the repo root).
 
 | # | Severity | What | Where |
 |---|---|---|---|
@@ -27,10 +27,22 @@ c=1e-06   limit rms(W x1 - W x0)=1.883e-08  finite=1.004e-06  ratio=0.019
 ```
 
 Expected ratio 1 at every c. Got: the change survives only along `W x0` (c ⟨d, x0⟩ / |x0|², which vanishes like
-n^-1/2), so the dominant part of every "delta" row downstream of a hidden matrix is lost. The module docstring states
+n^-1/2), so the `W dx` part of every "delta" row downstream of a hidden matrix is lost. The module docstring states
 the absolute error sqrt(rho tol); relative to the change it is 100%. Reached whenever a step moves a hidden vector by
 less than ~3e-5 of its size in the same order (μP's Θ(1) hidden change with `base_lr` ≲ 3e-5, or late steps of a
 converged run). The error is silent: no floor, no refusal, no stated truncation on the trace.
+
+End to end (`repro2_small_lr.py sgd`: `dense_tanh_mlp`, one SGD step, `LimitModel` (virtual 64) vs `finite_trace` at
+r = 64, 4 seeds each, RMS of the first-step change; the finite run is exactly linear in lr):
+
+```
+lr=0.01   delta W_h1 limit=7.095e-03 finite=7.140e-03 ratio=0.994   delta h1 ratio=0.995
+lr=0.0001 delta W_h1 limit=7.064e-05 finite=7.140e-05 ratio=0.989   delta h1 ratio=0.990
+lr=1e-06  delta W_h1 limit=6.381e-07 finite=7.140e-07 ratio=0.894   delta h1 ratio=0.908
+```
+
+The rows upstream of the hidden matrix (W_in, h0: ratio 0.977 at every lr) and W_out do not move. The limit's
+coefficient depends on lr through a float threshold; here it loses 10% of the RMS, the whole `W_h1 dh0` Gaussian part.
 
 General fix: do not decide "in the span" by a tolerance relative to the column. Condition on the change, not the
 value: when a column is a previously applied column plus a remainder, apply W to the remainder as its own (unit-RMS
@@ -115,9 +127,6 @@ tests only, pruned orders go to the floor), `subleading` (refuses below the floo
 
 ## Not done
 
-- End-to-end LimitModel vs `finite_trace` at a small lr (`repro2_small_lr.py`): `parameterize` and
-  `finite_trace` need the compiled verified core, which was not built in this session at the time of writing (see the
-  last section if it finished). F1 and F5 are checked against direct finite computations instead (an explicit Gaussian
-  matrix; the exact relu at r = 1e2..1e6).
+- The end-to-end comparison ran with SGD only and at one width; Adam and a width sweep were not run (time).
 - `tape.py` beyond the flush sites, `limits.py`, `slices.py`, `spaces.py`, `reference.py` were not read in full.
 - No test suite was run; nothing in the engine, tests or docs was edited.

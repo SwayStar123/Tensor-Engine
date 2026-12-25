@@ -35,7 +35,7 @@ for lr in (1e-2, 1e-4, 1e-6):
             dv = ft["values"][1][key].double() - ft["values"][0][key].double()
             fin.setdefault(key, []).append(dv.pow(2).mean().item())
     print(f"lr={lr:g}")
-    for key in lim:
+    for key, v in lim.items():
         if key in fin:
-            l, f = (sum(v) / SEEDS) ** 0.5, (sum(fin[key]) / SEEDS) ** 0.5
+            l, f = float(sum(v) / SEEDS) ** 0.5, float(sum(fin[key]) / SEEDS) ** 0.5
             print(f"  delta {key[0]:8s} limit={l:.3e} finite(r={R:g})={f:.3e} ratio={l / f if f else float('nan'):.3f}")
