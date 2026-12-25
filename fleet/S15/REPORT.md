@@ -17,14 +17,14 @@ record is the verdict. Truth is by construction (same entries: E[a.b] != 0, LLN;
 
 ## Findings
 
-No W-above finding. The unsound direction (CLT verdict on operands that share entries) was not produced by any probe.
+No finding above W. The unsound direction (CLT verdict on operands that share entries) was not produced by any probe.
 
 ### W1. A pick out of a regrouped view is spread: disjoint reads are read coherent
 - Snippet (`repro_lineage_probes.py` case d): `a = h.view(B,T,2,w/2)[:,:,1]`, `b = h[..., :w/2]`.
   got `coherent (LLN): operands share fc1.weight, fc2.weight`; expected `independent (CLT)` (second half vs first half).
   Same for `h.view(B,T,w/2,2)[...,0]` vs `[...,1]` (basic case 7). `h.view(B,T,2,w/2)[:,:,0]` vs `[:,:,1]` is read CLT.
-- Where: `tensor_engine/lineage.py:156-161` (`regrouped`) gives the view the frame `after`; the slice of `h` keeps frame
-  `(n,)`; `lineage.py:263-268` (`read_overlap`) and `:271-280` (`meet`) do not compare different frames of overlapping
+- Where: `tensor_engine/lineage.py:143-166` (`regrouped`) gives the view the frame `after`; the slice of `h` keeps frame
+  `(n,)`; `lineage.py:252-257` (`read_overlap`) and `:260-270` (`meet`) do not compare different frames of overlapping
   blocks. A trailing-axis pick is not the leading-axis block `regrouped` keeps, so it is spread.
 - General fix: one canonical frame per source. Express every own piece as a flat row-major block (offset, stride,
   count per axis) in the source's stored frame, and decide overlap of two such strided boxes in the verified core.
@@ -34,19 +34,19 @@ No W-above finding. The unsound direction (CLT verdict on operands that share en
 - Case g1: `r = h.repeat_interleave(2,-1)`, `a = r[..., :w]`, `b = r[..., w:]`. got `coherent (LLN): odd only under
   sources terms differing along n8 share`; expected CLT (a reads h[:w/2], b reads h[w/2:]). Case g3
   (`r.view(B,T,2,w)[:,:,0]` vs `[:,:,1]`, the same two halves) likewise.
-- Where: `lineage.py:329` (`shared`): a repeat spanning the summed axis marks the source shared along it, and
+- Where: `lineage.py:319-321` (`shared`): a repeat spanning the summed axis marks the source shared along it, and
   `provenance.py:309-315` drops that source's oddness before the `apart` rename is read.
 - General fix: within-operand repeats bound each term's sharers (two here); treat a repeat of fixed count as
-  `bounded_along` (`lineage.py:300-306`) when the two operands' `read_entries` are disjoint.
+  `bounded_along` (`lineage.py:283-289`) when the two operands' `read_entries` are disjoint.
 - Sound as is (over-read, stated reason).
 
 ### W3. mul -> mean of disjoint halves read coherent with a misleading reason
 - `(h[:, :w/2] * h[:, w/2:]).mean(-1)` on a `BF` input: got `feature_reduce coherent (LLN): no flip of fc2.weight, x
   makes its entries odd`; expected CLT. The `Correlated` record for the `mul` lists only `x`, so fc2.weight was found
   apart, yet the reason names it.
-- Where: the product's parity is taken generic once operands are correlated through the fixed-size input
-  (`provenance.py:996-1010`, `correlated_operands`); the reduce then has no odd source left.
-- General fix: carry the `apart` rename through `mul`'s output parity as `contract` does (`provenance.py:876-893`).
+- Where: not located. Presumed (unconfirmed): `mul`'s output parity goes generic once its operands share the
+  fixed-size input, so the reduce has no odd source left; start at `provenance.py:1007` (`_correlated_operands`).
+- General fix: carry the `apart` rename through `mul`'s output parity as `contract` does (`provenance.py:876-897`, `apart` / `apart_read`).
 - Sound as is.
 
 ## Static notes (no reachable trigger found)
@@ -57,10 +57,10 @@ No W-above finding. The unsound direction (CLT verdict on operands that share en
   read as one coordinate. Checked: roll goes through `movement` (`images.py:79-121`), where a feature `Mod` returns
   "spread"; `flip` is refused by the frontend. Suggested guard: the fallback carries only when the core certifies the
   term is entrywise (no `Move` on a feature label); otherwise spread.
-- `defn/images.py:29-36` (`_placements`) and `:79-140` (`movement`) are unverified Python encoders of core requests
+- `defn/images.py:16-38` (`_placements`) and `:79-140` (`movement`) are unverified Python encoders of core requests
   (`transport.project place`, `transport.axes`). An encoding slip there is outside the core's proofs; covered only by
   differential tests. Concat with one part per operand and equal growth was the only shape probed.
-- `lineage.py:303-304` (`one_read`): two spread pieces of equal region and coupling are read as one. Safe only because
+- `lineage.py:307-309` (`one_read`): two spread pieces of equal region and coupling are read as one. Safe only because
   a spanning spread piece is already `shared`; a sub-entry region (`spans` false) with two different images is the
   corner, not reachable from a growing axis.
 
