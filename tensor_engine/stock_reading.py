@@ -78,10 +78,9 @@ def _read(optimizer: torch.optim.Optimizer, group: dict, shape: tuple[int, ...])
         if wd is None:
             raise ValueError("its step scales the parameter by a factor that is not 1 - lr * (one setting): no "
                              "decoupled weight decay")
-    if law.coupled is not None and wd is not None:
-        raise ValueError("its step both adds an L2 term to the gradient and decays the parameter")
     coupled = None if law.coupled is None else law.value(law.coupled)
-    bases = {"base_lr": law.settings["lr"][1], "base_weight_decay": coupled or (law.settings[wd][1] if wd else None)}
+    bases = {"base_lr": law.settings["lr"][1],
+             "base_weight_decay": coupled or (law.value(wd) if wd is not None else None)}
     if read.eps is not None:
         bases["base_eps"] = float(law.value(read.eps))
     if read.betas is not None:

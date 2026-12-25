@@ -406,9 +406,9 @@ class Law:
             return None
         return _evaluate(form.expr(poly), values)
 
-    def setting(self, e) -> str | None:
-        """The setting ``e`` is exactly, by name."""
-        return next((name for name, (own, _) in self.settings.items() if self.same(e, own)), None)
+    def setting(self, e) -> Expr | None:
+        """The setting's leaf ``e`` is exactly."""
+        return next((own for own, _ in self.settings.values() if self.same(e, own)), None)
 
     def reads(self, e) -> frozenset[Expr]:
         form = self._normal((lift(e),))

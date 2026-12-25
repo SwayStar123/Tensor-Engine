@@ -19,7 +19,7 @@ from tensor_engine.parameterization import coefficient_premises
 from tensor_engine.sde import EpsilonResponse, StationaryResponse, TrainingScale, Undetermined, parameter_schedules
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.relative import Relative
-from tensor_engine.stock_reading import read_optimizer
+from tensor_engine.stock_reading import read_group, read_optimizer
 from tensor_engine.filter_transforms import ScheduledNesterov
 from tensor_engine.step_schedules import Accumulated, Rectified
 from tensor_engine.update_norms import PostSecondMoment, ShapeScaled
@@ -100,7 +100,7 @@ REFUSALS = [
     (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, dampening=1.0), "transform sgd: dampening 1.0"),
     (lambda p: torch.optim.RMSprop(p, centered=True), r"square_avg\) \+ -1 grad_avg grad_avg.*no transform executes it"),
     (lambda p: torch.optim.RMSprop(p, momentum=0.9), r"lr times \(momentum_buffer\): no transform executes it"),
-    (lambda p: torch.optim.AdamW(p, maximize=True), r"lr times \(-1 .*no transform executes it"),
+    (lambda p: torch.optim.AdamW(p, maximize=True), "no transform executes it"),      # its moments filter -g
     (lambda p: torch.optim.ASGD(p), "lr enters .* otherwise than as one factor"),
     (lambda p: torch.optim.RAdam(p, betas=(0.9, 0.6)), "rho_inf"),
     (lambda p: torch.optim.Adagrad(p, lr_decay=0.01), "lr_decay.*no transform executes it"),
@@ -202,7 +202,8 @@ HANDWRITTEN = [
 def test_a_handwritten_optimizer_reads_as_the_transform_whose_step_it_is(build, expected):
     """A step written by hand (a Python int step count, out-of-place updates, its own state names) with a
     transform's update law reads as that transform; a trust ratio as `Relative` over the law it normalises."""
-    assert _read(build) == expected
+    optimizer = build(nn.Linear(4, 3, bias=False).parameters())
+    assert read_group(optimizer, optimizer.param_groups[0])[0] == expected
 
 
 def test_a_handwritten_optimizers_base_values_are_the_settings_its_law_reads():
@@ -719,20 +720,19 @@ def test_a_transposed_matrix_reads_its_factor_on_the_stored_rows():
     assert step.transposed().entry(Mono(), fan_in, fan_out) != step.entry(Mono(), fan_in, fan_out)
 
 
-def test_a_muon_groups_unknown_adjust_lr_fn_is_refused():
-    """torch checks only the constructor's adjust_lr_fn; a group's other name would step by a factor of 1."""
-    model = nn.Linear(4, 4, bias=False)
-    optimizer = torch.optim.Muon(model.parameters())
+def test_a_muon_groups_unknown_adjust_lr_fn_reads_the_factor_it_executes():
+    """torch checks only the constructor's adjust_lr_fn; a group's other name steps by a factor of 1, which the
+    trace reads: the orthogonal step without a shape factor."""
+    optimizer = torch.optim.Muon(nn.Linear(4, 4, bias=False).parameters())
     optimizer.param_groups[0]["adjust_lr_fn"] = "none"
-    with pytest.raises(ValueError, match="group 0: adjust_lr_fn='none': one of"):
-        read_optimizer(optimizer, SimpleNamespace(), model)
+    assert read_group(optimizer, optimizer.param_groups[0])[0] == Chain(
+        Orthogonal(momentum=0.95, form=Momentum.NESTEROV_EMA, orthogonaliser="newton_schulz_bf16"))
 
 
-@pytest.mark.parametrize("settings, match", [
-    ({"ns_steps": 6}, r"ns_coefficients=.*, ns_steps=6"),
-    ({"ns_coefficients": (3.0, -3.2, 1.2)}, r"ns_coefficients=\(3.0")])
-def test_muon_off_the_derived_quintic_is_refused(settings, match):
-    with pytest.raises(ValueError, match=f"torch.optim.Muon group 0: {match}"):
+@pytest.mark.parametrize("settings", [{"ns_steps": 6}, {"ns_coefficients": (3.0, -3.2, 1.2)}])
+def test_muon_off_the_derived_quintic_is_refused(settings):
+    """Its law is no orthogonaliser's executed step: the engine's are the quintic at its coefficients and steps."""
+    with pytest.raises(ValueError, match="Muon group 0: .*no transform executes it"):
         model = MLP(4)
         read_optimizer(_muon_and_adamw(model, **settings), TRACED(), model)
 

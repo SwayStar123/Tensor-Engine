@@ -411,14 +411,13 @@ def _matmul(a: dict, x: Lowered, y: Lowered) -> Lowered:
     """mm: the contraction of x's second axis with y's first, the result's second axis relabelled where it would
     repeat its first (a Gram matrix)."""
     (row, inner), (joined, column) = x.labels, y.labels
-    if None in (row, inner, joined, column) or inner.dim != joined.dim:
-        raise FrontendError("a matrix product over axes of different dimensions, or a singleton's")
+    if None in (row, inner, joined, column) or inner.dim != joined.dim or joined == column:
+        raise FrontendError("a matrix product over axes of different dimensions, a singleton's, or with a right "
+                            "operand whose axes share one label")
     out = _twin(column, (row,)) if column == row else column
     spare = _twin(inner, (row, out, inner)) if inner in (row, out) else inner      # the contracted label, in neither
     left = _relabel(x.term, inner, spare)
-    right = _relabel(_relabel(y.term, column, out) if joined != column else y.term, joined, spare)
-    if joined == column:
-        raise FrontendError("a matrix product whose right operand's axes share one label")
+    right = _relabel(_relabel(y.term, column, out), joined, spare)
     return Lowered(term.ein((row, out), left, right), [row, out])
 
 

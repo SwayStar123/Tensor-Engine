@@ -26,7 +26,7 @@ from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, 
 from tensor_engine.capture import Law
 from tensor_engine.newton_schulz import _bfloat16_first_step
 from tensor_engine.step_schedules import Accumulated, Rectified
-from tensor_engine.stock_reading import _adagrad, _adam, _asgd, _muon, _rmsprop, read_optimizer
+from tensor_engine.stock_reading import read_optimizer
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
@@ -97,7 +97,7 @@ def _read(faults: str | None = None):
                              graph=SimpleNamespace(params={"w": SimpleNamespace(trainable=True)}))
     first, second = model.parameters()
     groups = [{"params": [first]}, {"params": [second]}]
-    kind = {"class": torch.optim.Rprop, "subclass": type("Sub", (torch.optim.SGD,), {})}.get(faults, torch.optim.SGD)
+    kind = torch.optim.Rprop if faults == "class" else torch.optim.SGD
     if faults == "groups":
         groups[1]["lr"] = 0.2
     if faults == "untrained":
@@ -224,19 +224,11 @@ CALCULUS = {
         Plant(lambda: Identity(dampening=1.0), lambda: Identity(dampening=0.5), raises=ValueError),
         Plant(lambda: Identity(form=Momentum.NESTEROV, dampening=0.5), lambda: Identity(form=Momentum.NESTEROV),
               raises=ValueError)),
-    "tensor_engine.stock_reading:_adam": Plant(lambda: _adam({"amsgrad": False, "weight_decay": 0.0}),
-                                               lambda: _adam(ADAM_GROUP), raises=ValueError),
-    "tensor_engine.stock_reading:_adagrad": tuple(
-        Plant(lambda f=f: _adagrad({**ADAGRAD_GROUP, **f}), lambda: _adagrad(ADAGRAD_GROUP), raises=ValueError)
-        for f in ({"lr_decay": 0.01}, {"initial_accumulator_value": 0.1})),
     "tensor_engine.step_schedules:Accumulated.__post_init__": Plant(lambda: Accumulated(beta=0.9), Accumulated,
                                                                     raises=ValueError),
     "tensor_engine.newton_schulz:_bfloat16_first_step": Plant(lambda: _bfloat16_first_step(_law(uses=1)),
                                                              lambda: _bfloat16_first_step(_law()),
                                                              raises=FirstStepRefused),
-    "tensor_engine.stock_reading:_muon": tuple(
-        Plant(lambda f=f: _muon({**MUON_GROUP, **f}), lambda: _muon(MUON_GROUP), raises=ValueError)
-        for f in ({"ns_steps": 6}, {"adjust_lr_fn": "none"})),
     "tensor_engine.step_schedules:Rectified.rho_limit": Plant(
         lambda: Rectified.rho_limit(0.6), lambda: Rectified.rho_limit(0.999), raises=ValueError),
     "tensor_engine.step_schedules:Rectified.__post_init__": Plant(
@@ -246,15 +238,10 @@ CALCULUS = {
         for f in ((), ((0, 0), (1, Fraction(-1, 2))))),
     "tensor_engine.validate:_first_map_orders": Plant(lambda: _first_orders(True), lambda: _first_orders(False),
                                                       raises=DerivationError),
-    "tensor_engine.stock_reading:_asgd": Plant(lambda: _asgd({"lambd": 1e-4, "weight_decay": 0.0}),
-                                               lambda: _asgd({"lambd": 0.0, "weight_decay": 0.0}), raises=ValueError),
     "tensor_engine.stock_reading:read_optimizer": tuple(
         Plant(lambda f=f: _read(f), _read, raises=ValueError)
-        for f in ("class", "subclass", "maximize", "setting", "foreign", "untrained", "groups", "none", "twice", "vector",
+        for f in ("class", "maximize", "setting", "foreign", "untrained", "groups", "none", "twice", "vector",
                   "stored")),
-    "tensor_engine.stock_reading:_rmsprop": tuple(
-        Plant(lambda f=f: _rmsprop({**RMSPROP, **f}), lambda: _rmsprop(RMSPROP), raises=ValueError)
-        for f in ({"centered": True}, {"momentum": 0.9})),
     "tensor_engine.calculus:Elementwise._resolved": Plant(lambda: Elementwise(moment="block").transposed(),
                                                           lambda: Elementwise().transposed(), raises=ValueError),
     "tensor_engine.calculus:Elementwise.limit_rule": Plant(lambda: Elementwise(damped=False).limit_rule(),
