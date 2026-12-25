@@ -4370,6 +4370,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
         raise ValueError("the trace has no scaling axes")
     if not expected_quantities(derivation.graph):
         raise ValueError("module conformance: the derivation has no quantity to measure")
+    if data_law is not None:
+        data_law.meets(derivation.graph)
     if measured_axes is not None and (not measured_axes or set(measured_axes) - set(axes)):
         raise ValueError(f"axes {list(measured_axes)}: not a non-empty selection of the trace's axes {axes}")
     if isinstance(ratios, Mapping) and set(ratios) - set(axes):
@@ -6537,6 +6539,8 @@ def draw_inputs(model, batch: int, T: int, data=None) -> dict:
     from .torch_ops import ENCODINGS, input_ids, token_range
     graph, shape, ctx = model.graph, model.shape, model.ctx
     inputs = {}
+    if data is not None:
+        data.meets(graph)
     for t in (t for t in graph.tensors.values() if t.producer is None):
         enc = ENCODINGS[t.encoding]
         size = shape.size(graph, t.dims[0].name)

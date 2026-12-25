@@ -9,7 +9,9 @@ from types import SimpleNamespace
 
 from tensor_engine import ADAM, derive_for, finite_width
 from tensor_engine import effective_positions as ep
+from tensor_engine.assumptions import DataLaw
 from tensor_engine.errors import DerivationError
+from tensor_engine.graph import Graph
 from tensor_engine.id_growth import IdGrowth
 from tensor_engine.param_geometry import lookup_growth
 from tests.plants import Plant, guards
@@ -23,6 +25,13 @@ def _derivation():
     return derive_for(head(), ADAM)
 
 
+def _ids(growth: IdGrowth) -> Graph:
+    """A graph whose one lookup input declares ``growth``."""
+    g = Graph()
+    g.input("ids", g.dim("vocab", vocab=1), data=DataLaw(tokens=growth.law(4), id_growth=growth))
+    return g
+
+
 def _tied_terms():
     """The derivation with every sign crossover's two terms made one: no pair of readings."""
     d = copy.copy(_derivation())
@@ -33,6 +42,9 @@ def _tied_terms():
 PLANTS = {
     "tensor_engine.id_growth:IdGrowth.__post_init__": guards(IdGrowth, (Fraction(1, 2),), [("s",), (Fraction(-1, 2),)]),
     "tensor_engine.id_growth:IdGrowth.tau": guards(ZIPF.tau, (1,), [(-1,)]),
+    "tensor_engine.assumptions:DataLaw.meets": Plant(
+        lambda: DataLaw(tokens=ZIPF.law(4), id_growth=ZIPF).meets(_ids(IdGrowth())),
+        lambda: DataLaw(tokens=ZIPF.law(4), id_growth=ZIPF).meets(_ids(ZIPF)), raises=ValueError),
     "tensor_engine.param_geometry:lookup_growth": guards(
         lambda ids, growth: lookup_growth(SimpleNamespace(name="ids", ids=ids, growth=growth)), (None, ZIPF),
         [(object(), ZIPF)], raises=DerivationError),

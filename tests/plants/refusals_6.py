@@ -20,6 +20,7 @@ from torch import nn
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, Sphere, derive_for, parameterize
 from tensor_engine import assumptions as A, calculus, core, rules
 from tensor_engine.assumptions import Assumptions, Beta, BroadcastMean, DataLaw, Decided, Stated, Structure
+from tensor_engine.id_growth import UNIFORM, IdGrowth
 from tensor_engine.backward_scale import band
 from tensor_engine.buffers import AlibiSlopes, BufferFamily, RotaryFrequencies
 from tensor_engine.calculus import (H, Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data,
@@ -91,8 +92,9 @@ ASSUMPTIONS = {
         ({"broadcast_means": (("h", 1),)},), ({"desiderata": ("bogus",)},), ({"route_margin_exponent": "x"},),
         ({"route_margin_exponent": 0},), ({"steps": -1},)]),
     "tensor_engine.assumptions:Beta.__new__": guards(Beta, ("1/2",), [(1.5,), ("x",)]),
-    "tensor_engine.assumptions:DataLaw.__post_init__": guards(lambda law: DataLaw(tokens=law), ((0.5, 0.5),),
-                                                               [((0.5,),)]),
+    "tensor_engine.assumptions:DataLaw.__post_init__": guards(
+        lambda law, growth=UNIFORM: DataLaw(tokens=law, id_growth=growth), ((0.5, 0.5),),
+        [((0.5,),), (None, IdGrowth(1)), ((0.5, 0.5), IdGrowth(1))]),
     "tensor_engine.assumptions:Decided.__post_init__": guards(Decided, ("n", "derived", "r"), [("", "derived", "r")]),
     "tensor_engine.assumptions:Stated.__post_init__": guards(
         lambda kw: Stated("data law", "s", **kw), ({"irreducible": _supplied_mark()},),

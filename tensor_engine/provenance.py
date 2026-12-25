@@ -1075,7 +1075,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 issue = (f"{op.output.name}: {op.kind} reads {pair} across its growing count through "
                          f"{_names(shared)} only: ids, whose Gram across positions is its own mean (C o C = C), "
                          "count^-beta (value_independence; position ids: count^-1); past it the operands meet only "
-                         "through their maps' overlap, ~ max(1 / vocab, 1 / width): read coherent, exact along the count at a fixed "
+                         "through their maps' overlap, ~ max(the ids' collision chance, 1 / width) (the collision V^-tau(1), `IdGrowth.collision`: 1 / vocab only for ids spread like uniform ones): read coherent, exact along the count at a fixed "
                          "width past the crossover, an upper bound below it and where the width grows with the count "
                          "(a rule reading the score-value covariance decides it where `overlap.decide` derives P: "
                          "every op from one normed shared input declares its carry, `Primitive.overlap_carry`)")
