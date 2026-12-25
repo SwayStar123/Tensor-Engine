@@ -564,20 +564,6 @@ namespace TensorEngine.Core.Netsor
 #print axioms Tape.pivot_null
 end TensorEngine.Core.Netsor
 
-namespace TensorEngine.ShampooOperator
-
-#print axioms posSemidef_sub_of_sq
-#print axioms lag_gram_le
-#print axioms lag_opNorm_le
-#print axioms ema_posSemidef
-#print axioms ema_lag_le
-#print axioms momentum_lags
-#print axioms step_opNorm_le_of_roots
-#print axioms exists_root
-#print axioms shampoo_step_opNorm_le
-
-end TensorEngine.ShampooOperator
-
 namespace TensorEngine.Programs.GenX.NonSmooth
 
 #print axioms zG_repeat
@@ -888,3 +874,17 @@ namespace TensorEngine.Core.Step
 #print axioms change_sound
 #print axioms value_sound
 end TensorEngine.Core.Step
+
+namespace TensorEngine.ShampooOperator
+
+#print axioms posSemidef_sub_of_sq
+#print axioms lag_gram_le
+#print axioms lag_opNorm_le
+#print axioms ema_posSemidef
+#print axioms ema_lag_le
+#print axioms momentum_lags
+#print axioms step_opNorm_le_of_roots
+#print axioms exists_root
+#print axioms shampoo_step_opNorm_le
+
+end TensorEngine.ShampooOperator
