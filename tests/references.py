@@ -757,6 +757,40 @@ AM_MUP = {"resnet_sgd_lr": Mono.of(depth="-3/2")}
 # activation ratio (k fixed). The fitted global lr and batch laws are not coefficients of a parameterization.
 MOE_SPARSITY = {("expert", "exposure"): Mono.of(experts=-1)}
 
+# Fast transfer (`docs/papers/fast_transfer.md`, the muP MLP of its master theorem [prf:1839-1877], full-batch GD):
+# multipliers n^-1/2 (hidden) and n^-1 (output), unit init variances, and lr eta n on every layer.
+FAST_TRANSFER = {
+    ("hidden", "multiplier"): n("-1/2"), ("output", "multiplier"): n(-1),
+    **{(role, quantity): value for quantity, value in (("init_std", ONE), ("sgd_lr", n(1)))
+       for role in ("input", "hidden", "output")},
+}
+# Embedding-layer lr (`docs/papers/transfer_embedding_lr.md`, the muP rows of its table [main:232-234]): AdamW,
+# multipliers 1, init variance, lr, and the decay strength lambda_l of a decay multiplied by the lr.
+TRANSFER_EMBEDDING_MUP = {
+    (role, quantity): value
+    for quantity, values in (("init_std", (ONE, n("-1/2"), n(-1))), ("adam_lr", (ONE, n(-1), n(-1))),
+                             ("adam_weight_decay", (ONE, n(1), n(1))))
+    for role, value in zip(("input", "hidden", "output"), values)
+}
+# Surge phenomenon (`docs/papers/surge.md`, [intro:87]): the optimal lr of a sign-like optimizer at one state,
+# (fixed gradient mean and noise, greedy per step), below the noise batch size. Its large-batch plateau is a formula
+# in the Hessian, not an exponent.
+SURGE = {"sign_lr_small_batch": Mono.of(batch="1/2")}
+# Feature speed formula (`docs/papers/feature_speed.md`, the ResNet table [main:536-537]): GD on one-weight blocks
+# f_l = sqrt(1 - beta^2) f_{l-1} + beta W_l phi(f_{l-1}), init std and per-layer lr, read at beta ~ L^-1/2.
+FEATURE_SPEED_RESNET = {
+    ("input", "init_std"): ONE, ("hidden", "init_std"): n("-1/2"), ("output", "init_std"): n(-1),
+    ("input", "sgd_lr"): Mono.of(width=1, depth=-1), ("hidden", "sgd_lr"): ONE,
+    ("output", "sgd_lr"): Mono.of(width=-1, depth=-1),
+}
+# Mechanisms of fast transfer (`docs/papers/transfer_mechanisms.md`, [app:96-98]): Muon's step eta sqrt(m / n) msgn(M)
+# on the matrices it is used for (W in R^{m x n}; embeddings and the output layer run Adam [app:86]).
+TRANSFER_MECHANISMS = {("hidden", "muon_lr"): ONE}
+# Depth dependence of muP learning rates (`docs/papers/depth_mup_lr.md`, [main:145-146, main:185]): a ReLU MLP's
+# init variances (no multipliers) and its one global GD lr along depth.
+DEPTH_MUP_LR = {("hidden", "init_std"): n("-1/2"), ("output", "init_std"): n(-1),
+                ("all", "sgd_lr"): Mono.of(depth="-3/2")}
+
 _SPECTRAL_WD_DECAY = (
     "A differing decay desideratum, not an engine bug: the engine's default reading holds lr * weight_decay "
     "depth-free (a fixed decay horizon), the paper keeps the decay term the size of the L^-1/2-suppressed update "
@@ -777,6 +811,12 @@ KNOWN_DISAGREEMENTS.update({
         "The same composition as MUON_COMPLETEP_MUON_PAPER: AdamW's muP factor fan_in_base / fan_in on a Muon matrix "
         "already scaled by sqrt(max(A, B)) gives a step of spectral norm n^-1/2, not n^0. The paper derives neither "
         "factor (both cited)."),
+    **{("FEATURE_SPEED_RESNET", role, "sgd_lr"): (
+        "A differing desideratum: the paper gives each of the L layers an equal 1 / L share of the feature speed "
+        "[main:350], so the input and output layers' own updates vanish as 1 / L; the engine gives each its maximal "
+        "Theta(1) update (one step at lr ~ n / d moves f_1 by Theta(1), which the skip path carries to the output), "
+        "and the total stays Theta(1). Hidden layers agree. Depth-muP, which the paper says its table coincides with "
+        "[main:528], has the engine's values (`docs/papers/depthwise.md:51`).") for role in ("input", "output")},
     ("AM_MUP", "resnet_sgd_lr"): (
         "Paper error (VERIFIED for the fully connected analogue, `docs/papers/am_mup.md` 9a.1): the per-layer SGD "
         "updates add with one sign, so the pre-activation change grows as eta * l and the mean criterion as eta^2 L^2 "
@@ -812,6 +852,11 @@ NOT_ENGINE_COEFFICIENTS = {
     ("MERGE_CALCULUS", "plain_chain_sgd_lr"): (
         "the engine has no depth axis on a chain without a residual stream (each layer gets its own maximal update at "
         "a fixed layer count); the paper's residual coefficient needs measured gains beta_j, so it is no exponent"),
+    ("DEPTH_MUP_LR", "all", "sgd_lr"): (
+        "the engine has no depth axis on a chain without a residual stream, and no single lr shared by all layers"),
+    **{("FAST_TRANSFER", role, "multiplier"): (
+        "a gauge choice: the comparison renders the engine's rules at these forward multipliers")
+       for role in ("hidden", "output")},
     ("MOE_STEP", "output", "init_std"): (
         "a gauge choice: the table has no multiplier row, and mu-Transfer, which it cites, pairs this width-free "
         "output init with a 1 / d_model output multiplier; the comparison renders the engine at this stored init"),
@@ -832,6 +877,8 @@ PAPER_CLAIM_RECORDS = {
         "MARS_FIXED_STEPS", "ADAFACTOR_HP", "ADAFACTOR_BOX", "GRAFTING_LR", "QIU_DEPTH",
         "SPECTRAL_WD", "SPECTRAL_WD_DEPTH_MUP", "MUON_MUP", "OPNORM_WIDTH", "MUON_COMPLETEP_SPECTRAL",
         "MUON_COMPLETEP_MUON_PAPER", "MOE_STEP", "MERGE_CALCULUS", "AM_MUP", "MOE_SPARSITY",
+        "FAST_TRANSFER", "TRANSFER_EMBEDDING_MUP", "SURGE", "FEATURE_SPEED_RESNET", "TRANSFER_MECHANISMS",
+        "DEPTH_MUP_LR",
     )
 }
 PAPER_CLAIM_RECORDS.update({f"QIU_{name}": claims for name, claims in QIU_WIDTH.items()})
@@ -1317,5 +1364,43 @@ PAPER_CLAIM_EVIDENCE.update({
     "MOE_SPARSITY": {
         ("expert", "exposure"): Source("docs/papers/moe_sparsity.md", "app:217", term="AB",
                                        bind=(("A", Mono.of(experts=-1)), ("B", None))),
+    },
+})
+
+_FAST = "docs/papers/fast_transfer.md"
+_EMBD = "docs/papers/transfer_embedding_lr.md"
+_FSPEED = "docs/papers/feature_speed.md"
+_FSPEED_BIND = (("m", "width"), ("d", None), ("k", None), (r"\beta", Mono.of(depth="-1/2")))
+_WIDTH_N = (("n", "width"),)
+
+PAPER_CLAIM_EVIDENCE.update({
+    "FAST_TRANSFER": {
+        ("hidden", "multiplier"): Source(_FAST, "prf:1846", term="n^{-1/2}", bind=_WIDTH_N),
+        ("output", "multiplier"): Source(_FAST, "prf:1848", term="n^{-1}", bind=_WIDTH_N),
+        **{(role, "init_std"): Source(_FAST, f"prf:{line}", variance=True, term=term, bind=((term, None),))
+           for role, line, term in (("input", 1839, r"\sigma_{W_i}^2"), ("hidden", 1839, r"\sigma_{W_i}^2"),
+                                    ("output", 1840, r"\sigma_V^2"))},
+        **{(role, "sgd_lr"): Source(_FAST, f"prf:{line}", term=r"\eta n", bind=_ETA + _WIDTH_N)
+           for role, line in (("input", 1877), ("hidden", 1877), ("output", 1876))},
+    },
+    "TRANSFER_EMBEDDING_MUP": {
+        (role, quantity): Source(_EMBD, f"main:{line}", cell, variance=quantity == "init_std", bind=_WIDTH_N)
+        for role, line in (("input", 232), ("hidden", 233), ("output", 234))
+        for quantity, cell in (("init_std", 2), ("adam_lr", 3), ("adam_weight_decay", 4))
+    },
+    "TRANSFER_MECHANISMS": {
+        ("hidden", "muon_lr"): Source("docs/papers/transfer_mechanisms.md", "app:98", term=r"\sqrt{m/n}",
+                                      bind=(("m", "width"), ("n", "width"))),
+    },
+    "DEPTH_MUP_LR": {
+        ("hidden", "init_std"): Source("docs/papers/depth_mup_lr.md", "main:145", variance=True, term="2/n", bind=_WIDTH_N),
+        ("output", "init_std"): Source("docs/papers/depth_mup_lr.md", "main:146", variance=True, term="1/n^2", bind=_WIDTH_N),
+        ("all", "sgd_lr"): Source("docs/papers/depth_mup_lr.md", "main:185", term="L^{-3/2}"),
+    },
+    "SURGE": {"sign_lr_small_batch": Source("docs/papers/surge.md", "intro:87", term=r"\sqrt{B}", bind=(("B", "batch"),))},
+    "FEATURE_SPEED_RESNET": {
+        (role, quantity): Source(_FSPEED, f"main:{line}", cell, bind=_FSPEED_BIND)
+        for cell, role in enumerate(("input", "hidden", "output"), start=1)
+        for quantity, line in (("init_std", 536), ("sgd_lr", 537))
     },
 })

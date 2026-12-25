@@ -3,7 +3,7 @@
 Internal record: `docs/papers/` is not part of the public tree. The project is Apache-2.0; the verdicts below say what
 could ship from each transcription (ship: CC BY 4.0 with attribution; paraphrase: no licence permitting
 redistribution; owner-decides: CC BY-SA 4.0). Licences are those arXiv's abstract page shows for the pinned version
-(`sources.txt`), read 2026-11-12 (`spectral_width_depth` to `moe_step`: 2026-12-25); quoted words count words in
+(`sources.txt`), read 2026-11-12 (`spectral_width_depth` to `depth_mup_lr`: 2026-12-25); quoted words count words in
 quotations of 40+ characters.
 
 `tools/release_tree.py` rewrites every reference a shipped file makes to a file below (or to a cited note) into its
@@ -98,6 +98,12 @@ citation, and refuses one with no row here.
 | am_mup | arXiv 2510.04327v2 | arXiv non-exclusive | paraphrase | 22 | Arithmetic-Mean μP for Modern Architectures: A Unified Learning-Rate Scale for CNNs and ResNets (arXiv:2510.04327) |
 | moe_sparsity | arXiv 2609.08690v1 | arXiv non-exclusive | paraphrase | 4 | Hyperparameter Scaling Laws Across MoE Sparsity (arXiv:2609.08690) |
 | moe_step | arXiv 2608.20061v1 | CC BY-SA 4.0 | owner-decides | 8 | Let's Scale Step by Step: Compute-Efficient Hyperparameter Transfer for Large-Scale Mixture-of-Experts (arXiv:2608.20061) |
+| fast_transfer | arXiv 2612.01449v1 | arXiv non-exclusive | paraphrase | 33 | On fast hyperparameter transfer across width and training horizon (arXiv:2612.01449) |
+| transfer_embedding_lr | arXiv 2605.21486v1 | CC BY 4.0 | ship | 0 | Quantifying Hyperparameter Transfer and the Importance of Embedding Layer Learning Rate (arXiv:2605.21486) |
+| transfer_mechanisms | arXiv 2512.22768v1 | arXiv non-exclusive | paraphrase | 59 | Understanding the Mechanisms of Fast Hyperparameter Transfer (arXiv:2512.22768) |
+| surge | arXiv 2405.14578v5 | CC BY 4.0 | ship | 19 | Surge Phenomenon in Optimal Learning Rate and Batch Size Scaling (arXiv:2405.14578) |
+| feature_speed | arXiv 2311.18718v4 | CC BY 4.0 | ship | 8 | The Feature Speed Formula: a flexible approach to scale hyper-parameters of deep neural networks (arXiv:2311.18718) |
+| depth_mup_lr | arXiv 2305.07810v1 | CC BY 4.0 | ship | 18 | Depth Dependence of μP Learning Rates in ReLU MLPs (arXiv:2305.07810) |
 
 Cited notes, excluded from the public tree:
 

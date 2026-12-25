@@ -297,3 +297,23 @@ def test_moe_expert_exposure():
     exposures = parameter_exposures(d.graph, d.trained_uses)
     _compare("MOE_SPARSITY", {("expert", "exposure"): _one(exposures[name].scale
                                                            for name in ("W_gate", "W_up", "W_down"))})
+
+
+def test_surge_small_batch_sign_lr():
+    """The paper's law is the greedy per-step optimum at a fixed gradient state. On the engine's noise-dominated family
+    the state is fixed with the tokens (A / sigma ~ D^-1/2), and its matched-trajectory lr there is also sqrt(B); at
+    equal steps the state moves along the family and the lr is batch-free."""
+    lr = _schedule(ADAM)["lr"]
+    _compare("SURGE", {"sign_lr_small_batch": _batch(lr, "tokens")})
+    assert _batch(lr, "steps") == Mono()
+
+
+def test_feature_speed_resnet_table():
+    """The paper's table at beta ~ L^-1/2, on the one-weight-block stack with that branch multiplier (pre-norm; the
+    paper's blocks have no normalisation)."""
+    d = derive_for(prenorm_tanh_stack(-DEPTH_HALF.get("depth")), SGD)
+    rules = parameterize(d, SGD)
+    _compare("FEATURE_SPEED_RESNET", {
+        (role, quantity): getattr(rules[name], field)
+        for role, name in (("input", "U"), ("hidden", "W"), ("output", "v"))
+        for quantity, field in (("init_std", "init_std"), ("sgd_lr", "lr"))})

@@ -26,6 +26,7 @@ def engine_values():
         values[(param, "init_std")] = tables["adam"][param].init_std
         values[(param, "adam_lr")] = tables["adam"][param].lr
         values[(param, "adam_eps")] = tables["adam"][param].eps
+        values[(param, "adam_weight_decay")] = tables["adam"][param].weight_decay
         values[(param, "sgd_lr")] = tables["sgd"][param].lr
         values[(param, "muon_lr")] = tables["muon"][param].lr
         # the lr written in front of Moonlight's RMS-matching factor 0.2 sqrt(max(fan_out, fan_in))
@@ -42,7 +43,9 @@ def compare(name, claims, values=None):
         key = (name, role, quantity)
         if key in ref.NOT_ENGINE_COEFFICIENTS:
             continue
-        for param in (p for p, r in ROLE_OF.items() if r == role):
+        params = [p for p, r in ROLE_OF.items() if r == role]
+        assert params, key
+        for param in params:
             if key in ref.KNOWN_DISAGREEMENTS:
                 assert values[(param, quantity)] != claimed, f"{key} now agrees for {param}; remove it from KNOWN_DISAGREEMENTS"
             else:
@@ -80,8 +83,9 @@ def test_jordan_muon():
     compare("JORDAN_MUON", ref.JORDAN_MUON)
 
 
-def test_muon_under_mup():
-    compare("MUON_MUP", ref.MUON_MUP)
+@pytest.mark.parametrize("name", ["MUON_MUP", "TRANSFER_MECHANISMS"])
+def test_muon_under_mup(name):
+    compare(name, ref.PAPER_CLAIM_RECORDS[name])
 
 
 def test_operator_norm_width_scaling():
@@ -91,6 +95,22 @@ def test_operator_norm_width_scaling():
 @pytest.mark.parametrize("name", ["MUON_COMPLETEP_SPECTRAL", "MUON_COMPLETEP_MUON_PAPER"])
 def test_lr_rules_on_rms_matched_muon(name):
     compare(name, ref.PAPER_CLAIM_RECORDS[name])
+
+
+@pytest.mark.parametrize("name", ["TRANSFER_EMBEDDING_MUP", "DEPTH_MUP_LR"])
+def test_mup_tables_without_multipliers(name):
+    compare(name, ref.PAPER_CLAIM_RECORDS[name])
+
+
+def test_fast_transfer_mup_mlp():
+    """GD's muP MLP in the paper's gauge: unit stored init and lr eta n on every layer."""
+    d = derive(mlp(depth=2, zero_bias=False))
+    gauge = ref.ClaimGauge({param: ref.FAST_TRANSFER[(role, "multiplier")] for param, role in ROLE_OF.items()
+                            if (role, "multiplier") in ref.FAST_TRANSFER})
+    rules = parameterize(d, SGD, gauge)
+    compare("FAST_TRANSFER", ref.FAST_TRANSFER, {
+        (param, quantity): getattr(rules[param], field)
+        for param in ROLE_OF for quantity, field in (("init_std", "init_std"), ("sgd_lr", "lr"))})
 
 
 def test_moe_step_width_table():

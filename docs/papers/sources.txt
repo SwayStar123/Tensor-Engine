@@ -93,3 +93,9 @@ merge_calculus 2612.11518v1
 am_mup 2510.04327v2
 moe_sparsity 2609.08690v1
 moe_step 2608.20061v1
+fast_transfer 2612.01449v1
+transfer_embedding_lr 2605.21486v1
+transfer_mechanisms 2512.22768v1
+surge 2405.14578v5
+feature_speed 2311.18718v4
+depth_mup_lr 2305.07810v1

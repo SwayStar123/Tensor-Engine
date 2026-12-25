@@ -56,6 +56,9 @@ says which TeX file is the main one and how its anchors abbreviate the source fi
 | mup_lr_proof | 2511.01734v3 | A Proof of Learning Rate Transfer under μP |
 | hybrid_ssm_transfer | 2610.01172v1 | Learning Rate Transfer for Hybrid Transformer-SSM Architectures |
 | spectral_width_depth | 2603.00541v3 | Spectral Condition for μP under Width-Depth Scaling |
+| fast_transfer | 2612.01449v1 | On fast hyperparameter transfer across width and training horizon |
+| transfer_embedding_lr | 2605.21486v1 | Quantifying Hyperparameter Transfer and the Importance of Embedding Layer Learning Rate |
+| transfer_mechanisms | 2512.22768v1 | Understanding the Mechanisms of Fast Hyperparameter Transfer |
 
 ## Universality: non-Gaussian and Haar-orthogonal initialization
 
@@ -94,6 +97,8 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | products_random_matrices | 2003.05437v1 | Matrix Concentration for Products (product bound used by the normalised-stream init transport) |
 | merge_calculus | 2612.11518v1 | A Unified Merge Calculus for Learning-Rate Scaling on Neural Computation Graphs |
 | am_mup | 2510.04327v2 | Arithmetic-Mean μP for Modern Architectures: A Unified Learning-Rate Scale for CNNs and ResNets |
+| feature_speed | 2311.18718v4 | The Feature Speed Formula: a flexible approach to scale hyper-parameters of deep neural networks |
+| depth_mup_lr | 2305.07810v1 | Depth Dependence of μP Learning Rates in ReLU MLPs |
 
 ## Optimizer geometry and hypersphere training
 
@@ -147,6 +152,7 @@ in `sources.txt`; the note says where their PDFs come from (`nongauss_tp/Paper-C
 | token_horizons | 2409.19913v3 | Scaling Optimal LR Across Token Horizons |
 | shallow_horizons | 2609.35029v1 | Fast Learning Rate Transfer in Shallow Linear Networks at Growing Training Horizons |
 | scg_batch | 2603.21191v2 | On the Role of Batch Size in Stochastic Conditional Gradient Methods |
+| surge | 2405.14578v5 | Surge Phenomenon in Optimal Learning Rate and Batch Size Scaling |
 
 ## Numerical precision
 
