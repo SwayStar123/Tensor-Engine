@@ -741,7 +741,8 @@ class Primitive:
         return () if decide is None else decide(op, assumptions)
 
     def certificates(self, op: Op) -> dict:
-        """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op).
+        """The readings of `stated` a fact of `measurable` discharges at this use: reading -> query(facts, op), true
+        or the tuple of what the discharge rests on, stated in the reading's place (`measurable.discharged`).
         Top: none: nothing is discharged; a kind whose claims rest on the scatter's injectivity and whose term selects
         discharges it (`measurable.selects_once`)."""
         from ..defn import contract_premises

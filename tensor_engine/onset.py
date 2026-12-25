@@ -377,10 +377,11 @@ def loss_scale_invariant(graph: Graph) -> frozenset[str]:
 
 def scale_blind(graph: Graph, tensor: Tensor, zero: Iterable[str] = ()) -> tuple[Stated, ...] | None:
     """What the loss's invariance to a positive rescaling of ``tensor`` per position rests on (none: exact), None where
-    not shown. Every reader either reads it at a degree the core decides zero (`core.degrees`) on fibres within a
-    position, or passes the rescaling to its own output (`Primitive.operand_invariances`: a free slot of nonzero degree
-    of a position-wise op), which every reader of that treats alike. The loss, a return and the next block (a block's
-    output) read the scale; so does a reader whose eps sets its output (`eps_dominated`)."""
+    not shown. Every reader either ignores it (`Primitive.operand_invariances`: fibres within a position, by the ray
+    query on a recorded layout and the coupling reading on an inferred one) at a degree the core decides zero
+    (`core.degrees`), or passes the rescaling to its own output (a free slot of nonzero degree of a position-wise op),
+    which every reader of that treats alike. The loss, a return and the next block (a block's output) read the scale;
+    so does a reader whose eps sets its output (`eps_dominated`)."""
     readers: dict[str, list[tuple[Op, int]]] = {}
     for op in graph.ops:
         for i, t in enumerate(op.inputs):

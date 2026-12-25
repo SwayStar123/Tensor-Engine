@@ -1545,8 +1545,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (3) Spread attention under a structurally bounded score range R (`p_k` in `[e^-R, e^R] / K`, `K_eff >= K e^-2R`)
   is not implemented: 0 of the 28 softmaxes in the grid and the replicas qualify (a parameter sits between every
   normalisation and the scores; hdit's is a learnable scale), and the core has no value range that composes through
-  a contraction (`Scalar.Range.bounds` drops at `mul` and `ein`). (4) No executed control for a reader whose
-  statistic couples positions (refused by `Norm.invariance`'s `couples_slots`).
+  a contraction (`Scalar.Range.bounds` drops at `mul` and `ein`). (4) No executed control for a direct loss or
+  returned read, a block output, an eps-dominated reader, or a reader whose statistic couples positions. (5)
+  `scale_blind` repeats `onset.invariances`' reading: fold it into the sweep once that seeds returns and block
+  outputs and names the granting op. (6) Certificates answer a bool or a tuple of premises: one return type.
 - **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
   kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
   read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions

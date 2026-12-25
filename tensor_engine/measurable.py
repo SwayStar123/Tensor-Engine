@@ -31,11 +31,13 @@ Independence and zero covariance are separate predicates: atoms decide the first
 the tensor grows along: a flip reaching it through a fixed-size quantity (a fixed-size draw, a scalar contraction of a
 growing one, a per-head gain under width scaling) is shared by every term of a width average, which it does not make
 symmetric. Init only: a reading discharged here must be one
-the rules read at init alone (`Primitive.certificates`); nothing here sets a coefficient.
+the rules read at init alone (`Primitive.certificates`), or its certificate hold at every parameter value
+(`radial_free`); nothing here sets a coefficient.
 """
 from __future__ import annotations
 
 import itertools
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -46,7 +48,7 @@ from .defn.slots import facts as slot_facts
 from .checks import Passed, Record
 from .claims import ROPE_PAIR_ZERO_CROSS_MOMENT, SLICE_FLIP_ZERO_CROSS_MOMENT
 from .errors import UnlinkedAxes
-from .graph import Graph, Op, Tensor
+from .graph import Dim, Graph, Op, Tensor
 from .provenance import Parity, par_merge, par_mul, par_generic
 
 DATA = "data"                   # the atom of every graph input
@@ -350,12 +352,13 @@ def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
 
 
 def radial_free(facts: Facts, op: Op) -> Annotated[tuple | None, Record]:
-    """A norm's statistics are whole positions and the loss ignores a positive rescaling of its output on each
-    (`onset.scale_blind`): the output gradient is orthogonal to the output there (Euler), a radial share of zero at
-    every size and step. The tuple is what that rests on (none: exact); None: not shown."""
+    """A norm's statistics are whole positions (every feature axis, one group) and the loss ignores a positive
+    rescaling of its output on each (`onset.scale_blind`): the output gradient is orthogonal to the output there
+    (Euler), a radial share of zero at every size and step. The tuple is what that rests on, a reader's own premise
+    (none: exact); None: not shown."""
     from . import onset
     over = op.attrs["over"]
-    if over.groups != 1 or not set(op.output.dims) <= set(over.extents):
+    if over.groups != 1 or Counter(e for e in over.extents if isinstance(e, Dim)) != Counter(op.output.dims):
         return None
     return onset.scale_blind(facts.graph, op.output, facts.zero)
 

@@ -1,6 +1,7 @@
 """`measurable.radial_free`, which discharges a norm's `BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE`: where it holds the
-executed output gradient is orthogonal to the output on every statistic, and each condition it reads has a control
-whose executed gradient is not (the discharge would be false there) and which it refuses."""
+executed output gradient is orthogonal to the output on every statistic; a bias, a residual, a statistic over part of
+a position and a floored reader each have a control whose executed gradient is not (the discharge would be false
+there) and which it refuses."""
 import pytest
 import torch
 
@@ -11,7 +12,7 @@ from tensor_engine.graph import Graph
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.validate import ShippedModel, radial_floor
 
-BASE = {"in": 16, "hidden": 32, "mid": 24, "out": 8, "pairs": 2, "half": 16}
+BASE = {"in": 16, "hidden": 32, "mid": 24, "out": 8, "pairs": 2, "half": 16, "flat": 256}
 SEEDS = 3
 
 
@@ -19,13 +20,17 @@ def _graph(case: str) -> Graph:
     """x -> W_in -> norm -> W_mid (no bias) -> next (an eps-free norm) -> W_out, and one departure per ``case``."""
     g = Graph()
     d_in, n, m, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("mid", width=1), g.dim("out")
-    h = g.linear(g.input("x", d_in, encoding="dense"), n, "W_in")
+    x = g.input("x", d_in, encoding="dense")
     if case == "slice":             # the producer's statistics are halves of a position's features
         pairs, half = g.dim("pairs"), g.dim("half", width=1)
-        y = g.reshape(g.norm(g.reshape(h, (pairs, half), "split"), "norm", gain=False, eps=0., over=(half,)),
-                      (n,), "joined")
+        split = g.reshape(g.linear(x, n, "W_in"), (pairs, half), "split")
+        y = g.reshape(g.norm(split, "norm", gain=False, eps=0., over=(half,)), (n,), "joined")
+    elif case == "rows":            # and the rows of a square of one repeated dim
+        half = g.dim("half", width=1)
+        y = g.norm(g.linear(x, (half, half), "W_in"), "norm", gain=False, eps=0., over=(half,))
+        y = g.reshape(y, (g.dim("flat", width=2),), "joined")
     else:
-        y = g.norm(h, "norm", gain=case == "gain", eps=0.)
+        y = g.norm(g.linear(x, n, "W_in"), "norm", gain=case == "gain", eps=0.)
     z = g.linear(y, n if case == "residual" else m, "W_mid")
     if case == "bias":
         z = g.bias(z, "b_mid")
@@ -82,7 +87,7 @@ def test_a_degree_zero_reader_discharges_the_remainder_and_the_executed_gradient
     assert cosine <= floor
 
 
-@pytest.mark.parametrize("case", ["bias", "residual", "slice", "floor"])
+@pytest.mark.parametrize("case", ["bias", "residual", "slice", "rows", "floor"])
 def test_each_condition_has_a_control_with_a_radial_gradient_that_is_refused(case):
     d, op, stated, decided = _read(case)
     assert BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE in stated and not decided
