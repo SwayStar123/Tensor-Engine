@@ -1,7 +1,7 @@
 # F200-V23e: QK-norm + mHC transformer, width exponents, blind vs engine
 
 Setup: master bbf02df, verified core built (GMP 6.3.0), `derive.py` traces `model.py` (widths 16/32, depth 1/2,
-cross-entropy). Engine output: `derive_out.txt`. Blind table: `BLIND.md` (committed first, 3a-commit before the engine).
+cross-entropy). Engine output: `derive_out.txt`. Blind table: `BLIND.md` (commit 2035a8a, before any engine run).
 n = width. Muon lr is raw (engine's Muon is the bare polar factor, no sqrt(out/in) factor).
 
 Model note: the mHC ops had to be the engine's `torch_ops.sinkhorn`, `hyper_residual` and `primitives.mix.mix`
