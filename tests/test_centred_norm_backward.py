@@ -13,6 +13,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Assumptions, Graph, constants, derive_for, parameterize, rules, torch_ops
+from tensor_engine.along import Along
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, BOUNDED_RADIAL_SHARE_BEYOND_SAMPLE,
                                       FIXED_NORM_GROUP_ENTRIES)
@@ -132,7 +133,7 @@ def first_step_coefficient(graph, h):
     op = next(op for op in graph.ops if op.kind == "norm")
     context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: h.shape[-1], multiplier=lambda op: 1.0,
                                                   init_scale=lambda op: 1.0), state=lambda assumption: None)
-    rule = Norm().first_step(op, [Stat(h.pow(2).mean().sqrt().item())], None, context)
+    rule = Norm().first_step(op, [Stat(h.pow(2).mean().sqrt().item(), along=Along(0.0))], None, context)
     return rule.backward(Stat(1.0))[0].rms ** 2
 
 

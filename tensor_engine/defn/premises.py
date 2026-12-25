@@ -3,7 +3,7 @@
 Only structural bindings are intrinsic. Capture laws, optimiser choices, readers and
 solved scales belong to the current use, not to the term.
 """
-from .. import provenance
+from .. import core, provenance
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CONTRACTED_CONCAT_AXIS, FIXED_NORM_GROUP_ENTRIES,
                            INIT_SUM_SEPARATION, INPUT_PROPORTIONAL_UPDATE, JOINT_CAPTURE_INDEPENDENCE,
                            OFFSET_MEAN_KEPT, UNCORRELATED_WRITES)
@@ -92,7 +92,8 @@ def post_solve_premises(out, primitive, op, d, readers):
     match out:
         case term.Co(fn="add", args=args) if all(isinstance(a, term.Input) or number(a) is not None for a in args):
             from .. import measurable
-            if reason := measurable.cancelled_constant(d, op):      # a sum of inputs and fixed scalars
+            # a sum of inputs and fixed scalars; without the core its lineage is not read (`core.UNAVAILABLE`, stated)
+            if core.available() and (reason := measurable.cancelled_constant(d, op)):
                 constant = any(isinstance(a, term.Const) for a in args)
                 return refute_premise(op, d, OFFSET_MEAN_KEPT if constant else INIT_SUM_SEPARATION, reason)
         case term.Co(fn="where", args=(visible, _, _)):

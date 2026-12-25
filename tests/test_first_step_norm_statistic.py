@@ -21,6 +21,7 @@ from scipy import integrate, special, stats
 
 from tensor_engine import ADAM, SGD, Graph, derive_for
 from tensor_engine import step_constants
+from tensor_engine.along import Along
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.primitives.base import UnsupportedFirstStepError
@@ -62,7 +63,7 @@ def backward_factor(kind, n, stated, row=GAUSSIAN_ROWS, eps=0.0, clamp=False, rm
     op = graph.norm(graph.input("x", graph.dim("d", width=1)), "norm", gain=False, kind=kind, eps=eps,
                     clamp=clamp).producer
     sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: n), state=stated.append)
-    return Norm().first_step(op, [Stat(rms, row=row)], None, sc).backward(Stat(1.0))[0].rms ** 2
+    return Norm().first_step(op, [Stat(rms, row=row, along=Along(0.0))], None, sc).backward(Stat(1.0))[0].rms ** 2
 
 
 @pytest.mark.parametrize("kind", ["rms", "layer"])
@@ -510,7 +511,6 @@ def test_sums_and_scalings_carry_the_flags():
     vanish against another nonzero part's; each kind of atom where a part has one (any part at it), its floor the parts' floors (a part without
     one: its other atom's, else its mean square; zero parts ignored). `scaled` scales both floors by the factor squared.
     `varies` reads a mean ratio within rounding of 1 as fixed."""
-    from tensor_engine.along import Along
     atom, plain, gated = Stat(1.0, atom=PointMass(0.5, 0.25)), Stat(2.0), Stat(1.0, gated=True)
     row = Stat(3.0, atom=PointMass(0.5, 0.5), row_atom=PointMass(0.1, 0.2))
     assert step_constants.sum_flags([atom, plain]) == {"gated": False, "random_gram": False,
@@ -562,12 +562,14 @@ def test_floors_masses_and_fan_ins_set_the_forward_atoms():
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
-@pytest.mark.parametrize(("after", "floor"), [("shifted", "0.09"), ("sigmoid", "0.25")])
-def test_a_layer_norm_centres_away_an_atoms_floor(after, floor, optimizer):
+@pytest.mark.parametrize(("after", "floor", "centred"), [
+    ("shifted", "0.09", r"\}: head_norm: its entries' shared mean is not derived"),
+    ("sigmoid", "0.25", ATOM_REFUSAL + " of floor 0 below")])
+def test_a_layer_norm_centres_away_an_atoms_floor(after, floor, centred, optimizer):
     """A dropped row shifted by 0.3 (after a 1e-3 scale) or through a sigmoid is a constant at its atom: a LayerNorm
-    centres it to m = 0 and refuses at floor 0 (it had predicted 2.5e-8 / 0.008 of W's measured SGD gain); an RMSNorm
-    reads the floor 0.3^2 / sigmoid(0)^2, here just below E m - eps."""
-    with pytest.raises(UnsupportedFirstStepError, match=ATOM_REFUSAL + " of floor 0 below"):
+    centres it to m = 0 and refuses at floor 0 (it had predicted 2.5e-8 / 0.008 of W's measured SGD gain), or first for
+    the shifted row's underived mean; an RMSNorm reads the floor 0.3^2 / sigmoid(0)^2, here just below E m - eps."""
+    with pytest.raises(UnsupportedFirstStepError, match=centred):
         predicted_gain(dropped_heads(0.5, after=TO_CONSTANT[after], kind="layer"), optimizer, dropped_base(4, 8))
     with pytest.raises(UnsupportedFirstStepError, match=ATOM_REFUSAL + f" of floor {floor} below"):
         predicted_gain(dropped_heads(0.5, after=TO_CONSTANT[after]), optimizer, dropped_base(4, 8))

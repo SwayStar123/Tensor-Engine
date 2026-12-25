@@ -3286,4 +3286,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   mean (`Along.mean`): the centred mean square is the fluctuations', its output's RMS and use correlations are
   centred (`StepRule.correlations`), the centred kurtosis is a Gaussian's or a Cauchy-Schwarz enclosure (refused
   where wide: sigmoid, gelu, silu, softplus into a LayerNorm), an underived mean is refused; `laws._normalised`
-  centres an activation image's mean. Without the core an offset refuses, as a LayerNorm already did.
+  centres an activation image's mean. Without the core the lineage is not read (the derivation states the core
+  was unavailable). `shift_rule`'s c = 0 branches went with the zero offset.

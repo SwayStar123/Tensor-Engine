@@ -448,9 +448,7 @@ def shift_rule(sc: "StepContext", op, x: Stat, c: float) -> StepRule:
     mu, sd = m * x.rms, x.rms * math.sqrt((1 - m) * (1 + m))
     gaussian = x.abs_mean is None and math.isclose(x.kurt, affine_gaussian_moments(m, 1.0, sd / x.rms)[2]
                                                    if x.rms else 1.0)
-    if c == 0:
-        abs_mean = x.abs
-    elif ms == 0:
+    if ms == 0:
         abs_mean = abs(c)
     elif gaussian:
         abs_mean = folded_mean(c + mu, sd)
@@ -465,9 +463,7 @@ def shift_rule(sc: "StepContext", op, x: Stat, c: float) -> StepRule:
     fourth = x.kurt * ms ** 2
     spread = 0.0 if derived or gaussian else 2 * abs(c) * x.abs
     power = ms + c * c + 2 * c * mu
-    if c == 0:
-        kurt = x.kurt
-    elif power - spread <= 0:
+    if power - spread <= 0:
         raise FirstStepRefused(f"{op.output.name}: x + c may vanish (E y^2 down to {power - spread:g}): its "
                                "kurtosis is undefined")
     elif gaussian:

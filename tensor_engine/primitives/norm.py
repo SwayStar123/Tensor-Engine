@@ -513,11 +513,11 @@ class Norm(Primitive):
             raise UnsupportedFirstStepError(self.kind, op, f"its statistic over {dof:g} Gaussian entries (chi^2) has "
                                             "E 1/m infinite without eps, finite only through eps < E m: rare uses "
                                             "where m nears 0 set the step's moments, whose law is not derived")
+        if not (gaussian or fixed):
+            self._concentrates(op, x, dims, eps, ms, n, kind, lambda: self._centred_kurtosis(op, x, mean))
         # a normalised row has a fixed statistic over each group; normalised Gaussian rows' entries have kurtosis
         # 3 dof / (dof + 2) (the coordinates of a uniform direction)
         kurt = 3 * dof / (dof + 2) if gaussian else self._centred_kurtosis(op, x, mean)
-        if not (gaussian or fixed):
-            self._concentrates(op, x, dims, eps, ms, n, kind, kurt)
 
         def expected(*coefficients):
             if gaussian:
@@ -630,7 +630,7 @@ class Norm(Primitive):
 
     def _concentrates(self, op, x, dims, eps, ms, n, kind, kurt):
         """Refuse the at-mean reading of a statistic of underived law where it does not concentrate (`Stat.gated`, an
-        atom below E m - eps, a fixed-size group); ``kurt``: the kurtosis of the entries the statistic squares."""
+        atom below E m - eps, a fixed-size group); ``kurt()``: the kurtosis of the entries the statistic squares."""
         name = op.output.name
         if x.gated:
             raise UnsupportedFirstStepError(
@@ -645,7 +645,7 @@ class Norm(Primitive):
                                             f"{floor(x.atom):.3g} below E m - eps: the statistic nears it with positive "
                                             "probability at every group size, so rare uses set E 1/(m + eps), and the "
                                             "backward shares the atom's draw; that law is not derived")
-        jensen = (kurt - 1) / n * (ms / (ms + eps)) ** 2
+        jensen = (kurt() - 1) / n * (ms / (ms + eps)) ** 2
         row = x.row_atom
         if row is not None and row.mass > 0 and (eps + floor(row) == 0 or row.mass * ms / (eps + floor(row)) > jensen):
             raise UnsupportedFirstStepError(self.kind, op, f"{name}: its rows sit at an atom (`Stat.row_atom`) with "

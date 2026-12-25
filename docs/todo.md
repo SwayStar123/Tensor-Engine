@@ -1544,6 +1544,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Cancellations the lineage does not see (fleet S08).** `sigmoid(z) - 1/2` of a vanishing z is decided failed and
   read unattained, not withheld (the solve side's S02-F1); `relu(u) * relu(-u)` stays stated (needs a support fact
   per operand, `provenance`). `LAYER_NORM_UNCORRELATED`'s text still says a common mean violates the first-step rule.
+  `shift_rule` refuses a mean an ulp past 1 at c != 0 (`along.summand_cosines`: "1 > 1"), a spurious refusal.
 - **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
   kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
   read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions

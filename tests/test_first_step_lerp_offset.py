@@ -57,8 +57,7 @@ def test_offset_reads_the_folded_normal_of_a_gaussian_input():
     assert _offset_rule(Stat(1.5), 0.7).abs_mean == pytest.approx(folded_mean(0.7, 1.5), rel=1e-14)
 
 
-def test_offset_is_exact_for_zero_constant_or_zero_input():
-    assert _offset_rule(Stat(1.0, abs_mean=0.5, kurt=2.0), 0.0).abs_mean == 0.5
+def test_offset_is_exact_for_zero_input():
     assert _offset_rule(Stat(0.0, abs_mean=0.0, kurt=2.0), -0.7).abs_mean == 0.7
 
 
@@ -107,10 +106,6 @@ def test_offset_encloses_the_fourth_moment_of_a_non_gaussian_input_with_a_derive
 def test_offset_refuses_a_fourth_moment_too_loosely_enclosed():
     with pytest.raises(FirstStepRefused, match="the kurtosis of x \\+ c"):
         _offset_rule(Stat(1.0, abs_mean=1.0, kurt=1.5, along=Along(0.5)), 0.045)
-
-
-def test_offset_tolerates_a_mean_an_ulp_past_one():
-    assert _offset_rule(Stat(1.0, kurt=1.0, along=Along(math.nextafter(1.0, 2.0))), 0.0).kurt == 1.0
 
 
 def test_offset_keeps_jensens_bound_at_a_derived_zero_mean():
