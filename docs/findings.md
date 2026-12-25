@@ -6,7 +6,7 @@ docs or todo items cite "findings <date> '<title>'", that title is listed in the
 
 ## Current beliefs (summary; updated 2026-11-19)
 
-A growing id law is declared, not assumed uniform: every lookup reader is a value of the Zipf Rényi exponent tau; uniform growth is its s = 0 instance and every s > 0 moves the top row. Sign-update alignment is a declared P_eff with both branches reported; the CE backward over a growing class dim is still over-read (V^1/2 at init, V^1 trained) ([log](findings_log.md#2026-12-25--uniform-id-growth-is-the-tau--theta-instance-zipf-ids-move-the-top-row-at-every-s--0-alignment-stays-declared)).
+A growing id law is declared, not assumed uniform: every lookup reader is a value of the Zipf Rényi exponent tau; uniform growth is its s = 0 instance and every s > 0 moves the top row. Sign-update alignment is a declared P_eff with both branches reported; the CE backward over a growing class dim is class-free: the seed carries (l1, l2) norms ([log](findings_log.md#2026-12-25--the-loss-cotangent-carries-two-norm-orders-over-the-class-dim-ces-backward-is-class-free)) ([log](findings_log.md#2026-12-25--uniform-id-growth-is-the-tau--theta-instance-zipf-ids-move-the-top-row-at-every-s--0-alignment-stays-declared)).
 
 Shared-source products, previously refused by `Graph.define` on master, derive under normalised moment and joint small-ball premises, not marginal independence.
 Oddness does not sign a trained matrix's own-update product: tanh(x) tanh(−x) < 0 for x ≠ 0.
@@ -732,6 +732,7 @@ before they are relied on.
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
+- [The loss cotangent carries two norm orders over the class dim; CE's backward is class-free](findings_log.md#2026-12-25--the-loss-cotangent-carries-two-norm-orders-over-the-class-dim-ces-backward-is-class-free)
 - [Uniform id growth is the tau = theta instance; Zipf ids move the top row at every s > 0; alignment stays declared](findings_log.md#2026-12-25--uniform-id-growth-is-the-tau--theta-instance-zipf-ids-move-the-top-row-at-every-s--0-alignment-stays-declared)
 **Adding a finding:**
 1. Put the dated entry at the top of `findings_log.md`.

@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — The loss cotangent carries two norm orders over the class dim; CE's backward is class-free
+
+The engine read the CE seed per entry, so the backward through a growing class dim was over-read (V^1/2 at init, V^1
+trained). Now an objective declares its per-example cotangent norms (l1, l2) over the input's scaled dims
+(`CotangentNorms`; CE (0, 0) from `claims.CE_COTANGENT_NORMS`; dense default (1, 1/2)), carried back through ops whose
+adjoint is the seed (bias, add). The linear backward reads the RMS in its CLT sum and the l1 norm in the Hölder bound
+(`claims.LINEAR_BACKWARD_HOLDER`, an upper bound under `GROWN_ROW_ENVELOPE`); the built change W Wᵀ dy is read at its
+largest entry unless `Assumptions.spread_cotangents` states `SPREAD_COTANGENT_UPDATES`. `CE_HEAD_BACKWARD_BOUND` is
+deleted (the general rule subsumes it).
+
+Moved (probe embed → hidden → unembed, CE over vocab, Adam unless noted): upstream gradient and eps
+min(V^1/2 n^-1, n^-1/2) → n^-1; readout init min(V^1/2 n^-1, n^-1/2) → n^-1 (V^1/2 n^-1 only under the spread
+premise); SGD lr embed max(V^-1/2 n, n^1/2) → n, hidden max(V^-1/2, n^-1/2) → 1. The derivation grid has no growing
+class dim: only `UNIT_LOSS_GRADIENT`'s stated text moved (hdit, rank_auto).
+
 ## 2026-12-25 — Uniform id growth is the tau = theta instance; Zipf ids move the top row at every s > 0; alignment stays declared
 
 Referee (opus) of an unrefereed derivation, then implemented where it held.
@@ -23,8 +38,7 @@ lower bound sharpened); the head backward is V^0 only as an upper bound under a 
 <= ln V + sigma^2 / 2 needs only an mgf bound and a centred target logit; SGD's minibatch top-row lr is min(1/pi_1, B)
 and the head's top-row criterion needs calibration E p_k = pi_k; the table RMS is -(1 + tau(1))/2 (the brief's weighted
 form was ill-defined); the sparse-hit moments are exact given i.i.d. ids. The eps-sizing row is a stated policy (top row).
-**Not done:** the engine still reads the CE seed per entry, so the backward through a growing class dim is over-read by
-V^1/2 at init and V^1 trained, upstream Adam eps and SGD lr with it (stated in `UNIT_LOSS_GRADIENT`; open).
+**Not done:** the engine still read the CE seed per entry (fixed in the next entry).
 
 Alignment. 1/P_eff = phi/r_s + (1 - phi)/r_nu is exact for a fresh input as a ratio of expectations. The brief's
 in-batch (1 - phi)/B is wrong with a signal: the self term's product with the signal adds 2 phi/B and the other
