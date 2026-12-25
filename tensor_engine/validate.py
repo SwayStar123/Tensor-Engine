@@ -6157,14 +6157,18 @@ class SweepRun:
     tokens: int
 
 
+# The expected hits the row premises' ">> 1" means: a Poisson row's chance of no hit, e^-hits, at most `ERROR_RATE`.
+MANY_HITS = math.log(1 / ERROR_RATE)
+
+
 def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_step: bool) -> CheckReading:
     """Per lookup parameter stating the premise (`sde.row_premises`, ``per_step``), one margin per run: the least-read
     row's expected hits (p the least positive token share of the model's declared law, `ShippedModel.data`,
     `UserModule.data_law`) per step, step_tokens p (``per_step``), else the fewer of those within the normalising
     statistic's memory, step_tokens p / (1 - beta) (none for a step linear in the gradient, `step_degree` 1), and
-    within the run, tokens p. Exact expectations of the declared law; it fires below one hit, the regime boundary.
-    Unmeasured without a law or runs (as the generic runner calls it), or on computed ids (whose rows' law is the
-    token law's pushforward)."""
+    within the run, tokens p. Exact expectations of the declared law; it fires below one hit, the regime boundary,
+    and is partial below `MANY_HITS` (the premise's >> 1 not shown). Unmeasured without a law or runs (as the generic
+    runner calls it), or on computed ids (whose rows' law is the token law's pushforward)."""
     d = model.derivation
     shipped = isinstance(model, ShippedModel)
     data = model.data if shipped else model.data_law
@@ -6173,7 +6177,7 @@ def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_st
     if why:
         return CheckReading({}, dict.fromkeys(sites, why))
     p = min(share for share in data.tokens if share > 0)
-    margins, unmeasured, failures = {}, {}, {}
+    margins, unmeasured, partial, failures = {}, {}, {}, {}
     for name in sites:
         r = d.params[name]
         if any(op.param is r.param and op.output.name in d.gradient_uses and is_lookup_input(op.inputs[0])
@@ -6195,10 +6199,13 @@ def _row_hits(model: ShippedModel | UserModule, runs: Sequence[SweepRun], per_st
                     hits["the normalising statistic's memory"] = run.step_tokens * p / (1 - run.beta)
             where, least = min(hits.items(), key=lambda item: item[1])
             found.append(least)
-            if least < 1 and name not in failures:
-                failures[name] = f"the least-read row (share {p:.3g}) expects {least:.3g} hits within {where} of {run}"
+            said = f"the least-read row (share {p:.3g}) expects {least:.3g} hits within {where} of {run}"
+            if least < 1:
+                failures.setdefault(name, said)
+            elif least < MANY_HITS:
+                partial.setdefault(name, f"{said}: P[no hit] = {math.exp(-least):.3g}, above {ERROR_RATE}")
         margins[name] = tuple(found)
-    return CheckReading(margins, unmeasured, failures=failures)
+    return CheckReading(margins, unmeasured, partial, failures)
 
 
 def row_memory(model: ShippedModel | UserModule, runs: Sequence[SweepRun] = ()) -> CheckReading:
@@ -6267,15 +6274,22 @@ def _predicted_rms(model, scores: torch.Tensor, name: str, cache: dict) -> list 
     return found if isinstance(found, str) else found[name]
 
 
+# The excess of the mean score variance over its prediction a `spread_attention` confirmation must exclude: the 2x its
+# power figures read.
+SPREAD_DEPARTURE = 2.0
+
+
 def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 5, first_seed: int = 0) -> CheckReading:
     """`assumptions.SPREAD_ATTENTION` checked at init: per op stating it, each seed's mean over sampled rows of the
     scores' within-row variance over their predicted mean square (`_row_variances`; 1 for i.i.d. scores at the
-    predicted RMS, less where rows share a part), against 1 across seeds (`_log_mean_margin`), `ERROR_RATE` split over
+    predicted RMS, less where rows share a part), against 1 across seeds (`_log_mean_bounds`), `ERROR_RATE` split over
     the distinct normalisers: the seeds' own spread is the noise, since the engine predicts no finite-width score law
     beyond the mean square. A row with a non-finite unmasked score refutes. Read where the logits are evidence about
     the user's data (`model.undeclared`). Power: the bound sits t_{1 - level, seeds - 1} / sqrt(seeds) seed sds of the
     log ratio below its mean (one normaliser: 1.69 at 3 seeds, 0.95 at the default 5); a 2x score variance at one
-    layer of the shipped transformer is refuted 10 of 10 times at 5 seeds, 4 of 10 at 3."""
+    layer of the shipped transformer is refuted 10 of 10 times at 5 seeds, 4 of 10 at 3. Not refuting is not
+    confirming: a site is partial unless the matching upper bound excludes a `SPREAD_DEPARTURE` times larger mean
+    ratio (a wide seed spread, or few seeds, shows nothing)."""
     if seeds < 2:
         raise ValueError(f"spread_attention compares the seeds' spread: at least 2 seeds, not {seeds}")
     d = model.derivation
@@ -6305,29 +6319,34 @@ def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 5, first_
                 means[op, i].append(float(rows.mean()))
                 nonfinite[op, i] += int(np.isnan(rows).sum())
     level = ERROR_RATE / max(len(ops), 1)
-    margins = {found: why.get(found) or _log_mean_margin(np.array(read), level) for found, read in means.items()}
-    unmeasured |= {site.output.name: found for site in sites if isinstance(found := margins[normalising[site]], str)}
+    bounds = {found: why.get(found) or _log_mean_bounds(np.array(read), level) for found, read in means.items()}
+    unmeasured |= {site.output.name: found for site in sites if isinstance(found := bounds[normalising[site]], str)}
+    measured_sites = [site for site in sites if site.output.name not in unmeasured]
     failures = {site.output.name: f"{nonfinite[normalising[site]]} sampled rows hold a non-finite unmasked score"
                 for site in sites if nonfinite[normalising[site]]}
-    return CheckReading({site.output.name: (margins[normalising[site]],) for site in sites
-                         if site.output.name not in unmeasured}, unmeasured, failures=failures)
+    partial = {site.output.name: f"a mean ratio up to {top:.3g} is not excluded at {len(means[normalising[site]])} "
+                                 f"seeds (confirming needs below {SPREAD_DEPARTURE})"
+               for site in measured_sites if not (top := bounds[normalising[site]][1]) < SPREAD_DEPARTURE}
+    return CheckReading({site.output.name: (bounds[normalising[site]][0],) for site in measured_sites}, unmeasured,
+                        partial, failures)
 
 
-def _log_mean_margin(ratios: np.ndarray, level: float) -> float | str:
-    """exp(-b / 2), b the one-sided Student-t lower bound at ``level`` on the mean log of the seeds' mean-square
-    ``ratios``: at least 1 where E[ratio] <= 1 is not rejected (E log <= log E; on the log the seeds' spread is not
-    proportional to the scale); 0 for a non-finite ratio, inf where every ratio is zero (constant scores: uniform
-    weights). Zero ratios among others are dropped (the smallest: dropping them only raises the bound); with fewer
-    than two left, why there is no bound."""
+def _log_mean_bounds(ratios: np.ndarray, level: float) -> tuple[float, float] | str:
+    """(margin, upper): exp(-b / 2), b the one-sided Student-t lower bound at ``level`` on the mean log of the seeds'
+    mean-square ``ratios`` (at least 1 where E[ratio] <= 1 is not rejected: E log <= log E; on the log the seeds' spread
+    is not proportional to the scale), and exp of the matching upper bound (the largest mean ratio not excluded); (0,
+    inf) for a non-finite ratio, (inf, 0) where every ratio is zero (constant scores: uniform weights). Zero ratios
+    among others are dropped (the smallest: dropping them only raises the bounds); with fewer than two left, why there
+    is no bound."""
     if not np.isfinite(ratios).all():
-        return 0.0
+        return 0.0, math.inf
     if not ratios.any():
-        return math.inf
+        return math.inf, 0.0
     logs = np.log(ratios[ratios > 0])
     if len(logs) < 2:
         return f"{len(ratios) - len(logs)} of {len(ratios)} seeds have constant scores: too few others to bound"
-    k = t_ppf(1 - level, len(logs) - 1)
-    return math.exp(-(logs.mean() - k * logs.std(ddof=1) / math.sqrt(len(logs))) / 2)
+    half = t_ppf(1 - level, len(logs) - 1) * logs.std(ddof=1) / math.sqrt(len(logs))
+    return math.exp(-(logs.mean() - half) / 2), math.exp(logs.mean() + half)
 
 
 spread_attention.checks = CHECKS[spread_attention.__name__]

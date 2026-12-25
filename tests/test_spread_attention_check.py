@@ -17,7 +17,7 @@ from tensor_engine.frontend import trace
 from tensor_engine.model_zoo import models as M
 from tensor_engine.primitives import of
 from tensor_engine.primitives.sink_softmax import conformance_graph
-from tensor_engine.validate import ERROR_RATE, ShippedModel, UserModule, _log_mean_margin, spread_attention
+from tensor_engine.validate import ERROR_RATE, ShippedModel, UserModule, _log_mean_bounds, spread_attention
 from tests.derivation_grid import BASE
 
 
@@ -147,9 +147,9 @@ def test_a_non_finite_unmasked_score_refutes_and_a_hidden_one_is_masked(one_laye
 
 
 def test_one_seeds_constant_scores_do_not_pass_the_rest():
-    assert _log_mean_margin(np.array([0.0] * SEEDS), ERROR_RATE) == math.inf
-    assert _log_mean_margin(np.array([0.0] + [4.0] * (SEEDS - 1)), ERROR_RATE) < 1
-    assert "constant scores" in _log_mean_margin(np.array([0.0, 4.0]), ERROR_RATE)
+    assert _log_mean_bounds(np.array([0.0] * SEEDS), ERROR_RATE) == (math.inf, 0.0)
+    assert _log_mean_bounds(np.array([0.0] + [4.0] * (SEEDS - 1)), ERROR_RATE)[0] < 1
+    assert "constant scores" in _log_mean_bounds(np.array([0.0, 4.0]), ERROR_RATE)
 
 
 def test_constant_scores_hold_and_a_sink_without_its_logit_is_unmeasured():

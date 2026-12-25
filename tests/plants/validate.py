@@ -501,7 +501,11 @@ PLANTS = {
                                   check=lambda m, r: _row_hits(m, r, False))),),
     "tensor_engine.validate:row_step_hits": (
         Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(64, 0.999, 10 ** 9),), check=row_step_hits),
-              lambda: ids._memory(ids.ZIPF, (SweepRun(4096, 0.999, 10 ** 9),), check=row_step_hits)),),
+              lambda: ids._memory(ids.ZIPF, (SweepRun(4096, 0.999, 10 ** 9),), check=row_step_hits)),
+        # the rarest row's 2 hits a step (P[no hit] 0.13) are not >> 1; 8 are
+        Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(1024, 0.999, 10 ** 9),), check=row_step_hits),
+              lambda: ids._memory(ids.ZIPF, (SweepRun(4096, 0.999, 10 ** 9),), check=row_step_hits),
+              fired=lambda found: bool(found.partial) and not found.refuted)),
     "tensor_engine.validate:_verify_use_counts": (
         Plant(lambda: _use_counts(True), _use_counts, fired=bool),
         Plant(lambda: _count(expected={"W": 4}), _count, raises=ValueError),
@@ -524,6 +528,10 @@ PLANTS = {
     "tensor_engine.validate:spread_attention": (
         Plant(*(lambda factor=factor: spread_attention(Replayed(_transformer().derivation, 0.7, factor=factor,
                                                                 rising=True)) for factor in (3.0, 1.0))),
+        # two seeds of a wide init spread exclude no larger score variance; five of none do
+        Plant(lambda: spread_attention(Replayed(_transformer().derivation, 0.7, spread=0.3), seeds=2),
+              lambda: spread_attention(Replayed(_transformer().derivation, 0.7)),
+              fired=lambda found: bool(found.partial) and not found.refuted),
         Plant(*(lambda seeds=seeds: spread_attention(Replayed(_transformer().derivation, 0.7), seeds=seeds)
                 for seeds in (1, 2)), raises=ValueError)),
     "tensor_engine.validate:use_sum_noncancellation": (
