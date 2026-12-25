@@ -60,6 +60,13 @@ class _Lineage:
             self.memo[t] = self.expand(t)
         return self.memo[t]
 
+    def _picked_source(self, x) -> bool:
+        """Whether ``x`` is a lineage source itself or a chain of position picks of one."""
+        from .primitives import of
+        while x.producer is not None and of(x.producer).position_pick(x.producer) is not None:
+            x = x.producer.inputs[0]
+        return list(self.read(x)) == [Term(x, coordinates=coordinates.source(x.name, x.dims))]
+
     def expand(self, t):
         from .entrywise_cones import scalar_cone_op
         from .primitives import of
@@ -74,7 +81,9 @@ class _Lineage:
             return leaf
         if p.adds_param(op) and op.param is not None and not op.value_mapped and provenance.zero_at_init(op.param):
             return self.read(op.inputs[0])
-        if self.fixed and (pick := p.position_pick(op)) is not None:     # the same entries of its source, at every step
+        # the same entries of its source, at every step: read only straight off the source or another pick of it (an
+        # op between may move positions, which a term's key does not record)
+        if self.fixed and (pick := p.position_pick(op)) is not None and self._picked_source(op.inputs[0]):
             out = defaultdict(Fraction)
             for term, coef in self.read(op.inputs[0]).items():
                 out[term if term.source is None else replace(term, positions=_picked(term.positions, pick))] += coef

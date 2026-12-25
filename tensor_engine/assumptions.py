@@ -2796,7 +2796,8 @@ SPREAD_IDS = Stated(
     "spread ids",
     "Computed ids not enumerated (several positions, e.g. an n-gram hash; a map reading other values; tokens no table "
     "reads) spread over Theta(table) rows; refused where a map of the tokens alone reaches rows growing slower than "
-    "its table.")
+    "its table. Tokens no table reads are taken to range over the ids below the looked-up table's rows: a map of "
+    "larger ids is not read.")
 
 
 INDEPENDENT_TOKENS = Stated(

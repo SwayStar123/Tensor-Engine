@@ -1,17 +1,16 @@
 """A stated premise the traced graph refutes is never the ground a coefficient is emitted on
-(`tensor_engine.premise_decisions`): the rule takes the branch that does not need it (a parameter whose gradient is
-identically zero is not stepped, `Derivation.unstepped`), or the coefficients resting on it are refused with the
-premise named. One model per kind of premise; a control beside each keeps its coefficients."""
+(`tensor_engine.premise_decisions`): the coefficients resting on it are refused with the premise named. One model per
+kind of premise; a control beside each keeps its coefficients."""
 import pytest
 import torch
 from torch import nn
 
 from tensor_engine import ADAM, MSE, derive_for, parameterize, trace
 from tensor_engine.activations import bounded_decay
-from tensor_engine.assumptions import GRADIENT_CUT_PARAMETER, LOSS_INVARIANT_PARAMETER, Decision
+from tensor_engine.assumptions import Decision
+from tensor_engine.exponents import ONE
 from tensor_engine.provenance import NONCANCELLING
 
-NOT_STEPPED = {GRADIENT_CUT_PARAMETER.name, LOSS_INVARIANT_PARAMETER.name}
 
 
 class Net(nn.Module):
@@ -37,10 +36,7 @@ def _derived(body, optimizer=ADAM):
 
 
 def _coefficients(d, rules, name) -> str | None:
-    """Why ``name`` has no applicable coefficients (not stepped, or refused), or None where it has them."""
-    if name in d.unstepped:
-        assert rules[name].lr is None and rules[name].eps is None
-        return "not stepped: " + (", ".join(s.name for s in d.unstepped[name]) or GRADIENT_CUT_PARAMETER.name)
+    """Why ``name``'s coefficients are refused, or None where it has them."""
     return "; ".join(rules[name].refused) or None
 
 
@@ -72,13 +68,13 @@ LIVE = {
 
 
 @pytest.mark.parametrize("kind", DEAD)
-def test_a_parameter_with_an_identically_zero_gradient_gets_no_coefficients(kind):
+def test_a_parameter_with_an_identically_zero_gradient_is_refused_naming_its_premise(kind):
     body, dead, premises = DEAD[kind]
     assert _gradient(body, dead) < 1e-15      # the graph's own refutation, executed
     d, rules = _derived(body)
     why = _coefficients(d, rules, f"{dead}.weight")
     assert why is not None, f"{dead}.weight keeps lr {rules[f'{dead}.weight'].lr} on a refuted premise"
-    assert any(p in why for p in (*premises, *NOT_STEPPED))
+    assert any(f"refuted premise: {p}" in why for p in premises)
     assert not any(s.name in premises for s in d.param_stated.get(f"{dead}.weight", ()))
     assert _coefficients(d, rules, "b.weight") is None      # the live branch beside it keeps its rule
 
@@ -162,7 +158,6 @@ def test_a_constant_that_is_zero_at_the_base_size_only_keeps_what_it_scales_trai
     d = derive_for(trace(lambda width: _scaled(width, False), lambda m: (x,), (16, 64), {"x": "BF"}).graph, ADAM)
     rules = parameterize(d, ADAM)
     assert rules["b.weight"].lr is not None and not rules["b.weight"].refused
-    assert "b.weight" not in d.unstepped
 
 
 def test_a_sum_whose_only_correlated_operands_cancel_is_refused_though_nothing_states_the_premise():
@@ -170,3 +165,18 @@ def test_a_sum_whose_only_correlated_operands_cancel_is_refused_though_nothing_s
     d = derive_for(trace(lambda width: _scaled(width, True), lambda m: (x,), (16, 64), {"x": "BF"}).graph, ADAM)
     rules = parameterize(d, ADAM)
     assert any(f"refuted premise: {NONCANCELLING.name}" in why for why in rules["head.weight"].refused)
+
+
+def test_a_position_pick_behind_another_op_is_its_own_lineage_source():
+    """Picks compose only straight off their source (`affine_lineage.Term.positions`): an op between may move
+    positions, so the same pick of a reordered copy is not read as the same entries."""
+    from tensor_engine import Graph, affine_lineage
+    g = Graph()
+    h = g.act(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("n", width=1), "W"), "tanh")
+    moved = g.reshape(h, h.dims, "moved", order=(0,))
+    first, again, behind = (g.slice(t, t.dims, name, position_index=(1, 0))
+                            for t, name in ((h, "first"), (h, "again"), (moved, "behind")))
+    same = g.add(first, g.scale(again, ONE, "minus", base_factor=-1.0), "same")
+    other = g.add(first, g.scale(behind, ONE, "minus_behind", base_factor=-1.0), "other")
+    assert affine_lineage.identically_zero(same)
+    assert not affine_lineage.identically_zero(other)
