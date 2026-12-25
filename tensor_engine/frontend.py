@@ -3529,8 +3529,11 @@ def _exponent_reading(change: float, ratio: float) -> Fraction:
 
 def _rms_spread(table: torch.Tensor) -> tuple[float, float]:
     """A table's RMS and the relative standard deviation 1 / sqrt(2 n) of the RMS of n Gaussian entries drawn again
-    (kurtosis 3, stated in `LOADED_TABLE_ENTRIES`: not the sample's, which a sparse table would inflate to n)."""
-    return float(table.detach().double().square().mean().sqrt()), 1 / math.sqrt(2 * table.numel())
+    (kurtosis 3, stated in `LOADED_TABLE_ENTRIES`: not the sample's, which a sparse table would inflate to n); 0 where
+    every entry has one magnitude, which carries no sampling noise."""
+    values = table.detach().double().abs()
+    exact = values.numel() > 0 and bool((values == values.flatten()[0]).all())
+    return float(values.square().mean().sqrt()), 0.0 if exact else 1 / math.sqrt(2 * table.numel())
 
 
 def _apply(node, args, kwargs, modules=None):
@@ -6199,21 +6202,28 @@ class _Builder:
                 return axis
         return None
 
-    def sampling_drift(self, tables: list[torch.Tensor]) -> tuple[str | None, list[float]]:
+    def sampling_drift(self, tables: list[torch.Tensor]) -> tuple[str | None, list[float], str | None]:
         """The first axis along which a table's RMS in the next build vanishes or differs from the base build's by
-        more than `LOADED_COMPARISON_SDS` standard deviations of the two builds' sampling noise (`_rms_spread`), and the
-        RMS in each build. For tables each build draws for itself, which two builds cannot resolve beyond that noise
-        (a constant table is exactly equal, inside any band)."""
+        more than `LOADED_COMPARISON_SDS` standard deviations of the two builds' sampling noise (`_rms_spread`), the RMS
+        in each build, and the drift exponents that noise leaves unresolved (None: no noise)."""
         stats = [_rms_spread(table) for table in tables]
         rms = [value for value, _ in stats]
         if not any(rms):
-            return None, rms
-        (base, base_spread), axes = stats[0], zip(self.build_axes, stats[1:])
-        for axis, (value, spread) in axes:
-            if base == 0 or value == 0 or abs(math.log(value / base)) > LOADED_COMPARISON_SDS * math.hypot(
-                    spread, base_spread):
-                return axis, rms
-        return None, rms
+            return None, rms, None
+        (base, base_spread), unresolved = stats[0], {}
+        for k, (axis, (value, spread)) in enumerate(zip(self.build_axes, stats[1:]), 1):
+            band = LOADED_COMPARISON_SDS * math.hypot(spread, base_spread)
+            if base == 0 or value == 0 or abs(math.log(value / base)) > band + 1e-6:        # 1e-6: rounding
+                return axis, rms, None
+            if band and axis in self.axes:
+                step = math.log(self.probe_points[k][axis] / self.probe_points[0][axis])
+                if step:
+                    slope, half = math.log(value / base) / step, band / abs(step)
+                    if axis not in unresolved or half < unresolved[axis][0]:
+                        unresolved[axis] = half, slope
+        found = ", ".join(f"along {axis} in [{slope - half:.2f}, {slope + half:.2f}]"
+                          for axis, (half, slope) in unresolved.items())
+        return None, rms, f"these builds leave its drift exponent {found}" if found else None
 
     def feature_map_on_base_data(self, node, k: int) -> torch.Tensor:
         """Build ``k``'s feature map ``node`` evaluated (in float64, as `_exact_record`) on the base build's values of
@@ -6755,7 +6765,8 @@ class _Builder:
             epses = [m[path].eps for m in self.modules]
             if any(value != epses[0] for value in epses[1:]):
                 raise FrontendError(f"{path}: {type(mod).__name__} eps differs between builds")
-            axis, rms = self.sampling_drift([(m[path].running_var + epses[0]).rsqrt() for m in self.modules])
+            axis, rms, open_drift = self.sampling_drift(
+                [(m[path].running_var + epses[0]).rsqrt() for m in self.modules])
             if axis is not None:
                 raise FrontendError(f"{path}: the running variance's inverse deviation has RMS {rms} that changes "
                                     f"with {axis}; its entries are stated Θ(1) (`LOADED_TABLE_ENTRIES`)")
@@ -6768,6 +6779,8 @@ class _Builder:
             scaled = self.g.scale(shifted, Mono(), n.name + "_running_var")
             scaled.producer.attrs.update(buffer=variance_name, buffer_axis=channel,
                                          physical_rank=rank, buffer_rsqrt_shift=epses[0])
+            if open_drift:
+                scaled.producer.attrs["buffer_drift"] = f"{variance_name}: {open_drift}"
             self.attach_family(scaled.producer, x, n.args[0], variance_name)
             x = replace(x, tensor=scaled)
 
@@ -8188,21 +8201,28 @@ class _Builder:
         """The rows each lookup of computed ids reaches (`WINDOW_IDS`). A map of one position's id and fixed scalars,
         its tokens below a table reading them directly, is replayed per build on every token id: its distinct values
         are the rows (`graph.IdMap`), one value at every build refused, as are rows outside the table. Other ids rest
-        on `SPREAD_IDS`, refused where a map of the tokens alone visibly reaches rows growing slower than its table."""
+        on `SPREAD_IDS`, refused where a map of the tokens alone reaches rows growing slower than its table; over tokens
+        no table bounds, every id below the table's own rows is tried."""
         for name, node, window, encoded, rows in self.computed_lookups:
             self.current_node = name
             domains = [self.token_domain(source) for source, _ in window]
             source, offsets = next(iter(window))[0], sorted(d for _, d in window)
-            maps = None if None in domains or len({s for s, _ in window}) > 1 else self.id_maps(node, source)
-            if maps is None or len(window) > 1:
+            unbounded = None in domains
+            maps = None if len({s for s, _ in window}) > 1 else self.id_maps(node, source)
+            if maps is None or unbounded or len(window) > 1:
                 if maps is not None:
-                    span = max(offsets[-1], 0) - min(offsets[0], 0) + 1
-                    enumerable = max(domains[0][0]) ** span * span <= 2 ** 24
-                    reach = ([len(r) for r in self.reached(maps, source, domains[0][0], offsets)] if enumerable else
-                             [domain ** len(window) for domain in domains[0][0]])     # D^k: an upper bound
+                    vocabulary = rows if unbounded else domains[0][0]
+                    joint = offsets if len(window) > 1 else None
+                    span = max(offsets[-1], 0) - min(offsets[0], 0) + 1 if joint else 1
+                    enumerable = max(vocabulary) ** span * span <= 2 ** 24
+                    reach = ([sum(0 <= v < size for v in found) for found, size in
+                              zip(self.reached(maps, source, vocabulary, joint), rows)] if enumerable else
+                             [size ** len(window) for size in vocabulary])      # D^k: an upper bound
                     if not self.grows_as(reach, rows, bound=not enumerable):
-                        raise FrontendError(f"{name}: ids of {len(window)} positions reach {reach} rows, growing "
-                                            f"slower than the table's {list(rows)}: their spread does not hold")
+                        tried = ", over every token id below them (no table reads the tokens)" if unbounded else ""
+                        raise FrontendError(f"{name}: ids of {len(window)} positions reach {reach} rows{tried}, growing "
+                                            f"slower than the table's {list(rows)}: their spread does not hold "
+                                            f"(refuted premise: {SPREAD_IDS.name})")
                 self.state(SPREAD_IDS, WINDOW_IDS)
                 continue
             reached = self.reached(maps, source, domains[0][0])
@@ -9034,7 +9054,7 @@ class _Builder:
                 if shape[len(leading):] != own or set(leading) - {1}:
                     raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} is added through a view other "
                                         "than leading broadcast axes")
-        axis, rms = self.sampling_drift([record[buffer.name] for record in self.exact_records])
+        axis, rms, open_drift = self.sampling_drift([record[buffer.name] for record in self.exact_records])
         if axis is not None:
             raise FrontendError(f"{n.name}: the growing buffer {buffer.target!r} has RMS {rms} that changes with "
                                 f"{axis}; its entries are stated Θ(1) (`LOADED_TABLE_ENTRIES`)")
@@ -9045,6 +9065,8 @@ class _Builder:
                 raise FrontendError(f"{n.name}: an added table grows along axis {k} ({x.axes[k].role}), not as a "
                                     "feature axis of the tensor it is added to")
         output = self.g.offset(x.tensor, n.name, table=buffer.target)
+        if open_drift:
+            output.producer.attrs["buffer_drift"] = f"{buffer.target}: {open_drift}"
         if selection is not None:           # replayed on the buffer loaded per scale
             output.producer.attrs.update(buffer=buffer.target, **self.executor_table(n, x, table_node, None))
             self.attach_family(output.producer, x, x_node, buffer.target)

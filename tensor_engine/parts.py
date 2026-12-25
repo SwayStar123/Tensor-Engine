@@ -9,15 +9,17 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import partial
 
-from . import lineage, solve
+from . import lineage, premise_decisions, solve
 from .assumptions import (Assumptions, GradientScale, NotDerived, NotMaximal, Stated, entry_name, held, name_fields,
                           with_held)
 from .calculus import ManifoldPer, RowBlocks
 from .exponents import ONE, Envelope, Mono, Scale, is_mono, mono_max
 from .graph import Graph, Op, Tensor
 from .newton_schulz import ROW_BLOCK_SATURATION
+from .premise_decisions import Ruling
 from .primitives import of
 from .provenance import ReadRegimes, backward_regimes_at, init_provenance, scoped, zero_set
+from .roles import stream_sides
 
 
 @dataclass(frozen=True)
@@ -104,6 +106,27 @@ GRADIENT_FREE_SLICE = Stated(
     "left out of the row-block comparison and stays at its init; the others' steps read their own slices.")
 
 
+@premise_decisions.decides(GRADIENT_FREE_SLICE, optimizer=True)
+def _gradient_free_slices(d, statement: Stated, optimizer):
+    """A slice without a gradient takes no step: derived where ``optimizer`` neither decays its parameter nor retracts
+    it across rows, refuted where it does and the forward reads the slice."""
+    read = {t.name for op in d.graph.ops for t in op.inputs} | {t.name for t in d.graph.loss_inputs}
+    sides = stream_sides(d.graph)
+    for name, readers in d.row_steps[1].free.items():
+        r = d.params[name]
+        manifold = optimizer.manifold_for(r.param, r.geometry)
+        moved = []
+        if optimizer.weight_decay(r, ONE) is not None:
+            moved.append("weight decay")
+        if manifold is not None and (_whole_matrix(manifold) or sides.get(name, "in") != "in"):
+            moved.append("its manifold's retraction")
+        if not moved:
+            yield Ruling(name, True, "its gradient-free slices have no decay and keep their own rows")
+        elif seen := [reader for reader in readers if reader in read]:
+            yield Ruling(name, False, f"no gradient reaches its slice {', '.join(seen)}, which the forward reads and "
+                                      f"{' and '.join(moved)} still moves: split {name} into one parameter per slice")
+
+
 @dataclass
 class RowBlockSteps:
     """What one step over each trained sliced parameter's row slices does (`row_block_steps`)."""
@@ -114,6 +137,7 @@ class RowBlockSteps:
     issues: list[NotDerived] = field(default_factory=list)      # the steps not derived, or moving a slice above its rule
     stated: tuple[Stated, ...] = ()
     param_stated: dict[str, tuple[Stated, ...]] = field(default_factory=dict)   # the statements each rests on
+    free: dict[str, list[str]] = field(default_factory=dict)     # parameter -> its slices no gradient reaches
 
 
 def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps:
@@ -132,8 +156,11 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
                            "scale.", at=tuple(dict.fromkeys(s.param for s in unchecked)),
                            reasons=tuple(f"{s.param}: {s.reason}" for s in unchecked))
         _state(steps, statement, [s.param for s in unchecked])
-    free = [slices.parts[name].param for name, grad in _gradients_by_slice(d, slices, None).items() if grad is None]
-    if free := [name for name in free if name in steps_of]:
+    for name, grad in _gradients_by_slice(d, slices, None).items():
+        part = slices.parts[name]
+        if grad is None and part.param in d.params and d.params[part.param].mu is not None:
+            steps.free.setdefault(part.param, []).append(part.reader)
+    if free := [name for name in steps.free if name in steps_of]:
         _state(steps, GRADIENT_FREE_SLICE, free)
     shared = [s.param for s in trained if steps_of[s.param].row_blocks is RowBlocks.EQUAL] + [
         s.param for s in coupled if steps_of[s.param].row_blocks not in (RowBlocks.OWN, RowBlocks.POOLED)]
