@@ -57,10 +57,11 @@ def run(model: str, optimizer: str, out: str) -> None:
         return x.dims if kind == "reshape" else x.dims[-min(len(over), len(x.dims)):]
 
     class Certified(measurable.Rows):
-        """Every nonzero tensor's rows taken as certified: what a rule refuses here it refuses by itself."""
+        """Every row `Rows.of` could certify taken as certified: what a rule refuses here it refuses by itself."""
 
         def of(self, t, over):
-            return None if self.zeros[t.name] else measurable.EVERY
+            rows = bool(over) and t.producer is not None and t.dims[-len(over):] == tuple(over)
+            return measurable.EVERY if rows and not self.zeros[t.name] else None
 
     assumed: list = []
 
@@ -69,19 +70,24 @@ def run(model: str, optimizer: str, out: str) -> None:
             assumed.append(Certified(d))
         return assumed[0]
 
+    fired: set = set()
+
     def stubbed(self, op, over, rows):
         level = native(self, op, over, rows)
         kind = kind_of(op)
         # stub only a rule's own refusal: one inherited from an input's rows is left to that input
         if level is not None or kind not in state["kinds"] or native(self, op, over, assume()) is not None:
             return level
+        site = (kind, op.output.name, "x".join(x.name for x in over))
         if state["mode"] == "unconditional":
+            fired.add(site)
             return measurable.EVERY
         slots = VALUE_SLOTS.get(kind, [0]) if state["mode"] == "values" else None
-        # Graph inputs and exactly zero tensors carry no row to certify.
+        # Graph inputs, scalars and exactly zero tensors carry no row to certify.
         read = [op.inputs[i] for i in (range(len(op.inputs)) if slots is None else slots)]
-        read = [x for x in read if x.producer is not None and not rows.zeros[x.name]]
+        read = [x for x in read if x.producer is not None and x.dims and not rows.zeros[x.name]]
         if all(rows.of(x, over_of(x, over, kind)) is not None for x in read):
+            fired.add(site)
             return measurable.EVERY
         return None
 
@@ -93,7 +99,8 @@ def run(model: str, optimizer: str, out: str) -> None:
         state.update(kinds=frozenset(kinds), mode=mode)
         for cls, rows_of in declared.items():
             cls.floor_rows = ((lambda self, op: op.output.dims[-1:]) if FLOOR in kinds else rows_of)
-        d.__dict__.pop("row_floors", None)
+        d.row_floors._found.clear()     # its only cache; the analysis of the graph is kept
+        fired.clear()
         return {name for name, op in premised.items() if certify(op, d, "output") is not None}
 
     kinds = sorted({kind_of(op) for op in graph.ops}) + ([FLOOR] if depth_reads else [])
@@ -108,7 +115,7 @@ def run(model: str, optimizer: str, out: str) -> None:
             if native(of(op), op, over, assume()) is None:
                 return kind_of(op)
             slots = VALUE_SLOTS.get(kind_of(op), [0])
-            real = measurable.Rows(d)
+            real = d.row_floors
             x = next(x for i in (range(len(op.inputs)) if slots is None else slots)
                      if (x := op.inputs[i]).producer is not None and not real.zeros[x.name]
                      and real.of(x, over_of(x, over, kind_of(op))) is None)
@@ -120,14 +127,15 @@ def run(model: str, optimizer: str, out: str) -> None:
               "baseline": sorted(baseline), "first": {n: first_blocker(n) for n in sorted(premised)}, "modes": {}}
     for mode in MODES:
         full = closed(kinds, mode)
+        sites = sorted(fired)
         without = {k: closed([j for j in kinds if j != k], mode) for k in kinds}
         needs = {n: [k for k in kinds if n not in without[k]] for n in sorted(full)}
-        # each premise's necessary kinds are also sufficient, so closure is `needs[n] <= stubbed set`
+        # Closure is monotone in the stubbed set and each premise's necessary kinds are checked sufficient, so
+        # under any set S exactly the premises with `needs[n] <= S` close.
         for need in {tuple(v) for v in needs.values()}:
             got = closed(need, mode)
             assert all(n in got for n, v in needs.items() if tuple(v) == need), (mode, need)
-        singles = {k: len(closed([k], mode)) for k in kinds}
-        result["modes"][mode] = {"full": sorted(full), "needs": needs, "singles": singles}
+        result["modes"][mode] = {"full": sorted(full), "needs": needs, "sites": sites}
         print(mode, len(full), "/", len(premised), flush=True)
     with open(out, "w") as f:
         json.dump(result, f, indent=1)
@@ -153,8 +161,9 @@ def report(paths: list[str]) -> None:
             for blocker, names in sorted(first.items()):
                 behind = sorted({tuple(sorted(set(needs[n]) - {blocker})) for n in names if n in needs})
                 print(f"  behind {blocker} ({len(names)}):", [list(b) for b in behind])
-            print("  singles:", {k: sum(x["modes"][mode]["singles"][k] for x in group)
-                                 for k in r["kinds"] if any(x["modes"][mode]["singles"][k] for x in group)})
+            alone = {k: sum(set(v) <= {k} for x in group for v in x["modes"][mode]["needs"].values())
+                     for k in r["kinds"]}
+            print("  one kind at a time:", {k: v for k, v in alone.items() if v})
 
     print("\n## best sets (exact over all kind subsets)")
     for label, group in [*groups.items(), ("both", runs)]:
