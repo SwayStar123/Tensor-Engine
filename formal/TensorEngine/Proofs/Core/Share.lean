@@ -17,21 +17,22 @@ open TensorEngine.Rules TensorEngine.Rules.Exp
 theorem shareOf_replay (c : Cert) (op : OpInfo) (a : Assumptions) :
     shareOf op (c.withRanks (c.withStructures a)) = shareOf op a := rfl
 
-/-- The one share read not decided: a whole gain's share at the bound 1 in a monotone position. -/
+/-- The one share read not decided: a whole gain's share at the bound 1, no cotangent peak raising it, in a monotone
+    position. -/
 theorem decided_whole_share (env : Env) (own : Own) (fi fo : Expr)
-    (h : shareOf env.op env.ctx.assumptions = some Exp.one) :
+    (h : shareOf env.op env.ctx.assumptions = some Exp.one) (hp : env.op.cotangentPeak = none) :
     Expr.decided env own true (.propagationGain fi fo (.var .share) "whole") =
       fi.decided env own ++ fo.decided env own := by
-  by_cases hf : env.shareFree fi fo "whole" <;> simp [Expr.decided, Expr.isShare, h, hf]
+  by_cases hf : env.shareFree fi fo "whole" <;> simp [Expr.decided, Expr.isShare, h, hf, hp]
 
 /-- A covered read is over-stated, so its replay bounds no lower-bound row (`Cert.boundRead`). -/
 theorem whole_share_bound (env : Env) (own : Own) (fi fo : Expr)
-    (h : shareOf env.op env.ctx.assumptions = some Exp.one) (hf : env.shareFree fi fo "whole" = false)
-    (hn : env.shareDecided ∉ fi.decided env own ++ fo.decided env own) :
+    (h : shareOf env.op env.ctx.assumptions = some Exp.one) (hp : env.op.cotangentPeak = none)
+    (hf : env.shareFree fi fo "whole" = false) (hn : env.shareDecided ∉ fi.decided env own ++ fo.decided env own) :
     label env.shareDecided ∈ (Expr.propagationGain fi fo (.var .share) "whole").overstated env own := by
   refine Expr.mem_overstated env own _ _ ?_ ?_
   · simp [Expr.decided, Expr.isShare, Var.decided, h, hf]
-  · rw [decided_whole_share env own fi fo h]
+  · rw [decided_whole_share env own fi fo h hp]
     exact hn
 
 /-- The gain at the bound 1 is at least the gain at any share `s` at most 1 on every axis, or none (nothing built): the

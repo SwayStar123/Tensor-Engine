@@ -197,10 +197,13 @@ it naming the decider. Graph IR fields, the stated assumption settings and the L
 
 
 /-- A propagation share read: a share below 1 or none, listed or the stated default, is the engine's
-    (`provenance.derive_propagation`); one at its bound 1 is decided too except where `Expr.decided` finds it free
-    (`Env.shareFree`) or covered (`Proofs/Core/Share.lean`). -/
+    (`provenance.derive_propagation`), as is one a sparse cotangent's peak raises (`objectives.built_peak`); one at its
+    bound 1 is decided too except where `Expr.decided` finds it free (`Env.shareFree`) or covered
+    (`Proofs/Core/Share.lean`, peak absent). -/
 def Env.shareDecided (env : Env) : String :=
-  if shareOf env.op env.ctx.assumptions == some Exp.one then
+  if env.op.cotangentPeak.isSome then
+    "propagation share (raised by a sparse cotangent's built peak, objectives.built_peak)"
+  else if shareOf env.op env.ctx.assumptions == some Exp.one then
     "propagation share (at its bound 1, read where no proof covers it)"
   else "propagation share (provenance.derive_propagation: a share below 1 or none)"
 
@@ -244,7 +247,9 @@ def averagedPremised (a : Assumptions) (out : String) (sums : Bool) : Bool :=
 def Var.decided (env : Env) (own : Own) : Var → Option String
   | .readShare => some "read_share (overlap.read_share)"
   | .hiddenDiagonal => some "hidden_diagonal (keymask.hidden_diagonal)"
-  | .cotangentRms | .cotangentL1 => some "cotangent norms (objectives.cotangent)"
+  -- absent (a dense cotangent: the proved reading) the read is no decision
+  | .cotangentRms => env.op.cotangentRms.map fun _ => "cotangent norms (objectives.cotangent)"
+  | .cotangentL1 => env.op.cotangentL1.map fun _ => "cotangent norms (objectives.cotangent)"
   | .stackDepth => some "stack_depth (depth_stack.stack_depth, vocabulary.earliest)"
   | .rank => if own.rank then none else
     some "update rank (Assumptions.update_ranks: without an xf line, or an exact rank's value, calculus.read_rank)"
@@ -375,7 +380,8 @@ def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List 
     fi.decided env own ++ fo.decided env own ++ how.decided env own ++ pos.decided env own ++ rank.decided env own
   | .propagationGain fi fo share part => fi.decided env own ++ fo.decided env own ++
     if share.isShare && (env.shareFree fi fo part || own.lower && mono && part != "built") then []
-    else if mono && part == "whole" && share.isShare && shareOf env.op env.ctx.assumptions == some Exp.one then []
+    else if mono && part == "whole" && share.isShare && env.op.cotangentPeak.isNone &&
+      shareOf env.op env.ctx.assumptions == some Exp.one then []
     else share.decided env own
 
 def Args.decided (env : Env) (own : Own) : Args → List String

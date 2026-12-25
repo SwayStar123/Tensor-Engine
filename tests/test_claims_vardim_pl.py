@@ -38,13 +38,13 @@ Statistics (psi on the four rows, off-class rows zeroed): `gate` E G(Z_2) and `e
 oriented class as W's first use) on class true.
 """
 import math
+from fractions import Fraction
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import Assumptions, Graph, SGD, derive_for, parameterize
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine import Graph, Mono, Objective, SGD, derive_for, parameterize
 from tensor_engine.claims import NETSOR_MASTER_VARDIM_REAL_PL
 from tensor_engine.claims.vardim_recursion import Instruction, Program
 from tensor_engine.gaussian_quadrature import normal_nodes
@@ -60,6 +60,15 @@ RHO = {False: math.sqrt(2), True: 1.0}
 BASE = {"F": RHO[False], "T": RHO[True], "scalar": 1}
 RHO_W = RHO[True] / RHO[False]            # GaussianMatrix rho = n_out / n_in of W and V, the float of 1 / sqrt 2
 
+
+
+def _softmax_minus_targets(y, targets):
+    return torch.softmax(y, -1) - targets
+
+
+# the program never trains: a supplied law with no declared norms reads its cotangent dense, the A ~ N(0, 1/n) the
+# certified program has, with no premise (cross-entropy's sparse reading would put the readout tie at n^-1)
+DENSE_LAW = Objective(_softmax_minus_targets, "sum", "mean", "mean")
 
 def _silu(xp, x):
     return x / (1 + xp.exp(-x))
@@ -153,7 +162,7 @@ def _graph(gate):
     if GATES[gate][1]:
         z1 = g.add(z1, g.expand(one, (t,), "bias", new=()), "1+z1")
     z2 = g.linear(g.mul(g.act(z0, ACTS[gate], name="a0"), z1, "gate"), f, "Wt", shared="W")
-    g.loss(g.linear(g.mul(g.act(z2, ACTS[gate], name="a2"), z2, "glu"), t, "W2", shared="W"), CROSS_ENTROPY)
+    g.loss(g.linear(g.mul(g.act(z2, ACTS[gate], name="a2"), z2, "glu"), t, "W2", shared="W"), DENSE_LAW)
     return g
 
 
@@ -161,10 +170,9 @@ def _graph(gate):
 def _engine_means(gate):
     """Per statistic and seed, the (class false, class true) means of `LimitModel` at base sizes RHO."""
     graph = _graph(gate)
-    # the program's A ~ N(0, 1/n) is the readout tie's init under spread update directions (its CE cotangent's built
-    # change read in RMS, `SPREAD_COTANGENT_UPDATES`); the graph-only reading is n^-1
-    derivation = derive_for(graph, SGD, assumptions=Assumptions(spread_cotangents=(graph.loss_inputs[0].name,)))
+    derivation = derive_for(graph, SGD)
     rules = parameterize(derivation, SGD)
+    assert rules["W"].init_std == Mono.of(width=Fraction(-1, 2)), rules
     inputs = {"one": torch.ones(1, 1, 1, dtype=D)}
     out = {name: [] for name in CLASSES}
     for seed in range(SEEDS):

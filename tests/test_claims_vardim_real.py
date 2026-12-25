@@ -44,13 +44,13 @@ Tolerances, fixed from theory before the comparison:
 """
 import functools
 import math
+from fractions import Fraction
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import Assumptions, Graph, SGD, derive_for, parameterize
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine import Graph, Mono, Objective, SGD, derive_for, parameterize
 from tensor_engine.claims import CDC_MASTER_REAL_RATIOS
 from tensor_engine.claims.vardim_recursion import Instruction, Program
 from tensor_engine.gaussian_quadrature import normal_nodes
@@ -61,6 +61,15 @@ from tests.vardim_stats import (D, DISCRIMINATION, INVERTED, PARTICLES, SEEDS, S
 
 NODES = 80
 
+
+
+def _softmax_minus_targets(y, targets):
+    return torch.softmax(y, -1) - targets
+
+
+# the program never trains: a supplied law with no declared norms reads its cotangent dense, the A ~ N(0, 1/n) the
+# certified program has, with no premise (cross-entropy's sparse reading would put the readout tie at n^-1)
+DENSE_LAW = Objective(_softmax_minus_targets, "sum", "mean", "mean")
 
 def _summed(name):
     return Statistic(lambda u: getattr(np, name)(u).sum(-1), lambda xp, z1: getattr(xp, name)(z1),
@@ -133,7 +142,7 @@ def _graph():
     x, one = (g.input(name, scalar, encoding="dense") for name in ("x", "one"))
     z0 = g.linear(g.expand(x, (f,), "x0", new=()), t, "A")
     z1 = g.linear(g.act(g.add(z0, g.expand(one, (t,), "ones", new=()), "z0+1"), "tanh", name="x1"), f, "At", shared="A")
-    g.loss(g.linear(g.act(z1, "tanh", name="x2"), t, "A2", shared="A"), CROSS_ENTROPY)
+    g.loss(g.linear(g.act(z1, "tanh", name="x2"), t, "A2", shared="A"), DENSE_LAW)
     return g
 
 
@@ -146,10 +155,9 @@ def _engine_means(ratio):
     """Per statistic and seed, at the base sizes ENGINE_RATIOS[ratio]: the mean over class false and over class true."""
     rho = ENGINE_RATIOS[ratio]
     graph = _graph()
-    # the program's A ~ N(0, 1/n) is the readout tie's init under spread update directions (its CE cotangent's built
-    # change read in RMS, `SPREAD_COTANGENT_UPDATES`); the graph-only reading is n^-1
-    derivation = derive_for(graph, SGD, assumptions=Assumptions(spread_cotangents=(graph.loss_inputs[0].name,)))
+    derivation = derive_for(graph, SGD)
     rules = parameterize(derivation, SGD)
+    assert rules["A"].init_std == Mono.of(width=Fraction(-1, 2)), rules
     inputs = {"x": torch.full((1, 1, 1), math.tanh(1), dtype=D), "one": torch.ones(1, 1, 1, dtype=D)}
     out = {name: [] for name in STATISTICS}
     for seed in range(SEEDS):
