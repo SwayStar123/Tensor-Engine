@@ -17,7 +17,7 @@ def mlp(act):
         h1 = E.mul(W0, x, ("d",), "W0 x")
         h2 = E.mul(W1, ACTS[act](E, h1), ("h1",), "W1 x1")
         f = E.own(E.mul(w, ACTS[act](E, h2), ("h2",), "w x2"), "output")
-        return E.hom(E.add(f, y, "f - y"), 2, "abs", "square loss")
+        return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
     return model
 
 
@@ -31,8 +31,13 @@ def sgd(E, name, g):
 
 
 def adam(E, name, g):
+    """Adam with its averages at their fixed point, lr g / (|g| + eps): a bounded odd map of g / eps."""
+    return E.mul(E.hp(f"lr:{name}"), E.trans(E.mul(g, E.hom(E.hp(f"eps:{name}"), -1)), "odd", f"eps:{name}"))
+
+
+def adam_as_written(E, name, g):
     den = E.add(E.hom(E.hom(g, 2), "1/2"), E.hp(f"eps:{name}"), f"sqrt(v)+eps {name}")
     return E.mul(E.hp(f"lr:{name}"), E.mul(g, E.hom(den, -1)))
 
 
-OPTS = {"sgd": each(sgd), "adam": each(adam)}
+OPTS = {"sgd": each(sgd), "adam": each(adam), "adam as written": each(adam_as_written)}

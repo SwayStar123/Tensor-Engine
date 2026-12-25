@@ -10,17 +10,20 @@ class Conflict(ValueError):
 
 
 def problem(E):
-    """Rows (each <= 0) and desiderata of a forward pass: every term of a tensor at most its top, ideally at it."""
+    """Rows (each <= 0), desiderata and ties of a forward pass: every term of a tensor at most its top, ideally at it.
+
+    A tie holds the unknown that stands for a whole tensor at that tensor's largest term."""
     owned = {X for _, X, own in E.sites if own}
-    rows, wants = [], {"change": [], "init": []}
+    ties = [[f - W for p in X.up.values() for f in p] for X, W in E.wholes.items()]
+    rows, wants = [load for alts in ties for load in alts], {"change": [], "init": []}
     for i, (why, X, own) in enumerate(E.sites):
         if own or X not in owned:
-            top = Form(0) if own else var(f"top:{i}")
+            top = Form(0) if own else E.wholes.get(X) or var(f"top:{i}")
             for o, p in X.up.items():
                 loads = tuple(f - top for f in p)
                 rows += loads
                 wants["init" if o is None else "change"].append((f"{i}:{why}[{o or 'init'}]", loads))
-    return rows, wants
+    return rows, wants, ties
 
 
 def best(f, rows, ors=()):
@@ -43,11 +46,11 @@ def best(f, rows, ors=()):
     return top
 
 
-def balance(rows, classes):
+def balance(rows, classes, ors=()):
     """Per class, every desideratum at the largest value the others still allow, all at once: (alternatives, loads).
 
     The result is a set (a union of faces of the stable polyhedron), so no evaluation order can change it."""
-    ors, profile = [], {}
+    ors, profile = list(ors), {}
     for name, wants in classes:
         new = []
         for label, loads in wants:
@@ -66,13 +69,17 @@ def span(f, rows, ors):
     return (None if lo == "unbounded" else -lo[0]), (None if hi == "unbounded" else hi[0])
 
 
-def settle(rows, ors, forms):
-    """Set each form the balance leaves free to zero where the set allows it: a convention, not a claim."""
-    for f in forms:
-        lo, hi = span(f, rows, ors)
-        if lo != hi and (lo is None or lo <= 0) and (hi is None or hi >= 0):
-            ors = ors + [[f]]
-    return ors
+def pinned(f, rows, ors):
+    lo, hi = span(f, rows, ors)
+    return lo is not None and lo == hi
+
+
+def settle(rows, ors, polys):
+    """Where the balance leaves these scales free, set them to order one, all at once: a convention, not a claim."""
+    loose = [list(p) for p in polys if not all(pinned(f, rows, ors) for f in p)]
+    loose = [p for p in loose if best(Form(0), rows + p, ors + [p]) is not None]
+    both = rows + [f for p in loose for f in p], ors + loose
+    return both if best(Form(0), *both) is not None else (rows, ors)
 
 
 def derive(model, opt, dims):
@@ -81,20 +88,19 @@ def derive(model, opt, dims):
     The result is a proposal: ``check`` is the proof."""
     E = Env(dims)
     E.forward(model)
-    rows, wants = problem(E)
-    ors, profile = balance(rows, [("change", wants["change"]), ("init", wants["init"])])
-    ors = settle(rows, ors, [single(E.first[name].up[None]) for name in sorted(E.first)])
+    rows, wants, ties = problem(E)
+    ors, profile = balance(rows, [("change", wants["change"]), ("init", wants["init"])], ties)
+    rows, ors = settle(rows, ors, [X.up[None] for _, X in sorted(E.first.items()) if None in X.up])
     names = [f"{kind}:{name}" for name in E.params for kind in ("init", "d")]
-    free = {v: s for v in names if (s := span(var(v), rows, ors))[0] != s[1]}
+    free = {v: span(var(v), rows, ors) for v in names if not pinned(var(v), rows, ors)}
     point = best(Form(0), rows, ors)[1]
     state = {v: point.get(v, Q(0)) for v in names}
     E = Env(dims, at=state)
-    loss = E.forward(model)
-    grads = dict(zip(E.params, E.grad(loss, list(E.params.values()))))
+    grads = E.grad(E.forward(model))
     E.sys = Sys()                                                   # the optimizer: each update inverted at d
     for name, u in opt(E, {name: E.total(g) for name, g in grads.items()}).items():
         E.sys.tie(single(u.up[None]), Form(state[f"d:{name}"]), f"update {name}")
-    for v in E.sys.piv:
+    for v in sorted({*E.sys.piv, *(w for f in E.sys.piv.values() for w in f.t)}):
         solved = E.sys.red(var(v))
         state[v] = solved.c
         if solved.t:
@@ -103,32 +109,35 @@ def derive(model, opt, dims):
 
 
 def check(model, opt, dims, state):
-    """Evaluate one step at ``state``: stability at every step by upper bounds, attainment at the first by lower."""
+    """Evaluate the step at ``state``: upper bounds give every step, lower bounds and the pairing give the first.
+
+    A change term is proved when (its upper bound) x (the cotangent's) equals the exactly known <gradient, update>:
+    then neither bound can be slack. This is to first order in the update, and exact at a parameter's first use."""
+    state = {name: Q(x) for name, x in state.items()}
     E = Env(dims, at=state, proving=True)
     loss = E.forward(model)
-    grads = dict(zip(E.params, E.grad(loss, list(E.params.values()))))
-    val = lambda p: single(p).c
+    grads, val = E.grad(loss), lambda p: single(p).c
     whole = opt(E, {name: E.total(g) for name, g in grads.items()})
-    out = {"stable": True, "kept": {}, "onset": {}, "sites": [],
-           "balanced": {(A.hp or B.hp): val(A.up[None]) == val(B.up[None]) for _, A, B in E.sums}}
-    out["kept"] = {name: val(u.up[None]) <= state[f"d:{name}"] for name, u in whole.items()}
-    out["kept"].update({name: val(X.up[None]) <= state[name] for name, X in E.fixed})
-    first, pairing = opt(E, {name: E.init(g) for name, g in grads.items()}), {}
-    for name, g in grads.items():
-        u = first[name]
+    out = {"sites": [], "onset": dict.fromkeys(grads, False),
+           "kept": {name: val(u.up[None]) <= state[f"d:{name}"] for name, u in whole.items()},
+           "balanced": {why: val(p) == val(q) for why, p, q in E.balances}}
+    pairing = {}
+    for name, u in opt(E, {name: E.init(g) for name, g in grads.items() if None in g.up}).items():
         out["onset"][name] = u.lo is not None and u.lo.c == state[f"d:{name}"]
-        pairing[name] = E.mul(E.init(g), u, g.axes, "pairing").lo   # <gradient, update>: summands of one sign
+        pairing[name] = E.mul(E.init(grads[name]), u, grads[name].axes, "pairing")   # summands of one sign
+    out["stable"] = all(val(p) <= 0 for _, X, own in E.sites if own for p in X.up.values())
     for why, X, own in E.sites:
         tops, cot = {o: val(p) for o, p in X.up.items()}, E.cot.get(X)
         top = Q(0) if own else max(tops.values())
-        out["stable"] &= not own or top >= max(tops.values())
         for o, v in tops.items():
+            proved = False
             if o is None:
-                proved = X.lo is not None and X.lo.c == v and ", ".join(sorted(X.rests))
-            elif cot is None or pairing[o] is None or not out["onset"][o] or not E.cut(E.params[o], X, loss):
-                proved = False
-            else:                                                   # duality gap: |pairing| <= |change| |cotangent|
-                count = sum((min(X.kap[ax], cot.kap[ax]) for ax in X.axes), Q(0))
-                proved = v + val(cot.up[None]) + count == pairing[o].c and "pairing"
+                proved = X.lo is not None and X.lo.c == v and X.rests
+            elif out["stable"] and out["onset"][o] and pairing[o].lo is not None and cot is not None \
+                    and E.cut(E.params[o], X, loss):
+                gap = v + val(cot.up[None]) + E.size(X.axes) - pairing[o].lo.c
+                proved = gap == 0 and pairing[o].rests | {"pairing"}
             out["sites"].append((why, o or "init", v, v - top, proved))
+    out["maximal"] = all(load == 0 for _, term, _, load, _ in out["sites"] if term != "init")
+    out["premises"] = sorted(E.premises)
     return out
