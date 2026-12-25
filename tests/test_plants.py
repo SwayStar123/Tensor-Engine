@@ -385,8 +385,8 @@ def _returned(found: Found, outcome: Outcome) -> ast.Return | None:
 def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[int]:
     """The lines that decide a call leaves by ``exit`` (a raise, assert or return of the check's own body, None for
     falling off its end, or the line a callee's refusal entered at), ``lines`` being what that call ran: the header
-    of the innermost branch around it (an `if`, or a handler's `try`, every way through which, with what follows it,
-    raises is itself the exit, `_always`); outside any, a computed return's own lines, else the header of the last
+    of the innermost branch around it (an `if`, loop, or a handler's `try`, every way through which, with what follows
+    it, raises is itself the exit, `_always`); outside any, a computed return's own lines, else the header of the last
     branch before it that returns or raises, not every way (a return or raise in no branch: its lines). Empty:
     unconditional."""
     if isinstance(exit, int):
@@ -415,23 +415,43 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
 
 
 def _always(branch: ast.AST | None, parents: dict) -> ast.stmt | None:
-    """The `if` of ``branch``, or the `try` of its handler, when every way through it, with what follows it, raises:
+    """The `if` or loop of ``branch``, or the `try` of its handler, when every way through it, and on, raises:
     it chooses only which refusal, so the branch around it decides."""
-    if isinstance(branch, ast.If) and _raises(branch.body) and (_raises(branch.orelse) or _raises(_rest(
-            branch, parents))):
+    if isinstance(branch, ast.If) and _raises(branch.body) and (_raises(branch.orelse) or _onward(branch, parents)):
         return branch
     if isinstance(branch, ast.ExceptHandler) and (tried := parents[branch]) and _try_raises(tried) is not False \
-            and (_try_raises(tried) or _raises(_rest(tried, parents))):
+            and (_try_raises(tried) or _onward(tried, parents)):
         return tried
+    if isinstance(branch, (ast.While, ast.For)) and _loop_raises(branch, parents):
+        return branch
     return None
+
+
+def _onward(statement: ast.stmt, parents: dict) -> bool:
+    """Whether every way on from the end of ``statement`` raises: the rest of its block, or, in a loop's body, the
+    loop's next turn and its way out."""
+    if _raises(_rest(statement, parents)):
+        return True
+    loop = parents[statement]
+    return isinstance(loop, (ast.While, ast.For)) and any(item is statement for item in loop.body) \
+        and _loop_raises(loop, parents)
+
+
+def _loop_raises(loop: ast.While | ast.For, parents: dict) -> bool:
+    """Whether every way out of ``loop`` raises: its body never returns or breaks, and its else and what follows
+    raise."""
+    return not _leaves(loop.body, (ast.Return, ast.Break)) and (_raises(loop.orelse) or _onward(loop, parents)
+                                                                 and not _leaves(loop.orelse))
+
+
+def _leaves(block: list, kinds=(ast.Return, ast.Break, ast.Continue)) -> bool:
+    return any(isinstance(node, kinds) for part in block for node in (part, *_own(part)))
 
 
 def _try_raises(statement: ast.Try) -> bool | None:
     """Whether every way through ``statement`` raises; None where only its normal completion may not (every handler
     raises), False where a handler or its finally may complete or leave otherwise."""
-    if not all(_raises(handler.body) for handler in statement.handlers) or any(
-            isinstance(node, (ast.Return, ast.Break, ast.Continue)) for part in statement.finalbody
-            for node in (part, *_own(part))):
+    if not all(_raises(handler.body) for handler in statement.handlers) or _leaves(statement.finalbody):
         return False
     return True if _raises(statement.body + statement.orelse) else None
 
@@ -442,7 +462,7 @@ def _raises(block: list) -> bool:
         if isinstance(statement, ast.Raise) or isinstance(statement, ast.If) and _raises(statement.body) \
                 and _raises(statement.orelse) or isinstance(statement, ast.Try) and _try_raises(statement):
             return True
-        if any(isinstance(node, (ast.Return, ast.Break, ast.Continue)) for node in (statement, *_own(statement))):
+        if _leaves([statement]):
             return False
     return False
 
@@ -1137,6 +1157,16 @@ def _tail(x: float) -> str:
     raise ValueError("at most one")
 
 
+def _grouped(sizes: list[float]) -> float:
+    if sizes:
+        for size in sizes:
+            if size < 0:
+                raise ValueError("a negative size")
+            size += 1.0
+        raise ValueError("sizes given")
+    return 0.0
+
+
 def test_the_harness_takes_the_decision_an_exit_s_own_line_cannot_make():
     via = {"raises": ValueError, "via": "tests.test_plants:_refuse"}
     _decides(_here(_refuses), lambda: _refuses(2.0), {lambda: _refuses(0.5): False}, **via)   # an always-raising call
@@ -1151,6 +1181,7 @@ def test_the_harness_takes_the_decision_an_exit_s_own_line_cannot_make():
     _decides(_here(_parsed), lambda: _parsed(""), {lambda: _parsed("1"): False}, raises=ValueError)    # then a raise
     _decides(_here(_unbounded), lambda: _unbounded(1.0), {lambda: _unbounded(-1.0): False}, raises=ValueError)  # a try
     _decides(_here(_tail), lambda: _tail(0.5), {lambda: _tail(2.0): False}, raises=ValueError)   # after a raising if
+    _decides(_here(_grouped), lambda: _grouped([-1.0]), {lambda: _grouped([]): False}, raises=ValueError)  # out a loop
 
 
 def _notes(x: float, empty: bool = False) -> dict[str, str]:
