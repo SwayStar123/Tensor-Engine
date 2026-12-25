@@ -1537,12 +1537,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
-- **Bounded logits as a sup** (`depthmix_spread_weights`). Its Lean hypotheses bound every logit (and logit change)
-  pathwise; depth_read reads them from an O(1) logit exponent (an RMS), over n = stack-depth sources, and no Stated
-  carries the gap (`RANDOM_QUERY` restates it only for a random query at init).
-- **Row-space share at a fixed fan-out** (`ROW_SPACE_SHARE`). A flat update whose fan-out stays fixed while
-  s = min(R, fan_in) grows keeps a falling share (its `rise`, sqrt(r / s), falls with width): the premise fails, not a
-  rise. Depth reads refuse it without an O(1) rank cap; linear uses (capture) still state it.
 - **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
   kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
   read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions
