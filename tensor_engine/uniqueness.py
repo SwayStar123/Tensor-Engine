@@ -36,12 +36,14 @@ split) and the rows alone do not.
     (rigid).
 
 (c) Verdicts (`verdicts`), decided by the verified core per objective (`Core/Verdicts.lean`) from the certificates
-    found here: *greatest* / *free*, where a set R holding the objective, replaced by x*'s values, dominates every point of
-    S (every strictly monotone criterion and every priority order then gives x*'s value; greatest where R is closed);
+    found here, all over the relaxation S with the solve's pins fixed: *greatest* / *free*, where a set R holding the
+    objective, replaced by x*'s values, dominates every point of S (every strictly monotone criterion and every
+    priority order then gives x*'s value, and x* is S's greatest point on R; greatest where R is closed);
     *max*, at its maximum with only the pins fixed (a clean dual proves no more: another order can still lower it);
-    *dependent*, where another order's lexicographic maximum over the exact set (S with the term splits that make the
-    desiderata exact) gives another value; *exchange*, where the exchange rows hold it at its midpoint (the other
-    verdicts are then about the S holding them: the shipped point); else *open*.
+    *dependent*, where another order's lexicographic maximum over S cut by the term splits gives another value at a
+    point `exact_at` passes (so over the exact set too); *exchange* / *symmetric*, where the exchange rows hold it at
+    its midpoint or an automorphism's rows tie it to its image (order choices the engine made: the other verdicts are
+    about the S holding those rows, the shipped point); else *open*.
 
 (b) Face uniqueness. With the pins and every objective fixed at x*, the *lexicographic optimal face* is what is left
     free (auxiliary bound variables). Each reported quantity (every sigma, mu and alpha) is bounded above and below
@@ -471,7 +473,7 @@ def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqu
     lex = [sc.Bnd(unit(t), order[:k], space.prove(unit(t), tuple(order[:k]))) for k, t in enumerate(order)]
     certificate = sc.UniquenessCertificate("u", cert, lex, pivots, bounds, [sc.Gauge(p, d) for p, d in gauge.items()],
                                            [data for _, data in choice_data], face_bounds,
-                                           _verdicts(space, call, set(determined), [d.partner for _, d in choice_data]))
+                                           _verdicts(space, call, set(determined)))
     objectives = set(order)
     return SolveUniqueness(
         call, cert, [names[t] for t in determined], [names[t] for t in pivots],
@@ -481,13 +483,27 @@ def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqu
 
 # ----- verdict certificates (the core decides the verdicts: `Core/Verdicts.lean`) ------------------------------
 
-def _verdicts(space: Space, call: sc.LexSolve, at_max: set[int], partners: list[int]) -> sc.VerdictData:
-    replaced, pinned = _replaced(space, at_max), _pinned(space, call)
-    settled = {t for R in replaced for t in R} | {t for t, _, _ in pinned}
+def _verdicts(space: Space, call: sc.LexSolve, at_max: set[int]) -> sc.VerdictData:
+    """The verdict data found without re-solving (second orders: `_with_seconds`)."""
+    pinned, ties = _held(space, call)
+    return sc.VerdictData(_replaced(space, at_max), pinned=pinned, ties=ties)
+
+
+def _with_seconds(s: SolveUniqueness, derivation) -> sc.VerdictData:
+    """``s``'s verdict data with the second orders' maxima whose points `exact_at` passes on ``derivation``."""
+    v, call, space = s.certificate.verdicts, s.call, Space(s.lp)
     exact = _exact_rows(call)
-    seconds = [] if exact is None else _seconds(space, call, exact, partners, settled)
-    completed = _completed(space, exact or []) if seconds else []
-    return sc.VerdictData(replaced, exact or [], completed or [], seconds if completed else [], pinned)
+    if exact is None:
+        return v
+    names = list(call.variables)
+    settled = {t for R in v.replaced for t in R} | {p[0] for p in v.pinned} | {p[0] for p in v.ties}
+
+    def exact_point(point: list[Fraction]) -> bool:
+        return bool(exact_at(derivation, call, dict(zip(names, point))))
+
+    seconds = _seconds(space, call, exact, [w.partner for w in s.certificate.tradeoffs], settled, exact_point)
+    completed = _completed(space, exact) if seconds else None
+    return v if completed is None else replace(v, exact=exact, completed=completed, seconds=seconds)
 
 
 def _replaced(space: Space, at_max: set[int]) -> list[list[int]]:
@@ -525,17 +541,24 @@ def _replaced(space: Space, at_max: set[int]) -> list[list[int]]:
     return found
 
 
-def _pinned(space: Space, call: sc.LexSolve) -> list[tuple[int, int, int]]:
-    """The objectives an exchange's rows (`solve.Midpoint`) hold at their value."""
-    x = space.x
-    rows = {(tuple(form.items()), bound): k for k, (form, bound) in enumerate(space.rows)
-            if k < len(call.rows) and isinstance(call.rows[k][1], solve.Midpoint)}
-    out = []
-    for t in space.cert.order:
-        upper, lower = rows.get((((t, Fraction(1)),), x[t])), rows.get((((t, Fraction(-1)),), -x[t]))
+def _held(space: Space, call: sc.LexSolve) -> tuple[list[tuple[int, int, int]], list[tuple[int, int, int, int]]]:
+    """The objectives an exchange's rows (`solve.Midpoint`) hold at their value (objective, upper row, lower row), and
+    those an automorphism's rows (`solve.Symmetric`) tie to another variable (objective, other, upper row, lower row)."""
+    x, order = space.x, space.cert.order
+    marked = [(k, {i: c for i, c in form.items() if c != 0}, bound, call.rows[k][1])
+              for k, (form, bound) in enumerate(space.rows) if k < len(call.rows)]
+    midpoint = {(tuple(form.items()), bound): k for k, form, bound, why in marked if isinstance(why, solve.Midpoint)}
+    pinned = []
+    for t in order:
+        upper, lower = midpoint.get((((t, Fraction(1)),), x[t])), midpoint.get((((t, Fraction(-1)),), -x[t]))
         if upper is not None and lower is not None:
-            out.append((t, upper, lower))
-    return out
+            pinned.append((t, upper, lower))
+    tie = {}                    # (u, w) -> the row u - w <= 0
+    for k, form, bound, why in marked:
+        if isinstance(why, solve.Symmetric) and bound == 0 and sorted(form.values()) == [-1, 1]:
+            tie[next(i for i, c in form.items() if c == 1), next(i for i, c in form.items() if c == -1)] = k
+    ties = [(u, w, k, tie[w, u]) for (u, w), k in tie.items() if u in order and (w, u) in tie]
+    return pinned, ties
 
 
 def _exact_rows(call: sc.LexSolve) -> list[list[Row]] | None:
@@ -569,10 +592,11 @@ def _completed(space: Space, exact: list[list[Row]]) -> list[Fraction] | None:
     return _point_over(space, exact, space.fixed(space.cert.order))
 
 
-def _seconds(space: Space, call: sc.LexSolve, exact: list[list[Row]], partners: list[int],
-             settled: set[int]) -> list[sc.SecondData]:
-    """The lexicographic maxima over the exact set of other orders (reversed; each choice's partner first; each objective
-    not ``settled`` last, while no maximum found moves it), where they move an objective and their bounds prove."""
+def _seconds(space: Space, call: sc.LexSolve, exact: list[list[Row]], partners: list[int], settled: set[int],
+             exact_point) -> list[sc.SecondData]:
+    """The lexicographic maxima over S cut by the term splits of other orders (reversed; each choice's partner first;
+    each objective not ``settled`` last, while no maximum found moves it), where they move an objective, ``exact_point``
+    passes the point and their bounds prove."""
     cert, names = space.cert, list(call.variables)
     order = cert.order
     pending = tuple(d.mapped(lambda alt, shift=call.shift(level): alt + shift, frozen=False)
@@ -588,7 +612,8 @@ def _seconds(space: Space, call: sc.LexSolve, exact: list[list[Row]], partners: 
         except DerivationError:         # unbounded, infeasible or too large a split: no second point
             continue
         fixed = {**space.pins, **{t: values[names[t]] for t in other}}
-        if all(fixed[t] == space.x[t] for t in order) or (point := _point_over(space, exact, fixed)) is None:
+        if all(fixed[t] == space.x[t] for t in order) or (point := _point_over(space, exact, fixed)) is None \
+                or not exact_point(point):
             continue
         at = Space(replace(cert, point=point, disjunctions=cert.disjunctions + exact))
         try:
@@ -849,8 +874,13 @@ def verdict(s: SolveUniqueness) -> dict[Var, str]:
 
 
 def verdicts(derivation) -> list[tuple[str | dict, dict[Var, str]]]:
-    """Each solve's axis (or ray) and its objectives' verdicts (`verdict`)."""
-    return [(s.call.axis, verdict(s)) for s in report(derivation).solves]
+    """Each solve's axis (or ray) and its objectives' verdicts (`verdict`), with the second orders' maxima found."""
+    out = []
+    for s in report(derivation).solves:
+        with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
+            s.certificate = replace(s.certificate, verdicts=_with_seconds(s, derivation))
+        out.append((s.call.axis, verdict(s)))
+    return out
 
 
 def undetermined(derivation) -> list[Tradeoff]:

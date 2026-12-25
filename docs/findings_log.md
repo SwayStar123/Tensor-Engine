@@ -6,17 +6,20 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-25 — Verdicts per objective: what a clean dual proves, and when an order cannot matter
 
 The per-coefficient "criterion-free" sign test on stored stage duals is unsound (G43 referee, E1–E7). The core
-(`Core/Verdicts.lean`, `kindOf_sound`) now gives each objective one proved kind over the certificate's set S (rows and
-final desiderata, disjunctions split by proof trees): `exchange` (a `solve.Midpoint` row pins the shipped mean; every
-other kind is computed at that shipped point), `greatest` (a closed dominated set R: the box over R times the rest is
-S's product, so S has a greatest point on R), `free` (domination: replacing R by any S point's values stays in S, so no
-strictly monotone criterion reads it differently), `dependent` (an exact second point, another order's lexmax over S
-cut by the term splits, below the shipped value), `max` (at its unconditional maximum over S) and `open`. V21's 34 of
-152 moved coefficients were re-solved over rows plus `call.requested` (16 desiderata), not S (25): over S the
-DeepTransformerAdam depth solve has a greatest point (30 greatest), and the reversed order moves nothing. Dropping the
-desiderata (pure pre-norm depth) gives 12 `dependent`. Corpus (13 cases): greatest 146, max 119, open 134, free 0,
-dependent 0. Release models (all solves): llama dense max 20, open 58; deepseek_v41 greatest 583, max 260, open 490; kimi_k3
-greatest 360, max 144, open 316. In the release models every greatest is in a two-axis solve.
+(`Core/Verdicts.lean`, `kindOf_sound`) now gives each objective one proved kind, every one a claim over the relaxation
+S (rows and final desiderata, disjunctions split by proof trees) with the solve's pins fixed: `exchange` / `symmetric`
+(`solve.Midpoint` rows pin the shipped mean, `solve.Symmetric` rows tie an automorphism's pair: order choices the engine
+made, and every other kind is computed at that shipped point), `greatest` (a dominated set R that is closed: x* is S's
+greatest point on R's objectives and S is a product over R and the rest), `free` (domination alone: replacing R by
+x*'s values keeps any S point in S and raises no objective, so no strictly monotone criterion reads R differently, and
+x* is greatest on R), `dependent` (another order's lexmax over S cut by the term splits, at a point `exact_at` passes,
+below the shipped value), `max` (at its unconditional maximum over S) and `open`. V21's 34 of 152 moved coefficients
+were re-solved over rows plus `call.requested` (16 desiderata), not S (25): over S the DeepTransformerAdam depth solve
+has a greatest point (30 greatest), and the reversed order moves nothing. Dropping the desiderata (pure pre-norm depth)
+gives 12 `dependent`. Corpus (13 cases, before `symmetric` and the `exact_at` filter): greatest 146, max 119, open 134,
+free 0, dependent 0. Release models (all solves, same caveat): llama dense max 20, open 58; deepseek_v41 greatest 583,
+max 260, open 490; kimi_k3 greatest 360, max 144, open 316. In the release models every greatest is in a two-axis
+solve.
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

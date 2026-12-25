@@ -600,12 +600,15 @@ Since done (`docs/done.md`):
   solve holds bound variables at their terms (`solve._term_splits`): unproved, and true only at the fixed point's divisor
   scales where a split rests on a `Frozen` term (the conflict text then says so). Todo P0.7.5 follow-ups.
 - [x] Verdicts per objective (2026-12-25, `Core/Verdicts.lean`, `Proofs/Solver/Verdicts.lean`: `kindOf_sound`, in
-  `answer_sound`; the reply lists them). Sound kinds only (a stage dual's sign is none: F200-G43/V21): `greatest` /
-  `free` (`dominated_sound`: R replaced by x*'s values dominates S; `dominated_fixed`: every strictly monotone criterion
-  and every priority order give x*'s value; `closed_product` for greatest), `max` (a bound with only the pins fixed),
-  `dependent` (`second_sound`, `completed_sound`: another order's lexicographic maximum over the exact set, S with the
-  term splits, differs), `exchange` (`pinned_sound`: two rows hold it). Controls: `VerdictControls` (G43's E1-E5).
-  Trusted: the splits passed as the exact set (`Build.splits`) and which rows are an exchange's (`solve.Midpoint`).
+  `answer_sound`; the reply lists them). Sound kinds only (a stage dual's sign is none: F200-G43/V21), each a claim
+  over the relaxation S with the solve's pins fixed: `greatest` / `free` (`dominated_sound`: R replaced by x*'s values
+  dominates S; `dominated_fixed`: every strictly monotone criterion and every priority order give x*'s value;
+  `dominated_greatest`: x* is S's greatest point on R; `closed_product` for greatest), `max` (a bound with only the
+  pins fixed), `dependent` (`second_sound`, `completed_sound`: another order's lexicographic maximum over S cut by the
+  term splits differs), `exchange` / `symmetric` (`pinned_sound`, `tie_sound`: two rows hold it, or tie it to its
+  image). Controls: `VerdictControls` (G43's E1-E5), each passing `uniqueOk`, with `kindOf_sound` applied per kind.
+  Trusted: the splits (`Build.splits`), that a second point is exact (`uniqueness.exact_at`), and which rows are an
+  exchange's or a symmetric point's (`solve.Midpoint`, `solve.Symmetric`).
 - [x] Previous-solve fixed point (task 117, 2026-11-10; statement and gaps: claim `fixed_point_certificate`):
   `lower_feasible`, `contains_sound` (`Proofs/Solver/FixedPoint.lean`); the core's `solver` request checks each
   certified derivation's fixed point (`Core.SolverData.answer_sound`).

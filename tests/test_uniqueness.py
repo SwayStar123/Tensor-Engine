@@ -452,13 +452,16 @@ def test_every_witness_is_exact():
 
 
 def _verdicts(solves, axis) -> dict[str, str]:
+    """The verdicts found without re-solving (no second orders: `uniqueness.verdicts` adds those)."""
     return {str(v): kind for s in solves if s.call.axis == axis for v, kind in uq.verdict(s).items()}
 
 
 def test_the_depth_trade_is_an_order_choice_without_the_desiderata_and_settled_with_them():
-    """The residual trade (alpha 1/2 against 1, F200-G43's E4): without the desiderata another order's exact maximum
-    moves both ends (dependent); with them the depth solve's point is the greatest point (no order moves any)."""
-    pure = _verdicts(_pure_order_transformer("prenorm").uniqueness().solves, "depth")
+    """The residual trade (alpha 1/2 against 1, F200-G43's E4): without the desiderata another order's maximum, exact
+    by `exact_at`, moves both ends (dependent); with them the depth solve's point is the greatest point (no order moves
+    any)."""
+    pure = {str(v): kind for axis, kinds in uq.verdicts(_pure_order_transformer("prenorm")) if axis == "depth"
+            for v, kind in kinds.items()}
     assert pure["alpha[res_attn]"] == pure["mu[ln_attn]"] == "dependent"
     assert set(_verdicts(analyses("DeepTransformerAdam"), "depth").values()) == {"greatest"}
 
@@ -469,6 +472,15 @@ def test_an_exchange_is_held_at_its_midpoint():
     kinds = _verdicts(derive_for(qk(), ADAM).uniqueness().solves, "width")
     assert {v for v, kind in kinds.items() if kind == "exchange"} == {f"{k}[W_{c}]" for k in ("sigma", "mu")
                                                                        for c in "qk"}
+
+
+def test_an_automorphic_tie_is_its_symmetric_point_not_a_greatest_point():
+    """U and W are tied at their symmetric point (rows only the automorphism justifies): symmetric verdicts, not the
+    greatest / max the S holding the tie would give."""
+    from tests.test_op_order import pair
+    kinds = _verdicts(derive_for(pair("contract", coupled=True, separate=True), ADAM).uniqueness().solves, "width")
+    assert {v for v, kind in kinds.items() if kind == "symmetric"} == {f"{k}[{c}]" for k in ("sigma", "mu")
+                                                                        for c in "UW"}
 
 
 def test_pinned_sp_dropout_mlp_choice_has_an_exact_nongauge_witness():

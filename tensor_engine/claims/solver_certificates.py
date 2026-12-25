@@ -273,13 +273,14 @@ class SecondData:
 @dataclass
 class VerdictData:
     """The certificates of one solve's verdicts (Lean's `Solver.Verdicts`): sets whose replacement by x*'s values
-    dominates S, the exact splits, x* completed into the exact set, second orders' maxima and midpoint-pinned objectives
-    (objective, upper row, lower row)."""
+    dominates S, the exact splits, x* completed into the exact set, second orders' maxima, midpoint-pinned objectives
+    (objective, upper row, lower row) and symmetric-point ties (objective, other variable, upper row, lower row)."""
     replaced: list[list[int]] = field(default_factory=list)
     exact: list[list[Row]] = field(default_factory=list)
     completed: list[Fraction] = field(default_factory=list)
     seconds: list[SecondData] = field(default_factory=list)
     pinned: list[tuple[int, int, int]] = field(default_factory=list)
+    ties: list[tuple[int, int, int, int]] = field(default_factory=list)
 
 
 @dataclass
@@ -536,7 +537,8 @@ def _verdict_lines(v: VerdictData) -> list[str]:
     for second in v.seconds:
         lines.append(f"second {_nats(second.order)} {form_text(dict(enumerate(second.point)))}")
         lines += [f"slex {form_text(b.form)} {_nats(b.extra)} {_proof(b.proof)}" for b in second.lex]
-    return lines + [f"pinned {t} {upper} {lower}" for t, upper, lower in v.pinned]
+    lines += [f"pinned {t} {upper} {lower}" for t, upper, lower in v.pinned]
+    return lines + [f"tie {t} {w} {upper} {lower}" for t, w, upper, lower in v.ties]
 
 
 def kinds(reply: str, calls: list[LexSolve]) -> list[dict[Var, str]]:

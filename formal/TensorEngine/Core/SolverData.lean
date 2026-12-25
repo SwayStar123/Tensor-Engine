@@ -8,8 +8,8 @@
    `gauge <pivot> <direction>`, `tradeoff <pivot> <partner> <point>`, `face <form> <dual>`) and its pruning (`before` /
    `after <row>*`, one line per desideratum, `prune duplicate|alternative|always|desideratum ...`) and its verdict data
    (`replaced <variables>`, `exact <row>*`, `completed <q>*`, `second <order> <point>` then its `slex <bound>` lines,
-   `pinned <variable> <upper row> <lower row>`). A `search` block: its
-   `row`s, `pin <i> <q>`, `obj`, `disj`, `result none|<q>*`, `tree` (prefix order, `L` or `S <group> <cases>`), then a
+   `pinned <variable> <upper row> <lower row>`, `tie <variable> <other> <upper row> <lower row>`). A `search` block:
+   its `row`s, `pin <i> <q>`, `obj`, `disj`, `result none|<q>*`, `tree` (prefix order, `L` or `S <group> <cases>`), then a
    `leaf` block of certificate lines per `L`. An `envelope min|max` block: `piece <q>*`, `sample <solve> <variable> <q>*`.
    A `fixed` block: `row`, `split`, `bounds`, `min <variable> <substituted> <row>*`, `solved <row index|-> <row>`,
    `ssplit`, a row being four forms. -/
@@ -217,6 +217,8 @@ def solveLine (s : Solve) (l : List String) : Except String Solve := do
     let b ← bnd ts
     pure { s with verdicts.seconds := s.verdicts.seconds.dropLast ++ [{ last with lex := last.lex ++ [b] }] }
   | ["pinned", t, a, c] => do pure { s with verdicts.pinned := s.verdicts.pinned ++ [⟨← nat t, ← nat a, ← nat c⟩] }
+  | ["tie", t, w, a, c] => do
+    pure { s with verdicts.ties := s.verdicts.ties ++ [⟨← nat t, ← nat w, ← nat a, ← nat c⟩] }
   | t => throw s!"bad solve line {t.take 2}"
 
 /-- A search under construction: the search's own fields, the prefix-order tree and the leaves so far. -/

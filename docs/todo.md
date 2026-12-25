@@ -248,7 +248,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   claim a certified row reads Lean-credited (O33).
   Verdicts per objective (`uniqueness.verdicts`, Core `Verdicts.lean`; findings 2026-12-25) open: no Horn /
   lattice route (LP rows carry two positive entries); `dependent` only from the candidate orders (reversed, partner
-  first, unsettled last); trusted inputs are the splits (`Derivation.desiderata_splits`) and the `Midpoint` rows.
+  first, unsettled last); trusted inputs are the splits (`Derivation.desiderata_splits`), `exact_at` on a second point
+  and the `Midpoint` / `Symmetric` rows.
   Structure fields (`research/defn_groups.md` step 6): each is a decider on `GOp` (`Core/CertData.lean`) from the op
   line's term scalar program (`prog`, `ScalarApi.guarded`) and the graph's declared init (`law`, `mapped`), returning
   the field's old type with a `*_spec` lemma; consumers read `g.field`. Done: `zero` (`GOp.decideZero`, the jet swept

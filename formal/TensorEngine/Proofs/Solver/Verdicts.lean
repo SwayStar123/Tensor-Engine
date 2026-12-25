@@ -37,10 +37,14 @@ def Dependent (u : Uniqueness) (v : Verdicts) (t : ℕ) : Prop :=
       y t ≠ u.xs t) ∧
     ∃ xc, LexMaxS (v.exactS u) u.lp.pins u.lp.order xc ∧ ∀ j ∈ u.lp.pins ++ u.lp.order, xc j = u.xs j
 
-/-- What each verdict says about objective `t`. -/
+/-- x* is the greatest point of `S` (pins fixed) on the objectives of `R`. -/
+def Greatest (u : Uniqueness) (R : List ℕ) : Prop := ∀ x, u.Pinned x → ∀ j ∈ R, j ∈ u.lp.order → x j ≤ u.xs j
+
+/-- What each verdict says about objective `t` (over `S`, the pins fixed at x*'s values). -/
 def Kind.Holds (u : Uniqueness) (v : Verdicts) (t : ℕ) : Kind → Prop
   | .exchange => ∀ x, FeasibleS u x → x t = u.xs t
-  | .greatest => Fixed u t ∧ ∃ R ∈ v.replaced, t ∈ R ∧ Product u R
+  | .symmetric => ∃ w, w ≠ t ∧ ∀ x, FeasibleS u x → x t = x w
+  | .greatest => Fixed u t ∧ ∃ R ∈ v.replaced, t ∈ R ∧ Greatest u R ∧ Product u R
   | .free => Fixed u t
   | .dependent => Dependent u v t
   | .max => ∀ x, u.Pinned x → x t ≤ u.xs t
@@ -194,6 +198,10 @@ theorem dominated_fixed (hs : u.Sound) {R : List ℕ} (h : dominatedOk u R = tru
     obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp ht
     rw [← key k hk, hrt]
 
+theorem dominated_greatest (hs : u.Sound) {R : List ℕ} (h : dominatedOk u R = true) : Greatest u R := by
+  intro x hx j hj hjo
+  simpa [replaceOn, hj] using (dominated_sound u hs h x hx).2 j hjo
+
 /-- A closed `R`: `S` is a product over it and the rest. -/
 theorem closed_product {R : List ℕ} (h : closedOk u R = true) : Product u R := by
   simp only [closedOk, Bool.and_eq_true, List.all_eq_true] at h
@@ -223,6 +231,18 @@ theorem pinned_sound {p : Pinned} (h : pinnedOk u p = true) (x : ℕ → ℝ) (h
   rw [← row_getD _ _ hl, hrl, evalR_neg_unit] at h2
   push_cast at h2
   exact le_antisymm h1 (by unfold Uniqueness.xs; linarith)
+
+theorem tie_sound {p : Tie} (h : tieOk u p = true) (x : ℕ → ℝ) (hx : FeasibleS u x) : x p.var = x p.other := by
+  simp only [tieOk, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨⟨⟨_, hu⟩, hl⟩, hru⟩, hrl⟩ := h
+  have h1 := hx.1 _ (List.getElem_mem hu)
+  have h2 := hx.1 _ (List.getElem_mem hl)
+  have e1 := sameRow_value _ _ hru x
+  have e2 := sameRow_value _ _ hrl x
+  rw [row_getD _ _ hu] at e1
+  rw [row_getD _ _ hl] at e2
+  simp [evalR] at e1 e2 h1 h2
+  linarith
 
 /-! ### Second orders over the exact set -/
 
@@ -275,16 +295,22 @@ theorem kindOf_sound (hu : uniqueOk u = true) {v : Verdicts} (hv : verdictsOk u 
     (ht : t ∈ u.lp.order) : (kindOf u v t).Holds u v t := by
   have hs := uniqueOk_sound u hu
   simp only [verdictsOk, Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true] at hv
-  obtain ⟨⟨hrep, hpin⟩, hsec⟩ := hv
+  obtain ⟨⟨⟨hrep, hpin⟩, htie⟩, hsec⟩ := hv
   unfold kindOf
-  split_ifs with h1 h2 h3 h4 h5
+  split_ifs with h1 h0 h2 h3 h4 h5
   · obtain ⟨p, hp, hpt⟩ := List.any_eq_true.mp h1
     intro x hx
     have := pinned_sound u (hpin p hp) x hx
     rwa [beq_iff_eq.mp hpt] at this
+  · obtain ⟨p, hp, hpt⟩ := List.any_eq_true.mp h0
+    have hok := htie p hp
+    have hne : p.var ≠ p.other := by simp [tieOk] at hok; exact hok.1.1.1.1.2
+    rw [beq_iff_eq.mp hpt] at hne
+    exact ⟨p.other, hne.symm, fun x hx => by simpa [beq_iff_eq.mp hpt] using tie_sound u hok x hx⟩
   · obtain ⟨R, hR, hR2⟩ := List.any_eq_true.mp h2
     simp only [Bool.and_eq_true, List.contains_iff_mem] at hR2
-    exact ⟨dominated_fixed u hs (hrep R hR) hR2.1 ht, R, hR, hR2.1, closed_product u hR2.2⟩
+    exact ⟨dominated_fixed u hs (hrep R hR) hR2.1 ht, R, hR, hR2.1, dominated_greatest u hs (hrep R hR),
+      closed_product u hR2.2⟩
   · obtain ⟨R, hR, hR2⟩ := List.any_eq_true.mp h3
     exact dominated_fixed u hs (hrep R hR) (by simpa using hR2) ht
   · obtain ⟨s, hs2, hst⟩ := List.any_eq_true.mp h4
@@ -305,59 +331,114 @@ end
 
 /-! ### Controls
 
-The checks on small solves (`ex`: rows, objectives in order, x*, the objectives at their maximum, desiderata), among them
+Small solves with their certificates (`ex`: rows, objectives in order, x*, the engine's lexicographic bounds, the
+objectives' bounds, pivots and trade-offs, desiderata), each passing `uniqueOk`, so `kindOf_sound` applies; among them
 the refereed counterexamples to reading verdicts off stage duals (F200-G43): each is rejected where a priority order
 moves the objective, accepted where none can. -/
 
 namespace VerdictControls
 
-def ex (rows : List Row) (order : List Nat) (x : List Rat) (top : List Nat) (ds : List (List Row) := []) :
-    Uniqueness :=
-  { lp := ⟨[], rows, rows.length, [], x, order.map (⟨·, []⟩), [], [], []⟩, disjunctions := ds, lex := [],
-    pivots := [], bounds := top.map fun t => ⟨[(t, 1)], [], .leaf []⟩, gauge := [], tradeoffs := [], face := [] }
+def ex (rows : List Row) (order : List Nat) (x : List Rat) (lex bounds : List Bnd) (pivots : List Nat := [])
+    (tradeoffs : List Tradeoff := []) (ds : List (List Row) := []) : Uniqueness :=
+  { lp := ⟨[], rows, rows.length, [], x, order.map (⟨·, []⟩), [], [], []⟩, disjunctions := ds, lex, pivots, bounds,
+    gauge := [], tradeoffs, face := [] }
+
+/-- `t` is at most its value with `extra` fixed, by the dual over the rows. -/
+def lf (t : Nat) (extra : List Nat) (dual : List (Nat × Rat)) : Bnd := ⟨[(t, 1)], extra, .leaf dual⟩
 
 /-- The depth trade `m ≤ -1/2`, `m + u ≤ -1`, `u ≤ 0`: `m`'s stage dual is clean, yet `u` first gives `m = -1`. -/
-def depth : Uniqueness := ex [⟨[(0, 1)], -1/2⟩, ⟨[(0, 1), (1, 1)], -1⟩, ⟨[(1, 1)], 0⟩] [0, 1] [-1/2, -1/2] [0]
-theorem depth_not_free : dominatedOk depth [0] = false ∧ dominatedOk depth [0, 1] = false := by decide +kernel
+def depth : Uniqueness :=
+  ex [⟨[(0, 1)], -1/2⟩, ⟨[(0, 1), (1, 1)], -1⟩, ⟨[(1, 1)], 0⟩] [0, 1] [-1/2, -1/2]
+    [lf 0 [] [(0, 1)], lf 1 [0] [(1, 1)]] [lf 0 [] [(0, 1)], lf 1 [0] [(1, 1)]] [0] [⟨0, 1, [-1, 0]⟩]
+theorem depth_not_free : uniqueOk depth = true ∧ dominatedOk depth [0] = false ∧ dominatedOk depth [0, 1] = false := by
+  decide +kernel
 
 /-- `a ≤ 1`, `b ≤ 1`, `a + b ≤ 2`: a greatest point. -/
-def box : Uniqueness := ex [⟨[(0, 1)], 1⟩, ⟨[(1, 1)], 1⟩, ⟨[(0, 1), (1, 1)], 2⟩] [0, 1] [1, 1] [0, 1]
-theorem box_greatest : dominatedOk box [0, 1] = true ∧ closedOk box [0, 1] = true ∧ dominatedOk box [0] = false ∧
+def box : Uniqueness :=
+  ex [⟨[(0, 1)], 1⟩, ⟨[(1, 1)], 1⟩, ⟨[(0, 1), (1, 1)], 2⟩] [0, 1] [1, 1] [lf 0 [] [(0, 1)], lf 1 [0] [(1, 1)]]
+    [lf 0 [] [(0, 1)], lf 1 [] [(1, 1)]]
+theorem box_greatest : uniqueOk box = true ∧ verdictsOk box { replaced := [[0, 1]] } = true ∧
+    closedOk box [0, 1] = true ∧ dominatedOk box [0] = false ∧
     kinds box { replaced := [[0, 1]] } = [.greatest, .greatest] := by decide +kernel
 
-/-- `a ≤ 1`, `a ≤ b`, `b ≤ 1`, `b + c ≤ 2`, `c ≤ 5`: `a` is at its maximum, but `c` first gives `a = -3`. -/
+/-- `a ≤ 1`, `a ≤ b`, `b ≤ 1`, `b + c ≤ 2`, `c ≤ 5`: `a` is at its maximum, but `c` first gives `a = -3`; `c` has a
+bound only with `b` fixed, which is no `max`. -/
 def chain : Uniqueness :=
   ex [⟨[(0, 1)], 1⟩, ⟨[(0, 1), (1, -1)], 0⟩, ⟨[(1, 1)], 1⟩, ⟨[(1, 1), (2, 1)], 2⟩, ⟨[(2, 1)], 5⟩] [0, 1, 2] [1, 1, 1]
-    [0, 1]
-theorem chain_not_free : dominatedOk chain [0] = false ∧ dominatedOk chain [0, 1] = false ∧
-    dominatedOk chain [0, 1, 2] = false ∧ kinds chain {} = [.max, .max, .open] := by decide +kernel
+    [lf 0 [] [(0, 1)], lf 1 [0] [(2, 1)], lf 2 [0, 1] [(3, 1)]] [lf 0 [] [(0, 1)], lf 1 [] [(2, 1)], lf 2 [1] [(3, 1)]]
+    [1] [⟨1, 2, [-3, -3, 5]⟩]
+theorem chain_not_free : uniqueOk chain = true ∧ dominatedOk chain [0] = false ∧ dominatedOk chain [0, 1] = false ∧
+    dominatedOk chain [0, 1, 2] = false ∧ verdictsOk chain {} = true ∧ kinds chain {} = [.max, .max, .open] := by
+  decide +kernel
 
 /-- Without `a ≤ b`, `a` is free (its stage duals are the same as above). -/
 def unchained : Uniqueness :=
-  ex [⟨[(0, 1)], 1⟩, ⟨[(1, 1)], 1⟩, ⟨[(1, 1), (2, 1)], 2⟩, ⟨[(2, 1)], 5⟩] [0, 1, 2] [1, 1, 1] [0, 1]
-theorem unchained_free : dominatedOk unchained [0] = true ∧ closedOk unchained [0] = true := by decide +kernel
+  ex [⟨[(0, 1)], 1⟩, ⟨[(1, 1)], 1⟩, ⟨[(1, 1), (2, 1)], 2⟩, ⟨[(2, 1)], 5⟩] [0, 1, 2] [1, 1, 1]
+    [lf 0 [] [(0, 1)], lf 1 [0] [(1, 1)], lf 2 [0, 1] [(2, 1)]] [lf 0 [] [(0, 1)], lf 1 [] [(1, 1)], lf 2 [1] [(2, 1)]]
+    [1] [⟨1, 2, [1, -3, 5]⟩]
+theorem unchained_greatest : uniqueOk unchained = true ∧ verdictsOk unchained { replaced := [[0]] } = true ∧
+    kinds unchained { replaced := [[0]] } = [.greatest, .max, .open] := by decide +kernel
 
 /-- `a, b ≤ 2` and (`a ≤ 0` or `b ≤ 0`): the winning leaf's duals are clean, the other leaf holds `(0, 2)`. -/
 def split : Uniqueness :=
-  ex [⟨[(0, 1)], 2⟩, ⟨[(1, 1)], 2⟩] [0, 1] [2, 0] [0] [[⟨[(0, 1)], 0⟩, ⟨[(1, 1)], 0⟩]]
-theorem split_not_free : dominatedOk split [0] = false := by decide +kernel
+  ex [⟨[(0, 1)], 2⟩, ⟨[(1, 1)], 2⟩] [0, 1] [2, 0] [lf 0 [] [(0, 1)], ⟨[(1, 1)], [0], splitB⟩]
+    [lf 0 [] [(0, 1)], ⟨[(1, 1)], [0], splitB⟩] [0] [⟨0, 1, [0, 2]⟩] [[⟨[(0, 1)], 0⟩, ⟨[(1, 1)], 0⟩]]
+where splitB : Proof := .split 0 [.empty [(2, 1)], .leaf [(2, 1)]]
+theorem split_not_free : uniqueOk split = true ∧ dominatedOk split [0] = false := by decide +kernel
 
 /-- `a ≤ 1`, `b ≤ a`: raising `a` never breaks `b ≤ a`, so `a` is free, though not in a closed set. -/
-def below : Uniqueness := ex [⟨[(0, 1)], 1⟩, ⟨[(1, 1), (0, -1)], 0⟩] [0, 1] [1, 1] [0]
-theorem below_free : dominatedOk below [0] = true ∧ closedOk below [0] = false ∧
-    kinds below { replaced := [[0]] } = [.free, .open] := by decide +kernel
+def below : Uniqueness :=
+  ex [⟨[(0, 1)], 1⟩, ⟨[(1, 1), (0, -1)], 0⟩] [0, 1] [1, 1] [lf 0 [] [(0, 1)], lf 1 [0] [(1, 1)]]
+    [lf 0 [] [(0, 1)], lf 1 [] [(0, 1), (1, 1)]]
+theorem below_free : uniqueOk below = true ∧ verdictsOk below { replaced := [[0]] } = true ∧
+    closedOk below [0] = false ∧ kinds below { replaced := [[0]] } = [.free, .max] := by decide +kernel
 
 /-- `a, b ≤ 1`, `a + b ≤ 1`: `b` first gives `(0, 1)`. -/
-def trade : Uniqueness := ex [⟨[(0, 1)], 1⟩, ⟨[(1, 1)], 1⟩, ⟨[(0, 1), (1, 1)], 1⟩] [0, 1] [1, 0] [0]
+def trade : Uniqueness :=
+  ex [⟨[(0, 1)], 1⟩, ⟨[(1, 1)], 1⟩, ⟨[(0, 1), (1, 1)], 1⟩] [0, 1] [1, 0] [lf 0 [] [(0, 1)], lf 1 [0] [(2, 1)]]
+    [lf 0 [] [(0, 1)], lf 1 [0] [(2, 1)]] [0] [⟨0, 1, [0, 1]⟩]
 def bFirst : Second := ⟨[1, 0], [0, 1], [⟨[(1, 1)], [], .leaf [(1, 1)]⟩, ⟨[(0, 1)], [1], .leaf [(2, 1)]⟩]⟩
-theorem trade_dependent : secondOk trade {} bFirst = true ∧
+theorem trade_dependent : uniqueOk trade = true ∧ verdictsOk trade { completed := [1, 0], seconds := [bFirst] } = true ∧
     kinds trade { completed := [1, 0], seconds := [bFirst] } = [.dependent, .dependent] ∧
+    kinds trade {} = [.max, .open] ∧
     secondOk trade {} { bFirst with order := [0, 1] } = false ∧ secondOk trade {} { bFirst with order := [1] } = false ∧
     secondOk trade { exact := [[⟨[(1, 1)], 0⟩]] } bFirst = false := by decide +kernel
 
 /-- `t ≤ 3`, `-t ≤ -3`: held at 3. -/
-theorem pinned_rows : pinnedOk (ex [⟨[(0, 1)], 3⟩, ⟨[(0, -1)], -3⟩] [0] [3] []) ⟨0, 0, 1⟩ = true ∧
-    pinnedOk (ex [⟨[(0, 1)], 3⟩, ⟨[(0, -1)], -2⟩] [0] [3] []) ⟨0, 0, 1⟩ = false := by decide +kernel
+def held (b : Rat) : Uniqueness := ex [⟨[(0, 1)], 3⟩, ⟨[(0, -1)], b⟩] [0] [3] [lf 0 [] [(0, 1)]] [lf 0 [] [(0, 1)]]
+theorem pinned_rows : uniqueOk (held (-3)) = true ∧ verdictsOk (held (-3)) { pinned := [⟨0, 0, 1⟩] } = true ∧
+    kinds (held (-3)) { pinned := [⟨0, 0, 1⟩] } = [.exchange] ∧ pinnedOk (held (-2)) ⟨0, 0, 1⟩ = false := by
+  decide +kernel
+
+/-- `u - w ≤ 0`, `w - u ≤ 0`, `u ≤ 1`: tied, and greatest only inside the S that ties them. -/
+def tied : Uniqueness :=
+  ex [⟨[(0, 1), (1, -1)], 0⟩, ⟨[(1, 1), (0, -1)], 0⟩, ⟨[(0, 1)], 1⟩] [0, 1] [1, 1] [lf 0 [] [(2, 1)], lf 1 [0] [(1, 1)]]
+    [lf 0 [] [(2, 1)], lf 1 [] [(1, 1), (2, 1)]]
+def ties : List Tie := [⟨0, 1, 0, 1⟩, ⟨1, 0, 1, 0⟩]
+theorem tied_symmetric : uniqueOk tied = true ∧ verdictsOk tied { replaced := [[0, 1]], ties } = true ∧
+    kinds tied { replaced := [[0, 1]], ties } = [.symmetric, .symmetric] ∧
+    kinds tied { replaced := [[0, 1]] } = [.greatest, .greatest] ∧ tieOk tied ⟨0, 0, 0, 1⟩ = false ∧
+    tieOk tied ⟨0, 1, 1, 0⟩ = false := by decide +kernel
+
+/-- `kindOf_sound`'s hypotheses hold on the controls: every kind's statement, from the core's reply. -/
+example : Kind.Holds box { replaced := [[0, 1]] } 0 .greatest := by
+  have := kindOf_sound box box_greatest.1 box_greatest.2.1 (t := 0) (by decide)
+  rwa [show kindOf box { replaced := [[0, 1]] } 0 = .greatest by decide +kernel] at this
+example : Kind.Holds below { replaced := [[0]] } 0 .free := by
+  have := kindOf_sound below below_free.1 below_free.2.1 (t := 0) (by decide)
+  rwa [show kindOf below { replaced := [[0]] } 0 = .free by decide +kernel] at this
+example : Kind.Holds trade { completed := [1, 0], seconds := [bFirst] } 0 .dependent := by
+  have := kindOf_sound trade trade_dependent.1 trade_dependent.2.1 (t := 0) (by decide)
+  rwa [show kindOf trade { completed := [1, 0], seconds := [bFirst] } 0 = .dependent by decide +kernel] at this
+example : Kind.Holds chain {} 0 .max := by
+  have := kindOf_sound chain chain_not_free.1 chain_not_free.2.2.2.2.1 (t := 0) (by decide)
+  rwa [show kindOf chain {} 0 = .max by decide +kernel] at this
+example : Kind.Holds (held (-3)) { pinned := [⟨0, 0, 1⟩] } 0 .exchange := by
+  have := kindOf_sound (held (-3)) pinned_rows.1 pinned_rows.2.1 (t := 0) (by decide)
+  rwa [show kindOf (held (-3)) { pinned := [⟨0, 0, 1⟩] } 0 = .exchange by decide +kernel] at this
+example : Kind.Holds tied { replaced := [[0, 1]], ties } 0 .symmetric := by
+  have := kindOf_sound tied tied_symmetric.1 tied_symmetric.2.1 (t := 0) (by decide)
+  rwa [show kindOf tied { replaced := [[0, 1]], ties } 0 = .symmetric by decide +kernel] at this
 
 end VerdictControls
 

@@ -25,7 +25,7 @@ from tests.solver_corpus import (CERTIFIED, NEGATIVE_DELTA, certificates, certif
                                  uniqueness, verdict)
 
 F = Fraction
-KINDS = ("exchange", "greatest", "free", "dependent", "max", "open")
+KINDS = ("exchange", "symmetric", "greatest", "free", "dependent", "max", "open")
 WITH_FIXED_POINTS = ("TransformerAdam", "AttentionScaledAdam", "AttentionUnitScoresAdam")
 
 

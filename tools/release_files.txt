@@ -583,6 +583,7 @@ formal/TensorEngine/Core/Transport.lean
 formal/TensorEngine/Core/Vanish.lean
 formal/TensorEngine/Core/VanishApi.lean
 formal/TensorEngine/Core/Verdict.lean
+formal/TensorEngine/Core/Verdicts.lean
 formal/TensorEngine/Core/Witness.lean
 formal/TensorEngine/Core/shim.c
 formal/TensorEngine/EndToEnd.lean
@@ -3393,6 +3394,7 @@ formal/TensorEngine/Proofs/Solver.lean
 formal/TensorEngine/Proofs/Solver/Check.lean
 formal/TensorEngine/Proofs/Solver/FixedPoint.lean
 formal/TensorEngine/Proofs/Solver/Pruning.lean
+formal/TensorEngine/Proofs/Solver/Verdicts.lean
 formal/TensorEngine/Proofs/Soundness.lean
 formal/TensorEngine/Proofs/Sphere.lean
 formal/TensorEngine/Proofs/Sphere/Quadratic.lean

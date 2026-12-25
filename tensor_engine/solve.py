@@ -257,6 +257,10 @@ class Midpoint(str):
     """The reason of a row holding an exchange's variable at its midpoint (`_order_choices`)."""
 
 
+class Symmetric(str):
+    """The reason of a row tying two variables an automorphism exchanges at their symmetric point (`_order_choices`)."""
+
+
 @dataclass(frozen=True)
 class PruningStep:
     """One ordered rewrite made by `_pruned`; implications are (source, target), with None meaning everywhere."""
@@ -2793,7 +2797,7 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
             return
         pairs = symmetric(group)
         if pairs is not None:
-            why = f"the symmetric point of {named(group)}"
+            why = Symmetric(f"the symmetric point of {named(group)}")
             found.symmetric += [row for a, b in pairs for u, w in zip(of_op[id(a)], of_op[id(b)])
                                 for row in ((Affine.var(u) - Affine.var(w), why), (Affine.var(w) - Affine.var(u), why))]
             spread = {v: tuple(Mono.from_dict({axis: pick(p[v][axis] for p in (values, *points)) for axis in axes})
