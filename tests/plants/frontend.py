@@ -69,12 +69,10 @@ def _retempered(model):
 
 
 class _Unconvertible(MLP):
-    """An MLP holding what the float64 graph check cannot copy or convert (``what``), read by no op."""
+    """An MLP holding what the float64 graph check cannot convert (``what``), read by no op."""
     def __init__(self, width, what=None):
         super().__init__(width)
-        if what == "lock":
-            self.lock = threading.Lock()
-        elif what == "integer parameter":
+        if what == "integer parameter":
             self.count = nn.Parameter(torch.zeros(3, dtype=torch.long), requires_grad=False)
         elif what == "complex buffer":
             self.register_buffer("phase", torch.zeros(3, dtype=torch.complex64))
@@ -140,7 +138,8 @@ def _doubled_executor():
         return _mlp()
 
 
-GRAPH_CHECK_FAULTS = (_doubled_executor, lambda: _mlp("lock"), lambda: _mlp("integer parameter"),
+GRAPH_CHECK_FAULTS = (_doubled_executor, lambda: _graph_checked(change=lambda m: setattr(m, "lock", threading.Lock())),
+                      lambda: _mlp("integer parameter"),
                       lambda: _mlp("complex buffer"), _complex_input)
 
 
@@ -331,11 +330,11 @@ class _Shifted(nn.Module):
 
 @functools.cache
 def _graph_check():
-    """The arguments of the graph check's run on `_Shifted` (traced, float64 module, engine, inputs, fx graph,
-    records)."""
+    """The arguments of the graph check's first run on `_Shifted`, at the base build (traced, float64 module, engine,
+    inputs, fx graph, records)."""
     with mock.patch.object(frontend, "_run_check_graph", wraps=frontend._run_check_graph) as spy:
         trace(_Shifted, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
-    return spy.call_args.args
+    return spy.call_args_list[0].args
 
 
 def _module(change=lambda model: None) -> nn.Module:
@@ -370,10 +369,11 @@ def _rerun(model=None, inputs=None):
     return frontend._run_check_graph(traced, model or checked, engine, inputs or given, gm, recorded)
 
 
-def _graph_checked(*extra):
-    """`_check_graph` on `_Shifted`'s graph check's arguments, ``extra`` inputs passed beyond the module's one."""
+def _graph_checked(*extra, change=lambda model: None):
+    """`_check_graph` on `_Shifted`'s graph check's arguments, ``extra`` inputs passed beyond the module's one, its
+    module changed by ``change``."""
     traced, _, _, given, gm, recorded = _graph_check()
-    return frontend._check_graph(traced, _module(), (*given, *extra), gm, recorded)
+    return frontend._check_graph(traced, _module(change), (*given, *extra), gm, recorded)
 
 
 def _rerouted(outputs):
