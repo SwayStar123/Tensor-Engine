@@ -1,7 +1,7 @@
 /- What the width limits are for: hyperparameter transfer. If the loss as a function of the base constants converges
    uniformly, constants tuned at one width are near-optimal at another (`transfer_regret`) and their limit points
-   minimise the limit loss, at a rate under a growth condition ψ (`infDist_le_of_growth`); on a finite grid, per-point
-   convergence in the `CvI` rate calculus gives the same for the
+   minimise the limit loss; under a growth condition ψ they are within ψ⁻¹(2ε + η) of the optima
+   (`infDist_le_of_growth`). On a finite grid, per-point convergence in the `CvI` rate calculus gives the same for the
    limit loss (`grid_transfer`) and between two widths (`grid_transfer_width`). A coefficient being c_q n^(e_q), an
    exponent error δ moves the optimum by exactly δ log n, so at most one exponent vector (modulo gauge) has convergent
    optima; that the engine's vector is one is not proved here. `Proofs/Core/NetsorTransfer.lean` instantiates the grid
@@ -111,7 +111,8 @@ section Growth
 variable [PseudoMetricSpace α] {K M : Set α} {f g : α → ℝ} {ψ : ℝ → ℝ} {ε η fs : ℝ} {x xs : α}
 
 /-- Where the limit loss exceeds its optimal value by at least `ψ` of the distance to its set `M` of optima (a point,
-    or a gauge orbit of optima), an η-minimiser `x` of a loss within ε of it has ψ(infDist x M) ≤ 2ε + η. -/
+    or a gauge orbit of optima; nonempty, the distance to ∅ being 0), an η-minimiser `x` of a loss within ε of it
+    has ψ(infDist x M) ≤ 2ε + η. -/
 theorem psi_infDist_le_of_growth (hg : ∀ c ∈ K, |g c - f c| ≤ ε) (hxs : xs ∈ K) (hfs : f xs = fs) (hx : x ∈ K)
     (hgrow : ψ (Metric.infDist x M) ≤ f x - fs) (hmin : g x ≤ g xs + η) : ψ (Metric.infDist x M) ≤ 2 * ε + η := by
   have h0 := nearMin_of_close hg hx hxs hmin
@@ -174,16 +175,12 @@ theorem infDist_le_of_quadratic_growth [PseudoMetricSpace α] {K M : Set α} {f 
     {x xs : α} (hg : ∀ c ∈ K, |g c - f c| ≤ ε) (hxs : xs ∈ K) (hfs : f xs = fs) (hx : x ∈ K)
     (hgrow : m / 2 * Metric.infDist x M ^ 2 ≤ f x - fs) (hmin : g x ≤ g xs + η) :
     Metric.infDist x M ≤ Real.sqrt (2 * (2 * ε + η) / m) := by
-  have hψ : StrictMonoOn (fun r : ℝ => m / 2 * r ^ 2) (Ici 0) := fun a ha b _ hab =>
-    mul_lt_mul_of_pos_left (pow_lt_pow_left₀ hab ha two_ne_zero) (half_pos hm)
   have h0 : m / 2 * Metric.infDist x M ^ 2 ≤ 2 * ε + η :=
     psi_infDist_le_of_growth (ψ := fun r => m / 2 * r ^ 2) hg hxs hfs hx hgrow hmin
-  have hnn : 0 ≤ 2 * (2 * ε + η) / m :=
-    div_nonneg (by linarith [mul_nonneg (half_pos hm).le (sq_nonneg (Metric.infDist x M))]) hm.le
-  refine infDist_le_of_growth hψ hg hxs hfs hx hgrow hmin (Real.sqrt_nonneg _) (le_of_eq ?_)
-  show 2 * ε + η = m / 2 * Real.sqrt (2 * (2 * ε + η) / m) ^ 2
-  rw [Real.sq_sqrt hnn]
-  field_simp
+  have h1 : Metric.infDist x M ^ 2 ≤ 2 * (2 * ε + η) / m := by
+    rw [le_div_iff₀ hm]
+    linarith
+  simpa [abs_of_nonneg Metric.infDist_nonneg] using Real.abs_le_sqrt h1
 
 /-- An exact minimiser lies within 2√(ε/m). -/
 theorem infDist_le_two_sqrt [PseudoMetricSpace α] {K M : Set α} {f g : α → ℝ} {ε m fs : ℝ}

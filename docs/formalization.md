@@ -2492,8 +2492,8 @@ engine reads none of it. It verifies the use of the emitted coefficients c_q n^(
 `trainCheck` accept.
 - Deterministic (`TensorEngine.Transfer`): `nearMin_of_close`, `transfer_regret` (regret 2ε_n + 2ε_N + η, no
   compactness or uniqueness), `isMinOn_of_mapClusterPt`, `tendsto_infDist_argmin`, `tendsto_of_unique_min`,
-  `psi_infDist_le_of_growth` / `infDist_le_of_growth` (growth ψ of the distance to the set of optima: within r where
-  2ε + η ≤ ψ r), `tendsto_infDist_of_growth` (no compactness), `growth_plateau` (a non-point set of optima satisfies
+  `psi_infDist_le_of_growth` / `infDist_le_of_growth` (growth ψ, strictly increasing, of the distance to the set of optima:
+  within r where 2ε + η ≤ ψ r), `tendsto_infDist_of_growth` (no compactness), `growth_plateau` (a non-point set of optima satisfies
   it), `infDist_le_of_quadratic_growth` (the ψ = (m/2)r² instance; 2√(ε/m) attained by a continuous witness,
   `infDist_le_two_sqrt_tight`).
 - Exponents: `lossAt_add` (L_n^(e+δ)(x) = L_n^e(x + δ log n)), `isMinOn_shift`, `nearMin_shift`,
