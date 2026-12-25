@@ -1,4 +1,4 @@
-"""Derive and check a model (names: models.CASES): python demo.py relu,adam "attention,adam,-v,eps:Wk=-3/2".
+"""Derive and check a model (names: models.CASES): python demo.py relu,adam "attention,adam,-v,eps:Wk=-1".
 
 ``-v`` lists every site term; ``name=x`` checks the derived state with that exponent replaced."""
 import sys

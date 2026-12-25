@@ -222,8 +222,8 @@ class Env:
         both, rests = A.lo + B.lo, A.rests | B.rests
         if image and (image[2] or not led(A, B)):                   # a Gaussian image keeps its operands' spread
             keeps = merge(*({ax: g for ax, g in X.spread.items() if ax not in summed} for X in (A, B)))
-            return {"lo": both + self.size(summed) / 2, "rests": rests | {image[1]},
-                    "spread" if image[2] else "varies": keeps}
+            kind = "spread" if image[2] else "varies"               # rows left: every combination; none: full rank
+            return {"lo": both + self.size(summed) / 2, "rests": rests | {image[1]}, kind: keeps}
         along = summed[0] if len(summed) == 1 and not self.size(summed) else None
         over = [X for X, Y in ((A, B), (B, A)) if along in X.spread
                 and not any(ax in Y.axes for ax in X.axes if ax != along)]
@@ -292,7 +292,7 @@ class Env:
             if X.leaf and any(ax in X.axes for ax in summed) and (X.leaf, None) not in Y.deps else X.deps
             for X, Y in ((A, B), (B, A))))
         out = V(axes, up, **low, deps=deps, src=image[0] if image else keep,
-                half=frozenset() if summed else A.half | B.half,
+                half=frozenset(t for t in A.half | B.half if not any(ax in summed for X in t for ax in X.axes)),
                 const=frozenset(ax for ax in axes if all(ax in X.const or ax not in X.axes for X in (A, B))),
                 cap=None if A.cap is None or B.cap is None else A.cap + B.cap + self.size(summed),
                 floor=None if A.floor is None or B.floor is None else A.floor + B.floor + self.size(summed),
@@ -311,10 +311,15 @@ class Env:
         if not {*A.axes, *B.axes} <= set(big.axes):
             raise ValueError(f"{why}: axes {A.axes} and {B.axes} do not fit")
         up = {o: self.join(A.up.get(o), B.up.get(o), why=why) for o in {*A.up, *B.up}}
-        lo, tag, rests, src = None, None, frozenset(), frozenset()
-        if self.proving and A.tag == B.tag:                         # one sign pattern: nothing cancels
+        based = plain(A) or plain(B) or A.base is B.base
+        low = {"base": (A.base if plain(B) else B.base) if based else None, "half": A.half & B.half}
+        sole = [X for X, Y in ((A, B), (B, A)) if None not in Y.up and len(X.axes) == len(big.axes)]
+        if len(sole) == 1:                                          # nothing is added to the init part
+            low = {key: getattr(sole[0], key) for key in ("lo", "tag", "rests", "src", "base", "half", "spread",
+                                                          "varies")}
+        elif self.proving and A.tag == B.tag:                       # one sign pattern: nothing cancels
             X = max((X for X in (A, B) if X.lo is not None), key=lambda X: (X.lo.c, sorted(X.rests)), default=None)
-            lo, tag, rests = X and X.lo, A.tag, (X.rests | {"same sign"}) if X else rests
+            low |= {"tag": A.tag} | ({"lo": X.lo, "rests": X.rests | {"same sign"}} if X else {})
         elif self.proving:
             found = []
             for X, Y in ((A, B), (B, A)):
@@ -331,14 +336,13 @@ class Env:
             best = [rule for rule in found if rule[0].c == max(other[0].c for other in found)]
             if best:                                                # every largest part's sources: no operand is first
                 lo, tag, rests = min(best, key=lambda rule: sorted(rule[2]))[:3]
-                src = frozenset().union(*(rule[3] for rule in best))
+                low |= {"lo": lo, "tag": tag, "rests": rests, "src": frozenset().union(*(rule[3] for rule in best))}
         if A.hp or B.hp:
             key = ",".join(sorted(filter(None, (A.hp, B.hp))))
             self.balances.append((key, A.up.get(None), B.up.get(None)))
-        out = V(big.axes, up, lo, tag=tag, rests=rests, src=src, deps=A.deps | B.deps, half=A.half & B.half,
+        out = V(big.axes, up, **low, deps=A.deps | B.deps,
                 cap=None if A.cap is None or B.cap is None else top(A.cap, B.cap),
-                floor=None if A.tag or B.tag else top(A.floor, B.floor),
-                base=A.base if plain(B) else B.base if plain(A) or A.base is B.base else None)
+                floor=None if A.tag or B.tag else top(A.floor, B.floor))
         lack = lambda X: [ax for ax in big.axes if ax not in X.axes]
         return self._record(out, (A, B), why, lambda g: [(X, self.sum(g, lack(X), why) if lack(X) else g)
                                                          for X in (A, B)])
@@ -438,7 +442,7 @@ class Env:
 
     def init(self, X):
         """The tensor's init part alone: the first step's value."""
-        return V(X.axes, {None: X.up[None]}, X.lo, X.cap, X.floor, X.tag, X.base, X.src, X.deps, X.rests)
+        return V(X.axes, {None: X.up[None]}, X.lo, X.cap, X.floor, X.tag, X.base, X.src, X.deps, X.rests, half=X.half)
 
     def cut(self, p, Y, loss):
         """Whether every forward path from p to the loss passes through Y."""
