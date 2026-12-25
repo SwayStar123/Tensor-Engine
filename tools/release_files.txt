@@ -4787,7 +4787,6 @@ tensor_engine/soundness.py
 tensor_engine/sphere.py
 tensor_engine/step_constants.py
 tensor_engine/step_damping.py
-tensor_engine/step_schedules.py
 tensor_engine/step_transport.py
 tensor_engine/steps.py
 tensor_engine/stock_reading.py
