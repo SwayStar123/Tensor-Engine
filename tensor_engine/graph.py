@@ -1040,7 +1040,8 @@ class Graph:
         """The tensors whose value depends on where a free multiplier (`free_scales`) is written: those its factor moves
         past, through parameter-free ops exactly positively homogeneous of degree one in them (`Rescaling.homogeneous`,
         no premise on the slot), reading them against no O(1) reference (a regime read), each the tensor's only reader
-        (e.g. q . k before a logit multiplier, g q before the product). A parameter's use stops it (`factor_absorbers`)."""
+        (e.g. q . k before a logit multiplier, g q before the product). A parameter's use stops it (`factor_absorbers`),
+        as does another free multiplier whose scale is first read at the same tensor (only one holds their gauge)."""
         return self._factor_walk(frozenset())[0]
 
     def factor_absorbers(self, zero: set[str]) -> dict[str, tuple[str, str]]:
@@ -1048,7 +1049,7 @@ class Graph:
         the `factor_interior` walk back from it is one path (no product it could split over) ending at such a use: an op
         exactly homogeneous of degree one in a parameter with no other use and a free, nonzero init (not held,
         `fixed_inits`, pretrained or in ``zero``). The factor and that init then trade (alpha (W x) = (alpha W) x): the
-        output's O(1) init row is only their gauge."""
+        output's O(1) init row is only their gauge. A factor sharing a gauge (`factor_interior`) has none."""
         return self._factor_walk(frozenset(zero))[1]
 
     def _factor_walk(self, zero: frozenset) -> tuple[frozenset[str], dict[str, tuple[str, str]]]:
@@ -1070,9 +1071,6 @@ class Graph:
             return tuple(s for s in rescaling.homogeneous if not rescaling.stated.get(s)
                          and (s == PARAM or s not in regime and op.inputs.count(op.inputs[s]) == 1))
 
-        def passes(op: Op) -> tuple[int, ...]:       # the input slots a factor moves through op along
-            return () if op.param is not None else exact(op)
-
         def absorbs(op: Op) -> bool:
             return (op.param is not None and PARAM in exact(op) and uses[op.param.name] == 1
                     and op.param.name not in held and not op.param.pretrained)
@@ -1081,13 +1079,16 @@ class Graph:
             found = readers.get(id(t), [])
             return found if id(t) not in ends and len(found) == 1 else None
 
-        interior: set[str] = set()
-        absorbers: dict[str, tuple[str, str]] = {}
-        for op in self.free_scales:
-            t = op.output
+        def walk(op: Op, barrier: set[int]) -> tuple[set[str], tuple[str, str] | None, str]:
+            """op's interior, absorber and the tensor its forward walk ends at (where its scale is first read)."""
+            def passes(o: Op) -> tuple[int, ...]:       # the input slots a factor moves through o along
+                return () if o.param is not None or id(o) in barrier else exact(o)
+
+            interior, t = set(), op.output
             while (read := alone(t)) and read[0][1] in passes(read[0][0]):
                 interior.add(t.name)
                 t = read[0][0].output
+            end = t.name
             stack, found, branched = [op.inputs[i] for i in passes(op)], [], len(passes(op)) > 1
             while stack:
                 t = stack.pop()
@@ -1099,8 +1100,24 @@ class Graph:
                     branched |= len(slots) > 1
                 elif absorbs(t.producer):
                     found.append((t.producer.param.name, t.name))
-            if found and not branched:
-                absorbers[op.output.name], = found
+            return interior, found[0] if len(found) == 1 and not branched else None, end
+
+        # Factors whose scales are first read at one tensor (a chain, or gains on one product path) trade: only their
+        # sum is bounded there. The last in `canonical_ops` (`solve._order` maximises it after the others) holds the
+        # gauge: the others, barriers to its walk, keep their rows, and it absorbs into no parameter (which would order
+        # it at that parameter's init, before them).
+        chains: dict[str, list[Op]] = {}
+        for op in self.free_scales:
+            chains.setdefault(walk(op, set())[2], []).append(op)
+        position = {id(op): i for i, op in enumerate(self.canonical_ops())}
+        interior: set[str] = set()
+        absorbers: dict[str, tuple[str, str]] = {}
+        for chain in chains.values():
+            holder = max(chain, key=lambda op: position[id(op)])
+            found, absorber, _ = walk(holder, {id(op) for op in chain if op is not holder})
+            interior |= found
+            if absorber is not None and len(chain) == 1:
+                absorbers[holder.output.name] = absorber
         return frozenset(interior), absorbers
 
 

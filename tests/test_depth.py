@@ -199,3 +199,42 @@ def test_branch_scale_is_the_same_with_and_without_the_residual_marker(desiderat
         return init + derivation.factors["res"] if marked else init    # monomial product
 
     assert branch_scale(True) == branch_scale(False)
+
+
+class _Gained(nn.Module):
+    """x -> a -> relu -> b -> relu -> c with free multipliers placed by ``mode``."""
+
+    def __init__(self, width, mode):
+        super().__init__()
+        self.mode = mode
+        self.a, self.d = nn.Linear(8, width, bias=False), nn.Linear(8, width, bias=False)
+        self.b, self.c = nn.Linear(width, width, bias=False), nn.Linear(width, 1, bias=False)
+
+    def forward(self, x):
+        h = torch.relu(self.a(x))
+        if self.mode == "plain":
+            h = multiplier(h, "g1")
+        elif self.mode == "shared":         # b used twice: the walk back from g1 ends at a shared use
+            h = multiplier(torch.relu(self.b(h)), "g1")
+        elif self.mode == "branched":       # a product of two uses: the factor could split over either
+            h = multiplier(self.a(x) * self.d(x), "g1")
+        elif self.mode == "stacked":
+            h = multiplier(multiplier(h, "g1"), "g2")
+        elif self.mode == "product":        # two gains on one product path
+            h = multiplier(h, "g1") * multiplier(torch.relu(self.d(x)), "g2")
+        elif self.mode == "readout":
+            return multiplier(multiplier(self.c(torch.relu(self.b(h))), "g1"), "g2")
+        return self.c(torch.relu(self.b(h)))
+
+
+def _gained(mode):
+    return trace(lambda **at: _Gained(at["width"], mode), lambda m: (torch.randn(4, 8),), None, {"x": "BF"},
+                 axes={"width": (16, 32)}, objective=MSE).graph
+
+
+@pytest.mark.parametrize("mode", ["stacked", "product", "readout"])
+def test_free_multipliers_first_read_at_one_tensor_are_each_derived(mode):
+    """Protects free multipliers whose scales are first read at one tensor (a chain, two gains on one product path):
+    one holds their gauge (`Graph.factor_absorbers`), the others keep their O(1) rows, so each is derived (1)."""
+    d = derive_for(_gained(mode), ADAM)
+    assert d.unresolved == [] and d.factors == {"g1": Mono(), "g2": Mono()}
