@@ -41,3 +41,13 @@ predicted `2/pi = 0.6366`. q_1 and q_T are both measured (same run), never compu
 - DONE if all gated arms meet their rule; NEGATIVE if a noise arm fails or a signal control stays on the law;
   if an MLP entry set has fewer than 20 entries the arm is reported as not measured, not as a pass.
 - No band, arm or entry threshold is changed after seeing data; any deviation from this file is listed in REPORT.md.
+
+## Amendment A1 (after a 6-step smoke run, before any gated measurement)
+
+The smoke run (seed 0, 6 steps, timings and entry counts only) showed: (a) with teacher scale 0.1 the MLP at B = 32
+has 6 of 161 entries with rho <= 0.2, below the 20-entry floor; (b) the B = 4096 signal arm costs ~6 s per step.
+Changes, bands and thresholds untouched:
+- MLP noise arm and the exploratory B = 2 arm: teacher scale 0.01 (targets closer to pure noise), B unchanged.
+  The original teacher-0.1 B = 32 arm is still run and reported as "not measured" if below the floor.
+- MLP signal control: teacher scale 0.1, B = 512 (rho >= 2 set), and the four beta1 optimizers are stepped on one
+  shared minibatch gradient computed at the beta1 = 0 parameters (parameters move ~1e-6 relative in 400 steps).
