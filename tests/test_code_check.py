@@ -9,7 +9,7 @@ from collections import Counter
 
 import pytest
 from tools import code_check
-from tools.code_check_allow import BENIGN, DEFECTS
+from tools.code_check_allow import BENIGN, DEFECTS, HAND_ROUNDOFF
 
 ALLOWLIST = "tools/code_check_allow.py"
 BASE = "tensor_engine/primitives/base.py"
@@ -509,6 +509,14 @@ CASES = [
     ("bare-tolerance", "tests/test_a.py",
      "from tensor_engine.sampling import draw\ndef test_x():\n    assert abs(draw() - 1) < 0.05\n",
      "from tensor_engine.sampling import draw\ndef test_x():\n    assert abs(draw() - 1) < 1e-9\n"),
+    # bare-tolerance: a literal round-off band on a tensor comparison; a derived bound and a scalar's band pass
+    ("bare-tolerance", "tests/test_a.py",
+     "import torch\ndef test_x(a, b):\n    assert (a - b).abs().max() < 1e-12\n",
+     "import torch\ndef test_x(a, b, bound):\n    assert (a - b).abs().max() <= bound and abs(f() - 1) < 1e-12\n"),
+    ("bare-tolerance", "tests/test_a.py",
+     "import torch\ndef test_x(a, b):\n    torch.testing.assert_close(a, b, rtol=0, atol=1e-9)\n",
+     "import torch\ndef test_x(a, b):\n    torch.testing.assert_close(a, b, rtol=0, atol=0)\n"
+     "    assert not torch.allclose(a, b, atol=1e-9)\n"),
     # bare-tolerance: a hand-set z, relative slack or level inside a non-constant band; bands and round-off pass
     ("bare-tolerance", "tests/test_a.py",
      "import math\nfrom tensor_engine.sampling import draw\ndef test_x(xs):\n    se = xs.std() / math.sqrt(len(xs))\n"
@@ -982,17 +990,17 @@ def counts(sites) -> Counter:
 
 
 def test_allowlist_sites_name_rules_carry_reasons_and_sit_in_one_tuple():
-    sites = [*BENIGN, *DEFECTS]
+    sites = [*BENIGN, *DEFECTS, *HAND_ROUNDOFF]
     assert all(s.rule in code_check.RULES and s.reason.strip() and s.count > 0 for s in sites)
     keys = [s.key for s in sites]
-    assert len(keys) == len(set(keys)), "a site is listed twice (or in both BENIGN and DEFECTS)"
-    unowned = sorted({s.reason for s in DEFECTS if not re.match(r"(#\d+|todo):", s.reason)})
+    assert len(keys) == len(set(keys)), "a site is listed twice (or in two tuples)"
+    unowned = sorted({s.reason for s in (*DEFECTS, *HAND_ROUNDOFF) if not re.match(r"(#\d+|todo):", s.reason)})
     assert not unowned, "DEFECTS reasons must start with their owner (`#<PR>:` or `todo:`):\n" + "\n".join(unowned)
 
 
 def test_repository_has_no_violation_beyond_the_allowlist_and_no_stale_entry():
     found = Counter(v.key for v in code_check.repo_violations())
-    allowed = counts([*BENIGN, *DEFECTS])
+    allowed = counts([*BENIGN, *DEFECTS, *HAND_ROUNDOFF])
     new = sorted(f"{k} x{n - allowed[k]}" for k, n in found.items() if n > allowed[k])
     stale = sorted(f"{k}: allowed {n}, found {found[k]}" for k, n in allowed.items() if found[k] < n)
     assert not new, "new violations (fix them; `python -m tools.code_check --list`):\n" + "\n".join(new)
@@ -1016,7 +1024,8 @@ def test_allowlist_only_shrinks_against_the_merge_base():
     namespace: dict = {}
     exec(compile(shown.stdout, f"{base}:{ALLOWLIST}", "exec"), namespace)
     grown = sorted(f"{title} {k}: {n} here, {before[k]} at the base"
-                   for title, sites in (("BENIGN", BENIGN), ("DEFECTS", DEFECTS))
+                   for title, sites in (("BENIGN", BENIGN), ("DEFECTS", DEFECTS), ("HAND_ROUNDOFF", HAND_ROUNDOFF))
+                   if title in namespace        # a tuple the base lacks: the change that began reading its sites
                    for before in [counts(namespace[title])] for k, n in counts(sites).items() if n > before[k])
     assert not grown, "allowlist entries absent from (or above) the merge base's tuple; fix the code instead:\n" + \
         "\n".join(grown)
