@@ -8,6 +8,7 @@
    init-weight secant plus the weight difference. The network-free matrix bounds are in `OpNorm.lean`. -/
 import TensorEngine.Proofs.DepthRay.OpNorm
 import TensorEngine.Proofs.PreNormLimit.OneStepScaled
+import TensorEngine.Proofs.Tactic.Order
 
 open Finset
 
@@ -45,7 +46,6 @@ theorem nrm_vjp_le_sharp {n : ℕ} {ε : ℝ} (hε : 0 ≤ ε) {ρ : ℝ} (hρ :
     funext (vjp_apply ε γ g x)
   have h1 : Stab.ms (Ops.rmsnormGainVjp ε (fun _ => γ) g x) ≤ (γ / r) ^ 2 * Stab.ms g := by
     rw [e, ms_lincomb]
-    have hx0 := ms_nonneg' x
     have hq : 0 ≤ γ ^ 2 * p ^ 2 / r ^ 4 := by positivity
     have : (γ / r) ^ 2 * Stab.ms g + 2 * (γ / r) * (-(γ * p / r ^ 3)) * p + (-(γ * p / r ^ 3)) ^ 2 * Stab.ms x
         = (γ / r) ^ 2 * Stab.ms g - γ ^ 2 * p ^ 2 / r ^ 4 * (2 - Stab.ms x / r ^ 2) := by
@@ -62,7 +62,7 @@ theorem nrm_vjp_le_sharp {n : ℕ} {ε : ℝ} (hε : 0 ≤ ε) {ρ : ℝ} (hρ :
           Real.sqrt_le_sqrt h1
       _ = |γ| / r * Real.sqrt (Stab.ms g) := by
           rw [Real.sqrt_mul (sq_nonneg _), Real.sqrt_sq_eq_abs, abs_div, abs_of_pos hr]
-  exact h3.trans (mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_left (abs_nonneg γ) hρ hxρ) (nrm_nonneg g))
+  exact h3.trans (by gcongr)
 
 /-- The norm's secant between two points with r(x), r(y) ≥ ρ has gain |γ|/ρ: Dunkl–Williams in the ε-augmented space,
     nrm (nz y − nz x) ≤ 2|γ|/(r(x) + r(y)) nrm (y − x) (`nrm_nz_sub_le_rho`, with r(x) ≥ ρ alone, has 2|γ|/ρ). -/
@@ -113,7 +113,7 @@ theorem nrm_nz_sub_le_pair {n : ℕ} {ε : ℝ} (hε : 0 ≤ ε) {ρ : ℝ} (hρ
       _ = γ ^ 2 / ρ ^ 2 * (a ^ 2 + b ^ 2 - 2 * ε - 2 * p) := by ring
   calc nrm (fun i => nz ε γ y i - nz ε γ x i) ≤ Real.sqrt ((|γ| / ρ * nrm (fun i => y i - x i)) ^ 2) :=
         Real.sqrt_le_sqrt hms
-    _ = |γ| / ρ * nrm (fun i => y i - x i) := Real.sqrt_sq (mul_nonneg (div_nonneg (abs_nonneg γ) hρ.le) (nrm_nonneg _))
+    _ = |γ| / ρ * nrm (fun i => y i - x i) := Real.sqrt_sq (by positivity)
 
 end Vjp
 
@@ -213,8 +213,6 @@ theorem nrm_netDk_le_R {K : ℝ} (hK : 0 ≤ K) (hg : VjpGain act ε γ c K L W 
       have hBd := hb.hBd
       have hBl := hb.hBl
       have hRk := hR (L - (k + 1))
-      have hv := nrm_nonneg v
-      have hδ0 := nrm_nonneg (netDk act dact dl ε γ c L W u v k)
       rw [e, sum_range_succ, mul_add, Real.exp_add]
       calc _ ≤ (1 + |c| * Bd * K * R (L - (k + 1))) * nrm (netDk act dact dl ε γ c L W u v k) := h2
         _ ≤ Real.exp (|c| * Bd * K * R (L - (k + 1))) * nrm (netDk act dact dl ε γ c L W u v k) := by
@@ -271,7 +269,7 @@ theorem nrm_netDk_le_avg {K : ℝ} (hK : 0 ≤ K) (hg : VjpGain act ε γ c K L 
   have h2 := sum_reflect_le R hR hk
   have hBd := hb.hBd
   have hBl := hb.hBl
-  refine h.trans (mul_le_mul_of_nonneg_right (Real.exp_le_exp.2 ?_) (mul_nonneg hBl (nrm_nonneg v)))
+  refine h.trans (mul_le_mul_of_nonneg_right (Real.exp_le_exp.2 ?_) (by positivity))
   calc |c| * Bd * K * ∑ j ∈ range k, R (L - (j + 1))
       ≤ |c| * Bd * K * ∑ l ∈ range L, R l := by gcongr
     _ = Bd * K * (|c| * ∑ l ∈ range L, R l) := by ring
