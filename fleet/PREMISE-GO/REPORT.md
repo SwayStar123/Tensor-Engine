@@ -122,7 +122,7 @@ width 16384: setup accepted; bn maps unit RMS to 0.2974, fc2 output rms 0.0957 (
 refused: FrontendError bn: the running variance's inverse deviation has RMS [0.125, 0.0884, 0.0625] that changes with width
 ```
 
-- Band check: `frontend.py:6202-6216` (`sampling_drift`), called at `frontend.py:6757` (running variance) and
+- Band check: `frontend.py:6202-6216` (`sampling_drift`), called at `frontend.py:6758` (running variance) and
   `frontend.py:9037` (added table); statement `assumptions.py:2242`, attached at `primitives/base.py:3014`.
 - The band is 3.21 sds of sqrt(1/2n): at n = 4 it admits a factor e^1.39 per pair, so width^-1/2 passes at 4 / 8 and
   at the third build. Coefficients and `export_rules` are emitted on the Θ(1) reading.
