@@ -4,6 +4,7 @@
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.MuonBatch.Rows
 import TensorEngine.Proofs.Programs.Muon.PL
+import TensorEngine.Proofs.Tactic.Regularity
 
 set_option linter.deprecated false
 
@@ -32,6 +33,7 @@ lemma plxM_coreB (hnz : Lip nz) {a : ℕ} (w : ℕ) :
 variable (ha : Lip act) (hd : Lip dact) (hl : ∀ b, Lip (dl b)) (hnz : Lip nz)
 include ha hd hnz
 
+@[fun_prop]
 lemma plx_h1B {a : ℕ} : ∀ p, Plx fun v : Fin (a + a) → ℝ =>
     h1B C μ ks nz act dact η lam (eg fun c : Fin a => v (Fin.natAdd a c)) (eg fun b : Fin a => v (Fin.castAdd a b)) p := by
   intro p
@@ -51,14 +53,13 @@ lemma plx_h1B {a : ℕ} : ∀ p, Plx fun v : Fin (a + a) → ℝ =>
               (eg fun b : Fin a => v (Fin.castAdd a b)) (w * C.B + a'))) :=
     funext fun v => by rw [h1B_eq]
   rw [he]
-  refine (plx_sum _ fun k => (plx_const _).mul (plx_eg_right _)).sub
-    ((plx_const _).mul (plx_sum _ fun w => plx_sum _ fun a' => (plx_const _).mul ?_))
-  have hq : (w : ℕ) * C.B + a' < p := col_lt' w.isLt a'.isLt
-  exact (((plx_eg_right _).sub ((plx_const lam).mul (plx_sum _ fun w' => plx_sum _ fun r =>
-    (plx_sum _ fun s => (plxM_coreB hnz w' s r).mul (plx_eg_left _)).mul
-      ((ih r (col_lt w.isLt w'.isLt r.isLt)).comp ha)))).mul ((ih _ hq).comp hd))
+  have hcore (w s r) := plxM_coreB (C := C) (μ := μ) (ks := ks) (a := a) hnz w s r
+  fun_prop (disch := first
+    | exact col_lt (Fin.isLt _) (Fin.isLt _) (Fin.isLt _)
+    | exact col_lt' (Fin.isLt _) (Fin.isLt _))
 
 include hl in
+@[fun_prop]
 lemma plx_h2B {a : ℕ} : ∀ p, Plx fun v : Fin (a + a) → ℝ =>
     h2B C μ ks nz act dact dl η lam (eg fun c : Fin a => v (Fin.natAdd a c))
       (eg fun b : Fin a => v (Fin.castAdd a b)) p := by
@@ -80,27 +81,26 @@ lemma plx_h2B {a : ℕ} : ∀ p, Plx fun v : Fin (a + a) → ℝ =>
                 (eg fun b : Fin a => v (Fin.castAdd a b)) s)) :=
     funext fun v => by rw [h2B]
   rw [he]
-  refine (plx_eg_right _).sub ((plx_const lam).mul (plx_sum _ fun w => plx_sum _ fun s => ?_))
-  have hs : (s : ℕ) < p := col_lt''' w.isLt s.isLt
-  exact (plx_sum _ fun r => (plxM_coreB hnz w s r).mul (plx_eg_left _)).mul
-    ((((plx_eg_left _).comp (hl _)).mul ((plx_eg_right _).sub ((plx_const _).mul (plx_sum _ fun q =>
-      ((plx_eg_left _).comp (hl _)).mul ((ih q (col_lt'' hs q.isLt)).comp ha))))).mul
-        ((ih s hs).comp hd))
+  have hcore (w s r) := plxM_coreB (C := C) (μ := μ) (ks := ks) (a := a) hnz w s r
+  fun_prop (disch := first
+    | exact col_lt''' (Fin.isLt _) (Fin.isLt _)
+    | exact col_lt'' (col_lt''' (Fin.isLt _) (Fin.isLt _)) (Fin.isLt _))
 
 include hl in
+@[fun_prop]
 lemma plx_vB {a : ℕ} (p : ℕ) : Plx fun v : Fin (a + a) → ℝ =>
     vB C μ ks nz act dact dl η lam (eg fun c : Fin a => v (Fin.natAdd a c))
       (eg fun b : Fin a => v (Fin.castAdd a b)) p := by
   unfold vB
-  exact (plx_eg_right _).sub ((plx_const _).mul (plx_sum _ fun q =>
-    ((plx_eg_left _).comp (hl _)).mul ((plx_h2B ha hd hl hnz q).comp ha)))
+  fun_prop
 
 include hl in
+@[fun_prop]
 lemma plx_d2B {a : ℕ} (p : ℕ) : Plx fun v : Fin (a + a) → ℝ =>
     d2B C μ ks nz act dact dl η lam (eg fun c : Fin a => v (Fin.natAdd a c))
       (eg fun b : Fin a => v (Fin.castAdd a b)) p := by
   unfold d2B
-  exact (((plx_eg_left _).comp (hl _)).mul (plx_vB ha hd hl hnz p)).mul ((plx_h2B ha hd hl hnz p).comp hd)
+  fun_prop
 
 include hl
 
@@ -110,12 +110,12 @@ lemma jointPL_muPhi : JointPL (muPhi C μ ks nz act dact dl η lam) := by
   unfold muPhi
   by_cases h1 : C.lay.e ≤ a ∧ C.lay.posOf a = C.lay.S
   · simp only [if_pos h1]
-    exact (plx_h1B ha hd hnz _).comp ha
+    fun_prop
   · by_cases h2 : C.lay.e ≤ a ∧ C.lay.posOf a = 2 * C.lay.S + 2 ∧ C.lay.stepOf a < C.lay.S
     · simp only [if_neg h1, if_pos h2]
-      exact plx_d2B ha hd hl hnz _
+      fun_prop
     · simp only [if_neg h1, if_neg h2]
-      exact plx_const 1
+      fun_prop
 
 lemma jointPL_muPsi : JointPL (muPsi C μ ks nz act dact dl η lam) := by
   intro a
@@ -123,16 +123,16 @@ lemma jointPL_muPsi : JointPL (muPsi C μ ks nz act dact dl η lam) := by
   unfold muPsi
   by_cases h1 : C.lay.e ≤ a ∧ C.lay.posOf a < C.lay.S ∧ C.lay.posOf a ≤ C.lay.stepOf a
   · simp only [if_pos h1]
-    exact ((plx_h1B ha hd hnz _).comp ha).mul ((plx_h1B ha hd hnz _).comp ha)
+    fun_prop
   · by_cases h2 : C.lay.e ≤ a ∧ C.lay.posOf a = C.lay.S + 1
     · simp only [if_neg h1, if_pos h2]
-      exact (plx_vB ha hd hl hnz _).mul ((plx_h2B ha hd hl hnz _).comp ha)
+      fun_prop
     · by_cases h3 : C.lay.e ≤ a ∧ C.lay.S + 2 ≤ C.lay.posOf a ∧ C.lay.posOf a < 2 * C.lay.S + 2
           ∧ C.lay.posOf a - (C.lay.S + 2) ≤ C.lay.stepOf a
       · simp only [if_neg h1, if_neg h2, if_pos h3]
-        exact (plx_d2B ha hd hl hnz _).mul (plx_d2B ha hd hl hnz _)
+        fun_prop
       · simp only [if_neg h1, if_neg h2, if_neg h3]
-        exact plx_const 0
+        fun_prop
 
 end PL
 
