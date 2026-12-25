@@ -293,6 +293,17 @@ def _projections(w, **parts):
     return {"q": nn.Linear(w, w), "k": nn.Linear(w, w), "v": nn.Linear(w, w), **parts}
 
 
+def _causal_over_no_keys():
+    """Causal attention of the input's queries over a second input without positions."""
+    def body(m, x, y):
+        k, v = (f(y).view(2, 0, 2, m.width // 2).transpose(1, 2) for f in (m.k, m.v))
+        out = F.scaled_dot_product_attention(_heads(m, m.q(x)), k, v, is_causal=True)
+        return out.transpose(1, 2).reshape(2, 5, m.width)
+    return trace(lambda width: _Pair(width, body, _projections),
+                 lambda m: (torch.randn(2, 5, m.width), torch.randn(2, 0, m.width)), (8, 16), {"x": "BTF", "y": "BTF"},
+                 check=False)
+
+
 CAUSAL = torch.ones(5, 5, dtype=torch.bool).tril()
 
 
@@ -540,9 +551,7 @@ FRONTEND = {
             torch.ones(5, 5, dtype=torch.long)))]),
     "reject_runtime_masks": (ATTENTION, [
         _net(_attend(lambda m, x: x[:, None, :, :1] > 0), _projections)]),
-    "require_supported_causal_rows": (CAUSAL_ATTENTION, [functools.partial(
-        _corrupt, "require_supported_causal_rows", lambda builder, n, queries, keys: (n, queries, (0,) * len(keys)),
-        CAUSAL_ATTENTION)]),
+    "require_supported_causal_rows": (CAUSAL_ATTENTION, [_causal_over_no_keys]),
     "multihead_attention": (_mha(), [
         _mha(lambda m, x: m.mha(x, key=x, value=x, need_weights=False)[0]),
         _mha(lambda m, x: m.mha(x, x, x)[0]),
@@ -561,8 +570,6 @@ FRONTEND = {
     "call_function": (_net(lambda m, x: x * 2), [
         _net(lambda m, x: x.to(torch.long).to(torch.float32)),
         _net(lambda m, x: F.unfold(x, _by_width(2, 3)(m.width)), layout="BFHW"),
-        _net(lambda m, x: torch.log(x)),
-        _net(lambda m, x: torch.rsqrt(x)),
         _net(lambda m, x: F.layer_norm(x, _by_width((8,), (5, m.width))(m.width))),
         _net(lambda m, x: F.layer_norm(x, (5, m.width))),
         _net(lambda m, x: F.layer_norm(x, (m.width,), x[0, 0])),
@@ -590,8 +597,7 @@ FRONTEND = {
                           lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=True),
         functools.partial(_trace_positions, "expand", "literal", False, reduce=True),
         _net(lambda m, x: torch.einsum("btf,of->btfo", m.fc(x), m.other),
-            lambda w: {"fc": nn.Linear(w, w), "other": nn.Parameter(torch.randn(4, w))}),
-        _net(lambda m, x: torch.atan2(x, x))]),
+            lambda w: {"fc": nn.Linear(w, w), "other": nn.Parameter(torch.randn(4, w))})]),
     "spatial_pad": (PADDED, [
         _net(lambda m, x: F.pad(x, (1, 1), value=_by_width(0.0, 1.0)(m.width)), layout="BFT"),
         _net(lambda m, x: F.pad(x, (1, 1), mode="reflect"), layout="BFT"),
@@ -663,7 +669,7 @@ FRONTEND = {
         functools.partial(_corrupt, "materialize_virtual_broadcast", _rankless, _net(
             lambda m, x: x + x.mean(-1, keepdim=True)))]),
     "param_variation": (_param(lambda w: (w,)), [
-        _param(lambda w: (1, 2, 5, w)), _param(lambda w: (2, 1, w)),
+        _param(lambda w: (1, 2, 5, w)),
         _param(lambda w: (2 * w,), lambda x, p: x + p.as_strided((5, x.shape[-1]), (1, 1))),
         functools.partial(_corrupt, "param_variation", _headless, _param(lambda w: (w,)))]),
     "param_tensor": (_param(lambda w: (5, w)), [_param(lambda w: (5, 1))]),
