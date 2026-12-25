@@ -49,13 +49,21 @@ def _clamp(a, low, high):
 
 
 def _power(a):
-    """x ** p at a literal p; c ** x = exp(x ln c) at a positive literal base c."""
+    """x ** p at a literal p; c ** x = exp(x ln c) at a positive literal base c; x ** y = exp(y ln x), torch's value
+    on x > 0 (elsewhere the log refuses or states its domain)."""
     base, exponent = a["self"], a["exponent"]
     if isinstance(exponent, term.Term):
-        if isinstance(base, term.Term) or base <= 0:
-            return None
-        return co("exp", co("mul", exponent, literal(math.log(base))))
+        if isinstance(base, term.Term):
+            return co("exp", co("mul", exponent, co("log", base)))
+        return None if base <= 0 else co("exp", co("mul", exponent, literal(math.log(base))))
     return co("pow", base, literal(exponent))
+
+
+def _cast(a):
+    """A bool as its 0/1 indicator; a float in another float dtype as the same real (its rounding is not a term's)."""
+    if a["dtype"] is None or not a["dtype"].is_floating_point:
+        return None
+    return a["self"] if "self" in a["booleans"] or a["floating"] else None
 
 
 def _scaled(fn):
@@ -181,8 +189,14 @@ SCALAR = {
     "pow": _power,
     "clone": lambda a: a["self"],
     "scalar_tensor": lambda a: literal(a["s"]),
-    "_to_copy": lambda a: a["self"] if "self" in a["booleans"] and a["dtype"] is not None
-    and a["dtype"].is_floating_point else None,
+    "_to_copy": _cast,
+    "copy": lambda a: a["src"],
+    "sqrt": _unary("sqrt"),
+    "abs": _unary("abs"),
+    "zeros_like": lambda a: literal(0), "ones_like": lambda a: literal(1),
+    "full_like": lambda a: _t(a["fill_value"]),
+    "_local_scalar_dense": lambda a: a["self"],
+    "lift_fresh_copy": lambda a: a["self"],
     "gt": _compare("positive"), "lt": _compare("negative"),
     "ge": _compare("nonnegative"), "le": _compare("nonpositive"),
     "eq": _equal, "ne": lambda a: _not(_equal(a)),
@@ -199,6 +213,8 @@ SCALAR = {
     "where": _where,
     "detach": lambda a: term.Stop(a["self"]),
 }
+# ATen factory packet -> the one value its result holds
+FILLS = {"full": lambda a: a["fill_value"], "zeros": lambda a: 0, "ones": lambda a: 1}
 # the overloads whose torch gradient at a tie with a Scalar bound (none) their law (a + b ± |a - b|) / 2 (1/2) differs
 # from; clamp.Tensor splits a tie as the law does
 TIES = Stated(
@@ -382,9 +398,9 @@ def result_axes(out: Lowered, labels: list) -> list[tuple[int, term.Label | None
     return list(enumerate(out.labels)) if same_rank else [(labels.index(lab), lab) for lab in kept]
 
 
-def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
-    """Read the base build's lowered graph (``gms[0]``, agreeing with every build's by `signature`) as a term over
-    ``inputs``, one per placeholder."""
+def to_terms(gms: list[fx.GraphModule], inputs: list[Lowered]) -> list[Lowered]:
+    """Read the base build's lowered graph (``gms[0]``, agreeing with every build's by `signature`) as terms over
+    ``inputs``, one per placeholder: one term per tensor result."""
     graphs = [list(gm.graph.nodes) for gm in gms]
     placeholders = iter(inputs)
     env, stated = {}, set()
@@ -393,9 +409,13 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
         if node.op == "placeholder":
             env[node] = next(placeholders)
             continue
+        if node.op == "get_attr" and (constant := getattr(gms[0], node.target)).numel() \
+                and (constant == constant.reshape(-1)[0]).all():
+            env[node] = Lowered(literal(constant.reshape(-1)[0].item()), [None] * constant.ndim)   # one value: a literal
+            continue
         if node.op != "call_function":
-            raise FrontendError(f"it reads the tensor constant {node.target}: a lowered call reads its operands and "
-                                "Scalar literals only")
+            raise FrontendError(f"it reads the tensor constant {node.target}: a lowered call reads its operands, "
+                                "Scalar literals and constants of one value only")
         val = node.meta.get("val")
         if not isinstance(val, torch.Tensor) or val.dtype.is_complex:
             raise FrontendError(f"{node.target} computes a {getattr(val, 'dtype', type(val).__name__)} value; a "
@@ -403,6 +423,9 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
         a = {name: env[v] if isinstance(v, fx.Node) else v for name, v in arguments(node).items()}
         tensors = [v for v in a.values() if isinstance(v, Lowered)]
         key = packet(node.target)
+        if key in FILLS:
+            env[node] = Lowered(literal(FILLS[key](a)), [None] * val.ndim)
+            continue
         if key in REDUCTIONS:
             dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(tensors[0].labels))
             counts = [math.prod(nodes[k].args[0].meta["val"].shape[d] for d in dims) for nodes in graphs]
@@ -424,13 +447,22 @@ def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
                              if isinstance(v, fx.Node) and v.meta["val"].dtype == torch.bool)
         out = co(name, tensors[0].term) if name is not None else law(
             {n: _expand(v.term, target) if isinstance(v, Lowered) else v for n, v in a.items()}
-            | {"booleans": booleans})
+            | {"booleans": booleans, "floating": node.args[0].meta["val"].is_floating_point()
+               if node.args and isinstance(node.args[0], fx.Node) else False})
         if out is None:
             raise FrontendError(f"{node.target}: no scalar law for these operands")
         if name is None and node.target in TIED:
             stated.add(TIES)
         env[node] = Lowered(out, labels)
     results = output.args[0] if isinstance(output.args[0], (tuple, list)) else (output.args[0],)
-    if len(results) != 1 or not isinstance(results[0], fx.Node):
-        raise FrontendError(f"it returns {results!r}: a lowered call reads one tensor result")
-    return Lowered(env[results[0]].term, env[results[0]].labels, frozenset(stated))
+    if not all(isinstance(result, fx.Node) for result in results):
+        raise FrontendError(f"it returns {results!r}: a lowered call reads tensor results")
+    return [Lowered(env[result].term, env[result].labels, frozenset(stated)) for result in results]
+
+
+def to_term(gms: list[fx.GraphModule], inputs: list[Lowered]) -> Lowered:
+    """`to_terms` of a call with one tensor result."""
+    results = to_terms(gms, inputs)
+    if len(results) != 1:
+        raise FrontendError(f"it returns {len(results)} results: a lowered call reads one tensor result")
+    return results[0]
