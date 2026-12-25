@@ -3287,3 +3287,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   entries are refused. A graph exponent with no `var` line is refused (`Cert.unnumbered`, `Divisor.absent`; the op line
   says whether its parameter is trained). The library carries its sources' digest (`core_sources`); `core` loads no
   other and the disk cache keys on it. What an op adds is read from its program (`Core/Sums.lean`), never sent.
+  A noise source (the op line's `noise`) is refused, its draw and the trained scales required as variables.

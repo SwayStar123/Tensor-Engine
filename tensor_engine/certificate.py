@@ -4,7 +4,7 @@ the derivation's graph IR with what justifies every LP row, for the verified cor
 row, including exponents pinned to inputs or to products of earlier solves.
 
 The bound lines (`op`: each op's fields, inputs, output, stream, factor, own-change budget, rank in the lex order's
-op order and whether its parameter is trained; `stream`: the repeated blocks; `var`: the LP variables' numbering; axis and ray rates, assumptions, each
+op order, whether its parameter is trained and the noise channel it injects; `stream`: the repeated blocks; `var`: the LP variables' numbering; axis and ray rates, assumptions, each
 parameter's transform descriptor (`xf`, whose update structure and rank the core decides), pins, x* (`point`), given values and
 premises) are the trusted boundary: the core reports their SHA-256 and `check` refuses a report of other lines, of the
 other mode, of other exponents than the solve's or of a value other than the engine's. The lex order is the core's, from the graph (`Cert.objective`): no
@@ -229,7 +229,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "law": _law(op, zero_params),
                 **dict(zip(("lossLaw", "lossDim"), _loss_law(graph, op))),
                 "ord": str(rank[id(op)]),
-                "tr": "0" if op.param is not None and not op.param.trainable else "1"}
+                "tr": "0" if op.param is not None and not op.param.trainable else "1",
+                "noise": primitives.of(op).noise_channel(op) or "-"}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += stream_lines(graph)

@@ -641,6 +641,42 @@ def _declared(field: str = ""):
     return certificate.check([certificate.rebound(e, lines)])
 
 
+NOISE = frozenset({"noise channel"})      # the what-if under which a noise source's rows are not asked for
+
+
+def _unswept(skipped: bool):
+    """A dropout mlp's certificate, from an engine that ``skipped`` the noise sweep (no noise or trained-scale
+    variable), checked with the noise channel's rows accepted unrebuilt."""
+    with mock.patch.object(solve, "_noise_channels", (lambda graph: ()) if skipped else solve._noise_channels):
+        emitted = certificate.emit(lambda: derive_for(M.dropout_mlp(), ADAM))[1][0]
+    return certificate.check([emitted], NOISE)[0]
+
+
+@cache
+def _streamed() -> certificate.Emitted:
+    """A one-block residual stream with a free branch multiplier."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in")), d, "embed"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(g.act(h, "relu", name="a"), d, "W"), "block", scale=None)
+    g.loss(g.linear(h, g.dim("out"), "head"), CROSS_ENTROPY)
+    return certificate.emit(lambda: derive_for(g, ADAM))[1][0]
+
+
+def _moved(kind: str = ""):
+    """`_streamed`'s certificate with its first ``kind`` variable renamed to the input's, or for ``"alpha"`` the
+    activation's op line declared a free multiplier (none: unedited), checked with depth tying accepted."""
+    e = _streamed()
+    lines = e.text.split("\n")
+    if kind == "alpha":
+        lines = [line.replace(" factor=_ ", " factor=free ") if line.startswith("op ") and " out=a " in line else line
+                 for line in lines]
+    elif kind:
+        at = next(i for i, line in enumerate(lines) if line.startswith("var ") and line.split()[2] == kind)
+        lines[at] = " ".join(lines[at].split()[:3] + ["x"])
+    return certificate.check([certificate.rebound(e, lines)], frozenset({"depth tying"}))[0]
+
+
 def _unnumbered(name: str = ""):
     """A reading: every exponent uncertified by the graph's exponent ``name`` being no variable (none named: by any)."""
     return lambda report: all(f"{name} is no variable" in v for v in report.verdicts.values())
@@ -935,6 +971,17 @@ PLANTS = {
         Plant(lambda: _sum("lerp"), lambda: _sum("add"),
               fired=lambda r: all("the non-lazy desideratum covers ln through" in v for v in r.verdicts.values()),
               silent=lambda r: set(r.verdicts.values()) == {"certified"}, core=True),
+        # a noise source's draw and the trained scales are variables, whatever the engine swept
+        Plant(lambda: _unswept(True), lambda: _unswept(False), fired=_unnumbered("Nnoise[drop0]"),
+              silent=lambda r: not any("is no variable" in v for v in r.verdicts.values()), core=True),
+        # a stream's change variables and a free multiplier's exponent, renamed away
+        *(Plant(lambda kind=kind: _moved(kind), _moved,
+                fired=lambda r, kind=kind: any(v.endswith(f"has no variable {kind}") for v in r.verdicts.values()),
+                silent=lambda r: not any("no variable" in v for v in r.verdicts.values()), core=True)
+          for kind in ("Sprop", "S")),
+        Plant(lambda: _moved("alpha"), _moved,
+              fired=lambda r: any(v.endswith("alpha[a] is no variable") for v in r.verdicts.values()),
+              silent=lambda r: not any("no variable" in v for v in r.verdicts.values()), core=True),
         # a pin with no justification stays a lex objective: no step from its place on certifies without it
         Plant(lambda: _given("sigma[W_h1]", given=False), _strict_clean,
               fired=lambda r: _certified("mu[b_in]")(r) and _uncertified("mu[W_h1]", "pinned: not given")(r),

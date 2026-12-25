@@ -435,12 +435,12 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
   have desired : ∀ e ∈ desideratumEntries c rs, (∃ w r, e = .ok (w, r)) → e ∈ entries c rs := fun e he hok => by
     obtain ⟨w, r, rfl⟩ := hok
     simp only [entries, List.mem_append]
-    exact Or.inl (Or.inl (Or.inl (List.mem_filter.mpr ⟨he, rfl⟩)))
+    exact Or.inl (Or.inl (Or.inl (Or.inr (List.mem_filter.mpr ⟨he, rfl⟩))))
   have valid : c.whatIf = [] → ∀ a ∈ assessments c rs, Imposes (rows.map (·.2)) a.rows := by
     intro strict a ha e he
     apply held
     simp only [entries, List.mem_append]
-    refine Or.inl (Or.inl (Or.inl (List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨a, ha, he⟩, ?_⟩)))
+    refine Or.inl (Or.inl (Or.inl (Or.inr (List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨a, ha, he⟩, ?_⟩))))
     cases e <;> simp [Cert.accepts, strict]
   refine ⟨⟨fun i kind o hv hc => ?_, fun g hg hm e he => held e ?_⟩, fun hn j g hg hs =>
     ⟨fun strict => lazyMember_of_valid (lazy_mem hn hg hs) (valid strict), fun ls hl hu l hmem alts ha hne => ?_⟩,
@@ -474,14 +474,14 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
   · by_contra hne
     apply noError m
     simp only [entries, List.mem_append]
-    exact Or.inl (Or.inl (Or.inl (List.mem_filter.mpr ⟨hm, by simpa using hne⟩)))
+    exact Or.inl (Or.inl (Or.inl (Or.inr (List.mem_filter.mpr ⟨hm, by simpa using hne⟩))))
   · cases hr : refusedOp c g with
     | none => rfl
     | some m =>
       exfalso
       apply noError m
       simp only [entries, List.mem_append]
-      exact Or.inl (Or.inl (Or.inr (Or.inl (List.mem_filterMap.mpr ⟨g, hg, by simp [hr]⟩))))
+      exact Or.inl (Or.inl (Or.inr (List.mem_filterMap.mpr ⟨g, hg, by simp [hr]⟩)))
   · have hi : i < c.vars.length := (List.getElem?_eq_some_iff.mp hv).1
     by_contra hk
     rw [not_or, not_or, Bool.not_eq_true, Bool.not_eq_true, Bool.not_eq_true] at hk

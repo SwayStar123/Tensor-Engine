@@ -302,6 +302,11 @@ def absentKind (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (kind : String)
     never bound, or an exponent read as frozen or zero. -/
 def absent (c : Cert) (rs : List Replay) : List Rejection :=
   (c.unnumbered.eraseDups.map fun v => ⟨"missing variable", s!"the graph's exponent {v} is no variable"⟩) ++
+  -- a noise source: its channel's rows are not rebuilt, and its draw and every trained scale are variables
+  (c.ops.flatMap fun g => g.noise.elim [] fun ch =>
+    ⟨"noise channel", s!"{g.out} injects {ch}, whose rows the checker does not rebuild"⟩ ::
+      ((("N" ++ ch, g.stream.getD g.out) :: c.ops.map fun o => ("T", o.out)).filter fun (k, o) =>
+        (varOf c k o).isNone).map fun (k, o) => ⟨"missing variable", s!"the graph's exponent {k}[{o}] is no variable"⟩) ++
   c.ops.zipIdx.flatMap fun (g, j) =>
     let kinds := "F" :: if g.stream.isSome then [] else ["Dshared", "Dlocal", "Dprop", "Dprop_grown"]
     kinds.filterMap (absentKind c rs j g) ++ ["Sprop", "S"].filterMap fun kind =>

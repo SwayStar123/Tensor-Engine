@@ -601,8 +601,9 @@ def entries (c : Cert) (rs : List Replay) : List Entry :=
   let desiderata := (desideratumEntries c rs).filter fun e => match e with
     | .error why => !c.accepts why.family
     | .ok _ => true
-  let refused := (c.ops.filterMap fun g => (refusedOp c g).map .error) ++
-    ((absent c rs).filter fun why => !c.accepts why.family).map .error
+  -- first, so a variable the certificate lacks is the reason named
+  let lacking := ((absent c rs).filter fun why => !c.accepts why.family).map .error
+  let refused := c.ops.filterMap fun g => (refusedOp c g).map .error
   let ss := scales c rs (exacts c)
   let byVar := (List.range c.vars.length).flatMap fun i => match c.vars[i]? with
     | some (kind, _) =>
@@ -610,7 +611,7 @@ def entries (c : Cert) (rs : List Replay) : List Entry :=
       else if free kind || c.accepts s!"kind {kind}" then []
       else [.error ⟨s!"kind {kind}", s!"variable {i} is of kind {kind}, whose rows the checker does not rebuild"⟩]
     | Option.none => []
-  desiderata ++ refused ++ byVar ++ c.ops.flatMap fun g => if g.mapped then mappedEntries c g else []
+  lacking ++ desiderata ++ refused ++ byVar ++ c.ops.flatMap fun g => if g.mapped then mappedEntries c g else []
 
 /-- The rows the recipe imposes on the bound graph, each with what it is; or the first reason one is not rebuilt. -/
 def required (c : Cert) (rs : List Replay) : Checked (List (String × Row)) := (entries c rs).mapM id

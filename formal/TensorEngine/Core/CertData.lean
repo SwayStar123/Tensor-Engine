@@ -69,6 +69,7 @@ structure GOp where
   joint : List (Nat × List (Nat × Nat))   -- joint carries (`Node.joint`): its valued term's (`Valued.carries`)
   addends : Bool                          -- adds its inputs (and parameter) with unit weights (`Program.addends`)
   joins : Bool                            -- its terms may cancel (`Program.joins`; always without `prog`)
+  noise : Option String := none           -- the noise channel it injects a fresh draw into (`Primitive.noise_channel`; `?`: not said)
   group : Option Exp := none              -- the size of the group its reduction runs over, on every axis (`over`)
   moves : Option (List String) := none    -- the position maps its term applies (`position_moves`, `Core/Selection.lean`)
   overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
@@ -1029,9 +1030,13 @@ def gop (tokens : List String) : Except String GOp := do
       osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
       ignored := Protocol.str f "ign" "0" == "1", cut, rank := ← nat (Protocol.str f "ord" "0"),
       trainable := Protocol.str f "tr" "1" == "1",
+      noise := ← match f.lookup "noise" with
+        | some "-" => pure none
+        | some ch => if noiseChannels.contains ch then pure (some ch) else throw s!"no noise channel {ch}"
+        | Option.none => pure (some "?"),     -- not said (the `overlap` request's lines): a source to the checker
       fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
         "split", "zero", "prog", "draw", "unk", "psum", "ov", "ovc", "ovf", "ovs", "grp", "mv",
-        "loss", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "selects"].contains k }
+        "loss", "sends", "csum", "osum", "live", "ign", "cut", "ord", "tr", "noise", "selects"].contains k }
   let cs ← sliceCarries f g.param.isSome g.paramZero
   pure { g with carry := cs.carry, blocks := cs.blocks, regroup := cs.regroup, joint := cs.joint }
 
