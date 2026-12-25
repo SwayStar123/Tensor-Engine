@@ -1,8 +1,8 @@
 # F200-T19: deterministic equivalents for a drawn step's spectrum
 
 Status: **DONE**, with one negative: SOAP's 1.05 / 1.30 / 2.05 are not random-matrix constants.
-Check: `python fleet/T19/check_spectrum.py` (numpy only, 9 s, seed 19; output in `check_output.txt`): 45 checks
-pass, 9 of them negative controls that must miss. Nothing in the engine, tests or docs is edited.
+Check: `python fleet/T19/check_spectrum.py` (numpy only, 9 s, seed 19; output in `check_output.txt`): 46 checks
+pass, 7 of them negative controls that must miss. Nothing in the engine, tests or docs is edited.
 
 ## Model
 
