@@ -851,8 +851,8 @@ def _law_gates():
 
 def _gate_read(rms=0.5, coords=None, **fields):
     """`_law_gates`' prediction, its write strength's act reading an input of ``rms`` and ``coords`` (the context's
-    ``fields`` replaced): no prediction pass reaches a gate law with either off (`queries.channel` passes no op making
-    coords; a vanishing RMS is refused upstream), so the input laws are given."""
+    ``fields`` replaced). The input laws are given: no prediction pass found reaches a gate law with coords or a
+    vanishing RMS."""
     op, ctx = _law_gates()
     xs = [(1.0, 0.0)] * 3 + [(0.5, 0.9), (0.05, 0.9)]
     beta_in, decay_in = (gate.producer.inputs[0] for gate in op.inputs[3:])

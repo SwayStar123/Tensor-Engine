@@ -230,7 +230,8 @@ SEEDED = {
     "tensor_engine.seeded:path_reductions": guards(seeded.path_reductions, (_neuron(), "W_1", "W_2"),
                                                    [(_curved_pair("norm"), "W_1", "W_2")], raises=DerivationError),
     "tensor_engine.seeded:symmetric_pairs": guards(_symmetric, ("d",), [("d2",)], DerivationError),
-    "tensor_engine.seeded:EscapeScaling.__post_init__": guards(_scaling, (Mono(), Mono(), Mono()), [(WIDE,), (NARROW, Mono(), Mono())],
+    "tensor_engine.seeded:EscapeScaling.__post_init__": guards(_scaling, (Mono(), Mono(), Mono()),
+                                                               [(WIDE,), (NARROW, Mono(), Mono())],
                                                                raises=DerivationError),
     "tensor_engine.seeded:EscapeScaling.steps": (
         *guards(_scaling().steps, (0.1, 0.01, {}), [(0.1, 0.01, {}, 1.0, 0.0, 0.1), (0.1, 0.01, {}, 1.0, 1.0)]),
@@ -275,7 +276,8 @@ def _unequal_rows():
 
 class _Pooled(nn.Module):
     """Values and logits of x pooled over blocks of two with a bias: a bias of shape (1, width) ("shape"), a buffer
-    ("buffer"), the pool over the channels ("axes"), fixed logits of ones ("ones"; "zeros": the block average, traced) or fixed values ("values")."""
+    ("buffer"), the pool over the channels ("axes"), fixed logits ("ones"; "zeros": the block average) or fixed values
+    ("values")."""
 
     def __init__(self, width: int, fault: str | None = None):
         super().__init__()
