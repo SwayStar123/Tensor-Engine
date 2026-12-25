@@ -1,13 +1,17 @@
 """Planted faults of the top-k dispatch recogniser (`tensor_engine.topk_dispatch._Region`): near-miss dispatches."""
 from __future__ import annotations
 
+import contextlib
 from functools import partial
+from unittest import mock
 
 import torch
 import torch.nn.functional as F
 
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
+from tensor_engine.fx_ops import op_key
+from tensor_engine.topk_dispatch import _Region
 from tests.plants import Plant
 from tests.test_frontend_moe import TOKENS, _MoE, _ParameterBias, _SharedRows, _batched, _trace
 
@@ -165,13 +169,36 @@ def _shape_read_outside(self, x, members, weights):
     return _batched(self, x, members, weights, rows=rows).reshape(-1, rows.shape[-1])
 
 
+def _stopped(method: str, key: str, run):
+    """``run`` ended as `_Region.method` returns from its first call on a ``key`` node, so the watched last call is that
+    node's (a whole trace's is its last node's)."""
+    real = getattr(_Region, method)
+
+    class Stop(Exception):
+        pass
+
+    def stopping(self, node, *args):
+        out = real(self, node, *args)
+        if op_key(node) == key:
+            raise Stop
+        return out
+
+    def stopped():
+        with mock.patch.object(_Region, method, stopping), contextlib.suppress(Stop):
+            run()
+    return stopped
+
+
 BATCHED, SCATTERED = _dispatch("batched"), _dispatch("scattered")
+CAST = _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights.type_as(x)))
 EXITS = [   # (check, clean, its faults): a check has a row per clean case
     ("run", BATCHED, (lambda: trace(_SharedRows, TOKENS, (8, 16), {"tokens": "BT"}),
                       _dispatch(lambda self, x, members, weights: x, normalize=False))),
-    ("transfer", BATCHED, (partial(_body, lambda self, h, x, scores: torch.topk(scores, 2).values),
-                           _dispatch(lambda self, x, members, weights: x * members.cumsum(-1).sum()))),
-    ("transfer", _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights.type_as(x))), (
+    ("transfer", BATCHED, (partial(_body, lambda self, h, x, scores: torch.topk(scores, 2).values),)),
+    # clean: the trace's row-wise expert activation, the branch before an unknown op's refusal
+    ("transfer", _stopped("transfer", "gelu", BATCHED), (
+        _dispatch(lambda self, x, members, weights: x * members.cumsum(-1).sum()),)),
+    ("transfer", _stopped("transfer", "type_as", CAST), (     # clean: the weights cast to the rows' float type
         _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights).type_as(weights)),
         _dispatch(lambda self, x, members, weights: _batched(self, x, members, (weights * 1000).to(torch.int64))))),
     ("item", BATCHED, (_dispatch("batched", variant="biased_values"),)),
@@ -205,8 +232,11 @@ EXITS = [   # (check, clean, its faults): a check has a row per clean case
                       _dispatch(lambda self, x, members, weights: x * weights.sum(0).sum()),
                       _summed(lambda y: y.view(-1, 2, y.shape[-1]).sum(1, keepdim=True).squeeze(1)),
                       _summed(lambda y: y.view(-1, 1, 2, y.shape[-1]).sum(2)))),
-    ("weight_op", BATCHED, (_dispatch(lambda self, x, members, weights: _batched(self, x, members, weights + 1)),)),
-    ("weight_op", _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights / 2)), (
+    # clean cases: each run up to its weights' division, the decision the faults leave past
+    ("weight_op", _stopped("weight_op", "truediv", BATCHED), (
+        _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights + 1)),)),
+    ("weight_op", _stopped("weight_op", "truediv", _dispatch(
+        lambda self, x, members, weights: _batched(self, x, members, weights / 2))), (
         _dispatch(lambda self, x, members, weights: _batched(self, x, members, weights / 0)),)),
     ("offset_sum", _normalised(1e-20), (_normalised(-0.5),)),
     ("selection", _dispatch("batched", variant="biased"),
@@ -226,7 +256,8 @@ EXITS = [   # (check, clean, its faults): a check has a row per clean case
     ("rewrite", BATCHED, (_dispatch(_shape_read_outside),)),
     # a mask over one group, not two; a positive scale under the eps
     ("selection", _dispatch("batched", variant="grouped"), (_dispatch("batched", variant="grouped", groups=2),)),
-    ("weight_op", _scaled_normalised(2.0), (_scaled_normalised(0.0), _scaled_normalised(-1.0))),
+    ("weight_op", _stopped("weight_op", "truediv", _scaled_normalised(2.0)), (
+        _scaled_normalised(0.0), _scaled_normalised(-1.0))),
 ]
 
 PLANTS: dict = {}

@@ -632,7 +632,8 @@ def _smallest_ratio(plain: bool, x0):
 
 
 VALIDATE = {
-    "tensor_engine.validate:HeldSelection.mask": guards(_passes, (1, 1), [(1, 2)], RuntimeError),
+    # clean: the first pass, whose last selection is drawn fresh
+    "tensor_engine.validate:HeldSelection.mask": guards(_passes, (1,), [(1, 2)], RuntimeError),
     "tensor_engine.validate:HeldSelection.rewind": guards(_passes, (1, 1), [(1, 0)], RuntimeError),
     "tensor_engine.validate:_lead_entries.<locals>.leaf": guards(lambda atom: _leaf()(atom), ("batch",), [
         (("input", "x", 0),)], V._Uncounted),
