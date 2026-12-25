@@ -51,7 +51,8 @@ class Format:
     # Round-to-nearest-even boundaries on magnitudes (a tie at each goes to the even neighbour, the one named).
     @property
     def overflow(self) -> Fraction:
-        """From here up, magnitudes leave ``max`` (inf, NaN or saturation, per the format's encoding)."""
+        """From here up, magnitudes leave ``max`` (inf, NaN or saturation, per the format's encoding). E4M3: above
+        here only; its ``max`` is the tie's even neighbour."""
         return self.max + self.ulp(self.max) / 2
 
     @property

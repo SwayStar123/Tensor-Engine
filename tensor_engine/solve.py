@@ -3940,7 +3940,8 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
         init: Optional effective initialization overrides, or ``"zero"`` by parameter.
 
     Returns:
-        The maximal stable :class:`Derivation`, including every assumption read. Where its fixed points were not
+        The stable :class:`Derivation`, including every assumption read: maximal where its desiderata are met
+        (`Derivation.unmet`; some premises state that maximality is not checked). Where its fixed points were not
         reached it is returned as a diagnostic (`Derivation.unsettled` names why): its raw ``params`` / ``factors``
         are not usable coefficients, and `parameterize` / `export_rules` refuse it.
 

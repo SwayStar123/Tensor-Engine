@@ -244,7 +244,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Strict: 15 of 355 (`tools/cert_whatif.py --strict`), each
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: 71 of 355 (`tools/cert_whatif.py --strict`), each
   claim a certified row reads Lean-credited (O33).
   Structure fields (`research/defn_groups.md` step 6): each is a decider on `GOp` (`Core/CertData.lean`) from the op
   line's term scalar program (`prog`, `ScalarApi.guarded`) and the graph's declared init (`law`, `mapped`), returning

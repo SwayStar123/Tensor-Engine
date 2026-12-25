@@ -56,7 +56,7 @@ class LimitRefusal(Exception):
 
 
 class FrontendError(RuntimeError):
-    """A model the frontend cannot turn into an engine graph."""
+    """A model the frontend cannot turn into an engine graph, or a traced model's setup it refuses."""
 
 
 class UnsupportedMeasurementError(RuntimeError):

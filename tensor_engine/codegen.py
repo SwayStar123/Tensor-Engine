@@ -40,7 +40,8 @@ from .setup_plan import Groups, Multipliers, setup_plan
 
 _HEADER = '''"""{title}.
 
-Applies the engine's init, multipliers and optimizer param groups without importing the engine.
+Applies the engine's init, multipliers and optimizer param groups; imports the engine only to write `multiplier`
+markers (`set_multipliers`).
 Regenerate instead of editing."""
 '''
 
@@ -122,7 +123,8 @@ class Generated:
     ratios: dict[str, Fraction] = field(default_factory=dict)
 
     def source(self) -> str:
-        """A standalone Python module (imports torch only) applying this setup with `setup_runtime`'s code."""
+        """A standalone Python module (imports torch; `tensor_engine.frontend` only to write `multiplier` markers)
+        applying this setup with `setup_runtime`'s code."""
         def block(items):
             return "".join(f"    {item!r},\n" for item in items)
 

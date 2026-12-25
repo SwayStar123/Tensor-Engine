@@ -23,7 +23,7 @@ CREDITED = ("rule", "executor")
 class Level(Enum):
     """Weakest first: a coefficient takes its weakest link's level."""
     UNDETERMINED = "undetermined"               # the theory leaves it open (`sde.Undetermined`)
-    CONFORMANCE_FAILED = "conformance-failed"   # an executed conformance check misses beyond its calibrated band
+    CONFORMANCE_FAILED = "conformance-failed"   # an executed conformance check fails or is unresolved
     STATED = "stated"                           # rests on named `Stated` assumptions or unresolved issues
     DERIVED = "derived"                         # from theory, but something it reads has no Lean credit
     PROVED = "proved"                           # every claim it reads is Lean-credited; nothing stated or unresolved
@@ -99,8 +99,9 @@ def statuses(d, rules: Mapping, rendered: Iterable[str]) -> dict[str, dict[str, 
 
 
 def failed(rules: Mapping, misses: Iterable[str]) -> dict:
-    """``rules`` with executed conformance misses (`validate.misses`' texts) on every coefficient, the determined ones
-    `CONFORMANCE_FAILED`: every row reads the scales upstream and the LP couples them, so a miss implicates them all."""
+    """``rules`` with executed conformance misses (`validate.misses`' texts: failed checks and unresolved ones,
+    underpowered, undetermined or unmeasured) on every coefficient, the determined ones `CONFORMANCE_FAILED`:
+    every row reads the scales upstream and the LP couples them, so a miss implicates them all."""
     misses = tuple(misses)
     if not misses:
         return dict(rules)

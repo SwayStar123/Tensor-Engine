@@ -153,7 +153,7 @@ class EngineOptimizer(torch.optim.Optimizer):
     into each other.
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
-    training forward recorded.
+    training forward recorded: a `GraphModel`'s only (a traced module records none).
 
     ``record_damping``: keep in ``damped`` (parameter -> per quantity of its transform's ``damping``, the `damped.Sizes`
     of each use of eps on it: `_keep_damped`).

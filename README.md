@@ -28,13 +28,15 @@ open, such as the O(1) base lr, is reported as undetermined. Experiments only va
 pip install -e ".[torch]"       # from a clone; Python >= 3.11. Without [torch]: the IR, the solver, the rules
 ```
 
-The verified core (a library compiled from `formal/TensorEngine/Core`, loaded by `tensor_engine/core.py`) proves the
-scale orders the derivation relies on. `python tools/build_core.py` builds it in a clone (elan with the toolchain in
+The verified core (a library compiled from `formal/TensorEngine/Core`, loaded by `tensor_engine/core.py`) computes the
+scale orders the derivation relies on; its proofs cover its typed replies, not the text protocol or its decoding.
+`python tools/build_core.py` builds it in a clone (elan with the toolchain in
 `formal/lean-toolchain`; on Linux and macOS also git, network access, cmake, make, a C++ compiler, gmp and libuv
 headers); `pip install` from a clone builds it too when elan's `lake` is on PATH, and then fails if the other
 prerequisites are missing. Without it each derivation warns (`CoreUnavailableWarning`) and states `verified core
 unavailable`. Calls needing product comparisons or nontrivial exposure shifts are refused. Where conservative
-fallbacks apply, coefficients can differ (eps sizing on unproven reads, for one).
+fallbacks apply, coefficients can differ (every update structure is read as aligned, so a flat or sign-like
+update's can).
 
 Licence: Apache-2.0 (`LICENSE`, `NOTICE`).
 
@@ -74,9 +76,10 @@ What they imply for plain MLPs and transformers (derived, not looked up):
 - **Derivation and setup.** Coefficients, and the assumptions they rest on, for torch modules built from the
   supported primitives (MLPs, transformers, ViTs, ResNets, U-Nets, LoRA, MoE), applied by the library workflow below.
 - **Verification: `stated` at best.** No coefficient is certified end to end yet. On every test graph each coefficient
-  is `stated` or `undetermined`, none `proved` or `derived`, and the strict certificate checker certifies 0 of the 355
-  exponents it was run on (eight test graphs, Adam, width): it does not yet accept the facts the Python derivation
-  decides (floor and init-coherence reads, frozen and pinned reads). From a clone with the core built (`python
+  is `stated` or `undetermined`, none `proved` or `derived`, and the strict certificate checker certifies 71 of
+  the 355 exponents it was run on (eight test graphs, Adam; `python -m tools.cert_whatif --strict`): it does not yet
+  accept every fact the Python derivation decides (across overlaps, depth tying, desideratum coverage).
+  From a clone with the core built (`python
   tools/build_core.py`; without it every coefficient reads uncertified, core unavailable), `python
   tools/derivation_certificate.py <model>` prints each solve's `certified k/n` (`--help` lists the models). `stated`
   means the value follows from the derivation under the named assumptions in `Derivation.stated`; whether they hold for
@@ -175,7 +178,7 @@ recorded run, so the check replays what the coefficients rest on; `Traced.reads`
 - Premise, not checked: Python side effects the forward reaches transitively, state a fingerprint cannot encode,
   writes to storage a class shares (a strict-xfail plant in `tests/test_forward_check.py`), branches on parameter
   values or on input shapes other than the example's. A cached check is redone whenever a fresh one could differ
-  (`tests/test_forward_fuzz.py`).
+  (`tests/test_forward_state.py`, `tests/test_setup_path.py`).
 - Numeric op constants a derivation moves with the scale (`Derivation.numeric_scales`, e.g. Sinkhorn's eps ∝ 1/depth):
   the trace reads each one's law in the forward (over the width probes and the deeper build; a constant of the total
   depth is the same in every block of one build). Where the forward computes it at the derived law, nothing is done;
@@ -205,7 +208,8 @@ exported under `capture`). The derivation's issues and unmet desiderata are expo
 Every coefficient says how it is verified (`Rule.verification`; exported as each entry's `level` beside its parameter's
 `verification` links), its weakest link: `proved` (every claim it reads is Lean-credited, nothing stated), `derived`
 (some claim it reads has no Lean credit), `stated` (it rests on named assumptions or the derivation's unresolved
-issues), `conformance-failed` (an executed check misses: `validate.misses` of a conformance run, applied by
+issues), `conformance-failed` (an executed check fails or is unresolved, i.e. underpowered, undetermined or unmeasured:
+`validate.misses` of a conformance run, applied by
 `verification.failed` or `lint(..., conformance=...)`) or `undetermined`. Today no coefficient is `proved` or
 `derived` ("What is ready"). `verification.summary(rules)` prints the counts per level and the parameters at each.
 
@@ -336,7 +340,8 @@ Adafactor) and setting (RMSprop's `centered` and `momentum`, `dampening`, `maxim
 Nesterov step has no first-step certificate (its first step is (1 + mu) lr G).
 `tensor_engine.codegen.generate(traced, model, rules, ..., reference=..., base_betas=...,
 premises=coefficient_premises(derivation))` renders the same setup plan (initialization,
-multipliers, numeric op constants, parameter groups) as standalone Python importing only torch, with
+multipliers, numeric op constants, parameter groups) as standalone Python importing only torch (and, for a model with
+`multiplier` markers, `tensor_engine.frontend`), with
 `optimizer(model)` building the stock class and each coefficient's premises.
 `validate.conformance` performs the corresponding checks on a hand-built `Graph`.
 
@@ -399,7 +404,8 @@ should be checked for the target workload.
 Public evidence on CPU (`experiments/hf_transfer.py`, pre-registered): on `transformers`' `LlamaForCausalLM` and
 `timm`'s `VisionTransformer`, driven only through this API, the engine's optimal base lr stays within 0.75 octaves from
 width 64 to 512 (Llama 0.19; ViT 0.74, noise-limited) while SP's falls 0.5-0.8 octaves per width doubling; along depth
-(2 to 8) it stays within the thresholds, noise-limited. With no clipping and no 1-D decay in any arm, the transferred
+(2 to 8) it was called transferring under a range rule since withdrawn, and has not been re-judged (`docs/findings.md`).
+With no clipping and no 1-D decay in any arm, the transferred
 engine's paired test-loss excess over tuned SP at width 512 is +0.016 (1.3% of tuned SP's loss) on Llama, one-sided 95%
 bound +0.034 to +0.038 (2.8-3.1%; worse in 3/3 seeds), and +0.089 (5.5%) on ViT (3/3 seeds, bound not recorded). The
 curvature-derived margin Δ, and with it the difference in units of Δ and a non-inferiority verdict, is not computable
@@ -425,7 +431,8 @@ for finding in lint(traced, ADAM):
     print(finding)   # e.g. [dead] txt.weight: never reaches the loss (all of it): reshape 'getitem'@0 reads only ...
 ```
 
-Most severe first: parameters, or slices of them along any dim (rows, heads, experts), whose every entry has an exactly
+Sorted by `findings.KINDS`, most severe first. They cover (not in that order):
+parameters, or slices of them along any dim (rows, heads, experts), whose every entry has an exactly
 zero gradient by structure (a backward pass of per-primitive index-dependence rules, checked against autograd; a forward
 read the backward stops, e.g. `padding_idx`, is named as such), and a traced module's parameters its forward never
 reads, or the derivation does not step; stated desiderata that stability makes infeasible; reads that vanish along a ray
@@ -437,7 +444,7 @@ informational `exposure`, ranked last); sign-like reads before their finite-widt
 backward path, e.g. behind a zero-init readout); gauge directions, rescalings of parameters the loss is exactly
 invariant to (a weight read through a norm, W_q against W_k, a pre-norm stream's writers), which nothing restores
 without weight decay or a fixed-radius manifold (from per-primitive rescaling rules checked on the executed ops);
-undetermined coefficients; then `redundant` (harmless to the loss in exact arithmetic; its rounding residue may be
+undetermined coefficients; `redundant` (harmless to the loss in exact arithmetic; its rounding residue may be
 stepped): entries whose every change the loss is invariant to (the same pass carries, per tensor entry, the primitives'
 invariances: a key bias, or the key slice of a fused one). A trace also warns (`size_scalar`) of a forward number that
 changes with a scaling axis (a norm eps, an activation slope) while the graph holds its base value (`Traced.unscaled`).
@@ -487,12 +494,14 @@ user's code stores weights in. Crossing sizes need base values, which lint does 
 
 Geometry is three independent choices (`geometry.py`):
 
-- **Stream:** pre-norm, or nGPT's normalised stream.
-- **Weight manifold and optimizer:** for example HyperP's MuonH on hidden matrices and AdamH on the edge
-  matrices.
+- **Stream:** pre-norm, or nGPT's normalised stream. The graph carries it (`Graph.residual(normalized=...)`);
+  `Geometry.stream` only labels a preset and the engine never reads it.
+- **Weight manifold and optimizer:** for example HyperP's MuonH on hidden matrices and AdamH on the head (plain Adam
+  on vectors and embeddings).
 - **Gauge:** μP-style or unit scaling.
 
-The presets are data: `mup`, `unit`, `hyperp`, `ngpt`, `synthesis`. `EngineOptimizer` executes any of them:
+The presets are data: `mup`, `unit`, `block_unit_rms`, `hyperp`, `ngpt`, `synthesis`.
+`EngineOptimizer` executes any of them:
 
 ```python
 from tensor_engine import PRESETS, EngineOptimizer, derive_for
@@ -506,8 +515,9 @@ opt = EngineOptimizer(groups)
 
 Resuming from `EngineOptimizer.state_dict()` is exact given identical parameters and gradients under the same
 deterministic execution conditions. Pass `base_weight_decay=` to `param_groups` to give each group the engine's
-weight-decay rule; free groups decay as `θ ← θ (1 − lr·wd)` (as `torch.optim.AdamW`), and a sphere group refuses a
-nonzero decay (its radius replaces it).
+weight-decay rule; free groups decay as `θ ← θ (1 − lr·wd)` (as `torch.optim.AdamW`; a chain declaring
+`gradient_coupled_l2` adds `wd·θ` to the gradient instead), and a sphere group refuses a nonzero decay (its radius
+replaces it).
 
 ### Lipschitz certificates
 
@@ -519,8 +529,7 @@ of the weights, each measured in the norm `DUAL` steps in: evaluate them at
 `Stiefel` manifold or `SpectralBall` by its radius for the whole run (when its matrices are the norm's blocks), and a
 `max_norm` table's lookup use by the column RMS its radius implies, for the columns a forward pass reads. An
 op without a finite bound (top-k routing) is reported unbounded with its reason. A norm's global constant is
-1/sqrt(eps); stating a floor on its input RMS (`lipschitz.measured_floors` reads one off a batch) replaces it. Under
-the derived rules with `Stiefel` weights an MLP's certified constants do not grow with width.
+1/sqrt(eps); stating a floor on its input RMS (`lipschitz.measured_floors` reads one off a batch) replaces it.
 `lipschitz_growth.exponents(certificate, lipschitz_growth.weight_scales(certificate, derivation))` derives how every
 constant grows along each scaling axis or joint ray (depth through the blocks' recurrence) and what it assumes. Its
 default is the worst case; with `typical=True` it states attention's head-spread premise (measured at one shape by
@@ -535,7 +544,8 @@ within `factor` with probability at least `1 - delta`, or `Undetermined` with th
 Tensor Programs instruction; the least width over the proved certificates whose hypotheses the program meets is
 reported (`MinWidth.claim`): a plain chain by `mlp_init_rate` (any Lipschitz nonlinearity), `mlp_init_rate_homogeneous`
 (relu: linear, not geometric, growth in depth) and `first_layer_rate` (first layer, any activation); the residual MLP by
-`residual_init_window` (the executed embedding and the window included). Any other shape, a tied matrix, and every
+`residual_init_window` (the executed embedding and the window included; its constants are
+`used_once_init_rate`'s). Any other shape, a tied matrix, and every
 training coefficient are `Undetermined`. `inputs` lists a dense input's mean square per position; `min_widths_module`
 certifies the engine's Gaussian re-draw at the module's sample std. The widths are sufficient, not tight, and the
 numerical steps are in `MinWidth.approximations`. Factor 2, delta 0.25:
@@ -561,7 +571,7 @@ parameter with several uses) and every axis along which P_eff is not fixed has a
 prediction (side of h, lr drift, delivered step, onsets; intervals for a bracketed P_eff) or why it is undetermined (an
 uncertified estimate of P_eff, such as one kernel draw or the Poissonized collision count, decides nothing and is shown
 as advisory); `finite_width.declare` reads step one's crossovers at that P_eff. Neither changes a rule or predicts an
-optimum.
+optimum; `finite_width.moving` (`param_groups`' `moving=`) picks which branch of an lr envelope is executed.
 
 ### Quickstart: a decoder language model
 
@@ -698,10 +708,10 @@ update-RMS-matched Muon with a single lr does not transfer across width on its o
 ## Status
 
 **Reproduced from first principles:**
-- μP (SGD and Adam) and u-μP;
+- μP (SGD and Adam) and u-μP (but for its embedding lr, a recorded disagreement);
 - Muon, and Qiu et al. 2025's width, depth and blocking tables;
 - CompleteP (α = 1 derived) and Complete(d)P;
-- HyperP, μS's attention norm, and nGPT's α ~ 1/L.
+- HyperP and nGPT's α ~ 1/L.
 
 **Disagreements with papers** are recorded and explained, never tuned away (`tests/references.py`). One example:
 Complete(d)P gives the final norm gain a width-independent Adam ε, but its gradient is Θ(1/n), so ε should scale as 1/n.

@@ -951,8 +951,8 @@ class Traced:
         return self.aliases.get(torch_name, torch_name)
 
     def layer(self, torch_name: str) -> int:
-        """The layer a module parameter name stands for: its block's index in `stack_members`, the traced build's
-        execution order (0 outside every stack)."""
+        """The layer a module parameter name stands for: its block's index in `stack_members`: the traced deeper build's
+        execution order, or registration order for a stack no depth axis repeats (0 outside every stack)."""
         return _stack_layer(self, torch_name)
 
     def _alias_tied_names(self, model: nn.Module) -> None:
@@ -1279,7 +1279,8 @@ class Traced:
                      base_steps: float | Run | tuple[float, float] | None = None, moving=joint,
                      confirmed: frozenset[str] = frozenset(),
                      reference_confirmed: frozenset[str] = frozenset(), stock: bool = False) -> list[dict]:
-        """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its engine-scaled lr,
+        """`torch_bridge.param_groups` for the traced module: one group per trainable torch parameter (a tied one
+        once, a frozen one none), with its engine-scaled lr,
         betas (``base_betas``, required), eps (``base_eps``, required where the rule scales it) and weight decay (0
         unless ``base_weight_decay``), for the target asked for: `torch_optim.EngineOptimizer` with an engine
         ``optimizer`` descriptor (e.g. a `Sphere`), a torch.optim class with ``stock``. ``scale`` must be the one the

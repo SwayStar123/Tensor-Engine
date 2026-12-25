@@ -19,7 +19,7 @@ the Tensor Programs limit).
 `Chain` turns a transform into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains. An
 `Assignment` (data) gives parameters a chain and, optionally, a `Manifold` (a fixed-radius sphere) by predicates on
 their geometry (`param_geometry`: fans' growth, input norm): the hypersphere optimizers (HyperP, nGPT; presets in
-`geometry.py`). `Sphere(direction, edge, ...)` builds the common assignment.
+`geometry.py`). `Sphere(direction, edge, ...)` builds one from two optimizers.
 """
 from __future__ import annotations
 
@@ -1449,7 +1449,7 @@ class Elementwise(Transform):
     Every estimator keeps Adam's exponents: degree 0 (`ADAM_STEP_BOUND`'s scaling reading), eps tracking g^power, a
     sign-like step whose coherent part the uses dilute (`FACTORED_SECOND_MOMENT`, `BLOCK_SECOND_MOMENT` state why for
     the factored and block estimators). Only the per-entry estimator is entrywise, and only Adam and Lion are plain
-    torch steps (eps on g^2 is not torch's)."""
+    steps (`plain_step`; eps on g^2 is not torch's); of those torch has only Adam (`stock`)."""
     power: int = 1
     damped: bool = True
     memory_class: MemoryClass | None = None
@@ -3872,9 +3872,10 @@ class SpectralBall(Constraint):
 class Assignment(Optimizer):
     """Which update each parameter gets, as data: an ordered list of (predicate on its `Param` and `ParamGeometry`, optimizer,
     manifold or None); the first match wins. The optimizer is an unconstrained descriptor (a `Chain`; its vector
-    rule applies to vectors); a manifold keeps the parameter on a sphere where it can (`Constraint.holds`: a matrix
-    with a nonzero init), and is ignored elsewhere. On the manifold the lr and noise powers are the manifold's, there
-    is no weight decay, and eps is the optimizer's."""
+    rule applies to vectors); a manifold (any `Constraint`) holds the parameter where it can (`Constraint.holds`: a
+    matrix with a nonzero init), and is ignored elsewhere. What it changes is its hooks': a fixed radius replaces
+    weight decay, a normalised step sets the lr and noise powers, a tangent step has no eps; a raw step and a
+    `SpectralBall` keep the optimizer's."""
 
     def __init__(self, rules: list[tuple[Callable[[object, ParamGeometry], bool], Optimizer, Constraint | None]],
                  name: str):
@@ -4097,7 +4098,8 @@ def update_descriptors(optimizer: Optimizer, params: dict) -> dict:
 
 
 class Sphere(Assignment):
-    """The hypersphere assignment most presets use: matrices on one `Manifold` (HyperP, nGPT).
+    """A hypersphere assignment: matrices on one `Manifold`. No preset is built with it (`geometry.py` writes the
+    HyperP and nGPT assignments out).
 
     ``direction``: optimizer of matrices whose fan-in and fan-out both grow (e.g. Muon for MuonH), and of vectors
     (its vector rule, unconstrained); ``edge``: that of the other matrices (default: the same; HyperP uses Adam).
