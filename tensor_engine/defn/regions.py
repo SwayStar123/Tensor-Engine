@@ -297,23 +297,19 @@ def ground(out, inputs):
     source, _ = cuts(out)
     ports = {n: source[n] for n in nodes if isinstance(n, term.Co) and isinstance(source[n], term.Input)}
     interior = {a for n, port in ports.items() for a in n.args if ports.get(a) is port}
-    inputs, replaced = list(inputs), {}
+    given, inputs, replaced = tuple(inputs), list(inputs), {}
     for root, port in ports.items():
-        if root in interior or core.chart_profile(root, *_sides(inputs[port.index])) is not None:
+        if root in interior or core.chart_profile(root, *_sides(given[port.index])) is not None:
             continue
-        pulled = _pulled_back(root, port, inputs[port.index])
+        pulled = _pulled_back(root, port, given[port.index])
         if pulled is None:
             continue
-        region = set(term.walk(root))
-        if any(port in term.children(n) for n in nodes if n not in region):
-            fresh = {port: term.Input(port.labels, len(inputs))}
-            for n in term.walk(pulled[0]):
-                fresh.setdefault(n, rebuild(n, fresh))
-            replaced[root] = fresh[pulled[0]]
-            inputs.append(pulled[1])
-        else:
-            replaced[root] = pulled[0]
-            inputs[port.index] = pulled[1]
+        # the pulled region reads another tensor: under a fresh index, the port's own index keeps its readers
+        fresh = {port: term.Input(port.labels, len(inputs))}
+        for n in term.walk(pulled[0]):
+            fresh.setdefault(n, rebuild(n, fresh))
+        replaced[root] = fresh[pulled[0]]
+        inputs.append(pulled[1])
     if not replaced:
         return out, inputs
     for n in nodes:

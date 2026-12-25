@@ -1565,7 +1565,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `inv`, `exp`, `erf`, `atan`. `softplus` has no chart slope, so `log(1 + softplus x)` refuses. `x ** y` passes log's
   domain and stops at exp's range law. `log(sigmoid x)`, `acosh(x² + c)` stop at the quadrature (no growth bound
   through `log1p` of a decaying or `inv` of a growing argument). A max or log-sum-exp over a fixed-count feature axis
-  is a pairwise fold of literal picks (count − 1 instructions); over a position or growing axis it refuses;
+  is a pairwise fold of literal picks, up to 16 entries (`FOLD_LIMIT`; a count-n law would lift it); over a
+  position or growing axis it refuses;
   `logsumexp` decomposes to an infinite literal before its law is read. `Patch.log` claims no leading order. log1p
   and atanh lower to log(1 + x): the reference executor cancels at tiny x in low precision; a `log1p` leaf would
   remove it. `ScalarParity` lacks asinh (odd) and erf_slope (even): conservative. `tan` has no law.

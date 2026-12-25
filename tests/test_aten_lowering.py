@@ -12,7 +12,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Graph, aten_lowering, core, derive_for, parameterize, trace
-from tensor_engine.defn import correspondence, term
+from tensor_engine.defn import correspondence, regions, term
 from tensor_engine.defn.run import interpret
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import (Axis, Value, _Builder, _check_graph, _exact_record, _replay,
@@ -231,7 +231,6 @@ def _inside(a):
     return torch.sigmoid(a) - 0.5
 
 
-
 # (lowered spelling, a spelling the shipped arms trace); each pair derives the same rules
 SAME = {
     "mean": (lambda a: a - _ATEN.mean.dim(a, [-1], True), lambda a: _centred(a, -1)),
@@ -260,9 +259,6 @@ SAME = {
     "log1p": (lambda a: torch.log1p(torch.exp(a)), lambda a: F.softplus(a)),
     "log2": (lambda a: torch.log2(torch.sigmoid(a) + 1), lambda a: torch.log(torch.sigmoid(a) + 1) / math.log(2)),
     "log10": (lambda a: torch.log10(a * a + 1), lambda a: torch.log(a * a + 1) / math.log(10)),
-    "atanh": (lambda a: torch.atanh(_inside(a)), lambda a: torch.atanh(-0.5 + torch.sigmoid(a))),
-    "acosh": (lambda a: torch.acosh(torch.sigmoid(a) + 1.5), lambda a: torch.acosh(1.5 + torch.sigmoid(a))),
-    "asin": (lambda a: torch.asin(_inside(a)), lambda a: math.pi / 2 - torch.acos(_inside(a))),
     "rsqrt": (lambda a: torch.rsqrt(1 + a * a), lambda a: (1 + a * a) ** -0.5),
     # a fold over a fixed-count axis is its pairwise law on the literal picks
     "amax": (lambda a: (_grouped(a) - torch.amax(_grouped(a), -1, keepdim=True)).flatten(-2),
@@ -276,6 +272,28 @@ SAME = {
 def test_lowered_ops_derive_as_their_spelled_out_forms(case):
     lowered, spelled = SAME[case]
     assert _rules(lowered) == _rules(spelled)
+
+
+@pytest.mark.parametrize("body", [
+    lambda a: torch.asin(_inside(a)), lambda a: torch.acos(_inside(a)), lambda a: torch.atanh(_inside(a)),
+    lambda a: torch.acosh(torch.sigmoid(a) + 1.5),
+    lambda a: a + a.unsqueeze(-1).amax(-1),         # a reduced singleton axis is dropped
+])
+def test_a_domain_law_derives_on_an_input_its_definition_bounds(body):
+    """Their spelled-out forms negate through the engine's multiplier, which bounds do not cross (`regions.ground`)."""
+    _rules(body)
+
+
+def test_a_pulled_back_region_leaves_the_other_readers_of_its_input():
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "lift")
+    s = g.act(h, "sigmoid", "s")
+    here, there = (term.B, term.P, *term.features(h.dims)), (term.B, term.P, term.feature(d, ":e"))
+    out = term.Ein((*here, there[-1]), (term.co("log", term.Input(here, 0)), term.Input(there, 0)))
+    pulled, inputs = regions.ground(out, [s])
+    read = {x.labels: inputs[x.index] for x in term.walk(pulled) if isinstance(x, term.Input)}
+    assert read == {here: h, there: s}
 
 
 def _heads(a):
@@ -436,6 +454,7 @@ def test_a_gate_by_an_indicator_in_a_residual_stack_derives_as_relu():
     (lambda a: a - torch.amin(a, -1, keepdim=True), r"amin .*input law's tail \(a logarithmic order statistic\)"),
     (lambda a: torch.exp(a - torch.amax(a, -1, keepdim=True)), r"amax .*input law's tail"),
     (lambda a: a - torch.amax(a, 1, keepdim=True), r"amax .*a maximum over a position axis"),
+    (lambda a: a.view(*a.shape[:-1], -1, 32).amax(-1), r"amax .*a maximum over 32 entries: a pairwise fold"),
     (lambda a: torch.log_softmax(a, -1), r"log_softmax .*a log-sum-exp over a count that differs between builds"),
     (lambda a: a * torch.var(a, -1, keepdim=True), r"var .*extent-dependent n / \(n - c\)"),
     (lambda a: (_grouped(a) * torch.var(_grouped(a), -1, keepdim=True)).flatten(-2),

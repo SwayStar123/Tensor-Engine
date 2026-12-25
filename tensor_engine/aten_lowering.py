@@ -236,6 +236,9 @@ TIES = Stated(
 TIED = {torch.ops.aten.clamp.default, torch.ops.aten.hardtanh.default}
 
 
+FOLD_LIMIT = 16     # entries of a fixed axis folded pair by pair: one graph instruction each
+
+
 def _folded(pair, what: str, over, x, counts):
     """``x`` folded over fixed-count feature axes: ``pair`` (associative) on the literal picks along each."""
     if len(set(counts)) != 1:
@@ -245,6 +248,9 @@ def _folded(pair, what: str, over, x, counts):
         if lab.sort != term.FEATURE or lab.dim.size.powers:
             raise FrontendError(f"a {what} over a position axis: only a fixed-count feature axis is read by literal "
                                 "picks")
+        if lab.dim.base_size > FOLD_LIMIT:
+            raise FrontendError(f"a {what} over {lab.dim.base_size} entries: a pairwise fold is read up to "
+                                f"{FOLD_LIMIT}, and no law of a longer one is stated")
         rest = [v for v in x.labels if v is not lab]
         picks = [term.move(rest, term.Gat(lab, None, i), x) for i in range(lab.dim.base_size)]
         while len(picks) > 1:
@@ -262,7 +268,7 @@ def _logaddexp(a, b):
     return co("add", a, co("softplus", co("sub", b, a)))
 
 
-def _log_softmax(over, x, a, counts):
+def _log_softmax(over, x, counts):
     return co("sub", x, _expand(_folded(_logaddexp, "log-sum-exp", over, x, counts), list(x.labels)))
 
 
@@ -288,8 +294,9 @@ REDUCTIONS = {
     "any": lambda over, x, a, counts: _maximum(over, x, counts),
     "amin": lambda over, x, a, counts: co("neg", _maximum(over, co("neg", x), counts)),
     "var": _variance,
-    "_log_softmax": _log_softmax,
 }
+# as `REDUCTIONS`, for a law that keeps the axes it normalises along
+NORMALISERS = {"_log_softmax": _log_softmax}
 
 
 def _named(t: term.Term, labels: dict) -> term.Term:
@@ -708,10 +715,10 @@ def _reduce(node, a: dict, x: Lowered, counts: list[int]) -> Lowered:
     over = tuple(x.labels[d] for d in axes if x.labels[d] is not None)
     if any(lab.sort == term.BATCH for lab in over):
         raise FrontendError(f"{node.target}: a lowered reduction over the batch axis, which only the objective reads")
-    out = REDUCTIONS[packet(node.target)](over, x.term, a, counts)
-    if set(over) <= set(out.labels):        # a law normalising along its axes keeps them
-        return Lowered(out, x.labels)
-    return Lowered(out, [None if d in axes else lab for d, lab in enumerate(x.labels) if a.get("keepdim") or d not in axes])
+    if (law := NORMALISERS.get(packet(node.target))) is not None:
+        return Lowered(law(over, x.term, counts), x.labels)
+    labels = [None if d in axes else lab for d, lab in enumerate(x.labels) if a.get("keepdim") or d not in axes]
+    return Lowered(REDUCTIONS[packet(node.target)](over, x.term, a, counts), labels)
 
 
 def result_axes(out: Lowered, read: dict, feature, singleton) -> list:
@@ -795,7 +802,7 @@ def _node_term(node, k: int, graphs, replayed, env, dim, parameters, stated: set
         moves = functools.partial(lambda law, v: law(v, a, ins, outs, dim), INDEX[node.target])
         certify(node, [*builds, *(nodes[k] for nodes in replayed)], x, moves)
         return moves(Lowered(_relabel(x.term, x.labels), x.labels, x.stated))
-    if key in REDUCTIONS:
+    if key in REDUCTIONS or key in NORMALISERS:
         dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(tensors[0].labels))
         counts = [math.prod(nodes[k].args[0].meta["val"].shape[d] for d in dims) for nodes in graphs]
         x = tensors[0]
