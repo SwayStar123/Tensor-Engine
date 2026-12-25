@@ -4,8 +4,9 @@ Design note. Read from master bbf02df (`Core/{Cert,CertData,Divisor,Lazy,Linear,
 the fleet reports G02, G03, C12, the referee (`cert_blockers`) and the statement, interface and deletion reviews of
 the first draft. Nothing was built or run. The Lean is `formal/TensorEngine/Core/Proposal.lean` (definitions) and
 `formal/TensorEngine/Proofs/Core/Proposal.lean` (statements, each proof `sorry`): their headers hold the scope, the
-trusted base, the open items and the measured Python cost, which this note does not repeat. Both import
-`Core/Affine.lean`, which design A (`cl-design-scalealg`) declares: they elaborate only after that merge.
+trusted base, the open items and the measured Python cost, which this note does not repeat. Both build on design
+A's files (`cl-design-scalealg`: `Core/Affine.lean`, `Core/AffineGuard.lean`, `Proofs/Core/AffineEval.lean`, the
+generic evaluator in `Rules/Generic/`), read as merged, not compiled.
 
 The trust holes (lex order, `initCoherent` unset, proposer-authored bound lines, `given` pins, G02's lex prefix) are
 `cl-cert-trust-boundary`'s. This is the step after: `Cert.required` as an emitter.
@@ -76,10 +77,25 @@ alternatives; x* is checked to meet one.
 ## 3. The seam with design A
 
 A is the term emitter (one rule expression in one environment), this is the entry emitter (keys over a problem).
-`run P site` is the only call across: `Rules.runAff (bind P site) (Rules.evalOf env expr)` per run of
-`instantiate P site`. The A-side names and the signatures assumed are the `SEAM` block of `Core/Proposal.lean`.
+`run P site` is the only call across: `Rules.runAff b (Rules.Generic.evalG env e)` per run `(env, e)` of
+`instantiate P site : Checked (List (EnvG Aff × RExpr))`, `b` the site's `bind` with a later run's minimums numbered
+after the earlier ones. The A-side names are declared in A's files only; the signatures relied on are the `SEAM`
+block of `Core/Proposal.lean`, to diff against the one of `Core/Affine.lean`. `Aff` is `Core.Affine`: a term's row
+is `Aff.row axis (Core.Affine.sub t (Aff.var v))`, a require's `Aff.row axis (Core.Affine.sub e bound)`, the forms
+A's statements read. A row that does not exist (off the axis, a constant that is not one monomial, a `coeffs` key
+that is no unknown) is `Gap.unsupported`, as is a run `runAff` refuses.
+
+The two designs compose through two statements about this side (`Proofs/Core/Proposal.lean`, each `sorry`):
+- `instantiate_sound`: every run meets A's checked premises (`Rules.Sound`: the axis no `$` name, `EnvG.along` with
+  every size `Var` and `Attr` of the op projected on the axis, `gainsKnown`, `flagFree`) and `Expr.pruneTail`. So
+  `instantiate` refuses what A leaves out (a rule branching on `factor_unknown` at an unknown factor, a gain reading
+  an unknown count): those sites are gaps.
+- `bind_minVar`: a run's `minVar` is injective, uncapped and fresh (named by no scale of the site's runs).
+
+They are the hypotheses of A's `evalG_subst_tail`, `rows_eval` and `eval_rows`, per run and at rational points.
 A's theorems speak at one point; a row is read at two (divisors at `s`, the rest at `y`): `readAt_mixed` is the
-bridge. That the runs are `Rules.forward` / `Rules.delta` at every point is open (the Proofs header, item 3).
+bridge. Open (the Proofs header, item 3): the real-valued link, the join of a site's runs as `Rules.forward` /
+`Rules.delta`, and the runs' changes, parameter scales and context.
 
 ## 4. Cost and order
 

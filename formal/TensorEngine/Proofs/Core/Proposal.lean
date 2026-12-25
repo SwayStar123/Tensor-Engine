@@ -3,7 +3,8 @@
 
    Scope. These bound the rule model's LP, not the executed network: `Recipe` is what the generated rules state at
    the sites' Affine runs (`run`), never what `emit` returns. The network link is each rule's Lean credit and the
-   stated premises a verdict lists. Trusted, pinned by no theorem: `vars`, `order`, `instantiate` and the binder.
+   stated premises a verdict lists. Trusted, pinned by no theorem: `vars`, `order`, the binder, and `instantiate`
+   beyond `instantiate_rules`, `instantiate_inputs`, `instantiate_sound` and `bind_minVar`.
 
    What each verifies in the shipped engine (all on `tensor_engine.certificate.check`'s path, called from `tools/`
    and tests only; `derive` does not ask the core for its coefficients):
@@ -12,6 +13,9 @@
      pins at the Problem's values, premises and givens complete over what the bounds weigh.
    - `attains_feasible`, `bounded_max`, `certified_lexMax`, `certified_unique`: what the four verdict kinds mean; the
      last deletes `certificate.py`'s comparison with the engine's value (718-721).
+   - `instantiate_sound`, `bind_minVar`: the composition with design A. They are the hypotheses `hs`, `hp`, `hinj`,
+     `hfresh` of `evalG_subst_tail`, `rows_eval` and `eval_rows` (`Proofs/Core/AffineEval.lean`) at each run of a
+     site, so a site's rows are `Rules.eval`'s statement at every rational point (the real-valued link: Open 3).
    Python deleted: counted in `Core/Proposal.lean`'s header.
 
    Which statement fails a trivial implementation:
@@ -20,7 +24,9 @@
    - `checkStep := rejected`: `check_certifies`. `checkStep := certified`: `check_pins`, `certified_lexMax`,
      `certified_unique`. (`checkStep` is a definition: these are its specification.)
    - `Recipe := True`: `recipe_capped`. `Recipe := False`: `check_certifies` with `certified_lexMax`'s first part.
-   - `instantiate := .ok []` or other rules: `instantiate_rules`; other inputs: `instantiate_inputs`.
+   - `instantiate := .ok []` or other rules: `instantiate_rules`; other inputs: `instantiate_inputs`; a size left
+     off the axis, or a rule with an unknown gain, kept: `instantiate_sound`; an input read at an `M` variable of the
+     site: `bind_minVar`.
    - Not failed by any statement: `scalesAt := 0` (Open 1) and an empty `vars` or `order` (trusted).
 
    Open (no statement here, with the reason):
@@ -30,10 +36,11 @@
       `Key.minimum`. Until L6 `emit` gives every `.attained` part `Gap.unattained` (referee F9).
    2. The desiderata from the rule model: `Desired` reads `emit` (their rows need the ops' exact scales, item 1).
       No statement verifies a `nonLazy` or `nondegenerate` row.
-   3. The rest of `instantiate_sound`: changes, parameter scales, context, sizes on the ray, every term along the
-      axis (if_ab L3), and `run` = `Rules.forward` / `Rules.delta` (L4). With design A's `evalOf_subst` and
-      `Aff.term_row_iff` at `readAt_mixed`'s point, and L2, this makes `Recipe` `Rules.eval`'s statement. They wait
-      for A's final `EnvOf`.
+   3. `Recipe` as `Rules.eval`'s statement. Stated: each run meets A's premises (`instantiate_sound`, `bind_minVar`:
+      if_ab L3). Not stated: that a run's changes, parameter scales and context are the recipe's (only `xs` is
+      pinned, `instantiate_inputs`); `run`'s join of a site's runs = `Rules.forward` / `Rules.delta` (L4; A's
+      statements are per expression); and A's rational one-point statements (`evalG_subst_tail`, `rows_eval`,
+      `eval_rows`, `Aff.term_row_iff`) at the real two-point reading of a row (`readAt_mixed`: L1, and L2).
    4. `order` and `vars` against the engine: definitions, no theorem possible (synth gap 3.2).
    5. `emit` unchanged under the flags `Problem.cert` recomputes (sv_b M4): needs `decideZeros` / `decideLives`
       idempotent, not checked.
@@ -41,6 +48,7 @@
       `solve.earliest_layer` (a reading taken after the solve), not executed.
    7. The premises of desideratum entries; bounds on linear forms (`Cert.ubs`); the wire's digest. -/
 import TensorEngine.Core.Proposal
+import TensorEngine.Proofs.Core.AffineEval
 import TensorEngine.Proofs.Core.Divisor
 
 namespace TensorEngine.Core.Proposal
@@ -71,7 +79,8 @@ def Desired (P : Problem) (s y : ℕ → ℝ) : Prop :=
 noncomputable def mixed (P : Problem) (own : Option Nat) (r : Solver.Row) (s y : ℕ → ℝ) : ℕ → ℝ :=
   fun i => if (Solver.clean r.form).any (fun e => e.1 == i && Cert.divisor P.cert own e) then s i else y i
 
-/-- The mixed-point reading: design A's one-point theorems apply at `mixed`. -/
+/-- The mixed-point reading: a row read at two points is its form at the one point `mixed` (design A's theorems
+    speak at one point, a rational one: Open 3). -/
 theorem readAt_mixed (P : Problem) (own : Option Nat) (r : Solver.Row) (s y : ℕ → ℝ) :
     Cert.readAt P.cert own s y r = Solver.evalR r.form (mixed P own r s y) := by
   sorry
@@ -90,26 +99,49 @@ theorem recipe_capped (P : Problem) (s y : ℕ → ℝ) (h : Recipe P s y) : Cap
 def inputRead (P : Problem) (t : String) : Option Rules.Aff :=
   match (vars P).idxOf? ("F", t) with
   | some i => some (Rules.Aff.var i)
-  | none => if Cert.produced P.cert t then none else some {}
+  | none => if Cert.produced P.cert t then none else some (Core.Affine.ofExp Rules.Exp.one)
 
-/-- A site's runs evaluate the op's generated rules, as `Cert.replay` does: half of `instantiate_sound`. -/
+/-- A site's runs evaluate the op's generated rules, as `Cert.replay` does. Up to `erase`, which is all the Affine
+    run reads of a rule (`AffM` runs no `readUnder`) and all design A's statements read. -/
 theorem instantiate_rules (P : Problem) (site : Site) (g : Cert.GOp)
-    (runs : List (Rules.EnvOf Rules.Aff × Rules.Expr)) (h : instantiate P site = .ok runs)
+    (runs : List (Rules.EnvG Rules.Aff × Rules.RExpr)) (h : instantiate P site = .ok runs)
     (hg : P.cert.ops[site.op]? = some g) (hl : site.lower = false) :
     match site.fn with
     | .forward => ∃ rs, Rules.Gen.forwardRules (Rules.Protocol.str g.fields "kind") = some rs ∧
-        (runs.map (·.2) = [rs.forward] ∨
+        (runs.map (·.2.erase) = [rs.forward] ∨
           ∃ ds, Rules.Gen.deltaRules (Rules.Protocol.str g.fields "kind") = some ds ∧
-            runs.map (·.2) = [rs.forward, ds.delta])
+            runs.map (·.2.erase) = [rs.forward, ds.delta])
     | .delta => ∃ rs, Rules.Gen.deltaRules (Rules.Protocol.str g.fields "kind") = some rs ∧
-        runs.map (·.2) = [rs.delta] := by
+        runs.map (·.2.erase) = [rs.delta] := by
   sorry
 
 /-- Off an exact choice, every run reads each input at its forward variable. -/
 theorem instantiate_inputs (P : Problem) (site : Site) (g : Cert.GOp)
-    (runs : List (Rules.EnvOf Rules.Aff × Rules.Expr)) (h : instantiate P site = .ok runs)
+    (runs : List (Rules.EnvG Rules.Aff × Rules.RExpr)) (h : instantiate P site = .ok runs)
     (hg : P.cert.ops[site.op]? = some g) (he : site.exact = none) :
     ∀ r ∈ runs, r.1.xs.map some = g.ins.map (inputRead P) := by
+  sorry
+
+/-- Composition (a). Every run `instantiate` returns meets design A's checked premises (`Rules.Sound`: the axis no
+    `$` name; the call's scales and every size of the op, read by the rule or not, on the axis; no gain and no
+    factor branch reading an unknown) at every point with the capped unknowns nonpositive, and its data prunes are
+    at the result: `hs` and `hp` of `evalG_subst_tail`, `rows_eval` and `eval_rows`. `b`: the site's bind, or a
+    later run's renumbering of it (`run`). -/
+theorem instantiate_sound (P : Problem) (site : Site) (runs : List (Rules.EnvG Rules.Aff × Rules.RExpr))
+    (h : instantiate P site = .ok runs) (b : Rules.AffBind) (hb : b.capped = (bind P site).capped)
+    (x : Nat → Rat) (hx : ∀ i, b.capped i = true → x i ≤ 0) :
+    ∀ r ∈ runs, Rules.Sound P.axis b r.1 r.2 x ∧ r.2.erase.pruneTail = true := by
+  sorry
+
+/-- Composition (b). A run's exact-minimum variables are distinct, uncapped and named by no scale of the site's
+    runs: `hinj` and `hfresh` of `eval_rows`. `n`: the minimums of the site's earlier runs (`run`); 0 at the
+    first. -/
+theorem bind_minVar (P : Problem) (site : Site) (runs : List (Rules.EnvG Rules.Aff × Rules.RExpr))
+    (h : instantiate P site = .ok runs) (b : Rules.AffBind) (hb : b.capped = (bind P site).capped) (n : Nat)
+    (hm : ∀ k, b.minVar k = (bind P site).minVar (n + k)) :
+    (∀ j k v, b.minVar j = some v → b.minVar k = some v → j = k) ∧
+      ∀ k v, b.minVar k = some v →
+        b.capped v = false ∧ ∀ r ∈ runs, ∀ t ∈ r.1.data, Rules.Aff.mentions v t = false := by
   sorry
 
 /-! ### The emission -/

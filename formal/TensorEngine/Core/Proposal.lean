@@ -1,7 +1,7 @@
 /- The Proposal schema: the certificate's statement (`Problem`), the rows the recipe imposes on it by address (`Key`,
    `stated`, `emit`), and the checker of an untrusted proposal (`checkStep`). Lean core only; statements in
-   `Proofs/Core/Proposal.lean`; note `docs/research/proposal_schema.md`. A design: read against master bbf02df, never
-   compiled.
+   `Proofs/Core/Proposal.lean`; note `docs/research/proposal_schema.md`. A design: read against master bbf02df and
+   design A's files as merged at c329cd6, never compiled.
 
    Replaces, once built: `Cert.required` / `Cert.entries` (`Core/Cert.lean`), `Cert.verdict` (`Core/Verdict.lean`) and
    the proposer fields of `Cert` (`vars`, `order`, `lp`, `calls`, `whys`, `decided`, `whatIf`). It serves
@@ -13,24 +13,39 @@
    (reply parser, key duals, verdict kinds, conformance check): net -54..+21, about line-neutral.
    `tools/cert_whatif.py` (159) goes with the what-if.
 
-   SEAM. Declared by design A in `Core/Affine.lean`, namespace `TensorEngine.Rules`; used here, never redeclared:
-     structure Aff                                    -- `Aff.var (i : Nat) : Aff`; `Aff.sub (a b : Aff) : Aff`
-     structure ExactMin where var : Nat; left right : Aff
-     structure AffEffects extends EffectsOf Aff       -- `requires : List (Aff × Aff)`, `emits : List (String × Aff)`,
-                                                      -- `minimums : List ExactMin`, `reads : List String`
+   SEAM. Declared by design A, namespace `TensorEngine.Rules`; used here, never redeclared. A's side of it is the
+   `SEAM` block of `Core/Affine.lean`.
+   `Core/Affine.lean`:
+     abbrev Aff := Core.Affine                        -- `const : Core.Scale`, `coeffs : Exp`; unknown `i`: key `$i`
+     Aff.var (i : Nat) : Aff
+     Core.Affine.sub (a b : Core.Affine) : Core.Affine
+     Core.Affine.ofExp (e : Exp) : Core.Affine        -- at `Exp.one`: the unit scale
+     structure EffectsOf (S : Type) where requires : List (S × S) := []; emits : List (String × S) := []
+     structure ExactMin where var : Nat; left : Aff; right : Aff
+     structure AffEffects extends EffectsOf Aff where minimums : List ExactMin := []; reads : List String := []
+                                                      -- `reads`: every claim read, in order, with repeats
      structure AffBind where capped : Nat → Bool; minVar : Nat → Option Nat
-     AffM : Type → Type                               -- a monad
+     abbrev AffM := ReaderT AffBind (StateT AffEffects (Except String))
      structure Emitted where terms : List Aff; effects : AffEffects
      runAff (b : AffBind) (x : AffM (List Aff)) : Except String Emitted
+                                                      -- an error also where `minVar` binds no variable to a minimum
      Emitted.inChannels (channels : List String) (channel : String) (o : Emitted) : List Aff
-     Aff.row (axis : String) (a : Aff) (sub : Solver.Form := []) : Option Solver.Row      -- `a + sub ≤ 0`
+     Aff.row (axis : String) (a : Aff) (sub : Solver.Form := []) : Option Solver.Row
+                                                      -- `a + sub ≤ 0`; `none`: off the axis, a constant that is not
+                                                      -- one monomial, a `coeffs` key that is not `$i`
      ExactMin.below (axis : String) (d : ExactMin) : Option (Solver.Row × Solver.Row)     -- `M ≤ left`, `M ≤ right`
-     ExactMin.attained (axis : String) (d : ExactMin) : Option (List Solver.Row)          -- alternatives, no x*
-     structure EnvOf (α : Type)                       -- `xs : List α` (read by `instantiate_inputs` only)
-     evalOf (env : EnvOf Aff) : Expr → AffM (List Aff)                                    -- the generic evaluator
-   `Expr` is master's `Rules.Expr`. -/
+     ExactMin.attained (axis : String) (d : ExactMin) : Option (List Solver.Row)          -- two alternatives, no x*
+   `Rules/Generic/{Expr,Eval}.lean`:
+     inductive RExpr                                  -- `RExpr.erase : RExpr → Expr`, master's `Rules.Expr`
+     structure EnvG (S : Type)                        -- `xs : List S` (read by `instantiate_inputs` only)
+     Generic.evalG {S : Type} {m : Type → Type} [ScaleAlg S] [RuleMonad S m] (env : EnvG S) : RExpr → m (List S)
+   Read by the statements only: `EnvG.data`, `Aff.mentions` (`Core/AffineGuard.lean`) and
+   `structure Sound (axis : String) (b : AffBind) (env : EnvG Aff) (e : RExpr) (x : Nat → Rat) : Prop`
+   (`Proofs/Core/AffineEval.lean`; fields `plain`, `along`, `gains`, `flag`, `capped`).
+   `Aff.*` is applied prefix: a `Core.Affine` value does not resolve `.row`. -/
 import TensorEngine.Core.Affine
 import TensorEngine.Core.Cert
+import TensorEngine.Rules.Generic.Eval
 
 namespace TensorEngine.Core.Proposal
 
@@ -131,16 +146,17 @@ def bind (P : Problem) (site : Site) : Rules.AffBind where
 
 /-- TRUSTED, to write: the runs the rule model makes at a site (a forward call of a pretrained weight also its grown
     part's delta), their inputs, changes and parameter scales at the variables (`Rules.Aff.var`), every size
-    projected on the ray, a `Site.exact` choice and a run's `exact` at the forms of `Cert.exactOf`. A refusal: an
-    exactly unit tensor, split reads, a copy axis, a symbolic branch. -/
-def instantiate (P : Problem) (site : Site) : Cert.Checked (List (Rules.EnvOf Rules.Aff × Rules.Expr)) := sorry
+    (each size `Var` and `Attr` of the op, read by the rule or not) projected on the axis, a `Site.exact` choice and
+    a run's `exact` at the forms of `Cert.exactOf`. A refusal: an exactly unit tensor, split reads, a copy axis, a
+    symbolic branch, and a run failing a premise design A checks (`instantiate_sound`). -/
+def instantiate (P : Problem) (site : Site) : Cert.Checked (List (Rules.EnvG Rules.Aff × Rules.RExpr)) := sorry
 
 /-- One site's Affine run. A later run's terms and emissions join the first's terms (`Rules.withEmits`,
     `Cert.pairedRuns`) and its minimums are numbered after the earlier ones. -/
 def run (P : Problem) (site : Site) : Except Gap Rules.Emitted := do
   let b := bind P site
-  let aff := fun (b : Rules.AffBind) (r : Rules.EnvOf Rules.Aff × Rules.Expr) =>
-    (Rules.runAff b (Rules.evalOf r.1 r.2)).mapError Gap.unsupported
+  let aff := fun (b : Rules.AffBind) (r : Rules.EnvG Rules.Aff × Rules.RExpr) =>
+    (Rules.runAff b (Rules.Generic.evalG r.1 r.2 : Rules.AffM (List Rules.Aff))).mapError Gap.unsupported
   match ← (instantiate P site).mapError (fun e => Gap.unsupported e.text) with
   | [] => throw (.unsupported "no rule")
   | first :: grown =>
@@ -241,17 +257,19 @@ def stated (P : Problem) : Key → Except Gap (Option Nat × List Solver.Row)
   | .term v site n => do
     let o ← run P site
     let some t := (termsOf (((vars P)[v]?).elim "" (·.1)) site o)[n]? | throw (.unsupported s!"no term {n}")
-    let some r := t.row P.axis [(v, -1)] | throw (.unsupported s!"a term is not along {P.axis}")
+    let some r := Rules.Aff.row P.axis (Core.Affine.sub t (Rules.Aff.var v))
+      | throw (.unsupported s!"a term is no row along {P.axis}")
     pure (some v, [r])
   | .require site n => do
     let o ← run P site
     let some (e, b) := o.effects.requires[n]? | throw (.unsupported s!"no require {n}")
-    let some r := (e.sub b).row P.axis | throw (.unsupported s!"a require is not along {P.axis}")
+    let some r := Rules.Aff.row P.axis (Core.Affine.sub e b)
+      | throw (.unsupported s!"a require is no row along {P.axis}")
     pure (none, [r])
   | .minimum site n part => do
     let o ← run P site
     let some d := o.effects.minimums[n]? | throw (.unsupported s!"no minimum {n}")
-    let off := Gap.unsupported s!"a minimum's piece is not along {P.axis}"
+    let off := Gap.unsupported s!"a minimum's piece is no row along {P.axis}"
     match part with
     | .belowLeft => (d.below P.axis).elim (throw off) fun (l, _) => pure (none, [l])
     | .belowRight => (d.below P.axis).elim (throw off) fun (_, g) => pure (none, [g])
