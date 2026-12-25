@@ -20,6 +20,12 @@ def replica_group(model: str) -> str:
     return f"{model} replica width coverage"
 
 
+def replica_unresolved_group(model: str) -> str:
+    """The group of a release replica's unresolved width coverage cells (underpowered, consistent, unchecked or
+    undetermined: `experiments/release/replica_gate.py`); the list only shrinks."""
+    return f"{model} replica width unresolved"
+
+
 @dataclass(frozen=True)
 class Miss:
     group: str              # what the consuming test reads (`listed`)

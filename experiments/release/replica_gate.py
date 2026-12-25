@@ -1,7 +1,8 @@
 """Execution validation of a release replica's width conformance (`tests.coverage_replica.MODELS`): measure its width
 conformance once at 8 seeds on the derivation with every sign read's P_eff declared (`tests.coverage_replica.declared`),
-and gate every parameter's coverage cells against `tests.known_misses`' replica group: an unlisted failure fails, and so
-does a listed cell that no longer fails or a row whose coverage was lost (`gate`, `Cell.lost`). Rows an open lr reaches
+and gate every parameter's coverage cells against `tests.known_misses`' replica groups: an unlisted failure or
+unresolved cell fails, and so does a listed cell that no longer fails (or resolves) or a row whose coverage was lost
+(`gate`, `Cell.lost`). Rows an open lr reaches
 (its branches move apart along width, `open_lrs`) are read from the run past its meeting.
 
     python -m experiments.release.replica_gate --model deepseek_v41 [--widest 16]
@@ -23,7 +24,7 @@ from tensor_engine.sde import Undetermined
 from tensor_engine.validate import DEFAULT_RATIOS, Check, module_conformance
 from tensor_engine.verification import Outcome
 from tests.coverage_replica import DEPTH, MODELS, _example_of, _replicas, declared, derived
-from tests.known_misses import listed, replica_group
+from tests.known_misses import listed, replica_group, replica_unresolved_group
 
 # what the sign reads' meetings rest on (`finite_width.counted`), which the replica's attention, token lookups and
 # depth do not establish
@@ -31,8 +32,16 @@ PREMISES = (f"the dense meetings rest on the stated {UNCORRELATED_INPUTS.name} a
             f"the depth reads' on {ISOTROPIC_ACTION_COTANGENTS.name}, which the replica does not establish")
 
 
+# the cells a pass does not resolve: they fail unless listed in `replica_unresolved_group`
+UNRESOLVED = (Outcome.UNDERPOWERED, Outcome.CONSISTENT, Outcome.UNCHECKED, Outcome.UNDETERMINED)
+
+
 def listed_cells(model: str) -> set:
     return set(listed(replica_group(model)))
+
+
+def listed_unresolved(model: str) -> set:
+    return set(listed(replica_unresolved_group(model)))
 
 
 def held(model: str) -> dict:
@@ -73,23 +82,26 @@ def _past_every_meeting(result) -> str:
 
 
 def gate(model: str, name: str, cells, result) -> list[str]:
-    """Why ``name``'s width cells break the gate: a listed cell missing or not failing, an unlisted failure, or a cell
-    not failing as listed with a row measured but not read in either sweep (`Cell.lost`: its coverage lost, so no
-    crossover, straddle or roundoff drop hides a row). A status the derivation sets (unchecked, refused, a coefficient
-    the theory leaves open or a rule it does not derive for the run) or an underpowered row passes. Lost coverage fails
+    """Why ``name``'s width cells break the gate: a listed cell missing or not as listed (failing, or unresolved:
+    `UNRESOLVED`), an unlisted failure or unresolved cell, or a cell with a row measured but not read in either sweep
+    (`Cell.lost`: its coverage lost, so no crossover, straddle or roundoff drop hides a row). Lost coverage fails
     whatever the cell's status: a listed failure hides no other row."""
-    listed_set = listed_cells(model)
-    problems = [f"listed cell {name} {coefficient} is not covered" for n, coefficient in sorted(listed_set)
+    failing, unresolved = listed_cells(model), listed_unresolved(model)
+    problems = [f"listed cell {name} {coefficient} is not covered" for n, coefficient in sorted(failing | unresolved)
                 if n == name and coefficient not in cells[name]]
     for coefficient, by_axis in cells[name].items():
-        cell, is_listed = by_axis["width"], (name, coefficient) in listed_set
+        cell, key = by_axis["width"], (name, coefficient)
         lost = [f"coverage lost: {check} ({kind.value}) outside the measurable widths: {_past_every_meeting(result)}"
                 for kind, check in cell.lost]
         if cell.status is Outcome.FAILED:
-            problems += lost if is_listed else [f"unlisted miss: {name} {coefficient}: {cell.reason}", *lost]
+            problems += lost if key in failing else [f"unlisted miss: {name} {coefficient}: {cell.reason}", *lost]
+        elif cell.status in UNRESOLVED:
+            problems += lost if key in unresolved else [
+                f"unlisted unresolved cell: {name} {coefficient} ({cell.status.name}): {cell.reason}", *lost]
+        elif key in failing | unresolved:
+            problems += lost or [f"listed cell {name} {coefficient} is {cell.status.name}: {cell.reason}"]
         else:
-            problems += lost or ([f"listed miss {name} {coefficient} does not fail ({cell.status.name}): "
-                                  f"{cell.reason}"] if is_listed else [])
+            problems += lost
     return problems
 
 
@@ -173,7 +185,8 @@ def problems(model: str, widest: float | None) -> list[str]:
     result = measure(model, widest)
     found = [p for name in derived(model)[2] for p in _parameter(model, name, result)]
     names = set(derived(model)[2])
-    found += [f"listed cell for unknown parameter {n}" for n, _ in listed_cells(model) if n not in names]
+    found += [f"listed cell for unknown parameter {n}" for n, _ in listed_cells(model) | listed_unresolved(model)
+              if n not in names]
     return found + _open_lrs(model, result) + sweep_gate(result) + _planted(model, result)
 
 
