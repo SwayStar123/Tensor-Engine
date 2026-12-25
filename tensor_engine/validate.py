@@ -4036,10 +4036,11 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
     buffers = [(b, b.detach().clone()) for b in model.buffers()]
     state = generator_states()
 
-    def restore(tensors) -> None:
+    def restore(tensors) -> None:       # only those changed: an in-place write is a forward state change (`SetupGuard`)
         with torch.no_grad():
             for p, value in tensors:
-                p.copy_(value)
+                if not torch.equal(p, value):
+                    p.copy_(value)
 
     def read() -> tuple:     # the parameters as stepped, the buffers and random state as before; then all restored
         restore_generators(state)
