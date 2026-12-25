@@ -311,12 +311,15 @@ def _batch_norm_stack(build=BatchNormStack):
     return trace(build, _rows(8), None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
 
 
+def _stacked(width, depth=1, block=_Residual):
+    model = _Stacked(width)
+    model.blocks = nn.ModuleList([block(width) for _ in range(depth)])
+    return model
+
+
 def _stack(block=_Residual):
-    def build(width):
-        model = _Stacked(width)
-        model.blocks = nn.ModuleList([block(width)])
-        return model
-    return trace(build, STACK_TOKENS, (8, 16), {"x": "BTF"}, stacks={"blocks": "depth"}, check=False)
+    return trace(functools.partial(_stacked, block=block), STACK_TOKENS, (8, 16), {"x": "BTF"},
+                 stacks={"blocks": "depth"}, check=False)
 
 
 class _Plain(_Residual):
@@ -830,12 +833,6 @@ class _Reused(_Residual):
 
     def forward(self, x):
         return x + self.fc(torch.tanh(self.fc(torch.relu(x))))
-
-
-def _stacked(width, depth=1, block=_Residual):
-    model = _Stacked(width)
-    model.blocks = nn.ModuleList([block(width) for _ in range(depth)])
-    return model
 
 
 def _twice_tanh(width):
