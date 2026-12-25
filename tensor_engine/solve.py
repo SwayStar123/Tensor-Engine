@@ -4479,6 +4479,48 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
         d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + below))
 
 
+def _remembered_peaks(d: Derivation, optimizer, trained: Derivation) -> None:
+    """A step that does not grow with its gradient but whose size remembers the run's largest (`Optimizer.peak_memory`),
+    against ``trained``'s training gradient: a recurrence reading above it is a `NotMaximal` gap and the premise unread;
+    the premise is derived where none is, both brackets of the recurrence are complete and the readings rest on no
+    premise; else it stays stated."""
+    from .onset import orders     # cycle: onset imports solve
+    remembering = {}
+    for name, r in d.params.items():
+        if r.mu is None or r.grad is None or optimizer.sized_by_peak(r.param, r.geometry):
+            continue
+        found = optimizer.peak_memory(r.param, r.geometry)
+        if found is not None and (degree := optimizer.noise_powers(r.param, r.geometry)[0] - found[0]) > 0:
+            remembering[name] = degree, found[1]
+    if not remembering or not trained.settled:
+        return
+    try:
+        run = orders(d, optimizer, damping=False)
+    except DerivationError:
+        return
+    premised, unread = _premised_gradients(d), set()
+    brackets = (run,) if run.lower is None else (run, run.lower)
+    for name, (degree, premise) in remembering.items():
+        r, training = d.params[name], trained.params[name].grad
+        read = (step.get(name) for bracket in brackets for step in bracket.grad)
+        peak = mono_max([training, r.grad, *(g for g in read if g is not None)])
+        if above_somewhere(peak, training):
+            r.grad_peak = peak
+            d.issues.append(NotMaximal(
+                f"{name}'s step is sized by the largest gradient it remembers, its run's peak {peak}, above its "
+                f"training-scale one {training}: in training it is below its derived update by ({training} / "
+                f"{peak})^{degree} on the rays where that ratio is below 1", (name,),
+                "a step forgetting larger gradients (normalised per step or by an EMA)"))
+            decide(d, premise, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
+        elif run.bracketed and name not in premised:
+            r.grad_peak = peak
+            decide(d, premise, Decision.DERIVED, f"{name}: its run's peak is its training-scale gradient on every ray")
+        else:
+            continue
+        unread.add((name, premise.name))
+    premise_decisions.discharge(d, unread)
+
+
 def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
     if refused := _excluded_derivation(graph, assumptions):
@@ -4509,8 +4551,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     other_scale = GradientScale.INIT if training else GradientScale.TRAINING
     grows = steps_grow_with_gradient(graph, optimizer, geometry)
     damped = eps_params(d, optimizer)
+    remembers = any(optimizer.peak_memory(p, geometry[name]) for name, p in graph.params.items() if p.trainable)
     other = None
-    if damped or grows and not training:
+    if damped or (grows or remembers) and not training:
         try:
             other = evaluate_resolved(graph, d.scales, replace(d.assumptions, gradient_scale=other_scale),
                                       d.evaluated_factors, unsettled=True)
@@ -4612,6 +4655,9 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
     readouts = readout_coherence(coherent_readouts(d, optimizer))
     d.stated = tuple(dict.fromkeys(d.stated + used + read_gradients + capture_stated + readouts))
     d.param_stated = by_param
+    if remembers and (training or isinstance(other, Derivation)):
+        _remembered_peaks(d, optimizer, d if training else other)
+    premise_decisions.apply(d, optimizer)
     _state_ray_limits(d)
     d.rises = _rises(graph, d, optimizer, geometry)
     _decide_product_scales(d)

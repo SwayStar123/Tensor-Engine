@@ -59,7 +59,8 @@ def apply(d, optimizer=None) -> None:
                     decide(d, statement, Decision.DERIVED, f"{ruling.site}: {ruling.reason}")
                     held.add((ruling.site, statement.name))
                     continue
-                tensor = d.graph.tensors.get(ruling.site)
+                # an optimizer premise's site is a parameter, which may share its output's name
+                tensor = None if transform else d.graph.tensors.get(ruling.site)
                 if tensor is not None and tensor.producer is not None:
                     decided, refusal = refute_premise(tensor.producer, d, statement, (ruling.reason, ruling.ray))
                 else:
@@ -69,14 +70,15 @@ def apply(d, optimizer=None) -> None:
                     refusal = NotDerived(f"{reason} (refuted premise: {statement.name})", (ruling.site,))
                 decide(d, decided, decided.outcome, decided.reason)
                 d.issues.append(refusal)
-                refuted.add((ruling.site, statement.name))
+                if not transform:   # `withhold` drops a transform's premise from every parameter, not this site alone
+                    refuted.add((ruling.site, statement.name))
     if held:
-        _discharge(d, held)
+        discharge(d, held)
     if refuted:
         withhold(d, refuted)
 
 
-def _discharge(d, held: set[tuple[str, str]]) -> None:
+def discharge(d, held: set[tuple[str, str]]) -> None:
     """Drop each held premise at its sites: from the parameters it is held at, from a statement's ``at``, and the
     statement itself once it is left at no site and no parameter."""
     d.param_stated = {p: tuple(s for s in items if (p, s.name) not in held) for p, items in d.param_stated.items()}

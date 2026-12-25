@@ -39,7 +39,7 @@ from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE, CONDITIONA
                           Structure)
 
 
-from . import certified, core
+from . import certified, core, premise_decisions
 from ._scalar import full_rank_rms_width
 from .capture import Law
 from .checks import Passed
@@ -66,7 +66,7 @@ from .lag_enclosure import LagLift, float_bound, meetings
 from .linear_filter import Filter
 from .newton_schulz import Orthogonaliser
 from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
-                             use_terms)
+                             param_geometry, use_terms)
 from .symbolic_betas import Gaps
 from .unit_ball import UnitBall
 from .working_precision import working_dtype
@@ -144,6 +144,13 @@ class Optimizer:
         """(e, p) for the batch/duration rules (`sde.schedule`): the update ~ g^e, and the damping is added
         to a quantity ~ g^p (None: no damping)."""
         raise NotImplementedError
+
+    def peak_memory(self, param, geometry: ParamGeometry) -> tuple[int, Stated] | None:
+        """The step's `Transform.peak_memory`; None where a constraint sets the step's size whatever the gradient."""
+        manifold = self.manifold_for(param, geometry)
+        if manifold is not None and manifold.noise_powers(1, None)[0] == 0:
+            return None
+        return self.transform_for(param, geometry).peak_memory
 
     def sized_by_peak(self, param, geometry: ParamGeometry) -> bool:
         """Whether the step grows with the gradient (``noise_powers`` degree above 0, SGD), so the largest gradient of
@@ -762,6 +769,12 @@ class Transform:
         within its cap (P452 onset Thm O10.1 (ii); beta2 = 0 < beta1 is refused by `check_betas`). False where no rule
         says so: the step then reads its window's largest gradient (Thm O10.1 (i), `TimeStep.lean` `stepOrder`)."""
         return False
+
+    @property
+    def peak_memory(self) -> tuple[int, Stated] | None:
+        """(the step's degree in the run's largest gradient, which its size remembers; the premise that this largest
+        is at the training scale). None: it forgets it (an EMA, a single step's normaliser) or none is declared."""
+        return None
 
     def below_damping_degree(self) -> int | None:
         """Gradient homogeneity where this transform's damping dominates; None when undamped."""
@@ -1429,7 +1442,9 @@ RUN_MAX_SECOND_MOMENT = Stated(
     "(the step bound holds) and degree 0; it reads that bound as attained, which needs max_s V_s = Theta(V_t): the "
     "gradient's entry scale at its run's peak and in training share one exponent. Where the gradient falls below its "
     "peak the step falls by g / g_peak, below the derived update (the run max never forgets, unlike an EMA on any "
-    "clock); its step one is Adam's (max V_1 = V_1).")
+    "clock); its step one is Adam's (max V_1 = V_1). Decided against the run's gradients where the recurrence reads "
+    "them (`solve._remembered_peaks`): derived where the peak is the training gradient, a `NotMaximal` bound where "
+    "above; stated where the readings rest on a premise or the recurrence is refused.")
 LINE_MONOTONICITY = Monotonicity(True, Stated(
     "unit lines monotone",
     "Each line u / (|u| + eps) is the gradient of the convex phi(u) = |u| - eps log(1 + |u| / eps) (at eps = 0 a "
@@ -1580,11 +1595,15 @@ class Elementwise(Transform):
         return not self.damped
 
     @property
+    def peak_memory(self):
+        return (-1, RUN_MAX_SECOND_MOMENT) if self.amsgrad else None
+
+    @property
     def assumes(self):
         assumptions = (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE,) + (() if self.damped else (NONZERO_SIGN_ARGUMENTS,))
         if self.moment.assumption is not None:
             assumptions += (self.moment.assumption,)
-        return assumptions + ((RUN_MAX_SECOND_MOMENT,) if self.amsgrad else ())
+        return assumptions + (() if self.peak_memory is None else (self.peak_memory[1],))
 
     @property
     def name(self):
@@ -1802,6 +1821,26 @@ RANK_ONE_GRADIENT = Stated(
     gradient_rank=True, counted_rank=True)
 
 
+@premise_decisions.decides(FULL_RANK_GRADIENT, optimizer=True)
+@premise_decisions.decides(CAPPED_RANK_GRADIENT, optimizer=True)
+def _spans_below_the_counted_rank(d, statement, optimizer):
+    """Both premises read the gradient's rank as the counted one, min(fans, cap): refuted where a span of the
+    parameter's inputs or output gradients (`span.param_spans`) stays below it as an axis grows."""
+    geometry = param_geometry(d.graph)
+    for name, stated in d.param_stated.items():
+        if statement not in stated:
+            continue
+        g, cap = geometry[name], optimizer.transform_for(d.graph.params[name], geometry[name]).cap
+        counted = g.read_fan_in.min(g.fan_out)
+        if cap is not None:
+            counted = counted.min(_cap_size(cap))
+        for count in _span_counts(g):
+            if (ray := witness(counted, count.size)) is not None:
+                yield premise_decisions.Ruling(name, False, f"the {count.what} (growth {_growth(count.size)}) stays "
+                                               f"below the counted rank {counted}", ray_label(ray))
+                break
+
+
 def flat_rank_premise(cap) -> Stated | None:
     """The premise of a flat step's counted rank: no cap, `FULL_RANK_GRADIENT`; a
     declared cap or rank, `CAPPED_RANK_GRADIENT`; none for rank one or a rank read off the graph (`RANK_READING`)."""
@@ -1832,7 +1871,8 @@ RANK_READING = Stated(
     "rank reading",
     "rank='auto' reads the gradient's rank r = min(R, b_in, b_out) in the limit: R the parameter's outer-product terms "
     "per step summed over its uses (a routed member's: the share k / N selecting it), capped by the distinct inputs "
-    "they read (a vocab smaller than the width), b_in, b_out its read fans. These counts bound the rank above, read as "
+    "they read (a vocab smaller than the width) and by the spans of the inputs and output gradients "
+    "through fixed linear maps (`span`), b_in, b_out its read fans. These counts bound the rank above, read as "
     "the rank only if the terms' inputs and backward signals span r directions. r is the min of the terms' scales on "
     "every ray (`ExactRank`, an envelope where different terms are the smallest along different axes); along each "
     "axis alone its exponent is that of the term smallest in the limit (equal exponents: the smaller at the base, R "
@@ -1912,7 +1952,8 @@ class RankReading:
         (`_unknown_lift`); regime "any" where the two coincide. A declared R has no lift: step one's crossings hold
         at every step."""
         read = self.lifted_by is not None
-        moved = {"input_set"} if self.drifting and read else set()
+        # past step one the lags' spans differ (their values move with the weights): no bound is carried across them
+        moved = {name for name, _ in _SPANS} | ({"input_set"} if self.drifting else set()) if read else set()
         out = []
         for axis, derived in self.derived:
             ones = [(c, 1.0) for c in self.crossings if c.axis == axis]  # boundary: float — step one's constant
@@ -2109,12 +2150,12 @@ def _lifted_crossings(axis: str, derived: Fraction, terms: tuple[BaseCount, ...]
 
 
 def read_rank(geometry: ParamGeometry, lifted_by: Transform | None) -> RankReading:
-    """The gradient's rank r = min(R, b_in, b_out) in the limit (`RANK_READING`): R the use count and the distinct-input
-    cap, b_in / b_out the read fans; ``lifted_by``: the transform whose `lag_lift` lifts R past step one
-    (`LAG_LIFT`). r is the terms' min on every ray: "full" if it is the fans' min there and a fan is r along every
-    axis alone (`_limit`), "one" if r is fixed at one and the lag lift cannot raise it, else an `ExactRank` of it.
-    Along each axis alone it holds above the last meeting with a term of larger exponent smaller at the base
-    (`_crossings`); a joint ray's meetings are its projection's (`Graph.along`)."""
+    """The gradient's rank r = min(R, b_in, b_out) in the limit (`RANK_READING`): R the use count, the distinct-input
+    cap and the spans of its inputs and output gradients, b_in / b_out the read fans; ``lifted_by``: the transform
+    whose `lag_lift` lifts R past step one (`LAG_LIFT`). r is the terms' min on every ray: "full" if it is the fans'
+    min there and a fan is r along every axis alone (`_limit`), "one" if r is fixed at one and the lag lift cannot
+    raise it, else an `ExactRank` of it. Along each axis alone it holds above the last meeting with a term of larger
+    exponent smaller at the base (`_crossings`); a joint ray's meetings are its projection's (`Graph.along`)."""
     terms, premises = _rank_terms(geometry)
     axes = sorted({axis for count in terms for axis in count.size.axes})
     limits = tuple((axis, _limit(terms, axis)) for axis in axes)
@@ -2144,6 +2185,25 @@ def _limit(terms, axis: str | None) -> BaseCount:
     return min(tied, key=lambda c: (not all(c.size.le(o.size) for o in tied), c.input not in ("uses", "input_set")))
 
 
+_SPANS = (("input_span", "span of the inputs its uses read per step"),
+          ("output_span", "span of its uses' output gradients per step"))
+
+
+def _span_counts(geometry: ParamGeometry) -> list[BaseCount]:
+    """The spans (`span.param_spans`) below both read fans somewhere, along an axis or at the base: the others add
+    nothing to the fans."""
+    fans = ((geometry.read_fan_in, geometry.base_read_fan_in), (geometry.fan_out, geometry.base_fan_out))
+    found = []
+    for name, what in _SPANS:
+        if (span := getattr(geometry, name)) is None:
+            continue
+        size, base = span
+        if all(witness(fan, size) is not None or size.le(fan) and None not in (base, at_base) and base < at_base
+               for fan, at_base in fans):
+            found.append(BaseCount(name, what, size, base))
+    return found
+
+
 def _rank_terms(geometry: ParamGeometry) -> tuple[list[BaseCount], tuple[Stated, ...]]:
     """The terms of r = min(R, b_in, b_out) (`read_rank`; R first, then the distinct-input cap last) and what R rests
     on (`_outer_products`); refused where a base is unknown."""
@@ -2152,6 +2212,7 @@ def _rank_terms(geometry: ParamGeometry) -> tuple[list[BaseCount], tuple[Stated,
              BaseCount("fan_out", "fan-out", geometry.fan_out, geometry.base_fan_out)]
     if (input_set := geometry.input_set) is not None:
         terms.append(BaseCount("input_set", "distinct inputs per step (summed over its uses)", *input_set))
+    terms += _span_counts(geometry)
     unknown = [count.what for count in terms if count.base is None]
     if unknown:
         raise DerivationError(f"rank 'auto': unknown base {'; '.join(unknown)} (declare base sizes and base_uses, or "
@@ -2207,7 +2268,8 @@ def counts_declared(geometry: ParamGeometry) -> bool:
     measurement's base_uses), the fans' and the distinct inputs' base sizes, a routed share. There a rank "full" that
     the rules rest on (`FULL_RANK_GRADIENT`) is read instead (`declared_rank`)."""
     bases = (geometry.base_uses, geometry.base_read_fan_in, geometry.base_fan_out,
-             *(() if geometry.input_set is None else (geometry.input_set[1],)))
+             *(() if geometry.input_set is None else (geometry.input_set[1],)),
+             *(count.base for count in _span_counts(geometry)))
     return None not in bases and UNRECORDED not in geometry.routed
 
 
