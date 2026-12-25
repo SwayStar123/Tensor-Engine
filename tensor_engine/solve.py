@@ -2008,7 +2008,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     weak_params, unattained = unattained_gradients(graph, a, zero)
     readings = _unattained(graph, zero, a, structure)
     interior = graph.factor_interior()
-    gauged = {t for _, t in graph.factor_absorbers(zero).values()}
+    uncapped = _uncapped(graph, zero)
     from .roles import identity_streams, stream_maps
     maps = stream_maps(graph)
     # Under non_lazy, in both builds alike (their exact minimums are variables of both): a tensor -> (the sources of
@@ -2141,7 +2141,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             # parameter's use absorbing one keeps its init row alone, the gauge of the two (`Graph.factor_absorbers`)
             fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init",
                                   capped=out.name not in interior or _in_stream(op))
-            capped = out.name not in interior | gauged or _in_stream(op)
+            capped = out.name not in uncapped
             ctx.frozen = ctx.used_known = False
             delta_before = len(used)
             operand_xs = [fwd[t] for t in rules.operands(op)]
@@ -2550,6 +2550,14 @@ def _deviation_var(graph: Graph, op: Op, fwd: dict, change: dict, trained: dict,
         return found[2]
     finally:
         ctx.frozen = False
+
+
+def _uncapped(graph: Graph, zero: set[str]) -> frozenset[str]:
+    """The tensors with no O(1) change, trained-scale or noise check of their own, in the solver's rows and the
+    evaluator's checks alike: a free multiplier's placement rescales them (`Graph.factor_interior`, their init too) or
+    a parameter's use absorbing one is gauged by its init row alone (`Graph.factor_absorbers`); never a stream op's."""
+    rescaled = graph.factor_interior() | {t for _, t in graph.factor_absorbers(zero).values()}
+    return frozenset(t for t in rescaled if not _in_stream(graph.tensors[t].producer))
 
 
 def _noise_channels(graph: Graph) -> tuple:
@@ -8871,14 +8879,14 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     crossovers = _crossovers(graph, ctx, assumptions, fwd)     # before the gradients' deviation runs (`copies`)
     zero = {n for n in graph.params if _zero_init(scales.get(n))}     # the effective init (an init= override too)
-    uncapped = graph.factor_interior() | {t for _, t in graph.factor_absorbers(zero).values()}    # (`_build_rows`)
+    uncapped = _uncapped(graph, zero)
     for t in graph.tensors.values():
         if t.producer is None or _in_stream(t.producer) or t.name in uncapped:
             continue
         for channel, value in change[t].items():
             if value is not None:
                 ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})", (t.name, "delta"))
-    noise = _propagate_noise(graph, scales, ctx, fwd, change) if _noise_channels(graph) else {}
+    noise = _propagate_noise(graph, scales, ctx, fwd, change, uncapped) if _noise_channels(graph) else {}
     for name, by_channel in streams.items():
         for value in by_channel.values():
             if value is not None:                # None: nothing changes the stream (e.g. all of it frozen)
@@ -10917,9 +10925,10 @@ def _trained_scale(fwd: Mono, change: dict) -> Mono:
 
 
 def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, fwd: dict,
-                     change: dict) -> dict:
+                     change: dict, uncapped: frozenset[str]) -> dict:
     """Every tensor's noise in each noise channel the graph injects into (`_noise_terms`), the residual streams'
-    noise iterated to its fixed point as their changes are; "noise <= 1" checks go to ``ctx.issues``."""
+    noise iterated to its fixed point as their changes are; "noise <= 1" checks go to ``ctx.issues``, except on
+    ``uncapped`` (`_uncapped`)."""
     with _regimes_into(ctx):
         frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
         trained = {t: _trained_scale(fwd[t], change[t]) for t in fwd}
@@ -10948,7 +10957,7 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
                 ctx.unsettle(f"residual streams' {c} did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
                              f"sweeps; last state: {updated}")
             for t, value in noise.items():
-                if value is not None:
+                if value is not None and t.name not in uncapped:
                     # its row: the change's, whose closure (`rests_on`) covers the changes the noise reads
                     ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step", (t.name, "delta"))
             result[c] = noise
