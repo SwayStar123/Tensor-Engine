@@ -13,12 +13,12 @@ from torch.nn.utils import parametrize
 
 from tensor_engine import trace
 from tensor_engine.errors import FrontendError
-from tensor_engine.forward_check import entries, links
-from tensor_engine.frontend import _symbolic_trace, node_block
+from tensor_engine.forward_check import check, entries, links
+from tensor_engine.frontend import _symbolic_trace, carried_chains, node_block
 from tensor_engine.read_log import Reads
 from tests.plants import Plant
 from tests.plants.refusals_0 import _builder
-from tests.test_forward_check import Policy, RoundedScale, SharedInput, Twin, TwoRounded, _activated
+from tests.test_forward_check import Carried, Policy, RoundedScale, SharedInput, Twin, TwoRounded, _activated
 
 NOT_CHECKS = {
     "tensor_engine.frontend:Traced.check_forward.<locals>.refuse": "unplantable clean case: it raises on every call; "
@@ -39,6 +39,80 @@ def _checked(change: str = "none", target=None, forward: bool = True):
     traced = _policy(change)
     traced = replace(traced, forward=traced.forward if forward else None)
     return traced.check_forward(Policy(128, change) if target is None else target, SCALE)
+
+
+class _Block(nn.Module):
+    def __init__(self, width, twice):
+        super().__init__()
+        self.conv, self.twice = nn.Conv2d(width, width, 3, padding=1), twice
+
+    def forward(self, h):
+        r = torch.relu(self.conv(h))
+        return h + (torch.relu(r) if self.twice else r)
+
+
+class _Stack(nn.Module):
+    """A residual stack that, past one block, may differ from its first block's repeat: its forward skips its last
+    block ("idle"), its later blocks run one more operation ("longer"), or one runs after the stack ("extra")."""
+
+    def __init__(self, width, depth, change="none"):
+        super().__init__()
+        self.change = change if depth > 1 else "none"
+        self.stem, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
+        self.blocks = nn.ModuleList(_Block(width, self.change == "longer" and k > 0) for k in range(depth))
+
+    def forward(self, x):
+        h = self.stem(x)
+        for block in self.blocks[:-1] if self.change == "idle" else self.blocks:
+            h = block(h)
+        return self.head(torch.relu(h) if self.change == "extra" else h)
+
+
+@functools.cache
+def _declared(build):
+    """``build`` traced at one block, its stack declared along depth (no deeper build)."""
+    return trace(lambda width: build(width, 1), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"},
+                 stacks={"blocks": "depth"})
+
+
+def _said(run, said: str):
+    """``run()``, its refusal the one that says ``said``."""
+    try:
+        return run()
+    except FrontendError as refusal:
+        assert said in str(refusal), refusal
+        raise
+
+
+def _stacked(target=None, build=_Stack):
+    """``build``'s one-block trace checked against ``target`` (default: its own four blocks)."""
+    return _declared(build).check_forward(_Stack(32, 4) if target is None else target, {"width": 32, "depth": 4})
+
+
+def _lengths(change: str = "none"):
+    """`forward_check.check` of four `_Stack` blocks on its one-block trace, as `Traced._folded` calls it but for
+    `stream_inputs`, which refuses blocks of unlike structure before it."""
+    traced = _declared(_Stack)
+
+    def block_of(node):
+        return node_block(node, traced.stack_outside)
+
+    def refuse(why):
+        raise FrontendError(why)
+    gm = _symbolic_trace(_Stack(32, 4, change), (torch.randn(2, 3, 8, 8),), use_export=False)
+    index = {node: k for k, node in enumerate(gm.graph.nodes)}
+    streams = {block: index[chain[0]] for block, chain in carried_chains(gm.graph.nodes, block_of, {}).items()}
+    return check(traced.forward.entries, traced.forward.links, entries(gm, block_of, traced._unstacked_name), streams,
+                 {"blocks": ("0", "1", "2", "3")}, refuse)
+
+
+# a target that is not its trace's stack, and what `forward_check.check` refuses it with
+STACK_FAULTS = (
+    (lambda: _stacked(_Stack(32, 4, "idle")), "registers blocks ['3'] its forward never runs"),
+    (lambda: _stacked(_Stack(32, 4, "extra")), "runs 8 operations outside its stacks' later blocks, the trace 7"),
+    # the traced block's two outputs are both read after it: which one a later block reads, no build shows
+    (lambda: _stacked(Carried(32, 4), Carried), "no deeper build shows which of its traced block's outputs"),
+)
 
 
 def _restated(check):
@@ -133,7 +207,12 @@ def _captured(nested: bool = False):
 
 
 PLANTS = {
-    "tensor_engine.forward_check:check": Plant(lambda: _checked("operation"), _checked, raises=FrontendError),
+    "tensor_engine.forward_check:check": (
+        Plant(lambda: _said(lambda: _checked("operation"), "tanh (torch.tanh of norm) runs where the trace has relu"),
+              _checked, raises=FrontendError),
+        *(Plant(lambda f=fault, s=said: _said(f, s), _stacked, raises=FrontendError) for fault, said in STACK_FAULTS),
+        Plant(lambda: _said(lambda: _lengths("longer"), "runs 4 operations, its first block 3"), _lengths,
+              raises=FrontendError)),
     "tensor_engine.forward_check:links": Plant(lambda: _links("parallel"), lambda: _links("serial"),
                                                raises=FrontendError),
     "tensor_engine.frontend:Traced.check_forward": (

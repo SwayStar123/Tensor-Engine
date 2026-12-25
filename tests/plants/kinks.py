@@ -14,7 +14,7 @@ def _shifted(x):
 
 
 def _slight(x):
-    return torch.where(x > 0.5, x, (1 - 2.5e-3) * x)       # a slope change of 2.5 BAND
+    return torch.where(x > 0.5, x, 0.5 + (1 - 2.5e-3) * (x - 0.5))       # a slope change of 2.5 BAND, phi continuous
 
 
 def _signed_sqrt(x):
@@ -37,17 +37,24 @@ _SLOPE_PEAK = ((0.0, 0.0, 0.0), (0.5, 0.25, 1.0), (1.0, 0.0, 0.0))
 _VALUE_STEP = ((0.0, 0.0, 1.0), (0.5, 0.5, 1.0), (1.0, 2.0, 1.0))
 
 
+def _kinks(fault: tuple, clean: tuple, issue: str) -> Plant:
+    """`check_kinks` of (fn, declared): the fault's every finding starts with ``issue``, the clean case finds none."""
+    return Plant(lambda: kinks.check_kinks(*fault), lambda: kinks.check_kinks(*clean),
+                 fired=lambda found: bool(found) and all(f.startswith(issue) for f in found),
+                 silent=lambda found: found == [])
+
+
 PLANTS = {
     "tensor_engine.kinks:check_kinks": (
-        Plant(lambda: kinks.check_kinks(torch.relu, ()), lambda: kinks.check_kinks(torch.relu, (0.0,))),
-        Plant(lambda: kinks.check_kinks(_shifted, ()), lambda: kinks.check_kinks(_shifted, (1 / 3,))),
-        Plant(lambda: kinks.check_kinks(_slight, ()), lambda: kinks.check_kinks(_slight, (0.5,))),
-        Plant(lambda: kinks.check_kinks(torch.sign, ()), lambda: kinks.check_kinks(torch.sign, (0.0,))),  # phi jumps
-        Plant(lambda: kinks.check_kinks(_signed_sqrt, ()), lambda: kinks.check_kinks(torch.sqrt, ())),  # a domain edge
-        Plant(lambda: kinks.check_kinks(_edged, ()), lambda: kinks.check_kinks(_edged, (1.0,))),
-        Plant(lambda: kinks.check_kinks(_nowhere, ()), lambda: kinks.check_kinks(torch.tanh, ())),
-        Plant(lambda: kinks.check_kinks(torch.sqrt, (0.0,)), lambda: kinks.check_kinks(torch.sqrt, ())),  # its edge
-        Plant(lambda: kinks.check_kinks(torch.tanh, (0.0,)), lambda: kinks.check_kinks(torch.tanh, ()))),
+        _kinks((torch.relu, ()), (torch.relu, (0.0,)), "phi' jumps at "),
+        _kinks((_shifted, ()), (_shifted, (1 / 3,)), "phi' jumps at 0.333333, not declared"),
+        _kinks((_slight, ()), (_slight, (0.5,)), "phi' jumps at 0.5, not declared"),
+        _kinks((torch.sign, ()), (torch.sign, (0.0,)), "phi jumps at "),
+        _kinks((_signed_sqrt, ()), (torch.sqrt, ()), "phi' not finite at 0, inside phi's domain"),
+        _kinks((_edged, ()), (_edged, (1.0,)), "phi' jumps at 1, not declared"),
+        _kinks((_nowhere, ()), (torch.tanh, ()), "no scanned point in phi's domain"),
+        _kinks((torch.sqrt, (0.0,)), (torch.sqrt, ()), "declared kink at 0: phi or phi' not finite there"),
+        _kinks((torch.tanh, (0.0,)), (torch.tanh, ()), "declared kink at 0: nothing jumps")),
     "tensor_engine.kinks:_step": (
         Plant(lambda: kinks._step(*_SLOPE_JUMP), lambda: kinks._step(*_LINE[:2])),
         Plant(lambda: kinks._step(*_VALUE_JUMP), lambda: kinks._step(*_LINE[:2]))),
