@@ -3,6 +3,28 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — The doubly centred mixing rule does not reach the replica's base_res ε: its Sinkhorn's eps leak bounds it
+
+F200-T27's rule is in (`copies.doubly_centred`): at a uniform mixing the logits read <X_j - mean X, g_k - mean g>, the
+target-constant part passing only at the mixing's relative deviation from uniform. Exact Sinkhorn (eps = 0, the
+conformance graph and `multi_stream`): Adam's logit ε moves n^-1 -> n^-3/2 (source spread, target spread, CLT), the lr
+and every SGD row unchanged. The DeepSeek-V4.1 replica runs Sinkhorn at eps = 1e-6 and its four shards move no
+coefficient (base_res ε stays L^-1 n^-1/2): `alternating._source_constant` reads the column defect's leak as eps times
+the whole cotangent with a width-flat constant, an upper bound at every width that exceeds the doubly centred part in
+exponent. On paper the leak at uniform is (eps / (1 + eps))^sweeps per column step and Lipschitz off it, so at the
+replica's sizes the measured -1.35 .. -1.64 is the doubly centred part; the engine needs that leak read at the
+mixing's deviation and its crossover located (todo O21(b)). Not run: any measurement (the rule is T27's, its check
+numpy-only).
+
+## 2026-12-25 — A whole-step rescaled sign step upstream of a route's scores is its sign step on a dense use
+
+F200-T17. The 80 refused HyperP lines on Kimi K3 were AdamH mixer matrices upstream of the MoE scores, not the router.
+dW = c u with one scalar c keeps every reading linear in dW split as u's; only rms(u) enters, Theta(1) where every
+entry of the sign direction is live (exactly 1 at step one). The touched-share argument (rms(u)^2 = 1 - (1 - k/N)^(TP))
+applies only where the step reaches selected members' entries, which stay refused, as do aligned whole-step steps
+(rms(u) reads ||G||_F). Golden: 80 refusals discharged, no exponent moved. Stated, not derived: rms(u) bounded below
+past step one.
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

@@ -27,8 +27,8 @@ from ..objectives import CROSS_ENTROPY
 from .. import lineage, provenance, rulelang, rules
 from ..along import Along, cancelled, fluctuation, of_second
 from ..errors import DerivationError, FirstStepRefused
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
-                           UNCORRELATED_SUMMED_COORDINATES, VALUES_GRADIENT_INDEPENDENCE, Stated)
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, DOUBLY_CENTRED_MIXING, ORTHOGONAL_TERMS,
+                           PRODUCT_CHANGE_MOMENTS, UNCORRELATED_SUMMED_COORDINATES, VALUES_GRADIENT_INDEPENDENCE, Stated)
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
@@ -188,7 +188,10 @@ class Mix(Primitive):
     assumes = (PRODUCT_CHANGE_MOMENTS,)
 
     def own_stated(self, op, assumptions=None):
-        return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER)))
+        from .. import copies
+        centred = op.attrs["targets"] == op.attrs["over"] and copies.centres_targets(op, 0)
+        return (super().own_stated(op, assumptions) + (ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER))
+                + (DOUBLY_CENTRED_MIXING,) * centred)
 
     rule_set = rulelang.RuleSet(
         "mix",
@@ -303,9 +306,18 @@ class Mix(Primitive):
         count = semantics.quantity(SUMMED, op)
         common = rules.gradient_common(count, a)       # backward's reading of the same gradient: it states the premise
         for axis in sym.axes[0]:
-            grad, dev = (g, sym.devs[1].get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
-            cen[0][axis] = None if grad is None or dev is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev, factor=factor))
+            if axis not in over:
+                heard, dev = [sym.centered.get(axis)], xs[1]
+            elif over == targets:       # a square mixing: its producer may centre the targets too
+                heard = copies.doubly_centred(op, 0, xs, g, sym.centered.get(axis), sym.devs[0].get(axis))
+                dev = sym.devs[1].get(axis)
+            else:
+                heard, dev = [g], sym.devs[1].get(axis)
+            terms = [] if dev is None else [
+                term for grad in heard if grad is not None
+                for term in COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev,
+                                                          factor=factor)]
+            cen[0][axis] = mono_max(terms) if terms else None
         if not targets and over <= sym.axes[1] and SCALE in sym.invariance:
             found = [cen[0][axis] for axis in over if cen[0][axis] is not None]
             grads[0] = mono_max(found) if found else None

@@ -3275,6 +3275,17 @@ GRAM_ACROSS_POSITIONS = Stated(
     "variance, a lookup's i.i.d. of fixed kurtosis (not an orthogonal table).")
 
 
+DOUBLY_CENTRED_MIXING = Stated(
+    "doubly centred mixing cotangent",
+    "At a uniform stream mixing (equal logits) an alternating projection's Jacobian is P dZ P / n up to its eps "
+    "column defect (P = I - 11^T / n: the softmax centres each row's columns and the first column step the rows, at "
+    "every sweep count; the row sums' Jacobian vanishes there at every eps), so of the mixing's gradient <X_j, g_k> "
+    "the logits read <X_j - mean X, g_k - mean g>: the streams' spread and the output gradient's spread across "
+    "targets, each as the copy flow derives it. Off uniform the target-constant part <X_j - mean X, mean g> passes "
+    "at the mixing's relative deviation from uniform (the row sums' Jacobian is Lipschitz in the logits at a fixed "
+    "stream count), an upper bound that returns the whole source-centred reading once the logits are Theta(1). A "
+    "theorem on paper with a numerical check (Jacobian at n = 2, 4, 8), not formalised.")
+
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
     "|Z_ij| <= H with H bounded independently of the scaling axes and 4 exp(8 H) eps <= 1: entries are Theta(1/n) "

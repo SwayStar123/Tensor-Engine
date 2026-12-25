@@ -3217,11 +3217,12 @@ def test_a_dense_use_upstream_of_the_scores_keeps_its_rescaled_sign_split(struct
     graph.freeze("W_router", "W_gate", "W_up", "W_down", "W_shared_up", "W_shared_down")
     optimizer = _rescaled_sign() if structure == "sign" else Chain(
         UnitRMS(Identity(memory_class="fixed", form=None), by="actual"), "sgd_rms")
-    d = derive_for(graph.along({"experts": Fraction(1)}, axis="t"), optimizer, INIT)
-    assert "embed" in d.assumptions.fraction_steps and dict(d.assumptions.structures)["embed"] == structure
-    refused = [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
-    assert refused == ([] if structure == "sign" else [("embed",)])
-    assert structure == "aligned" or SUMMED_ROUTER_UPDATE in d.stated
+    for assumptions in ((INIT,), ()):        # the training-scale reading splits nothing and still states the premise
+        d = derive_for(graph.along({"experts": Fraction(1)}, axis="t"), optimizer, *assumptions)
+        assert "embed" in d.assumptions.fraction_steps and dict(d.assumptions.structures)["embed"] == structure
+        refused = [i.params for i in d.issues if isinstance(i, NotDerived) and "upstream of its scores" in i]
+        assert refused == ([] if structure == "sign" else [("embed",)])
+        assert (SUMMED_ROUTER_UPDATE in d.stated) == (structure == "sign" or bool(assumptions))
 
 
 @pytest.mark.parametrize("rescaled", [True, False])

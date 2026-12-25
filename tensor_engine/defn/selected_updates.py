@@ -147,13 +147,17 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
 
 
 def update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
-    """State the members' aligned sum and the router's split or fixed-count reading where supported."""
+    """State the members' aligned sum and the router's split, kept whole-step sign or fixed-count reading where
+    supported."""
     refused = rescaled_members(op, assumptions)
     members = {how for use, how in _trained_uses(op, assumptions, True) if use.param.name not in refused}
-    router = [(router_use_splits(op, use, how), how) for use, how in _trained_uses(op, assumptions, False)]
+    uses = list(_trained_uses(op, assumptions, False))
+    router = [router_use_splits(op, use, how) for use, how in uses]
+    read = not (_fixed_selection(op) or _scores_unread(op, assumptions))      # `unsplit` refuses there
+    kept = read and any(how == Structure.SIGN and use.param.name in assumptions.fraction_steps for use, how in uses)
     return (((UNSPLIT_ROUTED_UPDATE,) if members - SPLIT_STRUCTURES else ())
-            + ((SUMMED_ROUTER_UPDATE,) if split and any(splits for splits, _ in router) else ())
-            + ((FIXED_COUNT_ROUTER_UPDATE,) if _fixed_selection(op) and not all(splits for splits, _ in router) else ()))
+            + ((SUMMED_ROUTER_UPDATE,) if split and any(router) or kept else ())
+            + ((FIXED_COUNT_ROUTER_UPDATE,) if _fixed_selection(op) and not all(router) else ()))
 
 
 def unsplit(op: Op, assumptions) -> dict[str, Structure | str]:

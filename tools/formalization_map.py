@@ -863,8 +863,9 @@ ASSUMPTION_DISPOSITIONS = {
                              "router's per-position descent step; claims.ROUTE_WEIGHTS_SPLIT proves its consequence "
                              "for i.i.d. Gaussian values only"),
     "unsplit router update": ("open, decided failed (`Derivation.decided`) — an independent, fractional or whole-step "
-                              "rescaled sign or aligned router update over a growing k or N lacks a derived bound "
-                              "on the weights' change"),
+                              "rescaled aligned router update, or a whole-step rescaled sign one reaching only the "
+                              "selected members' entries, over a growing k or N lacks a derived bound on the "
+                              "weights' change"),
     "rescaled routed update": ("open, decided failed, never stated (`Derivation.decided`) — a routed member's sign or "
                                "aligned step rescaled by a size of the whole step over a selection that is not fixed "
                                "is shown bounded by neither the split nor the aligned sum: its coefficients are "
@@ -873,7 +874,9 @@ ASSUMPTION_DISPOSITIONS = {
                                   "rescaled sign or aligned router update over fixed k and N reads the coherent "
                                   "bound over k"),
     "summed router update": ("conditional modelling approximation — a sign, aligned or flat router update keeps the "
-                             "descent exponents, with the along part bounded and the rest summed uncorrelated"),
+                             "descent exponents, with the along part bounded and the rest summed uncorrelated; a "
+                             "whole-step rescaled sign step on a dense use is read as its sign step (rms of the sign "
+                             "direction Theta(1): exact at step one, the sign structure's premise after)"),
     "polar router rows": ("upper-bound reading — `claims.SELECTED_RMS` proves the selected-row gain is at most the "
                           "flat gain times sqrt(N / k). Attainment and the high-position law are unformalised"),
     "selection fixed over a step": ("conditional attainment assumption — re-selection can cancel the held change. "
@@ -1135,6 +1138,11 @@ ASSUMPTION_DISPOSITIONS = {
     "finite Sinkhorn mixing": ("reading under bounded sinkhorn logits — entries and defect sensitivity from "
                                "`claims.SINKHORN_EXECUTED`, exact column sums annihilating copies from "
                                "`claims.FIXED_SUM_ANNIHILATION`; the constant depends on the fixed iteration count"),
+    "doubly centred mixing cotangent": ("theorem on paper, unformalised — at a uniform mixing an alternating "
+                                        "projection's Jacobian is P dZ P / n up to its eps column defect, so the "
+                                        "logits read the streams' spread against the gradient's spread across "
+                                        "targets; off uniform the target-constant part passes at the mixing's "
+                                        "relative deviation (Lipschitz row sums), an upper bound"),
     "finite Sinkhorn mixing with eps": ("reading under bounded sinkhorn logits — the eps-tightened column-defect "
                                         "variation from `claims.SINKHORN_EXECUTED`; the constant depends on the fixed "
                                         "iteration count"),

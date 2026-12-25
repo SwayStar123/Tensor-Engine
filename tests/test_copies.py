@@ -2,17 +2,20 @@
 primitives' own rules, never from the op that made the copies."""
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 
 import pytest
 import torch
 
-from tensor_engine import Graph, copies, core, derive_for, solve
+from tensor_engine import Graph, copies, core, derive_for, parameterize, solve
+from tensor_engine.assumptions import DOUBLY_CENTRED_MIXING
 from tensor_engine.errors import DerivationError
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.calculus import ADAM
+from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.add import Add
+from tensor_engine.primitives.base import Primitive
 from tensor_engine.primitives.expand import expand_copies
 from tensor_engine.primitives.lerp import Lerp
 from tensor_engine.primitives.hyper_residual import conformance_graph
@@ -703,6 +706,59 @@ def test_a_deviation_rule_holds_only_where_its_guards_do():
 def test_an_init_deviation_through_a_shared_zero_init_map_is_exactly_zero_at_init():
     """The init-only pass reads no update: a shared zero-init linear map's output is exactly zero at init."""
     assert audit.derived(audit.Case(audit.zero_init_map, "W_zero", audit.INIT)) is None
+
+
+def _mixing_rules(optimizer, monkeypatch=None, **graph):
+    """The conformance graph's mixing-logit rules; ``monkeypatch``: with no producer centring its targets (the plant)."""
+    if monkeypatch is not None:
+        monkeypatch.setattr(Primitive, "centres_targets", lambda self, op: False)
+    d = derive_for(conformance_graph(**graph), optimizer, init_independent_of=("depth",))
+    rules = parameterize(d, optimizer)
+    return d, {name: SimpleNamespace(lr=rules[name].lr, eps=rules[name].eps) for name in ("W_res", "S_res")}
+
+
+def test_a_centring_mixing_sizes_its_logits_eps_over_both_spreads(monkeypatch):
+    """Exact Sinkhorn passes its logits only <X_j - mean X, g_k - mean g> at the uniform init: Adam's eps is sized
+    width^-1/2 (the gradient's spread across targets, the gates' init spread) below the source-centred reading, the lr
+    as that reading has it. Gates with drawn biases spread Theta(1) and move nothing. The plant (no producer declared
+    centring) gives the source-centred reading."""
+    d, centred = _mixing_rules(ADAM, eps=0.0)
+    assert DOUBLY_CENTRED_MIXING in d.stated
+    plain_d, plain = _mixing_rules(ADAM, monkeypatch, eps=0.0)
+    assert DOUBLY_CENTRED_MIXING not in plain_d.stated
+    init = derive_for(conformance_graph(eps=0.0), ADAM, replace(d.assumptions, gradient_scale=INIT),
+                      init_independent_of=("depth",))
+    spread = init.deviation[("C", "n")] - init.forward["C"]
+    assert spread == Mono.of(width="-1/2")
+    for name in centred:
+        assert centred[name].eps == plain[name].eps + spread and centred[name].lr == plain[name].lr
+    monkeypatch.undo()
+    _, drawn = _mixing_rules(ADAM, eps=0.0, random_biases=True)
+    _, drawn_plain = _mixing_rules(ADAM, monkeypatch, eps=0.0, random_biases=True)
+    assert drawn == drawn_plain
+
+
+def test_a_centring_mixing_keeps_a_gradient_linear_step_at_its_trained_bound(monkeypatch):
+    """SGD's lr is not raised to the doubly centred init gradient (the spreads return in training): it stays the
+    source-centred reading's, sized at the trained peak, its attainment step stated undetermined."""
+    d, centred = _mixing_rules(SGD, eps=0.0)
+    stated = {name: {s.name for s in d.param_stated[name]} for name in centred}
+    _, plain = _mixing_rules(SGD, monkeypatch, eps=0.0)
+    assert centred == plain
+    assert all("attainment step undetermined" in found for found in stated.values())
+
+
+@pytest.mark.parametrize("uniform", [True, False])
+def test_the_target_constant_cotangent_passes_at_the_mixings_deviation_from_uniform(uniform):
+    """`copies.doubly_centred` on the conformance graph's update: a uniform mixing passes only the gradient's
+    target-centred part (none: no gradient); one deviating fully passes the whole gradient."""
+    graph = conformance_graph(eps=0.0)
+    op = graph.tensors["res"].producer
+    g, c = Mono.of(width=-1), Mono.of(width="-3/2")
+    spread = None if uniform else ONE
+    assert copies.doubly_centred(op, 1, [ONE] * 4, g, c, spread) == ([c] if uniform else [c, g])
+    assert copies.doubly_centred(op, 1, [ONE] * 4, g, None, spread) == ([] if uniform else [g])
+    assert copies.doubly_centred(op, 2, [ONE] * 4, g, c, spread) == [g]     # the write gate: a sigmoid centres nothing
 
 
 def test_copies_exact_at_init_keep_their_trained_deviation_in_the_lp():

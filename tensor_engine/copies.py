@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 
 from . import core, provenance, rules
 from .assumptions import EXACT_COPIES, Propagation, Stated
-from .exponents import Mono, message, mono_max
+from .exponents import ONE, Mono, message, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
@@ -655,6 +655,24 @@ def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymm
         if rho is not None:
             yield grads[i] + rho
     return jacobian(op, xs, grads, p, factor, a, sym, variation, carried_only=True)
+
+
+def centres_targets(op: Op, index: int) -> bool:
+    """Whether coefficient input ``index``'s producer centres its targets at a uniform output
+    (`Primitive.centres_targets`)."""
+    producer = op.inputs[index].producer
+    return producer is not None and of(producer).centres_targets(producer)
+
+
+def doubly_centred(op: Op, index: int, xs: list, g, centred, spread) -> list:
+    """The output-gradient scales at which coefficient input ``index``'s source-centred gradient
+    <g_k, X_j - mean X> is read. Under `centres_targets` (`DOUBLY_CENTRED_MIXING`): the gradient's target-centred part
+    ``centred`` (None: none) and its target-constant part at the coefficients' relative deviation from uniform
+    (``spread`` their deviation; None: exactly uniform), at most whole. Otherwise the whole gradient ``g``."""
+    if not centres_targets(op, index):
+        return [g]
+    leak = None if spread is None else g + (spread - xs[index]).min(ONE)
+    return [part for part in (centred, leak) if part is not None]
 
 
 def check_weight(op, sym):

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
-                           STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, DOUBLY_CENTRED_MIXING, ORTHOGONAL_TERMS,
+                           PRODUCT_CHANGE_MOMENTS, STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
                            Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
@@ -190,7 +190,9 @@ class HyperResidual(Primitive):
                          doubly_stochastic=bound.doubly_stochastic)
 
     def own_stated(self, op, assumptions=None):
-        return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
+        from .. import copies
+        centred = (DOUBLY_CENTRED_MIXING,) * copies.centres_targets(op, 1)
+        return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"] + centred
 
     def sum_rule(self, op, d):
         """Over the depth, one write c b per block (`stream_depth_sums`: under `FIXED_MIXING` as the forward rule's
@@ -229,8 +231,8 @@ class HyperResidual(Primitive):
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centered gradients along the stream axis: the stream's M g is the whole gradient (the executed mixing's rows
         are not normalised, so a copy-constant cotangent reaches the streams unequally); the mixing's source-centered
-        part <g_k, X_j - mean X> is first order in the streams' deviation; the write's is the output's centered part
-        on the branch."""
+        part <g_k, X_j - mean X> is first order in the streams' deviation, read at the gradient its producer passes
+        (`copies.doubly_centred`); the write's is the output's centered part on the branch."""
         from .. import copies
         grads = rules.backward(op, xs, g, p, factor, a)
         cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
@@ -243,7 +245,9 @@ class HyperResidual(Primitive):
         cen[0][axis] = grads[0]
         if axis in sym.axes[1]:
             cen[1][axis] = None if dev is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=dev + common, noise=dev, factor=ONE))
+                term for grad in copies.doubly_centred(op, 1, xs, g, c, sym.devs[1].get(axis))
+                for term in COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev,
+                                                          factor=ONE))
         if axis in sym.axes[2]:
             cen[2][axis] = None if c is None else mono_max(
                 COEFFICIENT_GRADIENT.exponent(grad=c, count=count, mean=xs[3] + common, noise=xs[3], factor=factor))
