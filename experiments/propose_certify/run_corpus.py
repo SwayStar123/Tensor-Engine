@@ -13,6 +13,7 @@ import json
 import signal
 import time
 import warnings
+from collections import Counter
 from pathlib import Path
 
 import torch
@@ -95,13 +96,32 @@ def one(name: str) -> dict:
     return row
 
 
+def recorded_ops(out: Path) -> None:
+    """Per case, the ATen overloads one forward dispatches (at the first width) and how many are sites."""
+    from tests.test_community_model_corpus import CASES
+    from . import measure
+    warnings.simplefilter("ignore")
+    rows = {}
+    for case in CASES:
+        torch.manual_seed(0)
+        model = case.build(WIDTHS[0])
+        run = measure.forward(model, tuple(case.example(model)), grads=False, test_sites=True)
+        rows[case.name] = {"calls": Counter(node.name for node in run.nodes),
+                           "sites": Counter(node.name for node in run.nodes if node.degree is None)}
+    out.write_text(json.dumps(rows, indent=1), encoding="utf-8")
+
+
 def main() -> None:
     from tests.test_community_model_corpus import CASES
     parser = argparse.ArgumentParser()
     parser.add_argument("--only", nargs="*")
+    parser.add_argument("--ops", action="store_true", help="only record each case's ATen calls")
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--out", type=Path, default=ROOT / "results" / "propose_certify" / "corpus.json")
     args = parser.parse_args()
+    if args.ops:
+        recorded_ops(args.out.with_name("corpus_ops.json"))
+        return
     names = args.only or [c.name for c in CASES]
     rows = []
     with concurrent.futures.ProcessPoolExecutor(args.jobs, max_tasks_per_child=1) as pool:

@@ -190,10 +190,36 @@ def summary(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def isolated(target: str) -> dict:
+def recheck(target: str) -> dict:
+    """The proposals for one overload again, each with its coordinate self-check (`propose.self_check`)."""
+    from . import propose
+    warnings.simplefilter("ignore")
+    torch.set_num_threads(1)
+    cc = tracker()
+    op = operator.attrgetter(target.removeprefix("aten."))(torch.ops.aten)
+    _, ours = layout(cc, op, (*cc.WIDTHS, cc.frontend._third_value("width", *cc.WIDTHS)))
+    cc.BATCH = BATCH
+    torch.Tensor.float = lambda t: t.double()
+
+    def make(n):
+        return cc.build(n, op, ours[n], {}), (torch.randn(BATCH, n),)
+
+    row = {"op": target}
+    for name in OPTIMIZERS:
+        try:
+            p = propose.propose(make, WIDTHS, SEEDS, name, degree_seeds=DEGREE_SEEDS)
+            row[name] = propose.self_check(make, WIDTHS, SEEDS // 4, name, p)
+        except propose.Unproposed as error:
+            row[name] = {"unproposed": str(error)}
+        except Exception as error:      # a crash of the measurement is a result
+            row[name] = {"crash": f"{type(error).__name__}: {str(error).splitlines()[0][:200]}"}
+    return row
+
+
+def isolated(target: str, mode: str = "--worker") -> dict:
     """``one(target)`` in its own process: an op that kills the interpreter is a row, not the end of the sweep."""
-    done = subprocess.run([sys.executable, "-m", "experiments.propose_certify.run_aten", "--worker", target],
-                          cwd=ROOT, capture_output=True, text=True, timeout=None)
+    done = subprocess.run([sys.executable, "-m", "experiments.propose_certify.run_aten", mode, target],
+                          cwd=ROOT, capture_output=True, text=True)
     lines = done.stdout.strip().splitlines()
     if done.returncode or not lines:
         return {"op": target, "error": f"the process died (exit {done.returncode})"}
@@ -204,11 +230,25 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--only", nargs="*")
     parser.add_argument("--worker")
+    parser.add_argument("--recheck-worker")
+    parser.add_argument("--self-check", action="store_true",
+                        help="coordinate-check the proposals of --out's rows where the engine refuses")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--out", type=Path, default=ROOT / "results" / "propose_certify" / "aten.json")
     args = parser.parse_args()
-    if args.worker:
-        print(json.dumps(one(args.worker)))
+    if args.worker or args.recheck_worker:
+        print(json.dumps(one(args.worker) if args.worker else recheck(args.recheck_worker)))
+        return
+    if args.self_check:
+        done = json.loads(args.out.read_text(encoding="utf-8"))
+        targets = [r["op"] for r in done if any(
+            r.get(o, {}).get("proposer", {}).get("stage") == "proposed" and r[o]["engine"]["stage"] != "derived"
+            for o in OPTIMIZERS)]
+        out = args.out.with_name(args.out.stem + "_selfcheck.json")
+        with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
+            rows = list(pool.map(lambda t: isolated(t, "--recheck-worker"), targets))
+        out.write_text(json.dumps(rows, indent=1), encoding="utf-8")
+        print(f"{len(rows)} overloads rechecked -> {out}")
         return
     targets = args.only or list(tracker().universe())
     rows = []

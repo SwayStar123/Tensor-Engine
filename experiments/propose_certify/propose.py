@@ -10,6 +10,7 @@ The rows' coefficients are measurements: the certificate proves the optimum of t
 from __future__ import annotations
 
 import math
+import os
 import statistics
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -23,7 +24,9 @@ from tensor_engine import lp
 from . import measure
 
 GRID = Fraction(1, 2)       # exponents are proposed on halves
-SLOPE_TOL = 0.13            # a slope further than this from the grid is not proposed
+# A slope further than this from the grid is not proposed. PROPOSE_SLOPE_TOL=0.26 always snaps: the always-answer
+# mode, measured only to show what refusing buys.
+SLOPE_TOL = float(os.environ.get("PROPOSE_SLOPE_TOL", 0.13))
 SLOPE_ERR = 0.08            # nor one whose seed standard error exceeds this
 DEGREE_TOL = 0.04
 BOOTSTRAP = 200
@@ -56,6 +59,8 @@ class Proposal:
     notes: list[str] = field(default_factory=list)
     sites: list[str] = field(default_factory=list)
     nodes: list[str] = field(default_factory=list)
+    keys: list[tuple] = field(default_factory=list)      # per row: ("S", node) or ("E", node, param)
+    point: list[Fraction | None] = field(default_factory=list)
 
 
 def snap(x: float, grid: Fraction = GRID) -> Fraction:
@@ -152,7 +157,9 @@ def _degree(term: str, q: str, triples) -> Fact | None:
 
 
 def propose(make, widths, seeds=6, optimizer="adam", degree_seeds=None) -> Proposal:
-    structure, data = collect(make, widths, seeds, optimizer, degree_seeds=degree_seeds)
+    """``degree_seeds``: the degrees are measured at that many seeds of the end widths only (default: everywhere),
+    and after the exponents, so that a term that is not a power costs no degree measurement."""
+    structure, data = collect(make, widths, seeds, optimizer, degree_seeds=0 if degree_seeds else degree_seeds)
     nodes = structure.nodes
     trained = sorted(structure.grads)
     if not trained:
@@ -175,31 +182,49 @@ def propose(make, widths, seeds=6, optimizer="adam", degree_seeds=None) -> Propo
 
     def triples(pick, q):
         return [(pick(scaled[q, measure.LAMBDAS[0]]), pick(base), pick(scaled[q, measure.LAMBDAS[1]]))
-                for base, scaled in data.values() if scaled]
+                for base, scaled in degree_data.values() if scaled]
 
-    # the terms the rows read, with their exponents and degrees
-    terms = {}      # key -> (slope fact, picker)
-    for v in watched:
-        fact = slope_fact(f"init {label[v]}", widths, series(lambda t, v=v: t.init.get(v)))
-        if fact is not None:
-            terms["S", v] = (fact, lambda t, v=v: t.init.get(v))
-        for p in order:
-            fact = slope_fact(f"update of {p} at {label[v]}", widths, series(lambda t, v=v, p=p: t.change.get((v, p))))
+    def exponents(values):
+        """The terms the rows read at these values, with their exponents: key -> (slope fact, picker)."""
+        found = {}
+        for v in values:
+            fact = slope_fact(f"init {label[v]}", widths, series(lambda t, v=v: t.init.get(v)))
             if fact is not None:
-                terms["E", v, p] = (fact, lambda t, v=v, p=p: t.change.get((v, p)))
-    pinned = {}
-    degrees = {}
-    for key, (fact, pick) in terms.items():
-        for q in order:
-            d = _degree(fact.term, q, triples(pick, q))
-            if d is None:
-                pinned.setdefault(q, f"{fact.term} is not homogeneous in its scale")
-            degrees[key, q] = d
+                found["S", v] = (fact, lambda t, v=v: t.init.get(v))
+            for p in order:
+                fact = slope_fact(f"update of {p} at {label[v]}", widths,
+                                  series(lambda t, v=v, p=p: t.change.get((v, p))))
+                if fact is not None:
+                    found["E", v, p] = (fact, lambda t, v=v, p=p: t.change.get((v, p)))
+        return found
+
+    weights = {p: slope_fact(f"weight {p}", widths, series(lambda t, p=p: t.weight.get(p))) for p in order}
+    grads = {p: slope_fact(f"gradient {p}", widths, series(lambda t, p=p: t.grad.get(p))) for p in order}
+    terms = exponents(watched)      # before the degrees: a term that is not a power costs no degree measurement
+    degree_data = collect(make, (widths[0], widths[-1]), degree_seeds, optimizer)[1] if degree_seeds else data
+    while True:
+        pinned, degrees, mixed = {}, {}, set()
+        for key, (fact, pick) in terms.items():
+            for q in order:
+                d = _degree(fact.term, q, triples(pick, q))
+                if d is None:
+                    pinned.setdefault(q, f"{fact.term} is not homogeneous in its scale")
+                    mixed.add(key[1])
+                degrees[key, q] = d
+        # A homogeneous op of several computed operands whose value is not homogeneous in a parameter is a sum of
+        # terms that scale differently: the rows read its operands in its place (every term at the value's scale).
+        split = {v for v in mixed if nodes[v].degree is not None and len(set(nodes[v].inputs)) > 1
+                 and v not in uses.values()}
+        if not split:
+            break
+        watched = sorted(set(watched) - split | {j for v in split for j in nodes[v].inputs
+                                                 if nodes[j].value is not None})
+        terms = exponents(watched)
     free = [q for q in order if q not in pinned]
     names = [f"a[{q}]" for q in free] + [f"c[{p}]" for p in order]
     index = {name: i for i, name in enumerate(names)}
 
-    rows, whys, facts = [], [], []
+    rows, whys, facts, keys = [], [], [], []
 
     def add(key, why, sign=1, lr=None):
         fact = terms[key][0]
@@ -214,6 +239,7 @@ def propose(make, widths, seeds=6, optimizer="adam", degree_seeds=None) -> Propo
         rows.append((form, -sign * fact.value))
         whys.append(why)
         facts.append(used)
+        keys.append(key)
 
     learn = []
     for key in terms:
@@ -232,7 +258,7 @@ def propose(make, widths, seeds=6, optimizer="adam", degree_seeds=None) -> Propo
         notes.append("the learn rows are infeasible with the rest: dropped (some update cannot move its own layer "
                      "by order one)")
         keep = [r for r in range(len(rows)) if r not in learn]
-        rows, whys, facts = ([x[r] for r in keep] for x in (rows, whys, facts))
+        rows, whys, facts, keys = ([x[r] for r in keep] for x in (rows, whys, facts, keys))
         steps, point = lex_min(rows, len(names))
         if steps is None:
             raise Unproposed("the init and move rows are infeasible at the pinned scales")
@@ -242,8 +268,7 @@ def propose(make, widths, seeds=6, optimizer="adam", degree_seeds=None) -> Propo
         if uses[p] is None:
             table[p] = {"reason": "no data-dependent use"}
             continue
-        weight = slope_fact(f"weight {p}", widths, series(lambda t, p=p: t.weight.get(p)))
-        grad = slope_fact(f"gradient {p}", widths, series(lambda t, p=p: t.grad.get(p)))
+        weight, grad = weights[p], grads[p]
         a = point[index[f"a[{p}]"]] if p in free else Fraction(0)
         c = point[index[f"c[{p}]"]]
         entry = {"init": "zero" if weight is None else None if a is None else weight.value - a,
@@ -259,7 +284,35 @@ def propose(make, widths, seeds=6, optimizer="adam", degree_seeds=None) -> Propo
             entry["eps"] = grad.value + shift if clean else None
         table[p] = entry
     return Proposal(trained, table, rows, whys, facts, names, steps, pinned, notes,
-                    [label[i] for i in sites], [label[i] for i in watched])
+                    [label[i] for i in sites], [label[i] for i in watched], keys, point)
+
+
+def self_check(make, widths, seeds, optimizer, p: Proposal, tolerance: float = 0.2) -> dict:
+    """A coordinate check of the proposal: the model rebuilt at the proposed init scales, every row's term measured
+    again, against the exponent the rows predicted for it. It tests the proposer's affine model (degrees, pins) at
+    its own answer; it is a measurement, never a certificate."""
+    index = {name: i for i, name in enumerate(p.names)}
+    shifts = {name[2:-1]: float(p.point[i]) for name, i in index.items() if name.startswith("a[") and p.point[i] is not None}
+    _, data = collect(make, widths, seeds, optimizer, shifts=shifts, degree_seeds=0)
+    worst, misses = 0.0, []
+    for (form, bound), why, key in zip(p.rows, p.whys, p.keys):
+        if why.startswith("learn"):
+            continue
+        pick = (lambda t: t.init.get(key[1])) if key[0] == "S" else (lambda t: t.change.get((key[1], key[2])))
+        logs = np.array([[-math.inf if (v := pick(data[n, seed][0])) is None else v for n in widths]
+                         for seed in range(seeds)])
+        typical = _typical(logs)
+        if not np.isfinite(typical).all():
+            misses.append(f"{why}: zero at the proposed point")
+            continue
+        measured = _slope(widths, typical)
+        # the row reads term(a) - c <= 0 with term(a) = -bound + form_a . a: its predicted exponent at the point
+        predicted = -float(bound) + sum(float(c) * float(p.point[j]) for j, c in form.items()
+                                        if p.names[j].startswith("a[") and p.point[j] is not None)
+        worst = max(worst, abs(measured - predicted))
+        if abs(measured - predicted) > tolerance:
+            misses.append(f"{why}: predicted {predicted:+.2f}, measured {measured:+.2f}")
+    return {"worst": round(worst, 3), "misses": misses}
 
 
 def lower_bound(rows, n, i, fixed):
