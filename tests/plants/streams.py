@@ -10,7 +10,7 @@ from tensor_engine.primitives.stream_map import StreamMap
 from tensor_engine.roles import map_refusal, maps_stream, unmapped_composition
 from tests.plants import Plant, guards
 from tests.step_constants_cases import _head, predict
-from tests.test_stream_map import mapped_twice, stack
+from tests.test_stream_map import REFUSED, copied_stack, mapped_twice, stack
 
 
 def _one_norm(g, h, d):
@@ -23,6 +23,11 @@ def _two_norms(g, h, d):
 
 def _maps(value):
     g, h, mapped = stack(value)
+    return maps_stream(g, mapped, h)
+
+
+def _copies(contracted: bool):
+    g, h, mapped = copied_stack(contracted)
     return maps_stream(g, mapped, h)
 
 
@@ -87,14 +92,18 @@ def _lerp_step(objective=CROSS_ENTROPY, heads=1):
 
 
 PLANTS = {
-    "tensor_engine.roles:maps_stream": tuple(
-        Plant(lambda f=fault: _maps(f), lambda: _maps(_one_norm), fired=lambda v: v is None,
-              silent=lambda v: v == "normaliser")
-        for fault in (_two_norms, lambda g, h, d: g.act(h, "relu", name="rectified"))),
+    "tensor_engine.roles:maps_stream": (
+        *(Plant(lambda f=fault: _maps(f), lambda: _maps(_one_norm), fired=lambda v: v is None,
+                silent=lambda v: v == "normaliser")
+          for fault in (_two_norms, lambda g, h, d: g.act(h, "relu", name="rectified"),
+                        REFUSED["an added second input"])),
+        Plant(lambda: _copies(False), lambda: _copies(True), fired=lambda v: v is None,
+              silent=lambda v: v == "normaliser")),
     "tensor_engine.primitives.stream_map:StreamMap.stream_map": guards(_stream_map, (_one_norm,), [(_two_norms,)]),
-    "tensor_engine.roles:map_refusal": (
-        Plant(lambda: _refusal(_mapped_once(), zero=frozenset({"ln"})), lambda: _refusal(_mapped_once())),
-        Plant(lambda: _refusal(mapped_twice(lambda g, h: g.bias(h, "b")), "map0"), lambda: _refusal(_mapped_once()))),
+    "tensor_engine.roles:map_refusal": Plant(
+        lambda: _refusal(_mapped_once(), zero=frozenset({"ln"})), lambda: _refusal(_mapped_once()),
+        fired=lambda why: why == "the derivation's init sets its normaliser's gain ln to zero",
+        silent=lambda why: why is None),
     "tensor_engine.roles:unmapped_composition": (
         Plant(lambda: _composition(_map_alone()), lambda: _composition(_mapped_once())),
         Plant(lambda: _composition(mapped_twice(lambda g, h: g.norm(h, "ln1"), cyclic=True), "map0"),

@@ -47,6 +47,8 @@ CLEAN_FACTORS = {8: 1.07, 32: 1.07}
 CLEAN = comparison(CLEAN_FACTORS)
 CONVERGING = comparison({8: 1.0, 32: 1.08})
 
+SIZED_BY = "tests.tp_checks:Family._sized"     # the family's sizing, read first by its check
+
 PLANTS = {
     "tests.tp_checks:Family.check": (
         Plant(lambda: matched(comparison({8: 1.15, 32: 1.15})).check(), lambda: matched(CLEAN).check(),
@@ -59,11 +61,11 @@ PLANTS = {
         Plant(lambda: matched(CLEAN, missed=True).check(),
               lambda: matched(comparison({8: 1.15, 32: 1.15}), missed=True).check(), raises=AssertionError),
         Plant(lambda: matched(comparison(CLEAN_FACTORS, sizing=replace(SIZED, tests=5))).check(),
-              lambda: matched(CLEAN).check(), raises=AssertionError),
+              lambda: matched(CLEAN).check(), raises=AssertionError, via=SIZED_BY),
         # planting a fault smaller than the seeds were sized for
         Plant(lambda: matched(comparison(CLEAN_FACTORS, sizing=replace(SIZED, faults=())), faults=(0.86,)).check(),
               lambda: matched(comparison(CLEAN_FACTORS, sizing=replace(SIZED, faults=()))).check(),
-              raises=AssertionError),
+              raises=AssertionError, via=SIZED_BY),
         # a pilot sd `bands.OPERATING` has no calibration at
         Plant(lambda: matched(comparison(CLEAN_FACTORS, sizing=replace(SIZED, sd=2.5))).check(),
               lambda: matched(CLEAN).check(), raises=AssertionError),

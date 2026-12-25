@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from tensor_engine import provenance, step_transport
+from tensor_engine import provenance
 from tensor_engine.defn import diff, entry_map, term
 from tensor_engine.calculus import ADAM
 from tensor_engine.defn.entry_map import EntryMap
@@ -77,19 +77,32 @@ def _unexamined():
         return _expand_constants()
 
 
-def _without_a_product_map(run):
-    with mock.patch.object(step_transport, "fixed_entries", lambda *args: None):
-        return run()
+def _copy_rule(edit=lambda features, width: features, positions=None):
+    """`moved_rule` of an expand copying its growing axis twice, its entry map edited by ``edit`` (``positions``:
+    the selected ones)."""
+    op, _, _, sc = _moved("copies")
+    width = sc.ctx.size(op.inputs[0].dims[0])
+    features = edit(np.tile(np.arange(width), 2), width)
+    return moved_rule(sc, op, Stat(**SOURCE), EntryMap(positions, features, (width,), (2, width)))
 
 
-def _read_map(kind="merge", spell=lambda core: core, layout=None, op_kind=None):
-    """`entry_map.read` of ``kind``'s core term as ``spell`` writes it, on ``op_kind``'s op (default: its own)."""
+def _copied(roll: int):
+    """A gradient with a covariance along the copies through `_copy_rule` whose copy i reads the growing axis rolled
+    by ``roll`` i: rolled, no product of a fixed and a growing map."""
+    rule = _copy_rule(lambda features, width: (features + roll * np.repeat(np.arange(2), width)) % width)
+    return rule.backward(Stat(1.0, along=Along(0.0, np.eye(2))))
+
+
+def _read_map(kind="merge", spell=lambda core: core, layout=None, op_kind=None, width=None):
+    """`entry_map.read` of ``kind``'s core term as ``spell`` writes it, on ``op_kind``'s op (default: its own), at
+    ``width`` (default: the fixture's)."""
     ops, sc = _moves()
+    ctx = sc.ctx if width is None else replace(sc.ctx, size=lambda d: width if d.name == "width" else sc.ctx.size(d))
     op = ops[op_kind or kind]
     core = _core(of(ops[kind]).defn(ops[kind]).out)
     if layout:
         op = replace(op, inputs=(replace(op.inputs[0], layout=layout(op.inputs[0])), *op.inputs[1:]))
-    return entry_map.read(spell(core), op, sc.ctx, 3)
+    return entry_map.read(spell(core), op, ctx, 3)
 
 
 def _on_batch(core):
@@ -117,12 +130,6 @@ def _same_dims(op):
     return replace(op, output=replace(op.inputs[0], name="same", layout=None))
 
 
-def _moved_rule(features, positions=None):
-    op = _moved("merge")[0]
-    at = None if positions is None else np.array(positions)
-    return moved_rule(None, op, Stat(1.0), EntryMap(at, np.array(features), (2,), (len(features),)))
-
-
 def _swapped_read(core_spell):
     ops, sc = _moves()
     op = ops["merge"]
@@ -130,27 +137,32 @@ def _swapped_read(core_spell):
     return entry_map.read(core_spell(core), _same_dims(op), sc.ctx, 3)
 
 
-def _clean_swapped_read():
-    return _swapped_read(lambda core: core.args[0])
+def _features_cycled(core):
+    """The last feature's entries cycled: every output position reads its own input position."""
+    inner = core.args[0]
+    return term.move(inner.labels, term.Gat(inner.labels[-1], inner.labels[-1], (2, 0, 1)), inner)
 
 
 PLANTS = {
     "tensor_engine.defn.entry_map:read": (
         Plant(lambda: _read_map(spell=_on_batch), _read_map, raises=entry_map.Unread),
         Plant(lambda: _read_map(layout=lambda x: ("batch", 1, x.dims[0])), _read_map, raises=entry_map.Unread),
-        Plant(lambda: mock.patch.object(entry_map, "ENTRIES", 4)(_read_map)(), _read_map, raises=entry_map.Unread),
+        # 6 width entries at one position, against `entry_map.ENTRIES` = 2^22
+        Plant(lambda: _read_map(width=1 << 20), lambda: _read_map(width=1 << 19), raises=entry_map.Unread),
         Plant(lambda: _read_map(spell=_out_of_range), _read_map, raises=entry_map.Unread),
         Plant(lambda: _read_map(op_kind="select"), _read_map, raises=entry_map.Unread),
         Plant(lambda: _read_map("select", _padded), lambda: _read_map("select"), raises=entry_map.Unread),
-        Plant(lambda: _swapped_read(_position_swapped), _clean_swapped_read, raises=entry_map.Unread)),
+        Plant(lambda: _swapped_read(_position_swapped), lambda: _swapped_read(_features_cycled),
+              raises=entry_map.Unread)),
 
     "tensor_engine.defn.linear_step:_transported": tuple(
         Plant(lambda f=fault: _read(f), _read, raises=REFUSED) for fault in (_twice, _picked)),
     "tensor_engine.defn.linear_step:_transported.<locals>.mapped": Plant(lambda: _read(_shuffled), _read,
                                                                           raises=REFUSED),
     "tensor_engine.step_transport:moved_rule": (
-        Plant(lambda: _moved_rule([0, 0, 1]), lambda: _moved_rule([1, 0]), raises=REFUSED),
-        Plant(lambda: _moved_rule([0, 0], [0, 1]), lambda: _moved_rule([1, 0]), raises=REFUSED)),
+        # the last entry's copy reads the first: three copies of one, one of the other
+        Plant(lambda: _copy_rule(lambda features, width: np.append(features[:-1], 0)), _copy_rule, raises=REFUSED),
+        Plant(lambda: _copy_rule(positions=np.arange(2)), _copy_rule, raises=REFUSED)),
     "tensor_engine.step_transport:_positions": (
         Plant(lambda: _rule("pick", positions=None), lambda: _rule("pick"), raises=REFUSED),
         Plant(lambda: _positions([0, 2], 0.0), lambda: _positions([0, 2], 1.0), raises=REFUSED)),
@@ -158,9 +170,7 @@ PLANTS = {
         lambda: _back("select", along=None, score_rows=object()), lambda: _back("select"), raises=REFUSED),
     "tensor_engine.step_transport:_copies.<locals>.backward": (
         Plant(lambda: _back("stacked", along=None), lambda: _back("stacked", along=Along(0.0)), raises=REFUSED),
-        Plant(lambda: _back("stacked", along=Along(0.5)), lambda: _back("stacked", along=Along(0.0)), raises=REFUSED),
-        Plant(lambda: _without_a_product_map(lambda: _back("stacked", along=Along(0.0, np.eye(4)))),
-              lambda: _back("stacked", along=Along(0.0, np.eye(4))), raises=REFUSED),
+        Plant(lambda: _copied(1), lambda: _copied(0), raises=REFUSED),
         Plant(_unexamined, _expand_constants, raises=REFUSED)),
     "tensor_engine.step_transport:_projected": Plant(
         lambda: _back("fixed", radial=None, **PROJECTED), lambda: _back("fixed", radial=0.5, **PROJECTED),

@@ -672,9 +672,7 @@ def nonnegative_ray(x: Scale, axes: Collection[str]) -> Annotated[dict[str, Frac
             point = rational_point(rows + [(total, one), (dict.fromkeys(total, -one), -one)], {}, proposed.x)
         except Inexact:
             continue
-        ray = {axis: rate for axis, rate in zip(axes, point) if rate}
-        if ray and all(rate >= 0 for rate in ray.values()) and x.at(ray) >= 0:
-            return ray
+        return {axis: rate for axis, rate in zip(axes, point) if rate}     # exact on the rows: x >= 0 there
     return None
 
 

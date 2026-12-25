@@ -14,7 +14,7 @@ from tensor_engine.claims.positivity import Typed, type_upper_only
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE, Affine, Mono
-from tensor_engine.model_zoo.models import gated_residual, hourglass, mlp
+from tensor_engine.model_zoo.models import hourglass, mlp, prenorm_mlp_stack, two_heads
 from tensor_engine.onset import zero_at_init
 from tests.plants import Plant, guards
 
@@ -51,9 +51,9 @@ def _typed(claim: str):
     return type_upper_only({("linear", "delta", claim, 0, "x0"): row}, CLAIMS)
 
 
-def _witnessed(graph, scale: str):
+def _witnessed(build, scale: str):
     """What the last `witness` call of the derivation's consumer-sum statement returned (a nested check, reached only
-    through its caller). Its fire is a found witness (the sum is witnessed); its clean case none."""
+    through its caller)."""
     seen, previous = [], sys.getprofile()
 
     def profile(frame, event, value):
@@ -61,10 +61,16 @@ def _witnessed(graph, scale: str):
             seen.append(value)
     sys.setprofile(profile)
     try:
-        derive_for(graph, ADAM, Assumptions(gradient_scale=scale))
+        derive_for(build(), ADAM, Assumptions(gradient_scale=scale))
     finally:
         sys.setprofile(previous)
     return seen[-1]
+
+
+def _witness(how: str, fault: tuple, clean: tuple) -> Plant:
+    """Its fire is the witness ``how`` (the sum is shown attained); its clean case finds none."""
+    return Plant(lambda: _witnessed(*fault), lambda: _witnessed(*clean), fired=lambda found: found == how,
+                 silent=lambda found: found is None)
 
 
 PLANTS = {
@@ -73,7 +79,7 @@ PLANTS = {
         DerivationError),
     "tensor_engine.bound_types:Lowered.__post_init__": guards(
         Lowered, ((ONE,), "x read", WITNESS.token), ((((ONE,), "x read", None),)), DerivationError),
-    "tensor_engine.bound_types:lower": guards(lower, ([ONE], "x read", True), (([UPPER_ONLY], "x read", True),),
+    "tensor_engine.bound_types:lower": guards(lower, ([UPPER_ONLY], "x read", False), (([UPPER_ONLY], "x read", True),),
                                               DerivationError),
     "tensor_engine.claims.attainment:Unattained.upper": guards(
         _upper, ("selected_rms", "forward"), (("selected_rms", "nowhere"),), DerivationError),
@@ -84,6 +90,8 @@ PLANTS = {
         Plant(lambda: _desideratum(witness=None), _desideratum, raises=DerivationError),
         Plant(lambda: _desideratum(alternatives=(WIDTH,)), _desideratum, raises=DerivationError)),
     "tensor_engine.solve:_state_consumer_sums.<locals>.witness": (
-        Plant(lambda: _witnessed(hourglass(), "init"), lambda: _witnessed(hourglass(), "training")),
-        Plant(lambda: _witnessed(gated_residual(), "init"), lambda: _witnessed(gated_residual(), "training"))),
+        # at init, two contributions through no fresh weight, neither above the other: no witness
+        _witness("fresh", (two_heads, "init"), (prenorm_mlp_stack, "init")),
+        # past init only dominance witnesses, and the training-scale sum has none
+        _witness("dominance", (hourglass, "init"), (hourglass, "training"))),
 }

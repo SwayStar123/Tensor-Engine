@@ -12,7 +12,6 @@ from tensor_engine import (ADAM, CROSS_ENTROPY, MSE, SGD, EngineOptimizer, Graph
 from tensor_engine.assumptions import UNIT_LOSS_GRADIENT, DataLaw
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError
 from tensor_engine import objectives
-from tensor_engine.objectives import seed_attained
 from tensor_engine.sde import TrainingScale, parameter_schedules
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
@@ -229,18 +228,6 @@ def _hand_built(objective, out=None):
     hidden = graph.act(graph.linear(graph.input("x", d_in, encoding="dense"), width, "W_in"), "tanh")
     graph.loss(graph.linear(hidden, width if out is None else out(graph), "W_out"), objective)
     return graph
-
-
-@pytest.mark.parametrize("classes,attained", [(None, False), (1, False), (2, True)])
-def test_cross_entropy_over_one_class_or_no_class_dims_has_no_attained_seed(classes, attained):
-    """p - onehot over one class is identically zero; a boundary without dims is one class (`seed_attained`)."""
-    graph = Graph()
-    out = graph.dim("out", base_size=1)
-    y = graph.linear(graph.input("x", graph.dim("in")), out, "W")
-    graph.loss(graph.feature_reduce(y, out, (), "s", "sum", (-1,), False) if classes is None
-               else graph.linear(y, graph.dim("c", base_size=classes), "U"), CROSS_ENTROPY)
-    (t,) = graph.loss_inputs
-    assert seed_attained(graph, t) is attained
 
 
 def test_a_fixed_boundary_needs_no_feature_reduction():

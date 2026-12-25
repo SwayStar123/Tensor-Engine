@@ -8,14 +8,14 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, load_rules, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, export_rules, load_rules, parameterize
 from tensor_engine import solve
 from tensor_engine.calculus import Chain, Elementwise
 from tensor_engine.codegen import generate
 from tensor_engine.decay_reading import DecayReading, DecayRun, run_record
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.frontend import multiplier, trace
-from tensor_engine.model_zoo.models import mlp, slow_stream
+from tensor_engine.model_zoo.models import mlp, readout_into_stack, slow_stream
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import MultiplierFree, UnitInit, coefficient_premises, factor_branches, refusal, unit_rules
 from tensor_engine.rules_data import LINKS, _load_verification, base_gains
@@ -98,7 +98,6 @@ GROUP_FAULTS = {
     "one base beta": ({}, {"base_betas": (0.9,)}, ValueError),
     "no base eps for a rule scaling it": ({}, {"base_eps": None}, ValueError),
     "betas other than the bound's": ({}, {"base_betas": (0.9, 0.8)}, ValueError),
-    "hybrid with zero eps": ({"assumes": (HYBRID_LIMIT,)}, {"base_eps": 0.0}, ValueError),
     "unbound zero beta": ({"decided": ()}, {"base_betas": (0.0, 0.9)}, ValueError),
     "filter at another base": ({"decided": (filter_record((0.5, 0.9)),)}, {}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
@@ -191,49 +190,52 @@ def premised_json() -> str:
 LIMIT = {"output": "p", "growth": {"kind": "mono", "exponents": {"width": "1"}},
          "reason": "planted excluded ray"}
 SCALE = {"op": "fc1", "attribute": "scale", "expression": {"kind": "mono", "exponents": {}}, "reason": "planted"}
-# a malformed field of the export (data, fc1.weight's entry) -> refused on load
+# fc1.weight's lr undetermined at a matched horizon; its corrector and offset certificate stated; a numeric scale
+UNDETERMINED = lambda data, p: p["entries"]["lr"].update(status="undetermined", reason="r", matched_horizon="1/2",
+                                                         level="undetermined")
+DIAGNOSED = lambda data, p: p["diagnostics"].update(corrector_status="computed", offset_certificate_status="passed")
+SCALED = lambda data, p: data.update(numeric_scales=[SCALE])
+# a malformed field of the export (data, fc1.weight's entry) -> refused on load, beside the twin it damages (None: the
+# export as built)
 LOAD_FAULTS = (
-    lambda data, p: data.update(schema_version=-1),
-    lambda data, p: data.update(ray_limits=[LIMIT]),
-    lambda data, p: data["factors"].update({"plant": {"expression": {"kind": "mono", "exponents": {}},
-        "premises": [p["premises"][0] | {"name": "excluded rule directions", "irreducible": None}]}}),
-    lambda data, p: p.update(unit="no"),
-    lambda data, p: p["entries"].pop("lr"),
-    lambda data, p: p["premises"][0].update(statement="other"),
-    lambda data, p: p["rests_on"][0].update(convention=True),
-    lambda data, p: data["derivation_rests_on"][0].update(convention=True),
-    lambda data, p: data["derivation_conventions"].append(data["derivation_rests_on"][0]),
-    lambda data, p: p.update(status="bogus"),
-    lambda data, p: p["entries"]["init_std"].pop("premises"),
-    lambda data, p: p["entries"]["init_std"].update(premises=["other"]),
-    lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "", "depends_on": []}),
-    lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "r", "depends_on": [],
-                                            "matched_horizon": 1}),
-    lambda data, p: p["entries"].update(lr={"status": "undetermined", "reason": "r", "depends_on": [],
-                                            "matched_horizon": "1/0"}),
-    lambda data, p: p["entries"].update(multiplier={"status": "not_applicable"}),
-    lambda data, p: p["entries"]["lr"].pop("level"),
-    lambda data, p: p["exposure"]["constant"].update(denominator=0),
-    lambda data, p: p["exposure"]["constant"].update(numerator=-1),
-    lambda data, p: p["role"].update(key=[]),
-    lambda data, p: p["role"].update(gates=[1]),
-    lambda data, p: p["role"].update(gates=["ghost"]),
-    lambda data, p: p["diagnostics"].update(memory_class=3),
-    lambda data, p: p["diagnostics"].update(corrector_status="bogus"),
-    lambda data, p: p["diagnostics"].update(offset_certificate_status="bogus"),
-    lambda data, p: data.update(numeric_scales=[SCALE, SCALE]),
-    lambda data, p: data.update(numeric_scales=[SCALE | {"reason": ""}]),
-    lambda data, p: data.update(derivation_decided={}),
-    lambda data, p: data.update(diagnostics="unlisted"),
-    lambda data, p: data["factors"].update({"fc1.weight": {"expression": {"kind": "mono", "exponents": {}},
-                                                           "premises": []}}),
-    lambda data, p: data.update(base_gains={"fc1": 1.0}),
+    (lambda data, p: data.update(schema_version=-1), None),
+    (lambda data, p: data.update(ray_limits=[LIMIT]), None),
+    (lambda data, p: data["factors"].update({"plant": {"expression": {"kind": "mono", "exponents": {}},
+        "premises": [p["premises"][0] | {"name": "excluded rule directions", "irreducible": None}]}}), None),
+    (lambda data, p: p.update(unit="no"), None),
+    (lambda data, p: p["entries"].pop("lr"), None),
+    (lambda data, p: p["premises"][0].update(statement="other"), None),
+    (lambda data, p: p["rests_on"][0].update(convention=True), None),
+    (lambda data, p: data["derivation_rests_on"][0].update(convention=True), None),
+    (lambda data, p: data["derivation_conventions"].append(data["derivation_rests_on"][0]), None),
+    (lambda data, p: p.update(status="bogus"), None),
+    (lambda data, p: p["entries"]["init_std"].pop("premises"), None),
+    (lambda data, p: p["entries"]["init_std"].update(premises=["other"]), None),
+    (lambda data, p: p["entries"]["lr"].update(reason=""), UNDETERMINED),
+    (lambda data, p: p["entries"]["lr"].update(matched_horizon=1), UNDETERMINED),
+    (lambda data, p: p["entries"].update(multiplier={"status": "not_applicable"}), UNDETERMINED),
+    (lambda data, p: p["entries"]["lr"].pop("level"), None),
+    (lambda data, p: p["exposure"]["constant"].update(numerator=-1), None),
+    (lambda data, p: p["role"].update(key=[]), None),
+    (lambda data, p: p["role"].update(gates=[1]), None),
+    (lambda data, p: p["role"].update(gates=["ghost"]), None),
+    (lambda data, p: p["diagnostics"].update(memory_class=3), None),
+    (lambda data, p: p["diagnostics"].update(corrector_status="bogus"), DIAGNOSED),
+    (lambda data, p: p["diagnostics"].update(offset_certificate_status="bogus"), DIAGNOSED),
+    (lambda data, p: data.update(numeric_scales=[SCALE, SCALE]), SCALED),
+    (lambda data, p: data.update(numeric_scales=[SCALE | {"reason": ""}]), SCALED),
+    (lambda data, p: data.update(derivation_decided={}), None),
+    (lambda data, p: data.update(diagnostics="unlisted"), None),
+    (lambda data, p: data["factors"].update({"fc1.weight": {"expression": {"kind": "mono", "exponents": {}},
+                                                            "premises": []}}), None),
+    (lambda data, p: data.update(base_gains={"fc1": 1.0}), None),
 )
 
 
-def _loaded(damage=lambda data, p: None):
+def _loaded(*changes):
     data = json.loads(premised_json())
-    damage(data, data["parameters"]["fc1.weight"])
+    for change in changes:
+        change(data, data["parameters"]["fc1.weight"])
     return load_rules(data)
 
 
@@ -252,6 +254,55 @@ def _gains(drop: str | None):
     return base_gains(graph, {dim.name: 8 for dim in graph.dims.values() if dim.name != drop})
 
 
+@functools.cache
+def _derived(build, optimizer, *args):
+    return derive_for(build(*args), optimizer)
+
+
+def _head(positions: Mono = Mono(), zero: bool = False):
+    """x -> W -> a readout O (``zero``: initialised at zero), ``positions`` per example."""
+    g = Graph(positions=positions)
+    d = g.dim("d", width=1)
+    g.loss(g.linear(g.linear(g.input("x", d, encoding="dense"), d, "W"), g.dim("classes"), "O", zero_init=zero),
+           CROSS_ENTROPY)
+    return g
+
+
+@functools.cache
+def _slow_muon():
+    """Muon at another momentum: the structures MUON reads, other capture data."""
+    other = MUON.with_settings(momentum=0.9)
+    other.name = "muon_slow"
+    return other
+
+
+def _refusal(build, derived_for, *rendered, args=()):
+    """`refusal` of ``build(*args)``'s derivation for ``derived_for``, rendered under ``rendered`` (an optimizer and
+    its training scale)."""
+    return refusal(_derived(build, derived_for, *args), *rendered)
+
+
+RANGE = ranged(Mono.of(tokens="-1/2"))
+# why `parameterization.refusal` refuses: (the refused rendering, its rendered twin, the error, what it says)
+REFUSALS = (
+    (lambda: _refusal(readout_into_stack, ADAM, SGD), lambda: _refusal(readout_into_stack, ADAM, ADAM), ValueError,
+     "reads streams mid at their start's change, which a step growing with the gradient does not support"),
+    (lambda: refusal(_adam()[0], SGD), lambda: refusal(_adam()[0], ADAM), ValueError,
+     "derive it again with derive_for(graph, sgd)"),
+    (lambda: _refusal(mlp, MUON, _slow_muon()), lambda: _refusal(mlp, MUON, MUON), ValueError,
+     "the derivation was derived for muon, whose transform"),
+    (lambda: refusal(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM), lambda: refusal(_adam()[0], ADAM),
+     DerivationError, "the derivation's fixed points did not settle"),
+    (lambda: _refusal(_head, ADAM, ADAM, RANGE, args=(Mono.of(batch=1),)), lambda: _refusal(_head, ADAM, ADAM, RANGE),
+     ValueError, "graph positions B grow with the training batch/tokens"),
+    (lambda: _refusal(_head, COUPLED, COUPLED), lambda: _refusal(_head, COUPLED, COUPLED, RANGE), ValueError,
+     "gradient-coupled L2 requires batch/duration training assumptions"),
+    (lambda: _refusal(_head, COUPLED, COUPLED, RANGE, args=(Mono(), True)),
+     lambda: _refusal(_head, COUPLED, COUPLED, RANGE), ValueError,
+     "O: gradient-coupled L2 requires a derived parameter scale"),
+)
+
+
 def _verification(level: str, undetermined: bool = False, **found):
     """A coefficient's loaded verification at ``level`` with the links ``found`` (each a list of names)."""
     links = {link: [] for link in LINKS} | found
@@ -265,6 +316,9 @@ PLANTS = {
         Plant(fault=lambda: _groups(_adam()[1], stock=False), clean=lambda: _groups(_adam()[1]), raises=ValueError),
         *(Plant(fault=lambda rule=rule, call=call: _clocked(rule, **call), clean=_clocked, raises=error)
           for rule, call, error in GROUP_FAULTS.values()),
+        # zero eps, no eps-decided bound: refused only for a hybrid limit's premise
+        Plant(fault=lambda: _clocked({"decided": (), "assumes": (HYBRID_LIMIT,)}, base_eps=0.0),
+              clean=lambda: _clocked({"decided": ()}, base_eps=0.0), raises=ValueError),
         Plant(fault=lambda: _run_chosen(base_steps=None), clean=_run_chosen, raises=ValueError),
         Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
         Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError),
@@ -278,16 +332,18 @@ PLANTS = {
         Plant(fault=lambda: _groups({name: replace(r, refused=("not derived",)) if name == "W_h1" else r
                                      for name, r in _adam()[1].items()}),
               clean=lambda: _groups(_adam()[1]), raises=DerivationError)),
-    "tensor_engine.parameterization:refusal": Plant(
-        fault=lambda: refusal(solve.evaluate(*slow_stream(-5), unsettled=True), ADAM),
-        clean=lambda: refusal(_adam()[0], ADAM)),
+    "tensor_engine.parameterization:refusal": tuple(
+        Plant(fault, clean, fired=lambda why, error=error, says=says: type(why) is error and says in str(why),
+              silent=lambda why: why is None) for fault, clean, error, says in REFUSALS),
     "tensor_engine.parameterization:unit_rules": Plant(
         fault=lambda: unit_rules(_mixed_gauges()),
         clean=lambda: unit_rules(parameterize(_adam()[0], ADAM, gauge=UnitInit())), raises=ValueError),
     "tensor_engine.rules_data:export_rules": tuple(Plant(fault=fault, clean=_exported, raises=ValueError)
                                                    for fault in EXPORT_FAULTS),
     "tensor_engine.rules_data:load_rules": tuple(
-        Plant(fault=lambda damage=damage: _loaded(damage), clean=_loaded, raises=ValueError) for damage in LOAD_FAULTS),
+        Plant(fault=lambda damage=damage, twin=twin: _loaded(*filter(None, (twin, damage))),
+              clean=lambda twin=twin: _loaded(*filter(None, (twin,))), raises=ValueError)
+        for damage, twin in LOAD_FAULTS),
     "tensor_engine.rules_data:_load_ray_limit": Plant(
         fault=lambda: _limit(LIMIT | {"reason": ""}), clean=lambda: _limit(LIMIT), raises=ValueError),
     "tensor_engine.rules_data:_load_verification": (

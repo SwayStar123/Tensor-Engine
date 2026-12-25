@@ -14,17 +14,19 @@ from torch.nn.utils import parametrize
 from tensor_engine import trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.forward_check import entries, links
-from tensor_engine.frontend import _symbolic_trace, node_block
+from tensor_engine.frontend import _encoded, _isolated, _symbolic_trace, node_block
 from tensor_engine.read_log import Reads
+from tensor_engine.setup_runtime import Scale
 from tests.plants import Plant
 from tests.plants.refusals_0 import _builder
-from tests.test_forward_check import Policy, RoundedScale, SharedInput, Twin, TwoRounded, _activated
+from tests.test_forward_check import Carried, Policy, RoundedScale, SharedInput, Twin, TwoRounded, _activated
 
 NOT_CHECKS = {
     "tensor_engine.frontend:Traced.check_forward.<locals>.refuse": "unplantable clean case: it raises on every call; "
                                                                    "the plants of `forward_check.check` reach it",
 }
 SCALE = {"width": 128}
+REFUSE = "tensor_engine.frontend:Traced.check_forward.<locals>.refuse"     # the refusal `check` is handed
 
 
 @functools.cache
@@ -39,6 +41,62 @@ def _checked(change: str = "none", target=None, forward: bool = True):
     traced = _policy(change)
     traced = replace(traced, forward=traced.forward if forward else None)
     return traced.check_forward(Policy(128, change) if target is None else target, SCALE)
+
+
+class _Block(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.conv = nn.Conv2d(width, width, 3, padding=1)
+
+    def forward(self, h):
+        return h + torch.relu(self.conv(h))
+
+
+class _Stack(nn.Module):
+    """A residual stack that, past one block, may differ from its first block's repeat: its forward skips its last
+    block ("idle"), or one more operation runs after the stack ("extra")."""
+
+    def __init__(self, width, depth, change="none"):
+        super().__init__()
+        self.change = change if depth > 1 else "none"
+        self.stem, self.head = nn.Conv2d(3, width, 3, padding=1), nn.Conv2d(width, 3, 3, padding=1)
+        self.blocks = nn.ModuleList(_Block(width) for _ in range(depth))
+
+    def forward(self, x):
+        h = self.stem(x)
+        for block in self.blocks[:-1] if self.change == "idle" else self.blocks:
+            h = block(h)
+        return self.head(torch.relu(h) if self.change == "extra" else h)
+
+
+@functools.cache
+def _declared(build):
+    """``build`` traced at one block, its stack declared along depth (no deeper build)."""
+    return trace(lambda width: build(width, 1), lambda _: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"},
+                 stacks={"blocks": "depth"})
+
+
+def _said(run, said: str):
+    """``run()``, its refusal the one that says ``said``."""
+    try:
+        return run()
+    except FrontendError as refusal:
+        assert said in str(refusal), refusal
+        raise
+
+
+def _stacked(target=None, build=_Stack):
+    """``build``'s one-block trace checked against ``target`` (default: its own four blocks)."""
+    return _declared(build).check_forward(_Stack(32, 4) if target is None else target, {"width": 32, "depth": 4})
+
+
+# a target that is not its trace's stack, and what `forward_check.check` refuses it with
+STACK_FAULTS = (
+    (lambda: _stacked(_Stack(32, 4, "idle")), "registers blocks ['3'] its forward never runs"),
+    (lambda: _stacked(_Stack(32, 4, "extra")), "runs 8 operations outside its stacks' later blocks, the trace 7"),
+    # the traced block's two outputs are both read after it: which one a later block reads, no build shows
+    (lambda: _stacked(Carried(32, 4), Carried), "no deeper build shows which of its traced block's outputs"),
+)
 
 
 def _restated(check):
@@ -70,8 +128,8 @@ def _tied():
 
 
 def _twin(tied: bool = True):
-    """`Twin`'s trace (``b`` tied to ``a``) checked against a target tying them as ``tied`` says."""
-    return _restated(lambda: _tied().check_forward(Twin(64, tied=tied), {"width": 64}))
+    """`Twin`'s trace (``b`` tied to ``a``) checked afresh against a target tying them as ``tied`` says."""
+    return _restated(lambda: replace(_tied()).check_forward(Twin(64, tied=tied), {"width": 64}))
 
 
 def _law(builds: int):
@@ -105,17 +163,21 @@ class _Buffered(ctypes.Structure):
     _fields_ = [("k", ctypes.c_double)]
 
 
+class _Shown(_Buffered):
+    """`_Buffered` whose repr shows its value."""
+    def __repr__(self):
+        return f"_Shown({self.k})"
+
+
 def _held(what: str = ""):
-    """`Policy` checked holding ``what``: a lock (no copy of it can be traced), a torch parametrization or a C buffer
-    (its state unreadable to the forward-state digest)."""
+    """`_isolated` of a `Policy` holding ``what``: a lock (no copy of it can be traced), or a torch parametrization,
+    the user's or setup's own multiplier (``"setup"``)."""
     target = Policy(128, "none")
     if what == "lock":
         target.lock = threading.Lock()
-    elif what == "buffered":
-        target.buffered = _Buffered(1.0)
-    elif what == "parametrization":
-        parametrize.register_parametrization(target.head, "weight", nn.Identity())
-    return _checked(target=target)
+    elif what:
+        parametrize.register_parametrization(target.head, "weight", nn.Identity() if what == "user" else Scale(2.0, 0))
+    return _isolated(target)
 
 
 def _links(wiring: str):
@@ -133,13 +195,18 @@ def _captured(nested: bool = False):
 
 
 PLANTS = {
-    "tensor_engine.forward_check:check": Plant(lambda: _checked("operation"), _checked, raises=FrontendError),
+    "tensor_engine.forward_check:check": (
+        Plant(lambda: _said(lambda: _checked("operation"), "tanh (torch.tanh of norm) runs where the trace has relu"),
+              _checked, raises=FrontendError, via=REFUSE),
+        *(Plant(lambda f=fault, s=said: _said(f, s), _stacked, raises=FrontendError, via=REFUSE)
+          for fault, said in STACK_FAULTS)),
     "tensor_engine.forward_check:links": Plant(lambda: _links("parallel"), lambda: _links("serial"),
                                                raises=FrontendError),
     "tensor_engine.frontend:Traced.check_forward": (
         Plant(lambda: _checked(forward=False), _checked, raises=FrontendError),
         Plant(lambda: _checked(target=Policy(128, "none").to("meta")), _checked, raises=FrontendError)),
-    "tensor_engine.frontend:Traced._check_folds": Plant(lambda: _folded("buffer"), _folded, raises=FrontendError),
+    "tensor_engine.frontend:Traced._check_folds": Plant(lambda: _folded("buffer"), _folded, raises=FrontendError,
+                                                        via="tensor_engine.frontend:_Builder.law"),
     "tensor_engine.frontend:_Builder.law": (
         Plant(lambda: _folded("buffer"), _folded, raises=FrontendError),
         Plant(lambda: _law(1), lambda: _law(len(_builder("block").models)), raises=RuntimeError)),
@@ -148,12 +215,14 @@ PLANTS = {
         raises=FrontendError),
     "tensor_engine.frontend:_Builder.compare": Plant(
         lambda: _activated("probes"), lambda: _activated("approximate"), raises=FrontendError),
-    "tensor_engine.frontend:_Builder.check_reads": Plant(lambda: _twin(tied=False), _twin, raises=FrontendError),
+    "tensor_engine.frontend:_Builder.check_reads": Plant(lambda: _twin(tied=False), _twin, raises=FrontendError,
+                                                         via="tensor_engine.frontend:_Builder.compare"),
     "tensor_engine.frontend:_refuse_hooks": tuple(
         Plant(lambda where=where: _hooked(where), _hooked, raises=FrontendError)
         for where in ("module", "tensor", "global")),
-    "tensor_engine.frontend:_isolated": tuple(
-        Plant(lambda what=what: _held(what), _held, raises=FrontendError) for what in ("lock", "parametrization")),
-    "tensor_engine.frontend:_encoded": Plant(lambda: _held("buffered"), _held, raises=FrontendError),
+    "tensor_engine.frontend:_isolated": (Plant(lambda: _held("lock"), _held, raises=FrontendError),
+                                         Plant(lambda: _held("user"), lambda: _held("setup"), raises=FrontendError)),
+    "tensor_engine.frontend:_encoded": Plant(lambda: _encoded(_Buffered(1.0)), lambda: _encoded(_Shown(1.0)),
+                                             raises=FrontendError),
     "tensor_engine.read_log:Reads.capturing": Plant(lambda: _captured(nested=True), _captured, raises=RuntimeError),
 }
