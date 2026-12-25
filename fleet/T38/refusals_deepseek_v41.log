@@ -1,0 +1,117 @@
+parameterized
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/711535109244/scratchpad/repro2.py", line 25, in <module>
+    traced.engine_model(rep.defaults if hasattr(rep, "defaults") else rep.scale, rules, d, seq_len=rep.seq)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1341, in engine_model
+    return self._engine_model(scale, rules, derivation, init_law, seq_len)
+           ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1349, in _engine_model
+    return self._graph_model(self.ratios(scale), rules, derivation, init_law, seq_len).double()
+           ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/frontend.py", line 1359, in _graph_model
+    return GraphModel(self.graph, derivation, rules, Shape(base, ratios, blocks), base_std, unit=unit,
+                      seq_len=seq_len, init_law=init_law)
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 200, in __init__
+    self.op_scale = self.unit_op_scales(seq_len)
+                    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "/tmp/claude-0/s/711535109244/scratchpad/repro2.py", line 22, in patched
+    return orig(self, seq_len)
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 440, in unit_op_scales
+    self.predicted_rms(seq_len, make_unit=True)
+    ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 401, in predicted_rms
+    self._walk(run, state, own)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 579, in _walk
+    run(block_op, layer)
+    ~~~^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 364, in run
+    raise DerivationError(self.unpredicted[op.output.name])
+tensor_engine.errors.DerivationError: mix: mix reads the entries of enc.stream along f4 as uncorrelated at init, but they read 'embed.weight' at more than one coordinate along it: its init moment has no rule for correlated operands
+UNPREDICTED 12
+-- mix kind=mix dims=['n64'] inputs=[('add_1', 'offset'), ('enc.stream', 'stream')]
+    mix: mix reads the entries of enc.stream along f4 as uncorrelated at init, but they read 'embed.weight' at more than one coordinate along it: its init moment has no rule for correlated operands
+-- mix_1 kind=mix dims=[] inputs=[('mix_1_broadcast_source', 'reshape'), ('relu', 'act')]
+    mix_1: mix reads the entries of relu along f2 as uncorrelated at init, but they read 'enc.0.attn.body.indexer.wk.weight', 'enc.0.attn.body.indexer.wq.weight', 'enc.0.attn.body.wgate_c.weight', 'enc.0.attn.body.wkv_c.weight' at more than one coordinate along it: its init moment has no rule for correlated operands
+-- keymask_2 kind=keymask dims=['n4'] inputs=[('matmul_1', 'contract'), ('keymask_1', 'keymask')]
+    keymask_2: keymask reads matmul_1 and keymask_1 as independent at init, but both read 'enc.0.attn.body.wgate_c.weight', 'enc.0.attn.body.wkv_c.weight' at the same coordinates: its init moment has no rule for correlated operands
+-- matmul_3 kind=attend dims=['n4', 'f16'] inputs=[('sink_softmax', 'sink_softmax'), ('matmul_3_value_shared', 'expand')]
+    matmul_3: attend reads sink_softmax and matmul_3_value_shared as independent at init, but both read 'enc.0.attn.body.wgate_c.weight', 'enc.0.attn.body.wkv.weight', 'enc.0.attn.body.wkv_c.weight' at the same coordinates: its init moment has no rule for correlated operands
+-- mix_2 kind=mix dims=['n64'] inputs=[('add_5', 'offset'), ('hyper_residual', 'hyper_residual')]
+    mix_2: mix reads the entries of hyper_residual along f4 as uncorrelated at init, but they read 'embed.weight', 'enc.0.attn.body.out.wo_b.weight', 'enc.0.attn.hc.fn.weight' at more than one coordinate along it: its init moment has no rule for correlated operands
+-- mix_3 kind=mix dims=['n64'] inputs=[('add_10', 'offset'), ('hyper_residual_1', 'hyper_residual')]
+    mix_3: mix reads the entries of hyper_residual_1 along f4 as uncorrelated at init, but they read 'embed.weight', 'enc.0.attn.body.out.wo_b.weight', 'enc.0.attn.hc.fn.weight', 'enc.0.moe.body.router.weight', 'enc.0.moe.body.shared_down.weight', 'enc.0.moe.body.w_down', 'enc.0.moe.hc.fn.weight' at more than one coordinate along it: its init moment has no rule for correlated operands
+-- mix_4 kind=mix dims=['n64'] inputs=[('add_12', 'offset'), ('dec.stream', 'stream')]
+    mix_4: mix reads the entries of dec.stream along f4 as uncorrelated at init, but they read 'embed.weight', 'enc.0.attn.body.out.wo_b.weight', 'enc.0.attn.hc.fn.weight', 'enc.0.moe.body.router.weight', 'enc.0.moe.body.shared_down.weight', 'enc.0.moe.body.w_down', 'enc.0.moe.hc.fn.weight' at more than one coordinate along it: its init moment has no rule for correlated operands
+-- mix_5 kind=mix dims=[] inputs=[('mix_5_broadcast_source', 'reshape'), ('relu_1', 'act')]
+    mix_5: mix reads the entries of relu_1 along f2 as uncorrelated at init, but they read 'dec.0.attn.body.indexer.wk.weight', 'dec.0.attn.body.indexer.wq.weight', 'wkv_global.weight' at more than one coordinate along it: its init moment has no rule for correlated operands
+-- keymask_5 kind=keymask dims=['n4'] inputs=[('matmul_5', 'contract'), ('keymask_4', 'keymask')]
+    keymask_5: keymask reads matmul_5 and keymask_4 as independent at init, but both read 'wkv_global.weight' at the same coordinates: its init moment has no rule for correlated operands
+-- matmul_7 kind=attend dims=['n4', 'f16'] inputs=[('sink_softmax_1', 'sink_softmax'), ('matmul_7_value_shared', 'expand')]
+    matmul_7: attend reads sink_softmax_1 and matmul_7_value_shared as independent at init, but both read 'dec.0.attn.body.wkv.weight', 'wkv_global.weight' at the same coordinates: its init moment has no rule for correlated operands
+-- mix_6 kind=mix dims=['n64'] inputs=[('add_16', 'offset'), ('hyper_residual_2', 'hyper_residual')]
+    mix_6: mix reads the entries of hyper_residual_2 along f4 as uncorrelated at init, but they read 'dec.0.attn.body.out.wo_b.weight', 'dec.0.attn.hc.fn.weight', 'embed.weight', 'enc.0.attn.body.out.wo_b.weight', 'enc.0.attn.hc.fn.weight', 'enc.0.moe.body.router.weight', 'enc.0.moe.body.shared_down.weight', 'enc.0.moe.body.w_down', 'enc.0.moe.hc.fn.weight' at more than one coordinate along it: its init moment has no rule for correlated operands
+-- mix_7 kind=mix dims=['n64'] inputs=[('add_21', 'offset'), ('hyper_residual_3', 'hyper_residual')]
+    mix_7: mix reads the entries of hyper_residual_3 along f4 as uncorrelated at init, but they read 'dec.0.attn.body.out.wo_b.weight', 'dec.0.attn.hc.fn.weight', 'dec.0.moe.body.router.weight', 'dec.0.moe.body.shared_down.weight', 'dec.0.moe.body.w_down', 'dec.0.moe.hc.fn.weight', 'embed.weight', 'enc.0.attn.body.out.wo_b.weight', 'enc.0.attn.hc.fn.weight', 'enc.0.moe.body.router.weight', 'enc.0.moe.body.shared_down.weight', 'enc.0.moe.body.w_down', 'enc.0.moe.hc.fn.weight' at more than one coordinate along it: its init moment has no rule for correlated operands
+OWN ROWS
+SCALAR MAPS []
+CORRELATED
+-- mix kind=mix dims=['n64'] inputs=[('add_1', 'offset'), ('enc.stream', 'stream')]
+      mix: mix reads the entries of enc.stream along f4 as uncorrelated at init, but they read 'embed.weight' at more than one coordinate along it
+-- mix_1 kind=mix dims=[] inputs=[('mix_1_broadcast_source', 'reshape'), ('relu', 'act')]
+      mix_1: mix reads the entries of relu along f2 as uncorrelated at init, but they read 'enc.0.attn.body.indexer.wk.weight', 'enc.0.attn.body.indexer.wq.weight', 'enc.0.attn.body.wgate_c.weight', 'enc.0.attn.body.wkv_c.weight' at more than one coordinate along it
+-- keymask_2 kind=keymask dims=['n4'] inputs=[('matmul_1', 'contract'), ('keymask_1', 'keymask')]
+      keymask_2: keymask reads matmul_1 and keymask_1 as independent at init, but both read 'enc.0.attn.body.wgate_c.weight', 'enc.0.attn.body.wkv_c.weight' at the same coordinates
+-- matmul_3 kind=attend dims=['n4', 'f16'] inputs=[('sink_softmax', 'sink_softmax'), ('matmul_3_value_shared', 'expand')]
+      matmul_3: attend reads sink_softmax and matmul_3_value_shared as independent at init, but both read 'enc.0.attn.body.wgate_c.weight', 'enc.0.attn.body.wkv.weight', 'enc.0.attn.body.wkv_c.weight' at the same coordinates
+-- mix_2 kind=mix dims=['n64'] inputs=[('add_5', 'offset'), ('hyper_residual', 'hyper_residual')]
+      mix_2: mix reads the entries of hyper_residual along f4 as uncorrelated at init, but they read 'embed.weight', 'enc.0.attn.body.out.wo_b.weight', 'enc.0.attn.hc.fn.weight' at more than one coordinate along it
+-- mix_3 kind=mix dims=['n64'] inputs=[('add_10', 'offset'), ('hyper_residual_1', 'hyper_residual')]
+      mix_3: mix reads the entries of hyper_residual_1 along f4 as uncorrelated at init, but they read 'embed.weight', 'enc.0.attn.body.out.wo_b.weight', 'enc.0.attn.hc.fn.weight', 'enc.0.moe.body.router.weight', 'enc.0.moe.body.shared_down.weight', 'enc.0.moe.body.w_down', 'enc.0.moe.hc.fn.weight' at more than one coordinate along it
+-- mix_4 kind=mix dims=['n64'] inputs=[('add_12', 'offset'), ('dec.stream', 'stream')]
+      mix_4: mix reads the entries of dec.stream along f4 as uncorrelated at init, but they read 'embed.weight', 'enc.0.attn.body.out.wo_b.weight', 'enc.0.attn.hc.fn.weight', 'enc.0.moe.body.router.weight', 'enc.0.moe.body.shared_down.weight', 'enc.0.moe.body.w_down', 'enc.0.moe.hc.fn.weight' at more than one coordinate along it
+-- mix_5 kind=mix dims=[] inputs=[('mix_5_broadcast_source', 'reshape'), ('relu_1', 'act')]
+      mix_5: mix reads the entries of relu_1 along f2 as uncorrelated at init, but they read 'dec.0.attn.body.indexer.wk.weight', 'dec.0.attn.body.indexer.wq.weight', 'wkv_global.weight' at more than one coordinate along it
+-- keymask_5 kind=keymask dims=['n4'] inputs=[('matmul_5', 'contract'), ('keymask_4', 'keymask')]
+      keymask_5: keymask reads matmul_5 and keymask_4 as independent at init, but both read 'wkv_global.weight' at the same coordinates
+-- matmul_7 kind=attend dims=['n4', 'f16'] inputs=[('sink_softmax_1', 'sink_softmax'), ('matmul_7_value_shared', 'expand')]
+      matmul_7: attend reads sink_softmax_1 and matmul_7_value_shared as independent at init, but both read 'dec.0.attn.body.wkv.weight', 'wkv_global.weight' at the same coordinates
+-- mix_6 kind=mix dims=['n64'] inputs=[('add_16', 'offset'), ('hyper_residual_2', 'hyper_residual')]
+      mix_6: mix reads the entries of hyper_residual_2 along f4 as uncorrelated at init, but they read 'dec.0.attn.body.out.wo_b.weight', 'dec.0.attn.hc.fn.weight', 'embed.weight', 'enc.0.attn.body.out.wo_b.weight', 'enc.0.attn.hc.fn.weight', 'enc.0.moe.body.router.weight', 'enc.0.moe.body.shared_down.weight', 'enc.0.moe.body.w_down', 'enc.0.moe.hc.fn.weight' at more than one coordinate along it
+-- mix_7 kind=mix dims=['n64'] inputs=[('add_21', 'offset'), ('hyper_residual_3', 'hyper_residual')]
+      mix_7: mix reads the entries of hyper_residual_3 along f4 as uncorrelated at init, but they read 'dec.0.attn.body.out.wo_b.weight', 'dec.0.attn.hc.fn.weight', 'dec.0.moe.body.router.weight', 'dec.0.moe.body.shared_down.weight', 'dec.0.moe.body.w_down', 'dec.0.moe.hc.fn.weight', 'embed.weight', 'enc.0.attn.body.out.wo_b.weight', 'enc.0.attn.hc.fn.weight', 'enc.0.moe.body.router.weight', 'enc.0.moe.body.shared_down.weight', 'enc.0.moe.body.w_down', 'enc.0.moe.hc.fn.weight' at more than one coordinate along it
+Traceback (most recent call last):
+  File "/tmp/claude-0/s/711535109244/scratchpad/repro2.py", line 50, in <module>
+    m.predicted_rms(rep.seq, make_unit=True)
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 401, in predicted_rms
+    self._walk(run, state, own)
+    ~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 579, in _walk
+    run(block_op, layer)
+    ~~~^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/torch_model.py", line 373, in run
+    y = of(op).predict(op, xs, ctx)
+  File "/home/user/Tensor-Engine/tensor_engine/primitives/base.py", line 2034, in predict
+    return laws.predict(defn.out, op, xs, ctx)
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/defn/laws.py", line 755, in predict
+    law = evaluate(out, op, inputs, ctx)
+  File "/home/user/Tensor-Engine/tensor_engine/defn/laws.py", line 735, in evaluate
+    return read(out)
+  File "/home/user/Tensor-Engine/tensor_engine/defn/laws.py", line 727, in read
+    if (law := _polynomial(y, op, read, ctx)) is not None:
+               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/defn/laws.py", line 525, in _polynomial
+    law = read(atoms[m[0]])
+  File "/home/user/Tensor-Engine/tensor_engine/defn/laws.py", line 712, in read
+    return _ein(y, op, read, ctx)
+  File "/home/user/Tensor-Engine/tensor_engine/defn/laws.py", line 402, in _ein
+    return _clt(y.labels, (a, b), summed, op, read, ctx)
+  File "/home/user/Tensor-Engine/tensor_engine/defn/laws.py", line 413, in _clt
+    laws = [_even(read(x), op) for x in operands]
+            ~~~~~^^^^^^^^^^^^^
+  File "/home/user/Tensor-Engine/tensor_engine/defn/laws.py", line 688, in _even
+    raise FirstStepRefused(f"{op.output.name}: no moment law for this read of uneven or nonzero-mean entries")
+tensor_engine.errors.FirstStepRefused: mix: no moment law for this read of uneven or nonzero-mean entries
