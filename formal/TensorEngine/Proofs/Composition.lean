@@ -19,6 +19,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Composition3.GaussianAttn
 import TensorEngine.Proofs.Composition3.GaussianExact
 import TensorEngine.Proofs.Elementwise
+import TensorEngine.Proofs.Tactic.Sums
 
 open MeasureTheory ProbabilityTheory
 
@@ -160,9 +161,7 @@ theorem mlp_init_backward_identity_holds : mlp_init_backward_identity := by
 /-! ### Residual stack over depth -/
 
 theorem residual_depth_bound_scaling_holds : residual_depth_bound_scaling := by
-  intro N D φ β ς hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1; ring
+  scaling_reading
 
 /-- The depth-scaled stack's second moment, L ≥ 1 uncorrelated mean-zero branches (`residual_forward_identity_holds`):
     x0² + L^(1-2α) c² m, m the branches' mean second moment. -/

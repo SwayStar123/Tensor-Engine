@@ -9,6 +9,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Composition3.ReuseRound3
 import TensorEngine.Proofs.LinearAdjoint
+import TensorEngine.Proofs.Tactic.Sums
 
 open MeasureTheory ProbabilityTheory
 
@@ -304,9 +305,7 @@ theorem sign_rank_one_action_identity_holds : sign_rank_one_action_identity := b
   exact Finset.sum_congr rfl fun j _ => self_mul_real_sign' (b j)
 
 theorem sign_rank_one_action_scaling_holds : sign_rank_one_action_scaling := by
-  intro N f ξ hN
-  rw [← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 /-! ### Round 3: which input changes attain the spectral gain; the bound for every input change
    (`Proofs/Composition3/ReuseRound3.lean`) -/

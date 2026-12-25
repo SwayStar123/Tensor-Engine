@@ -11,6 +11,7 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.LinearAdjoint
 import TensorEngine.Proofs.LinearRows
 import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.Tactic.Sums
 
 open MeasureTheory ProbabilityTheory
 
@@ -19,9 +20,7 @@ namespace TensorEngine
 open Ops
 
 theorem linear_init_forward_scaling_holds : linear_init_forward_scaling := by
-  intro N f σ ξ κ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem linear_init_forward_identity_holds : linear_init_forward_identity := by
   intro Ω _ _ m n k s W x i hW hx horth hvar hind
@@ -45,10 +44,7 @@ theorem linear_init_forward_independent {Ω : Type*} [MeasureSpace Ω] [IsProbab
 /-! ### Init coherence: the input carries the weights' own row -/
 
 theorem linear_init_coherent_scaling_holds : linear_init_coherent_scaling := by
-  intro N f σ ξ κ hN
-  rw [rpow_sq_eq hN]
-  simp only [← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 /-- A weight in L⁴ has its square in L². -/
 theorem memLp_two_sq_of_memLp_four {Ω : Type*} [MeasureSpace Ω] {w : Ω → ℝ} (hw : MemLp w 4) :
@@ -165,10 +161,7 @@ theorem linear_init_coherent_identity_holds : linear_init_coherent_identity := b
 /-! ### Zero init: the grown weight acts like an update -/
 
 theorem linear_zero_init_grown_scaling_holds : linear_zero_init_grown_scaling := by
-  intro N f α ξ κ hN
-  rw [rpow_sq_eq hN]
-  simp only [← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem linear_zero_init_grown_identity_holds : linear_zero_init_grown_identity := by
   refine ⟨fun m n T k x i => ?_, ?_⟩
@@ -219,9 +212,7 @@ theorem linear_backward_adjoint_identity_holds : linear_backward_adjoint_identit
     (∑ i, g i * Ops.linear k W x i)
 
 theorem linear_backward_random_scaling_holds : linear_backward_random_scaling := by
-  intro N f σ γ κ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem linear_backward_random_identity_holds : linear_backward_random_identity := by
   intro Ω _ _ m n k s W g j hW hg horth hvar hind
@@ -245,10 +236,7 @@ theorem linear_backward_random_independent {Ω : Type*} [MeasureSpace Ω]
   simpa using h
 
 theorem linear_backward_aligned_scaling_holds : linear_backward_aligned_scaling := by
-  intro N f γ υ κ hN
-  rw [rpow_sq_eq hN]
-  simp only [← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem linear_backward_aligned_identity_holds : linear_backward_aligned_identity := by
   intro m n k a g x c j
@@ -278,9 +266,7 @@ theorem linear_single {m n : ℕ} (k : ℝ) (w : Fin m → Fin n → ℝ) (J : F
     exact absurd (Finset.mem_univ J) h
 
 theorem linear_lookup_scaling_holds : linear_lookup_scaling := by
-  intro N f σ κ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem linear_lookup_identity_holds : linear_lookup_identity := by
   intro m n k W dW a J
@@ -303,9 +289,7 @@ theorem linear_lookup_identity_holds : linear_lookup_identity := by
     simp
 
 theorem grouped_member_sum_scaling_holds : grouped_member_sum_scaling := by
-  intro N k μ σ hN
-  simp only [← Real.rpow_add hN, rpow_sq_eq hN]
-  congr 2 <;> ring
+  scaling_reading
 
 /-- The members' terms `μ + ξ_c` (ξ_c = t_c - μ) summed with unit weights (`Gram.expand_mean_noise`). -/
 theorem grouped_member_sum_identity_holds : grouped_member_sum_identity := by

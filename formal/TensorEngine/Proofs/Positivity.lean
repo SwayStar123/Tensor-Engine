@@ -20,6 +20,7 @@ import TensorEngine.Proofs.Positivity.Elementwise
 import TensorEngine.Proofs.Positivity.NonCancel
 import TensorEngine.Proofs.Positivity.Norm
 import TensorEngine.Proofs.Positivity.NormalizedResidual
+import TensorEngine.Proofs.Tactic.Sums
 
 open MeasureTheory ProbabilityTheory
 
@@ -209,40 +210,28 @@ theorem l2_norm_output_lower_identity_holds : l2_norm_output_lower_identity := b
   exact Positivity.l2_lower n eps lo g x heps hS hle hlo hg
 
 theorem l2_norm_output_lower_scaling_holds : l2_norm_output_lower_scaling := by
-  intro N γ f hN
-  simp only [rpow_sq_eq hN]
-  rw [← Real.rpow_sub hN]
-  congr 2; ring
+  scaling_reading
 
 theorem rms_norm_backward_lower_init_identity_holds : rms_norm_backward_lower_init_identity :=
   ⟨fun n eps s x u hn heps hD hL2 horth hvar => Positivity.rms_backward_lower_init n eps s x u hn heps hD hL2 horth hvar,
     fun n eps X heps hm hinv => Positivity.inv_moment_jensen n eps X heps hm hinv⟩
 
 theorem rms_norm_backward_lower_init_scaling_holds : rms_norm_backward_lower_init_scaling := by
-  intro N β γ ξ hN
-  simp only [rpow_sq_eq hN]
-  rw [← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 2; ring
+  scaling_reading
 
 theorem layer_norm_backward_lower_init_identity_holds : layer_norm_backward_lower_init_identity := by
   intro Ω _ _ n eps s x u hn heps hD hL2 horth hvar
   exact Positivity.layer_backward_lower_init n eps s x u hn heps hD hL2 horth hvar
 
 theorem layer_norm_backward_lower_init_scaling_holds : layer_norm_backward_lower_init_scaling := by
-  intro N β γ ξ hN
-  simp only [rpow_sq_eq hN]
-  rw [← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 2; ring
+  scaling_reading
 
 theorem l2_norm_backward_lower_init_identity_holds : l2_norm_backward_lower_init_identity := by
   intro Ω _ _ n eps s x u hn heps hD hL2 horth hvar
   exact Positivity.l2_backward_lower_init n eps s x u hn heps hD hL2 horth hvar
 
 theorem l2_norm_backward_lower_init_scaling_holds : l2_norm_backward_lower_init_scaling := by
-  intro N β γ f ξ hN
-  simp only [rpow_sq_eq hN]
-  rw [← Real.rpow_add hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 2; ring
+  scaling_reading
 
 /-! ### Attention -/
 
@@ -265,9 +254,7 @@ theorem attend_noise_lower_identity_holds : attend_noise_lower_identity := by
     _ ≤ _ := h1
 
 theorem attend_noise_lower_scaling_holds : attend_noise_lower_scaling := by
-  intro N k w σ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem softmax_backward_lower_init_identity_holds : softmax_backward_lower_init_identity := by
   intro Ω _ _ T q c s v hL2 horth hvar
@@ -291,9 +278,7 @@ theorem contract_self_lower_identity_holds : contract_self_lower_identity := by
   exact Positivity.contract_self_rms T d factor s x q hL2 hvar
 
 theorem contract_self_lower_scaling_holds : contract_self_lower_scaling := by
-  intro N t α β κ hN
-  simp only [← Real.rpow_add hN]
-  congr 2; ring
+  scaling_reading
 
 /-! ### Elementwise -/
 
@@ -315,9 +300,7 @@ theorem mul_lower_glu_identity_holds : mul_lower_glu_identity := by
   exact Positivity.glu_lower m d k1 k2 s1 s2 W1 W2 u i hL1 hL2 hi1 hi2 hI hm1 hm2 hv1 hv2 hu
 
 theorem mul_lower_glu_scaling_holds : mul_lower_glu_scaling := by
-  intro N α β hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem gaussian_layer_kurtosis_identity_holds : gaussian_layer_kurtosis_identity := by
   refine ⟨fun m d k a i => ?_, ?_⟩

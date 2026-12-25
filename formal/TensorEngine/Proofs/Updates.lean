@@ -16,6 +16,7 @@ import TensorEngine.Proofs.AttnCalc2.AdamTwoSided
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.UpdatesBasic
 import TensorEngine.Proofs.Gram
+import TensorEngine.Proofs.Tactic.Sums
 
 open MeasureTheory ProbabilityTheory
 
@@ -26,9 +27,7 @@ open Ops
 /-! ### Aligned update (deterministic) -/
 
 theorem aligned_update_action_scaling_holds : aligned_update_action_scaling := by
-  intro N f α ξ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem aligned_update_action_identity_holds : aligned_update_action_identity := by
   intro m n k a x i
@@ -38,9 +37,7 @@ theorem aligned_update_action_identity_holds : aligned_update_action_identity :=
 /-! ### Independent update (CLT) -/
 
 theorem independent_update_action_scaling_holds : independent_update_action_scaling := by
-  intro N f α ξ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem independent_update_action_identity_holds : independent_update_action_identity := by
   intro Ω _ _ m n k s D X i hD hX hiid hind hmean hvar

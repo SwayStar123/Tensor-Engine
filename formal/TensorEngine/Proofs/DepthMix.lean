@@ -3,6 +3,7 @@
    Residuals). One `<claim>_identity_holds` and `<claim>_scaling_holds` per claim. -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.DepthMix
+import TensorEngine.Proofs.Tactic.Sums
 
 namespace TensorEngine
 
@@ -122,9 +123,6 @@ theorem depthmix_spread_weights_identity_holds : depthmix_spread_weights_identit
     constructor <;> linarith
 
 theorem depthmix_spread_weights_scaling_holds : depthmix_spread_weights_scaling := by
-  intro N l k hN
-  rw [← Real.rpow_sub hN]
-  congr 1
-  ring
+  scaling_reading
 
 end TensorEngine

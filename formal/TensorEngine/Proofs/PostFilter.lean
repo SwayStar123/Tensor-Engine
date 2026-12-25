@@ -5,6 +5,7 @@ import TensorEngine.Proofs.MuonBatch.RankCap
 import TensorEngine.Proofs.Capture
 import TensorEngine.Proofs.PostFilter.CoordShift
 import Mathlib.MeasureTheory.Integral.Pi
+import TensorEngine.Proofs.Tactic.Sums
 
 namespace TensorEngine
 
@@ -57,8 +58,7 @@ theorem post_filter_joint_clock_algebra_identity_holds : post_filter_joint_clock
   · ring
 
 theorem post_filter_joint_clock_algebra_scaling_holds : post_filter_joint_clock_algebra_scaling := by
-  intro κ unit
-  ring
+  scaling_reading
 
 theorem post_filter_response_exponent_algebra_identity_holds : post_filter_response_exponent_algebra_identity := by
   intro m g h
@@ -68,8 +68,7 @@ theorem post_filter_response_exponent_algebra_identity_holds : post_filter_respo
   constructor <;> linarith
 
 theorem post_filter_response_exponent_algebra_scaling_holds : post_filter_response_exponent_algebra_scaling := by
-  intro m unit
-  ring
+  scaling_reading
 
 theorem post_filter_sign_response_identity_holds : post_filter_sign_response_identity := by
   intro s hs

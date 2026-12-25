@@ -19,6 +19,7 @@ import TensorEngine.Proofs.AttnCond.Gaussian
 import TensorEngine.Proofs.AttnCond.Norm
 import TensorEngine.Proofs.AttnCond.Rope
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Tactic.Sums
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -29,9 +30,7 @@ open Ops
 /-! ### Claims -/
 
 theorem rope_rotation_scaling_holds : rope_rotation_scaling := by
-  intro N ξ hN
-  simp only [rpow_sq_eq hN]
-  congr 1; ring
+  scaling_reading
 
 theorem rope_rotation_identity_holds : rope_rotation_identity := by
   intro h freq scale inverse t x dx
@@ -46,9 +45,7 @@ theorem rope_rotation_identity_holds : rope_rotation_identity := by
     · simp only [ropeFreq_right]; ring
 
 theorem attend_mean_plus_noise_scaling_holds : attend_mean_plus_noise_scaling := by
-  intro N k w μ σ hN
-  simp only [← Real.rpow_add hN, rpow_sq_eq hN]
-  congr 2 <;> ring
+  scaling_reading
 
 theorem attend_mean_plus_noise_identity_holds : attend_mean_plus_noise_identity := by
   intro Ω _ _ T p m s ξ hξ horth hmean hvar
@@ -68,9 +65,7 @@ theorem attend_mean_plus_noise_independent {Ω : Type*} [MeasureSpace Ω]
   attend_mean_plus_noise_identity_holds T p m s ξ hL2 (uncorrelated_of_iIndepFun ξ hL2 hind hmean) hmean hvar
 
 theorem contract_init_forward_scaling_holds : contract_init_forward_scaling := by
-  intro N t α β κ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 /-- The claim, conditionally on the input (the proof is `AttnCond.contract_init_forward_conditional`). -/
 theorem contract_init_forward_identity_holds : contract_init_forward_identity := by
@@ -78,9 +73,7 @@ theorem contract_init_forward_identity_holds : contract_init_forward_identity :=
   exact AttnCond.contract_init_forward_conditional μX μP μQ Tq Tk d factor sa sb A B q k hAm hBm hA2 hB2 hiso htr hint
 
 theorem contract_self_diagonal_scaling_holds : contract_self_diagonal_scaling := by
-  intro N t α β κ hN
-  simp only [← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem contract_self_diagonal_identity_holds : contract_self_diagonal_identity := by
   intro Ω _ _ T d factor s x q hint hvar
@@ -155,9 +148,7 @@ theorem softmax_uniform_init_identity_holds : softmax_uniform_init_identity := b
     _ = 1 := causalSoftmaxRow_sum q s
 
 theorem softmax_derivative_scaling_holds : softmax_derivative_scaling := by
-  intro N t γ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_sub hN]
-  congr 1; ring
+  scaling_reading
 
 theorem softmax_derivative_identity_holds : softmax_derivative_identity := by
   refine ⟨fun T q s dP => ?_, fun T q c dP => ?_, fun T q s dP pmax hmax => ?_,
@@ -219,9 +210,7 @@ theorem softmax_derivative_identity_holds : softmax_derivative_identity := by
     · rw [e4']; exact causalSoftmaxBackRow_sq_ge q s dP _ (by positivity) fun k hk => (hsp k hk).1
 
 theorem attend_backward_values_scaling_holds : attend_backward_values_scaling := by
-  intro N t w μ σ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 2 <;> ring
+  scaling_reading
 
 theorem attend_backward_values_identity_holds : attend_backward_values_identity := by
   intro Ω _ _ Tq Tk d s p μ ξ k c hξ horth hmean hvar
@@ -233,9 +222,7 @@ theorem attend_backward_values_identity_holds : attend_backward_values_identity 
     hξ horth hmean hvar
 
 theorem attend_backward_probs_scaling_holds : attend_backward_probs_scaling := by
-  intro N t γ μ σ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 2 <;> ring
+  scaling_reading
 
 theorem attend_backward_probs_identity_holds : attend_backward_probs_identity := by
   intro Ω _ _ Tq Tk d s g μ ξ q k hξ horth hmean hvar

@@ -16,6 +16,7 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseBasic
 import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.Tactic.Sums
 
 open MeasureTheory ProbabilityTheory
 
@@ -153,9 +154,7 @@ theorem route_normalizer_identity_holds : route_normalizer_identity := by
         _ ≤ b / ((k : ℝ) * a) := by gcongr; linarith
 
 theorem route_normalizer_scaling_holds : route_normalizer_scaling := by
-  intro N τ σ hN
-  rw [← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 /-! ### route_forward -/
 
@@ -189,9 +188,7 @@ theorem route_forward_identity_holds : route_forward_identity := by
         ring
 
 theorem route_forward_scaling_holds : route_forward_scaling := by
-  intro N s w t v hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 /-! ### route_backward_values -/
 
@@ -228,9 +225,7 @@ theorem route_backward_values_identity_holds : route_backward_values_identity :=
     ring
 
 theorem route_backward_values_scaling_holds : route_backward_values_scaling := by
-  intro N s w γ t ν hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1; ring
+  scaling_reading
 
 /-! ### route_weight_change -/
 
@@ -258,9 +253,7 @@ theorem route_weight_change_identity_holds : route_weight_change_identity := by
   ring
 
 theorem route_weight_change_scaling_holds : route_weight_change_scaling := by
-  intro N δ σ hN
-  rw [← Real.rpow_sub hN]
-  congr 1; ring
+  scaling_reading
 
 /-! ### route_weights_split -/
 
@@ -624,9 +617,7 @@ theorem sparse_rms_identity_holds : sparse_rms_identity := by
     field_simp
 
 theorem sparse_rms_scaling_holds : sparse_rms_scaling := by
-  intro N ξ κ ν hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1; ring
+  scaling_reading
 
 /-! ### selected_rms -/
 
@@ -651,10 +642,7 @@ theorem selected_rms_identity_holds : selected_rms_identity := by
     exact Finset.sum_subset (Finset.subset_univ T) fun i _ hi => by simp [h i hi]
 
 theorem selected_rms_scaling_holds : selected_rms_scaling := by
-  intro N ξ κ ν hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1
-  ring
+  scaling_reading
 
 /-! ### sparse_aligned_sum -/
 
@@ -676,9 +664,7 @@ theorem sparse_aligned_sum_identity_holds : sparse_aligned_sum_identity := by
     ring
 
 theorem sparse_aligned_sum_scaling_holds : sparse_aligned_sum_scaling := by
-  intro N κ ν ξ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 /-! ### routed_effective_positions -/
 
@@ -1032,8 +1018,6 @@ theorem act_softplus_backward_identity_holds : act_softplus_backward_identity :=
       ((abs_sqrtSoftplusVjp_le (dy i) (x i)).trans_eq (by ring))
 
 theorem act_softplus_backward_scaling_holds : act_softplus_backward_scaling := by
-  intro N γ hN
-  simp only [rpow_sq_eq hN]
-  congr 2; ring
+  scaling_reading
 
 end TensorEngine

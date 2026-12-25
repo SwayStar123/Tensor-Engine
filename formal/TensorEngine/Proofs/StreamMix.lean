@@ -20,6 +20,7 @@ import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.OpsReal.Sinkhorn
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Gram
+import TensorEngine.Proofs.Tactic.Sums
 
 open MeasureTheory ProbabilityTheory
 
@@ -64,9 +65,7 @@ theorem weighted_sum_coherent_identity_holds : weighted_sum_coherent_identity :=
     ring
 
 theorem weighted_sum_coherent_scaling_holds : weighted_sum_coherent_scaling := by
-  intro N k κ a ξ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 /-! ### weighted_sum_orthogonal -/
 
@@ -77,9 +76,7 @@ theorem weighted_sum_orthogonal_identity_holds : weighted_sum_orthogonal_identit
   rw [Gram.expand_orth u (fun _ => s) (Gram.pairInt_of_memLp hu) horth, Finset.mul_sum]
 
 theorem weighted_sum_orthogonal_scaling_holds : weighted_sum_orthogonal_scaling := by
-  intro N k κ a ξ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 /-! ### coefficient_gradient -/
 
@@ -151,9 +148,7 @@ theorem weighted_sum_vjp_identity_holds : weighted_sum_vjp_identity := by
     exact Finset.sum_congr rfl fun r _ => by ring
 
 theorem weighted_sum_vjp_scaling_holds : weighted_sum_vjp_scaling := by
-  intro N κ a γ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 /-! ### sinkhorn_step_derivative -/
 
@@ -200,9 +195,7 @@ theorem sinkhorn_step_derivative_identity_holds : sinkhorn_step_derivative_ident
           mul_le_mul_of_nonneg_left hA (sq_nonneg _)
 
 theorem sinkhorn_step_derivative_scaling_holds : sinkhorn_step_derivative_scaling := by
-  intro N ν k hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_sub hN]
-  congr 1; ring
+  scaling_reading
 
 /-! ### sinkhorn_executed -/
 
@@ -2011,9 +2004,7 @@ theorem hyper_depth_bound_identity_holds : hyper_depth_bound_identity := by
     linarith
 
 theorem hyper_depth_bound_scaling_holds : hyper_depth_bound_scaling := by
-  intro N D φ ω β ς hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1; ring
+  scaling_reading
 
 /-! ### hyper_depth_sum_coherent -/
 
@@ -2078,9 +2069,7 @@ theorem hyper_depth_sum_coherent_identity_holds : hyper_depth_sum_coherent_ident
     exact hD L
 
 theorem hyper_depth_sum_coherent_scaling_holds : hyper_depth_sum_coherent_scaling := by
-  intro N D φ ω β ς hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1; ring
+  scaling_reading
 
 end TensorEngine
 

@@ -13,6 +13,7 @@ import TensorEngine.Generated.Sums
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.Tactic.Sums
 
 open MeasureTheory ProbabilityTheory
 
@@ -29,9 +30,7 @@ end General
 /-! ### Claims -/
 
 theorem sum_of_mean_plus_noise_scaling_holds : sum_of_mean_plus_noise_scaling := by
-  intro N k μ σ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 2 <;> ring
+  scaling_reading
 
 theorem sum_of_mean_plus_noise_identity_holds : sum_of_mean_plus_noise_identity := by
   intro Ω _ _ K m s ξ hξ horth hmean hvar

@@ -13,6 +13,7 @@ import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseClaims
 import TensorEngine.Proofs.Gram
+import TensorEngine.Proofs.Tactic.Sums
 
 open MeasureTheory ProbabilityTheory
 
@@ -23,9 +24,7 @@ open Ops
 /-! ### Forward bounds of tanh, SiLU, sigmoid -/
 
 theorem act_bounded_forward_scaling_holds : act_bounded_forward_scaling := by
-  intro N ξ hN
-  simp only [rpow_sq_eq hN]
-  congr 2; ring
+  scaling_reading
 
 /-- Exact GELU (`Ops.gelu` = x Φ(x)): `Proofs/Gelu/*.lean`. -/
 theorem act_gelu_exact_identity_holds : act_gelu_exact_identity := Gelu.exact
@@ -76,16 +75,12 @@ theorem act_hardsigmoid_forward_scaling_holds : act_hardsigmoid_forward_scaling 
 /-! ### ReLU -/
 
 theorem act_relu_forward_scaling_holds : act_relu_forward_scaling := by
-  intro N ξ hN
-  simp only [rpow_sq_eq hN]
-  congr 2; ring
+  scaling_reading
 
 /-! ### Backward maps of the activations -/
 
 theorem act_backward_scaling_holds : act_backward_scaling := by
-  intro N γ hN
-  simp only [rpow_sq_eq hN]
-  congr 2; ring
+  scaling_reading
 
 /-- |u| (1 - tanh² u) <= 1/2 (1 - tanh² = 1 / cosh² and cosh² = 1 + sinh² >= 1 + u² >= 2 |u|). -/
 private lemma abs_mul_one_sub_tanh_sq_le (u : ℝ) : |u| * (1 - Real.tanh u ^ 2) ≤ 1 / 2 := by
@@ -407,9 +402,7 @@ theorem act_backward_identity_holds : act_backward_identity := by
 /-! ### Lipschitz bounds of the activations (the forward change) -/
 
 theorem act_lipschitz_scaling_holds : act_lipschitz_scaling := by
-  intro N δ hN
-  simp only [rpow_sq_eq hN]
-  congr 2; ring
+  scaling_reading
 
 /-- hardswish x = x hardsigmoid(x) is 3/2-Lipschitz (its slope lies in [-1/2, 3/2]). -/
 private lemma hardswish_lipschitz (a b : ℝ) : |Ops.hardswish a - Ops.hardswish b| ≤ 3 / 2 * |a - b| := by
@@ -1207,9 +1200,7 @@ theorem act_sqrt_lipschitz_identity_holds : act_sqrt_lipschitz_identity := by
   rwa [add_sub_cancel_left] at this
 
 theorem act_sqrt_lipschitz_scaling_holds : act_sqrt_lipschitz_scaling := by
-  intro N δ hN
-  simp only [rpow_sq_eq hN]
-  congr 2; ring
+  scaling_reading
 
 theorem act_sqrt_backward_identity_holds : act_sqrt_backward_identity := by
   refine ⟨fun z hz => by simpa [sqrtVjp_real] using Real.hasDerivAt_sqrt hz.ne', fun n m dy x hm hx => ?_⟩
@@ -1221,16 +1212,12 @@ theorem act_sqrt_backward_identity_holds : act_sqrt_backward_identity := by
   exact le_mul_of_one_le_right (sq_nonneg _) ((one_le_div hm).mpr (hx i))
 
 theorem act_sqrt_backward_scaling_holds : act_sqrt_backward_scaling := by
-  intro N γ hN
-  simp only [rpow_sq_eq hN]
-  congr 2; ring
+  scaling_reading
 
 /-! ### mul -/
 
 theorem mul_forward_scaling_holds : mul_forward_scaling := by
-  intro N α β hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem mul_forward_identity_holds : mul_forward_identity := by
   intro Ω _ _ X Y hX hY hind
@@ -1240,9 +1227,7 @@ theorem mul_forward_identity_holds : mul_forward_identity := by
   exact Gram.entry_indep hind2 hX.integrable_sq.aestronglyMeasurable hY.integrable_sq.aestronglyMeasurable
 
 theorem mul_backward_scaling_holds : mul_backward_scaling := by
-  intro N γ β hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem mul_backward_identity_holds : mul_backward_identity := by
   intro Ω _ _ DY B hDY hB hind
@@ -1259,9 +1244,7 @@ theorem mul_backward_adjoint_identity_holds : mul_backward_adjoint_identity := b
     simp only [mulElem]; ring
 
 theorem mul_delta_scaling_holds : mul_delta_scaling := by
-  intro N α β δa δb hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  refine ⟨?_, ?_, ?_⟩ <;> (congr 1; ring)
+  scaling_reading
 
 theorem mul_delta_identity_holds : mul_delta_identity := by
   have hid : ∀ a b da db : ℝ, Ops.mulElem (a + da) (b + db) - Ops.mulElem a b
@@ -1298,9 +1281,7 @@ theorem add_bound_lower_holds : add_bound_lower := by
   simpa only [biasAdd] using meanSquare_add_ge x y h
 
 theorem add_backward_scaling_holds : add_backward_scaling := by
-  intro N γ hN
-  simp only [rpow_sq_eq hN]
-  congr 2; ring
+  scaling_reading
 
 theorem add_backward_identity_holds : add_backward_identity := by
   intro n dy x y v w
@@ -1313,9 +1294,7 @@ theorem add_backward_identity_holds : add_backward_identity := by
     simp only [biasAdd]; ring
 
 theorem add_forward_scaling_holds : add_forward_scaling := by
-  intro N α β hN
-  simp only [rpow_sq_eq hN]
-  congr 2 <;> ring
+  scaling_reading
 
 theorem add_forward_identity_holds : add_forward_identity := by
   intro Ω _ _ X Y c
@@ -1347,14 +1326,10 @@ theorem add_forward_identity_of_indep {Ω : Type*} [MeasureSpace Ω] [IsProbabil
 /-! ### Gain, scale -/
 
 theorem gain_forward_scaling_holds : gain_forward_scaling := by
-  intro N σ ξ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem gain_backward_scaling_holds : gain_backward_scaling := by
-  intro N γ σ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem gain_backward_identity_holds : gain_backward_identity := by
   intro n lo hi dy w x v
@@ -1395,9 +1370,7 @@ theorem broadcast_backward_adjoint_identity_holds : broadcast_backward_adjoint_i
     simp only [expandVjp_eq, Finset.sum_mul]
 
 theorem broadcast_backward_sum_scaling_holds : broadcast_backward_sum_scaling := by
-  intro N k μ σ hN
-  simp only [← Real.rpow_add hN, rpow_sq_eq hN]
-  congr 2 <;> ring
+  scaling_reading
 
 theorem broadcast_backward_sum_identity_holds : broadcast_backward_sum_identity := by
   intro Ω _ _ K n m ξ j hξ horth hmean
@@ -1430,9 +1403,7 @@ theorem broadcast_backward_sum_identity_of_indep {Ω : Type*} [MeasureSpace Ω]
     (Elementwise.orth_of_iIndepFun ξ hL2 hind hmean) hmean hvar
 
 theorem gain_param_gradient_scaling_holds : gain_param_gradient_scaling := by
-  intro N k ξ μ σ hN
-  simp only [← Real.rpow_add hN, rpow_sq_eq hN]
-  congr 2 <;> ring
+  scaling_reading
 
 theorem gain_param_gradient_identity_holds : gain_param_gradient_identity := by
   intro Ω _ _ K n m ξ x j hξ horth hmean
@@ -1467,9 +1438,7 @@ theorem gain_param_gradient_identity_of_indep {Ω : Type*} [MeasureSpace Ω]
 /-! ### Residual -/
 
 theorem residual_forward_scaling_holds : residual_forward_scaling := by
-  intro N ς k κ β hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 2 <;> ring
+  scaling_reading
 
 theorem residual_forward_identity_holds : residual_forward_identity := by
   intro Ω _ _ L a x0 b hb horth hmean
@@ -1501,9 +1470,7 @@ theorem residual_forward_identity_of_indep {Ω : Type*} [MeasureSpace Ω]
     hmean hvar
 
 theorem residual_backward_scaling_holds : residual_backward_scaling := by
-  intro N γ κ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem residual_backward_identity_holds : residual_backward_identity := by
   intro n a dy x br v w
@@ -1594,9 +1561,7 @@ theorem lerp_delta_identity_holds : lerp_delta_identity := by
 /-! ### concat, expand -/
 
 theorem concat_forward_scaling_holds : concat_forward_scaling := by
-  intro N α β sa sb t hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
-  constructor <;> (congr 1; ring)
+  scaling_reading
 
 theorem concat_forward_identity_holds : concat_forward_identity := by
   refine ⟨fun m n a b => ?_, concatParts_forward⟩
@@ -1606,9 +1571,7 @@ theorem concat_forward_identity_holds : concat_forward_identity := by
   exact this
 
 theorem expand_forward_scaling_holds : expand_forward_scaling := by
-  intro N ξ hN
-  simp only [rpow_sq_eq hN]
-  congr 2; ring
+  scaling_reading
 
 theorem expand_forward_identity_holds : expand_forward_identity := by
   intro n K x
@@ -1622,9 +1585,7 @@ theorem expand_forward_identity_holds : expand_forward_identity := by
   exact mul_div_mul_left _ _ hKR
 
 theorem gain_delta_scaling_holds : gain_delta_scaling := by
-  intro N σ δ μ ξ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  refine ⟨?_, ?_, ?_⟩ <;> (congr 1; ring)
+  scaling_reading
 
 theorem gain_delta_identity_holds : gain_delta_identity := by
   have hid : ∀ x w dx dw : ℝ, Ops.gainMul (x + dx) (w + dw) - Ops.gainMul x w
@@ -1708,26 +1669,16 @@ theorem act_gaussian_moments_identity_holds : act_gaussian_moments_identity := b
 /-! ### reshape, permute, slice -/
 
 theorem reshape_forward_scaling_holds : reshape_forward_scaling := by
-  intro N ξ hN
-  simp only [rpow_sq_eq hN]
-  congr 2; ring
+  scaling_reading
 
 theorem reshape_backward_scatter_scaling_holds : reshape_backward_scatter_scaling := by
-  intro N γ output_size input_size hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1
-  ring
+  scaling_reading
 
 theorem select_forward_scaling_holds : select_forward_scaling := by
-  intro N ξ hN
-  simp only [rpow_sq_eq hN]
-  congr 2; ring
+  scaling_reading
 
 theorem select_backward_scatter_scaling_holds : select_backward_scatter_scaling := by
-  intro N γ output_size input_size hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1
-  ring
+  scaling_reading
 
 theorem select_forward_identity_holds : select_forward_identity := by
   intro m n σ x

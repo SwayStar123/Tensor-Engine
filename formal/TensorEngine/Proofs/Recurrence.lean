@@ -16,6 +16,7 @@ import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Recurrence.DecayWeights
 import TensorEngine.Proofs.Recurrence.SharedProjectionWitness
+import TensorEngine.Proofs.Tactic.Sums
 
 open MeasureTheory ProbabilityTheory
 
@@ -68,16 +69,10 @@ theorem delta_rule_unroll_identity_holds : delta_rule_unroll_identity := by
   exact Finset.sum_congr rfl fun s _ => Finset.sum_congr rfl fun i _ => by ring
 
 theorem delta_rule_unroll_scaling_holds : delta_rule_unroll_scaling := by
-  intro N b ξq ξk ξv gk gm hN
-  simp only [← Real.rpow_add hN]
-  congr 1
-  ring
+  scaling_reading
 
 theorem delta_rule_contraction_scaling_holds : delta_rule_contraction_scaling := by
-  intro N b ξ s hN
-  rw [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_add hN]
-  congr 1
-  ring
+  scaling_reading
 
 /-! ### delta_rule_state_bound -/
 
@@ -113,10 +108,7 @@ theorem delta_rule_state_bound_identity_holds : delta_rule_state_bound_identity 
       _ ≤ b * t := mul_le_mul_of_nonneg_left hsum hb
 
 theorem delta_rule_state_bound_scaling_holds : delta_rule_state_bound_scaling := by
-  intro N μ ω hN
-  rw [← Real.rpow_add hN]
-  congr 1
-  ring
+  scaling_reading
 
 /-! ### delta_rule_readout_moment -/
 
@@ -129,9 +121,7 @@ theorem delta_rule_readout_moment_identity_holds : delta_rule_readout_moment_ide
   · simpa using sq_sum_le_card_mul_sum_sq (s := Finset.univ) (f := fun s => a s ω * v s)
 
 theorem delta_rule_readout_moment_scaling_holds : delta_rule_readout_moment_scaling := by
-  intro N t w ξ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  constructor <;> (congr 1; ring)
+  scaling_reading
 
 /-! ### delta_rule_backward_query -/
 
@@ -149,10 +139,7 @@ theorem delta_rule_backward_query_identity_holds : delta_rule_backward_query_ide
     exact Finset.sum_congr rfl fun s _ => Finset.sum_congr rfl fun j _ => by ring
 
 theorem delta_rule_backward_query_scaling_holds : delta_rule_backward_query_scaling := by
-  intro N b ξk ξv γ gv gm hN
-  simp only [← Real.rpow_add hN]
-  congr 1
-  ring
+  scaling_reading
 
 /-! ### delta_rule_backward_value -/
 
@@ -172,10 +159,7 @@ theorem delta_rule_backward_value_identity_holds : delta_rule_backward_value_ide
           Finset.sum_congr rfl fun t _ => by ring
 
 theorem delta_rule_backward_value_scaling_holds : delta_rule_backward_value_scaling := by
-  intro N b ξq ξk γ gk gm hN
-  simp only [← Real.rpow_add hN]
-  congr 1
-  ring
+  scaling_reading
 
 /-! ### delta_rule_backward_key -/
 
@@ -232,14 +216,7 @@ theorem delta_rule_backward_key_identity_holds : delta_rule_backward_key_identit
       + e * β * (∑ j, G i j * ∑ l, k l * (α l * S l j) + α i * ∑ j, S i j * ∑ l, G l j * k l))]
 
 theorem delta_rule_backward_key_scaling_holds : delta_rule_backward_key_scaling := by
-  intro N b ξq ξk ξv γ gv gk gm hN
-  constructor
-  · simp only [← Real.rpow_add hN]
-    congr 1
-    ring
-  · simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-    congr 1
-    ring
+  scaling_reading
 
 /-! ### delta_rule_backward_beta -/
 
@@ -269,14 +246,7 @@ theorem delta_rule_backward_beta_identity_holds : delta_rule_backward_beta_ident
       + ∑ i, ∑ j, G i j * (e * k i * ∑ l, k l * (α l * S l j)))]
 
 theorem delta_rule_backward_beta_scaling_holds : delta_rule_backward_beta_scaling := by
-  intro N b ξq ξk ξv γ gk gv gm hN
-  constructor
-  · simp only [← Real.rpow_add hN]
-    congr 1
-    ring
-  · simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-    congr 1
-    ring
+  scaling_reading
 
 /-! ### delta_rule_backward_decay -/
 
@@ -328,14 +298,7 @@ theorem delta_rule_backward_decay_identity_holds : delta_rule_backward_decay_ide
     nlinarith [sq_nonneg (∑ j, S i j * G i j + e * β * k i * ∑ j, S i j * ∑ l, k l * G l j)]
 
 theorem delta_rule_backward_decay_scaling_holds : delta_rule_backward_decay_scaling := by
-  intro N b ξq ξk ξv γ gv gk gm gc hN
-  constructor
-  · simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-    congr 1
-    ring
-  · simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-    congr 1
-    ring
+  scaling_reading
 
 /-! ### delta_rule_decay_weights -/
 
@@ -413,9 +376,7 @@ theorem shortconv_window_identity_holds : shortconv_window_identity := by
           Finset.mul_sum]
 
 theorem shortconv_window_scaling_holds : shortconv_window_scaling := by
-  intro N σ t ξ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  constructor <;> (congr 1; ring)
+  scaling_reading
 
 /-! ### bounded_decay_forward -/
 

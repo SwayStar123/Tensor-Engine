@@ -9,6 +9,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Norm
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.Tactic.Sums
 
 open MeasureTheory ProbabilityTheory
 
@@ -17,9 +18,7 @@ namespace TensorEngine
 open Ops
 
 theorem rms_norm_output_scaling_holds : rms_norm_output_scaling := by
-  intro N γ hN
-  simp only [rpow_sq_eq hN]
-  congr 1; ring
+  scaling_reading
 
 theorem rms_norm_output_identity_holds : rms_norm_output_identity := by
   intro n eps g x heps
@@ -30,9 +29,7 @@ theorem rms_norm_output_identity_holds : rms_norm_output_identity := by
 /-! ### Non-uniform gain -/
 
 theorem rms_norm_output_nonuniform_scaling_holds : rms_norm_output_nonuniform_scaling := by
-  intro N γ hN
-  simp only [rpow_sq_eq hN]
-  congr 1; ring
+  scaling_reading
 
 theorem rms_norm_output_nonuniform_identity_holds : rms_norm_output_nonuniform_identity := by
   intro n eps lo hi g x heps hms
@@ -83,10 +80,7 @@ theorem rms_norm_output_nonuniform_identity_holds : rms_norm_output_nonuniform_i
 /-! ### RMSNorm backward -/
 
 theorem rms_norm_backward_scaling_holds : rms_norm_backward_scaling := by
-  intro N β γ ξ hN
-  simp only [rpow_sq_eq hN]
-  rw [← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1; ring
+  scaling_reading
 
 theorem rms_norm_backward_identity_holds : rms_norm_backward_identity := by
   intro n eps u x hn heps hR
@@ -173,10 +167,7 @@ theorem layernormVjp_eq {n : ℕ} (eps : ℝ) (u x : Fin n → ℝ) :
   ring
 
 theorem layer_norm_backward_scaling_holds : layer_norm_backward_scaling := by
-  intro N β γ ξ hN
-  simp only [rpow_sq_eq hN]
-  rw [← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1; ring
+  scaling_reading
 
 theorem layer_norm_backward_identity_holds : layer_norm_backward_identity := by
   intro n eps u x hn heps hR
@@ -218,10 +209,7 @@ theorem layer_norm_backward_adjoint_identity_holds : layer_norm_backward_adjoint
 /-! ### Unit-L2 norm -/
 
 theorem l2_norm_output_scaling_holds : l2_norm_output_scaling := by
-  intro N γ f hN
-  simp only [rpow_sq_eq hN]
-  rw [← Real.rpow_sub hN]
-  congr 1; ring
+  scaling_reading
 
 theorem l2_norm_output_identity_holds : l2_norm_output_identity := by
   intro n eps g x heps
@@ -231,10 +219,7 @@ theorem l2_norm_output_identity_holds : l2_norm_output_identity := by
   exact ⟨h.1, h.2, by rw [meanSquare_eq, h.1]⟩
 
 theorem l2_norm_backward_scaling_holds : l2_norm_backward_scaling := by
-  intro N β γ f ξ hN
-  simp only [rpow_sq_eq hN]
-  rw [← Real.rpow_add hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1; ring
+  scaling_reading
 
 theorem l2_norm_backward_identity_holds : l2_norm_backward_identity := by
   intro n eps u x hn heps hR
@@ -293,9 +278,7 @@ lemma normResidual_hasDerivAt {n : ℕ} (eps : ℝ) (dy h w : Fin n → ℝ) (hR
   exact h2
 
 theorem normalized_residual_backward_scaling_holds : normalized_residual_backward_scaling := by
-  intro N γ κ hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  congr 1; ring
+  scaling_reading
 
 theorem normalized_residual_backward_identity_holds : normalized_residual_backward_identity := by
   intro n eps factor hi step x br dy vx vb vs hR

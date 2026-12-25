@@ -11,6 +11,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.SchedulesNoise
 import TensorEngine.Proofs.SchedulesWd
+import TensorEngine.Proofs.Tactic.Sums
 
 open MeasureTheory ProbabilityTheory
 
@@ -24,10 +25,7 @@ theorem sde_steps_identity_holds : sde_steps_identity := by
   exact ⟨Int.le_ceil _, by linarith [Int.ceil_lt_add_one (D / B)]⟩
 
 theorem sde_steps_scaling_holds : sde_steps_scaling := by
-  intro N b d hN
-  rw [← Real.rpow_sub hN]
-  congr 1
-  ring
+  scaling_reading
 
 theorem sde_gradient_noise_identity_holds : sde_gradient_noise_identity := by
   intro Ω _ _ n s ξ hn hL2 hind hmean hvar
@@ -66,29 +64,20 @@ theorem sde_transform_response_identity_holds : sde_transform_response_identity 
   rw [Real.exp_add]
 
 theorem sde_transform_response_scaling_holds : sde_transform_response_scaling := by
-  intro N x y hN
-  rw [← Real.rpow_add hN]
-  congr 1
-  ring
+  scaling_reading
 
 theorem sde_fixed_mean_response_identity_holds : sde_fixed_mean_response_identity := by
   intro A γ f b pa pb
   ring
 
 theorem sde_fixed_mean_response_scaling_holds : sde_fixed_mean_response_scaling := by
-  intro N A g r f hN
-  rw [← Real.rpow_add hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1
-  ring
+  scaling_reading
 
 theorem sde_fixed_integrated_covariance_identity_holds : sde_fixed_integrated_covariance_identity :=
   ⟨fun _ _ => by ring, fun _ _ _ _ => by ring⟩
 
 theorem sde_fixed_integrated_covariance_scaling_holds : sde_fixed_integrated_covariance_scaling := by
-  intro N r v hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_sub hN]
-  congr 1
-  ring
+  scaling_reading
 
 theorem sde_fixed_matching_identity_holds : sde_fixed_matching_identity := by
   unfold sde_fixed_matching_identity
@@ -96,10 +85,7 @@ theorem sde_fixed_matching_identity_holds : sde_fixed_matching_identity := by
   constructor <;> intro h <;> linarith
 
 theorem sde_fixed_matching_scaling_holds : sde_fixed_matching_scaling := by
-  intro N m g hN
-  simp only [rpow_sq_eq hN, ← Real.rpow_sub hN]
-  congr 1
-  ring
+  scaling_reading
 
 theorem sde_horizon_response_identity_holds : sde_horizon_response_identity := by
   refine ⟨?_, ?_, ?_⟩
@@ -116,20 +102,14 @@ theorem sde_horizon_response_identity_holds : sde_horizon_response_identity := b
     ring
 
 theorem sde_horizon_response_scaling_holds : sde_horizon_response_scaling := by
-  intro N h r dl s hN
-  rw [← Real.rpow_add hN, ← Real.rpow_sub hN, ← Real.rpow_add hN]
-  congr 1
-  ring
+  scaling_reading
 
 theorem sde_decay_displacement_identity_holds : sde_decay_displacement_identity := by
   intro d K s dl
   constructor <;> intro h <;> linarith
 
 theorem sde_decay_displacement_scaling_holds : sde_decay_displacement_scaling := by
-  intro N h dl s hN
-  rw [← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1
-  ring
+  scaling_reading
 
 theorem sde_step_rms_identity_holds : sde_step_rms_identity := by
   intro l x y
@@ -137,10 +117,7 @@ theorem sde_step_rms_identity_holds : sde_step_rms_identity := by
   ring
 
 theorem sde_step_rms_scaling_holds : sde_step_rms_scaling := by
-  intro N l x y hN
-  rw [← Real.rpow_add hN, ← Real.rpow_add hN]
-  congr 1
-  ring
+  scaling_reading
 
 theorem sde_step_diffusion_identity_holds : sde_step_diffusion_identity := by
   have gain : ∀ (a c r : ℝ), |r| < 1 → a + ∑' k : ℕ, c * r ^ (k + 1) = a + c * r / (1 - r) := by
@@ -174,10 +151,7 @@ theorem sde_step_diffusion_identity_holds : sde_step_diffusion_identity := by
     ring
 
 theorem sde_step_diffusion_scaling_holds : sde_step_diffusion_scaling := by
-  intro N l r g hN
-  rw [← Real.rpow_add hN, ← Real.rpow_add hN]
-  congr 1
-  ring
+  scaling_reading
 
 theorem beta_rate_bounds {β : ℝ} (h0 : 0 < β) :
     1 - β ≤ -Real.log β ∧ -Real.log β ≤ (1 - β) / β := by
