@@ -1,0 +1,94 @@
+
+sign (l-inf LMO)
+  phi           0.025     0.05      0.1      0.2      0.5        1        2        4        8       16       32      128      512
+  J.u          0.0693   0.1380   0.2752   0.5424   1.2266   1.8328   1.9989   2.0000   2.0000   2.0000   2.0000   2.0000   2.0000
+  phi^2 Gam    0.0059   0.0235   0.0926   0.3460   1.3234   1.0419   0.0198   0.0000   0.0000   0.0000   0.0000   0.0000   0.0000
+  lr exp            0.503    0.502    0.510    0.555    0.710    0.937    1.000    1.000    1.000    1.000    1.000    1.000
+  c = 0.7981  crossover phi_x = 0.723 (exponent 3/4 at 0.798)  |DT(u)|_F^2 = 0.0000  transverse J = 0.0035
+  PASS  exponent 1/2 noise-dominated
+  PASS  exponent 1 signal-dominated
+  PASS  SNR collapse
+  PASS  diffusion batch-free, noise-dominated
+  PASS  alignment closed form
+  PASS  susceptibility = (S1/sqrt S2) c
+  PASS  mean response parallel to u
+  PASS  Euler: DT(u) u = 0
+  PASS  plateau T(u)
+  PASS  phi^2 Gamma -> 0 (entrywise)
+  PASS  crossover within 4x of T(u)/chi
+  PASS  J = erf(theta/sqrt 2) on the whole grid
+  PASS  Gamma(0) = arcsine sum
+
+l2 LMO (dual)
+  phi           0.025     0.05      0.1      0.2      0.5        1        2        4        8       16       32      128      512
+  J.u          0.0407   0.0813   0.1614   0.3135   0.6565   0.8838   0.9693   0.9922   0.9981   0.9995   0.9999   1.0000   1.0000
+  phi^2 Gam    0.0017   0.0068   0.0267   0.0987   0.3886   0.6166   0.7026   0.7263   0.7324   0.7339   0.7343   0.7344   0.7344
+  lr exp            0.501    0.505    0.521    0.597    0.786    0.933    0.983    0.996    0.999    1.000    1.000    1.000
+  c = 0.4705  crossover phi_x = 0.614 (exponent 3/4 at 0.608)  |DT(u)|_F^2 = 0.7500  transverse J = 0.0007
+  PASS  exponent 1/2 noise-dominated
+  PASS  exponent 1 signal-dominated
+  PASS  SNR collapse
+  PASS  diffusion batch-free, noise-dominated
+  PASS  alignment closed form
+  PASS  susceptibility = (S1/sqrt S2) c
+  PASS  mean response parallel to u
+  PASS  Euler: DT(u) u = 0
+  PASS  plateau T(u)
+  PASS  phi^2 Gamma -> |DT(u)|_F^2
+  PASS  diffusion batch-free, signal-dominated
+  PASS  crossover within 4x of T(u)/chi
+
+exact polar (spectral LMO)
+  phi           0.025     0.05      0.1      0.2      0.5        1        2        4        8       16       32      128      512
+  J.u          0.0650   0.1297   0.2573   0.4980   1.0235   1.3555   1.5016   1.5437   1.5533   1.5557   1.5562   1.5564   1.5564
+  phi^2 Gam    0.0048   0.0190   0.0744   0.2777   1.2045   2.6056   3.6790   3.7850   3.8170   3.8257   3.8279   3.8286   3.8286
+  lr exp            0.502    0.506    0.523    0.607    0.797    0.926    0.980    0.996    0.999    1.000    1.000    1.000
+  c = 0.4334  crossover phi_x = 0.599 (exponent 3/4 at 0.579)  |DT(u)|_F^2 = 3.8316  transverse J = 0.0061
+  PASS  exponent 1/2 noise-dominated
+  PASS  exponent 1 signal-dominated
+  PASS  SNR collapse
+  PASS  diffusion batch-free, noise-dominated
+  PASS  susceptibility = (S1/sqrt S2) c
+  PASS  mean response parallel to u
+  PASS  Euler: DT(u) u = 0
+  PASS  plateau T(u)
+  PASS  phi^2 Gamma -> |DT(u)|_F^2
+  PASS  diffusion batch-free, signal-dominated
+  PASS  crossover within 4x of T(u)/chi
+
+Muon quintic (executed)
+  phi           0.025     0.05      0.1      0.2      0.5        1        2        4        8       16       32      128      512
+  J.u          0.0599   0.1196   0.2374   0.4591   0.9472   1.2671   1.4062   1.4334   1.4487   1.4558   1.4586   1.4599   1.4600
+  phi^2 Gam    0.0040   0.0160   0.0626   0.2333   1.0212   2.1835   3.0457   3.3328   5.6121  11.1779  15.3071  17.1674  17.2934
+  lr exp            0.501    0.506    0.524    0.605    0.790    0.925    0.986    0.992    0.997    0.999    1.000    1.000
+  c = 0.3999  crossover phi_x = 0.608 (exponent 3/4 at 0.594)  |DT(u)|_F^2 = 18.2001  transverse J = 0.0071
+  PASS  exponent 1/2 noise-dominated
+  PASS  exponent 1 signal-dominated
+  PASS  SNR collapse
+  PASS  diffusion batch-free, noise-dominated
+  PASS  susceptibility = (S1/sqrt S2) c
+  PASS  mean response parallel to u
+  PASS  Euler: DT(u) u = 0
+  PASS  plateau T(u)
+  PASS  phi^2 Gamma -> |DT(u)|_F^2
+  PASS  diffusion batch-free, signal-dominated
+  PASS  crossover within 4x of T(u)/chi
+
+Adam normaliser, eps = 0
+  phi           0.025     0.05      0.1      0.2      0.5        1        2        4        8       16       32      128      512
+  J.u          0.0465   0.0930   0.1855   0.3667   0.8507   1.3835   1.7822   1.9397   1.9845   1.9961   1.9990   1.9999   2.0000
+  phi^2 Gam    0.0022   0.0088   0.0345   0.1310   0.5764   0.8647   0.4619   0.1514   0.0570   0.0326   0.0264   0.0245   0.0244
+  lr exp            0.501    0.502    0.508    0.541    0.649    0.817    0.939    0.984    0.996    0.999    1.000    1.000
+  PASS  exponent 1/2 noise-dominated
+  PASS  exponent 1 signal-dominated
+  PASS  SNR collapse
+  PASS  diffusion batch-free, noise-dominated
+  PASS  phi^2 Gamma = window boundary term (zero DC gain)
+
+negative controls (each must FAIL its planted check)
+  fails as planted  degree-1 step: exponent 1/2 noise-dominated
+  fails as planted  degree-1 step: SNR collapse
+  fails as planted  Adam with eps fixed (not co-scaled): SNR collapse
+  fails as planted  sign under Rademacher noise: exponent 1/2
+
+OK
