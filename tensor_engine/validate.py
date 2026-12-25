@@ -12,7 +12,11 @@ of
               (the derivation's first step, `first_update`: a wrong lr moves it one for one);
   * own:      at the first step, RMS change of a parameter's use outputs from its own step alone (`own_change`);
               undetermined where its executed first steps refute or do not read `FIRST_STEP_ALIGNMENT` (`aligned_rows`);
-and reports where the measured slope and the engine's exponent disagree. It is a validation of the
+  * shrink:   a decayed parameter's relative shrink per step, lr wd as executed (`_shrinks`), against the derivation's
+              rendering: a wrong rendered or executed decay moves it one for one. The equilibrium radius the rule sizes
+              the decay at is a trained-regime claim no measured step reads;
+and reports where the measured slope and the engine's exponent disagree, and the coefficients no row reads
+(`Conformance.unchecked`: the moment clocks; a decay where its row is not read). It is a validation of the
 theory (an experiment), never an input to a derivation.
 
 Conventions matching the engine's: the step is the mean loss's (over the batch and the loss's positions,
@@ -57,7 +61,7 @@ import numpy as np
 import torch
 from torch.nn.utils import parametrize
 import torch.nn.functional as F
-from scipy import stats
+from scipy import integrate, optimize, stats
 
 from . import finite_width, fork_locks, roles, rule_memo
 from .assumptions import (BOUNDED_RADIAL_SHARE, CHECKS, DENSE_GRADIENT_SUPPORT, EXACT_CANCELLATION,
@@ -190,6 +194,18 @@ class ModuleConformance(dict):
         self.past: dict[str, ModuleConformance] = {}
 
 
+CLOCKS_UNREAD = "no check reads the moment clocks (a measured run's first steps are bias-corrected)"
+
+
+class Conformance(list):
+    """`conformance`'s checks, and the coefficients none of them reads, with why (``unchecked``: {(coefficient,
+    parameter): reason}): the checks passing says nothing of these."""
+
+    def __init__(self, checks=(), unchecked: Mapping[tuple[str, str], str] = MappingProxyType({})):
+        super().__init__(checks)
+        self.unchecked = dict(unchecked)
+
+
 # Finite-size allowance (`off`): how far a slope at a case's small sizes may sit from its exponent (subleading terms).
 SMALL_SIZES = 0.25
 # Bounds the rate of failing a correct engine through a test rejecting: split Bonferroni over a run's tests (`n_tests`,
@@ -200,8 +216,12 @@ ERROR_RATE = 0.05
 # The exponent departure a check must see beyond the allowance (`Check.seeds_needed`, `coverage.identified`), and the
 # power it must have against it.
 DEPARTURE = 0.25
-SHIFT = 0.5     # the exponent gap between a rule and its smallest alternative: a case's allowance must stay below it
+# The exponent gap between a rule and its smallest alternative. A check resolves only with `POWER` against an exponent
+# that far off, i.e. SHIFT - allowance beyond its band (`Check.underpowered`): a pass then holds the chance of passing
+# such an exponent at `false_pass_rate`, below 1 - POWER.
+SHIFT = 0.5
 POWER = 0.8
+SEED_CAP = 1 << 20      # the seed counts `Check.underpowered` names
 # A gradient's float64 over float32 RMS below this is rounding residue (`_gradient_signal`): the geometric midpoint of a
 # real gradient's 1 and residue's eps64 / eps32.
 SIGNAL_FLOOR = math.sqrt(torch.finfo(torch.float64).eps / torch.finfo(torch.float32).eps)
@@ -288,7 +308,8 @@ class Check:
     unresolved: frozenset[Unresolved] = frozenset()     # an undetermined row's coverage lost (measured, not read)
     refuted: str | None = None      # a stated premise its executed run refutes (`aligned_rows`): it fails
     ceiling: float | None = None    # a lower bound's far edge (a damped row's larger step reading): gated above
-    incomplete: str | None = None   # what the check cannot cover (a damped row's sizing reading outside its steps)
+    # what the check cannot cover (a damped row's sizing reading outside its steps): never a pass
+    incomplete: str | None = None
     unmeasured: str | None = None   # a damped row's units not read (at roundoff, no held-out choice): never a pass
     uncalibrated: str | None = None     # finite-window null missing: measurement only, no agreement/separation gate
     share: float = 1.0      # the seeds' effective share (`fit`): the margin's Student t has share n - 1 df at n seeds
@@ -385,6 +406,20 @@ class Check:
         return float(stats.nct.sf(t_ppf(self._quantile(level), df), df,
                                   departure / (self.se * math.sqrt(self.seeds / n))))
 
+    def underpowered(self, allowance: float, level: float) -> str | None:
+        """Why its pass would not resolve it at this spread (None: it would): k se above ``allowance`` (its noise would
+        hide a deviation the allowance admits, `seeds_needed`), or its gate's power below `POWER` against a rule's
+        smallest alternative, an exponent `SHIFT` off (SHIFT - ``allowance`` beyond its band on a closed side)."""
+        if (n := self.seeds_needed(allowance, level)) is not None:
+            return f"k se {self.margin(level):.2f} > allowance {allowance:.2f}: needs ~{n} seeds"
+        if not allowance < SHIFT:
+            return f"allowance {allowance:.2f} admits a {SHIFT} exponent shift at any seed count"
+        if (power := self.power(SHIFT - allowance, level)) < POWER:
+            n = self.seeds_for(SHIFT - allowance, POWER, level, SEED_CAP)
+            return (f"power {power:.2f} against a {SHIFT} exponent shift, below {POWER}: needs "
+                    + (f"more than {SEED_CAP}" if n is None else f"~{n}") + " seeds")
+        return None
+
     def seeds_for(self, departure: float, power: float, level: float, cap: int) -> int | None:
         """The fewest seeds (at least 2) giving its gate ``power`` against ``departure`` at this spread (power rises with
         the seeds: bisected); None beyond ``cap``."""
@@ -448,13 +483,13 @@ class Finding:
     evidence: str
     failed: str | None = None
     unexpected_zero: bool = False
-    floor = expected = bound = undetermined = refuted = uncalibrated = side = unmeasured = None
+    floor = expected = bound = undetermined = refuted = uncalibrated = side = unmeasured = incomplete = None
     unresolved = frozenset()
 
     def failure(self, allowance: float, level: float) -> str | None:
         return None if self.failed is None else str(self)
 
-    def seeds_needed(self, allowance: float, level: float) -> None:
+    def underpowered(self, allowance: float, level: float) -> None:
         return None
 
     def __str__(self) -> str:
@@ -476,8 +511,10 @@ def n_tests(checks: Sequence[Check | Finding]) -> int:
 def gate(checks: Sequence[Check], allowance: float, level: float | None = None) -> tuple[list[str], list[str]]:
     """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not) or refuting a stated
     premise (`Check.refuted`), and the others unresolved: undetermined ones (no exponent to compare, so never a
-    failure), underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds
-    the power rule needs, and a damped row with units it could not read (`Check.unmeasured`); k from ``level`` (default
+    failure), underpowered ones (`Check.underpowered`: k se above the allowance, or power below `POWER` against an
+    exponent `SHIFT` off, so a pass admits one at most at `false_pass_rate`) with the seeds the power rule needs, and a
+    damped row with units it could not read (`Check.unmeasured`) or a side it cannot cover (`Check.incomplete`); k
+    from ``level`` (default
     ERROR_RATE split over the tests, `n_tests`, `Check.margin`). An upper bound's floor and a lower bound's ceiling are
     second one-sided tests at the same level, so they count in that split. A pooled row (`Check.pooled`) is gated at
     it too, though its tails exceed it (`POOLED_TAILS`)."""
@@ -490,10 +527,9 @@ def gate(checks: Sequence[Check], allowance: float, level: float | None = None) 
             unresolved.append(str(c))
         elif (f := c.failure(allowance, level)) is not None:
             failing.append(f)
-        elif (n := c.seeds_needed(allowance, level)) is not None:
-            unresolved.append(f"{c}: underpowered, k se {c.margin(level):.2f} > allowance {allowance:.2f}: "
-                              f"needs ~{n} seeds")
-        elif c.unmeasured is not None:
+        elif (why := c.underpowered(allowance, level)) is not None:
+            unresolved.append(f"{c}: underpowered, {why}")
+        elif c.unmeasured is not None or c.incomplete is not None:
             unresolved.append(str(c))
     return failing, unresolved
 
@@ -512,6 +548,33 @@ def misses(checks: Sequence[Check], allowance: float, level: float | None = None
 def fired(checks: Sequence[Check], allowance: float) -> list[str]:
     """The failures only (`gate`): what a test that a mutant is detected asserts, so noise cannot pass it."""
     return gate(checks, allowance)[0]
+
+
+def pass_rate(nu: float, df: float, level: float, one_sided: bool = False) -> float:
+    """The chance `gate` passes resolved (`Check.underpowered`'s power rule) a check whose exponent is `SHIFT` off on a
+    closed side, the departure beyond its band ``nu`` true standard errors, at ``df`` degrees of freedom and
+    ``level``; in closed form, the slope's mean over seeds read as normal (`Check.power`). With c the estimated over
+    the true standard error (c^2 df chi-square on df), the check is resolved where its power at the estimate holds
+    (c <= nu / lam, lam the noncentrality of `POWER`) and passes where its mean stays within k c:
+    E[1{c <= nu / lam} Phi(k c - nu)]."""
+    k = t_ppf(1 - level / (1 if one_sided else 2), df)
+    lam = optimize.brentq(lambda ncp: stats.nct.sf(k, df, ncp) - POWER, k, 2 * k + 16)
+    scale = math.sqrt(df)       # c = chi / sqrt(df)
+    return integrate.quad(lambda c: stats.chi.pdf(c * scale, df) * scale * stats.norm.cdf(k * c - nu),
+                          0, nu / lam, limit=200)[0]
+
+
+@cache
+def false_pass_rate(df: float, level: float, one_sided: bool = False) -> float:
+    """`pass_rate` at its worst over the unknown spread: the null of a resolved pass against an exponent `SHIFT` off.
+    It tends to 1 - POWER from below as ``df`` grows."""
+    top = 2 * t_ppf(1 - level / (1 if one_sided else 2), df) + 16     # above the noncentrality of `POWER`
+    grid = np.geomspace(1e-2, top, 64)      # the peak sits at a few standard errors, far below ``top`` at few df
+    at = int(np.argmax([pass_rate(nu, df, level, one_sided) for nu in grid]))
+    worst = optimize.minimize_scalar(lambda nu: -pass_rate(nu, df, level, one_sided), method="bounded",
+                                     bounds=(grid[max(at - 1, 0)], grid[min(at + 1, len(grid) - 1)]),
+                                     options={"xatol": 1e-6})
+    return float(-worst.fun)
 
 
 def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> list[Check]:
@@ -1303,6 +1366,47 @@ def _verify_use_counts(graph, expected: Mapping[str, int], values, size, *, firs
     return frozenset(uncounted)
 
 
+def _shrinks(model, decayed: list[dict]) -> tuple[dict[str, dict[int, float]], dict[str, str]]:
+    """Per decayed parameter and layer (``decayed``: its groups, one per torch parameter), its decay's stored
+    displacement at one step (the step with the group's decay less the one without, both from a fresh optimizer state
+    at the gradients held) over its weight, in mean squares: (lr wd)^2 as executed. Then the decayed parameters not
+    read, with why. The parameters and the random state are restored."""
+    keys = {id(p): key for key, p in model.params.items()}
+    read, unread = [], {}
+    for group in decayed:
+        (p,) = group["params"]
+        name = keys[id(p)].rsplit("__", 1)[0]
+        if not group["weight_decay"]:
+            continue
+        if group["gradient_coupled_l2"]:
+            unread[name] = "its decay is gradient-coupled L2: its step's response to the decayed gradient, not lr wd W"
+        elif p.grad is None:
+            unread[name] = "no gradient at this step: neither stepped nor decayed"
+        elif not p.any():
+            unread[name] = "zero at this step: no weight to decay"
+        else:
+            read.append(group)
+    read = [group for group in read if keys[id(group["params"][0])].rsplit("__", 1)[0] not in unread]
+    start = [(group["params"][0], group["params"][0].detach().clone()) for group in read]
+    state = generator_states()
+
+    def stepped(groups: list[dict]) -> list[torch.Tensor]:
+        EngineOptimizer(groups).step()
+        found = [p.detach().double() for p, _ in start]
+        with torch.no_grad():
+            for p, value in start:
+                p.copy_(value)
+        restore_generators(state)
+        return found
+    plain = stepped([{**group, "weight_decay": 0.0} for group in read]) if read else []
+    found: dict[str, dict[int, float]] = {}
+    for (p, weight), without, within in zip(start, plain, stepped(read) if read else []):
+        name, layer = keys[id(p)].rsplit("__", 1)
+        found.setdefault(name, {})[int(layer)] = ((within - without).pow(2).mean()
+                                                   / weight.double().pow(2).mean()).item()
+    return found, unread
+
+
 def _unrefused(rules: Mapping[str, Rule]) -> dict[str, Rule]:
     """Copies of ``rules`` with their refusals (`Rule.refused`) cleared, to execute what a refusal leaves open inside a
     measurement; never returned: what a validation reports keeps its refusals."""
@@ -1389,6 +1493,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 
     counted = per_step(uses_counted)        # (counted, unverified, capped) per step
     rules = parameterize(d, optimizer, gauge)
+    derived_rules = MappingProxyType(dict(rules))      # the derivation's own: the shrink rows compare with these
     if edit_rules is not None:
         rendered = frozenset(rules)         # before the edit: it may change ``rules`` in place
         rules = edit_rules(rules)
@@ -1404,7 +1509,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                  if key in measures})
     earliest = per_step(lambda s: earliest_on(gradient_reading(d, gradient_scale, s == 1)[0], axis, ratios))
     flags = per_step(lambda s: _null_flags(d, s))
-    residues, pooled, units_unread, dropped = ({s: {} for s in steps} for _ in range(4))
+    residues, pooled, units_unread, dropped, undecayed = ({s: {} for s in steps} for _ in range(5))
     unfed = unfed_first_layer(graph)
     uses = _class_uses(d, rules)
     blocks, keyed, wide = slice_rows(d), {s: set() for s in steps}, []
@@ -1434,6 +1539,10 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                     groups = _measuring_param_groups(model, base_lr, base_eps / seq, optimizer=optimizer,
                                                      base_weight_decay=base_weight_decay, base_betas=base_betas)
                     opt = EngineOptimizer(groups, record_damping=True)
+                    # the decay the shrink rows read: the executed steps', else the probe's
+                    decayed = groups if base_weight_decay is not None else _measuring_param_groups(
+                        model, base_lr, base_eps / seq, optimizer=optimizer, base_weight_decay=DECAY_PROBE,
+                        base_betas=base_betas)
                     trained = widened if again else []
                     for update in range(1, (wide if again else live)[-1] + 1):
                         inputs, targets = batch_and_targets(dtype)
@@ -1487,6 +1596,11 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                 value, count = _pooled(("param", name), by_layer, flag, residue, name in chosen)
                                 acc.setdefault(("param", name), []).append(value)
                                 pool.setdefault(("param", name), set()).add((ratio, count))
+                            shrunk, skipped = _shrinks(model, decayed)
+                            for name, by_layer in shrunk.items():
+                                acc.setdefault(("shrink", name), []).append(
+                                    math.sqrt(float(np.mean(list(by_layer.values())))))
+                            undecayed[update].update(skipped)
                             evidence[update].gather(graph, rec)
                             before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                             if first[update] is not None:
@@ -1604,7 +1718,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             blocks=_fewest_blocks(graph, axis, ratios, base, base_depth), dtype=torch.get_default_dtype(),
             on_branch=evidence[s].on_branch(graph), above_eps=evidence[s].above_eps(graph),
             off_branch=frozenset(evidence[s].off),
-            class_off=MappingProxyType({k: frozenset(v) for k, v in class_off[s].items()}))
+            class_off=MappingProxyType({k: frozenset(v) for k, v in class_off[s].items()}),
+            rendered=derived_rules, undecayed=MappingProxyType(undecayed[s]))
     if failed is not None:
         raise failed
     return found[step] if one_step else found
@@ -1920,6 +2035,10 @@ class Executed:
     held: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
     # of the rows unread, those whose coverage is lost, by kind (`Check.unresolved`)
     lost: Mapping[tuple[str, str], Unresolved] = field(default_factory=lambda: MappingProxyType({}))
+    # the derivation's rules as rendered, before `measure`'s ``edit_rules`` (the shrink rows' exponents), and the
+    # decayed parameters whose shrink is not read, with why (`_shrinks`)
+    rendered: Mapping[str, Rule] = field(default_factory=lambda: MappingProxyType({}))
+    undecayed: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
 
 def executed_eps(op: Op, dtype: torch.dtype, eps: float) -> float:
@@ -2098,7 +2217,8 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
 
     Returns:
         A check for every measured tensor and parameter quantity (at a first step, also every stepped class's
-        displacement and own change: `_update_checks`, `own_bounded`); one measured across a crossover of its derived
+        displacement and own change: `_update_checks`, `own_bounded`), with the coefficients no check reads
+        (`Conformance.unchecked`, `_unread_coefficients`); one measured across a crossover of its derived
         exponent (`Derivation.crossed_along`, at the measured ``step``; a first-step row also its first step's,
         `first_step_crossings`) is undetermined (`Check.undetermined`), not compared, as is one resting on a floored
         divisor whose executed rows left its branch (`Executed.off_branch`) or whose crossover location rests on a
@@ -2113,12 +2233,31 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     supplied = kwargs.get("derivation")
     refusal = None if supplied is None else supplied.ray_refusal({axis: Fraction(1)})
     if refusal := refusal or excluded_axis(graph):
-        return _domain_checks(expected_quantities(graph, first_step=step == 1), refusal)
+        return Conformance(_domain_checks(expected_quantities(graph, first_step=step == 1), refusal))
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step,
                                       gradient_scale=gradient_scale, **kwargs)
     checks = _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step,
                      own_row_budget=own_row_budget)
-    return aligned_rows(checks, executed, ERROR_RATE / max(n_tests(checks), 1), allowance)[0]     # `gate`'s level
+    checks = aligned_rows(checks, executed, ERROR_RATE / max(n_tests(checks), 1), allowance)[0]     # `gate`'s level
+    return Conformance(checks, _unread_coefficients(checks, executed))
+
+
+def _unread_coefficients(checks: Sequence[Check | Finding], executed: Executed) -> dict[tuple[str, str], str]:
+    """The step coefficients of the derivation's stepped parameters (`Executed.rendered`) that no check of ``checks``
+    reads, with why: the moment clocks; a weight decay with no shrink row (`Executed.undecayed`; one with neither a
+    row nor a reason raises)."""
+    by_key = {(c.quantity, c.name) for c in checks}
+    unread = {}
+    for name, rule in executed.rendered.items():
+        if rule.lr is None:
+            continue
+        unread.update({(clock, name): CLOCKS_UNREAD for clock in ("one_minus_beta1", "one_minus_beta2")
+                       if getattr(rule, clock) is not None})
+        if rule.weight_decay is not None and ("shrink", name) not in by_key:
+            if name not in executed.undecayed:
+                raise ValueError(f"weight_decay {name}: neither a shrink row nor a reason it is not read")
+            unread["weight_decay", name] = executed.undecayed[name]
+    return unread
 
 
 # A parameter gradient's and displacement's seeds hold mean squares; every other quantity's an RMS.
@@ -2519,6 +2658,12 @@ def _checks(graph, d, rules, axis, ratios, data, gradient_scale, executed: Execu
                     f"(`solve.EARLIEST_LAYER`), claimed from {EARLIEST_DEPTH} blocks (`solve.EARLIEST_DEPTH`), "
                     f"measured from {few}", 1.0))
                 continue
+        elif quantity == "shrink":      # lr wd of the derivation's rendering, whatever rules were executed
+            rule = executed.rendered[name]
+            checks.append(Check(quantity, name, engine_slope(rule.lr, axis, ratios)
+                                + engine_slope(rule.weight_decay, axis, ratios), f.slope, f.se, len(seeds[0]),
+                                stated=d.stated, share=f.share))
+            continue
         elif quantity in CLASS_QUANTITIES:
             probes = readings[True][0]
             m = mono_max([probes.delta[t.name] for t in graph.loss_inputs if probes.delta.get(t.name) is not None])
@@ -4585,8 +4730,8 @@ def expected_quantities(graph, *, first_pass: bool = True, first_step: bool = Fa
 
 def measured(checks: list[Check]) -> set[tuple[str, str]]:
     """The quantities represented by conformance checks, the damped statistics aside (`_checks` holds those to the
-    derivation's eps parameters)."""
-    return {(c.quantity, c.name) for c in checks if c.quantity != "damped"}
+    derivation's eps parameters) and the shrink rows (`_unread_coefficients` holds those to its decayed ones)."""
+    return {(c.quantity, c.name) for c in checks if c.quantity not in ("damped", "shrink")}
 
 
 def compare(graph, derivation: Derivation, axis: str, ratios, data, rules=None, *,
@@ -4636,6 +4781,7 @@ def _structural_zeros(graph) -> Callable[[str, str], bool]:
              "step": lambda n: o.update[n] != 1 or not moves_loss(n),
              "own": lambda n: o.update[n] != 1 or not moves_uses(n),
              "decay": lambda n: not moves_loss(n),     # a zero weight's is not measured (`_class_changes`)
+             "shrink": lambda n: False,     # a zero weight's is not measured (`_shrinks`)
              "init": lambda n: False}   # a zero init is not measured (`_module_measure`)
     return lambda quantity, name: first[quantity](name)
 
@@ -6335,7 +6481,8 @@ def _row_overlap(values, members: int, features: int) -> float | str:
             return "no executed row is nonzero"
         gram = x.T @ x if len(x) > features else x @ x.T        # equal squared Frobenius norms
         mean = (x.sum(dim=0).pow(2).sum() - norms.sum()) / max(pairs, 1)
-        found.append(((gram.pow(2).sum() - own - pairs * mean ** 2) / own).item())
+        # a sum of squares computed as a difference: its rounding below zero is zero (coincident rows)
+        found.append(max(((gram.pow(2).sum() - own - pairs * mean ** 2) / own).item(), 0.0))
     return max(found)
 
 

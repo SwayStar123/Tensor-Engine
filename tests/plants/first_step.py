@@ -99,9 +99,10 @@ PLANTS = {
     "tensor_engine.validate:aligned_rows": Plant(lambda: _aligned(0.5), lambda: _aligned(0.0),
                                                  fired=lambda out: bool(out[1].refuted and out[0][0].undetermined),
                                                  silent=lambda out: out[1].confirmed and not out[0][0].undetermined),
-    "tensor_engine.validate:first_step_alignment": Plant(
-        *(lambda batch=batch: V.first_step_alignment(ShippedModel(_derived(batch), ADAM, batch=batch, seq=1))
-          for batch in (64, 4)), fired=lambda found: bool(found.partial)),      # 64 rows lead their overlaps
+    # 64 rows lead their overlaps; two rows' one overlap is its own mean (nu = 0, whatever its rounding's sign)
+    "tensor_engine.validate:first_step_alignment": tuple(
+        Plant(*(lambda batch=batch: V.first_step_alignment(ShippedModel(_derived(batch), ADAM, batch=batch, seq=1))
+                for batch in (64, clean)), fired=lambda found: bool(found.partial)) for clean in (4, 2)),
     "tensor_engine.validate:first_step_alignment.<locals>.inputs": Plant(lambda: _first_inputs(Unrecorded),
                                                                          lambda: _first_inputs(ShippedModel), raises=U),
     "tensor_engine.validate:_same_path": (

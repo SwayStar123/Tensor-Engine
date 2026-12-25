@@ -20,8 +20,9 @@ from .exponents import Mono
 from .parameterization import COEFFICIENTS
 from .sde import Undetermined
 from .verification import Outcome
-from .validate import (DEPARTURE, POWER, SLOPE_ROUNDING, SMALL_SIZES, Finding, ModuleConformance, _structural_zeros,
-                       UNSOLVED, Unresolved, engine_slope, own_change, param_uses)
+from .validate import (CLOCKS_UNREAD, DEPARTURE, Finding, ModuleConformance, POWER, SLOPE_ROUNDING, SMALL_SIZES,
+                       UNSOLVED, Unresolved, _structural_zeros, engine_slope, own_change,
+                       param_uses)
 from .readings import reading
 
 # coefficient -> the quantities that read it: on a use's output (`ON_USES`) or on the parameter (the rest)
@@ -42,8 +43,7 @@ CONSISTENCY = {
 SIDES = ("larger", "smaller")
 # the coefficient error a credited side is shown to detect: half a power of the axis in its exponent, read at that shift
 ALTERNATIVE = 0.5
-UNREAD = {"one_minus_beta1": "no check reads the moment clocks (a measured run's first steps are bias-corrected)",
-          "one_minus_beta2": "no check reads the moment clocks (a measured run's first steps are bias-corrected)"}
+UNREAD = dict.fromkeys(("one_minus_beta1", "one_minus_beta2"), CLOCKS_UNREAD)
 STEP_COEFFICIENTS = ("lr", "eps", "weight_decay")     # observed at the first step only (`Cell.regime`)
 INIT, FIRST_STEP = "init", "first step"     # the regime a coefficient's checks observe (`Cell.regime`)
 TRAINED_UNCHECKED = ("trained regime unchecked: its checks observe the first step (a gradient law that holds there and "
