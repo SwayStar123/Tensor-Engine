@@ -3245,7 +3245,7 @@ class ProductSources:
     square: bool = False    # every entry the square of one subterm: a sum of them reads `SUM_OF_SQUARES`
 
 
-def _same(a, b, tensors) -> bool:
+def _same_value(a, b, tensors) -> bool:
     """Whether subterms ``a`` and ``b`` compute the same value: equal fields, ports equal when they read one tensor."""
     if a is b:
         return True
@@ -3256,11 +3256,11 @@ def _same(a, b, tensors) -> bool:
     for f in fields(a):
         x, y = getattr(a, f.name), getattr(b, f.name)
         if isinstance(x, term.Term) and isinstance(y, term.Term):
-            if not _same(x, y, tensors):
+            if not _same_value(x, y, tensors):
                 return False
         elif (isinstance(x, tuple) and isinstance(y, tuple) and len(x) == len(y)
               and any(isinstance(v, term.Term) for v in x + y)):
-            if not all(isinstance(u, term.Term) and isinstance(v, term.Term) and _same(u, v, tensors)
+            if not all(isinstance(u, term.Term) and isinstance(v, term.Term) and _same_value(u, v, tensors)
                        for u, v in zip(x, y)):
                 return False
         elif x is not y and x != y:
@@ -3271,7 +3271,7 @@ def _same(a, b, tensors) -> bool:
 def squared(out, tensors) -> bool:
     """Whether ``out`` is the product of one subterm with itself, its ports read as ``tensors``."""
     return (isinstance(out, term.Co) and out.fn == "mul" and len(out.args) == 2 and out.attr is None
-            and _same(*out.args, tensors))
+            and _same_value(*out.args, tensors))
 
 
 def _product_supports(out, inputs):
