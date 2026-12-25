@@ -149,7 +149,7 @@ class Grouped(MatrixUse):
         if not feats or feats[-1] != inp:
             raise FrontendError(f"{node.name}: the input's last feature axis is not the weight's fan-in")
         name = builder.parameter_owner(weight.param, builder.params[0][weight.param])
-        builder.record_param(name, builder.params[0][name])
+        builder.record_param(name)
         x_tensor = x.tensor
         lead = (group, inp) if batched else (inp,)
         if feats != lead:

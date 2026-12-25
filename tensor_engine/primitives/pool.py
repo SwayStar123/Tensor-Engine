@@ -456,7 +456,7 @@ class Pool(Primitive):
             if tuple(weight.shape) != expected:
                 raise FrontendError(f"{node.name}: bias shape {tuple(weight.shape)} is not (ratio, *channels) "
                                     f"{expected}")
-            builder.record_param(name, weight)
+            builder.record_param(name)
         out = builder.g.pool(values.tensor, logits.tensor, block, node.name, overlap=overlap, bias=name,
                              out=builder.feat_dims(axes), zero_init=bool(name) and builder.is_zero(name))
         if name:     # the logits' count, as the builder's: the bias's gradient reads 1 / r of it (`sum_rule`)

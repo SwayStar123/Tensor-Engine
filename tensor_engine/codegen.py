@@ -64,7 +64,7 @@ def _require_applied(model):
 def init_(model):
     """Re-initialise fresh parameters; pretrained checkpoint parameters are omitted."""
     _require_applied(model)
-    _init(model, INIT)
+    _init(model, INIT, HELD)
 
 
 def param_groups(model):
@@ -105,11 +105,12 @@ def set_multipliers(store=None):
 @dataclass(frozen=True)
 class Generated:
     """A model's engine-derived setup as plain values: its `setup_plan.SetupPlan`'s sections (``init``, ``multipliers``,
-    ``factors``, ``parameter_multipliers``, ``numeric_constants``, ``writes``, ``groups``, ``qualified_by``, ``stated``:
+    ``held``, ``factors``, ``parameter_multipliers``, ``numeric_constants``, ``writes``, ``groups``, ``qualified_by``, ``stated``:
     the last not part of the generated file) and ``stock``, the `torch.optim` class that executes every group's update
     (`Rule.stock`)."""
     init: tuple[tuple[str, str, float | tuple[float, int, int]], ...]
     stock: str | None
+    held: dict[str, float] = field(default_factory=dict)
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
     parameter_multipliers: dict[str, float] = field(default_factory=dict)
@@ -131,6 +132,8 @@ class Generated:
                 "tensor scaled to RMS value), 'normal' or 'uniform' (std) or 'orthogonal' ((std, members, rows): each "
                 "member matrix orthogonal at entry RMS std)\n"
                 f"INIT = [\n{block(self.init)}]\n\n"
+                "# filled parameter -> the constant the trace read in it, which the model must hold\n"
+                f"HELD = {dict(sorted(self.held.items()))!r}\n\n"
                 "# multiplier markers -> value, and the size ratios they were derived at ((numerator, denominator))\n"
                 f"MULTIPLIERS = {dict(sorted(self.multipliers.items()))!r}\n"
                 f"RATIOS = {dict(sorted((a, (r.numerator, r.denominator)) for a, r in self.ratios.items()))!r}\n\n"
@@ -185,7 +188,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping
                       multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len),
                       groups=Groups(base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps,
                                     reference_confirmed, stock=True), premises=premises)
-    return Generated(init=plan.init, stock=plan.groups[0]["stock"] if plan.groups else None,
+    return Generated(init=plan.init, held=dict(plan.held), stock=plan.groups[0]["stock"] if plan.groups else None,
                      multipliers=dict(plan.multipliers), factors=dict(plan.factors),
                      parameter_multipliers=dict(plan.parameter_multipliers),
                      numeric_constants={name: dict(c) for name, c in plan.numeric_constants.items()},

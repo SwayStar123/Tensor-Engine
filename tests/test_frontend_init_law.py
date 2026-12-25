@@ -1,10 +1,10 @@
-"""A traced parameter's base init law (`init_law.base_law`, two seeded builds): zero-mean draws are redrawn from the init
-law, deterministic tables and nonzero means are kept and rescaled to the rule's RMS (`Traced.init_`, codegen)."""
+"""A traced parameter's base init law (`init_law.base_law`), read from the build's init calls: zero-mean draws are redrawn
+from the init law, tables and nonzero means are kept and rescaled to the rule's RMS (`Traced.init_`, codegen)."""
 import itertools
 
 import pytest
 import torch
-from scipy.stats import f, t
+from scipy.stats import truncnorm
 from torch import nn
 
 from tensor_engine.parameterization import coefficient_premises
@@ -13,7 +13,7 @@ from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import trace
-from tensor_engine.init_law import MEAN_RESOLUTION, ZERO_MEAN_ALPHA, base_law, mean_resolution, rms
+from tensor_engine.init_law import Recorder, base_law, rms
 
 KEPT = ("log_bias", "slopes", "shift")
 
@@ -48,19 +48,21 @@ def base_model():
 
 def test_tables_and_nonzero_means_are_kept_draws_redrawn(setup):
     traced, _, _ = setup
-    assert {name: kind for name, (kind, _) in traced.base_init.items()} == {
+    assert {name: law.kind for name, law in traced.base_init.items()} == {
         "lin.weight": "normal", "lin.bias": "normal", "log_bias": "rescaled", "slopes": "rescaled", "shift": "rescaled"}
     base = base_model()
-    for name in KEPT:
+    for name in ("log_bias", "slopes"):
         assert traced.base_init[name][1] == rms(getattr(base, name))
+    assert traced.base_init["shift"][1] == pytest.approx(0.26 ** 0.5, rel=1e-15)      # N(0.5, 0.1^2), exactly
 
 
 def test_init_keeps_the_module_tensor_at_base_scale(setup):
     traced, derivation, rules = setup
     model, base = base_model(), base_model()
     stated = traced.init_(model, rules, {"width": 16})
-    for name in KEPT:
+    for name in ("log_bias", "slopes"):
         assert torch.equal(getattr(model, name), getattr(base, name)), name
+    assert torch.equal(model.shift, base.shift * (0.26 ** 0.5 / rms(base.shift)))      # at its law's RMS, not the draw's
     assert float(model.shift.mean()) == pytest.approx(0.5, abs=0.1)
     assert not torch.equal(model.lin.weight, base.lin.weight)       # redrawn
     kept = next(s for s in stated if s.name == "module init kept")
@@ -154,50 +156,90 @@ def test_a_build_that_names_parameters_differently_per_call_is_refused():
         trace(Renamed, example, (16, 32), {"x": "BF"})
 
 
-DRAWS = {
-    "gaussian": lambda shape: torch.randn(shape),
-    "kaiming uniform": lambda shape: nn.init.kaiming_uniform_(torch.empty(shape)),
-    "orthogonal": lambda shape: nn.init.orthogonal_(torch.empty(shape)),
-}
+def _laws(build):
+    """{name: its law} of the tensors ``build`` returns, recorded as it runs twice (the two seeds)."""
+    recorder = Recorder()
+    with recorder.recording():
+        first, second = build(), build()
+    return {name: base_law(p, second[name], recorder.read(p), recorder.read(second[name])) for name, p in first.items()}
 
 
-@pytest.mark.parametrize("law", DRAWS)
-@pytest.mark.parametrize("shape", [(2, 4), (8, 8), (32, 16)])
-def test_zero_mean_draws_are_read_as_draws(law, shape):
-    torch.manual_seed(0)
-    kinds = [base_law(DRAWS[law](shape), DRAWS[law](shape))[0] for _ in range(300)]
-    assert set(kinds) == {"normal"}
+def test_each_init_call_is_read_with_its_exact_law():
+    """torch's own layers and init functions, a tensor's in-place draws (through ``.data`` too), the random factories
+    and scalar arithmetic on them: family, mean and std are the call's, not a sample's."""
+    def build():
+        hugging = nn.Linear(8, 8)
+        hugging.weight.data.normal_(mean=0.0, std=0.02)
+        copied, assigned = torch.empty(4, 2), torch.empty(4)
+        copied.copy_(torch.randn(4, 2) * 3)
+        assigned[:] = torch.randn(4)
+        return {"copied": copied, "assigned": assigned, "linear": nn.Linear(8, 4).weight, "bias": nn.Linear(8, 4).bias, "hugging": hugging.double().weight,
+                "truncated": nn.init.trunc_normal_(torch.empty(8, 8), std=0.5, a=-1.0, b=1.0),
+                "orthogonal": nn.init.orthogonal_(torch.empty(8, 2), gain=3.0),
+                "scaled": torch.randn(1, 4, 8) * 0.02, "centred": (torch.rand(3) - 0.5) / 4,
+                "norm": nn.LayerNorm(8).weight, "ones": torch.ones(2) * 0.5}
+
+    laws = _laws(build)
+    assert {name: (law.kind, law.value) for name, law in laws.items()} == {
+        "linear": ("normal", pytest.approx(1 / 24 ** 0.5, rel=1e-15)),      # U(-1/sqrt(8), 1/sqrt(8))
+        "bias": ("normal", pytest.approx(1 / 24 ** 0.5, rel=1e-15)),
+        "hugging": ("normal", 0.02), "scaled": ("normal", 0.02), "copied": ("normal", 3.0), "assigned": ("normal", 1.0),
+        "truncated": ("normal", pytest.approx(0.5 * truncnorm(-2, 2).std(), rel=1e-12)),
+        "orthogonal": ("normal", pytest.approx(3.0 / 8 ** 0.5, rel=1e-15)),
+        "centred": ("normal", pytest.approx(1 / (4 * 12 ** 0.5), rel=1e-15)),
+        "norm": ("const", 1.0), "ones": ("const", 0.5)}
+    assert "uniform(mean 0, std" in laws["bias"].reason and "trunc_normal" in laws["truncated"].reason
 
 
-def test_too_few_entries_are_kept_and_the_bound_is_the_tests_resolution():
-    """A draw is read from the first numel whose pooled t test resolves a mean of `MEAN_RESOLUTION` stds."""
-    torch.manual_seed(0)
-    first = next(n for n in range(1, 100) if mean_resolution(2 * n) <= MEAN_RESOLUTION)
-    assert mean_resolution(2 * first) == pytest.approx(t.isf(ZERO_MEAN_ALPHA / 2, 2 * first - 1) / (2 * first) ** 0.5)
-    for numel, kind in ((first - 1, "rescaled"), (first, "normal")):
-        assert {base_law(torch.randn(numel), torch.randn(numel))[0] for _ in range(300)} == {kind}
+def test_a_mean_several_writes_and_a_table_are_kept_at_their_exact_rms():
+    def build():
+        blocks = nn.Linear(8, 4).weight
+        with torch.no_grad():
+            blocks[:2] *= 100
+        return {"gate": torch.rand(2) + 0.5, "shift": 0.5 + 0.1 * torch.randn(8), "blocks": blocks,
+                "padded": nn.Embedding(4, 8, padding_idx=0).weight, "table": torch.log(torch.arange(1.0, 9.0))}
+
+    laws = _laws(build)
+    std = 1 / 24 ** 0.5
+    assert {name: (law.kind, law.value) for name, law in laws.items()} == {
+        "gate": ("rescaled", pytest.approx((1 + 1 / 12) ** 0.5, rel=1e-15)),
+        "shift": ("rescaled", pytest.approx(0.26 ** 0.5, rel=1e-15)),
+        "blocks": ("rescaled", pytest.approx(std * ((1 + 100 ** 2) / 2) ** 0.5, rel=1e-12)),
+        "padded": ("rescaled", pytest.approx(0.75 ** 0.5, rel=1e-15)),
+        "table": ("rescaled", rms(torch.log(torch.arange(1.0, 9.0))))}
+    assert "uniform(mean 1, std" in laws["gate"].reason
+    assert "8 of 32 entries filled with 0" in laws["padded"].reason
+    assert "same table under both seeds" in laws["table"].reason
 
 
-@pytest.mark.parametrize("numel", [64, 1024, 16384])
-def test_a_nonzero_mean_is_detected(numel):
-    """Power: a mean whose expected ratio 1 + 2 mu^2 exceeds the F threshold's excess four times is always detected,
-    as is torch.rand's mean 1/2."""
-    excess = f.isf(ZERO_MEAN_ALPHA, numel, numel) - 1
-    mu = (2 * excess) ** 0.5
-    torch.manual_seed(0)
-    for _ in range(100):
-        assert base_law(mu + torch.randn(numel), mu + torch.randn(numel))[0] == "rescaled"
-        assert base_law(torch.rand(numel), torch.rand(numel))[0] == "rescaled"
+@pytest.mark.parametrize("draw", [lambda: torch.randn(8).cumsum(0), lambda: torch.randn(8) + torch.randn(8),
+                                  lambda: torch.empty(8).exponential_(), lambda: torch.randn(8).mul_(torch.arange(8.0)),
+                                  lambda: torch.from_numpy(torch.randn(8).numpy().copy())],
+                         ids=["cumsum", "sum", "exponential", "tensor_scale", "loaded"])
+def test_a_random_init_no_recorded_call_set_is_refused(draw):
+    """Its law is not estimated from the sample."""
+    with pytest.raises(FrontendError, match="a random init of shape \\(8,\\) that no recorded call set"):
+        _laws(lambda: {"w": draw()})
 
 
-def test_a_vector_repeated_in_every_row_is_kept():
-    """One random vector repeated in every row (d x d) is outside the i.i.d. null: its columns' scales differ as
-    single entries', not as d of them."""
-    d = 32
-    torch.manual_seed(0)
-    laws = [base_law(torch.randn(d).expand(d, d).clone(), torch.randn(d).expand(d, d).clone()) for _ in range(300)]
-    assert {law[0] for law in laws} == {"rescaled"}
-    assert all("unequal scales along dim 1" in law.reason or "a mean" in law.reason for law in laws)
+@pytest.mark.parametrize("draw", [lambda: torch.empty(2).fill_(float(torch.rand(()))),
+                                  lambda: torch.randn(8) * float(torch.rand(())),
+                                  lambda: torch.empty(8).normal_(float(torch.rand(())), 1.0)],
+                         ids=["fill", "std", "mean"])
+def test_an_init_call_with_random_parameters_is_refused(draw):
+    """One random value filling a tensor is not the trace's constant."""
+    with pytest.raises(FrontendError, match="its init calls differ between two seeded builds"):
+        _laws(lambda: {"w": draw()})
+
+
+def test_recording_leaves_torch_as_it_was():
+    before = {name: vars(torch.Tensor).get(name) for name in ("normal_", "fill_", "__mul__", "clone")}
+    functions = (torch.randn, torch.rand, nn.init.orthogonal_, nn.init._no_grad_trunc_normal_)
+    with pytest.raises(RuntimeError), Recorder().recording():
+        assert torch.randn is not functions[0]
+        raise RuntimeError
+    assert {name: vars(torch.Tensor).get(name) for name in before} == before
+    assert (torch.randn, torch.rand, nn.init.orthogonal_, nn.init._no_grad_trunc_normal_) == functions
 
 
 class Gated(nn.Module):
@@ -228,7 +270,7 @@ def test_constant_inits_execute_and_are_read_as_the_module_keeps_them(width):
     from tensor_engine.tp.program import LimitModel
     traced = trace(Gated, lambda m: (torch.randn(4, m.lin.in_features),), (16, 32), {"x": "BF"},
                    objective=CROSS_ENTROPY)
-    assert {name: traced.base_init[name] for name in CONSTANTS} == {
+    assert {name: traced.base_init[name][:2] for name in CONSTANTS} == {
         name: ("const", pytest.approx(value)) for name, value in CONSTANTS.items()}
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)
@@ -283,7 +325,7 @@ def test_a_zero_constant_mix_weight_executes_at_zero_in_either_gauge(gauge):
     assert stored_std(op, engine.ctx) == 0.0
 
 
-# The init reader decides from the tensor's law or refuses; it never silently redraws what the module set.
+# Through a trace: one verdict for one init at every base width, per block, and fills that check what they overwrite.
 
 X = torch.randn(32, 8, generator=torch.Generator().manual_seed(0))
 
@@ -311,45 +353,43 @@ def net(widths=(4, 8), **kw):
     return traced, derivation, parameterize(derivation, ADAM), build
 
 
+def test_the_base_constant_is_the_init_calls_std_not_a_samples():
+    traced, _, _, _ = net()
+    assert traced.base_init["fc1.weight"] == ("normal", pytest.approx(1 / 24 ** 0.5, rel=1e-15),
+                                              "32 of 32 entries uniform(mean 0, std 0.204124)")
+    assert traced.base_init["head.weight"][:2] == ("normal", pytest.approx(1 / 12 ** 0.5, rel=1e-15))
+
+
 def test_a_small_parameter_with_a_mean_is_kept():
-    """Two entries cannot show a zero mean: U[0.5, 1.5) is kept (rescaled), not redrawn."""
+    """U[0.5, 1.5) on two entries is kept (rescaled), not redrawn zero-mean."""
     traced, _, rules, build = net(gate=lambda: torch.rand(2) + 0.5)
-    assert traced.base_init["gate"][0] == "rescaled"
-    assert "too few entries" in traced.base_init["gate"].reason
+    assert traced.base_init["gate"][:2] == ("rescaled", pytest.approx((1 + 1 / 12) ** 0.5))
     model = build(16)
     own = model.gate.detach().clone()
     stated = traced.init_(model, rules, {"width": 16})
     assert torch.allclose(model.gate / model.gate.norm(), own / own.norm())
     kept = next(s for s in stated if s.name == "module init kept")
-    assert any(reason.startswith("gate: too few entries") for reason in kept.reasons)
+    assert kept.reasons == ("gate: 2 of 2 entries uniform(mean 1, std 0.288675)",)
 
 
-@pytest.mark.parametrize("entries", [1, 2, 64])
-def test_a_random_constant_fill_is_kept_not_read_as_the_traces_constant(entries):
-    """One random value is no constant: the build's own value is kept, at the base draw's size."""
-    fill = lambda: (torch.rand(1) + 1.0).expand(entries).clone()
-    torch.manual_seed(0)
-    law = base_law(fill(), fill())
-    assert law[0] == "rescaled" and "one random value" in law.reason
-    assert base_law(torch.full((entries,), 1.5), torch.full((entries,), 1.5)) == ("const", 1.5)
-    traced, _, rules, build = net(gate=lambda: (torch.rand(1) - 0.5).expand(2).clone())
-    assert traced.base_init["gate"][0] == "rescaled"
-    for seed in (10, 11, 12):
-        torch.manual_seed(seed)
-        model = build(16)
-        sign = model.gate.detach().sign()
-        traced.init_(model, rules, {"width": 16})
-        assert torch.equal(model.gate.detach().sign(), sign)
-        assert model.gate.detach().abs().tolist() == pytest.approx([traced.base_init["gate"][1]] * 2)
+def test_a_random_scalar_is_read_as_its_draw_not_as_the_traces_constant():
+    traced, _, _, _ = net(gate=lambda: torch.rand(1) + 1.0)
+    assert traced.base_init["gate"][:2] == ("rescaled", pytest.approx((1.5 ** 2 + 1 / 12) ** 0.5))
 
 
-@pytest.mark.parametrize("init", [lambda m: nn.init.uniform_(m.fc2.weight, 0, 1),
-                                  lambda m: nn.init.normal_(m.fc2.weight, 0.5, 1.0)], ids=["uniform01", "mean_half"])
+def test_a_random_fill_value_is_refused():
+    with pytest.raises(FrontendError, match="gate: its init calls differ between two seeded builds"):
+        net(gate=lambda: torch.empty(2).fill_(float(torch.rand(())) + 1.0))
+
+
+@pytest.mark.parametrize("init, found", [
+    (lambda m: nn.init.uniform_(m.fc2.weight, 0, 1), "uniform\\(mean 0.5, std 0.288675\\)"),
+    (lambda m: nn.init.normal_(m.fc2.weight, 0.5, 1.0), "normal\\(mean 0.5, std 1\\)")], ids=["uniform01", "mean_half"])
 @pytest.mark.parametrize("widths", [(4, 8), (16, 32)])
-def test_a_mean_is_never_redrawn_whatever_the_base_width(init, widths):
-    """One verdict for one init: where the base build is too small to show the mean, the target's own tensor does."""
+def test_a_mean_has_one_verdict_at_every_base_width(init, found, widths):
     traced, _, rules, build = net(widths, init=init)
-    with pytest.raises(FrontendError, match="fc2.weight"):
+    assert traced.base_init["fc2.weight"].kind == "rescaled"
+    with pytest.raises(FrontendError, match=f"fc2.weight: a use sums over a growing fan-in.*{found}"):
         traced.init_(build(64), rules, {"width": 64})
 
 
@@ -366,8 +406,7 @@ def test_a_padding_row_is_kept():
     ids = torch.randint(0, 32, (8, 16), generator=torch.Generator().manual_seed(0))
     traced = trace(Tokens, lambda m: (ids,), (16, 32), {"ids": "BT"}, objective=CROSS_ENTROPY)
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
-    assert traced.base_init["embed.weight"][0] == "rescaled"
-    assert "exactly zero" in traced.base_init["embed.weight"].reason
+    assert traced.base_init["embed.weight"][:2] == ("rescaled", pytest.approx((31 / 32) ** 0.5))
     model = Tokens(64)
     traced.init_(model, rules, {"width": 64})
     assert not model.embed.weight[0].any()
@@ -386,32 +425,77 @@ def _scale_rows(m):
 
 def test_zero_rows_of_a_growing_matrix_are_refused():
     traced, _, rules, build = net(init=_zero_rows)
-    assert "exactly zero" in traced.base_init["fc2.weight"].reason
-    with pytest.raises(FrontendError, match="fc2.weight: a use sums over a growing fan-in"):
+    with pytest.raises(FrontendError, match="fc2.weight: a use sums over a growing fan-in.*8 of 16 entries filled"):
         traced.init_(build(64), rules, {"width": 64})
 
 
 def test_row_blocks_of_unequal_scale_are_kept():
     traced, _, rules, build = net(init=_scale_rows)
-    assert traced.base_init["fc1.weight"][0] == "rescaled"
-    assert "unequal scales along dim 0" in traced.base_init["fc1.weight"].reason
+    assert traced.base_init["fc1.weight"].kind == "rescaled"
     model = build(16)
     traced.init_(model, rules, {"width": 16})
     assert model.fc1.weight[:8].std() / model.fc1.weight[8:].std() > 50
 
 
-@pytest.mark.parametrize("edit, found", [
-    (lambda m: nn.init.uniform_(m.fc2.weight, 0, 1), "a mean of"),
-    (_zero_rows, "exactly zero"),
-    (_scale_rows, "unequal scales along dim 0"),
-    (lambda m: nn.init.normal_(m.gate), "entries that differ"),
-], ids=["mean", "zeros", "scales", "constant"])
-def test_init_refuses_to_overwrite_structure_set_after_the_trace(edit, found):
-    """`init_` reads the build's own tensor before it redraws or fills it."""
-    traced, _, rules, build = net()
-    model = build(64)
+class Block(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc = nn.Linear(width, width, bias=False)
+
+    def forward(self, h):
+        return h + self.fc(torch.tanh(h))
+
+
+class Stack(nn.Module):
+    def __init__(self, width, depth, init):
+        super().__init__()
+        self.inp = nn.Linear(8, width, bias=False)
+        self.blocks = nn.Sequential(*(Block(width) for _ in range(depth)))
+        self.head = nn.Linear(width, 2, bias=False)
+        init(self)
+
+    def forward(self, x):
+        return self.head(self.blocks(self.inp(x)))
+
+
+@pytest.mark.parametrize("init", [
+    lambda m: nn.init.zeros_(m.blocks[-1].fc.weight),
+    lambda m: [nn.init.normal_(block.fc.weight, std=0.01 * 10 ** k) for k, block in enumerate(m.blocks)],
+], ids=["zero_last", "std_by_index"])
+def test_an_init_set_by_block_index_is_refused(init):
+    """The base build's one block is not read for every block: the deeper build shows them apart."""
+    with pytest.raises(FrontendError, match="blocks.0.fc.weight: its init differs between the blocks of stack 'blocks'"):
+        trace(lambda width, depth: Stack(width, depth, init), lambda m: (X,), None, {"x": "BF"},
+              axes={"width": (16, 32), "depth": (1, 2)})
+
+
+def test_one_init_for_every_block_scaled_by_the_depth_is_read():
+    init = lambda m: [nn.init.normal_(block.fc.weight, std=0.02 / len(m.blocks) ** 0.5) for block in m.blocks]
+    traced = trace(lambda width, depth: Stack(width, depth, init), lambda m: (X,), None, {"x": "BF"},
+                   axes={"width": (16, 32), "depth": (1, 2)})
+    assert traced.base_init["blocks.0.fc.weight"][:2] == ("normal", 0.02)
+
+
+@pytest.mark.parametrize("edit", [lambda m: nn.init.normal_(m.gate), lambda m: nn.init.constant_(m.gate, 3.0),
+                                  lambda m: nn.init.constant_(m.head.weight, 0.1)], ids=["drawn", "other", "zero"])
+@pytest.mark.parametrize("generated", [False, True])
+def test_a_fill_refuses_a_parameter_set_to_something_else_after_the_trace(edit, generated):
+    """`init_`, the engine's and the generated one, fills only what holds the traced constant (here ones, and a zero
+    head) or the fill's own value."""
+    traced, derivation, rules, _ = net(init=lambda m: nn.init.zeros_(m.head.weight))
+    build = lambda: Net(64, init=lambda m: nn.init.zeros_(m.head.weight))
+    scale = {"width": 64}
+    if generated:
+        code = generate(traced, build(), rules, scale, 1e-3, 1e-8, premises=coefficient_premises(derivation),
+                        base_betas=(0.9, 0.99), reference=traced.bases)
+        init = code.load()["init_"]
+    else:
+        init = lambda model: traced.init_(model, rules, scale)
+    model = build()
+    init(model)
+    init(model)       # its own values pass
     edit(model)
     before = {key: value.clone() for key, value in model.state_dict().items()}
-    with pytest.raises(FrontendError, match=found):
-        traced.init_(model, rules, {"width": 64})
+    with pytest.raises(ValueError, match="the trace read a constant init that this model does not hold"):
+        init(model)
     assert all(torch.equal(value, before[key]) for key, value in model.state_dict().items())

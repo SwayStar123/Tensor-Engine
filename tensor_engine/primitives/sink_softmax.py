@@ -208,7 +208,7 @@ class SinkSoftmax(Primitive):
         feats = [s for s, a in zip(builder.shapes(node.args[0])[0], scores.axes) if a.role == "feat"]
         if list(weight.shape) != feats:
             raise FrontendError(f"{node.name}: sink shape {tuple(weight.shape)} is not the scores' features {feats}")
-        builder.record_param(sink.param, weight)
+        builder.record_param(sink.param)
         causal = bool(builder.literal(node, 2, "causal", False)[0])
         shown = builder.traced_pair_counts(visible_counts(scores.tensor, MASKED), builder.sizes(node.args[0], -2),
                                            builder.sizes(node.args[0], -1))

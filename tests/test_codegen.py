@@ -607,18 +607,22 @@ def test_unknown_factor_leaves_setup_atomic(generated):
     assert all(not torch.nn.utils.parametrize.is_parametrized(m) for m in model.modules())
 
 
-def test_constant_map_assumption_and_initialization_survive_randomized_model():
+def test_constant_map_assumption_holds_and_a_randomized_model_is_not_refilled():
+    """The plan fills the traced constant; `init_` refuses a model that holds something else in its place."""
     traced, derivation, rules = mapped_setup()
     assert "regular map of a constant parameter" in [s.name for s in derivation.stated]
     model = MappedGain(64)
+    with torch.no_grad():
+        model.g.normal_()
     assert ("g", "const", 1.0) in traced.init_plan(model, rules, {"width": 64})
     code = generate(traced, model, rules, {"width": 64}, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                     base_betas=(0.9, 0.99), reference=traced.bases)
     assert ("g", "const", 1.0) in code.init
-    with torch.no_grad():
-        model.g.normal_()
-    code.load()["init_"](model)
-    assert torch.equal(model.g, torch.ones_like(model.g))
+    with pytest.raises(ValueError, match="g: the trace read a constant init that this model does not hold"):
+        code.load()["init_"](model)
+    fresh = MappedGain(64)
+    code.load()["init_"](fresh)
+    assert torch.equal(fresh.g, torch.ones_like(fresh.g))
 
 
 @pytest.mark.parametrize("init,message", [("width", "constant initial value changes with a scaling axis"),

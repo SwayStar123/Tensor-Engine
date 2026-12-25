@@ -802,7 +802,7 @@ VANISHING_Z_DOT = Stated(
 
 UNDRAWN_INIT_READING = Stated(
     "undrawn init read as a draw",
-    "W's init is not an i.i.d. zero-mean draw (a constant, or a module's kept tensor: `init_law.base_law`), yet its "
+    "W's init is not one zero-mean draw (a constant, or a tensor kept as the build set it: `init_law.base_law`), yet its "
     "random-matrix readings at init read it as one; a constant W x = c sum_j x_j exceeds them by sqrt(fan_in) on "
     "inputs of nonzero mean.",
 )

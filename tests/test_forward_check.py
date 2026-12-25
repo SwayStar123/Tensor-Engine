@@ -309,15 +309,9 @@ def test_a_later_block_reads_another_stack_at_its_last_block(skip):
 def test_a_forward_changed_after_passing_setup_steps_is_refused_by_the_next():
     """A check that passed is not reused once the target's forward reads another gain; the refusal leaves the
     multipliers setup registered in place."""
-    def build(width):       # a three-entry random bias has no moment law the unit gauge can read (`init_law.base_law`)
-        model = Denoiser(width, capped=False)
-        nn.init.zeros_(model.head.bias)
-        return model
-
-    traced = trace(build, lambda _: (torch.randn(2, 3, 8, 8),), (16, 32), {"x": "BCHW"})
-    derivation = _rules(traced)[0]
+    traced, derivation, _ = _denoiser(capped=False)
     rules = parameterize(derivation, ADAM, UnitInit())      # multipliers on the weights
-    model, scale = build(256), {"width": 256}
+    model, scale = Denoiser(256, capped=False), {"width": 256}
     traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation),
                              derivation=derivation, seq_len=64)
     traced.init_(model, rules, scale)

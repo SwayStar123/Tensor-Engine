@@ -294,7 +294,7 @@ def derive_engine(p: Protocol) -> Derived:
     coupled = "\n".join(f"- {name}: {how.text()}" for name, how in derivation.coupled.items()) or "-"
     unchecked = "\n".join(f"- {note.text()}" for note in derivation.joint_optimality_unchecked) or "-"
     factors = "\n".join(f"- {name}: {factor}" for name, factor in derivation.factors.items()) or "-"
-    init = "\n".join(f"- {name}: {kind} {value!r}" for name, (kind, value) in traced.base_init.items())
+    init = "\n".join(f"- {name}: {kind} {value!r}" for name, (kind, value, _) in traced.base_init.items())
     axes = ", ".join(f"{axis} {value}" for axis, value in traced.bases.items())
     bodies = (axes, init, stated, coupled, unchecked, factors, format_table(rules))
     report = "\n\n".join(f"{header}\n{body}" for header, body in zip(REPORT_SECTIONS, bodies)) + "\n"

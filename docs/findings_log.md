@@ -3,17 +3,18 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
-## 2026-12-25 — The init reader redrew what it could not read (fleet S21 F1/F2/F4, D12 3-5)
+## 2026-12-25 — The init reader estimated laws it can read exactly (fleet S21 F1/F2/F4, D12 1-5, 8)
 
-The two-seed F test has no power on small tensors and its "cannot tell" fell to "normal": a two-entry U[0.5, 1.5)
-gate was redrawn zero-mean, U(0, 1) on a 4x4 matrix read "normal" at widths (4, 8) and "rescaled" at (16, 32), one
-random value read as the trace's constant, a padding row and zeroed rows were redrawn, row blocks at 100:1 pooled.
-Now a draw needs evidence (`init_law.base_law`): no mean (the F test and a t test on the pooled entries), no exact
-zeros beyond a float draw's atom, equal slice scales (Beta shares), and enough entries for the t test to resolve
-`MEAN_RESOLUTION` = 4 stds (7 entries); otherwise the tensor is kept with its reason. `init_` reads the build's own
-tensor the same way before overwriting it, which is what gives one verdict at every base width. Not decidable from
-two builds: a mean below the stated per-parameter resolution; a heavier-than-Gaussian zero-mean law reads as unequal
-scales (kept or refused, never redrawn).
+A law estimated from one draw cannot be sound: the two-seed F test had no power on small tensors and its "cannot
+tell" fell to "normal" (a two-entry U[0.5, 1.5) gate redrawn zero-mean; U(0, 1) on a 4x4 matrix "normal" at widths
+(4, 8), "rescaled" at (16, 32)), one random value read as the trace's constant, a padding row and zeroed rows were
+redrawn, row blocks at 100:1 pooled, a per-block init read off block 0, and the base constant was a sample std (off
+by ~1/sqrt(2 numel)). Now the law is read exactly from the build's init calls (`init_law.Recorder`: family, mean,
+std, which entries each call set, per block): one zero-mean draw is redrawn at its exact std, a mean or several
+writes are kept at their exact RMS (refused on a growing fan-in), unrecorded values are kept only where two seeded
+builds agree exactly, and everything else is refused: unrecorded random values, init calls whose parameters differ
+between the seeds, inits that differ between a stack's blocks. No statistical test remains. `init_` fills a
+parameter only where it holds the traced constant.
 
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 

@@ -14,7 +14,7 @@ from .assumptions import Stated
 from .calculus import Optimizer
 from .errors import DerivationError, FrontendError
 from .exponents import Envelope, Mono, joint, moved
-from .init_law import InitLaw, overwritten, plan_stated, stated
+from .init_law import InitLaw, plan_stated, stated
 from .parameterization import (Rule, qualified_stated, require_branch, require_factor_branch, rule_for, unit_rules,
                                unit_stated, unreached_stated)
 from .primitives import of
@@ -53,7 +53,9 @@ class Groups:
 class SetupPlan:
     """``init``: (original parameter name, kind, value) per fresh parameter, in `setup_runtime.parameters` order; kind
     "zero", "const" (fill), "rescaled" (the module's tensor scaled to RMS value), "normal" or "uniform" (std) or
-    "orthogonal" ((std, members, rows), `setup_runtime.orthogonal_`). ``parameter_multipliers``: original parameter name
+    "orthogonal" ((std, members, rows), `setup_runtime.orthogonal_`). ``held``: the constant the trace read in each
+    parameter ``init`` fills, which the model must hold for the fill to run (`setup_runtime.init_`).
+    ``parameter_multipliers``: original parameter name
     -> its use's non-unit multiplier. ``multipliers``: marker -> value (`frontend.multiplier`). ``factors``: free module
     -> its output's derived factor. ``numeric_constants``: op attribute -> its value at the target, its derived scale,
     the forward's own law (`Traced.numeric_laws`) and why (`Primitive.numeric_scales`); ``writes``: (module path,
@@ -64,6 +66,7 @@ class SetupPlan:
     numeric_constants: Mapping[str, Mapping]
     writes: tuple[tuple[str, str, float, float], ...] = ()
     init: tuple | None = None
+    held: Mapping[str, float] = field(default_factory=dict)
     parameter_multipliers: Mapping[str, float] | None = None
     multipliers: Mapping[str, float] | None = None
     factors: Mapping[str, float] | None = None
@@ -81,8 +84,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     """The plan of ``model`` (a `Traced`'s module built at ``scale``, checked first) under ``rules``: the init
     (``init``), the multipliers (``multipliers``), the param groups (``groups``) and, always, the numeric constants.
     ``premises``: the derivation's `parameterization.coefficient_premises`, checked against the rules and read for
-    ``qualified_by``. ``init_law``, ``confirmed``: as `Traced.init_` takes them. An init is refused where it would
-    overwrite structure the build holds. ``markers``: the marker values
+    ``qualified_by``. ``init_law``, ``confirmed``: as `Traced.init_` takes them. ``markers``: the marker values
     `init` and ``groups`` read (`frontend.multiplier`'s table, of `SetAt` values); required without ``multipliers``."""
     _, ratios = traced._check_built_at(model, scale, frozenset())    # every section is for the traced model at scale
     reached = traced.reached
@@ -120,7 +122,9 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     told = ()
     if init:
         plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed))
-        _require_unset(model, plan["init"])
+        plan["held"] = MappingProxyType({
+            name: law.value for name, kind, _ in plan["init"] if kind in ("zero", "const")
+            and (law := traced.base_init[traced.engine_name(name)]).kind == "const"})
         told = (stated(init_law, traced.graph) + plan_stated(plan["init"], traced) + unreached_stated(rules)
                 + qualified_stated(rules) + unit_stated(rules))
     if multipliers is not None:
@@ -135,14 +139,6 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             for name, owner in owners.items() if premises[owner]})
         told += tuple(s for owner in owners.values() for s in premises[owner] if s not in told)
     return SetupPlan(**plan, stated=tuple(dict.fromkeys(told)))
-
-
-def _require_unset(model, init) -> None:
-    """Refuse an init plan that would overwrite what the build's own tensors hold (`init_law.overwritten`)."""
-    params = parameters(model)
-    if found := [f"{name} holds {what}" for name, kind, _ in init if (what := overwritten(params[name], kind))]:
-        raise FrontendError(f"{'; '.join(found)}: the trace read no such init and init_ would overwrite it; set it in "
-                            "the builder the trace reads, and run init_ on a fresh build")
 
 
 def _unapplied(traced, rules, ratios, writes, confirmed) -> list[str]:
