@@ -307,11 +307,10 @@ def _instructions(code) -> dict[int, tuple[str, dis.Positions]]:
 
 
 class Watch:
-    """The outermost calls of one code object, each one's `Outcome`, and every exception's first raise of the case:
-    (exception, code, offset)."""
+    """The outermost calls of one code object, each one's `Outcome`."""
 
     def __init__(self, code):
-        self.code, self.depth, self.outcomes, self.origins = code, 0, [], {}
+        self.code, self.depth, self.outcomes = code, 0, []
         self.raised, self.entered, self.lines = [], [], []
 
     def start(self, code, offset):
@@ -334,7 +333,6 @@ class Watch:
         self.lines.append((self.depth, line))
 
     def raised_at(self, code, offset, exception):
-        self.origins.setdefault(id(exception), (exception, code, offset))
         if code is self.code and self.depth:
             opname, at = _instructions(code).get(offset, ("", None))
             if opname == "RAISE_VARARGS":
@@ -404,7 +402,8 @@ def decision(found: Found, exit: ast.AST | int | None, lines: list[int]) -> set[
             return set(_span(exit))
         end = found.node.end_lineno + 1 if exit is None else exit.lineno
         before = sorted((node for node in found.own() if isinstance(node, PRECEDING) and node.end_lineno < end
-                         and any(isinstance(inner, LEAVES) for inner in (node, *_own(node)))),
+                         and any(isinstance(inner, LEAVES) for inner in (node, *_own(node)))
+                         and not any(isinstance(outer, BRANCHES) for outer in above(node))),
                         key=lambda node: node.end_lineno, reverse=True)     # stable: an outer statement first
         return next(filter(None, (_header(node, parents, lines) for node in before)), set())
     return _header(branch, parents, lines)
@@ -434,10 +433,13 @@ def _header(branch: ast.AST, parents: dict, lines: list[int]) -> set[int]:
     return {branch.lineno}
 
 
-def _callee_problem(plant: Plant, origin: tuple, named) -> str | None:
-    """Why a refusal first raised at ``origin`` (exception, code, offset), not by the check's own raise instruction,
-    does not count: only the own raise of the def ``plant.via`` names does (``named``: the defs of a key)."""
-    error, code, offset = origin
+def _callee_problem(plant: Plant, error: BaseException, named) -> str | None:
+    """Why ``error``, not raised by the check's own raise instruction, does not count: only the own raise of the def
+    ``plant.via`` names does (``named``: the defs of a key). Its first raise is its traceback's last entry."""
+    tb = error.__traceback__
+    while tb.tb_next is not None:
+        tb = tb.tb_next
+    code, offset = tb.tb_frame.f_code, tb.tb_lasti
     where = f"{code.co_qualname} ({Path(code.co_filename).name})"
     if plant.via is None:
         return (f"fault's {error!r} was raised in {where}, not by the check's own raise: name it with via=<key> or "
@@ -537,11 +539,12 @@ def problems(found: Found, code, plant: Plant, named) -> tuple[list[str], int | 
             elif not isinstance(error, plant.raises):
                 wrong.append(f"fault raised {error!r}, not {plant.raises.__name__}")
             elif (site := _site(outcome)) is not None:
-                fault = (next(node for node in found.own() if isinstance(node, GUARDS) and node.lineno == site),
+                start = found.sites()[site]     # an assert raises at its test's line
+                fault = (next(node for node in found.own() if isinstance(node, GUARDS) and node.lineno == start),
                          outcome.lines)
             else:
                 callee = True
-                if problem := _callee_problem(plant, watch.origins[id(error)], named):
+                if problem := _callee_problem(plant, error, named):
                     wrong.append(problem)
                 if (entry := next((line for raised, line in outcome.entered if raised is error), None)) is not None:
                     fault = (entry, outcome.lines)
@@ -819,7 +822,26 @@ def _literal(x: float, ok: bool) -> str | None:
 def _asserted(x: float, skip: bool = False) -> None:
     if skip:
         return
-    assert x >= 0
+    assert (
+        x >= 0
+    ), "negative"
+
+
+def _skipped(text: str, skip: bool = False) -> str | None:
+    if skip:
+        return None
+    if not text:
+        return "empty"
+    try:
+        float(text)
+    except ValueError:
+        pass
+    else:
+        try:
+            float(text[1:] or "x")
+        except ValueError:
+            return "a tail not a number"
+    return "fired"
 
 
 def _computed(x: float, skip: bool = False) -> str | None:
@@ -912,6 +934,8 @@ def test_the_harness_fails_a_clean_case_that_leaves_before_the_fault_s_decision(
         lambda: _literal(1.0, True): False, lambda: _literal(-1.0, True): True}, silent=lambda v: v != "fired")
     _decides(_here(_passes), lambda: _passes(-1.0), {lambda: _passes(1.0): False, lambda: _passes(1.0, skip=True): True},
              raises=ValueError, via="tests.test_plants:_early_guard")
+    _decides(_here(_skipped), lambda: _skipped("x"), {     # a handler of a try the fault never ran decides nothing
+        lambda: _skipped(""): False, lambda: _skipped("x", skip=True): True}, silent=lambda v: v != "fired")
 
 
 def test_the_harness_fails_a_verdict_check_with_a_return_no_case_leaves_by():
@@ -920,6 +944,8 @@ def test_the_harness_fails_a_verdict_check_with_a_return_no_case_leaves_by():
         lambda: _range(None, None), lambda: _range(2.0, None), lambda: _range(0.5, None)))
     last = max(node.lineno for node in found.own() if isinstance(node, ast.Return))
     assert check_problems(found, guards) == [f"returns at lines [{last - 1}, {last}] of {found.path} are no case's exit"]
+    guard = Plant(lambda: _early_guard(-1.0), lambda: _early_guard(1.0), raises=ValueError)
+    assert check_problems(_here(_early_guard), (guard,)) == []      # no verdict read: its returns need no case
     assert check_problems(found, (*guards, Plant(lambda: _range(0.5, 1.0, False), lambda: _range(0.5, 1.0)))) == []
     cleaned = (Plant(lambda: _cleaned(-1.0), lambda: _cleaned(0.5)), Plant(lambda: _cleaned(2.0), lambda: _cleaned(0.5)))
     assert check_problems(_here(_cleaned), cleaned) == []       # a return's way out through a `with` and a `finally`
