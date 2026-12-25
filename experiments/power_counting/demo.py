@@ -16,5 +16,6 @@ for spec in sys.argv[1:]:
     print(f"   free: {free or 'none'}; stable: {report['stable']}; "
           f"kept: {report['kept']}; onset: {report['onset']}; balanced: {report['balanced']}")
     if "-v" in spec.split(","):
-        for why, term, load, proved in report["sites"]:
-            print(f"     {why:12} {term:5} load {str(load):5} {'proved by ' + proved if proved else 'upper bound only'}")
+        for why, term, exponent, load, proved in report["sites"]:
+            print(f"     {why:12} {term:5} n^{str(exponent):5} load {str(load):5} "
+                  f"{'proved by ' + proved if proved else 'upper bound only'}")

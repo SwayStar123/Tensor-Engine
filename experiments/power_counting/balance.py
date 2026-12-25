@@ -130,5 +130,5 @@ def check(model, opt, dims, state):
             else:                                                   # duality gap: |pairing| <= |change| |cotangent|
                 count = sum((min(X.kap[ax], cot.kap[ax]) for ax in X.axes), Q(0))
                 proved = v + val(cot.up[None]) + count == pairing[o].c and "pairing"
-            out["sites"].append((why, o or "init", v - top, proved))
+            out["sites"].append((why, o or "init", v, v - top, proved))
     return out
