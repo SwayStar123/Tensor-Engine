@@ -251,7 +251,8 @@ RMS_NORM_GAIN_CHANGE = Claim(
                "rows; no cross term is left over). Where the two are not anticorrelated over the entries, the "
                "change's mean square is at least lo ms(y) / (ms(y) + eps) for lo <= dg_i^2 (all i): the gain's own "
                "change is attained, with constant 1/2 for eps <= ms(y), and times ms(y) / eps up to 1/2 on the floor "
-               "branch. Deterministic; a centred norm is this at the centred input. A dg concentrated on "
+               "branch. Deterministic; a centred norm is this at the centred input y, whose ms(y) is 0 over one entry "
+               "(`STRUCTURAL`: two entries). A dg concentrated on "
                "small-|y_i| coordinates (no common entry scale) changes the output by less; a unit-L2 norm's entries "
                "are D^-1/2 smaller than the nominal mu the rule reads (`STRUCTURAL`: mean-square statistic)."),
     terms=(),
@@ -760,7 +761,9 @@ STRUCTURAL = {
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
        for kind, condition in (('layer', 'three centred entries'), ('rms', 'two entries'), ('l2', 'two entries'))
        for role in ('in0: g+sigma-x0', 'in0: g-x0') + _FLOOR_BOUND_BACKWARD},
-    **{key: {"mean-square statistic": _mean_square_statistic} for key in _NORM_GAIN_UPDATE},
+    # over one entry a centred norm's output is 0 whatever its gain
+    **{key: {"mean-square statistic": _mean_square_statistic, "two entries": _backward_entries}
+       for key in _NORM_GAIN_UPDATE},
     ('residual', 'forward', 'normalized_residual_forward', 0, '1'): {
         "orthogonal inputs": _orthogonal_inputs, "constant step": _constant_step,
         "renormalised inputs": _renormalised_inputs},

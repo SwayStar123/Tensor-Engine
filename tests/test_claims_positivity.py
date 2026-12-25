@@ -952,17 +952,20 @@ def test_known_cancellation_cases_are_upper_only():
         "conditional", "rms_norm_backward given bounded radial share")
 
 
-@pytest.mark.parametrize("kind", ["rms", "layer", "l2"])
-def test_a_norm_gains_own_change_is_attained_unless_the_rule_over_reads_it(kind):
-    """The rule reads the gain's own change at its nominal mu, D^1/2 above a unit-L2 norm's entries: attained
-    (`claims.RMS_NORM_GAIN_CHANGE`) for a mean-square statistic only."""
+@pytest.mark.parametrize("role", ["mu", "mu+x0"])
+@pytest.mark.parametrize("kind, entries, attained", [("rms", None, True), ("layer", None, True), ("l2", None, False),
+                                                     ("layer", 1, False)])
+def test_a_norm_gains_own_change_is_attained_unless_the_rule_over_reads_it(kind, entries, attained, role):
+    """The rule reads the gain's own change at its nominal mu, D^1/2 above a unit-L2 norm's entries, and a centred norm
+    of one entry is identically 0: attained (`claims.RMS_NORM_GAIN_CHANGE`) for a mean-square statistic over several."""
     g = Graph()
-    g.loss(g.norm(g.input("x", g.dim("d", width=1)), "ln", kind=kind))
+    d = g.dim("d", width=1) if entries is None else g.dim("d", base_size=entries)
+    g.loss(g.norm(g.input("x", d), "ln", kind=kind))
     op, = g.ops
     init = attainment.InitStructure(g, frozenset(), dict.fromkeys(g.tensors, False), Assumptions())
-    key = ("norm", "delta", "passthrough", 0, "mu")
+    key = ("norm", "delta", "passthrough", 0, role)
     how, _ = attainment.gated(key, attainment.attains_table()[key], lambda: init.met(op))
-    assert how == ("upper_only" if kind == "l2" else "conditional")
+    assert how == ("conditional" if attained else "upper_only")
 
 
 # ----- numeric spot checks of the lower bounds --------------------------------------------------------------------

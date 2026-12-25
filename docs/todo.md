@@ -330,6 +330,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `Role.MAP` and distinct-name independence as trusted, replace `summands_spec` by completeness, plant a lookup factor
   and check the untied plant flips only ln_f, give the ledTied downgrade a refusal reason, fold `leads` into `averageAt`.
   `add_bound`'s lower credit: test its credit-side refusal (`_unstated` on an add / bias op), as mul_delta's test does.
+  A centred norm over one entry is identically 0, yet its forward rows read `lower: rms_norm_output_lower`: gate them on
+  "two entries", as its gain's own change.
   A norm's backward path is read where its group grows (`Attained.structuralHolds`, field `grp`): name `grp` among
   the trusted fields; tie an op-decided claim's decision to its STRUCTURAL rows by a check, not by construction; test
   layer / l2 kinds and a 1-entry group; reuse `group()` in `op_fields`, rename `GOp.group`, move `grows` beside

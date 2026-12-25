@@ -230,7 +230,7 @@ L2_NORM_OUTPUT = Claim(
                "reads gain + x (S / (S + eps) <= S / eps). Change bound: for every step d of the input, "
                "(S + eps) sum_i (out_i(x + d) - out_i(x))^2 <= 4 g^2 sum_j d_j^2 (S the unstepped input's), so the "
                "output changes by at most twice the input's change over the radius: exponent gain + dx - x - size/2, "
-               "or gain + dx - size/2 over the root of the floor."),
+               "or gain + dx where the radius is the floor sqrt(eps)."),
     terms=((("gain", F(1)), ("size", F(-1, 2))),),
     lean_identity="""
 ∀ (n : ℕ) (eps g : ℝ) (x : Fin n → ℝ), ∀ (hf_norm_epsilon : 0 ≤ eps),
