@@ -111,7 +111,7 @@ class Generated:
     (`Rule.stock`)."""
     init: tuple[tuple[str, str, float | tuple[float, int, int]], ...]
     stock: str | None
-    held: dict[str, float | None] = field(default_factory=dict)
+    held: dict[str, tuple[float, str]] = field(default_factory=dict)
     masked: dict[str, tuple] = field(default_factory=dict)
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
@@ -134,7 +134,7 @@ class Generated:
                 "tensor scaled to RMS value), 'normal' or 'uniform' (std) or 'orthogonal' ((std, members, rows): each "
                 "member matrix orthogonal at entry RMS std)\n"
                 f"INIT = [\n{block(self.init)}]\n\n"
-                "# filled parameter -> the constant the trace read in it, which the model must hold (None: any one constant)\n"
+                "# filled parameter -> (the constant the trace read in it, which the model must hold; the traced dtype)\n"
                 f"HELD = {dict(sorted(self.held.items()))!r}\n\n"
                 "# redrawn parameter -> (dim, indices) of its slices the traced build zeroes, zeroed again\n"
                 f"MASKED = {dict(sorted(self.masked.items()))!r}\n\n"

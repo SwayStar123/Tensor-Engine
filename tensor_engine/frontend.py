@@ -1654,7 +1654,7 @@ def _init_laws(base: nn.Module, redraw: nn.Module, builds: list, every: list, re
     reads the parameter: a build that is not reproducible, an init no law is read for, and an init that differs
     between the blocks of a stack in any of ``builds`` (the rules give every block one init). ``every``: all the traced
     builds; a draw is masked only by the same ``zeroed`` slices (`init_law.recorded`) in all of them, and a constant
-    that is not the same in all of them is ``sized``."""
+    0 is refused unless it is 0 in all of them."""
     uneven = set()
     for model in builds:
         blocks: dict[tuple, list] = {}
@@ -1669,25 +1669,29 @@ def _init_laws(base: nn.Module, redraw: nn.Module, builds: list, every: list, re
         member, masks = stack_member(outside, name), {zeroed[id(model)].get(name) for model in every}
         stack = member[0] if member is not None and (member[0], name[len(child_path(*member)):]) in uneven else None
         try:
-            law = _init_law(p, again.get(name), stack, read[id(base)][name], read[id(redraw)].get(name),
-                            masks.pop() if len(masks) == 1 else None)
-            laws[name] = law._replace(sized=law.kind == "const" and any(
-                name in held and not bool((held[name] == law.value).all()) for held in tensors))
+            laws[name] = _init_law(p, again.get(name), stack, read[id(base)][name], read[id(redraw)].get(name),
+                                   masks.pop() if len(masks) == 1 else None,
+                                   [held[name] for held in tensors if name in held])
         except FrontendError as error:
             laws[name] = FrontendError(f"{name}: {error}")
     return laws
 
 
-def _init_law(p: torch.Tensor, r: torch.Tensor | None, uneven: str | None, parts, again, zeroed) -> BaseLaw:
+def _init_law(p: torch.Tensor, r: torch.Tensor | None, uneven: str | None, parts, again, zeroed,
+              others: list) -> BaseLaw:
     """`init_law.base_law` of a base-build parameter ``p``; ``r``: its tensor in the redraw (None: it has none),
-    ``uneven``: the stack whose blocks its init differs between, if any."""
+    ``uneven``: the stack whose blocks its init differs between, if any, ``others``: its tensor in every build."""
     if r is None or r.shape != p.shape:
         found = "no such parameter" if r is None else f"shape {tuple(r.shape)}, not {tuple(p.shape)}"
         raise FrontendError(f"the base build under another seed has {found}: the build is not reproducible")
     if uneven is not None:
         raise FrontendError(f"its init differs between the blocks of stack {uneven!r} (set by block index): give "
                             "every block one init")
-    return base_law(p, r, parts, again, zeroed)
+    law = base_law(p, r, parts, again, zeroed)
+    if law.kind == "const" and law.value == 0 and any(bool(other.any()) for other in others):
+        raise FrontendError("its init is the constant 0 in the base build and not in every traced build: whether a "
+                            "parameter starts at zero cannot depend on the size")
+    return law
 
 
 @contextlib.contextmanager

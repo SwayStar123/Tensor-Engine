@@ -121,13 +121,12 @@ class Law(NamedTuple):
     """A base init (`base_law`): ``kind`` "const" (``value`` fills it), "normal" (a zero-mean draw of std ``value``,
     redrawn) or "rescaled" (the module's tensor is kept, at RMS ``value``), and ``reason``, what it was read from.
     ``masked``: (dim, indices) of the slices of a "normal" that the build zeroes in every build (`Recorder.zeroed`);
-    they stay zero, ``value`` is the others' std. ``sized``: a "const" whose value differs between the traced builds
-    (the builder scales it)."""
+    they stay zero, ``value`` is the others' std. ``dtype``: the traced parameter's (a torch dtype's name)."""
     kind: str
     value: float
     reason: str = ""
     masked: tuple | None = None
-    sized: bool = False
+    dtype: str = ""
 
 
 QUADRATURE = (64, 32)       # sizes of the two Gauss rules a mapped draw's moments are computed with
@@ -629,13 +628,14 @@ def base_law(p, r, parts, again, zeroed) -> Law:
     slices of it, ``zeroed``: the same ones in every build, else None), anything else (a mean, entries set by several other calls) "rescaled" at its exact RMS. Entries no recorded call set are the build's own computation: kept if
     ``r``, the same build under another seed (its calls ``again``), holds the same values (a constant or a table).
     Refused: unrecorded values, and recorded calls, that differ between the seeds."""
+    dtype = str(p.dtype).removeprefix("torch.")
     if p.numel() == 0:
-        return Law("const", 0.0, "no entries")
+        return Law("const", 0.0, "no entries", dtype=dtype)
     if not same_calls(parts, again):
         raise FrontendError("its init calls differ between two seeded builds (a random std, mean or fill value): "
                             "their law cannot be read")
     if parts is not None:
-        return _read(parts, p, zeroed)
+        return _read(parts, p, zeroed)._replace(dtype=dtype)
     if not bool(((p == r) | (p.isnan() & r.isnan())).all()):
         raise FrontendError(
             f"a random init of shape {tuple(p.shape)} that no recorded call set (a load, a tensor expression): its "
@@ -643,8 +643,8 @@ def base_law(p, r, parts, again, zeroed) -> Law:
             "scalar arithmetic on them")
     flat = p.detach().flatten()
     if bool((flat == flat[0]).all()):
-        return Law("const", float(flat[0]), "the same constant under both seeds")
-    return Law("rescaled", rms(p), "the same table under both seeds (computed or loaded by the build)")
+        return Law("const", float(flat[0]), "the same constant under both seeds", dtype=dtype)
+    return Law("rescaled", rms(p), "the same table under both seeds (computed or loaded by the build)", dtype=dtype)
 
 
 def plan_stated(plan, traced) -> tuple[Stated, ...]:
