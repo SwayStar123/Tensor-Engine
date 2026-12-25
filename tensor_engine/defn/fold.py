@@ -328,7 +328,7 @@ def floored_end(branch):
 def write_correlation_failure(operands, d) -> Annotated[tuple[str, str | None] | None, Record]:
     """Whether E[x b] != 0 at the stream x's scale: an attained copy of x in b that no remainder can cancel (fresh
     centred remainders have zero cross term), or a monotone map of x (`_alignment`)."""
-    from .. import affine_lineage, measurable, provenance
+    from .. import measurable, provenance
     x, b = operands
     rows = measurable.rows(d)
     lower = d.attained_forward.get(x.name)
