@@ -2454,26 +2454,26 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                                    "exist for an op executed at an output scale other than 1")
         rule = scale_rule(rule, factor, xs)
         y = (abs(factor) * y[0], y[1])
-    return rule, _stat(op, xs, rule, y, y1, sc, probe, layer)
+    stat = _correlated(_stat(op, xs, rule, y, y1, sc, probe, layer))
+    return rule, stat
 
 
 def _stat(op, xs: Sequence[Stat], rule: StepRule, y, y1, sc: StepContext, probe, layer) -> Stat:
     """The output statistics of an op's first-step ``rule`` on its inputs' ``xs``, its init (RMS, correlation) ``y``
-    within a sequence and ``y1`` across two."""
+    within a sequence and ``y1`` across two, before `_correlated`."""
     uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
     classes = rule.classes if rule.classes is not None else xs[0].score_classes if rule.inherit else None
     positions = rule.positions if rule.positions is not None else (xs[0].positions if xs else sc.seq_len)
     along = rule.along if rule.structured else _undeclared(xs)
     inherited = inherited_atoms(xs)
     atoms = {k: inherited[k] if getattr(rule, k) is INHERITED else getattr(rule, k) for k in inherited}
-    stat = _correlated(Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
-                            spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
-                            positions=positions, score_classes=classes, along=along,
-                            gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
-                            random_gram=(rule.random_gram if rule.random_gram is not None
-                                         else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
-                            row=rule.row, covariance=rule.covariance, **atoms))
-    return stat
+    return Stat(y[0] if rule.rms is None else rule.rms, y[1], rule.abs_mean, rule.kurt, y1[1], uses,
+                spectrum=None if probe is None else probe.forward.get((op.output.name, layer)),
+                positions=positions, score_classes=classes, along=along,
+                gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
+                random_gram=(rule.random_gram if rule.random_gram is not None
+                             else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
+                row=rule.row, covariance=rule.covariance, **atoms)
 
 
 def _contained(model, op, ctx):
@@ -2523,7 +2523,7 @@ def _fused(model, instances: list, original: Sequence, iid: int, inputs: dict, s
     rule = replace(pointwise_rule(sc, op, x, lambda r: Region(t, r)), rms=law.rms)
     h = law.corr()
     y, y1 = ((law.rms, float(h(rho))) for rho in (x.rho, x.rho if x.rho_across is None else x.rho_across))
-    return src, rule, _stat(op, [x], rule, y, y1, sc, probe, layer)
+    return src, rule, _correlated(_stat(op, [x], rule, y, y1, sc, probe, layer))
 
 
 _UNREAD = object()
