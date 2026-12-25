@@ -815,7 +815,9 @@ ASSUMPTION_DISPOSITIONS = {
                           "its coherence coefficient stays away from zero; for one sample, one use per matrix and "
                           "sign-keeping ops and updates (`primitives.base.Primitive.coherence_sign`, "
                           "`calculus.Transform.keeps_sign`) at every base constant, checked numerically on a grid; "
-                          "batches, reused matrices and later steps are not covered"),
+                          "its first-order term is the upstream descent pairing (`claims.READOUT_PAIRING`, a batch "
+                          "in aggregate); width-uniform nonvanishing at finite constants stays assumed; reused "
+                          "matrices and later steps are not covered"),
     "module init kept": "conditional modelling assumption — a traced fixed fan-in parameter whose base init is not read as an i.i.d. zero-mean draw keeps the module's own tensor; the engine's init claims assume zero-mean i.i.d. entries",
     "module init redrawn": "conditional statistical model, not proved — the two-seed zero-mean test is calibrated under an i.i.d. zero-mean Gaussian null; dependence between the module's entries is not kept",
     "rank_one_gradient": "conditional modelling assumption — a fixed number of examples and positions per step as the fans grow is a property of the training setup; the graph's fixed use count does not say how it compares with the fans",
@@ -831,9 +833,10 @@ ASSUMPTION_DISPOSITIONS = {
     "lag lift undamped": ("conditional modelling assumption — the lift reads the transform's damping eps as "
                           "negligible beside what it damps; their ratio is a base constant the rules leave open "
                           "(where eps dominates L is the filter's power ratio)"),
-    "readout coherence, generic constants": ("conditional modelling assumption — no sign argument covers every base "
-                                             "constant: the coherence coefficient is assumed nonzero for generic base "
-                                             "constants only; where it vanishes a larger init is stable"),
+    "readout coherence, generic constants": ("conditional modelling assumption — the coefficient's first-order term "
+                                             "is the upstream descent pairing (`claims.READOUT_PAIRING`); no argument "
+                                             "covers every finite base constant: it is assumed nonzero for generic "
+                                             "base constants only; where it vanishes a larger init is stable"),
     "query update as a readout": "conditional modelling assumption — query updates behave as readouts only under the stated dependence structure",
     "routed sign coherence": "conditional modelling approximation — the sign update's coherence over a member's selecting positions is taken from the dense sign rule; Lean proves only the count's law",
     "scan gradient independence": "conditional modelling assumption — scan states and their backward signals can correlate at init and need not be completely aligned in training; carried by the parameters upstream of the scan (`provenance.backward_regimes`)",
@@ -1224,6 +1227,10 @@ ASSUMPTION_DISPOSITIONS = {
     "row-block step unchecked": "conditional modelling assumption — an unsplit sliced parameter's slice gradients are unknown, so its step is read at the rule for every slice; split ones are checked",
     "shared batch mean": "conditional modelling assumption — a batch-statistics norm's entries share a per-feature mean, so the sum is aligned (an upper bound for centred entries)",
     "stationary step RMS": "conditional modelling assumption — the base step RMS is the stationary one at peak lr",
+    "stationary gradients": ("conditional modelling assumption — a not-routed Pairing claim's premise: gradients "
+                             "wide-sense stationary over the memory window, the buffer in steady state; not derived"),
+    "differentiable at the step": ("conditional regularity — a not-routed Pairing claim's premise: features and loss "
+                                   "differentiable at the current parameters; fails on a kink"),
     "step independent of the weight": "conditional modelling assumption — step entries symmetric, independent of the weight entry, with no atoms on grid half-spacings",
     "trained gain reading": "conditional modelling assumption — a sum's gain read at trained scales (an upper bound at init): swamping onsets are early",
     "weight binade phase at base": "conditional numerical regime — the stalled-fraction crossing holds the weight's binade position at the base RMS",
@@ -1804,6 +1811,7 @@ DEFINITION_TAGS = {         # `hd_<key>`: key -> why it is part of the setting, 
     "other_step": "strict optimality compares against steps other than the optimizer",
     "outer_product": "G names the outer product of the two supplied vectors",
     "output_channel": "the covariance is stated for channels within the output dimension of each instruction",
+    "pairing_lower_bound": "p names any lower bound of each upstream group's descent pairing, which the conclusion sums",
     "partial_isometry": "orthonormal rows or columns define the partial isometry in the action formula",
     "perturbation_radius": "names the radius of the comparison in the stated metric",
     "plane_rotation": "c and s define a plane rotation by the unit-circle equation",

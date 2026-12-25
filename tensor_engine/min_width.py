@@ -645,15 +645,12 @@ class _UsedOnce:
         if r_lo <= 0 or rt <= 0:
             return Undetermined("the limit's enclosure or the engine's prediction reaches 0 where the other does not")
         # `RESIDUAL_INIT_WINDOW`: the limit r = √Σ_a w_a v_a in [r_lo, r_hi], the reported value rt (the hull holds
-        # both); F' = F min(r_lo / rt, rt / r_hi) > 1 gives the failure probability
-        # M / (n (r_lo (1 - 1/F'))²), M = Σ_a w_a read_a²
-        r_lo, r_hi = min(r_lo, rt), max(r_hi, rt)
-        window = Fraction(factor) * min(r_lo / rt, rt / r_hi)
-        if window <= 1:
-            return Undetermined(f"factor {factor} leaves no room around the prediction once its margin is allowed")
-        t = r_lo * (1 - 1 / window)
+        # both), M = Σ_a w_a read_a²
         m = sum(c.weight * c.read ** 2 for c in self.classes)
-        n = max(1, math.ceil(m / (Fraction(delta) * t ** 2)))
+        n = RESIDUAL_INIT_WINDOW.evaluate(r_lo=min(r_lo, rt), r_hi=max(r_hi, rt), rt=rt, factor=Fraction(factor),
+                                          delta=Fraction(delta), m=m)
+        if n is None:
+            return Undetermined(f"factor {factor} leaves no room around the prediction once its margin is allowed")
         return MinWidth(self.tensor, self.dim, predicted, factor, delta, n, claim, self.approximations)
 
 

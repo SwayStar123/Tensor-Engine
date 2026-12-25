@@ -195,11 +195,16 @@ KEYMASK_RESTRICTION = Claim(
     used_by=("the keymask primitive: forward / change / backward are the identity on the visible scores (x, dx, g), "
              "nothing reaches the invisible ones or the selector, and a following softmax normalises over the "
              "visible keys"),
+    conditional_on=("the executed `primitives.keymask.keymask` is the statement's inline mask `if k ∈ V then s k else ⊥`: "
+                    "no Lean op, so no differential check ties them, and its backward (the identity on the visible "
+                    "scores, nothing to the selector) is not stated in Lean",),
     statement=("Masking with a visible set V (any set: a window, block causality, or the top-k of a separate "
-               "selector score) maps scores s to m_k = s_k for k in V and -inf otherwise (an extended real): it keeps "
-               "every visible score exactly and depends on s only through its visible entries (so its derivative "
-               "is the identity on them and zero elsewhere, and a selector that only chooses V gets no gradient "
-               "through the mask). The softmax of the masked scores is the softmax over V: for every k the full "
+               "selector score) maps scores s to m_k = s_k for k in V and -inf otherwise (an extended real). The "
+               "first three conjuncts only unfold that definition (m keeps every visible score, is -inf elsewhere "
+               "and depends on s through its visible entries): they are stated on the inline expression, not on an "
+               "executed op, and say nothing of a derivative; that the backward is the identity on the visible "
+               "scores and gives a selector nothing is the rule's reading, unproved. The content is the fourth and "
+               "fifth: the softmax of the masked scores is the softmax over V: for every k the full "
                "softmax with the invisible scores set to -L tends, as L -> infinity, to exp(s_k) / sum_{j in V} "
                "exp(s_j) on V and 0 off V; those weights sum to 1 for a nonempty V. Exponent reading: the visible "
                "scores (and their changes and gradients) keep their scale, x."),

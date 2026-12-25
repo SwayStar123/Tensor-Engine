@@ -42,7 +42,8 @@ def _step1(kind, g, eps=1e-3, *, weight=None, **kw):
 def test_every_claim_of_the_area_is_covered_here():
     assert {c.name for c in PAIRING.CLAIMS} == {
         "first_step_descent", "sgd_pairing", "gain_sgd_step", "sign_pairing", "adam_first_step_pairing",
-        "momentum_late_step_no_pairing", "orthogonal_pairing", "kronecker_pairing", "rotated_pairing",
+        "momentum_late_step_no_pairing", "momentum_steady_state_pairing", "readout_pairing", "orthogonal_pairing",
+        "kronecker_pairing", "rotated_pairing",
         "grafted_pairing", "zero_gradient_fixed_point", "batch_gradient_iid",
         "sphere_step_pairing", "sphere_step_no_pairing"}
 

@@ -18,6 +18,7 @@ proofs are in `formal/TensorEngine/Proofs/Rates/` (`*Defs.lean` hold the constan
 """
 from __future__ import annotations
 
+import math
 from fractions import Fraction
 from functools import reduce
 from typing import NamedTuple, Sequence
@@ -323,9 +324,11 @@ USED_ONCE_INIT_RATE = Claim(
     name="used_once_init_rate",
     bounds=Bounds.UPPER,
     terms_kind="bound",
-    used_by=("min_width (`_used_once`: the constants of the init RMS of a `linear` op output of a residual-MLP-shaped "
-             "program, whose `add` / `scale` / `residual` ops are `Combine` instructions of the stream and whose `act` "
-             "is the nonlinearity; `residual_init_window` turns them into a width); quantifies netsor_master "
+    used_by=("min_width (`_used_once`: the constants uoVar, uoX, uoE, uoRead of the first conjuncts, evaluated at a "
+             "residual-MLP-shaped program, whose `add` / `scale` / `residual` ops are `Combine` instructions of the "
+             "stream and whose `act` is the nonlinearity). The rate itself is about the abstract `Limits.gvars`: the "
+             "executed forward's bound with these constants is `residual_init_window`, whose width `min_width` "
+             "reads (`_UsedOnce.width`), and `_used_once` refuses every other program; quantifies netsor_master "
              "(`Limits.netsor_master`) for programs with every matrix used once"),
     statement=(
         "Rate of the master theorem for NETSOR programs in which every matrix is used once (`Limits.gvars`, "
@@ -474,9 +477,21 @@ _WIN_V = "σw ^ 2 * Programs.ResNet.Fsq act (Programs.ResNet.resQ act (s * Real.
 _WIN_X = ("Real.sqrt (∑ a ∈ P, w a * Ops.meanSquare n (Ops.linear (σw / Real.sqrt n) ω.2 "
           "(fun j => act (Rates.execE act σw c s (x a) l ω.1 j))))")
 
+def _window_width(_constants, *, r_lo: Fraction, r_hi: Fraction, rt: Fraction, factor: Fraction, delta: Fraction,
+                  m: Fraction) -> int | None:
+    """The least width n >= 1 at which the claim's failure bound M / (n (r_lo (1 - 1/F'))²), F' = F min(r_lo/rt,
+    rt/r_hi), is at most ``delta``; None where F' <= 1 (the claim's window hypothesis fails)."""
+    window = factor * min(r_lo / rt, rt / r_hi)
+    if window <= 1:
+        return None
+    return max(1, math.ceil(m / (delta * (r_lo * (1 - 1 / window)) ** 2)))
+
+
 RESIDUAL_INIT_WINDOW = Claim(
     name="residual_init_window",
     bounds=Bounds.UPPER,
+    terms_kind="bound",
+    evaluator=_window_width,
     used_by=("min_width (`_used_once`, `_UsedOnce.width`: the init RMS over the positions of a `linear` op output of "
              "a program whose `act` reads the stream `g^0 + c Σ g^j` of `add` / `scale` / `residual` Combine "
              "instructions with one nonlinearity, one σ and one c, its first matrix on a graph input; the constants "

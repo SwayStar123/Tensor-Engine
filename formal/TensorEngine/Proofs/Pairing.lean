@@ -9,6 +9,8 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Pairing
 import TensorEngine.Proofs.Pairing.Lemmas
+import TensorEngine.Proofs.Pairing.Readout
+import TensorEngine.Proofs.Pairing.SteadyState
 import TensorEngine.Proofs.L2Basics
 import TensorEngine.Proofs.Updates
 
@@ -292,6 +294,21 @@ theorem momentum_late_step_no_pairing_identity_holds : momentum_late_step_no_pai
     have : 0 < 1 - b2 := by linarith
     have := mul_pos hb1 this
     linarith
+
+/-! ### Momentum in steady state: stationary gradients pair -/
+
+theorem momentum_steady_state_pairing_identity_holds : momentum_steady_state_pairing_identity :=
+  ⟨fun b c G m hb0 hb1 hst hm t => ema_steady_state b c G m hb0 hb1 hst hm t,
+    fun μ d b c G m hb0 hb1 hst hm t => ema_steady_state_L2 μ d b c G m hb0 hb1 hst hm t,
+    fun b hb0 hb1 => ema_steady_state_alternating b hb0 hb1⟩
+
+/-! ### A readout's first-order coherent action is the upstream descent pairing -/
+
+theorem readout_pairing_identity_holds : readout_pairing_identity :=
+  ⟨fun B n o k W x Dx ℓ ℓ' g V G L' hx hℓ hg hL hG =>
+      ⟨fun dV => readout_pairing_direction k W x Dx ℓ ℓ' g V G L' hx hℓ hg hL hG dV,
+        fun η T => readout_pairing_step k W x Dx ℓ ℓ' g V G L' hx hℓ hg hL hG η T⟩,
+    readout_pairing_witness⟩
 
 /-! ### Muon -/
 

@@ -117,7 +117,10 @@ STEP_GAUSSIAN_ATOMS = ConstClaim(
 
 STEP_FIRST_ORDER_GAIN = ConstClaim(
     name="step_first_order_gain",
-    used_by=_USED_BY_SIDE + ": `Identity`, `Elementwise` and `Orthogonal` `first_step` (the gain <G, T(G)> and the step size ||T(G)||_F)",
+    used_by=("step_constants.ns_iterate and ns_derivative: the coefficients (ns_a, ns_b, ns_c) of the quintic that the "
+             "executed `Ops.orthogonalise` applies to a rank-one gradient's singular value, and nothing else: no "
+             "code computes from the SGD and sign gain identities or from the p^5(1) enclosure (the `first_step` "
+             "methods of `calculus` cite them in comments; their expectations are `step_gain_gaussian`'s)"),
     statement=("The first-order gain <G, T(G)> and the step's Frobenius norm ||T(G)||_F of each transform for a rank-one "
                "gradient G_ij = k delta_i x_j (one use: the backward signal delta of the weight's m outputs times its n inputs), "
                "exactly, for every delta, x, k. By `first_step_descent` the loss changes by -eta <G, T(G)> to first order, so "

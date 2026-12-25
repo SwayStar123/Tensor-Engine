@@ -688,18 +688,24 @@ def readout_coherence(readouts: dict[str, tuple[str, ...]]) -> tuple[Stated, ...
                           "the exponents do not record), one use per matrix, assume the path decomposes into "
                           "same-vector Gram actions, additive increments and paired monotone slopes, with "
                           "one-signed inputs to own-update products. These local contributions are nonnegative; "
-                          "their composition and nonvanishing at every base constant are assumptions. "
+                          "their composition and nonvanishing at every base constant are assumptions. The "
+                          "coefficient's first-order term in the step constants is the upstream steps' descent "
+                          "pairing, summed over the batch and outputs (claims.READOUT_PAIRING: any init scale, loss "
+                          "and depth); nonvanishing uniform in the width, per sample and at finite constants, "
+                          "remains assumed. "
                           "Proved at every depth for the "
                           "bias-free MLP with a scalar readout under Soundness.Hyp (claims.SOUNDNESS_STAGE1). Checked "
                           "numerically at the derived exponents over a small grid of init and step constants, k = 2 "
                           "and 3, SGD and Adam, two seeds, for relu, bounded_decay, hardsigmoid, relu6, sqrt_softplus, "
                           "softplus, sigmoid and tanh with biases (tests/test_readout_coherence.py); every other case "
-                          "rests on the sign argument alone, unchecked. A batch, a reused matrix or later steps are "
-                          "not covered.", at=covered, special_cases=("soundness_stage1",)))
+                          "rests on the sign argument alone, unchecked. A batch is covered in aggregate at first "
+                          "order only (the same claim); a reused matrix or later steps are not covered.", at=covered, special_cases=("soundness_stage1",)))
     if generic:
-        out.append(Stated(READOUT_COHERENCE_GENERIC, condition + ". No sign argument covers every base constant, so "
-                          "it is assumed for generic base constants only; where it vanishes a larger init of W is "
-                          "stable (docs/findings_log.md 2026-10-31).", at=tuple(generic),
+        out.append(Stated(READOUT_COHERENCE_GENERIC, condition + ". Its first-order term in the step constants is "
+                          "the upstream steps' descent pairing (claims.READOUT_PAIRING; a batch in aggregate), nonzero "
+                          "where every upstream step's pairing is >= 0 and one is > 0. No argument covers every finite base constant, so it is "
+                          "assumed for generic base constants only; where it vanishes a larger init of W is stable "
+                          "(docs/findings_log.md 2026-10-31).", at=tuple(generic),
                           reasons=tuple(f"{name}: {'; '.join(reasons)}" for name, reasons in generic.items())))
     return tuple(out)
 
@@ -2530,6 +2536,18 @@ NONCANCELLING_SUM_TERMS = Stated(
     "makes the summed coordinates uncorrelated at init, failed where an input's sums over them are fixed "
     "(`Primitive.fixed_sums`), stated otherwise.")
 
+# premises of Pairing claims no rule reads (`claims.pairing`): no derivation states them
+STATIONARY_GRADIENTS = Stated(
+    "stationary gradients",
+    "A parameter's gradients are wide-sense stationary over its momentum's memory window (E<G_t, G_s> depends on "
+    "|t - s| only) and the buffer is read in steady state, past its zero-initialised warm-up: the premise of "
+    "`momentum_steady_state_pairing`. Not derived from the graph; a decaying or growing gradient norm breaks it.")
+
+DIFFERENTIABLE_AT_THE_STEP = Stated(
+    "differentiable at the step",
+    "The features a readout reads, the loss of its outputs and their composition are differentiable at the current "
+    "parameters: the premise of `readout_pairing`. Fails where a feature sits on a kink (a relu at 0).")
+
 # the typed upper_only rows of non-UPPER claims (`claims.positivity.type_upper_only`): what each attainment rests on;
 # the claims the rows make conditional name it in `Claim.rests`, at the rows' op kinds (``kinds``; a test checks both;
 # their product can over-state, demanding a premise at a pair no row reads: sound)
@@ -2539,7 +2557,8 @@ ATTAINED_STEP_ACTION = Stated(
     "readout`) acts on the layer's input at its structure's reading up to a constant uniform in N, at every step read. "
     "The Pairing area proves only that the first step pairs with its gradient (nonzero whenever G != 0): no constant "
     "uniform in N (that needs the step-k coefficient certificates), no pairing at t >= 2 with momentum "
-    "(`momentum_late_step_no_pairing`).",
+    "(`momentum_late_step_no_pairing`), except SGD's momentum buffer under stationarity in steady state, in "
+    "expectation only (`momentum_steady_state_pairing`).",
     kinds=("depth_read", "grouped", "linear"))
 
 ATTAINED_ACCUMULATED_UPDATE = Stated(
@@ -2548,7 +2567,8 @@ ATTAINED_ACCUMULATED_UPDATE = Stated(
     "pseudo-query) reaches the size `grown` reads and acts on the current input as one update of its structure, up to "
     "a constant uniform in N: the steps do not cancel one another. `linear_zero_init_grown` proves only W x = sum_s "
     "dW_s x and the aligned case of past inputs proportional to the current one; a later step need not pair with its "
-    "gradient (`momentum_late_step_no_pairing`).",
+    "gradient (`momentum_late_step_no_pairing`; SGD's steady-state buffer does in expectation, "
+    "`momentum_steady_state_pairing`).",
     kinds=("bias", "depth_read", "grouped", "linear", "score_bias"))
 
 ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR = Stated(

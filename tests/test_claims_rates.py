@@ -451,8 +451,8 @@ def test_min_width_names_the_functions_that_read_its_claims():
     are exactly those the claim readers registry records as naming it (reading, mentioning, or a reading only the
     relaxed search follows: `_certificates` stores the claim in a `_Certificate`), and each exists. The
     pair rate and the three claims `residual_init_window` is built from are named by no `min_width` function and say
-    they are the window's. The certificates' rates are computed from (evaluated); the window claims are only named:
-    `min_width` writes their formulas out itself (shrink only)."""
+    they are the window's. The certificates' rates and the residual window's width are computed from (evaluated); the
+    chain window claims are only named: `min_width` writes their formulas out itself (shrink only)."""
     import re
 
     from tensor_engine import min_width
@@ -481,9 +481,8 @@ def test_min_width_names_the_functions_that_read_its_claims():
             read.add(claim.name)
         elif recorded:
             only_named.add(claim.name)
-    assert {MLP_INIT_RATE.name, FIRST_LAYER_RATE.name} <= read
-    assert only_named == {rates.RESIDUAL_INIT_WINDOW.name, rates_general.MSE_WINDOW.name,
-                          rates.MSE_WINDOW_INTERVAL.name, rates.GAUSS_ITER_WSUM.name}
+    assert {MLP_INIT_RATE.name, FIRST_LAYER_RATE.name, rates.RESIDUAL_INIT_WINDOW.name} <= read
+    assert only_named == {rates_general.MSE_WINDOW.name, rates.MSE_WINDOW_INTERVAL.name, rates.GAUSS_ITER_WSUM.name}
 
 
 def test_first_layer_claim_hand_values_and_numeric():

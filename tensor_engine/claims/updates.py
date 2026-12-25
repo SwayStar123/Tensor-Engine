@@ -159,7 +159,16 @@ FLAT_UPDATE_ACTION = Claim(
                "r = min(R, fan_in, fan_out): rank = min(fan_in, fan_out) (componentwise) and cap = R (absent: R >= "
                "every fan, the 'full' default), and N^(-min(rank, cap)/2) = max(N^(-rank/2), N^(-cap/2)) for N >= 1, "
                "hence two terms (plus the factor's exponent, which the rule adds). R = 1 gives the aligned gain f. "
-               "An input outside the row space acts more weakly (the rule's gain is the maximum)."),
+               "An input outside the row space acts more weakly (the rule's gain is the maximum). The three exact "
+               "conjuncts are the ideal polar factor's (unit singular values), which no executed step produces. "
+               "The executed step (fourth conjunct): Q = U diag(s) V^T with singular values in a band 0 <= lo <= "
+               "s_c <= hi over its rank r (the premise `orthogonal_flat_spectrum`; Muon's quintic maps the "
+               "normalised singular values above 1/500 into [0.68, 1.21], `newton_schulz_band`, and a rank-one "
+               "gradient to 0.6964, `step_first_order_gain`; a decaying spectrum, or normalised singular values "
+               "below 1/500 as at a large rank, are outside every such band): "
+               "k^2 lo^2 P <= sum_i y_i^2 <= k^2 hi^2 P with P = ||x||^2 - ||x - V V^T x||^2 the row-space part, "
+               "and lo^2 r <= ||Q||_F^2 <= hi^2 r: the same exponents, with constants within (hi/lo)^2."),
+    rests=(FLAT_SPECTRUM,),
     terms=((("update", F(1)), ("fan_in", F(1)), ("rank", F(-1, 2)), ("x", F(1))),
            (("update", F(1)), ("fan_in", F(1)), ("cap", F(-1, 2)), ("x", F(1)))),
     counts=("fan_in", "rank", "cap"),   # the rank is min(rank, cap): alternatives, not a sum
@@ -178,7 +187,18 @@ FLAT_UPDATE_ACTION = Claim(
     ∀ (hd_partial_isometry : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
     ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * V j c) x i) ^ 2
       = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
-    ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = r)
+    ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = r) ∧
+  (∀ (r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ) (s : Fin r → ℝ) (lo hi : ℝ),
+    ∀ (hd_singular_value_decomposition : ∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0),
+    ∀ (hd_singular_value_decomposition : ∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0),
+    ∀ (hp_orthogonal_flat_spectrum : 0 ≤ lo), ∀ (hp_orthogonal_flat_spectrum : ∀ c, lo ≤ s c),
+    ∀ (hp_orthogonal_flat_spectrum : ∀ c, s c ≤ hi),
+    k ^ 2 * lo ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2)
+        ≤ ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * s c * V j c) x i) ^ 2 ∧
+      ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * s c * V j c) x i) ^ 2
+        ≤ k ^ 2 * hi ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
+      lo ^ 2 * r ≤ ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2 ∧
+      ∑ i, ∑ j, (∑ c, U i c * s c * V j c) ^ 2 ≤ hi ^ 2 * r)
 """,
     lean_scaling="""
 ∀ (N o f q p α ξ : ℝ), 1 ≤ N →

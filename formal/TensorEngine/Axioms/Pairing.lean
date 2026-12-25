@@ -12,6 +12,8 @@ namespace TensorEngine
 #print axioms sign_pairing_identity_holds
 #print axioms adam_first_step_pairing_identity_holds
 #print axioms momentum_late_step_no_pairing_identity_holds
+#print axioms momentum_steady_state_pairing_identity_holds
+#print axioms readout_pairing_identity_holds
 #print axioms orthogonal_pairing_identity_holds
 #print axioms kronecker_pairing_identity_holds
 #print axioms rotated_pairing_identity_holds

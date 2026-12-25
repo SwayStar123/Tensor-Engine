@@ -4,7 +4,9 @@ For one linear op, a step dW = -eta T(G) changes the loss to first order by -eta
 Each calculus transform T (`tensor_engine/calculus.py`, executed by `calculus.executed_transforms`) pairs positively
 with the gradient at its first live step: <G, T(G)> > 0 whenever G != 0 (one claim per transform below), so the
 first step always does something. Momentum / Adam at later steps does NOT pair with the current gradient in
-general (`momentum_late_step_no_pairing`, plan risk R5): only step 1 (the onset step) is certified. A parameter
+general (`momentum_late_step_no_pairing`, plan risk R5): only step 1 (the onset step) is certified; for stationary
+gradients the steady-state buffer does pair, in expectation (`momentum_steady_state_pairing`). A readout's coherent
+action is, to first order, its upstream parameters' own descent pairing (`readout_pairing`). A parameter
 whose gradient is identically zero never moves (`zero_gradient_fixed_point`, the zero-init deadlock). All of this
 is for unconstrained parameters: on a sphere (retraction after the step) the first-order change is
 -<P_T G, u> with the tangent gradient P_T G (`sphere_step_pairing`); SGD still descends, sign / Adam / Lion / Muon
@@ -20,7 +22,8 @@ Lean: statements generated into `formal/TensorEngine/Generated/Pairing.lean`; pr
 `formal/TensorEngine/Proofs/Pairing.lean`."""
 from __future__ import annotations
 
-from .core import B1_RANGE, B2_RANGE, Claim, PROBABILITY, beta_hypotheses, claim_exports  # noqa: F401
+from ..assumptions import DIFFERENTIABLE_AT_THE_STEP, STATIONARY_GRADIENTS
+from .core import B1_RANGE, B2_RANGE, Bounds, Claim, PROBABILITY, beta_hypotheses, claim_exports  # noqa: F401
 from .updates import NEWTON_SCHULZ_BAND
 
 _BAND_STEPS = NEWTON_SCHULZ_BAND.value("steps")       # the Newton-Schulz steps from which the band holds
@@ -29,6 +32,7 @@ AREA = "Pairing"
 # Lean modules the generated statements import: the executable Newton-Schulz `Ops.orthogonalise` and the gain ops over ℝ
 LEAN_IMPORTS: tuple[str, ...] = (
                                  "Mathlib.Analysis.Matrix.HermitianFunctionalCalculus", "Mathlib.Basic.Real.Sign", "Mathlib.Probability.Moments.Basic",
+                                 "Mathlib.MeasureTheory.Function.L2Space",
                                  "TensorEngine.Ops.Updates", "TensorEngine.OpsReal.Elementwise")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
@@ -173,8 +177,13 @@ MOMENTUM_LATE_STEP_NO_PAIRING = Claim(
                "0 < b1, b2 < 1 (Lion: u_t = sign(M_t b1 + g_t (1 - b1)), M_{t+1} = b2 M_t + (1 - b2) g_t) there are "
                "scalar gradients g_0 = 1, g_1 = -c (c small: b/2, b1/2, b1 (1 - b2)/2) whose second step has "
                "g_1 u_2 < 0: the step moves AGAINST the current gradient (the first-order loss change on the "
-               "current batch is positive). So a lower bound on |<G_t, T_t>| for t >= 2 needs non-oscillating "
-               "gradients (an assumption), and the engine certifies step 1 (or the onset step) only. Muon's Nesterov "
+               "current batch is positive). The witness is not stationary (a large gradient, then a small opposite "
+               "one, read through a zero-initialised buffer). So a lower bound on |<G_t, T_t>| for t >= 2 needs "
+               "stationarity (an assumption: second-moment stationary gradients over the memory window, read in "
+               "steady state, `momentum_steady_state_pairing`; oscillation alone is harmless for the linear EMA, "
+               "SGD's buffer and Adam's numerator; Adam's direction, Lion, which can anti-pair on stationary "
+               "alternating gradients, and Muon are not covered), and the engine "
+               "certifies step 1 (or the onset step) only. Muon's Nesterov "
                "momentum behaves the same way (checked numerically in tests/test_claims_pairing.py, not proved)."),
     terms=(),
     lean_identity="""
@@ -188,6 +197,117 @@ MOMENTUM_LATE_STEP_NO_PAIRING = Claim(
   ∃ g : ℕ → ℝ, ∀ M : ℕ → ℝ, M 0 = 0 → (∀ t, M (t + 1) = b2 * M t + (1 - b2) * g t) →
     g 1 * Real.sign (M 1 * b1 + g 1 * (1 - b1)) < 0)
 """,
+)
+
+_EMA_A = "∑' k, b ^ k * c k"
+_EMA_HYPOTHESES = """∀ (hf_optimizer_betas : 0 ≤ b), ∀ (hf_optimizer_betas : b < 1),
+  ∀ (hp_stationary_gradients : ∀ t s : ℤ, {pair} = c (t - s).natAbs),
+  ∀ (hp_stationary_gradients : ∀ t : ℤ, HasSum (fun k : ℕ => ((1 - b) * b ^ k) • G (t - k)) (m t))"""
+
+MOMENTUM_STEADY_STATE_PAIRING = Claim(
+    name="momentum_steady_state_pairing",
+    bounds=Bounds.LOWER,
+    used_by=(f"{_NOT_ROUTED}: the steady-state EMA of `calculus.Identity` (the buffer M = m / (1 - b)) and of "
+             "`calculus.Elementwise` (Adam's numerator m) pairs with the current gradient under stationarity; the "
+             "late-step clause of assumptions.ATTAINED_STEP_ACTION and ATTAINED_ACCUMULATED_UPDATE"),
+    statement=("Gradients G_t (t in Z) in a real inner product space (random vectors in L^2 with <X, Y> = E<X, Y>: "
+               "every pairing below is an expectation, every cosine a ratio of expectations, not a pathwise sign), "
+               "wide-sense stationary: <G_t, G_s> = c(|t - s|) (the premise; S = c(0) = E|G|^2). The steady-state EMA "
+               "m_t = (1 - b) sum_{k >= 0} b^k G_{t-k} (convergent in norm; 0 <= b < 1), with A S = sum_k b^k c(k): "
+               "(1) E<G_t, m_t> = (1 - b) S A; (2) E|m_t|^2 = S (1 - b)/(1 + b) (2A - 1); (3) 1/(1 + b) <= A <= "
+               "1/(1 - b), so the expected pairing is positive for every stationary sequence with S > 0, oscillating and "
+               "rotating ones included (SGD's buffer M = m/(1 - b): E<G, M> >= S/(1 + b) >= S/2); (4) sqrt(1 - b^2) "
+               "<= E<G_t, m_t> / sqrt(E|G_t|^2 E|m_t|^2) <= 1. No spectral representation is assumed: (3) and (4) "
+               "are Cauchy-Schwarz between G_t and m_t and (A - S)^2 >= 0. The second conjunct is (1), (2) and the "
+               "lower bound of (4) for G_t, m_t in L^2(mu; R^d), the pairings written as integrals. Third conjunct (non-vacuity on an "
+               "oscillating history): alternating G_t = (-1)^t is stationary with c(k) = (-1)^k, its steady-state EMA "
+               "exists, and A = 1/(1 + b): the lower bound of (3) is attained. Not covered: the zero-initialised "
+               "buffer before its memory window has passed (it can anti-pair, `momentum_late_step_no_pairing`); "
+               "non-stationary gradients; Adam's denominator (v is not in the statement), Lion's sign and Muon's "
+               "orthogonalisation of the buffer. The slow memory class (1 - b -> 0 along a scaled axis, "
+               "`calculus.MemoryClass`): the floor sqrt(1 - b^2) of (4) tends to 0, so stationarity alone gives no "
+               "Theta(1) floor on the cosine there; that sqrt(1 - b^2) is attained by uncorrelated gradients (A = 1) is not formalised."),
+    terms=(),
+    lean_identity=f"""
+(∀ {{E : Type*}} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (b : ℝ) (c : ℕ → ℝ) (G m : ℤ → E),
+  {_EMA_HYPOTHESES.format(pair="inner ℝ (G t) (G s)")},
+  ∀ t : ℤ,
+    inner ℝ (G t) (m t) = (1 - b) * {_EMA_A} ∧
+    ‖m t‖ ^ 2 = (1 - b) / (1 + b) * (2 * {_EMA_A} - c 0) ∧
+    c 0 / (1 + b) ≤ {_EMA_A} ∧ {_EMA_A} ≤ c 0 / (1 - b) ∧
+    Real.sqrt (1 - b ^ 2) * (‖G t‖ * ‖m t‖) ≤ inner ℝ (G t) (m t) ∧
+    inner ℝ (G t) (m t) ≤ ‖G t‖ * ‖m t‖) ∧
+(∀ {{Ω : Type*}} [MeasurableSpace Ω] (μ : Measure Ω) (d : ℕ) (b : ℝ) (c : ℕ → ℝ)
+    (G m : ℤ → Lp (EuclideanSpace ℝ (Fin d)) 2 μ),
+  {_EMA_HYPOTHESES.format(pair="∫ ω, inner ℝ (G t ω) (G s ω) ∂μ")},
+  ∀ t : ℤ,
+    ∫ ω, inner ℝ (G t ω) (m t ω) ∂μ = (1 - b) * {_EMA_A} ∧
+    ∫ ω, ‖m t ω‖ ^ 2 ∂μ = (1 - b) / (1 + b) * (2 * {_EMA_A} - c 0) ∧
+    Real.sqrt (1 - b ^ 2) * (Real.sqrt (∫ ω, ‖G t ω‖ ^ 2 ∂μ) * Real.sqrt (∫ ω, ‖m t ω‖ ^ 2 ∂μ))
+      ≤ ∫ ω, inner ℝ (G t ω) (m t ω) ∂μ) ∧
+(∀ b : ℝ, ∀ (hf_optimizer_betas : 0 ≤ b), ∀ (hf_optimizer_betas : b < 1), ∃ (c : ℕ → ℝ) (G m : ℤ → ℝ),
+  (∀ t s : ℤ, inner ℝ (G t) (G s) = c (t - s).natAbs) ∧
+  (∀ t : ℤ, HasSum (fun k : ℕ => ((1 - b) * b ^ k) • G (t - k)) (m t)) ∧
+  G 1 = -G 0 ∧ c 0 = 1 ∧ {_EMA_A} = 1 / (1 + b))
+""",
+    rests=(STATIONARY_GRADIENTS,),
+)
+
+_READOUT_LOSS = "(fun V' => ∑ b, ℓ b (Ops.linear k W (x b V')))"
+_READOUT_STEP = "∑ b, ∑ i, g b i * Ops.linear k W (Dx b (fun v => -(η v • T v (G v)))) i"
+
+READOUT_PAIRING = Claim(
+    name="readout_pairing",
+    bounds=Bounds.LOWER,
+    used_by=(f"{_NOT_ROUTED}: the first-order term of the coherence coefficient that "
+             "`assumptions.readout_coherence` states (the readout's weight acting on its input's change, read with "
+             "the coherent gain of claims.PROPAGATION_SPLIT)"),
+    statement=("A readout f_b = `Ops.linear` k W x_b(V) on a batch b < B, its features x_b functions of the upstream "
+               "parameters V = (V_v) alone (they do not read W; W is held fixed), a loss sum_b l_b(f_b) that V reaches "
+               "only through this readout, cotangents g_b = dl_b/df_b, upstream gradients G_v = dL/dV_v (the "
+               "gradient of that loss; x_b, l_b and the loss differentiable at the current point: the premise). For "
+               "every direction dV: sum_b <g_b, W Dx_b[dV]> = sum_v <G_v, dV_v> (the chain rule, read backwards). "
+               "For one step dV_v = -eta_v T_v(G_v) of any transforms T_v: sum_b <g_b, W Dx_b[dV]> = -sum_v eta_v "
+               "<G_v, T_v(G_v)>, so it is at most -sum_v p_v for any lower bounds p_v <= eta_v <G_v, T_v(G_v)> of "
+               "the upstream descent pairings (the per-transform pairing claims of this module: ||G_v||_F^2 for SGD, "
+               "||G_v||_1 for a sign step): the coherent action of the readout on its input's first-order change "
+               "is the upstream steps' own loss pairing, nonzero and against the cotangent whenever every upstream "
+               "term eta_v <G_v, T_v(G_v)> is >= 0 and some is > 0; no lower bound uniform in the width is proved. "
+               "Any init scale of W, any loss, batch, depth and activation; no sign argument. First "
+               "order in the step only: at finite step constants the second-order remainder is not bounded (the "
+               "coefficient can vanish at isolated constants, docs/findings_log.md 2026-10-31); the batch is covered "
+               "in aggregate (the sum over b), not per sample. Not covered: features that read W (a tied readout), "
+               "a loss that V also reaches around the readout (the pairing is then with this use's backward part "
+               "only), a point where a feature is not differentiable (a relu kink). Last conjunct (non-vacuity on a "
+               "nonlinear feature): x(V) = V^2 at V = 1, W = 1, l(f) = f, SGD at unit lr: G = 2 and the pairing is "
+               "-4."),
+    terms=(),
+    lean_identity=f"""
+(∀ {{ι : Type*}} [Fintype ι] {{E : Type*}} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (B n o : ℕ) (k : ℝ)
+    (W : Fin o → Fin n → ℝ) (x : Fin B → (ι → E) → Fin n → ℝ) (Dx : Fin B → (ι → E) →L[ℝ] (Fin n → ℝ))
+    (ℓ : Fin B → (Fin o → ℝ) → ℝ) (ℓ' : Fin B → (Fin o → ℝ) →L[ℝ] ℝ) (g : Fin B → Fin o → ℝ)
+    (V G : ι → E) (L' : (ι → E) →L[ℝ] ℝ),
+  ∀ (hp_differentiable_at_the_step : ∀ b, HasFDerivAt (x b) (Dx b) V),
+  ∀ (hp_differentiable_at_the_step : ∀ b, HasFDerivAt (ℓ b) (ℓ' b) (Ops.linear k W (x b V))),
+  ∀ (hd_gradient_coordinates : ∀ b h, ℓ' b h = ∑ i, g b i * h i),
+  ∀ (hp_differentiable_at_the_step : HasFDerivAt {_READOUT_LOSS} L' V),
+  ∀ (hd_gradient_coordinates : ∀ dV, L' dV = ∑ v, inner ℝ (G v) (dV v)),
+    (∀ dV : ι → E, ∑ b, ∑ i, g b i * Ops.linear k W (Dx b dV) i = ∑ v, inner ℝ (G v) (dV v)) ∧
+    ∀ (η : ι → ℝ) (T : ι → E → E),
+      {_READOUT_STEP} = -∑ v, η v * inner ℝ (G v) (T v (G v)) ∧
+      ∀ p : ι → ℝ, ∀ (hd_pairing_lower_bound : ∀ v, p v ≤ η v * inner ℝ (G v) (T v (G v))),
+        ∑ v, p v ≤ -{_READOUT_STEP}) ∧
+(∃ (x : Fin 1 → (Fin 1 → ℝ) → Fin 1 → ℝ) (Dx : Fin 1 → (Fin 1 → ℝ) →L[ℝ] (Fin 1 → ℝ))
+    (ℓ : Fin 1 → (Fin 1 → ℝ) → ℝ) (ℓ' : Fin 1 → (Fin 1 → ℝ) →L[ℝ] ℝ) (g : Fin 1 → Fin 1 → ℝ)
+    (V G : Fin 1 → ℝ) (L' : (Fin 1 → ℝ) →L[ℝ] ℝ),
+  (∀ b, HasFDerivAt (x b) (Dx b) V) ∧
+  (∀ b, HasFDerivAt (ℓ b) (ℓ' b) (Ops.linear 1 (fun _ _ => (1 : ℝ)) (x b V))) ∧
+  (∀ b h, ℓ' b h = ∑ i, g b i * h i) ∧
+  HasFDerivAt (fun V' => ∑ b, ℓ b (Ops.linear 1 (fun _ _ => (1 : ℝ)) (x b V'))) L' V ∧
+  (∀ dV, L' dV = ∑ v, inner ℝ (G v) (dV v)) ∧
+  ∑ b, ∑ i, g b i * Ops.linear 1 (fun _ _ => (1 : ℝ)) (Dx b (fun v => -((1 : ℝ) • G v))) i = -4)
+""",
+    rests=(DIFFERENTIABLE_AT_THE_STEP,),
 )
 
 # ------------------------------------------------------------------------------------------------ Orthogonal
@@ -443,6 +563,7 @@ SPHERE_STEP_NO_PAIRING = Claim(
 
 CLAIMS: tuple[Claim, ...] = (
     FIRST_STEP_DESCENT, SGD_PAIRING, GAIN_SGD_STEP, SIGN_PAIRING, ADAM_FIRST_STEP_PAIRING, MOMENTUM_LATE_STEP_NO_PAIRING,
+    MOMENTUM_STEADY_STATE_PAIRING, READOUT_PAIRING,
     ORTHOGONAL_PAIRING, KRONECKER_PAIRING, ROTATED_PAIRING, GRAFTED_PAIRING, ZERO_GRADIENT_FIXED_POINT,
     BATCH_GRADIENT_IID, SPHERE_STEP_PAIRING, SPHERE_STEP_NO_PAIRING,
 )
