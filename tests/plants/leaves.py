@@ -1,6 +1,7 @@
 """Local arithmetic guards: replay the same program on the same executed operands."""
 from dataclasses import replace
 from fractions import Fraction
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from tensor_engine import DerivationError, Graph, Mono
@@ -23,6 +24,12 @@ def _bind(swapped):
     w = t.Param(axes[::-1] if swapped else axes)
     out = t.co("add", t.Input((t.B, t.P, *axes), 0), w)
     return g.define(t.Defn(out), [x], "shift")
+
+
+def _sum_reading(addends: int):
+    """`SumRules.reading` of a claim of ``addends`` ports."""
+    claim = SimpleNamespace(args=tuple((f"p{i}", rules.r.Flag("has_param")) for i in range(addends)))
+    return rules.SumRules.reading(claim)
 
 
 def _product(left, right):
@@ -82,6 +89,7 @@ def _divisor(value, certify):
 
 
 PLANTS = {
+    "tensor_engine.defn.rules:SumRules.reading": guards(_sum_reading, (2,), [(1,), (3,)], DerivationError),
     "tensor_engine.defn.program:Reading.bind.<locals>.apply": guards(_bind, (False,), [(True,)], DerivationError),
     "tensor_engine.defn.rules:_binary": guards(
         _product, (lambda x: x, t.Input((), 1)),
