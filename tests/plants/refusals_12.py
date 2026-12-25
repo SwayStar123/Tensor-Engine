@@ -6,7 +6,7 @@ from unittest import mock
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 import torch
 from torch import nn
@@ -58,10 +58,14 @@ def _gm(*acts):
     return _symbolic_trace(_Stack(*acts), (X,))
 
 
+def _layout(*acts):
+    return V._node_layout(_gm(*acts), STACKS)
+
+
 def _layout_agrees(*acts) -> bool:
     """Whether `_node_layout` takes the stack's blocks to agree (it refuses where `agree` does not)."""
     try:
-        V._node_layout(_gm(*acts), STACKS)
+        _layout(*acts)
     except U:
         return False
     return True
@@ -71,7 +75,7 @@ def _corresponds(base: tuple, built: tuple) -> None:
     V._corresponds(V._node_layout(_gm(*built), STACKS)[1], V._node_layout(_gm(*base), STACKS)[1], "the plant's build")
 
 
-KEY = ("param", "W")
+KEY, RUN = ("param", "W"), ("width", (1.0, 2.0), 1)
 
 
 def _cancelled(dtype: torch.dtype, residue: float, rerun=raiser(RuntimeError("a module fixing a float32 dtype"))):
@@ -79,14 +83,15 @@ def _cancelled(dtype: torch.dtype, residue: float, rerun=raiser(RuntimeError("a 
     before = torch.get_default_dtype()
     torch.set_default_dtype(dtype)
     try:
-        return V._cancellations({(*KEY, 0): residue}, (0,), ("width", (1.0, 2.0), 1), rerun, None)
+        return V._cancellations({(*KEY, 0): residue}, (0,), RUN, rerun, None)
     finally:
         torch.set_default_dtype(before)
 
 
-def _unchecked_rerun():
-    """A float64 rerun that records no cancellation (its slice gradient lost)."""
-    return SimpleNamespace(nulls=V.NullCheck())
+def _rerun(checked: bool):
+    """A float64 rerun recording the block's cancellation (``checked``) or none (its slice gradient lost)."""
+    nulls = V.NullCheck(MappingProxyType({(*KEY, 0): 0.0}), (0,), RUN) if checked else V.NullCheck()
+    return lambda: SimpleNamespace(nulls=nulls)
 
 
 @cache
@@ -119,15 +124,15 @@ class _Shifted(nn.Module):
         return self.lin(x) + self.shift
 
 
-def _loaded(changed: bool):
-    """`_Carrier._loaded` of a second build into a carrier holding a first, the carrier's constant ``changed`` since."""
+def _loaded(change=None):
+    """`_Carrier._loaded` of a second build into a carrier holding a first, the carrier ``change``d since."""
     from tensor_engine.frontend import canonical_graph
     inputs = (torch.randn(2, 4),)
     carrier = V._Carrier(SimpleNamespace(use_export=False, stack_outside={}, hold_modes=lambda model: None),
                          V._node_layout(canonical_graph(_Shifted(), inputs)[0], {})[1])
     carrier.graphs(_Shifted(), inputs, "seed 0")
-    if changed:
-        carrier.held.model.shift.fill_(2.0)
+    if change is not None:
+        change(carrier.held.model)
     return carrier._loaded(_Shifted())
 
 
@@ -220,15 +225,18 @@ def _powered(found) -> bool:
         for checks in result.values())
 
 
-def _unverified(verified) -> bool:
-    return bool(verified.refused) or any(cell.status is Outcome.FAILED for by_coefficient in verified.cells.values()
-                                         for by_axis in by_coefficient.values() for cell in by_axis.values())
+def _statuses(verified) -> set:
+    """The statuses over the axes of the coefficient `_wrong` perturbs, in a run nothing refused."""
+    assert not verified.refused, verified.refused
+    return {cell.status for cell in verified.cells[NAME]["init_std"].values()}
 
 
-def _verified_clean(verified) -> bool:
-    """Not `_unverified`, and the coefficient `_wrong` perturbs measured and passed on every axis."""
-    return not _unverified(verified) and all(cell.status is Outcome.PASSED
-                                             for cell in verified.cells[NAME]["init_std"].values())
+def _init_failed(verified) -> bool:
+    return Outcome.FAILED in _statuses(verified)
+
+
+def _init_passed(verified) -> bool:
+    return _statuses(verified) == {Outcome.PASSED}
 
 
 def _rendered(wrong: bool):
@@ -255,17 +263,21 @@ PLANTS = {
     "tensor_engine.validate:Finding.failure": Plant(
         lambda: Finding("signal", "W", "RMS ratio 1e-9", "rounding residue").failure(MODULE_SIZES, 0.05),
         lambda: Finding("signal", "W", "RMS ratio 1").failure(MODULE_SIZES, 0.05)),
-    "tensor_engine.validate:_node_layout": guards(lambda *acts: V._node_layout(_gm(*acts), STACKS), (None, None),
-                                                  [(None, torch.relu)], U),
-    "tensor_engine.validate:_node_layout.<locals>.agree": Plant(lambda: _layout_agrees(None, torch.relu),
-                                                                lambda: _layout_agrees(None, None)),
+    # a block of another op: the second against the first (`agree`), a later one against the second
+    "tensor_engine.validate:_node_layout": (
+        *guards(_layout, (torch.relu, torch.relu), [(torch.relu, torch.tanh)], U),
+        *guards(_layout, (torch.relu, torch.relu, torch.relu), [(torch.relu, torch.relu, torch.tanh)], U)),
+    "tensor_engine.validate:_node_layout.<locals>.agree": Plant(lambda: _layout_agrees(torch.relu, torch.tanh),
+                                                                lambda: _layout_agrees(torch.relu, torch.relu)),
     "tensor_engine.validate:_corresponds": guards(_corresponds, ((None, None), (None, None, None)), [
         ((None, None), (torch.relu, torch.relu)), ((torch.relu, torch.relu), (torch.tanh, torch.tanh))], U),
     "tensor_engine.validate:_live_blocks": guards(
         lambda by_block, null: V._live_blocks(KEY, by_block, {KEY: null}, {}), ({0: 1.0, 1: 4.0}, (True, False)),
         [({0: math.nan, 1: 4.0}, (True, False)), ({0: 1.0, 1: 4.0}, (True, True))], (U, ValueError)),
-    "tensor_engine.validate:_cancellations": guards(_cancelled, (torch.float64, 0.0), {
-        (torch.float64, 1.0): ValueError, (torch.float32, 1.0): U, (torch.float32, 1.0, _unchecked_rerun): U}),
+    "tensor_engine.validate:_cancellations": (
+        *guards(_cancelled, (torch.float64, 0.0), [(torch.float64, 1.0)]),
+        *guards(_cancelled, (torch.float32, 1.0, _rerun(True)),
+                [(torch.float32, 1.0), (torch.float32, 1.0, _rerun(False))], U)),
     "tensor_engine.validate:_init_unread": (
         Plant(lambda: _init_unread("ghost"), lambda: _init_unread("W_in")),
         Plant(lambda: _init_unread("W_out"), lambda: _init_unread("W_in")),
@@ -278,10 +290,12 @@ PLANTS = {
         Plant(lambda: _confirmed(True), _confirmed, fired=_gated, silent=_powered),
         Plant(lambda: _confirmed(pilot_seeds=1), lambda: _confirmed(max_seeds=2), raises=ValueError)),
     "tensor_engine.validate:verify_traced": Plant(lambda: _verified_traced(True),
-                                                  lambda: _verified_traced(False), fired=_unverified,
-                                                  silent=_verified_clean),
+                                                  lambda: _verified_traced(False), fired=_init_failed,
+                                                  silent=_init_passed),
     "tensor_engine.frontend:drew": Plant(lambda: _drew(True), lambda: _drew(False)),
-    "tensor_engine.validate:_Carrier._loaded": Plant(lambda: _loaded(True), lambda: _loaded(False)),
+    "tensor_engine.validate:_Carrier._loaded": (
+        Plant(lambda: _loaded(lambda m: m.shift.fill_(2.0)), _loaded),
+        Plant(lambda: _loaded(lambda m: m.double()), _loaded)),       # a load would cast into the float64 weight
     "tensor_engine.validate:verify": Plant(lambda: _verified(True), lambda: _verified(False),
-                                           fired=_unverified, silent=_verified_clean),
+                                           fired=_init_failed, silent=_init_passed),
 }

@@ -42,11 +42,26 @@ def _at(ids: int) -> EffectivePositions:
     return EffectivePositions(0.01, (SIGN_LAW,), scope=IdScope(ids, 128))
 
 
-def _misses(ids: int, sign: bool = False):
-    """`misses` of a P_eff scoped to ``ids`` ids (``sign``: of its `SignAction`) for the norm case's read W."""
+def _misses(ids: int):
+    """`misses` of a P_eff scoped to ``ids`` ids for the norm case's read W."""
     d = _scoped()
-    law = fw.SignAction(_at(ids)) if sign else _at(ids)
-    return law.misses(d.graph, _op(d, "W"), provenance.zero_set(d))
+    return _at(ids).misses(d.graph, _op(d, "W"), provenance.zero_set(d))
+
+
+def _says(reason: str):
+    """A `fired` reading of a reason: whether it says ``reason`` (None: no reason)."""
+    return lambda why: why is not None and reason in why
+
+
+def UNSAID(why) -> bool:
+    return why is None
+
+
+def _row_only(tensor: str):
+    """`misses` of a P_eff covering a read's own row only, for the norm case's read ``tensor``."""
+    d = _scoped()
+    law = EffectivePositions(0.01, (SIGN_LAW,), own_row=False)
+    return law.misses(d.graph, _op(d, tensor), provenance.zero_set(d))
 
 
 def _bare_reader(reader: str):
@@ -90,15 +105,23 @@ def _sign_crossover(axis: str):
     return c, fw.fan_in(op, d.graph)
 
 
-def _unread(axis: str, built: tuple = ()):
+def _unread(axis: str, built: tuple = (), fan_in_size: Mono | None = None, **changes):
+    """`_unread` of W1's sign crossover along ``axis`` with ``changes``, its fan-in scaling as ``fan_in_size``."""
     c, fan_in = _sign_crossover(axis)
-    return fw._unread(c, fw.SignAction(replace(_p(), built=built)), fan_in)
+    if fan_in_size is not None:
+        fan_in = replace(fan_in, size=fan_in_size)
+    return fw._unread(replace(c, **changes), fw.SignAction(replace(_p(), built=built)), fan_in)
 
 
-def _along(axis: str):
-    c, fan_in = _sign_crossover(axis)
-    return fw._along(c, fw.SignAction(_p()), fan_in)
+def _unread_as(reason: str, **fault) -> Plant:
+    """W1's width crossover with ``fault``, unread for ``reason``; the clean case reads it."""
+    return Plant(lambda: _unread("width", **fault), lambda: _unread("width"), fired=_says(reason), silent=UNSAID)
 
+
+NOT_CHECKS = {
+    "tensor_engine.finite_width:SignAction.misses": "`EffectivePositions.misses` of its positions decides",
+    "tensor_engine.finite_width:_along": "`_unread` decides; it words the reason",
+}
 
 PLANTS = {
     # ---- effective_positions ---------------------------------------------------------------------------------------
@@ -106,7 +129,11 @@ PLANTS = {
         EffectivePositions, (0.5, (SIGN_LAW,)),
         [(1.5, (SIGN_LAW,)), (0.5, ()), (0.5, (SIGN_LAW,), -1.0), (0.5, (SIGN_LAW,), 0.0, (0.5, 0.2)),
          (0.5, (SIGN_LAW,), None), (0.5, (SIGN_LAW,), 0.0, None, True, None, False, 0.0)]),
-    "tensor_engine.effective_positions:EffectivePositions.misses": Plant(lambda: _misses(255), lambda: _misses(256)),
+    "tensor_engine.effective_positions:EffectivePositions.misses": (
+        Plant(lambda: _misses(255), lambda: _misses(256)),
+        # W is read by the head, embed by one normaliser
+        Plant(lambda: _row_only("W"), lambda: _row_only("embed"),
+              fired=_says("not by one normaliser alone"), silent=UNSAID)),
     "tensor_engine.effective_positions:_bare_reader": tuple(
         Plant(lambda reader=reader: _bare_reader(reader), lambda: _bare_reader("norm"))
         for reader in ("head", "loss", "two", "zero")),
@@ -125,7 +152,8 @@ PLANTS = {
          (1, 4, HALVES, [0.5, 0.5], [[0.6, 0.6], [0.0, 0.0]], "law"),              # a row not a law
          (1, 4, HALVES, [0.9, 0.1], [[0.0, 1.0], [0.0, 0.0]], "law")]),            # above the marginal
     "tensor_engine.effective_positions:collisions": Plant(
-        lambda: ep.collisions(1, 2, vocab=2, targets=[1.0]), lambda: ep.collisions(1, 2, vocab=2), raises=ValueError),
+        lambda: ep.collisions(1, 2, vocab=2, targets=[1.0]), lambda: ep.collisions(1, 2, vocab=2, targets=[0.5, 0.5]),
+        raises=ValueError),
     "tensor_engine.effective_positions:declared": guards(
         ep.declared, (40.0, "law"), [(0.5, "law"), (40.0, " ")]),
     "tensor_engine.effective_positions:from_kernels": (
@@ -144,17 +172,24 @@ PLANTS = {
                                                         lambda: fw.SignAction(BRACKETED).ends, raises=ValueError),
     "tensor_engine.finite_width:SignAction.own": Plant(lambda: fw.SignAction(BRACKETED).own,
                                                        lambda: fw.SignAction(_p()).own, raises=ValueError),
-    "tensor_engine.finite_width:SignAction.misses": Plant(lambda: _misses(255, sign=True),
-                                                          lambda: _misses(256, sign=True)),
-    "tensor_engine.finite_width:_laws": tuple(
-        Plant(fault, lambda: fw._laws(_derived(), ADAM, _p(), SIGN), raises=DerivationError) for fault in (
-            lambda: fw._laws(_derived(), ADAM, _p(201.0, bounded=True), SIGN),     # P_eff above its law's bound
-            lambda: fw._laws(_derived(), ADAM, {"x": _p()}, SIGN),                 # a name no use with a law has
-            lambda: fw._laws(_derived(SGD), SGD, _p(), {}))),                      # no use has a law
+    # P_eff above its law's bound of 200 uses; a name no use with a law has; no use has a law
+    "tensor_engine.finite_width:_laws": (
+        *guards(lambda p_eff: fw._laws(_derived(), ADAM, _p(p_eff, bounded=True), SIGN), (200.0,), [(201.0,)],
+                DerivationError),
+        *guards(lambda declared, optimizer=ADAM, options=SIGN: fw._laws(_derived(optimizer), optimizer, declared,
+                                                                        options),
+                (_p(),), [({"x": _p()},), (_p(), SGD, {})], DerivationError)),
     "tensor_engine.finite_width:_check": Plant(lambda: _checked(1), lambda: _checked(200), raises=DerivationError),
     # a count moving along the axis; a law whose counts move along it
     "tensor_engine.finite_width:_unread": (
         Plant(lambda: _unread("batch"), lambda: _unread("width")),
-        Plant(lambda: _unread("width", (("width", 1.0),)), lambda: _unread("width", (("batch", 1.0),)))),
-    "tensor_engine.finite_width:_along": Plant(lambda: _along("batch"), lambda: _along("width")),
+        Plant(lambda: _unread("width", (("width", 1.0),)), lambda: _unread("width", (("batch", 1.0),))),
+        # the law's build holds heads, which the fan-in moves along, off the base
+        Plant(lambda: _unread("width", (("heads", 2.0),), Mono.of(width=1, heads=1)),
+              lambda: _unread("width", (("heads", 1.0),), Mono.of(width=1, heads=1)),
+              fired=_says("holds off the base"), silent=UNSAID),
+        _unread_as("holds below", holds="below"),
+        _unread_as("bounds step one only", regime="step one"),
+        _unread_as("reads alignment at 1", unit=("alignment",)),
+        _unread_as("fan-in is fixed", fan_in_size=Mono())),
 }
