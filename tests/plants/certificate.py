@@ -763,6 +763,12 @@ def _capped_rows() -> set[int]:
     return _rule_rows(_ray_emitted, capped)
 
 
+def _weighted(rate: str):
+    """Mlp's certificate with its axis line naming its axis's rate ``rate`` (implied 1 where unnamed): only parsed."""
+    return _checked([f"{line} {line.split()[1]}:{rate}" if line.startswith("axis ") else line for line in _lines()],
+                    rebound=True)
+
+
 def _reads_unbound(report) -> bool:
     """A recipe call missing: no call of an op reads its inputs as its rows do (its forward call or a change call)."""
     return any(phrase in v for v in report.verdicts.values()
@@ -796,6 +802,8 @@ PLANTS = {
         # a duplicate, unparsable or parameterless `xf` line
         *(Plant(lambda edit=edit: _xf(edit), lambda: _xf(list), raises=core.CoreError, silent=_clean_chain,
                 core=True) for edit in (_twice, _unparsable, _no_parameter)),
+        # an axis rate is a rational
+        Plant(lambda: _weighted("x"), lambda: _weighted("1"), raises=core.CoreError, silent=_clean_chain, core=True),
         # the steps follow the bound lex order
         Plant(lambda: _checked(_swap_steps(_lines())), _clean, raises=core.CoreError, silent=_clean_chain,
               core=True),
