@@ -268,6 +268,9 @@ class Stat:
     # forward tensors only: (E (tr S)^2, E tr S^2) / (E tr S)^2 of its per-use covariance S over the data given the
     # weights, for a dense input and Gaussian maps of it (`gaussian_input.covariance_moments`); None: not derived
     covariance: tuple[float, float] | None = field(default=None, compare=False, repr=False)
+    # (E S / sqrt(E S^2), E S^4 / (E S^2)^2) of a scale S, independent of the rest, that every use of an entry shares (a
+    # channel's tap norm); its kurtosis and E|.| include it; None: none read
+    shared_scale: tuple[float, float] | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self, key_source):
         if key_source is not None and self.key_uses is not None:
@@ -571,7 +574,7 @@ def parameter_gradient(sc: "StepContext", op, x: Stat, labels, seed_labels, dens
     factor = x if dense else Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
 
     def gradient(g):
-        columns = dense_columns(1, uses, x) if dense else (Column(1, uses, uses ** 0.5, zero=0.0),)
+        columns = dense_columns(1, uses, x) if dense else (Column(1, uses, uses ** 0.5, zero=0.0, uses=uses),)
         return GradientLaw(rows, columns, ctx.multiplier(op) * derivative, g, uses, False, factor, stored,
                            corr=sc.pair_correlation(x) if dense else 0.0, coherence=sc.coherence(op, factor, g))
     return gradient
@@ -582,7 +585,7 @@ def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
     where a trained parameter's gradient reads it (`StepContext.reads`)."""
     if sc.reads(to, g):
         sc.state(GAUSSIAN_BACKWARD_LAW)
-    return replace(g, abs_mean=None, kurt=3.0, atom=None, row_atom=None)
+    return replace(g, abs_mean=None, kurt=3.0, atom=None, row_atom=None, shared_scale=None)
 
 
 def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | None = None,
@@ -783,9 +786,12 @@ def pointwise_rule(sc: "StepContext", op, x: Stat, law_of) -> StepRule:
     if law.zero_mass:
         held = 0.0 if atom is None else atom.mass
         atom = PointMass(held + (1.0 - held) * law.zero_mass, zero=atom is None or atom.zero)
-    return StepRule(backward, abs_mean=law.abs, kurt=law.kurt, uses=mapped_uses(z, h), structured=True,
+    # a scale shared by the uses passes a positively homogeneous f (f(S z) = S f(z)); another f's output reads none
+    shared = x.shared_scale if law.homogeneous else None
+    m1, m4 = shared or (1.0, 1.0)
+    return StepRule(backward, abs_mean=m1 * law.abs, kurt=m4 * law.kurt, uses=mapped_uses(z, h), structured=True,
                     along=_forward_along(x.along, correlation, h, law.mean), atom=atom, row_atom=row_atom,
-                    entrywise_backward=True)
+                    entrywise_backward=True, shared_scale=shared)
 
 
 def _correlation(mixed: np.ndarray, parts: int) -> np.ndarray:
@@ -964,6 +970,7 @@ class Column:
     active: float = 1.0
     selected: float | None = None
     zero: float | None = None
+    uses: float | None = None           # a dense or constant input's K (None: a lookup column)
 
 
 def dense_columns(n: int, uses: float, x: Stat) -> tuple[Column, ...]:
@@ -971,8 +978,9 @@ def dense_columns(n: int, uses: float, x: Stat) -> tuple[Column, ...]:
     one use, the Gamma-matched root mean for K >= 2 (`gamma_root`; the chi mean of claim `step_norm_mean` for a Gaussian).
     A column is active unless x is 0 at every use: 1 - q^K for x's zero mass q (`zero_mass`), its K uses read
     independent as the root reads them."""
-    root = x.abs if uses == 1 else gamma_root(uses, x.rms, x.kurt)
-    return (Column(n, uses * x.rms ** 2, root, 1.0 - zero_mass(x) ** uses, zero=zero_mass(x)),)
+    m1, m4 = x.shared_scale or (1.0, 1.0)
+    root = x.abs if uses == 1 else m1 * gamma_root(uses, x.rms, x.kurt / m4)
+    return (Column(n, uses * x.rms ** 2, root, 1.0 - zero_mass(x) ** uses, zero=zero_mass(x), uses=uses),)
 
 
 def sum_root(c: int, delta: Stat, corr: float = 0.0) -> float:
@@ -1233,10 +1241,11 @@ def gaussian_moment(k: int, sd: float) -> float:
 def expected_l1(law: GradientLaw) -> float:
     """E ||G||_1. One use: G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors; claim
     `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: the entries are
-    Gaussian scale mixtures given the energies, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u the unit-mean
-    energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
-    whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
-    and sqrt(K) for a constant input; a lookup's inputs are
+    Gaussian scale mixtures given the energies, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E[S] E sqrt(Sum_u w_u) with S
+    the scales every use of the entry shares (`Stat.shared_scale`) and w_u the unit-mean energy of use u given them
+    (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1, the kurtoses without
+    the shared scales), over column j's own K_j uses, whose Gamma-matched root mean (`gamma_root_var`) is the chi mean
+    of claim `step_norm_mean` for Gaussian delta and x and sqrt(K) for a constant input; a lookup's inputs are
     the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`). With a population
     mean or spread every entry is read as a Gaussian of that mean and of the noise's and spread's variance (a folded
     Gaussian; `TARGET_MEAN_COHERENCE`), not as the scale mixture."""
@@ -1252,8 +1261,10 @@ def expected_l1(law: GradientLaw) -> float:
         return rows * k * c * d.rms * columns
     if law.uses == 1:
         return rows * k * d.abs * columns
-    root = gamma_root_var(law.effective_uses, max(d.kurt * x.kurt / 3.0 - 1.0, 0.0))
-    return rows * law.cols * k * c * d.rms * x.rms * root
+    (d1, d4), (x1, x4) = d.shared_scale or (1.0, 1.0), x.shared_scale or (1.0, 1.0)
+    excess, effective = max(d.kurt / d4 * x.kurt / x4 / 3.0 - 1.0, 0.0), law.effective_uses / law.uses
+    roots = sum(col.count * gamma_root_var(col.uses * effective, excess) for col in law.columns)
+    return rows * k * c * d.rms * x.rms * d1 * x1 * roots
 
 
 def expected_f2(law: GradientLaw) -> float:
@@ -1325,6 +1336,7 @@ class StepRule:
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
     covariance: tuple[float, float] | None = None   # its output's `Stat.covariance`
+    shared_scale: tuple[float, float] | None = None     # its output's `Stat.shared_scale`
     # each input gradient's entry is its output gradient's entry times a factor independent of it, so a signal's zero
     # mass (`Stat.atom`, `zero_mass`) survives; else the driver drops it (`_entrywise`)
     entrywise_backward: bool = False
@@ -2263,7 +2275,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             for i, gi in zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc)):
                 if i is None:
                     continue
-                gi = _entrywise(rules_[iid], gi)
+                gi = _entrywise(rules_[iid], g, gi)
                 if gi.below:
                     if collect:
                         residues.append((i, replace(gi, rms=gi.below, below=gi.below / g.rms)))
@@ -2395,13 +2407,17 @@ def _sub_damping(model, instances, rules_, totals, groups, start: int, bound: St
             continue
         for i, gi in zip(ins, rule.backward(g) if g.profile is None else _profiled(op, g, rule, sc)):
             if i is not None:
-                signals.setdefault(i, []).append(_entrywise(rule, gi))
+                signals.setdefault(i, []).append(_entrywise(rule, g, gi))
 
 
-def _entrywise(rule: StepRule, g: Stat) -> Stat:
-    """An input gradient ``rule`` handed back, its zero mass dropped unless the rule's backward is entrywise
-    (`StepRule.entrywise_backward`): a map mixing entries does not keep a signal's zeros."""
-    return g if rule.entrywise_backward or g.atom is None and g.row_atom is None else replace(g, atom=None, row_atom=None)
+def _entrywise(rule: StepRule, g: Stat, gi: Stat) -> Stat:
+    """An input gradient ``gi`` ``rule`` handed back for the output gradient ``g``, its zero mass and the shared scale it
+    carried over from ``g`` dropped unless the rule's backward is entrywise (`StepRule.entrywise_backward`): a map mixing
+    entries keeps neither a signal's zeros nor a scale its uses share."""
+    if rule.entrywise_backward:
+        return gi
+    shared = None if gi.shared_scale is g.shared_scale else gi.shared_scale
+    return replace(gi, atom=None, row_atom=None, shared_scale=shared)
 
 
 def _check_meeting(name: str, residue: float, signal: float) -> None:
@@ -2473,7 +2489,7 @@ def _stat(op, xs: Sequence[Stat], rule: StepRule, y, y1, sc: StepContext, probe,
                 gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
                 random_gram=(rule.random_gram if rule.random_gram is not None
                              else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
-                row=rule.row, covariance=rule.covariance, **atoms)
+                row=rule.row, covariance=rule.covariance, shared_scale=rule.shared_scale, **atoms)
 
 
 def _contained(model, op, ctx):

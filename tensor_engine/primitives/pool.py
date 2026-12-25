@@ -341,7 +341,7 @@ class Pool(Primitive):
             delta = logit_gradient(g, keys.per_slot)
             uses = sc.batch * keys.rows
             ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(keys.rows), positions=keys.rows)
-            return GradientLaw(sc.ctx.numel(op.param.shape), (Column(1, uses, uses ** 0.5, zero=0.0),), sc.ctx.multiplier(op),
+            return GradientLaw(sc.ctx.numel(op.param.shape), (Column(1, uses, uses ** 0.5, zero=0.0, uses=uses),), sc.ctx.multiplier(op),
                                delta, uses, False, ones, stored_std(op, sc.ctx),
                                coherence=None if delta.rms == 0 else sc.coherence(op, ones, delta))
         out_power, out_across = power.mean(), attend_across(law, across, power)

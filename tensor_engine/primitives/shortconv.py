@@ -193,19 +193,23 @@ class ShortConv(Primitive):
         s = weight_std(op, ctx)
         # given a channel's taps (shared by all its positions) the output is Gaussian of variance ||w||^2 ms_x, ||w|| = s chi_taps:
         # E|y| = sqrt(2/pi) rms s chi_mean(taps), kurtosis 3 (1 + 2 / taps) (SHORTCONV_WINDOW at random taps, Gaussian x)
+        # ||w|| is one scale every use of the channel shares (`Stat.shared_scale`), read at the mean window's taps
         scale = s * math.sqrt(taps)
         abs_factor, kurt = sign_mean() * s * chi_mean(taps), 3.0 * (1.0 + 2.0 / taps)
+        shared = (chi_mean(taps) / math.sqrt(taps), 1.0 + 2.0 / taps)
 
         def backward(g):    # the same window law read off a Gaussian g given the taps
             read = gaussian_read(sc, op.inputs[0], g)
-            return (replace(read, rms=g.rms * scale, abs_mean=abs_factor * g.rms, kurt=kurt, share=0.0),)
+            return (replace(read, rms=g.rms * scale, abs_mean=abs_factor * g.rms, kurt=kurt, share=0.0,
+                            shared_scale=shared),)
 
         def gradient(g):
             # G[c, j] = Sum_{b, t >= j} delta_{t,c} x_{t-j,c}: tap j sums B (T - j) uses of the channel
             columns = tuple(dense_columns(1, batch * (T - j), x)[0] for j in range(taps_max) if T - j > 0)
             return GradientLaw(ctx.numel(op.output.dims), columns, ctx.multiplier(op), g, float(batch * T), False, x,
                                corr=sc.pair_correlation(x))
-        return StepRule(backward, abs_mean=abs_factor * x.rms, gradient=gradient, kurt=kurt, inherit=True)
+        return StepRule(backward, abs_mean=abs_factor * x.rms, gradient=gradient, kurt=kurt, inherit=True,
+                        shared_scale=shared)
 
     def limit(self, op, model, xs, layer, name):
         """Bilinear in the input and the taps (a window sum over the fixed kernel, no growing dim summed)."""
