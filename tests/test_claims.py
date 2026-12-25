@@ -227,6 +227,7 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
         "mlp_gaussian_process_limit", "transpose_reuse_spectral", "mlp_layer_concentration",
         "netsor_reuse_master_theorem", "trained_gaussian_event",
         "trained_attention_gaussian_event", "residual_init_limit", "prenorm_init_limit")},
+    ("fresh_gaussian_innovation", "innovation draw law"): _GAUSSIAN_INIT,
     ("norm_mlp_init_eps0", "statement"): "'not derived' is about steps t >= 1, which the claim does not cover",
     ("prenorm_gain_adam_trained_alpha_one", "statement"): "'not derived' is about alpha = 1/2, outside this alpha = 1 "
                                                           "claim",
