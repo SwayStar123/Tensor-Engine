@@ -12,10 +12,10 @@ from tensor_engine.parameterization import PRODUCT_COEFFICIENTS, rule_for
 from tensor_engine.primitives.base import derived_factor
 from tensor_engine.sde import Undetermined
 from tensor_engine.torch_model import GraphModel, Shape
-from tests.generality_probes import NOVEL, RESPELLINGS, TEMPERATURE_VARIANTS
+from tests.generality_probes import COPY_DIMS, COPY_SUMS, NOVEL, RESPELLINGS, TEMPERATURE_VARIANTS
 
 pytestmark = pytest.mark.usefixtures("one_thread")
-PROBES = RESPELLINGS | NOVEL | TEMPERATURE_VARIANTS
+PROBES = RESPELLINGS | NOVEL | TEMPERATURE_VARIANTS | COPY_SUMS
 KNOWN = Path(__file__).with_name("generality_known_failures.txt")
 
 
@@ -31,6 +31,9 @@ def surround(layout):
         inputs = tuple(g.linear(h, d, name) for name in ("a", "b"))
     elif layout in ("scores", "qkv"):
         inputs = tuple(g.linear(h, d, name) for name in "qkv")
+    elif layout == "copies":        # the dims a spelling over copies and zeros joins into
+        for dim in COPY_DIMS:
+            g.dim(dim.name, base_size=dim.base_size, **dict(dim.size.powers))
     elif layout != "single":
         raise ValueError(layout)
 

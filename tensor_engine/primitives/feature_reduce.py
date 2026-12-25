@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import replace
 import math
 from typing import Literal, get_args
 
@@ -16,7 +17,7 @@ from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent
 from ..rulelang import Var, linear_reduction
 from ..tp.claim_bridge import sum_power
-from ..index_maps import position_wise
+from ..index_maps import Map, position_wise
 from .base import (NORMALISED, SUBGAUSSIAN, Dependence, Primitive, Sums, Tail, bounded, feature_sum_axis,
                    independent_along, passes, rescaled, restricted, scaled_tail)
 from .base import PhysicalSumAxis
@@ -75,7 +76,8 @@ class FeatureReduce(Primitive):
     sums = Sums.DECLARED
 
     def index_map(self, op):
-        return position_wise(op)  # sums feature entries of one position
+        # one position's sum: the reduced dims read in full (as a contraction's), the kept ones by coordinate
+        return replace(position_wise(op), inputs=(Map(passes=True, whole=tuple(op.attrs["over"])),))
 
     @staticmethod
     def feature_reduce(graph: Graph, x: Tensor, over, out, name: str, operation: Operation,

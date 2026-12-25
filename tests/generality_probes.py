@@ -9,6 +9,7 @@ import torch.nn.functional as F
 from tensor_engine import Mono
 from tensor_engine.defn import term as t
 from tensor_engine.defn.term import co, red
+from tensor_engine.graph import Dim
 
 
 @dataclass(frozen=True)
@@ -245,4 +246,77 @@ TEMPERATURE_VARIANTS = {
                                 shipped=half_softmax),
     "temp_reordered": Probe(lambda x: temperature_variant(x, "reordered"), temperature,
                             shipped=half_softmax),
+}
+
+
+# One equivalence class: x + (sum of x over d), the sum spelled over copies of x and zeros (a copy-sum calculus: copies
+# are fully correlated, so m of them scale the sum by m; zeros add nothing but widen the summed axis).
+DOUBLE, TRIPLE, COPY = Dim("d2", Mono.of(width=1), 32), Dim("d3", Mono.of(width=1), 48), Dim("copy", Mono(), 2)
+COPY_DIMS = DOUBLE, TRIPLE, COPY
+
+
+def plus_sum(x, y=None, *, doubled=False):
+    """x + (sum of y, default x, over its last feature; doubled: s + s), broadcast back over x's."""
+    y = x if y is None else y
+    s = red("sum", y.labels[-1:], y)
+    d = x.labels[-1]
+    return co("add", x, t.move(x.labels, t.Bc(d, d.dim), co("add", s, s) if doubled else s))
+
+
+def joined(dim, *parts):
+    """The parts concatenated along ``dim``, each port read under its own part label."""
+    j = t.feature(dim, ":joined")
+    ports = [t.Input((*p.labels[:-1], t.feature(p.labels[-1].dim, f":part{i}")), p.index) if isinstance(p, t.Input)
+             else p for i, p in enumerate(parts)]
+    return t.move((*parts[0].labels[:-1], j), t.Cat(j, tuple(p.labels[-1] for p in ports)), *ports)
+
+
+def zeros(x):
+    return t.Const(x.labels, 0., like=x)
+
+
+def copies(x, first=False):
+    k = t.feature(COPY, ":copy")
+    return t.move((*x.labels[:-1], k, x.labels[-1]) if first else (*x.labels, k), t.Bc(k, COPY), x), k
+
+
+def regrouped(x, first=False):
+    """Two copies of each feature laid out as one dim: interleaved (repeat_interleave), or tiled (repeat)."""
+    y, k = copies(x, first)
+    j = t.feature(DOUBLE, ":joined")
+    return t.move((*x.labels[:-1], j), t.Radix((k, x.labels[-1]) if first else (x.labels[-1], k), (j,), (DOUBLE,)), y)
+
+
+def stacked(x):
+    """x + the sum of a stack of two copies of x over both its axes."""
+    y, k = copies(x)
+    d = x.labels[-1]
+    return co("add", x, t.move(x.labels, t.Bc(d, d.dim), red("sum", (d, k), y)))
+
+
+def summed(doubled):
+    """The class's reference: the sum spelled directly."""
+    def build(g, x):
+        port = t.Input((t.B, t.P, *t.features(x.dims)), 0)
+        return g.define(t.Defn(plus_sum(port, doubled=doubled)), (x,), "probe")
+    return build
+
+
+def once(x):
+    return x + x.sum(-1, keepdim=True)
+
+
+def twice(x):
+    return x + 2 * x.sum(-1, keepdim=True)
+
+
+COPY_SUMS = {
+    "sum_pad": Probe(lambda x: plus_sum(x, joined(DOUBLE, x, zeros(x))), once, "copies", summed(False)),
+    "sum_pad_left": Probe(lambda x: plus_sum(x, joined(DOUBLE, zeros(x), x)), once, "copies", summed(False)),
+    "sum_pad_both": Probe(lambda x: plus_sum(x, joined(TRIPLE, zeros(x), x, zeros(x))), once, "copies", summed(False)),
+    "sum_cat": Probe(lambda x: plus_sum(x, joined(DOUBLE, x, x)), twice, "copies", summed(True)),
+    "sum_half_cat": Probe(lambda x: plus_sum(x, co("mul", joined(DOUBLE, x, x), c(.5))), once, "copies", summed(False)),
+    "sum_stack": Probe(stacked, twice, "copies", summed(True)),
+    "sum_interleave": Probe(lambda x: plus_sum(x, regrouped(x)), twice, "copies", summed(True)),
+    "sum_tile": Probe(lambda x: plus_sum(x, regrouped(x, first=True)), twice, "copies", summed(True)),
 }

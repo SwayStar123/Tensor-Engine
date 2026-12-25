@@ -1279,6 +1279,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     model refuses at the indexer's per-query Python loop, then at mRoPE's position ids (an ids `expand` to 4);
     n-gram stand-ins: the EOS reset (cummax), the signed square root (`clamp_min`), the dilated conv's layout;
     `avg_pool1d`; a Lean link for `act_exp_nonpositive_backward`'s lower half.
+- **Copy sums left open** (the copy-sum class in `tests/generality_probes.py` `COPY_SUMS`): a traced
+  `stack([h, h], -1).flatten(-2)` lowers to a positions concat and a fold, whose lineage spreads (the init sum reads
+  coherent, the stated upper bound) and whose concat reads are unproven (eps sized at the withheld bound); the Defn
+  spellings' interleave / tile regroup of a broadcast refuses (scatter backward) and a halved cat refuses (onset of
+  the mul). Every spelling, the direct sum too, fails `verify_traced` at `out.bias`'s forward (engine 0, measured
+  -0.55 over widths; hunt-train-a's `Summed`): unexplained.
 - **eps classes.** hyper_residual's `W_res`, `S_res`: derive the mixing's gradient (now only bounded above), then size their eps.
   softplus' backward (`act_softplus_backward`) is upper-only, so every parameter below a softplus has an undetermined
   damped row under Adam: prove its lower bound as `act_exp_nonpositive_backward`'s.

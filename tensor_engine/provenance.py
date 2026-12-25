@@ -277,8 +277,10 @@ def correlated(t: Tensor, parity: Mapping, shared, out) -> bool:
 def repeated_axes(read: dict, t: Tensor, axes) -> tuple[list[str], ...]:
     """Per summed feature axis of ``t`` (``axes``, `attr_axes`), the sources ``read`` (``t``'s lineage, or one laid out
     as ``t``) reads one entry of at two coordinates differing along it, whatever their other summed coordinates
-    (`lineage.repeated_along`)."""
-    return tuple(lineage.repeated_along(read, axis, t.dims[axis].extent, tuple(axes)) for axis in axes)
+    (`lineage.repeated_along`), but not those it reads at boundedly many (`lineage.bounded_along`: a concat or
+    interleave of copies; m-fold reads raise a sum's second moment by at most m, so it stays CLT)."""
+    return tuple(sorted(set(lineage.repeated_along(read, axis, t.dims[axis].extent, tuple(axes)))
+                        - lineage.bounded_along(read, axis, t.dims[axis].size)) for axis in axes)
 
 
 def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bool, ...], tuple[frozenset, ...],
@@ -308,7 +310,8 @@ def product_coherence(operands, lineages, parities, axes, out) -> tuple[tuple[bo
 
     def shared_along(terms, factors, d, axis):
         """The sources ``terms`` shares along ``d``, and whether the product of ``factors`` is coherent along it."""
-        shared = frozenset(lineage.repeated_along(terms, axis, d.extent, free)) - lineage.bounded_along(terms, axis)
+        shared = (frozenset(lineage.repeated_along(terms, axis, d.extent, free))
+                  - lineage.bounded_along(terms, axis, d.size))
         dropped = shared | unread
         kept = [par_generic(p) if quiet & shared else {k: v for k, v in p.items() if name(k) not in dropped}
                 for p, quiet in zip(factors, silent)]

@@ -12,6 +12,9 @@ softmax_noshift: Co(div)[b, p, d]: need a coordinatewise value, finite-change an
 softmax_temp_hand: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 softmax_two_axes: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 softsign: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
+sum_half_cat: Co(mul)[b, p, d2:joined]: need a uniform-input onset certificate for the value and derivative
+sum_interleave: probe_1: the scatter backward needs an injective selection, but the output outgrows the input
+sum_tile: probe_1: the scatter backward needs an injective selection, but the output outgrows the input
 temp_extra_exp: Co(sub)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 temp_inner_simplex: Co(div)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range
 temp_reordered: Co(sub)[b, p, d]: need a coordinatewise value, finite-change and adjoint claim on this range

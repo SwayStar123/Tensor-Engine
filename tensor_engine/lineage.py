@@ -19,7 +19,7 @@ from enum import IntEnum
 from fractions import Fraction
 from itertools import combinations
 
-from .exponents import ONE
+from .exponents import ONE, Mono
 
 
 WHOLE = (Fraction(0), Fraction(1))      # an interval [start, stop) of an axis, in fractions of its extent
@@ -280,13 +280,16 @@ def copied_along(lineage: dict, axis: int) -> frozenset:
     return frozenset(name for name, pieces in lineage.items() if all(map(copies, pieces)))
 
 
-def bounded_along(lineage: dict, axis: int) -> frozenset:
-    """The sources a tensor reads only through own pieces that read their frame along feature ``axis`` and do not
-    repeat it: each maps the axis one-to-one onto entries or fixed-size groups (scaled and centred coupling), so a term
-    reads boundedly many of them and shares one with boundedly many other terms (rope's pairs; centred pieces too,
-    which `repeated_along` counts as shared)."""
-    return frozenset(name for name, pieces in lineage.items()
-                     if all(p.own and _frame_axis(p, axis) is not None and axis not in p.repeats for p in pieces))
+def bounded_along(lineage: dict, axis: int, size: Mono) -> frozenset:
+    """The sources a tensor reads only through own pieces that read their frame along feature ``axis`` (of ``size``)
+    and do not repeat it, or repeat a frame axis of that size: each maps the axis onto entries or fixed-size groups
+    (scaled and centred coupling) at boundedly many coordinates each, so a term reads boundedly many of them and shares
+    one with boundedly many other terms (rope's pairs; a repeat_interleave; centred pieces too, which `repeated_along`
+    counts as shared)."""
+    def bounded(p):
+        f = _frame_axis(p, axis)
+        return p.own and f is not None and (axis not in p.repeats or p.frame.dims[f].size == size)
+    return frozenset(name for name, pieces in lineage.items() if all(map(bounded, pieces)))
 
 
 def repeated_along(lineage: dict, axis: int, extent: int | None, free: tuple[int, ...] = ()) -> list[str]:
