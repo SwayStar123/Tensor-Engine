@@ -49,7 +49,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import Graph, SGD, derive_for, parameterize
+from tensor_engine import Assumptions, Graph, SGD, derive_for, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.claims import CDC_MASTER_REAL_RATIOS
 from tensor_engine.claims.vardim_recursion import Instruction, Program
@@ -146,7 +146,9 @@ def _engine_means(ratio):
     """Per statistic and seed, at the base sizes ENGINE_RATIOS[ratio]: the mean over class false and over class true."""
     rho = ENGINE_RATIOS[ratio]
     graph = _graph()
-    derivation = derive_for(graph, SGD)
+    # the program's A ~ N(0, 1/n) is the readout tie's init under spread update directions (its CE cotangent's built
+    # change read in RMS, `SPREAD_COTANGENT_UPDATES`); the graph-only reading is n^-1
+    derivation = derive_for(graph, SGD, assumptions=Assumptions(spread_cotangents=(graph.loss_inputs[0].name,)))
     rules = parameterize(derivation, SGD)
     inputs = {"x": torch.full((1, 1, 1), math.tanh(1), dtype=D), "one": torch.ones(1, 1, 1, dtype=D)}
     out = {name: [] for name in STATISTICS}

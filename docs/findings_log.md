@@ -10,13 +10,15 @@ trained). Now an objective declares its per-example cotangent norms (l1, l2) ove
 (`CotangentNorms`; CE (0, 0) from `claims.CE_COTANGENT_NORMS`; dense default (1, 1/2)), carried back through ops whose
 adjoint is the seed (bias, add). The linear backward reads the RMS in its CLT sum and the l1 norm in the Hölder bound
 (`claims.LINEAR_BACKWARD_HOLDER`, an upper bound under `GROWN_ROW_ENVELOPE`); the built change W Wᵀ dy is read at its
-largest entry unless `Assumptions.spread_cotangents` states `SPREAD_COTANGENT_UPDATES`. `CE_HEAD_BACKWARD_BOUND` is
-deleted (the general rule subsumes it).
+largest entry (the built share raised by F^(1/2 - l2), `objectives.built_peak`) unless `Assumptions.spread_cotangents`
+states `SPREAD_COTANGENT_UPDATES`; a per-feature gain passes the norms under `BOUNDED_COTANGENT_GAIN`.
+`CE_HEAD_BACKWARD_BOUND` is deleted (the general rule subsumes it).
 
 Moved (probe embed → hidden → unembed, CE over vocab, Adam unless noted): upstream gradient and eps
 min(V^1/2 n^-1, n^-1/2) → n^-1; readout init min(V^1/2 n^-1, n^-1/2) → n^-1 (V^1/2 n^-1 only under the spread
-premise); SGD lr embed max(V^-1/2 n, n^1/2) → n, hidden max(V^-1/2, n^-1/2) → 1. The derivation grid has no growing
-class dim: only `UNIT_LOSS_GRADIENT`'s stated text moved (hdit, rank_auto).
+premise); SGD lr embed max(V^-1/2 n, n^1/2) → n, hidden max(V^-1/2, n^-1/2) → 1. A weight tied to the readout moves
+with it (the vardim programs' A: n^-1/2 → n^-1; their certified N(0, 1/n) program is the spread reading, now declared).
+The derivation grid has no growing class dim: only `UNIT_LOSS_GRADIENT`'s stated text moved (hdit, rank_auto).
 
 ## 2026-12-25 — Uniform id growth is the tau = theta instance; Zipf ids move the top row at every s > 0; alignment stays declared
 
