@@ -1,0 +1,88 @@
+PASS  A1 kappa^2, aligned share 0.0: measured 0.960 +- 0.025, rule 1.000
+PASS  A1 kappa^2, aligned share 0.05: measured 2.604 +- 0.056, rule 2.606
+PASS  A1 control (aligned dx read as random): measured 2.524 +- 0.053, rule 1.000
+PASS  A2 rho^2 = upstream sign action, n=32: measured 9.003e-06 +- 3.7e-08, law 8.934e-06
+PASS  A2 kappa^2 (W0 dx = s0 rho), n=32: measured 1.035 +- 0.011
+PASS  A2 own step at the transported P_eff 10.9, n=32: measured 8.878e-08 +- 6.3e-10, law 8.798e-08
+PASS  A2 control (own step at the input's count 16), n=32: control 6.98e-08 against measured 8.878e-08
+PASS  A2 W0 dx / own, n=32: measured 3.163 +- 0.030, derived 3.173
+PASS  A2 rho^2 = upstream sign action, n=64: measured 7.038e-06 +- 2.4e-08, law 7.013e-06
+PASS  A2 kappa^2 (W0 dx = s0 rho), n=64: measured 1.020 +- 0.013
+PASS  A2 own step at the transported P_eff 12.9, n=64: measured 6.47e-08 +- 4.4e-10, law 6.405e-08
+PASS  A2 control (own step at the input's count 16), n=64: control 5.479e-08 against measured 6.47e-08
+PASS  A2 W0 dx / own, n=64: measured 1.706 +- 0.021, derived 1.711
+PASS  A2 rho^2 = upstream sign action, n=128: measured 6.062e-06 +- 2.1e-08, law 6.053e-06
+PASS  A2 kappa^2 (W0 dx = s0 rho), n=128: measured 1.009 +- 0.021
+PASS  A2 control (rho incoherent only), n=128: control 1e-06 against measured 6.062e-06
+PASS  A2 own step at the transported P_eff 14.3, n=128: measured 5.16e-08 +- 4e-10, law 5.192e-08
+PASS  A2 control (own step at the input's count 16), n=128: control 4.729e-08 against measured 5.16e-08
+PASS  A2 W0 dx / own, n=128: measured 0.912 +- 0.014, derived 0.911
+PASS  A2 rho^2 = upstream sign action, n=256: measured 5.57e-06 +- 1.5e-08, law 5.573e-06
+PASS  A2 kappa^2 (W0 dx = s0 rho), n=256: measured 1.062 +- 0.030
+PASS  A2 control (rho incoherent only), n=256: control 5e-07 against measured 5.57e-06
+PASS  A2 own step at the transported P_eff 15.1, n=256: measured 4.609e-08 +- 3.2e-10, law 4.599e-08
+PASS  A2 W0 dx / own, n=256: measured 0.485 +- 0.009, derived 0.473
+PASS  A2 rho^2 = upstream sign action, n=512: measured 5.344e-06 +- 1.4e-08, law 5.333e-06
+PASS  A2 kappa^2 (W0 dx = s0 rho), n=512: measured 1.016 +- 0.025
+PASS  A2 control (rho incoherent only), n=512: control 2.5e-07 against measured 5.344e-06
+PASS  A2 own step at the transported P_eff 15.6, n=512: measured 4.292e-08 +- 2.4e-10, law 4.281e-08
+PASS  A2 W0 dx / own, n=512: measured 0.242 +- 0.004, derived 0.243
+PASS  A2 crossover width: measured 115.6, derived 115.5
+PASS  A2 control (crossover at the untransported count): control 128.0 against measured 115.6
+PASS  A2 control (upstream gradient through W0 only: dx not random against W0): kappa^2 30.3 +- 0.5 against 1
+INFO  A3 dec.0: W0 dx / coherent own = 3.65 at the base; crossover at 13.3x the base for dx ~ n^+0.00 (findings: ~12x)
+INFO  A3 dec.0: W0 dx / coherent own = 3.65 at the base; crossover at 21.8x the base for dx ~ n^+0.08 (findings: ~12x)
+INFO  B sample RMS norm against the population normaliser, causal mean, alpha=0.0, n=64: A^2 shifts by -0.0051 +- 0.0016 (1/n = 0.0156; not derived)
+PASS  B transported Gram, causal mean, alpha=0.0, n=64: A^2 93.6 +- 0.3; P_eff 85.3 (trace bound 84.8), miss -1.7 SE
+PASS  B control (declared count 128), causal mean, alpha=0.0, n=64: miss +31.7 SE
+INFO  B sample RMS norm against the population normaliser, causal mean, alpha=0.0, n=256: A^2 shifts by -0.0060 +- 0.0009 (1/n = 0.0039; not derived)
+PASS  B transported Gram, causal mean, alpha=0.0, n=256: A^2 740.0 +- 2.3; P_eff 86.0 (trace bound 85.6), miss +0.4 SE
+PASS  B control (declared count 128), causal mean, alpha=0.0, n=256: miss +68.7 SE
+INFO  B sample RMS norm against the population normaliser, causal mean, alpha=0.0, n=1024: A^2 shifts by -0.0016 +- 0.0005 (1/n = 0.0010; not derived)
+PASS  B transported Gram, causal mean, alpha=0.0, n=1024: A^2 8766.3 +- 31.8; P_eff 86.0 (trace bound 85.6), miss -0.5 SE
+PASS  B control (declared count 128), causal mean, alpha=0.0, n=1024: miss +79.6 SE
+INFO  B sample RMS norm against the population normaliser, causal mean, alpha=1.0, n=64: A^2 shifts by -0.0112 +- 0.0019 (1/n = 0.0156; not derived)
+PASS  B transported Gram, causal mean, alpha=1.0, n=64: A^2 99.0 +- 0.4; P_eff 72.8 (trace bound 71.7), miss -0.7 SE
+PASS  B control (lookup count unmixed), causal mean, alpha=1.0, n=64: P_eff 86.3, miss +13.2 SE
+PASS  B control (declared count 128), causal mean, alpha=1.0, n=64: miss +37.5 SE
+INFO  B sample RMS norm against the population normaliser, causal mean, alpha=1.0, n=256: A^2 shifts by -0.0046 +- 0.0010 (1/n = 0.0039; not derived)
+PASS  B transported Gram, causal mean, alpha=1.0, n=256: A^2 829.0 +- 3.4; P_eff 72.2 (trace bound 71.2), miss -0.7 SE
+PASS  B control (lookup count unmixed), causal mean, alpha=1.0, n=256: P_eff 85.4, miss +25.2 SE
+PASS  B control (declared count 128), causal mean, alpha=1.0, n=256: miss +72.6 SE
+INFO  B sample RMS norm against the population normaliser, causal mean, alpha=1.0, n=1024: A^2 shifts by -0.0017 +- 0.0005 (1/n = 0.0010; not derived)
+PASS  B transported Gram, causal mean, alpha=1.0, n=1024: A^2 10282.3 +- 46.5; P_eff 72.2 (trace bound 71.2), miss +0.5 SE
+PASS  B control (lookup count unmixed), causal mean, alpha=1.0, n=1024: P_eff 85.5, miss +31.4 SE
+PASS  B control (declared count 128), causal mean, alpha=1.0, n=1024: miss +87.0 SE
+INFO  B sample RMS norm against the population normaliser, causal mean, alpha=3.0, n=64: A^2 shifts by -0.0255 +- 0.0028 (1/n = 0.0156; not derived)
+PASS  B transported Gram, causal mean, alpha=3.0, n=64: A^2 143.3 +- 1.1; P_eff 32.2 (trace bound 30.3), miss -0.3 SE
+PASS  B control (lookup count unmixed), causal mean, alpha=3.0, n=64: P_eff 86.2, miss +44.2 SE
+PASS  B control (declared count 128), causal mean, alpha=3.0, n=64: miss +52.9 SE
+INFO  B sample RMS norm against the population normaliser, causal mean, alpha=3.0, n=256: A^2 shifts by -0.0074 +- 0.0015 (1/n = 0.0039; not derived)
+PASS  B transported Gram, causal mean, alpha=3.0, n=256: A^2 1549.9 +- 12.4; P_eff 32.2 (trace bound 30.1), miss +0.2 SE
+PASS  B control (lookup count unmixed), causal mean, alpha=3.0, n=256: P_eff 86.2, miss +65.3 SE
+PASS  B control (declared count 128), causal mean, alpha=3.0, n=256: miss +78.0 SE
+INFO  B sample RMS norm against the population normaliser, causal mean, alpha=3.0, n=1024: A^2 shifts by -0.0015 +- 0.0007 (1/n = 0.0010; not derived)
+PASS  B transported Gram, causal mean, alpha=3.0, n=1024: A^2 21989.5 +- 180.1; P_eff 32.0 (trace bound 30.0), miss +0.8 SE
+PASS  B control (lookup count unmixed), causal mean, alpha=3.0, n=1024: P_eff 85.5, miss +73.1 SE
+PASS  B control (declared count 128), causal mean, alpha=3.0, n=1024: miss +87.5 SE
+INFO  B sample RMS norm against the population normaliser, softmax attention, alpha=1.0, n=64: A^2 shifts by -0.0166 +- 0.0018 (1/n = 0.0156; not derived)
+INFO  B transported Gram, softmax attention, alpha=1.0, n=64: A^2 off by +0.018 (+4.1 SE), O(1/n), not derived
+INFO  B sample RMS norm against the population normaliser, softmax attention, alpha=1.0, n=256: A^2 shifts by -0.0082 +- 0.0010 (1/n = 0.0039; not derived)
+PASS  B transported Gram, softmax attention, alpha=1.0, n=256: A^2 855.8 +- 3.7; P_eff 69.8 (trace bound 68.8), miss +1.1 SE
+PASS  B control (lookup count unmixed), softmax attention, alpha=1.0, n=256: P_eff 86.1, miss +31.8 SE
+PASS  B control (declared count 128), softmax attention, alpha=1.0, n=256: miss +74.5 SE
+INFO  B sample RMS norm against the population normaliser, softmax attention, alpha=1.0, n=1024: A^2 shifts by -0.0024 +- 0.0006 (1/n = 0.0010; not derived)
+PASS  B transported Gram, softmax attention, alpha=1.0, n=1024: A^2 10747.5 +- 49.8; P_eff 68.8 (trace bound 68.0), miss +0.6 SE
+PASS  B control (lookup count unmixed), softmax attention, alpha=1.0, n=1024: P_eff 85.5, miss +38.6 SE
+PASS  B control (declared count 128), softmax attention, alpha=1.0, n=1024: miss +90.6 SE
+INFO  B sample RMS norm against the population normaliser, softmax attention, alpha=3.0, n=64: A^2 shifts by -0.0495 +- 0.0026 (1/n = 0.0156; not derived)
+INFO  B transported Gram, softmax attention, alpha=3.0, n=64: A^2 off by +0.045 (+6.4 SE), O(1/n), not derived
+INFO  B sample RMS norm against the population normaliser, softmax attention, alpha=3.0, n=256: A^2 shifts by -0.0160 +- 0.0013 (1/n = 0.0039; not derived)
+PASS  B transported Gram, softmax attention, alpha=3.0, n=256: A^2 1423.4 +- 9.9; P_eff 36.5 (trace bound 34.9), miss +2.8 SE
+PASS  B control (lookup count unmixed), softmax attention, alpha=3.0, n=256: P_eff 86.3, miss +69.4 SE
+PASS  B control (declared count 128), softmax attention, alpha=3.0, n=256: miss +85.3 SE
+INFO  B sample RMS norm against the population normaliser, softmax attention, alpha=3.0, n=1024: A^2 shifts by -0.0042 +- 0.0007 (1/n = 0.0010; not derived)
+PASS  B transported Gram, softmax attention, alpha=3.0, n=1024: A^2 19251.1 +- 126.3; P_eff 36.4 (trace bound 34.8), miss -0.7 SE
+PASS  B control (lookup count unmixed), softmax attention, alpha=3.0, n=1024: P_eff 86.0, miss +82.9 SE
+PASS  B control (declared count 128), softmax attention, alpha=3.0, n=1024: miss +103.0 SE
+68 of 68 checks as expected
