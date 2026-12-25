@@ -325,7 +325,8 @@ def _verify_enumerated_disjunction(
 
 
 def verify_region(family: ParametricFamily, certificate: RegionalCertificate) -> list[str]:
-    """Rebuild all affine primal, pin, and lexicographic dual identities."""
+    """Rebuild all affine primal, pin, and lexicographic dual identities of a family `_verify_status` passed (its
+    rows, pins and order index the variables)."""
     problems: list[str] = []
     k = len(family.parameters)
     family_forms = ([row.bound for row in family.rows] + [pin.value for pin in family.pins])
@@ -334,17 +335,6 @@ def verify_region(family: ParametricFamily, certificate: RegionalCertificate) ->
     if any(len(form[1]) != k for form in family_forms + list(certificate.primal)
            + list(certificate.stage_values) + region_forms):
         return ["affine form has the wrong parameter dimension"]
-    if any(variable < 0 or variable >= len(family.names)
-           for row in family.rows for variable in row.form):
-        return ["row refers to an absent variable"]
-    if any(pin.variable < 0 or pin.variable >= len(family.names) for pin in family.pins):
-        return ["pin refers to an absent variable"]
-    if any(target < 0 or target >= len(family.names) for target in family.order):
-        return ["objective order refers to an absent variable"]
-    if len({pin.variable for pin in family.pins}) != len(family.pins):
-        return ["family pins a variable more than once"]
-    if len(set(family.order)) != len(family.order):
-        return ["objective order repeats a variable"]
     if len(certificate.primal) != len(family.names):
         return ["primal map has the wrong dimension"]
     if len(certificate.duals) != len(family.order):

@@ -37,8 +37,6 @@ from tensor_engine.uniqueness import _forward_term_problem
 from tensor_engine.update_norms import ADAFACTOR, Clipped
 from tests.min_width_checks import residual_mlp
 from tests.plants import Plant, calls
-from tests.plants.coverage import CORRUPTIONS, corrupted, export
-from tests.primcheck_audit import replay_test
 from tests.test_lint import _mlp_trace, _readout, top1_graph
 from tests.test_op_order import pair
 from tests.test_parametric_lp import b6_atlas
@@ -58,6 +56,8 @@ NOT_CHECKS = {
     "tensor_engine.rulelang.semantics:_str": "evaluates a rule-language string term, or passes a literal through",
     "tensor_engine.fused_reference:operand_role": "the role of a fused op's shared operand, a name lookup",
     "tensor_engine.fx_ops:op_key": "an fx node's op name, a name lookup",
+    "tests.primcheck_audit:replay_test.<locals>.test_checked_replays":
+        "runs `checked_witnesses` on each dump of a replay group, which decides",
     "tensor_engine.linting:_unused": "lint finding (advice): parameters the traced forward never reads",
     "tensor_engine.linting:dead": "lint findings (advice): dead parameters by liveness",
     "tensor_engine.linting:_conflicts": "lint findings (advice): the derivation's desiderata conflicts",
@@ -146,15 +146,43 @@ def _gain_graph(law: str | None, pretrained: bool = False) -> Graph:
     return g
 
 
-# a tied use's own rows: read through a constant gain; faults: a drawn gain, a pretrained weight, a copy per block
-OWN_ROWS = {"constant gain": lambda: _gain_graph(None), "drawn gain": lambda: _gain_graph("normal"),
-            "pretrained": lambda: _gain_graph(None, pretrained=True),
-            "copy per block": lambda: tied_depth_writes(writes=1, in_block=True)}
+def _softmaxed_rows() -> Graph:
+    """A tied use's own rows read through a feature softmax, which has no own-component rule."""
+    g = Graph()
+    hidden, code = g.dim("hidden", width=1), g.dim("code")
+    h = g.linear(g.linear(g.input("x", g.dim("in")), code, "V1"), hidden, "Wt")
+    g.loss(g.linear(g.feature_softmax(h, hidden, name="soft"), code, "Wf", shared="Wt"))
+    return g
+
+
+def _transposed_twice() -> Graph:
+    """A square weight, then its transpose twice: the second transposed use reads the weight again."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.linear(g.input("x", g.dim("in")), d, "V1"), d, "Wt")
+    again = g.linear(h, d, "Wm", shared="Wt", parameter_transpose=True)
+    g.loss(g.linear(again, d, "Wf", shared="Wt", parameter_transpose=True))
+    return g
+
+
+# a tied use's own rows, read through a constant gain (no refusal); faults: each refusal and what it says
+OWN_ROWS = {"constant gain": (lambda: _gain_graph(None), None),
+            "drawn gain": (lambda: _gain_graph("normal"), "gg is a random draw at init"),
+            "pretrained": (lambda: _gain_graph(None, pretrained=True), "Wt is pretrained"),
+            "copy per block": (lambda: tied_depth_writes(writes=1, in_block=True), "has a copy per block"),
+            "two lookups": (lambda: tied_depth_writes(writes=2), "embed has 2 upstream uses in the other orientation"),
+            "read again": (_transposed_twice, "its input reads Wt again through Wm"),
+            "no own rule": (_softmaxed_rows, "feature_softmax soft, which has no own-component rule")}
+
+
+def _says(fault, clean, message: str) -> Plant:
+    """A why-string check: the fault's names ``message``, the clean case has none."""
+    return Plant(fault, clean, fired=lambda why: message in (why or ""), silent=lambda why: why is None)
 
 
 @functools.cache
 def _missing_args(case: str):
-    graph = OWN_ROWS[case]()
+    graph = OWN_ROWS[case][0]()
     return calls(own_rows, "_missing", lambda: own_rows.own_rows(graph, provenance.init_provenance(graph)))[-1][0]
 
 
@@ -168,12 +196,17 @@ def _departure_args(optimizer):
     return calls(exchange, "_departure", lambda: derive_for(pair("contract"), optimizer))[-1][0]
 
 
-def _departure(optimizer=ADAM, exchanged=None, rule_change=None):
+def _departure(optimizer=ADAM, exchanged=None, rule_change=None, point=None, unruled=None):
+    """``point``: the order's point as a change of (midpoint, point); ``unruled``: a parameter the midpoint's rules
+    leave out."""
     d, rules, laws, other, optimizer, traded = _departure_args(optimizer)
     if rule_change is not None:
         rules = {**rules, "U": replace(rules["U"], **rule_change(rules["U"]))}
     if exchanged is not None:
         traded = replace(traded, params=exchanged)
+    if point is not None:
+        other = point(d, other)
+    rules = {name: rule for name, rule in rules.items() if name != unruled}
     return exchange._departure(d, rules, laws, other, optimizer, traded)
 
 
@@ -326,17 +359,23 @@ PLANTS = {
               clean=lambda clean=clean: min_width._grows(*_grows_args(clean)))
         for fault, clean in (("sigma", None), ("output", None), ("multiplier", "residual"))),
     "tensor_engine.own_rows:_missing": tuple(
-        Plant(fault=lambda case=case: _missing(case), clean=lambda: _missing("constant gain"))
-        for case in OWN_ROWS if case != "constant gain"),
+        _says(lambda case=case: _missing(case), lambda: _missing("constant gain"), message)
+        for case, (_, message) in OWN_ROWS.items() if message),
     "tensor_engine.uniqueness:_forward_term_problem": (
         Plant(fault=lambda: _terms(_ramp(1)), clean=lambda: _terms(_ramp(1, 2))),
         Plant(fault=lambda: _terms(_ramp(1, 3)), clean=lambda: _terms(_ramp(1, 2))),
         Plant(fault=lambda: _terms(_ramp(1, 2), output_after=2), clean=lambda: _terms(_ramp(1, 2)))),
-    "tensor_engine.exchange:_departure": (
-        Plant(fault=lambda: _departure(Chain(Clipped(Identity(), d=1))), clean=_departure),
-        Plant(fault=lambda: _departure(exchanged=("U",)), clean=_departure),
-        Plant(fault=lambda: _departure(rule_change=lambda rule: {"lr": rule.lr + Mono.of(width=-1)}),
-              clean=_departure)),
+    "tensor_engine.exchange:_departure": tuple(
+        _says(lambda change=change: _departure(**change), _departure, message) for change, message in (
+            ({"exchanged": ("U",)}, "scales do not move as one rescaling"),
+            # W stays at the midpoint: U's move alone rescales the contraction
+            ({"point": lambda d, other: replace(other, scales={**other.scales, "W": d.scales["W"]})},
+             "no exact, stream-preserving, unconditional loss rescaling"),
+            ({"point": lambda d, other: replace(other, unsettled=("no fixed point",))}, "it renders no rules"),
+            ({"unruled": "A"}, "it rules other parameters"),
+            ({"optimizer": Chain(Clipped(Identity(), d=1))}, "step is not covariant"),
+            ({"rule_change": lambda rule: {"lr": rule.lr + Mono.of(width=-1)}},
+             "U's rule is not the midpoint's moved"))),
     "tensor_engine.compounding:entry_root_law": tuple(
         Plant(fault=lambda optimizer=optimizer: entry_root_law(optimizer.transform),
               clean=lambda: entry_root_law(ADAM.transform))
@@ -361,9 +400,10 @@ PLANTS = {
                                                1, ""),
               clean=lambda: _check_certificate(DisjunctiveCertificate(_region(), _regional(), losing=(_regional(),)),
                                                1, ""))),
-    "tensor_engine.parametric_verify:_check_tree": tuple(
-        Plant(fault=lambda tree=tree: _check_tree(tree, 1, "root"), clean=lambda: _check_tree(_split(), 1, "root"))
-        for tree in (_split(leaf=0.0), _split(node="leaf"), _split(form_width=2))),
+    "tensor_engine.parametric_verify:_check_tree": (
+        *(Plant(fault=lambda tree=tree: _check_tree(tree, 1, "root"), clean=lambda: _check_tree(_split(), 1, "root"))
+          for tree in (_split(leaf=0.0), _split(node="leaf"), _split(form_width=2), "leaf")),
+        Plant(fault=lambda: _check_tree(AtlasLeaf(0.0), 1, "root"), clean=lambda: _check_tree(AtlasLeaf(0), 1, "root"))),
     "tensor_engine.linting:lint": (
         Plant(fault=lambda: lint(_dead_chain()),
               # zero writes would make mid.up's gradient one-sided, a true finding
@@ -390,6 +430,11 @@ def _finds(message: str) -> dict:
 
 def _problems(fault, clean, message: str) -> Plant:
     return Plant(fault, clean, **_finds(message))
+
+
+def _problem(fault, clean, message: str) -> Plant:
+    """`_problems`, the problem list being ``message`` alone (no caller's prefix on it)."""
+    return Plant(fault, clean, fired=lambda problems: problems == [message], silent=lambda problems: problems == [])
 
 
 def _piece():
@@ -487,7 +532,7 @@ def _resplit(s):
     return _child(s, 0, lambda node: SearchNode(split=(0,), children=[node, node]))
 
 
-# the search tree corruptions `_verify_search` and `search_check` both refuse, with `_verify_search`'s problem
+# the search tree corruptions `_verify_search` refuses, each with its problem
 SEARCH_FAULTS = {
     "leaf also contains a split": lambda: _child(_accepted(), 0, lambda node: replace(node, split=(0,))),
     "neither a split nor a leaf": lambda: _child(_accepted(), 0, lambda node: SearchNode()),
@@ -523,12 +568,6 @@ def _claimed(bound):
         return cc.Certificate(c.names, c.box, [(label, expr, bound(c.coefs[0][2])), *c.coefs[1:]])
     return apply
 
-
-# search_check's refusals `_verify_search` reads otherwise: a leaf's pins and stages; an infeasible leaf's stages
-SEARCH_CHECK_FAULTS = (*SEARCH_FAULTS.values(),
-                       lambda: _leaf(_accepted(), 0, lambda leaf: replace(leaf, pins=[0])),
-                       lambda: _leaf(_accepted(), 0, lambda leaf: replace(leaf, steps=[])),
-                       lambda: _leaf(_accepted(), 1, lambda leaf: replace(leaf, steps=[(0, {})])))
 
 CERTIFICATES = {
     "tensor_engine.lp:verify": (
@@ -569,11 +608,6 @@ CERTIFICATES = {
                   lambda: _search_problems(_accepted()), "wrong dimension"),
         _problems(lambda: _search_problems(replace(_accepted(), levels=[Fraction(5)])),
                   lambda: _search_problems(_accepted()), "levels differ")),
-    "tensor_engine.lp:search_check": (
-        *(Plant(lambda fault=fault: lp.search_check(fault()), lambda: lp.search_check(_accepted()))
-          for fault in SEARCH_CHECK_FAULTS),
-        Plant(lambda: lp.search_check(replace(_rejected(), result=[Fraction(1)])),
-              lambda: lp.search_check(_rejected()))),
     "tensor_engine.claims.coefficient_certificates:verify": (
         _problems(lambda: _coefficient(lambda c: cc.Certificate(
             c.names, {**c.box, c.names[0]: (Fraction(1), Fraction(0))}, c.coefs)), _coefficient, "is empty"),
@@ -642,11 +676,13 @@ BOUNDED = replace(EITHER, disjunctions=((ParametricBranch(rows=(ParametricRow({0
                                          ParametricBranch(rows=(ParametricRow({0: Fraction(1)}, form(1, 0)),))),))
 
 
-def _chosen(change=lambda c: c):
+def _chosen_certificate():
     """`CHOSEN`'s first relaxation certificate (a branch chosen per disjunction)."""
-    certificate = next(c for c in _explored(CHOSEN).regions
-                       if isinstance(c, DisjunctiveCertificate) and c.choices is not None)
-    return _verify_status(CHOSEN, change(certificate))
+    return next(c for c in _explored(CHOSEN).regions if isinstance(c, DisjunctiveCertificate) and c.choices is not None)
+
+
+def _chosen(change=lambda c: c):
+    return _verify_status(CHOSEN, change(_chosen_certificate()))
 
 
 def _swapped(certificate, winner=None, inner=None):
@@ -677,11 +713,6 @@ PARAMETRIC = {
         _problems(lambda family=family, change=change: _region_problems(family, change), _region_problems, message)
         for family, change, message in (
             (lambda f: f, _certificate_with(primal=(form(0, 1, 1, 1),)), "wrong parameter dimension"),
-            (_family_with(rows=ABSENT_ROW), lambda c: c, "row refers to an absent variable"),
-            (_family_with(pins=(ParametricPin(3, form(0, 0, 0)),)), lambda c: c, "pin refers to an absent variable"),
-            (_family_with(order=(4,)), lambda c: c, "objective order refers to an absent variable"),
-            (_family_with(pins=(ParametricPin(0, form(0, 0, 0)),) * 2), lambda c: c, "pins a variable more than once"),
-            (_family_with(order=(0, 0)), lambda c: c, "objective order repeats a variable"),
             (lambda f: f, _certificate_with(primal=()), "primal map has the wrong dimension"),
             (lambda f: f, _certificate_with(duals=()), "stage dual count"),
             (lambda f: f, _certificate_with(stage_values=()), "stage value count"),
@@ -694,17 +725,22 @@ PARAMETRIC = {
             (lambda f: f, _certificate_with(stage_values=(form(0, 1, 1),)), "value is not the primal objective map"),
             (lambda f: f, _certificate_with(duals=({1: Fraction(1)},)), "primal and dual affine values differ"))),
     "tensor_engine.parametric_verify:_verify_status": (
-        *(_problems(lambda family=family: _verify_status(family, B6[1][0]), lambda: _verify_status(B6[0], B6[1][0]),
-                    message)
+        # its own structure guards, which `verify_region` relies on (`verify_atlas`'s pre-check is planted below)
+        *(_problem(lambda family=family: _verify_status(family, B6[1][0]), lambda: _verify_status(B6[0], B6[1][0]),
+                   message)
           for family, message in (
               (replace(B6[0], rows=ABSENT_ROW), "row refers to an absent variable"),
               (replace(B6[0], pins=(ParametricPin(3, form(0, 0, 0)),)), "pin refers to an absent variable"),
               (replace(B6[0], order=(4,)), "objective order refers to an absent variable"),
-              (replace(B6[0], pins=(ParametricPin(0, form(0, 0, 0)),) * 2), "pins a variable more than once"),
+              (replace(B6[0], pins=(ParametricPin(0, form(0, 0, 0)),) * 2), "family pins a variable more than once"),
               (replace(B6[0], order=(0, 0)), "objective order repeats a variable"),
-              (replace(B6[0], disjunctions=CHOSEN.disjunctions), "does not resolve the family's disjunctions"))),
-        _problems(lambda: _verify_status(B6[0], DisjunctiveCertificate(B6[1][0].region, B6[1][0], choices=(0,))),
-                  lambda: _verify_status(B6[0], B6[1][0]), "no family disjunction to resolve"),
+              (replace(B6[0], disjunctions=CHOSEN.disjunctions),
+               "regional certificate does not resolve the family's disjunctions"))),
+        _problems(lambda: _verify_status(replace(CHOSEN, disjunctions=()), _chosen_certificate()), _chosen,
+                  "no family disjunction to resolve"),
+        # an enumerated disjunction's problems are `_verify_enumerated_disjunction`'s
+        _problem(lambda: _status(EITHER, _certificate_with(losing=())), lambda: _status(EITHER),
+                 "a losing branch certificate is missing"),
         _problems(lambda: _chosen(_certificate_with(choices=(0, 0))), _chosen, "choice count differs"),
         _problems(lambda: _chosen(lambda c: replace(c, certificate=replace(c.certificate, duals=({0: Fraction(2)},)))),
                   _chosen, "relaxation: "),
@@ -735,7 +771,7 @@ PARAMETRIC = {
               (_certificate_with(direction=()), "direction has the wrong dimension"),
               (_certificate_with(witness=(form(0, 1, 1),)), "wrong parameter dimension"),
               (_certificate_with(witness=()), "no feasible regional witness"),
-              (_certificate_with(duals=({0: Fraction(-1)},)), "finite prefix"),
+              (_certificate_with(witness=(form(-1, 0),)), "finite prefix: row 0 feasibility is not a region guard"),
               (_certificate_with(direction=(Fraction(-1),)), "violates row"),
               (_certificate_with(direction=(Fraction(0),)), "does not increase"))),
         _problems(lambda: _verify_status(replace(UNBOUNDED, pins=(ParametricPin(0, form(0, 0)),)),
@@ -751,24 +787,28 @@ PARAMETRIC = {
         _problems(lambda: _enumerated(change=lambda c: replace(c, certificate=replace(c.certificate, stage=4))),
                   _enumerated, "winner: "),
         _problems(lambda: _enumerated(change=lambda c: replace(c, losing=(replace(c.losing[0], duals=({}, )),))),
-                  _enumerated, "branch "),
+                  _enumerated, "branch 0: stage x: dual leaves free coefficients"),
         _problems(lambda: _enumerated(change=_swapped), _enumerated, "unbounded branch can beat"),
         _problems(lambda: _enumerated(BOUNDED, lambda c: _swapped(c, c.winner, InfeasibleCertificate(c.region, {}))),
                   lambda: _enumerated(BOUNDED), "feasible branch beats the infeasible winner"),
         _problems(lambda: _enumerated(BOUNDED, _swapped), lambda: _enumerated(BOUNDED), "bound can beat")),
     "tensor_engine.parametric_verify:verify_atlas": (
-        _problems(lambda: verify_atlas(replace(B6[0], rows=ABSENT_ROW), _explored(B6[0])),
-                  lambda: _atlas(B6[0]), "row refers to an absent variable"),
+        _problem(lambda: verify_atlas(replace(B6[0], rows=ABSENT_ROW), _explored(B6[0])),
+                 lambda: _atlas(B6[0]), "row refers to an absent variable"),
         _problems(lambda: _atlas(B6[0], lambda atlas: replace(atlas, tree=_split(form_width=3))),
                   lambda: _atlas(B6[0]), "split-tree form has the wrong parameter dimension"),
         _problems(lambda: _atlas(B6[0], lambda atlas: _regions(atlas, _certificate_with(duals=({0: Fraction(2)},)))),
-                  lambda: _atlas(B6[0]), "region 0: "),
+                  lambda: _atlas(B6[0]), "region 0: stage x: dual leaves free coefficients"),
         _problems(lambda: _atlas(SYMBOLIC, lambda atlas: _regions(atlas, _certificate_with(
             region=ParameterRegion(positive=(form(-1, 0),))))), lambda: _atlas(SYMBOLIC), "no representative point"),
         _problems(lambda: _atlas(PIECEWISE, lambda atlas: _regions(atlas, _certificate_with(region=ParameterRegion()))),
                   lambda: _atlas(PIECEWISE), "active piece is not guarded"),
         _problems(lambda: verify_atlas(B6[0], ()), lambda: verify_atlas(*B6), "does not cover"),
         _problems(lambda: verify_atlas(B6[0], B6[1][::2]), lambda: verify_atlas(*B6), "does not cover"),
+        # a region without guards covers the cone: its certificate's problems are the atlas's
+        _problem(lambda: verify_atlas(UNBOUNDED, (replace(_explored(UNBOUNDED).regions[0], direction=(Fraction(0),)),)),
+                 lambda: verify_atlas(UNBOUNDED, _explored(UNBOUNDED).regions),
+                 "region 0: stage x does not increase along unbounded direction"),
         _problems(lambda: _atlas(B6[0], lambda atlas: replace(atlas, tree=AtlasEmpty())), lambda: _atlas(B6[0]),
                   "empty leaf is feasible"),
         _problems(lambda: _atlas(B6[0], lambda atlas: replace(atlas, tree=AtlasLeaf(9))), lambda: _atlas(B6[0]),
@@ -779,23 +819,14 @@ PARAMETRIC = {
 
 
 
-# ---- a sum's rest over the blocks; the primcheck replay test ----------------------------------------------------
+# ---- a sum's rest over the blocks ------------------------------------------------------------------------------
 REST = {"fired": lambda rest: rest not in (None, MEAN_ZERO), "silent": lambda rest: rest in (None, MEAN_ZERO)}
 
 
-def _replayed(*dumps):
-    """`replay_test`'s test on a replay group of ``dumps`` (synthetic exports, `tests.plants.coverage`)."""
-    return replay_test(0)(lambda group: list(dumps))
-
-
-REST_AND_REPLAY = {
-    "tensor_engine.roles:_worst": (
-        Plant(lambda: _worst([MEAN_ZERO, "a per-layer buffer read", None]), lambda: _worst([MEAN_ZERO, None]), **REST),
-        Plant(lambda: _worst(["a per-layer buffer read"]), lambda: _worst([None]), **REST)),
-    "tests.primcheck_audit:replay_test.<locals>.test_checked_replays": tuple(
-        Plant(lambda corrupt=corrupt: _replayed(export(), corrupted(corrupt)), lambda: _replayed(export(), export()),
-              raises=AssertionError) for corrupt in CORRUPTIONS.values()),
+REST_OF_SUM = {
+    "tensor_engine.roles:_worst": Plant(
+        lambda: _worst([MEAN_ZERO, "a per-layer buffer read", None]), lambda: _worst([MEAN_ZERO, None]), **REST),
 }
 
 
-PLANTS |= CERTIFICATES | PARAMETRIC | REST_AND_REPLAY
+PLANTS |= CERTIFICATES | PARAMETRIC | REST_OF_SUM

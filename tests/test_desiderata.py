@@ -1362,15 +1362,15 @@ def test_the_depth_exponent_follows_from_non_laziness_and_the_stated_depth_coher
 
 @pytest.mark.parametrize("infeasible", [True, False])
 def test_a_search_leaf_lists_its_pins_in_the_order_lean_checks(infeasible):
-    """`lp.search_check` (Lean's `Solver.searchCheck`) reads a leaf's pins sorted; pinned in another order (b before a),
-    a feasible or an infeasible leaf's certificate must still pass it."""
-    from tensor_engine.lp import search_check
+    """Lean's `Solver.searchCheck` reads a leaf's pins sorted; pinned in another order (b before a), a feasible or an
+    infeasible leaf's certificate still lists them so."""
     a, b, c = (Var("sigma", name) for name in "abc")
     w = Affine(Mono.of(width=1))
     rows = [(Affine.var(c) + w, "c <= -1")] + [(w - Affine.var(c), "c >= 1")] * infeasible
     pinned = {b: F(0), a: F(0)}
     search = solve._certify_branches(rows, [a, b, c], [c], "width", pinned, (), None if infeasible else {c: F(-1), **pinned})
-    assert bool(search.tree.leaf.infeasible) == infeasible and search_check(search)
+    leaf = search.tree.leaf
+    assert bool(leaf.infeasible) == infeasible and leaf.pins == sorted(leaf.pin_values) == sorted(search.pin_values)
 
 
 def test_relaxed_maximum_has_a_verified_union_membership_witness(monkeypatch):
@@ -1590,10 +1590,9 @@ def test_merged_groups_are_exactly_the_shifted_families():
 def test_the_merged_case_split_finds_the_unmerged_maximum_and_certifies_it(monkeypatch):
     """A split on each group of shifted desiderata (`lp.merged`) returns what the split on one desideratum at a time
     returns (the same maximum, or the same failure) on random families, merged and unmerged ones mixed; its certified
-    search passes `verify` and the transcription of Lean's checker, and splits on merged groups."""
+    search passes `verify`, and splits on merged groups."""
     import random
     from tensor_engine import lp
-    from tensor_engine.lp import search_check
     rng = random.Random(4)
     merged_splits = 0
 
@@ -1622,7 +1621,7 @@ def test_the_merged_case_split_finds_the_unmerged_maximum_and_certifies_it(monke
             unmerged_result, unmerged_search = solved(case)
         assert merged_result == unmerged_result
         if search is not None:
-            assert verify_certificate(search) == [] and search_check(search)
+            assert verify_certificate(search) == []
             assert search.result == unmerged_search.result
             merged_splits += sum(len(split) > 1 for split in splits(search.tree))
     assert merged_splits
@@ -1649,9 +1648,8 @@ def test_a_search_split_merging_unshifted_disjunctions_is_rejected(monkeypatch):
     assert lp.satisfies(box, [F(0), F(1)]) and all(any(lp.satisfies([row], [F(0), F(1)]) for row in d)
                                                    for d in disjunctions)
     assert any("not shifted" in problem for problem in verify_certificate(forged))
-    assert not lp.search_check(forged)
     monkeypatch.setattr(lp, "_shifted_group", lambda disjunctions, group: True)
-    assert verify_certificate(forged) == [] and lp.search_check(forged)
+    assert verify_certificate(forged) == []
 
 
 def test_shifted_group_rejects_a_repeated_member():

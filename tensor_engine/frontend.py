@@ -6190,10 +6190,8 @@ class _Builder:
 
     def rms_exponent_drift(self, rms: list[float]) -> str | None:
         """The first axis along which RMS values measured in each build (base first) vanish or differ from the base
-        build's (relative 1e-6); None if all are zero or none does. For values compared on the same data in every
-        build."""
-        if not any(rms):
-            return None
+        build's (relative 1e-6); None if none does. For values compared on the same data in every build, not all
+        zero."""
         for axis, value in zip(self.build_axes, rms[1:]):
             if rms[0] == 0 or not math.isclose(value, rms[0], rel_tol=1e-6):
                 return axis

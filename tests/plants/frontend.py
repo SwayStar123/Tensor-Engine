@@ -17,7 +17,6 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Axis, _Builder, _data_dependent_branch, checked_key_count, trace
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
-from tensor_engine.torch_model import GraphModel
 from tests.plants import Plant, calls
 from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
 from tests.test_embedding_max_norm import TOKENS as TABLE_TOKENS, Table, _trace as _table_trace
@@ -31,7 +30,8 @@ from tests.test_physical_layouts import IMAGES, WS, Windows
 
 
 class _Unconvertible(MLP):
-    """An MLP holding what the float64 graph check cannot copy or convert (``what``), read by no op."""
+    """An MLP holding, read by no op, ``what``: a float buffer, or what the float64 graph check cannot copy or
+    convert."""
     def __init__(self, width, what=None):
         super().__init__(width)
         if what == "lock":
@@ -40,7 +40,8 @@ class _Unconvertible(MLP):
             self.count = nn.Parameter(torch.zeros(3, dtype=torch.long), requires_grad=False)
         elif what == "complex buffer":
             self.register_buffer("phase", torch.zeros(3, dtype=torch.complex64))
-
+        elif what == "float buffer":
+            self.register_buffer("offset", torch.zeros(3))
 
 
 class _TwoInputs(MLP):
@@ -90,30 +91,26 @@ def _complex_input():
                  {"x": "BF", "z": "B"})
 
 
-def _doubled_executor():
-    """The trace with the engine executor's output doubled (`GraphModel.forward`)."""
-    original = GraphModel.forward
-
-    def doubled(self, *args, **kwargs):
-        outputs, recorded = original(self, *args, **kwargs)
-        return [outputs[0] * 2], recorded
-
-    with mock.patch.object(GraphModel, "forward", doubled):
-        return _mlp()
+GRAPH_CHECK_FAULTS = (lambda: _mlp("lock"), lambda: _mlp("integer parameter"), lambda: _mlp("complex buffer"),
+                      _complex_input)
 
 
-GRAPH_CHECK_FAULTS = (_doubled_executor, lambda: _mlp("lock"), lambda: _mlp("integer parameter"),
-                      lambda: _mlp("complex buffer"), _complex_input)
+class _ZeroBias(MaybeUnused):
+    """A frozen zero bias the forward reads and the graph omits."""
+    def __init__(self, width):
+        super().__init__(width)
+        nn.init.zeros_(self.fc.bias)
+        self.fc.bias.requires_grad_(False)
 
 
 @functools.cache
-def _unused_rules():
-    traced = trace(MaybeUnused, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"}, check=False)
+def _unused_rules(build):
+    traced = trace(build, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"}, check=False)
     return traced, parameterize(derive(traced.graph), ADAM)
 
 
-def _unused_plan(build):
-    traced, rules = _unused_rules()
+def _unused_plan(build, traced_build=MaybeUnused):
+    traced, rules = _unused_rules(traced_build)
     return traced.init_plan(build(), rules, {"width": 128})
 
 
@@ -251,9 +248,10 @@ def _connected(how: str):
                                              {"blocks": frozenset()}, concrete)
 
 
-def _key_count(key_sizes: tuple):
-    """Query and key position axes without an input lineage, at query extents (4, 4, 4)."""
-    return checked_key_count(SimpleNamespace(name="scores"), Axis("pos"), Axis("pos"), (4, 4, 4), key_sizes)
+def _key_count(key_sizes: tuple, query_extent: int | None = None):
+    """Key positions without an input lineage, at query extents (4, 4, 4) of lineage ``query_extent``."""
+    return checked_key_count(SimpleNamespace(name="scores"), Axis("pos", runtime_position=query_extent), Axis("pos"),
+                             (4, 4, 4), key_sizes)
 
 
 def _drift(rms: list[float]):
@@ -349,15 +347,15 @@ def _rerouted(outputs):
         return trace(_Shifted, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
 
 
-def _detached_input(model, inputs, outputs):
-    """The module's outputs on its inputs detached: no gradient reaches them."""
-    return [model(*(x.detach() for x in inputs))]
-
-
 def _bent_gradient(model, inputs, outputs):
     """The module's outputs plus a term zero in value whose gradient in fc.weight is not."""
     square = model.fc.weight.square().sum()
     return [outputs[0] + (square - square.detach())]
+
+
+def _detached_input(model, inputs, outputs):
+    """The module's outputs on its inputs detached: no gradient reaches them."""
+    return [model(*(x.detach() for x in inputs))]
 
 
 def _spent(model, inputs, outputs):
@@ -365,6 +363,11 @@ def _spent(model, inputs, outputs):
     outputs = [model(*inputs)]
     outputs[0].sum().backward()
     return outputs
+
+
+def _unread_input():
+    """The trace of `_TwoInputs` on two float inputs, the second unread: no gradient reaches it on either side."""
+    return trace(_TwoInputs, lambda m: (torch.randn(2, 32), torch.randn(2, 32)), (16, 32), {"x": "BF", "z": "BF"})
 
 
 def _balled(change=lambda stored: None):
@@ -446,24 +449,31 @@ def _stand_in_leaf():
                 if args[1].__qualname__ == "_Builder.stand_in.<locals>.extent.<locals>.leaf")
 
 
+NOT_CHECKS = {
+    "tensor_engine.frontend:_build_check_graph":
+        "builds the check's engine; `_load_check_buffers` and `_load_check_parameters` decide the load",
+    "tensor_engine.frontend:_run_check_graph": "runs both sides; `_engine_outputs` and `_module_outputs` decide",
+}
+
 PLANTS = {
-    "tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf": tuple(
-        Plant(fault=lambda e=e: _stand_in_leaf()(e), clean=lambda: _stand_in_leaf()(("input", "x", 1)),
-              raises=ValueError) for e in ("batch", None)),       # no input's axis: the stand-in is declined
+    "tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf": Plant(
+        fault=lambda: _stand_in_leaf()("batch"), clean=lambda: _stand_in_leaf()(("input", "x", 1)),
+        raises=ValueError),       # no input's axis: the stand-in is declined
     "tensor_engine.frontend:_mask_positions": tuple(
         Plant(fault=lambda mask=mask, extents=extents: frontend._mask_positions("m", mask, extents),
               clean=lambda: frontend._mask_positions("m", [True, False, True, False], (4, 4)), raises=FrontendError)
         for mask, extents in (([True, False, True], (4, 4)), ([True, False, True, False], (6, 6)),
                               ([True, False, True, False], (4, 6)))),
-    "tensor_engine.frontend:_check_graph": tuple(Plant(fault=fault, clean=_mlp, raises=FrontendError)
-                                                 for fault in GRAPH_CHECK_FAULTS)
+    "tensor_engine.frontend:_check_graph": tuple(
+        Plant(fault=fault, clean=lambda: _mlp("float buffer"), raises=FrontendError) for fault in GRAPH_CHECK_FAULTS)
     + (Plant(lambda: _graph_checked(torch.zeros(2, 32, dtype=torch.float64)), _graph_checked,
              raises=FrontendError),),
     "tensor_engine.frontend:_Builder._check_third_build": Plant(
         fault=lambda: _scaled(True), clean=lambda: _scaled(False), raises=FrontendError),
     "tensor_engine.frontend:Traced._check_built_at": (
-        *(Plant(fault=lambda build=build: _unused_plan(build), clean=lambda: _unused_plan(lambda: MaybeUnused(128)),
-                raises=error) for build, _, error in SCENARIOS.values()),
+        *(Plant(fault=lambda build=build: _unused_plan(build),
+                clean=lambda: _unused_plan(lambda: _ZeroBias(128), _ZeroBias), raises=error)
+          for build, _, error in SCENARIOS.values()),
         Plant(fault=lambda: _stacked_plan(2), clean=lambda: _stacked_plan(1), raises=ValueError)),
     "tensor_engine.frontend:Traced.check_multiplier": tuple(
         Plant(fault=fault, clean=lambda: _multipliers(False), raises=FrontendError)
@@ -483,10 +493,10 @@ PLANTS = {
         Plant(fault=lambda how=how: _connected(how), clean=lambda: _connected("sequential"), raises=FrontendError)
         for how in RETURNS if how != "sequential"),
     "tensor_engine.frontend:checked_key_count": Plant(
-        fault=lambda: _key_count((6, 6, 6)), clean=lambda: _key_count((4, 4, 4)), raises=FrontendError),
+        fault=lambda: _key_count((6, 6, 6)), clean=lambda: _key_count((6, 6, 6), 4), raises=FrontendError),
     "tensor_engine.frontend:_Builder.rms_exponent_drift": (
         Plant(fault=lambda: _drift([1.0, 1.015]), clean=lambda: _drift([1.0, 1 + 1e-8])),
-        Plant(fault=lambda: _drift([0.0, 1.0]), clean=lambda: _drift([0.0, 0.0]))),
+        Plant(fault=lambda: _drift([0.0, 1.0]), clean=lambda: _drift([1.0, 1.0]))),
     "tensor_engine.frontend:_load_check_buffers": (
         Plant(lambda: _loaded(frontend._load_check_buffers, _drop("shift")),
               lambda: _loaded(frontend._load_check_buffers), raises=FrontendError),
@@ -502,28 +512,27 @@ PLANTS = {
         Plant(lambda: _loaded(frontend._load_check_parameters, lambda model: setattr(
             model.fc, "weight", nn.Parameter(torch.zeros(17, 32, dtype=torch.float64)))),
               lambda: _loaded(frontend._load_check_parameters), raises=FrontendError)),
-    "tensor_engine.frontend:_build_check_graph": Plant(
-        lambda: frontend._build_check_graph(_graph_check()[0], _module(_drop("head"))),
-        lambda: frontend._build_check_graph(_graph_check()[0], _module()), raises=FrontendError),
-    "tensor_engine.frontend:_run_check_graph": (
-        Plant(lambda: _rerun(inputs=(torch.zeros(2, 7, dtype=torch.float64),)), _rerun, raises=FrontendError),
-        Plant(lambda: _rerun(model=nn.Linear(5, 5).double()), _rerun, raises=FrontendError)),
     "tensor_engine.frontend:_compare_check_outputs": (
         Plant(lambda: frontend._compare_check_outputs([VALUE], [VALUE, VALUE]),
               lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError),
+        # the outputs reach the tensor comparer
         Plant(lambda: frontend._compare_check_outputs([VALUE], [2 * VALUE]),
-              lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError)),
+              lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError,
+              via="tensor_engine.frontend:_compare_check_tensor")),
     "tensor_engine.frontend:_compare_check_tensor": tuple(
         Plant(lambda graph=graph: frontend._compare_check_tensor(VALUE, graph, "output", 4.0),
               lambda: frontend._compare_check_tensor(VALUE, VALUE + 1e-14, "output", 4.0), raises=FrontendError)
         for graph in (VALUE + 1e-6, VALUE.reshape(1, 4), VALUE.clone().fill_(float("nan")))),
-    "tensor_engine.frontend:_compare_check_gradients": tuple(
-        Plant(lambda outputs=outputs: _rerouted(outputs), lambda: _rerouted(lambda model, inputs, outputs: outputs),
-              raises=FrontendError) for outputs in (_detached_input, _bent_gradient)),
+    "tensor_engine.frontend:_compare_check_gradients": (
+        Plant(lambda: _rerouted(_detached_input), _unread_input, raises=FrontendError),    # neither side reaches ``z``
+        # a parameter's projected gradient reaches its comparer
+        Plant(lambda: _rerouted(_bent_gradient), lambda: _rerouted(lambda model, inputs, outputs: outputs),
+              raises=FrontendError, via="tensor_engine.frontend:_compare_one_projection_gradients")),
     "tensor_engine.frontend:_compare_check_gradients.<locals>.module_gradients_of": Plant(
         lambda: _rerouted(_spent), lambda: _rerouted(lambda model, inputs, outputs: outputs), raises=FrontendError),
     "tensor_engine.frontend:_compare_check_constrained_parameters": Plant(
-        lambda: _balled(lambda stored: stored.mul_(2)), _balled, raises=FrontendError),
+        lambda: _balled(lambda stored: stored.mul_(2)), _balled, raises=FrontendError,
+        via="tensor_engine.frontend:_compare_check_tensor"),    # the check picks the rows and scale it compares
     "tensor_engine.frontend:_engine_outputs": Plant(
         lambda: _rerun(inputs=(torch.zeros(2, 7, dtype=torch.float64),)), _rerun, raises=FrontendError),
     "tensor_engine.frontend:_module_outputs": (

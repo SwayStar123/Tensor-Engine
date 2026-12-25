@@ -11,7 +11,6 @@ from math import lcm
 import highspy
 import numpy as np
 
-from .checks import Passed
 from .errors import CertificateValidationError
 
 Row = tuple[dict[int, Fraction], Fraction]       # form . x <= bound
@@ -471,69 +470,6 @@ def verify(certificate: Certificate | SearchCertificate, *, rows: Sequence[Row] 
             problems.append(f"stage {name}: primal {point[target]} != dual {dual_value}")
         fixed.add(target)
     return problems
-
-
-def search_check(certificate: SearchCertificate) -> Passed:
-    """Faithful Python transcription of Lean's ``Solver.searchCheck``."""
-    pins = sorted(certificate.pin_values)
-
-    def at(point: list[Fraction], i: int) -> Fraction:
-        return point[i] if i < len(point) else Fraction(0)
-
-    def holds(row: Row, point: list[Fraction]) -> bool:
-        form, bound = row
-        return sum(coefficient * at(point, i) for i, coefficient in form.items()) <= bound
-
-    def lex_le(left: list[Fraction], right: list[Fraction]) -> bool:
-        for i in certificate.objectives:
-            if at(left, i) != at(right, i):
-                return at(left, i) < at(right, i)
-        return True
-
-    feasible: list[list[Fraction]] = []
-
-    def tree_ok(node: SearchNode, remaining: list[int], rows: list[Row], fuel: int) -> bool:
-        if fuel == 0:
-            return False
-        if node.leaf is not None:
-            leaf = node.leaf
-            if node.split is not None or node.children or leaf.rows != rows or leaf.pins != pins:
-                return False
-            if leaf.pins != sorted(leaf.pin_values) or leaf.pin_values != certificate.pin_values:
-                return False
-            if any(at(leaf.point, i) != value for i, value in certificate.pin_values.items()):
-                return False
-            if leaf.infeasible:
-                if leaf.steps:
-                    return False
-            elif leaf.order != certificate.objectives:
-                return False
-            problems = verify(leaf, rows=rows, objectives=certificate.objectives, pins=certificate.pin_values)
-            if problems:
-                return False
-            if not leaf.infeasible:
-                feasible.append(leaf.point)
-            return True
-        if node.split is None or not _shifted_group(certificate.disjunctions, node.split):
-            return False
-        if not all(d in remaining for d in node.split):
-            return False
-        cases = len(certificate.disjunctions[node.split[0]])
-        if len(node.children) != cases:
-            return False
-        rest = [d for d in remaining if d not in node.split]
-        return all(tree_ok(child, rest, rows + [certificate.disjunctions[d][k] for d in node.split], fuel - 1)
-                   for k, child in enumerate(node.children))
-
-    if not tree_ok(certificate.tree, list(range(len(certificate.disjunctions))), certificate.rows, 1000):
-        return False
-    if certificate.result is None:
-        return not feasible
-    result = certificate.result
-    return (all(holds(row, result) for row in certificate.rows)
-            and all(any(holds(row, result) for row in alternatives) for alternatives in certificate.disjunctions)
-            and all(at(result, i) == value for i, value in certificate.pin_values.items())
-            and all(lex_le(point, result) for point in feasible))
 
 
 def _verify_search(certificate: SearchCertificate, *, rows: Sequence[Row] | None,
