@@ -710,7 +710,7 @@ def test_rounded_key_can_expand_at_strength_two(monkeypatch):
     g, op = _premise_graph(beta=lambda g, b: g.add(b, b, "twice"))
     _, key, _, gate = op.inputs
     # Supply the exact interval at the producer boundary: scalar doesn't propagate through add.
-    monkeypatch.setattr(of(gate.producer), "value_bounds", lambda _: (0, 2))
+    monkeypatch.setitem(vars(of(gate.producer)), "value_bounds", lambda _: (0, 2))
     ctx = SimpleNamespace(dtype=torch.float32)
     k = of(key.producer).run(key.producer, [torch.ones(1, 2, 1, 7)], None, ctx)
     b = g.tensors["beta"].producer
@@ -746,11 +746,11 @@ def test_erasure_reads_the_executed_guard_cap(monkeypatch, strength):
     source = original(key)
     # A weaker (still valid) guarantee from the same kernel must withhold both verdicts.
     weaker = replace(source.l2_rounding, squared_cap=Fraction(5, 2))
-    monkeypatch.setattr(norm, "defn", lambda x: replace(source, l2_rounding=weaker) if x is key else original(x))
+    monkeypatch.setitem(vars(norm), "defn", lambda x: replace(source, l2_rounding=weaker) if x is key else original(x))
     assert core.transition_radius(op, definition) is None
     assert CONTRACTION_PREMISE in primitive.stated(op)
     assert not primitive.decided(op)
-    monkeypatch.setattr(norm, "defn", original)
+    monkeypatch.setitem(vars(norm), "defn", original)
     monkeypatch.setattr(core, "_LIB", None)
     assert CONTRACTION_PREMISE in primitive.stated(op)
     assert not primitive.decided(op)

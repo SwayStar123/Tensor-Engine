@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from .. import constants, core
+from ..steps import STEPS
 from ..assumptions import Stated
 from ..init_law import InitLaw
 from .memo import dependent, fact
@@ -988,6 +989,8 @@ def evaluate(out, op, xs, ctx, *, supplied=False) -> Law:
                 rms = constants.act_rms(y.fn, x.rms)
                 gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
                 return Law(rms, gram, image=Image(y.fn, x))
+            if y.fn in STEPS and len(y.args) == 1:
+                return _step(y.fn, _even(read(y.args[0]), op), op)
         if (law := _polynomial(y, op, read, ctx)) is not None or (law := _region(y, op, read)) is not None:
             return law
         if isinstance(y, t.Red) and y.how in ("sum", "mean") and y.groups == 1:
@@ -997,6 +1000,20 @@ def evaluate(out, op, xs, ctx, *, supplied=False) -> Law:
             return opaque(moments(y, transition, op, [_even(x, op).moments for x in xs], ctx))
         raise FirstStepRefused(f"{op.output.name}: no moment law for {type(y).__name__}")
     return read(out)
+
+
+def _step(fn: str, x: Law, op) -> Law:
+    """A step leaf of a Gaussian input: its moments by quadrature over the input law, split at its breakpoints."""
+    import torch
+    from ..activations import resolve
+    leaf = STEPS[fn]
+
+    def f(v):
+        return resolve(leaf.torch)(torch.as_tensor(v, dtype=torch.float64)).numpy()
+
+    points = leaf.breakpoints(constants.TAIL * x.rms)
+    moments = {k: constants.scalar_moments(op.output.name, f, x.rms, g.rho, points) for k, g in x.gram.items()}
+    return Law(next(iter(moments.values()))[0], {k: Gram(rho) for k, (_, rho) in moments.items()})
 
 
 def predict(out, op, xs, ctx):

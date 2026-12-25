@@ -294,26 +294,40 @@ def test_a_kernel_with_a_missing_adjoint_cannot_bind_the_derived_program(monkeyp
     left["count"] = right["count"]
     left["mean"] = type(left["mean"])(left["noise"], right["mean"].parts[-1])
     wrong = replace(da, args=tuple(left.items()))
-    monkeypatch.setattr(primitive, "rule_set", replace(declared, backward=(wrong, db)))
+    monkeypatch.setitem(vars(primitive), "rule_set", replace(declared, backward=(wrong, db)))
     with pytest.raises(DerivationError, match="counts|adjoint sum laws"):
         g.define(scores, xs, "broken")
-    monkeypatch.setattr(primitive, "rule_set", replace(declared, backward=declared.backward[:1]))
+    monkeypatch.setitem(vars(primitive), "rule_set", replace(declared, backward=declared.backward[:1]))
     with pytest.raises(DerivationError, match="claim program|adjoint sum laws"):
         g.define(scores, xs, "broken")
     assert "broken" not in g.tensors
 
 
-def test_joint_fourth_moment_is_required_for_an_unweighted_inner_product():
+def test_a_summed_square_of_one_subterm_reads_the_square_sum_law_and_a_shared_source_product_refuses():
+    """|x|^2 spelled three ways is a sum of nonnegative squares (its mean n E[x^2]), read under `SQUARE_KURTOSIS`
+    (`sum_of_squares`): entries of n^(-1/2) sum to exactly order 1. x tanh(x) over two ports multiplies two different
+    subterms of one source: still refused."""
+    from tensor_engine.assumptions import SQUARE_KURTOSIS
+    for k in range(3):
+        g = Graph()
+        d = g.dim("d", width=1)
+        raw = g.scale(g.input("x", d, encoding="dense"), Mono.of(width="-1/2"), "small")
+        x, z = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
+        dot = (t.ein((t.B, t.P), x, x), t.ein((t.B, t.P), x, z), t.red("sum", x.labels[-1:], t.co("mul", x, z)))[k]
+        y = g.define(t.Defn(dot), [raw, raw], "dot")
+        square = y.producer.inputs[0].producer
+        assert (y.producer.kind, square.kind, square.inputs) == ("feature_reduce", "mul", (raw, raw)), k
+        assert SQUARE_KURTOSIS in g.stated, k
+        g.loss(g.linear(g.expand(y, (g.dim("one", base_size=1),), "lift", new=(0,)), g.dim("out"), "head"))
+        forward = derive_for(g, ADAM).forward
+        assert (forward[square.output.name], forward["dot"]) == (Mono.of(width=-1), Mono()), k
     g = Graph()
     d = g.dim("d", width=1)
-    xs = [g.input(s, d, encoding="dense") for s in ("x", "z")]
+    raw = g.input("x", d, encoding="dense")
     x, z = (t.Input((t.B, t.P, t.feature(d)), i) for i in range(2))
-    for dot, args in ((t.ein((t.B, t.P), x, x), xs),
-                      (t.ein((t.B, t.P), x, z), [xs[0], xs[0]]),
-                      (t.red("sum", x.labels[-1:], t.co("mul", x, z)), [xs[0], xs[0]])):
-        with pytest.raises(DerivationError, match="joint fourth-moment"):
-            g.define(t.Defn(dot), args, "dot")
-        assert not g.ops
+    with pytest.raises(DerivationError, match="joint fourth-moment"):
+        g.define(t.Defn(t.ein((t.B, t.P), x, z)), [raw, g.act(raw, "tanh", "y")], "dot")
+    assert SQUARE_KURTOSIS not in g.stated
 
 
 def test_equal_counts_do_not_identify_query_and_key_axes():
@@ -361,7 +375,7 @@ def test_weighted_sum_requires_its_premises_and_the_core(monkeypatch):
             with pytest.raises(DerivationError, match="premises"):
                 g.define(source, xs, "missing")
         with monkeypatch.context() as m:
-            m.setattr(of(y.producer), "assumes", ())
+            m.setitem(vars(of(y.producer)), "assumes", ())
             with pytest.raises(DerivationError, match="premises"):
                 g.define(source, xs, "missing")
         with monkeypatch.context() as m:
@@ -641,7 +655,7 @@ def test_count_provenance_follows_the_quantity_reader(monkeypatch):
     for _ in range(14):
         count = r.Sum(count, count)
     changed = replace(dv, over=count, e=r.Sum(dv.e.parts[0], r.aligned_gain(count, r.Str("gradient_coherence"))))
-    monkeypatch.setattr(primitive, "rule_set", replace(primitive.rule_set, backward=(dw, changed)))
+    monkeypatch.setitem(vars(primitive), "rule_set", replace(primitive.rule_set, backward=(dw, changed)))
     calls = []
     original = semantics._EVALUATORS[r.Var]
 
@@ -721,7 +735,7 @@ def test_an_equivalent_guard_cannot_activate_an_inactive_rank(monkeypatch):
     d = g.dim("pair", base_size=2)
     op = g.norm(g.input("x", d, encoding="dense"), "projection", gain=False).producer
     primitive = of(op)
-    monkeypatch.setattr(primitive, "rule_set", deepcopy(primitive.rule_set))
+    monkeypatch.setitem(vars(primitive), "rule_set", deepcopy(primitive.rule_set))
     assert not primitive.unattained_inputs(op, claims.RMS_NORM_BACKWARD, g)
     assert primitive.unattained_inputs(op, claims.LAYER_NORM_BACKWARD, g) == {0}
 
@@ -807,7 +821,7 @@ def test_two_growing_feature_counts_cannot_be_replaced_by_one(monkeypatch):
     assert quantity(args["size"], op) == h.size + d.size
     args["size"] = r.Var("output_size")
     wrong = replace(f, then=replace(f.then, args=tuple(args.items())))
-    monkeypatch.setattr(primitive, "rule_set", replace(primitive.rule_set, forward=wrong))
+    monkeypatch.setitem(vars(primitive), "rule_set", replace(primitive.rule_set, forward=wrong))
     with pytest.raises(DerivationError, match="counts"):
         g.define(source, xs, "bad")
 
@@ -858,7 +872,7 @@ def test_an_extra_summand_cannot_supply_a_projection_certificate(monkeypatch):
     law = claims.RMS_NORM_BACKWARD
     assert not primitive.unattained_inputs(op, law, g)
     grad, = primitive.rule_set.backward
-    monkeypatch.setattr(primitive, "rule_set", replace(primitive.rule_set, backward=(r.Sum(grad, r.G),)))
+    monkeypatch.setitem(vars(primitive), "rule_set", replace(primitive.rule_set, backward=(r.Sum(grad, r.G),)))
     assert primitive.unattained_inputs(op, law, g) == {0}
 
 
@@ -1311,7 +1325,7 @@ def test_a_weaker_remainder_cannot_bind_the_row_law(monkeypatch):
     rule = of(g.define(source, [p, v], "clean").producer)
     weak = replace(SPREAD_ATTENTION, remainder=None)
     assert weak == SPREAD_ATTENTION
-    monkeypatch.setattr(rule, "assumes", tuple(weak if a == SPREAD_ATTENTION else a for a in rule.assumes))
+    monkeypatch.setitem(vars(rule), "assumes", tuple(weak if a == SPREAD_ATTENTION else a for a in rule.assumes))
     with pytest.raises(DerivationError, match="premises"):
         g.define(source, [p, v], "missing")
 
@@ -1348,7 +1362,7 @@ def test_row_evidence_needs_full_eligibility_and_the_core(monkeypatch, heads):
     for inverse in (t.co("reciprocal", total), t.co("pow", total, t.Const((), -1.))):
         with monkeypatch.context() as m:
             alternative = replace(definition, out=t.co("mul", e, inverse))
-            m.setattr(primitive, "defn", lambda op: alternative)
+            m.setitem(vars(primitive), "defn", lambda op: alternative)
             assert disclosed()
     from tensor_engine.defn.canonical import rebuild
     rebuilt = {}
@@ -1357,7 +1371,7 @@ def test_row_evidence_needs_full_eligibility_and_the_core(monkeypatch, heads):
         if isinstance(node, t.Red) and node.how == "max":
             new = replace(new, first=t.Const(node.arg.labels, 0.))
         rebuilt[node] = new
-    monkeypatch.setattr(primitive, "defn", lambda op: replace(definition, out=rebuilt[definition.out]))
+    monkeypatch.setitem(vars(primitive), "defn", lambda op: replace(definition, out=rebuilt[definition.out]))
     assert row_source(weights) is None and reader.averaging(op, 1) is None
     assert disclosed()
 
@@ -1375,7 +1389,7 @@ def test_row_consumers_share_the_checked_product_under_multiplier_reordering(mon
     assert expected is not None
     for args in ((t.Fac(), definition.out), (definition.out, t.Fac())):
         with monkeypatch.context() as m:
-            m.setattr(rule, "defn", lambda _: replace(definition, out=t.co("mul", *args)))
+            m.setitem(vars(rule), "defn", lambda _: replace(definition, out=t.co("mul", *args)))
             assert rule.averaging(op, 1) == expected
             assert set(rule.assumes) <= set(rule.own_stated(op))
 
@@ -1395,7 +1409,7 @@ def test_count_condition_is_independent_of_boolean_spelling(monkeypatch):
     from tensor_engine.defn import ein
     _, dv = primitive.rule_set.backward
     dw = ein.emit(ein.coefficient_sum(r.G, mix.VALUES, r.K, count))
-    monkeypatch.setattr(primitive, "rule_set", replace(primitive.rule_set, backward=(dw, dv)))
+    monkeypatch.setitem(vars(primitive), "rule_set", replace(primitive.rule_set, backward=(dw, dv)))
     assert g.define(source, [w, v], "reversed").dims == op.output.dims
 
 
@@ -1433,7 +1447,7 @@ def test_earliest_layer_cannot_change_a_certified_write_count(monkeypatch):
     assert 2 not in primitive.unattained_inputs(op, COEFFICIENT_GRADIENT, g)
     count = r.If(r.Le(r.Attr("depth"), r.Var("copy_axis_size")), r.ONE_, write.over)
     changed = ein.emit(ein.coefficient_sum(r.G, r.Input(3), r.K, count, collapse=True))
-    monkeypatch.setattr(primitive, "rule_set", replace(rule, backward=(stream, mixing, changed, branch)))
+    monkeypatch.setitem(vars(primitive), "rule_set", replace(rule, backward=(stream, mixing, changed, branch)))
     assert executed(Assumptions()) == clean
     assert executed(a)[2] != clean[2]
     assert 2 in primitive.unattained_inputs(op, COEFFICIENT_GRADIENT, g)
@@ -1561,6 +1575,7 @@ def test_rank_requires_the_executing_branch_of_the_mathematical_claim(monkeypatc
 @pytest.mark.parametrize("form", ["sum", "ein", "factored"])
 def test_product_support_survives_fusion_and_rule_repackaging(monkeypatch, form):
     from tensor_engine import rulelang as r
+    from tensor_engine.assumptions import SQUARE_KURTOSIS
     from tensor_engine.primitives import of
 
     g = Graph()
@@ -1579,7 +1594,11 @@ def test_product_support_survives_fusion_and_rule_repackaging(monkeypatch, form)
     _execution(form, source, inputs, [output.producer], output)
     producer = of(shared.producer)
     for rule in (producer.rule_set, r.RuleSet(**vars(producer.rule_set))):
-        monkeypatch.setattr(producer, "rule_set", rule)
+        monkeypatch.setitem(vars(producer), "rule_set", rule)
+        if form == "sum":       # a sum of squares of one subterm: `sum_of_squares` under its kurtosis premise
+            assert g.define(t.Defn(source), [shared], f"squares_{len(g.ops)}").producer.inputs == (shared,)
+            assert SQUARE_KURTOSIS in g.stated
+            continue
         with pytest.raises(DerivationError, match="joint fourth-moment"):
             g.define(t.Defn(source), [shared, *rest], "invalid")
 

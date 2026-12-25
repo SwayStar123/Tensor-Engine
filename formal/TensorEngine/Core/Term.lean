@@ -14,6 +14,7 @@
    `Proofs/Core/Term.lean`. -/
 import Std.Data.HashSet.Basic
 import TensorEngine.Core.Reads
+import TensorEngine.Core.Step
 import TensorEngine.Core.TermIndex
 
 namespace TensorEngine.Core.Term
@@ -316,8 +317,9 @@ def arcs (t : Term) : Node → List Arc
   | .co _ "mul" args =>
     let zs := firstZeros t
     args.map fun a => {arg := a, zero := args.any fun b => a != b && zs.getD b false, cut := besides t args}
-  | n@(.co _ _ args) =>
-    let detached := singleton t n
+  | n@(.co _ fn args) =>
+    -- a step leaf's value flows, its gradient is zero (torch's: piecewise constant), as `Scalar.detached` reads it
+    let detached := singleton t n || (Step.leaf fn).isSome
     args.map fun a => {arg := a, detached := detached, cut := besides t args}
   | .red ls over a _ =>
     -- A retained reduction axis ranges over the current group, not certainly the full axis.

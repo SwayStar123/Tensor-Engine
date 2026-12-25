@@ -2066,6 +2066,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
+- **`scalar.onset` end to end.** `transfer`, `evaluate` and `verdict` have no theorem over a tensor semantics (the
+  class split through entrywise ops, the axes test, `where`, `patch`); only the per-rule lemmas and the witnessed
+  group (`witnessed_sum_sound`) are proved.
+- **Fresh additive draw, open premises.** `Scalar.Support.fresh_addend_*` trusts that `Dependence.Independent` is
+  probabilistic independence, that a stepped draw keeps a density, and that an obligation-free factor is not
+  identically zero (a relu of a finite-width draw is, with probability 2^-n). Derive or state them.
 - **O35 interval ops unchecked against torch.** `Ival.log1p`, `sin`, `softplus`, `abs`, `sign` (core activation and
   nested-moment programs) have no Lean-vs-torch spot check; the order-one mirror skips them (no integrand reads them).
 - **Sorry scan blind to cached modules.** `test_lake_build_everything` reads `sorry` from lake's replayed warnings; a

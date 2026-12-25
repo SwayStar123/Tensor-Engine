@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from .. import core
+from ..assumptions import SQUARE_KURTOSIS
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import CountDAG, Dim, conv_extent, parameter_axes
@@ -102,6 +103,7 @@ class Reading:
             return witnesses[key]
 
         resources = set()
+        squares = []
         number = 0
 
         def apply(cell):
@@ -158,6 +160,10 @@ class Reading:
             if isinstance(t, term.Red) or dot is not None and contractions.summed(dot):
                 for x in xs:
                     source = product_sources(x, supports)
+                    # A sum of squares of one subterm: nonnegative terms, read by `SUM_OF_SQUARES`.
+                    if isinstance(t, term.Red) and t.how in ("sum", "mean") and source.square:
+                        squares.append(SQUARE_KURTOSIS)
+                        continue
                     if source.multiplied:
                         require(core.available(), t, core.UNAVAILABLE.name + ": product support separation")
                         require(source.separated, t, "a joint fourth-moment sum law for a product sharing a source")
@@ -212,8 +218,9 @@ class Reading:
             # A chart checks its original execution first. Also certify any folded arithmetic
             # before committing the expanded graph.
             _source_scales(self.source)
-            for cell in values:
-                graph.stated.extend(p for p in cell.premises if p not in graph.stated)
+            for p in (*squares, *(p for cell in values for p in cell.premises)):
+                if p not in graph.stated:
+                    graph.stated.append(p)
             return y
         except Exception:
             # The incremental position pass may already have visited the provisional ops.

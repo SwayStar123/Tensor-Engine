@@ -3297,3 +3297,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   closed-over parameters and declared fields (floats to 12 digits), not bytecode, so it loads on another Python or torch;
   a refusal names the entry and both functions. Two different lambdas of one scope read alike. A table first imported
   after a derivation no longer refuses its pickle.
+- **A fresh additive draw clears chart debt; `scalar.onset` review fixes (2026-12-25).** `Scalar.Support`: a frame
+  whose output is D + k G, G a draw fresh for its input and for every other port (`Dependence.Analysis.fresh`), no
+  longer carries its ports' chart debt (`Addend.clears`; `shape_sound`, `clears_sound`, `fresh_addend_null`,
+  `fresh_addend_support`); `chart_sound` and `boundary_sound` now assume no such draw. `scalar.onset`: a witness only
+  for one group (`witnessed`), its premise discharged (`witnessed_sum_sound`); a nonzero value on a mask's keys
+  answers `masked` and needs the hidden-key declaration; two `Draw` nodes are never one value.

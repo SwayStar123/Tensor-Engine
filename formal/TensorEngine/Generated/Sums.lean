@@ -63,4 +63,16 @@ def centred_mean_square_identity : Prop :=
     ∫ ω, (∑ i, (X i ω - (∑ j, X j ω) / n) ^ 2) / n
       = (1 - (1 : ℝ) / n) * ((∑ i, ∫ ω, (X i ω) ^ 2) / n)
 
+/-- A sum of squares S = sum_j Y_j^2 of n terms in L^4 (any joint law) with bounded kurtosis, E[Y_j^4] <= k^2 (E[Y_j^2])^2, is nonnegative, has mean E[S] = sum_j E[Y_j^2] and second moment E[S]^2 <= E[S^2] <= k^2 E[S]^2 (Cauchy-Schwarz: E[Y_i^2 Y_j^2]^2 <= E[Y_i^4] E[Y_j^4]). Its RMS is its mean within the factor |k|: nonnegative terms cannot cancel, so no sign premise and no independence is needed.
+    Used by: defn.program.Reading.bind (a sum or mean of a product of one subterm with itself reads no joint fourth-moment refusal: `primitives.base.squared`). -/
+def sum_of_squares_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (k : ℝ) (Y : Fin n → Ω → ℝ),
+    ∀ (hr_memlp_four : ∀ j, MemLp (Y j) 4 volume),
+    ∀ (hp_bounded_kurtosis_of_squared_entries : ∀ j, ∫ ω, (Y j ω) ^ 4 ≤ k ^ 2 * (∫ ω, (Y j ω) ^ 2) ^ 2),
+    (∀ ω, 0 ≤ ∑ j, (Y j ω) ^ 2) ∧
+    ∫ ω, ∑ j, (Y j ω) ^ 2 = ∑ j, ∫ ω, (Y j ω) ^ 2 ∧
+    (∫ ω, ∑ j, (Y j ω) ^ 2) ^ 2 ≤ ∫ ω, (∑ j, (Y j ω) ^ 2) ^ 2 ∧
+    ∫ ω, (∑ j, (Y j ω) ^ 2) ^ 2 ≤ k ^ 2 * (∑ j, ∫ ω, (Y j ω) ^ 2) ^ 2
+
 end TensorEngine

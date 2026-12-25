@@ -28,6 +28,7 @@ from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, core, provenance, roles, rule_memo, rules
 from .defn import memo as structural
+from .defn.scalar import sweeping
 from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, INIT_KINK_DENSITY,
                           FIXED_ID_LAW, NESTED_BUILT_SHARE, NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED,
                           NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, PROPAGATION_START, ROW_MEMORY,
@@ -148,16 +149,17 @@ def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> 
     residuals = _stream_ops(graph)
     flags: dict[str, bool] = {t.name: start(t.name) for t in graph.tensors.values() if t.producer is None}
     previous: dict[str, bool] = {}
-    for _ in range(len(graph.ops) + 2):
-        for op in graph.ops:
-            value = rule(op, flags)
-            if op.stream_role == "start" and previous:
-                stream_ops = residuals.get(op.output.name, ())
-                value = combine(value, previous, op, stream_ops)
-            flags[op.output.name] = value
-        if flags == previous:
-            return flags
-        previous = dict(flags)
+    with sweeping(graph):
+        for _ in range(len(graph.ops) + 2):
+            for op in graph.ops:
+                value = rule(op, flags)
+                if op.stream_role == "start" and previous:
+                    stream_ops = residuals.get(op.output.name, ())
+                    value = combine(value, previous, op, stream_ops)
+                flags[op.output.name] = value
+            if flags == previous:
+                return flags
+            previous = dict(flags)
     raise RuntimeError("onset: stream fixed point not reached")
 
 

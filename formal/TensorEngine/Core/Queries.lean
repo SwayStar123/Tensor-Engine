@@ -35,6 +35,7 @@ import TensorEngine.Core.Rank
 import TensorEngine.Core.RowApi
 import TensorEngine.Core.ScalarBoundsApi
 import TensorEngine.Core.ScalarKeysApi
+import TensorEngine.Core.ScalarOnset
 import TensorEngine.Core.ScalarSeries
 import TensorEngine.Core.ScalarSupport
 import TensorEngine.Core.ScaleApi
@@ -93,8 +94,27 @@ def proved : List (String × List String) :=
    ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound", "TensorEngine.Core.Scalar.Sample.still_sound"]),
    ("scalar.support", ["TensorEngine.Core.Scalar.Support.chart_sound", "TensorEngine.Core.Scalar.Support.boundary_sound",
+      "TensorEngine.Core.Scalar.Support.chart_cleared", "TensorEngine.Core.Scalar.Support.shape_sound",
+      "TensorEngine.Core.Scalar.Support.clears_sound", "TensorEngine.Core.Scalar.Support.fresh_addend_null",
+      "TensorEngine.Core.Scalar.Support.fresh_addend_support",
       "TensorEngine.Core.Scalar.Support.join_sound", "TensorEngine.Core.Scalar.Support.kernel_sound",
       "TensorEngine.Core.Scalar.Support.consistent_sound", "TensorEngine.Core.Scalar.Support.margin_sound"]),
+   ("scalar.onset", ["TensorEngine.Core.Scalar.Onset.neg_sound",
+      "TensorEngine.Core.Scalar.Onset.add_sound",
+      "TensorEngine.Core.Scalar.Onset.mul_sound",
+      "TensorEngine.Core.Scalar.Onset.inv_sound",
+      "TensorEngine.Core.Scalar.Onset.exp_sound",
+      "TensorEngine.Core.Scalar.Onset.max2_sound",
+      "TensorEngine.Core.Scalar.Onset.repeated_sound",
+      "TensorEngine.Core.Scalar.Onset.max_sound",
+      "TensorEngine.Core.Scalar.Onset.mean_sound",
+      "TensorEngine.Core.Scalar.Onset.mixedReduce_spec",
+      "TensorEngine.Core.Scalar.Onset.mixed_sum_sound",
+      "TensorEngine.Core.Scalar.Onset.mixed_max_sound",
+      "TensorEngine.Core.Scalar.Onset.predicate_witness",
+      "TensorEngine.Core.Scalar.Onset.witnessed_spec",
+      "TensorEngine.Core.Scalar.Onset.witnessed_sum_sound",
+      "TensorEngine.Core.Scalar.Onset.witnessed_max_sound"]),
    ("scalar.uniformMap", ["TensorEngine.Core.Scalar.uniformMap_sound"]),
    ("scalar.affine", ["TensorEngine.Core.Scalar.affinity_sound", "TensorEngine.Core.Scalar.plain_sound"]),
    ("slots", [
@@ -238,6 +258,7 @@ def query (request : String) : Except String String :=
     | some "scalar.powers" => ScalarApi.powers.run' tokens.tail
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
     | some "scalar.support" => Scalar.Support.run.run' tokens.tail
+    | some "scalar.onset" => Scalar.Onset.run.run' tokens.tail
     | some "scalar.uniformMap" => ScalarApi.uniformMap.run' tokens.tail
     | some "scalar.affine" => ScalarApi.affinity.run' tokens.tail
     | some "slots" => Slots.answer.run' tokens.tail
