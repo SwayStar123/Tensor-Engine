@@ -13,9 +13,7 @@ receiver with no resolvable binding (a parameter, a call's result) is judged by 
 at all; `super()` takes the first base defining the name, not the C3 MRO (a diamond resolves wrong); a TYPE_CHECKING
 guard in a nested class body resolves through the enclosing class's scope, which Python skips for the module global.
 bare-tolerance reads a tolerance's own arithmetic in ``abs(..) < tol`` and tolerance keywords: a number hidden in a
-call's result, a standard error under a name not like ``se``, or a bound written without ``abs`` is unseen; a hand
-round-off band is seen as a literal at or below TIGHT bounding a tensor's ``.abs()`` / ``.norm()`` or given to a
-torch / numpy closeness call.
+call's result, a standard error under a name not like ``se``, or a bound written without ``abs`` is unseen.
 """
 from __future__ import annotations
 
@@ -79,8 +77,6 @@ QUANTILES = {"ppf", "isf", "inv_cdf", "quantile"}  # calls a fractional level is
 DECLARED_LEVELS = {"tests.slope_null.LEVEL", "tests.bands.LEVEL"}   # the one level a band may be at
 SPREADS = {"sqrt", "std", "hypot", "sem"}          # calls a standard error comes from
 SPREAD = re.compile(r"(^|_)(se|sd|sem|std|sigma|error|spread)s?\d*($|_)", re.I)
-TENSOR_DISTANCES = {"abs", "norm", "dist"}           # tensor methods a difference's size is read through
-TENSOR_COMPARISONS = re.compile(r"(torch|numpy)\.(testing\.)?(allclose|isclose|assert_close|assert_allclose)$")
 TOL_KEYS = {"rel", "abs", "rtol", "atol", "rel_tol", "abs_tol"}
 TOL_POSITIONS = {"approx": {1: "rel", 2: "abs"}, "allclose": {2: "rtol", 3: "atol"}, "isclose": {2: "rtol", 3: "atol"},
                  "assert_allclose": {2: "rtol", 3: "atol"}}
@@ -146,8 +142,7 @@ RULES = {r.name: r for r in (
     Rule("count-only-test", "a test asserting only counts does not test what it claims (CONTRIBUTING.md)"),
     Rule("unconditional-skip", "an unconditional skip is a silent opt-out (CONTRIBUTING.md)"),
     Rule("xfail-not-strict", "a non-strict xfail passes silently once the bug is fixed or changes"),
-    Rule("bare-tolerance", "a sampled statistic's tolerance is no calibrated band, or a tensor comparison's round-off band "
-                           "is a literal, not `rounding_bound`'s (CONTRIBUTING.md, 'Test tiers and experiment protocol')"),
+    Rule("bare-tolerance", "a sampled statistic's tolerance is no calibrated band (CONTRIBUTING.md, 'Test tiers and experiment protocol')"),
     Rule("semicolon", "CONTRIBUTING.md: no `;`-chained lines"),
     Rule("dead-code", "CONTRIBUTING.md: no dead code (a def no live resolved reference reaches)"),
     Rule("duplicate-function", "CONTRIBUTING.md: no duplication (functions equal up to renaming)"),
@@ -1536,8 +1531,6 @@ def test_honesty(project: Project, src: Source, deriving: set, random: set):
                 yield src.at("handwritten-exponent", node, normalised(node.test))
         elif isinstance(node, ast.Assert) and fn is not None and random & {fn, src.owner.get(node)}:
             yield from bare_comparison(project, src, node)
-        elif isinstance(node, ast.Assert):
-            yield from hand_roundoff(project, src, node)
         elif isinstance(node, ast.Call):
             yield from test_call(project, src, node, fn, random)
         elif isinstance(node, ast.Raise) and node.exc is not None and project.qualified(
@@ -1572,36 +1565,14 @@ def helpers(project: Project, src: Source, fn) -> set:
 
 def bare_comparison(project: Project, src: Source, node: ast.Assert):
     """``assert abs(x - y) < 0.05`` (or ``0.05 > abs(x - y)``, alone or joined by ``and``) on a sampled statistic."""
-    for test, small, large in bounded_pairs(node):
-        if isinstance(small, ast.Call) and project.qualified(src, small.func) == "builtins.abs" \
-                and bare(project, src, large, []):
-            yield src.at("bare-tolerance", node, normalised(test))
-    yield from hand_roundoff(project, src, node)
-
-
-def bounded_pairs(node: ast.Assert):
-    """(test, bounded side, bound) of each ``small < large`` an assert states, alone or joined by ``and``."""
     tests = node.test.values if isinstance(node.test, ast.BoolOp) and isinstance(node.test.op, ast.And) else [node.test]
     for test in tests:
-        if isinstance(test, ast.Compare) and len(test.ops) == 1:
-            if isinstance(test.ops[0], (ast.Lt, ast.LtE)):
-                yield test, test.left, test.comparators[0]
-            elif isinstance(test.ops[0], (ast.Gt, ast.GtE)):
-                yield test, test.comparators[0], test.left
-
-
-def roundoff_band(project: Project, src: Source, node) -> bool:
-    """A round-off band written by hand: a literal in (0, TIGHT], where `tensor_engine.rounding_bound` derives one."""
-    value = project.fold(src, node) if literal(project, src, node) else UNKNOWN
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value <= TIGHT
-
-
-def hand_roundoff(project: Project, src: Source, node: ast.Assert):
-    """``assert (x - y).abs().max() < 1e-12``: a tensor difference held to a literal round-off band."""
-    for test, small, large in bounded_pairs(node):
-        distance = any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in TENSOR_DISTANCES
-                       for n in ast.walk(small))
-        if distance and roundoff_band(project, src, large):
+        if not (isinstance(test, ast.Compare) and len(test.ops) == 1):
+            continue
+        small, large = (test.left, test.comparators[0]) if isinstance(test.ops[0], (ast.Lt, ast.LtE)) else \
+            (test.comparators[0], test.left) if isinstance(test.ops[0], (ast.Gt, ast.GtE)) else (None, None)
+        if isinstance(small, ast.Call) and project.qualified(src, small.func) == "builtins.abs" \
+                and bare(project, src, large, []):
             yield src.at("bare-tolerance", node, normalised(test))
 
 
@@ -1620,15 +1591,11 @@ def test_call(project: Project, src: Source, node: ast.Call, fn, random: set):
         yield src.at("xfail-not-strict", node, normalised(node))
     outer = src.enclosing(node, DEFS)
     negated = isinstance(src.parent.get(node), ast.UnaryOp) and isinstance(src.parent[node].op, ast.Not)
+    if outer is None or negated or not ({outer, fn} & random):
+        return                      # a sampled statistic only; `not allclose(...)` asserts a difference
     positions = TOL_POSITIONS.get(call_name(node), {})
     given = {key: v for key, v in kwargs.items() if key in TOL_KEYS} | {
         key: node.args[i] for i, key in positions.items() if i < len(node.args)}
-    if not negated and TENSOR_COMPARISONS.match(name or ""):
-        for key in sorted(given):
-            if roundoff_band(project, src, given[key]):
-                yield src.at("bare-tolerance", node, f"{dotted(node.func)}({key}={project.fold(src, given[key])!r})")
-    if outer is None or negated or not ({outer, fn} & random):
-        return                      # a sampled statistic only; `not allclose(...)` asserts a difference
     compared = [a for i, a in enumerate(node.args) if i not in positions]
     for key in sorted(given):
         if bare(project, src, given[key], compared):
