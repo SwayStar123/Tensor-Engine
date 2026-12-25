@@ -104,7 +104,7 @@ class _ZeroBias(MaybeUnused):
 
 
 @functools.cache
-def _unused_rules(build=MaybeUnused):
+def _unused_rules(build):
     traced = trace(build, lambda m: (torch.randn(4, 16),), (32, 64), {"x": "BF"}, check=False)
     return traced, parameterize(derive(traced.graph), ADAM)
 
@@ -347,6 +347,12 @@ def _rerouted(outputs):
         return trace(_Shifted, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
 
 
+def _bent_gradient(model, inputs, outputs):
+    """The module's outputs plus a term zero in value whose gradient in fc.weight is not."""
+    square = model.fc.weight.square().sum()
+    return [outputs[0] + (square - square.detach())]
+
+
 def _detached_input(model, inputs, outputs):
     """The module's outputs on its inputs detached: no gradient reaches them."""
     return [model(*(x.detach() for x in inputs))]
@@ -506,15 +512,22 @@ PLANTS = {
         Plant(lambda: _loaded(frontend._load_check_parameters, lambda model: setattr(
             model.fc, "weight", nn.Parameter(torch.zeros(17, 32, dtype=torch.float64)))),
               lambda: _loaded(frontend._load_check_parameters), raises=FrontendError)),
-    "tensor_engine.frontend:_compare_check_outputs": Plant(
-        lambda: frontend._compare_check_outputs([VALUE], [VALUE, VALUE]),
-        lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError),
+    "tensor_engine.frontend:_compare_check_outputs": (
+        Plant(lambda: frontend._compare_check_outputs([VALUE], [VALUE, VALUE]),
+              lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError),
+        # each pair is compared, under the scale the check computes
+        Plant(lambda: frontend._compare_check_outputs([VALUE], [2 * VALUE]),
+              lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError,
+              via="tensor_engine.frontend:_compare_check_tensor")),
     "tensor_engine.frontend:_compare_check_tensor": tuple(
         Plant(lambda graph=graph: frontend._compare_check_tensor(VALUE, graph, "output", 4.0),
               lambda: frontend._compare_check_tensor(VALUE, VALUE + 1e-14, "output", 4.0), raises=FrontendError)
         for graph in (VALUE + 1e-6, VALUE.reshape(1, 4), VALUE.clone().fill_(float("nan")))),
-    "tensor_engine.frontend:_compare_check_gradients": Plant(
-        lambda: _rerouted(_detached_input), _unread_input, raises=FrontendError),    # neither side reaches ``z``
+    "tensor_engine.frontend:_compare_check_gradients": (
+        Plant(lambda: _rerouted(_detached_input), _unread_input, raises=FrontendError),    # neither side reaches ``z``
+        # every parameter's projected gradient is compared
+        Plant(lambda: _rerouted(_bent_gradient), lambda: _rerouted(lambda model, inputs, outputs: outputs),
+              raises=FrontendError, via="tensor_engine.frontend:_compare_one_projection_gradients")),
     "tensor_engine.frontend:_compare_check_gradients.<locals>.module_gradients_of": Plant(
         lambda: _rerouted(_spent), lambda: _rerouted(lambda model, inputs, outputs: outputs), raises=FrontendError),
     "tensor_engine.frontend:_compare_check_constrained_parameters": Plant(
