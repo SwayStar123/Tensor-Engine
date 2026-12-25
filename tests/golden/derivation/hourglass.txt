@@ -64,6 +64,7 @@
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr              eps  wd              1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  --------------  ---  --------------  -------  -------
 W_in   a x in   1           1                                        outer           -    outer^-1        1        1
@@ -75,6 +76,7 @@ W_out  out x a  1           outer^-1                                 outer^-1   
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_saturating_change 36, add_forward 36, aligned_update_action 36, broadcast_backward_sum 36, linear_backward_aligned 36, linear_backward_random 36, linear_init_forward 36, linear_lookup_rows 36, propagation_split 36, weight_decay_equilibrium 36
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr                           eps  wd                           1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  ---------------------------  ---  ---------------------------  -------  -------
 W_in   a x in   1           1                                        B^2 outer D^(-3/2)           -    B^-1 outer^-1 D^(1/2)        B D^-1   B D^-1
@@ -85,6 +87,7 @@ split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^2 inner^-
 W_out  out x a  1           outer^-1                                 B^2 outer^-1 D^(-3/2)        -    B^-1 outer D^(1/2)           B D^-1   B D^-1
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr                           eps  wd                           1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  ---------------------------  ---  ---------------------------  -------  -------
 W_in   a x in   1           1                                        B^2 outer D^(-3/2)           -    B^-1 outer^-1 D^(1/2)        B D^-1   B D^-1
@@ -95,6 +98,7 @@ split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^2 inner^-
 W_out  out x a  1           outer^-1                                 B^2 outer^-1 D^(-3/2)        -    B^-1 outer D^(1/2)           B D^-1   B D^-1
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr                           eps  wd                           1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  ---------------------------  ---  ---------------------------  -------  -------
 W_in   a x in   1           1                                        B^2 outer D^(-3/2)           -    B^-1 outer^-1 D^(1/2)        B D^-1   B D^-1
@@ -105,6 +109,7 @@ split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^2 inner^-
 W_out  out x a  1           outer^-1                                 B^2 outer^-1 D^(-3/2)        -    B^-1 outer D^(1/2)           B D^-1   B D^-1
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                 eps  wd                       1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  -----------------  ---  -----------------------  -------  -------
 W_in   a x in   1                                        1         outer              -    outer^-1                 1        1
@@ -113,10 +118,10 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(inner, ou
 W_b    b x b    inner^(-1/2)                             1         inner              -    inner^-1                 1        1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(inner, outer)  -    min(inner^-1, outer^-1)  1        1
 W_out  out x a  outer^-1                                 1         outer              -    outer^-1                 1        1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                                           eps  wd                                                 1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  -------------------------------------------  ---  -------------------------------------------------  -------  -------
 W_in   a x in   1                                        1         B^2 outer D^(-3/2)                           -    B^-1 outer^-1 D^(1/2)                              B D^-1   B D^-1
@@ -125,10 +130,10 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B^2 inner
 W_b    b x b    inner^(-1/2)                             1         B^2 inner D^(-3/2)                           -    B^-1 inner^-1 D^(1/2)                              B D^-1   B D^-1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^2 inner D^(-3/2), B^2 outer D^(-3/2))  -    min(B^-1 inner^-1 D^(1/2), B^-1 outer^-1 D^(1/2))  B D^-1   B D^-1
 W_out  out x a  outer^-1                                 1         B^2 outer D^(-3/2)                           -    B^-1 outer^-1 D^(1/2)                              B D^-1   B D^-1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                                           eps  wd                                                 1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  -------------------------------------------  ---  -------------------------------------------------  -------  -------
 W_in   a x in   1                                        1         B^2 outer D^(-3/2)                           -    B^-1 outer^-1 D^(1/2)                              B D^-1   B D^-1
@@ -137,10 +142,10 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B^2 inner
 W_b    b x b    inner^(-1/2)                             1         B^2 inner D^(-3/2)                           -    B^-1 inner^-1 D^(1/2)                              B D^-1   B D^-1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^2 inner D^(-3/2), B^2 outer D^(-3/2))  -    min(B^-1 inner^-1 D^(1/2), B^-1 outer^-1 D^(1/2))  B D^-1   B D^-1
 W_out  out x a  outer^-1                                 1         B^2 outer D^(-3/2)                           -    B^-1 outer^-1 D^(1/2)                              B D^-1   B D^-1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                                           eps  wd                                                 1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  -------------------------------------------  ---  -------------------------------------------------  -------  -------
 W_in   a x in   1                                        1         B^2 outer D^(-3/2)                           -    B^-1 outer^-1 D^(1/2)                              B D^-1   B D^-1
@@ -149,8 +154,7 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B^2 inner
 W_b    b x b    inner^(-1/2)                             1         B^2 inner D^(-3/2)                           -    B^-1 inner^-1 D^(1/2)                              B D^-1   B D^-1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^2 inner D^(-3/2), B^2 outer D^(-3/2))  -    min(B^-1 inner^-1 D^(1/2), B^-1 outer^-1 D^(1/2))  B D^-1   B D^-1
 W_out  out x a  outer^-1                                 1         B^2 outer D^(-3/2)                           -    B^-1 outer^-1 D^(1/2)                              B D^-1   B D^-1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 === hourglass / adam / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
@@ -218,6 +222,7 @@ verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
+6 parameters (6 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr        eps                                       wd     1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  --------  ----------------------------------------  -----  -------  -------
 W_in   a x in   1           1                                        1         outer^-1                                  1      1        1
@@ -229,6 +234,7 @@ W_out  out x a  1           outer^-1                                 outer^-1  1
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_saturating_change 42, adam_step_bound 42, add_forward 42, broadcast_backward_sum 42, linear_backward_random 42, linear_init_forward 42, linear_lookup_rows 42, propagation_split 42, sign_update_coherence 42, weight_decay_equilibrium 42
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr                         eps                                                         wd                      1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  -------------------------  ----------------------------------------------------------  ----------------------  -------  -------
 W_in   a x in   1           1                                        B^(1/2) D^(-1/2)           B^(-1/2) outer^-1                                           B^(1/2) D^(-1/2)        B D^-1   B D^-1
@@ -239,6 +245,7 @@ split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inn
 W_out  out x a  1           outer^-1                                 B^(1/2) outer^-1 D^(-1/2)  B^(-1/2)                                                    B^(1/2) outer D^(-1/2)  B D^-1   B D^-1
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr                         eps                                                         wd                      1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  -------------------------  ----------------------------------------------------------  ----------------------  -------  -------
 W_in   a x in   1           1                                        B^(1/2) D^(-1/2)           B^(-1/2) outer^-1                                           B^(1/2) D^(-1/2)        B D^-1   B D^-1
@@ -249,6 +256,7 @@ split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inn
 W_out  out x a  1           outer^-1                                 B^(1/2) outer^-1 D^(-1/2)  B^(-1/2)                                                    B^(1/2) outer D^(-1/2)  B D^-1   B D^-1
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+6 parameters (6 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr               eps                                                         wd     1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  ---------------  ----------------------------------------------------------  -----  -------  -------
 W_in   a x in   1           1                                        B D^-1           outer^-1 D^(-1/2)                                           1      B D^-1   B D^-1
@@ -259,6 +267,7 @@ split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B inner^-1 
 W_out  out x a  1           outer^-1                                 B outer^-1 D^-1  D^(-1/2)                                                    outer  B D^-1   B D^-1
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
+6 parameters (6 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                               eps                                       wd                             1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  -------------------------------  ----------------------------------------  -----------------------------  -------  -------
 W_in   a x in   1                                        1         1                                outer^-1                                  1                              1        1
@@ -267,10 +276,10 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(inner^(-1
 W_b    b x b    inner^(-1/2)                             1         inner^(-1/2)                     min(inner^(-3/2), inner^(-1/2) outer^-1)  inner^(1/2)                    1        1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(inner^(-1/2), outer^(-1/2))  min(inner^-1 outer^(-1/2), outer^(-3/2))  min(inner^(1/2), outer^(1/2))  1        1
 W_out  out x a  outer^-1                                 1         1                                outer^-1                                  1                              1        1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                                                                 eps                                                         wd                                                               1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  -----------------------------------------------------------------  ----------------------------------------------------------  ---------------------------------------------------------------  -------  -------
 W_in   a x in   1                                        1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                           B^(1/2) D^(-1/2)                                                 B D^-1   B D^-1
@@ -279,10 +288,10 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B^(1/2) i
 W_b    b x b    inner^(-1/2)                             1         B^(1/2) inner^(-1/2) D^(-1/2)                                      min(B^(-1/2) inner^(-3/2), B^(-1/2) inner^(-1/2) outer^-1)  B^(1/2) inner^(1/2) D^(-1/2)                                     B D^-1   B D^-1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) outer^(-3/2))  min(B^(1/2) inner^(1/2) D^(-1/2), B^(1/2) outer^(1/2) D^(-1/2))  B D^-1   B D^-1
 W_out  out x a  outer^-1                                 1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                           B^(1/2) D^(-1/2)                                                 B D^-1   B D^-1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                                                                 eps                                                         wd                                                               1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  -----------------------------------------------------------------  ----------------------------------------------------------  ---------------------------------------------------------------  -------  -------
 W_in   a x in   1                                        1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                           B^(1/2) D^(-1/2)                                                 B D^-1   B D^-1
@@ -291,10 +300,10 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B^(1/2) i
 W_b    b x b    inner^(-1/2)                             1         B^(1/2) inner^(-1/2) D^(-1/2)                                      min(B^(-1/2) inner^(-3/2), B^(-1/2) inner^(-1/2) outer^-1)  B^(1/2) inner^(1/2) D^(-1/2)                                     B D^-1   B D^-1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) outer^(-3/2))  min(B^(1/2) inner^(1/2) D^(-1/2), B^(1/2) outer^(1/2) D^(-1/2))  B D^-1   B D^-1
 W_out  out x a  outer^-1                                 1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                           B^(1/2) D^(-1/2)                                                 B D^-1   B D^-1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+6 parameters (6 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                                             eps                                                         wd                             1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  ---------------------------------------------  ----------------------------------------------------------  -----------------------------  -------  -------
 W_in   a x in   1                                        1         B D^-1                                         outer^-1 D^(-1/2)                                           1                              B D^-1   B D^-1
@@ -303,8 +312,7 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B inner^(
 W_b    b x b    inner^(-1/2)                             1         B inner^(-1/2) D^-1                            min(inner^(-3/2) D^(-1/2), inner^(-1/2) outer^-1 D^(-1/2))  inner^(1/2)                    B D^-1   B D^-1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B inner^(-1/2) D^-1, B outer^(-1/2) D^-1)  min(inner^-1 outer^(-1/2) D^(-1/2), outer^(-3/2) D^(-1/2))  min(inner^(1/2), outer^(1/2))  B D^-1   B D^-1
 W_out  out x a  outer^-1                                 1         B D^-1                                         outer^-1 D^(-1/2)                                           1                              B D^-1   B D^-1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 === hourglass / muon / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=flat
@@ -372,6 +380,7 @@ verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
+6 parameters (6 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr                        eps                                            wd                        1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  ------------------------  ---------------------------------------------  ------------------------  -------  -------
 W_in   a x in   1           1                                        outer^(1/2)               outer^(-1/2)                                   outer^(-1/2)              1        1
@@ -383,16 +392,19 @@ W_out  out x a  1           outer^-1                                 outer^(-1/2
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_saturating_change 42, add_forward 42, broadcast_backward_sum 42, linear_backward_random 42, linear_init_forward 42, linear_lookup_rows 42, newton_schulz_band 42, propagation_split 42, spectral_entry_scale 42, weight_decay_equilibrium 42
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param  shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in   a x in   1           1                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_a    a x a    1           outer^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-merge  b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_b    b x b    1           inner^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_out  out x a  1           outer^-1                                 undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+6 parameters (6 stepped): 24 coefficients determined, 0 up to gamma_D, 18 undetermined; 1 open reason below; 0 rules refused
+param  shape    multiplier  init std                                 lr  eps  wd  1-beta1  1-beta2
+-----  -------  ----------  ---------------------------------------  --  ---  --  -------  -------
+W_in   a x in   1           1                                        ?1  ?1   ?1  1        1
+W_a    a x a    1           outer^(-1/2)                             ?1  ?1   ?1  1        1
+merge  b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  ?1  ?1   ?1  1        1
+W_b    b x b    1           inner^(-1/2)                             ?1  ?1   ?1  1        1
+split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  ?1  ?1   ?1  1        1
+W_out  out x a  1           outer^-1                                 ?1  ?1   ?1  1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 18 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr                                         eps                                                              wd                                         1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  -----------------------------------------  ---------------------------------------------------------------  -----------------------------------------  -------  -------
 W_in   a x in   1           1                                        B^(1/2) outer^(1/2) D^(-1/2)               B^(-1/2) outer^(-1/2)                                            B^(1/2) outer^(-1/2) D^(-1/2)              1        1
@@ -403,16 +415,19 @@ split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inn
 W_out  out x a  1           outer^-1                                 B^(1/2) outer^(-1/2) D^(-1/2)              B^(-1/2) outer^(1/2)                                             B^(1/2) outer^(1/2) D^(-1/2)               1        1
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param  shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in   a x in   1           1                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_a    a x a    1           outer^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-merge  b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_b    b x b    1           inner^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_out  out x a  1           outer^-1                                 undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+6 parameters (6 stepped): 24 coefficients determined, 0 up to gamma_D, 18 undetermined; 1 open reason below; 0 rules refused
+param  shape    multiplier  init std                                 lr  eps  wd  1-beta1  1-beta2
+-----  -------  ----------  ---------------------------------------  --  ---  --  -------  -------
+W_in   a x in   1           1                                        ?1  ?1   ?1  1        1
+W_a    a x a    1           outer^(-1/2)                             ?1  ?1   ?1  1        1
+merge  b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  ?1  ?1   ?1  1        1
+W_b    b x b    1           inner^(-1/2)                             ?1  ?1   ?1  1        1
+split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  ?1  ?1   ?1  1        1
+W_out  out x a  1           outer^-1                                 ?1  ?1   ?1  1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 18 undetermined
 --- rules unit None
+6 parameters (6 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                             eps                                      wd                               1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  -----------------------------  ---------------------------------------  -------------------------------  -------  -------
 W_in   a x in   1                                        1         outer^(1/2)                    outer^(-1/2)                             outer^(-1/2)                     1        1
@@ -421,20 +436,22 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(inner^(1/
 W_b    b x b    inner^(-1/2)                             1         inner^(1/2)                    min(inner^(-1/2), inner^(1/2) outer^-1)  inner^(-1/2)                     1        1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(inner^(1/2), outer^(1/2))  min(inner^(-1/2), inner^(1/2) outer^-1)  min(inner^(-1/2), outer^(-1/2))  1        1
 W_out  out x a  outer^-1                                 1         outer^(1/2)                    outer^(-1/2)                             outer^(-1/2)                     1        1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param  shape    multiplier                               init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
------  -------  ---------------------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in   a x in   1                                        1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_a    a x a    outer^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_b    b x b    inner^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_out  out x a  outer^-1                                 1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+6 parameters (6 stepped): 24 coefficients determined, 0 up to gamma_D, 18 undetermined; 1 open reason below; 0 rules refused
+param  shape    multiplier                               init std  lr  eps  wd  1-beta1  1-beta2
+-----  -------  ---------------------------------------  --------  --  ---  --  -------  -------
+W_in   a x in   1                                        1         ?1  ?1   ?1  1        1
+W_a    a x a    outer^(-1/2)                             1         ?1  ?1   ?1  1        1
+merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         ?1  ?1   ?1  1        1
+W_b    b x b    inner^(-1/2)                             1         ?1  ?1   ?1  1        1
+split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         ?1  ?1   ?1  1        1
+W_out  out x a  outer^-1                                 1         ?1  ?1   ?1  1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 18 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                                                               eps                                                        wd                                                                 1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  ---------------------------------------------------------------  ---------------------------------------------------------  -----------------------------------------------------------------  -------  -------
 W_in   a x in   1                                        1         B^(1/2) outer^(1/2) D^(-1/2)                                     B^(-1/2) outer^(-1/2)                                      B^(1/2) outer^(-1/2) D^(-1/2)                                      1        1
@@ -443,18 +460,19 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B^(1/2) i
 W_b    b x b    inner^(-1/2)                             1         B^(1/2) inner^(1/2) D^(-1/2)                                     min(B^(-1/2) inner^(-1/2), B^(-1/2) inner^(1/2) outer^-1)  B^(1/2) inner^(-1/2) D^(-1/2)                                      1        1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(1/2) D^(-1/2), B^(1/2) outer^(1/2) D^(-1/2))  min(B^(-1/2) inner^(-1/2), B^(-1/2) inner^(1/2) outer^-1)  min(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  1        1
 W_out  out x a  outer^-1                                 1         B^(1/2) outer^(1/2) D^(-1/2)                                     B^(-1/2) outer^(-1/2)                                      B^(1/2) outer^(-1/2) D^(-1/2)                                      1        1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param  shape    multiplier                               init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
------  -------  ---------------------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in   a x in   1                                        1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_a    a x a    outer^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_b    b x b    inner^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_out  out x a  outer^-1                                 1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+6 parameters (6 stepped): 24 coefficients determined, 0 up to gamma_D, 18 undetermined; 1 open reason below; 0 rules refused
+param  shape    multiplier                               init std  lr  eps  wd  1-beta1  1-beta2
+-----  -------  ---------------------------------------  --------  --  ---  --  -------  -------
+W_in   a x in   1                                        1         ?1  ?1   ?1  1        1
+W_a    a x a    outer^(-1/2)                             1         ?1  ?1   ?1  1        1
+merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         ?1  ?1   ?1  1        1
+W_b    b x b    inner^(-1/2)                             1         ?1  ?1   ?1  1        1
+split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         ?1  ?1   ?1  1        1
+W_out  out x a  outer^-1                                 1         ?1  ?1   ?1  1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 18 undetermined
 === hourglass / hyperp / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
@@ -522,6 +540,7 @@ verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 18 undetermined
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
+6 parameters (6 stepped): 37 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr  eps                                            wd  1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  --  ---------------------------------------------  --  -------  -------
 W_in   a x in   1           1                                        1   outer^-1                                       1   1        1
@@ -533,16 +552,20 @@ W_out  out x a  1           outer^-1                                 1   1      
 verified: 0 proved, 0 derived, 37 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_saturating_change 37, adam_step_bound 37, add_forward 37, broadcast_backward_sum 37, linear_backward_random 37, linear_init_forward 37, linear_lookup_rows 37, newton_schulz_band 37, propagation_split 37, sign_update_coherence 37, spectral_entry_scale 37, weight_decay_equilibrium 37
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param  shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd                1-beta1  1-beta2
------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------  -------  -------
-W_in   a x in   1           1                                        B^(1/2) D^(-1/2)                                                                                      B^(-1/2) outer^-1                                                                                     B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_a    a x a    1           outer^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-merge  b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-W_b    b x b    1           inner^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-W_out  out x a  1           outer^-1                                 undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                 1        1
+6 parameters (6 stepped): 27 coefficients determined, 0 up to gamma_D, 10 undetermined; 2 open reasons below; 0 rules refused
+param  shape    multiplier  init std                                 lr                eps                wd                1-beta1  1-beta2
+-----  -------  ----------  ---------------------------------------  ----------------  -----------------  ----------------  -------  -------
+W_in   a x in   1           1                                        B^(1/2) D^(-1/2)  B^(-1/2) outer^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_a    a x a    1           outer^(-1/2)                             ?1                ?1                 -                 1        1
+merge  b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  ?1                ?1                 -                 1        1
+W_b    b x b    1           inner^(-1/2)                             ?1                ?1                 -                 1        1
+split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  ?1                ?1                 -                 1        1
+W_out  out x a  1           outer^-1                                 ?2                ?2                 -                 1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+?2 transform adam fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 27 stated, 0 conformance-failed, 10 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 37 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr                eps                                                              wd                1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  ----------------  ---------------------------------------------------------------  ----------------  -------  -------
 W_in   a x in   1           1                                        B^(1/2) D^(-1/2)  B^(-1/2) outer^-1                                                B^(1/2) D^(-1/2)  B D^-1   B D^-1
@@ -553,16 +576,20 @@ split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) D^(
 W_out  out x a  1           outer^-1                                 B^(1/2) D^(-1/2)  B^(-1/2)                                                         -                 1        1
 verified: 0 proved, 0 derived, 37 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param  shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd  1-beta1  1-beta2
------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  --  -------  -------
-W_in   a x in   1           1                                        B D^-1                                                                                                outer^-1 D^(-1/2)                                                                                     1   B D^-1   B D^-1
-W_a    a x a    1           outer^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-merge  b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-W_b    b x b    1           inner^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-W_out  out x a  1           outer^-1                                 undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -   1        1
+6 parameters (6 stepped): 27 coefficients determined, 0 up to gamma_D, 10 undetermined; 2 open reasons below; 0 rules refused
+param  shape    multiplier  init std                                 lr      eps                wd  1-beta1  1-beta2
+-----  -------  ----------  ---------------------------------------  ------  -----------------  --  -------  -------
+W_in   a x in   1           1                                        B D^-1  outer^-1 D^(-1/2)  1   B D^-1   B D^-1
+W_a    a x a    1           outer^(-1/2)                             ?1      ?1                 -   1        1
+merge  b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  ?1      ?1                 -   1        1
+W_b    b x b    1           inner^(-1/2)                             ?1      ?1                 -   1        1
+split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  ?1      ?1                 -   1        1
+W_out  out x a  1           outer^-1                                 ?2      ?2                 -   1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+?2 transform adam fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 27 stated, 0 conformance-failed, 10 undetermined
 --- rules unit None
+6 parameters (6 stepped): 37 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr  eps                                      wd  1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  --  ---------------------------------------  --  -------  -------
 W_in   a x in   1                                        1         1   outer^-1                                 1   1        1
@@ -573,16 +600,20 @@ split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         1   min(inner
 W_out  out x a  outer^-1                                 1         1   outer^-1                                 -   1        1
 verified: 0 proved, 0 derived, 37 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param  shape    multiplier                               init std  lr                                                                                                    eps                                                                                                   wd                1-beta1  1-beta2
------  -------  ---------------------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------  -------  -------
-W_in   a x in   1                                        1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) outer^-1                                                                                     B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_a    a x a    outer^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-W_b    b x b    inner^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-W_out  out x a  outer^-1                                 1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                 1        1
+6 parameters (6 stepped): 27 coefficients determined, 0 up to gamma_D, 10 undetermined; 2 open reasons below; 0 rules refused
+param  shape    multiplier                               init std  lr                eps                wd                1-beta1  1-beta2
+-----  -------  ---------------------------------------  --------  ----------------  -----------------  ----------------  -------  -------
+W_in   a x in   1                                        1         B^(1/2) D^(-1/2)  B^(-1/2) outer^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_a    a x a    outer^(-1/2)                             1         ?1                ?1                 -                 1        1
+merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         ?1                ?1                 -                 1        1
+W_b    b x b    inner^(-1/2)                             1         ?1                ?1                 -                 1        1
+split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         ?1                ?1                 -                 1        1
+W_out  out x a  outer^-1                                 1         ?2                ?2                 -                 1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+?2 transform adam fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 27 stated, 0 conformance-failed, 10 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 37 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                eps                                                        wd                1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  ----------------  ---------------------------------------------------------  ----------------  -------  -------
 W_in   a x in   1                                        1         B^(1/2) D^(-1/2)  B^(-1/2) outer^-1                                          B^(1/2) D^(-1/2)  B D^-1   B D^-1
@@ -593,14 +624,17 @@ split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         B^(1/2) D^(-1
 W_out  out x a  outer^-1                                 1         B^(1/2) D^(-1/2)  B^(-1/2) outer^-1                                          -                 1        1
 verified: 0 proved, 0 derived, 37 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param  shape    multiplier                               init std  lr                                                                                                    eps                                                                                                   wd  1-beta1  1-beta2
------  -------  ---------------------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  --  -------  -------
-W_in   a x in   1                                        1         B D^-1                                                                                                outer^-1 D^(-1/2)                                                                                     1   B D^-1   B D^-1
-W_a    a x a    outer^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-W_b    b x b    inner^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-W_out  out x a  outer^-1                                 1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -   1        1
+6 parameters (6 stepped): 27 coefficients determined, 0 up to gamma_D, 10 undetermined; 2 open reasons below; 0 rules refused
+param  shape    multiplier                               init std  lr      eps                wd  1-beta1  1-beta2
+-----  -------  ---------------------------------------  --------  ------  -----------------  --  -------  -------
+W_in   a x in   1                                        1         B D^-1  outer^-1 D^(-1/2)  1   B D^-1   B D^-1
+W_a    a x a    outer^(-1/2)                             1         ?1      ?1                 -   1        1
+merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         ?1      ?1                 -   1        1
+W_b    b x b    inner^(-1/2)                             1         ?1      ?1                 -   1        1
+split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         ?1      ?1                 -   1        1
+W_out  out x a  outer^-1                                 1         ?2      ?2                 -   1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+?2 transform adam fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 27 stated, 0 conformance-failed, 10 undetermined
 === hourglass / ngpt / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
@@ -668,6 +702,7 @@ verified: 0 proved, 0 derived, 27 stated, 0 conformance-failed, 10 undetermined
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr        eps                                       wd  1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  --------  ----------------------------------------  --  -------  -------
 W_in   a x in   1           1                                        1         outer^-1                                  -   1        1
@@ -679,6 +714,7 @@ W_out  out x a  1           outer^-1                                 outer^-1  1
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_saturating_change 36, adam_step_bound 36, add_forward 36, broadcast_backward_sum 36, linear_backward_random 36, linear_init_forward 36, linear_lookup_rows 36, propagation_split 36, sign_update_coherence 36
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr                         eps                                                         wd  1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  -------------------------  ----------------------------------------------------------  --  -------  -------
 W_in   a x in   1           1                                        B^(1/2) D^(-1/2)           B^(-1/2) outer^-1                                           -   B D^-1   B D^-1
@@ -689,6 +725,7 @@ split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inn
 W_out  out x a  1           outer^-1                                 B^(1/2) outer^-1 D^(-1/2)  B^(-1/2)                                                    -   B D^-1   B D^-1
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr                         eps                                                         wd  1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  -------------------------  ----------------------------------------------------------  --  -------  -------
 W_in   a x in   1           1                                        B^(1/2) D^(-1/2)           B^(-1/2) outer^-1                                           -   B D^-1   B D^-1
@@ -699,6 +736,7 @@ split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inn
 W_out  out x a  1           outer^-1                                 B^(1/2) outer^-1 D^(-1/2)  B^(-1/2)                                                    -   B D^-1   B D^-1
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier  init std                                 lr               eps                                                         wd  1-beta1  1-beta2
 -----  -------  ----------  ---------------------------------------  ---------------  ----------------------------------------------------------  --  -------  -------
 W_in   a x in   1           1                                        B D^-1           outer^-1 D^(-1/2)                                           -   B D^-1   B D^-1
@@ -709,6 +747,7 @@ split  a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B inner^-1 
 W_out  out x a  1           outer^-1                                 B outer^-1 D^-1  D^(-1/2)                                                    -   B D^-1   B D^-1
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                               eps                                       wd  1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  -------------------------------  ----------------------------------------  --  -------  -------
 W_in   a x in   1                                        1         1                                outer^-1                                  -   1        1
@@ -717,10 +756,10 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(inner^(-1
 W_b    b x b    inner^(-1/2)                             1         inner^(-1/2)                     min(inner^(-3/2), inner^(-1/2) outer^-1)  -   1        1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(inner^(-1/2), outer^(-1/2))  min(inner^-1 outer^(-1/2), outer^(-3/2))  -   1        1
 W_out  out x a  outer^-1                                 1         1                                outer^-1                                  -   1        1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                                                                 eps                                                         wd  1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  -----------------------------------------------------------------  ----------------------------------------------------------  --  -------  -------
 W_in   a x in   1                                        1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                           -   B D^-1   B D^-1
@@ -729,10 +768,10 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B^(1/2) i
 W_b    b x b    inner^(-1/2)                             1         B^(1/2) inner^(-1/2) D^(-1/2)                                      min(B^(-1/2) inner^(-3/2), B^(-1/2) inner^(-1/2) outer^-1)  -   B D^-1   B D^-1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) outer^(-3/2))  -   B D^-1   B D^-1
 W_out  out x a  outer^-1                                 1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                           -   B D^-1   B D^-1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                                                                 eps                                                         wd  1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  -----------------------------------------------------------------  ----------------------------------------------------------  --  -------  -------
 W_in   a x in   1                                        1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                           -   B D^-1   B D^-1
@@ -741,10 +780,10 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B^(1/2) i
 W_b    b x b    inner^(-1/2)                             1         B^(1/2) inner^(-1/2) D^(-1/2)                                      min(B^(-1/2) inner^(-3/2), B^(-1/2) inner^(-1/2) outer^-1)  -   B D^-1   B D^-1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) outer^(-3/2))  -   B D^-1   B D^-1
 W_out  out x a  outer^-1                                 1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                           -   B D^-1   B D^-1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+6 parameters (6 stepped): 36 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape    multiplier                               init std  lr                                             eps                                                         wd  1-beta1  1-beta2
 -----  -------  ---------------------------------------  --------  ---------------------------------------------  ----------------------------------------------------------  --  -------  -------
 W_in   a x in   1                                        1         B D^-1                                         outer^-1 D^(-1/2)                                           -   B D^-1   B D^-1
@@ -753,6 +792,5 @@ merge  b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         max(B inner^(
 W_b    b x b    inner^(-1/2)                             1         B inner^(-1/2) D^-1                            min(inner^(-3/2) D^(-1/2), inner^(-1/2) outer^-1 D^(-1/2))  -   B D^-1   B D^-1
 split  a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B inner^(-1/2) D^-1, B outer^(-1/2) D^-1)  min(inner^-1 outer^(-1/2) D^(-1/2), outer^(-3/2) D^(-1/2))  -   B D^-1   B D^-1
 W_out  out x a  outer^-1                                 1         B D^-1                                         outer^-1 D^(-1/2)                                           -   B D^-1   B D^-1
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 36 stated, 0 conformance-failed, 0 undetermined

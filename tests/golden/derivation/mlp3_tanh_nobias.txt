@@ -42,6 +42,7 @@
   coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr    eps  wd    1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----  ---  ----  -------  -------
 W_in   hidden x in      1           1         n     -    n^-1  1        1
@@ -51,6 +52,7 @@ W_out  out x hidden     1           n^-1      n^-1  -    n     1        1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_saturating_change 24, aligned_update_action 24, broadcast_backward_sum 24, linear_backward_aligned 24, linear_backward_random 24, linear_init_forward 24, linear_lookup_rows 24, propagation_split 24, weight_decay_equilibrium 24
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                 eps  wd                 1-beta1  1-beta2
 -----  ---------------  ----------  --------  -----------------  ---  -----------------  -------  -------
 W_in   hidden x in      1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
@@ -59,6 +61,7 @@ W_h2   hidden x hidden  1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/
 W_out  out x hidden     1           n^-1      B^2 D^(-3/2) n^-1  -    B^-1 D^(1/2) n     B D^-1   B D^-1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                 eps  wd                 1-beta1  1-beta2
 -----  ---------------  ----------  --------  -----------------  ---  -----------------  -------  -------
 W_in   hidden x in      1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
@@ -67,6 +70,7 @@ W_h2   hidden x hidden  1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/
 W_out  out x hidden     1           n^-1      B^2 D^(-3/2) n^-1  -    B^-1 D^(1/2) n     B D^-1   B D^-1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                 eps  wd                 1-beta1  1-beta2
 -----  ---------------  ----------  --------  -----------------  ---  -----------------  -------  -------
 W_in   hidden x in      1           1         B^2 D^(-3/2) n     -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
@@ -75,6 +79,7 @@ W_h2   hidden x hidden  1           n^(-1/2)  B^2 D^(-3/2)       -    B^-1 D^(1/
 W_out  out x hidden     1           n^-1      B^2 D^(-3/2) n^-1  -    B^-1 D^(1/2) n     B D^-1   B D^-1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr  eps  wd    1-beta1  1-beta2
 -----  ---------------  ----------  --------  --  ---  ----  -------  -------
 W_in   hidden x in      1           1         n   -    n^-1  1        1
@@ -83,6 +88,7 @@ W_h2   hidden x hidden  n^(-1/2)    1         n   -    n^-1  1        1
 W_out  out x hidden     n^-1        1         n   -    n^-1  1        1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr              eps  wd                 1-beta1  1-beta2
 -----  ---------------  ----------  --------  --------------  ---  -----------------  -------  -------
 W_in   hidden x in      1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
@@ -91,6 +97,7 @@ W_h2   hidden x hidden  n^(-1/2)    1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) 
 W_out  out x hidden     n^-1        1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr              eps  wd                 1-beta1  1-beta2
 -----  ---------------  ----------  --------  --------------  ---  -----------------  -------  -------
 W_in   hidden x in      1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
@@ -99,6 +106,7 @@ W_h2   hidden x hidden  n^(-1/2)    1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) 
 W_out  out x hidden     n^-1        1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr              eps  wd                 1-beta1  1-beta2
 -----  ---------------  ----------  --------  --------------  ---  -----------------  -------  -------
 W_in   hidden x in      1           1         B^2 D^(-3/2) n  -    B^-1 D^(1/2) n^-1  B D^-1   B D^-1
@@ -150,6 +158,7 @@ verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
   coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
+4 parameters (4 stepped): 28 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----  ----  --  -------  -------
 W_in   hidden x in      1           1         1     n^-1  1   1        1
@@ -159,6 +168,7 @@ W_out  out x hidden     1           n^-1      n^-1  1     n   1        1
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_saturating_change 28, adam_step_bound 28, broadcast_backward_sum 28, linear_backward_random 28, linear_init_forward 28, linear_lookup_rows 28, propagation_split 28, sign_update_coherence 28, weight_decay_equilibrium 28
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 28 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                     eps            wd                  1-beta1  1-beta2
 -----  ---------------  ----------  --------  ---------------------  -------------  ------------------  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
@@ -167,6 +177,7 @@ W_h2   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^
 W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)       B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 28 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                     eps            wd                  1-beta1  1-beta2
 -----  ---------------  ----------  --------  ---------------------  -------------  ------------------  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  B^(1/2) D^(-1/2)    B D^-1   B D^-1
@@ -175,6 +186,7 @@ W_h2   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^
 W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)       B^(1/2) D^(-1/2) n  B D^-1   B D^-1
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+4 parameters (4 stepped): 28 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr           eps            wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  -----------  -------------  --  -------  -------
 W_in   hidden x in      1           1         B D^-1       D^(-1/2) n^-1  1   B D^-1   B D^-1
@@ -183,6 +195,7 @@ W_h2   hidden x hidden  1           n^(-1/2)  B D^-1 n^-1  D^(-1/2) n^-1  n   B 
 W_out  out x hidden     1           n^-1      B D^-1 n^-1  D^(-1/2)       n   B D^-1   B D^-1
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
+4 parameters (4 stepped): 28 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr        eps       wd       1-beta1  1-beta2
 -----  ---------------  ----------  --------  --------  --------  -------  -------  -------
 W_in   hidden x in      1           1         1         n^-1      1        1        1
@@ -191,6 +204,7 @@ W_h2   hidden x hidden  n^(-1/2)    1         n^(-1/2)  n^(-3/2)  n^(1/2)  1    
 W_out  out x hidden     n^-1        1         1         n^-1      1        1        1
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 28 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                         eps                wd                        1-beta1  1-beta2
 -----  ---------------  ----------  --------  -------------------------  -----------------  ------------------------  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
@@ -199,6 +213,7 @@ W_h2   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2
 W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 28 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                         eps                wd                        1-beta1  1-beta2
 -----  ---------------  ----------  --------  -------------------------  -----------------  ------------------------  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
@@ -207,6 +222,7 @@ W_h2   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2
 W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      B^(1/2) D^(-1/2)          B D^-1   B D^-1
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+4 parameters (4 stepped): 28 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr               eps                wd       1-beta1  1-beta2
 -----  ---------------  ----------  --------  ---------------  -----------------  -------  -------  -------
 W_in   hidden x in      1           1         B D^-1           D^(-1/2) n^-1      1        B D^-1   B D^-1
@@ -258,6 +274,7 @@ verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
   coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
+4 parameters (4 stepped): 28 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr        eps       wd        1-beta1  1-beta2
 -----  ---------------  ----------  --------  --------  --------  --------  -------  -------
 W_in   hidden x in      1           1         n^(1/2)   n^(-1/2)  n^(-1/2)  1        1
@@ -267,14 +284,17 @@ W_out  out x hidden     1           n^-1      n^(-1/2)  n^(1/2)   n^(1/2)   1   
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_saturating_change 28, broadcast_backward_sum 28, linear_backward_random 28, linear_init_forward 28, linear_lookup_rows 28, newton_schulz_band 28, propagation_split 28, spectral_entry_scale 28, weight_decay_equilibrium 28
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param  shape            multiplier  init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
------  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in   hidden x in      1           1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_h1   hidden x hidden  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_h2   hidden x hidden  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_out  out x hidden     1           n^-1      undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+4 parameters (4 stepped): 16 coefficients determined, 0 up to gamma_D, 12 undetermined; 1 open reason below; 0 rules refused
+param  shape            multiplier  init std  lr  eps  wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  --  ---  --  -------  -------
+W_in   hidden x in      1           1         ?1  ?1   ?1  1        1
+W_h1   hidden x hidden  1           n^(-1/2)  ?1  ?1   ?1  1        1
+W_h2   hidden x hidden  1           n^(-1/2)  ?1  ?1   ?1  1        1
+W_out  out x hidden     1           n^-1      ?1  ?1   ?1  1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 16 stated, 0 conformance-failed, 12 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 28 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                         eps                wd                         1-beta1  1-beta2
 -----  ---------------  ----------  --------  -------------------------  -----------------  -------------------------  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2) n^(1/2)   B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
@@ -283,14 +303,17 @@ W_h2   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2)           B^(-1/2
 W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2) n^(1/2)   B^(1/2) D^(-1/2) n^(1/2)   1        1
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param  shape            multiplier  init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
------  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in   hidden x in      1           1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_h1   hidden x hidden  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_h2   hidden x hidden  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_out  out x hidden     1           n^-1      undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+4 parameters (4 stepped): 16 coefficients determined, 0 up to gamma_D, 12 undetermined; 1 open reason below; 0 rules refused
+param  shape            multiplier  init std  lr  eps  wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  --  ---  --  -------  -------
+W_in   hidden x in      1           1         ?1  ?1   ?1  1        1
+W_h1   hidden x hidden  1           n^(-1/2)  ?1  ?1   ?1  1        1
+W_h2   hidden x hidden  1           n^(-1/2)  ?1  ?1   ?1  1        1
+W_out  out x hidden     1           n^-1      ?1  ?1   ?1  1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 16 stated, 0 conformance-failed, 12 undetermined
 --- rules unit None
+4 parameters (4 stepped): 28 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr       eps       wd        1-beta1  1-beta2
 -----  ---------------  ----------  --------  -------  --------  --------  -------  -------
 W_in   hidden x in      1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
@@ -299,14 +322,17 @@ W_h2   hidden x hidden  n^(-1/2)    1         n^(1/2)  n^(-1/2)  n^(-1/2)  1    
 W_out  out x hidden     n^-1        1         n^(1/2)  n^(-1/2)  n^(-1/2)  1        1
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param  shape            multiplier  init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
------  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in   hidden x in      1           1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_h1   hidden x hidden  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_h2   hidden x hidden  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_out  out x hidden     n^-1        1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+4 parameters (4 stepped): 16 coefficients determined, 0 up to gamma_D, 12 undetermined; 1 open reason below; 0 rules refused
+param  shape            multiplier  init std  lr  eps  wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  --  ---  --  -------  -------
+W_in   hidden x in      1           1         ?1  ?1   ?1  1        1
+W_h1   hidden x hidden  n^(-1/2)    1         ?1  ?1   ?1  1        1
+W_h2   hidden x hidden  n^(-1/2)    1         ?1  ?1   ?1  1        1
+W_out  out x hidden     n^-1        1         ?1  ?1   ?1  1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 16 stated, 0 conformance-failed, 12 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 28 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                        eps                wd                         1-beta1  1-beta2
 -----  ---------------  ----------  --------  ------------------------  -----------------  -------------------------  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
@@ -315,12 +341,14 @@ W_h2   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2)
 W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  1        1
 verified: 0 proved, 0 derived, 28 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param  shape            multiplier  init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
------  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in   hidden x in      1           1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_h1   hidden x hidden  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_h2   hidden x hidden  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_out  out x hidden     n^-1        1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
+4 parameters (4 stepped): 16 coefficients determined, 0 up to gamma_D, 12 undetermined; 1 open reason below; 0 rules refused
+param  shape            multiplier  init std  lr  eps  wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  --  ---  --  -------  -------
+W_in   hidden x in      1           1         ?1  ?1   ?1  1        1
+W_h1   hidden x hidden  n^(-1/2)    1         ?1  ?1   ?1  1        1
+W_h2   hidden x hidden  n^(-1/2)    1         ?1  ?1   ?1  1        1
+W_out  out x hidden     n^-1        1         ?1  ?1   ?1  1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 16 stated, 0 conformance-failed, 12 undetermined
 === mlp3_tanh_nobias / hyperp / default
   param W_in: sigma=1 mu=1 grad=n^-1 struct=sign
@@ -366,6 +394,7 @@ verified: 0 proved, 0 derived, 16 stated, 0 conformance-failed, 12 undetermined
   coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
+4 parameters (4 stepped): 25 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr  eps   wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  --  ----  --  -------  -------
 W_in   hidden x in      1           1         1   n^-1  1   1        1
@@ -375,14 +404,18 @@ W_out  out x hidden     1           n^-1      1   1     -   1        1
 verified: 0 proved, 0 derived, 25 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_saturating_change 25, adam_step_bound 25, broadcast_backward_sum 25, linear_backward_random 25, linear_init_forward 25, linear_lookup_rows 25, newton_schulz_band 25, propagation_split 25, sign_update_coherence 25, spectral_entry_scale 25, weight_decay_equilibrium 25
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param  shape            multiplier  init std  lr                                                                                                    eps                                                                                                   wd                1-beta1  1-beta2
------  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------  -------  -------
-W_in   hidden x in      1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_h1   hidden x hidden  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-W_h2   hidden x hidden  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-W_out  out x hidden     1           n^-1      undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                 1        1
+4 parameters (4 stepped): 19 coefficients determined, 0 up to gamma_D, 6 undetermined; 2 open reasons below; 0 rules refused
+param  shape            multiplier  init std  lr                eps            wd                1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----------------  -------------  ----------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  ?1                ?1             -                 1        1
+W_h2   hidden x hidden  1           n^(-1/2)  ?1                ?1             -                 1        1
+W_out  out x hidden     1           n^-1      ?2                ?2             -                 1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+?2 transform adam fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 19 stated, 0 conformance-failed, 6 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 25 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                eps            wd                1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----------------  -------------  ----------------  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
@@ -391,14 +424,18 @@ W_h2   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2)  B^(-1/2)       -
 W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2)  B^(-1/2)       -                 1        1
 verified: 0 proved, 0 derived, 25 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param  shape            multiplier  init std  lr                                                                                                    eps                                                                                                   wd  1-beta1  1-beta2
------  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  --  -------  -------
-W_in   hidden x in      1           1         B D^-1                                                                                                D^(-1/2) n^-1                                                                                         1   B D^-1   B D^-1
-W_h1   hidden x hidden  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-W_h2   hidden x hidden  1           n^(-1/2)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-W_out  out x hidden     1           n^-1      undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -   1        1
+4 parameters (4 stepped): 19 coefficients determined, 0 up to gamma_D, 6 undetermined; 2 open reasons below; 0 rules refused
+param  shape            multiplier  init std  lr      eps            wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  ------  -------------  --  -------  -------
+W_in   hidden x in      1           1         B D^-1  D^(-1/2) n^-1  1   B D^-1   B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  ?1      ?1             -   1        1
+W_h2   hidden x hidden  1           n^(-1/2)  ?1      ?1             -   1        1
+W_out  out x hidden     1           n^-1      ?2      ?2             -   1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+?2 transform adam fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 19 stated, 0 conformance-failed, 6 undetermined
 --- rules unit None
+4 parameters (4 stepped): 25 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr  eps       wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  --  --------  --  -------  -------
 W_in   hidden x in      1           1         1   n^-1      1   1        1
@@ -407,14 +444,18 @@ W_h2   hidden x hidden  n^(-1/2)    1         1   n^(-1/2)  -   1        1
 W_out  out x hidden     n^-1        1         1   n^-1      -   1        1
 verified: 0 proved, 0 derived, 25 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param  shape            multiplier  init std  lr                                                                                                    eps                                                                                                   wd                1-beta1  1-beta2
------  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------  -------  -------
-W_in   hidden x in      1           1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) n^-1                                                                                         B^(1/2) D^(-1/2)  B D^-1   B D^-1
-W_h1   hidden x hidden  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-W_h2   hidden x hidden  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                 1        1
-W_out  out x hidden     n^-1        1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                 1        1
+4 parameters (4 stepped): 19 coefficients determined, 0 up to gamma_D, 6 undetermined; 2 open reasons below; 0 rules refused
+param  shape            multiplier  init std  lr                eps            wd                1-beta1  1-beta2
+-----  ---------------  ----------  --------  ----------------  -------------  ----------------  -------  -------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         ?1                ?1             -                 1        1
+W_h2   hidden x hidden  n^(-1/2)    1         ?1                ?1             -                 1        1
+W_out  out x hidden     n^-1        1         ?2                ?2             -                 1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+?2 transform adam fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 19 stated, 0 conformance-failed, 6 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 25 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                eps                wd                1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----------------  -----------------  ----------------  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      B^(1/2) D^(-1/2)  B D^-1   B D^-1
@@ -423,12 +464,15 @@ W_h2   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2)  B^(-1/2) n^(-1/2
 W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1      -                 1        1
 verified: 0 proved, 0 derived, 25 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param  shape            multiplier  init std  lr                                                                                                    eps                                                                                                   wd  1-beta1  1-beta2
------  ---------------  ----------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  --  -------  -------
-W_in   hidden x in      1           1         B D^-1                                                                                                D^(-1/2) n^-1                                                                                         1   B D^-1   B D^-1
-W_h1   hidden x hidden  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-W_h2   hidden x hidden  n^(-1/2)    1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -   1        1
-W_out  out x hidden     n^-1        1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -   1        1
+4 parameters (4 stepped): 19 coefficients determined, 0 up to gamma_D, 6 undetermined; 2 open reasons below; 0 rules refused
+param  shape            multiplier  init std  lr      eps            wd  1-beta1  1-beta2
+-----  ---------------  ----------  --------  ------  -------------  --  -------  -------
+W_in   hidden x in      1           1         B D^-1  D^(-1/2) n^-1  1   B D^-1   B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         ?1      ?1             -   1        1
+W_h2   hidden x hidden  n^(-1/2)    1         ?1      ?1             -   1        1
+W_out  out x hidden     n^-1        1         ?2      ?2             -   1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+?2 transform adam fixed-beta stationary response and integrated covariance are underived
 verified: 0 proved, 0 derived, 19 stated, 0 conformance-failed, 6 undetermined
 === mlp3_tanh_nobias / ngpt / default
   param W_in: sigma=1 mu=1 grad=n^-1 struct=sign
@@ -474,6 +518,7 @@ verified: 0 proved, 0 derived, 19 stated, 0 conformance-failed, 6 undetermined
   coupled=[]
   joint_optimality_unchecked=[]
 --- rules mup None
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr    eps   wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  ----  ----  --  -------  -------
 W_in   hidden x in      1           1         1     n^-1  -   1        1
@@ -483,6 +528,7 @@ W_out  out x hidden     1           n^-1      n^-1  1     -   1        1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_saturating_change 24, adam_step_bound 24, broadcast_backward_sum 24, linear_backward_random 24, linear_init_forward 24, linear_lookup_rows 24, propagation_split 24, sign_update_coherence 24
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                     eps            wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  ---------------------  -------------  --  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  -   B D^-1   B D^-1
@@ -491,6 +537,7 @@ W_h2   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^
 W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)       -   B D^-1   B D^-1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                     eps            wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  ---------------------  -------------  --  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2)       B^(-1/2) n^-1  -   B D^-1   B D^-1
@@ -499,6 +546,7 @@ W_h2   hidden x hidden  1           n^(-1/2)  B^(1/2) D^(-1/2) n^-1  B^(-1/2) n^
 W_out  out x hidden     1           n^-1      B^(1/2) D^(-1/2) n^-1  B^(-1/2)       -   B D^-1   B D^-1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr           eps            wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  -----------  -------------  --  -------  -------
 W_in   hidden x in      1           1         B D^-1       D^(-1/2) n^-1  -   B D^-1   B D^-1
@@ -507,6 +555,7 @@ W_h2   hidden x hidden  1           n^(-1/2)  B D^-1 n^-1  D^(-1/2) n^-1  -   B 
 W_out  out x hidden     1           n^-1      B D^-1 n^-1  D^(-1/2)       -   B D^-1   B D^-1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr        eps       wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  --------  --------  --  -------  -------
 W_in   hidden x in      1           1         1         n^-1      -   1        1
@@ -515,6 +564,7 @@ W_h2   hidden x hidden  n^(-1/2)    1         n^(-1/2)  n^(-3/2)  -   1        1
 W_out  out x hidden     n^-1        1         1         n^-1      -   1        1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                         eps                wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  -------------------------  -----------------  --  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      -   B D^-1   B D^-1
@@ -523,6 +573,7 @@ W_h2   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2
 W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      -   B D^-1   B D^-1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr                         eps                wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  -------------------------  -----------------  --  -------  -------
 W_in   hidden x in      1           1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      -   B D^-1   B D^-1
@@ -531,6 +582,7 @@ W_h2   hidden x hidden  n^(-1/2)    1         B^(1/2) D^(-1/2) n^(-1/2)  B^(-1/2
 W_out  out x hidden     n^-1        1         B^(1/2) D^(-1/2)           B^(-1/2) n^-1      -   B D^-1   B D^-1
 verified: 0 proved, 0 derived, 24 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+4 parameters (4 stepped): 24 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param  shape            multiplier  init std  lr               eps                wd  1-beta1  1-beta2
 -----  ---------------  ----------  --------  ---------------  -----------------  --  -------  -------
 W_in   hidden x in      1           1         B D^-1           D^(-1/2) n^-1      -   B D^-1   B D^-1

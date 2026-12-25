@@ -74,6 +74,7 @@
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1, inner^(-1/2) outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
+7 parameters (7 stepped): 41 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr                                  eps  wd                                        1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  ----------------------------------  ---  ----------------------------------------  -------  -------
 W_in^      a x in   1           1                                        outer                               -    outer^-1                                  1        1
@@ -83,18 +84,12 @@ mid.up^    f x b    1           inner^(-1/2)                             max(L, 
 mid.down^  b x f    1           0                                        min(L, L inner^(1/2) outer^(-1/2))  -    max(L^-1, L^-1 inner^(-1/2) outer^(1/2))  1        1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  inner^-1 outer                      -    inner outer^-1                            1        1
 W_out^     out x a  1           outer^-1                                 outer^-1                            -    outer                                     1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-mid.up: its lr's branch depends on the build's sizes, which no declared input decides
-mid.down: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+mid.up, mid.down: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_lipschitz 41, act_saturating_change 41, aligned_update_action 41, broadcast_backward_sum 41, equicorrelated_sum 41, forced_response_near_identity 41, linear_backward_aligned 41, linear_backward_random 41, linear_init_forward 41, linear_lookup_rows 41, linear_zero_init_grown 41, propagation_split 41, residual_depth_bound 41, residual_forward 41, rms_norm_backward 41, weight_decay_equilibrium 41, stream rules 41
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 41 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr                                                            eps  wd                                                                  1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  ------------------------------------------------------------  ---  ------------------------------------------------------------------  -------  -------
 W_in^      a x in   1           1                                        B^2 outer D^(-3/2)                                            -    B^-1 outer^-1 D^(1/2)                                               B D^-1   B D^-1
@@ -104,17 +99,11 @@ mid.up^    f x b    1           inner^(-1/2)                             max(B^2
 mid.down^  b x f    1           0                                        min(B^2 L inner^(1/2) outer^(-1/2) D^(-3/2), B^2 L D^(-3/2))  -    max(B^-1 L^-1 inner^(-1/2) outer^(1/2) D^(1/2), B^-1 L^-1 D^(1/2))  B D^-1   B D^-1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^2 inner^-1 outer D^(-3/2)                                   -    B^-1 inner outer^-1 D^(1/2)                                         B D^-1   B D^-1
 W_out^     out x a  1           outer^-1                                 B^2 outer^-1 D^(-3/2)                                         -    B^-1 outer D^(1/2)                                                  B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-mid.up: its lr's branch depends on the build's sizes, which no declared input decides
-mid.down: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+mid.up, mid.down: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 41 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr                                                            eps  wd                                                                  1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  ------------------------------------------------------------  ---  ------------------------------------------------------------------  -------  -------
 W_in^      a x in   1           1                                        B^2 outer D^(-3/2)                                            -    B^-1 outer^-1 D^(1/2)                                               B D^-1   B D^-1
@@ -124,17 +113,11 @@ mid.up^    f x b    1           inner^(-1/2)                             max(B^2
 mid.down^  b x f    1           0                                        min(B^2 L inner^(1/2) outer^(-1/2) D^(-3/2), B^2 L D^(-3/2))  -    max(B^-1 L^-1 inner^(-1/2) outer^(1/2) D^(1/2), B^-1 L^-1 D^(1/2))  B D^-1   B D^-1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^2 inner^-1 outer D^(-3/2)                                   -    B^-1 inner outer^-1 D^(1/2)                                         B D^-1   B D^-1
 W_out^     out x a  1           outer^-1                                 B^2 outer^-1 D^(-3/2)                                         -    B^-1 outer D^(1/2)                                                  B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-mid.up: its lr's branch depends on the build's sizes, which no declared input decides
-mid.down: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+mid.up, mid.down: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+7 parameters (7 stepped): 41 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr                                                            eps  wd                                                                  1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  ------------------------------------------------------------  ---  ------------------------------------------------------------------  -------  -------
 W_in^      a x in   1           1                                        B^2 outer D^(-3/2)                                            -    B^-1 outer^-1 D^(1/2)                                               B D^-1   B D^-1
@@ -144,17 +127,11 @@ mid.up^    f x b    1           inner^(-1/2)                             max(B^2
 mid.down^  b x f    1           0                                        min(B^2 L inner^(1/2) outer^(-1/2) D^(-3/2), B^2 L D^(-3/2))  -    max(B^-1 L^-1 inner^(-1/2) outer^(1/2) D^(1/2), B^-1 L^-1 D^(1/2))  B D^-1   B D^-1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^2 inner^-1 outer D^(-3/2)                                   -    B^-1 inner outer^-1 D^(1/2)                                         B D^-1   B D^-1
 W_out^     out x a  1           outer^-1                                 B^2 outer^-1 D^(-3/2)                                         -    B^-1 outer D^(1/2)                                                  B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-mid.up: its lr's branch depends on the build's sizes, which no declared input decides
-mid.down: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+mid.up, mid.down: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
+7 parameters (7 stepped): 41 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                                       eps  wd                                                  1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  ---------------------------------------  ---  --------------------------------------------------  -------  -------
 W_in^      a x in   1                                        1         outer                                    -    outer^-1                                            1        1
@@ -164,19 +141,11 @@ mid.up^    f x b    inner^(-1/2)                             1         max(L inn
 mid.down^  b x f    1                                        0         min(L, L inner^(1/2) outer^(-1/2))       -    max(L^-1, L^-1 inner^(-1/2) outer^(1/2))            1        1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(inner, outer)                        -    min(inner^-1, outer^-1)                             1        1
 W_out^     out x a  outer^-1                                 1         outer                                    -    outer^-1                                            1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-mid.up: its lr's branch depends on the build's sizes, which no declared input decides
-mid.down: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, mid.up, mid.down, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 41 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                                                                 eps  wd                                                                            1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  -----------------------------------------------------------------  ---  ----------------------------------------------------------------------------  -------  -------
 W_in^      a x in   1                                        1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
@@ -186,19 +155,11 @@ mid.up^    f x b    inner^(-1/2)                             1         max(B^2 L
 mid.down^  b x f    1                                        0         min(B^2 L inner^(1/2) outer^(-1/2) D^(-3/2), B^2 L D^(-3/2))       -    max(B^-1 L^-1 inner^(-1/2) outer^(1/2) D^(1/2), B^-1 L^-1 D^(1/2))            B D^-1   B D^-1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^2 inner D^(-3/2), B^2 outer D^(-3/2))                        -    min(B^-1 inner^-1 D^(1/2), B^-1 outer^-1 D^(1/2))                             B D^-1   B D^-1
 W_out^     out x a  outer^-1                                 1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-mid.up: its lr's branch depends on the build's sizes, which no declared input decides
-mid.down: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, mid.up, mid.down, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 41 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                                                                 eps  wd                                                                            1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  -----------------------------------------------------------------  ---  ----------------------------------------------------------------------------  -------  -------
 W_in^      a x in   1                                        1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
@@ -208,19 +169,11 @@ mid.up^    f x b    inner^(-1/2)                             1         max(B^2 L
 mid.down^  b x f    1                                        0         min(B^2 L inner^(1/2) outer^(-1/2) D^(-3/2), B^2 L D^(-3/2))       -    max(B^-1 L^-1 inner^(-1/2) outer^(1/2) D^(1/2), B^-1 L^-1 D^(1/2))            B D^-1   B D^-1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^2 inner D^(-3/2), B^2 outer D^(-3/2))                        -    min(B^-1 inner^-1 D^(1/2), B^-1 outer^-1 D^(1/2))                             B D^-1   B D^-1
 W_out^     out x a  outer^-1                                 1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-mid.up: its lr's branch depends on the build's sizes, which no declared input decides
-mid.down: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, mid.up, mid.down, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+7 parameters (7 stepped): 41 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                                                                 eps  wd                                                                            1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  -----------------------------------------------------------------  ---  ----------------------------------------------------------------------------  -------  -------
 W_in^      a x in   1                                        1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
@@ -230,17 +183,8 @@ mid.up^    f x b    inner^(-1/2)                             1         max(B^2 L
 mid.down^  b x f    1                                        0         min(B^2 L inner^(1/2) outer^(-1/2) D^(-3/2), B^2 L D^(-3/2))       -    max(B^-1 L^-1 inner^(-1/2) outer^(1/2) D^(1/2), B^-1 L^-1 D^(1/2))            B D^-1   B D^-1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^2 inner D^(-3/2), B^2 outer D^(-3/2))                        -    min(B^-1 inner^-1 D^(1/2), B^-1 outer^-1 D^(1/2))                             B D^-1   B D^-1
 W_out^     out x a  outer^-1                                 1         B^2 outer D^(-3/2)                                                 -    B^-1 outer^-1 D^(1/2)                                                         B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-mid.up: its lr's branch depends on the build's sizes, which no declared input decides
-mid.down: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, mid.up, mid.down, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
 === readout_stack / adam / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
@@ -318,6 +262,7 @@ verified: 0 proved, 0 derived, 41 stated, 0 conformance-failed, 0 undetermined
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
+7 parameters (7 stepped): 48 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr        eps            wd     1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  --------  -------------  -----  -------  -------
 W_in^      a x in   1           1                                        1         outer^-1       1      1        1
@@ -327,16 +272,11 @@ mid.up^    f x b    1           inner^(-1/2)                             inner^-
 mid.down^  b x f    1           0                                        inner^-1  L^-1 inner^-1  inner  1        1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  inner^-1  outer^-1       inner  1        1
 W_out^     out x a  1           outer^-1                                 outer^-1  1              outer  1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_lipschitz 48, act_saturating_change 48, adam_step_bound 48, broadcast_backward_sum 48, equicorrelated_sum 48, forced_response_near_identity 48, linear_backward_random 48, linear_init_forward 48, linear_lookup_rows 48, linear_zero_init_grown 48, propagation_split 48, residual_depth_bound 48, residual_forward 48, rms_norm_backward 48, sign_update_coherence 48, weight_decay_equilibrium 48, stream rules 48
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 48 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr                         eps                     wd                      1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  -------------------------  ----------------------  ----------------------  -------  -------
 W_in^      a x in   1           1                                        B^(1/2) D^(-1/2)           B^(-1/2) outer^-1       B^(1/2) D^(-1/2)        B D^-1   B D^-1
@@ -346,15 +286,10 @@ mid.up^    f x b    1           inner^(-1/2)                             B^(1/2)
 mid.down^  b x f    1           0                                        B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) L^-1 inner^-1  B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) outer^-1       B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
 W_out^     out x a  1           outer^-1                                 B^(1/2) outer^-1 D^(-1/2)  B^(-1/2)                B^(1/2) outer D^(-1/2)  B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 48 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr                         eps                     wd                      1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  -------------------------  ----------------------  ----------------------  -------  -------
 W_in^      a x in   1           1                                        B^(1/2) D^(-1/2)           B^(-1/2) outer^-1       B^(1/2) D^(-1/2)        B D^-1   B D^-1
@@ -364,15 +299,10 @@ mid.up^    f x b    1           inner^(-1/2)                             B^(1/2)
 mid.down^  b x f    1           0                                        B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) L^-1 inner^-1  B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) outer^-1       B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
 W_out^     out x a  1           outer^-1                                 B^(1/2) outer^-1 D^(-1/2)  B^(-1/2)                B^(1/2) outer D^(-1/2)  B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+7 parameters (7 stepped): 48 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr               eps                     wd     1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  ---------------  ----------------------  -----  -------  -------
 W_in^      a x in   1           1                                        B D^-1           outer^-1 D^(-1/2)       1      B D^-1   B D^-1
@@ -382,15 +312,10 @@ mid.up^    f x b    1           inner^(-1/2)                             B inner
 mid.down^  b x f    1           0                                        B inner^-1 D^-1  L^-1 inner^-1 D^(-1/2)  inner  B D^-1   B D^-1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B inner^-1 D^-1  outer^-1 D^(-1/2)       inner  B D^-1   B D^-1
 W_out^     out x a  1           outer^-1                                 B outer^-1 D^-1  D^(-1/2)                outer  B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
+7 parameters (7 stepped): 48 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                               eps                                                wd                             1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  -------------------------------  -------------------------------------------------  -----------------------------  -------  -------
 W_in^      a x in   1                                        1         1                                outer^-1                                           1                              1        1
@@ -400,17 +325,11 @@ mid.up^    f x b    inner^(-1/2)                             1         inner^(-1
 mid.down^  b x f    1                                        0         inner^-1                         L^-1 inner^-1                                      inner                          1        1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(inner^(-1/2), outer^(-1/2))  min(inner^-1 outer^(-1/2), inner^(-1/2) outer^-1)  min(inner^(1/2), outer^(1/2))  1        1
 W_out^     out x a  outer^-1                                 1         1                                outer^-1                                           1                              1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 48 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                                                                 eps                                                                  wd                                                               1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  -----------------------------------------------------------------  -------------------------------------------------------------------  ---------------------------------------------------------------  -------  -------
 W_in^      a x in   1                                        1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    B^(1/2) D^(-1/2)                                                 B D^-1   B D^-1
@@ -420,17 +339,11 @@ mid.up^    f x b    inner^(-1/2)                             1         B^(1/2) i
 mid.down^  b x f    1                                        0         B^(1/2) inner^-1 D^(-1/2)                                          B^(-1/2) L^-1 inner^-1                                               B^(1/2) inner D^(-1/2)                                           B D^-1   B D^-1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) inner^(-1/2) outer^-1)  min(B^(1/2) inner^(1/2) D^(-1/2), B^(1/2) outer^(1/2) D^(-1/2))  B D^-1   B D^-1
 W_out^     out x a  outer^-1                                 1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    B^(1/2) D^(-1/2)                                                 B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 48 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                                                                 eps                                                                  wd                                                               1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  -----------------------------------------------------------------  -------------------------------------------------------------------  ---------------------------------------------------------------  -------  -------
 W_in^      a x in   1                                        1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    B^(1/2) D^(-1/2)                                                 B D^-1   B D^-1
@@ -440,17 +353,11 @@ mid.up^    f x b    inner^(-1/2)                             1         B^(1/2) i
 mid.down^  b x f    1                                        0         B^(1/2) inner^-1 D^(-1/2)                                          B^(-1/2) L^-1 inner^-1                                               B^(1/2) inner D^(-1/2)                                           B D^-1   B D^-1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) inner^(-1/2) outer^-1)  min(B^(1/2) inner^(1/2) D^(-1/2), B^(1/2) outer^(1/2) D^(-1/2))  B D^-1   B D^-1
 W_out^     out x a  outer^-1                                 1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    B^(1/2) D^(-1/2)                                                 B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+7 parameters (7 stepped): 48 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                                             eps                                                                  wd                             1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  ---------------------------------------------  -------------------------------------------------------------------  -----------------------------  -------  -------
 W_in^      a x in   1                                        1         B D^-1                                         outer^-1 D^(-1/2)                                                    1                              B D^-1   B D^-1
@@ -460,15 +367,8 @@ mid.up^    f x b    inner^(-1/2)                             1         B inner^(
 mid.down^  b x f    1                                        0         B inner^-1 D^-1                                L^-1 inner^-1 D^(-1/2)                                               inner                          B D^-1   B D^-1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B inner^(-1/2) D^-1, B outer^(-1/2) D^-1)  min(inner^-1 outer^(-1/2) D^(-1/2), inner^(-1/2) outer^-1 D^(-1/2))  min(inner^(1/2), outer^(1/2))  B D^-1   B D^-1
 W_out^     out x a  outer^-1                                 1         B D^-1                                         outer^-1 D^(-1/2)                                                    1                              B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
 === readout_stack / muon / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=flat
@@ -546,6 +446,7 @@ verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
+7 parameters (7 stepped): 48 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr                        eps                       wd                        1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  ------------------------  ------------------------  ------------------------  -------  -------
 W_in^      a x in   1           1                                        outer^(1/2)               outer^(-1/2)              outer^(-1/2)              1        1
@@ -555,34 +456,25 @@ mid.up^    f x b    1           inner^(-1/2)                             1      
 mid.down^  b x f    1           0                                        1                         L^-1                      1                         1        1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  inner^(-1/2) outer^(1/2)  inner^(1/2) outer^(-1/2)  inner^(1/2) outer^(-1/2)  1        1
 W_out^     out x a  1           outer^-1                                 outer^(-1/2)              outer^(1/2)               outer^(1/2)               1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_lipschitz 48, act_saturating_change 48, broadcast_backward_sum 48, capture_descent 48, equicorrelated_sum 48, forced_response_near_identity 48, linear_backward_random 48, linear_init_forward 48, linear_lookup_rows 48, linear_zero_init_grown 48, newton_schulz_band 48, propagation_split 48, residual_depth_bound 48, residual_forward 48, rms_norm_backward 48, spectral_entry_scale 48, weight_decay_equilibrium 48, stream rules 48
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param      shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
----------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in^      a x in   1           1                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_a^       a x a    1           outer^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-merge^     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-mid.up^    f x b    1           inner^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-mid.down^  b x f    1           0                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_out^     out x a  1           outer^-1                                 undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+7 parameters (7 stepped): 27 coefficients determined, 0 up to gamma_D, 21 undetermined; 1 open reason below; 0 rules refused
+param      shape    multiplier  init std                                 lr  eps  wd  1-beta1  1-beta2
+---------  -------  ----------  ---------------------------------------  --  ---  --  -------  -------
+W_in^      a x in   1           1                                        ?1  ?1   ?1  1        1
+W_a^       a x a    1           outer^(-1/2)                             ?1  ?1   ?1  1        1
+merge^     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  ?1  ?1   ?1  1        1
+mid.up^    f x b    1           inner^(-1/2)                             ?1  ?1   ?1  1        1
+mid.down^  b x f    1           0                                        ?1  ?1   ?1  1        1
+split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  ?1  ?1   ?1  1        1
+W_out^     out x a  1           outer^-1                                 ?1  ?1   ?1  1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 27 stated, 0 conformance-failed, 21 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 48 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr                                         eps                                wd                                         1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  -----------------------------------------  ---------------------------------  -----------------------------------------  -------  -------
 W_in^      a x in   1           1                                        B^(1/2) outer^(1/2) D^(-1/2)               B^(-1/2) outer^(-1/2)              B^(1/2) outer^(-1/2) D^(-1/2)              1        1
@@ -592,33 +484,24 @@ mid.up^    f x b    1           inner^(-1/2)                             B^(1/2)
 mid.down^  b x f    1           0                                        B^(1/2) D^(-1/2)                           B^(-1/2) L^-1                      B^(1/2) D^(-1/2)                           1        1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inner^(-1/2) outer^(1/2) D^(-1/2)  B^(-1/2) inner^(1/2) outer^(-1/2)  B^(1/2) inner^(1/2) outer^(-1/2) D^(-1/2)  1        1
 W_out^     out x a  1           outer^-1                                 B^(1/2) outer^(-1/2) D^(-1/2)              B^(-1/2) outer^(1/2)               B^(1/2) outer^(1/2) D^(-1/2)               1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param      shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
----------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in^      a x in   1           1                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_a^       a x a    1           outer^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-merge^     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-mid.up^    f x b    1           inner^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-mid.down^  b x f    1           0                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_out^     out x a  1           outer^-1                                 undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+7 parameters (7 stepped): 27 coefficients determined, 0 up to gamma_D, 21 undetermined; 1 open reason below; 0 rules refused
+param      shape    multiplier  init std                                 lr  eps  wd  1-beta1  1-beta2
+---------  -------  ----------  ---------------------------------------  --  ---  --  -------  -------
+W_in^      a x in   1           1                                        ?1  ?1   ?1  1        1
+W_a^       a x a    1           outer^(-1/2)                             ?1  ?1   ?1  1        1
+merge^     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  ?1  ?1   ?1  1        1
+mid.up^    f x b    1           inner^(-1/2)                             ?1  ?1   ?1  1        1
+mid.down^  b x f    1           0                                        ?1  ?1   ?1  1        1
+split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  ?1  ?1   ?1  1        1
+W_out^     out x a  1           outer^-1                                 ?1  ?1   ?1  1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 27 stated, 0 conformance-failed, 21 undetermined
 --- rules unit None
+7 parameters (7 stepped): 48 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                             eps                              wd                               1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  -----------------------------  -------------------------------  -------------------------------  -------  -------
 W_in^      a x in   1                                        1         outer^(1/2)                    outer^(-1/2)                     outer^(-1/2)                     1        1
@@ -628,35 +511,25 @@ mid.up^    f x b    inner^(-1/2)                             1         inner^(1/
 mid.down^  b x f    1                                        0         1                              L^-1                             1                                1        1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(inner^(1/2), outer^(1/2))  min(inner^(-1/2), outer^(-1/2))  min(inner^(-1/2), outer^(-1/2))  1        1
 W_out^     out x a  outer^-1                                 1         outer^(1/2)                    outer^(-1/2)                     outer^(-1/2)                     1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param      shape    multiplier                               init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
----------  -------  ---------------------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in^      a x in   1                                        1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_a^       a x a    outer^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-merge^     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-mid.up^    f x b    inner^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-mid.down^  b x f    1                                        0         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_out^     out x a  outer^-1                                 1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+7 parameters (7 stepped): 27 coefficients determined, 0 up to gamma_D, 21 undetermined; 1 open reason below; 0 rules refused
+param      shape    multiplier                               init std  lr  eps  wd  1-beta1  1-beta2
+---------  -------  ---------------------------------------  --------  --  ---  --  -------  -------
+W_in^      a x in   1                                        1         ?1  ?1   ?1  1        1
+W_a^       a x a    outer^(-1/2)                             1         ?1  ?1   ?1  1        1
+merge^     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         ?1  ?1   ?1  1        1
+mid.up^    f x b    inner^(-1/2)                             1         ?1  ?1   ?1  1        1
+mid.down^  b x f    1                                        0         ?1  ?1   ?1  1        1
+split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         ?1  ?1   ?1  1        1
+W_out^     out x a  outer^-1                                 1         ?1  ?1   ?1  1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 27 stated, 0 conformance-failed, 21 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 48 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                                                               eps                                                wd                                                                 1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  ---------------------------------------------------------------  -------------------------------------------------  -----------------------------------------------------------------  -------  -------
 W_in^      a x in   1                                        1         B^(1/2) outer^(1/2) D^(-1/2)                                     B^(-1/2) outer^(-1/2)                              B^(1/2) outer^(-1/2) D^(-1/2)                                      1        1
@@ -666,33 +539,22 @@ mid.up^    f x b    inner^(-1/2)                             1         B^(1/2) i
 mid.down^  b x f    1                                        0         B^(1/2) D^(-1/2)                                                 B^(-1/2) L^-1                                      B^(1/2) D^(-1/2)                                                   1        1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(1/2) D^(-1/2), B^(1/2) outer^(1/2) D^(-1/2))  min(B^(-1/2) inner^(-1/2), B^(-1/2) outer^(-1/2))  min(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  1        1
 W_out^     out x a  outer^-1                                 1         B^(1/2) outer^(1/2) D^(-1/2)                                     B^(-1/2) outer^(-1/2)                              B^(1/2) outer^(-1/2) D^(-1/2)                                      1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 48 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param      shape    multiplier                               init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
----------  -------  ---------------------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in^      a x in   1                                        1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_a^       a x a    outer^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-merge^     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-mid.up^    f x b    inner^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-mid.down^  b x f    1                                        0         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-W_out^     out x a  outer^-1                                 1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+7 parameters (7 stepped): 27 coefficients determined, 0 up to gamma_D, 21 undetermined; 1 open reason below; 0 rules refused
+param      shape    multiplier                               init std  lr  eps  wd  1-beta1  1-beta2
+---------  -------  ---------------------------------------  --------  --  ---  --  -------  -------
+W_in^      a x in   1                                        1         ?1  ?1   ?1  1        1
+W_a^       a x a    outer^(-1/2)                             1         ?1  ?1   ?1  1        1
+merge^     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         ?1  ?1   ?1  1        1
+mid.up^    f x b    inner^(-1/2)                             1         ?1  ?1   ?1  1        1
+mid.down^  b x f    1                                        0         ?1  ?1   ?1  1        1
+split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         ?1  ?1   ?1  1        1
+W_out^     out x a  outer^-1                                 1         ?1  ?1   ?1  1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 27 stated, 0 conformance-failed, 21 undetermined
 === readout_stack / hyperp / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
@@ -770,6 +632,7 @@ verified: 0 proved, 0 derived, 27 stated, 0 conformance-failed, 21 undetermined
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
+7 parameters (7 stepped): 43 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr  eps                       wd  1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  --  ------------------------  --  -------  -------
 W_in^      a x in   1           1                                        1   outer^-1                  1   1        1
@@ -779,34 +642,26 @@ mid.up^    f x b    1           inner^(-1/2)                             1   L^-
 mid.down^  b x f    1           0                                        1   L^-1                      1   1        1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  1   inner^(1/2) outer^(-1/2)  -   1        1
 W_out^     out x a  1           outer^-1                                 1   1                         -   1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 43 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_lipschitz 43, act_saturating_change 43, adam_step_bound 43, broadcast_backward_sum 43, capture_descent 43, equicorrelated_sum 43, forced_response_near_identity 43, linear_backward_random 43, linear_init_forward 43, linear_lookup_rows 43, linear_zero_init_grown 43, newton_schulz_band 43, propagation_split 43, residual_depth_bound 43, residual_forward 43, rms_norm_backward 43, sign_update_coherence 43, spectral_entry_scale 43, weight_decay_equilibrium 43, stream rules 43
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param      shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
----------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in^      a x in   1           1                                        B^(1/2) D^(-1/2)                                                                                      B^(-1/2) outer^-1                                                                                     B^(1/2) D^(-1/2)                                                                                      B D^-1   B D^-1
-W_a^       a x a    1           outer^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-merge^     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-mid.up^    f x b    1           inner^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-mid.down^  b x f    1           0                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-W_out^     out x a  1           outer^-1                                 undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+7 parameters (7 stepped): 30 coefficients determined, 0 up to gamma_D, 13 undetermined; 2 open reasons below; 0 rules refused
+param      shape    multiplier  init std                                 lr                eps                wd                1-beta1  1-beta2
+---------  -------  ----------  ---------------------------------------  ----------------  -----------------  ----------------  -------  -------
+W_in^      a x in   1           1                                        B^(1/2) D^(-1/2)  B^(-1/2) outer^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_a^       a x a    1           outer^(-1/2)                             ?1                ?1                 -                 1        1
+merge^     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  ?1                ?1                 -                 1        1
+mid.up^    f x b    1           inner^(-1/2)                             ?1                ?1                 -                 1        1
+mid.down^  b x f    1           0                                        ?1                ?1                 ?1                1        1
+split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  ?1                ?1                 -                 1        1
+W_out^     out x a  1           outer^-1                                 ?2                ?2                 -                 1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+?2 transform adam fixed-beta stationary response and integrated covariance are underived
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 30 stated, 0 conformance-failed, 13 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 43 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr                eps                                wd                1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  ----------------  ---------------------------------  ----------------  -------  -------
 W_in^      a x in   1           1                                        B^(1/2) D^(-1/2)  B^(-1/2) outer^-1                  B^(1/2) D^(-1/2)  B D^-1   B D^-1
@@ -816,33 +671,25 @@ mid.up^    f x b    1           inner^(-1/2)                             B^(1/2)
 mid.down^  b x f    1           0                                        B^(1/2) D^(-1/2)  B^(-1/2) L^-1                      B^(1/2) D^(-1/2)  1        1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) D^(-1/2)  B^(-1/2) inner^(1/2) outer^(-1/2)  -                 1        1
 W_out^     out x a  1           outer^-1                                 B^(1/2) D^(-1/2)  B^(-1/2)                           -                 1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 43 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param      shape    multiplier  init std                                 lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
----------  -------  ----------  ---------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in^      a x in   1           1                                        B D^-1                                                                                                outer^-1 D^(-1/2)                                                                                     1                                                                                                     B D^-1   B D^-1
-W_a^       a x a    1           outer^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-merge^     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-mid.up^    f x b    1           inner^(-1/2)                             undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-mid.down^  b x f    1           0                                        undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-W_out^     out x a  1           outer^-1                                 undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+7 parameters (7 stepped): 30 coefficients determined, 0 up to gamma_D, 13 undetermined; 2 open reasons below; 0 rules refused
+param      shape    multiplier  init std                                 lr      eps                wd  1-beta1  1-beta2
+---------  -------  ----------  ---------------------------------------  ------  -----------------  --  -------  -------
+W_in^      a x in   1           1                                        B D^-1  outer^-1 D^(-1/2)  1   B D^-1   B D^-1
+W_a^       a x a    1           outer^(-1/2)                             ?1      ?1                 -   1        1
+merge^     b x a    1           min(inner^(1/2) outer^-1, outer^(-1/2))  ?1      ?1                 -   1        1
+mid.up^    f x b    1           inner^(-1/2)                             ?1      ?1                 -   1        1
+mid.down^  b x f    1           0                                        ?1      ?1                 ?1  1        1
+split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  ?1      ?1                 -   1        1
+W_out^     out x a  1           outer^-1                                 ?2      ?2                 -   1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+?2 transform adam fixed-beta stationary response and integrated covariance are underived
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 30 stated, 0 conformance-failed, 13 undetermined
 --- rules unit None
+7 parameters (7 stepped): 43 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr  eps                              wd  1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  --  -------------------------------  --  -------  -------
 W_in^      a x in   1                                        1         1   outer^-1                         1   1        1
@@ -852,33 +699,25 @@ mid.up^    f x b    inner^(-1/2)                             1         1   L^-1 
 mid.down^  b x f    1                                        0         1   L^-1                             1   1        1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         1   min(inner^(-1/2), outer^(-1/2))  -   1        1
 W_out^     out x a  outer^-1                                 1         1   outer^-1                         -   1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 43 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
-param      shape    multiplier                               init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
----------  -------  ---------------------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in^      a x in   1                                        1         B^(1/2) D^(-1/2)                                                                                      B^(-1/2) outer^-1                                                                                     B^(1/2) D^(-1/2)                                                                                      B D^-1   B D^-1
-W_a^       a x a    outer^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-merge^     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-mid.up^    f x b    inner^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-mid.down^  b x f    1                                        0         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-W_out^     out x a  outer^-1                                 1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+7 parameters (7 stepped): 30 coefficients determined, 0 up to gamma_D, 13 undetermined; 2 open reasons below; 0 rules refused
+param      shape    multiplier                               init std  lr                eps                wd                1-beta1  1-beta2
+---------  -------  ---------------------------------------  --------  ----------------  -----------------  ----------------  -------  -------
+W_in^      a x in   1                                        1         B^(1/2) D^(-1/2)  B^(-1/2) outer^-1  B^(1/2) D^(-1/2)  B D^-1   B D^-1
+W_a^       a x a    outer^(-1/2)                             1         ?1                ?1                 -                 1        1
+merge^     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         ?1                ?1                 -                 1        1
+mid.up^    f x b    inner^(-1/2)                             1         ?1                ?1                 -                 1        1
+mid.down^  b x f    1                                        0         ?1                ?1                 ?1                1        1
+split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         ?1                ?1                 -                 1        1
+W_out^     out x a  outer^-1                                 1         ?2                ?2                 -                 1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+?2 transform adam fixed-beta stationary response and integrated covariance are underived
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 30 stated, 0 conformance-failed, 13 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 43 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                eps                                                wd                1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  ----------------  -------------------------------------------------  ----------------  -------  -------
 W_in^      a x in   1                                        1         B^(1/2) D^(-1/2)  B^(-1/2) outer^-1                                  B^(1/2) D^(-1/2)  B D^-1   B D^-1
@@ -888,31 +727,22 @@ mid.up^    f x b    inner^(-1/2)                             1         B^(1/2) D
 mid.down^  b x f    1                                        0         B^(1/2) D^(-1/2)  B^(-1/2) L^-1                                      B^(1/2) D^(-1/2)  1        1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         B^(1/2) D^(-1/2)  min(B^(-1/2) inner^(-1/2), B^(-1/2) outer^(-1/2))  -                 1        1
 W_out^     out x a  outer^-1                                 1         B^(1/2) D^(-1/2)  B^(-1/2) outer^-1                                  -                 1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 43 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
-param      shape    multiplier                               init std  lr                                                                                                    eps                                                                                                   wd                                                                                                    1-beta1  1-beta2
----------  -------  ---------------------------------------  --------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  ----------------------------------------------------------------------------------------------------  -------  -------
-W_in^      a x in   1                                        1         B D^-1                                                                                                outer^-1 D^(-1/2)                                                                                     1                                                                                                     B D^-1   B D^-1
-W_a^       a x a    outer^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-merge^     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-mid.up^    f x b    inner^(-1/2)                             1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-mid.down^  b x f    1                                        0         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  1        1
-split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  undetermined (transform muon fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-W_out^     out x a  outer^-1                                 1         undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  undetermined (transform adam fixed-beta stationary response and integrated covariance are underived)  -                                                                                                     1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+7 parameters (7 stepped): 30 coefficients determined, 0 up to gamma_D, 13 undetermined; 2 open reasons below; 0 rules refused
+param      shape    multiplier                               init std  lr      eps                wd  1-beta1  1-beta2
+---------  -------  ---------------------------------------  --------  ------  -----------------  --  -------  -------
+W_in^      a x in   1                                        1         B D^-1  outer^-1 D^(-1/2)  1   B D^-1   B D^-1
+W_a^       a x a    outer^(-1/2)                             1         ?1      ?1                 -   1        1
+merge^     b x a    min(inner^(1/2) outer^-1, outer^(-1/2))  1         ?1      ?1                 -   1        1
+mid.up^    f x b    inner^(-1/2)                             1         ?1      ?1                 -   1        1
+mid.down^  b x f    1                                        0         ?1      ?1                 ?1  1        1
+split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         ?1      ?1                 -   1        1
+W_out^     out x a  outer^-1                                 1         ?2      ?2                 -   1        1
+?1 transform muon fixed-beta stationary response and integrated covariance are underived
+?2 transform adam fixed-beta stationary response and integrated covariance are underived
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 30 stated, 0 conformance-failed, 13 undetermined
 === readout_stack / ngpt / default
   param W_in: sigma=1 mu=1 grad=outer^-1 struct=sign
@@ -990,6 +820,7 @@ verified: 0 proved, 0 derived, 30 stated, 0 conformance-failed, 13 undetermined
   coupled=['certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^(1/2) outer^-1, outer^(-1/2))', 'certified for fixed-support component (inner, outer), desiderata checked on its axes and diagonals, crossed inits floated (twice the atlas work): min(inner^-1 outer^(1/2), inner^(-1/2))']
   joint_optimality_unchecked=[]
 --- rules mup None
+7 parameters (7 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr        eps            wd     1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  --------  -------------  -----  -------  -------
 W_in^      a x in   1           1                                        1         outer^-1       -      1        1
@@ -999,16 +830,11 @@ mid.up^    f x b    1           inner^(-1/2)                             inner^-
 mid.down^  b x f    1           0                                        inner^-1  L^-1 inner^-1  inner  1        1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  inner^-1  outer^-1       -      1        1
 W_out^     out x a  1           outer^-1                                 outer^-1  1              -      1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 uncredited: act_lipschitz 42, act_saturating_change 42, adam_step_bound 42, broadcast_backward_sum 42, equicorrelated_sum 42, forced_response_near_identity 42, linear_backward_random 42, linear_init_forward 42, linear_lookup_rows 42, linear_zero_init_grown 42, propagation_split 42, residual_depth_bound 42, residual_forward 42, rms_norm_backward 42, sign_update_coherence 42, weight_decay_equilibrium 42, stream rules 42
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr                         eps                     wd                      1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  -------------------------  ----------------------  ----------------------  -------  -------
 W_in^      a x in   1           1                                        B^(1/2) D^(-1/2)           B^(-1/2) outer^-1       -                       B D^-1   B D^-1
@@ -1018,15 +844,10 @@ mid.up^    f x b    1           inner^(-1/2)                             B^(1/2)
 mid.down^  b x f    1           0                                        B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) L^-1 inner^-1  B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) outer^-1       -                       B D^-1   B D^-1
 W_out^     out x a  1           outer^-1                                 B^(1/2) outer^-1 D^(-1/2)  B^(-1/2)                -                       B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr                         eps                     wd                      1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  -------------------------  ----------------------  ----------------------  -------  -------
 W_in^      a x in   1           1                                        B^(1/2) D^(-1/2)           B^(-1/2) outer^-1       -                       B D^-1   B D^-1
@@ -1036,15 +857,10 @@ mid.up^    f x b    1           inner^(-1/2)                             B^(1/2)
 mid.down^  b x f    1           0                                        B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) L^-1 inner^-1  B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B^(1/2) inner^-1 D^(-1/2)  B^(-1/2) outer^-1       -                       B D^-1   B D^-1
 W_out^     out x a  1           outer^-1                                 B^(1/2) outer^-1 D^(-1/2)  B^(-1/2)                -                       B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules mup TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+7 parameters (7 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier  init std                                 lr               eps                     wd     1-beta1  1-beta2
 ---------  -------  ----------  ---------------------------------------  ---------------  ----------------------  -----  -------  -------
 W_in^      a x in   1           1                                        B D^-1           outer^-1 D^(-1/2)       -      B D^-1   B D^-1
@@ -1054,15 +870,10 @@ mid.up^    f x b    1           inner^(-1/2)                             B inner
 mid.down^  b x f    1           0                                        B inner^-1 D^-1  L^-1 inner^-1 D^(-1/2)  inner  B D^-1   B D^-1
 split^     a x b    1           min(inner^-1 outer^(1/2), inner^(-1/2))  B inner^-1 D^-1  outer^-1 D^(-1/2)       -      B D^-1   B D^-1
 W_out^     out x a  1           outer^-1                                 B outer^-1 D^-1  D^(-1/2)                -      B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules unit None
+7 parameters (7 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                               eps                                                wd     1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  -------------------------------  -------------------------------------------------  -----  -------  -------
 W_in^      a x in   1                                        1         1                                outer^-1                                           -      1        1
@@ -1072,17 +883,11 @@ mid.up^    f x b    inner^(-1/2)                             1         inner^(-1
 mid.down^  b x f    1                                        0         inner^-1                         L^-1 inner^-1                                      inner  1        1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(inner^(-1/2), outer^(-1/2))  min(inner^-1 outer^(-1/2), inner^(-1/2) outer^-1)  -      1        1
 W_out^     out x a  outer^-1                                 1         1                                outer^-1                                           -      1        1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                                                                 eps                                                                  wd                      1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  -----------------------------------------------------------------  -------------------------------------------------------------------  ----------------------  -------  -------
 W_in^      a x in   1                                        1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    -                       B D^-1   B D^-1
@@ -1092,17 +897,11 @@ mid.up^    f x b    inner^(-1/2)                             1         B^(1/2) i
 mid.down^  b x f    1                                        0         B^(1/2) inner^-1 D^(-1/2)                                          B^(-1/2) L^-1 inner^-1                                               B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) inner^(-1/2) outer^-1)  -                       B D^-1   B D^-1
 W_out^     out x a  outer^-1                                 1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    -                       B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 1, 1), ('tokens', 1, 1)), regime_change=False, stationary_response='centred', stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=0.5, innovations='gaussian', duration_exponent=Fraction(-1, 2))
+7 parameters (7 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                                                                 eps                                                                  wd                      1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  -----------------------------------------------------------------  -------------------------------------------------------------------  ----------------------  -------  -------
 W_in^      a x in   1                                        1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    -                       B D^-1   B D^-1
@@ -1112,17 +911,11 @@ mid.up^    f x b    inner^(-1/2)                             1         B^(1/2) i
 mid.down^  b x f    1                                        0         B^(1/2) inner^-1 D^(-1/2)                                          B^(-1/2) L^-1 inner^-1                                               B^(1/2) inner D^(-1/2)  B D^-1   B D^-1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B^(1/2) inner^(-1/2) D^(-1/2), B^(1/2) outer^(-1/2) D^(-1/2))  min(B^(-1/2) inner^-1 outer^(-1/2), B^(-1/2) inner^(-1/2) outer^-1)  -                       B D^-1   B D^-1
 W_out^     out x a  outer^-1                                 1         B^(1/2) D^(-1/2)                                                   B^(-1/2) outer^-1                                                    -                       B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
 --- rules unit TrainingScale(mean_gradient=D^(-1/2), token_noise=1, displacement=1, axis_ranges=(('batch', 16, 64), ('tokens', 4096, 16384)), regime_change=False, stationary_response=None, stationary_mean_response=None, integrated_covariance=None, skew_batch_regime=None, epsilon_response=None, corrector_status='not_certified', eps_bias=None, rho3=None, mean_noise_ratio=100, innovations='gaussian', duration_exponent=None)
+7 parameters (7 stepped): 42 coefficients determined, 0 up to gamma_D, 0 undetermined; 0 open reasons below; 0 rules refused
 param      shape    multiplier                               init std  lr                                             eps                                                                  wd     1-beta1  1-beta2
 ---------  -------  ---------------------------------------  --------  ---------------------------------------------  -------------------------------------------------------------------  -----  -------  -------
 W_in^      a x in   1                                        1         B D^-1                                         outer^-1 D^(-1/2)                                                    -      B D^-1   B D^-1
@@ -1132,13 +925,6 @@ mid.up^    f x b    inner^(-1/2)                             1         B inner^(
 mid.down^  b x f    1                                        0         B inner^-1 D^-1                                L^-1 inner^-1 D^(-1/2)                                               inner  B D^-1   B D^-1
 split^     a x b    min(inner^-1 outer^(1/2), inner^(-1/2))  1         max(B inner^(-1/2) D^-1, B outer^(-1/2) D^-1)  min(inner^-1 outer^(-1/2) D^(-1/2), inner^(-1/2) outer^-1 D^(-1/2))  -      B D^-1   B D^-1
 W_out^     out x a  outer^-1                                 1         B D^-1                                         outer^-1 D^(-1/2)                                                    -      B D^-1   B D^-1
-^ W_in: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_a: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ merge: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.up: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ mid.down: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ split: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-^ W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
-merge: its lr's branch depends on the build's sizes, which no declared input decides
-split: its lr's branch depends on the build's sizes, which no declared input decides
+^ W_in, W_a, merge, mid.up, mid.down, split, W_out: multiplier, init_std, lr, eps, weight_decay undetermined past crossover at outer an underived ratio: eps-dominated branch of mid.norm (its limit attenuation exponent -1/2, a diagnostic)
+merge, split: its lr's branch depends on the build's sizes, which no declared input decides
 verified: 0 proved, 0 derived, 42 stated, 0 conformance-failed, 0 undetermined
