@@ -138,7 +138,8 @@ def tactics(text: str) -> set[str]:
 
 
 def uses_word(text: str, word: str) -> bool:
-    return re.search(rf"(?<![\w.'\"]){re.escape(word)}(?![\w.'\"])", text) is not None
+    """Whether `word` stands in `text` as a word of its own, outside a bracketed argument list."""
+    return re.search(rf"(?<![\w.'\"\[])(?<!, ){re.escape(word)}(?![\w.'\"])", text) is not None
 
 
 def needed(uses: Uses, paths: dict[str, Path], graph: dict[str, list[str]], closure) -> dict[str, set[str]]:
