@@ -5,6 +5,7 @@ import math
 
 import pytest
 import torch
+from scipy.integrate import quad
 from scipy.stats import norm, truncnorm
 from torch import nn
 
@@ -167,7 +168,9 @@ def _laws(build):
     recorder = Recorder()
     with recorder.recording():
         first, second = build(), build()
-    return {name: base_law(p, second[name], recorder.read(p), recorder.read(second[name])) for name, p in first.items()}
+    return {name: base_law(p, second[name], recorder.read(p), recorder.read(second[name]),
+                           recorder.zeroed(p) if recorder.zeroed(p) == recorder.zeroed(second[name]) else None)
+            for name, p in first.items()}
 
 
 def test_each_init_call_is_read_with_its_exact_law():
@@ -224,8 +227,40 @@ def test_a_draw_with_entries_the_build_zeroes_is_a_masked_draw_at_the_draws_std(
 
     laws = _laws(build)
     assert laws["padded"] == ("normal", 1.0, "24 of 32 entries normal(mean 0, std 1), 8 of 32 entries filled with 0",
-                              True)
-    assert laws["rows"][::3] == ("normal", True) and laws["rows"].value == 0.5
+                              (0, (0,)))
+    assert laws["rows"][::3] == ("normal", (0, (1, 2))) and laws["rows"].value == 0.5
+
+
+def test_zeroed_entries_that_are_not_whole_slices_are_kept_not_masked():
+    def build():
+        corner = torch.empty(4, 8).normal_()
+        corner[:2, :4] = 0
+        return {"corner": corner}
+
+    assert _laws(build)["corner"][::3] == ("rescaled", None)
+
+
+@pytest.mark.parametrize("draw", [
+    lambda: torch.randn(4).mul_(0), lambda: torch.randn(4) * 0, lambda: torch.empty(4).normal_(std=0.0),
+    lambda: nn.init.orthogonal_(torch.empty(4, 4), gain=0)], ids=["mul_", "mul", "normal_", "orthogonal_"])
+def test_a_draw_of_std_zero_is_the_constant_it_is(draw):
+    assert _laws(lambda: {"w": draw()})["w"][:2] == ("const", 0.0)
+
+
+@pytest.mark.parametrize("op", [
+    lambda t: t.relu_(), lambda t: t.abs_(), lambda t: t.clamp_(min=4.99), lambda t: t.mul_(torch.ones(8)),
+    lambda t: torch.abs(t, out=t), lambda t: t.__imod__(100.0), lambda t: t.copy_(torch.from_numpy(t.numpy().copy()))],
+    ids=["relu_", "abs_", "clamp_", "tensor mul_", "out=", "imod", "copy_"])
+def test_an_in_place_op_with_no_law_leaves_the_tensor_unread_though_the_sample_is_unchanged(op):
+    """N(5, 0.001^2) is positive and above 4.99 in every sample: the op changes the law, not these values."""
+    recorder = Recorder()
+    with recorder.recording():
+        t = torch.empty(8).normal_(5.0, 0.001)
+        assert recorder.read(t) is not None
+        before = t.clone()
+        op(t)
+    assert torch.equal(t, before)
+    assert recorder.read(t) is None
 
 
 def test_an_in_place_truncated_normal_by_inverse_cdf_is_read():
@@ -251,14 +286,19 @@ def test_a_smooth_map_of_a_draw_is_kept_at_its_laws_rms_by_quadrature():
     log16 = math.log(16)
     assert laws["log"][:2] == ("rescaled", pytest.approx(((16 * log16 ** 2 - 32 * log16 + 30) / 15) ** 0.5, rel=1e-12))
     assert laws["exp"][:2] == ("rescaled", pytest.approx(math.exp(0.25), rel=1e-12))       # E exp(2 x) = exp(2 s^2)
-    assert laws["log"].reason == ("8 of 8 entries log of uniform by 64-point quadrature"
-                                  "(mean 1.95743, std 0.673314)")
+    assert laws["log"].reason == "8 of 8 entries log of uniform by quadrature(mean 1.95743, std 0.673314)"
+    soft = _laws(lambda: {"w": torch.nn.functional.softplus(torch.randn(8))})["w"]
+    square = quad(lambda x: math.log1p(math.exp(x)) ** 2 * norm.pdf(x), -12, 12)[0]
+    assert soft[:2] == ("rescaled", pytest.approx(square ** 0.5, rel=1e-9))
 
 
 @pytest.mark.parametrize("draw", [lambda: torch.randn(8).cumsum(0), lambda: torch.randn(8) + torch.randn(8),
                                   lambda: torch.empty(8).exponential_(), lambda: torch.randn(8).mul_(torch.arange(8.0)),
-                                  lambda: torch.from_numpy(torch.randn(8).numpy().copy())],
-                         ids=["cumsum", "sum", "exponential", "tensor_scale", "loaded"])
+                                  lambda: torch.from_numpy(torch.randn(8).numpy().copy()),
+                                  lambda: torch.randn(8).reciprocal(), lambda: torch.randn(8).pow(-2),
+                                  lambda: torch.empty(8).uniform_(-1, 1).reciprocal_(), lambda: torch.randn(8).abs()],
+                         ids=["cumsum", "sum", "exponential", "tensor_scale", "loaded", "reciprocal", "pow", "reciprocal_",
+                              "abs"])
 def test_a_random_init_no_recorded_call_set_is_refused(draw):
     """Its law is not estimated from the sample."""
     with pytest.raises(FrontendError, match="a random init of shape \\(8,\\) that no recorded call set"):
@@ -400,7 +440,7 @@ def net(widths=(4, 8), **kw):
 def test_the_base_constant_is_the_init_calls_std_not_a_samples():
     traced, _, _, _ = net()
     assert traced.base_init["fc1.weight"] == ("normal", pytest.approx(1 / 24 ** 0.5, rel=1e-15),
-                                              "32 of 32 entries uniform(mean 0, std 0.204124)", False)
+                                              "32 of 32 entries uniform(mean 0, std 0.204124)", None)
     assert traced.base_init["head.weight"][:2] == ("normal", pytest.approx(1 / 12 ** 0.5, rel=1e-15))
 
 
@@ -450,7 +490,7 @@ def test_a_padding_row_is_kept():
     ids = torch.randint(0, 32, (8, 16), generator=torch.Generator().manual_seed(0))
     traced = trace(Tokens, lambda m: (ids,), (16, 32), {"ids": "BT"}, objective=CROSS_ENTROPY)
     rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
-    assert traced.base_init["embed.weight"][::3] == ("normal", True) and traced.base_init["embed.weight"].value == 1.0
+    assert traced.base_init["embed.weight"][::3] == ("normal", (0, (0,))) and traced.base_init["embed.weight"].value == 1.0
     model = Tokens(64)
     own = model.embed.weight.detach().clone()
     stated = traced.init_(model, rules, {"width": 64})
@@ -469,11 +509,25 @@ def _scale_rows(m):
         m.fc1.weight[: m.fc1.weight.shape[0] // 2] *= 100
 
 
+def test_zero_rows_whose_number_grows_with_the_width_are_refused_on_a_growing_fan_in():
+    """Half the rows: not the same slices at every size, so not a masked draw."""
+    traced, _, rules, build = net(init=_zero_rows)
+    assert traced.base_init["fc2.weight"][::3] == ("rescaled", None)
+    with pytest.raises(FrontendError, match="fc2.weight: a use sums over a growing fan-in.*8 of 16 entries filled"):
+        traced.init_(build(64), rules, {"width": 64})
+
+
+def _zero_row(m):
+    m.fc2.weight.data[1].zero_()
+
+
 @pytest.mark.parametrize("generated", [False, True])
-def test_zeroed_rows_of_a_drawn_matrix_stay_zero_and_the_rest_is_redrawn(generated):
-    traced, derivation, rules, build = net(init=_zero_rows)
+def test_a_zeroed_row_of_a_drawn_matrix_stays_zero_by_the_traced_mask_and_the_rest_is_redrawn(generated):
+    traced, derivation, rules, build = net(init=_zero_row)
+    assert traced.base_init["fc2.weight"].masked == (0, (1,))
     model, scale = build(64), {"width": 64}
-    own = model.fc2.weight.detach().clone()
+    with torch.no_grad():
+        model.fc2.weight[5].zero_()         # zero on this model only: not the trace's mask
     if generated:
         code = generate(traced, model, rules, scale, 1e-3, 1e-8, premises=coefficient_premises(derivation),
                         base_betas=(0.9, 0.99), reference=traced.bases)
@@ -481,8 +535,13 @@ def test_zeroed_rows_of_a_drawn_matrix_stay_zero_and_the_rest_is_redrawn(generat
         assert "masked draw" in [s.name for s in code.stated]
     else:
         assert "masked draw" in [s.name for s in traced.init_(model, rules, scale)]
-    assert not model.fc2.weight[:32].any()
-    assert model.fc2.weight[32:].ne(0).all() and not torch.equal(model.fc2.weight, own)
+    zero = model.fc2.weight.eq(0).all(1)
+    assert zero.nonzero().flatten().tolist() == [1] and model.fc2.weight[~zero].ne(0).all()
+
+
+def test_a_parameter_zeroed_by_scaling_its_draw_starts_at_zero():
+    traced, _, _, _ = net(init=lambda m: m.head.weight.data.mul_(0))
+    assert traced.base_init["head.weight"][:2] == ("const", 0.0)
 
 
 def test_row_blocks_of_unequal_scale_are_kept():
