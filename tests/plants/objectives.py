@@ -76,6 +76,10 @@ def _shifted(both: bool):
 
 
 UNDECLARED = Objective()
+
+
+def _counted(reduction, count):
+    return _count(reduction, count, _head(UNDECLARED).loss_inputs[0], "feature entries")
 VALUE = Objective("value", "mean", "mean", "mean")
 WIDE = Mono.of(width=1)
 
@@ -92,10 +96,8 @@ PLANTS = {
     "tensor_engine.objectives:Objective.__post_init__": guards(
         Objective, ("mse", "mean", "mean", "mean"), [("planted",), (None, "planted")]),
     "tensor_engine.objectives:law": guards(lambda o: _read(law, o), (CROSS_ENTROPY,), [(UNDECLARED,)]),
-    "tensor_engine.objectives:_count": tuple(
-        plant for clean, fault in ((("mean", None), ("sum", None)), (("sum", WIDE), (None, WIDE)))
-        for plant in guards(lambda reduction, count: _count(reduction, count, _head(UNDECLARED).loss_inputs[0],
-                                                            "feature entries"), clean, [fault])),
+    "tensor_engine.objectives:_count": (*guards(_counted, ("mean", None), [("sum", None)]),
+                                        *guards(_counted, ("sum", WIDE), [(None, WIDE)])),
     "tensor_engine.objectives:at_shape": guards(lambda o: _read(at_shape, o, 4, 8, 2), (CROSS_ENTROPY,),
                                                 [(Objective("cross_entropy", "sum", "mean"),)]),
     "tensor_engine.objectives:batch_scale": guards(lambda o: _read(batch_scale, o, 4), (CROSS_ENTROPY,),

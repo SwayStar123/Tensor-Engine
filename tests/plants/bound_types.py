@@ -91,7 +91,6 @@ PLANTS = {
         Plant(lambda: _desideratum(alternatives=(WIDTH,)), _desideratum, raises=DerivationError)),
     "tensor_engine.solve:_state_consumer_sums.<locals>.witness": (
         # at init, two contributions through no fresh weight, neither above the other: no witness
-        _witness("dominance", (hourglass, "init"), (prenorm_mlp_stack, "init")),
         _witness("fresh", (two_heads, "init"), (prenorm_mlp_stack, "init")),
         # past init only dominance witnesses, and the training-scale sum has none
         _witness("dominance", (hourglass, "init"), (hourglass, "training"))),

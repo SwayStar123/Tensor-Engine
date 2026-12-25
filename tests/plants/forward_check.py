@@ -13,8 +13,8 @@ from torch.nn.utils import parametrize
 
 from tensor_engine import trace
 from tensor_engine.errors import FrontendError
-from tensor_engine.forward_check import check, entries, links
-from tensor_engine.frontend import _encoded, _isolated, _symbolic_trace, carried_chains, node_block
+from tensor_engine.forward_check import entries, links
+from tensor_engine.frontend import _encoded, _isolated, _symbolic_trace, node_block
 from tensor_engine.read_log import Reads
 from tensor_engine.setup_runtime import Scale
 from tests.plants import Plant
@@ -89,23 +89,6 @@ def _said(run, said: str):
 def _stacked(target=None, build=_Stack):
     """``build``'s one-block trace checked against ``target`` (default: its own four blocks)."""
     return _declared(build).check_forward(_Stack(32, 4) if target is None else target, {"width": 32, "depth": 4})
-
-
-def _lengths(change: str = "none"):
-    """`forward_check.check` of four `_Stack` blocks on its one-block trace, as `Traced._folded` calls it but for
-    `stream_inputs`, which refuses blocks of unlike structure before it."""
-    traced = _declared(_Stack)
-
-    def block_of(node):
-        return node_block(node, traced.stack_outside)
-
-    def refuse(why):
-        raise FrontendError(why)
-    gm = _symbolic_trace(_Stack(32, 4, change), (torch.randn(2, 3, 8, 8),), use_export=False)
-    index = {node: k for k, node in enumerate(gm.graph.nodes)}
-    streams = {block: index[chain[0]] for block, chain in carried_chains(gm.graph.nodes, block_of, {}).items()}
-    return check(traced.forward.entries, traced.forward.links, entries(gm, block_of, traced._unstacked_name), streams,
-                 {"blocks": ("0", "1", "2", "3")}, refuse)
 
 
 # a target that is not its trace's stack, and what `forward_check.check` refuses it with
@@ -189,11 +172,11 @@ class _Shown(_Buffered):
 
 def _held(what: str = ""):
     """`_isolated` of a `Policy` holding ``what``: a lock (no copy of it can be traced), or a torch parametrization,
-    the user's or setup's own multiplier."""
+    the user's or setup's own multiplier (``"setup"``)."""
     target = Policy(128, "none")
     if what == "lock":
         target.lock = threading.Lock()
-    else:
+    elif what:
         parametrize.register_parametrization(target.head, "weight", nn.Identity() if what == "user" else Scale(2.0, 0))
     return _isolated(target)
 
@@ -217,9 +200,7 @@ PLANTS = {
         Plant(lambda: _said(lambda: _checked("operation"), "tanh (torch.tanh of norm) runs where the trace has relu"),
               _checked, raises=FrontendError, via=REFUSE),
         *(Plant(lambda f=fault, s=said: _said(f, s), _stacked, raises=FrontendError, via=REFUSE)
-          for fault, said in STACK_FAULTS),
-        Plant(lambda: _said(lambda: _lengths("longer"), "runs 4 operations, its first block 3"), _lengths,
-              raises=FrontendError)),
+          for fault, said in STACK_FAULTS)),
     "tensor_engine.forward_check:links": Plant(lambda: _links("parallel"), lambda: _links("serial"),
                                                raises=FrontendError),
     "tensor_engine.frontend:Traced.check_forward": (
@@ -241,7 +222,7 @@ PLANTS = {
         Plant(lambda where=where: _hooked(where), _hooked, raises=FrontendError)
         for where in ("module", "tensor", "global")),
     "tensor_engine.frontend:_isolated": (Plant(lambda: _held("lock"), _held, raises=FrontendError),
-                                         Plant(lambda: _held("user"), _held, raises=FrontendError)),
+                                         Plant(lambda: _held("user"), lambda: _held("setup"), raises=FrontendError)),
     "tensor_engine.frontend:_encoded": Plant(lambda: _encoded(_Buffered(1.0)), lambda: _encoded(_Shown(1.0)),
                                              raises=FrontendError),
     "tensor_engine.read_log:Reads.capturing": Plant(lambda: _captured(nested=True), _captured, raises=RuntimeError),

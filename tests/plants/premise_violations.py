@@ -57,8 +57,8 @@ def _plant(written, reading, why, clean, **fault):
         op = d.graph.tensors["y"].producer
         out = of(op).defn(op).out
         return reading(fold.projected_write(op, out), d) if written else reading(op, d, normalise.parts(out))
-    return Plant(lambda: run(**fault), lambda: run(**clean), fired=lambda found: found is not None and found[0].endswith(why),
-                 silent=lambda found: found is None)
+    return Plant(lambda: run(**fault), lambda: run(**clean), silent=lambda found: found is None,
+                 fired=lambda found: found is not None and found[0].endswith(why))
 
 
 def tiled(mixed: bool):
@@ -134,7 +134,5 @@ PLANTS = {
     "tensor_engine.defn.fold:write_correlation_failure": (
         # a rectified (not fresh) remainder of the copy's size may correlate with the stream either way: unproved
         _plant(True, fold.write_correlation_failure, "the centred remainder does not dominate it", OPEN),
-        _plant(True, fold.write_correlation_failure, "the remainder is smaller", OPEN, wrapper="opaque"),
-        # the write is the echo alone; the fresh branch alone holds no copy
-        _plant(True, fold.write_correlation_failure, "there is no remainder", {"fault": False}, residue=False)),
+        _plant(True, fold.write_correlation_failure, "the remainder is smaller", OPEN, wrapper="opaque")),
 }

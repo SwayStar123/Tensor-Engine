@@ -57,7 +57,11 @@ def _unsettled(certificate):
     """``certificate`` at W2 h, h's atoms unknown (as a stream unsettled within the sweep budget leaves them)."""
     def unknown(facts, op):
         return certificate(replace(facts, atoms={**facts.atoms, op.inputs[0].name: None}), op)
-    return _read(unknown, False, lambda g, h: g.linear(h, g.dim("out"), "W2"))
+    return _read(unknown, False, _projected)
+
+
+def _projected(g, h):
+    return g.linear(h, g.dim("out"), "W2")
 
 
 def _summed(shape: str):
@@ -86,10 +90,8 @@ PLANTS = {
         Plant(lambda: _over(False, (1,)), lambda: _over(True, (1,))),
         Plant(lambda: _over(True, grown=True), lambda: _over(True))),
     "tensor_engine.measurable:independent_where_read": tuple(
-        Plant(fault, lambda: _read(measurable.independent_where_read, False, lambda g, h: g.linear(h, g.dim("out"),
-                                                                                                   "W2")))
-        for fault in (
-            lambda: _read(measurable.independent_where_read, True, lambda g, h: g.linear(h, g.dim("out"), "W2")),
+        Plant(fault, lambda: _read(measurable.independent_where_read, False, _projected)) for fault in (
+            lambda: _read(measurable.independent_where_read, True, _projected),
             lambda: _read(measurable.independent_where_read, False, lambda g, h: g.add(h, h, "doubled")),
             lambda: _unsettled(measurable.independent_where_read))),
     "tensor_engine.measurable:symmetric_input": Plant(

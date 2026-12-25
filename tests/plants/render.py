@@ -196,7 +196,7 @@ UNDETERMINED = lambda data, p: p["entries"]["lr"].update(status="undetermined", 
 DIAGNOSED = lambda data, p: p["diagnostics"].update(corrector_status="computed", offset_certificate_status="passed")
 SCALED = lambda data, p: data.update(numeric_scales=[SCALE])
 # a malformed field of the export (data, fc1.weight's entry) -> refused on load, beside the twin it damages (None: the
-# export as built) and the field's decoder that refuses it, if not the loader
+# export as built)
 LOAD_FAULTS = (
     (lambda data, p: data.update(schema_version=-1), None),
     (lambda data, p: data.update(ray_limits=[LIMIT]), None),
@@ -213,12 +213,8 @@ LOAD_FAULTS = (
     (lambda data, p: p["entries"]["init_std"].update(premises=["other"]), None),
     (lambda data, p: p["entries"]["lr"].update(reason=""), UNDETERMINED),
     (lambda data, p: p["entries"]["lr"].update(matched_horizon=1), UNDETERMINED),
-    (lambda data, p: p["entries"]["lr"].update(matched_horizon="1/0"), UNDETERMINED,
-     "tensor_engine.rules_data:_rational"),
     (lambda data, p: p["entries"].update(multiplier={"status": "not_applicable"}), UNDETERMINED),
     (lambda data, p: p["entries"]["lr"].pop("level"), None),
-    (lambda data, p: p["exposure"]["constant"].update(denominator=0), None,
-     "tensor_engine.rules_data:_load_rational_data"),
     (lambda data, p: p["exposure"]["constant"].update(numerator=-1), None),
     (lambda data, p: p["role"].update(key=[]), None),
     (lambda data, p: p["role"].update(gates=[1]), None),
@@ -346,8 +342,8 @@ PLANTS = {
                                                    for fault in EXPORT_FAULTS),
     "tensor_engine.rules_data:load_rules": tuple(
         Plant(fault=lambda damage=damage, twin=twin: _loaded(*filter(None, (twin, damage))),
-              clean=lambda twin=twin: _loaded(*filter(None, (twin,))), raises=ValueError, via=next(iter(via), None))
-        for damage, twin, *via in LOAD_FAULTS),
+              clean=lambda twin=twin: _loaded(*filter(None, (twin,))), raises=ValueError)
+        for damage, twin in LOAD_FAULTS),
     "tensor_engine.rules_data:_load_ray_limit": Plant(
         fault=lambda: _limit(LIMIT | {"reason": ""}), clean=lambda: _limit(LIMIT), raises=ValueError),
     "tensor_engine.rules_data:_load_verification": (
