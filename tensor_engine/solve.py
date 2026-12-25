@@ -108,7 +108,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
 from .checks import Fired, Passed
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
                      DerivationError, EngineBug, ScaleTooComplex)
-from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
+from .exponents import (AXIS_SYMBOLS, ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
                         free, free_budget, freed, is_envelope, is_mono, message, mono_max, mono_min, ray_label, swept,
                         normal, search_steps_remaining, sweeping, unswept, vanishes_where_grows, witness)
 from .bound_types import Divisors, lower, marked, quantity_types, typed, typed_run
@@ -4493,6 +4493,7 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
 
 def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
                 init: dict[str, Mono | str] | None) -> Derivation:
+    _check_request(graph, init_independent_of, init)
     if refused := _excluded_derivation(graph, assumptions):
         return refused
     stepped = unstepped_graph(graph, init)              # `_for`'s entries name only what the derivation steps
@@ -5288,6 +5289,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     them and sizes the eps for its own. An unsettled result (`Derivation.unsettled`) is a diagnostic: its raw ``params``
     / ``factors`` are not usable coefficients (`parameterize` / `export_rules` refuse it)."""
     from .provenance import memoized     # cycle: provenance imports solve
+    _check_request(graph, init_independent_of, init)
     if refused := _excluded_derivation(graph, assumptions):
         return refused
     stepped = unstepped_graph(graph, init)
@@ -5310,6 +5312,31 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
         _state_ray_limits(d)
     d.claims_read = frozenset(read)
     return d
+
+
+def _check_request(graph: Graph, init_independent_of, init: dict | None) -> None:
+    """Refuses a derive request the solve would misread: ``init_independent_of`` a string, or naming neither one of
+    the graph's scaling axes nor an engine axis (`AXIS_SYMBOLS`; one the graph does not scale with holds vacuously);
+    an ``init`` naming no parameter, valued neither ``"zero"`` nor a `Mono` on the graph's scaling axes, or a `Mono`
+    for a parameter the graph initialises at zero."""
+    if isinstance(init_independent_of, str):
+        raise DerivationError(f"init_independent_of={init_independent_of!r}: give a tuple of axis names")
+    axes = graph.scaling_axes
+    if unknown := sorted(set(init_independent_of) - axes - AXIS_SYMBOLS.keys()):
+        raise DerivationError(f"init_independent_of names {unknown}, not a scaling axis (the graph's: {sorted(axes)})")
+    init = init or {}
+    if unknown := sorted(set(init) - set(graph.params)):
+        raise DerivationError(f"init given for unknown parameters: {unknown}")
+    for name, value in init.items():
+        if value == "zero":
+            continue
+        if not is_mono(value):
+            raise DerivationError(f"init[{name!r}] = {value!r}: give \"zero\" or a Mono")
+        if value.axes - axes:
+            raise DerivationError(f"init[{name!r}] = {value} names {sorted(value.axes - axes)}, not a scaling axis "
+                                  f"of the graph (its: {sorted(axes)})")
+        if graph.params[name].zero_init:
+            raise DerivationError(f"init[{name!r}] = {value}: the graph initialises it at zero")
 
 
 def _stepped_init(full: Graph, stepped: tuple, init: dict[str, Mono | str] | None) -> dict:
@@ -5716,9 +5743,6 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     # lower bound. Solve with unit scales assumed, then re-solve with the scales found,
     # until they stop changing.
     init = dict(init or {})
-    unknown = set(init) - set(graph.params)
-    if unknown:
-        raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
     # the solver's zero init scales (a pretrained one's grown part is its init: `build`)
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
     pinned = graph.fixed_inits

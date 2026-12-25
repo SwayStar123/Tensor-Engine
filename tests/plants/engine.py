@@ -568,6 +568,11 @@ SOLVE = {
         Plant(lambda: solve._check_assumed_names(mlp(), Assumptions(
             broadcast_means=(("missing", BroadcastMean(Mono())),))),
               lambda: solve._check_assumed_names(*_assumed_mean()), raises=DerivationError)),
+    "tensor_engine.solve:_check_request": guards(
+        lambda independent, init: solve._check_request(mlp(), independent, init),
+        (("width", "depth"), {"W_h1": Mono.of(width=-1), "W_out": "zero"}), [
+            ("width", {}), (("widht",), {}), ((), {"nope": "zero"}), ((), {"W_h1": "Zero"}), ((), {"W_h1": 0.5}),
+            ((), {"W_h1": Mono.of(widht=-1)}), ((), {"b_h1": Mono.of(width=-1)})], DerivationError),
     "tensor_engine.solve:_check_coherent_tensors": tuple(
         Plant(lambda fault=fault: _coherent(_two_summed, fault),
               lambda: _coherent(_two_summed, lambda g, y: (y, ("a", "b"))), raises=DerivationError)
