@@ -1,0 +1,15 @@
+sum of id(x), shift 0.0: REFUSED Infeasible: [seq] no stable parameterization exists: HiGHS Infeasible; stability constraints are infeasible; conflicting rows: term of F[out]; out is O(1) at init
+sum of id(x), shift 1.0: REFUSED Infeasible: [seq] no stable parameterization exists: HiGHS Infeasible; stability constraints are infeasible; conflicting rows: term of F[out]; out is O(1) at init
+mean of id  (x), input mean 0.0: engine N^-0.50 executed N^-0.50
+     stated: ['independent data coordinates']
+mean of id  (x), input mean 1.0: engine N^-0.50 executed N^+0.00   <-- MISMATCH
+sum of tanh(x), shift 0.0: REFUSED Infeasible: [seq] no stable parameterization exists: HiGHS Infeasible; stability constraints are infeasible; conflicting rows: term of F[tanh(x)]; term of F[out]; out is O(1) at init
+sum of tanh(x), shift 1.0: REFUSED Infeasible: [seq] no stable parameterization exists: HiGHS Infeasible; stability constraints are infeasible; conflicting rows: term of F[tanh(x)]; term of F[out]; out is O(1) at init
+mean of tanh(x), input mean 0.0: engine N^-0.50 executed N^-0.50
+     stated: ['independent data coordinates']
+mean of tanh(x), input mean 1.0: engine N^-0.50 executed N^+0.00   <-- MISMATCH
+sum of relu(x), shift 0.0: REFUSED Infeasible: [seq] no stable parameterization exists: HiGHS Infeasible; stability constraints are infeasible; conflicting rows: term of F[relu(x)]; term of F[out]; out is O(1) at init
+sum of relu(x), shift 1.0: REFUSED Infeasible: [seq] no stable parameterization exists: HiGHS Infeasible; stability constraints are infeasible; conflicting rows: term of F[relu(x)]; term of F[out]; out is O(1) at init
+mean of relu(x), input mean 0.0: engine N^+0.00 executed N^-0.00
+     stated: []
+mean of relu(x), input mean 1.0: engine N^+0.00 executed N^+0.00

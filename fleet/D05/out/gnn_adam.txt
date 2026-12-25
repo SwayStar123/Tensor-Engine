@@ -1,0 +1,37 @@
+====================================================================================================
+SPELLINGS: ['index_add', 'index_add_fn', 'index_select_index_add', 'scatter_add', 'onehot_matmul', 'index_add_div_deg', 'index_add_mul_invdeg', 'index_add_alpha_then_deg', 'deg_computed_by_scatter', 'gcn_scatter']
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+enc.weight+   n8 x f5  1           1         1     n^-1  1   1        1
+msg.weight+   n8 x n8  1           n^(-1/2)  n^-1  n^-1  n   1        1
+upd.weight+   n8 x n8  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n8  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+====================================================================================================
+SPELLINGS: ['scatter_reduce_sum', 'scatter_reduce_mean', 'scatter_reduce_amax']
+REFUSED FrontendError: scatter_reduce: operation scatter_reduce does not handle non-token physical layout
+====================================================================================================
+SPELLINGS: ['index_put_acc']
+REFUSED TypeError: expected Tensor as element 0 in argument 0, but got slice
+
+While executing %index_put : [num_users=1] = call_method[target=index_put](args = (%zeros_like, (slice(None, None, None), %_tensor_constant1), %getitem), kwargs = {accumulate: True})
+Original traceback:
+None
+Use tlparse to see full graph. (https://github.com/pytorch/tlparse?tab=readme-ov-file#tlparse-parse-structured-pt2-logs)
+====================================================================================================
+SPELLINGS: ['adj_matmul', 'adj_rownorm_matmul', 'adj_matmul_div_deg', 'gcn_dense', 'gcn_two_sided']
+REFUSED FrontendError: graph check could not run the module in float64: expected scalar type Float but found Double
+====================================================================================================
+SPELLINGS: ['adj_einsum']
+REFUSED FrontendError: matmul: a fixed projection of a value computed from 'msg.weight' would become a new input of assumed O(1) scale, dropping the scale the engine derives for 'msg.weight' (and its gradient, if trained)
+====================================================================================================
+SPELLINGS: ['adj_bmm']
+REFUSED FrontendError: _VariableFunctionsClass.bmm at bmm lowered to Core ATen reads expand, a fixed table whose entries are not one finite literal in every build
+====================================================================================================
+SPELLINGS: ['sparse_mm']
+REFUSED FrontendError: FX tracing failed (Proxy object cannot be iterated. This can be attempted when the Proxy is used in a loop or as a *args or **kwargs function argument. See the torch.fx docs on pytorch.org for a more detailed explanation of what types of control flow can be traced, and check out the Proxy docstring for help troubleshooting Proxy iteration errors); torch.export tracing also failed: Operator does no
+====================================================================================================
+SPELLINGS: ['masked_amax']
+REFUSED FrontendError: masked_fill: masked_fill on scores requires a fixed table filling them with -inf or the dtype's lowest value, read only by softmaxes over their last (key) axis (fills [-inf], other readers ['amax'])
+
+8 distinct outcomes over 23 spellings

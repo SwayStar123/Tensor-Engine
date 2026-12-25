@@ -1,0 +1,60 @@
+====================================================================================================
+SPELLINGS: ['sum']
+param        shape    multiplier  init std  lr    eps  wd  1-beta1  1-beta2
+-----------  -------  ----------  --------  ----  ---  --  -------  -------
+phi.weight+  n8 x f5  1           n^-1      n^-1  1    n   1        1
+out.weight+  f2 x f1  1           1         1     1    1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+====================================================================================================
+SPELLINGS: ['mean', 'sum_div_width']
+param        shape    multiplier  init std  lr  eps   wd  1-beta1  1-beta2
+-----------  -------  ----------  --------  --  ----  --  -------  -------
+phi.weight+  n8 x f5  1           1         1   n^-1  1   1        1
+out.weight+  f2 x f1  1           1         1   1     1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+====================================================================================================
+SPELLINGS: ['ones_buffer_matmul']
+REFUSED FrontendError: matmul: a fixed projection of a value computed from 'phi.weight' would become a new input of assumed O(1) scale, dropping the scale the engine derives for 'phi.weight' (and its gradient, if trained)
+====================================================================================================
+SPELLINGS: ['ones_buffer_linear']
+REFUSED FrontendError: linear: F.linear weight must be a parameter
+====================================================================================================
+SPELLINGS: ['frozen_ones_linear']
+param               shape    multiplier  init std  lr  eps       wd  1-beta1  1-beta2
+------------------  -------  ----------  --------  --  --------  --  -------  -------
+phi.weight+         n8 x f5  1           1         1   n^-1      1   1        1
+frozen_ones.weight  f1 x n8  1           n^-1      -   -         -   -        -
+out.weight+         f2 x f1  1           1         1   n^(-1/2)  1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+====================================================================================================
+SPELLINGS: ['frozen_avg_linear']
+param              shape    multiplier  init std  lr  eps       wd  1-beta1  1-beta2
+-----------------  -------  ----------  --------  --  --------  --  -------  -------
+phi.weight+        n8 x f5  1           1         1   n^-1      1   1        1
+frozen_avg.weight  f1 x n8  1           n^-1      -   -         -   -        -
+out.weight+        f2 x f1  1           1         1   n^(-1/2)  1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+====================================================================================================
+SPELLINGS: ['trainable_ones_linear']
+param               shape    multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+------------------  -------  ----------  --------  ----  --------  --  -------  -------
+phi.weight+         n8 x f5  1           1         1     n^-1      1   1        1
+train_ones.weight+  f1 x n8  1           n^-1      n^-1  1         n   1        1
+out.weight+         f2 x f1  1           1         1     n^(-1/2)  1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+====================================================================================================
+SPELLINGS: ['trainable_avg_linear']
+param              shape    multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+-----------------  -------  ----------  --------  ----  --------  --  -------  -------
+phi.weight+        n8 x f5  1           1         1     n^-1      1   1        1
+train_avg.weight+  f1 x n8  1           n^-1      n^-1  1         n   1        1
+out.weight+        f2 x f1  1           1         1     n^(-1/2)  1   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+====================================================================================================
+SPELLINGS: ['amax']
+REFUSED FrontendError: amax at amax lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated
+====================================================================================================
+SPELLINGS: ['logsumexp']
+REFUSED FrontendError: logsumexp at logsumexp lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated
+
+10 distinct outcomes over 11 spellings

@@ -1,0 +1,33 @@
+
+===== mean
+param        shape    multiplier  init std  lr  eps   wd  1-beta1  1-beta2
+-----------  -------  ----------  --------  --  ----  --  -------  -------
+phi.weight+  n8 x f5  1           1         1   n^-1  1   1        1
+out.weight+  f2 x f1  1           1         1   1     1   1        1
+derived forward exponents: {'phi.weight': '1', 'relu': '1', 'mean': '1', 'out.weight': '1'}
+executed rms(pooled) at 64, 256, 1024: ['0.2466', '0.2391', '0.2346'] slope n^-0.02
+stated: ['activation gradient independence', 'attained accumulated update', 'attained grown action on a new vector', 'attained step magnitude', 'canonical built part', 'change terms not anticorrelated', 'conditional projection moments', 'conditionally Gaussian update coherence', 'dense gradient support', 'dense gradient support beyond the sample', 'eps-damped onset', 'feature-reduction init mean', 'feature-reduction trained-change coherence', 'init kinks at bounded density', 'non-lazy tensor at mean', 'non-lazy tensor at out.weight', "propagation split's draw law", 'random backward independence', 'relu change unmasked', 'sum term moments', 'summed backward noncancellation', 'summed terms not anticorrelated', 'symmetric activation input', 'traced power laws along width', 'trained random backward independence', 'unit loss gradient per entry']
+
+===== linear
+param        shape    multiplier  init std  lr  eps       wd  1-beta1  1-beta2
+-----------  -------  ----------  --------  --  --------  --  -------  -------
+phi.weight+  n8 x f5  1           1         1   n^-1      1   1        1
+pool.weight  f1 x n8  1           n^-1      -   -         -   -        -
+out.weight+  f2 x f1  1           1         1   n^(-1/2)  1   1        1
+derived forward exponents: {'phi.weight': '1', 'relu': '1', 'pool.weight': 'n^(-1/2)', 'out.weight': 'n^(-1/2)'}
+init law of pool.weight: const
+executed rms(pooled) at 64, 256, 1024: ['0.2493', '0.2403', '0.2343'] slope n^-0.02
+pool.weight (mean, std) after init_: [('1.56e-02', '0.00e+00'), ('3.91e-03', '0.00e+00'), ('9.77e-04', '0.00e+00')]
+stated: ['activation gradient independence', 'attained accumulated update', 'attained grown action on a new vector', 'attained step magnitude', 'attainment step undetermined', 'canonical built part', 'change terms not anticorrelated', 'conditional projection moments', 'conditionally Gaussian update coherence', 'declared P_eff', 'dense gradient support', 'dense gradient support beyond the sample', 'eps below the trained gradient', 'eps-damped onset', 'init kinks at bounded density', 'non-lazy tensor at out.weight', 'non-lazy tensor at pool.weight', "propagation split's draw law", 'random backward independence', 'random forward independence', 'readout coherence', 'relu change unmasked', 'sum term moments', 'summed backward noncancellation', 'symmetric activation input', 'tested-use noncancellation', 'traced power laws along width', 'trained random backward independence', 'unbuilt change independence', 'undrawn init read as a draw', 'unit loss gradient per entry', 'vanishing Z-dot']
+
+===== linear (trainable)
+param         shape    multiplier  init std  lr    eps       wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  --------  --  -------  -------
+phi.weight+   n8 x f5  1           1         1     n^-1      1   1        1
+pool.weight+  f1 x n8  1           n^-1      n^-1  1         n   1        1
+out.weight+   f2 x f1  1           1         1     n^(-1/2)  1   1        1
+derived forward exponents: {'phi.weight': '1', 'relu': '1', 'pool.weight': 'n^(-1/2)', 'out.weight': 'n^(-1/2)'}
+init law of pool.weight: const
+executed rms(pooled) at 64, 256, 1024: ['0.2493', '0.2403', '0.2343'] slope n^-0.02
+pool.weight (mean, std) after init_: [('1.56e-02', '0.00e+00'), ('3.91e-03', '0.00e+00'), ('9.77e-04', '0.00e+00')]
+stated: ['activation gradient independence', 'attained accumulated update', 'attained grown action on a new vector', 'attained step magnitude', 'attainment step undetermined', 'canonical built part', 'change terms not anticorrelated', 'conditional projection moments', 'conditionally Gaussian update coherence', 'declared P_eff', 'dense gradient support', 'dense gradient support beyond the sample', 'eps below the trained gradient', 'eps-damped onset', 'init kinks at bounded density', 'non-lazy tensor at out.weight', 'non-lazy tensor at pool.weight', "propagation split's draw law", 'random backward independence', 'random forward independence', 'readout coherence', 'relu change unmasked', 'sum term moments', 'summed backward noncancellation', 'symmetric activation input', 'tested-use noncancellation', 'traced power laws along width', 'trained random backward independence', 'unbuilt change independence', 'undrawn init read as a draw', 'unit loss gradient per entry', 'vanishing Z-dot']

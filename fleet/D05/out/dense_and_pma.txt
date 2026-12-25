@@ -1,0 +1,17 @@
+====================================================================================================
+SPELLINGS: ['adj_matmul', 'adj_rownorm_matmul', 'adj_matmul_div_deg', 'gcn_dense', 'index_add_ref']
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+enc.weight+   n8 x f5  1           1         1     n^-1  1   1        1
+upd.weight+   n8 x n8  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n8  1           n^-1      n^-1  1     n   1        1
+
+1 distinct outcomes over 5 spellings
+====================================================================================================
+SPELLINGS: ['softmax_weighted_sum', 'softmax_matmul', 'exp_normalised', 'logsumexp_weights']
+REFUSED FrontendError: matmul: matmul with a parameter used directly is not traced; a feature map should be an nn.Linear or F.linear
+====================================================================================================
+SPELLINGS: ['softmax_einsum']
+REFUSED FrontendError: h: einsum 'bn,bnf->bf' is lowered to one matmul: one contracted label, one free label of one operand and free labels of the other (several only without batch labels); merge or add labels with a reshape first
+
+2 distinct outcomes over 5 spellings

@@ -1,0 +1,83 @@
+====================================================================================================
+SPELLINGS: ['sum', 'torch.sum', 'loop_add', 'cumsum_last', 'mean', 'sum_div_literal']
+param         shape    multiplier  init std  lr    eps   wd  1-beta1  1-beta2
+------------  -------  ----------  --------  ----  ----  --  -------  -------
+phi1.weight+  n8 x f5  1           1         1     n^-1  1   1        1
+phi2.weight+  n8 x n8  1           n^(-1/2)  n^-1  n^-1  n   1        1
+rho1.weight+  n8 x n8  1           n^(-1/2)  n^-1  n^-1  n   1        1
+head.weight+  f2 x n8  1           n^-1      n^-1  1     n   1        1
++ unit loss gradient per entry: The loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero limit: an example on paper); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2). (Rule.assumes)
+====================================================================================================
+SPELLINGS: ['sum_keepdim_squeeze']
+REFUSED FrontendError: squeeze: operation squeeze does not handle non-token physical layout
+====================================================================================================
+SPELLINGS: ['einsum_sum']
+REFUSED FrontendError: einsum: einsum 'bnf->bf' sums label 'n' of one operand alone (a reduction, not a contraction); write the sum
+====================================================================================================
+SPELLINGS: ['matmul_ones']
+REFUSED FrontendError: matmul: a fixed projection of a value computed from 'phi2.weight' would become a new input of assumed O(1) scale, dropping the scale the engine derives for 'phi2.weight' (and its gradient, if trained)
+====================================================================================================
+SPELLINGS: ['einsum_ones', 'einsum_ones_over_n']
+REFUSED FrontendError: einsum: einsum 'bnf,n->bf' is lowered to one matmul: one contracted label, one free label of one operand and free labels of the other (several only without batch labels); merge or add labels with a reshape first
+====================================================================================================
+SPELLINGS: ['ones_bmm']
+REFUSED FrontendError: matmul: matmul's fixed left operand is computed from the input's values or runtime position extents (a data-dependent gather or map is not modelled); only a fixed table is
+====================================================================================================
+SPELLINGS: ['unbind_stack_sum']
+REFUSED FrontendError: getitem: splitting along positions is not supported
+====================================================================================================
+SPELLINGS: ['mean_times_n']
+REFUSED FrontendError: mul: getitem is computed from the runtime position extent: its traced value would be baked in as Θ(1)
+====================================================================================================
+SPELLINGS: ['index_add']
+REFUSED FrontendError: index_add_: the index table is computed from the input's values or runtime position extents (a data-dependent gather or map is not modelled); only a fixed table is
+====================================================================================================
+SPELLINGS: ['scatter_add']
+REFUSED FrontendError: scatter_add: the index table is computed from the input's values or runtime position extents (a data-dependent gather or map is not modelled); only a fixed table is
+====================================================================================================
+SPELLINGS: ['sum_div_n']
+REFUSED FrontendError: truediv: getitem is computed from the runtime position extent: its traced value would be baked in as Θ(1)
+====================================================================================================
+SPELLINGS: ['adaptive_avg_pool1d']
+REFUSED FrontendError: _VariableFunctionsClass.adaptive_avg_pool1d at adaptive_avg_pool1d lowers to different Core ATen graphs in different builds
+====================================================================================================
+SPELLINGS: ['avg_pool1d']
+REFUSED FrontendError: _VariableFunctionsClass.avg_pool1d at avg_pool1d: getitem is computed from the runtime position extent: its traced value would be baked in as Θ(1)
+====================================================================================================
+SPELLINGS: ['amax']
+REFUSED FrontendError: amax at amax lowered to Core ATen: Red[b, n8]: need a max reduction moment bound and a bound on its adjoint
+====================================================================================================
+SPELLINGS: ['max_values', 'max_tuple', 'torch.max']
+REFUSED FrontendError: max_1: tuple output from max is not supported
+====================================================================================================
+SPELLINGS: ['adaptive_max_pool1d']
+REFUSED FrontendError: boolean_dispatch.<locals>.fn at adaptive_max_pool1d lowered to Core ATen: aten.unsqueeze.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+====================================================================================================
+SPELLINGS: ['max_pool1d']
+REFUSED FrontendError: boolean_dispatch.<locals>.fn at max_pool1d: getitem is computed from the runtime position extent: its traced value would be baked in as Θ(1)
+====================================================================================================
+SPELLINGS: ['neg_amin_neg']
+REFUSED FrontendError: amin at amin lowered to Core ATen: Red[b, n8]: need a max reduction moment bound and a bound on its adjoint
+====================================================================================================
+SPELLINGS: ['sort_last']
+REFUSED FrontendError: sort: sort gives a data-dependent permutation of entries along an axis, which no primitive models
+====================================================================================================
+SPELLINGS: ['topk1']
+REFUSED FrontendError: topk: a top-k off a linear map's output axis is no token-choice dispatch (the largest scores over a router's members) and is not recognised as expert-choice routing (looked for: a selection over a token axis whose result, through ops that keep its entries, gates or gathers a parameterised map of the router's input); no primitive models it (e.g. k-max pooling, token pruning)
+====================================================================================================
+SPELLINGS: ['gather_argmax']
+REFUSED FrontendError: argmax at argmax lowered to Core ATen: aten.argmax.default (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+====================================================================================================
+SPELLINGS: ['logsumexp', 'logsumexp_minus_logn']
+REFUSED FrontendError: logsumexp at logsumexp lowered to Core ATen: the non-finite literal inf: a term states finite rationals only
+====================================================================================================
+SPELLINGS: ['log_sum_exp']
+REFUSED FrontendError: exp: exp: exp is Lipschitz and bounded only on a bounded input range, and the graph derives neither a bounded range nor a sub-Gaussian law at init for its input relu_1 (e.g. exp of an exp, of a random linear map or gain of an unbounded input (stacked linear maps W2 W1 x: their exponential moments are infinite at small sizes, at every size for three), of a tied linear map, of a product of two unbou
+====================================================================================================
+SPELLINGS: ['softmax_weighted']
+REFUSED FrontendError: softmax: softmax requires an executable query/key position layout
+====================================================================================================
+SPELLINGS: ['scatter_reduce_amax', 'scatter_reduce_sum', 'scatter_reduce_mean']
+REFUSED FrontendError: scatter_reduce at scatter_reduce lowered to Core ATen: aten.scatter_reduce.two (Core ATen) has no scalar law: neither a registered activation (`activations.ACTIVATIONS`) nor a definition over existing leaves
+
+25 distinct outcomes over 36 spellings

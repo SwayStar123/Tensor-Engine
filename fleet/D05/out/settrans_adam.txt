@@ -1,0 +1,8 @@
+====================================================================================================
+SPELLINGS: ['pma_sdpa', 'pma_manual', 'pma_einsum', 'pma_weighted_sum', 'pma_logsumexp', 'pma_exp_norm']
+REFUSED FrontendError: q: nn.Linear on a constant (a buffer or literal) has no traced feature axis
+====================================================================================================
+SPELLINGS: ['pma_mha']
+REFUSED FrontendError: mha: MultiheadAttention input layouts do not match batch_first
+
+2 distinct outcomes over 7 spellings

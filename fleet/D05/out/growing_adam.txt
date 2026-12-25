@@ -1,0 +1,29 @@
+====================================================================================================
+SPELLINGS: ['sum', 'sum_div_width', 'sum_div_sqrt_width']
+REFUSED FrontendError: sum_1: growing position reduction has reachable upstream trainable parameters phi.weight; parameter-gradient position counts are not represented
+====================================================================================================
+SPELLINGS: ['mean']
+REFUSED FrontendError: mean: growing position reduction has reachable upstream trainable parameters phi.weight; parameter-gradient position counts are not represented
+====================================================================================================
+SPELLINGS: ['loop_add']
+REFUSED FrontendError: the builds trace to different graphs
+====================================================================================================
+SPELLINGS: ['cumsum_last']
+REFUSED FrontendError: cumsum: cumsum along positions growing like n: its rows are maximally correlated (rows q and q' share min(q, q') + 1 entries), so no reduction law downstream of it holds, and no rule reads a position covariance
+====================================================================================================
+SPELLINGS: ['ones_buffer_matmul', 'ones_row_matmul', 'avg_buffer_matmul']
+REFUSED FrontendError: matmul: matmul's fixed left operand grows with a scaling axis; its row counts' (degrees') law would set the exponent, and no rule reads it
+====================================================================================================
+SPELLINGS: ['ones_buffer_einsum']
+REFUSED FrontendError: einsum: einsum 'n,bnf->bf' is lowered to one matmul: one contracted label, one free label of one operand and free labels of the other (several only without batch labels); merge or add labels with a reshape first
+====================================================================================================
+SPELLINGS: ['index_add_buffer']
+REFUSED FrontendError: index_add_: the index table grows with a scaling axis; its row counts' (degrees') law would set the exponent, and no rule reads it
+====================================================================================================
+SPELLINGS: ['amax']
+REFUSED FrontendError: amax at amax lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated
+====================================================================================================
+SPELLINGS: ['logsumexp']
+REFUSED FrontendError: logsumexp at logsumexp lowered to Core ATen: a maximum over a count that differs between builds depends on the input law's tail (a logarithmic order statistic), and no such law is stated
+
+9 distinct outcomes over 13 spellings

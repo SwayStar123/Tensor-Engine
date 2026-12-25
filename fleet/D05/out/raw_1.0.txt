@@ -1,0 +1,14 @@
+====================================================================================================
+SPELLINGS: ['sum', 'sum_div_width', 'sum_div_sqrt_width', 'sum_of_relu_div_width']
+REFUSED FrontendError: rho: rho.weight: parameter rho.weight follows growing position reduction sum_1; downstream parameter-gradient position counts are not represented
+====================================================================================================
+SPELLINGS: ['mean', 'mean_of_relu', 'mean_of_tanh', 'mean_of_abs', 'mean_of_square']
+REFUSED FrontendError: rho: rho.weight: parameter rho.weight follows growing position reduction mean; downstream parameter-gradient position counts are not represented
+====================================================================================================
+SPELLINGS: ['var']
+REFUSED FrontendError: var at var lowered to Core ATen: a variance with correction 1 over a count that differs between builds scales by the extent-dependent n / (n - c), which no literal states
+====================================================================================================
+SPELLINGS: ['std']
+REFUSED FrontendError: std at std lowered to Core ATen: a variance with correction 1.0 over a count that differs between builds scales by the extent-dependent n / (n - c), which no literal states
+
+4 distinct outcomes over 11 spellings
