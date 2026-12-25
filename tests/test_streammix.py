@@ -451,7 +451,7 @@ def test_depth_transferred_eps_keeps_the_training_reading_and_sizes_adam_eps_at_
                          for name in ("W_res", "S_res")}
 
     _, exact_init, exact = scales(0.0)
-    assert scales(1e-6, Mono.of(width="1/2"))[2] == exact
+    assert scales(1e-6, Mono.of(width=1))[2] == exact       # below the doubly centred part (`copies.doubly_centred`)
     d, _, positive = scales(1e-6)
     defect = d.numeric_scales[("B", "eps")][0] + exact_init.grad["B"]     # Mono + is the product of scales
     for name, (grad, lr, init, eps) in positive.items():
