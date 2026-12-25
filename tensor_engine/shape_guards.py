@@ -1,7 +1,8 @@
 """Dynamo's shape guards as integer formulas over the graph inputs' runtime extents, and the extents where each is false
-(`frontend._Builder.dynamo_guards`). A guard is proved true at every extent >= 2 by the verified core (`always`,
-`Core/Guard.lean`, soundness `always_sound`); the falsifier search is a Python search whose every point is evaluated
-exactly."""
+(`frontend._Builder.dynamo_guards`). A guard is proved true and defined at every extent >= 2 by the verified core
+(`always`, `Core/Guard.lean`, soundness `always_sound`); the falsifier search is a Python search whose every point is
+evaluated exactly. Roots and float constants are read as exact reals, an approximation of Python's floating point
+(`floating`)."""
 from __future__ import annotations
 
 import ast
@@ -16,7 +17,6 @@ from . import core
 
 LOWEST = 2      # Dynamo specialises extents 0 and 1: a dynamic extent is at least 2
 NEAR = 16       # `false_points` tries every extent within this of the traced one and of `LOWEST`
-BELOW = 4096    # `false_points` evaluates every extent below the traced one up to this many
 
 
 class mod(sympy.Function):     # noqa: N801 - sympy's naming of functions
@@ -116,32 +116,16 @@ def conjuncts(guard: sympy.Basic) -> tuple[sympy.Basic, ...]:
 
 def false_points(guard: sympy.Basic, traced: Mapping[sympy.Symbol, int],
                  moves: Callable[[sympy.Symbol], list[frozenset]]) -> list[dict[sympy.Symbol, int]]:
-    """Extents (``traced`` with one move's symbols set to one value >= `LOWEST`) where conjunct ``guard`` is
-    false: for each of its symbols and each side of its traced value n, the first of ``moves(symbol)`` that falsifies it
-    there (the move's other symbols set to it) at n +- 2^i (i < 63), within `NEAR` of n or of `LOWEST`, or next to a root
-    of one of its relations (`_roots`): the falsifying value nearest n, bisected back to the guard's boundary (a bound
-    c: c + 1 or c - 1). A side no move falsifies is proved for every move: above n by the core (`always` of the guard
-    shifted past n), below n by evaluating each extent from `LOWEST` (at most `BELOW`). Empty when no side falsifies and
-    the core proves ``guard`` at every extent >= `LOWEST`. `Unsolved` when ``guard`` is false at ``traced`` (Dynamo's
-    guards hold there: the formula misread it) or a side is neither falsified nor proved."""
-    if not _decided(guard, traced):
-        raise Unsolved(f"{guard} is false at the traced extents {dict(traced)}, where Dynamo's guards hold: misread")
-    points, unfalsified = [], []
-    for symbol in sorted(guard.free_symbols, key=str):
-        for side in (-1, 1):
-            point = next(filter(None, (_nearest_false(guard, traced, moved, symbol, side) for moved in moves(symbol))),
-                         None)
-            if point is None:
-                unfalsified.append((symbol, side))
-            else:
-                points.append(point)
-    if not points:
-        if not always(guard):
-            raise Unsolved("no extent falsifies it and the verified core does not prove it true at every extent >= 2")
-        return []
-    for symbol, side in unfalsified:
-        for moved in moves(symbol):
-            _side_holds(guard, traced, moved, symbol, side)
+    """Extents (``traced`` with one move's symbols set to one value >= `LOWEST`) where ``guard`` is false: for each of
+    its symbols and each side of its traced value n, the first of ``moves(symbol)`` that falsifies it there (the move's
+    other symbols set to it) at n +- 2^i (i < 63), within `NEAR` of n or of `LOWEST`, or next to a root of one of its
+    relations (`_roots`): the falsifying value nearest n, bisected back to the guard's boundary (a bound c: c + 1 or
+    c - 1). A side none falsifies gives no point: the search proves nothing (`orthant`, `always` do). `Unsolved` when
+    ``guard`` is false at ``traced`` (`holding`)."""
+    holding(guard, traced)
+    points = [point for symbol in sorted(guard.free_symbols, key=str) for side in (-1, 1)
+              if (point := next(filter(None, (_nearest_false(guard, traced, moved, symbol, side)
+                                              for moved in moves(symbol))), None)) is not None]
     return list({tuple(sorted(p.items(), key=str)): p for p in points}.values())
 
 
@@ -156,32 +140,39 @@ def _nearest_false(guard, traced, moved, symbol, side) -> dict | None:
     candidates = {n + side * 2 ** i for i in range(63)} | set(range(n - NEAR, n + NEAR + 1)) \
         | set(range(LOWEST, LOWEST + NEAR)) | _roots(guard.subs(fixed), symbol, moved)
     nearest = sorted((c for c in candidates if c >= LOWEST and (c - n) * side > 0), key=lambda c: abs(c - n))
-    false = next((c for c in nearest if not _decided(guard, at(c))), None)
+    false = next((c for c in nearest if not decided(guard, at(c))), None)
     if false is None:
         return None
     true = n
     while abs(false - true) > 1:     # holds at ``true``, not at ``false``
         middle = (false + true) // 2
-        true, false = (middle, false) if _decided(guard, at(middle)) else (true, middle)
+        true, false = (middle, false) if decided(guard, at(middle)) else (true, middle)
     return at(false)
 
 
-def _side_holds(guard, traced, moved, symbol, side) -> None:
-    """`Unsolved` unless ``guard`` holds with ``moved`` at every extent on ``side`` of ``symbol``'s traced one."""
-    n = traced[symbol]
-    fixed = {s: v for s, v in traced.items() if s not in moved}
-    c = sympy.Symbol("c", integer=True)
-    line = guard.subs(fixed).subs({s: c for s in moved})
-    if side > 0:
-        if not always(line.subs(c, c + n - LOWEST + 1)):
-            raise Unsolved(f"no extent above {n} falsifies {guard} and the verified core does not prove it there")
-    elif n - LOWEST > BELOW:
-        raise Unsolved(f"no extent below {n} falsifies {guard}, and the {n - LOWEST} below are too many to evaluate")
-    elif not all(_decided(line, {c: v}) for v in range(LOWEST, n)):
-        raise Unsolved(f"{guard} is false below {n} at an extent the search missed")
+def orthant(guard: sympy.Basic, traced: Mapping[sympy.Symbol, int]) -> sympy.Basic:
+    """``guard`` with each extent s written s + n - `LOWEST` (n its traced value): `always` of it proves ``guard`` at
+    every extents at least the traced ones, jointly."""
+    return guard.xreplace({s: s + (n - LOWEST) for s, n in traced.items()})
 
 
-def _decided(guard: sympy.Basic, point: Mapping[sympy.Symbol, int]) -> bool:
+def floating(guard: str) -> bool:
+    """Whether Python evaluates guard source ``guard`` in floating point (a float literal or ``torch.sym_float``),
+    which `formula` reads as exact reals."""
+    return any(isinstance(node, ast.Constant) and type(node.value) is float
+               or isinstance(node, ast.Call) and ast.unparse(node.func) == "torch.sym_float"
+               for node in ast.walk(ast.parse(guard, mode="eval")))
+
+
+def holding(guard: sympy.Basic, point: Mapping[sympy.Symbol, int]) -> sympy.Basic:
+    """``guard``, read from a Dynamo trace at ``point``; `Unsolved` where it is false there (Dynamo's guards hold at the
+    extents it traced: the formula misread it)."""
+    if not decided(guard, point):
+        raise Unsolved(f"{guard} is false at the traced extents {dict(point)}, where Dynamo's guards hold: misread")
+    return guard
+
+
+def decided(guard: sympy.Basic, point: Mapping[sympy.Symbol, int]) -> bool:
     """``guard``'s truth at ``point``; `Unsolved` where it does not evaluate to one."""
     value = guard.subs(point)
     if value not in (sympy.true, sympy.false):
@@ -203,15 +194,20 @@ def _roots(guard: sympy.Basic, symbol: sympy.Symbol, moved: frozenset) -> set[in
 
 
 def _reduces_true(guard: sympy.Basic) -> bool:
-    """Without the core: ``guard`` with each extent written m + `LOWEST` (m >= 0) is sympy's ``true``."""
+    """Without the core: ``guard``, with no root and every divisor a nonzero number (so Python raises nowhere), with each
+    extent written m + `LOWEST` (m >= 0) is sympy's ``true``."""
+    divisors = [sympy.fraction(f.args[0])[1] for f in guard.atoms(sympy.floor, sympy.ceiling)] \
+        + [m.args[1] for m in guard.atoms(mod, sympy.Mod)]
+    if guard.atoms(root) or not all(d.is_number and d != 0 for d in divisors):
+        return False
     steps = {s: sympy.Symbol(f"{s}_step", integer=True, nonnegative=True) + LOWEST for s in guard.free_symbols}
     return guard.subs(steps) is sympy.true
 
 
 @core.verified(_reduces_true)
 def always(guard: sympy.Basic) -> bool:
-    """``guard`` proved true at every integer extents >= `LOWEST` by the core (`Core/Guard.lean`); False where it is
-    outside the core's language (`_encoded`) or not proved."""
+    """``guard`` proved true, Python raising nowhere, at every integer extents >= `LOWEST` by the core
+    (`Core/Guard.lean`); False where it is outside the core's language (`_encoded`) or not proved."""
     text = _encoded(guard, sorted(guard.free_symbols, key=str))
     return text is not None and core.ask(f"guard {text}") == "true"
 

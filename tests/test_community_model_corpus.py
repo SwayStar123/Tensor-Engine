@@ -420,8 +420,11 @@ CASES = (
                placed=SD3_PLACED),
     CorpusCase("timm_vit", "timm", _timm_vit, IMAGE_INPUT, {"image": "BCHW"}, None),
     CorpusCase("torchvision_resnet", "torchvision", _torchvision_resnet, IMAGE_INPUT, {"x": "BCHW"}, None),
+    # its upsampler calls .contiguous() from batch 64 (Dynamo re-traces another graph there)
     CorpusCase("diffusers_unet", "diffusers", _diffusers_unet, DIFFUSION_INPUT, {"sample": "BCHW", "timestep": ""},
-               None),
+               "Dynamo's graph holds only under its shape guards and its re-traces', false at another batch extent, "
+               "where Dynamo traces the model to another graph (sample's axis 0 = 64): the graph computes the model "
+               "there for these inputs only, a branch on the runtime extent"),
 )
 
 

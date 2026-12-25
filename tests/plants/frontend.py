@@ -22,7 +22,7 @@ from tests.plants import Plant, calls
 from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
 from tests.test_embedding_max_norm import TOKENS as TABLE_TOKENS, Table, _trace as _table_trace
 from tests.test_frontend import SCENARIOS, MaybeUnused, _tabled
-from tests.test_frontend_refusals import TOKENS, _Stacked, _extents, _harmonic, _mixed_while_short
+from tests.test_frontend_refusals import TOKENS, _Stacked, _extents, _harmonic
 from tests.test_frontend_postnorm import (DECLARED, Early, GatedBlock, LaterGated, MixedStream, PostNorm, TupleStack,
                                          example as postnorm_example, stack)
 from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
@@ -468,6 +468,28 @@ def _rerouted_when_long(m, x):
     return m.head(h)
 
 
+def _same_when_long(m, x):
+    h = m.proj(x)
+    if x.shape[1] > 64:     # the same graph past T = 64: its re-trace's guard covers it
+        h = h
+    return m.head(h)
+
+
+def _divided(m, x):
+    h = m.proj(x)
+    if x.shape[1] / 3 > 100:        # a true division: outside the guard language
+        h = h * 2
+    return m.head(h)
+
+
+def _laddered(m, x):
+    h = m.proj(x)
+    for t in range(20, 60, 2):      # each threshold a re-trace of the same graph
+        if x.shape[1] > t:
+            h = h
+    return m.head(h)
+
+
 def _opaque_when_long(m, x):
     if x.shape[1] > 64 and x.sum() > 0:     # past T = 64 a data-dependent branch, which Dynamo's export does not trace
         x = x + 0
@@ -489,16 +511,22 @@ def _two_batches(sizes):
 
 
 PLANTS = {
-    "tensor_engine.frontend:_Builder.dynamo_guards": tuple(
-        Plant(fault=lambda body=body, x=x: _dynamo(body, x), raises=FrontendError,
-              clean=lambda: _dynamo(lambda m, x: m.head(m.proj(x)), SEQUENCE))
-        # a guard T == 16; T specialised to 1; a guard T <= 64 past every fixed replay point of T = 8; a guard false
-        # only at T = 1000002 (not found, not proved); a branch past T = 64 to another graph computing the same
-        # outputs, and one Dynamo does not re-trace there
-        for body, x in ((_harmonic, SEQUENCE), (_harmonic, SEQUENCE[:, :1]), (_mixed_while_short, SHORT),
-                        (_unsolved_guard, SHORT), (_rerouted_when_long, SEQUENCE), (_opaque_when_long, SEQUENCE))) + (
-        # two inputs' batch axes traced at different extents
-        Plant(fault=lambda: _two_batches((4, 6)), clean=lambda: _two_batches((4, 4)), raises=FrontendError),),
+    "tensor_engine.frontend:_Builder.dynamo_guards": (
+        # T specialised to 1; two inputs' batch axes traced at different extents
+        Plant(fault=lambda: _dynamo(_harmonic, SEQUENCE[:, :1]), raises=FrontendError,
+              clean=lambda: _dynamo(lambda m, x: m.head(m.proj(x)), SEQUENCE)),
+        Plant(fault=lambda: _two_batches((4, 6)), clean=lambda: _two_batches((4, 4)), raises=FrontendError)),
+    # a guard false only at T = 1000002 (not found, not proved); a ladder of thresholds past RETRACES rounds; a guard
+    # outside the language the engine reads
+    "tensor_engine.frontend:_Builder.solve_guards": tuple(
+        Plant(fault=lambda body=body: _dynamo(body, SHORT), raises=FrontendError,
+              clean=lambda: _dynamo(_same_when_long, SHORT)) for body in (_unsolved_guard, _laddered, _divided)),
+    # a guard T == 16 (the graph not the model's at 15); a branch past T = 64 to another graph computing the same
+    # outputs, and one Dynamo does not re-trace there
+    "tensor_engine.frontend:_Builder.solve_guards.<locals>.visit": tuple(
+        Plant(fault=lambda body=body: _dynamo(body, SEQUENCE), raises=FrontendError,
+              clean=lambda: _dynamo(_same_when_long, SEQUENCE))
+        for body in (_harmonic, _rerouted_when_long, _opaque_when_long)),
     "tensor_engine.frontend:_Builder.stand_in.<locals>.extent.<locals>.leaf": tuple(
         Plant(fault=lambda e=e: _stand_in_leaf()(e), clean=lambda: _stand_in_leaf()(("input", "x", 1)),
               raises=ValueError) for e in ("batch", None)),       # no input's axis: the stand-in is declined

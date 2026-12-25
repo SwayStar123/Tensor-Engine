@@ -9,7 +9,7 @@ import torch.nn.functional as F
 from torch import nn
 from torch.nn.utils import parametrize
 
-from tensor_engine import ADAM, derive_for, parameterize, shape_guards
+from tensor_engine import ADAM, derive_for, frontend, parameterize, shape_guards
 from tensor_engine.errors import FrontendError
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.frontend import _canonical_norms, _record, _symbolic_trace, trace
@@ -574,6 +574,59 @@ def test_a_dynamo_guard_is_tested_on_both_sides_of_the_traced_extent():
                                             r"position extent, where the graph does not compute the model \(x's axis "
                                             r"1 = 65\)"):
         _extents(_indexed_while_short, torch.randn(4, 16, 3), objective=CROSS_ENTROPY)
+
+
+def _sparse_when_long(m, x):
+    h = m.proj(x)
+    if x.shape[1] > 20 and x.shape[1] % 64 == 0:      # traced at T = 16: Dynamo guards only T <= 20
+        h = h * 2
+    return m.head(h)
+
+
+def _cut_when_long(m, x):
+    t = x.shape[1]
+    return m.head(m.proj(x[:, :t if t <= 20 else 21 + (t - 21) // 2]))      # the same graph at T = 21 but its slice
+
+
+def test_a_guard_false_above_is_covered_only_by_the_re_traces_guards():
+    """A re-trace's own guards are solved as the traced ones: ``T > 20 and T % 64 == 0`` traced at T = 16 re-traces at
+    T = 21 to the same graph under ``21 <= T, T % 64 != 0``, which leaves T = 64 uncovered and unproved: refused."""
+    with pytest.raises(FrontendError, match=r"its re-traces', which the engine cannot solve over the runtime extents "
+                                            r"\(no extent above the traced ones falsifies \(x_1 <= 20\) \| "
+                                            r"\(\(21 <= x_1\) & Ne\(mod\(x_1, 64\), 0\)\)"):
+        _extents(_sparse_when_long, torch.randn(4, 16, 3), objective=CROSS_ENTROPY, use_export=True)
+
+
+def test_a_re_trace_differing_only_in_extent_arithmetic_is_another_graph():
+    """A branch changing only a slice's extent arithmetic: the re-trace at T = 21 compares its size expressions."""
+    with pytest.raises(FrontendError, match=r"\"L\['x'\]\.size\(\)\[1\] <= 20\", false at another position "
+                                            r"extent, where Dynamo traces the model to another graph \(x's axis 1 = "
+                                            r"21\)"):
+        _extents(_cut_when_long, torch.randn(4, 16, 3), objective=CROSS_ENTROPY, use_export=True)
+
+
+def test_a_guard_its_re_traces_cover_is_certified():
+    """``if T > 20: h = h`` traced at T = 16: the re-trace's guard ``21 <= T`` covers every extent with ``T <= 20``,
+    which the core proves, so nothing is stated."""
+    def same(m, x):
+        h = m.proj(x)
+        if x.shape[1] > 20:
+            h = h
+        return m.head(h)
+    traced = _extents(same, torch.randn(4, 16, 3), objective=CROSS_ENTROPY, use_export=True)
+    assert not [s for s in traced.graph.stated if s.name.startswith("extent domain")]
+
+
+def test_a_float_guard_is_stated_as_read_exactly():
+    """A root guard is read as an exact real: stated, beside the domain its far bound leaves."""
+    def rooted(m, x):
+        h = m.proj(x)
+        if int(x.shape[1] ** 0.5) < 100:
+            h = h * 2
+        return m.head(h)
+    traced = _extents(rooted, torch.randn(4, 16, 3), objective=CROSS_ENTROPY, use_export=True)
+    (floats,) = [s for s in traced.graph.stated if s.name == frontend.FLOAT_GUARDS.name]
+    assert floats.statement.endswith("[\"math.trunc(torch.sym_float(L['x'].size()[1]) ** 0.5) < 100\"]")
 
 
 def test_a_chained_guard_is_falsified_on_both_sides():

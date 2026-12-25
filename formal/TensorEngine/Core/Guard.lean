@@ -4,8 +4,9 @@
    are proved to give it, inner atoms first. A guard's terms become polynomials in those, a floor exact once every
    non-constant coefficient is an integer, a max or min once one side dominates, and a relation holds where its
    difference, or it less a root's r ^ n ≤ a, has no negative coefficient. Where that fails, a natural splits into its
-   residues mod a denominator or into 0 and m' + 1, within a work budget. Soundness: `Proofs/Core/Guard.lean`
-   (`always_sound`). Lean core only. -/
+   residues mod a denominator, into 0 and m' + 1, or at the threshold of a relation linear in it into each value below
+   t and m' + t, within a work budget. A guard is accepted only where Python evaluates it without raising: each
+   divisor proved at least 1, each modulus nonzero, each radicand at least 0. Soundness: `Proofs/Core/Guard.lean` (`always_sound`). Lean core only. -/
 import TensorEngine.Core.Protocol
 
 namespace TensorEngine.Core.Guard
@@ -22,7 +23,7 @@ inductive Expr
   | mod (a : Expr) (d : Int)       -- Python's a % d
   | max (a b : Expr)
   | min (a b : Expr)
-  | fdiv (a b : Expr)      -- Python's a // b (0 at b = 0, where Python raises)
+  | fdiv (a b : Expr)      -- Python's a // b (0 at b = 0, where Python raises: `always` proves b ≥ 1)
   | root (a : Expr) (n : Nat)      -- Python's math.trunc(a ** (1 / n)), read exactly
   deriving DecidableEq
 
@@ -121,10 +122,12 @@ def Poly.pos (p : Poly) : Bool := p.nonneg && p.any fun t => t.1.isEmpty && 0 < 
 
 /-! ### Translation under x_i = a_i m_i + b_i -/
 
-/-- A split that may let the translation or check succeed: m_i by its residues mod d, or into 0 and m_i' + 1. -/
+/-- A split that may let the translation or check succeed: m_i by its residues mod d, into 0 and m_i' + 1, or into
+    each value below t and m_i' + t. -/
 inductive Hint
   | residue (i d : Nat)
   | shift (i : Nat)
+  | cut (i t : Nat)
   | none
 
 abbrev Subst := Nat → Nat × Int
@@ -143,6 +146,15 @@ def shiftHint (p : Poly) : Hint :=
       | some (v, _) => .shift (v.getLastD 0)
       | Option.none => .none
     else .none
+
+/-- Where p = c m_i + e changes sign, at t ≥ 2: a cut there. -/
+def cutHint (p : Poly) : Hint :=
+  match p.filter (!·.1.isEmpty) with
+  | [([i], c)] =>
+    let e := (p.filter (·.1.isEmpty)).foldr (fun t acc => t.2 + acc) 0
+    let t := if 0 < c then (-e / c).ceil else (e / -c).floor + 1
+    if 2 ≤ t then .cut i t.toNat else .none
+  | _ => .none
 
 /-- The natural standing for x_i. -/
 def varPoly (σ : Subst) (i : Nat) : Poly := [([i], ((σ i).1 : Rat)), ([], ((σ i).2 : Rat))]
@@ -236,7 +248,9 @@ def check (σ : Subst) (base : Nat) (atoms : List Expr) : Formula → Except Hin
       | .lt => (lowered hs d).any Poly.pos
       | .eq => d.isEmpty
       | .ne => (lowered hs d).any Poly.pos || (lowered hs (d.scale (-1))).any Poly.pos
-    if proved then .ok () else .error (match shiftHint d with | .none => shiftHint (d.scale (-1)) | h => h)
+    if proved then .ok () else .error (match cutHint d, shiftHint d with
+      | .none, .none => shiftHint (d.scale (-1))
+      | .none, h | h, _ => h)
   | .and p q => do check σ base atoms p; check σ base atoms q
   | .or p q => match check σ base atoms p with
     | .ok () => .ok ()
@@ -251,7 +265,13 @@ def Subst.zero (σ : Subst) (i : Nat) : Subst := fun j => if j = i then (0, (σ 
 
 def Subst.succ (σ : Subst) (i : Nat) : Subst := fun j => if j = i then ((σ i).1, (σ i).1 + (σ i).2) else σ j
 
-/-- Check under σ, else split as hinted: d residue cases share the budget, as do the two shift cases. -/
+def Subst.fix (σ : Subst) (i r : Nat) : Subst := fun j => if j = i then (0, ((σ i).1 * r : Nat) + (σ i).2) else σ j
+
+def Subst.lift (σ : Subst) (i t : Nat) : Subst :=
+  fun j => if j = i then ((σ i).1, ((σ i).1 * t : Nat) + (σ i).2) else σ j
+
+/-- Check under σ, else split as hinted: d residue cases share the budget, as do the two shift cases and the t + 1
+    cut cases. -/
 def prove (f : Formula) (base : Nat) (atoms : List Expr) : Nat → Nat → Subst → Bool
   | 0, _, _ => false
   | fuel + 1, budget, σ => match check σ base atoms f with
@@ -260,6 +280,9 @@ def prove (f : Formula) (base : Nat) (atoms : List Expr) : Nat → Nat → Subst
       2 ≤ d && d ≤ budget && (List.range d).all fun r => prove f base atoms fuel (budget / d) (σ.residue i d r)
     | .error (.shift i) =>
       2 ≤ budget && prove f base atoms fuel (budget / 2) (σ.zero i) && prove f base atoms fuel (budget / 2) (σ.succ i)
+    | .error (.cut i t) =>
+      t + 1 ≤ budget && (List.range t).all (fun r => prove f base atoms fuel (budget / (t + 1)) (σ.fix i r)) &&
+        prove f base atoms fuel (budget / (t + 1)) (σ.lift i t)
     | .error .none => false
 
 def budget := 4096
@@ -303,17 +326,34 @@ def lows (base : Nat) (atoms : List Expr) : List Nat → List (Nat × Int)
     let l := lows base atoms js
     (j, (lower base atoms (lookup l) (atoms.getD j (.const 0)) lowLimit : Int)) :: l
 
-/-- Proved true at every extents ≥ 2: with each quotient (its operands proved at least 0) and root a natural of its
-    own, inner atoms first (an atom's operands hold the atoms after it), or with each quotient resolved to a constant
-    per case. -/
+/-- Python evaluates it at every extents ≥ 2 without raising: each divisor b proved at least 1 (`one b`), each
+    modulus nonzero, each root of an n ≥ 1 and a radicand proved at least 0. -/
+def Expr.safe (base : Nat) (one : Expr → Bool) : Expr → Bool
+  | .const _ | .var _ => true
+  | .add a b | .mul a b | .max a b | .min a b => a.safe base one && b.safe base one
+  | .pow a _ | .floor a | .ceil a => a.safe base one
+  | .mod a d => d != 0 && a.safe base one
+  | .fdiv a b => a.safe base one && b.safe base one && one b
+  | .root a n => 1 ≤ n && a.safe base one && nonneg base a
+
+def Formula.safe (base : Nat) (one : Expr → Bool) : Formula → Bool
+  | .top => true
+  | .rel _ a b => a.safe base one && b.safe base one
+  | .and p q | .or p q => p.safe base one && q.safe base one
+
+/-- Proved true at every extents ≥ 2, Python raising at none (`Formula.safe`, each divisor proved at least 1 as `f`
+    is): with each quotient (its operands proved at least 0) and root a natural of its own, inner atoms first (an
+    atom's operands hold the atoms after it), or with each quotient resolved to a constant per case. -/
 def always (f : Formula) : Bool :=
   let base := f.span
   let atoms := f.quotients
+  let low := lookup (lows base atoms (List.range atoms.length))
   atoms.all (fun t => match t with
     | .fdiv a b => nonneg base a && nonneg base b
     | .root a n => 1 ≤ n && nonneg base a
     | _ => false) &&
-  proves base atoms (lookup (lows base atoms (List.range atoms.length))) f || holds base f
+  f.safe base (fun b => proves base atoms low (.rel .le (.const 1) b)) && proves base atoms low f ||
+  f.safe base (fun b => holds base (.rel .le (.const 1) b)) && holds base f
 
 /-! ### Protocol: `guard <formula>`, prefix tokens; answers `true` (proved) or `unknown` -/
 

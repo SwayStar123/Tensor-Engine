@@ -1,6 +1,6 @@
-/- Soundness of the shape guard prover (`Core/Guard.lean`): a formula `always` accepts holds at every integer
-   extents ≥ 2 (`always_sound`), its terms read exactly (a floor, ceiling, Python modulus, floor quotient and root, max
-   and min of rationals). -/
+/- Soundness of the shape guard prover (`Core/Guard.lean`): a formula `always` accepts is evaluated by Python without
+   raising and holds at every integer extents ≥ 2 (`always_sound`), its terms read exactly (a floor, ceiling, Python
+   modulus, floor quotient and root, max and min of rationals). -/
 import Mathlib.Data.Rat.Floor
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
@@ -17,6 +17,21 @@ def Formula.Holds (x : Nat → Int) : Formula → Prop
   | .rel .ne a b => a.eval x ≠ b.eval x
   | .and p q => p.Holds x ∧ q.Holds x
   | .or p q => p.Holds x ∨ q.Holds x
+
+/-- Python evaluates the term at the extents `x` without raising: no divisor 0, no modulus 0, no root of a negative. -/
+def Expr.Defined (x : Nat → Int) : Expr → Prop
+  | .const _ | .var _ => True
+  | .add a b | .mul a b | .max a b | .min a b => a.Defined x ∧ b.Defined x
+  | .pow a _ | .floor a | .ceil a => a.Defined x
+  | .mod a d => d ≠ 0 ∧ a.Defined x
+  | .fdiv a b => b.eval x ≠ 0 ∧ a.Defined x ∧ b.Defined x
+  | .root a n => 1 ≤ n ∧ 0 ≤ a.eval x ∧ a.Defined x
+
+/-- Every term of the formula is `Defined`, under either side of an `or` too. -/
+def Formula.Defined (x : Nat → Int) : Formula → Prop
+  | .top => True
+  | .rel _ a b => a.Defined x ∧ b.Defined x
+  | .and p q | .or p q => p.Defined x ∧ q.Defined x
 
 variable (m : Nat → Nat)
 
@@ -460,6 +475,22 @@ private theorem succ_at (σ : Subst) (i k : Nat) (hk : m i = k + 1) :
   · subst hj; simp only [Subst.at, Subst.succ, ite_true, Function.update_self, hk]; push_cast; ring
   · simp [Subst.at, Subst.succ, hj]
 
+private theorem fix_at (σ : Subst) (i r : Nat) (hr : m i = r) : (σ.fix i r).at m = σ.at m := by
+  funext j
+  by_cases hj : j = i
+  · subst hj; simp only [Subst.at, Subst.fix, ite_true, hr]; push_cast; ring
+  · simp [Subst.at, Subst.fix, hj]
+
+private theorem lift_at (σ : Subst) (i t : Nat) (ht : t ≤ m i) :
+    (σ.lift i t).at (Function.update m i (m i - t)) = σ.at m := by
+  funext j
+  by_cases hj : j = i
+  · subst hj
+    simp only [Subst.at, Subst.lift, ite_true, Function.update_self]
+    rw [Nat.cast_sub ht]
+    push_cast; ring
+  · simp [Subst.at, Subst.lift, hj]
+
 private theorem prove_sound (f : Formula) (base : Nat) (atoms : List Expr) :
     ∀ fuel budget σ, prove f base atoms fuel budget σ = true → ∀ m, Atoms σ base atoms m → f.Holds (σ.at m) := by
   intro fuel
@@ -485,6 +516,15 @@ private theorem prove_sound (f : Formula) (base : Nat) (atoms : List Expr) :
         rwa [hσ] at this
       · have hσ := succ_at m σ i k hm
         have := ih _ _ h.2 (Function.update m i k) (by intro j hj; rw [hσ]; exact ha j hj)
+        rwa [hσ] at this
+    · rename_i i t _
+      simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range] at h
+      by_cases hm : m i < t
+      · have hσ := fix_at m σ i (m i) rfl
+        have := ih _ _ (h.1.2 (m i) hm) m (by intro j hj; rw [hσ]; exact ha j hj)
+        rwa [hσ] at this
+      · have hσ := lift_at m σ i t (by omega)
+        have := ih _ _ h.2 (Function.update m i (m i - t)) (by intro j hj; rw [hσ]; exact ha j hj)
         rwa [hσ] at this
     · cases h
 
@@ -689,8 +729,9 @@ private theorem lookup_cons (j : Nat) (v : Int) (l : List (Nat × Int)) (i : Nat
     lookup ((j, v) :: l) i = if j = i then v else lookup l i := by
   by_cases h : j = i <;> simp [lookup, h]
 
-/-- A guard `always` accepts holds at every integer extents ≥ 2. -/
-theorem always_sound {f : Formula} (h : always f = true) (x : Nat → Int) (hx : ∀ i, 2 ≤ x i) : f.Holds x := by
+/-- A guard `always` accepts is defined and holds at every integer extents ≥ 2. -/
+theorem always_sound {f : Formula} (h : always f = true) (x : Nat → Int) (hx : ∀ i, 2 ≤ x i) :
+    f.Defined x ∧ f.Holds x := by
   simp only [always, Bool.or_eq_true, Bool.and_eq_true, List.all_eq_true] at h
   set base := f.span
   set atoms := f.quotients
@@ -713,9 +754,46 @@ theorem always_sound {f : Formula} (h : always f = true) (x : Nat → Int) (hx :
     rcases ha with ha | ha
     · exact Expr.natural_sound (fun i => by linarith [hx i]) a ha
     · simpa [Formula.Holds, Expr.eval] using hholds _ ha ⟨trivial, hb⟩
-  rcases h with ⟨hatoms, hf⟩ | hf
+  -- Python raises at no extents, each divisor proved at least 1 by `one`
+  have hsafeE : ∀ one : Expr → Bool, (∀ b, one b = true → b.Below base → 1 ≤ b.eval x) →
+      ∀ e : Expr, e.safe base one = true → e.Below base → e.Defined x := by
+    intro one hone e
+    induction e with
+    | const | var => intros; trivial
+    | add a b iha ihb | mul a b iha ihb | max a b iha ihb | min a b iha ihb =>
+      intro hs hb
+      simp only [Expr.safe, Bool.and_eq_true] at hs
+      exact ⟨iha hs.1 hb.1, ihb hs.2 hb.2⟩
+    | pow a _ iha | floor a iha | ceil a iha => exact iha
+    | mod a d iha =>
+      intro hs hb
+      simp only [Expr.safe, Bool.and_eq_true, bne_iff_ne, ne_eq] at hs
+      exact ⟨hs.1, iha hs.2 hb⟩
+    | fdiv a b iha ihb =>
+      intro hs hb
+      simp only [Expr.safe, Bool.and_eq_true] at hs
+      exact ⟨by linarith [hone b hs.2 hb.2], iha hs.1.1 hb.1, ihb hs.1.2 hb.2⟩
+    | root a n iha =>
+      intro hs hb
+      simp only [Expr.safe, Bool.and_eq_true, decide_eq_true_eq] at hs
+      exact ⟨hs.1.1, hnonneg a hs.2 hb, iha hs.1.2 hb⟩
+  have hsafeF : ∀ one : Expr → Bool, (∀ b, one b = true → b.Below base → 1 ≤ b.eval x) →
+      ∀ g : Formula, g.safe base one = true → g.Below base → g.Defined x := by
+    intro one hone g
+    induction g with
+    | top => intros; trivial
+    | rel _ a b =>
+      intro hs hb
+      simp only [Formula.safe, Bool.and_eq_true] at hs
+      exact ⟨hsafeE one hone a hs.1 hb.1, hsafeE one hone b hs.2 hb.2⟩
+    | and p q ihp ihq | or p q ihp ihq =>
+      intro hs hb
+      simp only [Formula.safe, Bool.and_eq_true] at hs
+      exact ⟨ihp hs.1 hb.1, ihq hs.2 hb.2⟩
+  rcases h with ⟨⟨hatoms, hsafe⟩, hf⟩ | ⟨hsafe, hf⟩
   swap
-  · exact hholds f hf hbelow
+  · refine ⟨hsafeF _ (fun b hb hbb => ?_) f hsafe hbelow, hholds f hf hbelow⟩
+    simpa [Formula.Holds, Expr.eval] using hholds _ hb ⟨trivial, hbb⟩
   have hbelow_atom : ∀ j (hj : j < atoms.length), atoms[j].Below base := fun j hj =>
     Formula.quotients_below f hbelow _ (List.getElem_mem hj)
   -- each atom is an integer at least 0
@@ -800,6 +878,7 @@ theorem always_sound {f : Formula} (h : always f = true) (x : Nat → Int) (hx :
         rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hj, Option.getD_some]
         exact hlower _ ih i hj _
       · exact ih j hj
-  exact hproves _ (hlows _) f hf hbelow
+  refine ⟨hsafeF _ (fun b hb hbb => ?_) f hsafe hbelow, hproves _ (hlows _) f hf hbelow⟩
+  simpa [Formula.Holds, Expr.eval] using hproves _ (hlows _) _ hb ⟨trivial, hbb⟩
 
 end TensorEngine.Core.Guard

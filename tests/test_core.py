@@ -701,6 +701,14 @@ def test_malformed_term_reads_never_return_a_map(request_):
     assert core.request("reads.term " + request_) == "error malformed term DAG"
 
 
+def test_a_guard_python_raises_on_is_not_proved():
+    """`always_sound` covers Python's evaluation: ``T // (T - 2) >= 0`` holds wherever it is defined, but Python raises
+    ZeroDivisionError at T = 2; by ``T - 1`` it is proved."""
+    symbols = {("x", 1): sympy.Symbol("T", integer=True)}
+    assert [shape_guards.always(shape_guards.formula(f"{T} // ({T} - {d}) >= 0", symbols, lambda source: 0))
+            for d in (2, 1)] == [False, True]
+
+
 class _Sizes:
     def __init__(self, *sizes):
         self.sizes = sizes
@@ -731,9 +739,10 @@ T, U = "L['x'].size()[1]", "L['x'].size()[2]"
     (f"math.trunc(torch.sym_float({T} * {U}) ** 0.5) < {T} * {U}", True),       # from r ^ 2 <= T U, r >= 2
     (f"math.trunc(torch.sym_float(4 * {T}) ** 0.5) < 2 * {T} // 3", False),      # 2 at T = 2, 3
     (f"({T} * {U}) // math.trunc(torch.sym_float({T} * {U}) ** 0.5) != 0", True),     # its root's low proved first
+    (f"{T} <= 20 or 21 <= {T}", True),      # cut at T = 21
 ], ids=["floor_mod", "python_mod", "not_c_mod", "negative_floor", "ceil_floor", "power_floor", "quadratic", "max",
         "bound", "product_mod", "extent_quotient", "resolved_quotient", "resolved_quotient_bound", "root", "root_bound",
-        "root_fact", "root_fact_bound", "inner_low"])
+        "root_fact", "root_fact_bound", "inner_low", "cut"])
 def test_the_cores_guard_proofs_agree_with_python(guard, proved):
     """The `guard` op (`Core/Guard.lean`, `always_sound`) on Dynamo guard source read by `shape_guards.formula`, against
     Python evaluating that source at extents 2..80: each guard here is proved exactly when Python finds it true at all,

@@ -99,9 +99,10 @@ def test_a_depth_to_space_with_a_computed_factor_is_refused(form, name):
     ("literal", r"reshape regroups a runtime position axis \(traced sizes \[16\] into \[4, 4\]\) into extents it does "
                 r"not read from the runtime extents"),
     # DiT's grid side int(N ** 0.5): Dynamo's guard 2 * side != N // side, false at N = 8 below the traced extents, is
-    # neither falsified nor proved above them
-    ("dit", r"shape guard .*2\*math\.trunc.*which the engine cannot solve over the runtime extents \(no extent above 8 "
-            r"falsifies"),
+    # proved above them; the reshape's sizes are not read from the runtime extents
+    ("dit", r"reshape regroups a runtime position axis \(traced sizes \[16\] into \[4, 4\]\) into extents it does not "
+            r"read from the runtime extents \(literal sizes, or an expression other than products and floor quotients of "
+            r"tensor sizes, e\.g\. int\(T \*\* 0\.5\)\)"),
 ])
 def test_an_unpatchify_grid_not_read_from_the_runtime_extents_is_refused(form, refusal):
     with pytest.raises(FrontendError, match=refusal):
