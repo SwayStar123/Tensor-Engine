@@ -6291,14 +6291,17 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
 def _carry_pretraining(d: Derivation, rests: list) -> None:
     """``d`` rests on what each pretraining derivation's pinned values rest on (`_pretraining`'s ``rests``): its premises
     and the pinned names' own, as premises of the whole model, since every rule reads the pinned scales; its unsettled
-    reasons and issues but the coefficient ones (`ParamIssue`: of rules ``d`` derives again, or refused), as ``d``'s."""
+    reasons, failed decisions and issues but the coefficient ones (`ParamIssue`: of rules ``d`` derives again, or
+    refused), as ``d``'s."""
     for pinned, pre in rests:
+        of = f"pretraining of {', '.join(pinned)}: "
         d.stated = tuple(dict.fromkeys(d.stated + pre.stated + tuple(
             s for name in pinned for s in pre.param_stated.get(name, ()))))
-        carried = [f"pretraining of {', '.join(pinned)}: {issue}" for issue in pre.issues
-                   if not isinstance(issue, ParamIssue)]
+        carried = [f"{of}{issue}" for issue in pre.issues if not isinstance(issue, ParamIssue)]
         d.issues.extend(issue for issue in carried if issue not in d.issues)
-        d.unsettled += tuple(f"pretraining of {', '.join(pinned)}: {why}" for why in pre.unsettled)
+        d.unsettled += tuple(f"{of}{why}" for why in pre.unsettled)
+        failed = (replace(o, reason=f"{of}{o.reason}") for o in pre.decided if o.outcome is Decision.FAILED)
+        d.decided += tuple(o for o in failed if o not in d.decided)
 
 
 def _check_admitted(graph: Graph, zero: frozenset[str]) -> None:

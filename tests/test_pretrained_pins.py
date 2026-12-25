@@ -187,3 +187,18 @@ def test_a_pretraining_that_does_not_derive_a_pinned_value_is_refused(monkeypatc
     g.freeze("W_out", pretrained=True)
     with pytest.raises(DerivationError, match="pretraining derivation does not derive their trained scales"):
         derive_for(g, ADAM)
+
+
+def test_a_failed_decision_of_the_pretraining_is_carried(monkeypatch):
+    """A pinned value rests on its pretraining's refuted obligations as on its premises: each FAILED decision is the
+    derivation's, so `verified` reports it."""
+    from dataclasses import replace
+
+    from tensor_engine.assumptions import Decided, Decision
+
+    failed = Decided("planted obligation", Decision.FAILED, "planted")
+    _spied_pretraining(monkeypatch, lambda d: replace(d, decided=(*d.decided, failed)))
+    g = two_layer()
+    g.freeze("W_out", pretrained=True)
+    d = derive_for(g, ADAM)
+    assert replace(failed, reason="pretraining of W_out: planted") in d.decided
