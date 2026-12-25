@@ -123,8 +123,8 @@ def uniform_(p, std):
 def init_(model, plan, held, masked):
     """Re-initialise ``model``'s parameters by ``plan``'s (name, kind, value) operations in order (`SetupPlan.init`).
     A fill runs only on a parameter holding ``held``'s constant for it (the one the trace read) or the fill's own
-    value: anything else was set after the trace, and is refused before any change. The zero entries of the
-    ``masked`` parameters (the ones the build zeroes in a draw) stay zero."""
+    value: anything else was set after the trace, and is refused before any change. ``masked``: the (dim, indices) of the
+    slices of a redrawn parameter that the traced build zeroes, zeroed again."""
     params = _named(model, [name for name, _, _ in plan])
     own = {name: float(params[name].double().pow(2).mean().sqrt()) for name, kind, _ in plan if kind == "rescaled"}
     zero = [name for name, rms in own.items() if rms == 0]
@@ -136,7 +136,6 @@ def init_(model, plan, held, masked):
     if edited:
         raise ValueError(f"{', '.join(edited)}: the trace read a constant init that this model does not hold, and the "
                          "fill would overwrite what it was set to; set it in the builder the trace reads")
-    zeros = {name: params[name] == 0 for name in masked}
     for name, kind, value in plan:
         p = params[name]
         if kind == "zero":
@@ -151,8 +150,8 @@ def init_(model, plan, held, masked):
             uniform_(p, value)
         else:
             p.normal_(0.0, value)
-    for name, mask in zeros.items():
-        params[name][mask] = 0.0
+    for name, (dim, indices) in masked.items():
+        params[name].index_fill_(dim, torch.tensor(indices, device=params[name].device), 0.0)
 
 
 def param_groups(model, groups):

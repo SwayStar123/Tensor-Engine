@@ -54,8 +54,8 @@ class SetupPlan:
     """``init``: (original parameter name, kind, value) per fresh parameter, in `setup_runtime.parameters` order; kind
     "zero", "const" (fill), "rescaled" (the module's tensor scaled to RMS value), "normal" or "uniform" (std) or
     "orthogonal" ((std, members, rows), `setup_runtime.orthogonal_`). ``held``: the constant the trace read in each
-    parameter ``init`` fills, which the model must hold for the fill to run, and ``masked``: the redrawn
-    parameters whose zero entries stay zero (`setup_runtime.init_`).
+    parameter ``init`` fills, which the model must hold for the fill to run, and ``masked``: the (dim, indices)
+    of the slices of a redrawn parameter that stay zero (`setup_runtime.init_`).
     ``parameter_multipliers``: original parameter name
     -> its use's non-unit multiplier. ``multipliers``: marker -> value (`frontend.multiplier`). ``factors``: free module
     -> its output's derived factor. ``numeric_constants``: op attribute -> its value at the target, its derived scale,
@@ -68,7 +68,7 @@ class SetupPlan:
     writes: tuple[tuple[str, str, float, float], ...] = ()
     init: tuple | None = None
     held: Mapping[str, float] = field(default_factory=dict)
-    masked: tuple[str, ...] = ()
+    masked: Mapping[str, tuple] = field(default_factory=dict)
     parameter_multipliers: Mapping[str, float] | None = None
     multipliers: Mapping[str, float] | None = None
     factors: Mapping[str, float] | None = None
@@ -127,8 +127,9 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
         plan["held"] = MappingProxyType({
             name: law.value for name, kind, _ in plan["init"] if kind in ("zero", "const")
             and (law := traced.base_init[traced.engine_name(name)]).kind == "const"})
-        plan["masked"] = tuple(name for name, kind, _ in plan["init"]
-                               if kind in DRAWN and traced.base_init[traced.engine_name(name)].masked)
+        plan["masked"] = MappingProxyType({
+            name: law.masked for name, kind, _ in plan["init"]
+            if kind in DRAWN and (law := traced.base_init[traced.engine_name(name)]).masked})
         told = (stated(init_law, traced.graph) + plan_stated(plan["init"], traced) + unreached_stated(rules)
                 + qualified_stated(rules) + unit_stated(rules))
     if multipliers is not None:

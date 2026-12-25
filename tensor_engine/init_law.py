@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+import re
 from typing import Callable, NamedTuple
 
 from .assumptions import Choice, Stated
@@ -119,23 +120,27 @@ def rms(p) -> float:
 class Law(NamedTuple):
     """A base init (`base_law`): ``kind`` "const" (``value`` fills it), "normal" (a zero-mean draw of std ``value``,
     redrawn) or "rescaled" (the module's tensor is kept, at RMS ``value``), and ``reason``, what it was read from.
-    ``masked``: a "normal" some of whose entries the build zeroes; they stay zero, ``value`` is the others' std."""
+    ``masked``: (dim, indices) of the slices of a "normal" that the build zeroes in every build (`Recorder.zeroed`);
+    they stay zero, ``value`` is the others' std."""
     kind: str
     value: float
     reason: str = ""
-    masked: bool = False
+    masked: tuple | None = None
 
 
-QUADRATURE = 64     # nodes of the Gauss rule a mapped draw's moments are computed with
+QUADRATURE = (64, 32)       # sizes of the two Gauss rules a mapped draw's moments are computed with
+AGREEMENT = 1e-6            # how closely the two rules' moments agree where a map is read
 SMOOTH = frozenset({"erfinv", "exp", "expm1", "log", "log1p", "pow", "reciprocal", "sigmoid", "softplus", "sqrt",
                     "square", "tanh"})
-IDLE = frozenset({"clamp"})     # elementwise maps read only where they leave the rule's nodes as they are
+IDLE = frozenset({"clamp"})     # elementwise maps read only where they leave the rules' nodes as they are
+UNWRITTEN = frozenset({"requires_grad_", "detach_", "share_memory_"})       # in-place by name, values untouched
+IN_PLACE = re.compile(r"__i(add|sub|mul|truediv|floordiv|mod|pow|matmul|and|or|xor|lshift|rshift)__")
 
 
 class Draw(NamedTuple):
-    """Entries drawn from one law of ``mean`` and ``std``, i.i.d. unless ``family`` is "orthogonal". Exact, unless
-    the law is a smooth elementwise map of a draw (`_mapped`): then ``nodes`` and ``weights`` are its Gauss rule and
-    the moments are that rule's."""
+    """Entries drawn from one law of ``mean`` and ``std`` > 0 (`_draw`), i.i.d. unless ``family`` is "orthogonal".
+    Exact, unless the law is a smooth elementwise map of a draw (`_mapped`): then ``nodes`` and ``weights`` are its
+    two Gauss rules and the moments are the first's."""
     family: str
     mean: float
     std: float
@@ -147,46 +152,60 @@ class Fill(NamedTuple):
     value: float
 
 
+def _draw(family: str, mean: float, std: float, nodes: tuple = (), weights: tuple = ()) -> Draw | Fill:
+    """The law of that mean and std: a draw of std 0 is a fill of its mean."""
+    return Fill(mean) if std == 0 else Draw(family, mean, std, nodes, weights)
+
+
 def _affine(law: Draw | Fill, a: float, b: float) -> Draw | Fill:
     """``law`` of a x + b."""
     if isinstance(law, Fill):
         return Fill(a * law.value + b)
-    return Draw(law.family, a * law.mean + b, abs(a) * law.std, tuple(a * x + b for x in law.nodes), law.weights)
+    return _draw(law.family, a * law.mean + b, abs(a) * law.std,
+                 tuple(tuple(a * x + b for x in rule) for rule in law.nodes), law.weights)
 
 
-def _rule(law: Draw) -> tuple | None:
-    """``law``'s Gauss rule (nodes, weights): its own, a normal's Gauss-Hermite or a uniform's Gauss-Legendre one."""
+def _rules(law: Draw) -> tuple | None:
+    """``law``'s two Gauss rules, each (nodes, weights): its own, a normal's Gauss-Hermite or a uniform's
+    Gauss-Legendre ones."""
     import numpy
 
     if law.nodes:
-        return law.nodes, law.weights
+        return tuple(zip(law.nodes, law.weights))
     if law.family == "normal":
-        x, w = numpy.polynomial.hermite_e.hermegauss(QUADRATURE)
-        return tuple(law.mean + law.std * x), tuple(w / math.sqrt(2 * math.pi))
+        rules = (numpy.polynomial.hermite_e.hermegauss(n) for n in QUADRATURE)
+        return tuple((tuple(law.mean + law.std * x), tuple(w / math.sqrt(2 * math.pi))) for x, w in rules)
     if law.family == "uniform":
-        x, w = numpy.polynomial.legendre.leggauss(QUADRATURE)
-        return tuple(law.mean + math.sqrt(3) * law.std * x), tuple(w / 2)
+        rules = (numpy.polynomial.legendre.leggauss(n) for n in QUADRATURE)
+        return tuple((tuple(law.mean + math.sqrt(3) * law.std * x), tuple(w / 2)) for x, w in rules)
     return None
 
 
 def _mapped(law: Draw | Fill, name: str, f: Callable) -> Draw | Fill | None:
     """The law of f(x), f elementwise (``name`` in `SMOOTH` or `IDLE`), for x of ``law``; None where its moments have
-    no rule here (no Gauss rule for the family, f not finite on it, an `IDLE` f that moves a node)."""
+    no rule here: no Gauss rule for the family, f not finite on one, the two rules' moments apart by more than
+    `AGREEMENT` (a singularity or a kink inside the law), an `IDLE` f that moves a node."""
     import torch
 
+    def tensor(values):
+        return torch.tensor(values, dtype=torch.float64)
+
     if isinstance(law, Fill):
-        return Fill(float(f(torch.tensor(law.value, dtype=torch.float64))))
-    if (rule := _rule(law)) is None:
+        return Fill(float(f(tensor(law.value))))
+    if (rules := _rules(law)) is None:
         return None
-    nodes, weights = (torch.tensor(part, dtype=torch.float64) for part in rule)
-    values = f(nodes)
+    values = [f(tensor(nodes)) for nodes, _ in rules]
     if name in IDLE:
-        return law if torch.equal(values, nodes) else None
-    if not bool(values.isfinite().all()):
+        return law if all(torch.equal(value, tensor(nodes)) for value, (nodes, _) in zip(values, rules)) else None
+    if not all(bool(value.isfinite().all()) for value in values):
         return None
-    mean = float((weights * values).sum())
-    std = math.sqrt(max(float((weights * values.square()).sum()) - mean ** 2, 0.0))
-    return Draw(f"{name} of {law.family} by {QUADRATURE}-point quadrature", mean, std, tuple(values.tolist()), rule[1])
+    (mean, square), (coarse_mean, coarse_square) = (
+        (float((tensor(weights) * value).sum()), float((tensor(weights) * value.square()).sum()))
+        for value, (_, weights) in zip(values, rules))
+    if abs(mean - coarse_mean) > AGREEMENT * math.sqrt(square) or abs(square - coarse_square) > AGREEMENT * square:
+        return None
+    return _draw(f"{name} of {law.family} by quadrature", mean, math.sqrt(max(square - mean ** 2, 0.0)),
+                 tuple(tuple(value.tolist()) for value in values), tuple(weights for _, weights in rules))
 
 
 def _truncated(mean: float, std: float, low: float, high: float) -> Draw:
@@ -208,7 +227,7 @@ def _argument(args, kwargs, position: int, name: str, default):
 def _normal(args, kwargs) -> Draw | None:
     """The law of a normal draw called with (mean, std), if both are numbers."""
     mean, std = _argument(args, kwargs, 0, "mean", 0.0), _argument(args, kwargs, 1, "std", 1.0)
-    return Draw("normal", float(mean), float(std)) if _number(mean) and _number(std) else None
+    return _draw("normal", float(mean), float(std)) if _number(mean) and _number(std) else None
 
 
 def _number(x) -> bool:
@@ -267,12 +286,19 @@ class Recorder:
 
         return torch.as_strided(store.codes, tuple(t.shape), t.stride(), t.storage_offset())
 
+    def _take(self, t) -> _Store | None:
+        """`_valid`, dropping the record: a write that then records nothing leaves the storage unread."""
+        store = self._valid(t)
+        if self._flat(t) is not None:
+            self._stores.pop(t.untyped_storage().data_ptr(), None)
+        return store
+
     def _keep(self, store: _Store, t) -> None:
         store.snapshot = self._flat(t).clone()
         self._stores[t.untyped_storage().data_ptr()] = store
 
     def _set(self, t, law: Draw | Fill, store: _Store | None) -> None:
-        """``t``'s entries are ``law``'s; ``store``: its storage's record before the write, if it was valid."""
+        """``t``'s entries are ``law``'s; ``store``: its storage's record before the write (`_take`)."""
         if (flat := self._flat(t)) is None:
             return
         store = store or _Store(len(flat))
@@ -282,7 +308,7 @@ class Recorder:
 
     def _map(self, t, law: Callable, store: _Store | None) -> None:
         """``t``'s entries were mapped in place, entry by entry: ``law`` maps their laws (None: no law, which leaves
-        the storage unread); ``store``: its storage's record before."""
+        the storage unread); ``store``: its storage's record before (`_take`)."""
         if store is None:
             return
         codes = self._codes(store, t)
@@ -322,8 +348,10 @@ class Recorder:
         if _number(value):
             self._set(target, Fill(float(value)), store)
             return
-        source = self._valid(value) if isinstance(value, torch.Tensor) and value.shape == target.shape else None
-        if source is None or self._flat(target) is None:
+        if not isinstance(value, torch.Tensor) or value.shape != target.shape or self._flat(target) is None:
+            return
+        own = value.untyped_storage().data_ptr() == target.untyped_storage().data_ptr()
+        if (source := store if own else self._valid(value)) is None:       # its own storage's record was taken
             return
         codes = self._codes(source, value)
         if bool((codes < 0).any()):
@@ -344,6 +372,22 @@ class Recorder:
                 return None
             return tuple((store.laws[code], count) for code, count in zip(codes.tolist(), counts.tolist()))
 
+    def zeroed(self, t) -> tuple[int, tuple[int, ...]] | None:
+        """(dim, indices): the whole slices of ``t`` along one dimension that are exactly its entries filled with 0;
+        None where there are none or they are not whole slices."""
+        import torch
+
+        with self._pause():
+            if (store := self._valid(t)) is None:
+                return None
+            zero = torch.tensor([code for code, law in enumerate(store.laws) if law == Fill(0.0)])
+            mask = torch.isin(self._codes(store, t), zero)
+            for dim in range(t.dim() if bool(mask.any()) else 0):
+                along = mask.movedim(dim, 0).reshape(mask.shape[dim], -1)
+                if bool((along.all(1) == along.any(1)).all()):
+                    return dim, tuple(along.all(1).nonzero().flatten().tolist())
+            return None
+
     def clear(self) -> None:
         self._stores.clear()
 
@@ -353,7 +397,7 @@ class Recorder:
             if self._paused:
                 return original(t, *args, **kwargs)
             with self._pause():
-                store = self._valid(t)
+                store = self._take(t)
                 out = original(t, *args, **kwargs)
                 if (found := law(args, kwargs)) is not None:
                     self._set(t, found, store)
@@ -366,7 +410,7 @@ class Recorder:
             if self._paused:
                 return original(t, *args, **kwargs)
             with self._pause():
-                store = self._valid(t) if in_place else None
+                store = self._take(t) if in_place else None
                 out = original(t, *args, **kwargs)
                 if not kwargs and all(_number(x) for x in args) and out is not NotImplemented:
                     if in_place:
@@ -394,7 +438,7 @@ class Recorder:
             if self._paused:
                 return original(t, source, *args, **kwargs)
             with self._pause():
-                store = self._valid(t)
+                store = self._take(t)
                 out = original(t, source, *args, **kwargs)
                 self._assign(t, source, store)
             return out
@@ -406,7 +450,7 @@ class Recorder:
             if self._paused:
                 return original(t, index, value)
             with self._pause():
-                store = self._valid(t)
+                store = self._take(t)
                 original(t, index, value)
                 view = t.detach()[index]
                 if view.numel() and view.untyped_storage().data_ptr() == t.untyped_storage().data_ptr():
@@ -423,7 +467,7 @@ class Recorder:
             low, high = arg(args, kwargs, 0, "from", 0.0), arg(args, kwargs, 1, "to", 1.0)
             if not (_number(low) and _number(high)):
                 return None
-            return Draw("uniform", (low + high) / 2, (high - low) / math.sqrt(12))
+            return _draw("uniform", (low + high) / 2, (high - low) / math.sqrt(12))
 
         def fill(args, kwargs):
             value = arg(args, kwargs, 0, "value", None)
@@ -438,7 +482,7 @@ class Recorder:
         def orthogonal(out, args, kwargs):
             gain = arg(args, kwargs, 1, "gain", 1)
             rows = out.shape[0]
-            return Draw("orthogonal", 0.0, gain / math.sqrt(max(rows, out.numel() // rows))) if _number(gain) else None
+            return _draw("orthogonal", 0.0, gain / math.sqrt(max(rows, out.numel() // rows))) if _number(gain) else None
 
         maps = {"mul": lambda c: (c, 0.0), "div": lambda c: (1 / c, 0.0), "add": lambda c: (1.0, c),
                 "sub": lambda c: (1.0, -c), "neg": lambda: (-1.0, 0.0), "rsub": lambda c: (-1.0, c)}
@@ -478,8 +522,9 @@ class Recorder:
         return method
 
     def _factories(self):
-        """A mode recording the random factories, however the build refers to them (a patched attribute misses a
-        reference taken before), and the `SMOOTH` elementwise functions of one recorded tensor and numbers."""
+        """A mode over every torch function the build calls, however it refers to it (a patched attribute misses a
+        reference taken before): the random factories are recorded, the `SMOOTH` and `IDLE` elementwise functions of
+        one recorded tensor and numbers are mapped, and any other in-place function leaves its tensor unread."""
         import torch
 
         unit, flat = Draw("normal", 0.0, 1.0), Draw("uniform", 0.5, 1 / math.sqrt(12))
@@ -490,24 +535,30 @@ class Recorder:
         class Factories(torch.overrides.TorchFunctionMode):
             def __torch_function__(self, function, types, args=(), kwargs=None):
                 kwargs = kwargs or {}
-                name = function.__name__.removesuffix("_")
-                tensors = [a for a in args if isinstance(a, torch.Tensor)]
-                elementwise = (not recorder._paused and name in SMOOTH | IDLE and len(tensors) == 1
-                               and all(_number(a) for a in (*args, *kwargs.values()) if a is not tensors[0]))
+                if recorder._paused or getattr(function, "__module__", None) == "torch.nn.init":
+                    return function(*args, **kwargs)        # recorded by the patches around or inside it
+                name = getattr(function, "__name__", "")
+                in_place = (name.endswith("_") and not name.endswith("__") and name not in UNWRITTEN
+                            or IN_PLACE.fullmatch(name) is not None)
+                written = [t for t in (args[0] if in_place and args else None, kwargs.get("out"))
+                           if isinstance(t, torch.Tensor)]
                 with recorder._pause():
-                    before = recorder._valid(tensors[0]) if elementwise else None
+                    before = [recorder._take(t) for t in written]
                 out = function(*args, **kwargs)
-                if recorder._paused or not isinstance(out, torch.Tensor):
+                if not isinstance(out, torch.Tensor):
                     return out
+                tensors = [a for a in args if isinstance(a, torch.Tensor)]
+                stem = name.removesuffix("_")
                 with recorder._pause():
                     if function in laws and (law := laws[function](args, kwargs)) is not None:
                         recorder._set(out, law, None)
-                    elif elementwise:
+                    elif (stem in SMOOTH | IDLE and len(tensors) == 1 and "out" not in kwargs
+                          and all(_number(a) for a in (*args, *kwargs.values()) if a is not tensors[0])):
                         def mapped(law):
-                            return _mapped(law, name, lambda x: getattr(torch, name)(
-                                *(x if a is tensors[0] else a for a in args), **kwargs))
-                        if out is tensors[0]:
-                            recorder._map(out, mapped, before)
+                            return _mapped(law, stem, lambda x: function(*(x if a is tensors[0] else a for a in args),
+                                                                         **kwargs))
+                        if in_place:
+                            recorder._map(out, mapped, before[0])
                         else:
                             recorder._derive(out, tensors[0], mapped)
                 return out
@@ -530,20 +581,22 @@ class Recorder:
                     setattr(owner, name, original)
 
 
-def recorded(build: Callable, read: dict) -> Callable:
-    """``build`` recording its model's init calls: ``read[id(model)]`` is each parameter name's `Recorder.read`."""
+def recorded(build: Callable, read: dict, zeroed: dict) -> Callable:
+    """``build`` recording its model's init calls: ``read[id(model)]`` is each parameter name's `Recorder.read`,
+    ``zeroed[id(model)]`` its `Recorder.zeroed`."""
     recorder = Recorder()
 
     def call(config):
         with recorder.recording():
             model = build(config)
         read[id(model)] = {name: recorder.read(p) for name, p in model.named_parameters(remove_duplicate=False)}
+        zeroed[id(model)] = {name: recorder.zeroed(p) for name, p in model.named_parameters(remove_duplicate=False)}
         recorder.clear()
         return model
     return call
 
 
-def _read(parts, p) -> Law:
+def _read(parts, p, zeroed) -> Law:
     """The law of a parameter whose every entry a recorded call set (`Recorder.read`'s ``parts``)."""
     count = p.numel()
     if len(parts) == 1 and isinstance(parts[0][0], Fill):
@@ -552,8 +605,9 @@ def _read(parts, p) -> Law:
                           if isinstance(law, Draw) else f"{n} of {count} entries filled with {law.value:g}"
                           for law, n in parts)
     draws = [law for law, _ in parts if isinstance(law, Draw)]
-    if len(draws) == 1 and draws[0].mean == 0 and all(law.value == 0 for law, _ in parts if isinstance(law, Fill)):
-        return Law("normal", draws[0].std, described, masked=len(parts) > 1)
+    if len(draws) == 1 and draws[0].mean == 0 and (len(parts) == 1 or zeroed is not None and all(
+            law.value == 0 for law, _ in parts if isinstance(law, Fill))):
+        return Law("normal", draws[0].std, described, zeroed if len(parts) > 1 else None)
     square = sum(n * (law.value ** 2 if isinstance(law, Fill) else law.mean ** 2 + law.std ** 2) for law, n in parts)
     return Law("rescaled", math.sqrt(square / count), described)
 
@@ -567,10 +621,10 @@ def same_calls(a, b) -> bool:
         for (x, n), (y, m) in zip(a, b))
 
 
-def base_law(p, r, parts, again) -> Law:
+def base_law(p, r, parts, again, zeroed) -> Law:
     """The law of a base init ``p``: read from the calls that set it (``parts``: `Recorder.read`'s) where every entry
-    has one: a fill is "const", one zero-mean draw "normal" at its exact std (``masked`` where the build zeroes some of
-    its entries), anything else (a mean, entries set by several other calls) "rescaled" at its exact RMS. Entries no recorded call set are the build's own computation: kept if
+    has one: a fill is "const", one zero-mean draw "normal" at its exact std (``masked`` where the build zeroes whole
+    slices of it, ``zeroed``: the same ones in every build, else None), anything else (a mean, entries set by several other calls) "rescaled" at its exact RMS. Entries no recorded call set are the build's own computation: kept if
     ``r``, the same build under another seed (its calls ``again``), holds the same values (a constant or a table).
     Refused: unrecorded values, and recorded calls, that differ between the seeds."""
     if p.numel() == 0:
@@ -579,7 +633,7 @@ def base_law(p, r, parts, again) -> Law:
         raise FrontendError("its init calls differ between two seeded builds (a random std, mean or fill value): "
                             "their law cannot be read")
     if parts is not None:
-        return _read(parts, p)
+        return _read(parts, p, zeroed)
     if not bool(((p == r) | (p.isnan() & r.isnan())).all()):
         raise FrontendError(
             f"a random init of shape {tuple(p.shape)} that no recorded call set (a load, a tensor expression): its "
@@ -600,7 +654,7 @@ def plan_stated(plan, traced) -> tuple[Stated, ...]:
         return (Stated(name, statement, at=tuple(names), reasons=reasons),) if names else ()
 
     masked = sorted(name for name, kind, _ in plan if traced.base_init[traced.engine_name(name)].masked)
-    return (*((Stated("masked draw", "The build zeroes some entries of a zero-mean draw (listed): they stay zero and "
+    return (*((Stated("masked draw", "The build zeroes the same slices of a zero-mean draw at every size (listed): they stay zero and "
                       "the others are redrawn. The init claims read the parameter as the draw, which holds along an "
                       "axis only where the zeroed share of each fan-in stays bounded away from one.", at=tuple(masked)),)
               if masked else ()),

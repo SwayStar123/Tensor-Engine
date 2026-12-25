@@ -32,7 +32,7 @@ def _initialised(value: float):
     model = nn.Linear(2, 2, bias=False)
     with torch.no_grad():
         model.weight.fill_(value)
-    return init_(model, [("weight", "rescaled", 1.0)], {}, ())
+    return init_(model, [("weight", "rescaled", 1.0)], {}, {})
 
 
 class _Split(nn.Module):

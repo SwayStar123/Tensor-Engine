@@ -1638,11 +1638,12 @@ def _same_init(a: tuple, b: tuple) -> bool:
     return same_calls(a[0], b[0])
 
 
-def _init_laws(base: nn.Module, redraw: nn.Module, builds: list, read: Mapping[int, dict],
+def _init_laws(base: nn.Module, redraw: nn.Module, builds: list, read: Mapping[int, dict], zeroed: list,
                outside: Mapping[str, frozenset[str]]) -> dict:
     """Each base-build parameter's init law (`init_law.base_law`), or the `FrontendError` refusing it, raised where the
     graph reads the parameter: a build that is not reproducible, an init no law is read for, and an init that differs
-    between the blocks of a stack in any of ``builds`` (the rules give every block one init)."""
+    between the blocks of a stack in any of ``builds`` (the rules give every block one init). ``zeroed``: each build's
+    zeroed slices (`init_law.recorded`); a draw is masked only by the same ones in all of them."""
     uneven = set()
     for model in builds:
         blocks: dict[tuple, list] = {}
@@ -1661,7 +1662,9 @@ def _init_laws(base: nn.Module, redraw: nn.Module, builds: list, read: Mapping[i
             if member is not None and (member[0], name[len(child_path(*member)):]) in uneven:
                 raise FrontendError(f"its init differs between the blocks of stack {member[0]!r} (set by block "
                                     "index): give every block one init")
-            laws[name] = base_law(p, r, read[id(base)][name], read[id(redraw)][name])
+            masks = {build.get(name) for build in zeroed}
+            laws[name] = base_law(p, r, read[id(base)][name], read[id(redraw)][name],
+                                  masks.pop() if len(masks) == 1 else None)
         except FrontendError as error:
             laws[name] = FrontendError(f"{name}: {error}")
     return laws
@@ -1757,7 +1760,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         call = lambda config: build(**config)  # noqa: E731
         build_with_keywords = True
     read: dict[int, dict] = {}      # id(build) -> its parameters' recorded init laws
-    call = recorded(call, read)
+    zeroed: dict[int, dict] = {}    # id(build) -> its parameters' zeroed slices
+    call = recorded(call, read, zeroed)
     base = {a: v[0] for a, v in axes.items()}
     built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
     initial = {name: value.detach().clone() for name, value in built[None].named_buffers(remove_duplicate=False)}
@@ -1808,7 +1812,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     with _fixed_rng(1):
         redraw = call(base)
     _check_parameter_sharing(probes | thirds | {"the base build's init redraw": redraw}, outside)
-    init_laws = _init_laws(built[None], redraw, [built[None], *(model for model, _ in deeper.values())], read, outside)
+    init_laws = _init_laws(built[None], redraw, [built[None], *(model for model, _ in deeper.values())], read,
+                           [zeroed[id(model)] for model in (*built.values(), redraw)], outside)
     examples = [example(m) for m in models]
     with torch.enable_grad():       # Dynamo records grad mode changes: trace as `Traced.check_forward` binds a target
         gms = [_symbolic_trace(m, inputs, use_export=use_export) for m, inputs in zip(models, examples)]
