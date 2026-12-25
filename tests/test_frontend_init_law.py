@@ -277,3 +277,156 @@ def test_a_zero_constant_mix_weight_executes_at_zero_in_either_gauge(gauge):
     assert float(engine.params["w__0"]) == 0.0
     op = next(op for op in traced.graph.ops if op.param is not None and op.param.name == "w")
     assert stored_std(op, engine.ctx) == 0.0
+
+
+# The init reader decides from the tensor's law or refuses; it never silently redraws what the module set.
+
+X = torch.randn(32, 8, generator=torch.Generator().manual_seed(0))
+
+
+class Net(nn.Module):
+    """fc1 (fixed fan-in), fc2 (growing fan-in), a two-entry gate; ``init`` edits the fresh module."""
+
+    def __init__(self, width, init=None, gate=None):
+        super().__init__()
+        self.fc1 = nn.Linear(8, width, bias=False)
+        self.fc2 = nn.Linear(width, width, bias=False)
+        self.head = nn.Linear(width, 2, bias=False)
+        self.gate = nn.Parameter(torch.ones(2) if gate is None else gate())
+        if init:
+            init(self)
+
+    def forward(self, x):
+        return self.head(torch.tanh(self.fc2(torch.tanh(self.fc1(x))))) * self.gate
+
+
+def net(widths=(4, 8), **kw):
+    build = lambda width: Net(width, **kw)
+    traced = trace(build, lambda m: (X,), widths, {"x": "BF"})
+    derivation = derive_for(traced.graph, ADAM)
+    return traced, derivation, parameterize(derivation, ADAM), build
+
+
+def groups(traced, rules, model, width):
+    return traced.param_groups(model, rules, {"width": width}, 3e-3, 1e-8, ADAM, reference={"width": 8},
+                               base_betas=(0.9, 0.99))
+
+
+def test_a_small_parameter_with_a_mean_is_kept():
+    """Two entries cannot show a zero mean: U[0.5, 1.5) is kept (rescaled), not redrawn."""
+    traced, _, rules, build = net(gate=lambda: torch.rand(2) + 0.5)
+    assert traced.base_init["gate"][0] == "rescaled"
+    assert "too few entries" in traced.base_init["gate"].reason
+    model = build(16)
+    own = model.gate.detach().clone()
+    stated = traced.init_(model, rules, {"width": 16})
+    assert torch.allclose(model.gate / model.gate.norm(), own / own.norm())
+    kept = next(s for s in stated if s.name == "module init kept")
+    assert any(reason.startswith("gate: too few entries") for reason in kept.reasons)
+
+
+def test_a_random_constant_fill_is_refused():
+    """One random value has no law two builds can show: not read as the constant of the trace's seed."""
+    with pytest.raises(FrontendError, match="random constant fill"):
+        net(gate=lambda: (torch.rand(1) + 1.0).expand(2).clone())
+    with pytest.raises(FrontendError, match="random constant fill"):
+        base_law(torch.tensor([1.5]), torch.tensor([1.9]))
+    assert base_law(torch.tensor([1.5]), torch.tensor([1.5])) == ("const", 1.5)
+
+
+@pytest.mark.parametrize("init", [lambda m: nn.init.uniform_(m.fc2.weight, 0, 1),
+                                  lambda m: nn.init.normal_(m.fc2.weight, 0.5, 1.0)], ids=["uniform01", "mean_half"])
+@pytest.mark.parametrize("widths", [(4, 8), (16, 32)])
+def test_a_mean_is_never_redrawn_whatever_the_base_width(init, widths):
+    """One verdict for one init: where the base build is too small to show the mean, the target's own tensor does."""
+    traced, _, rules, build = net(widths, init=init)
+    with pytest.raises(FrontendError, match="fc2.weight"):
+        traced.init_(build(64), rules, {"width": 64})
+
+
+def test_a_padding_row_is_kept():
+    class Tokens(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed = nn.Embedding(32, width, padding_idx=0)
+            self.head = nn.Linear(width, 32, bias=False)
+
+        def forward(self, ids):
+            return self.head(torch.tanh(self.embed(ids)))
+
+    ids = torch.randint(0, 32, (8, 16), generator=torch.Generator().manual_seed(0))
+    traced = trace(Tokens, lambda m: (ids,), (16, 32), {"ids": "BT"}, objective=CROSS_ENTROPY)
+    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    assert traced.base_init["embed.weight"][0] == "rescaled"
+    assert "exactly zero" in traced.base_init["embed.weight"].reason
+    model = Tokens(64)
+    traced.init_(model, rules, {"width": 64})
+    assert not model.embed.weight[0].any()
+    assert model.embed.weight[1:].ne(0).all()
+
+
+def _zero_rows(m):
+    with torch.no_grad():
+        m.fc2.weight[: m.fc2.weight.shape[0] // 2].zero_()
+
+
+def _scale_rows(m):
+    with torch.no_grad():
+        m.fc1.weight[: m.fc1.weight.shape[0] // 2] *= 100
+
+
+def test_zero_rows_of_a_growing_matrix_are_refused():
+    traced, _, rules, build = net(init=_zero_rows)
+    assert "exactly zero" in traced.base_init["fc2.weight"].reason
+    with pytest.raises(FrontendError, match="fc2.weight: a use sums over a growing fan-in"):
+        traced.init_(build(64), rules, {"width": 64})
+
+
+def test_row_blocks_of_unequal_scale_are_kept():
+    traced, _, rules, build = net(init=_scale_rows)
+    assert traced.base_init["fc1.weight"][0] == "rescaled"
+    assert "unequal scales along dim 0" in traced.base_init["fc1.weight"].reason
+    model = build(16)
+    traced.init_(model, rules, {"width": 16})
+    assert model.fc1.weight[:8].std() / model.fc1.weight[8:].std() > 50
+
+
+@pytest.mark.parametrize("edit, found", [
+    (lambda m: nn.init.uniform_(m.fc2.weight, 0, 1), "a mean of"),
+    (_zero_rows, "exactly zero"),
+    (_scale_rows, "unequal scales along dim 0"),
+    (lambda m: nn.init.normal_(m.gate), "entries that differ"),
+], ids=["mean", "zeros", "scales", "constant"])
+def test_init_refuses_to_overwrite_structure_set_after_the_trace(edit, found):
+    """`init_` reads the build's own tensor before it redraws or fills it."""
+    traced, _, rules, build = net()
+    model = build(64)
+    edit(model)
+    before = {key: value.clone() for key, value in model.state_dict().items()}
+    with pytest.raises(FrontendError, match=found):
+        traced.init_(model, rules, {"width": 64})
+    assert all(torch.equal(value, before[key]) for key, value in model.state_dict().items())
+
+
+@pytest.mark.parametrize("edit, name", [
+    (None, "head.weight"),
+    (lambda m: nn.init.zeros_(m.head.weight), "head.weight"),
+    (lambda m: nn.init.normal_(m.fc2.weight, std=5.0), "fc2.weight"),
+    (lambda m: nn.init.constant_(m.gate, 2.0), "gate"),
+], ids=["no_init", "zeroed", "rescaled", "constant"])
+def test_param_groups_refuses_a_model_off_the_rules_init(edit, name):
+    """The groups' lr and eps are derived at the rules' init: a build `init_` never set, or edited after it."""
+    traced, _, rules, build = net()
+    model = build(64)
+    if edit:
+        traced.init_(model, rules, {"width": 64})
+        edit(model)
+    with pytest.raises(ValueError, match=f"{name}.*call init_"):
+        groups(traced, rules, model, 64)
+
+
+def test_param_groups_accepts_the_rules_init():
+    traced, _, rules, build = net()
+    model = build(64)
+    traced.init_(model, rules, {"width": 64})
+    assert len(groups(traced, rules, model, 64)) == 4
