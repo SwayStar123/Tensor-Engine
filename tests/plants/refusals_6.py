@@ -306,8 +306,8 @@ SMALL = {
     "tensor_engine.use_kernels:Uses.spread_across_matrix": guards(
         lambda s: Uses(np.eye(2), 0.0, None, s).spread_across_matrix, (np.zeros((2, 2)),), [(np.zeros((3, 3)),)]),
     "tensor_engine.use_kernels:_variance": guards(       # tr(A B) = -2^-52, inside the rounding band; -6, past it
-        _variance, (-2.0 ** -52, Uses(np.array([[1.0, -1.0], [-1.0, 1.0 - 2.0 ** -52]]), 0.0), Uses(np.ones((2, 2)), 0.0),
-                    1, "v"),
+        _variance, (-2.0 ** -52, Uses(np.array([[1.0, -1.0], [-1.0, 1.0 - 2.0 ** -52]]), 0.0),
+                    Uses(np.ones((2, 2)), 0.0), 1, "v"),
         [(-6.0, Uses(np.array([[1.0, -2.0], [-2.0, 1.0]]), 0.0), Uses(np.array([[1.0, 2.0], [2.0, 1.0]]), 0.0), 1,
           "v")]),
     "tensor_engine.use_kernels:_psd": guards(_psd, (np.eye(2),), [(np.array([[1.0, 2.0], [2.0, 1.0]]),)],
@@ -881,15 +881,17 @@ class _Projection(nn.Module):
         return self.linear(x)
 
 
-def _projected(layout):
+def projection_model(layout: str) -> GraphModel:
     """A traced projection of an input laid out as ``layout`` ("BTF", or "BHWF": two position axes)."""
     from tensor_engine.frontend import trace
     shape = (2, 4, 3) if layout == "BTF" else (2, 4, 4, 3)
     traced = trace(_Projection, lambda m: (torch.randn(*shape),), (8, 16), {"x": layout}, objective=CROSS_ENTROPY)
     d = derive_for(traced.graph, ADAM)
-    model = GraphModel(traced.graph, d, parameterize(d, ADAM),
-                       Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
-    return step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
+    return GraphModel(traced.graph, d, parameterize(d, ADAM), Shape(traced.base_sizes, traced.ratios({"width": 8}), {}))
+
+
+def _projected(layout):
+    return step_constants(projection_model(layout), ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
 def _scaled_probs(factor):
