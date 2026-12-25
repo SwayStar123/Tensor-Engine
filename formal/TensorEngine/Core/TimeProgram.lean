@@ -22,7 +22,7 @@ inductive Premise where
   | units | ownBatch | customLimit | filterBase
   | clock | representable
   | filter | fixed | declared | slow | hybrid | fast | exponents | degree | centred | gaussian | law | susceptibility
-  | monotonicity | sign | norm | innovations | mehler | negative | unknown
+  | monotonicity | sign | norm | isotropic | equivariant | spectral | innovations | mehler | negative | unknown
   | exactOffset | cumulants | noBetas | noInputs | noRanges (axes : List String) | noSums | badSums | openOffset
   | offset (pass : Bool) (lhs : List (Rat × Rat))
   | balance | rms | diffusion | clip | dominant | coscaled | shared | duration (matched : Rat)
@@ -39,6 +39,7 @@ inductive Reason where
   | scale (why : Reason) | readout (why : Reason)
   | total (why : Refusal) | squares (why : Refusal) | batchClock
   | underived | law | unbounded | ball | weight (negative : Bool)
+  | rank | floor (why : Reason) | split
   | incomplete | rows | unread | relative | unasserted (effective : Exp)
   | damping (scales : List Exp) | init | trained | coupled | nonlinear | clipUnknown (why : Reason) | clip (rms : Exp)
 deriving Repr
@@ -77,6 +78,9 @@ structure Input extends Demand where
   covariance : Option Exp
   centred : Bool
   monotone : Option Bool
+  invariant : Bool
+  -- the readout ball's noise floor under the entry one: none where it has none, some none where it is not given
+  floor : Option (Option Exp)
   entryBall : Option Bool
   gaussian : Option Bool
   window : Option Bool
@@ -265,20 +269,42 @@ def unused (i : Input) : List Premise :=
 inductive Answer where
   | derived | declared | refuse (why : Reason)
 
-def gate (i : Input) (g : Grade) (v : Option Exp) (nonneg : Option Bool) (proved : Bool) :
+/-- Whether the readout's own comparison, A raised by its ball's noise floor against the step noise, lies on the
+    entry comparison's side `b`. -/
+def floorFault (i : Input) (b : Exp) : Option Reason :=
+  match i.floor with
+  | none => none
+  | some none => some .rank
+  | some (some f) =>
+    if f == [] then none else
+    match dominant {i.toDemand with mean := i.mean + f} i.stepNoise with
+    | .error e => some (.floor e)
+    | .ok y => if (y == i.stepNoise) == (b == i.stepNoise) then none else some .split
+
+/-- The routes of a degree-zero readout's susceptibility: monotone on a unit ball, or an invariant response under
+    isotropic innovations (its refuted monotonicity stays stated). -/
+def route (i : Input) : Option (List Premise) :=
+  match if i.monotone == some true then i.entryBall else none with
+  | some entries => some [.monotonicity, if entries then .sign else .norm, .innovations]
+  | none =>
+    if i.invariant then some (whenP (i.monotone == some false) .monotonicity ++ [.isotropic, .equivariant, .innovations])
+    else none
+
+def gate (i : Input) (g : Grade) (v : Option Exp) (nonneg : Option Bool) (proved : Bool) (b : Exp) :
     Answer × List Premise :=
   if i.centred || i.stationary == .centred then
     let ps := whenP (!i.centred) .degree ++ whenP (i.stationary == .centred) .centred
     if proved then (.derived, ps ++ [.gaussian]) else (.declared, ps ++ [.law, .susceptibility])
-  else if g.1 == 1 || v.isNone || i.monotone != some true then
+  else if g.1 == 1 || v.isNone || (i.monotone != some true && !i.invariant) then
     (.refuse .underived, whenP (i.monotone == some false) .monotonicity)
   else if i.gaussian != some true then (.refuse .law, [])
   else if g.1 != 0 || g.2 != 0 then (.refuse .unbounded, [])
-  else match i.entryBall with
+  else match route i with
   | none => (.refuse .ball, [.monotonicity])
-  | some entries =>
-    let ps : List Premise := [.monotonicity, if entries then .sign else .norm, .innovations]
-    if nonneg == some true then (.declared, ps ++ [.mehler])
+  | some ps =>
+    let ps := ps ++ whenP i.floor.isSome .spectral
+    if let some e := floorFault i b then (.refuse e, ps)
+    else if nonneg == some true then (.declared, ps ++ [.mehler])
     else if v != some [] then (.refuse (.weight nonneg.isSome), ps)
     else (.declared, ps ++ [if nonneg.isSome then .negative else .unknown])
 
@@ -337,7 +363,7 @@ def gaussian (i : Input) := i.gaussian.isSome && i.window.isSome && (unused i).i
 def derived (i : Input) (b : Exp) :=
   i.fixed && i.centred && gaussian i && regime i b == .weak
 
-def Reading.check (r : Reading) (i : Input) := gate i r.g r.v r.nonneg (derived i r.b)
+def Reading.check (r : Reading) (i : Input) := gate i r.g r.v r.nonneg (derived i r.b) r.b
 
 def Reading.transmitted (r : Reading) := Exp.smul r.g.1 r.gain
 
@@ -476,7 +502,7 @@ def prepare (i : Input) : Except Failure Reading := do
   let some g := i.grade | throw ⟨.heterogeneous, src, ps⟩
   let weak := mode == .weak
   let sized := g.1 != 0 || (i.dominant != some true && i.damping.any (·.1 != 0))
-  let signs := weak && !i.centred && i.stationary != .centred && g.1 != 1 && i.monotone == some true
+  let signs := weak && !i.centred && i.stationary != .centred && g.1 != 1 && (i.monotone == some true || i.invariant)
   let (mom, mb) ← needed i false weak signs src ps
   let (step, sb) ← needed i true (weak || sized) false src ps
   let ps := ps ++ whenP (mb || sb) .filterBase

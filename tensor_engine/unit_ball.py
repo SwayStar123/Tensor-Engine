@@ -6,6 +6,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .errors import DerivationError
+from .exponents import Mono, is_mono
+
 BLOCKS = ("matrix", "columns", "rows", "entries")
 KINDS = ("sign", "columns", "rows", "spectral")     # `ParamNorm.kind`s
 RANK_TOLERANCE = 1e-12      # singular values below this share of the top one are zero in an LMO
@@ -58,6 +61,23 @@ class UnitBall:
         """The axis a line's entries run along (the norm of columns is over axis 0, of rows over axis 1); None if the
         blocks are not lines."""
         return {"columns": 0, "rows": 1}.get(self.blocks)
+
+    def noise_floor(self, rows, cols, rank):
+        """The exponent by which a flat rank-``rank`` mean's ratio to iid noise is larger at this ball's readout than
+        entry by entry: sqrt(min(rows, cols) / rank) at the spectral ball, whose polar factor saturates where the
+        signal's singular values reach the noise's, sqrt(max(rows, cols)) per unit entry variance (findings
+        2026-12-25); None on line and entry balls, which read the entry ratio. ``rank`` None: not stated."""
+        if self.blocks != "matrix":
+            return None
+        fan = rows.min(cols)
+        if fan == Mono():
+            return fan
+        if not is_mono(fan):
+            raise DerivationError(f"its ball's noise floor reads min({rows}, {cols}), which the exponents do not order")
+        if rank is None:
+            raise DerivationError("its ball's noise floor needs the mean gradient's rank exponent, which is not "
+                                  "stated (`TrainingScale.signal_rank`)")
+        return (fan - rank) / 2
 
     def scale(self, rows, cols):
         """log(1 / r) on a view of (log rows, log cols) (floats or exponents): the norm is exp(scale) times the raw

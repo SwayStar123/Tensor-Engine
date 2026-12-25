@@ -14,6 +14,7 @@ from .assumptions import (AT_LEAST_ONE_STEP, BATCH_COUPLED_STATISTICS, BETA_CLOC
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, Transform, TransformRuleData, checked_memory_class, transform_rule_data)
 from .claims import ADAM_CLOCK_BOUND, SDE_MOMENT_CANDIDATE
+from .claims.post_filter import DEGREE_ZERO_SCALING, INVARIANT_SUSCEPTIBILITY
 from . import certified, core
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono
@@ -163,6 +164,7 @@ def parameter_schedules(d: Derivation, optimizer: Optimizer, training: TrainingS
         own = base_of(base, name, "base")
         try:
             scheduled = schedule(data, group, betas=None if own is None else own.betas,
+                                 fans=(r.geometry.read_fan_in, r.geometry.fan_out),
                                  eps=None if own is None else own.eps, exposure=exposures[name],
                                  unit_error=unit_errors.get(name), summed=summed,
                                  parameter_scale=(parameter_scales or {}).get(name), zero_init=r.sigma is None)
@@ -366,6 +368,17 @@ FAST_STATE_DIFFUSION_LIMIT = Stated(
     "finite K the readout's filtered mean-to-noise ratio, vanishing only as (B/D)^((1 - a)/2) on a clock (B/D)^a, "
     "moves the optimal lr (measured on sign: findings 2026-11-06).",
 )
+ISOTROPIC_SUSCEPTIBILITY = Stated(
+    "isotropic invariant susceptibility",
+    "The filtered gradient noise has iid Gaussian entries (isotropic: stronger than a nondegenerate covariance; batch "
+    "noise of per-example outer products is not, and under it J is not a multiple of the identity) and the readout Q "
+    "is exactly degree 0 with its eps co-scaled, and commutes with signed row and column permutations "
+    "(`Transform.invariant_response`). Then its mean and lagged covariances read the filtered mean over the filtered "
+    f"noise only ({DEGREE_ZERO_SCALING.name}) and its susceptibility is J = j I, j = E<Q(N), N> / (m n v), at every "
+    f"finite size ({INVARIANT_SUSCEPTIBILITY.name}). The batch exponent needs j != 0 only, not a monotone map or a "
+    "positive semidefinite J; the drift descends iff j > 0 (its sign is the transform's declaration). Assumed: the "
+    "filtered state is stationary (the run outlasts the filter's memory) at a parameter frozen over that memory.",
+)
 NONDEGENERATE_INNOVATIONS = Stated(
     "nondegenerate Gaussian innovations",
     "The gradient innovations are iid Gaussian with covariance Sigma, lambda_min(Sigma) > 0, and the mean gradient is "
@@ -455,6 +468,7 @@ class TrainingScale:
     mean_noise_ratio: float | None = None   # A / sigma where every scaled axis is 1 (absolute units): a convention
     innovations: Innovations | None = Innovations.GAUSSIAN      # None: no law, every read law stated instead
     duration_exponent: Fraction | None = None   # gamma_D (`asserted_duration_exponent`); None: not asserted
+    signal_rank: Mono | None = None     # the mean gradient's rank exponent (`UnitBall.noise_floor`); None: not stated
 
     @classmethod
     def noise_dominated(cls, *axes: str, duration_exponent: Fraction | None) -> "TrainingScale":
@@ -678,6 +692,37 @@ def _mehler_covariance(taps: str) -> Stated:
         "arcsine law not verified).")
 
 
+def spectral_dominance(data: TransformRuleData, scale: TrainingScale, betas, floor: Mono | str, fans) -> Stated:
+    """The dominance premise of a readout that saturates on its unit ball's scale (`UnitBall.noise_floor`)."""
+    sums = None
+    if data.memory_class is MemoryClass.FIXED:
+        try:
+            filt = data.momentum_filter(betas)
+            sums = filt.exact_power_sum(1), filt.exact_power_sum(2)
+        except (TypeError, UnsupportedMeasurementError):     # its filter reads base betas that are not given
+            pass
+    gain = ("S1^2 / S2 not read (no fixed executed filter at given betas)" if sums is None or None in sums else
+            f"S1^2 / S2 = {float(sums[0] ** 2 / sums[1]):.6g} exactly from the executed taps")  # boundary: float — text
+    if isinstance(floor, str):
+        read = f"not given ({floor})"
+    elif fans is None:
+        read = "not read along width (no fans given: one fixed shape)"
+    else:
+        read = f"{floor} at fans {fans[0]}, {fans[1]} and stated signal rank {scale.signal_rank}"
+    return Stated(
+        "spectral dominance",
+        "The readout saturates where the filtered mean's singular values reach the filtered noise's, not entry by "
+        "entry: its regime variable is theta_i = j S1 g_i sqrt(B) / (sigma sqrt(S2)), about S1 g_i sqrt(B) / (sigma "
+        "sqrt(S2 max(m, n))) (g_i the mean gradient's singular values, S1 and S2 the executed filter's tap sums, j the "
+        f"isotropic susceptibility; {gain}), which for a flat rank-k mean is sqrt(min(m, n) / k) times the entrywise "
+        f"ratio: noise floor exponent {read}. Checked with `two-moment dominance`'s constants: A/sigma times the "
+        "floor is on the entries' side of 1 over the stated ranges (the filter constant is O(1) and not in the "
+        "check). The rule issued is theta << 1's; theta >> 1 has the drift-only lr ~ B/D (not issued) and theta ~ 1 "
+        "no power law (refused where the ranges cross). Assumed, a random-matrix premise and no theorem: the linear "
+        "response holds uniformly in size up to theta = O(1) as a function of theta alone, for k << min(m, n); and a "
+        "Newton-Schulz readout is read as the polar factor it approximates (its stated saturated branch).")
+
+
 def _long_run_covariance(taps: str | None) -> Stated:
     found = f"has a negative part {taps}" if taps else "has a part whose sign is not certified"
     return Stated("nonzero long-run covariance",
@@ -757,7 +802,8 @@ _PREMISES = {
     "fixed": FIXED_MEMORY_RESPONSE, "declared": DECLARED_RESPONSE, "slow": SLOW_MEMORY_RESPONSE,
     "hybrid": HYBRID_LIMIT, "fast": FAST_STATE_DIFFUSION_LIMIT, "law": CENTRED_RESPONSE_LAW,
     "susceptibility": CENTRED_RESPONSE_SUSCEPTIBILITY, "innovations": NONDEGENERATE_INNOVATIONS,
-    "sign": SIGN_SUSCEPTIBILITY, "norm": NORM_GRADIENT_SUSCEPTIBILITY, "rms": FILTERED_RMS,
+    "sign": SIGN_SUSCEPTIBILITY, "norm": NORM_GRADIENT_SUSCEPTIBILITY, "isotropic": ISOTROPIC_SUSCEPTIBILITY,
+    "rms": FILTERED_RMS,
     "diffusion": STEP_DIFFUSION_RESPONSE, "shared": SHARED_DAMPING, "balance": COUPLED_L2_BALANCE,
     "centred": Stated("centred stationary response",
                       "The user states that the fixed-memory stationary response is centred."),
@@ -809,6 +855,9 @@ _REASONS = {
         "at zero (its trained scale) is not given"),
     "trained": "decay: the displacement {delta} and the init's scale cross",
     "nonlinear": "step diffusion: transform {name} is not linear in its filtered first moment",
+    "split": "transform {name}: its readout and its entries are on opposite sides of their noise floors (a batch "
+             "between the spectral and the entrywise crossover): the readout's drift-only law lr ~ B/D there is not "
+             "issued",
 }
 _STATED = {
     "outside": "the response claims hold uniformly over the window only when {scope.window} ({scope.window_why}), "
@@ -832,6 +881,8 @@ class _Text:
     errors: tuple
     output: Expression
     unit: Mono | Undetermined
+    floor: Mono | str | None    # the readout ball's noise floor (`UnitBall.noise_floor`), or why it is not given
+    fans: tuple[Mono, Mono] | None
 
     def taps(self):
         if self.data.memory_class is MemoryClass.FIXED:
@@ -852,6 +903,10 @@ class _Text:
         first = self.clocks.first
         memory = self.data.memory_class
         match tag:
+            case "rank":
+                return f"transform {name}: {self.floor}"
+            case "floor":
+                return f"transform {name}: its readout against its ball's noise floor: {self.reason(next(tokens), tokens)}"
             case "scale" | "readout":
                 which = "step-scale" if tag == "scale" else "readout"
                 return f"transform {name}: {which} filter: {self.reason(next(tokens), tokens)}"
@@ -937,6 +992,10 @@ class _Text:
                 return _gaussian_response_assumption(data, scope, betas, joint)
             case "monotonicity":
                 return data.monotonicity.why
+            case "equivariant":
+                return data.invariant_response.why
+            case "spectral":
+                return spectral_dominance(data, scale, betas, self.floor, self.fans)
             case "mehler":
                 return _mehler_covariance(self.taps())
             case "negative" | "unknown":
@@ -955,12 +1014,14 @@ class _Text:
 def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
              betas: tuple[float, float] | None = None, eps: float | None = None, exposure: Exposure = Exposure(),
              unit_error: str | None = None, summed: bool = False, parameter_scale: Mono | None = None,
-             zero_init: bool | None = None) -> ScheduleExponents:
+             zero_init: bool | None = None, fans: tuple[Mono, Mono] | None = None) -> ScheduleExponents:
     """Match drift and diffusion in units of Delta at the weak force. The user may set the matched lr's duration
     power; otherwise it stays open. Mean dominance admits only drift, on standard moving clocks. Off the iso-horizon
     family a declared response is required. ``betas`` and ``eps`` are the group's base values; ``summed`` marks a
     batch sum instead of a mean. ``zero_init`` tells decay whether the displacement alone sets the trained size.
-    ``unit_error`` blocks a selected-token gradient conversion, not a response already stated in the rule's units."""
+    ``unit_error`` blocks a selected-token gradient conversion, not a response already stated in the rule's units.
+    ``fans``: the parameter's (fan_in, fan_out) exponents, which its readout ball's noise floor reads (None: one fixed
+    shape)."""
     if not isinstance(exposure, Exposure):
         raise ValueError("exposure must be an Exposure")
     if not core.available():
@@ -1008,15 +1069,21 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
     if betas is not None and scale.rho3 is not None and scale.eps_bias is not None and data.entrywise:
         sums = _filter_power_sums(data, betas)
     entries = None if ball is None else ball.blocks == "entries"
+    floor = None
+    if ball is not None and data.transform.rules_read_lmo:
+        try:
+            floor = ball.noise_floor(*(fans or (Mono(), Mono())), scale.signal_rank)
+        except DerivationError as error:
+            floor = str(error)
     try:
         reply = core.schedule(data, scale, batch, tokens, exposure, None if unit_error is not None else unit,
                               clocks, betas, eps, parameter_scale, zero_init,
-                              output, filters, dominant, stationary, entries, gaussian, window, sums)
+                              output, filters, dominant, stationary, entries, gaussian, window, sums, floor)
     except core.CoreError as error:
         if str(error).startswith("time.schedule: memory_clocks:"):
             raise ValueError(str(error)) from error
         raise
-    text = _Text(data, scale, betas, clocks, labels, errors, output, unit)
+    text = _Text(data, scale, betas, clocks, labels, errors, output, unit, floor, fans)
     steps, beta1, beta2 = (core.read_mono(reply) for _ in range(3))
     source = next(reply)
 

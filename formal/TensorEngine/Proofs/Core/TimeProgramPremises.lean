@@ -107,11 +107,12 @@ private theorem no_clock_tags (i : Input) : (clockPremises i).filter limitTag = 
     simp [whenP, limitTag, apply_ite (List.filter limitTag)]
 
 private theorem no_gate_tags (i : Input) (r : Reading) : (r.check i).2.filter limitTag = [] := by
-  simp only [Reading.check,gate]
-  cases i.entryBall with
-  | none => split_ifs <;> simp [whenP, limitTag, apply_ite (List.filter limitTag)]
-  | some b => cases b <;> split_ifs <;>
-    simp [whenP, limitTag, apply_ite (List.filter limitTag)]
+  rw [List.filter_eq_nil_iff]
+  intro p hp
+  simp only [Reading.check,gate,route] at hp
+  rcases hb : i.entryBall with _ | (_ | _) <;> cases hf : floorFault i r.b <;> simp only [hb,hf] at hp <;>
+    split_ifs at hp <;> simp [whenP] at hp <;> (try casesm* _ ∨ _, _ ∧ _) <;> subst_vars <;>
+    first | simp [limitTag] | (split_ifs <;> simp [limitTag]) | (split <;> simp [limitTag])
 
 private theorem no_offset_tag (i : Input) : limitTag (offset i) = false := by
   simp only [offset,Id.run,pure,Pure.pure]
@@ -201,19 +202,38 @@ theorem schedule_offset (ho : AnyOK (schedule i)) (hf : i.fixed) (hd : ¬i.decla
   intro pass lhs he
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (filter_bound he)))
 
-/-- The gate's two admissible routes: a centred response law, or a bounded,
-    monotone readout with its innovation and covariance conditions. -/
+/-- The gate's admissible routes: a centred response law, or a bounded readout with its innovation and covariance
+    conditions that is monotone on a unit ball or declares an invariant response, on its ball's side of the noise
+    floor (`floor_sound`). -/
 def GateNames (i : Input) (r : Reading) (ps : List Premise) : Prop :=
   (i.centred ∨ i.stationary = .centred) ∧
     (¬i.centred → .degree ∈ ps) ∧ (i.stationary = .centred → .centred ∈ ps) ∧
     ((r.check i).1 = .derived ∧ .gaussian ∈ ps ∨
       (r.check i).1 = .declared ∧ .law ∈ ps ∧ .susceptibility ∈ ps) ∨
-  (r.check i).1 = .declared ∧ i.monotone = some true ∧ i.gaussian = some true ∧
-    r.g.1 = 0 ∧ r.g.2 = 0 ∧ r.v.isSome ∧ .monotonicity ∈ ps ∧ .innovations ∈ ps ∧
-    (∃ entries, i.entryBall = some entries ∧ (if entries then Premise.sign else .norm) ∈ ps) ∧
+  (r.check i).1 = .declared ∧ i.gaussian = some true ∧
+    r.g.1 = 0 ∧ r.g.2 = 0 ∧ r.v.isSome ∧ .innovations ∈ ps ∧
+    (i.monotone = some true ∧ .monotonicity ∈ ps ∧
+        (∃ entries, i.entryBall = some entries ∧ (if entries then Premise.sign else .norm) ∈ ps) ∨
+      i.invariant ∧ .isotropic ∈ ps ∧ .equivariant ∈ ps ∧ (i.monotone = some false → .monotonicity ∈ ps)) ∧
+    floorFault i r.b = none ∧ (i.floor.isSome → .spectral ∈ ps) ∧
     (r.nonneg = some true ∧ .mehler ∈ ps ∨
      r.v = some [] ∧ (if r.nonneg.isSome then Premise.negative else .unknown) ∈ ps)
 
+/-- A passed floor check with a floor: the mean raised by the floor is on the entries' side of the step noise
+    throughout the stated box (`Dominates`), so the readout's regime is the entry comparison's. -/
+theorem floor_sound {b f : Exp} (h : floorFault i b = none) (hf : i.floor = some (some f)) (hne : f ≠ []) :
+    ∃ y, Dominates {i.toDemand with mean := i.mean + f} i.stepNoise y ∧
+      ((y == i.stepNoise) = (b == i.stepNoise)) := by
+  simp only [floorFault, hf, beq_iff_eq, hne, if_false] at h
+  cases hd : dominant {i.toDemand with mean := i.mean + f} i.stepNoise with
+  | error e => simp [hd] at h
+  | ok y =>
+    simp only [hd] at h
+    refine ⟨y, dominant_sound hd, ?_⟩
+    by_contra hc
+    simp [hc] at h
+
+set_option maxHeartbeats 3200000 in
 private theorem gate_names (h : Emitted i o r x) (need : gated i (r.limitOf i)) : GateNames i r o.rests := by
   have ok := h.gate need
   have sub : (r.check i).2 ⊆ o.rests := by
@@ -222,8 +242,8 @@ private theorem gate_names (h : Emitted i o r x) (need : gated i (r.limitOf i)) 
     simp only [withGate, need,ite_true]
     split <;> simp [withOffset,ht]
   unfold GateNames
-  simp only [Reading.check,gate] at ok sub ⊢
-  cases he : i.entryBall <;> simp only [he] at * <;> split_ifs at * <;>
+  simp only [Reading.check,gate,route] at ok sub ⊢
+  cases he : i.entryBall <;> cases hf : floorFault i r.b <;> simp only [he] at * <;> split_ifs at * <;>
     simp [whenP, List.subset_def, Option.isSome_iff_ne_none] at * <;> grind
 
 theorem schedule_premises (ho : AnyOK (schedule i)) :

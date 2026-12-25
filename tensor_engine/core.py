@@ -743,7 +743,7 @@ def _step_bounds(data) -> tuple[tuple[str, str], ...]:
 
 
 def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, parameter, zero_init, output, filters,
-             dominant_eps, stationary, entries, gaussian, window, sums):
+             dominant_eps, stationary, entries, gaussian, window, sums, floor):
     """The schedule instruction stream's reply, including the premises in order (Core/TimeProgramApi.lean)."""
     from .claims.core import log_computed
     from .claims.schedules import PROGRAM_FORMS
@@ -773,7 +773,9 @@ def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, par
         flags(dominant_eps), stationary or "_", _optional(scale.stationary_mean_response, _mono),
         _optional(scale.integrated_covariance, _mono),
         flags(data.centred_response, None if data.monotonicity is None else data.monotonicity.monotone,
-              entries, gaussian, window, scale.regime_change, t.weight_relative,
+              data.invariant_response is not None),
+        "_" if floor is None else "0" if isinstance(floor, str) else f"1 {_mono(floor)}",
+        flags(entries, gaussian, window, scale.regime_change, t.weight_relative,
               None if t.clip_premise is None else t.gradient_free_step),
         _optional(scale.duration_exponent, _fraction), _optional(parameter, _mono),
         flags(zero_init, bool(data.centring_claims), data.entrywise), _fraction(exposure.constant),

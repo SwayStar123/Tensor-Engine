@@ -4,6 +4,7 @@ import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.MuonBatch.RankCap
 import TensorEngine.Proofs.Capture
 import TensorEngine.Proofs.PostFilter.CoordShift
+import TensorEngine.Proofs.PostFilter.Equivariant
 import Mathlib.MeasureTheory.Integral.Pi
 
 namespace TensorEngine
@@ -321,5 +322,107 @@ theorem post_filter_muon_susceptibility_trace_identity_holds : post_filter_muon_
     exact div_le_div_of_nonneg_right hle hvpos.le
   · rw [htrace]
     exact div_pos (lt_of_lt_of_le (by positivity) hle) hvpos
+
+/-! ### Degree zero: the response reads S / s only -/
+
+theorem post_filter_degree_zero_scaling_identity_holds : post_filter_degree_zero_scaling_identity := by
+  intro m n Q hQ Ω _ P Z Z' S s e hs
+  have key : ∀ W : Fin m → Fin n → ℝ, Q (s * e) (S + s • W) = Q e (s⁻¹ • S + W) := fun W => by
+    rw [← hQ s e (s⁻¹ • S + W) hs, smul_add, smul_smul, mul_inv_cancel₀ hs.ne', one_smul]
+  exact ⟨fun i j => by simp only [key], fun i j k l => by simp only [key]⟩
+
+/-! ### Signed-permutation equivariance: the susceptibility is a multiple of the identity -/
+
+private lemma integrable_entry {m n : ℕ} (v : NNReal) (i : Fin m) (j : Fin n) :
+    Integrable (fun g : Fin m → Fin n → ℝ => 1 + g i j ^ 2)
+      (Measure.pi fun _ : Fin m => Measure.pi fun _ : Fin n => ProbabilityTheory.gaussianReal 0 v) :=
+  (integrable_const 1).add (integrable_entry_sq v i j)
+
+private lemma integrable_bounded_mul_entry {m n : ℕ} (v : NNReal) {F : (Fin m → Fin n → ℝ) → ℝ}
+    (hF : Measurable F) {C : ℝ} (hC : ∀ g, |F g| ≤ C) (k : Fin m) (l : Fin n) :
+    Integrable (fun g : Fin m → Fin n → ℝ => F g * g k l)
+      (Measure.pi fun _ : Fin m => Measure.pi fun _ : Fin n => ProbabilityTheory.gaussianReal 0 v) := by
+  have hm : Measurable fun g : Fin m → Fin n → ℝ => F g * g k l := hF.mul (by fun_prop)
+  refine Integrable.mono' (g := fun g : Fin m → Fin n → ℝ => |C| * (1 + g k l ^ 2))
+    ((integrable_entry v k l).const_mul _) hm.aestronglyMeasurable (Filter.Eventually.of_forall fun g => ?_)
+  have h1 : |g k l| ≤ 1 + g k l ^ 2 := by nlinarith [sq_nonneg (|g k l| - 1), sq_abs (g k l)]
+  rw [Real.norm_eq_abs, abs_mul]
+  exact mul_le_mul ((hC g).trans (le_abs_self C)) h1 (abs_nonneg _) (abs_nonneg _)
+
+theorem post_filter_invariant_susceptibility_identity_holds : post_filter_invariant_susceptibility_identity := by
+  intro m n v C Q hv hQ hC hE μ R J i j k l
+  have hQm : ∀ (i : Fin m) (j : Fin n), Measurable fun g : Fin m → Fin n → ℝ => Q g i j := fun i j =>
+    (measurable_pi_apply j).comp ((measurable_pi_apply i).comp hQ)
+  have hFm : ∀ (i : Fin m) (j : Fin n) (k : Fin m) (l : Fin n),
+      Measurable fun g : Fin m → Fin n → ℝ => Q g i j * g k l := fun i j k l => (hQm i j).mul (by fun_prop)
+  -- the pullback of Q_ij G_kl along a signed permutation
+  have pull : ∀ (σ : Equiv.Perm (Fin m)) (τ : Equiv.Perm (Fin n)) (a : Fin m → ℝ) (b : Fin n → ℝ),
+      (∀ i, a i = 1 ∨ a i = -1) → (∀ j, b j = 1 ∨ b j = -1) → ∀ i j k l,
+      ∫ g, Q g i j * g k l ∂μ = a i * b j * (a k * b l) * ∫ g, Q g (σ i) (τ j) * g (σ k) (τ l) ∂μ :=
+    fun σ τ a b ha hb i j k l => by
+    rw [← PostFilter.integral_signedPerm v σ τ ha hb (hFm i j k l), ← integral_const_mul]
+    refine integral_congr_ae (Filter.Eventually.of_forall fun g => ?_)
+    have h : Q (PostFilter.signedPerm σ τ a b g) i j = a i * b j * Q g (σ i) (τ j) :=
+      congrFun (congrFun (hE σ τ a b ha hb g) i) j
+    change Q (PostFilter.signedPerm σ τ a b g) i j * (a k * b l * g (σ k) (τ l)) = _
+    rw [h]
+    ring
+  have hderiv : HasDerivAt (R i j k l) ((∫ g, Q g i j * g k l ∂μ) / v) 0 :=
+    PostFilter.hasDerivAt_entry (F := fun g => Q g i j) (hQm i j) (hC · i j) hv k l
+  have hvpos : (0 : ℝ) < v := NNReal.coe_pos.2 (pos_iff_ne_zero.2 hv)
+  split_ifs with h
+  · obtain ⟨rfl, rfl⟩ := h
+    -- permutations make the diagonal constant
+    have hdiag : ∀ (i' : Fin m) (j' : Fin n), ∫ g, Q g i' j' * g i' j' ∂μ = ∫ g, Q g i j * g i j ∂μ :=
+      fun i' j' => by
+      have h := pull (Equiv.swap i' i) (Equiv.swap j' j) (fun _ => 1) (fun _ => 1) (fun _ => Or.inl rfl)
+        (fun _ => Or.inl rfl) i' j' i' j'
+      simpa using h
+    have hsum : ∫ g, ∑ i, ∑ j, Q g i j * g i j ∂μ = m * n * ∫ g, Q g i j * g i j ∂μ := by
+      rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ =>
+        integrable_bounded_mul_entry v (hQm i j) (hC · i j) i j]
+      have hrow : ∀ i' : Fin m, ∫ g, ∑ j', Q g i' j' * g i' j' ∂μ = n * ∫ g, Q g i j * g i j ∂μ := fun i' => by
+        rw [integral_finsetSum _ fun j' _ => integrable_bounded_mul_entry v (hQm i' j') (hC · i' j') i' j']
+        exact (Finset.sum_congr rfl fun j' _ => hdiag i' j').trans (by simp)
+      exact (Finset.sum_congr rfl fun i' _ => hrow i').trans (by simp [mul_assoc])
+    have hm : (m : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
+    have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos j).ne'
+    refine hderiv.congr_deriv ?_
+    simp only [J, hsum]
+    field_simp
+  · refine hderiv.congr_deriv ?_
+    suffices hz : ∫ g, Q g i j * g k l ∂μ = 0 by rw [hz, zero_div]
+    by_cases hik : i = k
+    · -- a sign flip of column l
+      have hjl : j ≠ l := fun e => h ⟨hik, e⟩
+      have hp := pull 1 1 (fun _ => 1) (fun c => if c = l then -1 else 1) (fun _ => Or.inl rfl)
+        (fun c => by by_cases hc : c = l <;> simp [hc]) i j k l
+      simp [hjl] at hp
+      linarith
+    · -- a sign flip of row k
+      have hp := pull 1 1 (fun r => if r = k then -1 else 1) (fun _ => 1)
+        (fun r => by by_cases hr : r = k <;> simp [hr]) (fun _ => Or.inl rfl) i j k l
+      simp [hik] at hp
+      linarith
+
+theorem post_filter_muon_equivariant_identity_holds : post_filter_muon_equivariant_identity := by
+  intro m n steps eps σ τ a b ha hb g
+  exact PostFilter.orthogonalise_signedPerm steps eps σ τ ha hb g
+
+theorem post_filter_muon_isotropic_susceptibility_identity_holds :
+    post_filter_muon_isotropic_susceptibility_identity := by
+  intro m n steps eps v heps hv hm hn μ R J
+  obtain ⟨_, _, hle, hpos⟩ := post_filter_muon_descent_mean_identity_holds m n steps eps v heps hv hm hn
+  have hvpos : (0 : ℝ) < v := NNReal.coe_pos.2 (pos_iff_ne_zero.2 hv)
+  refine ⟨?_, ?_⟩
+  · have hP : 0 < ∫ g, ∑ i, ∑ j, orthogonalise steps eps g i j * g i j ∂μ := by
+      simp only [mul_comm (orthogonalise steps eps _ _ _)]
+      exact lt_of_lt_of_le (by positivity) hle
+    have hmn : (0 : ℝ) < m * n := by positivity
+    exact div_pos hP (mul_pos hmn hvpos)
+  · exact post_filter_invariant_susceptibility_identity_holds m n v (Real.sqrt ((121 / 100) ^ 2 * m))
+      (orthogonalise steps eps) hv (continuous_orthogonalise steps heps).measurable
+      (fun g i j => abs_orthogonalise_le steps heps g i j)
+      (fun σ τ a b ha hb g => PostFilter.orthogonalise_signedPerm steps eps σ τ ha hb g)
 
 end TensorEngine

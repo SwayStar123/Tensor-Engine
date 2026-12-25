@@ -460,6 +460,14 @@ class Monotonicity:
     violation: Callable | None = field(default=None, compare=False, repr=False)
 
 
+@dataclass(frozen=True)
+class InvariantResponse:
+    """A direction map Q's exact symmetries: Q(c M) = Q(M) for c > 0 (its eps co-scaled) and Q(P M R) = P Q(M) R for
+    signed permutations P, R (so Q is odd). Under isotropic Gaussian innovations its susceptibility is then j I
+    (claim `post_filter_invariant_susceptibility`); ``why`` states their proof and what is known of j's sign."""
+    why: Stated
+
+
 class ParamIssue(str):
     """A `Derivation.issues` entry carrying the parameters it concerns (`lint` reports it by its type)."""
 

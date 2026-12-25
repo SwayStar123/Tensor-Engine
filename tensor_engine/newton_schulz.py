@@ -23,7 +23,8 @@ from typing import Callable
 
 import numpy as np
 
-from .assumptions import Choice, Monotonicity, Stated
+from .assumptions import Choice, InvariantResponse, Monotonicity, Stated
+from .claims.post_filter import MUON_EQUIVARIANT, MUON_ISOTROPIC_SUSCEPTIBILITY, MUON_SCALE
 from .claims.updates import NEWTON_SCHULZ_BAND
 from .damped import consumed
 from .grades import Expression, Formed, Polynomial
@@ -131,6 +132,17 @@ POLAR_MONOTONICITY = Monotonicity(True, Stated(
     "tau_B|, besides the SVD's rounding."),
     violation=_rank_cut_violation)
 
+QUINTIC_INVARIANCE = InvariantResponse(Stated(
+    "newton-schulz invariant response",
+    f"The executed quintic is exactly degree 0 with its eps co-scaled ({MUON_SCALE.name}) and commutes with signed "
+    f"row and column permutations ({MUON_EQUIVARIANT.name}); under iid N(0, v) entries and eps > 0 its susceptibility "
+    f"is j I with j = E<G, NS(G)> / (m n v) > 0 ({MUON_ISOTROPIC_SUSCEPTIBILITY.name}): Lean, at every finite size."))
+POLAR_INVARIANCE = InvariantResponse(Stated(
+    "exact polar invariant response",
+    "U V^T is invariant to a positive scale of its input and commutes with orthogonal P, R, so with signed "
+    "permutations; j = E||G||_* / (m n v) > 0 (on paper; the executed rank cut is relative to the top singular "
+    "value, so it keeps both symmetries)."))
+
 
 def orthogonal_saturated_branch() -> Stated:
     """The quintic's saturated-branch assumption, its numbers read from claim `newton_schulz_band`."""
@@ -223,6 +235,7 @@ class OrthogonaliserRules:
     execute: Callable               # (g, eps, quantity) -> the executed step on a 2-d torch tensor
     singular_value_map: Callable    # what it does to each singular value of G / ||G||_F (numpy)
     monotonicity: Monotonicity
+    invariant_response: InvariantResponse
     first_step: Callable            # law -> its first step (`calculus.Transform.first_step`)
     record: Callable                # normalised seed -> its step's grade record (`grades`, `calculus.Transform.output`)
     span_core: Callable             # (K, A, B, eps) -> K' with O(D K X^T) = D K' X^T, A = D^T D, B = X^T X (`tp.updates`)
@@ -260,7 +273,7 @@ class Orthogonaliser(Choice):
 RULES = {
     Orthogonaliser.NEWTON_SCHULZ: OrthogonaliserRules(
         lambda g, eps, quantity: orthogonalise(g, eps=eps, quantity=quantity), newton_schulz_polynomial,
-        QUINTIC_MONOTONICITY,
+        QUINTIC_MONOTONICITY, QUINTIC_INVARIANCE,
         _quintic_first_step, _quintic_record, _quintic_span_core, proved_op=True, linear_branch=True, eps_inert=False,
         formed=Formed.FLOAT32,
         spectrum=lambda branch: orthogonal_saturated_branch() if branch == "polar" else ORTHOGONAL_LINEAR_BRANCH,
@@ -268,6 +281,7 @@ RULES = {
         lag_energy=newton_schulz_energy),
     Orthogonaliser.EXACT_POLAR: OrthogonaliserRules(
         lambda g, eps, quantity: polar(g), lambda s: (np.asarray(s) > 0).astype(float), POLAR_MONOTONICITY,
+        POLAR_INVARIANCE,
         _polar_first_step, _polar_record, _polar_span_core, proved_op=False, linear_branch=False, eps_inert=True,
         formed=Formed.FLOAT32,
         spectrum=lambda branch: EXACT_POLAR_SPECTRUM, flat_spectrum=False, unit_operator_bound=True, polar=True),

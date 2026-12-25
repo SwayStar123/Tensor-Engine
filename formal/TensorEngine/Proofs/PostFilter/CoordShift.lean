@@ -84,7 +84,7 @@ section Matrix
 
 variable {m n : ℕ}
 
-private lemma matrix_gaussian_eq_curry (v : NNReal) :
+lemma matrix_gaussian_eq_curry (v : NNReal) :
     (Measure.pi fun _ : Fin m => Measure.pi fun _ : Fin n => gaussianReal 0 v) =
       (Measure.pi fun _ : Fin m × Fin n => gaussianReal 0 v).map (MeasurableEquiv.curry (Fin m) (Fin n) ℝ) := by
   rw [← Measure.infinitePi_eq_pi, ← Measure.infinitePi_eq_pi (μ := fun _ : Fin m × Fin n => gaussianReal 0 v),

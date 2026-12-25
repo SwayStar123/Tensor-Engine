@@ -171,7 +171,91 @@ MUON_SUSCEPTIBILITY_TRACE = Claim(
 """,
 )
 
+DEGREE_ZERO_SCALING = Claim(
+    name="post_filter_degree_zero_scaling",
+    used_by=("cited by `sde.ISOTROPIC_SUSCEPTIBILITY` (the degree-0 instance of sde_fixed_mean_response and "
+             "sde_fixed_integrated_covariance: response exponent mean - noise, covariance exponent 0); no rule "
+             "computes from it"),
+    statement=("For a map Q of (eps, M) with Q(c eps, c M) = Q(eps, M) for every c > 0 (`post_filter_muon_scale` "
+               "for the executed Muon map) and any noise matrices Z, Z' on one space, the mean of Q(s eps, S + s Z) "
+               "and every second moment of Q(s eps, S + s Z), Q(s eps, S + s Z') equal those at (eps, S / s + Z): "
+               "with eps co-scaled they depend on the signal S and the noise scale s > 0 through S / s only. Pointwise "
+               "in the noise, so no law, moment or integrability is assumed."),
+    terms=(),
+    lean_identity="""
+∀ (m n : ℕ) (Q : ℝ → (Fin m → Fin n → ℝ) → Fin m → Fin n → ℝ),
+  (∀ (c e : ℝ) (M : Fin m → Fin n → ℝ), 0 < c → Q (c * e) (c • M) = Q e M) →
+  ∀ (Ω : Type) [MeasurableSpace Ω] (P : MeasureTheory.Measure Ω) (Z Z' : Ω → Fin m → Fin n → ℝ)
+    (S : Fin m → Fin n → ℝ) (s e : ℝ), 0 < s →
+    (∀ i j, MeasureTheory.integral P (fun ω => Q (s * e) (S + s • Z ω) i j) =
+      MeasureTheory.integral P (fun ω => Q e (s⁻¹ • S + Z ω) i j)) ∧
+    ∀ i j k l, MeasureTheory.integral P (fun ω => Q (s * e) (S + s • Z ω) i j * Q (s * e) (S + s • Z' ω) k l) =
+      MeasureTheory.integral P (fun ω => Q e (s⁻¹ • S + Z ω) i j * Q e (s⁻¹ • S + Z' ω) k l)
+""",
+)
+
+INVARIANT_SUSCEPTIBILITY = Claim(
+    name="post_filter_invariant_susceptibility",
+    used_by=("cited by `sde.ISOTROPIC_SUSCEPTIBILITY` (the fixed-memory certificate of a readout declaring "
+             "`Transform.invariant_response`: J = j I under isotropic Gaussian innovations); no rule computes from it"),
+    statement=("For a bounded measurable matrix map Q equivariant under signed row and column permutations, "
+               "Q(P M R) = P Q(M) R, and G with iid N(0, v) entries (v ≠ 0): every response "
+               "tau -> E Q(G + tau E_kl)_ij is differentiable at 0 with derivative E[Q(G)_ij G_kl] / v (Gaussian "
+               "shift), which vanishes unless (i, j) = (k, l) (a sign flip of row k, or of column l) and on the "
+               "diagonal equals E<Q(G), G> / (m n v) (permutations): the susceptibility is j I at every finite "
+               "size. Its sign is not claimed."),
+    terms=(),
+    lean_identity="""
+∀ (m n : ℕ) (v : NNReal) (C : ℝ) (Q : (Fin m → Fin n → ℝ) → Fin m → Fin n → ℝ), v ≠ 0 →
+  Measurable Q → (∀ g i j, |Q g i j| ≤ C) →
+  (∀ (σ : Equiv.Perm (Fin m)) (τ : Equiv.Perm (Fin n)) (a : Fin m → ℝ) (b : Fin n → ℝ),
+    (∀ i, a i = 1 ∨ a i = -1) → (∀ j, b j = 1 ∨ b j = -1) → ∀ g : Fin m → Fin n → ℝ,
+    Q (fun i j => a i * b j * g (σ i) (τ j)) = fun i j => a i * b j * Q g (σ i) (τ j)) →
+  let μ : MeasureTheory.Measure (Fin m → Fin n → ℝ) :=
+    MeasureTheory.Measure.pi fun _ => MeasureTheory.Measure.pi fun _ => ProbabilityTheory.gaussianReal 0 v
+  let R : Fin m → Fin n → Fin m → Fin n → ℝ → ℝ := fun i j k l t => MeasureTheory.integral μ fun g =>
+    Q (g + t • (Pi.single k (Pi.single l 1) : Fin m → Fin n → ℝ)) i j
+  let J : ℝ := MeasureTheory.integral μ (fun g => ∑ i, ∑ j, Q g i j * g i j) / (m * n * v)
+  ∀ i j k l, HasDerivAt (R i j k l) (if i = k ∧ j = l then J else 0) 0
+""",
+)
+
+MUON_EQUIVARIANT = Claim(
+    name="post_filter_muon_equivariant",
+    used_by=("cited by `newton_schulz` (`OrthogonaliserRules.invariant_response`): the executed Muon map satisfies "
+             "the equivariance `post_filter_invariant_susceptibility` assumes; no rule computes from it"),
+    statement=("The executed Newton-Schulz orthogonalisation (any step count, eps and shape) commutes with signed "
+               "row and column permutations: orthogonalise(P g R) = P orthogonalise(g) R."),
+    terms=(),
+    lean_identity="""
+∀ (m n steps : ℕ) (eps : ℝ) (σ : Equiv.Perm (Fin m)) (τ : Equiv.Perm (Fin n)) (a : Fin m → ℝ) (b : Fin n → ℝ),
+  (∀ i, a i = 1 ∨ a i = -1) → (∀ j, b j = 1 ∨ b j = -1) → ∀ g : Fin m → Fin n → ℝ,
+  Ops.orthogonalise steps eps (fun i j => a i * b j * g (σ i) (τ j)) =
+    fun i j => a i * b j * Ops.orthogonalise steps eps g (σ i) (τ j)
+""",
+)
+
+MUON_ISOTROPIC_SUSCEPTIBILITY = Claim(
+    name="post_filter_muon_isotropic_susceptibility",
+    used_by=("cited by `sde.ISOTROPIC_SUSCEPTIBILITY` for the executed Muon map: its susceptibility under isotropic "
+             "Gaussian innovations is j I with j > 0; no rule computes from it"),
+    statement=("For eps > 0, any step count and G with iid N(0, v) entries (v ≠ 0, m, n ≥ 1): the response "
+               "tau -> E orthogonalise(G + tau E_kl)_ij has derivative j at 0 if (i, j) = (k, l) and 0 otherwise, "
+               "j = E<G, orthogonalise(G)> / (m n v) ≥ (17/25) E[‖G‖_F²/(‖G‖_F + eps)] / (m n v) > 0."),
+    terms=(),
+    lean_identity="""
+∀ (m n steps : ℕ) (eps : ℝ) (v : NNReal), 0 < eps → v ≠ 0 → 0 < m → 0 < n →
+  let μ : MeasureTheory.Measure (Fin m → Fin n → ℝ) :=
+    MeasureTheory.Measure.pi fun _ => MeasureTheory.Measure.pi fun _ => ProbabilityTheory.gaussianReal 0 v
+  let R : Fin m → Fin n → Fin m → Fin n → ℝ → ℝ := fun i j k l t => MeasureTheory.integral μ fun g =>
+    Ops.orthogonalise steps eps (g + t • (Pi.single k (Pi.single l 1) : Fin m → Fin n → ℝ)) i j
+  let J : ℝ := MeasureTheory.integral μ (fun g => ∑ i, ∑ j, Ops.orthogonalise steps eps g i j * g i j) / (m * n * v)
+  0 < J ∧ ∀ i j k l, HasDerivAt (R i j k l) (if i = k ∧ j = l then J else 0) 0
+""",
+)
+
 CLAIMS = (FILTER_MOMENTS, JOINT_CLOCK_ALGEBRA, RESPONSE_EXPONENT_ALGEBRA, SIGN_RESPONSE, MUON_ODD, MUON_SCALE,
-          MUON_ZERO_MEAN, MUON_DESCENT_MEAN, MUON_SUSCEPTIBILITY_TRACE)
+          MUON_ZERO_MEAN, MUON_DESCENT_MEAN, MUON_SUSCEPTIBILITY_TRACE, DEGREE_ZERO_SCALING, INVARIANT_SUSCEPTIBILITY,
+          MUON_EQUIVARIANT, MUON_ISOTROPIC_SUSCEPTIBILITY)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 __all__ = claim_exports(globals())

@@ -5,7 +5,8 @@
      <separateDamping> <secondCorrected> <zeroEps>
      <corrected> <executable> <sized> <positiveEps>
      <uncorrected> <grade?> <damping grades> <dominant?> <stationary> <meanResponse?> <covariance?>
-     <centred> <monotone?> <entryBall?> <gaussian?> <window?> <change> <relative> <boundedClip?>
+     <centred> <monotone?> <invariant> <floor: _, 0 (not given) or 1 and a monomial> <entryBall?> <gaussian?>
+     <window?> <change> <relative> <boundedClip?>
      <duration?> <parameter?> <zeroInit?> <centring> <entrywise> <exposure constant> <rho3 and eps_bias?> <S3 S2?>
    Demand: mean monomial, optional rational ratio, list of (name, low, high). All data sizes and gradient
    monomials already shifted. The unit is included in A and sigma where known. Clocks and filters as in TimeFilterApi.
@@ -64,7 +65,8 @@ def input : Parser Input := do
     positiveEps := ← flag, uncorrected := ← flag
     grade := ← optional pair, damping := ← repeatP pair (← nat), dominant := ← optional flag
     stationary := ← stationary, meanResponse := ← optional mono, covariance := ← optional mono
-    centred := ← flag, monotone := ← optional flag, entryBall := ← optional flag
+    centred := ← flag, monotone := ← optional flag, invariant := ← flag, floor := ← optional (do if ← flag then some <$> mono else pure none)
+    entryBall := ← optional flag
     gaussian := ← optional flag, window := ← optional flag, change := ← flag
     relative := ← flag, boundedClip := ← optional flag, duration := ← optional rat
     parameter := ← optional mono, zeroInit := ← optional flag, centring := ← flag, entrywise := ← flag
@@ -76,6 +78,7 @@ def tag {α : Type} [Repr α] (x : α) : String := (reprStr x).splitOn "." |>.ge
 def reason : Reason → String
   | .missing axes => "missing " ++ " ".intercalate (toString axes.length :: axes.map escape)
   | .moment m e => tag m ++ " " ++ reason e
+  | .floor e => "floor " ++ reason e
   | .filter e => "filter " ++ TimeFilterApi.refusal e
   | .total e => "total " ++ TimeFilterApi.refusal e
   | .squares e => "squares " ++ TimeFilterApi.refusal e

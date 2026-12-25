@@ -35,7 +35,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE, CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, Choice,
                           Deduplicated, EIGENBASIS_DIAGONAL_GRADIENT, ExactRank, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM,
-                          Monotonicity, NONZERO_SIGN_ARGUMENTS, ROUTED_SELECTION, SPECTRUM_SIZED_EPS, Stated,
+                          InvariantResponse, Monotonicity, NONZERO_SIGN_ARGUMENTS, ROUTED_SELECTION, SPECTRUM_SIZED_EPS, Stated,
                           Structure)
 
 
@@ -56,6 +56,8 @@ from .claims import (ADAM_DAMPING, ADAM_FIRST_STEP_PAIRING, ADAM_SDE_CENTRING, A
                      ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE, STEP_BOUND, ENTRY_FROBENIUS,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .claims.core import BetaHypothesis, Claim, claims_used
+from .claims.post_filter import (DEGREE_ZERO_SCALING, INVARIANT_SUSCEPTIBILITY, MUON_DESCENT_MEAN, MUON_EQUIVARIANT,
+                                 MUON_ISOTROPIC_SUSCEPTIBILITY, MUON_SCALE, MUON_ZERO_MEAN)
 from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
@@ -503,6 +505,7 @@ class TransformRuleData:
     response_claims: tuple = ()
     response_scope: ResponseScope | None = None
     monotonicity: Monotonicity | None = None     # its step's map's (`Transform.monotonicity`); None: not the transform's
+    invariant_response: InvariantResponse | None = None     # its step's map's (`Transform.invariant_response`)
 
     def __post_init__(self):
         if self.damping is not None:
@@ -551,6 +554,7 @@ def transform_rule_data(transform: "Transform", *, memory_class=None, output=Non
         response_claims=transform.response_claims,
         response_scope=transform.response_scope,
         monotonicity=transform.monotonicity,
+        invariant_response=transform.invariant_response,
     )
 
 
@@ -627,6 +631,9 @@ class Transform:
     # response under noise needs (`sde.schedule` states a refutation where the fixed-memory response is underived);
     # None: not declared
     monotonicity = None
+    # its stateless direction map's exact degree 0 and signed-permutation equivariance (`assumptions.InvariantResponse`),
+    # under which a fixed-memory response needs no monotone map (`sde.ISOTROPIC_SUSCEPTIBILITY`); None: not declared
+    invariant_response = None
     # Claims proving the executed step has zero mean under independent sign-symmetric gradient innovations (centring),
     # and the pieces of its fixed-memory response under iid Gaussian ones with a frozen parameter: derivative,
     # remainder, covariance bounds and the tie to the executed op; `response_scope` says what they leave open. Empty:
@@ -2354,6 +2361,17 @@ ORTHOGONAL_INPUT_CAPTURE = Stated(
 
 ORTHOGONAL_MOMENTUM = 0.95      # Muon's fixed Nesterov momentum
 
+MUON_RESPONSE_SCOPE = ResponseScope(
+    proved="zero mean at zero force, mean and lagged second moments reading the filtered mean over the filtered noise "
+           "only with eps co-scaled, and the susceptibility j I, j = E<G, NS(G)> / (m n v) > 0, all at a frozen "
+           "parameter with eps > 0 and iid N(0, v) entries of the filtered state",
+    gaps="Not proved: the integrated covariance's lower bound (Gamma >= (S1^2 / S2) j^2 by the Hermite expansion, on "
+         "paper), the linear response's range in theta beyond fixed size, the moving-parameter limit, and any "
+         "non-isotropic or non-Gaussian innovations (under which J is not j I).",
+    window="its momentum lies in [0, 1)",
+    window_why="the claims hold for every filter of the stationary Gaussian state; no beta enters them",
+    window_holds=lambda betas: True)
+
 
 @dataclass(frozen=True)
 class Orthogonal(Transform):
@@ -2532,6 +2550,26 @@ class Orthogonal(Transform):
     @property
     def monotonicity(self):
         return self.orthogonaliser.rules.monotonicity
+
+    @property
+    def invariant_response(self):
+        return self.orthogonaliser.rules.invariant_response
+
+    @property
+    def centring_claims(self):
+        return (MUON_ZERO_MEAN,) if self.orthogonaliser.rules.proved_op else ()
+
+    @property
+    def response_claims(self):
+        # the frozen-parameter response of the executed map on its fixed filter; a moving clock's is not claimed
+        if not self.centring_claims or self.memory_class is not MemoryClass.FIXED:
+            return ()
+        return self.centring_claims + (MUON_SCALE, MUON_EQUIVARIANT, DEGREE_ZERO_SCALING, INVARIANT_SUSCEPTIBILITY,
+                                       MUON_DESCENT_MEAN, MUON_ISOTROPIC_SUSCEPTIBILITY)
+
+    @property
+    def response_scope(self):
+        return MUON_RESPONSE_SCOPE if self.response_claims else None
 
     def unit_ball(self):
         """U V^T is the spectral ball's LMO (exactly; Newton-Schulz approximates it)."""
