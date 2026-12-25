@@ -1,0 +1,14 @@
+coherent c=1
+  N=  4  mean/one-use=0.7073  sqrt(k/N)=0.7071  P^-1/2=0.0442
+  N=  8  mean/one-use=0.5019  sqrt(k/N)=0.5000  P^-1/2=0.0442
+  N= 16  mean/one-use=0.3557  sqrt(k/N)=0.3536  P^-1/2=0.0442
+  N= 32  mean/one-use=0.2530  sqrt(k/N)=0.2500  P^-1/2=0.0442
+  N= 64  mean/one-use=0.1824  sqrt(k/N)=0.1768  P^-1/2=0.0442
+  slope along N: -0.490   bound violations: 0
+incoherent c=0
+  N=  4  mean/one-use=0.0447  sqrt(k/N)=0.7071  P^-1/2=0.0442
+  N=  8  mean/one-use=0.0446  sqrt(k/N)=0.5000  P^-1/2=0.0442
+  N= 16  mean/one-use=0.0443  sqrt(k/N)=0.3536  P^-1/2=0.0442
+  N= 32  mean/one-use=0.0442  sqrt(k/N)=0.2500  P^-1/2=0.0442
+  N= 64  mean/one-use=0.0439  sqrt(k/N)=0.1768  P^-1/2=0.0442
+  slope along N: -0.007   bound violations: 0

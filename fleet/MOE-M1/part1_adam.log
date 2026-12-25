@@ -1,0 +1,83 @@
+adam: 71 checks in 75 s
+          param embed            engine +0.000 measured +0.008 +- 0.008  gap +0.008  bound=None undetermined=None failure=None
+          param ln               engine +0.000 measured +0.030 +- 0.045  gap +0.030  bound=Bound(side='upper', why="no attained backward path reaches its order: each path of it rests on an unattained claim reading, a sum over copies read coherent as a bound or passes a weight that is exactly zero at init, or the attained part's envelope is incomparable with it (read unattained)", stated=None, floor=None, lift=None, slack=0.0) undetermined=None failure=None
+          param W_router         engine -0.500 measured -0.626 +- 0.046  gap -0.126  bound=Bound(side='upper', why="no attained backward path reaches its order: each path of it rests on an unattained claim reading, a sum over copies read coherent as a bound or passes a weight that is exactly zero at init, or the attained part's envelope is incomparable with it (read unattained)", stated=None, floor=None, lift=None, slack=0.0) undetermined=None failure=None
+  MEMBER  param W_gate           engine -0.500 measured -0.521 +- 0.020  gap -0.021  bound=None undetermined=None failure=None
+  MEMBER  param W_up             engine -0.500 measured -0.504 +- 0.016  gap -0.004  bound=None undetermined=None failure=None
+  MEMBER  param W_down           engine -0.500 measured -0.503 +- 0.018  gap -0.003  bound=None undetermined=None failure=None
+  control param W_shared_up      engine +0.000 measured +0.016 +- 0.006  gap +0.016  bound=Bound(side='upper', why="no attained backward path reaches its order: each path of it rests on an unattained claim reading, a sum over copies read coherent as a bound or passes a weight that is exactly zero at init, or the attained part's envelope is incomparable with it (read unattained)", stated=None, floor=None, lift=None, slack=0.0) undetermined=None failure=None
+  control param W_shared_down    engine +0.000 measured -0.017 +- 0.032  gap -0.017  bound=None undetermined=None failure=None
+          param ln_f             engine +0.000 measured -0.020 +- 0.027  gap -0.020  bound=None undetermined=None failure=None
+  control param unembed          engine +0.000 measured -0.037 +- 0.024  gap -0.037  bound=None undetermined=None failure=None
+all rows:
+   forward embed            engine +0.00 measured +0.00 se 0.001
+   grad    embed            engine +0.00 measured +0.01 se 0.010
+   forward ln               engine +0.00 measured +0.00 se 0.000
+   grad    ln               engine +0.00 measured +0.01 se 0.007 (upper bound)
+   forward W_router         engine +0.00 measured -0.00 se 0.018
+   grad    W_router         engine -0.50 measured -0.66 se 0.019 (upper bound)
+   forward scores           engine +0.00 measured +0.00 se 0.003
+   grad    scores           engine -0.50 measured -0.67 se 0.020
+   forward W_gate           engine +0.00 measured +0.00 se 0.003
+   grad    W_gate           engine -0.50 measured -0.50 se 0.010
+   forward gate             engine +0.00 measured -0.00 se 0.004
+   grad    gate             engine -0.50 measured -0.51 se 0.006
+   forward W_up             engine +0.00 measured -0.00 se 0.002
+   grad    W_up             engine -0.50 measured -0.50 se 0.012
+   forward glu              engine +0.00 measured -0.00 se 0.003
+   grad    glu              engine -0.50 measured -0.50 se 0.006
+   forward W_down           engine +0.00 measured -0.00 se 0.002
+   grad    W_down           engine -0.50 measured -0.50 se 0.008
+   forward routed           engine +0.00 measured -0.02 se 0.009
+   grad    routed           engine +0.00 measured +0.01 se 0.008
+   forward W_shared_up      engine +0.00 measured -0.00 se 0.007
+   grad    W_shared_up      engine +0.00 measured +0.02 se 0.011 (upper bound)
+   forward shared_h         engine +0.00 measured +0.00 se 0.005
+   grad    shared_h         engine +0.00 measured +0.01 se 0.008
+   forward W_shared_down    engine +0.00 measured -0.03 se 0.021
+   grad    W_shared_down    engine +0.00 measured +0.01 se 0.008
+   forward moe              engine +0.00 measured -0.03 se 0.018
+   grad    moe              engine +0.00 measured +0.01 se 0.008
+   forward res              engine +0.00 measured -0.01 se 0.008
+   grad    res              engine +0.00 measured +0.01 se 0.008
+   forward ln_f             engine +0.00 measured +0.00 se 0.000
+   grad    ln_f             engine +0.00 measured -0.00 se 0.004
+   forward unembed          engine +0.00 measured -0.00 se 0.010
+   grad    unembed          engine +0.00 measured -0.00 se 0.000
+   param   embed            engine +0.00 measured +0.01 se 0.008
+   param   ln               engine +0.00 measured +0.03 se 0.045 (upper bound)
+   param   W_router         engine -0.50 measured -0.63 se 0.046 (upper bound)
+   param   W_gate           engine -0.50 measured -0.52 se 0.020
+   param   W_up             engine -0.50 measured -0.50 se 0.016
+   param   W_down           engine -0.50 measured -0.50 se 0.018
+   param   W_shared_up      engine +0.00 measured +0.02 se 0.006 (upper bound)
+   param   W_shared_down    engine +0.00 measured -0.02 se 0.032
+   param   ln_f             engine +0.00 measured -0.02 se 0.027
+   param   unembed          engine +0.00 measured -0.04 se 0.024
+   damped  embed            engine +0.00 measured +0.01 se 0.009
+   damped  ln               UNDETERMINED measured +0.04: its eps is sized on a gradient the derivation only bounds above, so it may damp every step: it rests on the unattained `act_softplus_backward`
+   damped  W_router         UNDETERMINED measured -0.57: its eps is sized on a gradient the derivation only bounds above, so it may damp every step: it rests on the unattained `act_softplus_backward`
+   damped  W_gate           UNDETERMINED measured -0.39: measured across a crossover of its derived exponent, so it has none over ratios (1, 2, 4, 8): outside W_gate's selection tail, every member's count at every step within c >= 8 ln(N T / 0.01) (c = P k / N = 256, P = 512, N = 4 at the base build) under ['balanced exposure', 'limiting member tail']
+   damped  W_up             UNDETERMINED measured -0.48: measured across a crossover of its derived exponent, so it has none over ratios (1, 2, 4, 8): outside W_up's selection tail, every member's count at every step within c >= 8 ln(N T / 0.01) (c = P k / N = 256, P = 512, N = 4 at the base build) under ['balanced exposure', 'limiting member tail']
+   damped  W_down           UNDETERMINED measured -0.42: measured across a crossover of its derived exponent, so it has none over ratios (1, 2, 4, 8): outside W_down's selection tail, every member's count at every step within c >= 8 ln(N T / 0.01) (c = P k / N = 256, P = 512, N = 4 at the base build) under ['balanced exposure', 'limiting member tail']
+   damped  W_shared_up      UNDETERMINED measured +0.01: its eps is sized on a gradient the derivation only bounds above, so it may damp every step: it rests on the unattained `act_softplus_backward`
+   damped  W_shared_down    engine +0.00 measured +0.02 se 0.025
+   damped  ln_f             engine +0.00 measured +0.01 se 0.032
+   damped  unembed          engine +0.00 measured -0.03 se 0.030
+   delta   embed            engine +0.00 measured +0.00 se 0.002
+   delta   ln               engine +0.00 measured +0.00 se 0.008 (upper bound)
+   delta   W_router         engine +0.00 measured -0.03 se 0.010 (upper bound)
+   delta   scores           engine +0.00 measured -0.02 se 0.010 (upper bound)
+   delta   W_gate           engine +0.00 measured -0.03 se 0.002 (upper bound)
+   delta   gate             engine +0.00 measured -0.06 se 0.004 (upper bound)
+   delta   W_up             engine +0.00 measured -0.03 se 0.005 (upper bound)
+   delta   glu              engine +0.00 measured -0.15 se 0.009 (upper bound)
+   delta   W_down           engine +0.00 measured -0.14 se 0.009
+   delta   routed           engine +0.00 measured +0.28 se 0.010
+   delta   W_shared_up      engine +0.00 measured +0.01 se 0.004 (upper bound)
+   delta   shared_h         engine +0.00 measured +0.01 se 0.004 (upper bound)
+   delta   W_shared_down    engine +0.00 measured -0.01 se 0.016
+   delta   moe              engine +0.00 measured +0.08 se 0.012
+   delta   res              engine +0.00 measured +0.08 se 0.012
+   delta   ln_f             engine +0.00 measured +0.10 se 0.015
+   delta   unembed          engine +0.00 measured +0.06 se 0.018

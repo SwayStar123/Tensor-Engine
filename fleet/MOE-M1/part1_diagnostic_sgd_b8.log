@@ -1,0 +1,8 @@
+sgd batch 8 seq 64 step 2: 2 fresh batches per seed, 6 seeds, ratios (1, 2, 4, 8)
+row              ratio  coherent share   | slopes along experts: total RMS, coherent RMS (+- jackknife se)
+W_down           +0.235 +0.184 +0.189 +0.173  | total -0.494 +- 0.017  coherent -0.559 +- 0.031
+W_up             +0.203 +0.184 +0.166 +0.130  | total -0.501 +- 0.014  coherent -0.605 +- 0.023
+W_gate           +0.191 +0.185 +0.138 +0.164  | total -0.511 +- 0.017  coherent -0.566 +- 0.044
+W_shared_up      +0.294 +0.242 +0.252 +0.233  | total +0.017 +- 0.009  coherent -0.031 +- 0.025
+W_shared_down    +0.717 +0.718 +0.730 +0.689  | total -0.002 +- 0.020  coherent -0.010 +- 0.029
+unembed          +0.643 +0.568 +0.596 +0.593  | total -0.029 +- 0.025  coherent -0.043 +- 0.038

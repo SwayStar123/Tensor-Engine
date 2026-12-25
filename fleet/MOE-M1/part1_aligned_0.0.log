@@ -1,0 +1,8 @@
+common weight 0.0: batch 8 seq 64, 6 seeds, ratios (1, 2, 4, 8), init gradients
+aligned-bound slope from the executed selection shares, sqrt(mean_e f_e^2): -0.933 (balanced: -1; one use's, the engine's reading: -0.5)
+  W_down           measured slope -0.629 +- 0.027   RMS per ratio 4.572e-03 2.703e-03 1.943e-03 1.193e-03
+  W_up             measured slope -0.626 +- 0.026   RMS per ratio 4.574e-03 2.735e-03 1.888e-03 1.219e-03
+  W_gate           measured slope -0.645 +- 0.032   RMS per ratio 4.796e-03 2.710e-03 1.889e-03 1.218e-03
+  W_shared_up      measured slope +0.021 +- 0.048   RMS per ratio 9.215e-03 9.229e-03 9.954e-03 9.425e-03
+  W_shared_down    measured slope -0.016 +- 0.014   RMS per ratio 9.781e-02 9.090e-02 9.709e-02 9.211e-02
+  unembed          measured slope -0.025 +- 0.020   RMS per ratio 7.584e-02 7.044e-02 7.194e-02 7.109e-02

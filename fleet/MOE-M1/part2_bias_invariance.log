@@ -1,0 +1,10 @@
+route attrs: {'normalize': True, 'eps': 0.0, 'selection_bias': True, 'buffer': 'bias'}
+invariance kinds (output invariant to nothing): scores ['scale'], values []
+invariance kinds (output SCALE-invariant): scores ['scale'], values ['scale']
+scores: SCALE in kinds, LOCAL not in kinds
+bias buffer: [-1.0, -0.3333333134651184, 0.3333333134651184, 1.0]  (positions 4096, members 4, k 2)
+  scores x 0.25: relative output change biased 9.557e-02, zero bias 0.000e+00, positions re-selected 0.006
+  scores x  0.5: relative output change biased 9.557e-02, zero bias 0.000e+00, positions re-selected 0.006
+  scores x  2.0: relative output change biased 3.885e-01, zero bias 0.000e+00, positions re-selected 0.136
+  scores x  4.0: relative output change biased 6.300e-01, zero bias 0.000e+00, positions re-selected 0.405
+  scores x 1+1e-9: biased 1.231e-16
