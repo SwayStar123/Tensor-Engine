@@ -1102,6 +1102,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   recurrence. Adagrad's and RMSprop's duration rules need a declared stationary response; Adagrad's hybrid class
   renders a beta2 clock it holds no setting for and rests on `HYBRID_LIMIT`'s constant rate (its rate is 1 / s).
   bf16 Muon: `capture._capture`'s diffuse branch still offers rule C to a step leaving the row space.
+- **Static findings in `calculus.py` (2026-12-25, unexecuted but the first checked).** (1) A polar `Orthogonal`
+  states no counted-rank premise (`derive_for(mlp(), MUON)` states none; `assumes` adds `FULL_RANK_GRADIENT` on the
+  linear branch only), yet its stored update size reads r = min(fans) into init-radius weight decay, `unit_rows`
+  and row-block saturation: apply `with_rank_premise` to every flat step and drop the exemption (moves the Muon
+  goldens). (2) `newton_schulz.polar` cuts singular values at max(m, n) u s_max while `EXACT_POLAR_SPECTRUM` asks no
+  flat spectrum: state a conditioning window or cut width-free. (3) `UnitRMS(by="shape")` on a lookup-only table
+  reads the read fans in its rule and the stored shape in execution: equal only for d > V, no crossover. Also the
+  refereed Muon row-block share (every non-top slice at the gradient ratio) and multi-state `Rec`.
 - **Step reading (`optim_trace`, `step_law`).** The probe is a wide and a tall matrix: read a vector and a second
   size, or decide shape reads from the trace's shape guards. A step's shape factor is matched to
   `MUON_LR_ADJUSTMENTS` to float rounding: read the factor's law. `Law.same` holds only where the normal forms

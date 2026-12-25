@@ -174,11 +174,12 @@ def test_hidden_matrix_decays_weaker_under_the_init_reading():
             assert update[name].weight_decay == init[name].weight_decay, name
 
 
-def test_init_reading_is_gauge_invariant():
+@pytest.mark.parametrize("opt", [ADAM, SGD], ids=lambda o: o.name)
+def test_init_reading_is_gauge_invariant(opt):
     """lr * wd (the per-step decay) does not depend on how sigma is split between multiplier and init."""
-    d = derive_for(deep_transformer(modern=True), ADAM)
-    a = parameterize(d, ADAM, MultiplierFree(), decay_radius="init")
-    b = parameterize(d, ADAM, UnitInit(), decay_radius="init")
+    d = derive_for(deep_transformer(modern=True), opt)
+    a = parameterize(d, opt, MultiplierFree(), decay_radius="init")
+    b = parameterize(d, opt, UnitInit(), decay_radius="init")
     for name in a:
         if a[name].weight_decay is not None:
             assert a[name].weight_decay + a[name].lr == b[name].weight_decay + b[name].lr, name

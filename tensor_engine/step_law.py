@@ -6,7 +6,8 @@ whether two expressions share one (`Law.same`), never decides an identity itself
 
 `read` gives the `Law`: the effective gradient g + c p (coupled L2), the decay factor on the parameter, the direction
 per unit lr over the step's new state, each state entry's recurrence and first value (`State.first`: the reading
-transform's to check), and the first step's direction checked as the general one over that state. A transform recognises its own law in it (`calculus.Transform.reads`)."""
+transform's to check), and the first step's direction checked as the general one over that state. A transform
+recognises its own law in it (`calculus.Transform.reads`)."""
 from __future__ import annotations
 
 import dataclasses
@@ -330,9 +331,9 @@ def substituted(e: Expr, by: dict[Expr, Expr], memo: dict | None = None) -> Expr
 @dataclass(frozen=True)
 class State:
     """One state entry of the step: ``old`` its leaf before the step, ``new`` the leaf the direction reads it by
-    after, ``next`` its new value over the old state, ``first`` its value after the first step (the empty state's). ``entry``: one value
-    per parameter entry (else one per tensor). ``decay``, ``input``: next = decay old + input where it is affine in
-    its own old value with neither reading it."""
+    after, ``next`` its new value over the old state, ``first`` its value after the first step (the empty state's).
+    ``entry``: one value per parameter entry (else one per tensor). ``decay``, ``input``: next = decay old + input
+    where it is affine in its own old value with neither reading it."""
     name: str
     old: Expr
     new: Expr
@@ -546,10 +547,6 @@ class Read:
     eps: Expr | None = None
 
 
-def _refuse(why: str):
-    raise FrontendError(why)
-
-
 def read(trace: Trace) -> Law:
     """The law of ``trace``'s step. Raises `FrontendError` naming what it is not: a step not lr times a map of the
     gradient history, a parameter read outside a decay factor and coupled L2, a first step that is not the general
@@ -558,7 +555,7 @@ def read(trace: Trace) -> Law:
     p, g = (leaf(next(k for k, l in enumerate(leaves) if l.kind == kind)) for kind in (PARAM, GRAD))
     settings = {l.name: (leaf(k), l.value) for k, l in enumerate(leaves) if l.kind == "setting"}
     if "lr" not in settings:
-        _refuse("its group holds no nonzero float lr: the rules scale the group's lr")
+        raise FrontendError("its group holds no nonzero float lr: the rules scale the group's lr")
     lr = settings["lr"][0]
     fresh = iter(range(len(leaves), 3 * len(leaves) + 1))
     effective = leaf(next(fresh))
@@ -586,7 +583,8 @@ def read(trace: Trace) -> Law:
     counters = [k for k, poly in zip(per_tensor, scalars.forms)
                 if scalars.affine(poly, k) == ((((Fraction(1), ()),)), ((Fraction(1), ()),))]
     if len(counters) > 1:
-        _refuse(f"its state counts the step in {[leaves[k].name for k in counters]}: one step index is read")
+        raise FrontendError(f"its state counts the step in {[leaves[k].name for k in counters]}: one step index "
+                            "is read")
     count = leaf(counters[0]) if counters else None
     fixed = {e.name for e, _ in settings.values()} | set(counters)
     schedules = {leaf(k): substituted(nexts[k], {count: count - 1}) for k, poly in zip(per_tensor, scalars.forms)
@@ -595,7 +593,7 @@ def read(trace: Trace) -> Law:
     nexts = {k: substituted(e, schedules) for k, e in nexts.items()}
     first_memo: dict = {}
     if len(trace.first) != len(trace.outputs):
-        _refuse("its first step creates other state entries than its later steps keep")
+        raise FrontendError("its first step creates other state entries than its later steps keep")
     firsts = [from_term(out, {}, first_memo) for out in first_terms]
     # the first step's new parameter over its new per-entry state too, so the two directions compare unexpanded
     firsts[0] = from_term(first_terms[0], {id(out): new[k] for k, out in zip(state_ids, first_terms[1:])
@@ -624,8 +622,8 @@ def read(trace: Trace) -> Law:
     candidates = [e for name, (e, _) in settings.items() if e != lr] + [None]
     found = [(c, r) for c in candidates if (r := reading(c)) is not None]
     if not found:
-        _refuse("its step reads the parameter outside a decay factor on it, an L2 term g + c p added to the "
-                "gradient and a sum over the whole parameter (its norm): no transform's law")
+        raise FrontendError("its step reads the parameter outside a decay factor on it, an L2 term g + c p added to "
+                            "the gradient and a sum over the whole parameter (its norm): no transform's law")
     coupled, (form, (factor, update), (first_factor, first_update), exprs) = found[0]
     law = Law(effective, coupled, lr, form.expr(factor), lift(0), lift(0), None, {}, settings, shape=trace.shape,
               p=p, weights={own: e for e, own in statistics.items()})
@@ -641,16 +639,16 @@ def read(trace: Trace) -> Law:
     if counters:
         (k,) = counters
         if not law.same(law.states[names[k]].first, 1):
-            _refuse("its step count does not start at 1")
+            raise FrontendError("its step count does not start at 1")
         law.t, law.states_count = new[k], leaf(k)
     for k in per_tensor:
         state = law.states[names[k]]
         if leaf(k) in schedules and not law.same(state.first, substituted(state.next, {law.states_count: lift(0)})):
-            _refuse(f"its schedule {state.name} does not start as its recurrence from step count 0")
+            raise FrontendError(f"its schedule {state.name} does not start as its recurrence from step count 0")
     for part, poly in (("direction", update), ("first", first_update)):
         over_lr = form.affine(poly, lr.name)
         if over_lr is None or over_lr[1]:
-            _refuse("its step is not lr times a map of the gradient history: lr enters "
+            raise FrontendError("its step is not lr times a map of the gradient history: lr enters "
                     f"{_show(form.expr(poly), {e.name: n for n, e in law.names.items()})} otherwise than as one factor")
         if part == "direction":
             # the coefficients' rational content: the literal factor the whole direction carries
@@ -670,6 +668,6 @@ def read(trace: Trace) -> Law:
     if not law.same(general, first):
         names = {e.name: n for n, e in law.names.items()}
         shown = [_show(e, names) for e in (first, general)]
-        _refuse("its first step is not its later steps' law from the state the first step creates: "
+        raise FrontendError("its first step is not its later steps' law from the state the first step creates: "
                 + " is not ".join(text if len(text) <= 300 else f"{text[:300]}..." for text in shown))
     return law

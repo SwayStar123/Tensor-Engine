@@ -17,6 +17,10 @@ from tests.plants import Plant
 _GRAPH = Graph()
 _D, _E = _GRAPH.dim("d", base_size=6), _GRAPH.dim("e", base_size=6)
 _X = (term.B, term.P, term.feature(_D))
+_DE = (term.feature(_D), term.feature(_E))
+_ED = _DE[::-1]
+_DH = (_DE[0], term.feature(_GRAPH.dim("h", base_size=6)))
+_EH = (_DE[1], _DH[1])
 
 
 def _read(fn, *shapes, labels=(_X, _X)):
@@ -37,6 +41,8 @@ def _listed():
 _TABLE = torch.arange(6.0)       # a tensor constant of the lowered graph
 _ONE = ((2, 3, 6),)
 _TWO = ((2, 3, 6), (2, 3, 6))
+_MATRICES = ((6, 6), (6, 6))
+_THREE = ((6, 6), (6, 6), (6, 6))
 
 _W, _V = _GRAPH.dim("w", base_size=6, width=1), _GRAPH.dim("v", base_size=6, width=1)     # equal counts
 _F = term.feature(_W)
@@ -90,11 +96,19 @@ PLANTS = {
         lambda: aten_lowering.result_axes(aten_lowering.Lowered(term.Input(_X, 0), list(_X)), list(_X[:2])),
         lambda: aten_lowering.result_axes(aten_lowering.Lowered(term.Input(_X, 0), list(_X)), list(_X)),
         raises=FrontendError),
-    "tensor_engine.aten_lowering:to_term": tuple(
+    "tensor_engine.aten_lowering:_matmul": Plant(
+        lambda: _read(torch.mm, _MATRICES, labels=(_DE, _DE)), lambda: _read(torch.mm, _MATRICES, labels=(_DE, _ED)),
+        raises=FrontendError),
+    "tensor_engine.aten_lowering:_addmm": Plant(
+        lambda: _read(torch.addmm, _THREE, labels=(_DE, _DE, _EH)),
+        lambda: _read(torch.addmm, _THREE, labels=(_DH, _DE, _EH)), raises=FrontendError),
+    "tensor_engine.aten_lowering:to_term": Plant(
+        lambda: _read(lambda x: torch.aminmax(x, dim=-1), _ONE), lambda: _read(torch.expm1, _ONE),
+        raises=FrontendError),
+    "tensor_engine.aten_lowering:to_terms": tuple(
         Plant(fault, lambda: _read(torch.expm1, _ONE), raises=FrontendError) for fault in (
             lambda: _read(torch.atan, _ONE), lambda: _read(lambda x: torch.complex(x, x), _ONE), _listed,
-            lambda: _read(torch.pow, _TWO),
+            lambda: _read(lambda x: torch.pow(-2.0, x), _ONE),
             lambda: _read(lambda x: x + _TABLE, _ONE),
-            lambda: _read(lambda x: torch.aminmax(x, dim=-1), _ONE),
             lambda: _read(lambda x: x.dim(), _ONE))),
 }

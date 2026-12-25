@@ -105,6 +105,8 @@ def _read(faults: str | None = None):
     if faults == "foreign":
         groups.append({"params": [nn.Parameter(torch.zeros(1))]})
     extra = {"maximize": {"maximize": True}, "setting": {"momentum": 0.9, "dampening": 1.0}}.get(faults, {})
+    if faults == "frozen":
+        traced.graph.params["w"] = SimpleNamespace(trainable=False)
     if faults == "none":
         return read_optimizer((), traced, model)
     if faults == "twice":
@@ -241,7 +243,7 @@ CALCULUS = {
     "tensor_engine.stock_reading:read_optimizer": tuple(
         Plant(lambda f=f: _read(f), _read, raises=ValueError)
         for f in ("class", "maximize", "setting", "foreign", "untrained", "groups", "none", "twice", "vector",
-                  "stored")),
+                  "stored", "frozen")),
     "tensor_engine.calculus:Elementwise._resolved": Plant(lambda: Elementwise(moment="block").transposed(),
                                                           lambda: Elementwise().transposed(), raises=ValueError),
     "tensor_engine.calculus:Elementwise.limit_rule": Plant(lambda: Elementwise(damped=False).limit_rule(),
