@@ -28,6 +28,12 @@ def _bind(swapped):
     return g.define(t.Defn(out), [x], "shift")
 
 
+def _sum_reading(addends: int):
+    """`SumRules.reading` of a claim of ``addends`` ports."""
+    claim = SimpleNamespace(args=tuple((f"p{i}", rules.r.Flag("has_param")) for i in range(addends)))
+    return rules.SumRules.reading(claim)
+
+
 def _product(left, right):
     # Fresh transfer: the watched call must not be a cache hit.
     x = t.Input((), 0)
@@ -111,6 +117,7 @@ PLANTS = {
         lambda: bounds.certified_entries(torch.tensor([2.]), True), core=True),
     "tensor_engine.primitives.scale:_table": Plant(
         lambda: _loaded_entry(1e-5), lambda: _loaded_entry(2.), raises=DerivationError, core=True),
+    "tensor_engine.defn.rules:SumRules.reading": guards(_sum_reading, (2,), [(1,), (3,)], DerivationError),
     "tensor_engine.defn.program:Reading.bind.<locals>.apply": guards(_bind, (False,), [(True,)], DerivationError),
     "tensor_engine.defn.rules:_binary": guards(
         _product, (lambda x: x, t.Input((), 1)),
