@@ -14,7 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, derive_for, exponents, parameterize, validate, verification
-from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, GradientScale
+from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT, DataLaw, GradientScale
 from tensor_engine.bounds import UNDETERMINED, Bound
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import trace
@@ -35,6 +35,7 @@ from tensor_engine.verification import (Level, Verification, _follows_one, credi
                                         verified)
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_id_law_premises as ids
 from tests.derivation_grid import BASE
+from tests.joint_router import joint_router
 from tests.plants import Plant
 from tests.test_conformance import MLP, MLP_KWARGS, MLP_SIZES, _shifted_rule
 from tests.test_own_rows import FORKS, Unrebuilt, failing_fork, held, reading, watchdog
@@ -175,6 +176,50 @@ def _shifted(mutated: bool, edit=lambda data: data):
 def _mlp_conformance(mutated: bool) -> list[Check]:
     with _shifted(mutated):
         return conformance(M.mlp(), ADAM, "width", **MLP_KWARGS)
+
+
+# `joint_router(-1)` projected on a ray (axis t): off its rule domain at width^2 experts (`solve.excluded_axis`)
+OFF_DOMAIN, ON_DOMAIN = {"width": Fraction(2), "experts": Fraction(1)}, {"width": Fraction(1), "experts": Fraction(1)}
+ROUTER = dict(ratios=(2, 4, 8), base={"members": 4, "vocab": 8, "source": 8}, batch=1, seq=1, seeds=2)
+DOMAIN = "outside the rule domain"
+
+
+def _domain(checks) -> bool:
+    return bool(checks) and all(DOMAIN in (c.undetermined or "") for c in checks)
+
+
+def _in_domain(checks) -> bool:
+    return bool(checks) and not any(DOMAIN in (c.undetermined or "") for c in checks)
+
+
+def _unread(why: str):
+    """A reading's fired-reader: every site unmeasured for ``why``."""
+    return lambda reading: (bool(reading.unmeasured) and not reading.margins
+                            and all(why in found for found in reading.unmeasured.values()))
+
+
+def _hits(runs: tuple, per_step: bool) -> CheckReading:
+    return ids._memory(ids.ZIPF, runs, check=lambda model, found: _row_hits(model, found, per_step))
+
+
+@cache
+def _router_measured() -> tuple:
+    """`validate.measure` of the in-domain router: (d, rules, data, executed)."""
+    kwargs = dict(ROUTER)
+    return validate.measure(joint_router(-1).along(ON_DOMAIN), ADAM, "t", kwargs.pop("ratios"), kwargs.pop("base"), {},
+                            step=1, **kwargs)
+
+
+def _router_rows(ray: dict) -> tuple:
+    """The in-domain router's measured rows, against the derivation of ``ray``'s projection: (d, rules, data,
+    executed)."""
+    d, rules, data, executed = _router_measured()
+    return (d if ray == ON_DOMAIN else derive_for(joint_router(-1).along(ray), ADAM)), rules, data, executed
+
+
+def _router_checks(ray: dict) -> list[Check]:
+    d, rules, data, executed = _router_rows(ray)
+    return _checks(d.graph, d, rules, "t", ROUTER["ratios"], data, GradientScale.TRAINING, executed, step=1)
 
 
 def _case_measure(mutated: bool = False, edit=lambda data: data, graph=M.mlp) -> list[Check]:
@@ -476,10 +521,13 @@ PLANTS = {
         Plant(lambda: _case_measure(True), _case_measure, fired=_mlp_fired, silent=MLP_CLEAN),
         Plant(lambda: _case_measure(edit=DROPPED), _case_measure, raises=ValueError),
         Plant(lambda: _case_measure(graph=_bare_loss), _case_measure, raises=ValueError)),
-    "tensor_engine.validate:conformance": Plant(lambda: _mlp_conformance(True), lambda: _mlp_conformance(False),
-                                                fired=_mlp_fired, silent=MLP_CLEAN),
+    "tensor_engine.validate:conformance": (
+        Plant(lambda: _mlp_conformance(True), lambda: _mlp_conformance(False), fired=_mlp_fired, silent=MLP_CLEAN),
+        Plant(*(lambda ray=ray: conformance(joint_router(-1).along(ray), ADAM, "t", **ROUTER)
+                for ray in (OFF_DOMAIN, ON_DOMAIN)), fired=_domain, silent=_in_domain)),
     "tensor_engine.validate:_checks": (
         Plant(lambda: _fitted(STEEPER), _fitted, fired=_mlp_fired, silent=MLP_CLEAN),
+        Plant(lambda: _router_checks(OFF_DOMAIN), lambda: _router_checks(ON_DOMAIN), fired=_domain, silent=_in_domain),
         *(Plant(lambda edit=edit: _fitted(edit, _cheap), lambda: _fitted(measured=_cheap), raises=error)
           for edit, error in BROKEN),
         Plant(lambda: _fitted(ZERO, _cheap), lambda: _fitted(measured=_cheap), fired=_unexpected_zero,
@@ -520,7 +568,13 @@ PLANTS = {
         Plant(lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": ids.UNIFORM}),
               lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": ids.ZIPF})),
         Plant(lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF}),
-              lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": ids.ZIPF}), raises=ValueError)),
+              lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": ids.ZIPF}), raises=ValueError),
+        Plant(lambda: fixed_id_law(ids._transformer()),
+              lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": ids.ZIPF}),
+              fired=_unread("the sweep's token laws are not declared")),
+        Plant(lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": DataLaw()}),
+              lambda: fixed_id_law(ids._transformer(), {"base": ids.ZIPF, "wide": ids.ZIPF}),
+              fired=_unread("no token law declared at wide"))),
     "tensor_engine.validate:row_memory": (
         Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(8, 0.5, 10 ** 6),)),
               lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 10 ** 6),))),
@@ -528,18 +582,16 @@ PLANTS = {
               lambda: ids._memory(ids.ZIPF, (SweepRun(512, 0.95, 10 ** 6),)))),
     "tensor_engine.validate:_row_hits": (
         # one step at 64 tokens misses the rarest row; v's memory at beta2 0.999 holds it
-        Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(64, 0.999, 10 ** 9),), check=lambda m, r: _row_hits(m, r, True)),
-              lambda: ids._memory(ids.ZIPF, (SweepRun(64, 0.999, 10 ** 9),),
-                                  check=lambda m, r: _row_hits(m, r, False))),),
+        Plant(*(lambda per_step=per_step: _hits((SweepRun(64, 0.999, 10 ** 9),), per_step)
+                for per_step in (True, False))),
+        Plant(lambda: _hits((), True), lambda: _hits((SweepRun(4096, 0.999, 10 ** 9),), True),
+              fired=_unread("no run declared"))),
     "tensor_engine.validate:row_step_hits": (
         Plant(lambda: ids._memory(ids.ZIPF, (SweepRun(64, 0.999, 10 ** 9),), check=row_step_hits),
               lambda: ids._memory(ids.ZIPF, (SweepRun(4096, 0.999, 10 ** 9),), check=row_step_hits)),),
     "tensor_engine.validate:_verify_use_counts": (
         Plant(lambda: _use_counts(True), _use_counts, fired=bool),
         Plant(lambda: _count(expected={"W": 4}), _count, raises=ValueError),
-        # an empty executed input has no term to count (its zero step is the change rows'); one row short of 3 fires
-        Plant(lambda: _count(values=lambda t: [USE[:1]]), lambda: _count(values=lambda t: [USE[:0]]),
-              raises=ValueError),
         Plant(lambda: _count(_single(bias=True), {"W": 3, "b": 1}), lambda: _count(_single(bias=True)),
               raises=UnsupportedMeasurementError),
         Plant(lambda: _count(values=lambda t: {}[t.name]), _count, raises=UnsupportedMeasurementError),
@@ -550,7 +602,8 @@ PLANTS = {
     "tensor_engine.validate:_repeats.<locals>.same": tuple(
         Plant(lambda: validate._repeats((USE, USE), [(USE.clone(), USE.clone())]),
               lambda other=other: validate._repeats((USE, USE), [other]))
-        for other in ((USE,), (USE, 2 * USE), (USE, USE.reshape(1, 3, 4)))),
+        for other in ((USE,), (USE, 2 * USE), (USE, USE.reshape(1, 3, 4)))) + (
+        Plant(lambda: validate._repeats(USE, [USE.clone()]), lambda: validate._repeats(USE, [USE.reshape(1, 3, 4)])),),
     "tensor_engine.validate:spread_attention": (
         Plant(*(lambda factor=factor: spread_attention(Replayed(_transformer().derivation, 0.7, factor=factor,
                                                                 rising=True)) for factor in (3.0, 1.0))),

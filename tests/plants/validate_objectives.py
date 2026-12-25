@@ -25,7 +25,8 @@ from tensor_engine.primitives.keymask import objective
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import compare, expected_quantities, gate, measured, module_conformance
 from tests.plants import Plant, guards
-from tests.plants.validate import STEEPER, _cheap, _mlp_fired, _mlp_measured, _says
+from tests.plants.validate import (OFF_DOMAIN, ON_DOMAIN, STEEPER, _cheap, _domain, _in_domain, _mlp_fired,
+                                   _mlp_measured, _router_rows, _says)
 from tests.test_conformance import MLP_SIZES
 from tests.test_module_conformance import (EXAMPLE, MODULE_SEEDS, MODULE_SIZES, ONE_BLOCK_EXAMPLE, SDPA_EXAMPLE,
                                            BiaslessMLP, DroppedAttention, FrozenEmbeddingPreNormStack, ReluStack,
@@ -374,10 +375,10 @@ MISUSES = ((ValueError, lambda: _misused(steps=0)), (ValueError, lambda: _misuse
            (DerivationError, _wrong_extents))
 
 
-def _compared(edit=lambda data: data, measured=_mlp_measured, rules: bool = True) -> list:
+def _compared(edit=lambda data: data, measured=_mlp_measured, rules: bool = True, axis: str = "width") -> list:
     d, rendered, data, executed = measured()
     data = edit(data)
-    return compare(d.graph, d, "width", tuple(data), data, rendered if rules else None, executed=executed)
+    return compare(d.graph, d, axis, tuple(data), data, rendered if rules else None, executed=executed)
 
 
 def _mlp_clean(checks) -> bool:
@@ -387,14 +388,17 @@ def _mlp_clean(checks) -> bool:
 
 
 PLANTS = {
-    "tensor_engine.validate:_objective": guards(_objective, (), {
-        (MSE,): ValueError, (CROSS_ENTROPY, 2, torch.ones(2, 3, 5, 5)): U,
-        (CROSS_ENTROPY, 1, LOGITS, torch.zeros(2, dtype=torch.long)): ValueError}),
+    "tensor_engine.validate:_objective": (
+        Plant(lambda: _objective(MSE), lambda: _objective(MSE, 1, LOGITS, torch.zeros_like(LOGITS)), raises=ValueError),
+        *guards(_objective, (), {(CROSS_ENTROPY, 2, torch.ones(2, 3, 5, 5)): U,
+                                 (CROSS_ENTROPY, 1, LOGITS, torch.zeros(2, dtype=torch.long)): ValueError})),
     "tensor_engine.validate:_mean": guards(_two_losses, (3,), [(5,)], U),
     "tensor_engine.validate:_seeded": guards(
         lambda law, ratios: V._seeded(*_boundary(law, grows=True), ratios), (CROSS_ENTROPY, None),
         [(Objective("cross_entropy", "mean", "mean", "mean"), None)]),
-    "tensor_engine.validate:draw_targets": guards(_targets, (), {(MSE,): ValueError, (Objective(_supplied),): U}),
+    "tensor_engine.validate:draw_targets": (Plant(lambda: _targets(MSE), lambda: _targets(MSE, TARGETS),
+                                                  raises=ValueError),
+                                            Plant(lambda: _targets(Objective(_supplied)), _targets, raises=U)),
     "tensor_engine.validate:_HeldObjective.__call__": Plant(lambda: _held()(LOGITS, 2, 2),
                                                             lambda: _held()(LOGITS, 1, 2), raises=U),
     "tensor_engine.validate:_HeldObjective._draw": Plant(lambda: _held(MSE)._draw(LOGITS),
@@ -424,5 +428,7 @@ PLANTS = {
         *(Plant(misuse, _misused, raises=error) for error, misuse in MISUSES)),
     "tensor_engine.validate:compare": (
         Plant(lambda: _compared(STEEPER), _compared, fired=_mlp_fired, silent=_mlp_clean),
+        Plant(*(lambda ray=ray: _compared(measured=lambda: _router_rows(ray), axis="t")
+                for ray in (OFF_DOMAIN, ON_DOMAIN)), fired=_domain, silent=_in_domain),
         Plant(lambda: _compared(measured=_cheap, rules=False), lambda: _compared(measured=_cheap), raises=ValueError)),
 }

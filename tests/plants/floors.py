@@ -10,8 +10,9 @@ import torch
 import torch.nn.functional as F
 from torch import fx
 
-from tensor_engine import ADAM, derive_for, parameterize
-from tensor_engine.assumptions import FLOOR_ROWS_CHECK, SINKHORN_RANGE_CHECK, floor_attained, lower_premise
+from tensor_engine import ADAM, core, derive_for, parameterize
+from tensor_engine.assumptions import (FLOOR_ROWS_CHECK, POOL_OUTPUT_CHECK, SINKHORN_RANGE_CHECK, floor_attained,
+                                       lower_premise)
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph
@@ -68,14 +69,15 @@ def _sums():
     return derive_for(g, ADAM)
 
 
-def _rows(method: str, *names, level=EVERY):
+def _rows(method: str, *names, level=EVERY, bare: bool = False):
     """``method`` of `measurable.Rows` on `_sums`'s tensors ``names`` at rows over the first one's last dim (`kept`:
-    the others steps reading the first, held at ``level``)."""
+    the others steps reading the first, held at ``level``); ``bare``: `of` read as without the verified core."""
     d = _sums()
     found, t = Rows(d), d.graph.tensors   # exercise the rule, not the derivation's cached level
     over = (t[names[0]].dims[-1],)
     if method == "of":
-        return found.of(t[names[0]], over)
+        with mock.patch.object(core, "available", lambda: False) if bare else nullcontext():
+            return found.of(t[names[0]], over)
     if method == "kept":
         return found.kept(t[names[0]], over, level, [t[name] for name in names[1:]])
     if method == "fresh":
@@ -89,9 +91,14 @@ def _certificate(name: str, side: str = "output"):
 
 
 @cache
-def _machine():
-    """h at float64's default eps."""
-    d = derive_for(eps._machine_premised(torch.float64), ADAM)
+def _machine(fn: str):
+    """A norm h at float64's default eps over ``fn`` (W_a x): a base value read through relu, none through gelu."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in", base_size=16), g.dim("hidden", base_size=32, width=1), g.dim("out", base_size=8)
+    h = g.norm(g.act(g.linear(g.input("x", d_in), n, "W_a"), fn), "h", eps=torch.finfo(torch.float64).eps,
+               default_eps=True, gain=False)
+    g.loss(g.linear(h, d_out, "W_out"), CROSS_ENTROPY)
+    d = derive_for(g, ADAM)
     return _op(d, "h"), d
 
 
@@ -209,11 +216,21 @@ def _loss(function) -> list[dict]:
     return _configuration(fx.symbolic_trace(lambda x, y: function(x, y)))
 
 
+class _Held(torch.nn.Module):
+    """A linear map whose module holds ``setting`` as a public attribute, its output beside a number (its last
+    argument read)."""
+
+    def __init__(self, setting):
+        super().__init__()
+        self.linear = torch.nn.Linear(2, 2)
+        self.linear.setting = setting
+
+    def forward(self, x):
+        return self.linear(x), 0.5
+
+
 def _leaf(setting) -> list[dict]:
-    """The `_configuration` of a linear map whose module holds ``setting`` as a public attribute."""
-    linear = torch.nn.Linear(2, 2)
-    linear.setting = setting
-    return _configuration(fx.symbolic_trace(torch.nn.Sequential(linear)))
+    return _configuration(fx.symbolic_trace(_Held(setting)))
 
 
 def _scaled_at(scale: dict) -> dict:
@@ -257,7 +274,7 @@ def _branch(factor: float = 1.0):
 
 
 PLANTS = {
-    "tensor_engine.assumptions:floor_attained": guards(floor_attained, ("output", "n"), [("bogus", "n")]),
+    "tensor_engine.assumptions:floor_attained": guards(floor_attained, ("gradient", "n"), [("bogus", "n")]),
     "tensor_engine.primitives.base:floor_certificate": (
         Plant(lambda: floor_certificate(*_certified(), "gradient"), lambda: floor_certificate(*_certified(), "output"),
               **NONE),
@@ -267,16 +284,20 @@ PLANTS = {
         lambda: _rows("of", "echo_sum"), lambda: _rows("of", "fresh_sum"), **NONE),
     "tensor_engine.measurable:Rows.of": (Plant(lambda: _rows("of", "x"), lambda: _rows("of", "fresh_sum"), **NONE),
                                          Plant(lambda: _rows("of", "echo_sum"), lambda: _rows("of", "fresh_sum"),
-                                               **NONE)),
+                                               **NONE),
+                                         Plant(lambda: _rows("of", "fresh_sum", bare=True),
+                                               lambda: _rows("of", "fresh_sum"), **NONE)),
     # the hypothesis holds; the echo sum reads it and keeps no floor
     "tensor_engine.measurable:Rows.kept": Plant(lambda: _rows("kept", "W_in", "fresh_sum", "echo_sum"),
                                                 lambda: _rows("kept", "W_in", "fresh_sum"), **NONE),
     "tensor_engine.measurable:Rows.fresh": Plant(lambda: _rows("fresh", "W_in", "W_mid"),
                                                  lambda: _rows("fresh", "W_mid", "W_in"), **NONE),
-    "tensor_engine.measurable:Rows.summed": Plant(lambda: _rows("summed", "W_in", "copy"),
-                                                  lambda: _rows("summed", "W_in", "W_mid"), **NONE),
-    "tensor_engine.primitives.base:other_eps": Plant(lambda: other_eps(*_machine(), torch.float32),
-                                                     lambda: other_eps(*_machine(), torch.float64)),
+    "tensor_engine.measurable:Rows.summed": (Plant(lambda: _rows("summed", "W_in", "copy"),
+                                                   lambda: _rows("summed", "W_in", "W_mid"), **NONE),
+                                             Plant(lambda: _rows("summed", "echo_sum"),
+                                                   lambda: _rows("summed", "fresh_sum"), **NONE)),
+    "tensor_engine.primitives.base:other_eps": Plant(lambda: other_eps(*_machine("relu"), torch.float32),
+                                                     lambda: other_eps(*_machine("gelu"), torch.float32)),
     "tensor_engine.parameterization:require_branch": guards(
         lambda width: require_branch(_ended(), {"width": width}, STEP_FIELDS), (64,), [(128,)], raises=DerivationError),
     "tensor_engine.parameterization:require_factor_branch": guards(
@@ -303,7 +324,7 @@ PLANTS = {
         lambda: _base_build_reading(2), lambda: _base_build_reading(1),
         fired=lambda found: not found.margins and "not the base build" in found.unmeasured["B"],
         silent=lambda found: found.confirmed),
-    "tensor_engine.assumptions:lower_premise": guards(lambda check: lower_premise(check, "q", []), (FLOOR_ROWS_CHECK,),
+    "tensor_engine.assumptions:lower_premise": guards(lambda check: lower_premise(check, "q", []), (POOL_OUTPUT_CHECK,),
                                                       [("bogus",)]),
     "tensor_engine.validate:floor_branch": (Plant(lambda: _branch(1e3), _branch),
                                             Plant(lambda: _scaled_branch(64), lambda: _scaled_branch(32),

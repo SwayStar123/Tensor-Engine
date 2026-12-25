@@ -14,7 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import validate as V
-from tensor_engine.calculus import ADAM, Constraint
+from tensor_engine.calculus import ADAM, Constraint, Manifold
 from tensor_engine.damped import Sizes
 from tensor_engine.errors import UnsupportedMeasurementError as U
 from tensor_engine.validate import AtRoundoff, Check, Executed, ShippedModel, gate
@@ -35,14 +35,14 @@ def _update_args(measured) -> tuple:
     return spy.call_args.args
 
 
-def _updated(edit=lambda data: data, measured=_mlp_measured, unstepped: bool = False, constrained: bool = False
-             ) -> list:
+def _updated(edit=lambda data: data, measured=_mlp_measured, unstepped: bool = False, kept=None) -> list:
     """`_update_checks` of ``measured``'s run, its data through ``edit``; with ``unstepped``, read as measured at no
-    first step; with ``constrained``, every class kept on a bare `Constraint` (a retraction no first step reads)."""
+    first step; with ``kept``, every class kept on that constraint (a bare `Constraint`: a retraction no first step
+    reads)."""
     d, rules, axis, ratios, data, checks, grads, executed = _update_args(measured)
     if unstepped:
         executed = replace(executed, first_step=None)
-    with mock.patch.object(type(ADAM), "manifold_for", lambda self, p, g: Constraint()) if constrained \
+    with mock.patch.object(type(ADAM), "manifold_for", lambda self, p, g: kept) if kept is not None \
             else nullcontext():
         return V._update_checks(d, rules, axis, ratios, edit(data), checks, grads, executed)
 
@@ -94,8 +94,9 @@ PLANTS = {
     "tensor_engine.validate:_update_checks": (
         Plant(lambda: _updated(STEEPER_UPDATE), _updated, fired=lambda out: bool(V.fired(out, MLP_SIZES)),
               silent=lambda out: bool(out) and gate(out, MLP_SIZES) == ([], [])),
-        *guards(_updated, (SAME, _cheap), {(SAME, _cheap, True): ValueError, (ZERO_SEED, _cheap): U,
-                                           (SAME, _cheap, False, True): ValueError})),
+        *guards(_updated, (SAME, _cheap), {(SAME, _cheap, True): ValueError, (ZERO_SEED, _cheap): U}),
+        Plant(lambda: _updated(SAME, _cheap, kept=Constraint()), lambda: _updated(SAME, _cheap, kept=Manifold()),
+              raises=ValueError)),
     "tensor_engine.validate:aligned_rows": Plant(lambda: _aligned(0.5), lambda: _aligned(0.0),
                                                  fired=lambda out: bool(out[1].refuted and out[0][0].undetermined),
                                                  silent=lambda out: out[1].confirmed and not out[0][0].undetermined),
