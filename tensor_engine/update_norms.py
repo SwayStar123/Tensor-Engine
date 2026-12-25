@@ -751,7 +751,7 @@ class PostSecondMoment(Wrapper):
         name = f"{self.inner.name}_{self.block.value}_moment"
         # RMSprop's alpha is the user's setting, no published default: the name carries it beside the variant's 0.99
         momentum_free = isinstance(self.inner, Identity) and self.inner.form is None
-        return {0.99: name}.get(self.beta, f"{name}_beta{self.beta}") if momentum_free else name
+        return f"{name}_beta{self.beta}" if momentum_free and self.beta != 0.99 else name
 
     def second_moment_statistics(self, geometry):
         return "its V averages its inner step's squares Q(G)^2"
