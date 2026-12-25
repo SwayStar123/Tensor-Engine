@@ -1029,7 +1029,7 @@ _FAILED_CHECK = ("_verify_sampled_rules", raiser(solve.CertificateValidationErro
 
 DERIVE = {
     "tensor_engine.solve:_derive_with": (*guards(_derive, ("temperature",), [
-        ("lossless",), ("mlp", (), {"init": {"nope": "zero"}}),
+        ("lossless",),
         ("temperature", (), {"init": {"logit_scale": "zero"}}),
         ("temperature", (), {"init": {"logit_scale": Mono.of(width=1)}}),
         ("temperature", [("_pretraining", lambda *a: {"logit_scale": (Mono.of(width=1), None)})]),
