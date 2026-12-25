@@ -901,14 +901,17 @@ LP = {
         Plant(lambda: _branches([], [A], {}, (), None), lambda: _within_cases(10), raises=solve.Unbounded)),
     "tensor_engine.solve:_certify_branches.<locals>.empty_certificate": guards(_empty_branch, (False,), [(True,)],
                                                                                solve.CertificateValidationError),
-    "tensor_engine.solve:_lexicographic_solve": (Plant(_infeasible_again, lambda: _lp(BOX), raises=solve.Infeasible),
-                                                 *guards(_lp, (BOX, (A, B)), [
+    "tensor_engine.solve:_lexicographic_solve": (
+        Plant(_infeasible_again, lambda: _lp(BOX), raises=solve.Infeasible),
+        *guards(_lp, (BOX, (A,), (), True), [
+            (BOX, (A,), [("rational_point", raiser(Inexact("planted")))], True),
+            (BOX, (A,), [("rational_point", _point_off(solve.rational_point))], True)],
+            solve.CertificateValidationError),
+        *guards(_lp, (BOX, (A, B)), [
         ([], (A,)), ([], (A,), [("recession", raiser(Inexact("planted")))]), (EMPTY,),
-        (BOX, (A,), [("exact_dual", raiser(ValueError("planted")))]), (EMPTY, ()),
-        (BOX, (A,), [("rational_point", raiser(Inexact("planted")))], True), (ROUNDED,),
-        (BOX, (A,), [("rational_point", _point_off(solve.rational_point))], True)],
+        (BOX, (A,), [("exact_dual", raiser(ValueError("planted")))]), (EMPTY, ()), (ROUNDED,)],
         (solve.Unbounded, solve.CertificateValidationError, solve.Infeasible, solve.CertificateValidationError,
-         solve.Infeasible, solve.CertificateValidationError, solve.Infeasible, solve.CertificateValidationError))),
+         solve.Infeasible, solve.Infeasible))),
     "tensor_engine.solve:_solve_axis_unlogged.<locals>.run": guards(_axis, ((_EITHER,),), [
         ((_EITHER,), [("desiderata.MAX_CASES", 0)]), ((_either(({A: 1}, -1), ({A: -1}, -2)),),),
         ((), [("_lexicographic_max", _lexmax_off)])],

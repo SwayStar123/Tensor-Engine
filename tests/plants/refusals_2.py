@@ -518,7 +518,7 @@ P_ = "test_physical_layouts::"
 R_ = "test_frontend_refusals::"
 G_ = "test_frontend_gather::"
 L_ = "test_frontend_cases_layout::"
-# a `_Builder` method: a case tracing a model through it, and cases refused at its raises (tests of the repo run with
+# a `_Builder` method: a case tracing a model through it, and cases refused at its raises, or a list of such groups (tests of the repo run with
 # their refusal passed on, model bodies, or a recorded call again on an internal value the models do not produce)
 BUILDER = {
     "materialize_layout": (_b(lambda m, q, k: q.transpose(1, 2).mean(-1)),
@@ -533,18 +533,24 @@ BUILDER = {
         partial(_grid, lambda t: t.expand(2, -1, -1)),
         "test_frontend_reach::test_added_buffer_rms_drift_is_accepted_inside_its_sampling_noise_only[-1-False-pair]",
         "test_frontend_reach::test_added_buffer_growing_along_positions_rejects")),
-    "multiply": (_b(TABLE_PRODUCT), (
-        P_ + "test_a_zero_table_computed_from_a_runtime_extent_is_refused",
-        P_ + "test_a_zero_table_that_broadcasts_the_tensor_is_refused",
-        F_ + "test_fixed_table_products_execute_or_reject_reciprocal[2.0-False-reverse_div]",
-        _a("multiply", TABLE_PRODUCT, _overridden(fixed_table_values=lambda real, n, node: [torch.ones(5, 1),
-                                                                                           torch.ones(1, 1)])),
-        _a("multiply", TABLE_PRODUCT, _wide_table), _b(lambda m, q, k: q / torch.zeros(5, 1)),
-        _b(lambda m, q, k: q * torch.full((5, 1), float("inf"))),
-        _b(lambda m, q, k: q * torch.ones(3, 1, 1, 1)), _b(lambda m, q, k: q / m.q.bias),
-        P_ + "test_a_view_of_a_gain_over_two_feature_axes_of_a_physical_layout_is_refused",
-        _b(lambda m, q, k: q / k), F_ + "test_a_constant_divided_by_a_tensor_is_not_a_scale",
-        F_ + "test_a_constant_times_the_residual_stream_is_refused")),
+    # one group per operand kind: a zero table, a fixed table, a parameter, a tensor, a constant
+    "multiply": [
+        (_b(lambda m, q, k: q * torch.zeros(5, 1)), (
+            P_ + "test_a_zero_table_computed_from_a_runtime_extent_is_refused",
+            P_ + "test_a_zero_table_that_broadcasts_the_tensor_is_refused")),
+        (_b(TABLE_PRODUCT), (
+            F_ + "test_fixed_table_products_execute_or_reject_reciprocal[2.0-False-reverse_div]",
+            _a("multiply", TABLE_PRODUCT, _overridden(fixed_table_values=lambda real, n, node: [torch.ones(5, 1),
+                                                                                               torch.ones(1, 1)])),
+            _a("multiply", TABLE_PRODUCT, _wide_table), _b(lambda m, q, k: q / torch.zeros(5, 1)),
+            _b(lambda m, q, k: q * torch.full((5, 1), float("inf"))))),
+        (_b(GAIN), (
+            _b(lambda m, q, k: q / m.q.bias),
+            P_ + "test_a_view_of_a_gain_over_two_feature_axes_of_a_physical_layout_is_refused")),
+        (_b(lambda m, q, k: q * k), (_b(lambda m, q, k: q / k),)),
+        (_b(lambda m, q, k: q * 2.0), (
+            F_ + "test_a_constant_divided_by_a_tensor_is_not_a_scale",
+            F_ + "test_a_constant_times_the_residual_stream_is_refused"))],
     "varied_axes": (_b(GAIN), (_a("varied_axes", GAIN, _changed(2, axes=lambda x: [*x.axes[:-1], Axis("pos")])),)),
     "power": (F_ + "test_a_shape_derived_constant_exponent_traces_as_a_product", tuple(
         F_ + test for test in (
@@ -782,8 +788,9 @@ PLANTS = {
 }
 
 PLANTS |= {f"tensor_engine.frontend:_Builder.{method}": tuple(
-    Plant(partial(_case, fault), partial(_case, clean), raises=FrontendError) for fault in faults)
-    for method, (clean, faults) in BUILDER.items()}
+    Plant(partial(_case, fault), partial(_case, clean), raises=FrontendError)
+    for clean, faults in (groups if isinstance(groups, list) else [groups]) for fault in faults)
+    for method, groups in BUILDER.items()}
 
 NOT_CHECKS = {
     "tensor_engine.primitives.base:Primitive.stream_role":
