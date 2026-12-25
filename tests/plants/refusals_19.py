@@ -26,7 +26,7 @@ from tests.frontend_cases_params import HEADDIM, Pair
 from tests.frontend_cases_params import tokens_example as params_example
 from tests.plants import Plant, calls, guards
 from tests.test_executor import _residual_layout, _residual_run
-from tests.test_frontend_reach import _joined, _latent_rules, _scalar_written, _written, _Block, _halves
+from tests.test_frontend_reach import _latent_rules, _scalar_written, _written, _Block, _halves
 from tests.test_fused_slices import Attention, derived
 
 TOKENS = {"x": "BTF"}
@@ -111,6 +111,16 @@ def _pooled():
     return trace(lambda width: _Block(width, body), lambda m: (torch.randn(2, 1, m.width),), (8, 16), {"x": "BTF"})
 
 
+def sort(x):
+    """A user's function named like torch's: `call_key` keeps its module."""
+    return x
+
+
+def _zero_padded(key, shared):
+    """A fresh tensor read whole, no slice of it copied into: left as it is."""
+    return torch.cat([key, shared + torch.zeros_like(shared)], dim=-1)
+
+
 def _layout_graph() -> Graph:
     g = Graph()
     x = g.input("x", g.dim("in"), encoding="dense")
@@ -182,7 +192,9 @@ def _tail_refusal(steps=(1, 1), why=None, blind=()):
 PLANTS = {
     "tensor_engine.fx_ops:call_key": (
         Plant(lambda: call_key("output", None), lambda: call_key("call_function", torch.relu),
-              fired=lambda key: key is None, silent=lambda key: key == "relu"),),
+              fired=lambda key: key is None, silent=lambda key: key == "relu"),
+        Plant(lambda: call_key("call_method", "sort"), lambda: call_key("call_function", sort),
+              fired=lambda key: key == "sort", silent=lambda key: key == f"{__name__}.sort")),
     "tensor_engine.fx_rewrites:_addcmul": tuple(
         Plant(lambda f=f: _mapped(ADDCMUL[f]), lambda: _mapped(ADDCMUL["clean"]), raises=FrontendError)
         for f in ("out", "computed value")),
@@ -200,7 +212,7 @@ PLANTS = {
         lambda: _split("empty_read"), lambda: _split("split"), raises=FrontendError),
     "tensor_engine.fx_rewrites:slice_writes_as_cat": (
         Plant(_pooled, lambda: _latent_rules(_written), raises=FrontendError),
-        Plant(lambda: _latent_rules(_scalar_written), lambda: _latent_rules(_joined), raises=FrontendError)),
+        Plant(lambda: _latent_rules(_scalar_written), lambda: _latent_rules(_zero_padded), raises=FrontendError)),
     "tensor_engine.calculus:Rotated._unmodelled": (
         Plant(lambda: Rotated(right=False, rank="one")._unmodelled("full"),
               lambda: Rotated(right=False, rank="one")._unmodelled("one")),

@@ -17,7 +17,8 @@ WIDTHS = (32, 64)
 
 
 class _Drawn(nn.Module):
-    """A linear map whose forward draws as ``form`` says (``clean``: noise like its input)."""
+    """A linear map whose forward draws as ``form`` says (``clean``: noise like its input; ``fresh``: written over a
+    fresh zero tensor)."""
     def __init__(self, width, form):
         super().__init__()
         self.form = form
@@ -28,6 +29,8 @@ class _Drawn(nn.Module):
         h = self.a(x)
         if self.form == "clean":
             h = h + torch.randn_like(h)
+        elif self.form == "fresh":
+            h = h + torch.zeros_like(h).normal_()
         elif self.form == "not_fresh":
             fresh = torch.zeros_like(h)
             h = h + fresh.normal_() + fresh
@@ -123,10 +126,10 @@ PLANTS = {
     "tensor_engine.frontend:_Builder.random_draw": tuple(
         Plant(lambda form=form: _noisy(form), lambda: _draw("clean"), raises=FrontendError)
         for form in ("uniform", "bernoulli", "mean", "stacked")),
-    "tensor_engine.frontend:_Builder.drawn_axes": tuple(
-        Plant(lambda form=form: _draw(form), lambda: _draw("clean"), raises=FrontendError)
-        for form in ("not_fresh", "flattened")) + (
-        Plant(lambda: _noisy("literal"), lambda: _draw("clean"), raises=FrontendError),),
+    "tensor_engine.frontend:_Builder.drawn_axes": (
+        Plant(lambda: _draw("not_fresh"), lambda: _draw("fresh"), raises=FrontendError),
+        Plant(lambda: _draw("flattened"), lambda: _draw("clean"), raises=FrontendError),
+        Plant(lambda: _noisy("literal"), lambda: _draw("clean"), raises=FrontendError)),
     "tensor_engine.frontend:_ReplayedDraws.__torch_function__": Plant(
         lambda: _replayed([]), lambda: _replayed([torch.zeros(3)]), raises=FrontendError),
     "tensor_engine.frontend:_Builder.score_mask": Plant(

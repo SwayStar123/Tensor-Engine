@@ -15,7 +15,7 @@ from tensor_engine.compounding import _regularized_gamma
 from tensor_engine.errors import CertificateValidationError, DerivationError
 from tensor_engine.index_maps import extents
 from tensor_engine.graph import DENSE, Dim, _Unfixed, batch_factor, exact_count
-from tensor_engine.lp import Inexact, carriers, recession
+from tensor_engine.lp import Inexact, NoAlternatives, carriers, recession
 from tensor_engine.max_norm import Log
 from tensor_engine.primitives.bias import AddedParameter, Bias
 from tensor_engine.rules_data import _load_rational_data
@@ -27,23 +27,24 @@ from tests.test_float_decisions_lp import TINY
 
 F = Fraction
 FIXED, GROWING = Dim("v", Mono(), 4), Dim("h", Mono.of(width=1), 4)
+POSITIONS, BOUND = ("input", "x", 1), {("x", 1): (4, Mono())}       # an input's positions, bound to 4 at scale one
 
 
-def _leaf():
-    """`exact_count`'s leaf (`count_value`'s second argument)."""
-    return calls(graph_module, "count_value", lambda: exact_count(FIXED))[0][0][1]
+def _leaf(**bound):
+    """`exact_count`'s leaf (`count_value`'s second argument), given ``bound``'s keywords."""
+    return calls(graph_module, "count_value", lambda: exact_count(FIXED, **bound))[0][0][1]
 
 
-def _counted(layout):
+def _counted(layout, building: bool = False):
     """An input of 4 positions and a relu of it whose recorded layout is ``layout``'s: its extent (a rule's count and
-    a recorded one must agree)."""
+    a recorded one must agree, unless the graph is still ``building``)."""
     g = Graph()
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding=DENSE)
     x.layout = ("batch", 4, d)
     h = g.act(x, "relu", name="h")
     h.layout = ("batch", layout, d)
-    return extents(g)[h]
+    return extents(g, building)[h]
 
 
 @functools.cache
@@ -67,14 +68,28 @@ def _lineage(unlinked: bool):
 
 def _gauge_direction(coupling: Fraction):
     """`_direction` moving variable 0 against 1, tied to 2 by d1 = ``coupling`` d2 (HiGHS drops a TINY one)."""
-    cert = SimpleNamespace(rows=[({1: F(1), 2: -coupling}, F(0))], disjunctions=[], frozen=(), pins=[], loss=[],
-                           order=[0, 1, 2], names=["p", "q", "r"])
-    return _direction(SimpleNamespace(n=3, cert=cert, x=[F(0)] * 3), [0], 0, [])
+    return _moved([({1: F(1), 2: -coupling}, F(0))], 3)
+
+
+def _moved(rows: list, n: int):
+    """`_direction` moving variable 0 of ``n`` against the others, tied by ``rows``."""
+    cert = SimpleNamespace(rows=rows, disjunctions=[], frozen=(), pins=[], loss=[], order=[*range(n)],
+                           names=[f"x{k}" for k in range(n)])
+    return _direction(SimpleNamespace(n=n, cert=cert, x=[F(0)] * n), [0], 0, [])
 
 
 def _feasible(rows: list, n: int):
     """`carriers` choosing x0 <= 2 against ``rows`` (its nested `feasible` decides each piece)."""
     return carriers(rows, n, {}, [[({0: F(1)}, F(2))]])
+
+
+def _exhausted() -> NoAlternatives:
+    """`carriers` on infeasible rows: `feasible` proves the piece infeasible exactly, so no alternative remains."""
+    try:
+        _feasible(INFEASIBLE, 1)
+    except NoAlternatives as error:
+        return error
+    raise AssertionError("infeasible rows found a carrier")
 
 
 HALF = F(1, 2)
@@ -90,15 +105,18 @@ PLANTS = {
     "tensor_engine.claims.core:Enclosure.__post_init__": guards(Enclosure, (F(1), F(2)), [(F(2), F(1)), (1, F(2))]),
     "tensor_engine.claims.core:BetaRange.__post_init__": guards(
         BetaRange, (1, F(0), True, None, False), [(1, F(0), True, None, True)]),
-    "tensor_engine.lp:carriers.<locals>.feasible": guards(
-        _feasible, ([({0: F(-1)}, F(-1))], 1), [(ABOVE_ONE, 1)], CertificateValidationError),
+    "tensor_engine.lp:carriers.<locals>.feasible": Plant(
+        lambda: _feasible(ABOVE_ONE, 1), _exhausted, raises=CertificateValidationError),
     "tensor_engine.compounding:_regularized_gamma": guards(
         _regularized_gamma, (HALF, F(1), Arithmetic(20)), [(F(1), F(1), Arithmetic(20))]),
-    "tensor_engine.index_maps:_transfer": guards(_counted, (4,), [(Mono.of(width=1),)]),
+    "tensor_engine.index_maps:_transfer": (
+        Plant(lambda: _counted(Mono.of(width=1)), lambda: _counted(Mono.of(width=1), True), raises=ValueError),
+        Plant(lambda: _counted(Mono.of(width=1), True), lambda: _counted(4, True),
+              fired=lambda e: e.count is None, silent=lambda e: e.count is not None)),
     "tensor_engine.graph:batch_factor": guards(batch_factor, (Mono.of(batch=1), None, "W"),
                                                [(Mono.of(batch=2), None, "W")], DerivationError),
-    "tensor_engine.graph:exact_count.<locals>.leaf": Plant(lambda: _leaf()(GROWING), lambda: _leaf()(FIXED),
-                                                           raises=_Unfixed),
+    "tensor_engine.graph:exact_count.<locals>.leaf": Plant(
+        lambda: _leaf()(GROWING), lambda: _leaf(positions=BOUND)(POSITIONS), raises=_Unfixed),
     # x0 <= 1: -x0 is unbounded above; no point of the infeasible rows, no ray of the bounded x0
     "tensor_engine.lp:recession": guards(recession, ([({0: F(1)}, F(1))], 1, {}, {0: F(-1)}),
                                          [(INFEASIBLE, 1, {}, {0: F(-1)}), ([({0: F(1)}, F(1))], 1, {}, {0: F(1)})],
@@ -113,5 +131,8 @@ PLANTS = {
         _certify_infeasible, (INFEASIBLE, 1, {}, "width", 0, "infeasible"),
         [([({0: F(1)}, F(1))], 1, {}, "width", 0, "infeasible")], CertificateValidationError),
     "tensor_engine.step_constants:gamma_ratio": guards(gamma_ratio, (1.0,), [(0.0,)]),
-    "tensor_engine.uniqueness:_direction": guards(_gauge_direction, (F(1),), [(TINY,)], CertificateValidationError),
+    # d1 = d0 with d0 = -1: no move raises x1, proved exactly
+    "tensor_engine.uniqueness:_direction": Plant(
+        lambda: _gauge_direction(TINY), lambda: _moved([({0: F(-1), 1: F(1)}, F(0))], 2),
+        raises=CertificateValidationError),
 }
