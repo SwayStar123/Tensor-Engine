@@ -25,7 +25,7 @@ from tensor_engine.primitives.keymask import objective
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import compare, expected_quantities, gate, measured, module_conformance
 from tests.plants import Plant, guards
-from tests.plants.validate import STEEPER, _cheap, _mlp_fired, _mlp_measured
+from tests.plants.validate import STEEPER, _cheap, _mlp_fired, _mlp_measured, _says
 from tests.test_conformance import MLP_SIZES
 from tests.test_module_conformance import (EXAMPLE, MODULE_SEEDS, MODULE_SIZES, ONE_BLOCK_EXAMPLE, SDPA_EXAMPLE,
                                            BiaslessMLP, DroppedAttention, FrozenEmbeddingPreNormStack, ReluStack,
@@ -407,9 +407,9 @@ PLANTS = {
     "tensor_engine.validate:UserModule.surrogate": (
         Plant(lambda: _module("repeated", logits=True, objective=replace(CROSS_ENTROPY, law=None)).surrogate(),
               lambda: _module("repeated", logits=True).surrogate(),
-              fired=lambda why: why is not None and "its objective's law is undeclared" in why),
+              **_says("its objective's law is undeclared")),
         Plant(lambda: _surrogate(TwiceReturned), lambda: _surrogate(BiaslessMLP),
-              fired=lambda why: why is not None and "no returned value is located" in why)),
+              **_says("no returned value is located"))),
     "tensor_engine.validate:_module_measured": (
         *guards(lambda fault: _measured(fault=fault), (None,), {
             ("unstepped",): ValueError, ("recording",): ValueError}),

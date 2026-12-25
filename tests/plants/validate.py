@@ -60,7 +60,7 @@ GATED = ((OFF, 0, ""), (replace(AT, refuted="a premise its run refutes"), 0, "")
          (replace(AT, unmeasured="units at roundoff"), 1, ""))
 
 
-def _sorted(check: Check, side: int, added: str):
+def _lands(check: Check, side: int, added: str):
     """Whether `gate`'s pair holds ``check`` alone, on ``side``, its entry the check's text then ``added``."""
     def reads(found) -> bool:
         return not found[1 - side] and len(found[side]) == 1 and found[side][0].startswith(f"{check}{added}")
@@ -242,9 +242,9 @@ def _undeclared(inputs_are_data: bool) -> str | None:
     return model.undeclared(_op(model, "probs0"))
 
 
-def _says(part: str):
-    """A reader of a ``str | None`` verdict: fired by a reason holding ``part``."""
-    return lambda why: why is not None and part in why
+def _says(part: str) -> dict:
+    """The readers of a ``str | None`` verdict: fired by a reason holding ``part``, silent on None alone."""
+    return {"fired": lambda why: why is not None and part in why, "silent": lambda why: why is None}
 
 
 @cache
@@ -264,6 +264,10 @@ def _credited():
 def _verified(**weakened) -> Verification:
     """`verified` of `_credited`'s derivation with the fields ``weakened`` replaced."""
     return verified(replace(_credited()[0], **weakened))
+
+
+def _proved(found: Verification) -> bool:
+    return found == Verification(Level.PROVED)
 
 
 def _uncredited() -> str:
@@ -419,24 +423,25 @@ PLANTS = {
               lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5)))
         for missing in (1, 2)),
     "tensor_engine.validate:_unplaced": Plant(lambda: _unplaced(True), lambda: _unplaced(False),
-                                              fired=_says("along width past ")),
+                                              **_says("along width past ")),
     "tensor_engine.validate:_decoded": Plant(
         lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", Unrebuilt(1, 2)))), "a"),
         lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", 1))), "a"), raises=validate.Undecoded),
     "tensor_engine.validate:Check.failure": tuple(
         Plant(lambda c=fault: c.failure(MODULE_SIZES, ERROR_RATE), lambda c=clean: c.failure(MODULE_SIZES, ERROR_RATE),
-              fired=lambda why, said=f"{fault}{added}": why == said)
+              fired=lambda why, said=f"{fault}{added}": why == said, silent=lambda why: why is None)
         for fault, clean, added in FAILURES),
     "tensor_engine.validate:gate": tuple(
         Plant(lambda c=check: gate([c], MODULE_SIZES), lambda: gate([AT], MODULE_SIZES),
-              fired=_sorted(check, side, added), silent=lambda found: found == ([], []))
+              fired=_lands(check, side, added), silent=lambda found: found == ([], []))
         for check, side, added in GATED),
     "tensor_engine.validate:off": Plant(lambda: off([NOISY], MODULE_SIZES), lambda: off([AT], MODULE_SIZES)),
     "tensor_engine.validate:misses": Plant(lambda: misses([NOISY], MODULE_SIZES), lambda: misses([AT], MODULE_SIZES)),
     # a failure only: noise that hides a deviation (`off` fires on it) stays silent
     "tensor_engine.validate:fired": Plant(lambda: validate.fired([OFF], MODULE_SIZES),
                                           lambda: validate.fired([NOISY], MODULE_SIZES),
-                                          fired=lambda found: found == [str(OFF)]),
+                                          fired=lambda found: found == [str(OFF)],
+                                          silent=lambda found: found == []),
     "tensor_engine.validate:expect": (
         Plant(lambda: _expected(replace(RESTING, axis="depth")), lambda: _expected(RESTING), fired=_gated),
         Plant(lambda: _expected(RESTING, replace(DOWN, stated=())), lambda: _expected(RESTING), fired=_gated),
@@ -490,12 +495,12 @@ PLANTS = {
     "tensor_engine.validate:_ModuleRecorder.check_reference": Plant(lambda: _sdpa_run(True), lambda: _sdpa_run(False),
                                                                     raises=AssertionError),
     "tensor_engine.validate:law_free": (
-        Plant(lambda: _law_free(DENSE), lambda: _law_free(ONE_HOT), fired=_says("reads dense input x0")),
+        Plant(lambda: _law_free(DENSE), lambda: _law_free(ONE_HOT), **_says("reads dense input x0")),
         Plant(lambda: _law_free(ONE_HOT, POSITION_INDEX), lambda: _law_free(ONE_HOT),
-              fired=_says("reads inputs x0, x1 together")),
-        Plant(lambda: _mixing("probs0"), lambda: _mixing("embed"), fired=_says("mixes positions of ids tokens"))),
+              **_says("reads inputs x0, x1 together")),
+        Plant(lambda: _mixing("probs0"), lambda: _mixing("embed"), **_says("mixes positions of ids tokens"))),
     "tensor_engine.validate:ShippedModel.undeclared": Plant(lambda: _undeclared(False), lambda: _undeclared(True),
-                                                            fired=_says("mixes positions of ids tokens")),
+                                                            **_says("mixes positions of ids tokens")),
     "tensor_engine.validate:norm_eps_dominance": Plant(
         *(lambda e=e: norm_eps_dominance(eps._shipped(eps._norm_mlp("rms", e), eps.NORM_MLP, batch=4, seq=4),
                                          seeds=eps.SEEDS) for e in (1e3, 1e-12))),
@@ -558,11 +563,11 @@ PLANTS = {
               raises=ValueError)),
     # one weak link each: an assumption, an unresolved issue, a claim without Lean credit
     "tensor_engine.verification:verified": (
-        Plant(lambda: _verified(stated=(DENSE_GRADIENT_SUPPORT,)), _verified,
+        Plant(lambda: _verified(stated=(DENSE_GRADIENT_SUPPORT,)), _verified, silent=_proved,
               fired=lambda v: (v.level, v.stated) == (Level.STATED, (DENSE_GRADIENT_SUPPORT.name,))),
-        Plant(lambda: _verified(issues=["an unresolved issue"]), _verified,
+        Plant(lambda: _verified(issues=["an unresolved issue"]), _verified, silent=_proved,
               fired=lambda v: (v.level, v.issues) == (Level.STATED, ("an unresolved issue",))),
-        Plant(lambda: _verified(claims_read=_credited()[0].claims_read | {_uncredited()}), _verified,
+        Plant(lambda: _verified(claims_read=_credited()[0].claims_read | {_uncredited()}), _verified, silent=_proved,
               fired=lambda v: (v.level, v.uncredited) == (Level.DERIVED, (_uncredited(),)))),
     # its own links: a coefficient the theory leaves open, an assumption a rendered rule adds
     "tensor_engine.verification:statuses": (
