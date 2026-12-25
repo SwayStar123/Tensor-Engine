@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+import sys
 from fractions import Fraction
 from dataclasses import replace
 from functools import cache
@@ -42,7 +43,7 @@ from tensor_engine.parameterization import parameterize
 from tensor_engine.rulelang import X
 from tensor_engine.score_clip import clip_plan
 from tensor_engine.along import Along
-from tensor_engine.step_constants import Stat, StepContext, step_constants
+from tensor_engine.step_constants import PointMass, Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
@@ -934,17 +935,24 @@ def _led(out):
                               for a in out.args))
 
 
-def _activation_step(mean: float = 0.0, broken: bool = False, fn: str | None = None):
+def _activation_step(mean: float = 0.0, broken: bool = False, fn: str | None = None, atom=None, at_zero=None):
     """`Primitive.first_step` at that relu: its input's derived mean along its fixed axes replaced by ``mean`` (the
-    Gaussian moments read it zero), its term's labels not its input's where ``broken``, its function ``fn``."""
+    Gaussian moments read it zero), its term's labels not its input's where ``broken``, its function ``fn``, its
+    input's atom ``atom``, the step rules' value of its function at 0 ``at_zero`` (no registered one is infinite)."""
     primitive, op, xs, y, sc = _attention_step("act")
     defn = primitive.defn(op)
     if fn is not None:
         defn = replace(defn, out=replace(defn.out, fn=fn))
     if broken:
         defn = replace(defn, out=replace(defn.out, labels=defn.out.labels[:-1]))
-    with mock.patch.object(type(primitive), "defn", lambda self, o: defn):
-        return base.Primitive.first_step(primitive, op, [replace(xs[0], along=Along(mean))], y, sc)
+    fn = defn.out.fn
+    module = sys.modules[PointMass.__module__]      # the package's `step_constants` is the function
+    registry = module.ACTIVATIONS
+    if at_zero is not None:
+        registry = {**registry, fn: replace(registry[fn], numpy=lambda x: np.full_like(x, at_zero))}
+    with mock.patch.object(type(primitive), "defn", lambda self, o: defn), \
+            mock.patch.object(module, "ACTIVATIONS", registry):
+        return base.Primitive.first_step(primitive, op, [replace(xs[0], along=Along(mean), atom=atom)], y, sc)
 
 
 def _stub_step(out_of):
@@ -997,8 +1005,10 @@ REST = {
               raises=FirstStepRefused),     # a drawn parameter times a constant is read as a gain
         Plant(lambda: _offset_step(True), lambda: _offset_step(False), raises=UnsupportedFirstStepError),
         Plant(lambda: _parameter_step("bias", reread=True), lambda: _parameter_step("bias"), raises=UnsupportedFirstStepError)),
-    "tensor_engine.step_constants:pointwise_rule": Plant(lambda: _activation_step(0.5), lambda: _activation_step(0.0),
-                                                         raises=UnsupportedFirstStepError),
+    "tensor_engine.step_constants:pointwise_rule": (
+        Plant(lambda: _activation_step(0.5), lambda: _activation_step(0.0), raises=UnsupportedFirstStepError),
+        Plant(lambda: _activation_step(atom=PointMass(0.5, zero=True), at_zero=-math.inf),
+              lambda: _activation_step(atom=PointMass(0.5, zero=True)), raises=FirstStepRefused)),
     "tensor_engine.grades:Expression.grade": guards(lambda e: e.grade, (STATE,),
                                                     [(grades.Polynomial(STATE, (1, 3), 1),)], grades.GradeError),
     "tensor_engine.grades:Expression.powers_of": guards(lambda e, node: e.powers_of(node), (SIZE, STATE),
