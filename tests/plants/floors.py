@@ -217,8 +217,8 @@ def _loss(function) -> list[dict]:
 
 
 class _Held(torch.nn.Module):
-    """A linear map whose module holds ``setting`` as a public attribute, its output beside a number (its last
-    argument read)."""
+    """A linear map whose module holds ``setting`` as a public attribute; it also returns a number, the last value
+    `_configuration` reads."""
 
     def __init__(self, setting):
         super().__init__()
