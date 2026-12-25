@@ -1,0 +1,390 @@
+{
+ "filters": {
+  "adam": {
+   "aligned": 1.2533141373155001,
+   "size": 0.22941573387056174,
+   "s1": 1.0,
+   "s2": 0.05263157894736841
+  },
+  "lion": {
+   "aligned": 8.430387199327946,
+   "size": 1.0,
+   "s1": 0.9999999983056758,
+   "s2": 0.014070351758793969
+  },
+  "muon": {
+   "aligned": 5.736240104620898,
+   "size": 1.0,
+   "s1": 19.99999999999998,
+   "s2": 12.156410256410245
+  },
+  "sgd": {
+   "aligned": 1.0,
+   "size": 1.0,
+   "s1": 1.0,
+   "s2": 1.0
+  }
+ },
+ "models": {
+  "mlp": {
+   "first_step": {
+    "adam": {
+     "classes": {
+      "lookup": {
+       "gain": 2.534117551200152,
+       "aligned": 20.764681382660886,
+       "rms": 0.8861522242343808,
+       "curvature": 0.7238598590661662,
+       "greedy": 3.5008400030212403,
+       "fro": 59.65802379368735,
+       "transforms": [
+        "adam"
+       ],
+       "params": 1
+      },
+      "vector": {
+       "gain": 1.9494760304406729,
+       "aligned": 15.974100576377658,
+       "rms": 1.7089863743718294,
+       "curvature": 2.6922477978994968,
+       "greedy": 0.7241072058677743,
+       "fro": 16.492422502470642,
+       "transforms": [
+        "adam"
+       ],
+       "params": 3
+      },
+      "hidden": {
+       "gain": 72.50339945584591,
+       "aligned": 594.0963504820143,
+       "rms": 38.01926916946026,
+       "curvature": 1332.4329342905864,
+       "greedy": 0.054414295526587345,
+       "fro": 128.0,
+       "transforms": [
+        "adam"
+       ],
+       "params": 1
+      },
+      "readout": {
+       "gain": 26.677806470352923,
+       "aligned": 218.59923233743248,
+       "rms": 24.826475875438987,
+       "curvature": 568.1565025881308,
+       "greedy": 0.046955031490139,
+       "fro": 45.254833995939045,
+       "transforms": [
+        "adam"
+       ],
+       "params": 1
+      }
+     },
+     "stated": [
+      "data law",
+      "independent tokens and targets",
+      "gaussian backward law",
+      "backward CLT constant",
+      "target mean independence",
+      "independent input coordinates",
+      "first-step coherence ratios",
+      "first-step coherence ratios",
+      "first-step betas"
+     ]
+    },
+    "lion": {
+     "classes": {
+      "lookup": {
+       "gain": 2.534117551200152,
+       "aligned": 20.764681382660886,
+       "rms": 0.8861522242343808,
+       "curvature": 0.7238598590661662,
+       "greedy": 3.5008400030212403,
+       "fro": 59.65802379368735,
+       "transforms": [
+        "lion"
+       ],
+       "params": 1
+      },
+      "vector": {
+       "gain": 1.9494760304406729,
+       "aligned": 15.974100576377658,
+       "rms": 1.7089863743718294,
+       "curvature": 2.6922477978994968,
+       "greedy": 0.7241072058677743,
+       "fro": 16.492422502470642,
+       "transforms": [
+        "lion"
+       ],
+       "params": 3
+      },
+      "hidden": {
+       "gain": 72.50339945584591,
+       "aligned": 594.0963504820143,
+       "rms": 38.01926916946026,
+       "curvature": 1332.4329342905864,
+       "greedy": 0.054414295526587345,
+       "fro": 128.0,
+       "transforms": [
+        "lion"
+       ],
+       "params": 1
+      },
+      "readout": {
+       "gain": 26.677806470352923,
+       "aligned": 218.59923233743248,
+       "rms": 24.826475875438987,
+       "curvature": 568.1565025881308,
+       "greedy": 0.046955031490139,
+       "fro": 45.254833995939045,
+       "transforms": [
+        "lion"
+       ],
+       "params": 1
+      }
+     },
+     "stated": [
+      "data law",
+      "independent tokens and targets",
+      "gaussian backward law",
+      "backward CLT constant",
+      "target mean independence",
+      "independent input coordinates",
+      "first-step coherence ratios",
+      "first-step coherence ratios",
+      "first-step betas"
+     ]
+    },
+    "muon": {
+     "classes": {
+      "lookup": {
+       "gain": 0.2537690776179176,
+       "aligned": 2.079396056040182,
+       "rms": 0.08187512783748792,
+       "curvature": 0.006179336025690064,
+       "greedy": 41.06736978906702,
+       "fro": 4.3607906054305206,
+       "transforms": [
+        "muon"
+       ],
+       "params": 1
+      },
+      "vector": {
+       "gain": 1.9494760304406729,
+       "aligned": 15.974100576377658,
+       "rms": 1.7089863743718294,
+       "curvature": 2.6922477978994968,
+       "greedy": 0.7241072058677743,
+       "fro": 16.492422502470642,
+       "transforms": [
+        "adam"
+       ],
+       "params": 3
+      },
+      "hidden": {
+       "gain": 3.81326888761643,
+       "aligned": 31.24610910029363,
+       "rms": 1.1944889965717225,
+       "curvature": 1.3152313040915515,
+       "greedy": 2.899314269477723,
+       "fro": 7.321843969217198,
+       "transforms": [
+        "muon"
+       ],
+       "params": 1
+      },
+      "readout": {
+       "gain": 1.9946433009527422,
+       "aligned": 16.344203368437718,
+       "rms": 1.1972702039946173,
+       "curvature": 1.321363113722641,
+       "greedy": 1.5095345709577794,
+       "fro": 3.412589664109494,
+       "transforms": [
+        "muon"
+       ],
+       "params": 1
+      }
+     },
+     "stated": [
+      "data law",
+      "independent tokens and targets",
+      "gaussian backward law",
+      "backward CLT constant",
+      "target mean independence",
+      "independent input coordinates",
+      "drawn first step",
+      "lookup column action",
+      "first-step coherence ratios",
+      "first-step betas"
+     ]
+    },
+    "sgd": {
+     "classes": {
+      "lookup": {
+       "gain": 0.003741110127906083,
+       "aligned": 0.030654836744501087,
+       "rms": 0.001227212405814087,
+       "curvature": 1.3882807569015602e-06,
+       "greedy": 2694.7792147286505,
+       "fro": 0.061164614998429304,
+       "transforms": [
+        "sgd"
+       ],
+       "params": 1
+      },
+      "vector": {
+       "gain": 0.03614359874185508,
+       "aligned": 0.2961623905496901,
+       "rms": 0.03932828153448074,
+       "curvature": 0.0014257644126204076,
+       "greedy": 25.35033026629335,
+       "fro": 0.19011469891056576,
+       "transforms": [
+        "sgd"
+       ],
+       "params": 3
+      },
+      "hidden": {
+       "gain": 0.5240478886998329,
+       "aligned": 4.294073664007664,
+       "rms": 0.2825198396655948,
+       "curvature": 0.07357592526763833,
+       "greedy": 7.12254568044597,
+       "fro": 0.723911519938613,
+       "transforms": [
+        "sgd"
+       ],
+       "params": 1
+      },
+      "readout": {
+       "gain": 0.5940811572288395,
+       "aligned": 4.867929642591783,
+       "rms": 0.6338615078998621,
+       "curvature": 0.37036214357835295,
+       "greedy": 1.6040547543249573,
+       "fro": 0.7707666036024391,
+       "transforms": [
+        "sgd"
+       ],
+       "params": 1
+      }
+     },
+     "stated": [
+      "data law",
+      "independent tokens and targets",
+      "gaussian backward law",
+      "backward CLT constant",
+      "target mean independence",
+      "independent input coordinates",
+      "first-step coherence ratios",
+      "first-step betas"
+     ]
+    }
+   },
+   "ratios": {
+    "lion": {
+     "vector": {
+      "gain": 1.0,
+      "rms": 1.0,
+      "greedy": 1.0,
+      "fro": 1.0,
+      "stat_gain": 0.1486662602419272,
+      "stat_rms": 0.22941573387056174
+     },
+     "lookup": {
+      "gain": 1.0,
+      "rms": 1.0,
+      "greedy": 1.0,
+      "fro": 1.0,
+      "stat_gain": 0.1486662602419272,
+      "stat_rms": 0.22941573387056174
+     },
+     "readout": {
+      "gain": 1.0,
+      "rms": 1.0,
+      "greedy": 1.0,
+      "fro": 1.0,
+      "stat_gain": 0.1486662602419272,
+      "stat_rms": 0.22941573387056174
+     },
+     "hidden": {
+      "gain": 1.0,
+      "rms": 1.0,
+      "greedy": 1.0,
+      "fro": 1.0,
+      "stat_gain": 0.1486662602419272,
+      "stat_rms": 0.22941573387056174
+     }
+    },
+    "muon": {
+     "vector": {
+      "gain": 1.0,
+      "rms": 1.0,
+      "greedy": 1.0,
+      "fro": 1.0,
+      "stat_gain": 1.0,
+      "stat_rms": 1.0
+     },
+     "lookup": {
+      "gain": 9.98591938382499,
+      "rms": 10.823216374004133,
+      "greedy": 11.730718842799357,
+      "fro": 13.680552264856475,
+      "stat_gain": 2.1818288128767027,
+      "stat_rms": 2.4830161272820384
+     },
+     "readout": {
+      "gain": 13.37472542464623,
+      "rms": 20.73590054492879,
+      "greedy": 32.14851578312318,
+      "fro": 13.261141376558722,
+      "stat_gain": 2.922250838823632,
+      "stat_rms": 4.757141840981819
+     },
+     "hidden": {
+      "gain": 19.01345055715853,
+      "rms": 31.828898615708102,
+      "greedy": 53.282216399568945,
+      "fro": 17.481934952198234,
+      "stat_gain": 4.154258878257145,
+      "stat_rms": 7.302050134214381
+     }
+    },
+    "sgd": {
+     "vector": {
+      "gain": 53.93696528019321,
+      "rms": 43.45438721682996,
+      "greedy": 35.00908437434118,
+      "fro": 86.7498546770918,
+      "stat_gain": 67.59996110956143,
+      "stat_rms": 9.969120133244601
+     },
+     "lookup": {
+      "gain": 677.3704768264893,
+      "rms": 722.0854515779935,
+      "greedy": 769.7521773068876,
+      "fro": 975.3682549169869,
+      "stat_gain": 848.9579948067803,
+      "stat_rms": 165.65776379102135
+     },
+     "readout": {
+      "gain": 44.9059966735768,
+      "rms": 39.16703501636369,
+      "greedy": 34.161509500037795,
+      "fro": 58.714056608609184,
+      "stat_gain": 56.28132048123663,
+      "stat_rms": 8.985534081813066
+     },
+     "hidden": {
+      "gain": 138.35262200125916,
+      "rms": 134.57203293921535,
+      "greedy": 130.89475130603918,
+      "fro": 176.81718894438131,
+      "stat_gain": 173.3992970888456,
+      "stat_rms": 30.872941695203497
+     }
+    }
+   }
+  }
+ }
+}
