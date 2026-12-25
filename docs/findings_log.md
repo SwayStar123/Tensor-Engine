@@ -17,7 +17,7 @@ states `SPREAD_COTANGENT_UPDATES`; a per-feature gain passes the norms under `BO
 Moved (probe embed → hidden → unembed, CE over vocab, Adam unless noted): upstream gradient and eps
 min(V^1/2 n^-1, n^-1/2) → n^-1; readout init min(V^1/2 n^-1, n^-1/2) → n^-1 (V^1/2 n^-1 only under the spread
 premise); SGD lr embed max(V^-1/2 n, n^1/2) → n, hidden max(V^-1/2, n^-1/2) → 1. A weight tied to the readout moves
-with it (the vardim programs' A: n^-1/2 → n^-1; their certified N(0, 1/n) program is the spread reading, now declared).
+with it (the vardim programs' A: n^-1/2 → n^-1 under CE; those programs never train and now declare a dense supplied law).
 The derivation grid has no growing class dim: only `UNIT_LOSS_GRADIENT`'s stated text moved (hdit, rank_auto).
 
 ## 2026-12-25 — Uniform id growth is the tau = theta instance; Zipf ids move the top row at every s > 0; alignment stays declared
