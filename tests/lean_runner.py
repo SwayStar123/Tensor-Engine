@@ -5,7 +5,10 @@ not installed `tests/conftest.py` aborts the run, or skips the test under ``TE_R
 
 Differential tests (`tests/test_lean_differential*.py`) run a `primcheck*` executable (the executable Lean ops
 evaluated on Float) and compare its outputs with `tensor_engine.torch_ops`. Inputs and outputs cross the process
-boundary bit-exactly (IEEE-754 binary64 bit patterns; protocol in `formal/PrimCheck/Parse.lean`). Usage:
+boundary bit-exactly (IEEE-754 binary64 bit patterns; protocol in `formal/PrimCheck/Parse.lean`). Both sides
+evaluate one real function in float64, so they agree to rounding: `check` holds each entry to the torch reference
+program's derived bound (`tensor_engine.rounding_bound`, recorded by the `lean` fixture), taken once for each side
+(premise: a Lean op rounds no worse than the reference program's steps). Usage:
 
     from tests.lean_runner import check, floats, lean, randn, requires_lean
     pytestmark = requires_lean
@@ -29,8 +32,9 @@ import filelock
 import pytest
 import torch
 
+from tensor_engine import rounding_bound
+
 FORMAL = Path(__file__).resolve().parent.parent / "formal"
-TOL = 1e-12
 LAKE = shutil.which("lake")
 LEAN_SKIP_REASON = "Lean toolchain (lake) not installed"
 requires_lean = pytest.mark.skipif(LAKE is None, reason=LEAN_SKIP_REASON)
@@ -99,8 +103,15 @@ def run_exe(exe: Path, lines: list[str], timeout: float = 300) -> list[str]:
     return answers
 
 
+RECORDING: list[rounding_bound.Recording] = []      # the running test's (`lean`)
+
+
 def floats(t) -> list[str]:
-    """Tokens for a tensor (row-major) or a number: the decimal value of each float64's bit pattern."""
+    """Tokens for a tensor (row-major) or a number: the decimal value of each float64's bit pattern. A computed
+    tensor handed to Lean is data both sides read (`Recording.given`)."""
+    if RECORDING and isinstance(t, torch.Tensor):
+        with RECORDING[0].pause():
+            RECORDING[0].given(t)
     values = t.reshape(-1).tolist() if isinstance(t, torch.Tensor) else [t]
     return [str(struct.unpack("<Q", struct.pack("<d", float(v)))[0]) for v in values]
 
@@ -130,22 +141,44 @@ def runner(exe_name: str):
     return run
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def lean(request):
-    return runner(request.module.PRIMCHECK)
+    """The module's primcheck runner; the test's torch calls are recorded, for `check`'s bounds."""
+    with rounding_bound.Recording() as recording:
+        RECORDING.append(recording)
+        try:
+            yield runner(request.module.PRIMCHECK)
+        finally:
+            RECORDING.clear()
+            recording.close()
 
 
-def check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str, tol: float = TOL) -> None:
-    """|lean - torch| <= tol * (1 + |torch|) elementwise, for every case."""
-    worst = 0.0
-    for i, (got, ref) in enumerate(zip(lean_out, refs, strict=True)):
-        ref = ref.reshape(-1)
-        assert got.shape == ref.shape, (what, i, got.shape, ref.shape)
+def decisions(lean_out: list[torch.Tensor], refs: list[torch.Tensor], programs=None) -> list[rounding_bound.Decision]:
+    """Per case, Lean's output against its reference: each entry of the difference within the rounding bound of the
+    recorded torch program (``programs``; default: the references themselves), counted for both sides."""
+    compared = []
+    for got, ref, program in zip(lean_out, refs, programs or refs, strict=True):
+        assert got.shape == ref.reshape(-1).shape, (got.shape, ref.shape)
         assert torch.isfinite(ref).all()
-        err = ((got - ref).abs() / (1 + ref.abs())).max().item() if ref.numel() else 0.0
-        assert err <= tol, f"{what} case {i}: Lean and torch_ops differ by {err:.3e} (> {tol})"
+        compared.append((got - ref.detach().reshape(-1), [rounding_bound.Values(RECORDING[0], program)] * 2))
+    with RECORDING[0].pause():
+        return rounding_bound.decide(compared)
+
+
+def differs(got: torch.Tensor, ref: torch.Tensor) -> bool:
+    """True: Lean's output is past rounding from the recorded ``ref`` (another function's value)."""
+    return not decisions([got], [ref])[0].roundoff
+
+
+def check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str, programs=None) -> None:
+    """Every case's Lean output is within rounding of its reference (`decisions`)."""
+    worst = 0.0
+    for i, (got, ref, decision) in enumerate(zip(lean_out, refs, decisions(lean_out, refs, programs), strict=True)):
+        err = (got - ref.detach().reshape(-1)).abs().max().item() if got.numel() else 0.0
+        assert decision.roundoff, (f"{what} case {i}: Lean and torch_ops differ by {err:.3e}, {decision.ratio:.3g} "
+                                   f"times the reference's {decision.form} rounding bound")
         worst = max(worst, err)
-    print(f"{what}: {len(refs)} cases, max relative difference {worst:.2e}")
+    print(f"{what}: {len(refs)} cases, max difference {worst:.2e}")
     if directory := os.environ.get("TE_PRIMCHECK_CASES_DIR"):    # Coverage replays only checked outputs.
         for got in lean_out:
             if case := getattr(got, "primcheck_case", None):

@@ -59,13 +59,13 @@ def _trace(functional=True, **options):
 def compared(monkeypatch):
     """What the trace-time check compares, in order."""
     seen = []
-    original = frontend._compare_check_tensor
+    original = frontend._compare_check_tensors
 
-    def spy(module, graph, what, scale):
-        seen.append(what)
-        original(module, graph, what, scale)
+    def spy(compared):
+        seen.extend(what.removesuffix(" differs") for what, *_ in compared)
+        original(compared)
 
-    monkeypatch.setattr(frontend, "_compare_check_tensor", spy)
+    monkeypatch.setattr(frontend, "_compare_check_tensors", spy)
     return seen
 
 
@@ -742,47 +742,3 @@ def test_a_norm_ball_on_a_parameter_map_rejects():
 
     with pytest.raises(FrontendError, match="parameter map"):
         trace(Mapped, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
-
-
-def test_both_precision_replays_start_before_the_forward_and_clip_again(monkeypatch):
-    """The roundoff replays (`_CheckRun.emulated`) start from the module and graph as the native check's forward found
-    them: an over-cap looked-up row planted in the built module, before the check, is clipped again from the untouched
-    snapshot, by the module and by the graph, at both precisions (a copy of either taken after the forward would see
-    it at the cap)."""
-    from tensor_engine import roundoff, torch_ops
-    runs = []
-    original = frontend._compare_check_gradients
-    monkeypatch.setattr(frontend, "_compare_check_gradients", lambda *args: (runs.append(args[-1]), original(*args)))
-
-    def build(width):
-        table = Table(width, max_norm=0.5)
-        with torch.no_grad():
-            table.embed.weight[1] = 3.0      # planted: row 1 is looked up, far over the cap
-        return table
-
-    torch.manual_seed(0)
-    trace(build, lambda _m: (TOKENS,), (4, 8), {"tokens": "BT"})
-    run = runs[-1]
-    assert float(run.model.embed.weight[1].norm()) <= 0.5      # the native forward clipped it
-    renorm, columns = torch.embedding_renorm_, torch_ops.renorm_columns_
-    seen = []
-
-    def module_renorm(weight, indices, max_norm, norm_type):
-        seen.append(("module", float(weight[1].norm())))
-        return renorm(weight, indices, max_norm, norm_type)
-
-    def graph_renorm(stored, cols, multiplier, radius, p, axis=-1):
-        seen.append(("graph", float(abs(multiplier) * stored.movedim(axis, -1)[..., 1].norm())))
-        return columns(stored, cols, multiplier, radius, p, axis)
-
-    monkeypatch.setattr(torch, "embedding_renorm_", module_renorm)
-    monkeypatch.setattr(torch_ops, "renorm_columns_", graph_renorm)
-    parameters = list(run.model.parameters())
-    size = sum(output.numel() for output in frontend._module_outputs(copy.deepcopy(run.start[0]), run.inputs, run.gm,
-                                                                          run.recorded))
-    projection = torch.ones(size, dtype=torch.float64) / size
-    for lost in roundoff.PRECISIONS:
-        seen.clear()
-        run.emulated(projection, parameters, roundoff.seeds(lost)[0], lost)
-        assert sorted(kind for kind, _ in seen) == ["graph", "module"]
-        assert all(norm > 0.5 for _, norm in seen), (lost, seen)

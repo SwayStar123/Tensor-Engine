@@ -4735,7 +4735,7 @@ tensor_engine/readings.py
 tensor_engine/relative.py
 tensor_engine/rescaling.py
 tensor_engine/roles.py
-tensor_engine/roundoff.py
+tensor_engine/rounding_bound.py
 tensor_engine/rule_memo.py
 tensor_engine/rulecheck_fields.py
 tensor_engine/rulelang/__init__.py
@@ -4935,6 +4935,7 @@ tests/plants/refusals_7.py
 tests/plants/refusals_8.py
 tests/plants/refusals_9.py
 tests/plants/render.py
+tests/plants/rounding_bound.py
 tests/plants/scan_gaps.py
 tests/plants/setup.py
 tests/plants/softmax_moments.py
@@ -5355,7 +5356,7 @@ tests/test_release_tree.py
 tests/test_representable_second_moment.py
 tests/test_role_gates.py
 tests/test_roles.py
-tests/test_roundoff.py
+tests/test_rounding_bound.py
 tests/test_routing.py
 tests/test_rule_findings.py
 tests/test_rule_findings_grid.py

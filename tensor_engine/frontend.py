@@ -98,7 +98,7 @@ from .graph import (DENSE, ONE_HOT, POSITION_INDEX, Count, Dim, Graph, IdMap, Op
 from .init_law import InitLaw, base_law, matrices
 from .norm_ball import NormBall
 from .param_geometry import contracted
-from . import roundoff
+from . import rounding_bound
 from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, require_branch,
                                require_factor_branch, rule_for, unit_rules)
 from .primitives import of, traced_functions
@@ -2287,132 +2287,64 @@ def _module_outputs(model: nn.Module, inputs: tuple, gm: fx.GraphModule, recorde
     return list(output) if isinstance(output, (tuple, list)) else [output]
 
 
-def _compare_check_outputs(module_outputs, engine_outputs) -> None:
+def _compare_check_outputs(module_outputs, engine_outputs, recording: rounding_bound.Recording) -> None:
     if len(module_outputs) != len(engine_outputs):
         raise FrontendError(f"graph check returned {len(engine_outputs)} tensors, module returned {len(module_outputs)}")
-    global_scale = max((float(output.detach().abs().max()) for output in module_outputs), default=0.0)
     for module_output, engine_output in zip(module_outputs, engine_outputs):
-        _compare_check_tensor(module_output, engine_output, "output", global_scale)
+        if module_output.shape != engine_output.shape:
+            raise FrontendError(f"graph check output differs (max abs difference inf; module shape "
+                                f"{tuple(module_output.shape)}, graph shape {tuple(engine_output.shape)})")
+    _compare_check_tensors([("output differs", module_output, engine_output,
+                             [rounding_bound.Values(recording, module_output),
+                              rounding_bound.Values(recording, engine_output)])
+                            for module_output, engine_output in zip(module_outputs, engine_outputs)])
 
 
 CHECK_SEED = 1729       # the graph check's draws
 
 
-def _flat(gradient: torch.Tensor | None, like: torch.Tensor) -> torch.Tensor:
-    """A gradient flattened, zero where autograd reached no use of its parameter (None)."""
-    return torch.zeros_like(like) if gradient is None else gradient.reshape(-1).to(like.dtype)
-
-
-@dataclass
-class _CheckRun:
-    """One graph check's float64 module and graph and what they ran on; the module's draws are those of the seed the
-    check sets. ``start``: copies of both taken before the check's forward (which can change them: a ``max_norm``
-    table renormalised in place)."""
-    traced: Traced
-    model: nn.Module
-    engine: Any
-    start: tuple[nn.Module, Any]
-    inputs: tuple
-    gm: fx.GraphModule
-    recorded: Mapping[str, Any]
-    devices: list[int]
-
-    def emulated(self, projection: torch.Tensor, parameters: list, seed: int, lost: int) -> tuple[dict, dict]:
-        """The module's gradients by ``projection`` (by parameter id) and the graph's (by engine key) under
-        `roundoff.Emulated` with ``seed`` and ``lost`` bits, on copies of both as their check runs started, with
-        those runs' draws."""
-        module, graph = copy.deepcopy(self.start)
-        own = {id(tensor): name for name, tensor in self.model.named_parameters(remove_duplicate=False)}
-        copied = dict(module.named_parameters(remove_duplicate=False))
-        keys = [key for key, tensor in graph.params.items() if tensor.requires_grad]
-
-        def seeded(outputs):
-            with torch.random.fork_rng(devices=self.devices):
-                _manual_seed(CHECK_SEED)
-                return outputs()
-
-        module_gradients = roundoff.emulated_gradients(
-            lambda: seeded(lambda: _module_outputs(module, self.inputs, self.gm, self.recorded)), projection,
-            [copied[own[id(parameter)]] for parameter in parameters], seed, lost)
-        graph_gradients = roundoff.emulated_gradients(
-            lambda: seeded(lambda: _engine_outputs(self.traced, graph, self.inputs, self.gm, self.recorded)),
-            projection, [graph.params[key] for key in keys], seed, lost)
-        return dict(zip(map(id, parameters), module_gradients)), dict(zip(keys, graph_gradients))
-
-
 def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs, engine_outputs,
                              members: Mapping[str, tuple[str, ...]] | None, inputs: tuple,
-                             run: _CheckRun) -> None:
-    module_output = torch.cat([output.reshape(-1) for output in module_outputs])
-    engine_output = torch.cat([output.reshape(-1) for output in engine_outputs])
-    dtype = torch.promote_types(module_output.dtype, engine_output.dtype)
+                             recording: rounding_bound.Recording) -> None:
+    """Each side's gradients of two projections of the outputs (constant, random), by its parameters and by the
+    differentiable inputs, as recorded backward passes (`rounding_bound.Gradient`)."""
+    size = sum(output.numel() for output in module_outputs)
+    device = module_outputs[0].device if module_outputs else None
+    generator = torch.Generator(device=device).manual_seed(1729)
+    projections = [torch.ones(size, dtype=torch.float64, device=device) / math.sqrt(max(size, 1)),
+                   torch.randn(size, dtype=torch.float64, device=device, generator=generator) / math.sqrt(max(size, 1))]
+    trainable = [parameter for parameter in parameters.values() if parameter.requires_grad]
+    differentiable = [value for value in inputs if isinstance(value, torch.Tensor) and value.requires_grad]
+    keys = [key for key, stored in engine.params.items() if stored.requires_grad]
 
-    generator = torch.Generator(device=module_output.device).manual_seed(1729)
-    scale = math.sqrt(module_output.numel())
-    projections = [torch.ones_like(module_output, dtype=dtype) / scale,
-                   torch.randn(module_output.shape, dtype=dtype, device=module_output.device,
-                               generator=generator) / scale]
-    for index, projection in enumerate(projections):
-        projection.requires_grad_(True)
-        for parameter in parameters.values():
-            parameter.grad = None
-        engine.zero_grad(set_to_none=True)
-        trainable = [parameter for parameter in parameters.values() if parameter.requires_grad]
-        differentiable = [value for value in inputs if isinstance(value, torch.Tensor) and value.requires_grad]
-        for value in differentiable:
-            value.grad = None
-        differentiated = trainable if module_output.requires_grad else []
-        targets = differentiated + differentiable
+    def gradients_of(outputs: list, targets: list, projection: torch.Tensor) -> list:
+        seeds = [piece.reshape(output.shape).to(output.dtype) for output, piece in
+                 zip(outputs, projection.split([output.numel() for output in outputs]), strict=True)]
+        graphed = [(output, seed) for output, seed in zip(outputs, seeds) if output.requires_grad]
+        if not graphed or not targets:
+            return [None] * len(targets)
+        try:
+            return rounding_bound.Gradient(recording, [output for output, _ in graphed], targets,
+                                           [seed for _, seed in graphed]).outputs
+        except RuntimeError as exc:
+            raise FrontendError(f"graph check could not differentiate a gradient: {exc}") from exc
 
-        def module_gradients_of(create_graph: bool, projection=projection, targets=targets):
-            try:
-                return torch.autograd.grad((module_output.to(dtype) * projection).sum(), targets, retain_graph=True,
-                                           create_graph=create_graph, allow_unused=True) if targets else []
-            except RuntimeError as exc:
-                raise FrontendError(f"graph check could not differentiate the module's gradients: {exc}") from exc
-
-        def differentiable_gradients(differentiated=differentiated):
-            return dict(zip((id(parameter) for parameter in differentiated), module_gradients_of(True)))
-
-        def emulated(projection=projection, differentiated=differentiated):
-            return {lost: [run.emulated(projection.detach(), differentiated, seed, lost)
-                           for seed in roundoff.seeds(lost)] for lost in roundoff.PRECISIONS}
-
-        gradients = module_gradients_of(False)
-        module_gradients = dict(zip((id(parameter) for parameter in differentiated), gradients))
-        module_inputs = gradients[len(differentiated):]
-        if engine_output.requires_grad:
-            (engine_output.to(dtype) * projection).sum().backward(retain_graph=index == 0)
-        engine_inputs = [value.grad for value in differentiable]
-        _compare_one_projection_gradients(traced, parameters, engine, members, projection, module_gradients,
-                                          differentiable_gradients, emulated)
-        for input_index, (expected, actual) in enumerate(zip(module_inputs, engine_inputs)):
-            if expected is None or actual is None:
-                if expected is not actual:
-                    raise FrontendError(f"graph check input gradient differs for input {input_index}")
-            else:
-                _compare_check_tensor(expected, actual, f"input gradient for input {input_index}",
-                                      max(1.0, float(expected.detach().abs().max())))
+    for projection in projections:
+        of_module = gradients_of(module_outputs, trainable + differentiable, projection)
+        of_graph = gradients_of(engine_outputs, [engine.params[key] for key in keys] + differentiable, projection)
+        _compare_one_projection_gradients(
+            traced, parameters, engine, members, dict(zip(map(id, trainable), of_module)), dict(zip(keys, of_graph)),
+            list(zip(of_module[len(trainable):], of_graph[len(keys):], strict=True)), recording)
 
 
 def _compare_one_projection_gradients(traced: Traced, parameters, engine,
-                                      members: Mapping[str, tuple[str, ...]] | None, projection,
-                                      gradients, differentiable_gradients: Callable[[], dict],
-                                      emulated: Callable[[], dict[int, list[tuple[dict, dict]]]]) -> None:
-    """Compare gradients entrywise. A well-conditioned entry is held to the relative and global budget (1e-8 relative:
-    a smaller real mismatch passes). Past it, the cancellation bound (which differentiates the module's gradients by
-    the projection, so they are recomputed with their graph, ``differentiable_gradients``) admits the final
-    reduction's roundoff; an entry past that too is accepted only if precision scaling explains it as roundoff
-    (`roundoff.explained` on the module-graph difference of ``emulated``'s runs, made once): there a real mismatch
-    within `roundoff.window` estimated sigmas of its roundoff passes (19 for one entry examined, more for more)."""
-    def dense(gradients):
-        return {key: value.to_dense() if value is not None and value.layout != torch.strided else value
-                for key, value in gradients.items()}
-
-    gradients, graphed, runs = dense(gradients), {}, {}
-    global_scale = max((float(gradient.detach().abs().max()) for gradient in gradients.values()
-                        if gradient is not None), default=0.0)
+                                      members: Mapping[str, tuple[str, ...]] | None, module_gradients: dict,
+                                      graph_gradients: dict, input_gradients: list,
+                                      recording: rounding_bound.Recording) -> None:
+    """One projection's gradients, module (by parameter id) against graph (by engine key), and the two sides' input
+    gradients, every entry within its two sides' derived rounding bounds."""
     compared: set[tuple[str, int]] = set()
+    pairs = []
     for name, parameter in parameters.items():
         engine_name = traced.engine_name(name)
         layer = _stack_layer(traced, name, members)
@@ -2423,55 +2355,22 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
         key = engine.key(engine_name, layer)
         if key not in engine.params or not parameter.requires_grad:
             continue
-        graph_gradient = engine.params[key].grad
-        module_gradient = gradients.get(id(parameter))
-        if module_gradient is None and graph_gradient is None:
+        pairs.append((f"parameter gradient differs for {name!r}", module_gradients.get(id(parameter)),
+                      graph_gradients.get(key), _stored_reshaped(traced, engine, engine_name)))
+    pairs += [(f"input gradient for input {index} differs", expected, actual, False)
+              for index, (expected, actual) in enumerate(input_gradients)]
+    compared_tensors = []
+    for what, expected, actual, reshaped in pairs:
+        if expected is None and actual is None:
             continue
-        if graph_gradient is not None and _stored_reshaped(traced, engine, engine_name):
-            graph_gradient = graph_gradient.reshape_as(parameter)
-        if graph_gradient is not None and graph_gradient.shape != parameter.shape:
-            raise FrontendError(f"graph check: parameter gradient {name!r} has shape {tuple(parameter.shape)}, "
-                                f"but the graph gradient has {tuple(graph_gradient.shape)}")
-        missing = module_gradient is None or graph_gradient is None
-        if missing:
-            difference = math.inf
-        else:
-            expected, actual = module_gradient, graph_gradient
-            differences = (expected - actual).abs()
-            difference = float(differences.detach().max())
-        budget = 1e-8 * expected.abs() + 1e-12 * global_scale if not missing else torch.zeros(())
-        if not missing and math.isfinite(difference) and torch.any(differences > budget):
-            if not graphed:
-                try:
-                    graphed.update(dense(differentiable_gradients()))
-                except FrontendError as exc:
-                    raise FrontendError(f"graph check parameter gradient differs for {name!r} (max abs difference "
-                                        f"{difference:.3g}) and the cancellation bound needs a double backward: "
-                                        f"{exc}") from exc
-            # flat and contiguous: a gradient's layout (e.g. a transposed weight's) would make `reshape` a copy and
-            # drop the per-entry bound written into it
-            expected = graphed[id(parameter)].reshape(-1)
-            differences = (expected - actual.reshape(-1)).abs()
-            budget = (1e-8 * expected.abs() + 1e-12 * global_scale).contiguous()
-            explained, over = None, torch.nonzero(differences > budget).flatten().tolist()
-            for entry in over:
-                contributions = torch.autograd.grad(expected[entry], projection, retain_graph=True)[0] * projection
-                # Sum absolute backward operands before cancellation, with a reduction roundoff bound.
-                count = contributions.numel()
-                epsilon = torch.finfo(contributions.dtype).eps
-                budget[entry] += count * epsilon / (1 - count * epsilon) * contributions.detach().abs().sum()
-                if differences[entry] > budget[entry] and explained is None:
-                    runs = runs or {lost: [(dense(module), dense(graph)) for module, graph in samples]
-                                    for lost, samples in emulated().items()}
-                    explained = roundoff.explained(differences, *(
-                        [_flat(module.get(id(parameter)), differences) - _flat(graph.get(key), differences)
-                         for module, graph in runs[lost]] for lost in roundoff.PRECISIONS), len(over))
-                    budget[explained] = math.inf        # this parameter's budget, for this projection
-                if differences[entry] > budget[entry]:
-                    break
-        if missing or not math.isfinite(difference) or torch.any(differences > budget):
-            raise FrontendError(f"graph check parameter gradient differs for {name!r} "
-                                f"(max abs difference {difference:.3g})")
+        if expected is None or actual is None:
+            raise FrontendError(f"graph check {what} (max abs difference inf)")
+        if actual.shape != expected.shape and not (reshaped and actual.numel() == expected.numel()):
+            raise FrontendError(f"graph check: {what.replace(' differs for', '')} has shape {tuple(expected.shape)}, "
+                                f"but the graph gradient has {tuple(actual.shape)}")
+        compared_tensors.append((what, expected, actual, [rounding_bound.Values(recording, expected),
+                                                          rounding_bound.Values(recording, actual)]))
+    _compare_check_tensors(compared_tensors)
 
 
 def _exact_record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:
@@ -2607,44 +2506,54 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
             members = _concrete_stack_members(traced, gm) if traced.stacks else None
             engine, parameters = _build_check_graph(traced, check_model, ratios, gm)
             engine.train()
-            start = copy.deepcopy((check_model, engine))
             _manual_seed(CHECK_SEED)
-            module_outputs, engine_outputs = _run_check_graph(
-                traced, check_model, engine, check_inputs, gm, check_recorded)
-            _compare_check_outputs(module_outputs, engine_outputs)
-            _compare_check_constrained_parameters(traced, parameters, engine, members)
-            run = _CheckRun(traced, check_model, engine, start, check_inputs, gm, check_recorded, devices)
-            _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members, check_inputs,
-                                     run)
+            recording = rounding_bound.Recording()
+            try:
+                with recording:
+                    module_outputs, engine_outputs = _run_check_graph(
+                        traced, check_model, engine, check_inputs, gm, check_recorded)
+                _compare_check_outputs(module_outputs, engine_outputs, recording)
+                _compare_check_constrained_parameters(traced, parameters, engine, members, recording)
+                _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members,
+                                         check_inputs, recording)
+            finally:
+                recording.close()
 
 
 def _compare_check_constrained_parameters(traced: Traced, parameters, engine,
-                                          members: Mapping[str, tuple[str, ...]] | None) -> None:
-    """After the forward pass, a parameter with a norm ball holds exactly the module's renormalised values (so rows the
-    module did not look up are untouched in both)."""
+                                          members: Mapping[str, tuple[str, ...]] | None,
+                                          recording: rounding_bound.Recording) -> None:
+    """After the forward pass, a parameter with a norm ball holds the module's renormalised values (so rows the module
+    did not look up are untouched in both)."""
     balled = {name for name, param in traced.graph.params.items() if param.ball is not None}
+    compared = []
     for name, parameter in parameters.items():
         engine_name = traced.engine_name(name)
         if engine_name not in balled:
             continue
-        key = engine.key(engine_name, _stack_layer(traced, name, members))
-        stored = engine.params[key].detach().reshape_as(parameter)
-        _compare_check_tensor(parameter.detach(), stored, f"constrained parameter {name!r} after the forward pass",
-                              max(1.0, float(parameter.detach().abs().max())))
+        stored = engine.params[engine.key(engine_name, _stack_layer(traced, name, members))]
+        compared.append((f"constrained parameter {name!r} after the forward pass differs", parameter.detach(),
+                         stored.detach().reshape_as(parameter), [recording.state(parameter), recording.state(stored)]))
+    _compare_check_tensors(compared)
 
 
-def _compare_check_tensor(module_value: torch.Tensor, graph_value: torch.Tensor, what: str,
-                          global_scale: float) -> None:
-    dtype = torch.promote_types(module_value.dtype, graph_value.dtype)
-    expected, actual = module_value.to(dtype), graph_value.to(dtype)
-    equal = module_value.shape == graph_value.shape and torch.all(
-        (expected - actual).abs() <= 1e-8 * expected.abs() + 1e-12 * global_scale)
-    if not equal:
-        difference = math.inf if module_value.shape != graph_value.shape else float(
-            (module_value.detach().to(dtype) - graph_value.detach().to(dtype)).abs().max())
-        shapes = "" if module_value.shape == graph_value.shape else \
-            f"; module shape {tuple(module_value.shape)}, graph shape {tuple(graph_value.shape)}"
-        raise FrontendError(f"graph check {what} differs (max abs difference {difference:.3g}{shapes})")
+def _compare_check_tensors(compared: list[tuple[str, torch.Tensor, torch.Tensor, list]]) -> None:
+    """Each (what differs, module value, graph value of as many entries, the two sides' `rounding_bound.Values`): every
+    entry of the difference is within the sides' derived rounding bounds (`rounding_bound.decide`, decided together)."""
+    differences = [module_value.detach().double().reshape(-1) - graph_value.detach().double().reshape(-1)
+                   for _, module_value, graph_value, _ in compared]
+    refusal = None
+    try:
+        decisions = rounding_bound.decide([(difference, sides) for difference, (*_, sides)
+                                           in zip(differences, compared)])
+    except rounding_bound.Refusal as exc:
+        refusal, decisions = exc, [None] * len(compared)
+    for (what, *_), difference, decision in zip(compared, differences, decisions):
+        if decision is None and bool(difference.any()) or decision is not None and not decision.roundoff:
+            largest = float(difference.abs().max())
+            why = f"the difference's rounding has no bound: {refusal}" if decision is None else \
+                f"{decision.ratio:.3g} times its {decision.form} rounding bound"
+            raise FrontendError(f"graph check {what} (max abs difference {largest:.3g}; {why})")
 
 
 @functools.cache

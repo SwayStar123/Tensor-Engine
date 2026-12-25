@@ -7,10 +7,8 @@ Float by the `primcheck_updates` executable) against the shipped code (float64):
 `OpsReal/Updates.lean` (`adamUpdate_eq`) about `adamUpdate`, so this test ties the proofs to the functions Muon
 and Adam execute; the torch side calls the shipped functions themselves.
 
-Tolerance: |lean - torch| <= TOL * (1 + |torch|), TOL = 1e-12 (`lean_runner.TOL`). Both sides evaluate the same
-formula in the same order within each term, but torch's matmul / norm sum in another order; after 5 steps of
-the quintic (whose derivative is O(1) on the band the singular values end in) the rounding differences stay
-~1e-14. The cases expose the semantic choices: eps inside the normalisation (tiny g), the number of steps
+Both sides evaluate the same formula, but torch's matmul / norm sum in another order: each entry is held to the
+recorded torch program's rounding bound (`lean_runner.check`). The cases expose the semantic choices: eps inside the normalisation (tiny g), the number of steps
 (0, 1, 2, 4, 5), and the coefficients (bit-exact check). Two choices torch makes cannot be seen, since they
 change nothing in exact arithmetic: the transpose for tall matrices (p(X Xᵀ) X = X p(Xᵀ X)) and `(c * s) @ s`
 vs `c * (s @ s)`; tall and wide shapes are both tested.
@@ -20,7 +18,7 @@ import torch
 from tensor_engine.calculus import Elementwise
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.torch_optim import orthogonalise
-from tests.lean_runner import TOL, check, floats, randn, lean, requires_lean
+from tests.lean_runner import differs, check, floats, randn, lean, requires_lean
 
 pytestmark = requires_lean
 PRIMCHECK = "primcheck_updates"
@@ -77,9 +75,9 @@ def test_orthogonalise_exposes_semantics(lean):
     # result is the same in exact arithmetic and the comparison cannot see it; it is in the definition because
     # torch executes it)
     # without eps the tiny case differs
-    assert (out_tiny - orthogonalise(tiny, eps=0.0).reshape(-1)).abs().max() > 1e3 * TOL
+    assert differs(out_tiny, orthogonalise(tiny, eps=0.0).reshape(-1))
     # 4 steps differ from 5
-    assert (out_4 - orthogonalise(tiny * 1e7).reshape(-1)).abs().max() > 1e3 * TOL
+    assert differs(out_4, orthogonalise(tiny * 1e7).reshape(-1))
 
 
 def test_singular_values_in_proved_band(lean):
@@ -112,8 +110,7 @@ def test_adam_update(lean):
     """Lean `adamUpdate` against `Elementwise().execute`: the same recurrence and bias corrections coordinate by
     coordinate, no summation on either side. Both evaluate `beta ** t` with libm's pow, so the corrections agree
     bitwise (including their 1/(1 - b^t) rounding amplification at b2 = 0.999); the sides differ only where torch
-    may fuse `v + (1 - b2) g g` (an FMA), a few ulps (~1e-16) that the contracting recurrences do not amplify.
-    TOL = 1e-12 is that, with margin."""
+    may fuse `v + (1 - b2) g g` (an FMA): within the recorded recurrence's rounding bound."""
     g = torch.Generator().manual_seed(3)
     cases, refs = [], []
     for betas in [(0.9, 0.999), (0.5, 0.6), (0.0, 0.9), (0.9, 0.0)]:
@@ -127,14 +124,16 @@ def test_adam_update(lean):
 
 
 def test_adam_exposes_semantics(lean):
-    """The comparison can see the bias corrections (at eps -> 0 the first update is sign(g), the moments' running
-    averages are not), eps, and the second-moment decay."""
+    """The comparison can see the bias corrections (the first update is not the uncorrected moments' quotient), eps,
+    and the second-moment decay."""
     g = torch.Generator().manual_seed(4)
     grads = randn(g, 8, 1)
     betas = (0.9, 0.999)
     (first,) = lean([["adam", "1", *floats(betas[0]), *floats(betas[1]), *floats(1e-12), *floats(grads[0])]])
-    check([first], [torch.sign(grads[0])], "adam (first step is the sign)", tol=1e-9)
+    check([first], [adam_reference(grads[:1], betas, 1e-12).reshape(-1)], "adam (first step)")
+    uncorrected = (1 - betas[0]) * grads[0] / (((1 - betas[1]) * grads[0] ** 2).sqrt() + 1e-12)
+    assert differs(first, uncorrected)
     ref = adam_reference(grads, betas, 1e-8).reshape(-1)
     for other_betas, other_eps in [(betas, 0.3), ((0.9, 0.99), 1e-8), ((0.8, 0.999), 1e-8)]:
         (out,) = lean(adam_lean_cases(grads, other_betas, other_eps))
-        assert (out - ref).abs().max() > 1e3 * TOL
+        assert differs(out, ref)

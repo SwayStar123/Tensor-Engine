@@ -6,12 +6,10 @@ test is what ties the proofs to the computation GraphModel executes: the torch s
 torch_ops functions themselves, never a reimplementation. Inputs and outputs cross the process
 boundary bit-exactly (IEEE-754 binary64 bit patterns).
 
-Tolerance: |lean - torch| <= TOL * (1 + |torch|) elementwise, TOL = 1e-12. Both sides evaluate the same
-formula in the same order within each term, but torch sums in a different (vectorised / pairwise) order
-and uses its own exp / pow / cos / sin, so results differ by rounding: with O(1) inputs and at most 16
-terms per sum that is ~1e-15..1e-14. 1e-12 leaves margin while staying far below the semantic
-differences the cases are built to expose (eps placement, causal mask, rotate-half layout, frequency
-formula, transposition, flattening of multi-dim weights).
+Both sides evaluate the same formula, but torch sums in a different (vectorised / pairwise) order and uses its
+own exp / pow / cos / sin, so results differ by rounding: each entry is held to the recorded torch program's
+rounding bound (`lean_runner.check`), far below the semantic differences the cases are built to expose (eps
+placement, causal mask, rotate-half layout, frequency formula, transposition, flattening of multi-dim weights).
 """
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
@@ -19,7 +17,7 @@ from tensor_engine.primitives.attend import attend
 import torch
 
 from tensor_engine import torch_ops
-from tests.lean_runner import TOL, floats, lean, requires_lean
+from tests.lean_runner import differs, floats, lean, requires_lean
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
@@ -66,8 +64,8 @@ def test_rmsnorm(lean):
     # the comparison can see the eps term: without it (or with eps outside the sqrt) the tiny cases differ
     for i, x in tiny:
         ms = x.pow(2).mean()
-        assert (outs[i] - x / ms.sqrt()).abs().max() > 1e3 * TOL
-        assert (outs[i] - x / (ms.sqrt() + eps)).abs().max() > 1e3 * TOL
+        assert differs(outs[i], x / ms.sqrt())
+        assert differs(outs[i], x / (ms.sqrt() + eps))
 
 
 def test_contract_softmax_attend(lean):

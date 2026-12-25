@@ -3278,3 +3278,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Derived rounding bound (2026-12-25).** `tensor_engine/rounding_bound.py` bounds each compared scalar's rounding
+  from the recorded program (deterministic and probabilistic forms, exact-zero / last-op / sketch screens before a
+  per-entry reverse pass). The graph check's two budgets, `roundoff.py`, its tests and the emulated float32 / float64
+  runs are gone; `lean_runner.check` takes the reference program's bound (no `TOL`, no overrides); `code_check`'s
+  bare-tolerance reads a literal round-off band on a tensor comparison (`HAND_ROUNDOFF`, 627 sites to shrink).

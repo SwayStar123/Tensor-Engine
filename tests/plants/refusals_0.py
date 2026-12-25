@@ -879,22 +879,19 @@ def _fc1(args):
 
 
 def _reshaped_gradient(args):
-    _, engine, key = _fc1(args)
-    engine.params[key] = nn.Parameter(torch.zeros(3))
-    engine.params[key].grad = torch.zeros(3)
+    args[5] = {**args[5], _fc1(args)[2]: torch.zeros(3)}
     return args
 
 
-def _cancelled(args):
+def _shifted(args):
     parameter = _fc1(args)[0]
-    args[5] = {**args[5], id(parameter): args[5][id(parameter)] + 1}
-    args[6] = lambda: (_ for _ in ()).throw(FrontendError("no double backward"))
+    args[4] = {**args[4], id(parameter): args[4][id(parameter)] + 1}
     return args
 
 
 def _dropped(args):
     parameter = _fc1(args)[0]
-    args[5] = {key: value for key, value in args[5].items() if key != id(parameter)}
+    args[4] = {key: value for key, value in args[4].items() if key != id(parameter)}
     return args
 
 
@@ -1145,6 +1142,6 @@ PLANTS = {
         lambda model: frontend._concrete_stack_members(_stacked_trace(), frontend._symbolic_trace(model)),
         (_Stacked(8),), [(_linear(),)], raises=FrontendError),
     "tensor_engine.frontend:_compare_one_projection_gradients": _faults(
-        (lambda: _projected(_reshaped_gradient), lambda: _projected(_cancelled), lambda: _projected(_dropped)),
+        (lambda: _projected(_reshaped_gradient), lambda: _projected(_shifted), lambda: _projected(_dropped)),
         _projected),
 }

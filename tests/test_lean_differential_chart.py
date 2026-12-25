@@ -4,10 +4,9 @@ from types import SimpleNamespace
 
 import torch
 
-from tensor_engine import core
+from tensor_engine import core, rounding_bound
 from tensor_engine.defn.run import interpret
 from tensor_engine.defn.term import B, Const, Defn, Input, co
-from tests.lean_runner import TOL
 
 X = Input((B,), 0)
 
@@ -40,12 +39,16 @@ def test_chart_encloses_executed_compositions():
             answer = core.chart(expr, s)
             assert answer is not None
             xs = torch.tensor([t ** s, -(t ** s)], dtype=torch.float64)
-            actual = interpret(Defn(expr), None, [xs], None, SimpleNamespace(dtype=xs.dtype))
-            for patch, value in zip(answer.tail if s > 0 else answer.germ, actual.tolist(), strict=True):
+            with rounding_bound.Recording() as recording:
+                actual = interpret(Defn(expr), None, [xs.requires_grad_()], None, SimpleNamespace(dtype=xs.dtype))
+            rounding = [rounding_bound.Values(recording, actual).bound(entry)[0] for entry in range(2)]
+            recording.close()
+            patches = answer.tail if s > 0 else answer.germ
+            for patch, value, rounded in zip(patches, actual.tolist(), rounding, strict=True):
                 assert t ** patch.gap >= patch.threshold
                 center = sum(c * t ** h for h, c, _ in patch.terms)
                 error = sum(b * t ** h for h, _, b in patch.terms)
-                assert abs(value - center) <= error + TOL * (1 + abs(value))
+                assert abs(value - center) <= error + rounded
 
 
 def test_chart_no_core(monkeypatch):

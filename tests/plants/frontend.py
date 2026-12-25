@@ -12,7 +12,7 @@ from unittest import mock
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, frontend, linting, parameterize
+from tensor_engine import ADAM, Mono, derive, frontend, linting, parameterize, rounding_bound
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Axis, _Builder, _data_dependent_branch, checked_key_count, trace
 from tensor_engine.model_zoo.torch_models import MLP
@@ -367,15 +367,26 @@ def _spent(model, inputs, outputs):
     return outputs
 
 
+def _summed_twice(graph=lambda value: value):
+    """`_compare_check_tensors` on one recorded sum associated two ways (they differ by rounding alone), the second
+    passed through ``graph``."""
+    x = torch.tensor([0.1, 0.2, 0.3], dtype=torch.float64, requires_grad=True)
+    with rounding_bound.Recording() as recording:
+        module_value, graph_value = (x[0] + x[1]) + x[2], graph(x[0] + (x[1] + x[2]))
+    assert module_value != graph_value
+    sides = [rounding_bound.Values(recording, module_value), rounding_bound.Values(recording, graph_value)]
+    return frontend._compare_check_tensors([("output differs", module_value, graph_value, sides)])
+
+
 def _balled(change=lambda stored: None):
     """The max_norm table's trace (`tests.test_embedding_max_norm`), ``change`` applied to the engine's stored rows
     before the constrained parameters are compared."""
     real = frontend._compare_check_constrained_parameters
 
-    def compare(traced, parameters, engine, members):
+    def compare(traced, parameters, engine, members, recording):
         with torch.no_grad():
             change(engine.params["embed.weight__0"])
-        return real(traced, parameters, engine, members)
+        return real(traced, parameters, engine, members, recording)
     with mock.patch.object(frontend, "_compare_check_constrained_parameters", compare):
         return _table_trace(max_norm=0.5)
 
@@ -508,19 +519,18 @@ PLANTS = {
     "tensor_engine.frontend:_run_check_graph": (
         Plant(lambda: _rerun(inputs=(torch.zeros(2, 7, dtype=torch.float64),)), _rerun, raises=FrontendError),
         Plant(lambda: _rerun(model=nn.Linear(5, 5).double()), _rerun, raises=FrontendError)),
-    "tensor_engine.frontend:_compare_check_outputs": (
-        Plant(lambda: frontend._compare_check_outputs([VALUE], [VALUE, VALUE]),
-              lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError),
-        Plant(lambda: frontend._compare_check_outputs([VALUE], [2 * VALUE]),
-              lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()]), raises=FrontendError)),
-    "tensor_engine.frontend:_compare_check_tensor": tuple(
-        Plant(lambda graph=graph: frontend._compare_check_tensor(VALUE, graph, "output", 4.0),
-              lambda: frontend._compare_check_tensor(VALUE, VALUE + 1e-14, "output", 4.0), raises=FrontendError)
-        for graph in (VALUE + 1e-6, VALUE.reshape(1, 4), VALUE.clone().fill_(float("nan")))),
+    "tensor_engine.frontend:_compare_check_outputs": tuple(
+        Plant(lambda graph=graph: frontend._compare_check_outputs([VALUE], graph, rounding_bound.Recording()),
+              lambda: frontend._compare_check_outputs([VALUE], [VALUE.clone()], rounding_bound.Recording()),
+              raises=FrontendError) for graph in ([VALUE, VALUE], [VALUE.reshape(1, 4)])),
+    "tensor_engine.frontend:_compare_check_tensors": tuple(
+        Plant(lambda graph=graph: _summed_twice(graph), _summed_twice, raises=FrontendError)
+        for graph in (lambda value: value + 1e-13, lambda value: value.clone().fill_(float("nan")),
+                      lambda value: torch.linalg.eigvalsh(value.reshape(1, 1)).reshape(()))),
     "tensor_engine.frontend:_compare_check_gradients": tuple(
         Plant(lambda outputs=outputs: _rerouted(outputs), lambda: _rerouted(lambda model, inputs, outputs: outputs),
               raises=FrontendError) for outputs in (_detached_input, _bent_gradient)),
-    "tensor_engine.frontend:_compare_check_gradients.<locals>.module_gradients_of": Plant(
+    "tensor_engine.frontend:_compare_check_gradients.<locals>.gradients_of": Plant(
         lambda: _rerouted(_spent), lambda: _rerouted(lambda model, inputs, outputs: outputs), raises=FrontendError),
     "tensor_engine.frontend:_compare_check_constrained_parameters": Plant(
         lambda: _balled(lambda stored: stored.mul_(2)), _balled, raises=FrontendError),

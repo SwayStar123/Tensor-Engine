@@ -3,6 +3,21 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-25 — A derived first-order rounding bound replaces the hand round-off tolerances
+
+`rounding_bound`: per scalar, e = Σ_k a_k δ_k over the recorded ops (a_k from one reverse pass, |δ_k| ≤ u c_k m_k by
+class), accepted within min(Σ u c_k |a_k| m_k, λ sqrt(Σ u² c_k a_k² m_k²)), λ = sqrt(2 ln(2N / 1e-6)). Kill test
+(float32 against float64 of hand programs, depth 2-32, 5 activations x 3 norms, 1,000 draws, 9,000 scalars): no
+violation, largest difference 0.21 of its bound, worst entry within 5-274x; a planted 3 τ refused every time. The graph
+check on the three release replicas and the full Kimi K3 deeper build decides every scalar (no refusal, no emulated
+run; largest difference 0.044 of its bound), where the old budget needed the emulated runs. The Lean differential
+tests hold to the torch reference program's bound for both sides (τ a median 0.0012 of the old 1e-12 band).
+Premises (stated in the module): library kernels' documented ulps, mean-independent rounding for the probabilistic
+form, composites no less accurate than their reference programs. Refused: ops outside the class table
+(decompositions, sorts), a gradient of a recorded gradient, attention dropout inside the kernel, a non-finite
+sensitivity (`sqrt_softplus`' gradient at -745). A gradient under a recording is torch's differentiable pass, not bit
+for bit the plain one (silu).
+
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
 `solve.eps_readings` sizes ε at the smallest gradient reading of the run (onset steps included): γ = c = 1/2 below the

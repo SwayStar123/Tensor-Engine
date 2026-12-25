@@ -1093,6 +1093,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Rounding bound: what is left (2026-12-25).** `tools/code_check_allow.HAND_ROUNDOFF` (627 literal round-off bands
+  on tensor comparisons) shrinks as tests take `rounding_bound`'s bound; the class table has no index_add alpha,
+  weighted mse or smoothed cross entropy, no decomposition or sort; a gradient of a gradient is refused; the second-
+  order term is unbounded (stated). A gradient entry past a batched `F.scaled_dot_product_attention` that its last
+  op's term does not decide is refused: torch's fused CPU kernel has no second derivative, so its backward's
+  tangents should come from the reference program. A non-exact in-place write into a view is refused. `tests/file_times.json` rows for the changed tests are estimates until the train
+  refreshes them. `test_every_op_not_evaluated_is_pinned_with_its_reason` fails on master too (`co sqrt0` reported
+  where `co clamp` is pinned).
 - **Stock optimizers still refused (`stock_reading.REFUSED`).** torch Muon needs an orthogonaliser rule for its bfloat16
   `max(||M||_F, eps)` normalisation (its `adjust_lr_fn` factors are lr exponents, given in the refusal); Adamax a
   running-max step-bound claim and estimator; Adagrad, NAdam, RAdam, Adafactor step-indexed schedules (RAdam: a step-one

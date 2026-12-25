@@ -25,7 +25,7 @@ import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.activations import ACTIVATIONS, key
-from tests.lean_runner import TOL, executed_activations, floats, lean, requires_lean
+from tests.lean_runner import differs, executed_activations, floats, lean, requires_lean
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
@@ -68,7 +68,7 @@ def test_activation_forward(lean):
         for f2 in FNS[i + 1:]:
             assert (by_fn[f1] - by_fn[f2]).abs().max() > 1e-3, (f1, f2)
     # silu is x * sigmoid(x), relu has a kink at 0 (no smooth stand-in)
-    assert torch.allclose(by_fn["silu"], x * torch.sigmoid(x), atol=1e-14)
+    assert not differs(by_fn["silu"], x * torch.sigmoid(x))
     assert (by_fn["relu"] - torch.nn.functional.softplus(x)).abs().max() > 1e-2
 
 
@@ -250,7 +250,9 @@ def test_gate_activations_backward(lean):
                          dtype=torch.float64)
     cases, refs = [], []
     for fn in fns:
+        # sqrt_softplus not at -745: there its second derivative overflows float64, so its gradient has no bound
         for x in [*_inputs(gen), edges]:
+            x = x if fn == "softplus" else x[x != -745.0]
             dy = _randn(gen, x.numel())
             cases.append(["act_vjp", fn, str(x.numel()), *floats(dy), *floats(x)])
             refs.append(_grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])[0])
@@ -264,8 +266,8 @@ def test_gate_activations_backward(lean):
 def test_gelu_dense(lean):
     """Exact GELU: Lean computes erf itself (`Ops.floatErf`: Maclaurin series for |t| < 1, Laplace's continued
     fraction for erfc on 1 <= |t| < 6, +-1 beyond; Lean's Float has no erf), torch calls libm / Sleef. A dense grid
-    across the three regimes and their switch points (x = sqrt(2) t at t = 1, 6), forward and backward, at a
-    tolerance 100x tighter than the other ops' (the Float erf is validated numerically only)."""
+    across the three regimes and their switch points (x = sqrt(2) t at t = 1, 6), forward and backward (the Float erf
+    is validated numerically only)."""
     grid = torch.linspace(-12.0, 12.0, 4801, dtype=torch.float64)
     s2 = 2.0 ** 0.5
     edges = torch.tensor([s2 * t + d for t in (-6.0, -1.0, 1.0, 6.0) for d in (-1e-12, 0.0, 1e-12)]
@@ -275,14 +277,14 @@ def test_gelu_dense(lean):
     (fwd,) = lean([["act", "gelu", str(x.numel()), *floats(x)]])
     (bwd,) = lean([["act_vjp", "gelu", str(x.numel()), *floats(dy), *floats(x)]])
     (grad,) = _grad(lambda t: torch_ops.act(t, "gelu"), [x], dy, [0])
-    _check([fwd, bwd], [torch_ops.act(x, "gelu"), grad], "gelu dense", tol=1e-14)
+    _check([fwd, bwd], [torch_ops.act(x, "gelu"), grad], "gelu dense")
     # gelu is x Phi(x), not silu, nor the tanh approximation (which differs by up to ~5e-4)
     assert (fwd - torch.nn.functional.gelu(x, approximate="tanh")).abs().max() > 1e-4
 
 
 def test_gelu_against_high_precision(lean):
-    """The Lean Float GELU (its own erf) against x Phi(x) and Phi(x) + x phi(x) in 40-digit arithmetic (mpmath):
-    within 1e-15 relative (measured ~3.7e-16 forward, ~2.7e-16 backward; torch's own is ~6e-16)."""
+    """The Lean Float GELU (its own erf) against x Phi(x) and Phi(x) + x phi(x) in 40-digit arithmetic (mpmath),
+    rounded to float64: within the torch program's rounding bound for Lean's side and once for the rounded truth."""
     x = torch.linspace(-12.0, 12.0, 6001, dtype=torch.float64)
     (fwd,) = lean([["act", "gelu", str(x.numel()), *floats(x)]])
     (bwd,) = lean([["act_vjp", "gelu", str(x.numel()), *floats(torch.ones_like(x)), *floats(x)]])
@@ -290,7 +292,8 @@ def test_gelu_against_high_precision(lean):
         xs = [mpmath.mpf(v) for v in x.tolist()]
         ref_f = torch.tensor([float(v * mpmath.ncdf(v)) for v in xs], dtype=torch.float64)
         ref_b = torch.tensor([float(mpmath.ncdf(v) + v * mpmath.npdf(v)) for v in xs], dtype=torch.float64)
-    _check([fwd, bwd], [ref_f, ref_b], "gelu vs mpmath", tol=1e-15)
+    (grad,) = _grad(lambda t: torch_ops.act(t, "gelu"), [x], torch.ones_like(x), [0])
+    _check([fwd, bwd], [ref_f, ref_b], "gelu vs mpmath", programs=[torch_ops.act(x, "gelu"), grad])
 
 
 def test_bias_gain_scale_mul_offset(lean):
@@ -391,7 +394,7 @@ def test_normalized_residual(lean):
     _check(outs, refs, "normalized residual")
     for i, x, br, step, factor in tiny:       # the eps inside the root is visible: without it the output has unit RMS
         h = x + factor * step * (br - x)
-        assert (outs[i] - h / h.pow(2).mean().sqrt()).abs().max() > 1e3 * TOL
+        assert differs(outs[i], h / h.pow(2).mean().sqrt())
 
 
 def test_normalized_residual_backward(lean):

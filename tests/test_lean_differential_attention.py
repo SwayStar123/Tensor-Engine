@@ -66,7 +66,7 @@ def test_contract_backward(lean):
     da, _ = _grads(S, (a, b), dS)
     (got,) = lean([["contractBackA", "3", "5", "4", *floats(0.5), *floats(dS[0]), *floats(b.detach()[0])]])
     assert (got - (dS[0] @ b.detach()[0]).reshape(-1)).abs().max() > 1e-3            # factor not applied
-    assert (got - da[0].reshape(-1)).abs().max() < 1e-12
+    check([got], [da[0]], "contract backward with its factor")
 
 
 def test_softmax_backward(lean):
@@ -93,21 +93,25 @@ def test_softmax_backward(lean):
     # every row of the score gradient sums to zero (claims.SOFTMAX_DERIVATIVE)
     for out, ref in zip(outs, refs):
         T = ref.shape[0]
-        assert out.view(T, T).sum(1).abs().max() < 1e-12
+        zero = torch.zeros(T, dtype=torch.float64)
+        check([out.view(T, T).sum(1)], [zero], "softmax backward rows sum to zero", [ref.view(T, T).sum(1)])
 
 
 def test_softmax_jacobian_vector_product(lean):
     """The same map is the softmax's forward-mode derivative (its Jacobian is symmetric): rules.delta uses it
     for a change of the scores."""
     g = torch.Generator().manual_seed(12)
-    cases, refs = [], []
+    cases, refs, programs = [], [], []
     for T, heads in [(3, 1), (6, 2), (9, 1)]:
         s, ds = randn(g, 1, T, T, heads), randn(g, 1, T, T, heads)
         _, jvp = torch.func.jvp(causal_softmax, (s,), (ds,))
+        scores = s.clone().requires_grad_()
+        (vjp,) = torch.autograd.grad(causal_softmax(scores), scores, ds)    # the same map, on the recorded graph
         for h in range(heads):
             cases.append(["softmaxBack", str(T), *floats(s[0, :, :, h]), *floats(ds[0, :, :, h])])
             refs.append(jvp[0, :, :, h])
-    check(lean(cases), refs, "softmax jvp")
+            programs.append(vjp[0, :, :, h])
+    check(lean(cases), refs, "softmax jvp", programs)
 
 
 def test_softmax_backward_uniform(lean):
@@ -123,7 +127,7 @@ def test_softmax_backward_uniform(lean):
     for q in range(T):
         row = dP[0, q, : q + 1]
         expected = (row - row.mean()) / (q + 1)
-        assert (out.view(T, T)[q, : q + 1] - expected).abs().max() < 1e-12
+        check([out.view(T, T)[q, : q + 1]], [expected], "softmax backward, uniform, in closed form", [dS[0, q, : q + 1]])
         assert bool((out.view(T, T)[q, q + 1:] == 0).all())
 
 

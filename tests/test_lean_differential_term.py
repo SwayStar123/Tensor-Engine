@@ -1,5 +1,5 @@
 """`Core/TermEval`'s values and reverse-mode derivative (`primcheck_term`, Float) are `defn/run.py`'s values and
-`torch.autograd.grad` of the interpreted term (float64, `lean_runner.TOL`): on every corpus and `ADVERSARIAL` op Lean
+`torch.autograd.grad` of the interpreted term (float64, to the recorded interpretation's rounding bound): on every corpus and `ADVERSARIAL` op Lean
 evaluates, fed through the shipped encoder (`defn.reads.valued`) with the data the interpreter used, and on hand-built
 cases (a repeated operand, a shared summed label, an empty batch, extents 1 and 7). Every op not evaluated is pinned
 with its reason (`EXCLUDED`)."""
@@ -10,12 +10,13 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from tensor_engine import rounding_bound
 from tensor_engine.defn import reads, term
 from tensor_engine.defn.run import _Interpreter, _Value
 from tensor_engine.graph import DENSE, Graph
 from tensor_engine.primitives import of
 from tests.defn_corpus import ADVERSARIAL, corpus, graph
-from tests.lean_runner import TOL, decode, floats, run_exe, build_exe, requires_lean
+from tests.lean_runner import decode, floats, run_exe, build_exe, requires_lean
 from tests.lipschitz_harness import build
 from tests.test_defn import KINDS
 
@@ -184,6 +185,8 @@ class Case:
     tokens: list
     expected: torch.Tensor
     parts: list
+    recording: rounding_bound.Recording
+    values: list        # per part, the recorded tensor ``expected`` flattens
 
 
 class Excluded(Exception):
@@ -227,6 +230,12 @@ def _extents(interp, nodes, labels):
 
 def prepare(op, defn, xs, w, ctx, seed=0):
     """The Lean query of an op Lean found evaluable, and the interpreter's values and autograd's cotangents."""
+    xs = [x.detach() for x in xs]       # data: the model's graph behind a taped input is not this program's
+    with rounding_bound.Recording() as recording:      # left open: `compare` bounds the values through its hooks
+        return _prepare(recording, op, defn, xs, w, ctx, seed)
+
+
+def _prepare(recording, op, defn, xs, w, ctx, seed):
     wire, labels = reads.valued(op, defn)
     first, nodes = _run(op, defn, xs, w, ctx)
     supplied = [t for t in nodes if _tag(t) in SUPPLIED]
@@ -256,7 +265,8 @@ def prepare(op, defn, xs, w, ctx, seed=0):
     parts += [(f"vjpInput {t.index}", flat(t, c)) for t, c in zip(inputs, cotangents)]
     parts += [(f"vjpLeaf {type(t).__name__}", flat(t, c)) for t, c in zip(grads, cotangents[len(inputs):])]
     expected = torch.cat([p.detach() for _, p in parts]) if parts else torch.zeros(0, dtype=torch.float64)
-    return Case(op.kind, op.output.name, tokens, expected, [(what, p.numel()) for what, p in parts])
+    return Case(op.kind, op.output.name, tokens, expected, [(what, p.numel()) for what, p in parts], recording,
+                [p for _, p in parts])
 
 
 def evaluate(ops):
@@ -286,12 +296,19 @@ def evaluate(ops):
 
 
 def compare(case, nan=False):
+    """Lean's answer is within rounding of the interpretation, part by part (both sides held to the recorded
+    interpretation's bound); ``nan``: a NaN stands where the interpretation's does."""
     assert case.got.shape == case.expected.shape, (case.kind, case.name, case.got.shape, case.expected.shape)
-    start = 0
-    for what, n in case.parts:
-        torch.testing.assert_close(case.got[start:start + n], case.expected[start:start + n], rtol=TOL, atol=TOL,
-                                   equal_nan=nan, msg=lambda m: f"{case.kind} {case.name} {what}: {m}")
+    assert nan or not case.expected.isnan().any(), (case.kind, case.name)
+    assert torch.equal(case.got.isnan(), case.expected.isnan()), (case.kind, case.name)
+    difference = (case.got - case.expected).nan_to_num(nan=0.0)
+    compared, start = [], 0
+    for (_, n), value in zip(case.parts, case.values, strict=True):
+        compared.append((difference[start:start + n], [rounding_bound.Values(case.recording, value)] * 2))
         start += n
+    for (what, _), decision in zip(case.parts, rounding_bound.decide(compared), strict=True):
+        assert decision.roundoff, (f"{case.kind} {case.name} {what}: {decision.ratio:.3g} times the "
+                                   f"interpretation's {decision.form} rounding bound")
 
 
 def _corpus_ops():

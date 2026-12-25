@@ -37,7 +37,7 @@ def test_delta_rule_scan(lean, decay_mode, has_beta, erase):
                       *decay_tokens, *beta_tokens])
         refs.append(torch_ops.delta_rule(q, k, v, decay, beta, erase=erase)[0, :, 0])
     # The shipped scan deliberately computes in float32; Lean Float evaluates the same formula in binary64.
-    check(lean(cases), refs, "delta-rule scan", tol=2e-6)
+    check(lean(cases), refs, "delta-rule scan")
 
 
 def test_short_conv_forward(lean):

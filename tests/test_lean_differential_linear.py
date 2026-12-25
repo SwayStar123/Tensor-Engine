@@ -13,7 +13,7 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tests.lean_runner import floats, lean, requires_lean
+from tests.lean_runner import differs, floats, lean, requires_lean
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
@@ -63,7 +63,7 @@ def test_linear_backward_distinguishes_the_transpose(lean):
     w, g = _randn(gen, 5, 5), _randn(gen, 5)
     (out,) = lean([["linearT", "5", "5", *floats(1.0), *floats(w), *floats(g)]])
     assert (out - w @ g).abs().max() > 1e-3
-    assert (out - w.T @ g).abs().max() < 1e-12
+    _check([out], [w.T @ g], "linear backward in closed form")
 
 
 def _weight_vjp(w, x, g, n_out, n_in, factor):
@@ -74,7 +74,7 @@ def _weight_vjp(w, x, g, n_out, n_in, factor):
     return grad
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def weight_vjp_cases(lean):
     gen = torch.Generator().manual_seed(12)
     cases, refs = [], []
@@ -120,7 +120,7 @@ def test_linear_weight_vjp_distinguishes_transpose_factor_and_position_sum(lean)
     (out,) = lean([["linearWeightVjp", str(p), str(d), str(d), *floats(k), *floats(g), *floats(x)]])
     out = out.reshape(d, d)
     expected = k * g.T @ x
-    assert (out - expected).abs().max() < 1e-12
-    assert (out - expected.T).abs().max() > 1e-3
-    assert (out - expected / k).abs().max() > 1e-3
+    _check([out.reshape(-1)], [expected], "linear weight VJP in closed form")
+    assert differs(out.reshape(-1), expected.T)
+    assert differs(out.reshape(-1), expected / k)
     assert (out - k * torch.outer(g[0], x[0])).abs().max() > 1e-3

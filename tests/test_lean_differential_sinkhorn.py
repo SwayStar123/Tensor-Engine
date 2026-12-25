@@ -19,7 +19,7 @@ def test_sinkhorn_forward(lean):
         logits = randn(gen, n, n, scale=scale)
         cases.append(["sinkhorn", str(n), str(iters), *floats(eps), *floats(logits)])
         refs.append(torch_ops.sinkhorn(logits, iters, eps))
-    check(lean(cases), refs, "sinkhorn", tol=2e-12)
+    check(lean(cases), refs, "sinkhorn")
 
 
 def test_unmasked_softmax_forward(lean):
@@ -31,4 +31,4 @@ def test_unmasked_softmax_forward(lean):
         scores = randn(gen, tq, tk, scale=scale)
         cases.append(["softmax", str(tq), str(tk), *floats(scores)])
         refs.append(softmax(scores.view(1, tq, tk), "none")[0])
-    check(lean(cases), refs, "unmasked softmax", tol=2e-12)
+    check(lean(cases), refs, "unmasked softmax")

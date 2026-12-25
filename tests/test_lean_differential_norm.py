@@ -17,7 +17,7 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tests.lean_runner import TOL, floats, lean, requires_lean
+from tests.lean_runner import differs, floats, lean, requires_lean
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
@@ -59,8 +59,8 @@ def test_l2norm_forward(lean):
     # the comparison can see the eps term and the l2 (sum, not mean) convention
     for i, x in tiny:
         ss = x.pow(2).sum()
-        assert (outs[i] - x / ss.sqrt()).abs().max() > 1e3 * TOL
-        assert (outs[i] - x / (ss.sqrt() + EPS)).abs().max() > 1e3 * TOL
+        assert differs(outs[i], x / ss.sqrt())
+        assert differs(outs[i], x / (ss.sqrt() + EPS))
     x = _randn(gen, 6)
     (rms_out,) = lean([["l2norm", "6", *floats(EPS), "0", *floats(x)]])
     assert (rms_out - x / x.pow(2).mean().sqrt()).abs().max() > 1e-3          # not an RMSNorm
@@ -91,7 +91,7 @@ def test_rmsnorm_backward(lean):
         n = x.numel()
         ms = x.pow(2).mean()
         no_eps = dy[0, 0] / ms.sqrt() - x * (dy[0, 0] @ x) / (n * ms.sqrt() ** 3)
-        assert (outs[i] - no_eps).abs().max() > 1e3 * TOL
+        assert differs(outs[i], no_eps)
 
 
 def test_l2norm_backward(lean):
@@ -116,7 +116,7 @@ def test_l2norm_backward(lean):
     for i, x, dy in tiny:
         ss = x.pow(2).sum()
         no_eps = dy[0, 0] / ss.sqrt() - x * (dy[0, 0] @ x) / ss.sqrt() ** 3
-        assert (outs[i] - no_eps).abs().max() > 1e3 * TOL
+        assert differs(outs[i], no_eps)
 
 
 def test_layernorm_forward(lean):
@@ -164,7 +164,7 @@ def test_layernorm_backward(lean):
     refs.append(_grad(x.view(1, 1, 7), const, 1, None, "layer"))
     outs = lean(cases)
     _check(outs, refs, "layernorm backward")
-    assert outs[-1].abs().max() < TOL                               # annihilated: dx = 0
+    _check(outs[-1:], [torch.zeros(7, dtype=torch.float64)], "annihilated: dx = 0", programs=refs[-1:])
     # the comparison can see the centring: the RMS backward at the same point differs at O(1)
     (rms_dx,) = lean([["rmsnorm_vjp", "7", *floats(0.5), "0", *floats(dy), *floats(x)]])
     assert (outs[generic] - rms_dx).abs().max() > 1e-3
@@ -174,7 +174,7 @@ def test_layernorm_backward(lean):
         n = z.numel()
         ms = z.pow(2).mean()
         no_eps = dy[0, 0] / ms.sqrt() - z * (dy[0, 0] @ z) / (n * ms.sqrt() ** 3)
-        assert (outs[i] - (no_eps - no_eps.mean())).abs().max() > 1e3 * TOL
+        assert differs(outs[i], (no_eps - no_eps.mean()))
 
 
 @pytest.mark.parametrize("layout", ["batch", "group"])
@@ -207,4 +207,4 @@ def test_centred_norm_channel_and_group_statistics(lean, layout, with_gain, scal
     # Omitting the batch reduction or the group split changes the operation at O(1).
     wrong_dims = (2,) if layout == "batch" else dims
     wrong = torch_ops.norm(x, wrong_dims, None if gain is None else gain.view(1, 4, 1), kind="layer")
-    assert (y - wrong).abs().max() > 1e3 * TOL
+    assert differs(y.reshape(-1), wrong)
