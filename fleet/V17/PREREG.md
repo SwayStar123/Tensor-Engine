@@ -36,3 +36,15 @@ C  Control: khat replaced by a fresh independent unit-RMS Gaussian draw at every
 
 Any slope outside its band is reported as a FAIL for that item, not re-run with other settings. Deviations from
 this file are listed in the report.
+
+## Amendment 1 (before any width sweep; only a width-64 smoke run of the script had been made)
+- Data: vocab 4, B = 8, T = 8, no causal mask, instead of vocab 64, B = T = 16. Reason (theory, not a fit): with no
+  positions a score depends only on its (query token, key token) pair, and Adam's sign step on a gain aligns with
+  one pair's score only once head_dim >> the number of distinct pairs (4096 at vocab 64, 16 at vocab 4); at widths
+  <= 1024 the vocab-64 run would read the unaligned n^-1/2 noise floor. The vocab-64 configuration is still run and
+  reported as secondary (`orig_v64_*`), with predicted gain-only slope near -1/2 for this stated reason.
+- Unembed init std n^-1/2 (logits Theta(1) at init) instead of n^-1: with n^-1 the score gradient at init is itself
+  n^-1/2 and P4's raw gain gradient would read n^-3/2. P4 is judged on gain_grad and also reported relative to the
+  score gradient (sum-normalised), whose slope should be 0.
+- Base constants: Adam lr 3e-3 at n = 64, betas (0.9, 0.999), eps 1e-30 (abc-rescaled with the gain); SGD lr 1.0.
+- Control read: the trained gains' score change s * sum_i (g_q g_k - init)_i qhat_i khat_i on a fresh khat draw.
