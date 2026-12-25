@@ -241,8 +241,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Strict: 15 of 355 (`tools/cert_whatif.py --strict`), each
-  claim a certified row reads Lean-credited (O33).
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: 71 of 355 exponents (`tools/cert_whatif.py --strict`), each
+  claim a certified row reads Lean-credited (O33); step coefficients (Adam, per solve): lr 34, wd 34, grad 7, eps 7 of
+  177 each (`research/derivation_certificates.md`, "Step coefficients").
+  Step coefficients, open: the 1 - beta clocks (a certificate for `sde.schedule`: exposures and memory classes are
+  outside the solves' LPs); grad / eps stop at the exponent rows' own families (orthogonal addends decided, depth
+  tying) and at backward readings not shown attained (`witnesses`: name the missing premise); a lookup's `read_share`
+  has no core decider; `meanFree`'s max is read off its guard, not proved (needs `eval` free of its effect state);
+  `Rules/Step.lean`'s claim list and lr / eps / wd formulas are hand-written beside `calculus.Optimizer` (generate
+  them); `emit` with an optimizer needs `parameterize` to succeed; `coefLines` re-derives the gradient per kind.
+  Pre-existing on `cl-core-cert-separation`: `test_a_transformer_certifies_strictly_...`'s plant edits an op field
+  (`zero=`) the op line no longer has, and `test_the_backward_route_names_its_bounds_rejection`'s bound certifies.
   Structure fields (`research/defn_groups.md` step 6): each is a decider on `GOp` (`Core/CertData.lean`) from the op
   line's term scalar program (`prog`, `ScalarApi.guarded`) and the graph's declared init (`law`, `mapped`), returning
   the field's old type with a `*_spec` lemma; consumers read `g.field`. Done: `zero` (`GOp.decideZero`, the jet swept
