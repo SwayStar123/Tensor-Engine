@@ -32,7 +32,7 @@ Every rule is attained. Its looseness comes from the inputs: values at init sit 
 |---|---|---|---|---|---|
 | MLP 3×64 gelu | none | 0.054–0.063 | 2.3–2.9e-4 | 0.3–1.5 | 0.02–1.0 |
 | prenorm stack (3 blocks, d=64) | unstated (eps 1e-12) | ~1e-25 | ~1e-51 | | |
-| | floors measured | 0.0077–0.011 | 6–9e-6 | 0.8–0.9 | 0.0015–0.80 |
+| | floors measured | 0.0077–0.011 | 6–9e-6 | 0.78–0.96 | 0.0015–0.80 |
 | GPT 2 layers (d=64, H=4) | unstated | ~3e-36 | ~3e-73 | | |
 | | floors + spreads measured | 0.6–1.0e-5 | 1–2e-12 | 0.5–0.9 | ~1e-6–0.71 |
 
