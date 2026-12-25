@@ -25,6 +25,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Basic.Real.Sign", "Mathlib.Probability
                                  "TensorEngine.Ops.ElementwiseVjp",
                                  "TensorEngine.OpsReal.Gelu", "TensorEngine.Ops.GeluTanh", "TensorEngine.Ops.Gates",
                                  "TensorEngine.Serves")
+# the two-sided readings at unequal moments and the premises replaced by the core's certificate facts (`EXTRA_THEOREMS`)
+AXIOM_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.ElementwiseTwoSided", "TensorEngine.Proofs.ElementwiseCert")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 # ----- activations ---------------------------------------------------------------------------------------
@@ -834,7 +836,9 @@ MUL_FORWARD = Claim(
                "this claim). Unlike the sums (`add_forward`, `residual_forward`), uncorrelatedness is NOT "
                "enough here: the identity needs X^2 and Y^2 uncorrelated (a fourth-moment condition); "
                "X = S Z, Y = S' Z with independent signs S, S' and one Gaussian Z are uncorrelated but "
-               "E[(XY)^2] = E[Z^4] = 3 E[X^2] E[Y^2]. So independence is kept as the hypothesis."),
+               "E[(XY)^2] = E[Z^4] = 3 E[X^2] E[Y^2]. So independence is kept as the hypothesis; where the verified "
+               "core's moment reply is `independent product factors` it is that reply's conclusion "
+               "under the core's model of independent draws (`mul_forward_of_cert`)."),
     terms=((("a", F(1)), ("b", F(1))),),
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ)
@@ -877,7 +881,9 @@ MUL_BACKWARD = Claim(
                "entry B (the standard gradient-independence approximation: in a real network the gradient is "
                "computed from a pass that used B, so this is exact only in the wide limit): "
                "E[(DY B)^2] = E[DY^2] E[B^2]. Exponent: g + other. As for `mul_forward`, uncorrelated DY, B "
-               "would not suffice (the identity needs DY^2 and B^2 uncorrelated), so independence is kept."),
+               "would not suffice (the identity needs DY^2 and B^2 uncorrelated), so independence is kept. No "
+               "certificate fact gives it: the core's moment reply is about the forward operands "
+               "(`mul_forward_of_cert`), not a backpropagated gradient."),
     terms=((("g", F(1)), ("other", F(1))),),
     lean_identity=PROBABILITY + """
   (DY B : Ω → ℝ)
@@ -905,7 +911,9 @@ MUL_DELTA = Claim(
                "term's exponent as da + b etc., as attained, is `product change moments`, stated by every op whose "
                "change this is (a summed op's operands typically share the batch axis, so Cauchy-Schwarz per kept "
                "index does not suffice). Below, on `change terms not anticorrelated` and `product change moments` the "
-               "change's mean square is at least each term's, so the scale is attained."),
+               "change's mean square is at least each term's, so the scale is attained. The identity and the upper "
+               "bound have no hypothesis; the lower credit's two premises are stated for the op, decided by no "
+               "certificate fact."),
     terms=((("da", F(1)), ("b", F(1))), (("a", F(1)), ("db", F(1))), (("da", F(1)), ("db", F(1)))),
     counts=(),
     terms_kind="bound",
@@ -972,7 +980,9 @@ ADD_FORWARD = Claim(
                "rule's [x, b] / list(xs)). For a constant offset c (Y = c): E[(X + c)^2] = E[X^2] + c^2 (X mean "
                "zero): exponent max(x, 0). If the parts are correlated (E[XY] != 0) the sum can "
                "cancel (x = -b gives 0): the max is then only an upper bound up to a constant, see "
-               "`add_bound`."),
+               "`add_bound`. Where the verified core's moment reply is `orthogonal addends` the hypothesis is "
+               "that reply's conclusion under the core's slice model (`add_forward_of_cert`, "
+               "`add_forward_offset_of_cert`)."),
     terms=((("a", F(1)),), (("b", F(1)),)),
     counts=(),
     terms_kind="identity",
@@ -1181,8 +1191,9 @@ BROADCAST_BACKWARD_SUM = Claim(
                "moments enter: independence implies the hypothesis (`broadcast_backward_sum_identity_of_indep`) "
                "but is not needed (e.g. xi_c = S_c Z with independent signs S_c and one shared Z are dependent "
                "and uncorrelated). The exponent reading takes the copies' moments at one scale s = N^noise "
-               "(sum_c s_c^2 = K s^2); if they differ it is an upper bound with s^2 the largest s_c^2 (and exact "
-               "up to a constant when they are all of that scale). "
+               "(sum_c s_c^2 = K s^2); if they differ with s_min^2 <= s_c^2 <= s_max^2 the sum lies between the "
+               "reading at s_min and the reading at s_max (`broadcast_backward_sum_two_sided`), so the reading is "
+               "two-sided up to (s_max / s_min)^2 for s_min > 0. "
                "With K = N^copies: exponent max(copies + mean, copies/2 + noise): coherent (m) "
                "when training has aligned the entries, a CLT sum (xi) at init. Uncorrelatedness across copies "
                "is the assumption, and fails for copies whose noise is correlated (e.g. heads sharing a query "
@@ -1218,11 +1229,15 @@ GAIN_PARAM_GRADIENT = Claim(
                "this, `gain_param_gradient_identity_of_indep`, but is not needed) and fixed x: "
                "E[(sum_c x_c (m + xi_c))^2] = (sum_c x_c)^2 m^2 + sum_c x_c^2 s_c^2; for a common s_c = s, "
                "(sum_c x_c)^2 m^2 + (sum_c x_c^2) s^2 (`gain_param_gradient_identity_equal_moments`). The "
-               "exponent reading takes the s_c at one scale N^noise; if they differ it is an upper bound with "
-               "s^2 the largest s_c^2. With K = N^copies "
+               "exponent reading takes the s_c at one scale N^noise; if they differ with s_min^2 <= s_c^2 <= "
+               "s_max^2 the noise term lies between (sum_c x_c^2) s_min^2 and (sum_c x_c^2) s_max^2 "
+               "(`gain_param_gradient_two_sided`). With K = N^copies "
                "entries x_c of scale N^x that do not cancel in sum_c x_c (e.g. one sign, or a common part): "
                "exponent max(copies + x + mean, copies/2 + x + noise); for entries x_c of random sign "
-               "(sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate."),
+               "(sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate. The whole reading is shown "
+               "two-sided for entries of one sign and scale, 0 < x_min <= x_c <= x_max "
+               "(`gain_param_gradient_two_sided_one_sign`: between K^2 x_min^2 m^2 + K x_min^2 s_min^2 and the "
+               "same at the maxima); no read states that, so the claim stays an upper bound."),
     terms=((("copies", F(1)), ("x", F(1)), ("mean", F(1))), (("copies", F(1, 2)), ("x", F(1)), ("noise", F(1)))),
     counts=("copies",),                 # (sum_c x_c)^2 <= K^2 x^2 only where x does not cancel
     terms_kind="bound",
@@ -1269,8 +1284,9 @@ RESIDUAL_FORWARD = Claim(
                "and of the block's own other weights, with f(h_l) b_l' integrable: b_l = W_l f(h_l) gives "
                "E[b_l b_l'] = E[W_l] E[f(h_l) b_l'] = 0 for l' < l, and E[b_l] = 0. The per-branch moments may "
                "differ (without a norm they grow with depth, as the stream does); the exponent reading takes them "
-               "at one scale N^branch (sum_l s_l^2 = L s^2): an upper bound with s^2 the largest s_l^2 if they "
-               "differ, exact up to a constant when all are of that scale (equal for pre-norm blocks). Exponent: "
+               "at one scale N^branch (sum_l s_l^2 = L s^2): if they differ with s_min^2 <= s_l^2 <= s_max^2 the "
+               "output lies between the reading at s_min and the reading at s_max "
+               "(`residual_forward_two_sided`; equal for pre-norm blocks). Exponent: "
                "max(stream, factor + depth/2 + branch); the rule requires the second term to be <= the first "
                "(the stream is not dominated by the branches) and returns [stream]. For branches that share a "
                "common part (what training aligns) the sum is coherent, L^2 instead of L: "
@@ -1422,7 +1438,9 @@ RESHAPE_BACKWARD_SCATTER = Claim(
                "gradient mean square equals m times the output-gradient mean square. If m and n scale with "
                "exponents output_size and input_size, its RMS exponent is "
                "g + (output_size - input_size) / 2. Read for a bijection (`Reshape` without `slice`: m = n, exponent g); a "
-               "selection reads `select_backward_scatter`."),
+               "selection reads `select_backward_scatter`. Where the verified core shows `injective selection` "
+               "from the op's moves the hypothesis follows for the moves' composed map "
+               "(`reshape_backward_scatter_of_cert`)."),
     terms=((('g', F(1)), ('output_size', F(1, 2)), ('input_size', F(-1, 2))),),
     lean_identity="""
 ∀ (m n : ℕ) (σ : Fin m → Fin n) (dy : Fin m → ℝ) (hp_injective_selection : Function.Injective σ),
@@ -1584,7 +1602,15 @@ EXTRA_THEOREMS: tuple[str, ...] = ("integral_odd_gaussian", "Ops.residualStack_e
                                    # the common-second-moment (s^2) forms of the per-term-moment identities
                                    "broadcast_backward_sum_identity_equal_moments",
                                    "gain_param_gradient_identity_equal_moments",
-                                   "residual_forward_identity_equal_moments")
+                                   "residual_forward_identity_equal_moments",
+                                   # the readings two-sided at moments in [s_min^2, s_max^2]
+                                   # (`grouped_member_sum` is `claims.linear`'s; its sum is these copies')
+                                   "broadcast_backward_sum_two_sided", "gain_param_gradient_two_sided",
+                                   "gain_param_gradient_two_sided_one_sign", "residual_forward_two_sided",
+                                   "grouped_member_sum_two_sided",
+                                   # the stated premise replaced by the verified core's certificate fact
+                                   "mul_forward_of_cert", "add_forward_of_cert", "add_forward_offset_of_cert",
+                                   "reshape_backward_scatter_of_cert")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())
