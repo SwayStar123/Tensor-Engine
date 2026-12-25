@@ -683,7 +683,7 @@ PARAMETRIC = {
             (lambda f: f, _certificate_with(stage_values=(form(0, 1, 1),)), "value is not the primal objective map"),
             (lambda f: f, _certificate_with(duals=({1: Fraction(1)},)), "primal and dual affine values differ"))),
     "tensor_engine.parametric_verify:_verify_status": (
-        # the family's structure, read here alone: `verify_region` and the other certificate kinds index by it
+        # its own structure guards, which `verify_region` relies on (`verify_atlas`'s pre-check is planted below)
         *(_problem(lambda family=family: _verify_status(family, B6[1][0]), lambda: _verify_status(B6[0], B6[1][0]),
                    message)
           for family, message in (

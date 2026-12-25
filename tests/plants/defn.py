@@ -508,5 +508,7 @@ def _power(n):
 
 # a power past the quadrature budget has no moment certificate; x - x has one, of a second moment bounded below by 0
 PLANTS["tensor_engine.defn.regions:_unit"] = tuple(
-    Plant(lambda y=y: _unit(y), lambda: _unit(_power(2)), raises=DerivationError, core=True)
-    for y in (_power(2**18), term.co("sub", term.Input((), 0), term.Input((), 0))))
+    Plant(lambda y=y: _unit(y), lambda twin=twin: _unit(twin), raises=DerivationError, core=True)
+    for y, twin in ((_power(2**18), _power(2)),
+                    (term.co("sub", term.Input((), 0), term.Input((), 0)),
+                     term.co("add", term.Input((), 0), term.Input((), 0)))))
