@@ -17,7 +17,7 @@ from torch import nn
 from tensor_engine import ADAM, LION, SGD, Mono, bounds, derive_for, desiderata, seeded, solve
 from tensor_engine import lp
 from tensor_engine import sinkhorn_moments as moments
-from tensor_engine.defn import alternating
+from tensor_engine.defn import alternating, term
 from tensor_engine.defn.rules import _activation_stated
 from tensor_engine.sinkhorn_defect import _moment, gradient_moment
 from tensor_engine.along import INDEPENDENT, Along
@@ -41,7 +41,8 @@ from tensor_engine.primitives import contract, of, softmax
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
 from tensor_engine.primitives.act import Act
-from tensor_engine.primitives.base import UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
+from tensor_engine.primitives.base import (UndeclaredSums, UnsupportedFirstStepError, forward_accumulation,
+                                         undeclared)
 from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.feature_softmax import FeatureSoftmax, joint_growth, sharpness_deviation
 from tensor_engine.primitives.linear import Linear
@@ -68,7 +69,7 @@ from tests.test_desiderata import A, _alt, _row
 from tests.joint_router import EMPIRICAL_RAY, joint_router
 from tests.test_feature_softmax import _producer, gated_scan
 from tests.first_step_graphs import BASE as POOL_BASE, BATCH, SEQ, pool_graph
-from tests.test_seeded import _copied_pair, _curved_pair, _linear_chain, _twice_used_pair
+from tests.test_seeded import _curved_pair, _linear_chain, _neuron, _twice_used_pair
 from tests.test_streammix import _positive_eps_stream
 from tests.tp_models import dense_tanh_mlp
 from tests.witnessed_rows import witnessed
@@ -134,11 +135,45 @@ def _blocks(optimizer=SGD, frozen: bool = False):
     return seeded.blocks(_chain_derived(optimizer, frozen), optimizer, "W_1", "W_2")
 
 
-def _blocks_with(name: str, value):
-    """`_blocks` with ``seeded.name`` returning or raising ``value``."""
-    effect = {"side_effect": value} if isinstance(value, Exception) else {"return_value": value}
-    with mock.patch.object(seeded, name, **effect):
+def _blocks_without_gradients():
+    """`_blocks` with the training state's gradients emptied: no derivation holds an update for a parameter no
+    gradient reaches (`blocks` refuses its None mu first), so the state is given."""
+    with mock.patch.object(seeded, "state", return_value=({}, {}, {}, {})):
         return _blocks()
+
+
+def _blocks_at(bump: int):
+    """`blocks` of the neuron pair at a hand-written parameterization: W_1's update ``bump`` powers of width above
+    the derived one (a forward change past O(1))."""
+    d = derive_for(_neuron(), SGD)
+    scales = dict(d.scales, W_1=dataclasses.replace(d.scales["W_1"], mu=d.scales["W_1"].mu + Mono.of(width=bump)))
+    return seeded.blocks(solve.evaluate(d.graph, scales, d.assumptions, d.evaluated_factors), SGD, "W_1", "W_2")
+
+
+def _blocks_over_stream(multiplier=None):
+    """`blocks` of a pair read off a frozen residual stream, its residual multiplier ``multiplier`` (None: the derived
+    one): nothing changes forward, and a growing multiplier diverges only the training state's backward sweep."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("d", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in, encoding="dense"), n, "W_e"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(h, n, "W_b"), "res")
+    g.freeze("W_e", "W_b")
+    g.loss(g.linear(g.linear(g.norm(h, "ln_f"), n, "W_1"), d_out, "W_2"), CROSS_ENTROPY)
+    d = derive_for(g, SGD)
+    factors = d.evaluated_factors if multiplier is None else {"res": multiplier}
+    return seeded.blocks(solve.evaluate(d.graph, d.scales, d.assumptions, factors, unsettled=True), SGD, "W_1", "W_2")
+
+
+def _tied_read(dim: str) -> Graph:
+    """`_copied_pair` beside a weight W_3 read again, untransposed, from an input over ``dim`` (W_3's input is d)."""
+    g = Graph()
+    d_in, d, copies, d_out = g.dim("in"), g.dim("d", width=1), g.dim("copies"), g.dim("out")
+    h = g.expand(g.linear(g.input("x", d_in), d, "W_0"), (copies, d), "h", new=(0,))
+    y = g.linear(g.gain(h, "W_1", (copies, d)), d_out, "W_2", zero_init=True)
+    v = g.linear(g.input("v", d), d_out, "W_3")
+    u = g.input("u", d if dim == "d" else g.dim(dim, width=1))
+    g.loss(g.add(g.add(y, v, "a1"), g.linear(u, d_out, "tied", shared="W_3", parameter_transpose=False), "a2"))
+    return g
 
 
 def _escape(rule: str | None = None, value=True):
@@ -150,10 +185,8 @@ def _escape(rule: str | None = None, value=True):
     return seeded.escape_scaling(d, SGD, "W_1", "W_2", rules)
 
 
-def _symmetric(refuse: bool):
-    with mock.patch.object(seeded, "index_spaces", side_effect=LimitRefusal("axis links join different dims")) \
-            if refuse else contextlib.nullcontext():
-        return seeded.symmetric_pairs(derive_for(_copied_pair(), SGD))
+def _symmetric(dim: str):
+    return seeded.symmetric_pairs(derive_for(_tied_read(dim), SGD))
 
 
 def _scaling(coupling=Mono(), momentum=Mono(), decay=None):
@@ -178,7 +211,7 @@ SEEDED = {
     "tensor_engine.seeded:_use": _against(lambda: seeded._use(_linear_chain(), "W_1"),
                                           (lambda: seeded._use(_linear_chain(), "W_9"), ValueError),
                                         (lambda: seeded._use(_twice_used_pair(), "W_1"), DerivationError)),
-    "tensor_engine.seeded:pair_path": guards(seeded.pair_path, (_linear_chain(), "W_1", "W_2"), [
+    "tensor_engine.seeded:pair_path": guards(seeded.pair_path, (_neuron(), "W_1", "W_2"), [
         (_normed(), "W_1", "ln"), (_biased(), "b", "W_2"), (_linear_chain(), "W_3", "W_1"),
         (_chain(embedding={}), "W_1", "W_2"), (_linear_chain(), "W_1", "W_3"), (_dead_end(), "W_1", "W_2")]),
     "tensor_engine.seeded:_mono": guards(seeded._mono, (Mono(), "x"), [(WIDE.max(Mono.of(batch=1)), "x")],
@@ -186,18 +219,17 @@ SEEDED = {
     "tensor_engine.seeded:blocks": _against(
         _blocks, (lambda: _blocks(ADAM), DerivationError), (lambda: _blocks(SGD, True), DerivationError),
         (lambda: _blocks(RAW_SPHERE), DerivationError),
-        *((lambda name=name: _blocks_with(name, DerivationError("probe")), DerivationError)
-          for name in ("path_change", "state")),
-        (lambda: _blocks_with("state", ({}, {}, {}, {})), DerivationError)),
+        (_blocks_without_gradients, DerivationError)) + (
+        *guards(_blocks_at, (0,), [(1,)], DerivationError),
+        *guards(_blocks_over_stream, (), [(Mono.of(width=Fraction(1, 2)),)], DerivationError)),
     "tensor_engine.seeded:_dominated": guards(seeded._dominated, (Mono(), Mono()), [(Mono(), WIDE)],
                                               raises=DerivationError),
     "tensor_engine.seeded:reductions": guards(seeded.reductions, (_linear_chain(), "W_2"), [
         (_chain(parameter_detached=True), "W_2"), (_chain(unread=True), "W_2"), (_chain(support_over="hidden"), "W_2"),
         (_gained_ids(), "G")], raises=DerivationError),
-    "tensor_engine.seeded:path_reductions": guards(seeded.path_reductions, (_linear_chain(), "W_1", "W_2"),
+    "tensor_engine.seeded:path_reductions": guards(seeded.path_reductions, (_neuron(), "W_1", "W_2"),
                                                    [(_curved_pair("norm"), "W_1", "W_2")], raises=DerivationError),
-    "tensor_engine.seeded:symmetric_pairs": Plant(lambda: _symmetric(True), lambda: _symmetric(False),
-                                                  raises=DerivationError),
+    "tensor_engine.seeded:symmetric_pairs": guards(_symmetric, ("d",), [("d2",)], DerivationError),
     "tensor_engine.seeded:EscapeScaling.__post_init__": guards(_scaling, (Mono(), Mono(), Mono()), [(WIDE,), (NARROW, Mono(), Mono())],
                                                                raises=DerivationError),
     "tensor_engine.seeded:EscapeScaling.steps": (
@@ -232,24 +264,6 @@ def _pool_step(values=lambda v: v, logits=lambda z: z, g=None):
     return rule if g is None else rule.backward(g(v))
 
 
-def _relogit():
-    """A pool whose zero logits read its values' input through one more map (W_m): no shared map input."""
-    g = Graph()
-    d = g.dim("d", width=1)
-    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W_in")
-    logits = g.linear(g.linear(h, d, "W_m"), d, "W_z", zero_init=True)
-    g.loss(g.linear(g.pool(g.linear(h, d, "W_v"), logits, g.dim("block"), "pooled", out=(d,)), g.dim("classes"),
-                    "W_out"), CROSS_ENTROPY)
-    return g
-
-
-def _loud(rms: float):
-    """The shared-input pool with its random logits at base factor ``rms`` (certified within (0, 4])."""
-    g = pool_graph(shared=True)
-    g.tensors["pooled"].producer.inputs[1].producer.attrs["base_factor"] = rms
-    return g
-
-
 def _unequal_rows():
     """The shared-input pool read out at every other position: unequal per-row output gradient variances."""
     graph = pool_graph(shared=True, zero_logits=True)
@@ -261,7 +275,7 @@ def _unequal_rows():
 
 class _Pooled(nn.Module):
     """Values and logits of x pooled over blocks of two with a bias: a bias of shape (1, width) ("shape"), a buffer
-    ("buffer"), the pool over the channels ("axes"), fixed logits of ones ("ones") or fixed values ("values")."""
+    ("buffer"), the pool over the channels ("axes"), fixed logits of ones ("ones"; "zeros": the block average, traced) or fixed values ("values")."""
 
     def __init__(self, width: int, fault: str | None = None):
         super().__init__()
@@ -274,8 +288,8 @@ class _Pooled(nn.Module):
         v, z = self.v(x), self.z(x)
         if self.fault == "axes":
             return pool(v.transpose(1, 2), z.transpose(1, 2), 2)
-        if self.fault == "ones":
-            return pool(v, torch.ones_like(v), 2)
+        if self.fault in ("ones", "zeros"):
+            return pool(v, torch.ones_like(v) if self.fault == "ones" else torch.zeros_like(v), 2)
         if self.fault == "values":
             return pool(torch.ones_like(v), z, 2)
         return pool(v, z, 2, self.fixed if self.fault == "buffer" else self.bias)
@@ -295,10 +309,11 @@ def _pool_builder(overlap: bool, out: bool):
 
 
 POOL = {
-    "tensor_engine.primitives.pool:Pool.pool": guards(_pool_builder, (True, True), [(True, False), (False, True)]),
-    "tensor_engine.primitives.pool:Pool.trace": guards(_trace_pooled, (), [("axes",), ("buffer",), ("shape",), ("ones",),
-                                                                      ("values",)],
-                                                       raises=FrontendError),
+    "tensor_engine.primitives.pool:Pool.pool": (*guards(_pool_builder, (False, False), [(True, False)]),
+                                                *guards(_pool_builder, (True, True), [(False, True)])),
+    "tensor_engine.primitives.pool:Pool.trace": (
+        *guards(_trace_pooled, (), [("axes",), ("buffer",), ("shape",), ("values",)], raises=FrontendError),
+        *guards(_trace_pooled, ("zeros",), [("ones",)], raises=FrontendError)),
     "tensor_engine.primitives.pool:Pool.first_step": _against(
         _pool_step, (lambda: _pooled(pool_graph(bias=True, random_bias=True)), UnsupportedFirstStepError),
         (lambda: _pooled(seq=2), UnsupportedFirstStepError),
@@ -313,13 +328,10 @@ POOL = {
         lambda: _pooled(_small_readout(pool_graph(shared=True, zero_logits=True)), SGD),
         (lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD, data=DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)),
          UnsupportedFirstStepError), (lambda: _pooled(_unequal_rows(), SGD), UnsupportedFirstStepError)),
-    "tensor_engine.primitives.pool:_shared_input": _against(
+    "tensor_engine.primitives.pool:_shared_input": Plant(
+        lambda: _pooled(pool_graph(overlap=True, shared=True), SGD),
         lambda: _pooled(_small_readout(pool_graph(shared=True)), SGD),
-        (lambda: _pooled(pool_graph(overlap=True, shared=True), SGD), UnsupportedFirstStepError),
-        (lambda: _pooled(_small_readout(_loud(5.0)), SGD), UnsupportedFirstStepError)) + (
-        Plant(lambda: _pooled(_small_readout(_relogit()), SGD),
-              lambda: _pooled(_small_readout(pool_graph(shared=True, zero_logits=True)), SGD),
-              raises=UnsupportedFirstStepError),),
+        raises=UnsupportedFirstStepError),
     "tensor_engine.gram_softmax:scope_failure": tuple(
         Plant(lambda a=a: scope_failure(*a), lambda: scope_failure(16, (4, 64, 64), 4.0))
         for a in ((17, (16,), 1.0), (4, (16, 16, 16, 16), 1.0), (4, (16, 3), 1.0), (4, (65,), 1.0), (4, (16,), 4.5),
@@ -358,11 +370,20 @@ def _projected_value(cols):
     return of(op).run(op, [torch.zeros(2, cols)], None, ctx)
 
 
-def _schedule(own: bool = True, regularised: bool = True):
-    """`alternating.checked` of a one-iteration Sinkhorn's term, read as its own op's or another's; not
-    ``regularised``: of a plain softmax's term, which binds no epsilon."""
-    op = _sinkhorn_builder(iters=1).producer if regularised else _feature_softmax().producer
-    return alternating.checked(op if own else _sinkhorn_builder(iters=1).producer, of(op).defn(op).out)
+def _schedule(own: bool = True, regularised: bool = True, shift: bool = True, eps: float = 1e-6, stated: bool = True):
+    """`alternating.checked` of a one-iteration Sinkhorn's term at ``eps``, read as its own op's or another's; not
+    ``regularised``: of a plain softmax's term, which binds no epsilon; not ``shift``: the post-softmax epsilon
+    removed (the denominator keeps its own); not ``stated``: the executed claim without its eps-zero column fact."""
+    op = _sinkhorn_builder(iters=1, eps=eps).producer if regularised else _feature_softmax().producer
+    out = of(op).defn(op).out
+    if not shift:
+        shifted, denominator = out.args
+        scores, epsilon = shifted.args
+        out = term.co("div", scores, term.co("add", dataclasses.replace(denominator.args[0], arg=scores), epsilon))
+    claim = alternating.SINKHORN_EXECUTED
+    facts = claim.facts if stated else {k: v for k, v in claim.facts.items() if k != "eps_zero_column_sums_one"}
+    with mock.patch.object(alternating, "SINKHORN_EXECUTED", dataclasses.replace(claim, facts=facts)):
+        return alternating.checked(op if own else _sinkhorn_builder(iters=1).producer, out)
 
 
 def _projection_without_core():
@@ -469,9 +490,11 @@ SINKHORN = {
         _projected_value, (2,), [(3,)], DerivationError),
     "tensor_engine.defn.alternating:read": Plant(
         _projection_without_core, lambda: _mixing_scales(False), raises=DerivationError, core=True),
-    "tensor_engine.defn.alternating:checked": tuple(      # its local guards; the reply is the core's (proved)
-        Plant(lambda how=how: _schedule(**how), _schedule, fired=lambda value: value is None, core=True)
-        for how in ({"regularised": False}, {"own": False})),
+    "tensor_engine.defn.alternating:checked": (
+        *(Plant(lambda how=how: _schedule(**how), _schedule, fired=lambda value: value is None, core=True)
+          for how in ({"regularised": False}, {"own": False}, {"shift": False})),
+        Plant(lambda: _schedule(eps=0.0, stated=False), lambda: _schedule(eps=0.0), fired=lambda value: value is None,
+              core=True)),
     "tensor_engine.defn.alternating:numeric_scales": guards(_mixing_scales, (False,), [(True,)], DerivationError),
 }
 
@@ -501,7 +524,7 @@ def _unproved_layout():
 
 OPPOSITE = Assignment([(lambda p, g: p.name == "W_h1", SHAMPOO2, None), (lambda p, g: True, ADAMUON, None)], "mixed")
 DAMPED = Chain(Grafted(POLAR_MOMENT, Identity(memory_class="fixed")))
-LIFT_FAULTS = {     # (graph, optimizer, init) whose rank-one lift is refused
+LIFT_FAULTS = {     # (graph, optimizer, init) whose rank-one lift is refused ("unlifted": Adam's has none to refuse)
     "zero init": (lambda: (_one_use(mlp(biases=False)), Chain(Relative(ADAMUON.transform))), {"W_out": "zero"}),
     "growing sign positions": (_sign_growing, None),
     "tangent": (_tangent_linear, None),
@@ -510,6 +533,7 @@ LIFT_FAULTS = {     # (graph, optimizer, init) whose rank-one lift is refused
         memory_class="slow", orthogonaliser="exact_polar")), gradient_coupled_l2=True)), None),
     "damped, uses unknown": (lambda: (mlp(biases=False), DAMPED), None),
     "uses unknown": (lambda: (mlp(biases=False), ADAMUON), None),
+    "uses unknown, unlifted": (lambda: (mlp(biases=False), ADAM), None),
     "unproved layout": (_unproved_layout, None),
 }
 
@@ -532,19 +556,30 @@ def _bounds(optimizer=ADAMUON):
     return bounds._rank_one_lift(d, "width", optimizer)
 
 
-def _lift_plants(*cases: str) -> tuple[Plant, ...]:
-    return tuple(Plant(lambda case=case: _lifts(case), _lifts, raises=UnsupportedMeasurementError) for case in cases)
+def _lift(case: str | None = None):
+    """`bounds._lift` of W_h1, the one matrix AdaMuon lifts."""
+    d, optimizer = _lift_derived(case)
+    return bounds._lift(d, "W_h1", optimizer, "width")
+
+
+def _lift_plants(*cases: str, check=_lifts, clean: str | None = None) -> tuple[Plant, ...]:
+    return tuple(Plant(lambda case=case: check(case), lambda: check(clean), raises=UnsupportedMeasurementError)
+                 for case in cases)
 
 
 UP, DOWN = bounds.Bound(bounds.UPPER, "up"), bounds.Bound(bounds.LOWER, "down")
 LIFT = bounds.Bound(bounds.UPPER, "lifted", lift=Fraction(1))
 FLOORS = [bounds.Bound(bounds.UPPER, "floored", floor=floor) for floor in (WIDE, Mono())]
 BOUNDS = {
-    "tensor_engine.bounds:_merged": guards(bounds._merged, ("k", UP, UP),
-                                           [("k", UP, DOWN), ("k", *FLOORS), ("k", LIFT, LIFT), ("k", LIFT, DOWN)],
-                                           raises=DerivationError),
-    "tensor_engine.bounds:rank_one_lifts": _lift_plants("damped, uses unknown", "uses unknown", "unproved layout"),
-    "tensor_engine.bounds:_lift": _lift_plants("tangent", "damped", "coupled"),
+    "tensor_engine.bounds:_merged": (       # along an axis, either conflict is an undetermined side
+        *guards(bounds._merged, ("k", UP, UP), [("k", *FLOORS)], raises=DerivationError),
+        *guards(bounds._merged, ("k", UP, DOWN, "width"), [("k", UP, DOWN)], raises=DerivationError),
+        *guards(bounds._merged, ("k", LIFT, LIFT, "width"), [("k", LIFT, LIFT), ("k", LIFT, DOWN)],
+                raises=DerivationError)),
+    "tensor_engine.bounds:rank_one_lifts": (
+        *_lift_plants("damped, uses unknown", "uses unknown", clean="uses unknown, unlifted"),
+        *_lift_plants("unproved layout")),
+    "tensor_engine.bounds:_lift": _lift_plants("tangent", "damped", "coupled", check=_lift),
     "tensor_engine.bounds:_lift.<locals>.gain": _lift_plants("zero init", "growing sign positions"),
     "tensor_engine.bounds:_rank_one_lift": Plant(lambda: _bounds(OPPOSITE), _bounds,
                                                  raises=UnsupportedMeasurementError),
@@ -580,11 +615,14 @@ def _input_softmax(ratios):
     return sharpness_deviation(g, ADAM, "p", "experts", base={"members": 2, "vocab": 16}, ratios=ratios, batch=2, seq=4)
 
 
-def _joint_growth(grows: bool):
-    """`joint_growth` of logits read from a source whose fan-in grows with the members (``grows``) or stays fixed."""
+def _joint_growth(axis: str, declared: bool = True):
+    """`joint_growth` of logits over members growing along ``axis``, read from a source growing with the width; not
+    ``declared``: the map's forward sums withdrawn (every shipped primitive declares its own)."""
     g = Graph()
-    members, source = g.dim("members", width=1), g.dim("source", **({"width": 1} if grows else {}))
-    return joint_growth(g.linear(g.input("x", source, encoding="dense"), members, "W"), members)
+    members, source = g.dim("members", **{axis: 1}), g.dim("source", width=1)
+    with contextlib.nullcontext() if declared else mock.patch.object(Linear, "forward_sums", lambda self, op: undeclared(
+            self.kind, "its forward sums")):
+        return joint_growth(g.linear(g.input("x", source, encoding="dense"), members, "W"), members)
 
 
 def _stacked_routers(fixed_top: bool = True):
@@ -662,12 +700,18 @@ FEATURE_SOFTMAX = {
     "tensor_engine.solve:_excluded_cone": Plant(
         lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "experts")),
         lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "depth")), fired=bool),
-    "tensor_engine.solve:check_ray_domain": Plant(
+    "tensor_engine.solve:check_ray_domain": (Plant(
         lambda: check_ray_domain(_growth_limits(joint_router(-1)), {"width": Fraction(2), "experts": Fraction(1)}),
         lambda: check_ray_domain(_growth_limits(joint_router(-1)), {"width": Fraction(1), "experts": Fraction(1)}),
-        fired=bool),
-    "tensor_engine.primitives.feature_softmax:joint_growth": Plant(lambda: _joint_growth(True),
-                                                                   lambda: _joint_growth(False)),
+        fired=bool), Plant(
+        lambda: check_ray_domain(_growth_limits(joint_router(-1)), {"width": 4, "experts": 2}, build=True),
+        lambda: check_ray_domain(_growth_limits(joint_router(-1)), {"width": 2, "experts": 2}, build=True),
+        fired=bool)),
+    "tensor_engine.primitives.feature_softmax:joint_growth": (
+        Plant(lambda: _joint_growth("width"), lambda: _joint_growth("experts")),
+        Plant(lambda: _joint_growth("width", False), lambda: _joint_growth("width"),
+              fired=lambda why: "declares no forward sums" in why,
+              silent=lambda why: "declares no forward sums" not in why)),
     # 2 members at ratio 1.25 round to 2: a slope would read the rounding as sharpness
     "tensor_engine.primitives.feature_softmax:sharpness_deviation": Plant(lambda: _input_softmax((1, 1.25, 2)),
                                                                           lambda: _input_softmax((1, 2, 4)),
@@ -759,7 +803,8 @@ SPLIT = {
     "tensor_engine.desiderata:enforce.<locals>.split": _against(
         lambda: _enforce(certify=True), (lambda: _enforce(cases=0), solve.CaseSplitLimitError),
         (lambda: _enforce(certify=True, completion=[Fraction(999)]), solve.CertificateValidationError),
-        (lambda: _enforce((AT_MOST_ZERO, _row({A: -1}, -1))), solve.Infeasible),
+        (lambda: _enforce((AT_MOST_ZERO, _row({A: -1}, -1))), solve.Infeasible)) + _against(
+        lambda: _enforce((_row({A: -1}, 0),), (EITHER,)),      # unbounded until a case bounds it
         (lambda: _enforce((_row({A: -1}, 0),), ()), solve.Unbounded),
         (lambda: _enforce((AT_MOST_ZERO, _row({A: -1}, 0)), (NEITHER,)), solve.Infeasible)),
 }
@@ -767,13 +812,14 @@ SPLIT = {
 
 # ---- constants moved into multipliers ---------------------------------------------------------------------------
 def _read_activation(reader: str) -> Graph:
-    """x -> W -> tanh "a", read by ``reader`` ("add" with another map, "norm", "linear", or the loss itself)."""
+    """x -> W -> tanh "a", read by ``reader`` ("add" with another map, "norm", "linear", the loss itself, or "nothing":
+    the loss reads another map)."""
     g = Graph()
     d = g.dim("d", width=1)
     x = g.input("x", d, encoding="dense")
     h = g.act(g.linear(x, d, "W"), "tanh", "a")
-    if reader == "loss":
-        g.loss(h)
+    if reader in ("loss", "nothing"):
+        g.loss(h if reader == "loss" else g.linear(x, g.dim("o"), "O"))
         return g
     out = {"add": lambda: g.add(h, g.linear(x, d, "V"), "z"), "norm": lambda: g.norm(h, "n"),
            "linear": lambda: g.linear(h, d, "U")}[reader]()
@@ -804,7 +850,7 @@ RESCALING = {
             (prenorm_mlp_stack(), "res"), (_read_activation("add"),), (_read_activation("norm"),)],
                 raises=DerivationError),
         *guards(_root_read, (False,), [(True,)], raises=DerivationError)),
-    "tensor_engine.rescaling:absorbed.<locals>.place": guards(_absorbed, (_read_activation("linear"),), [
+    "tensor_engine.rescaling:absorbed.<locals>.place": guards(_absorbed, (_read_activation("nothing"),), [
         (_read_activation("loss"),)], raises=DerivationError),
     "tensor_engine.newton_schulz:spectrum_status": guards(spectrum_status, ([1.0],), [
         ([],), ([0.5],), ([1.0], [-1.0]), ([0.0], [1.0])]),
@@ -903,11 +949,11 @@ def _unimplied(step, call):
     return _implying(step, (None, Affine.var(call.variables[0]) + Mono.of(width=100)))
 
 
-PRUNING_FAULTS = (      # (certified derivation, step kind, change, last), the exception
+PRUNING_FAULTS = (      # (certified derivation, step kind, change), the exception
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
      ValueError),
-    (("gated", "alternative", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
-     ValueError),
+    (("gated", "alternative", lambda step, call: dataclasses.replace(      # another desideratum's position
+        step, position=(step.position + 1) % len(call.pruning.before))), ValueError),
     (("conditioned", "desideratum", lambda step, call: dataclasses.replace(step, target=None)), ValueError),
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, kind="bogus")), ValueError),
 )
@@ -932,13 +978,22 @@ def _fixed_point_call() -> tuple:
     return certificates("AttentionScaledAdam")[2][0].fixed_point
 
 
-def _fixed_point(row=None):
-    """`fixed_point` of the certified attention's frozen reads, ``row(v, read)`` added to its final build."""
+def _fixed_point(row=None, formal: bool = False):
+    """`fixed_point` of the certified attention's frozen reads, ``row(v, read)`` added to its final build (``formal``:
+    and to its formal build, the row it then is at reads 1)."""
     system, built = _fixed_point_call()
     if row is not None:
         v = built.rows[0][0].coeffs[0][0]
-        built = dataclasses.replace(built, rows=built.rows + [(row(v, sorted(system.axes)[0]), "planted")])
+        added = [(row(v, sorted(system.axes)[0]), "planted")]
+        built = dataclasses.replace(built, rows=built.rows + added)
+        if formal:
+            system = dataclasses.replace(system, build=dataclasses.replace(system.build, rows=system.build.rows + added))
     return SC.fixed_point(system, built)
+
+
+def _capped(reads: bool):
+    """A row whose constant is an envelope, over the formal read axis if ``reads``."""
+    return lambda v, read: Affine(Mono.of(**{read if reads else "depth": 1}).max(WIDE), ((v, Fraction(1)),))
 
 
 FIRST_CALL = lambda: certificates("MlpSgd")[2][0]      # noqa: E731
@@ -965,16 +1020,18 @@ SOLVER_CERTIFICATES = {
         lambda rows: SC.certify(dataclasses.replace(_one_variable_lp(1001, 1)[0], **rows), "lp0"), ({},),
         [({"rows": []},)]),
     "tensor_engine.claims.solver_certificates:_pruning_lines": (
-        *(Plant(lambda fault=fault: _pruning_lines(*fault), _pruning_lines, raises=raises)
-          for fault, raises in PRUNING_FAULTS),),
+        *(Plant(lambda fault=fault: _pruning_lines(*fault), lambda fault=fault: _pruning_lines(*fault[:2]),
+                raises=raises) for fault, raises in PRUNING_FAULTS[:3]),
+        *(Plant(lambda fault=fault: _pruning_lines(*fault), lambda: _pruning_lines("conditioned", "desideratum"),
+                raises=raises) for fault, raises in PRUNING_FAULTS[3:])),
     "tensor_engine.claims.solver_certificates:_pruning_lines.<locals>.removed_index": Plant(
         lambda: _pruning_lines("gated", "alternative",
                               lambda step, call: dataclasses.replace(step, target=step.source)),
         lambda: _pruning_lines("gated", "alternative"), raises=ValueError),
     "tensor_engine.claims.solver_certificates:fixed_point": guards(_fixed_point, (), [
         (lambda v, read: -Affine.var(v),)]),
-    "tensor_engine.claims.solver_certificates:fixed_point.<locals>.row": guards(_fixed_point, (), [
-        (lambda v, read: Affine(Mono.of(**{read: 1}).max(WIDE), ((v, Fraction(1)),)),)]),
+    "tensor_engine.claims.solver_certificates:fixed_point.<locals>.row": guards(
+        _fixed_point, (_capped(False), True), [(_capped(True), True)]),
     "tensor_engine.claims.solver_certificates:solver_request": guards(
         lambda calls: SC.solver_request(certificates("MlpSgd")[1], calls, list(uniqueness("MlpSgd"))),
         (certificates("MlpSgd")[2],), [([],)]),
