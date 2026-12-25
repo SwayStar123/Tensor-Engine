@@ -625,6 +625,13 @@ SOLVE = {
               lambda: solve.eps_mismatch(_adam_transformer(), SOAP)),
         Plant(_onset_claimed, lambda: solve.eps_mismatch(_adam_transformer(), SOAP)),
         Plant(lambda: solve.eps_mismatch(_plain_mlp(), ADAM), lambda: solve.eps_mismatch(_adam_transformer(), SOAP))),
+    "tensor_engine.solve:derive_for": (
+        Plant(lambda: derive_for(mlp(biases=False), ADAM, Assumptions(update_ranks=(("W_h1", Mono()),))),
+              lambda: derive_for(mlp(biases=False), ADAM, Assumptions()), raises=ValueError),
+        Plant(lambda: derive_for(mlp(biases=False).params, ADAM), lambda: derive_for(mlp(biases=False), ADAM),
+              raises=TypeError),
+        Plant(lambda: derive_for(mlp(biases=False), "adam"), lambda: derive_for(mlp(biases=False), ADAM),
+              raises=TypeError)),
     "tensor_engine.solve:start_independent": Plant(
         lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(Mono.of(width=Fraction(-3, 4)))),
         lambda: solve.start_independent(_at_shares(W_HALF), _at_shares(W_HALF))),

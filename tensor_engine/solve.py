@@ -3965,6 +3965,9 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     if not isinstance(optimizer, Optimizer):
         raise TypeError(f"derive_for takes an engine optimizer descriptor (e.g. tensor_engine.ADAM, SGD, MUON), not "
                         f"{optimizer!r}")
+    if overridden := _overridden_reads(graph, optimizer, assumptions):
+        raise ValueError(f"derive_for reads {', '.join(overridden)} off {optimizer.name}'s transforms, not the "
+                         "assumptions: declare them through the optimizer descriptor")
     from .provenance import memoized     # cycle: provenance imports solve
     # the parameters' stated conditions read the derivation's zero set; one rule memo serves the derivation and the
     # readings of it after (`onset.orders`' recurrence repeats its rule calls)
@@ -4361,6 +4364,13 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
 
 
 OPTIMIZER_READS = ("structures", "update_ranks", "fraction_steps", "weight_reads")   # `_for`'s entries the rules read
+
+
+def _overridden_reads(graph: Graph, optimizer, assumptions: Assumptions) -> list[str]:
+    """The fields `_for` replaces with ``optimizer``'s reading that ``assumptions`` declare otherwise."""
+    read, default = _for(graph, optimizer, assumptions), Assumptions()
+    return [field for field in ("transforms", *OPTIMIZER_READS)
+            if getattr(assumptions, field) not in (getattr(default, field), getattr(read, field))]
 
 
 def structure_mismatch(d: Derivation, optimizer) -> str | None:
