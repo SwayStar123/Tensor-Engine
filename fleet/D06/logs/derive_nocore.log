@@ -1,0 +1,138 @@
+
+=== wwt_io [adam]
+ANSWERED aliases= {'w': 'w'} unused= ('inp.weight',)
+  w                            {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^(-1/2)', 'eps': 'n^(-1/2)'}
+  out.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': '1'}
+
+=== wwt_io_untied [adam]
+ANSWERED aliases= {} unused= ('inp.weight',)
+  w                            {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  w2                           {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  out.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': '1'}
+
+=== wwt_hidden [adam]
+ANSWERED aliases= {'w': 'w'} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  w                            {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+
+=== wwt_hidden_untied [adam]
+ANSWERED aliases= {} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  w                            {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  w2                           {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+
+=== reparam_weight_norm [adam]
+REFUSED FrontendError: fc: torch parametrizations of ['weight'] are not traced (the module uses a computed tensor, not its stored parameter)
+
+=== reparam_orthogonal [adam]
+REFUSED FrontendError: fc: torch parametrizations of ['weight'] are not traced (the module uses a computed tensor, not its stored parameter)
+
+=== reparam_spectral_norm [adam]
+REFUSED FrontendError: fc: torch parametrizations of ['weight'] are not traced (the module uses a computed tensor, not its stored parameter)
+
+=== reparam_legacy_weight_norm [adam]
+REFUSED KeyError: 'fc.weight'
+
+=== reparam_legacy_spectral_norm [adam]
+REFUSED KeyError: 'fc.weight'
+
+=== reparam_custom [adam]
+REFUSED FrontendError: fc: torch parametrizations of ['weight'] are not traced (the module uses a computed tensor, not its stored parameter)
+
+=== reparam_hand_weight_norm [adam]
+REFUSED FrontendError: mul: arithmetic between parameters ['fc.weight', 'g'] is not modelled
+
+=== reparam_hand_sym [adam]
+REFUSED FrontendError: fc.weight: parameter map on 'fc.weight' is unsupported for linear
+
+=== reparam_plain [adam]
+ANSWERED aliases= {} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+
+=== lora [adam]
+ANSWERED aliases= {} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  base.weight                  {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'None', 'eps': 'None'}
+  A.weight                     {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  B.weight                     {'multiplier': '1', 'init_std': 'None', 'lr': '1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+
+=== lora_merged [adam]
+REFUSED FrontendError: matmul: arithmetic between parameters ['A.weight', 'B.weight'] is not modelled
+
+=== lora_unfrozen [adam]
+ANSWERED aliases= {} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  base.weight                  {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  A.weight                     {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  B.weight                     {'multiplier': '1', 'init_std': 'None', 'lr': '1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+
+=== lora_rankscales [adam]
+ANSWERED aliases= {} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  base.weight                  {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'None', 'eps': 'None'}
+  A.weight                     {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-2'}
+  B.weight                     {'multiplier': '1', 'init_std': 'None', 'lr': 'n^-1', 'eps': 'n^-2'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+
+=== lora_rankscales_merged [adam]
+REFUSED FrontendError: matmul: arithmetic between parameters ['A.weight', 'B.weight'] is not modelled
+
+=== frozen_none_fc [adam]
+ANSWERED aliases= {} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+
+=== frozen_flag_fc [adam]
+ANSWERED aliases= {} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'None', 'eps': 'None'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+
+=== frozen_detach_fc [adam]
+ANSWERED aliases= {} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'None', 'eps': 'None'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+
+=== frozen_no_grad_fc [adam]
+REFUSED FrontendError: graph check parameter gradient differs for 'inp.weight' (max abs difference inf)
+
+=== frozen_hook_fc [adam]
+ANSWERED aliases= {} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+
+=== frozen_rows_fc [adam]
+ANSWERED aliases= {} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+
+=== frozen_slice_fc [adam]
+REFUSED FrontendError: cat: operation cat on parameter 'fc.weight' is not an elementwise map
+
+=== frozen_flag_inp [adam]
+ANSWERED aliases= {} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': 'None', 'eps': 'None'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+
+=== frozen_flag_out [adam]
+ANSWERED aliases= {} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'None', 'eps': 'None'}
+
+=== frozen_detach_out [adam]
+ANSWERED aliases= {} unused= ()
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'None', 'eps': 'None'}

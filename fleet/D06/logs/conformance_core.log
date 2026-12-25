@@ -1,0 +1,136 @@
+
+=== tied_lm [adam]
+ANSWERED aliases= {'head.weight': 'emb.weight'} unused= () factors= {}
+  emb.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(1/2)', 'lr': '1', 'eps': 'n^-2'}
+  CONF width: 30 checks, 0 failing, 27 unresolved
+  unobservable: []
+
+=== tied_lm_explicit [adam]
+ANSWERED aliases= {'emb.weight': 'emb.weight', 'head.weight': 'emb.weight'} unused= () factors= {}
+  emb.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(1/2)', 'lr': '1', 'eps': 'n^-2'}
+  CONF width: 30 checks, 0 failing, 27 unresolved
+  unobservable: []
+
+=== untied_lm [adam]
+ANSWERED aliases= {} unused= () factors= {}
+  emb.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  head.weight                  {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  CONF width: 39 checks, 0 failing, 36 unresolved
+  unobservable: []
+
+=== twice [adam]
+ANSWERED aliases= {'fc.weight': 'fc.weight', 'fc2.weight': 'fc.weight'} unused= () factors= {}
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  CONF width: 49 checks, 0 failing, 45 unresolved
+  unobservable: []
+
+=== twice_explicit [adam]
+ANSWERED aliases= {'fc.weight': 'fc.weight', 'fc2.weight': 'fc.weight'} unused= () factors= {}
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  CONF width: 49 checks, 0 failing, 45 unresolved
+  unobservable: []
+
+=== twice_untied [adam]
+ANSWERED aliases= {} unused= () factors= {}
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  fc2.weight                   {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  CONF width: 58 checks, 0 failing, 53 unresolved
+  unobservable: []
+
+=== wwt_hidden [adam]
+ANSWERED aliases= {'w': 'w'} unused= () factors= {}
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  w                            {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  CONF width: 49 checks, 0 failing, 44 unresolved
+  unobservable: []
+
+=== wwt_hidden_untied [adam]
+ANSWERED aliases= {} unused= () factors= {}
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  w                            {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  w2                           {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  CONF width: 58 checks, 0 failing, 52 unresolved
+  unobservable: []
+
+=== lora [adam]
+ANSWERED aliases= {} unused= () factors= {}
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  base.weight                  {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'None', 'eps': 'None'}
+  A.weight                     {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  B.weight                     {'multiplier': '1', 'init_std': 'None', 'lr': '1', 'eps': 'n^(-3/2)'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  CONF width: 50 checks, 0 failing, 45 unresolved
+  unobservable: []
+
+=== lora_merged [adam]
+REFUSED FrontendError: matmul: arithmetic between parameters ['A.weight', 'B.weight'] is not modelled
+
+=== lora_unfrozen [adam]
+ANSWERED aliases= {} unused= () factors= {}
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  base.weight                  {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  A.weight                     {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  B.weight                     {'multiplier': '1', 'init_std': 'None', 'lr': '1', 'eps': 'n^(-3/2)'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  CONF width: 58 checks, 0 failing, 51 unresolved
+  unobservable: []
+
+=== lora_rankscales [adam]
+ANSWERED aliases= {} unused= () factors= {}
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  base.weight                  {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'None', 'eps': 'None'}
+  A.weight                     {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  B.weight                     {'multiplier': '1', 'init_std': 'None', 'lr': '1', 'eps': 'n^-2'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  CONF width: 50 checks, 0 failing, 44 unresolved
+  unobservable: []
+
+=== lora_rankscales_merged [adam]
+REFUSED FrontendError: matmul: arithmetic between parameters ['A.weight', 'B.weight'] is not modelled
+
+=== frozen_flag_fc [adam]
+ANSWERED aliases= {} unused= () factors= {}
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  fc.weight                    {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'None', 'eps': 'None'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  CONF width: 35 checks, 0 failing, 32 unresolved
+  unobservable: []
+
+=== shared_fixed3 [adam]
+ANSWERED aliases= {'blocks.0.weight': 'blocks.0.weight'} unused= () factors= {}
+  inp.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  blocks.0.weight              {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^-1', 'eps': 'n^-1'}
+  out.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  CONF width: 61 checks, 0 failing, 57 unresolved
+  unobservable: []
+
+=== scaled_tied [adam]
+ANSWERED aliases= {'head.weight': 'emb.weight'} unused= () factors= {}
+  emb.weight                   {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  fc.weight                    {'multiplier': '1', 'init_std': '1', 'lr': 'n^(-1/2)', 'eps': 'n^(-3/2)'}
+  CONF width: 30 checks, 0 failing, 25 unresolved
+  unobservable: []
+
+=== direct_tied [adam]
+ANSWERED aliases= {'head.weight': 'emb.weight'} unused= () factors= {}
+  emb.weight                   {'multiplier': '1', 'init_std': 'n^(-1/2)', 'lr': 'n^(-1/2)', 'eps': 'n^(-1/2)'}
+  CONF width: 15 checks, 0 failing, 12 unresolved
+  unobservable: []
+
+=== direct_untied [adam]
+ANSWERED aliases= {} unused= () factors= {}
+  emb.weight                   {'multiplier': '1', 'init_std': '1', 'lr': '1', 'eps': 'n^-1'}
+  head.weight                  {'multiplier': '1', 'init_std': 'n^-1', 'lr': 'n^-1', 'eps': '1'}
+  CONF width: 24 checks, 0 failing, 20 unresolved
+  unobservable: []
