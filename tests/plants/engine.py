@@ -49,7 +49,7 @@ from tensor_engine.relative import LAMB
 from tensor_engine.sde import Undetermined
 from tensor_engine.tangent import _checked
 from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment, UnitRMS
-from tests.plants import Plant, guards
+from tests.plants import Plant, calls, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
 from tests.test_bounds_rank import _one_use
@@ -650,6 +650,23 @@ def _spanned(optimizer):
     return _last(parts, "_spanned", lambda: parts.row_block_steps(d, optimizer, parts.slices_of(d.graph)))
 
 
+@cache
+def _ratio_step():
+    """`parts._spanned`'s arguments for the tied halves under the linear branch (its slices' ratios derived)."""
+    d = _tied_muon()
+    step = Chain(Orthogonal(branch="linear"))
+    ((args, _),) = calls(parts, "_spanned", lambda: parts.row_block_steps(d, step, parts.slices_of(d.graph)))
+    return args
+
+
+def _spanned_over(gradients=None):
+    """`parts._spanned` of `_ratio_step` with its slices' gradients replaced by ``gradients`` (q's, k's)."""
+    _, name, transform, fused, r, blocks, manifold = _ratio_step()
+    if gradients is not None:
+        blocks = {reader: (g, rows) for (reader, (_, rows)), g in zip(blocks.items(), gradients, strict=True)}
+    return parts._spanned(parts.RowBlockSteps(), name, transform, fused, r, blocks, manifold)
+
+
 PARTS = {
     "tensor_engine.parts:check": (
         Plant(lambda: parts.check(_sliced(_attention_without_output)), lambda: parts.check(_sliced(SwiGLU)),
@@ -663,9 +680,14 @@ PARTS = {
     "tensor_engine.parts:_threshold": (
         Plant(lambda: parts._threshold(*_row_steps(1)), lambda: parts._threshold(*_row_steps(0))),
         Plant(lambda: parts._threshold(*_row_steps(-1)), lambda: parts._threshold(*_row_steps(0)))),
-    "tensor_engine.parts:_spanned": Plant(
-        lambda: _spanned(Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))),
-        lambda: _spanned(Chain(Orthogonal(branch="linear")))),
+    # a bracketed share; slices largest along different axes; the largest slice's gradient an envelope
+    "tensor_engine.parts:_spanned": (
+        Plant(lambda: _spanned(Chain(Orthogonal(orthogonaliser=Orthogonaliser.EXACT_POLAR))),
+              lambda: _spanned(Chain(Orthogonal(branch="linear")))),
+        Plant(lambda: _spanned_over((Mono.of(depth=1), Mono.of(width=1))), _spanned_over,
+              fired=lambda v: v == "no one slice is the largest in G^T G along every axis", silent=_none),
+        Plant(lambda: _spanned_over((_ratio_step()[5]["q"][0], ONE)), _spanned_over,
+              fired=lambda v: isinstance(v, str) and "is an envelope (not derived)" in v, silent=_none)),
     "tensor_engine.contract:describe": guards(lambda extra: contract.describe(_with_extra(extra)), (1,),
                                               [(1j,), (b"x",), (_loop(),)], contract.UndeclaredContract),
     "tensor_engine.contract:_identity": guards(
