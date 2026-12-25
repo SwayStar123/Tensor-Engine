@@ -1,0 +1,6 @@
+(a) mlp adam reference=8 (trace base 8): init 1.7e-16 step8 9.5e-16 (moved 3.3e+00)
+(a) mlp adam reference=16 (trace base 8): init 1.7e-16 step8 1.4e+00 (moved 3.6e+00)
+(c) tied gpt sgd: init 3.2e-16 step8 2.8e-16 (moved 7.6e-01)
+(c) tied gpt adam: init 3.2e-16 step8 2.1e-15 (moved 1.1e+00)
+(c) tied gpt lion: init 3.2e-16 step8 7.0e-16 (moved 1.1e+00)
+(c) tied gpt muon: init 3.2e-16 step8 4.1e-16 (moved 8.1e-01)
