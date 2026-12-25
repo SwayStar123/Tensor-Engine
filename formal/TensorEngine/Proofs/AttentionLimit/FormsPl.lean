@@ -2,7 +2,7 @@
    the forms are built from basis forms by sums and products with moments, the loss derivative (Lipschitz) of an
    output moment, and softmax weights of score moments (2-Lipschitz). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.AttentionLimit.FormsOrder2
+import TensorEngine.Proofs.AttentionLimit.FormsOrder
 import TensorEngine.Proofs.AttentionLimit.Softmax
 
 open Finset
@@ -38,13 +38,13 @@ lemma PlF.sum {ι : Type*} (s : Finset ι) {F : ι → (Tag S d T → ℝ) → L
   have := PlT.sum s (N := numbering S d T) (F := fun i w => F i w a) fun i hi => h i hi a
   simpa only [Finset.sum_apply] using this
 
-lemma plT_pw (t : Fin (T + 1)) (p q : Fin S) :
+@[fun_prop] lemma plT_pw (t : Fin (T + 1)) (p q : Fin S) :
     PlT (numbering S d T) fun w => pw w t p q :=
   PlT.vec (softmaxRow_pl p q) (F := fun j w => w (Tag.sc t p j)) fun j => plT_proj _
 
 lemma plT_dSF (t : Fin (T + 1)) (p q : Fin S) : PlT (numbering S d T) fun w => dSF w t p q := by
   unfold dSF
-  exact (plT_pw t p q).mul ((plT_proj _).sub (PlT.sum _ fun j _ => (plT_proj _).mul (plT_pw t p j)))
+  fun_prop
 
 end Calc
 

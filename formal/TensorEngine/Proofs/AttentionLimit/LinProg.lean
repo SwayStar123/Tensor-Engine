@@ -110,10 +110,11 @@ def pPsi : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun k m 
 /-! ### Pseudo-Lipschitz coefficients -/
 
 /-- F is a pseudo-Lipschitz function of the moments of every stage. -/
+@[fun_prop]
 def PlT (F : (Tag → ℝ) → ℝ) : Prop :=
   ∀ k : ℕ, Plx fun v : Fin (k + k) → ℝ => F fun a => eg (fun c : Fin k => v (Fin.castAdd k c)) (N.idx a)
 
-lemma Plx.sum' {m : ℕ} {ι : Type*} (S : Finset ι) {f : ι → (Fin m → ℝ) → ℝ} (hf : ∀ i ∈ S, Plx (f i)) :
+@[fun_prop] lemma Plx.sum' {m : ℕ} {ι : Type*} (S : Finset ι) {f : ι → (Fin m → ℝ) → ℝ} (hf : ∀ i ∈ S, Plx (f i)) :
     Plx fun v => ∑ i ∈ S, f i v :=
   LocPL.finset_sum S (F := fun i _ v => f i v) hf
 
@@ -123,24 +124,24 @@ lemma Plx.comp_vec' {m t : ℕ} {ψ : (Fin t → ℝ) → ℝ} {L : ℝ} {p : �
 
 variable {N}
 
-lemma plT_const (c : ℝ) : PlT N fun _ => c := fun _ => plx_const c
+@[fun_prop] lemma plT_const (c : ℝ) : PlT N fun _ => c := fun _ => plx_const c
 
-lemma plT_proj (a : Tag) : PlT N fun mt => mt a := fun _ => plx_eg_left _
+@[fun_prop] lemma plT_proj (a : Tag) : PlT N fun mt => mt a := fun _ => plx_eg_left _
 
-lemma PlT.add {F G : (Tag → ℝ) → ℝ} (hF : PlT N F) (hG : PlT N G) : PlT N fun mt => F mt + G mt :=
+@[fun_prop] lemma PlT.add {F G : (Tag → ℝ) → ℝ} (hF : PlT N F) (hG : PlT N G) : PlT N fun mt => F mt + G mt :=
   fun k => (hF k).add (hG k)
 
-lemma PlT.sub {F G : (Tag → ℝ) → ℝ} (hF : PlT N F) (hG : PlT N G) : PlT N fun mt => F mt - G mt :=
+@[fun_prop] lemma PlT.sub {F G : (Tag → ℝ) → ℝ} (hF : PlT N F) (hG : PlT N G) : PlT N fun mt => F mt - G mt :=
   fun k => (hF k).sub (hG k)
 
-lemma PlT.mul {F G : (Tag → ℝ) → ℝ} (hF : PlT N F) (hG : PlT N G) : PlT N fun mt => F mt * G mt :=
+@[fun_prop] lemma PlT.mul {F G : (Tag → ℝ) → ℝ} (hF : PlT N F) (hG : PlT N G) : PlT N fun mt => F mt * G mt :=
   fun k => (hF k).mul (hG k)
 
-lemma PlT.sum {ι : Type*} (S : Finset ι) {F : ι → (Tag → ℝ) → ℝ} (hF : ∀ i ∈ S, PlT N (F i)) :
+@[fun_prop] lemma PlT.sum {ι : Type*} (S : Finset ι) {F : ι → (Tag → ℝ) → ℝ} (hF : ∀ i ∈ S, PlT N (F i)) :
     PlT N fun mt => ∑ i ∈ S, F i mt :=
   fun k => Plx.sum' S fun i hi => hF i hi k
 
-lemma PlT.comp {F : (Tag → ℝ) → ℝ} (hF : PlT N F) {g : ℝ → ℝ} (hg : Lip g) : PlT N fun mt => g (F mt) :=
+@[fun_prop] lemma PlT.comp {F : (Tag → ℝ) → ℝ} (hF : PlT N F) {g : ℝ → ℝ} (hg : Lip g) : PlT N fun mt => g (F mt) :=
   fun k => (hF k).comp hg
 
 lemma PlT.congr {F G : (Tag → ℝ) → ℝ} (hF : PlT N F) (h : ∀ mt, F mt = G mt) : PlT N G := by

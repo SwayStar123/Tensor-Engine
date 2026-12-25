@@ -13,6 +13,7 @@
    as exp(8 c0 A L^(1−α)); the engine's claim for α ∈ [1/2, 1) rests on incoherence, not covered here. -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.Tactic.Positivity.Core
 import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.ResidualLimit.Net
 
@@ -35,6 +36,28 @@ lemma ms_nonneg' (v : Fin n → ℝ) : 0 ≤ Stab.ms v :=
   div_nonneg (sum_nonneg fun i _ => sq_nonneg _) (Nat.cast_nonneg n)
 
 lemma nrm_nonneg (v : Fin n → ℝ) : 0 ≤ nrm v := Real.sqrt_nonneg _
+
+open Lean Meta Qq Mathlib.Meta.Positivity in
+/-- `positivity`: `nrm v ≥ 0`. -/
+@[positivity nrm _]
+def evalNrm : PositivityExt where eval {u α} _zα pα? e :=
+  match pα? with | none => pure .none | some _ => do
+  match u, α, e with
+  | 0, ~q(ℝ), ~q(@nrm $n $v) =>
+    assertInstancesCommute
+    pure (.nonnegative q(nrm_nonneg $v))
+  | _, _, _ => throwError "not nrm"
+
+open Lean Meta Qq Mathlib.Meta.Positivity in
+/-- `positivity`: `Stab.ms v ≥ 0`. -/
+@[positivity Stab.ms _]
+def evalMs : PositivityExt where eval {u α} _zα pα? e :=
+  match pα? with | none => pure .none | some _ => do
+  match u, α, e with
+  | 0, ~q(ℝ), ~q(@Stab.ms $n $v) =>
+    assertInstancesCommute
+    pure (.nonnegative q(ms_nonneg' $v))
+  | _, _, _ => throwError "not Stab.ms"
 
 lemma nrm_sq (v : Fin n → ℝ) : nrm v ^ 2 = Stab.ms v := Real.sq_sqrt (ms_nonneg' v)
 

@@ -135,8 +135,7 @@ theorem l2_equivariant (n : ℕ) (eps c : ℝ) (g x : Fin n → ℝ) (S : Finset
   · simp only [Ops.l2norm, sumSq_perm]
   · simp only [Ops.l2normGain, Ops.l2norm, sumSq_perm]
 
-lemma measurable_sumSq {n : ℕ} : Measurable (fun x : Fin n → ℝ => ∑ j : Fin n, x j * x j) :=
-  Finset.measurable_sum _ fun j _ => (measurable_pi_apply j).mul (measurable_pi_apply j)
+lemma measurable_sumSq {n : ℕ} : Measurable (fun x : Fin n → ℝ => ∑ j : Fin n, x j * x j) := by fun_prop
 
 lemma measurable_rmsnorm {n : ℕ} (eps : ℝ) : Measurable (fun x : Fin n → ℝ => Ops.rmsnorm eps x) := by
   refine measurable_pi_iff.mpr fun i => ?_

@@ -1,13 +1,8 @@
-/- The attention program is well ordered: the forms of an instruction read only the G-vars and moments of
-   instructions of smaller rank (`WellOrdered`), so the truncated rows the program sees are the full ones
-   (`ExecGen.lean`).
-
-   For a function F of the moment array (by tag) with values in forms: `Sup κ F` (the coefficient vanishes on tags of
-   rank ≥ κ) and `Dep κ F` (F depends on the moments of tags of rank < κ only); `DepS` for scalars. Block t has base
-   B = 16 (t + 1); its families sit at B + 1 (sc), B + 2 (aa), B + 3 (fo), B + 4 (fm), B + 5 (yy), B + 6 (bo),
-   B + 7 (dp). The forms of block t are bounded by B + 8. -/
-import Mathlib.Algebra.BigOperators.Ring.Finset
+/- The bounds of the attention forms (support below a rank, dependence on moments of smaller rank): induction over the
+   blocks (`locBd`), then `attn_wellOrdered`. -/
+import Mathlib.Tactic.Cases
 import TensorEngine.Proofs.AttentionLimit.Forms
+import TensorEngine.Proofs.AttentionLimit.RankDep
 
 open Finset
 
@@ -15,127 +10,218 @@ noncomputable section
 
 namespace TensorEngine.Programs.AttnNet
 
-variable {S d T : ℕ}
+open RankDep
 
-/-- The two moment arrays agree on the tags of rank < κ. -/
-def Agree (κ : ℕ) (w w' : Tag S d T → ℝ) : Prop := ∀ b : Tag S d T, b.rk < κ → w b = w' b
+variable {S d T : ℕ} (η : ℝ) (dl : Fin S → ℝ → ℝ)
 
-def DepS (κ : ℕ) (f : (Tag S d T → ℝ) → ℝ) : Prop := ∀ w w', Agree κ w w' → f w = f w'
+/-- The base rank of block t. -/
+abbrev bB (t : Fin (T + 1)) : ℕ := 16 * (t.val + 1)
 
-def Dep (κ : ℕ) (F : (Tag S d T → ℝ) → LF S d T) : Prop := ∀ w w', Agree κ w w' → F w = F w'
+/-- Rank arithmetic of the tags. -/
+local macro "rk_le" : tactic => `(tactic| (simp only [Tag.rk, bB]; omega))
 
-def Sup (κ : ℕ) (F : (Tag S d T → ℝ) → LF S d T) : Prop := ∀ w (a : Tag S d T), κ ≤ a.rk → F w a = 0
+lemma sdF_Q (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdF η dl m t).Q p = qF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
+lemma sdF_K (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdF η dl m t).K p = kF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
+lemma sdF_V (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdF η dl m t).V p = vvF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
+lemma sdF_A (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdF η dl m t).A p = aF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
+lemma sdF_Y (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdF η dl m t).Y p = yF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
+lemma sdF_gy (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdF η dl m t).gy p = gyF η dl m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
+lemma sdF_gA (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdF η dl m t).gA p = gAF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
+lemma sdF_gQ (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdF η dl m t).gQ p = gQF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
+lemma sdF_gK (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdF η dl m t).gK p = gKF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
+lemma sdF_gV (m : Tag S d T → ℝ) (t : Fin (T + 1)) (p : Fin S) :
+    (sdF η dl m t).gV p = gVF η m t (fun r => sdF η dl m (stp t r)) p := by rw [sdF_eq]; rfl
+lemma sdF_v (m : Tag S d T → ℝ) (t : Fin (T + 1)) :
+    (sdF η dl m t).v = rdF η dl m t (fun r => sdF η dl m (stp t r)) := by rw [sdF_eq]; rfl
 
-/-- Both bounds. -/
-def Bd (κs κd : ℕ) (F : (Tag S d T → ℝ) → LF S d T) : Prop := Sup κs F ∧ Dep κd F
+/-- The bounds of the forms of block t. -/
+def LocBd (d : ℕ) (η : ℝ) (dl : Fin S → ℝ → ℝ) (t : Fin (T + 1)) : Prop :=
+  (∀ p, Bd Tag.rk (bB t) (bB t) fun m : Tag S d T → ℝ => (sdF η dl m t).Q p) ∧
+  (∀ p, Bd Tag.rk (bB t) (bB t) fun m : Tag S d T → ℝ => (sdF η dl m t).K p) ∧
+  (∀ p, Bd Tag.rk (bB t) (bB t) fun m : Tag S d T → ℝ => (sdF η dl m t).V p) ∧
+  (∀ p, Bd Tag.rk (bB t) (bB t + 2) fun m : Tag S d T → ℝ => (sdF η dl m t).A p) ∧
+  (∀ p, Bd Tag.rk (bB t + 4) (bB t + 3) fun m : Tag S d T → ℝ => (sdF η dl m t).Y p) ∧
+  (Bd Tag.rk (bB t) (bB t) fun m : Tag S d T → ℝ => (sdF η dl m t).v) ∧
+  (∀ p, Bd Tag.rk (bB t) (bB t + 5) fun m : Tag S d T → ℝ => (sdF η dl m t).gy p) ∧
+  (∀ p, Bd Tag.rk (bB t + 7) (bB t + 6) fun m : Tag S d T → ℝ => (sdF η dl m t).gA p) ∧
+  (∀ p, Bd Tag.rk (bB t + 7) (bB t + 8) fun m : Tag S d T → ℝ => (sdF η dl m t).gV p) ∧
+  (∀ p, Bd Tag.rk (bB t) (bB t + 8) fun m : Tag S d T → ℝ => (sdF η dl m t).gQ p) ∧
+  (∀ p, Bd Tag.rk (bB t) (bB t + 8) fun m : Tag S d T → ℝ => (sdF η dl m t).gK p)
 
-section Calc
+/-- What the later blocks read of block s. -/
+def HistBd (d : ℕ) (η : ℝ) (dl : Fin S → ℝ → ℝ) (s : Fin (T + 1)) : Prop :=
+  ∀ p, (Bd Tag.rk (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdF η dl m s).A p) ∧
+    (Bd Tag.rk (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdF η dl m s).Y p) ∧
+    (Bd Tag.rk (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdF η dl m s).gy p) ∧
+    (Bd Tag.rk (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdF η dl m s).gQ p) ∧
+    (Bd Tag.rk (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdF η dl m s).gK p) ∧
+    (Bd Tag.rk (bB s + 8) (bB s + 8) fun m : Tag S d T → ℝ => (sdF η dl m s).gV p)
 
-variable {κ κ' : ℕ}
+variable {η dl}
 
-lemma Agree.mono (h : Agree κ' (S := S) (d := d) (T := T) w w') (hk : κ ≤ κ') : Agree κ w w' :=
-  fun b hb => h b (lt_of_lt_of_le hb hk)
+lemma LocBd.hist {t : Fin (T + 1)} (h : LocBd d η dl t) : HistBd d η dl t := by
+  obtain ⟨-, -, -, hA, hY, -, hgy, -, hgV, hgQ, hgK⟩ := h
+  exact fun p => ⟨(hA p).mono (by omega) (by omega), (hY p).mono (by omega) (by omega),
+    (hgy p).mono (by omega) (by omega), (hgQ p).mono (by omega) (by omega),
+    (hgK p).mono (by omega) (by omega), (hgV p).mono (by omega) (by omega)⟩
 
-lemma DepS.mono {f : (Tag S d T → ℝ) → ℝ} (h : DepS κ f) (hk : κ ≤ κ') : DepS κ' f :=
-  fun w w' hm => h w w' (hm.mono hk)
+lemma depS_pw (t : Fin (T + 1)) (p q : Fin S) : DepS Tag.rk (bB t + 2) fun m : Tag S d T → ℝ => pw m t p q := by
+  intro w w' hm
+  have h : (fun j => w (Tag.sc t p j)) = fun j => w' (Tag.sc t p j) :=
+    funext fun j => hm _ (by rk_le)
+  simp only [pw, h]
 
-lemma Dep.mono {F : (Tag S d T → ℝ) → LF S d T} (h : Dep κ F) (hk : κ ≤ κ') : Dep κ' F :=
-  fun w w' hm => h w w' (hm.mono hk)
+lemma depS_dp (t : Fin (T + 1)) (p q : Fin S) : DepS Tag.rk (bB t + 8) fun m : Tag S d T → ℝ => m (Tag.dp t p q) :=
+  depS_proj _ (by rk_le)
 
-lemma Sup.mono {F : (Tag S d T → ℝ) → LF S d T} (h : Sup κ F) (hk : κ ≤ κ') : Sup κ' F :=
-  fun w a ha => h w a (le_trans hk ha)
+lemma depS_dSF (t : Fin (T + 1)) (p q : Fin S) : DepS Tag.rk (bB t + 8) fun m : Tag S d T → ℝ => dSF m t p q := by
+  unfold dSF
+  exact ((depS_pw t p q).mono (by omega)).mul
+    ((depS_dp t p q).sub (DepS.sum _ fun j _ => (depS_dp t p j).mul ((depS_pw t p j).mono (by omega))))
 
-lemma Bd.mono {F : (Tag S d T → ℝ) → LF S d T} {κs κd κs' κd' : ℕ} (h : Bd κs κd F) (hs : κs ≤ κs') (hd : κd ≤ κd') :
-    Bd κs' κd' F := ⟨h.1.mono hs, h.2.mono hd⟩
+lemma locBd_of_hist (t : Fin (T + 1)) (hist : ∀ r : Fin t.val, HistBd d η dl (stp t r)) : LocBd d η dl t := by
+  have hle : ∀ r : Fin t.val, bB (stp t r) + 8 ≤ bB t := fun r => by
+    have := r.isLt
+    simp only [bB, stp]
+    omega
+  have hQ : ∀ p, Bd Tag.rk (bB t) (bB t) fun m => qF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
+    unfold qF
+    refine Bd.sub (Bd.bs _ (by rk_le)) (Bd.smulc η (Bd.sum _ fun r _ => Bd.sum _ fun p' _ => ?_))
+    exact Bd.smul (depS_proj _ (by rk_le))
+      (((hist r p').2.2.2.1).mono (hle r) (hle r))
+  have hK : ∀ p, Bd Tag.rk (bB t) (bB t) fun m => kF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
+    unfold kF
+    refine Bd.sub (Bd.bs _ (by rk_le)) (Bd.smulc η (Bd.sum _ fun r _ => Bd.sum _ fun p' _ => ?_))
+    exact Bd.smul (depS_proj _ (by rk_le))
+      (((hist r p').2.2.2.2.1).mono (hle r) (hle r))
+  have hV : ∀ p, Bd Tag.rk (bB t) (bB t) fun m => vvF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
+    unfold vvF
+    refine Bd.sub (Bd.bs _ (by rk_le)) (Bd.smulc η (Bd.sum _ fun r _ => Bd.sum _ fun p' _ => ?_))
+    exact Bd.smul (depS_proj _ (by rk_le))
+      (((hist r p').2.2.2.2.2).mono (hle r) (hle r))
+  have hA : ∀ p, Bd Tag.rk (bB t) (bB t + 2) fun m => aF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
+    unfold aF
+    exact Bd.sum _ fun q _ => Bd.smul (depS_pw t p q) ((hV q).mono le_rfl (by omega))
+  have hY : ∀ p, Bd Tag.rk (bB t + 4) (bB t + 3) fun m => yF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
+    unfold yF
+    refine Bd.sub (Bd.bs _ (by rk_le)) (Bd.smulc η (Bd.sum _ fun r _ => Bd.sum _ fun p' _ => ?_))
+    exact Bd.smul (depS_proj _ (by simp only [Tag.rk, bB, stp]; omega))
+      (((hist r p').2.2.1).mono (by have := hle r; omega) (by have := hle r; omega))
+  have hv : Bd Tag.rk (bB t) (bB t) fun m : Tag S d T → ℝ => rdF η dl m t (fun r => sdF η dl m (stp t r)) := by
+    unfold rdF
+    refine Bd.sub (Bd.bs _ (by rk_le)) (Bd.smulc η (Bd.sum _ fun r _ => Bd.sum _ fun p' _ => ?_))
+    have hr := r.isLt
+    exact Bd.smul (DepS.comp (depS_proj _ (by simp only [Tag.rk, bB, stp]; omega)) (dl p'))
+      (((hist r p').2.1).mono (hle r) (hle r))
+  have hgy : ∀ p, Bd Tag.rk (bB t) (bB t + 5) fun m => gyF η dl m t (fun r => sdF η dl m (stp t r)) p := fun p => by
+    unfold gyF
+    exact Bd.smul (DepS.comp (depS_proj _ (by rk_le)) (dl p)) (hv.mono le_rfl (by omega))
+  have hgA : ∀ p, Bd Tag.rk (bB t + 7) (bB t + 6) fun m => gAF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
+    unfold gAF
+    refine Bd.sub (Bd.bs _ (by rk_le)) (Bd.smulc η (Bd.sum _ fun r _ => Bd.sum _ fun p' _ => ?_))
+    have hr := r.isLt
+    exact Bd.smul (depS_proj _ (by simp only [Tag.rk, bB, stp]; omega))
+      (((hist r p').1).mono (by have := hle r; omega) (by have := hle r; omega))
+  have hgV : ∀ q, Bd Tag.rk (bB t + 7) (bB t + 8) fun m => gVF η m t (fun r => sdF η dl m (stp t r)) q := fun q => by
+    unfold gVF
+    exact Bd.sum _ fun p _ => Bd.smul ((depS_pw t p q).mono (by omega)) ((hgA p).mono le_rfl (by omega))
+  have hgQ : ∀ p, Bd Tag.rk (bB t) (bB t + 8) fun m => gQF η m t (fun r => sdF η dl m (stp t r)) p := fun p => by
+    unfold gQF
+    exact Bd.sum _ fun q _ => Bd.smul (depS_dSF t p q) ((hK q).mono le_rfl (by omega))
+  have hgK : ∀ q, Bd Tag.rk (bB t) (bB t + 8) fun m => gKF η m t (fun r => sdF η dl m (stp t r)) q := fun q => by
+    unfold gKF
+    exact Bd.sum _ fun p _ => Bd.smul (depS_dSF t p q) ((hQ p).mono le_rfl (by omega))
+  exact ⟨fun p => (hQ p).congr fun w => (sdF_Q η dl w t p).symm,
+    fun p => (hK p).congr fun w => (sdF_K η dl w t p).symm,
+    fun p => (hV p).congr fun w => (sdF_V η dl w t p).symm,
+    fun p => (hA p).congr fun w => (sdF_A η dl w t p).symm,
+    fun p => (hY p).congr fun w => (sdF_Y η dl w t p).symm,
+    hv.congr fun w => (sdF_v η dl w t).symm,
+    fun p => (hgy p).congr fun w => (sdF_gy η dl w t p).symm,
+    fun p => (hgA p).congr fun w => (sdF_gA η dl w t p).symm,
+    fun p => (hgV p).congr fun w => (sdF_gV η dl w t p).symm,
+    fun p => (hgQ p).congr fun w => (sdF_gQ η dl w t p).symm,
+    fun p => (hgK p).congr fun w => (sdF_gK η dl w t p).symm⟩
 
-lemma depS_const (c : ℝ) : DepS κ (fun _ : Tag S d T → ℝ => c) := fun _ _ _ => rfl
+theorem locBd (t : Fin (T + 1)) : LocBd d η dl t := by
+  induction' hn : t.val using Nat.strong_induction_on with n ih generalizing t
+  exact locBd_of_hist t fun r => (ih r.val (by rw [← hn]; exact r.isLt) (stp t r) rfl).hist
 
-lemma depS_proj (a : Tag S d T) (h : a.rk < κ) : DepS κ (fun w => w a) := fun _ _ hm => hm a h
+/-! ### Well-orderedness -/
 
-lemma DepS.add {f g : (Tag S d T → ℝ) → ℝ} (hf : DepS κ f) (hg : DepS κ g) : DepS κ (fun w => f w + g w) :=
-  fun w w' hm => by simp only [hf w w' hm, hg w w' hm]
+@[simp] lemma rk_emb (c : Fin d) : (Tag.emb c : Tag S d T).rk = 0 := rfl
+@[simp] lemma rk_rd : (Tag.rd : Tag S d T).rk = 0 := rfl
+@[simp] lemma rk_gh (p p' : Fin S) : (Tag.gh p p' : Tag S d T).rk = 1 := rfl
+@[simp] lemma rk_fq (p : Fin S) : (Tag.fq p : Tag S d T).rk = 2 := rfl
+@[simp] lemma rk_fk (p : Fin S) : (Tag.fk p : Tag S d T).rk = 2 := rfl
+@[simp] lemma rk_fv (p : Fin S) : (Tag.fv p : Tag S d T).rk = 2 := rfl
 
-lemma DepS.sub {f g : (Tag S d T → ℝ) → ℝ} (hf : DepS κ f) (hg : DepS κ g) : DepS κ (fun w => f w - g w) :=
-  fun w w' hm => by simp only [hf w w' hm, hg w w' hm]
 
-lemma DepS.mul {f g : (Tag S d T → ℝ) → ℝ} (hf : DepS κ f) (hg : DepS κ g) : DepS κ (fun w => f w * g w) :=
-  fun w w' hm => by simp only [hf w w' hm, hg w w' hm]
-
-lemma DepS.sum {ι : Type*} (s : Finset ι) {f : ι → (Tag S d T → ℝ) → ℝ} (h : ∀ i ∈ s, DepS κ (f i)) :
-    DepS κ (fun w => ∑ i ∈ s, f i w) :=
-  fun w w' hm => Finset.sum_congr rfl fun i hi => h i hi w w' hm
-
-lemma DepS.comp {f : (Tag S d T → ℝ) → ℝ} (hf : DepS κ f) (g : ℝ → ℝ) : DepS κ (fun w => g (f w)) :=
-  fun w w' hm => by simp only [hf w w' hm]
-
-lemma Dep.zero : Dep κ (fun _ : Tag S d T → ℝ => (0 : LF S d T)) := fun _ _ _ => rfl
-
-lemma Dep.const (F : LF S d T) : Dep κ (fun _ : Tag S d T → ℝ => F) := fun _ _ _ => rfl
-
-lemma Dep.add {F G : (Tag S d T → ℝ) → LF S d T} (hF : Dep κ F) (hG : Dep κ G) : Dep κ (fun w => F w + G w) :=
-  fun w w' hm => by simp only [hF w w' hm, hG w w' hm]
-
-lemma Dep.sub {F G : (Tag S d T → ℝ) → LF S d T} (hF : Dep κ F) (hG : Dep κ G) : Dep κ (fun w => F w - G w) :=
-  fun w w' hm => by simp only [hF w w' hm, hG w w' hm]
-
-lemma Dep.smul {c : (Tag S d T → ℝ) → ℝ} {F : (Tag S d T → ℝ) → LF S d T} (hc : DepS κ c) (hF : Dep κ F) :
-    Dep κ (fun w => c w • F w) :=
-  fun w w' hm => by simp only [hc w w' hm, hF w w' hm]
-
-lemma Dep.sum {ι : Type*} (s : Finset ι) {F : ι → (Tag S d T → ℝ) → LF S d T} (h : ∀ i ∈ s, Dep κ (F i)) :
-    Dep κ (fun w => ∑ i ∈ s, F i w) :=
-  fun w w' hm => Finset.sum_congr rfl fun i hi => h i hi w w' hm
-
-lemma Sup.zero : Sup κ (fun _ : Tag S d T → ℝ => (0 : LF S d T)) := fun _ _ _ => rfl
-
-lemma Sup.bs (a : Tag S d T) (h : a.rk < κ) : Sup κ (fun _ : Tag S d T → ℝ => bs a) := by
-  intro w b hb
-  show Pi.single a 1 b = 0
-  rw [Pi.single_apply, if_neg]
+lemma hF_supp (x : Fin S → Fin d → ℝ) (p : Fin S) (c : Tag S d T) (hc : 1 ≤ c.rk) : hF x p c = 0 := by
+  unfold hF
+  rw [Finset.sum_apply]
+  refine Finset.sum_eq_zero fun c' _ => ?_
+  simp only [Pi.smul_apply, bs, Pi.single_apply, smul_eq_mul]
+  rw [if_neg, mul_zero]
   rintro rfl
-  exact absurd (lt_of_lt_of_le h hb) (lt_irrefl _)
+  simp [Tag.rk] at hc
 
-lemma Sup.const (F : LF S d T) (h : ∀ a : Tag S d T, κ ≤ a.rk → F a = 0) : Sup κ (fun _ : Tag S d T → ℝ => F) :=
-  fun _ a ha => h a ha
-
-lemma Sup.add {F G : (Tag S d T → ℝ) → LF S d T} (hF : Sup κ F) (hG : Sup κ G) : Sup κ (fun w => F w + G w) :=
-  fun w a ha => by simp [hF w a ha, hG w a ha]
-
-lemma Sup.sub {F G : (Tag S d T → ℝ) → LF S d T} (hF : Sup κ F) (hG : Sup κ G) : Sup κ (fun w => F w - G w) :=
-  fun w a ha => by simp [hF w a ha, hG w a ha]
-
-lemma Sup.smul (c : (Tag S d T → ℝ) → ℝ) {F : (Tag S d T → ℝ) → LF S d T} (hF : Sup κ F) :
-    Sup κ (fun w => c w • F w) :=
-  fun w a ha => by simp [hF w a ha]
-
-lemma Sup.sum {ι : Type*} (s : Finset ι) {F : ι → (Tag S d T → ℝ) → LF S d T} (h : ∀ i ∈ s, Sup κ (F i)) :
-    Sup κ (fun w => ∑ i ∈ s, F i w) :=
-  fun w a ha => by
-    show (∑ i ∈ s, F i w) a = 0
-    rw [Finset.sum_apply]
-    exact Finset.sum_eq_zero fun i hi => h i hi w a ha
-
-lemma Bd.zero : Bd κ κ' (fun _ : Tag S d T → ℝ => (0 : LF S d T)) := ⟨Sup.zero, Dep.zero⟩
-
-lemma Bd.bs (a : Tag S d T) (h : a.rk < κ) : Bd κ κ' (fun _ : Tag S d T → ℝ => AttnNet.bs a) :=
-  ⟨Sup.bs a h, Dep.const _⟩
-
-lemma Bd.add {F G : (Tag S d T → ℝ) → LF S d T} (hF : Bd κ κ' F) (hG : Bd κ κ' G) :
-    Bd κ κ' (fun w => F w + G w) := ⟨hF.1.add hG.1, hF.2.add hG.2⟩
-
-lemma Bd.sub {F G : (Tag S d T → ℝ) → LF S d T} (hF : Bd κ κ' F) (hG : Bd κ κ' G) :
-    Bd κ κ' (fun w => F w - G w) := ⟨hF.1.sub hG.1, hF.2.sub hG.2⟩
-
-lemma Bd.smul {c : (Tag S d T → ℝ) → ℝ} {F : (Tag S d T → ℝ) → LF S d T} (hc : DepS κ' c) (hF : Bd κ κ' F) :
-    Bd κ κ' (fun w => c w • F w) := ⟨hF.1.smul c, hF.2.smul hc⟩
-
-lemma Bd.smulc (r : ℝ) {F : (Tag S d T → ℝ) → LF S d T} (hF : Bd κ κ' F) : Bd κ κ' (fun w => r • F w) :=
-  Bd.smul (c := fun _ => r) (depS_const r) hF
-
-lemma Bd.sum {ι : Type*} (s : Finset ι) {F : ι → (Tag S d T → ℝ) → LF S d T} (h : ∀ i ∈ s, Bd κ κ' (F i)) :
-    Bd κ κ' (fun w => ∑ i ∈ s, F i w) :=
-  ⟨Sup.sum s fun i hi => (h i hi).1, Dep.sum s fun i hi => (h i hi).2⟩
-
-end Calc
+theorem attn_wellOrdered (x : Fin S → Fin d → ℝ) : WellOrdered (numbering S d T) (attnSpec x η dl) := by
+  have L := fun t : Fin (T + 1) => locBd (d := d) (η := η) (dl := dl) t
+  have Hs := fun t : Fin (T + 1) => (locBd (d := d) (η := η) (dl := dl) t).hist
+  refine WellOrdered.of_bd (fun _ _ _ _ => rfl) (fun a => ?_) (fun a => ?_) (fun a => ?_) <;>
+    show Bd Tag.rk a.rk a.rk _
+  · cases a with
+    | fq p => exact ⟨Sup.const _ fun c h => hF_supp x p c (by simp only [rk_fq] at h; omega), Dep.const _⟩
+    | fk p => exact ⟨Sup.const _ fun c h => hF_supp x p c (by simp only [rk_fk] at h; omega), Dep.const _⟩
+    | fv p => exact ⟨Sup.const _ fun c h => hF_supp x p c (by simp only [rk_fv] at h; omega), Dep.const _⟩
+    | fo t p =>
+        obtain ⟨-, -, -, hA, -⟩ := L t
+        exact (hA p).mono (by rk_le) (by rk_le)
+    | bo t p =>
+        obtain ⟨-, -, -, -, -, -, hgy, -⟩ := L t
+        exact (hgy p).mono (by rk_le) (by rk_le)
+    | _ => exact Bd.zero
+  · cases a with
+    | gh p p' => exact ⟨Sup.const _ fun c h => hF_supp x p c (by simp only [rk_gh] at h; omega), Dep.const _⟩
+    | sc t p q =>
+        obtain ⟨hQ, -⟩ := L t
+        exact (hQ p).mono (by rk_le) (by rk_le)
+    | aa t r p' p => exact Bd.ite _ fun hr => (Hs r p').1.mono (by rk_le) (by rk_le)
+    | fm t p =>
+        obtain ⟨-, -, -, -, -, hv, -⟩ := L t
+        exact hv.mono (by rk_le) (by rk_le)
+    | yy t r p' p => exact Bd.ite _ fun hr => (Hs r p').2.2.1.mono (by rk_le) (by rk_le)
+    | dp t p q =>
+        obtain ⟨-, -, -, -, -, -, -, hgA, -⟩ := L t
+        exact (hgA p).mono (by rk_le) (by rk_le)
+    | _ => exact Bd.zero
+  · cases a with
+    | gh p p' => exact ⟨Sup.const _ fun c h => hF_supp x p' c (by simp only [rk_gh] at h; omega), Dep.const _⟩
+    | sc t p q =>
+        obtain ⟨-, hK, -⟩ := L t
+        exact (hK q).mono (by rk_le) (by rk_le)
+    | aa t r p' p =>
+        obtain ⟨-, -, -, hA, -⟩ := L t
+        exact Bd.ite _ fun hr => (hA p).mono (by rk_le) (by rk_le)
+    | fm t p =>
+        obtain ⟨-, -, -, -, hY, -⟩ := L t
+        exact (hY p).mono (by rk_le) (by rk_le)
+    | yy t r p' p =>
+        obtain ⟨-, -, -, -, -, -, hgy, -⟩ := L t
+        exact Bd.ite _ fun hr => (hgy p).mono (by rk_le) (by rk_le)
+    | dp t p q =>
+        obtain ⟨-, -, hV, -⟩ := L t
+        exact (hV q).mono (by rk_le) (by rk_le)
+    | _ => exact Bd.zero
 
 end TensorEngine.Programs.AttnNet
