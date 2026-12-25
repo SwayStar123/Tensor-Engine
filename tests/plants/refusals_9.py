@@ -36,7 +36,7 @@ from tensor_engine.gram_softmax import moment, scope_failure
 from tensor_engine.model_zoo.models import gated_residual, mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.parameterization import parameterize
+from tensor_engine.parameterization import parameterize, require_mixed
 from tensor_engine.primitives import contract, of, softmax
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
@@ -65,7 +65,7 @@ from tests.step_constants_cases import SIGNAL_CASES, SKEWED_TARGETS, _attention_
 from tests.test_bounds_rank import POLAR_MOMENT, _one_use
 from tests.test_claims_solver import _one_variable_lp
 from tests.test_desiderata import A, _alt, _row
-from tests.joint_router import EMPIRICAL_RAY, joint_router
+from tests.joint_router import EMPIRICAL_RAY, heads_fan, joint_router
 from tests.test_feature_softmax import (_producer,
                                         coupled_logits, gated_scan, grouped_logits, mapped_stream, sparse_logits,
                                         stream_start)
@@ -622,7 +622,12 @@ def _router_ray(excluded: bool):
     return along_ray(d, ray)
 
 
-def _router_build(width: int, experts: int | Fraction, projected: bool = False):
+def _mixed_build(graph, name: str, coefficient: str, ratios: dict, loaded: bool = False):
+    rule = parameterize(derive_for(graph, ADAM), ADAM)[name]
+    return require_mixed(None if loaded else rule.mixed, ratios, {(name, coefficient): getattr(rule, coefficient)})
+
+
+def _router_build(width: int, experts: int, projected: bool = False):
     g = joint_router(-1)
     if projected:
         g = g.along({"width": Fraction(2), "experts": Fraction(1)})
@@ -660,9 +665,20 @@ FEATURE_SOFTMAX = {
                                                 raises=DerivationError),
     "tensor_engine.solve:require_ray_domain": (
         Plant(lambda: _router_build(4, 2), lambda: _router_build(2, 2), raises=DerivationError),
-        Plant(lambda: _router_build(2, 2, projected=True), lambda: _router_build(2, 2), raises=DerivationError),
-        # experts below the base while the width is above it: off the orthant the scales are read on
-        Plant(lambda: _router_build(2, Fraction(1, 2)), lambda: _router_build(2, 2), raises=DerivationError)),
+        Plant(lambda: _router_build(2, 2, projected=True), lambda: _router_build(2, 2), raises=DerivationError)),
+    "tensor_engine.parameterization:require_mixed": (
+        # wider with fewer heads: W_ba's init std is not its cone's, its lr is
+        Plant(lambda: _mixed_build(heads_fan(), "W_ba", "init_std", {"width": 256, "heads": Fraction(1, 16)}),
+              lambda: _mixed_build(heads_fan(), "W_ba", "lr", {"width": 256, "heads": Fraction(1, 16)}),
+              raises=DerivationError),
+        # wider with fewer experts: read from the smaller corner unless a size mixes the two axes
+        Plant(lambda: _mixed_build(joint_router(-1), "W_logits", "lr", {"width": 4, "experts": Fraction(1, 2)}),
+              lambda: _mixed_build(joint_router(), "W_logits", "lr", {"width": 4, "experts": Fraction(1, 2)}),
+              raises=DerivationError),
+        # rules without their derivation (loaded, or built by hand): no mixed reading
+        Plant(lambda: _mixed_build(joint_router(), "W_logits", "lr", {"width": 4, "experts": Fraction(1, 2)}, True),
+              lambda: _mixed_build(joint_router(), "W_logits", "lr", {"width": 4, "experts": 2}, True),
+              raises=DerivationError)),
     "tensor_engine.solve:_excluded_cone": Plant(
         lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "experts")),
         lambda: _excluded_cone(_growth_limits(joint_router(-1)), ("width", "depth")), fired=bool),
