@@ -17,6 +17,7 @@ import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
 import TensorEngine.Proofs.Core.NetsorTrainKink
+import TensorEngine.Proofs.Core.NetsorTransfer
 import TensorEngine.Proofs.Core.NetsorGrad
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
@@ -561,7 +562,38 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.not_kinked_init
 #print axioms Prog.rowMap_init
 #print axioms Tape.pivot_null
+#print axioms Prog.logit_not_kinked
+#print axioms Prog.logit_eval_rows
+#print axioms train_logit_sound
+#print axioms train_term_converge
+#print axioms train_out_converge
+#print axioms train_logit_converge
+#print axioms train_functional_converge
+#print axioms sgd_grid_transfer
+#print axioms sgd_grid_transfer_width
+#print axioms sgd_grid_transfer_two
 end TensorEngine.Core.Netsor
+
+namespace TensorEngine.Transfer
+
+#print axioms nearMin_of_close
+#print axioms transfer_regret
+#print axioms isMinOn_of_mapClusterPt
+#print axioms tendsto_infDist_argmin
+#print axioms tendsto_of_unique_min
+#print axioms infDist_le_of_quadratic_growth
+#print axioms infDist_le_two_sqrt
+#print axioms infDist_le_two_sqrt_tight
+#print axioms coeff_add
+#print axioms lossAt_add
+#print axioms isMinOn_shift
+#print axioms nearMin_shift
+#print axioms eventually_not_mem_of_exponent_error
+#print axioms exponent_unique
+#print axioms grid_transfer
+#print axioms grid_transfer_width
+
+end TensorEngine.Transfer
 
 namespace TensorEngine.Programs.GenX.NonSmooth
 
