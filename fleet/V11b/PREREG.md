@@ -58,3 +58,9 @@ Written before any run other than a setup/step-time probe. Master bbf02df. Exper
 - Verdict: DONE if the runs complete and every prediction is scored (pass or fail stated per prediction);
   NEGATIVE if a role's interior optimum never appears (clock test uninformative) or the wrong-clock control does not
   lose; BLOCKED if the runs cannot be completed in budget.
+
+## Addendum (before the main run): base constants from the pilot (`pilot.json`)
+
+Verified core built (`tools/build_core.py`), so the shipped engine path is used, no fallback, no engine warnings.
+By the frozen rule: η_P = 0.032 (argmin of P, W = 0: 3.0512), η_S = 0.064 (smallest lr with S(W=0) − S(W=40) > 2 SE:
++0.0134, SE 0.0040). Note the stability effect at η_S is small (at 0.128 it is +0.23).
