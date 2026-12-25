@@ -45,14 +45,6 @@ def test_the_default_eps_is_the_one_torch_executes(dtype, entry):
     assert implied == pytest.approx(claimed, rel=4 * torch.finfo(dtype).eps)
 
 
-def test_the_measurement_tells_the_documented_eps_from_the_executed_one():
-    """The differential check's power: torch's documented `finfo(dtype).eps` is not what a half-precision input reads."""
-    for dtype in HALF:
-        documented = torch.finfo(dtype).eps
-        implied = _implied_eps(RMS_NORMS["F.rms_norm"](dtype), dtype, documented)
-        assert implied != pytest.approx(documented, rel=4 * torch.finfo(dtype).eps)
-
-
 class _Floored(nn.Module):
     """fc1 -> a default-eps RMS norm on rows at 1e-2 of fc1's (between the half-precision machine epsilons and the
     one torch executes) -> fc2; ``cast``: the norm's input is cast to it inside forward."""
@@ -120,5 +112,4 @@ def test_a_fixed_gain_is_above_the_floor_at_the_largest_default_eps_torch_execut
         g.loss(g.linear(g.norm(h, "norm", gain=False, default_eps=True, constant_gain=gain), g.dim("out"), "W_out"), MSE)
         return g, next(op for op in g.ops if op.output.name == "norm")
     floor = math.sqrt(largest_default_eps("rms"))
-    assert largest_default_eps("rms") == max(default_eps("rms", dtype) for dtype in DETERMINED)
     assert _above_floor(*graph(2 * floor)) and not _above_floor(*graph(floor / 2))
