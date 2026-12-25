@@ -314,6 +314,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   moments. Open: `Credit.rowOps` drops a call with no op (refuse it, or prove `checkRow` does) and its nonemptiness for a
   row reading a conditional claim rests on `checkRow`, not a lemma; no test of a lower replay missing a condition.
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
+  Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
+  unattained in its table): attention's frozen ln_f rows are refused.
   Decided divisors (`Divisor.exactScale`): attainment rests on `exactOf`'s trust, so prove `exacts` attained or list
   that trust; compute `exacts` / `scales` once per solve (twice today) and reuse the decided `termsValue`; make
   `readsOf`'s `ds` required; `assessments` reads `witnessed rs`, the premises plain `rs`; the clean test case asserts
@@ -330,8 +332,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `Role.MAP` and distinct-name independence as trusted, replace `summands_spec` by completeness, plant a lookup factor
   and check the untied plant flips only ln_f, give the ledTied downgrade a refusal reason, fold `leads` into `averageAt`.
   `add_bound`'s lower credit: test its credit-side refusal (`_unstated` on an add / bias op), as mul_delta's test does.
-  A centred norm over one entry is identically 0, yet its forward rows read `lower: rms_norm_output_lower`: gate them on
-  "two entries", as its gain's own change.
   A norm's backward path is read where its group grows (`Attained.structuralHolds`, field `grp`): name `grp` among
   the trusted fields; tie an op-decided claim's decision to its STRUCTURAL rows by a check, not by construction; test
   layer / l2 kinds and a 1-entry group; reuse `group()` in `op_fields`, rename `GOp.group`, move `grows` beside
