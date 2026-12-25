@@ -581,6 +581,10 @@ namespace TensorEngine.Transfer
 #print axioms isMinOn_of_mapClusterPt
 #print axioms tendsto_infDist_argmin
 #print axioms tendsto_of_unique_min
+#print axioms psi_infDist_le_of_growth
+#print axioms infDist_le_of_growth
+#print axioms tendsto_infDist_of_growth
+#print axioms growth_plateau
 #print axioms infDist_le_of_quadratic_growth
 #print axioms infDist_le_two_sqrt
 #print axioms infDist_le_two_sqrt_tight

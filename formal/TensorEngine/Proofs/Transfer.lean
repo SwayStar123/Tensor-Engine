@@ -1,6 +1,7 @@
 /- What the width limits are for: hyperparameter transfer. If the loss as a function of the base constants converges
    uniformly, constants tuned at one width are near-optimal at another (`transfer_regret`) and their limit points
-   minimise the limit loss; on a finite grid, per-point convergence in the `CvI` rate calculus gives the same for the
+   minimise the limit loss, at a rate under a growth condition ψ (`infDist_le_of_growth`); on a finite grid, per-point
+   convergence in the `CvI` rate calculus gives the same for the
    limit loss (`grid_transfer`) and between two widths (`grid_transfer_width`). A coefficient being c_q n^(e_q), an
    exponent error δ moves the optimum by exactly δ log n, so at most one exponent vector (modulo gauge) has convergent
    optima; that the engine's vector is one is not proved here. `Proofs/Core/NetsorTransfer.lean` instantiates the grid
@@ -103,19 +104,86 @@ theorem tendsto_of_unique_min (hK : IsCompact K) (hf : LowerSemicontinuousOn f K
 
 end Limit
 
-/-! ### Quadratic growth: a rate for the tuned constants -/
+/-! ### Growth: a rate for the tuned constants -/
 
-/-- Where the limit loss grows quadratically from its set `M` of optima, f - f* ≥ (m/2) infDist², an η-minimiser
-    `x` of a loss within ε of it lies within √(2(2ε + η)/m) of `M` (a point, or a gauge orbit of optima). -/
+section Growth
+
+variable [PseudoMetricSpace α] {K M : Set α} {f g : α → ℝ} {ψ : ℝ → ℝ} {ε η fs : ℝ} {x xs : α}
+
+/-- Where the limit loss exceeds its optimal value by at least `ψ` of the distance to its set `M` of optima (a point,
+    or a gauge orbit of optima), an η-minimiser `x` of a loss within ε of it has ψ(infDist x M) ≤ 2ε + η. -/
+theorem psi_infDist_le_of_growth (hg : ∀ c ∈ K, |g c - f c| ≤ ε) (hxs : xs ∈ K) (hfs : f xs = fs) (hx : x ∈ K)
+    (hgrow : ψ (Metric.infDist x M) ≤ f x - fs) (hmin : g x ≤ g xs + η) : ψ (Metric.infDist x M) ≤ 2 * ε + η := by
+  have h0 := nearMin_of_close hg hx hxs hmin
+  linarith
+
+/-- For `ψ` strictly increasing on [0, ∞), `x` lies within `r` of `M` whenever 2ε + η ≤ ψ r (r = ψ⁻¹(2ε + η)). -/
+theorem infDist_le_of_growth (hψ : StrictMonoOn ψ (Ici 0)) (hg : ∀ c ∈ K, |g c - f c| ≤ ε) (hxs : xs ∈ K)
+    (hfs : f xs = fs) (hx : x ∈ K) (hgrow : ψ (Metric.infDist x M) ≤ f x - fs) (hmin : g x ≤ g xs + η) {r : ℝ}
+    (hr0 : 0 ≤ r) (hr : 2 * ε + η ≤ ψ r) : Metric.infDist x M ≤ r :=
+  (hψ.le_iff_le Metric.infDist_nonneg hr0).1 ((psi_infDist_le_of_growth hg hxs hfs hx hgrow hmin).trans hr)
+
+/-- Along losses whose gap and tuning slack vanish, the tuned constants approach `M`; no compactness, and no rate of
+    `ψ` beyond ψ 0 = 0 and strict monotonicity. -/
+theorem tendsto_infDist_of_growth {ι : Type*} {l : Filter ι} {L : ι → α → ℝ} {ε η : ι → ℝ} {c : ι → α}
+    (hψ : StrictMonoOn ψ (Ici 0)) (hψ0 : ψ 0 = 0) (hε : Tendsto ε l (𝓝 0)) (hη : Tendsto η l (𝓝 0))
+    (hL : ∀ᶠ n in l, ∀ a ∈ K, |L n a - f a| ≤ ε n) (hxs : xs ∈ K) (hfs : f xs = fs) (hc : ∀ᶠ n in l, c n ∈ K)
+    (hgrow : ∀ a ∈ K, ψ (Metric.infDist a M) ≤ f a - fs) (hmin : ∀ᶠ n in l, L n (c n) ≤ L n xs + η n) :
+    Tendsto (fun n => Metric.infDist (c n) M) l (𝓝 0) := by
+  have hlim : Tendsto (fun n => 2 * ε n + η n) l (𝓝 0) := by
+    simpa using (hε.const_mul 2).add hη
+  rw [Metric.tendsto_nhds]
+  intro r hr
+  have hpos : 0 < ψ r := hψ0 ▸ hψ self_mem_Ici hr.le hr
+  filter_upwards [hlim.eventually (gt_mem_nhds hpos), hL, hc, hmin] with n h1 h2 h3 h4
+  rw [Real.dist_eq, sub_zero, abs_of_nonneg Metric.infDist_nonneg]
+  exact (hψ.lt_iff_lt Metric.infDist_nonneg hr.le).1
+    ((psi_infDist_le_of_growth h2 hxs hfs h3 (hgrow _ h3) h4).trans_lt h1)
+
+/-- The growth hypothesis holds with a set of optima that is not a point: max(|c| - 1, 0) on [-2, 2] has it with
+    ψ = id, and both -1 and 1 are optima. -/
+theorem growth_plateau :
+    (∀ c ∈ Icc (-2 : ℝ) 2, Metric.infDist c {x | x ∈ Icc (-2 : ℝ) 2 ∧ IsMinOn (fun c => max (|c| - 1) 0) (Icc (-2) 2) x}
+        ≤ max (|c| - 1) 0 - max (|(1 : ℝ)| - 1) 0) ∧
+      (-1 : ℝ) ∈ {x | x ∈ Icc (-2 : ℝ) 2 ∧ IsMinOn (fun c => max (|c| - 1) 0) (Icc (-2) 2) x} ∧
+      (1 : ℝ) ∈ {x | x ∈ Icc (-2 : ℝ) 2 ∧ IsMinOn (fun c => max (|c| - 1) 0) (Icc (-2) 2) x} := by
+  have hmem : ∀ c : ℝ, c ∈ Icc (-2 : ℝ) 2 → |c| ≤ 1 →
+      c ∈ {x | x ∈ Icc (-2 : ℝ) 2 ∧ IsMinOn (fun c => max (|c| - 1) 0) (Icc (-2) 2) x} := fun c hc h =>
+    ⟨hc, fun c' _ => show max (|c| - 1) 0 ≤ max (|c'| - 1) 0 from
+      (max_eq_right (by linarith)).le.trans (le_max_right _ _)⟩
+  have hm1 := hmem (-1) (by constructor <;> norm_num) (by norm_num)
+  have h1 := hmem 1 (by constructor <;> norm_num) (by norm_num)
+  refine ⟨fun c hc => ?_, hm1, h1⟩
+  rw [show max (|(1 : ℝ)| - 1) 0 = 0 by norm_num, sub_zero]
+  by_cases h : |c| ≤ 1
+  · rw [Metric.infDist_zero_of_mem (hmem c hc h)]
+    exact le_max_right _ _
+  · rcases le_total 0 c with h0 | h0
+    · refine (Metric.infDist_le_dist_of_mem h1).trans ((le_of_eq ?_).trans (le_max_left _ _))
+      rw [abs_of_nonneg h0] at h ⊢
+      rw [Real.dist_eq, abs_of_nonneg (by linarith)]
+    · refine (Metric.infDist_le_dist_of_mem hm1).trans ((le_of_eq ?_).trans (le_max_left _ _))
+      rw [abs_of_nonpos h0] at h ⊢
+      rw [Real.dist_eq, abs_of_nonpos (by linarith)]
+      ring
+
+end Growth
+
+/-- Quadratic growth, ψ r = (m/2) r²: an η-minimiser `x` lies within √(2(2ε + η)/m) of `M`. -/
 theorem infDist_le_of_quadratic_growth [PseudoMetricSpace α] {K M : Set α} {f g : α → ℝ} {ε η m fs : ℝ} (hm : 0 < m)
     {x xs : α} (hg : ∀ c ∈ K, |g c - f c| ≤ ε) (hxs : xs ∈ K) (hfs : f xs = fs) (hx : x ∈ K)
     (hgrow : m / 2 * Metric.infDist x M ^ 2 ≤ f x - fs) (hmin : g x ≤ g xs + η) :
     Metric.infDist x M ≤ Real.sqrt (2 * (2 * ε + η) / m) := by
-  have h0 := nearMin_of_close hg hx hxs hmin
-  have h1 : Metric.infDist x M ^ 2 ≤ 2 * (2 * ε + η) / m := by
-    rw [le_div_iff₀ hm]
-    linarith
-  simpa [abs_of_nonneg Metric.infDist_nonneg] using Real.abs_le_sqrt h1
+  have hψ : StrictMonoOn (fun r : ℝ => m / 2 * r ^ 2) (Ici 0) := fun a ha b _ hab =>
+    mul_lt_mul_of_pos_left (pow_lt_pow_left₀ hab ha two_ne_zero) (half_pos hm)
+  have h0 : m / 2 * Metric.infDist x M ^ 2 ≤ 2 * ε + η :=
+    psi_infDist_le_of_growth (ψ := fun r => m / 2 * r ^ 2) hg hxs hfs hx hgrow hmin
+  have hnn : 0 ≤ 2 * (2 * ε + η) / m :=
+    div_nonneg (by linarith [mul_nonneg (half_pos hm).le (sq_nonneg (Metric.infDist x M))]) hm.le
+  refine infDist_le_of_growth hψ hg hxs hfs hx hgrow hmin (Real.sqrt_nonneg _) (le_of_eq ?_)
+  show 2 * ε + η = m / 2 * Real.sqrt (2 * (2 * ε + η) / m) ^ 2
+  rw [Real.sq_sqrt hnn]
+  field_simp
 
 /-- An exact minimiser lies within 2√(ε/m). -/
 theorem infDist_le_two_sqrt [PseudoMetricSpace α] {K M : Set α} {f g : α → ℝ} {ε m fs : ℝ}
