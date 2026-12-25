@@ -584,6 +584,7 @@ namespace TensorEngine.Transfer
 #print axioms infDist_le_of_quadratic_growth
 #print axioms infDist_le_two_sqrt
 #print axioms infDist_le_two_sqrt_tight
+#print axioms regret_le_of_quadratic_growth
 #print axioms coeff_add
 #print axioms lossAt_add
 #print axioms isMinOn_shift
