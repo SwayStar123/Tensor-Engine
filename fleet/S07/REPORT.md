@@ -5,8 +5,9 @@ F200-S07 | DONE | default norm eps reads finfo(dtype).eps, torch executes float3
 One confirmed finding (W), two message-quality notes (P), the rest checked clean. Severity as used here: W = silently
 wrong graph or coefficient input, P = refusal that is right but reads as a crash, C = uncaught crash, V = validation only.
 
-Setup caveat: the verified core was **not** available (no `lake`; the elan build did not finish in the budget), so
-probes ran on the conservative path. Probes needing the core are listed as not exercised, not as clean. torch 2.16.0, CPU.
+Setup caveat: the probe batches ran before the verified core finished building (conservative path); probes that
+needed it are listed as not exercised, not as clean. Finding 1's repro was re-run with the core built: same output.
+torch 2.16.0, CPU.
 
 ## Finding 1 (W): the default norm eps is not torch's in half precision
 
@@ -65,5 +66,5 @@ probes ran on the conservative path. Probes needing the core are listed as not e
 ## Not exercised
 
 - Anything needing the verified core (`mean(keepdim=True)` broadcast, lowered scalar regions): `verified core
-  unavailable` on this box. Sections 9230-10931 (matmul, sdpa, reshape, index, concat, copies, getitem) were not read
+  unavailable` when probed, not re-run. Sections 9230-10931 (matmul, sdpa, reshape, index, concat, copies, getitem) were not read
   in the time budget. Stopped at 1 finding, not 10.
