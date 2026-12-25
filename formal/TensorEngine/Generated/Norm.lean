@@ -39,6 +39,29 @@ def rms_norm_output_nonuniform_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N →
     (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
+/-- RMSNorm as executed (`Ops.rmsnormGain`: x_i / sqrt(ms(x) + eps) * g_i, ms = mean_j x_j^2) with a uniform gain g and eps > 0, out(x) its row output. Deterministic, per row. (1) For every two rows x, y: mean (out(y) - out(x))^2 <= g^2 ms(y - x) / eps. (2) If ms(x) <= eps: g^2 ms(x) / (2 eps) <= ms(out(x)) <= g^2 ms(x) / eps; and for every gain vector h, out_i = (x_i / sqrt(ms(x) + eps)) h_i (linear in the gain, so that factor is d out_i / d h_i) with |x_i| / sqrt(2 eps) <= |factor| <= |x_i| / sqrt(eps). (3) If also ms(y) <= eps: mean (out(y) - out(x))^2 >= g^2 ms(y - x) / (8 eps). So on rows below the floor the output is linear in the input up to constants: exponent gain + x. Per row only: E ms <= eps does not put the rows below eps, and a population-level lower bound (which needs a row bound or a row-kurtosis factor) is not claimed.
+    Used by: none read it: it certifies per row that the RMS norm's forward floor-bound reading with a uniform gain (`defn.normalise.through_floor`, chosen by `primitives.base.floor_bound`; forward row gain + x) is two-sided on rows below the floor. -/
+def floored_divisor_below_floor_identity : Prop :=
+  ∀ (n : ℕ) (eps g : ℝ) (x y : Fin n → ℝ), ∀ (hd_positive_floor : 0 < eps),
+    Ops.meanSquare n (fun i => Ops.rmsnormGain eps (fun _ => g) y i - Ops.rmsnormGain eps (fun _ => g) x i)
+        ≤ g ^ 2 * Ops.meanSquare n (fun i => y i - x i) / eps ∧
+      (∀ (hd_below_floor_row : Ops.meanSquare n x ≤ eps),
+        g ^ 2 * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ∧
+        Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2 * Ops.meanSquare n x / eps ∧
+        (∀ (h : Fin n → ℝ) (i : Fin n),
+          Ops.rmsnormGain eps h x i = x i / Real.sqrt (Ops.meanSquare n x + eps) * h i ∧
+            |x i| / Real.sqrt (2 * eps) ≤ |x i / Real.sqrt (Ops.meanSquare n x + eps)| ∧
+            |x i / Real.sqrt (Ops.meanSquare n x + eps)| ≤ |x i| / Real.sqrt eps) ∧
+        (∀ (hd_below_floor_row : Ops.meanSquare n y ≤ eps),
+          g ^ 2 * Ops.meanSquare n (fun i => y i - x i) / (8 * eps)
+            ≤ Ops.meanSquare n
+                (fun i => Ops.rmsnormGain eps (fun _ => g) y i - Ops.rmsnormGain eps (fun _ => g) x i)))
+
+/-- Exponent reading of `floored_divisor_below_floor_identity` (coefficients generated from the engine). -/
+def floored_divisor_below_floor_scaling : Prop :=
+  ∀ (N γ ξ : ℝ), 0 < N →
+    (N ^ γ) ^ 2 * (N ^ ξ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * ξ)) ^ 2
+
 /-- The backward map of RMSNorm as executed (`Ops.rmsnormVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) / (n r^3), r = sqrt(ms + eps), ms = mean_j x_j^2, u the gradient at the normalised output: gain * dy with a gain, dy without; this is the vector-Jacobian product torch autograd of `torch_ops.norm` w.r.t. x computes, checked by tests/test_lean_differential_norm.py; that it is the adjoint of the derivative of the forward op is `rms_norm_backward_adjoint`). For every u and x with n > 0, eps >= 0 and ms + eps > 0, with T = sum_j u_j x_j: mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - ms/(ms+eps)) / (n^2 (ms+eps)^2). Hence mean(dx^2) <= mean(u^2) / (ms + eps), with equality iff T = 0 (the gradient orthogonal to the input). The rule reads this bound as the gradient's scale: exponent g + gain - x (g the output gradient's, gain the gain's entry scale, x the input RMS), g + gain where ms is at most eps at the base build (1 / (ms + eps) <= 1 / eps). With the radial share cos^2(u, x) = T^2 / (n^2 ms mean(u^2)) and r = ms/(ms+eps), exactly mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps) (r (2 - r) = 1 - (eps/(ms+eps))^2 <= 1), and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved). The reading assumes the radial share stays below a constant c < 1; then it is exact in exponent, two-sided within the factor 1 - c. For u independent of x's direction cos^2 ~ 1/n; at init u need not be (a consumer's backward built from its own forward output, e.g. a loss on W y): there the share can be Theta(1) (`radial_share_bound`). A consumer reading the output's magnitude at a higher order than its direction (a loss on the norm output) gives 1 - cos^2 ~ 1/n: the bound over-estimates in exponent (stable, not transfer-preserving). In qk-norm transformers trained with the engine's Adam lrs (widths 64-256 in the test, to 512 measured in findings) every norm has cos^2 <= 0.3, flat in width, except a pre-norm stream's final norm before the readout, whose share rises with width (tangential slope about -1/4 at 64-256: width-constant or a small exponent, open). A purely radial gradient (u = lambda x) gives mean(u^2)/(ms+eps) (eps/(ms+eps))^2, but that would mean no gradient reaches the norm's input.
     Used by: rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS).
     Read by (generated): primitives.norm.Norm.rule_set.backward. -/

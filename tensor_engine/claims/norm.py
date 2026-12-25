@@ -3,8 +3,9 @@ residual.
 
 The identities hold for every eps >= 0 and the `*_scaling` Props are pure power identities of the eps-free reading,
 an upper bound at every eps. Where the normalising moment m is at most eps at the base build the rules read the
-other bound, m / (m + eps) <= m / eps (`defn.normalise.through_floor`, `primitives.base.floor_bound`); that the branch
-read is attained is stated per op (`assumptions.floor_attained`).
+other bound, m / (m + eps) <= m / eps (`defn.normalise.through_floor`, `primitives.base.floor_bound`). The RMS norm's
+forward reading is two-sided on each row with m <= eps (`floored_divisor_below_floor`); that the op's E m branch is
+attained is stated per op (`assumptions.floor_attained`).
 
 Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proofs in
 `formal/TensorEngine/Proofs/Norm.lean`."""
@@ -75,6 +76,45 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N →
   (N ^ γ) ^ 2 = (N ^ ({c0_gain} * γ)) ^ 2
+""",
+)
+
+FLOORED_DIVISOR_BELOW_FLOOR = Claim(
+    name="floored_divisor_below_floor",
+    bounds=Bounds.EXACT,
+    used_by=("none read it: it certifies per row that the RMS norm's forward floor-bound reading with a uniform gain (`defn.normalise.through_floor`, "
+             "chosen by `primitives.base.floor_bound`; forward row gain + x) is two-sided on rows below the floor"),
+    statement=("RMSNorm as executed (`Ops.rmsnormGain`: x_i / sqrt(ms(x) + eps) * g_i, ms = mean_j x_j^2) with a "
+               "uniform gain g and eps > 0, out(x) its row output. Deterministic, per row. (1) For every two rows "
+               "x, y: mean (out(y) - out(x))^2 <= g^2 ms(y - x) / eps. (2) If ms(x) <= eps: g^2 ms(x) / (2 eps) "
+               "<= ms(out(x)) <= g^2 ms(x) / eps; and for every gain vector h, out_i = (x_i / sqrt(ms(x) + eps)) "
+               "h_i (linear in the gain, so that factor is d out_i / d h_i) with |x_i| / sqrt(2 eps) <= |factor| "
+               "<= |x_i| / sqrt(eps). (3) If also ms(y) <= eps: mean (out(y) - out(x))^2 >= g^2 ms(y - x) / "
+               "(8 eps). So on rows below the floor the output is linear in the input up to constants: exponent "
+               "gain + x. Per row only: E ms <= eps does not put the rows below eps, and a population-level "
+               "lower bound (which needs a row bound or a row-kurtosis factor) is not claimed."),
+    terms=((("gain", F(1)), ("x", F(1))),),
+    conditional_on=("an RMS norm with a uniform gain, each row's mean square at most eps (the floor branch is chosen "
+                    "on E m at the base build, not per row)",),
+    lean_identity="""
+∀ (n : ℕ) (eps g : ℝ) (x y : Fin n → ℝ), ∀ (hd_positive_floor : 0 < eps),
+  Ops.meanSquare n (fun i => Ops.rmsnormGain eps (fun _ => g) y i - Ops.rmsnormGain eps (fun _ => g) x i)
+      ≤ g ^ 2 * Ops.meanSquare n (fun i => y i - x i) / eps ∧
+    (∀ (hd_below_floor_row : Ops.meanSquare n x ≤ eps),
+      g ^ 2 * Ops.meanSquare n x / (2 * eps) ≤ Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ∧
+      Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2 * Ops.meanSquare n x / eps ∧
+      (∀ (h : Fin n → ℝ) (i : Fin n),
+        Ops.rmsnormGain eps h x i = x i / Real.sqrt (Ops.meanSquare n x + eps) * h i ∧
+          |x i| / Real.sqrt (2 * eps) ≤ |x i / Real.sqrt (Ops.meanSquare n x + eps)| ∧
+          |x i / Real.sqrt (Ops.meanSquare n x + eps)| ≤ |x i| / Real.sqrt eps) ∧
+      (∀ (hd_below_floor_row : Ops.meanSquare n y ≤ eps),
+        g ^ 2 * Ops.meanSquare n (fun i => y i - x i) / (8 * eps)
+          ≤ Ops.meanSquare n
+              (fun i => Ops.rmsnormGain eps (fun _ => g) y i - Ops.rmsnormGain eps (fun _ => g) x i)))
+""",
+    lean_scaling="""
+∀ (N γ ξ : ℝ), 0 < N →
+  (N ^ γ) ^ 2 * (N ^ ξ) ^ 2 = (N ^ ({c0_gain} * γ + {c0_x} * ξ)) ^ 2
 """,
 )
 
@@ -376,7 +416,8 @@ NORMALIZED_RESIDUAL_BACKWARD = Claim(
 """,
 )
 
-CLAIMS = (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD, RMS_NORM_BACKWARD_ADJOINT,
+CLAIMS = (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, FLOORED_DIVISOR_BELOW_FLOOR, RMS_NORM_BACKWARD,
+          RMS_NORM_BACKWARD_ADJOINT,
           LAYER_NORM_BACKWARD, LAYER_NORM_BACKWARD_ADJOINT,
           L2_NORM_OUTPUT, L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, NORMALIZED_RESIDUAL_FORWARD,
           NORMALIZED_RESIDUAL_BACKWARD)

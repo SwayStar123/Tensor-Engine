@@ -10,6 +10,8 @@ namespace TensorEngine
 #print axioms rms_norm_output_scaling_holds
 #print axioms rms_norm_output_nonuniform_identity_holds
 #print axioms rms_norm_output_nonuniform_scaling_holds
+#print axioms floored_divisor_below_floor_identity_holds
+#print axioms floored_divisor_below_floor_scaling_holds
 #print axioms rms_norm_backward_identity_holds
 #print axioms rms_norm_backward_scaling_holds
 #print axioms rms_norm_backward_adjoint_identity_holds

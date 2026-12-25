@@ -80,6 +80,185 @@ theorem rms_norm_output_nonuniform_identity_holds : rms_norm_output_nonuniform_i
           mul_le_mul_of_nonneg_right (hhi i) (div_nonneg (sq_nonneg _) hS.le)
       _ = hi := by rw [← Finset.mul_sum, hw1, mul_one]
 
+/-! ### Rows below the floor: the divisor is `sqrt eps` up to `sqrt 2` -/
+
+theorem floored_divisor_below_floor_scaling_holds : floored_divisor_below_floor_scaling := by
+  intro N γ ξ hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1; ring
+
+private lemma sum_sq_sub_scaled {n : ℕ} (a b : ℝ) (x y : Fin n → ℝ) :
+    ∑ i, (b * y i - a * x i) ^ 2
+      = b ^ 2 * ∑ i, y i ^ 2 - 2 * a * b * ∑ i, x i * y i + a ^ 2 * ∑ i, x i ^ 2 := by
+  simp only [Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
+  exact Finset.sum_congr rfl fun i _ => by ring
+
+/-- `x ↦ x / sqrt(ms x + eps)` is `eps^(-1/2)`-Lipschitz: with `a, b` the two inverse divisors, the squared distance
+    is `a b |y - x|² + (b - a)(b |y|² - a |x|²)` and the second term is never positive. -/
+private lemma floor_map_upper {n : ℕ} {eps a b d e : ℝ} (x y : Fin n → ℝ) (he : 0 < eps)
+    (hd : 0 < d) (he' : 0 < e) (ha : a = d⁻¹) (hb : b = e⁻¹)
+    (hx : ∑ i, x i ^ 2 = n * (d ^ 2 - eps)) (hy : ∑ i, y i ^ 2 = n * (e ^ 2 - eps))
+    (hde : eps ≤ d ^ 2) (hee : eps ≤ e ^ 2) :
+    ∑ i, (b * y i - a * x i) ^ 2 ≤ (∑ i, (y i - x i) ^ 2) / eps := by
+  have hxy : ∑ i, (y i - x i) ^ 2 = ∑ i, y i ^ 2 - 2 * ∑ i, x i * y i + ∑ i, x i ^ 2 := by
+    simpa using sum_sq_sub_scaled 1 1 x y
+  have split : ∑ i, (b * y i - a * x i) ^ 2
+      = a * b * (∑ i, (y i - x i) ^ 2)
+        - n * ((e - d) ^ 2 * (d * e + eps) / (d ^ 2 * e ^ 2)) := by
+    rw [sum_sq_sub_scaled, hxy, hx, hy, ha, hb]
+    field_simp
+    ring
+  have hsd : Real.sqrt eps ≤ d := (Real.sqrt_le_left hd.le).2 hde
+  have hse : Real.sqrt eps ≤ e := (Real.sqrt_le_left he'.le).2 hee
+  have hprod : eps ≤ d * e :=
+    (Real.mul_self_sqrt he.le).symm.le.trans (mul_le_mul hsd hse (Real.sqrt_nonneg _) hd.le)
+  have hab : a * b ≤ eps⁻¹ := by
+    rw [ha, hb, ← mul_inv]
+    exact inv_anti₀ he hprod
+  have rest : 0 ≤ (n : ℝ) * ((e - d) ^ 2 * (d * e + eps) / (d ^ 2 * e ^ 2)) := by positivity
+  have main := mul_le_mul_of_nonneg_right hab
+    (Finset.sum_nonneg fun i (_ : i ∈ Finset.univ) => sq_nonneg (y i - x i))
+  rw [split, div_eq_inv_mul (∑ i, (y i - x i) ^ 2)]
+  linarith
+
+/-- On rows with `ms ≤ eps` the same map is strongly monotone, hence expands by at least `(8 eps)^(-1/2)`. -/
+private lemma floor_map_lower {n : ℕ} {eps a b d e : ℝ} (x y : Fin n → ℝ) (he : 0 < eps)
+    (hd : 0 < d) (he' : 0 < e) (ha : a = d⁻¹) (hb : b = e⁻¹)
+    (hx : ∑ i, x i ^ 2 = n * (d ^ 2 - eps)) (hy : ∑ i, y i ^ 2 = n * (e ^ 2 - eps))
+    (hde : eps ≤ d ^ 2) (hee : eps ≤ e ^ 2) (hd2 : d ^ 2 ≤ 2 * eps) (he2 : e ^ 2 ≤ 2 * eps) :
+    (∑ i, (y i - x i) ^ 2) / (8 * eps) ≤ ∑ i, (b * y i - a * x i) ^ 2 := by
+  set P := ∑ i, x i ^ 2 with hP
+  set Q := ∑ i, y i ^ 2 with hQ
+  set R := ∑ i, x i * y i with hR
+  set D := ∑ i, (y i - x i) ^ 2 with hD
+  have hxy : D = Q - 2 * R + P := by
+    simpa [hD, hP, hQ, hR] using sum_sq_sub_scaled 1 1 x y
+  have hD0 : 0 ≤ D := Finset.sum_nonneg fun i _ => sq_nonneg _
+  have hP0 : 0 ≤ P := Finset.sum_nonneg fun i _ => sq_nonneg _
+  have hQ0 : 0 ≤ Q := Finset.sum_nonneg fun i _ => sq_nonneg _
+  -- the radii differ by at most `|y - x|`
+  have cs : R ^ 2 ≤ P * Q := Finset.sum_mul_sq_le_sq_mul_sq _ x y
+  have radii : (Real.sqrt Q - Real.sqrt P) ^ 2 ≤ D := by
+    have : R ≤ Real.sqrt P * Real.sqrt Q := by
+      rw [← Real.sqrt_mul hP0]
+      exact Real.le_sqrt_of_sq_le cs
+    rw [hxy]
+    nlinarith only [this, Real.sq_sqrt hP0, Real.sq_sqrt hQ0]
+  -- below the floor the divisor moves at most `1/√2` as fast as the radius
+  have divisor : 2 * ((n : ℝ) * (e - d) ^ 2) ≤ D := by
+    set r := Real.sqrt (d ^ 2 - eps) with hr
+    set s := Real.sqrt (e ^ 2 - eps) with hs
+    have hr2 : r ^ 2 = d ^ 2 - eps := Real.sq_sqrt (by linarith)
+    have hs2 : s ^ 2 = e ^ 2 - eps := Real.sq_sqrt (by linarith)
+    have hr0 : 0 ≤ r := Real.sqrt_nonneg _
+    have hs0 : 0 ≤ s := Real.sqrt_nonneg _
+    have sum : 2 * (s + r) ^ 2 ≤ (e + d) ^ 2 := by
+      have h1 : 2 * r ^ 2 ≤ d ^ 2 := by linarith
+      have h2 : 2 * s ^ 2 ≤ e ^ 2 := by linarith
+      have h3 : 2 * (r * s) ≤ d * e := by
+        refine le_of_sq_le_sq ?_ (by positivity)
+        nlinarith only [mul_le_mul h1 h2 (by positivity) (sq_nonneg d)]
+      nlinarith only [h1, h2, h3]
+    have key : 2 * (e - d) ^ 2 ≤ (s - r) ^ 2 := by
+      have eq : (e - d) * (e + d) = (s - r) * (s + r) := by linear_combination hr2 - hs2
+      have sq : (e - d) ^ 2 * (e + d) ^ 2 = (s - r) ^ 2 * (s + r) ^ 2 := by
+        rw [← mul_pow, ← mul_pow, eq]
+      refine le_of_mul_le_mul_right ?_ (by positivity : 0 < (e + d) ^ 2)
+      calc 2 * (e - d) ^ 2 * (e + d) ^ 2 = (s - r) ^ 2 * (2 * (s + r) ^ 2) := by
+            rw [mul_assoc, sq]; ring
+        _ ≤ (s - r) ^ 2 * (e + d) ^ 2 := mul_le_mul_of_nonneg_left sum (sq_nonneg _)
+    have radius : (Real.sqrt Q - Real.sqrt P) ^ 2 = n * (s - r) ^ 2 := by
+      rw [hx, hy, Real.sqrt_mul n.cast_nonneg, Real.sqrt_mul n.cast_nonneg, ← hr, ← hs, ← mul_sub,
+        mul_pow, Real.sq_sqrt n.cast_nonneg]
+    rw [radius] at radii
+    linarith only [radii, mul_le_mul_of_nonneg_left key (n.cast_nonneg : (0 : ℝ) ≤ n)]
+  have pair : ∑ i, (b * y i - a * x i) * (y i - x i)
+      = (a + b) / 2 * D - (n : ℝ) * (e - d) ^ 2 * (a + b) / 2 := by
+    have expand : ∑ i, (b * y i - a * x i) * (y i - x i) = b * Q + a * P - (a + b) * R := by
+      simp only [hP, hQ, hR, Finset.mul_sum, ← Finset.sum_add_distrib, ← Finset.sum_sub_distrib]
+      exact Finset.sum_congr rfl fun i _ => by ring
+    rw [expand, hxy, hx, hy, ha, hb]
+    field_simp
+    ring
+  set c := Real.sqrt (2 * eps) with hc
+  have hc0 : 0 < c := Real.sqrt_pos.2 (by linarith)
+  have hc2 : c ^ 2 = 2 * eps := Real.sq_sqrt (by linarith)
+  have hcd : d ≤ c := Real.le_sqrt_of_sq_le hd2
+  have hce : e ≤ c := Real.le_sqrt_of_sq_le he2
+  have low : 2 / c ≤ a + b := by
+    have h1 : c⁻¹ ≤ a := ha ▸ inv_anti₀ hd hcd
+    have h2 : c⁻¹ ≤ b := hb ▸ inv_anti₀ he' hce
+    rw [div_eq_mul_inv]; linarith
+  have mono : D / (2 * c) ≤ ∑ i, (b * y i - a * x i) * (y i - x i) := by
+    have hab : 0 ≤ a + b := le_trans (by positivity) low
+    calc D / (2 * c) = 2 / c * (D / 4) := by field_simp; ring
+      _ ≤ (a + b) * (D / 4) := mul_le_mul_of_nonneg_right low (by linarith)
+      _ ≤ _ := by
+          rw [pair]
+          linarith [mul_le_mul_of_nonneg_right divisor hab]
+  rcases hD0.eq_or_lt with h0 | hpos
+  · rw [← h0, zero_div]
+    exact Finset.sum_nonneg fun i _ => sq_nonneg _
+  have cs' := Finset.sum_mul_sq_le_sq_mul_sq Finset.univ (fun i => b * y i - a * x i) (fun i => y i - x i)
+  rw [← hD] at cs'
+  have sq := (pow_le_pow_left₀ (by positivity) mono 2).trans cs'
+  refine le_of_mul_le_mul_right ?_ hpos
+  calc D / (8 * eps) * D = (D / (2 * c)) ^ 2 := by rw [div_pow, mul_pow, hc2]; field_simp; ring
+    _ ≤ _ := sq
+
+theorem floored_divisor_below_floor_identity_holds : floored_divisor_below_floor_identity := by
+  intro n eps g x y he
+  have stat : ∀ z : Fin n → ℝ, ∑ i, z i ^ 2 = n * (Real.sqrt (meanSquare n z + eps) ^ 2 - eps) := fun z => by
+    rw [Real.sq_sqrt (add_nonneg (meanSquare_nonneg n z) he.le), add_sub_cancel_right, meanSquare_eq]
+    rcases Nat.eq_zero_or_pos n with rfl | hn
+    · simp
+    · have : (n : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+      field_simp
+  have pos : ∀ z : Fin n → ℝ, 0 < Real.sqrt (meanSquare n z + eps) := fun z =>
+    Real.sqrt_pos.2 (add_pos_of_nonneg_of_pos (meanSquare_nonneg n z) he)
+  have floor : ∀ z : Fin n → ℝ, eps ≤ Real.sqrt (meanSquare n z + eps) ^ 2 := fun z => by
+    rw [Real.sq_sqrt (add_nonneg (meanSquare_nonneg n z) he.le)]
+    exact le_add_of_nonneg_left (meanSquare_nonneg n z)
+  have diff : meanSquare n (fun i => rmsnormGain eps (fun _ => g) y i - rmsnormGain eps (fun _ => g) x i)
+      = g ^ 2 * (∑ i, ((Real.sqrt (meanSquare n y + eps))⁻¹ * y i
+          - (Real.sqrt (meanSquare n x + eps))⁻¹ * x i) ^ 2) / n := by
+    rw [meanSquare_eq, Finset.mul_sum]
+    congr 1
+    refine Finset.sum_congr rfl fun i _ => ?_
+    simp only [rmsnormGain_apply]
+    ring
+  have input : meanSquare n (fun i => y i - x i) = (∑ i, (y i - x i) ^ 2) / n := meanSquare_eq _ _
+  refine ⟨?_, fun hx => ?_⟩
+  · have up := floor_map_upper x y he (pos x) (pos y) rfl rfl (stat x) (stat y) (floor x) (floor y)
+    rw [diff, input]
+    calc _ ≤ g ^ 2 * ((∑ i, (y i - x i) ^ 2) / eps) / n := by gcongr
+      _ = _ := by ring
+  have small : ∀ z : Fin n → ℝ, meanSquare n z ≤ eps → Real.sqrt (meanSquare n z + eps) ^ 2 ≤ 2 * eps :=
+    fun z hz => by
+      rw [Real.sq_sqrt (add_nonneg (meanSquare_nonneg n z) he.le)]
+      linarith
+  have ms := meanSquare_nonneg n x
+  have out : meanSquare n (rmsnormGain eps (fun _ => g) x)
+      = g ^ 2 * (meanSquare n x / (meanSquare n x + eps)) :=
+    (rms_norm_output_identity_holds n eps g x he.le).1
+  refine ⟨?_, ?_, fun h i => ⟨rmsnormGain_apply _ _ _ _, ?_, ?_⟩, fun hy => ?_⟩
+  · rw [out, mul_div_assoc]
+    gcongr
+    linarith
+  · rw [out, mul_div_assoc]
+    gcongr
+    linarith
+  · rw [abs_div, abs_of_pos (pos x)]
+    exact div_le_div_of_nonneg_left (abs_nonneg _) (pos x) (Real.sqrt_le_sqrt (by linarith))
+  · rw [abs_div, abs_of_pos (pos x)]
+    exact div_le_div_of_nonneg_left (abs_nonneg _) (Real.sqrt_pos.2 he) (Real.sqrt_le_sqrt (by linarith))
+  · have low := floor_map_lower x y he (pos x) (pos y) rfl rfl (stat x) (stat y) (floor x) (floor y)
+      (small x hx) (small y hy)
+    rw [diff, input]
+    calc g ^ 2 * ((∑ i, (y i - x i) ^ 2) / n) / (8 * eps)
+        = g ^ 2 * ((∑ i, (y i - x i) ^ 2) / (8 * eps)) / n := by ring
+      _ ≤ _ := by gcongr
+
 /-! ### RMSNorm backward -/
 
 theorem rms_norm_backward_scaling_holds : rms_norm_backward_scaling := by
