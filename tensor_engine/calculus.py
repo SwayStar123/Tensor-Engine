@@ -2644,6 +2644,25 @@ class Orthogonal(Transform):
     def execute(self, g, state, t, betas, eps, *, weight=None):
         return self.orthogonalise(self.filtered(g, state, betas), eps)
 
+    @classmethod
+    def reads(cls, law):
+        """An orthogonaliser's executed step (`Orthogonaliser.rules.execute`, lowered as the law was) on the
+        zero-started EMA M of the gradient or on Nesterov's mu M + (1 - mu) G, at the eps the law holds."""
+        from .step_law import Read
+        if len(law.entries) != 1 or (mu := law.ema(law.entries[0], 1)) is None:
+            return None
+        (m,) = law.entries
+        filtered = {Momentum.EMA: m.new, Momentum.NESTEROV_EMA: mu * m.new + (1 - mu) * law.g}
+        for orthogonaliser in Orthogonaliser:
+            def run(x, e, orthogonaliser=orthogonaliser):
+                return orthogonaliser(x, eps=e)
+            for form, argument in filtered.items():
+                eps = law.bound(lambda eps: law.executed(run, argument, eps), fixed=True)
+                if eps is not None:
+                    return Read(cls(momentum=float(law.value(mu)), form=form, orthogonaliser=orthogonaliser),
+                                (mu, mu), eps)
+        return None
+
     def orthogonalise(self, m, eps):
         """The orthogonaliser's step on the filtered ``m``, its eps consumed on ``_norm`` (`damped.consumed`)."""
         return self.orthogonaliser(m, eps=eps, quantity=self._norm)

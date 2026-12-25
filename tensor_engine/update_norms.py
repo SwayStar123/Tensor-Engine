@@ -264,6 +264,15 @@ class ShapeScaled(Wrapper):
         muon = Orthogonal(form=Momentum.NESTEROV_EMA, orthogonaliser=Orthogonaliser.NEWTON_SCHULZ_BF16)
         return tuple(cls(muon, *MUON_LR_ADJUSTMENTS[fn]) for fn in ("original", "match_rms_adamw"))
 
+    @classmethod
+    def declared(cls, inner: Transform, factors: dict) -> "ShapeScaled | None":
+        """``inner`` under the one declared adjustment (`MUON_LR_ADJUSTMENTS`) whose factor is ``factors``' at each
+        of its (rows, cols) shapes, to float rounding; None: none, or several."""
+        found = [scaled for gamma, terms in MUON_LR_ADJUSTMENTS.values() if all(
+            math.isclose((scaled := cls(inner, gamma, terms)).factor(*shape), factor, rel_tol=1e-12)
+            for shape, factor in factors.items())]
+        return found[0] if len(found) == 1 else None
+
     def factor(self, rows: int, cols: int) -> float:
         """The executed factor at a (rows, cols) matrix."""
         return self.gamma * max(rows ** float(a) * cols ** float(b) for a, b in self.terms)  # boundary: float

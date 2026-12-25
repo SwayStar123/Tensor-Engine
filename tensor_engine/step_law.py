@@ -9,7 +9,9 @@ per unit lr over the step's new state, each state entry's recurrence, and the fi
 against the general one. A transform recognises its own law in it (`calculus.Transform.reads`)."""
 from __future__ import annotations
 
+import dataclasses
 import math
+import weakref
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import cached_property
@@ -20,15 +22,24 @@ from .errors import FrontendError
 from .optim_trace import GRAD, PARAM, Trace
 
 HALF = Fraction(1, 2)
+_INTERNED: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Expr:
     """A scalar expression: ``op`` one of l (leaf), q (literal), +, *, / (inverse), r (root), a (absolute value) or
     f (any other function, ``name``)."""
     op: str
     args: tuple = ()
     name: object = None
+
+    def __new__(cls, op, args=(), name=None):
+        """Interned: equal expressions are one object, so shared subterms compare and hash by identity."""
+        key = (op, tuple(map(id, args)), name)
+        found = _INTERNED.get(key)
+        if found is None:
+            found = _INTERNED[key] = super().__new__(cls)
+        return found
 
     def __add__(self, other):
         return Expr("+", (self, lift(other)))
@@ -131,9 +142,15 @@ def from_term(t: term.Term, cuts: dict[int, Expr], memo: dict | None = None) -> 
         out = leaf(t.index)
     elif isinstance(t, term.Const):
         out = lift(t.value)
-    elif isinstance(t, (term.Stop, term.Move)):
+    elif isinstance(t, term.Stop) or isinstance(t, term.Move) and isinstance(t.ix, term.Bc):
         (inner,) = (t.arg,) if isinstance(t, term.Stop) else t.args
         out = of(inner)       # the same value: a detach, a broadcast of a reduced value
+    elif isinstance(t, term.Move) and isinstance(t.ix, term.Mod) and not t.ix.shift:
+        out = fn(f"relabel:{t.ix.axis.name}>{t.ix.out.name}", of(t.args[0]))
+    elif isinstance(t, term.Ein):
+        # a contraction is a function of its operands as tensors: read by congruence, as a reduction
+        names = "|".join(",".join(sorted(lab.name for lab in x.labels)) for x in (t, *t.args))     # entries by label
+        out = fn(f"ein:{names}", *map(of, t.args))
     elif isinstance(t, term.Red):
         out = fn(f"{t.how}:{','.join(lab.name for lab in t.over)}", of(t.arg))
     elif isinstance(t, term.Co):
@@ -175,6 +192,7 @@ class Normal:
     forms: tuple[Poly, ...]
     nonzero: frozenset[int]
     nonneg: frozenset[int]
+    _atoms: dict = field(default_factory=dict, repr=False)
 
     @cached_property
     def leaves(self) -> tuple[frozenset[int], ...]:
@@ -204,6 +222,11 @@ class Normal:
         return out
 
     def atom(self, index: int) -> Expr:
+        if index not in self._atoms:
+            self._atoms[index] = self._atom(index)
+        return self._atoms[index]
+
+    def _atom(self, index: int) -> Expr:
         atom = self.atoms[index]
         match atom.kind:
             case "l":
@@ -338,6 +361,9 @@ class Law:
     settings: dict[str, tuple[Expr, float]]
     premises: set[str] = field(default_factory=set)
     states_count: Expr | None = None        # the step count before the step (``t`` - 1 as the state holds it)
+    scale: Fraction = Fraction(1)           # the direction's literal content, the factor `unit` divides out
+    shape: tuple[int, ...] = ()             # the probe parameter's
+    _executed: dict = field(default_factory=dict, repr=False)
 
     def same(self, a, b) -> bool:
         """Whether the core gives ``a`` and ``b`` one normal form (their values then agree under `premises`)."""
@@ -405,15 +431,45 @@ class Law:
         read = self.moment(state, power)
         return read[0] if read is not None and self.same(read[1], 1 - read[0]) else None
 
-    def bound(self, expected) -> Expr | None:
-        """The setting (or 0) at which ``expected(setting)`` is the direction; None: none, or several."""
-        found = [e for e in [*(e for e, _ in self.settings.values()), lift(0)] if self.same(expected(e), self.direction)]
+    def bound(self, expected, fixed: bool = False) -> Expr | None:
+        """The setting (or 0) at which ``expected(setting)`` is the direction (``fixed``: at the group's values of the
+        settings it does not read); None: none, or several, or an ``expected`` of None."""
+        found = []
+        for e in [*(e for e, _ in self.settings.values()), lift(0)]:
+            own = expected(e)
+            if own is not None and self.same(own, self.at_values(self.direction, own) if fixed else self.direction):
+                found.append(e)
         return found[0] if len(found) == 1 else None
+
+    def unit(self) -> "Law":
+        """The law per unit of `scale`: a step that is a literal factor (a constant of the probe's shape) times it."""
+        return dataclasses.replace(self, direction=self.direction / self.scale, first=self.first / self.scale,
+                                   scale=Fraction(1))
+
+    def at_values(self, e: Expr, keep: Expr) -> Expr:
+        """``e`` with every setting ``keep`` does not read at its value in the group."""
+        kept = _leaves(keep)
+        return substituted(e, {own: lift(value) for own, value in self.settings.values() if own not in kept})
+
+    def executed(self, function, matrix: Expr, *scalars: Expr) -> Expr | None:
+        """``function`` (torch code the engine executes) of ``matrix`` in the probe's shape and ``scalars``, lowered
+        as the step was; None where it does not lower."""
+        from . import optim_trace
+        if function not in self._executed:
+            try:
+                (out,) = optim_trace.lowered(function, (self.shape, *((),) * len(scalars)))
+                self._executed[function] = from_term(out, {})
+            except FrontendError:
+                self._executed[function] = None
+        own = self._executed[function]
+        return None if own is None else substituted(own, dict(zip(map(leaf, range(1 + len(scalars))),
+                                                                   (matrix, *scalars))))
 
     def describe(self) -> str:
         names = {e.name: name for name, e in self.names.items()}
         form = self._normal((self.direction,))
-        return _show(form.expr(form.forms[0]), names)
+        text = _show(form.expr(form.forms[0]), names)
+        return text if len(text) <= 400 else f"{text[:400]}..."
 
 
 def _evaluate(e: Expr, values: dict):
@@ -550,7 +606,7 @@ def read(trace: Trace) -> Law:
         _refuse("its step reads the parameter outside a decay factor on it and an L2 term g + c p added to the "
                 "gradient (a weight-relative or projected step is no transform's law read here)")
     coupled, (form, (factor, update), (first_factor, first_update), exprs) = found[0]
-    law = Law(effective, coupled, lr, form.expr(factor), lift(0), lift(0), None, {}, settings)
+    law = Law(effective, coupled, lr, form.expr(factor), lift(0), lift(0), None, {}, settings, shape=trace.shape)
     law._normal(exprs)      # records the premises
     names = {k: leaves[k].name for k in state_ids}
     entry = {k: len(out.labels) > 0 for k, out in zip(trace.state(), trace.outputs[1:])}
@@ -571,6 +627,11 @@ def read(trace: Trace) -> Law:
         if over_lr is None or over_lr[1]:
             _refuse("its step is not lr times a map of the gradient history: lr enters "
                     f"{_show(form.expr(poly), {e.name: n for n, e in law.names.items()})} otherwise than as one factor")
+        if part == "direction":
+            # the coefficients' rational content: the literal factor the whole direction carries
+            coefficients = [coefficient for coefficient, _ in over_lr[0]] or [Fraction(1)]
+            law.scale = Fraction(math.gcd(*(c.numerator for c in coefficients)),
+                                 math.lcm(*(c.denominator for c in coefficients)))
         setattr(law, part, -form.expr(over_lr[0]))
     by = {state.new: state.first for state in law.states.values() if not state.entry}
     if count is not None:

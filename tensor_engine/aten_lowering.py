@@ -6,6 +6,7 @@ comparisons, indicator algebra and `where` are definitions over them.
 Anything else is refused, naming the missing law."""
 from __future__ import annotations
 
+import itertools
 import math
 from fractions import Fraction
 import functools
@@ -60,10 +61,13 @@ def _power(a):
 
 
 def _cast(a):
-    """A bool as its 0/1 indicator; a float in another float dtype as the same real (its rounding is not a term's)."""
+    """A bool as its 0/1 indicator; a float in another float dtype of 32 bits or more as the same real, in a
+    narrower one as its rounding there (a function of that name)."""
     if a["dtype"] is None or not a["dtype"].is_floating_point:
         return None
-    return a["self"] if "self" in a["booleans"] or a["floating"] else None
+    if "self" not in a["booleans"] and not a["floating"]:
+        return None
+    return a["self"] if torch.finfo(a["dtype"]).bits >= 32 else co(f"round:{a['dtype']}", a["self"])
 
 
 def _scaled(fn):
@@ -387,6 +391,49 @@ def _reduce(node, a: dict, x: Lowered, counts: list[int]) -> Lowered:
     return Lowered(REDUCTIONS[packet(node.target)](over, x.term, a, counts), labels)
 
 
+def _permute(a: dict, x: Lowered) -> Lowered:
+    """The same term, its torch axes reordered: a term's entries are named by label."""
+    return Lowered(x.term, [x.labels[d] for d in a["dims"]])
+
+
+def _twin(lab: term.Label, taken) -> term.Label:
+    """``lab``'s dimension under a label none of ``taken`` holds."""
+    return next(twin for k in itertools.count(1) if (twin := term.feature(lab.dim, "'" * k)) not in taken)
+
+
+def _relabel(x: term.Term, old: term.Label, new: term.Label) -> term.Term:
+    if old == new:
+        return x
+    return term.move([new if lab == old else lab for lab in x.labels], term.Mod(old, new), x)
+
+
+def _matmul(a: dict, x: Lowered, y: Lowered) -> Lowered:
+    """mm: the contraction of x's second axis with y's first, the result's second axis relabelled where it would
+    repeat its first (a Gram matrix)."""
+    (row, inner), (joined, column) = x.labels, y.labels
+    if None in (row, inner, joined, column) or inner.dim != joined.dim:
+        raise FrontendError("a matrix product over axes of different dimensions, or a singleton's")
+    out = _twin(column, (row,)) if column == row else column
+    spare = _twin(inner, (row, out, inner)) if inner in (row, out) else inner      # the contracted label, in neither
+    left = _relabel(x.term, inner, spare)
+    right = _relabel(_relabel(y.term, column, out) if joined != column else y.term, joined, spare)
+    if joined == column:
+        raise FrontendError("a matrix product whose right operand's axes share one label")
+    return Lowered(term.ein((row, out), left, right), [row, out])
+
+
+def _addmm(a: dict, x: Lowered, m1: Lowered, m2: Lowered) -> Lowered:
+    """beta x + alpha m1 m2."""
+    product = _matmul(a, m1, m2)
+    if product.labels != x.labels:
+        raise FrontendError("addmm onto a matrix of other axes than its product's")
+    scaled = [co("mul", t, literal(a[scale])) for t, scale in ((x.term, "beta"), (product.term, "alpha"))]
+    return Lowered(co("add", *scaled), x.labels)
+
+
+STRUCTURAL = {"permute": _permute, "mm": _matmul, "addmm": _addmm}
+
+
 def result_axes(out: Lowered, labels: list) -> list[tuple[int, term.Label | None]]:
     """Per torch axis of a lowered result, the axis of the operand labelled ``labels`` it is (None: a kept reduced
     singleton): the operand's axes, some reduced away or kept as singletons, in their order."""
@@ -426,6 +473,9 @@ def to_terms(gms: list[fx.GraphModule], inputs: list[Lowered]) -> list[Lowered]:
         key = packet(node.target)
         if key in FILLS:
             env[node] = Lowered(literal(FILLS[key](a)), [None] * val.ndim)
+            continue
+        if key in STRUCTURAL:
+            env[node] = STRUCTURAL[key](a, *tensors)
             continue
         if key in REDUCTIONS:
             dims = (a["dim"],) if isinstance(a.get("dim"), int) else a.get("dim") or range(len(tensors[0].labels))

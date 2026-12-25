@@ -64,6 +64,8 @@ class _Shadow(TorchFunctionMode):
                                 "value would be fixed at this trace's; compute it with ** or torch functions")
         if func is torch.Tensor.item:
             return args[0]
+        if func in (torch.addmm, torch.Tensor.addmm) and any(self._tracked(kwargs.get(k)) for k in ("beta", "alpha")):
+            return kwargs.get("beta", 1) * args[0] + kwargs.get("alpha", 1) * torch.mm(args[1], args[2])
         # a traced number scaling an operand (add's alpha, addcmul's and addcdiv's value) multiplies it
         for scale in ("alpha", "value"):
             if self._tracked(kwargs.get(scale)) and len(args) >= 2:
@@ -110,6 +112,7 @@ class Trace:
     outputs: tuple[term.Term, ...]
     first: tuple[term.Term, ...]
     guards: tuple[str, ...]
+    shape: tuple[int, ...] = PROBE
 
     def state(self) -> tuple[int, ...]:
         return tuple(k for k, leaf in enumerate(self.leaves) if leaf.kind == "state")
@@ -198,27 +201,37 @@ IDENTITY_VIEWS = ("detach", "alias")      # views holding their base's every ent
 
 def _pure(gm):
     """``gm`` without its profiler records, each in-place write through an identity view read by its base's later
-    readers; refused where one writes through another view (the terms read an in-place result as its tensor's new
-    value, which that view's base would not see)."""
+    readers; refused where a write through another view is followed by a read of that view's base (the terms read an
+    in-place result as its own tensor's new value, which the base would not see)."""
+    for node in reversed(list(gm.graph.nodes)):      # a shape's symbols, read by a Python branch already taken
+        if node.op == "call_function" and not node.users and not isinstance(node.meta.get("val"), torch.Tensor):
+            gm.graph.erase_node(node)
     nodes = list(gm.graph.nodes)
+    order = {node: position for position, node in enumerate(nodes)}
     for position, node in enumerate(nodes):
         if node.op != "call_function":
             continue
-        if node.target._schema.name.startswith("profiler::"):
+        if not hasattr(node.target, "_schema"):
+            raise FrontendError(f"its step computes {node.target} of a tensor's shape: a number no term reads")
+        schema = node.target._schema
+        if schema.name.startswith("profiler::"):
             for user in list(node.users):
                 gm.graph.erase_node(user)
             gm.graph.erase_node(node)
-        elif node.target._schema.is_mutable:
+        elif schema.is_mutable:
             base = node.args[0]
             while base.op == "call_function" and aten_lowering.packet(base.target) in IDENTITY_VIEWS:
                 base = base.args[0]
-            if base.op == "call_function" and any(r.alias_info for r in base.target._schema.returns) \
-                    and not base.target._schema.is_mutable:
-                raise FrontendError(f"{node.target} writes in place through the view {base.target}: its base's "
-                                    "new value is not read")
             if base is not node.args[0]:
                 for later in nodes[position + 1:]:
                     later.replace_input_with(base, node)
+                continue
+            while base.op == "call_function" and not base.target._schema.is_mutable \
+                    and any(r.alias_info for r in base.target._schema.returns):
+                base = base.args[0]
+                if any(order[user] > position for user in base.users):
+                    raise FrontendError(f"{node.target} writes in place through a view of a tensor read after it: "
+                                        "the tensor's new value is not read")
     return gm
 
 
@@ -229,6 +242,12 @@ def _terms(gm, shapes) -> tuple[term.Term, ...]:
         labels = _labels(shape)
         inputs.append(aten_lowering.Lowered(term.Input(tuple(labels), index), labels))
     return tuple(out.term for out in aten_lowering.to_terms([gm], inputs))
+
+
+def lowered(function, shapes) -> tuple[term.Term, ...]:
+    """``function`` of one tensor per shape in ``shapes``, as terms over them (`term.Input` ``k`` the k-th)."""
+    operands = [torch.randn(shape, dtype=torch.float64) for shape in shapes]
+    return _terms(_lower(function, operands), list(shapes))
 
 
 def trace(optimizer: torch.optim.Optimizer, group: dict, shape: tuple[int, ...] = PROBE) -> Trace:
@@ -266,4 +285,4 @@ def trace(optimizer: torch.optim.Optimizer, group: dict, shape: tuple[int, ...] 
               *(Leaf("state", key) for key in created))
     shapes = [shape, shape] + [()] * len(scalars)
     return Trace(leaves, _terms(general, shapes + [tuple(e.shape) for e in entries]), _terms(first, shapes),
-                 tuple(dict.fromkeys(text for _, text in log)))
+                 tuple(dict.fromkeys(text for _, text in log)), shape)

@@ -7,14 +7,17 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 
 import torch
 
 from . import calculus, optim_trace, step_law
+from .assumptions import Stated
 from .calculus import Assignment, Chain, Optimizer
 from .errors import FrontendError
 from .exponents import Mono
 from .frontend import Traced
+from .update_norms import ShapeScaled
 
 
 @dataclass(frozen=True)
@@ -22,9 +25,11 @@ class Reading:
     """A torch optimizer as the engine reads it: the descriptor to derive with (`derive_for`, `parameterize`) and its
     groups' base values, the keywords `Traced.param_groups` and `codegen.generate` take (each one value where every
     trained parameter's group holds the same, else one per engine name): the lr, and the eps, betas and weight decay
-    its step reads (a step reading none has none; without decay ``base_weight_decay`` is None)."""
+    its step reads (a step reading none has none; without decay ``base_weight_decay`` is None). ``stated``: what
+    the reading rests on."""
     optimizer: Optimizer
     bases: dict
+    stated: tuple[Stated, ...] = ()
 
 
 _SIDES = (Mono(), Mono.of(fan_in=1), Mono.of(fan_out=1))     # a gradient and two distinct sides
@@ -34,20 +39,32 @@ def _settings(group: dict) -> tuple:
     return tuple(sorted((key, repr(value)) for key, value in group.items() if key != "params"))
 
 
-def _running_maxima(law: step_law.Law) -> list[str]:
-    return [state.name for state in law.entries if state.decay is None]
+SHAPES = (optim_trace.PROBE, optim_trace.PROBE[::-1])     # a wide and a tall probe: a step may read its matrix's shape
+
+PROBED = Stated(
+    "optimizer step read at probe shapes",
+    f"Each param group's step is its optimizer's own, traced on a {' and a '.join(map(str, SHAPES))} parameter and "
+    "read where the verified core proves its normal form a transform's executed step. A step that reads the "
+    "parameter's shape, rank or values in Python otherwise than these two shapes show (another law on a vector, at "
+    "another size) is not seen. Each normal form holds where the step's divisors are nonzero and its roots' "
+    "arguments nonnegative.")
 
 
-def read_group(optimizer: torch.optim.Optimizer, group: dict) -> tuple[Chain, dict]:
-    """The descriptor ``group``'s step executes and the base values it reads. Raises ValueError naming what its step
-    is that no transform executes."""
-    try:
-        law = step_law.read(optim_trace.trace(optimizer, group))
-        reads = [read for cls in calculus.transform_classes() if (read := cls.reads(law)) is not None]
-    except FrontendError as refusal:
-        raise ValueError(str(refusal)) from None
+def _reads(law: step_law.Law) -> list[step_law.Read]:
+    """Each transform class's reading of ``law``; a subclass without its own `reads` has its base's law."""
+    return [read for cls in calculus.transform_classes()
+            if "reads" in vars(cls) and (read := cls.reads(law)) is not None]
+
+
+def _read(optimizer: torch.optim.Optimizer, group: dict, shape: tuple[int, ...]):
+    """(transform, base values, shape factor) of ``group``'s step on a parameter of ``shape``."""
+    law = step_law.read(optim_trace.trace(optimizer, group, shape))
+    reads = _reads(law)
+    factor = Fraction(1)
+    if not reads and law.scale != 1:      # a literal factor times a transform's step
+        reads, factor = _reads(law.unit()), law.scale
     if len(reads) != 1:
-        maxima = _running_maxima(law)
+        maxima = [state.name for state in law.entries if state.decay is None]
         missing = (f"it divides by a running maximum ({', '.join(maxima)}), whose run bound no claim proves and no "
                    "second-moment estimator executes" if maxima and not reads else
                    "no transform executes it" if not reads else
@@ -62,17 +79,37 @@ def read_group(optimizer: torch.optim.Optimizer, group: dict) -> tuple[Chain, di
                              "decoupled weight decay")
     if law.coupled is not None and wd is not None:
         raise ValueError("its step both adds an L2 term to the gradient and decays the parameter")
-    if law.coupled is not None:
-        chain = Chain(read.transform, gradient_coupled_l2=True, coupled_decay=law.value(law.coupled))
-    else:
-        chain = Chain(read.transform)
-    decay = law.value(law.coupled) if law.coupled is not None else law.settings[wd][1] if wd else None
-    bases = {"base_lr": law.settings["lr"][1], "base_weight_decay": decay}
+    coupled = None if law.coupled is None else law.value(law.coupled)
+    bases = {"base_lr": law.settings["lr"][1], "base_weight_decay": coupled or (law.settings[wd][1] if wd else None)}
     if read.eps is not None:
         bases["base_eps"] = float(law.value(read.eps))
     if read.betas is not None:
         bases["base_betas"] = tuple(float(law.value(beta)) for beta in read.betas)
-    return chain, bases
+    return (read.transform, coupled, bases), factor
+
+
+def read_group(optimizer: torch.optim.Optimizer, group: dict) -> tuple[Chain, dict]:
+    """The descriptor ``group``'s step executes and the base values it reads, the same on each of `SHAPES` up to a
+    factor of the shape a `ShapeScaled` declares. Raises ValueError naming what its step is that no transform
+    executes."""
+    try:
+        read = {shape: _read(optimizer, group, shape) for shape in SHAPES}
+    except FrontendError as refusal:
+        raise ValueError(str(refusal)) from None
+    (wide, _), (tall, _) = read.values()
+    if wide != tall:
+        raise ValueError(f"its step reads the parameter's shape: {wide[0].name} with {wide[2]} on a {SHAPES[0]} "
+                         f"matrix, {tall[0].name} with {tall[2]} on a {SHAPES[1]}")
+    transform, coupled, bases = wide
+    factors = {shape: float(factor) for shape, (_, factor) in read.items()}
+    if set(factors.values()) != {1.0}:
+        transform = ShapeScaled.declared(transform, factors)
+        if transform is None:
+            raise ValueError(f"its step scales by a factor of the parameter's shape ({factors}) that no declared "
+                             "`ShapeScaled` adjustment gives")
+    if coupled is not None:
+        return Chain(transform, gradient_coupled_l2=True, coupled_decay=coupled), bases
+    return Chain(transform), bases
 
 
 def read_optimizer(optimizers: torch.optim.Optimizer | Sequence[torch.optim.Optimizer], traced: Traced,
@@ -136,12 +173,11 @@ def read_optimizer(optimizers: torch.optim.Optimizer | Sequence[torch.optim.Opti
             bases[key] = next(iter(values.values())) if len(set(values.values())) == 1 else values
     chosen = {engine: descriptor for engine, (descriptor, _) in held.items()}
     if all(d == descriptors[0] for d in descriptors):
-        return Reading(descriptors[0], bases)
+        return Reading(descriptors[0], bases, (PROBED,))
     rules = []
     for descriptor in dict.fromkeys(chosen.values()):
         names = frozenset(engine for engine, own in chosen.items() if own == descriptor)
         rules.append((lambda param, geometry, names=names: param.name in names, descriptor, None))
     rules.append((lambda param, geometry: not param.trainable, descriptors[0], None))     # frozen: takes no step
     named = " + ".join(dict.fromkeys(type(optimizer).__name__.lower() for optimizer in optimizers))
-    return Reading(Assignment(rules, f"{named} groups"),
-                   bases)
+    return Reading(Assignment(rules, f"{named} groups"), bases, (PROBED,))
