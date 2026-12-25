@@ -1,0 +1,30 @@
+{'branch_outside': False}
+  res: forward=1 delta=1 grad=n^-1
+  B: forward=1 delta=1 grad=1
+  param W_res: sigma=n^-1 mu=n^-1 grad=L^-1 eps_gradient=L^-1 n^-1
+  param W_down: sigma=n^(-1/2) mu=n^-1 grad=L^-1 n^-1 eps_gradient=L^-1 n^-1
+  param W_post: sigma=n^-1 mu=n^-1 grad=L^-1 eps_gradient=L^-1 n^(-1/2)
+  factor res: L^-1
+  issues: []
+  depth_tied: () {'mixing independent of the writes': True}
+  write_means: {}
+{'branch_outside': True}
+  res: forward=1 delta=1 grad=n^-1
+  B: forward=1 delta=1 grad=1
+  param W_res: sigma=n^-1 mu=n^-1 grad=L^-1 eps_gradient=L^-1 n^-1
+  param U_down: sigma=n^(-1/2) mu=n^-1 grad=n^-1 eps_gradient=L^(-1/2) n^-1
+  param W_post: sigma=n^-1 mu=n^-1 grad=L^-1 eps_gradient=L^-1 n^(-1/2)
+  factor res: L^-1
+  issues: []
+  depth_tied: () {'mixing independent of the writes': True}
+  write_means: {'res': 1}
+{'branch_outside': False, 'mixing_outside': True}
+  res: forward=1 delta=1 grad=n^-1
+  B: forward=1 delta=1 grad=1
+  param W_res_out: sigma=n^-1 mu=n^-1 grad=1 eps_gradient=L^(-1/2) n^-1
+  param W_down: sigma=n^(-1/2) mu=n^-1 grad=L^-1 n^-1 eps_gradient=L^-1 n^-1
+  param W_post: sigma=n^-1 mu=n^-1 grad=L^-1 eps_gradient=L^-1 n^(-1/2)
+  factor res: L^-1
+  issues: []
+  depth_tied: () {'mixing independent of the writes': True}
+  write_means: {}
