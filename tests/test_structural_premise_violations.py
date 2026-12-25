@@ -179,6 +179,21 @@ def test_downstream_parameter_not_reading_norm_scale_is_not_refused():
     assert not parameterize(d, ADAM)["W_cut"].refused
 
 
+@pytest.mark.parametrize("frozen,refused", [("W_out", True), ("W_in", False)])
+def test_a_frozen_init_reading_a_refuted_premise_is_refused(frozen, refused):
+    """A frozen parameter has no gradient row, but its init reads its uses' forward rows: one downstream of the
+    refuted norm is refused like a trained one, one upstream is not."""
+    g = model()
+    g.freeze(frozen)
+    d = derive_for(g, ADAM)
+    rule = parameterize(d, ADAM)[frozen]
+    assert ("y", BOUNDED_CENTRED_SHARE.name) in d.refuted_premises and BOUNDED_CENTRED_SHARE not in rule.assumes
+    assert bool(rule.refused) is refused
+    if refused:
+        with pytest.raises(DerivationError, match=f"refuted premise: {BOUNDED_CENTRED_SHARE.name}"):
+            rule_for({frozen: rule}, frozen, trainable=False)
+
+
 def test_refutation_does_not_remove_another_norms_open_premise():
     g = model()
     d_in, d, d_out = g.tensors["data"].dims[0], g.tensors["W_in"].dims[0], g.loss_inputs[0].dims[0]

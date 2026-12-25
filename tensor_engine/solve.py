@@ -4775,7 +4775,9 @@ def _tied_updates(d: Derivation) -> None:
 
 
 def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, str | None]):
-    """Withhold product coefficients reading a premise with a counterexample on its recorded ray."""
+    """Withhold product coefficients reading a premise with a counterexample on its recorded ray: every parameter
+    whose rule reads it, a trained one's through its gradient row, any one's init through its uses' forward and change
+    rows."""
     name = op.output.name
     own = {(row, name): (premise,) for row in ("forward", "delta")}
     cuts, param_cut = backward_cuts(op)
@@ -4787,7 +4789,11 @@ def refute_premise(op: Op, d: Derivation, premise: Stated, failure: tuple[str, s
                       and primitives.of(o).forward_zero(o, [False] * len(o.inputs), False))
     closure = rests_on(d.graph, own, replace(d.assumptions, gradient_scale=GradientScale.TRAINING), trainable,
                        inert=inert, structural_vjp=True)
-    params = tuple(sorted(p for p in trainable if ("param", p) in closure))
+    rows = {p: [("param", p)] if p in trainable else [] for p in d.params}
+    for o in d.graph.ops:
+        if o.param is not None:
+            rows[o.param.name] += [("forward", o.output.name), ("delta", o.output.name)]
+    params = tuple(sorted(p for p, read in rows.items() if any(row in closure for row in read)))
     why, ray = failure
     where = f" on ray {ray}" if ray else ""
     reason = f"{name}: {why}{where}"
