@@ -1875,8 +1875,8 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         leaves = _stream_leaves(calls, streams)
         _check_stack_edges(calls, leaves)
         _check_graph(builder.result, models[0], examples[0], gms[0], exact_records[0])
-        # each axis' third build where the graph holds its sizes exactly, else its high build (whose sizes the dims
-        # fit: a builder's rounding may put only the third off their law): a gradient channel the graph lacks may be
+        # each axis' nearest off-base build where the graph holds its sizes exactly (the high build: the dims fit
+        # it; a builder's rounding may put the third off), the cheapest: a gradient channel the graph lacks may be
         # the identity at the base extents only
         points = [{**base, a: v[1]} for a, v in axes.items()] + [{**base, a: v[2]} for a, v in axes.items()
                                                                 if v[2] != v[1]]
@@ -1885,14 +1885,16 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
             ratios = builder.result.ratios({**builder.result.bases, **points[build - 1]})
             return all(max(1, d.size.count(ratios, builder.result.base_sizes[d.name])) == sizes[build]
                        for sizes, d in builder.dims.items())
-        farthest = {a: max(moved, key=lambda build: (exact(build), build)) for a in axes   # a depth axis: below
-                    if (moved := [build for build, point in enumerate(points, 1) if point[a] != base[a]])}
-        for build in sorted(set(farthest.values())):
+        nearest = {a: max(moved, key=lambda build: (exact(build), -build)) for a in axes   # a depth axis: below
+                   if (moved := [build for build, point in enumerate(points, 1) if point[a] != base[a]])}
+        for build in sorted(set(nearest.values())):
             label, model, inputs, gm, record, point = (labels[build], models[build], examples[build], gms[build],
                                                        exact_records[build], points[build - 1])
             ratios = builder.result.ratios({**builder.result.bases, **point})
             try:
-                _check_graph(_at_probe(builder.result, build, ratios), model, inputs, gm, record, ratios, False)
+                # float64 roundoff of a wide build's reductions reaches 1e-8 of the gradient's scale (torch against
+                # itself in another memory format, torchvision's ResNet); the channel hunted here is O(1)
+                _check_graph(_at_probe(builder.result, build, ratios), model, inputs, gm, record, ratios, False, 1e-6)
             except FrontendError as error:
                 raise FrontendError(f"{error} at {label}") from error
         for a, (model, blocks) in deeper.items():       # the repeated block is the deeper build's
@@ -2412,7 +2414,8 @@ class _CheckRun:
 
 def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs, engine_outputs,
                              members: Mapping[str, tuple[str, ...]] | None, inputs: tuple,
-                             run: _CheckRun) -> None:
+                             run: _CheckRun, allowance: float = 1e-12) -> None:
+    """``allowance``: the input gradients' allowed difference per unit of their largest entry (`_check_graph`)."""
     module_output = torch.cat([output.reshape(-1) for output in module_outputs])
     engine_output = torch.cat([output.reshape(-1) for output in engine_outputs])
     dtype = torch.promote_types(module_output.dtype, engine_output.dtype)
@@ -2462,7 +2465,7 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
             if expected is None or actual is None:
                 raise FrontendError(f"graph check input gradient differs for input {input_index}")
             _compare_check_tensor(expected, actual, f"input gradient for input {input_index}",
-                                  max(1.0, float(expected.detach().abs().max())))
+                                  max(1.0, float(expected.detach().abs().max())) * allowance / 1e-12)
 
 
 def _no_gradient(a: torch.Tensor | None, b: torch.Tensor | None) -> bool:
@@ -2648,9 +2651,11 @@ class _ReplayedDraws(_FloatDtype):
 
 
 def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphModule,
-                 recorded: Mapping[str, Any], ratios: Mapping[str, float] | None = None, at_init: bool = True) -> None:
+                 recorded: Mapping[str, Any], ratios: Mapping[str, float] | None = None, at_init: bool = True,
+                 allowance: float = 1e-12) -> None:
     """Compare every returned tensor and each return's joint deterministic projection gradient with the module's
-    constant parameters redrawn (`_redrawn_constants`), and, ``at_init``, also at its parameters as they are."""
+    constant parameters redrawn (`_redrawn_constants`), and, ``at_init``, also at its parameters as they are; input
+    gradients within ``allowance`` of their largest entry (`_compare_check_gradients`)."""
     devices = sorted({value.device.index for value in inputs
                       if isinstance(value, torch.Tensor) and value.is_cuda})
     try:
@@ -2697,7 +2702,7 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
                 _compare_check_constrained_parameters(traced, parameters, engine, members)
                 run = _CheckRun(traced, checked, engine, start, check_inputs, gm, check_recorded, devices)
                 _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs, members,
-                                         check_inputs, run)
+                                         check_inputs, run, allowance)
 
 
 def _redrawn_constants(model: nn.Module) -> nn.Module | None:

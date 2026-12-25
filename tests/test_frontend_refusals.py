@@ -853,7 +853,7 @@ def _detached_off_base(m, h):     # a no_grad block (1/8 - 1/n) * sum(h): zero a
 
 @pytest.mark.parametrize("body, reason", [
     (_gated_detached, "parameter gradient differs"),
-    (_detached_off_base, "parameter gradient differs.* at the width=32 build"),
+    (_detached_off_base, "parameter gradient differs.* at the width=16 build"),
 ], ids=["zero_gate", "factor_zero_at_base"])
 def test_a_gradient_channel_vanishing_at_the_checked_point_is_refused(body, reason):
     """Both traced before: the one gradient check ran at init (the readout zero) and at the base width (the factor 0),

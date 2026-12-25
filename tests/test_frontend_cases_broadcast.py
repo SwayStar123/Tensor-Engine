@@ -72,10 +72,10 @@ def test_a_planted_broadcast_link_fault_makes_a_form_derive_other_rules(form, mo
             if rule != expanded[name]} == {"B.weight": ["eps"]}
 
 
-def _token_modulate(form):
+def _token_modulate(form, check=True):
     return rendered(derive_for(trace(lambda width, tokens: TokenModulate(width, form, tokens), token_modulate_example,
                                      None, {"x": "BTF", "c": "BF"}, axes={"width": WIDTHS, "tokens": (8, 16)},
-                                     objective=MSE).graph, ADAM))
+                                     objective=MSE, check=check).graph, ADAM))
 
 
 def test_a_modulate_of_growing_tokens_first_activations_is_the_batch_first_one():
@@ -84,10 +84,11 @@ def test_a_modulate_of_growing_tokens_first_activations_is_the_batch_first_one()
 
 def test_a_planted_result_axes_fault_loses_the_growing_token_count(monkeypatch):
     """`_first_operands_axes` on the modulate above: its positions lose their count's lineage, so a later recorded
-    layout contradicts its op's rule (at fixed positions the fault reaches no rule: copies are read from the layouts)."""
+    layout contradicts its op's rule (at fixed positions the fault reaches no rule: copies are read from the layouts);
+    unchecked, as the graph check's run at a growing build's tokens fails on it first."""
     _first_operands_axes(monkeypatch)
     with pytest.raises(ValueError, match=r"position count D is not its recorded layout's 1 \(an engine bug\)"):
-        _token_modulate("tokens_first_reversed")
+        _token_modulate("tokens_first_reversed", check=False)
 
 
 @pytest.mark.parametrize("form", ["broadcast", "reversed"])
