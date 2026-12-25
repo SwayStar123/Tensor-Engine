@@ -71,6 +71,7 @@ from typing import TYPE_CHECKING
 import highspy
 import numpy as np
 
+from . import constancy  # noqa: F401  registers its deciders
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, kernel_regularity, measurable, parts, premise_decisions, provenance,
                primitives, rule_memo, rules)
@@ -4481,8 +4482,8 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
 
 def _remembered_peaks(d: Derivation, optimizer, trained: Derivation) -> None:
     """A step that does not grow with its gradient but whose size remembers the run's largest (`Optimizer.peak_memory`),
-    against ``trained``'s training gradient: a recurrence reading above it is a `NotMaximal` gap and the premise unread;
-    else it stays stated."""
+    against ``trained``'s training gradient: a recurrence reading above it is a `NotMaximal` gap; the premise stays
+    stated (as `_peak_sized_steps` keeps `SGD_PEAK`)."""
     from .onset import orders     # cycle: onset imports solve
     remembering = {}
     for name, r in d.params.items():
@@ -4490,16 +4491,15 @@ def _remembered_peaks(d: Derivation, optimizer, trained: Derivation) -> None:
             continue
         found = optimizer.peak_memory(r.param, r.geometry)
         if found is not None and (degree := optimizer.noise_powers(r.param, r.geometry)[0] - found[0]) > 0:
-            remembering[name] = degree, found[1]
+            remembering[name] = degree
     if not remembering or not trained.settled:
         return
     try:
         run = orders(d, optimizer, damping=False)
     except DerivationError:
         return
-    unread = set()
     brackets = (run,) if run.lower is None else (run, run.lower)
-    for name, (degree, premise) in remembering.items():
+    for name, degree in remembering.items():
         r, training = d.params[name], trained.params[name].grad
         read = (step.get(name) for bracket in brackets for step in bracket.grad)
         peak = mono_max([training, r.grad, *(g for g in read if g is not None)])
@@ -4510,9 +4510,6 @@ def _remembered_peaks(d: Derivation, optimizer, trained: Derivation) -> None:
                 f"training-scale one {training}: in training it is below its derived update by ({training} / "
                 f"{peak})^{degree} on the rays where that ratio is below 1", (name,),
                 "a step forgetting larger gradients (normalised per step or by an EMA)"))
-            decide(d, premise, Decision.BOUNDED, f"{name}: below its update in training (NotMaximal)")
-            unread.add((name, premise.name))
-    premise_decisions.discharge(d, unread)
 
 
 def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -5068,10 +5065,8 @@ def _state_consumer_sums(d: Derivation) -> None:
         d.stated += (stated,) if stated not in d.stated else ()
         for name in sorted({n for t in tensors for n in upstream[t]}):
             d.param_stated[name] = tuple(dict.fromkeys(d.param_stated.get(name, ()) + (stated,)))
-    from .onset import gradient_reach       # cycle: onset imports solve
-    reached = gradient_reach(graph)[0]      # a gradient identically zero (`constancy`) sums nothing: no premise
     upstream = {t.name: [n for n in upstream_params([t]) if n in d.params] for t, uses in found.items()
-                if len(uses) > 1 and t.name in reached}
+                if len(uses) > 1}
     how = {t: witness(found[graph.tensors[t]]) for t, names in upstream.items() if names}
     if fresh := [t for t, w in how.items() if w == "fresh"]:
         charge(RANDOM_BACKWARD_INDEPENDENCE, fresh)

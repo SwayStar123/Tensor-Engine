@@ -1,11 +1,11 @@
 """The tensors that cannot vary: one value at every entry (or one per sign of a shared source's same-place entry) at
-every step, input and parameter value, read from the graph alone. Their total derivative in anything upstream is zero,
-so the structural-zero analysis cuts their backward (`Primitive.flat_at`) and reads an identically zero one as zero
-(`Primitive.forward_value`): a parameter reached only through them is not stepped (`solve.unstepped_graph`).
+every step, input and parameter value, read from the graph alone. Their total derivative in anything upstream is zero
+in exact arithmetic, so a premise that reads a gradient or an input through one is refuted: its parameter's
+coefficients are refused, the premise named (`premise_decisions`). Nothing here is in the verified core, so nothing
+here removes a premise, cuts a backward or leaves a parameter unstepped; without the core nothing is read.
 
 Three readings, each sound alone:
-* exact affine lineage (`affine_lineage`): a fixed linear combination whose non-constant terms cancel (h + (1 - h),
-  the same entries of one tensor subtracted);
+* exact affine lineage (`affine_lineage`): a fixed linear combination whose non-constant terms cancel (h + (1 - h));
 * a product of exponentials of such combinations whose exponents cancel (exp(u) exp(-u));
 * entry ranges of fixed entrywise maps (`entrywise_cones.scalar_cone_op`), each op's own term evaluated on intervals:
   an activation whose input stays on a flat piece (`Activation.flat`), a product with an identically zero factor. A
@@ -19,8 +19,10 @@ from dataclasses import dataclass
 from fractions import Fraction
 from numbers import Real
 
-from . import affine_lineage, core
+from . import affine_lineage, core, premise_decisions
 from .activations import ACTIVATIONS
+from .assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, MONOMIAL_SMALL_BALL,
+                          NONCANCELLING_CHANGE_TERMS, consumer_sum_noncancellation)
 from .defn import term
 from .defn.memo import table, term_for
 from .entrywise_cones import scalar_cone_op
@@ -272,7 +274,7 @@ def _primitive(op: Op):
 
 def _points(t: Tensor) -> tuple[Fraction, ...] | None:
     """The values ``t``'s entry range pins it to, one per sign of its shared source; None: it may vary."""
-    if t.producer is None or _entrywise(t.producer) is None:
+    if not core.available() or t.producer is None or _entrywise(t.producer) is None:
         return None
     r = value_range(t)
     values = tuple(dict.fromkeys(i.point for i in (r.pos, r.neg) if not i.empty))
@@ -287,5 +289,61 @@ def constant(t: Tensor) -> bool:
                                                                                     for k in exponent)
 
 
-def identically_zero(t: Tensor) -> bool:
-    return _points(t) == (Fraction(0),)
+def cut_parameters(graph) -> dict[str, tuple[str, ...]]:
+    """Per parameter above the loss that no path from it reaches without passing a tensor that cannot vary: those
+    tensors."""
+    def above(roots, stop) -> tuple[set[str], list[Tensor]]:
+        params, stopped, seen, pending = set(), [], set(), list(roots)
+        while pending:
+            t = pending.pop()
+            if id(t) in seen:
+                continue
+            seen.add(id(t))
+            if stop(t):
+                stopped.append(t)
+            elif t.producer is not None:
+                if t.producer.param is not None:
+                    params.add(t.producer.param.name)
+                pending += t.producer.inputs
+        return params, stopped
+    live, cuts = above(graph.loss_inputs, constant)
+    found: dict[str, list[str]] = {}
+    for t in cuts:
+        for name in above(t.producer.inputs, lambda x: False)[0] - live:
+            found.setdefault(name, []).append(t.name)
+    return {name: tuple(sorted(tensors)) for name, tensors in found.items()}
+
+
+@premise_decisions.decides(consumer_sum_noncancellation(()))
+@premise_decisions.decides(ACT_GRADIENT_INDEPENDENCE)
+@premise_decisions.decides(NONCANCELLING_CHANGE_TERMS)
+@premise_decisions.decides(MONOMIAL_SMALL_BALL)
+def _gradient_through_a_constant(d, statement) -> list[premise_decisions.Ruling]:
+    """Each premise reads the parameter's gradient at a nonzero scale: refuted where every path from it to the loss
+    passes a tensor that cannot vary (its gradient is zero in exact arithmetic)."""
+    return [premise_decisions.Ruling(name, f"its gradient is identically zero: every path from it to the loss passes "
+                                           f"{', '.join(cuts)}, which cannot vary", parameter=True)
+            for name, cuts in cut_parameters(d.graph).items() if statement in d.param_stated.get(name, ())]
+
+
+# the premises whose statement places the op's input in [-b, b] (a gate's mean square at most 1; its change read on
+# entries in [-2, 2])
+INPUT_RANGE = {ATTAINED_GATE_GRADIENT.name: 1, ATTAINED_GATE_CHANGE.name: 2}
+
+
+@premise_decisions.decides(ATTAINED_GATE_GRADIENT)
+@premise_decisions.decides(ATTAINED_GATE_CHANGE)
+def _input_outside_its_range(d, statement) -> list[premise_decisions.Ruling]:
+    """Refuted at each op whose rows rest on it (`positivity.READINGS`) and whose input's entry range (`value_range`)
+    never enters the premised one."""
+    from .claims.attainment import READINGS, role_prefix     # cycle: the claims read the primitives
+    bound, found = INPUT_RANGE[statement.name], []
+    kinds = [key for key, premises in READINGS.items() if statement in premises]
+    for op in d.graph.ops:
+        if not core.available() or not any(op.kind == key[0] and key[4].startswith(role_prefix(op)) for key in kinds):
+            continue
+        hull = value_range(op.inputs[0]).hull
+        if hull.empty or hull.high is not None and hull.high < -bound or hull.low is not None and hull.low > bound:
+            found.append(premise_decisions.Ruling(
+                op.output.name, f"its input {op.inputs[0].name} never enters [-{bound}, {bound}]"))
+    return found

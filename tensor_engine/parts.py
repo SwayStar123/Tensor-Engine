@@ -103,26 +103,25 @@ ROW_BLOCK_SPECTRA = Stated(
 GRADIENT_FREE_SLICE = Stated(
     "gradient-free slice",
     "A row slice of a fused parameter whose gradient is identically zero (stop-gradient, unread) takes no step: it is "
-    "left out of the row-block comparison and stays at its init; the others' steps read their own slices.")
+    "left out of the row-block comparison and stays at its init; the others' steps read their own slices. Weight "
+    "decay would move it: the parameter's groups are refused a nonzero base weight decay.")
 
 
 @premise_decisions.decides(GRADIENT_FREE_SLICE, optimizer=True)
-def _gradient_free_slices(d, statement: Stated, optimizer):
-    """A slice without a gradient takes no step: refuted where ``optimizer`` decays its parameter or retracts it across
-    rows and the forward reads the slice."""
+def _gradient_free_slices(d, statement: Stated, optimizer) -> list[Ruling]:
+    """A slice without a gradient takes no step: refuted where ``optimizer`` retracts its parameter across rows and the
+    forward reads the slice. Its weight decay is a value the groups receive: refused there (`torch_bridge`)."""
     read = {t.name for op in d.graph.ops for t in op.inputs} | {t.name for t in d.graph.loss_inputs}
-    sides = stream_sides(d.graph)
+    sides, found = stream_sides(d.graph), []
     for name, readers in d.row_steps[1].free.items():
         r = d.params[name]
         manifold = optimizer.manifold_for(r.param, r.geometry)
-        moved = []
-        if optimizer.weight_decay(r, ONE) is not None:
-            moved.append("weight decay")
-        if manifold is not None and (_whole_matrix(manifold) or sides.get(name, "in") != "in"):
-            moved.append("its manifold's retraction")
-        if moved and (seen := [reader for reader in readers if reader in read]):
-            yield Ruling(name, f"no gradient reaches its slice {', '.join(seen)}, which the forward reads and "
-                                      f"{' and '.join(moved)} still moves: split {name} into one parameter per slice")
+        retracted = manifold is not None and (_whole_matrix(manifold) or sides.get(name, "in") != "in")
+        if retracted and (seen := [reader for reader in readers if reader in read]):
+            found.append(Ruling(name, f"no gradient reaches its slice {', '.join(seen)}, which the forward reads and "
+                                f"its manifold's retraction still moves: split {name} into one parameter per slice",
+                                parameter=True))
+    return found
 
 
 @dataclass

@@ -32,20 +32,37 @@ def _fused(view, optimizer):
     traced = trace(lambda width: Fused(width, view), lambda model: (x,), widths=(4, 8), layouts={"x": "BF"},
                    objective=MSE)
     d = derive_for(traced.graph, optimizer)
-    return d, parameterize(d, optimizer)
+    return d, parameterize(d, optimizer), traced
 
 
-def test_a_decayed_detached_slice_is_refused():
-    """The slice takes no gradient step but its parameter's decay moves it: no coefficients for the parameter."""
-    _, rules = _fused(lambda b: b.detach(), ADAM)
+def test_a_retracted_detached_slice_is_refused():
+    """The slice takes no gradient step but a whole-matrix sphere's retraction moves it: no coefficients."""
+    _, rules, _ = _fused(lambda b: b.detach(), Sphere(ADAM))
     assert "refuted premise: gradient-free slice" in "; ".join(rules["fused.weight"].refused)
+
+
+@pytest.mark.parametrize("decay", [0.1, 0.0, None])
+def test_a_detached_slice_is_refused_a_nonzero_weight_decay(decay):
+    """Decay would move the slice its rule keeps at init: the groups refuse a nonzero value, naming the premise."""
+    d, rules, traced = _fused(lambda b: b.detach(), ADAM)
+    assert not rules["fused.weight"].refused and GRADIENT_FREE_SLICE in d.param_stated["fused.weight"]
+
+    def groups():
+        return traced.param_groups(Fused(8, lambda b: b.detach()), rules, {"width": 8}, 1e-3, 1e-8,
+                                   base_betas=(0.9, 0.99), optimizer=ADAM, base_weight_decay=decay,
+                                   reference=traced.bases)
+    if decay:
+        with pytest.raises(ValueError, match="refuted premise: gradient-free slice"):
+            groups()
+    else:
+        assert any(group["name"] == "fused.weight" for group in groups())
 
 
 @pytest.mark.parametrize("view, optimizer, stated", [
     (lambda b: b, ADAM, False), (lambda b: b.detach(), Sphere(ADAM, per="row"), True)], ids=["no_detach", "no_decay"])
 def test_a_fused_parameter_whose_slices_all_step_or_stay_keeps_its_rules(view, optimizer, stated):
     """Without a detach nothing is stated; a row sphere has no decay and keeps each row: not refuted, still stated."""
-    d, rules = _fused(view, optimizer)
+    d, rules, _ = _fused(view, optimizer)
     assert not rules["fused.weight"].refused
     assert (GRADIENT_FREE_SLICE in d.param_stated.get("fused.weight", ())) is stated
 

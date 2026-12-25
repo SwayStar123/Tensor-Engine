@@ -26,7 +26,7 @@ def names(premises):
 
 def test_amsgrad_reads_the_runs_peak_where_it_is_above_the_training_gradient():
     """The run max keeps the init-scale gradient: those parameters are reported short of their update, as SGD's are,
-    instead of resting on "run-max tracks V"; the rules stay Adam's."""
+    the premise still stated; the rules stay Adam's."""
     graph = readout_into_stack(final_norm=True)
     derivation, sgd = derive_for(graph, AMSGRAD), derive_for(graph, SGD)
     gaps = peak_gaps(derivation)
@@ -35,7 +35,7 @@ def test_amsgrad_reads_the_runs_peak_where_it_is_above_the_training_gradient():
     rules, adam = parameterize(derivation, AMSGRAD), parameterize(derive_for(graph, ADAM), ADAM)
     assert {n: (r.lr, r.eps) for n, r in rules.items()} == {n: (r.lr, r.eps) for n, r in adam.items()}
     for name in gaps:
-        assert RUN_MAX_SECOND_MOMENT.name not in names(rules[name].assumes)
+        assert RUN_MAX_SECOND_MOMENT.name in names(rules[name].assumes)
 
 
 def test_amsgrad_without_a_peak_gap_keeps_the_run_max_premise_stated():

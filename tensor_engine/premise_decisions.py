@@ -7,7 +7,7 @@ with a branch that does not need the premise asks the same graph fact before the
 decider never sees it refuted."""
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from .assumptions import Decided, Decision, NotDerived, Stated
@@ -16,10 +16,12 @@ from .errors import EngineBug
 
 @dataclass(frozen=True)
 class Ruling:
-    """A premise refuted at ``site``, with why; ``ray``: the ray it is witnessed on (None: everywhere)."""
+    """A premise refuted at ``site`` (an op's output, or a parameter where ``parameter``), with why; ``ray``: the ray
+    it is witnessed on (None: everywhere)."""
     site: str
     reason: str
     ray: str | None = None
+    parameter: bool = False
 
 
 # premise (or family) name -> (decider, reads the optimizer, the premise where every reading rests on it unstated)
@@ -27,7 +29,7 @@ DECIDERS: dict[str, tuple[Callable, bool, Stated | None]] = {}
 
 
 def decides(premise: Stated, *, optimizer: bool = False, implicit: bool = False):
-    """Register ``decider(d, statement) -> Iterable[Ruling]`` for ``premise`` (``decider(d, statement, optimizer)``
+    """Register ``decider(d, statement) -> list[Ruling]`` for ``premise`` (``decider(d, statement, optimizer)``
     for a premise on the optimizer's step, decided once the transforms' premises are stated). ``implicit``: the
     engine's readings rest on it where it is not stated too, so it is decided on every derivation."""
     def register(decider):
@@ -54,12 +56,10 @@ def apply(d, optimizer=None) -> None:
         if transform != (optimizer is not None):
             continue
         for statement in _statements(d, name) or [s for s in (implicit,) if s is not None]:
-            rulings: Iterable[Ruling] = decider(d, statement, optimizer) if transform else decider(d, statement)
-            for ruling in rulings:
+            for ruling in decider(d, statement, optimizer) if transform else decider(d, statement):
                 if (ruling.site, statement.name) in refuted | refused | d.refuted_premises:
                     continue        # ruled under a same-name statement, or withheld by an earlier call
-                # an optimizer premise's site is a parameter, which may share its output's name
-                tensor = None if transform else d.graph.tensors.get(ruling.site)
+                tensor = None if ruling.parameter else d.graph.tensors.get(ruling.site)
                 if tensor is not None and tensor.producer is not None:
                     decided, refusal = refute_premise(tensor.producer, d, statement, (ruling.reason, ruling.ray))
                 else:
@@ -69,8 +69,8 @@ def apply(d, optimizer=None) -> None:
                     refusal = NotDerived(f"{reason} (refuted premise: {statement.name})", (ruling.site,))
                 decide(d, decided, decided.outcome, decided.reason)
                 d.issues.append(refusal)
-                # a transform's premise is refused at its parameter alone: `withhold` would drop it from every one
-                (refused if transform else refuted).add((ruling.site, statement.name))
+                # refused at a parameter alone: `withhold` would drop the premise from every one
+                (refused if ruling.parameter else refuted).add((ruling.site, statement.name))
     if refused:
         discharge(d, refused)
     if refuted:

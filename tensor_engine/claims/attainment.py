@@ -8,9 +8,8 @@ from functools import cached_property
 from fractions import Fraction
 from typing import NamedTuple
 
-from .. import constancy, measurable, primitives, provenance, roles, rules
-from ..assumptions import (ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, NONCANCELLING_CHANGE_TERMS,
-                           NONCANCELLING_SUM_TERMS, OFFSET_MEAN_KEPT,
+from .. import measurable, primitives, provenance, roles, rules
+from ..assumptions import (NONCANCELLING_CHANGE_TERMS, NONCANCELLING_SUM_TERMS, OFFSET_MEAN_KEPT,
                            SYMMETRIC_ACT_INPUT, Assumptions)
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono, maxes_reported
 from ..errors import DerivationError
@@ -132,20 +131,6 @@ def _symmetric(facts, op) -> bool | None:
     return True if measurable.symmetric_input(facts, op) else None
 
 
-# the premises whose statement places the op's input in [-b, b] (a gate's mean square at most 1; its change read on
-# entries in [-2, 2])
-INPUT_RANGE = {ATTAINED_GATE_GRADIENT: 1, ATTAINED_GATE_CHANGE: 2}
-
-
-def _input_in_range(bound: int) -> Callable:
-    def decide(facts, op) -> bool | None:
-        """False where the input's derived entry range (`constancy.value_range`) never enters [-bound, bound]."""
-        hull = constancy.value_range(op.inputs[0]).hull
-        outside = hull.empty or hull.high is not None and hull.high < -bound or hull.low is not None and hull.low > bound
-        return False if outside else None
-    return decide
-
-
 # READINGS premises a use decides from the graph: key -> (premise, decision (facts, op): True: it holds there, not
 # charged; False: it fails there, the entry reads upper_only (`gated`) and is recorded failed (`InitStructure.refuted`);
 # None: charged)
@@ -153,9 +138,7 @@ DECIDED_READS = {**{key: (SYMMETRIC_ACT_INPUT, _symmetric) for key in SYMMETRIC_
                  **{key: (OFFSET_MEAN_KEPT, measurable.offset_mean) for key in OFFSET_FORWARD_READINGS},
                  **{key: (NONCANCELLING_SUM_TERMS, measurable.summed_terms)
                     for key, premises in READINGS.items()      # forward rows only: dv, dw and g are not init-uncorrelated
-                    if key[1] == "forward" and NONCANCELLING_SUM_TERMS in premises},
-                 **{key: (premise, _input_in_range(bound)) for key, premises in READINGS.items()
-                    for premise, bound in INPUT_RANGE.items() if premise in premises}}
+                    if key[1] == "forward" and NONCANCELLING_SUM_TERMS in premises}}
 
 
 class Reading(NamedTuple):

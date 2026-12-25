@@ -21,6 +21,7 @@ from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
 from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, HYBRID_LIMIT, Undetermined, base_of
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
+from .parts import GRADIENT_FREE_SLICE
 from .primitives.route import Run
 from .roles import stream_sides
 from .solve import refreshed
@@ -124,6 +125,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
                        or chosen != [run_record(DecayRun(own_lr, own_decay, run_steps))]):
             raise ValueError(f"{name}: its decay reading was chosen for a run ({chosen[0].reason}) that base_lr "
                              f"{own_lr}, base_weight_decay {own_decay} and base_steps {run_steps} are not")
+        if own_decay and GRADIENT_FREE_SLICE in rule.assumes:
+            raise ValueError(f"{name}: base_weight_decay {own_decay} decays its row slice no gradient reaches, which "
+                             f"its rule keeps at its init (refuted premise: {GRADIENT_FREE_SLICE.name}): split it "
+                             "into one parameter per slice, or pass base_weight_decay 0 for it")
         if own_eps is None and eps is not None:
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         rendered_eps = None if eps is None else eps.value(ratios, own_eps)

@@ -336,12 +336,12 @@ def erasure_contracts(inputs) -> bool | None:
 
 
 @premise_decisions.decides(CONTRACTION_PREMISE)
-def _expanding_erasures(d, statement):
+def _expanding_erasures(d, statement) -> list[premise_decisions.Ruling]:
     from ..primitives import of
-    for op in d.graph.ops:
-        if statement in of(op).stated(op, d.assumptions) and erasure_contracts(binding(op)[1]) is False:
-            yield premise_decisions.Ruling(op.output.name, "the graph fixes beta ||k||^2 outside [0, 2] at "
-                                           "every step (a unit-L2 key times a fixed factor), so I - beta k k^T expands")
+    return [premise_decisions.Ruling(op.output.name, "the graph fixes beta ||k||^2 outside [0, 2] at every step (a "
+                                     "unit-L2 key times a fixed factor), so I - beta k k^T expands")
+            for op in d.graph.ops
+            if statement in of(op).stated(op, d.assumptions) and erasure_contracts(binding(op)[1]) is False]
 
 
 def contraction_certificate(tensor: Tensor):

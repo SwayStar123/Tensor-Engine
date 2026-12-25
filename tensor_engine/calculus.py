@@ -1442,9 +1442,8 @@ RUN_MAX_SECOND_MOMENT = Stated(
     "(the step bound holds) and degree 0; it reads that bound as attained, which needs max_s V_s = Theta(V_t): the "
     "gradient's entry scale at its run's peak and in training share one exponent. Where the gradient falls below its "
     "peak the step falls by g / g_peak, below the derived update (the run max never forgets, unlike an EMA on any "
-    "clock); its step one is Adam's (max V_1 = V_1). Decided against the run's gradients where the recurrence reads "
-    "them (`solve._remembered_peaks`): derived where the peak is the training gradient, a `NotMaximal` bound where "
-    "above; stated where the readings rest on a premise or the recurrence is refused.")
+    "clock); its step one is Adam's (max V_1 = V_1). Where the recurrence reads a gradient above the training one "
+    "(`solve._remembered_peaks`) the parameter is also reported `NotMaximal`.")
 LINE_MONOTONICITY = Monotonicity(True, Stated(
     "unit lines monotone",
     "Each line u / (|u| + eps) is the gradient of the convex phi(u) = |u| - eps log(1 + |u| / eps) (at eps = 0 a "
@@ -1823,22 +1822,26 @@ RANK_ONE_GRADIENT = Stated(
 
 @premise_decisions.decides(FULL_RANK_GRADIENT, optimizer=True)
 @premise_decisions.decides(CAPPED_RANK_GRADIENT, optimizer=True)
-def _spans_below_the_counted_rank(d, statement, optimizer):
-    """Both premises read the gradient's rank as the counted one, min(fans, cap): refuted where a span of the
-    parameter's inputs or output gradients (`span.param_spans`) stays below it as an axis grows."""
-    geometry = param_geometry(d.graph)
+def _spans_below_the_counted_rank(d, statement, optimizer) -> list[premise_decisions.Ruling]:
+    """Each premise's counted rank: the fans' min (`FULL_RANK_GRADIENT` states the uses R reach them), or
+    min(R, fans, cap) under a cap (`CAPPED_RANK_GRADIENT`). Refuted where a span of the parameter's inputs or output
+    gradients (`span.param_spans`) stays below it as an axis grows (the core's `witness`)."""
+    geometry, found = param_geometry(d.graph), []
     for name, stated in d.param_stated.items():
         if statement not in stated:
             continue
         g, cap = geometry[name], optimizer.transform_for(d.graph.params[name], geometry[name]).cap
         counted = g.read_fan_in.min(g.fan_out)
+        if statement == CAPPED_RANK_GRADIENT:
+            counted = counted.min(_outer_products(g)[0].size)
         if cap is not None:
             counted = counted.min(_cap_size(cap))
         for count in _span_counts(g):
             if (ray := witness(counted, count.size)) is not None:
-                yield premise_decisions.Ruling(name, f"the {count.what} (growth {_growth(count.size)}) stays "
-                                               f"below the counted rank {counted}", ray_label(ray))
+                found.append(premise_decisions.Ruling(name, f"the {count.what} (growth {_growth(count.size)}) stays "
+                                                      f"below the counted rank {counted}", ray_label(ray), True))
                 break
+    return found
 
 
 def flat_rank_premise(cap) -> Stated | None:
