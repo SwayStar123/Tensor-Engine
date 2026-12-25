@@ -84,6 +84,9 @@ SPOT = {
     "acosh": lambda x, y: (x * x + 1.5).acosh(), "atan": lambda x, y: x.atan(),
     "asin": lambda x, y: (x.tanh() * 0.9).asin(), "acos": lambda x, y: (x.tanh() * 0.9).acos(),
     "_log_softmax": lambda x, y: x.log_softmax(-1),
+    # arithmetic on bools is torch's logical one: a sum saturates
+    "bool_add": lambda x, y: x * ((x > 0) + (y > 0)), "bool_mul": lambda x, y: x * ((x > 0) * (y > 0)),
+    "bool_max": lambda x, y: x * torch.maximum(x > 0, y > 0),
 }
 
 

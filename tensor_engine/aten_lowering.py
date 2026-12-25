@@ -671,6 +671,15 @@ def signature(gm: fx.GraphModule) -> tuple:
     return tuple(rows)
 
 
+class _Arguments(dict):
+    """A law's arguments; ``truth`` records whether it read which are bools (so reads them as truth values)."""
+    truth = False
+
+    def __getitem__(self, name):
+        self.truth |= name == "booleans"
+        return super().__getitem__(name)
+
+
 class Lowered:
     """A lowered value: its term, per torch axis its label (None: a singleton it broadcasts along), and the premises
     its laws state."""
@@ -820,11 +829,13 @@ def _node_term(node, k: int, graphs, replayed, env, dim, parameters, stated: set
     target = [lab for lab in labels if lab is not None]
     booleans = frozenset(n for n, v in arguments(node).items()
                          if isinstance(v, fx.Node) and v.meta["val"].dtype == torch.bool)
-    out = co(name, tensors[0].term) if name is not None else law(
-        {n: _expand(v.term, target) if isinstance(v, Lowered) else v for n, v in a.items()}
-        | {"booleans": booleans})
+    packed = _Arguments({n: _expand(v.term, target) if isinstance(v, Lowered) else v for n, v in a.items()}
+                        | {"booleans": booleans})
+    out = co(name, tensors[0].term) if name is not None else law(packed)
     if out is None:
         raise FrontendError(f"{node.target}: no scalar law for these operands")
+    if val.dtype == torch.bool and booleans and not packed.truth and len(booleans) == len(tensors):
+        out = _not(_equal({"self": out, "other": 0}))       # real arithmetic on bools: torch's result is 1[v != 0]
     if name is None and (key, node.target._overloadname) in TIED:
         stated.add(TIES)
     return Lowered(out, labels)
