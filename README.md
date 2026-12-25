@@ -169,12 +169,12 @@ recorded run, so the check replays what the coefficients rest on; `Traced.reads`
   (private ones too) as the rules read them, and the primitive member a setting selects; FX-visible operations, their
   wiring (a later block reads the outputs a deeper probe's do) and arguments; every registered block run once; the
   globals the module's code names directly; the state of a callback's receiver, an unregistered module included.
-- Refused: module and tensor hooks, tensors on the meta device, a reading with no power law over the probes, a
-  rounded extent the target holds differently at two places the probes read it (unrelated places can coincide at
-  tiny probe widths, a false refusal: trace wider probes).
+- Refused: module and tensor hooks, a forward that changes its own state from one call to the next (the trace;
+  `EngineOptimizer.step` refuses a model changed after its first step and optimizer step hooks), tensors on the meta
+  device, a reading with no power law over the probes, a rounded extent the target holds differently at two places
+  the probes read it (unrelated places can coincide at tiny probe widths, a false refusal: trace wider probes).
 - Premise, not checked: Python side effects the forward reaches transitively, state a fingerprint cannot encode,
-  writes to storage a class shares (a strict-xfail plant in `tests/test_forward_check.py`), branches on parameter
-  values or on input shapes other than the example's. A cached check is redone whenever a fresh one could differ
+  branches on parameter values or on input shapes other than the example's. A cached check is redone whenever a fresh one could differ
   (`tests/test_forward_fuzz.py`).
 - Numeric op constants a derivation moves with the scale (`Derivation.numeric_scales`, e.g. Sinkhorn's eps ∝ 1/depth):
   the trace reads each one's law in the forward (over the width probes and the deeper build; a constant of the total

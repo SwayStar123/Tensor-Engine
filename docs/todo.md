@@ -1537,6 +1537,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Next: engine theory and correctness
 
+- **Frontend holes left by holes-4.** A functional op's keyword flags are read case by case (only modules have a
+  read-or-inert table, `MODULE_FLAGS`); autocast regions and dtype policies are unseen by the trace; a feature sum
+  spelled over a duplicated or zero-padded copy (`0.5 * cat([h, h]).sum`, `pad(h).sum`) gets another eps than the
+  plain sum (hunt case `sum_spelling`, cl-hunt-train-a); `torch.cat(h.chunk(2, 0), 0)` raises a TypeError, not a
+  refusal; a `max_norm` table's parameter is exempt from the write check for any write, not only torch's
+  renormalisation (the graph check catches others only with `check=True`); `SetupGuard` reads no tensor entries, so
+  a `.data` write to a buffer (no version bump) and a changed global pass it, and a device move after the first step
+  (buffers replaced) refuses.
+
 - **ATen lowering I1 leftovers** (`docs/research/aten_lowering.md`). Lowered feature `sum`/`mean` (any fixed axis set,
   kept or broadcast back into a pointwise region), `var` (correction 0) and amax/amin's growing-count refusal now
   read; the frontend `reduction` arm stays for: batch reductions (the objective, not a term), position reductions

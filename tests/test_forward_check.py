@@ -1,5 +1,6 @@
 """Setup on the target refuses a forward that is not the traced graph at the target's scale (`Traced.check_forward`)."""
 import math
+import types
 from fractions import Fraction
 
 import numpy as np
@@ -111,10 +112,8 @@ class Block(nn.Module):
         super().__init__()
         self.conv = nn.Conv2d(width, width, 3, padding=1)
         self.gain = gain
-        self.calls = 0
 
     def forward(self, h):
-        self.calls += 1
         return h + torch.relu(self.conv(h)) * self.gain
 
 
@@ -154,8 +153,7 @@ def test_a_residual_cnn_reaches_optimizer_setup_at_depth_4():
     ("short", r"stack 'blocks' registers blocks \['2', '3'\] its forward never runs")])
 def test_a_residual_cnn_whose_blocks_run_unlike_the_traced_block_is_refused(policy, match):
     """Depths 1 and 2 build and run blocks with gain 1: past them a depth-capped branch halves in every block, a
-    layer-capped one from the third block on, and a short forward skips the blocks past the second. A refusal leaves
-    the blocks' call counts as they were."""
+    layer-capped one from the third block on, and a short forward skips the blocks past the second."""
     traced, derivation, rules = _residual(policy)
     _refused_unchanged(traced, derivation, rules, ResidualCNN(64, 4, policy), {"width": 64, "depth": 4}, match)
 
@@ -535,14 +533,14 @@ def test_a_target_with_tensors_on_the_meta_device_is_refused_even_after_a_passin
 
 
 class Activated(nn.Module):
-    """An MLP whose GELU approximates past width 64 (or past 16), or whose leaky slope is 1 / (width + 1) or
-    width / 1024."""
+    """An MLP whose GELU approximates past width 64 (or past 16), or whose leaky slope is 1 / (width + 1) or, past
+    width 64, 1."""
 
     def __init__(self, width, setting):
         super().__init__()
         self.inp, self.head = nn.Linear(8, width), nn.Linear(width, 8)
         late = width > {"approximate": 64, "probes": 16}.get(setting, width)
-        slope = {"slope": 1 / (width + 1), "member": width / 1024}.get(setting)
+        slope = {"slope": 1 / (width + 1), "member": 1.0 if width > 64 else 0.01}.get(setting)
         self.act = nn.LeakyReLU(slope) if slope is not None else nn.GELU("tanh" if late else "none")
 
     def forward(self, x):
@@ -578,13 +576,12 @@ class Leaky(nn.Module):
         self.conv = nn.Conv2d(width, width, 3, padding=1)
 
     def forward(self, h):
-        self.inner = torch.relu(self.conv(h))
-        return h + self.inner
+        return h + torch.relu(self.conv(h))
 
 
 class Slots(nn.Module):
-    """A residual stack whose blocks past depth 2 feed the next block an inner value ("leak"), or whose last slot holds
-    the third block's object again and is skipped ("shared")."""
+    """A residual stack whose blocks past depth 2 feed the next block their branch run again outside them ("leak"), or
+    whose last slot holds the third block's object again and is skipped ("shared")."""
 
     def __init__(self, width, depth, wiring):
         super().__init__()
@@ -599,13 +596,12 @@ class Slots(nn.Module):
         h = self.stem(x)
         for layer, block in enumerate(self.blocks[:-1] if self.skip else self.blocks):
             out = block(h)
-            h = block.inner if self.leak else out
+            h = torch.relu(block.conv(h)) if self.leak else out
         return self.head(h)
 
 
 @pytest.mark.parametrize("wiring, match", [
-    ("leak", r"blocks_1_conv \(blocks\.0\.conv of relu\) runs where the trace has blocks_0_conv \(blocks\.0\.conv "
-             r"of stem\)"),
+    ("leak", r"it runs 12 operations outside its stacks' later blocks, the trace 7"),
     ("shared", r"stack 'blocks' registers blocks \['3'\] its forward never runs")])
 def test_a_later_block_reads_the_traced_output_and_every_slot_runs(wiring, match):
     """Past the traced depths a block may hand on its inner value rather than its output, or the stack may hold one
@@ -782,8 +778,9 @@ class Writing(Denoiser):
 
 @pytest.mark.parametrize("capped", [False, True])
 def test_a_forward_writing_a_parameter_leaves_the_target_as_it_was(capped):
-    """Setup traces and runs copies of the target's tensors, on the accepting path and the refusing one."""
-    traced = trace(lambda width: Writing(width, capped), lambda _: (torch.randn(2, 3, 8, 8),), (16, 32),
+    """Setup traces and runs copies of the target's tensors, on the accepting path and the refusing one (the trace
+    refuses such a forward itself: `_check_forward_writes`)."""
+    traced = trace(lambda width: Denoiser(width, capped), lambda _: (torch.randn(2, 3, 8, 8),), (16, 32),
                    {"x": "BCHW"}, check=False)
     derivation, rules = _rules(traced)
     model = Writing(256, capped)
@@ -887,7 +884,7 @@ def test_a_tensor_whose_entries_cannot_be_read_sets_up_and_always_reads_as_chang
 
 
 def test_a_setting_that_selects_another_member_at_the_target_is_refused():
-    """A leaky slope of width / 1024 is on its law at 1024, where it is 1: the identity, not a leaky ReLU."""
+    """A leaky slope of 1 at the target: the identity, not a leaky ReLU."""
     traced = _activated("member")
     _refused_unchanged(traced, *_rules(traced), Activated(1024, "member"), {"width": 1024},
                        r"act activation: the target reads 'identity', the base build 'leaky_relu'")
@@ -1095,17 +1092,12 @@ class ClassStored(nn.Module):
         return self.out(torch.relu(self.inp(x)))
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="contract limit (README, 'Setup check'): setup copies a target's own tensors; a write to "
-                          "storage its class shares reaches the caller's; owner: todo P0.10.1")
-def test_a_forward_writing_class_storage_leaves_it_as_it_was(monkeypatch):
-    """(A fresh class table per run.)"""
+def test_a_forward_writing_class_storage_is_refused_by_the_trace(monkeypatch):
+    """Setup copies a target's own tensors only (a write to storage its class shares would reach the caller's): the
+    trace refuses such a forward before any setup (`_check_forward_writes`)."""
     monkeypatch.setattr(ClassStored, "table", torch.zeros(4))
-    traced = trace(ClassStored, lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
-    derivation, rules = _rules(traced)
-    before = ClassStored.table.clone()
-    _setup(traced, derivation, rules, ClassStored(64), {"width": 64}, "param_groups")
-    assert torch.equal(ClassStored.table, before)
+    with pytest.raises(FrontendError, match="the forward changes its module's state"):
+        trace(ClassStored, lambda _: (torch.randn(4, 8),), (16, 32), {"x": "BF"})
 
 
 class TiedHead(nn.Module):
@@ -1149,3 +1141,72 @@ def test_retying_by_storage_alone_after_a_passing_check_is_checked_again():
     with pytest.raises(FrontendError, match=r"parameter 'embed\.weight' is one parameter with embed\.weight, "
                                             r"head\.weight in the base build but its own parameter in the target"):
         _setup(traced, derivation, rules, model, {"width": 64}, "param_groups")
+
+
+def _set_up(traced, derivation, rules, model, scale, before=lambda model: None):
+    """An `EngineOptimizer` on ``model`` set up at ``scale``, after ``before(model)`` and one passing step."""
+    traced.init_(model, rules, scale)
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors)
+    optimizer = EngineOptimizer(traced.param_groups(model, rules, scale, base_lr=1e-3, base_eps=1e-8,
+                                                    base_betas=(0.9, 0.99), optimizer=ADAM, reference=traced.bases))
+    before(model)
+    model(torch.randn(2, 3, 8, 8)).square().mean().backward()
+    optimizer.step()
+    return optimizer
+
+
+def _tempered(model):
+    model.temperature = 0.5        # a trainer's schedule: the trace read 1.0 as a constant
+
+
+def _hooked(model):
+    model.head.register_forward_hook(lambda module, args, output: output * 2)
+
+
+@pytest.mark.parametrize("change, match", [
+    (lambda model: model.eval(), r"norm: stepped with training=False, traced with training=True"),
+    (_tempered, "the model.s forward state changed since setup"),
+    (_hooked, "head: module hooks run code the trace does not see"),
+    (lambda model: model.inp.weight.requires_grad_(False), "the model.s forward state changed since setup"),
+    (lambda model: model.drops[0].eval(), "the model.s forward state changed since setup"),
+    (lambda model: model.double(), "the model.s forward state changed since setup"),
+], ids=["batch_norm_mode", "trainer_attribute", "hook_after_setup", "grad_flag", "dropout_mode", "dtype"])
+def test_a_set_up_model_changed_before_a_step_is_refused_by_the_step(change, match):
+    """Running statistics the training forward writes do not count as a change; a mode, an attribute the forward reads,
+    a hook or a grad flag changed by the trainer after setup does, and the next step refuses before any update."""
+    traced, derivation, rules = _normed("train", (0.0, 0.0))
+    model, scale = Normed(32, 4, (0.0, 0.0)), {"width": 32, "depth": 4}
+    model.temperature = 1.0
+    optimizer = _set_up(traced, derivation, rules, model, scale)
+    model(torch.randn(2, 3, 8, 8)).square().mean().backward()
+    optimizer.step()        # the running statistics moved
+    change(model)
+    before = [p.detach().clone() for p in model.parameters()]
+    with pytest.raises(FrontendError, match=match):
+        optimizer.step()
+    assert all(torch.equal(b, p) for b, p in zip(before, model.parameters()))
+
+
+def _configured(model):
+    model.config.temperature = 0.5      # a schedule's write to a config object, before the first step
+
+
+def test_a_change_before_the_first_step_is_refused_and_a_filled_cache_is_not():
+    traced, derivation, rules = _normed("train", (0.0, 0.0))
+    model, scale = Normed(32, 4, (0.0, 0.0)), {"width": 32, "depth": 4}
+    model.config, model.cache = types.SimpleNamespace(temperature=1.0), None
+    with pytest.raises(FrontendError, match="the model.s forward state changed since setup"):
+        _set_up(traced, derivation, rules, model, scale, _configured)
+    model = Normed(32, 4, (0.0, 0.0))
+    model.cache = None
+    optimizer = _set_up(traced, derivation, rules, model, scale, lambda model: setattr(model, "cache", 2.0))
+    model(torch.randn(2, 3, 8, 8)).square().mean().backward()
+    optimizer.step()
+
+
+def test_an_engine_optimizer_with_a_step_hook_is_refused():
+    traced, derivation, rules = _normed("train", (0.0, 0.0))
+    optimizer = _set_up(traced, derivation, rules, Normed(32, 4, (0.0, 0.0)), {"width": 32, "depth": 4})
+    optimizer.register_step_pre_hook(lambda opt, args, kwargs: None)
+    with pytest.raises(ValueError, match="EngineOptimizer: a step hook"):
+        optimizer.step()

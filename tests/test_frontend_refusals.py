@@ -1,6 +1,10 @@
 """Options and forms of supported ops that the traced graph cannot represent: refused with a precise error under
 ``check=False`` (where no graph check would catch them), or traced exactly as torch executes them."""
+import copy
+import inspect
+import random
 import re
+import types
 
 import pytest
 import sympy
@@ -722,3 +726,287 @@ def test_attention_keys_without_extent_lineage_are_refused():
                                             r"from other model inputs"):
         trace(_CrossAttention, lambda m: (torch.randn(2, 5, m.width), torch.randn(2, 5, m.width)), (8, 16),
               {"src": "BTF", "tgt": "BTF"}, objective=CROSS_ENTROPY, check=False)
+
+
+class _Channelled(nn.Module):
+    """``out(body(self, relu(a(x))))``: a forward ``body`` may leave by a channel the graph does not carry."""
+
+    def __init__(self, width, body):
+        super().__init__()
+        self.width, self.body = width, body
+        self.a, self.out = nn.Linear(8, width), nn.Linear(width, 4)
+        self.key = nn.Linear(width, width)
+        self.key.load_state_dict(nn.Linear(width, width).state_dict())
+        self.query = copy.deepcopy(self.key)
+        self.register_buffer("steps", torch.zeros((), dtype=torch.long))
+        self.updates = 0
+        self.norm = nn.BatchNorm1d(width)
+        self.store = types.SimpleNamespace(prev=None)
+
+    def forward(self, x):
+        return self.out(self.body(self, torch.relu(self.a(x))))
+
+
+def _counted(m, h):
+    m.steps += 1        # read below: the gate opens at forward 101 (h, then h * n)
+    return h * (1 + (m.steps > 100).to(h.dtype) * (h.shape[-1] - 1))
+
+
+def _ema(m, h):
+    with torch.no_grad():     # MoCo's key encoder: identity while it equals the query encoder, as at init
+        for key, query in zip(m.key.parameters(), m.query.parameters()):
+            key.mul_(0.99).add_(query, alpha=0.01)
+    return m.query(h) + m.key(h).detach()
+
+
+def _stashed(m, h):
+    m.aux_loss = h.pow(2).mean()      # an auxiliary loss leaving the forward on the module
+    return h
+
+
+def _previous_input(m, h):     # state from the inputs: the same after two calls on one input
+    old = h.detach() if m.store.prev is None else m.store.prev
+    m.store.prev = h.detach()
+    return h + (h.detach() - old) * 8
+
+
+def _python_counter(m, h):
+    m.updates += 1
+    return h * (2.0 if m.updates > 100 else 1.0)
+
+
+def _channelled(body):
+    return trace(lambda width: _Channelled(width, body), lambda m: (torch.randn(6, 8),), (8, 16), {"x": "BF"},
+                 objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("body, reason", [
+    (_counted, "steps: the forward writes this buffer"),
+    (_ema, "key.bias: the forward writes this parameter"),
+    (_stashed, "aux_loss: the forward leaves a differentiable value on the module"),
+    (_python_counter, r"the forward changes its module's state"),
+    (_previous_input, r"the forward changes its module's state \(attribute store\)"),
+], ids=["step_buffer", "parameter_ema", "stashed_aux_loss", "python_counter", "input_statistic"])
+def test_a_forward_writing_its_module_state_is_refused(body, reason):
+    """Each traced before (one gradient check at init, where the write changes nothing): a later forward computes
+    another function (the gate open, the key encoder moved) or a loss leaves by an attribute."""
+    with pytest.raises(FrontendError, match=reason):
+        _channelled(body)
+
+
+def test_batch_statistics_written_by_a_training_batch_norm_are_unread():
+    """The one write the traced function provably never reads: running statistics where batch statistics are used."""
+    traced = _channelled(lambda m, h: m.norm(h))
+    assert traced.held_modes == {"norm": True}
+
+
+def _gated_by_statistics(m, h):     # the norm's update count, read beside it, opens a gate at step 10001
+    return m.norm(h) * (1 + (m.norm.num_batches_tracked > 10000).to(h.dtype) * (h.shape[-1] - 1))
+
+
+def test_batch_statistics_read_beside_their_norm_are_refused():
+    with pytest.raises(FrontendError, match=r"reads a batch norm's running statistics \(norm.num_batches_tracked"):
+        _channelled(_gated_by_statistics)
+
+
+def _cached(m, h):      # a lazy table and a stored shape: written by the first forward, then only read
+    if getattr(m, "table", None) is None:
+        m.table = torch.arange(4.0)
+    m.features = h.shape[-1]
+    return h + m.table.sum() * 0
+
+
+class _GradScale(torch.autograd.Function):
+    """Identity forward; the backward scales the cotangent by ``k``."""
+
+    @staticmethod
+    def forward(ctx, x, k):
+        ctx.k = k
+        return x * 1.0
+
+    @staticmethod
+    def backward(ctx, g):
+        return g * ctx.k, None
+
+
+def test_a_forward_filling_a_cache_on_its_first_call_traces():
+    assert "out.weight" in _channelled(_cached).graph.params
+
+
+def test_a_custom_autograd_function_is_refused():
+    """k = n / 8 is 1 at the base width: the gradient check at init passed while the backward scaled with width."""
+    with pytest.raises(FrontendError, match="custom autograd.Function _GradScale"):
+        _channelled(lambda m, h: _GradScale.apply(h, h.shape[-1] / 8))
+
+
+def _gated_detached(m, h):      # a zero readout over a no_grad block: in torch no key gradient, at init none in the graph
+    with torch.no_grad():
+        g = m.key(h)
+    return h + m.query(g)
+
+
+def _detached_off_base(m, h):     # a no_grad block (1/8 - 1/n) * sum(h): zero at the base width only
+    with torch.no_grad():
+        s = h.sum(-1, keepdim=True) / 8 - h.mean(-1, keepdim=True)
+    return h + s
+
+
+@pytest.mark.parametrize("body, reason", [
+    (_gated_detached, "parameter gradient differs"),
+    (_detached_off_base, "parameter gradient differs.* at the width=32 build"),
+], ids=["zero_gate", "factor_zero_at_base"])
+def test_a_gradient_channel_vanishing_at_the_checked_point_is_refused(body, reason):
+    """Both traced before: the one gradient check ran at init (the readout zero) and at the base width (the factor 0),
+    where the no_grad block the fx graph does not see gets no gradient either way."""
+    def build(width):
+        model = _Channelled(width, body)
+        nn.init.zeros_(model.query.weight)
+        nn.init.zeros_(model.query.bias)
+        return model
+    with pytest.raises(FrontendError, match=reason):
+        trace(build, lambda m: (torch.randn(6, 8),), (8, 16), {"x": "BF"}, objective=CROSS_ENTROPY)
+
+
+def _patched(width):
+    model = _Channelled(width, lambda m, h: h)
+    linear = model.a
+    linear.forward = types.MethodType(lambda self, x: nn.Linear.forward(self, x) * (self.out_features / 8), linear)
+    return model
+
+
+def _rules(build):
+    traced = trace(build, lambda m: (torch.randn(6, 8),), (8, 16), {"x": "BF"}, objective=CROSS_ENTROPY)
+    return {name: (rule.multiplier, rule.init_std, rule.lr)
+            for name, rule in parameterize(derive_for(traced.graph, ADAM), ADAM).items()}
+
+
+def test_a_linear_with_a_forward_set_on_the_instance_is_traced_through():
+    """Before, ``a`` was a Linear leaf (its class's rule; the forward's n/8 factor is 1 at the base width, so the
+    check passed): the coefficients were the plain model's. Traced through, they are the explicit product's."""
+    explicit = _rules(lambda width: _Channelled(width, lambda m, h: h * (h.shape[-1] / 8)))
+    assert explicit != _rules(lambda width: _Channelled(width, lambda m, h: h))
+    assert _rules(_patched) == explicit
+
+
+class _Looked(nn.Module):
+    def __init__(self, width, functional):
+        super().__init__()
+        self.width, self.functional = width, functional
+        self.emb = nn.Embedding(10, width, scale_grad_by_freq=not functional)
+        self.out = nn.Linear(width, 4)
+
+    def forward(self, ids):
+        h = F.embedding(ids, self.emb.weight, scale_grad_by_freq=True) if self.functional else self.emb(ids)
+        return self.out(h)
+
+
+@pytest.mark.parametrize("functional", [False, True], ids=["module", "functional"])
+def test_an_embedding_scaling_its_gradient_by_id_frequency_is_refused(functional):
+    """Before, the flag reached only the executor: the rules sized the gradient of an unscaled lookup."""
+    with pytest.raises(FrontendError, match="scale_grad_by_freq other than torch's default is a setting no rule reads"):
+        trace(lambda width: _Looked(width, functional), lambda m: (torch.randint(0, 10, (6, 5)),), (8, 16),
+              {"ids": "BT"}, objective=CROSS_ENTROPY)
+
+
+def test_every_module_rule_lists_its_constructor_settings():
+    """`_check_module_flags` refuses a setting off torch's default unless listed: every ruled class but an activation
+    has a list, naming only real constructor settings with a default."""
+    for kinds, _ in frontend._MODULE_RULES:
+        for kind in kinds if isinstance(kinds, tuple) else (kinds,):
+            listed = next(frontend.MODULE_FLAGS[cls] for cls in kind.__mro__ if cls in frontend.MODULE_FLAGS)
+            defaults = {name for name, parameter in inspect.signature(kind.__init__).parameters.items()
+                        if parameter.default is not inspect.Parameter.empty}
+            assert set(listed) <= defaults, (kind, set(listed) - defaults)
+
+
+def _tokens(rows):
+    return trace(lambda width: _Channelled(width, lambda m, h: rows(h)), lambda m: (torch.randn(6, 5, 8),), (8, 16),
+                 {"x": "BTF"}, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("rows", [
+    lambda h: h[:3], lambda h: h[3:], lambda h: h[::2], lambda h: h.narrow(0, 1, 4), lambda h: torch.cat([h, h[:1]]),
+    lambda h: torch.cat([h, 2 * h]),
+], ids=["head", "tail", "step", "narrow", "cat", "duplicated"])
+def test_rows_selected_from_the_batch_are_refused(rows):
+    """Before, these traced with the batch rules of all six rows (the readout's uses counted per row kept)."""
+    with pytest.raises(FrontendError, match="leaves a batch axis with"):
+        _tokens(rows)
+
+
+def _reseeded(m, h):
+    return h * (torch.rand(h.shape, generator=torch.Generator().manual_seed(0)) > 0.5)
+
+
+def test_a_reseeded_random_draw_is_refused():
+    """A draw from a generator seeded in the forward repeats every step: not the fresh noise the dropout rules read."""
+    with pytest.raises(FrontendError, match="generator"):
+        _channelled(_reseeded)
+
+
+def test_a_python_random_layer_drop_is_refused():
+    """Dynamo export would bake one ``random.random()`` draw into the graph as a constant branch."""
+    def layer_drop(m, h):
+        return h if random.random() < 0.5 else m.key(h)
+    with pytest.raises(FrontendError, match="the forward drew random numbers in Python"):
+        _channelled(layer_drop)
+
+
+def test_a_norm_epsilon_varying_with_width_is_refused():
+    """Before, the base build's epsilon was read as every width's."""
+    def norm(m, h):
+        return m.eps_norm(h)
+    def build(width):
+        model = _Channelled(width, norm)
+        model.eps_norm = nn.LayerNorm(width, eps=width ** -2)
+        return model
+    with pytest.raises(FrontendError, match="normalization epsilon varies between builds"):
+        trace(build, lambda m: (torch.randn(6, 8),), (8, 16), {"x": "BF"}, objective=CROSS_ENTROPY)
+
+
+class _Blocks(nn.Module):
+    """A residual stack whose last block's projection is zero-initialised."""
+
+    def __init__(self, width, depth, zeroed=True):
+        super().__init__()
+        self.a, self.out = nn.Linear(8, width), nn.Linear(width, 4)
+        self.blocks = nn.Sequential(*(_Residual(width) for _ in range(depth)))
+        if zeroed:
+            nn.init.zeros_(self.blocks[-1].fc.weight)
+
+    def forward(self, x):
+        return self.out(self.blocks(self.a(x)))
+
+
+def _blocks(zeroed):
+    return trace(lambda width, depth: _Blocks(width, depth, zeroed), lambda m: (torch.randn(6, 8),), None, {"x": "BF"},
+                 axes={"width": (8, 16), "depth": (1, 2)}, objective=CROSS_ENTROPY)
+
+
+def test_blocks_initialised_by_depth_index_are_refused():
+    """Before, every block's init was read off block 0 (zero at depth 1): the deeper blocks' nonzero init unseen."""
+    with pytest.raises(FrontendError, match="initialised unlike"):
+        _blocks(True)
+
+
+def _tempered(width):
+    model = _Channelled(width, lambda m, h: h * m.temperature)
+    model.temperature = torch.ones(1, requires_grad=True)
+    return model
+
+
+def test_a_trainable_tensor_that_is_no_parameter_is_refused():
+    """Before, it was read as a fixed table: an optimizer given it trained a weight no rule sized."""
+    with pytest.raises(FrontendError, match="temperature: a tensor that requires grad but is no registered parameter"):
+        trace(_tempered, lambda m: (torch.randn(6, 8),), (8, 16), {"x": "BF"}, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("view", [lambda w: w[:4], lambda w: w.t()], ids=["rows", "transpose"])
+def test_parameters_overlapping_in_storage_are_refused(view):
+    """Before, ``part`` and ``key.weight`` were independent parameters, while each update to ``part`` moves both."""
+    def build(width):
+        model = _Channelled(width, lambda m, h: m.key(h))
+        model.part = nn.Parameter(view(model.key.weight.data))
+        return model
+    with pytest.raises(FrontendError, match="key.weight and part share storage as different tensors"):
+        trace(build, lambda m: (torch.randn(6, 8),), (8, 16), {"x": "BF"}, objective=CROSS_ENTROPY)

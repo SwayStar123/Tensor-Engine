@@ -11,6 +11,7 @@ import torch
 
 from .calculus import Assignment, Chain, Elementwise, Identity, MemoryClass, Momentum, Optimizer, SecondMoment
 from .frontend import Traced
+from .torch_optim import refuse_step_hooks
 from .update_norms import PostSecondMoment
 
 # each group's base values, as `Traced.param_groups` takes them, by the group setting holding each; SGD's and RMSprop's
@@ -157,6 +158,7 @@ def read_optimizer(optimizer: torch.optim.Optimizer, traced: Traced, model: torc
     if kind not in READERS:
         raise ValueError(f"{kind.__qualname__}: not a stock torch.optim class the engine reads (a subclass's step may "
                          f"differ from its base's; read: {sorted(c.__name__ for c in READERS)})")
+    refuse_step_hooks(optimizer, name)
     descriptors = []
     for index, group in enumerate(optimizer.param_groups):
         if group["maximize"]:

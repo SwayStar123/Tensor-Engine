@@ -53,7 +53,8 @@ from tests.test_batch_norm_statistics import Stack as BatchNormStack, _rows
 from tests.test_frontend import InputReadingStackNet, LastToken, _tabled
 from tests.test_frontend_reach import (TOKENS as REACH_TOKENS, GrowingAttribute, _Block as _ReachBlock, _Cropped,
                                        _IndexedTable, _Rotary, _scalar_trace)
-from tests.test_frontend_refusals import TOKENS as STACK_TOKENS, _Residual, _Stacked
+from tests.test_frontend_refusals import (TOKENS as STACK_TOKENS, _Residual, _Stacked, _channelled,
+                                          _detached_off_base, _tempered)
 from tests.test_forward_check import Side
 from tests.test_min_width import dense_mlp, model_of
 from tests.test_tp_limit import dense_tanh_mlp
@@ -957,7 +958,8 @@ PLANTS = {
          lambda: _block(lambda self, y: torch.sort(y, dim=-1)[0]),
          lambda: _built(LastToken, {"tokens": "BT", "lengths": "B"},
                         lambda m: (torch.randint(0, 10, (2, 5)), torch.tensor([4, 2]))),
-         lambda: _built(_Dropped, {"x": "BCHW"}, lambda m: (torch.randn(2, 3, 4, 4),))), _block),
+         lambda: _built(_Dropped, {"x": "BCHW"}, lambda m: (torch.randn(2, 3, 4, 4),)),
+         lambda: trace(_tempered, lambda m: (torch.randn(6, 8),), (8, 16), {"x": "BF"})), _block),
     "tensor_engine.frontend:_parameter_operation": _faults(
         (*(lambda f=f, fill=fill: _mapped(f, fill) for f, fill in MAPPED.values()), _entryless,
          lambda: _block(lambda self, y: y * (self.gain * self.ramp), _ramped),
@@ -1034,6 +1036,7 @@ PLANTS = {
                                 (8, 16), {"x": "TSF"}, check=False, scale_bases={"batch": 4})),
                  lambda: _based(batch=4), ValueError),
         Plant(_deeper_at_base_ratios, _batch_norm_stack, raises=FrontendError),
+        Plant(lambda: _channelled(_detached_off_base), lambda: _channelled(lambda m, h: h), raises=FrontendError),
         *guards(lambda widths=(16, 32), axes=None, objective=None: trace(
             MLP, MLP_INPUTS, widths, {"x": "BF"}, axes=axes, objective=objective, check=False), (), [
             ((16, 32), {"width": (16, 32)}), ((16,),), ((16, 32), None, "mse"), ((16, 16),)],

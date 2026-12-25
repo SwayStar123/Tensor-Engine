@@ -3278,3 +3278,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Frontend holes 4: forward channels the trace cannot see (2026-12-25).** Refused by construction at trace: a forward
+  that writes its own state (`_check_forward_writes`: parameters incl. through `.parameters()`, buffers but batch
+  statistics where unread, attributes, globals; values left on attributes; custom `autograd.Function`s), blocks of a
+  stack initialised unlike each other (`_check_block_inits`), batch rows selected, dropped or duplicated
+  (`check_batch_rows`), parameters sharing storage as different tensors (`_check_storage_overlap`), a grad-requiring
+  tensor that is no parameter, a reseeded `generator=`, a norm eps varying by build, and module settings no rule reads
+  (`MODULE_FLAGS`; `scale_grad_by_freq`). The graph check reruns with constant-initialised parameters redrawn and at
+  each axis' farthest build; a leaf whose forward is patched is traced through. `EngineOptimizer.step` re-checks the
+  set-up model (`SetupGuard`: hooks, modes, forward state) and, as `read_optimizer` does, refuses step hooks.

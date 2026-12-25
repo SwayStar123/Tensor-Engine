@@ -17,17 +17,55 @@ from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import Axis, _Builder, _data_dependent_branch, checked_key_count, trace
 from tensor_engine.model_zoo.torch_models import MLP
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
+from tensor_engine.torch_optim import refuse_step_hooks
 from tensor_engine.torch_model import GraphModel
 from tests.plants import Plant, calls
 from tests.test_codegen import FrozenHidden, MappedGain, mapped_setup
 from tests.test_embedding_max_norm import TOKENS as TABLE_TOKENS, Table, _trace as _table_trace
 from tests.test_frontend import SCENARIOS, MaybeUnused, _tabled
-from tests.test_frontend_refusals import TOKENS, _Stacked, _extents, _harmonic
+from tests.test_forward_check import Normed, _normed, _set_up
+from tests.test_frontend_refusals import (TOKENS, _Channelled, _GradScale, _Stacked, _blocks, _channelled, _counted,
+                                          _extents, _gated_by_statistics, _harmonic, _python_counter, _tokens)
 from tests.test_frontend_postnorm import (DECLARED, Early, GatedBlock, LaterGated, MixedStream, PostNorm, TupleStack,
                                          example as postnorm_example, stack)
 from tests.test_generality_audit_frontend import TOKENS as PAIRED_TOKENS, _TiedNorms
 from tests.test_lint import _unscaled
 from tests.test_physical_layouts import IMAGES, WS, Windows
+
+
+def _stashed_on(module: nn.Module, value) -> nn.Module:
+    module.aux = value
+    return module
+
+
+def _overlapping(view) -> _Channelled:
+    model = _Channelled(8, lambda m, h: h)
+    model.part = nn.Parameter(view(model.key.weight.data))
+    return model
+
+
+def _hooked_sgd(hooked: bool) -> torch.optim.SGD:
+    optimizer = torch.optim.SGD(nn.Linear(2, 2).parameters(), lr=0.1)
+    if hooked:
+        optimizer.register_step_pre_hook(lambda opt, args, kwargs: None)
+    return optimizer
+
+
+@functools.cache
+def _normed_rules():
+    return _normed("train", (0.0, 0.0))
+
+
+def _guarded(change) -> None:
+    """The setup guard's check of a trained `Normed` model after ``change`` (the guard holds the model weakly)."""
+    model = Normed(16, 2, (0.0, 0.0))
+    optimizer = _set_up(*_normed_rules(), model, {"width": 16, "depth": 2})
+    change(model)
+    return optimizer.param_groups[0]["guard"].check()
+
+
+def _retempered(model):
+    model.temperature = 0.5
 
 
 class _Unconvertible(MLP):
@@ -629,6 +667,34 @@ PLANTS = {
     "tensor_engine.linting:_size_scalars": Plant(
         lambda: _size_scalars(lambda w: 1.0 / w), lambda: _size_scalars(lambda w: 1e-5),
         fired=lambda found: [f.kind for f in found] == ["size_scalar"], silent=lambda found: found == []),
+    "tensor_engine.frontend:_carried_out": Plant(
+        lambda: frontend._carried_out(_stashed_on(nn.Linear(2, 2), torch.ones(2, requires_grad=True).sum()), "",
+                                      frozenset()),
+        lambda: frontend._carried_out(_stashed_on(nn.Linear(2, 2), torch.ones(2)), "", frozenset()),
+        raises=FrontendError),
+    "tensor_engine.frontend:_check_forward_writes": tuple(
+        Plant(lambda body=body: _channelled(body), lambda: _channelled(lambda m, h: h), raises=FrontendError)
+        for body in (_counted, _python_counter, _gated_by_statistics)),
+    "tensor_engine.frontend:_check_autograd_functions": Plant(
+        lambda: frontend._check_autograd_functions(_GradScale.apply(torch.ones(2, requires_grad=True), 2.0)),
+        lambda: frontend._check_autograd_functions(torch.ones(2, requires_grad=True) * 2.0), raises=FrontendError),
+    "tensor_engine.frontend:_check_block_inits": Plant(lambda: _blocks(True), lambda: _blocks(False),
+                                                       raises=FrontendError),
+    "tensor_engine.frontend:_Builder.check_batch_rows": Plant(lambda: _tokens(lambda h: h[:3]),
+                                                              lambda: _tokens(lambda h: h), raises=FrontendError),
+    "tensor_engine.frontend:_check_module_flags": Plant(
+        lambda: frontend._check_module_flags("emb", [nn.Embedding(10, 8, scale_grad_by_freq=True)]),
+        lambda: frontend._check_module_flags("emb", [nn.Embedding(10, 8, padding_idx=0)]), raises=FrontendError),
+    "tensor_engine.frontend:_check_storage_overlap": Plant(
+        lambda: frontend._check_storage_overlap(_overlapping(lambda w: w.t())),
+        lambda: frontend._check_storage_overlap(_overlapping(lambda w: w.clone())), raises=FrontendError),
+    "tensor_engine.frontend:SetupGuard.check": tuple(
+        Plant(lambda change=change: _guarded(change), lambda: _guarded(lambda model: None),
+              raises=FrontendError)
+        for change in (lambda model: model.eval(), _retempered)),
+    "tensor_engine.torch_optim:refuse_step_hooks": Plant(lambda: refuse_step_hooks(_hooked_sgd(True), "SGD"),
+                                                         lambda: refuse_step_hooks(_hooked_sgd(False), "SGD"),
+                                                         raises=ValueError),
     "tensor_engine.frontend:_data_dependent_branch": Plant(
         fault=lambda: _data_dependent_branch(_export_error(Branch)),
         clean=lambda: _data_dependent_branch(_export_error(_TwoInputs))),

@@ -12,6 +12,7 @@ from tests.frontend_cases_params import AXES as FUSED_AXES, FusedProjection, tok
 from tests.frontend_cases_split import conv_example
 from tests.plants import Plant
 from tests.test_frontend_cases_misc import AXES as NOISE_AXES, DATA, Noisy
+from tests.test_frontend_refusals import _channelled, _reseeded
 
 WIDTHS = (32, 64)
 
@@ -121,7 +122,8 @@ PLANTS = {
         lambda: _fused(0), lambda: _draw("clean"), raises=FrontendError),
     "tensor_engine.frontend:_Builder.random_draw": tuple(
         Plant(lambda form=form: _noisy(form), lambda: _draw("clean"), raises=FrontendError)
-        for form in ("uniform", "bernoulli", "mean", "stacked")),
+        for form in ("uniform", "bernoulli", "mean", "stacked")) + (
+        Plant(lambda: _channelled(_reseeded), lambda: _draw("clean"), raises=FrontendError),),
     "tensor_engine.frontend:_Builder.drawn_axes": tuple(
         Plant(lambda form=form: _draw(form), lambda: _draw("clean"), raises=FrontendError)
         for form in ("not_fresh", "flattened")) + (

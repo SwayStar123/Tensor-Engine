@@ -121,6 +121,17 @@ def _zero_mean_ratio_bound(count: int) -> float:
     return float(f.isf(ZERO_MEAN_ALPHA, count, count))
 
 
+def same_draw_law(p, q) -> bool:
+    """Whether two init tensors of one size can hold draws of one law: both constant at one value, or neither with
+    their sums of squares within F(N, N)'s ``1 - ZERO_MEAN_ALPHA`` quantile of each other (i.i.d. Gaussian entries)."""
+    a, b = p.detach().double().flatten(), q.detach().double().flatten()
+    constant = [bool((t == t[0]).all()) if t.numel() else True for t in (a, b)]
+    if any(constant):
+        return all(constant) and (a.numel() == 0 or float(a[0]) == float(b[0]))
+    first, second = float(a.pow(2).sum()), float(b.pow(2).sum())
+    return max(first, second) <= _zero_mean_ratio_bound(a.numel()) * min(first, second)
+
+
 def base_law(p, r) -> tuple[str, float]:
     """``(kind, value)`` of a base init ``p`` given its draw ``r`` from an independently seeded build: "const" (all
     entries equal), "rescaled" (its RMS: not read as an i.i.d. zero-mean draw) or "normal" (its sample std). Two

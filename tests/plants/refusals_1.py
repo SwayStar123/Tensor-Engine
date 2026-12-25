@@ -489,8 +489,7 @@ FRONTEND = {
         _net(lambda m, x: m.act(x), lambda w: {"act": nn.ReLU()}, "B"),
         functools.partial(_corrupt, "call_module", _ruleless, LINEAR)]),
     "embedding_module": (_ids(lambda m, x: m.emb(x)), [
-        _net(lambda m, x: m.e(x), lambda w: {"e": nn.Embedding(10, w, padding_idx=_by_width(0, 1)(w))}, "BT"),
-        _net(lambda m, x: m.e(x), lambda w: {"e": nn.Embedding(10, w, sparse=True, scale_grad_by_freq=True)}, "BT")]),
+        _net(lambda m, x: m.e(x), lambda w: {"e": nn.Embedding(10, w, padding_idx=_by_width(0, 1)(w))}, "BT")]),
     "linear_module": (LINEAR, [
         _net(lambda m, x: x + m.fc(m.eye).sum(0), lambda w: {"fc": nn.Linear(4, w), "eye": torch.eye(4)}),
         _net(lambda m, x: m.fc(x.transpose(1, 2)), lambda w: {"fc": nn.Linear(5, w)}),

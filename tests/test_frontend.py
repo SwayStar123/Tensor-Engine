@@ -419,7 +419,7 @@ def test_eval_batch_norm_rejects_eps_that_differs_between_builds():
     def build(width):
         return nn.Sequential(nn.BatchNorm1d(width, eps=1e-5 if width == 3 else 1e-4)).eval()
 
-    with pytest.raises(FrontendError, match="BatchNorm1d eps differs between builds"):
+    with pytest.raises(FrontendError, match="normalization epsilon varies between builds"):
         trace(build, lambda model: (torch.randn(2, model[0].num_features),), (3, 5),
               {"input_1": "BF"})
 
@@ -2584,10 +2584,10 @@ def test_cast_probing_preserves_buffers_and_recorded_values(dtype, monkeypatch):
         return model
 
     monkeypatch.setattr(_Recorder, "run", record_run)
-    # The buffer copy is a trace-probing fixture; the IR intentionally models the parameter use, not mutation.
-    traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"},
-                   check=False, objective=CROSS_ENTROPY)  # GraphModel does not execute stateful buffer mutation.
-    assert not traced.graph.fixed_inits
+    # the probing builds run before the trace refuses the forward's write (`_check_forward_writes`)
+    with pytest.raises(FrontendError, match="buf: the forward writes this buffer"):
+        trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"}, check=False,
+              objective=CROSS_ENTROPY)
     assert len(records) == 6          # three builds, each recorded at its dtype and in float64 (`_exact_record`)
     for model, before in models:
         assert torch.equal(model.buf, before)
@@ -6358,16 +6358,15 @@ def test_combined_selection_multiple_features_shapes_values_and_gradients(select
     _assert_traced_input_gradient(traced, Selected(4), inputs)
 
 
-@pytest.mark.parametrize("padding_idx,scale_grad_by_freq", [(None, False), (0, False), (None, True)])
-def test_functional_embedding_execution_options_check(padding_idx, scale_grad_by_freq):
+@pytest.mark.parametrize("padding_idx", [None, 0])
+def test_functional_embedding_execution_options_check(padding_idx):
     class Lookup(nn.Module):
         def __init__(self, width):
             super().__init__()
             self.weight = nn.Parameter(torch.randn(7, width))
 
         def forward(self, tokens):
-            return F.embedding(tokens, self.weight, padding_idx=padding_idx,
-                               scale_grad_by_freq=scale_grad_by_freq)
+            return F.embedding(tokens, self.weight, padding_idx=padding_idx)
 
     tokens = torch.tensor([[0, 1, 1, 2], [1, 3, 0, 1]])
     traced = trace(Lookup, lambda _m: (tokens,), (4, 8), {"tokens": "BT"}, objective=CROSS_ENTROPY)
@@ -6451,11 +6450,11 @@ def test_functional_linear_and_embedding_tied_weight_execute_in_both_orders(embe
 
         def forward(self, x, tokens):
             if embedding_first:
-                embedded = F.embedding(tokens, self.weight, padding_idx=0, scale_grad_by_freq=True)
+                embedded = F.embedding(tokens, self.weight, padding_idx=0)
                 logits = F.linear(x, self.weight)
             else:
                 logits = F.linear(x, self.weight)
-                embedded = F.embedding(tokens, self.weight, padding_idx=0, scale_grad_by_freq=True)
+                embedded = F.embedding(tokens, self.weight, padding_idx=0)
             return logits, embedded
 
     example = lambda m: (torch.randn(2, m.seq, m.weight.shape[1]),  # noqa: E731
@@ -6719,24 +6718,6 @@ def test_semantically_unequal_repeated_blocks_are_rejected_without_check():
 
 
 @pytest.mark.parametrize("functional", [False, True])
-@pytest.mark.parametrize("check", [False, True])
-def test_sparse_embedding_rejects_scale_grad_by_freq(functional, check):
-    class Lookup(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.weight = nn.Parameter(torch.randn(7, width))
-            self.embedding = nn.Embedding(7, width, sparse=True, scale_grad_by_freq=True)
-
-        def forward(self, tokens):
-            if functional:
-                return F.embedding(tokens, self.weight, sparse=True, scale_grad_by_freq=True)
-            return self.embedding(tokens)
-
-    with pytest.raises(FrontendError, match="scale_grad_by_freq is not supported with sparse gradients"):
-        trace(Lookup, lambda _m: (torch.tensor([[1, 2]]),), (4, 8), {"tokens": "BT"}, check=check)
-
-
-@pytest.mark.parametrize("functional", [False, True])
 def test_sparse_embedding_traces_and_checks_dense_numerical_gradient(functional):
     class Lookup(nn.Module):
         def __init__(self, width):
@@ -6770,7 +6751,6 @@ def test_functional_embedding_sparse_option_must_not_vary_with_width():
 
 @pytest.mark.parametrize("option", [
     lambda width: {"padding_idx": 0 if width == 4 else 1},
-    lambda width: {"scale_grad_by_freq": width == 8},
     lambda width: {"sparse": width == 8},
 ])
 @pytest.mark.parametrize("check", [True, False])
@@ -7998,11 +7978,11 @@ def test_concat_of_a_transposed_value_concatenates_its_executed_axis(dim):
             super().__init__()
             self.proj = nn.Linear(3, width)
 
-        def forward(self, x):
-            y = self.proj(x).transpose(0, 1)
-            return torch.cat((y, 2 * y), dim=dim).transpose(0, 1)
+        def forward(self, x, z):
+            return torch.cat((self.proj(x).transpose(0, 1), 2 * self.proj(z).transpose(0, 1)), dim=dim).transpose(0, 1)
 
-    trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
+    trace(Model, lambda _: (torch.randn(2, 5, 3), torch.randn(2, 5, 3)), (4, 8), {"x": "BTF", "z": "BTF"}, check=True,
+          objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("joined", ["keys", "queries", "batch"])
@@ -8016,20 +7996,22 @@ def test_concat_of_pairwise_scores_joins_the_traced_axis(joined):
                                               nn.Linear(width, 5))
             self.sink = nn.Parameter(torch.zeros(2))
 
-        def forward(self, x):
+        def forward(self, x, z):
             batch, length, _ = x.shape
             heads = lambda t: t.view(batch, length, 2, -1).transpose(1, 2)  # noqa: E731
             q, k, v = heads(self.q(x)), heads(self.k(x)), heads(self.v(x))
             s = q @ k.transpose(-2, -1)
             if joined == "keys":
                 y = sink_softmax(torch.cat((keymask(s, "window", count=2), s), dim=-1), self.sink) @ torch.cat((v, v), 2)
-            elif joined == "batch":
-                y = torch.cat((keymask(s, "window", count=2), s), 0).softmax(-1) @ torch.cat((v, v), 0)
+            elif joined == "batch":     # the other input's scores: rows of one input twice would not be examples
+                s_z = heads(self.q(z)) @ heads(self.k(z)).transpose(-2, -1)
+                y = torch.cat((keymask(s, "window", count=2), s_z), 0).softmax(-1) @ torch.cat((v, heads(self.v(z))), 0)
             else:
                 y = torch.cat((s, 2 * s), dim=2).softmax(-1) @ v
             return self.o(y.transpose(1, 2).reshape(y.shape[0], y.shape[2], -1))
 
-    trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
+    trace(Model, lambda _: (torch.randn(2, 5, 3), torch.randn(2, 5, 3)), (4, 8), {"x": "BTF", "z": "BTF"}, check=True,
+          objective=CROSS_ENTROPY)
 
 
 @pytest.mark.parametrize("join", ["stack", "cat"])
@@ -8080,31 +8062,6 @@ def test_concat_over_spatial_axis_executes_changed_extent_and_gradients():
 
     model = Model(4)
     inputs = (torch.randn(3, 3, 4, 7), torch.randn(3, 3, 2, 7))
-    gm = _symbolic_trace(model, inputs)
-    recorder = _Recorder(gm)
-    recorder.run(*inputs)
-    _check_graph(traced, model, inputs, gm, recorder.values)
-
-
-def test_concat_over_sliced_batch_tracks_extent_and_executes_changed_batch():
-    class Model(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.proj = nn.Linear(3, width, bias=False)
-
-        def forward(self, x):
-            y = self.proj(x)
-            return torch.cat((y[:1], y[1:]), dim=0)
-
-    traced = trace(Model, lambda _: (torch.randn(3, 4, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
-    concat = next(op for op in traced.graph.ops if op.kind == "concat")
-    assert concat.attrs["physical_axis"] == 0
-    ext = extents(traced.graph)
-    # a batch concat leaves the positions alone: the derived extent is the sliced input's
-    assert ext[concat.output].axis == ext[concat.inputs[0]].axis is not None
-
-    model = Model(4)
-    inputs = (torch.randn(7, 5, 3),)
     gm = _symbolic_trace(model, inputs)
     recorder = _Recorder(gm)
     recorder.run(*inputs)

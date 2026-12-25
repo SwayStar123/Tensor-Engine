@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 import torch
 from torch import nn
+from torch.optim.optimizer import register_optimizer_step_post_hook
 
 from tensor_engine import ADAM, MSE, SGD, Graph, Mono, MultiplierFree, derive_for, parameterize, trace
 from tensor_engine.codegen import generate
@@ -133,6 +134,35 @@ def test_a_subclass_is_refused():
         pass
     with pytest.raises(ValueError, match="not a stock torch.optim class"):
         _read(Custom)
+
+
+def _sign_hooked(params):
+    """SGD whose step pre-hook takes each gradient's sign: a sign step, read as SGD before hooks were refused."""
+    optimizer = torch.optim.SGD(params, lr=0.1)
+    optimizer.register_step_pre_hook(lambda opt, args, kwargs: [p.grad.sign_() for g in opt.param_groups
+                                                                 for p in g["params"] if p.grad is not None])
+    return optimizer
+
+
+def _instance_step(params):
+    optimizer = torch.optim.SGD(params, lr=0.1)
+    optimizer.step = lambda closure=None: None
+    return optimizer
+
+
+@pytest.mark.parametrize("build", [_sign_hooked, _instance_step], ids=["step_pre_hook", "instance_step"])
+def test_code_run_in_the_step_besides_its_class_is_refused(build):
+    with pytest.raises(ValueError, match="runs code in the step that its class's update"):
+        _read(build)
+
+
+def test_a_global_step_hook_is_refused():
+    handle = register_optimizer_step_post_hook(lambda opt, args, kwargs: None)
+    try:
+        with pytest.raises(ValueError, match="runs code in the step that its class's update"):
+            _read(lambda p: torch.optim.SGD(p, lr=0.1))
+    finally:
+        handle.remove()
 
 
 def _weights_and_biases(model):
