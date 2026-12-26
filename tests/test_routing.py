@@ -3627,7 +3627,7 @@ def test_held_reading_states_boundary_avoidance_once(case):
 @pytest.mark.parametrize("case, exposure, margin", [
     ("fresh", True, True), ("decreasing", True, True), ("training", True, False), ("beta 2", True, False),
     ("held", True, False), ("bias", False, False), ("sum", False, False), ("every member", False, False),
-    ("sphere", False, False), ("pretrained", False, False)])
+    ("sphere", False, False), ("pretrained", False, False), ("reached", False, False)])
 def test_a_fresh_gaussian_read_decides_the_exposure_and_margin_exponent(case, exposure, margin):
     """`selection.fresh_decided`: a bias-free ranking of one unconstrained Gaussian router's read is decided k / N
     (`SELECTION_EXPOSURE_AT_INIT`, Exposure.linear_rate) and, at the init reading under the default beta, beta = 1
@@ -3637,7 +3637,11 @@ def test_a_fresh_gaussian_read_decides_the_exposure_and_margin_exponent(case, ex
     g = Graph()
     x = g.input("x", g.dim("in"), encoding="dense")
     members, n = g.dim("members", base_size=4), g.dim("n", width=1)
-    logits = g.linear(x, members, "router")
+    if case == "reached":       # the router's own matrix also produces its input
+        back = g.linear(g.act(g.linear(x, members, "router"), "tanh", "a"), x.dims[0], "back")
+        logits = g.linear(back, members, "logits", shared="router")
+    else:
+        logits = g.linear(x, members, "router")
     if case == "sum":
         logits = g.add(logits, g.linear(x, members, "router_b"), "logits")
     if case == "decreasing":

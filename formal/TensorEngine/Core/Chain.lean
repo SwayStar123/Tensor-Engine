@@ -101,17 +101,17 @@ def passesAnswer (text : String) : Except String String := do
   let c ← parse text
   pure ("\n".intercalate (c.ops.filterMap fun g => g.passes.map fun i => s!"{Protocol.pctEncode g.out} {i}"))
 
-/-- Op `j`'s parameter where it is a fresh draw for the op: a nonzero draw at every use, and no input of the op depends
-    on it, carries included (`Dependence.Analysis.fresh`; `fresh_sound`). -/
-def Cert.fresh (c : Cert) (j : Nat) : Option String := do
-  let g ← c.ops[j]?
-  let p ← g.param
-  if (Dependence.analyse (c.ops.map (·.node c)) c.streams).fresh (g.node c) p then some p else none
+/-- Op `g`'s parameter where, in the analysis `a` of the lines, it is a fresh draw for the op: a draw at every use, no
+    use's output decided zero, and no input of the op depends on it across layers (`Dependence.Analysis.fresh`,
+    `Dependence.dependents`; `fresh_sound`). -/
+def Cert.fresh (c : Cert) (a : Dependence.Analysis) (g : GOp) : Option String :=
+  g.param.filter fun p => a.fresh (g.node c) p
 
 /-- The fresh-draw decision (`Cert.fresh`) of the same lines: `<output> <parameter>` for each op it decides. -/
 def freshAnswer (text : String) : Except String String := do
   let c ← parse text
-  pure ("\n".intercalate (c.ops.zipIdx.filterMap fun (g, j) =>
-    (c.fresh j).map fun p => s!"{Protocol.pctEncode g.out} {Protocol.pctEncode p}"))
+  let a := Dependence.analyse (c.ops.map (·.node c)) c.streams
+  pure ("\n".intercalate (c.ops.filterMap fun g =>
+    (c.fresh a g).map fun p => s!"{Protocol.pctEncode g.out} {Protocol.pctEncode p}"))
 
 end TensorEngine.Core.Cert
