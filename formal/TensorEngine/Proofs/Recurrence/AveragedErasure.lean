@@ -407,37 +407,44 @@ lemma fresh_of_past {mΩ : MeasurableSpace Ω} {P : Measure Ω}
   rw [IndepFun_iff_Indep] at h' ⊢
   exact indep_of_indep_of_le_left h' ((hf.mono hle le_rfl).comap_le)
 
-/-- **The averaged erasure horizon on the executed scan** (the claim `delta_rule_erasure_horizon`): `E t` the read
-    energy after position `t` over one-hot queries, i.e. state column `j`'s energy. -/
+/-- **The averaged erasure horizon on the executed scan** (the claim `delta_rule_erasure_horizon`): `E j s` the read
+    energy of column `j` over one-hot queries after `s` writes, i.e. state column `j`'s energy. -/
 theorem erasure_horizon_scan {Ω : Type*} [MeasureSpace Ω] (k : Fin T → Ω → Fin n → ℝ) (v : Fin T → Ω → Fin m → ℝ)
-    (β : Fin T → Ω → ℝ) (j : Fin m) (lo hi L H : ℝ) (hn : 0 < n) (hk : ∀ p a, Measurable fun ω => k p ω a)
-    (hβ : ∀ p, Measurable (β p)) (hw : ∀ p i, MemLp (fun ω => β p ω * k p ω i * v p ω j) 2 volume)
+    (β : Fin T → Ω → ℝ) (lo hi L H : ℝ) (E : Fin m → ℕ → ℝ) (hn : 0 < n) (hk : ∀ p a, Measurable fun ω => k p ω a)
+    (hβ : ∀ p, Measurable (β p)) (hw : ∀ p i j, MemLp (fun ω => β p ω * k p ω i * v p ω j) 2 volume)
     (hiso : ∀ p a b, ∫ ω, k p ω a / Real.sqrt (∑ l, k p ω l ^ 2) * (k p ω b / Real.sqrt (∑ l, k p ω l ^ 2)) =
       if a = b then 1 / (n : ℝ) else 0)
     (hfresh : ∀ (p : Fin T) (a b : Fin n), IndepFun (fun ω (s : Fin T) => if s < p then (k s ω, v s ω, β s ω) else 0)
       (fun ω => k p ω a / Real.sqrt (∑ l, k p ω l ^ 2) * (k p ω b / Real.sqrt (∑ l, k p ω l ^ 2))) volume)
     (hlo : 0 < lo) (hle : lo ≤ hi) (hhi : hi < 2)
     (hband : ∀ p, ∀ᵐ ω, lo ≤ β p ω * ∑ l, k p ω l ^ 2 ∧ β p ω * ∑ l, k p ω l ^ 2 ≤ hi) (hL : 0 ≤ L)
-    (hW : ∀ p, L ≤ ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ∧ ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ≤ H)
-    (E : Fin T → ℝ) (hE : ∀ t, E t = ∫ ω, ∑ i, (deltaRuleScan true (fun _ l => if l = i then 1 else 0)
-      (fun s => k s ω) (fun s => v s ω) (fun _ _ => 1) (fun s => β s ω) t j) ^ 2) :
-    (∀ s t : Fin T, t.val = s.val + 1 → (1 - 2 / (n : ℝ)) * E s + L / 2 ≤ E t ∧
-      E t ≤ (1 - min lo (2 - hi) / n) * E s + H / min lo (2 - hi)) ∧
-    (∀ t : Fin T, E t ≤ H / min lo (2 - hi) * min ((t.val : ℝ) + 1) (n / min lo (2 - hi))) ∧
-    (2 ≤ n → ∀ t : Fin T, L / 6 * min ((t.val : ℝ) + 1) n ≤ E t) := by
-  have hE' : ∀ t : Fin T, E t = energy k v β volume j (t.val + 1) := fun t => by
+    (hW : ∀ p j, L ≤ ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ∧ ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ≤ H)
+    (hE0 : ∀ j, E j 0 = 0)
+    (hE : ∀ (t : Fin T) j, E j (t.val + 1) = ∫ ω, ∑ i, (deltaRuleScan true (fun _ l => if l = i then 1 else 0)
+      (fun s => k s ω) (fun s => v s ω) (fun _ _ => 1) (fun s => β s ω) t j) ^ 2) (j : Fin m) (t : Fin T) :
+    ((1 - 2 / (n : ℝ)) * E j t.val + L / 2 ≤ E j (t.val + 1) ∧
+      E j (t.val + 1) ≤ (1 - min lo (2 - hi) / n) * E j t.val + H / min lo (2 - hi)) ∧
+    E j (t.val + 1) ≤ H / min lo (2 - hi) * min ((t.val : ℝ) + 1) (n / min lo (2 - hi)) ∧
+    ∀ (_ : 2 ≤ n), L / 6 * min ((t.val : ℝ) + 1) n ≤ E j (t.val + 1) := by
+  have hsucc : ∀ t : Fin T, E j (t.val + 1) = energy k v β volume j (t.val + 1) := fun t => by
     rw [hE, energy]
     exact integral_congr_ae (ae_of_all _ fun ω => scan_energy j t ω)
+  have hcur : E j t.val = energy k v β volume j t.val := by
+    rcases ht : t.val with _ | s
+    · rw [hE0]
+      simp [energy, col]
+    · have h := hsucc ⟨s, by omega⟩
+      simpa using h
   have hf := fresh_of_past (k := k) (v := v) (β := β) hfresh
-  have ch := fun t => erasure_chain hn hk hβ hiso hf hlo hle hhi hband j hw hL hW t
-  refine ⟨fun s t hst => ?_, fun t => ?_, fun hn2 t => ?_⟩
-  · have h := erasure_chain_step hk hβ hiso hf hlo hle hhi hband j hw hW t
-    rw [hE', hE', ← hst]
-    exact h
-  · rw [hE', mul_min_of_nonneg _ _ (div_nonneg (hL.trans ((hW t).1.trans (hW t).2)) (band_c hlo hle hhi).1.le)]
-    exact (ch t).2.1.trans (ch t).2.2
-  · rw [hE']
-    exact (ch t).1 hn2
+  have ch := erasure_chain hn hk hβ hiso hf hlo hle hhi hband j (hw · · j) hL (hW · j) t
+  refine ⟨?_, ?_, fun hn2 => ?_⟩
+  · rw [hcur, hsucc]
+    exact erasure_chain_step hk hβ hiso hf hlo hle hhi hband j (hw · · j) (hW · j) t
+  · rw [hsucc, mul_min_of_nonneg _ _ (div_nonneg (hL.trans ((hW t j).1.trans (hW t j).2))
+      (band_c hlo hle hhi).1.le)]
+    exact ch.2.1.trans ch.2.2
+  · rw [hsucc]
+    exact ch.1 hn2
 
 /-- Witness: two positions, two key and value channels; independent fair coins pick each key from {e₀, e₁}, each
     value from ±(1, 1) and each strength from {1, 1/2} (θ ∈ [1/2, 1], c = 1/2, W = 5/8): the chain's bounds hold. -/

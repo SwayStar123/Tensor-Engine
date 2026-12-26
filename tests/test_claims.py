@@ -230,8 +230,6 @@ _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_b
     ("norm_mlp_init_eps0", "statement"): "'not derived' is about steps t >= 1, which the claim does not cover",
     ("prenorm_gain_adam_trained_alpha_one", "statement"): "'not derived' is about alpha = 1/2, outside this alpha = 1 "
                                                           "claim",
-    ("delta_rule_decay_weights", "effective memory"): "'not derived' is the erasure horizon's key rank, outside this "
-                                                      "any-keys bound; its theta in [0, 2] is in its statement",
     ("rank_window", "statement"): "'not derived' names its scope: a sequence, not a matrix",
     ("depthmix_spread_weights", "random depth query"): "'not derived' is the entries' near-orthogonality and count, "
                                                        "outside this any-logits weight bound",

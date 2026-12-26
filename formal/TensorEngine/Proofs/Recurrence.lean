@@ -369,9 +369,9 @@ theorem delta_rule_state_cap_scaling_holds : delta_rule_state_cap_scaling := by
 /-! ### delta_rule_erasure_horizon -/
 
 theorem delta_rule_erasure_horizon_identity_holds : delta_rule_erasure_horizon_identity := by
-  intro Ω _ _ T n m k v β j lo hi L H E hn hk hβ hw hiso hfresh hlo hle hhi hband hL hW hE
-  exact DeltaMemory.Averaged.erasure_horizon_scan k v β j lo hi L H hn hk hβ hw hiso hfresh hlo hle hhi hband hL hW
-    E hE
+  intro Ω _ _ T n m k v β lo hi L H E hn hk hβ hw hiso hfresh hlo hle hhi hband hL hW hE0 hE j t
+  exact DeltaMemory.Averaged.erasure_horizon_scan k v β lo hi L H E hn hk hβ hw hiso hfresh hlo hle hhi hband hL hW
+    hE0 hE j t
 
 theorem delta_rule_erasure_horizon_scaling_holds : delta_rule_erasure_horizon_scaling := by
   intro N g dk c K hdk hc hc1 hsize T

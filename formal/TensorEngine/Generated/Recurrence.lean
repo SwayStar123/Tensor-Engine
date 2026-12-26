@@ -283,11 +283,11 @@ def delta_rule_state_cap_scaling : Prop :=
     Read by (generated): defn.chain.factor. -/
 def delta_rule_erasure_horizon_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
-    {T n m : ℕ} (k : Fin T → Ω → Fin n → ℝ) (v : Fin T → Ω → Fin m → ℝ) (β : Fin T → Ω → ℝ) (j : Fin m)
-    (lo hi L H : ℝ) (E : Fin T → ℝ),
+    {T n m : ℕ} (k : Fin T → Ω → Fin n → ℝ) (v : Fin T → Ω → Fin m → ℝ) (β : Fin T → Ω → ℝ) (lo hi L H : ℝ)
+    (E : Fin m → ℕ → ℝ),
     ∀ (hr_input_width : 0 < n),
     ∀ (hr_measurable : ∀ p a, Measurable fun ω => k p ω a), ∀ (hr_measurable : ∀ p, Measurable (β p)),
-    ∀ (hr_memlp_two : ∀ p i, MemLp (fun ω => β p ω * k p ω i * v p ω j) 2 volume),
+    ∀ (hr_memlp_two : ∀ p i j, MemLp (fun ω => β p ω * k p ω i * v p ω j) 2 volume),
     ∀ (hp_isotropic_erasure_keys : ∀ p a b, ∫ ω, k p ω a / Real.sqrt (∑ l, k p ω l ^ 2) *
       (k p ω b / Real.sqrt (∑ l, k p ω l ^ 2)) = if a = b then 1 / (n : ℝ) else 0),
     ∀ (hp_fresh_erasure_keys : ∀ (p : Fin T) (a b : Fin n),
@@ -297,19 +297,21 @@ def delta_rule_erasure_horizon_identity : Prop :=
     ∀ (hp_erasure_strength_band : hi < 2),
     ∀ (hp_erasure_strength_band : ∀ p, ∀ᵐ ω, lo ≤ β p ω * ∑ l, k p ω l ^ 2 ∧ β p ω * ∑ l, k p ω l ^ 2 ≤ hi),
     ∀ (hp_erasure_strength_band : 0 ≤ L),
-    ∀ (hp_erasure_strength_band : ∀ p, L ≤ ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ∧
+    ∀ (hp_erasure_strength_band : ∀ p j, L ≤ ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ∧
       ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ≤ H),
-    ∀ (hd_scan_state : ∀ t, E t = ∫ ω, ∑ i, (Ops.deltaRuleScan true (fun _ l => if l = i then 1 else 0)
-      (fun s => k s ω) (fun s => v s ω) (fun _ _ => 1) (fun s => β s ω) t j) ^ 2),
-    (∀ s t : Fin T, t.val = s.val + 1 → (1 - 2 / (n : ℝ)) * E s + L / 2 ≤ E t ∧
-      E t ≤ (1 - min lo (2 - hi) / n) * E s + H / min lo (2 - hi)) ∧
-    (∀ t : Fin T, E t ≤ H / min lo (2 - hi) * min ((t.val : ℝ) + 1) (n / min lo (2 - hi))) ∧
-    (2 ≤ n → ∀ t : Fin T, L / 6 * min ((t.val : ℝ) + 1) n ≤ E t)
+    ∀ (hd_scan_state : ∀ j, E j 0 = 0),
+    ∀ (hd_scan_state : ∀ (t : Fin T) j, E j (t.val + 1) = ∫ ω, ∑ i, (Ops.deltaRuleScan true
+      (fun _ l => if l = i then 1 else 0) (fun s => k s ω) (fun s => v s ω) (fun _ _ => 1) (fun s => β s ω) t j) ^ 2),
+    ∀ j (t : Fin T),
+      ((1 - 2 / (n : ℝ)) * E j t.val + L / 2 ≤ E j (t.val + 1) ∧
+        E j (t.val + 1) ≤ (1 - min lo (2 - hi) / n) * E j t.val + H / min lo (2 - hi)) ∧
+      E j (t.val + 1) ≤ H / min lo (2 - hi) * min ((t.val : ℝ) + 1) (n / min lo (2 - hi)) ∧
+      ∀ (hd_two_key_channels : 2 ≤ n), L / 6 * min ((t.val : ℝ) + 1) n ≤ E j (t.val + 1)
 
 /-- Exponent reading of `delta_rule_erasure_horizon_identity` (coefficients generated from the engine). -/
 def delta_rule_erasure_horizon_scaling : Prop :=
   ∀ (N g dk c K : ℝ), ∀ (hr_at_least_one_term : 1 ≤ dk), ∀ (hp_erasure_strength_band : 0 < c),
-    ∀ (hp_erasure_strength_band : c ≤ 1), dk ≤ K * N ^ g → ∀ T : ℕ,
+    ∀ (hp_erasure_strength_band : c ≤ 1), ∀ (hd_key_size : dk ≤ K * N ^ g), ∀ T : ℕ,
     ∑ t ∈ Finset.range (T + 1), (1 - c / dk) ^ t ≤ K / c * N ^ ((1 : ℝ) * g)
 
 /-- A window sum o = sum_{j<K} w_j u_j of one channel's K taps w (the short causal convolution `primitives.shortconv.short_conv`, zero-padded: u_j = x_{t-j}, 0 before the first position; its input gradient, the transposed convolution, is the same sum over u_j = g_{t+j}). (1) For random taps at init, pairwise orthogonal (E[w_j w_j'] = 0 for j != j', e.g. independent mean-zero) of second moment s^2, the tap vector independent of the window vector, all in L^2: exactly E[o^2] = s^2 sum_j E[u_j^2]; the window's correlation across positions does not enter (the random taps decorrelate it). (2) Deterministic, any taps and window: o^2 <= (sum_j w_j^2)(sum_j u_j^2) (Cauchy-Schwarz), attained for taps aligned with the window (grown taps). Exponent reading with K = N^taps, taps of scale N^sigma, window entries N^x: sigma + taps + x (aligned) or sigma + taps/2 + x (random taps). K is fixed for a short convolution, so both read sigma + x: the op passes its input's scale times its taps'.

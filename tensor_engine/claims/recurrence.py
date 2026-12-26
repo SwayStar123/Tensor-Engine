@@ -631,11 +631,11 @@ DELTA_RULE_ERASURE_HORIZON = Claim(
                "(K / c) N^g for dk <= K N^g: the horizon has dk's scale."),
     terms=((("key", F(1)),),),
     lean_identity=PROBABILITY + """
-  {T n m : ℕ} (k : Fin T → Ω → Fin n → ℝ) (v : Fin T → Ω → Fin m → ℝ) (β : Fin T → Ω → ℝ) (j : Fin m)
-  (lo hi L H : ℝ) (E : Fin T → ℝ),
+  {T n m : ℕ} (k : Fin T → Ω → Fin n → ℝ) (v : Fin T → Ω → Fin m → ℝ) (β : Fin T → Ω → ℝ) (lo hi L H : ℝ)
+  (E : Fin m → ℕ → ℝ),
   ∀ (hr_input_width : 0 < n),
   ∀ (hr_measurable : ∀ p a, Measurable fun ω => k p ω a), ∀ (hr_measurable : ∀ p, Measurable (β p)),
-  ∀ (hr_memlp_two : ∀ p i, MemLp (fun ω => β p ω * k p ω i * v p ω j) 2 volume),
+  ∀ (hr_memlp_two : ∀ p i j, MemLp (fun ω => β p ω * k p ω i * v p ω j) 2 volume),
   ∀ (hp_isotropic_erasure_keys : ∀ p a b, ∫ ω, k p ω a / Real.sqrt (∑ l, k p ω l ^ 2) *
     (k p ω b / Real.sqrt (∑ l, k p ω l ^ 2)) = if a = b then 1 / (n : ℝ) else 0),
   ∀ (hp_fresh_erasure_keys : ∀ (p : Fin T) (a b : Fin n),
@@ -645,18 +645,20 @@ DELTA_RULE_ERASURE_HORIZON = Claim(
   ∀ (hp_erasure_strength_band : hi < 2),
   ∀ (hp_erasure_strength_band : ∀ p, ∀ᵐ ω, lo ≤ β p ω * ∑ l, k p ω l ^ 2 ∧ β p ω * ∑ l, k p ω l ^ 2 ≤ hi),
   ∀ (hp_erasure_strength_band : 0 ≤ L),
-  ∀ (hp_erasure_strength_band : ∀ p, L ≤ ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ∧
+  ∀ (hp_erasure_strength_band : ∀ p j, L ≤ ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ∧
     ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ≤ H),
-  ∀ (hd_scan_state : ∀ t, E t = ∫ ω, ∑ i, (Ops.deltaRuleScan true (fun _ l => if l = i then 1 else 0)
-    (fun s => k s ω) (fun s => v s ω) (fun _ _ => 1) (fun s => β s ω) t j) ^ 2),
-  (∀ s t : Fin T, t.val = s.val + 1 → (1 - 2 / (n : ℝ)) * E s + L / 2 ≤ E t ∧
-    E t ≤ (1 - min lo (2 - hi) / n) * E s + H / min lo (2 - hi)) ∧
-  (∀ t : Fin T, E t ≤ H / min lo (2 - hi) * min ((t.val : ℝ) + 1) (n / min lo (2 - hi))) ∧
-  (2 ≤ n → ∀ t : Fin T, L / 6 * min ((t.val : ℝ) + 1) n ≤ E t)
+  ∀ (hd_scan_state : ∀ j, E j 0 = 0),
+  ∀ (hd_scan_state : ∀ (t : Fin T) j, E j (t.val + 1) = ∫ ω, ∑ i, (Ops.deltaRuleScan true
+    (fun _ l => if l = i then 1 else 0) (fun s => k s ω) (fun s => v s ω) (fun _ _ => 1) (fun s => β s ω) t j) ^ 2),
+  ∀ j (t : Fin T),
+    ((1 - 2 / (n : ℝ)) * E j t.val + L / 2 ≤ E j (t.val + 1) ∧
+      E j (t.val + 1) ≤ (1 - min lo (2 - hi) / n) * E j t.val + H / min lo (2 - hi)) ∧
+    E j (t.val + 1) ≤ H / min lo (2 - hi) * min ((t.val : ℝ) + 1) (n / min lo (2 - hi)) ∧
+    ∀ (hd_two_key_channels : 2 ≤ n), L / 6 * min ((t.val : ℝ) + 1) n ≤ E j (t.val + 1)
 """,
     lean_scaling="""
 ∀ (N g dk c K : ℝ), ∀ (hr_at_least_one_term : 1 ≤ dk), ∀ (hp_erasure_strength_band : 0 < c),
-  ∀ (hp_erasure_strength_band : c ≤ 1), dk ≤ K * N ^ g → ∀ T : ℕ,
+  ∀ (hp_erasure_strength_band : c ≤ 1), ∀ (hd_key_size : dk ≤ K * N ^ g), ∀ T : ℕ,
   ∑ t ∈ Finset.range (T + 1), (1 - c / dk) ^ t ≤ K / c * N ^ ({c0_key} * g)
 """,
     rests=(FRESH_ERASURE_KEYS, ISOTROPIC_ERASURE_KEYS, ERASURE_STRENGTH_BAND),
