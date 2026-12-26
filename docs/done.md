@@ -3282,3 +3282,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   free multiplier's placement-dependent tensors (`Graph.factor_interior`), a routed group's coherent member sum over its
   active members (`grouped.SPARSE_MEMBERS`), a factor a parameter absorbs maximised with its init and no step cap on
   the output between (`Graph.factor_absorbers`), every non-failed desideratum member stated.
+- **Unconditional innovation bound (2026-12-26).** `fresh_gaussian_innovation` now proves (n - Q) E[k² |g|²] ≤ E|S|² on
+  μ ⊗ weightLaw for S = C(u) + k Wᵀ g(u), u = k W X, g and C any measurable functions of ω and u (Gaussian rotation
+  invariance splits W into the block u reads and an independent one), with `fresh_gaussian_innovation_witness`; the
+  stated premise `INNOVATION_CONDITIONING` and its charge are gone.

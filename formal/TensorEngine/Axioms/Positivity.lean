@@ -44,6 +44,7 @@ namespace TensorEngine
 #print axioms centred_sum_noncancel_rademacher
 #print axioms fresh_weight_conditioning_witness
 #print axioms fresh_weight_conditioning_sum_witness
+#print axioms fresh_gaussian_innovation_witness
 #print axioms rms_norm_backward_lower_init_independent
 #print axioms layer_norm_backward_lower_init_independent
 #print axioms l2_norm_backward_lower_init_independent

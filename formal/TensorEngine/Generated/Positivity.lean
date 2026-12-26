@@ -79,16 +79,22 @@ def fresh_weight_conditioning_sum_identity : Prop :=
     (∫ z, (Ops.biasAdd (A z.1) (Ops.sumFin K fun i => B i z)) ^ 2 ∂P) = (∫ ω, (A ω) ^ 2 ∂μ) + ∑ i, ∫ z, (B i z) ^ 2 ∂P ∧
     (∫ ω, |A ω| ∂μ) ≤ ∫ z, |Ops.biasAdd (A z.1) (Ops.sumFin K fun i => B i z)| ∂P
 
-/-- A fresh Gaussian draw's innovation is never cancelled. W (m x n, iid N(0, s^2)) read once, as u = W X (X: n x Q, its inputs, Q < n), with output gradient G (m x Q): conditioned on everything but its innovation W'P (W = u X^+ + W'P, P = I - X X^+, W' an independent copy) the gradient sum at its input is S = C + N with C fixed (every other part, any dependence on u) and N = P W'^T G centred Gaussian of covariance s^2 (G^T G) kron P, so V = E|N|^2 = s^2 ||G||^2 (n - rank X) >= s^2 ||G||^2 (n - Q). In the covariance's eigenbasis, N_j = sigma_j z_j with z iid N(0, 1) and S_j = c_j + sigma_j z_j (the sum as executed: `Ops.biasAdd`): (a) E|S|^2 >= V = sum_j sigma_j^2, (b) P(|S|^2 < eps V) <= sqrt(e eps) for every eps > 0 (Chernoff at t = 1/(2 eps V): E exp(-t (c + sigma z)^2) <= (1 + 2 t sigma^2)^(-1/2), the shift only lowering it, and prod_j (1 + 2 t sigma_j^2) >= 1 + 2 t V). Lean proves (a) and (b) for the conditioned vector only; the conditioning (W(I - X X^+) independent of G and C), the rotation to the eigenbasis and the integration over the conditioning are `INNOVATION_CONDITIONING`.
-    Used by: `solve._state_consumer_sums` at init: a consumer sum witnessed by a fresh Gaussian innovation (`backward_scale.innovation`), resting on innovation conditioning (`INNOVATION_CONDITIONING`).
+/-- A fresh Gaussian draw's innovation is not cancelled in mean square. On (Omega, mu) x weightLaw m n (W iid N(0, 1), the std in the multiplier k), W is read once, as u_q = linear k W X_q (Q inputs X_q in R^n, Q the per-step uses at the derivation's batch), and the gradient sum at its input is S_q = C(u)_q + linearT k W g(u)_q (`Ops.biasAdd`): k and X depend on omega only, the output gradient g and the other contributions C on omega and on W only through u, all measurably. If |S|^2 is integrable, (n - Q) E[k^2 |g|^2] <= E|S|^2. Proof: rotate to an orthonormal basis whose first n - rank X vectors are orthogonal to every X_q (Gaussian rotation invariance, `stdGaussian_eq_map_pi_orthonormalBasis`); W splits into independent blocks, u reads only the second, and the first adds at least k^2 |g|^2 along each of the n - rank X >= n - Q unseen directions. `fresh_gaussian_innovation_witness`: g = +-1, E|S|^2 >= 1.
+    Used by: `solve._state_consumer_sums` at init: a consumer sum witnessed by a fresh Gaussian innovation (`backward_scale.innovation`).
     Mentioned, not read, by (generated): backward_scale.innovation. -/
 def fresh_gaussian_innovation_identity : Prop :=
-  ∀ (k : ℕ) (c σ : Fin k → ℝ),
-    let P := Measure.pi fun _ : Fin k => gaussianReal 0 1
-    let S := fun z : Fin k → ℝ => ∑ j, (Ops.biasAdd (c j) (σ j * z j)) ^ 2
-    let V := ∑ j, σ j ^ 2
-    V ≤ ∫ z, S z ∂P ∧
-    ∀ ε : ℝ, 0 < ε → (P {z | S z < ε * V}).toReal ≤ Real.sqrt (Real.exp 1 * ε)
+  ∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [hd_probability_space : IsProbabilityMeasure μ]
+    (m n Q : ℕ) (k : Ω → ℝ) (X : Ω → Fin Q → Fin n → ℝ)
+    (g : Ω → (Fin Q → Fin m → ℝ) → Fin Q → Fin m → ℝ) (C : Ω → (Fin Q → Fin m → ℝ) → Fin Q → Fin n → ℝ),
+    ∀ (hr_measurable : Measurable k) (hr_measurable : Measurable X)
+      (hr_measurable : Measurable fun p : Ω × (Fin Q → Fin m → ℝ) => g p.1 p.2)
+      (hr_measurable : Measurable fun p : Ω × (Fin Q → Fin m → ℝ) => C p.1 p.2),
+    let P := μ.prod (Limits.weightLaw m n)
+    let u := fun (z : Ω × (Fin m → Fin n → ℝ)) (q : Fin Q) => Ops.linear (k z.1) z.2 (X z.1 q)
+    let S := fun (z : Ω × (Fin m → Fin n → ℝ)) (q : Fin Q) (j : Fin n) =>
+      Ops.biasAdd (C z.1 (u z) q j) (Ops.linearT (k z.1) z.2 (g z.1 (u z) q) j)
+    ∀ (hr_integrable : Integrable (fun z => ∑ q, ∑ j, S z q j ^ 2) P),
+    ((n : ℝ) - Q) * (∫ z, k z.1 ^ 2 * ∑ q, ∑ a, g z.1 (u z) q a ^ 2 ∂P) ≤ ∫ z, ∑ q, ∑ j, S z q j ^ 2 ∂P
 
 /-- A strictly dominant term survives any other term, with NO correlation hypothesis (reverse triangle inequality in L^2): for X, Y in L^2 with 4 E[Y^2] <= E[X^2], E[(X + Y)^2] >= E[X^2] / 4 (the sum as executed: `Ops.biasAdd`; pointwise (x + y)^2 >= x^2 / 2 - y^2). The same holds deterministically for vectors (changes, which are correlated by construction): 4 ms(y) <= ms(x) implies ms(x + y) >= ms(x) / 4. Exponent reading: if E[X^2] = a N^(2e) and E[Y^2] <= b N^(2e') with e' < e (the other terms bounded by the upper-bound soundness of the rules), then 4 b N^(2e') <= a N^(2e) as soon as N >= N0 = (4b/a)^(1/(2(e - e'))), so the sum attains the dominant exponent e (with constant 1/4) for N >= N0. Only TIES (e' = e) with possibly negative correlation need a hypothesis (`noncancel_correlated`); they are the cancellation cases recorded as upper_only in ATTAINS.
     Used by: ATTAINS (any sum whose attained term strictly dominates the others in exponent: add / bias / residual / lerp changes in training, where ties can cancel). -/

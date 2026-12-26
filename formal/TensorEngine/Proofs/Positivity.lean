@@ -15,7 +15,6 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Positivity
 import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Positivity.Attention
-import TensorEngine.Proofs.Positivity.Conditioning
 import TensorEngine.Proofs.Positivity.Elementwise
 import TensorEngine.Proofs.Positivity.Innovation
 import TensorEngine.Proofs.Positivity.NonCancel
@@ -133,8 +132,38 @@ theorem fresh_weight_conditioning_sum_identity_holds : fresh_weight_conditioning
   exact Positivity.fresh_sum μ m n A k c g hA hF
 
 theorem fresh_gaussian_innovation_identity_holds : fresh_gaussian_innovation_identity := by
-  intro k c σ
-  exact Positivity.gaussian_innovation k c σ
+  intro Ω _ μ _ m n Q k X g C hk hX hg hC P u S hS
+  simp only [S, biasAdd] at hS ⊢
+  exact Positivity.fresh_innovation μ k X g C hk hX hg hC hS
+
+/-- Non-vacuity: on the uniform two-point space, a 1 x 2 draw read at the input e₁ (Q = 1 < n = 2) with output gradient
+g = ±1 (nonconstant) and no other contribution: the hypotheses hold and E|S|² ≥ (2 - 1) E g² = 1. -/
+theorem fresh_gaussian_innovation_witness :
+    let μ : Measure (Fin 2) := (2 : ENNReal)⁻¹ • Measure.count
+    let A : Fin 2 → ℝ := fun i => if i = 0 then 1 else -1
+    A 0 ≠ A 1 ∧ 1 ≤ ∫ z, ∑ _q : Fin 1, ∑ j : Fin 2,
+      (Ops.biasAdd 0 (Ops.linearT 1 z.2 (fun _ => A z.1) j)) ^ 2 ∂(μ.prod (Limits.weightLaw 1 2)) := by
+  intro μ A
+  have : IsProbabilityMeasure μ := by
+    constructor
+    simp [μ, Measure.smul_apply, Measure.count_apply_finite]
+    exact ENNReal.inv_mul_cancel (by norm_num) (by norm_num)
+  have hA2 : ∀ i, A i ^ 2 = 1 := fun i => by
+    simp only [A]
+    split_ifs <;> norm_num
+  have hS : ∀ z : Fin 2 × (Fin 1 → Fin 2 → ℝ), ∑ _q : Fin 1, ∑ j : Fin 2,
+      (Ops.biasAdd 0 (Ops.linearT 1 z.2 (fun _ => A z.1) j)) ^ 2 = ∑ j : Fin 2, z.2 0 j ^ 2 := fun z => by
+    simp [biasAdd, mul_pow, hA2]
+  have hint : Integrable (fun z : Fin 2 × (Fin 1 → Fin 2 → ℝ) => ∑ j : Fin 2, z.2 0 j ^ 2)
+      (μ.prod (Limits.weightLaw 1 2)) :=
+    (integrable_finsetSum _ fun j _ => (Positivity.weightLaw_coord_memLp 1 2 0 j).integrable_sq).comp_snd μ
+  have h := fresh_gaussian_innovation_identity_holds μ 1 2 1 (fun _ => 1) (fun _ _ j => if j = 0 then 1 else 0)
+    (fun ω _ _ _ => A ω) (fun _ _ _ _ => 0) measurable_const (Measurable.of_discrete) (by fun_prop)
+    measurable_const (by simpa only [hS] using hint)
+  simp only [hA2] at h
+  refine ⟨by norm_num [A], ?_⟩
+  norm_num at h ⊢
+  linarith
 
 /-- Non-vacuity: two fresh parts on the uniform two-point space, A = g_1 = g_2 = ±1 (nonconstant), k = c = 1: each
 part has E B_i² = 1 and E(A + B_1 + B_2)² = 3 = E A² + E B_1² + E B_2². -/

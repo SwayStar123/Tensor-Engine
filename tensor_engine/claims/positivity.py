@@ -20,7 +20,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`;
 from __future__ import annotations
 
 from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
-from ..assumptions import (INNOVATION_CONDITIONING, ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
+from ..assumptions import (ACT_GRADIENT_INDEPENDENCE, ATTAINED_ACCUMULATED_UPDATE, ATTAINED_ALIGNMENT,
                            ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, ATTAINED_SCORE_SCALE, ATTAINED_STEP_ACTION,
                            ATTAINED_TRAINING_GRADIENT_SUM, COEFFICIENT_GRADIENT_INDEPENDENCE,
                            CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, CONTRACT_GRADIENT_INDEPENDENCE, GAUSSIAN_ACT_INPUT,
@@ -174,27 +174,30 @@ FRESH_WEIGHT_CONDITIONING_SUM = Claim(
 FRESH_GAUSSIAN_INNOVATION = Claim(
     name="fresh_gaussian_innovation",
     used_by="`solve._state_consumer_sums` at init: a consumer sum witnessed by a fresh Gaussian innovation "
-            "(`backward_scale.innovation`), resting on innovation conditioning (`INNOVATION_CONDITIONING`)",
-    statement=("A fresh Gaussian draw's innovation is never cancelled. W (m x n, iid N(0, s^2)) read once, as u = W X "
-               "(X: n x Q, its inputs, Q < n), with output gradient G (m x Q): conditioned on everything but its "
-               "innovation W'P (W = u X^+ + W'P, P = I - X X^+, W' an independent copy) the gradient sum at its input "
-               "is S = C + N with C fixed (every other part, any dependence on u) and N = P W'^T G centred Gaussian "
-               "of covariance s^2 (G^T G) kron P, so V = E|N|^2 = s^2 ||G||^2 (n - rank X) >= s^2 ||G||^2 (n - Q). In "
-               "the covariance's eigenbasis, N_j = sigma_j z_j with z iid N(0, 1) and S_j = c_j + sigma_j z_j (the sum "
-               "as executed: `Ops.biasAdd`): (a) E|S|^2 >= V = sum_j sigma_j^2, (b) P(|S|^2 < eps V) <= sqrt(e eps) "
-               "for every eps > 0 (Chernoff at t = 1/(2 eps V): E exp(-t (c + sigma z)^2) <= (1 + 2 t sigma^2)^(-1/2), "
-               "the shift only lowering it, and prod_j (1 + 2 t sigma_j^2) >= 1 + 2 t V). Lean proves (a) and (b) for "
-               "the conditioned vector only; the conditioning (W(I - X X^+) independent of G and C), the rotation to "
-               "the eigenbasis and the integration over the conditioning are `INNOVATION_CONDITIONING`."),
+            "(`backward_scale.innovation`)",
+    statement=("A fresh Gaussian draw's innovation is not cancelled in mean square. On (Omega, mu) x weightLaw m n "
+               "(W iid N(0, 1), the std in the multiplier k), W is read once, as u_q = linear k W X_q (Q inputs X_q in "
+               "R^n, Q the per-step uses at the derivation's batch), and the gradient sum at its input is S_q = C(u)_q "
+               "+ linearT k W g(u)_q (`Ops.biasAdd`): k and X depend on omega only, the output gradient g and the other "
+               "contributions C on omega and on W only through u, all measurably. If |S|^2 is integrable, (n - Q) "
+               "E[k^2 |g|^2] <= E|S|^2. Proof: rotate to an orthonormal basis whose first n - rank X vectors are "
+               "orthogonal to every X_q (Gaussian rotation invariance, `stdGaussian_eq_map_pi_orthonormalBasis`); W "
+               "splits into independent blocks, u reads only the second, and the first adds at least k^2 |g|^2 along "
+               "each of the n - rank X >= n - Q unseen directions. `fresh_gaussian_innovation_witness`: g = +-1, "
+               "E|S|^2 >= 1."),
     terms=(),
-    rests=(INNOVATION_CONDITIONING,),
-    conditional_on=(INNOVATION_CONDITIONING.name,),
-    lean_identity="""∀ (k : ℕ) (c σ : Fin k → ℝ),
-  let P := Measure.pi fun _ : Fin k => gaussianReal 0 1
-  let S := fun z : Fin k → ℝ => ∑ j, (Ops.biasAdd (c j) (σ j * z j)) ^ 2
-  let V := ∑ j, σ j ^ 2
-  V ≤ ∫ z, S z ∂P ∧
-  ∀ ε : ℝ, 0 < ε → (P {z | S z < ε * V}).toReal ≤ Real.sqrt (Real.exp 1 * ε)
+    lean_identity="""∀ {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [hd_probability_space : IsProbabilityMeasure μ]
+  (m n Q : ℕ) (k : Ω → ℝ) (X : Ω → Fin Q → Fin n → ℝ)
+  (g : Ω → (Fin Q → Fin m → ℝ) → Fin Q → Fin m → ℝ) (C : Ω → (Fin Q → Fin m → ℝ) → Fin Q → Fin n → ℝ),
+  ∀ (hr_measurable : Measurable k) (hr_measurable : Measurable X)
+    (hr_measurable : Measurable fun p : Ω × (Fin Q → Fin m → ℝ) => g p.1 p.2)
+    (hr_measurable : Measurable fun p : Ω × (Fin Q → Fin m → ℝ) => C p.1 p.2),
+  let P := μ.prod (Limits.weightLaw m n)
+  let u := fun (z : Ω × (Fin m → Fin n → ℝ)) (q : Fin Q) => Ops.linear (k z.1) z.2 (X z.1 q)
+  let S := fun (z : Ω × (Fin m → Fin n → ℝ)) (q : Fin Q) (j : Fin n) =>
+    Ops.biasAdd (C z.1 (u z) q j) (Ops.linearT (k z.1) z.2 (g z.1 (u z) q) j)
+  ∀ (hr_integrable : Integrable (fun z => ∑ q, ∑ j, S z q j ^ 2) P),
+  ((n : ℝ) - Q) * (∫ z, k z.1 ^ 2 * ∑ q, ∑ a, g z.1 (u z) q a ^ 2 ∂P) ≤ ∫ z, ∑ q, ∑ j, S z q j ^ 2 ∂P
 """,
     bounds=Bounds.LOWER,
 )
@@ -776,7 +779,7 @@ CLAIMS: tuple[Claim, ...] = (
 # further Lean theorems whose axioms the tests check: non-vacuity corollaries (independent, mean-zero entries, e.g.
 # Gaussian init, satisfy the uncorrelatedness hypotheses)
 EXTRA_THEOREMS: tuple[str, ...] = ("centred_sum_noncancel_rademacher", "fresh_weight_conditioning_witness",
-                                  "fresh_weight_conditioning_sum_witness",
+                                  "fresh_weight_conditioning_sum_witness", "fresh_gaussian_innovation_witness",
                                   "rms_norm_backward_lower_init_independent", "layer_norm_backward_lower_init_independent",
                                    "l2_norm_backward_lower_init_independent",
                                    "softmax_backward_lower_init_independent", "attend_noise_lower_independent",
