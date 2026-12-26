@@ -105,7 +105,7 @@ def _profile(extra):
 
 def _chart(extra):
     from tensor_engine.defn.term import Input
-    reply = core.ask("chart 0 0 1 1 x") + extra
+    reply = core.ask("chart 0 0 1 1 1 x") + extra
     with mock.patch.object(core, "ask", return_value=reply):
         return core.chart(Input((), 0), 1)
 
