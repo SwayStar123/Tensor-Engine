@@ -53,8 +53,8 @@ def creditFault (c : Cert) (side : Side) (ops premises : List String) (name : St
 def lowerConditions : List (String × String) :=
   (credits.filter (·.side == .lower)).flatMap fun cr => cr.conditions.map (cr.claim, ·)
 
-/-- A reading no claim carries, so no credit is due (`Generated.readingsAt`, `Generated.claimlessReadings`): `restsOn`,
-    `floorPremised` and `averagePremised` check its premise. -/
+/-- A reading no claim carries, so no credit is due (`Generated.readingsAt`, `Generated.claimlessReadings`): `restsOn`
+    and `floorPremised` check its premise. -/
 def claimless (name : String) : Bool := readingsAt.any (·.1 == name) || claimlessReadings.contains name
 
 /-- The first claim of justified row `read` not credited for it, of family `credit <claim>` (what-ifs may accept it):

@@ -2,7 +2,7 @@
    (`tensor_engine/claims/rests.py`): (claim, premise), the claim's engine reading resting on the
    premise; (kind, claim, premise), the same at ops of that kind only; (claim, family), its reading at an
    op resting on the premise `<family> at <op>`; (reading, family), a rule reading no claim carries,
-   resting on that premise at its op (on a premise, in `rests`); and a claim's moment premise's alternative.
+   resting on that premise at its op, or on a premise (in `rests`); and a claim's moment premise's alternative.
    Compiled into the verified core (`Core/CertData.lean`). Lean core only. -/
 
 import TensorEngine.Generated.Credit
