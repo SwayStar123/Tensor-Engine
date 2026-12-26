@@ -27,6 +27,9 @@ gate). Every exact fact the delta-rule rules use is one claim:
 * `delta_rule_state_cap`: with erasure, the read's squared weights sum to at most C ||q||^2 (C = b^2 c / h at a
   constant write strength b and key norm^2 c, h = b c (2 - b c)) for any keys (write-erasure telescoping): the
   erasure horizon dk / h of the energy;
+* `delta_rule_erasure_horizon`: without decay, for fresh isotropic key directions and theta in [lo, hi] inside
+  (0, 2), a state column's mean energy is a chain of averaged ratio 1 - c / dk (c = min(lo, 2 - hi)): Theta(min(T, dk))
+  writes, the erasure horizon `defn.chain.factor` reads;
 * `delta_rule_shared_projection`: a state of keys and values with factored fourth moments has the second moment
   sum w_s w_r Ck_sr Cv_sr; over a Gram C of rank r, w^T (C o C) w lies between (sum w)^2 / r and (sum w)^2;
 * `delta_rule_self_read`: a query equal to the key reads k . S_t = (1 - e theta) k . X + theta v_t (theta =
@@ -50,7 +53,8 @@ each statement), no `Ops.*`."""
 from __future__ import annotations
 
 from ..assumptions import (ATTAINED_ALIGNMENT, ATTAINED_GATE_CHANGE, ATTAINED_GATE_GRADIENT, ATTAINED_MEMORY_SUM,
-                          ATTAINED_SCAN_GRADIENT, ATTAINED_TRAINING_GRADIENT_SUM, CONTRACTION_PREMISE, EFFECTIVE_MEMORY)
+                          ATTAINED_SCAN_GRADIENT, ATTAINED_TRAINING_GRADIENT_SUM, CONTRACTION_PREMISE, EFFECTIVE_MEMORY,
+                          ERASURE_STRENGTH_BAND, FRESH_ERASURE_KEYS, ISOTROPIC_ERASURE_KEYS)
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import Typed
 
@@ -542,11 +546,8 @@ _WE_SQUARES = "∑ s : Fin T, (if s ≤ t then (β s * " + _WE_X + ") ^ 2 else 0
 
 DELTA_RULE_STATE_CAP = Claim(
     name="delta_rule_state_cap",
-    used_by=("defn.chain.factor (an erasure factor's horizon dk: for any keys and uniformly in T the "
-             "read's squared weights, the independent memory sum, are at most C ||q||^2; at a constant write "
-             "strength b and key norm^2 c, that is dk / h times one random-key position's b^2 c ||q||^2 / dk, the "
-             "count dk being that unit convention. The aligned count is not covered: the energy cap only gives "
-             "sum_s |w_s| <= B sqrt((t + 1) / h), B = b c^(1/2) ||q||; it rests on `EFFECTIVE_MEMORY`)"),
+    used_by=("no rule: the erasure's any-keys energy cap (the read's squared weights at most C ||q||^2, uniformly in "
+             "T); the horizon `defn.chain.factor` reads is `delta_rule_erasure_horizon`'s"),
     statement=("Write-erasure telescoping of the executed erasing scan (`Ops.deltaRuleScan` with erase = true, decay "
                "first then erasure, A_s x = alpha_s (.) x - beta_s k_s (k_s . (alpha_s (.) x))), for any keys, "
                "queries, values, write strengths and decay, with the transition products Phi (they exist; Phi(t, t) = id, "
@@ -587,8 +588,8 @@ DELTA_RULE_STATE_CAP = Claim(
     ((∀ s i, α s i = 1) → """ + _WE_WRITES + " + " + _WE_SURVIVE + """ = ∑ i, q t i ^ 2) ∧
     (∀ C : ℝ, 0 ≤ C → (∀ s i, |α s i| ≤ 1) → (∀ s, 0 ≤ β s ∧ β s ≤ C * """ + _WE_THETA + """) →
       """ + _WE_SQUARES + """ ≤ C * ∑ i, q t i ^ 2) ∧
-    (∀ b c : ℝ, (∀ s i, |α s i| ≤ 1) → (∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c) → ∀ (hp_effective_memory : 0 < b * c),
-      ∀ (hp_effective_memory : b * c < 2),
+    (∀ b c : ℝ, (∀ s i, |α s i| ≤ 1) → (∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c) → ∀ (hp_erasure_strength_band : 0 < b * c),
+      ∀ (hp_erasure_strength_band : b * c < 2),
       """ + _WE_SQUARES + """ ≤ b ^ 2 * c / (b * c * (2 - b * c)) * ∑ i, q t i ^ 2) ∧
     (""" + PROBABILITY + """ (V : Fin T → Fin m → Ω → ℝ)
       (j : Fin m) (ν2 : ℝ), ∀ (hr_memlp_two : ∀ s, MemLp (V s j) 2 volume), (∀ s s', s ≠ s' →
@@ -600,12 +601,65 @@ DELTA_RULE_STATE_CAP = Claim(
         ∫ ω, (Ops.deltaRuleScan true q k (fun s i => V s i ω) α β t j) ^ 2 ≤ ν2 * (C * ∑ i, q t i ^ 2)))
 """,
     lean_scaling="""
-∀ (N g dk b c Q θ₀ K : ℝ), ∀ (hr_at_least_one_term : 0 < dk), ∀ (hp_effective_memory : 0 < θ₀),
-  ∀ (hp_effective_memory : θ₀ ≤ b * c), ∀ (hp_effective_memory : b * c ≤ 2 - θ₀), dk ≤ K * N ^ g →
+∀ (N g dk b c Q θ₀ K : ℝ), ∀ (hr_at_least_one_term : 0 < dk), ∀ (hp_erasure_strength_band : 0 < θ₀),
+  ∀ (hp_erasure_strength_band : θ₀ ≤ b * c), ∀ (hp_erasure_strength_band : b * c ≤ 2 - θ₀), dk ≤ K * N ^ g →
   b ^ 2 * c / (b * c * (2 - b * c)) * Q = dk / (b * c * (2 - b * c)) * (b ^ 2 * c * Q / dk) ∧
   dk / (b * c * (2 - b * c)) ≤ K / θ₀ ^ 2 * N ^ ({c0_key} * g)
 """,
-    rests=(EFFECTIVE_MEMORY,),
+    rests=(ERASURE_STRENGTH_BAND,),
+)
+
+DELTA_RULE_ERASURE_HORIZON = Claim(
+    name="delta_rule_erasure_horizon",
+    bounds=Bounds.EXACT,
+    used_by=("defn.chain.factor (an erasure factor's horizon dk: the chain's averaged ratio 1 - c / dk, its response "
+             "at most dk / c writes, `Core.Memory`'s `horizon key`; `Proofs/Recurrence/AveragedErasure.lean`'s "
+             "`erasure_memory_sound` applies `Core.Memory.memory_sound` to it)"),
+    statement=("The executed erasing scan without decay (`Ops.deltaRuleScan` with erase = true, decay 1), keys k_t, "
+               "write strengths beta_t and values v_t random, theta_t = beta_t ||k_t||^2, directions u_t = k_t / "
+               "||k_t||. E_t = E||S_{t+1}[:, j]||^2, state column j's mean energy after position t (the read energy "
+               "over the one-hot queries), W_t = E||beta_t k_t v_t[j]||^2 the write's. Suppose E[u u^T] = I / n "
+               "(n = dk), the products u_a u_b at each position independent of every earlier position's key, value "
+               "and write strength (the current value and strength unrestricted), theta in [lo, hi] with 0 < lo <= "
+               "hi < 2 a.s., and L <= W_t <= H (square-integrable writes). Then with c = min(lo, 2 - hi): (1 - 2/n) "
+               "E_{t-1} + L/2 <= E_t <= (1 - c/n) E_{t-1} + H/c (a chain of averaged ratio 1 - c/n), E_t <= (H/c) "
+               "min(t + 1, n/c), and for n >= 2, E_t >= (L/6) min(t + 1, n): Theta(min(T, n)) writes uniformly in "
+               "the count. Pointwise, ||S'||^2 = ||S||^2 - x^2 + ((1 - theta) x + beta ||k|| v[j])^2 with x = u . "
+               "S[:, j]; isotropy and freshness give E x^2 = E||S[:, j]||^2 / n. Freshness against past writes is "
+               "needed: a reused direction keeps one write's energy for any T, one perpendicular to the state adds a "
+               "write per step. Exponent reading: the chain's unit response sum_{t <= T} (1 - c/dk)^t <= dk / c <= "
+               "(K / c) N^g for dk <= K N^g: the horizon has dk's scale."),
+    terms=((("key", F(1)),),),
+    lean_identity=PROBABILITY + """
+  {T n m : ℕ} (k : Fin T → Ω → Fin n → ℝ) (v : Fin T → Ω → Fin m → ℝ) (β : Fin T → Ω → ℝ) (j : Fin m)
+  (lo hi L H : ℝ) (E : Fin T → ℝ),
+  ∀ (hr_input_width : 0 < n),
+  ∀ (hr_measurable : ∀ p a, Measurable fun ω => k p ω a), ∀ (hr_measurable : ∀ p, Measurable (β p)),
+  ∀ (hr_memlp_two : ∀ p i, MemLp (fun ω => β p ω * k p ω i * v p ω j) 2 volume),
+  ∀ (hp_isotropic_erasure_keys : ∀ p a b, ∫ ω, k p ω a / Real.sqrt (∑ l, k p ω l ^ 2) *
+    (k p ω b / Real.sqrt (∑ l, k p ω l ^ 2)) = if a = b then 1 / (n : ℝ) else 0),
+  ∀ (hp_fresh_erasure_keys : ∀ (p : Fin T) (a b : Fin n),
+    IndepFun (fun ω (s : Fin T) => if s < p then (k s ω, v s ω, β s ω) else 0)
+      (fun ω => k p ω a / Real.sqrt (∑ l, k p ω l ^ 2) * (k p ω b / Real.sqrt (∑ l, k p ω l ^ 2))) volume),
+  ∀ (hp_erasure_strength_band : 0 < lo), ∀ (hp_erasure_strength_band : lo ≤ hi),
+  ∀ (hp_erasure_strength_band : hi < 2),
+  ∀ (hp_erasure_strength_band : ∀ p, ∀ᵐ ω, lo ≤ β p ω * ∑ l, k p ω l ^ 2 ∧ β p ω * ∑ l, k p ω l ^ 2 ≤ hi),
+  ∀ (hp_erasure_strength_band : 0 ≤ L),
+  ∀ (hp_erasure_strength_band : ∀ p, L ≤ ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ∧
+    ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ≤ H),
+  ∀ (hd_scan_state : ∀ t, E t = ∫ ω, ∑ i, (Ops.deltaRuleScan true (fun _ l => if l = i then 1 else 0)
+    (fun s => k s ω) (fun s => v s ω) (fun _ _ => 1) (fun s => β s ω) t j) ^ 2),
+  (∀ s t : Fin T, t.val = s.val + 1 → (1 - 2 / (n : ℝ)) * E s + L / 2 ≤ E t ∧
+    E t ≤ (1 - min lo (2 - hi) / n) * E s + H / min lo (2 - hi)) ∧
+  (∀ t : Fin T, E t ≤ H / min lo (2 - hi) * min ((t.val : ℝ) + 1) (n / min lo (2 - hi))) ∧
+  (2 ≤ n → ∀ t : Fin T, L / 6 * min ((t.val : ℝ) + 1) n ≤ E t)
+""",
+    lean_scaling="""
+∀ (N g dk c K : ℝ), ∀ (hr_at_least_one_term : 1 ≤ dk), ∀ (hp_erasure_strength_band : 0 < c),
+  ∀ (hp_erasure_strength_band : c ≤ 1), dk ≤ K * N ^ g → ∀ T : ℕ,
+  ∑ t ∈ Finset.range (T + 1), (1 - c / dk) ^ t ≤ K / c * N ^ ({c0_key} * g)
+""",
+    rests=(FRESH_ERASURE_KEYS, ISOTROPIC_ERASURE_KEYS, ERASURE_STRENGTH_BAND),
 )
 
 BOUNDED_DECAY_FORWARD = Claim(
@@ -638,7 +692,7 @@ BOUNDED_DECAY_FORWARD = Claim(
 CLAIMS = (DELTA_RULE_UNROLL, DELTA_RULE_CONTRACTION, DELTA_RULE_STATE_BOUND, DELTA_RULE_READOUT_MOMENT,
           DELTA_RULE_SHARED_PROJECTION, DELTA_RULE_SELF_READ, DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE,
           DELTA_RULE_BACKWARD_KEY, DELTA_RULE_BACKWARD_BETA, DELTA_RULE_BACKWARD_DECAY, DELTA_RULE_DECAY_WEIGHTS,
-          DELTA_RULE_STATE_CAP, SHORTCONV_WINDOW,
+          DELTA_RULE_STATE_CAP, DELTA_RULE_ERASURE_HORIZON, SHORTCONV_WINDOW,
           BOUNDED_DECAY_FORWARD)
 
 # the executed-scan theorems (Proofs/Recurrence/) that apply the claims above to `Ops.deltaRuleScan`, with witnesses
@@ -647,7 +701,9 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"DeltaMemory.{name}" for name in (
     "gramQuad_ge_sq_sum_div", "gramQuad_bounds", "gramQuad_witness", "shared_projection_state_moment",
     "shared_projection_state_floor", "shared_projection_read_moment", "shared_projection_witness",
     "shared_projection_read_witness", "erasure_state_energy", "erasure_state_energy_witness",
-    "erasure_predict_sigma", "erasure_predict_sigma_witness", "erase_step_mean", "erase_step_mean_witness"))
+    "erasure_predict_sigma", "erasure_predict_sigma_witness", "erase_step_mean", "erase_step_mean_witness",
+    "Averaged.erasure_step", "Averaged.erasure_chain", "Averaged.erasure_holds", "Averaged.erasure_memory_sound",
+    "Averaged.erasure_chain_witness"))
 
 # Attainment of the terms the delta_rule / shortconv / bounded_decay rules return (`positivity.ATTAINS`; keys as the
 # instrumentation of tests/test_claims_positivity.py derives them).

@@ -4,7 +4,8 @@ from dataclasses import dataclass
 from .. import claims as claim_registry, coordinates
 from ..graph import Tensor, total_size
 from ..primitives.base import backward_cuts, kept_inputs, read_through, upstream_fact
-from ..assumptions import ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, Decided, Decision, Stated
+from ..assumptions import (ACTIVATION_ALIGNMENT, CONTRACTION_PREMISE, EFFECTIVE_MEMORY, ERASURE_STRENGTH_BAND,
+                           FRESH_ERASURE_KEYS, ISOTROPIC_ERASURE_KEYS, Decided, Decision, Stated)
 from ..primitives.delta_rule import (UNCORRELATED_SCORES, FIRST_ORDER_CHANGE, INTEGRABLE_READ, GRADIENT_INDEPENDENCE,
                                      TRAINED_MEMORY)
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
@@ -98,7 +99,7 @@ def _contraction(beta: Expr, k: Expr) -> Require:
 
 # the erasure beta ||k||^2 reads the write strength and the key's length against O(1), not saturating (`_contraction`
 # bounds their product): either vanishing makes the erasure vanish, so each is a nondegeneracy desideratum
-# (`EFFECTIVE_MEMORY`). ||k|| = entry scale x dk^(1/2), the root of an aligned sum of dk squares, written with the
+# (`ERASURE_STRENGTH_BAND`). ||k|| = entry scale x dk^(1/2), the root of an aligned sum of dk squares, written with the
 # independent sum's gain, whose literal is dk^(1/2).
 # The key is a divisor: `KEY_STEP` reads its forward scale negatively.
 ERASURE = Do(Regime("k", "key length", False, aligned_gain(KEY_SIZE, "independent"), divisor=True, desideratum=True),
@@ -298,6 +299,10 @@ def contraction_certificate(tensor: Tensor):
     return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
+# the premises of the erasure's averaged horizon (claims.DELTA_RULE_ERASURE_HORIZON), stated for an erasing scan
+ERASURE_HORIZON = (FRESH_ERASURE_KEYS, ISOTROPIC_ERASURE_KEYS, ERASURE_STRENGTH_BAND)
+
+
 def _stated(self, op, assumptions=None):
     from ..primitives.delta_rule import (POOLED_GATE_ENERGY, WRITE_ERASURE_NONCANCELLATION,
                                           INDEPENDENT_INPUTS, CHANNEL_COUPLING)
@@ -311,7 +316,8 @@ def _stated(self, op, assumptions=None):
         "apart", *evidence.supports(law.params, _other_sources(inputs, slot))) for slot, law in laws.items())
     coupled = (chained and transition.erase and decay and transition.per == "channel"
                and bool(laws["decay"].fan_ins))
-    return (tuple(a for a in self.assumes if transition.erase or decay or a is not EFFECTIVE_MEMORY)
+    return (tuple(a for a in self.assumes if (decay or a is not EFFECTIVE_MEMORY)
+                  and (transition.erase or a not in ERASURE_HORIZON))
             + ((WRITE_ERASURE_NONCANCELLATION,) if transition.erase else ())
             + ((CONTRACTION_PREMISE,) if transition.erase and not erasure_contracts(inputs) else ())
             + ((POOLED_GATE_ENERGY,) if pooled else ()) + ((ISOTROPIC_SOURCE,) if chained else ())
@@ -332,7 +338,8 @@ def _decided(op, assumptions):
 def unroll():
     """The write has one path per factor. The transition adds the erasure and decay paths."""
     return Transfer(FORWARD, DELTA, lambda g: Each(GRADIENT),
-                   (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ), stated=_stated,
+                   (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, *ERASURE_HORIZON, FIRST_ORDER_CHANGE, INTEGRABLE_READ),
+                   stated=_stated,
                    decided=_decided, joint=JointCapture.KNOWN)
 
 

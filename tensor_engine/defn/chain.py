@@ -58,10 +58,10 @@ def split(t: term.Rec) -> Split | None:
 def factor(kind: type, key: Mono) -> tuple[str, Mono]:
     """A factor kind's premised contraction: a gate's fixed gap (`EFFECTIVE_MEMORY`, `DELTA_RULE_DECAY_WEIGHTS`'
     horizon Theta(1)); a rank-one erasure's averaged horizon dk over the state's key directions, its norm being 1
-    (`EFFECTIVE_MEMORY`, `DELTA_RULE_STATE_CAP`)."""
+    (`DELTA_RULE_ERASURE_HORIZON`, under its premises)."""
     if kind is Gate:
         return "gap", -mono_max(claim_registry.DELTA_RULE_DECAY_WEIGHTS.exponent(horizon=ONE))
-    return "horizon", mono_max(claim_registry.DELTA_RULE_STATE_CAP.exponent(key=key))
+    return "horizon", mono_max(claim_registry.DELTA_RULE_ERASURE_HORIZON.exponent(key=key))
 
 
 def memory(count: Mono, kinds, key: Mono) -> Scale:

@@ -1,7 +1,7 @@
 /- The effective count of a chain (verified core): a recurrence along an axis whose transition is a product of factors,
    each of norm at most 1 (`unit`), at most 1 - c N^g for a fixed c > 0 and g ≤ 0 (`gap g`), with a premised
    horizon: its own chain's unit response at most C N^h, h ≥ 0 (`horizon h`: an averaged step ratio, the
-   rank-one erasure's premised through `EFFECTIVE_MEMORY`), or not known to be at most 1 (`open`). Its accumulated response is at most the
+   rank-one erasure's `delta_rule_erasure_horizon`, `Proofs/Recurrence/AveragedErasure.lean`), or not known to be at most 1 (`open`). Its accumulated response is at most the
    forcings' bound times min(count, 1 / g, N^h) (the chain bound's marginal and contractive regimes); an open factor,
    a growing gap or a shrinking horizon is refused. Soundness: `Proofs/Core/Memory.lean`. -/
 import TensorEngine.Core.ScaleCodec

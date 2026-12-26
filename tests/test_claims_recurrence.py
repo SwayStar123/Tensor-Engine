@@ -40,7 +40,7 @@ def test_area_and_claim_names():
         "delta_rule_unroll", "delta_rule_contraction", "delta_rule_state_bound", "delta_rule_readout_moment",
         "delta_rule_shared_projection", "delta_rule_self_read", "delta_rule_backward_query", "delta_rule_backward_value",
         "delta_rule_backward_key", "delta_rule_backward_beta", "delta_rule_backward_decay", "delta_rule_decay_weights",
-        "delta_rule_state_cap", "shortconv_window",
+        "delta_rule_state_cap", "delta_rule_erasure_horizon", "shortconv_window",
         "bounded_decay_forward"]
 
 
@@ -203,17 +203,17 @@ def test_decay_horizon_reads_the_decay_weights_claim():
     assert read == []
 
 
-def test_erasure_horizon_reads_the_state_cap_claim(monkeypatch):
-    """The erasure horizon is the state cap's energy horizon dk / h: halving the claim's key coefficient halves it."""
+def test_erasure_horizon_reads_its_claim(monkeypatch):
+    """The erasure horizon is the averaged chain's dk / c: halving the claim's key coefficient halves it."""
     from tensor_engine.claims.core import claims_used
     from tensor_engine.exponents import mono_min
     from tensor_engine.defn import chain
     seq, key = Mono.of(seq=1), Mono.of(width=1)
     with claims_used() as read:
         assert chain.memory(seq, [chain.Erase], key) == mono_min([seq, key])
-    assert read == [claim_registry.DELTA_RULE_STATE_CAP]
-    monkeypatch.setattr(claim_registry, "DELTA_RULE_STATE_CAP",
-                        replace(claim_registry.DELTA_RULE_STATE_CAP, terms=((("key", F(1, 2)),),)))
+    assert read == [claim_registry.DELTA_RULE_ERASURE_HORIZON]
+    monkeypatch.setattr(claim_registry, "DELTA_RULE_ERASURE_HORIZON",
+                        replace(claim_registry.DELTA_RULE_ERASURE_HORIZON, terms=((("key", F(1, 2)),),)))
     assert chain.memory(seq, [chain.Erase], key) == mono_min([seq, Mono.of(width=F(1, 2))])
 
 

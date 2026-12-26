@@ -30,6 +30,8 @@ namespace TensorEngine
 #print axioms delta_rule_decay_weights_scaling_holds
 #print axioms delta_rule_state_cap_identity_holds
 #print axioms delta_rule_state_cap_scaling_holds
+#print axioms delta_rule_erasure_horizon_identity_holds
+#print axioms delta_rule_erasure_horizon_scaling_holds
 #print axioms shortconv_window_identity_holds
 #print axioms shortconv_window_scaling_holds
 #print axioms bounded_decay_forward_identity_holds
@@ -51,5 +53,10 @@ namespace TensorEngine
 #print axioms DeltaMemory.erasure_predict_sigma_witness
 #print axioms DeltaMemory.erase_step_mean
 #print axioms DeltaMemory.erase_step_mean_witness
+#print axioms DeltaMemory.Averaged.erasure_step
+#print axioms DeltaMemory.Averaged.erasure_chain
+#print axioms DeltaMemory.Averaged.erasure_holds
+#print axioms DeltaMemory.Averaged.erasure_memory_sound
+#print axioms DeltaMemory.Averaged.erasure_chain_witness
 
 end TensorEngine

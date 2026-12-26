@@ -3353,17 +3353,35 @@ MASK_INDEPENDENT_GRADIENT = Stated(
 EFFECTIVE_MEMORY = Stated(
     "effective memory",
     "The state holds min(sequence, decay horizon, erasure horizon) past positions (the op's ``memory`` unless "
-    "declared). The decay's horizon is read Theta(1), certified only for a gate whose rule establishes a contraction "
-    "gap (`defn.scan.issues`); a decay -> 0 shortens it (an over-estimate). The erasure's is read Theta(dk), certified "
-    "(on paper; tests/test_delta_rule_memory_laws.py) for keys i.i.d. across positions, centred and isotropic of rank "
-    "r = dk, theta = beta ||k||^2 in (0, 2) bounded away from 0 and 2: with h = theta (2 - theta) the response R_T to "
-    "a common value change has E||R_T||^2 -> r / h, with a scalar decay rho (1 - gamma^T) / (1 - gamma), gamma = rho^2 "
-    "(1 - h / r). Centred keys of second-moment rank r < dk (a span-preserving map of a fixed-size input) hold r / h "
-    "whatever dk (on paper and in tests/test_delta_rule_memory_laws.py): reading dk then over-estimates the horizon, "
-    "which can only refuse an erasing memory that is in fact fixed (the key's rank is not derived from the graph). "
-    "Reading these energies as positions of memory is a modelling convention. Not covered: biased keys, a per-channel "
-    "decay, and trained keys (no dimension-only ceiling: perpendicular keys reach T), read at the init horizon. An "
-    "erasing scan's decay horizon also needs theta in [0, 2] (claims.DELTA_RULE_DECAY_WEIGHTS (2)).")
+    "declared; the erasure's horizon dk is claims.DELTA_RULE_ERASURE_HORIZON's, under its own premises). The decay's "
+    "horizon is read Theta(1), certified only for a gate whose rule establishes a contraction gap (`defn.scan.issues`); "
+    "a decay -> 0 shortens it (an over-estimate). An erasing scan's decay horizon also needs theta in [0, 2] "
+    "(claims.DELTA_RULE_DECAY_WEIGHTS (2)).")
+
+
+FRESH_ERASURE_KEYS = Stated(
+    "fresh erasure keys",
+    "An erasing scan's key directions u = k / ||k|| are fresh: at each position the products u_a u_b are independent "
+    "of every earlier position's key, value and write strength (so of the state); the current value and strength may "
+    "depend on the current key. Fresh draws per position give it; a key read through a projection shared across "
+    "positions, correlated tokens or trained keys can break it: a reused direction keeps one write's energy for any T, "
+    "one chosen perpendicular to the state adds a write's energy per step (claims.DELTA_RULE_ERASURE_HORIZON).")
+
+
+ISOTROPIC_ERASURE_KEYS = Stated(
+    "isotropic erasure keys",
+    "An erasing scan's key directions u = k / ||k|| have second moment E[u u^T] = I / dk (any key length). Centred "
+    "keys of second-moment rank r < dk hold r / h whatever dk (on paper, tests/test_delta_rule_memory_laws.py): "
+    "reading dk then over-estimates the horizon, which can only refuse an erasing memory that is in fact fixed. "
+    "Biased and trained keys are not covered (trained keys have no dimension-only ceiling).")
+
+
+ERASURE_STRENGTH_BAND = Stated(
+    "erasure strength band",
+    "An erasing scan's theta = beta ||k||^2 lies in a band [lo, hi] inside (0, 2) fixed along the scaling (the core "
+    "decides only [0, 2], `Core.Premises.erasure`), and its writes' mean energies E||beta k v[j]||^2 lie within a fixed "
+    "ratio of each other, so a state column's mean energy is Theta(min(T, dk)) writes "
+    "(claims.DELTA_RULE_ERASURE_HORIZON). Reading these energies as positions of memory is a modelling convention.")
 
 
 OWN_ROW = Stated(

@@ -8,7 +8,7 @@ def statedTable : List (String × List String) :=
   [("attend", ["spread attention", "product change moments", "value independence"]),
    ("concat", ["input-proportional consumer update"]),
    ("contract", ["product change moments"]),
-   ("delta_rule", ["uncorrelated scores", "effective memory", "first-order change", "integrable normalised read"]),
+   ("delta_rule", ["uncorrelated scores", "effective memory", "fresh erasure keys", "isotropic erasure keys", "erasure strength band", "first-order change", "integrable normalised read"]),
    ("depth_read", ["query update as a readout"]),
    ("dropout", ["fresh masks", "mask-independent gradient"]),
    ("feature_reduce", ["feature-reduction trained-change coherence"]),

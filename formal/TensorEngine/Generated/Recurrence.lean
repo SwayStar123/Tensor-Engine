@@ -242,8 +242,7 @@ def delta_rule_decay_weights_scaling : Prop :=
     S₁ / B ≤ K * N ^ ((1 : ℝ) * g) ∧ S₂ / B ^ 2 ≤ K * N ^ ((1 : ℝ) * g)
 
 /-- Write-erasure telescoping of the executed erasing scan (`Ops.deltaRuleScan` with erase = true, decay first then erasure, A_s x = alpha_s (.) x - beta_s k_s (k_s . (alpha_s (.) x))), for any keys, queries, values, write strengths and decay, with the transition products Phi (they exist; Phi(t, t) = id, Phi(t + 1, s) = A_t Phi(t, s)). (1) The read is o_t[j] = sum_{s <= t} w_s v_s[j] with the weights w_s = beta_s (q_t . Phi(t + 1, s + 1) k_s). (2) For |alpha| <= 1, with theta_s = beta_s ||k_s||^2, sum_{s <= t} beta_s (2 - theta_s) (q_t . Phi(t + 1, s + 1) k_s)^2 + ||P^T q_t||^2 <= ||q_t||^2, P the product of the t + 1 transitions (P^T q_t read as sum_i (q_t . P e_i)^2), an equality without decay (alpha = 1): the writes' squared scores and the query's surviving read of the initial state split its energy. (3) Hence for beta_s >= 0 and beta_s <= C (2 - theta_s), sum_s w_s^2 <= C ||q_t||^2, uniformly in t and in the keys; at a constant write strength b and key norm^2 c with 0 < b c < 2, C = b^2 c / h with h = b c (2 - b c): sum_s w_s^2 <= (b^2 c / h) ||q_t||^2. Deterministic (I - A A^T = beta (2 - theta) k k^T + B (I - D^2) B^T >= beta (2 - theta) k k^T, telescoped over the product); no assumption on the keys' law. The weights are the scores of `delta_rule_unroll`. (4) For values independent of the keys, queries, decay and write strengths (fixed in the statement, so the weights are), pairwise orthogonal across positions in L^2 (E[v_s[j] v_s'[j]] = 0, e.g. independent mean-zero) of second moment nu2 per entry: exactly E[o_t[j]^2] = nu2 sum_s w_s^2, at most nu2 C ||q_t||^2, i.e. nu2 b^2 c ||q_t||^2 / h at a constant write strength (nu2 is the per-entry value second moment, w_s carries beta_s: the units of one entry's read, not of a state normalised by beta ||k||^2). Whatever the key anisotropy or training of the keys; values aligned with the weights (trained values) are not covered, and value orthogonality fails at init wherever the input Gram across positions is Theta(1) (`UNCORRELATED_SCORES`); keys that read the values (k = sign(v)) are not covered and can exceed the cap. Exponent reading: the cap is dk / h times one random-key position's b^2 c ||q||^2 / dk, and dk <= K N^g gives dk / h <= (K / theta0^2) N^g for b c in [theta0, 2 - theta0]: the energy horizon has dk's scale.
-    Used by: defn.chain.factor (an erasure factor's horizon dk: for any keys and uniformly in T the read's squared weights, the independent memory sum, are at most C ||q||^2; at a constant write strength b and key norm^2 c, that is dk / h times one random-key position's b^2 c ||q||^2 / dk, the count dk being that unit convention. The aligned count is not covered: the energy cap only gives sum_s |w_s| <= B sqrt((t + 1) / h), B = b c^(1/2) ||q||; it rests on `EFFECTIVE_MEMORY`).
-    Read by (generated): defn.chain.factor. -/
+    Used by: no rule: the erasure's any-keys energy cap (the read's squared weights at most C ||q||^2, uniformly in T); the horizon `defn.chain.factor` reads is `delta_rule_erasure_horizon`'s. -/
 def delta_rule_state_cap_identity : Prop :=
   (∀ {T n : ℕ} (k α : Fin T → Fin n → ℝ) (β : Fin T → ℝ), ∃ Φ : ℕ → ℕ → (Fin n → ℝ) → Fin n → ℝ,
     (∀ t x, Φ t t x = x) ∧ (∀ (t : Fin T) (s : ℕ) (x : Fin n → ℝ), s ≤ t.val → Φ (t.val + 1) s x =
@@ -260,8 +259,8 @@ def delta_rule_state_cap_identity : Prop :=
       ((∀ s i, α s i = 1) → ∑ s : Fin T, (if s ≤ t then β s * (2 - β s * ∑ i, k s i ^ 2) * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i) ^ 2 else 0) + ∑ i, (∑ l, q t l * Φ (t.val + 1) 0 (Pi.single i 1) l) ^ 2 = ∑ i, q t i ^ 2) ∧
       (∀ C : ℝ, 0 ≤ C → (∀ s i, |α s i| ≤ 1) → (∀ s, 0 ≤ β s ∧ β s ≤ C * (2 - β s * ∑ i, k s i ^ 2)) →
         ∑ s : Fin T, (if s ≤ t then (β s * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i)) ^ 2 else 0) ≤ C * ∑ i, q t i ^ 2) ∧
-      (∀ b c : ℝ, (∀ s i, |α s i| ≤ 1) → (∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c) → ∀ (hp_effective_memory : 0 < b * c),
-        ∀ (hp_effective_memory : b * c < 2),
+      (∀ b c : ℝ, (∀ s i, |α s i| ≤ 1) → (∀ s, β s = b ∧ ∑ i, k s i ^ 2 = c) → ∀ (hp_erasure_strength_band : 0 < b * c),
+        ∀ (hp_erasure_strength_band : b * c < 2),
         ∑ s : Fin T, (if s ≤ t then (β s * (∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i)) ^ 2 else 0) ≤ b ^ 2 * c / (b * c * (2 - b * c)) * ∑ i, q t i ^ 2) ∧
       (∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)] (V : Fin T → Fin m → Ω → ℝ)
         (j : Fin m) (ν2 : ℝ), ∀ (hr_memlp_two : ∀ s, MemLp (V s j) 2 volume), (∀ s s', s ≠ s' →
@@ -274,10 +273,44 @@ def delta_rule_state_cap_identity : Prop :=
 
 /-- Exponent reading of `delta_rule_state_cap_identity` (coefficients generated from the engine). -/
 def delta_rule_state_cap_scaling : Prop :=
-  ∀ (N g dk b c Q θ₀ K : ℝ), ∀ (hr_at_least_one_term : 0 < dk), ∀ (hp_effective_memory : 0 < θ₀),
-    ∀ (hp_effective_memory : θ₀ ≤ b * c), ∀ (hp_effective_memory : b * c ≤ 2 - θ₀), dk ≤ K * N ^ g →
+  ∀ (N g dk b c Q θ₀ K : ℝ), ∀ (hr_at_least_one_term : 0 < dk), ∀ (hp_erasure_strength_band : 0 < θ₀),
+    ∀ (hp_erasure_strength_band : θ₀ ≤ b * c), ∀ (hp_erasure_strength_band : b * c ≤ 2 - θ₀), dk ≤ K * N ^ g →
     b ^ 2 * c / (b * c * (2 - b * c)) * Q = dk / (b * c * (2 - b * c)) * (b ^ 2 * c * Q / dk) ∧
     dk / (b * c * (2 - b * c)) ≤ K / θ₀ ^ 2 * N ^ ((1 : ℝ) * g)
+
+/-- The executed erasing scan without decay (`Ops.deltaRuleScan` with erase = true, decay 1), keys k_t, write strengths beta_t and values v_t random, theta_t = beta_t ||k_t||^2, directions u_t = k_t / ||k_t||. E_t = E||S_{t+1}[:, j]||^2, state column j's mean energy after position t (the read energy over the one-hot queries), W_t = E||beta_t k_t v_t[j]||^2 the write's. Suppose E[u u^T] = I / n (n = dk), the products u_a u_b at each position independent of every earlier position's key, value and write strength (the current value and strength unrestricted), theta in [lo, hi] with 0 < lo <= hi < 2 a.s., and L <= W_t <= H (square-integrable writes). Then with c = min(lo, 2 - hi): (1 - 2/n) E_{t-1} + L/2 <= E_t <= (1 - c/n) E_{t-1} + H/c (a chain of averaged ratio 1 - c/n), E_t <= (H/c) min(t + 1, n/c), and for n >= 2, E_t >= (L/6) min(t + 1, n): Theta(min(T, n)) writes uniformly in the count. Pointwise, ||S'||^2 = ||S||^2 - x^2 + ((1 - theta) x + beta ||k|| v[j])^2 with x = u . S[:, j]; isotropy and freshness give E x^2 = E||S[:, j]||^2 / n. Freshness against past writes is needed: a reused direction keeps one write's energy for any T, one perpendicular to the state adds a write per step. Exponent reading: the chain's unit response sum_{t <= T} (1 - c/dk)^t <= dk / c <= (K / c) N^g for dk <= K N^g: the horizon has dk's scale.
+    Used by: defn.chain.factor (an erasure factor's horizon dk: the chain's averaged ratio 1 - c / dk, its response at most dk / c writes, `Core.Memory`'s `horizon key`; `Proofs/Recurrence/AveragedErasure.lean`'s `erasure_memory_sound` applies `Core.Memory.memory_sound` to it).
+    Read by (generated): defn.chain.factor. -/
+def delta_rule_erasure_horizon_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    {T n m : ℕ} (k : Fin T → Ω → Fin n → ℝ) (v : Fin T → Ω → Fin m → ℝ) (β : Fin T → Ω → ℝ) (j : Fin m)
+    (lo hi L H : ℝ) (E : Fin T → ℝ),
+    ∀ (hr_input_width : 0 < n),
+    ∀ (hr_measurable : ∀ p a, Measurable fun ω => k p ω a), ∀ (hr_measurable : ∀ p, Measurable (β p)),
+    ∀ (hr_memlp_two : ∀ p i, MemLp (fun ω => β p ω * k p ω i * v p ω j) 2 volume),
+    ∀ (hp_isotropic_erasure_keys : ∀ p a b, ∫ ω, k p ω a / Real.sqrt (∑ l, k p ω l ^ 2) *
+      (k p ω b / Real.sqrt (∑ l, k p ω l ^ 2)) = if a = b then 1 / (n : ℝ) else 0),
+    ∀ (hp_fresh_erasure_keys : ∀ (p : Fin T) (a b : Fin n),
+      IndepFun (fun ω (s : Fin T) => if s < p then (k s ω, v s ω, β s ω) else 0)
+        (fun ω => k p ω a / Real.sqrt (∑ l, k p ω l ^ 2) * (k p ω b / Real.sqrt (∑ l, k p ω l ^ 2))) volume),
+    ∀ (hp_erasure_strength_band : 0 < lo), ∀ (hp_erasure_strength_band : lo ≤ hi),
+    ∀ (hp_erasure_strength_band : hi < 2),
+    ∀ (hp_erasure_strength_band : ∀ p, ∀ᵐ ω, lo ≤ β p ω * ∑ l, k p ω l ^ 2 ∧ β p ω * ∑ l, k p ω l ^ 2 ≤ hi),
+    ∀ (hp_erasure_strength_band : 0 ≤ L),
+    ∀ (hp_erasure_strength_band : ∀ p, L ≤ ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ∧
+      ∫ ω, ∑ i, (β p ω * k p ω i * v p ω j) ^ 2 ≤ H),
+    ∀ (hd_scan_state : ∀ t, E t = ∫ ω, ∑ i, (Ops.deltaRuleScan true (fun _ l => if l = i then 1 else 0)
+      (fun s => k s ω) (fun s => v s ω) (fun _ _ => 1) (fun s => β s ω) t j) ^ 2),
+    (∀ s t : Fin T, t.val = s.val + 1 → (1 - 2 / (n : ℝ)) * E s + L / 2 ≤ E t ∧
+      E t ≤ (1 - min lo (2 - hi) / n) * E s + H / min lo (2 - hi)) ∧
+    (∀ t : Fin T, E t ≤ H / min lo (2 - hi) * min ((t.val : ℝ) + 1) (n / min lo (2 - hi))) ∧
+    (2 ≤ n → ∀ t : Fin T, L / 6 * min ((t.val : ℝ) + 1) n ≤ E t)
+
+/-- Exponent reading of `delta_rule_erasure_horizon_identity` (coefficients generated from the engine). -/
+def delta_rule_erasure_horizon_scaling : Prop :=
+  ∀ (N g dk c K : ℝ), ∀ (hr_at_least_one_term : 1 ≤ dk), ∀ (hp_erasure_strength_band : 0 < c),
+    ∀ (hp_erasure_strength_band : c ≤ 1), dk ≤ K * N ^ g → ∀ T : ℕ,
+    ∑ t ∈ Finset.range (T + 1), (1 - c / dk) ^ t ≤ K / c * N ^ ((1 : ℝ) * g)
 
 /-- A window sum o = sum_{j<K} w_j u_j of one channel's K taps w (the short causal convolution `primitives.shortconv.short_conv`, zero-padded: u_j = x_{t-j}, 0 before the first position; its input gradient, the transposed convolution, is the same sum over u_j = g_{t+j}). (1) For random taps at init, pairwise orthogonal (E[w_j w_j'] = 0 for j != j', e.g. independent mean-zero) of second moment s^2, the tap vector independent of the window vector, all in L^2: exactly E[o^2] = s^2 sum_j E[u_j^2]; the window's correlation across positions does not enter (the random taps decorrelate it). (2) Deterministic, any taps and window: o^2 <= (sum_j w_j^2)(sum_j u_j^2) (Cauchy-Schwarz), attained for taps aligned with the window (grown taps). Exponent reading with K = N^taps, taps of scale N^sigma, window entries N^x: sigma + taps + x (aligned) or sigma + taps/2 + x (random taps). K is fixed for a short convolution, so both read sigma + x: the op passes its input's scale times its taps'.
     Used by: the shortconv primitive's forward (y_t = sum_{j<K} w_j x_{t-j}: the window of past inputs), backward (the transposed convolution dx_s = sum_{j<K} w_j g_{s+j}: the window of later output gradients) and delta (a change of the input or of the weights through the same window).

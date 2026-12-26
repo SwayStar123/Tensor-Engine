@@ -14,6 +14,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.Gates
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Recurrence.AveragedErasure
 import TensorEngine.Proofs.Recurrence.DecayWeights
 import TensorEngine.Proofs.Recurrence.SharedProjectionWitness
 
@@ -364,6 +365,30 @@ theorem delta_rule_state_cap_scaling_holds : delta_rule_state_cap_scaling := by
   calc dk / (b * c * (2 - b * c)) ≤ K * N ^ g / θ₀ ^ 2 :=
         div_le_div₀ (by linarith) hg (by positivity) hh
     _ = K / θ₀ ^ 2 * N ^ g := by ring
+
+/-! ### delta_rule_erasure_horizon -/
+
+theorem delta_rule_erasure_horizon_identity_holds : delta_rule_erasure_horizon_identity := by
+  intro Ω _ _ T n m k v β j lo hi L H E hn hk hβ hw hiso hfresh hlo hle hhi hband hL hW hE
+  exact DeltaMemory.Averaged.erasure_horizon_scan k v β j lo hi L H hn hk hβ hw hiso hfresh hlo hle hhi hband hL hW
+    E hE
+
+theorem delta_rule_erasure_horizon_scaling_holds : delta_rule_erasure_horizon_scaling := by
+  intro N g dk c K hdk hc hc1 hsize T
+  have hdk0 : 0 < dk := by linarith
+  have hr : 0 ≤ 1 - c / dk := sub_nonneg.2 ((div_le_one hdk0).2 (hc1.trans hdk))
+  have hgap : 1 - (1 - c / dk) = c / dk := by ring
+  have hsum : ∑ t ∈ Finset.range (T + 1), (1 - c / dk) ^ t ≤ dk / c := by
+    have h := mul_neg_geom_sum (1 - c / dk) (T + 1)
+    rw [hgap] at h
+    rw [le_div_iff₀ hc]
+    have hp := pow_nonneg hr (T + 1)
+    have e : (∑ t ∈ Finset.range (T + 1), (1 - c / dk) ^ t) * c = dk * (c / dk * ∑ t ∈ Finset.range (T + 1),
+        (1 - c / dk) ^ t) := by field_simp
+    rw [e, h]
+    nlinarith
+  rw [one_mul]
+  exact hsum.trans ((div_le_div_of_nonneg_right hsize hc.le).trans_eq (by ring))
 
 /-! ### shortconv_window -/
 
