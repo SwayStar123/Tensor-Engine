@@ -605,6 +605,7 @@ namespace TensorEngine.Core.Overlap
 #print axioms pairShared_sound
 #print axioms grams_sound
 #print axioms lookupBuilt_sound
+#print axioms bothSides_sound
 #print axioms averageAt_sound
 #print axioms summands_spec
 #print axioms ledBy_sound
