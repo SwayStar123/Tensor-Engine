@@ -574,13 +574,15 @@ def desideratumEntries (c : Cert) (rs : List Replay) : List Entry := (assessment
 
 def lowerCall (c : Cert) : Lower := fun k call => replay c k call Option.none true
 
-/-- Row `r`'s check; ``ex`` is `exacts c`, which a caller checking many rows computes once. -/
-def checkRow (c : Cert) (rs : List Replay) (r : Row) (w : Why) (ex := exacts c) : Checked Read :=
+/-- Row `r`'s check; `ex` is `exacts c`, which a caller checking many rows shares (forced only by a lazy read). -/
+def checkRow (c : Cert) (rs : List Replay) (r : Row) (w : Why) (ex := Thunk.mk fun _ => exacts c) : Checked Read :=
   if readsMinimum c r.form then throw (Rejection.other "a row reads an exact minimum, which no justification may")
-  else rowCheck (lowerCall c) (fun _ => lazyOf c rs ex) c rs r w
+  else rowCheck (lowerCall c) (fun _ => lazyOf c rs ex.get) c rs r w
 
-/-- Row `r`'s rejection (`none`: justified with Lean-credited claims, or of a family the what-if accepts). -/
-def rowError (c : Cert) (replays : List Replay) (r : Row) (w : Why) (ex := exacts c) : Option Rejection :=
+/-- Row `r`'s rejection (`none`: justified with Lean-credited claims, or of a family the what-if accepts); `ex` as in
+    `checkRow`. -/
+def rowError (c : Cert) (replays : List Replay) (r : Row) (w : Why) (ex := Thunk.mk fun _ => exacts c) :
+    Option Rejection :=
   match checkRow c replays r w ex with
   | .ok read => uncredited c w read
   | .error e => if c.accepts e.family then Option.none else some e
@@ -632,7 +634,7 @@ def unmet (c : Cert) : Option Rejection :=
 /-- Each row's rejection (`none`: justified). -/
 def errors (c : Cert) : List (Option Rejection) :=
   let rs := replays c
-  let ex := exacts c
+  let ex := Thunk.mk fun _ => exacts c
   (c.lp.rows.zip c.whys).map fun (r, w) => rowError c rs r w ex
 
 def solvePremises (c : Cert) (rs : List Replay) : List Source :=
@@ -647,14 +649,13 @@ def splitsOf (c : Cert) (rs : List Replay) : List (List Row) := splits (fun _ =>
 /-- The claims the rows `rows` read (with the disjunctions `used` their proofs split on) and the stated premises they
 rest on. -/
 def readsFrom (c : Cert) (rs : List Replay) (solve : List Source) (rows used : List Nat) : Read :=
-  let ex := exacts c
+  let ex := Thunk.mk fun _ => exacts c
   let read := rows.filterMap fun i => match c.lp.rows[i]?, c.whys[i]? with
     | some r, some w => (checkRow c rs r w ex).toOption
     | _, _ => Option.none
-  let unions := match used.eraseDups with
-    | [] => []
-    | ds => let ms := matched (fun _ => lazyOf c rs ex) c rs
-      ds.filterMap fun d => (ms.getD d Option.none).map (·.2)
+  let unions := if used.isEmpty then [] else
+    let ms := matched (fun _ => lazyOf c rs ex.get) c rs
+    used.eraseDups.filterMap fun d => (ms.getD d Option.none).map (·.2)
   let read := read ++ unions
   ((read.flatMap (·.1)).eraseDups, (solve ++ read.flatMap (·.2.1)).eraseDups, read.all (·.2.2))
 
