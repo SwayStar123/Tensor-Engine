@@ -20,6 +20,7 @@ import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.OpsReal.Sinkhorn
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Gram
+import TensorEngine.Proofs.L2Basics
 
 open MeasureTheory ProbabilityTheory
 
@@ -67,6 +68,31 @@ theorem weighted_sum_coherent_scaling_holds : weighted_sum_coherent_scaling := b
   intro N k κ a ξ hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 1; ring
+
+/-! ### coherent_sum -/
+
+theorem coherent_sum_identity_holds : coherent_sum_identity := by
+  intro Ω _ _ n u hu
+  have hsum : MemLp (fun ω => ∑ i, u i ω) 2 volume := memLp_finsetSum _ fun i _ => hu i
+  have hpt : ∀ ω, (∑ i, u i ω) ^ 2 ≤ (n : ℝ) * ∑ i, (u i ω) ^ 2 := fun ω => by
+    simpa using weighted_mean_sq_le (fun _ : Fin n => (1 : ℝ)) (fun i => u i ω) (fun _ => zero_le_one)
+  calc ∫ ω, (∑ i, u i ω) ^ 2 ≤ ∫ ω, (n : ℝ) * ∑ i, (u i ω) ^ 2 :=
+        integral_mono hsum.integrable_sq
+          ((integrable_finsetSum _ fun i _ => (hu i).integrable_sq).const_mul _) hpt
+    _ = (n : ℝ) * ∑ i, ∫ ω, (u i ω) ^ 2 := by
+        rw [integral_const_mul, integral_finsetSum _ fun i _ => (hu i).integrable_sq]
+
+theorem coherent_sum_lower_holds : coherent_sum_lower := by
+  intro Ω _ _ n u hu μ hμ hmean
+  have hsum : MemLp (fun ω => ∑ i, u i ω) 2 volume := memLp_finsetSum _ fun i _ => hu i
+  have hint : ∫ ω, ∑ i, u i ω = ∑ i, ∫ ω, u i ω :=
+    integral_finsetSum _ fun i _ => (hu i).integrable one_le_two
+  have hlow : (n : ℝ) * μ ≤ ∫ ω, ∑ i, u i ω := by
+    rw [hint]
+    simpa using Finset.sum_le_sum fun i (_ : i ∈ Finset.univ) => hmean i
+  calc ((n : ℝ) * μ) ^ 2 ≤ (∫ ω, ∑ i, u i ω) ^ 2 :=
+        pow_le_pow_left₀ (mul_nonneg (Nat.cast_nonneg n) hμ) hlow 2
+    _ ≤ ∫ ω, (∑ i, u i ω) ^ 2 := L2.sq_integral_le hsum
 
 /-! ### weighted_sum_orthogonal -/
 

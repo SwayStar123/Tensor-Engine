@@ -36,14 +36,6 @@ def by_kind() -> tuple[tuple[str, str, str], ...]:
 
 
 @cache
-def readings() -> tuple[tuple[str, str], ...]:
-    """(reading, premise): a rule reading no claim carries, resting on a premise: an averaged count read coherent."""
-    from ..assumptions import COHERENT_AVERAGE
-    from ..provenance import AVERAGED_READING
-    return ((AVERAGED_READING, COHERENT_AVERAGE.name),)
-
-
-@cache
 def by_family() -> tuple[tuple[str, str], ...]:
     """(claim, family): the claim's reading at an op rests on `<family> at <op>`, sorted."""
     from ..primitives.act import per_op_claims
@@ -125,12 +117,11 @@ def lean() -> str:
             "   (`tensor_engine/claims/rests.py`): (claim, premise), the claim's engine reading resting on the\n"
             "   premise; (kind, claim, premise), the same at ops of that kind only; (claim, family), its reading at an\n"
             "   op resting on the premise `<family> at <op>`; (reading, family), a rule reading no claim carries,\n"
-            "   resting on that premise at its op (on a premise, in `rests`); and a claim's moment premise's\n"
-            "   alternative.\n"
+            "   resting on that premise at its op; and a claim's moment premise's alternative.\n"
             "   Compiled into the verified core (`Core/CertData.lean`). Lean core only. -/\n\n"
             "import TensorEngine.Generated.Credit\nimport TensorEngine.Rules.Lang\n\n"
             "namespace TensorEngine.Generated\n\n"
-            "def rests : List (String × String) := [\n" + _table(pairs() + readings()) + "\n]\n\n"
+            "def rests : List (String × String) := [\n" + _table(pairs()) + "\n]\n\n"
             "def restsByKind : List (String × String × String) := [\n" + _triples(by_kind()) + "\n]\n\n"
             "def restsAt : List (String × String) := [\n" + _table(by_family()) + "\n]\n\n"
             "def readingsAt : List (String × String) := [\n" + _table(by_reading()) + "\n]\n\n"

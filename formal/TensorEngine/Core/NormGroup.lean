@@ -14,13 +14,16 @@ open TensorEngine.Rules
 /-- The premise a fixed group of undeclared extent rests on (`assumptions.FIXED_NORM_GROUP_ENTRIES`). -/
 def fixedGroupPremise : String := "fixed norm group entries"
 
+/-- The entries per statistic op `g`'s fixed group declares (`grpn`; 0: not declared). -/
+def declaredEntries (g : GOp) : Nat := (Protocol.str g.fields "grpn" "_").toNat?.getD 0
+
 /-- Op `g`'s statistic has room for a tangential gradient (`centred`: three entries, else two), and the premises that
     rests on (`none`: not shown). -/
 def normRoom (c : Cert) (g : GOp) (centred : Bool) : Option (List String) :=
   if g.group.any Gradient.grows then some []
   else if g.group != some [] then none
   else
-    let entries := (Protocol.str g.fields "grpn" "_").toNat?.getD 0
+    let entries := declaredEntries g
     let assumed := Protocol.str g.fields "grpu" "0" == "1" && c.statedFor g.out fixedGroupPremise &&
       (c.decided.lookup fixedGroupPremise).isNone
     if Premises.room [] entries centred false then some []

@@ -21,6 +21,7 @@ import TensorEngine.Proofs.Core.NetsorGrad
 import TensorEngine.Proofs.Core.NetsorTermPasses
 import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.NetsorTrainKink
+import TensorEngine.Proofs.Core.NormGroup
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
@@ -99,6 +100,7 @@ namespace TensorEngine.Core
 #print axioms Premises.covered_sound
 #print axioms Premises.discharge_sound
 #print axioms Premises.room_sound
+#print axioms Cert.normRoom_sound
 #print axioms Premises.erasure_sound
 #print axioms Premises.spread_sound
 #print axioms Premises.contracted_sound

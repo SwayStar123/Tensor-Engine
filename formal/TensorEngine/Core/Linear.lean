@@ -232,8 +232,9 @@ structure Own where
 def Own.coherenceDecided (own : Own) : Option String :=
   if own.coherent then none else some "init coherence (Assumptions.init_coherent)"
 
-/-- The reading an averaged count read coherent rests on (`provenance.AVERAGED_READING`, `Generated.rests`). -/
-def averagedReading : String := s!"init_coherent={averagedCount}"
+/-- The claim an averaged count read coherent reads (`claims.COHERENT_SUM`: its lower credit rests on its premise in
+    `Generated.rests`). -/
+def averagedReading : String := "coherent_sum"
 
 /-- Op `out`'s `Assumptions.init_coherent` entry is its averaged count alone, and it sums no coordinate: the
     coherent (Cauchy-Schwarz) reading of the average, attained on its stated premise (`averagedReading`). -/
