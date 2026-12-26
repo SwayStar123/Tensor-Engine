@@ -222,7 +222,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
         "half_line_moments", "clock_reading", "filter_report", "step_bound", "reads", "box_corner", "overlaps",
-        "product_laws", "moment_facts", "fresh_draws", "passes", "mehler_enclose",  # Moment facts need a conservative fallback too.
+        "product_laws", "moment_facts", "fresh_draws", "passes", "mehler_enclose",  # graph facts fall back too
         "normalizers", "scalar", "covers_members", "affine", "chart", "chart_profile", "degrees", "ray", "step_leaf",
     }
     pairs = list(product(_scales()[4:], repeat=2))
