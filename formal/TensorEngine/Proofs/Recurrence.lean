@@ -13,7 +13,6 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.Gates
-import TensorEngine.Proofs.ChainBound
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Recurrence.DecayWeights
 import TensorEngine.Proofs.Recurrence.SharedProjectionWitness

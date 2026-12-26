@@ -2,9 +2,7 @@
    accumulates at most `response` = Σ_t (Π_{s>t} ρ_s) a_t, and its three regimes: contractive (memory 1 / (1 - r),
    uniform in the count), marginal (the count) and near-identity (e^c times the marginal bound). The norm form reads a
    recurrence S_{t+1} = A_t S_t + w_t whose maps contract by ρ_t; `Core/Memory.lean` decides its exponent. -/
-import Mathlib.Analysis.Normed.Group.Basic
 import Mathlib.Analysis.SpecialFunctions.Exp
-import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 
 namespace TensorEngine.Chain
 
