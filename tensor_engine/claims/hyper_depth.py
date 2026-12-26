@@ -9,7 +9,11 @@ AREA = "HyperDepth"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Ops.Sinkhorn", "TensorEngine.Proofs.HyperDepth.Stack")
 # a lazy doubly stochastic mixer (not Sinkhorn: zero column defect) with the mixer's scale derivative instantiates the
 # generic stack lemmas; zero logits instantiate the executed disagreement bound with a nonzero defect term
-EXTRA_THEOREMS: tuple[str, ...] = ("HyperDepth.depth_scaled_stack_witness", "HyperDepth.sinkhorn_zero_logit_witness")
+EXTRA_THEOREMS: tuple[str, ...] = tuple(f"HyperDepth.{t}" for t in (
+    "depth_scaled_stack_witness", "sinkhorn_zero_logit_witness", "hyper_stack_budget", "hyper_stack_near_identity",
+    "hyper_stack_lr", "hyper_stack_lower"))
+# near-identity (unconstrained) mixers: CHAIN's e^c response and the mixer lr exponent -1 - a - s, not yet read
+AXIOM_IMPORTS = ("TensorEngine.Proofs.HyperDepth.NearIdentity",)
 
 SINKHORN_LEAKAGE = Claim(
     name="sinkhorn_leakage",

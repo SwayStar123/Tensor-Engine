@@ -1232,9 +1232,9 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "grown-map near identity",
     "For one K over every depth L and block l, on one common event, the grown map has ||A_l^(L) - I|| <= K / L "
     "(claims.FORCED_RESPONSE_NEAR_IDENTITY at p = -1); a multi-stream residual requires the same, its transport being "
-    "nonexpansive in l1, up to the stream count (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; the e^K bound by discrete "
-    "Gronwall is not formalised), and does not supply it (an exact consensus mix still compounds (1 + a)^L). The "
-    "engine checks only a block's tested change against L^-1, which does not bound the sandwiched gate term W2^0 (D - "
+    "nonexpansive in l1, up to the stream count (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; given the l2 operator bound, "
+    "the e^K bound is `HyperDepth.hyper_stack_near_identity`), and does not supply it (an exact consensus mix still "
+    "compounds (1 + a)^L). The engine checks only a block's tested change against L^-1, which does not bound the sandwiched gate term W2^0 (D - "
     "D0) W1^0, the init factors or each update's operator (`grown update operator`); claims.GROWN_STEP_CERTIFICATE's "
     "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. Under a user-asserted fractional depth "
     "coherence the per-block deviation is L^-(1 - beta/2), outside the claim, and the check is not applied. An update "

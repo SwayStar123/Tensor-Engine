@@ -158,10 +158,11 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "ymax^2 2 (1 + n ymax) sum_i w_i^2 (m^2 <= (sum_k y_k) sum_k y_k w_k^2 <= ymax sum_k w_k^2, Jensen). "
                "With entries ymax <= kappa^2 / n "
                "(`sinkhorn_executed`) each step's relative-change map has l2 gain at most sqrt(2 (1 + kappa^2)), "
-               "independent of n; composing the 2 T steps of T iterations (a fixed count) and dP = P (x) w with "
-               "P <= kappa^2 / n gives |dP| <= C(kappa, T) |dlogits| / n, and the backward map (its adjoint) the "
-               "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
-               "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
+               "independent of n. Composed over any count K >= 1 with |logits| <= H, the executed map's Frobenius "
+               "JVP, VJP and finite change have gain exp(B) exp(4 H) / n, B independent of K and n "
+               "(`SinkhornSensitivity.sinkhorn_chain_jvp`, `_vjp`, `_delta`: the potentials' increments summed as a "
+               "chain under the Dobrushin contraction): exponent v - size uniformly in the count, an upper bound "
+               "(the lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
     unattained=("two-sided only on the cotangent's part S-weighted orthogonal to the gauge matrices a 1^T + 1 b^T "
                 "(findings 2026-11-19); gauge parts pass only through the sums' defects, eps (sigma^2 + eps)^(K-1) "
