@@ -273,7 +273,7 @@ theorem spread_contraction_l1 {S ν R : Type*} [Fintype S] [Fintype ν] [Fintype
     _ = m * √(∑ s, a s r ^ 2) := by field_simp
 
 /-- A constant cannot cancel a varying pair: |x₁ - x₂| ≤ |x₁ + b| + |x₂ + b|. -/
--- behind "varies" in `Env.add`: a constant cancels no more than the slices' differences (that the differences
+-- behind "varies" in `Env._added`: a constant cancels no more than the slices' differences (that the differences
 -- are large is the rule's premise: spread with c = e_s - e_t, or full rank along s)
 theorem const_no_cancel (x₁ x₂ b : ℝ) : |x₁ - x₂| ≤ |x₁ + b| + |x₂ + b| := by
   refine abs_le.2 ⟨?_, ?_⟩
@@ -281,7 +281,7 @@ theorem const_no_cancel (x₁ x₂ b : ℝ) : |x₁ - x₂| ≤ |x₁ + b| + |x�
   · linarith [le_abs_self (x₁ + b), neg_abs_le (x₂ + b)]
 
 /-- Entrywise over slices: for s ≠ t, Σ_i |x_s i - x_t i| ≤ Σ_{s'} Σ_i |x_{s'} i + b i| for any b constant in s. -/
--- behind "varies" in `Env.add`: the same over all entries and slices
+-- behind "varies" in `Env._added`: the same over all entries and slices
 theorem const_no_cancel_slices {S ι : Type*} [Fintype S] [Fintype ι] [DecidableEq S] (x : S → ι → ℝ) (b : ι → ℝ)
     {s t : S} (hst : s ≠ t) : ∑ i, |x s i - x t i| ≤ ∑ s', ∑ i, |x s' i + b i| := by
   calc ∑ i, |x s i - x t i| ≤ ∑ i, |x s i + b i| + ∑ i, |x t i + b i| := by
@@ -290,6 +290,29 @@ theorem const_no_cancel_slices {S ι : Type*} [Fintype S] [Fintype ι] [Decidabl
     _ = ∑ s' ∈ {s, t}, ∑ i, |x s' i + b i| := (Finset.sum_pair (f := fun s' => ∑ i, |x s' i + b i|) hst).symm
     _ ≤ _ := Finset.sum_le_sum_of_subset_of_nonneg (Finset.subset_univ _)
         fun _ _ _ => Finset.sum_nonneg fun _ _ => abs_nonneg _
+
+/-- A term stands in a sum against terms of its sign and smaller ones: Σ |x_i| - Σ |s_i| ≤ Σ |x_i + y_i + s_i|
+where x_i y_i ≥ 0. -/
+-- behind "same sign" and "dominant" in `Env._added` (y: the terms with x's sign pattern; s: the smaller ones, whose
+-- mean absolute entry is at most their root mean square)
+theorem stands_in_sum {ι : Type*} (I : Finset ι) (x y s : ι → ℝ) (h : ∀ i ∈ I, 0 ≤ x i * y i) :
+    ∑ i ∈ I, |x i| - ∑ i ∈ I, |s i| ≤ ∑ i ∈ I, |x i + y i + s i| := by
+  rw [← Finset.sum_sub_distrib]
+  refine Finset.sum_le_sum fun i hi => ?_
+  have hxy : |x i + y i| = |x i| + |y i| := (abs_add_eq_add_abs_iff _ _).2 (mul_nonneg_iff.1 (h i hi))
+  have hs := abs_sub_abs_le_abs_sub (x i + y i) (-(s i))
+  rw [abs_neg, sub_neg_eq_add] at hs
+  linarith [abs_nonneg (y i)]
+
+/-- A bounded term takes at most its bound off each entry: Σ max(|a_i| - K, 0) ≤ Σ |a_i + y_i| where |y_i| ≤ K. -/
+-- behind "tail" in `Env._added` (a: the Gaussian part with what is independent of it; that its excess over K is as
+-- large as the part itself is the rule's probabilistic half, not proved here)
+theorem tail_left {ι : Type*} (I : Finset ι) (a y : ι → ℝ) {K : ℝ} (hy : ∀ i ∈ I, |y i| ≤ K) :
+    ∑ i ∈ I, max (|a i| - K) 0 ≤ ∑ i ∈ I, |a i + y i| := by
+  refine Finset.sum_le_sum fun i hi => max_le ?_ (abs_nonneg _)
+  have hs := abs_sub_abs_le_abs_sub (a i) (-(y i))
+  rw [abs_neg, sub_neg_eq_add] at hs
+  linarith [hy i hi]
 
 /-- Adam's first step u = g / (|g| + ε) pairs to at least |g|₁ m / (m + ε), m the mean |g_e| (Cauchy-Schwarz). -/
 -- justifies: the pairing <g, u> of Adam as written, u = lr g / (|g| + eps), in `balance.check`: the lower bound the
