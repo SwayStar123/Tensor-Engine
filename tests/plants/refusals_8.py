@@ -49,7 +49,7 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives import feature_softmax, lerp
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.rope import rotary
-from tensor_engine.primitives.route import _exposure, executed_k, route
+from tensor_engine.primitives.route import executed_k, route
 from tensor_engine.primitives.spatial_transform import _moved_axes
 from tensor_engine.sde import Undetermined
 from tensor_engine.softmax_moments import BACKWARD, MehlerSeries
@@ -601,6 +601,14 @@ def _routed_limit(fault=None):
         TOKENS, inputs={"x": torch.ones(2, 3, 2, dtype=torch.float64)})
 
 
+def _share(top):
+    """`selection.exposure` of a top-``top`` selection along 4 members (None: no reference k)."""
+    from tensor_engine.defn import selection, term
+    members = term.feature(Dim("e", Mono(), 4))
+    count = Dim("k", Mono(), top)
+    return selection.exposure(term.Sel((members,), term.Input((members,), 0), members, count))
+
+
 def _executed_k(fault, ratios=None, k=4):
     op = _routed(fault).tensors["routed"].producer
     return executed_k(op, SimpleNamespace(ratios=ratios or {}, size=lambda dim: {"k": k}.get(dim.name, 4)))
@@ -658,8 +666,7 @@ ROUTE = {
                                                                   LimitRefusal),
     "tensor_engine.primitives.route:Route.trace": _keyed(_route_trace, [
         {"fault": f} for f in ("configured", "transposed", "values", "normalize", "eps", "bias")], FrontendError),
-    "tensor_engine.primitives.route:_exposure": guards(_exposure, ("r", Mono(), Dim("e", Mono(), 4), 2),
-                                                       [("r", Mono(), Dim("e", Mono(), 4), 5)]),
+    "tensor_engine.defn.selection:exposure": guards(_share, (2,), [(5,), (None,)], DerivationError),
     "tensor_engine.primitives.route:carried_selections": _keyed(_selections, [{"fault": "mixed"}, {"fault": "twice"}],
                                                                 DerivationError),
     "tensor_engine.defn.term:ScaledCount.resolve": guards(_executed_k, ("mono", {"experts": 1}), [

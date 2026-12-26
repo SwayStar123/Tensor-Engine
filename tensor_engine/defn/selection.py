@@ -3,8 +3,8 @@ import math
 from fractions import Fraction
 
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, EXPERT_CONTRAST, RESCALED_ROUTED_UPDATE,
-                           ROUTE_CROSSING, ROUTE_MARGIN_EXPONENT, SPREAD_ROUTING, UNSPLIT_ROUTER_UPDATE, Decided,
-                           Decision, GradientScale, Stated)
+                           ROUTE_CROSSING, ROUTE_MARGIN_EXPONENT, SELECTION_EXPOSURE_AT_INIT, SPREAD_ROUTING,
+                           UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, Stated)
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
@@ -34,8 +34,7 @@ def exposure(sel: term.Sel):
 
 @fact
 def parts(t):
-    """A sum over a selection's winners of their score times their value, optionally divided by the sum of those same
-    scores: (scores, values, sel, normalised, eps, scale), keyed on the one `selection` of ``t``."""
+    """A selected sum over ``t``'s one `selection`, optionally divided by the sum of those same scores."""
     sel = selection(t)
     match t:
         case term.Co(fn="mul", args=(term.Ein(args=(a, v)) as total,
@@ -85,7 +84,7 @@ def applies(op, parts_):
             and op.inputs[scores.index].dims == (sel.along.dim,)
             and sel.executed_k == count and sel.k == op.attrs["top"]
             # A global no-flip certificate must still hold on a ray. A ray alone cannot certify the whole family.
-            and op.attrs["selects_all"] == sel.every
+            and (not op.attrs["selects_all"] or sel.every)
             and (sel.arg is not scores) == op.attrs["selection_bias"]
             and (not normalized or floor.value == op.attrs["eps"]) and scale.value == op.attrs["base_scale"])
 
@@ -149,31 +148,30 @@ def _decided(op, assumptions):
         return spread
     # the flip term's lower sides: route_flip is unattained (`Claim.unattained`), so no rule reads them
     unread = f"{op.output.name}: route_flip reads only its upper side (`Claim.unattained`)"
-    spread += tuple(Decided(s.name, Decision.DERIVED, unread) for s in (ROUTE_CROSSING, EXPERT_CONTRAST))
-    if (assumptions is None or assumptions.gradient_scale != GradientScale.INIT
-            or assumptions.route_margin_exponent != 1 or (fresh := fresh_read(op)) is None):
-        return spread
-    return spread + (Decided(ROUTE_MARGIN_EXPONENT.name, Decision.DERIVED, (
-        f"{op.output.name}: beta = 1 at init: its ranking is {fresh.name}'s Gaussian rows along the members on an input "
-        "they do not reach, through order-preserving maps (`strictTopK_multiScale`), without a selection bias")),)
+    return spread + tuple(Decided(s.name, Decision.DERIVED, unread) for s in (ROUTE_CROSSING, EXPERT_CONTRAST))
 
 
-def fresh_read(op):
-    """The parameter whose fresh Gaussian read ranks ``op``'s unbiased selection (`RouteFlips.Gaussian.linear_fresh`):
-    its ranking tensor (`rules.ranking_tensor`) a matrix use with i.i.d. normal rows along the selected axis
-    (`route.private_rows`) on an input its parameter does not reach. None otherwise."""
+def fresh_decided(op, d, optimizer) -> tuple[Decided, ...]:
+    """What ranking ``op``'s unbiased re-selection by one unconstrained parameter's fresh Gaussian rows
+    (`route.private_rows`) on an input it does not reach proves: each member's chance k / N at init
+    (`Exposure.linear_rate`) and, at the init reading under the default beta, beta = 1 (`Gaussian.linear_fresh`,
+    `fresh_margin_one`; reversed by a decreasing map, `Exposure.neg_fresh`)."""
     from .. import rules
     from ..primitives.base import parameter_law
     from ..primitives.route import private_rows
     from ..solve import upstream_params
     ranked = rules.ranked(op)
-    producer = rules.ranking_tensor(ranked).producer
-    if op.attrs.get("selection_bias") or producer is None or not private_rows(producer, ranked.dims[-1]):
-        return None
-    p = producer.param
-    if parameter_law(producer) != "normal" or p.name in upstream_params(list(producer.inputs)):
-        return None
-    return p
+    producer = rules.ranking_tensor(ranked).producer if rules.reselects(op) else None
+    r = None if producer is None or not private_rows(producer, ranked.dims[-1]) else d.params.get(producer.param.name)
+    if (r is None or op.attrs["selection_bias"] or parameter_law(producer) != "normal" or r.param.ball is not None
+            or optimizer.manifold_for(r.param, r.geometry) is not None
+            or r.param.name in upstream_params(list(producer.inputs))):
+        return ()
+    read = f"{op.output.name}: its ranking is {r.param.name}'s Gaussian init rows on an input they do not reach"
+    a = d.assumptions
+    margin = (Decided(ROUTE_MARGIN_EXPONENT.name, Decision.DERIVED, f"{read}: beta = 1"),) if (
+        a.gradient_scale == GradientScale.INIT and a.route_margin_exponent == 1 and not a.held_selection) else ()
+    return (Decided(SELECTION_EXPOSURE_AT_INIT.name, Decision.DERIVED, f"{read}: k / N"),) + margin
 
 
 def selected(s, v):
@@ -196,8 +194,8 @@ def issues(op, assumptions, parts_):
 
 
 def upstream(op, d, optimizer, parts_):
-    """Refuse a vanishing denominator; state the ranking's executed order range; test two-scale selection at the
-    trained ranking scale."""
+    """Refuse a vanishing denominator; state the ranking's executed order range; decide what a fresh read proves; test
+    two-scale selection at the trained ranking scale."""
     from .. import rules
     from ..assumptions import (BOUNDARY_AVOIDANCE, ORDERED_SCORE_RANGE, TWO_SCALE_SELECTION, Decided, Decision,
                                NotDerived)
@@ -228,6 +226,7 @@ def upstream(op, d, optimizer, parts_):
     if rules.reselects(op) and any(math.isfinite(of(p).ordered_below(p))
                                    for p in rules.ranking_maps(rules.ranked(op))):
         premises += (ORDERED_SCORE_RANGE,)
+    premises += fresh_decided(op, d, optimizer)
 
     reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
     r = None if reader is None else d.params.get(reader.param.name)

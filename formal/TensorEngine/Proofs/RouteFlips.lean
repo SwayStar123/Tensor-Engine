@@ -2,6 +2,7 @@
    the theorems in `Proofs/RouteFlips/` it states. -/
 import TensorEngine.Generated.RouteFlips
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.RouteFlips.Exposure
 import TensorEngine.Proofs.RouteFlips.FirstStep
 import TensorEngine.Proofs.RouteFlips.FlipRms
 

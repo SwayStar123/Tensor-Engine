@@ -13,7 +13,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set",
                                  "TensorEngine.Proofs.RouteFlips.Gate")
 LEAN_OPENS = ("MeasureTheory",)
 # the Gaussian margin law at a fresh read and the first-step crossings (`RouteFlips/Gaussian.lean`, `FirstStep.lean`):
-# they decide `route margin exponent` (`defn.selection.fresh_read`); no rule reads them
+# with the exposure at init and a negated fresh read (`Exposure.lean`) they decide `route margin exponent` and
+# `selection exposure at init` (`defn.selection.fresh_decided`); no rule reads them
 EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.boundary_witness",
                                    "RouteFlips.twoScale_witness", "RouteFlips.Gaussian.gaussian_gap",
                                    "RouteFlips.Gaussian.cdf_bounds", "RouteFlips.Gaussian.costs",
@@ -25,7 +26,9 @@ EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.bounda
                                    "RouteFlips.FirstStep.contract_route", "RouteFlips.FirstStep.pull_centered",
                                    "RouteFlips.FirstStep.grad_deriv", "RouteFlips.FirstStep.first_crossing",
                                    "RouteFlips.FirstStep.routed_first", "RouteFlips.FirstStep.crossing_limit",
-                                   "RouteFlips.FirstStep.routed_endpoint", "RouteFlips.FirstStep.single_use_endpoint")
+                                   "RouteFlips.FirstStep.routed_endpoint", "RouteFlips.FirstStep.single_use_endpoint",
+                                   "RouteFlips.Exposure.exact_rate", "RouteFlips.Exposure.linear_rate",
+                                   "RouteFlips.Exposure.neg_fresh")
 
 ROUTE_CHANGE_SPLIT = Claim(
     name="route_change_split",

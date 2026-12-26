@@ -1011,15 +1011,15 @@ def mean_loss(graph, logits, targets, batch: int, ratios: Mapping[str, float] | 
 
 def at_measurement(graph, base: Mapping[str, int], base_depth: Mapping[str, int], *, batch: int, seq: int) -> Graph:
     """A copy of ``graph`` with a measurement's base counts declared: each dim's ``base`` size (a fixed dim's exact
-    extent must agree), each route's exposure re-derived at them (`route.refresh_routed_support`), each stream's ``base_depth``
+    extent must agree), each route's exposure re-derived at them (`route.rebase_routes`), each stream's ``base_depth``
     blocks, each matrix use's outer-product terms per step (its input's executed lead entries, `_lead_entries`, times
     its `input_set.further_uses`' base sizes; none recorded where they cannot be counted). A rank "auto" is then read
     at the measured counts (`calculus.read_rank`, which refuses an unknown one)."""
-    from .primitives.route import refresh_routed_support
+    from .primitives.route import rebase_routes
     for d in graph.dims.values():
         d.validate_extent(base[d.name])
     g = deepcopy(graph, {id(d): replace(d, base_size=base[d.name]) for d in graph.dims.values()})
-    refresh_routed_support(g)
+    rebase_routes(g)
     g.base_depths = dict(base_depth)
     g.base_uses = {}
     for op in g.ops:

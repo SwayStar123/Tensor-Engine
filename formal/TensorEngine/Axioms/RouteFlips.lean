@@ -37,5 +37,8 @@ namespace TensorEngine
 #print axioms RouteFlips.FirstStep.crossing_limit
 #print axioms RouteFlips.FirstStep.routed_endpoint
 #print axioms RouteFlips.FirstStep.single_use_endpoint
+#print axioms RouteFlips.Exposure.exact_rate
+#print axioms RouteFlips.Exposure.linear_rate
+#print axioms RouteFlips.Exposure.neg_fresh
 
 end TensorEngine

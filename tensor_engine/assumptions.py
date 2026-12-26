@@ -1951,13 +1951,19 @@ EXPERT_CONTRAST = Stated(
     "The post-step members' Gram form is at least lambda > 0 on zero-sum weights over A u B (on paper): the flip "
     "term's lower side, which no rule reads.")
 
-# decided, never stated: `route margin`'s beta where the theorems below give it
+# decided, never stated: what a fresh Gaussian read of a route's ranking proves (`defn.selection.fresh_decided`)
 ROUTE_MARGIN_EXPONENT = Stated(
     "route margin exponent",
-    "At a fresh Gaussian read the cutoff gap has the small-gap law with beta = 1 (`RouteFlips.Gaussian`: "
-    "fresh_margin_one at scale S / m, linear_fresh for a Gaussian router's read, fresh_flip for any step's flip; "
-    "`RouteFlips.FirstStep.routed_first` for the router's own first Adam or sign step), so the flip term's default "
-    "beta is proved there; its scale's growth with N is `route margin`'s, stated.")
+    "At a fresh Gaussian read the cutoff gap has the small-gap law with beta = 1 at scale S / m "
+    "(`RouteFlips.Gaussian.fresh_margin_one`, `linear_fresh`; `fresh_flip` for any step; through strictly increasing "
+    "maps `routeSel_comp_eq_of_strictTopK`, decreasing ones `RouteFlips.Exposure.neg_fresh`): the flip term's default "
+    "beta, proved there; how the scale grows with N stays `route margin`'s.")
+
+SELECTION_EXPOSURE_AT_INIT = Stated(
+    "selection exposure at init",
+    "At a fresh Gaussian read each member is selected with probability exactly k / N (`RouteFlips.Exposure."
+    "linear_rate`, from member-permutation symmetry and an almost surely strict cutoff, `exact_rate`): the expected "
+    "share only; its concentration over positions and in training stays `balanced exposure`.")
 
 ROUTE_MARGIN = Stated(
     "route margin",

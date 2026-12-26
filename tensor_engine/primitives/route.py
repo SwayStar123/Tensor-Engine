@@ -262,6 +262,12 @@ class Route(Primitive):
                                  f"got {top_base_size!r}")
         elif top_base_size is not None:
             raise ValueError(f"route {name}: top_base_size is derived from the top Dim")
+        missing = [dim.name for dim in (over, top_dim) if dim is not None and dim.base_size is None]
+        if missing:
+            raise ValueError(f"route {name}: exact reference size is required for dimensions {', '.join(missing)}")
+        reference = top_base_size if top_dim is None else top_dim.base_size
+        if reference > over.base_size:
+            raise ValueError(f"route {name}: reference k = {reference} exceeds {over} = {over.base_size}")
         out = graph._op(Route.kind, (scores, values), values.dims[1:], name, top=k, top_dim=top_dim,
                         top_base=top_base_size, normalize=normalize, factor=scale, base_scale=base_scale,
                         free_axes=free_axes, selection_bias=selection_bias, eps=eps,
@@ -413,10 +419,19 @@ ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant"
 SELECTION_ATTRS = ROUTED_ATTRS + ("private_input",)      # all `refresh_routed_support` marks a member use with
 
 
+def rebase_routes(graph: Graph) -> None:
+    """Re-decide each route's k = N and its members' exposure at the dims' current base sizes."""
+    for op in graph.ops:
+        op.attrs.pop("selects_all", None)
+    refresh_routed_support(graph)
+
+
 def chosen(op: Op) -> term.Sel:
     """Route ``op``'s selection, at its dims' current base sizes."""
     from . import of
     return selection.selection(term_for(of(op), op).out)
+
+
 DENSE = "dense"
 
 
@@ -449,7 +464,8 @@ def refresh_routed_support(graph: Graph) -> None:
         for op in graph.ops:
             if op.kind == Route.kind:
                 op.attrs["member_values"] = member_values(op)
-                op.attrs["selects_all"] = chosen(op).every        # k = N at every size: no flip
+                # k = N at every size (no flip), decided on the whole family: a ray's copy keeps it
+                op.attrs.setdefault("selects_all", chosen(op).every)
             elif op.attrs.get("support_over") not in (None, *groups):
                 # a support declared on the use with no route carrying it: nothing decides its spread
                 op.attrs.setdefault("support_spreads", (SPREAD_ROUTING,))
