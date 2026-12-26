@@ -279,8 +279,9 @@ def test_only_an_undecided_record_leaves_its_stated_premise_undecided():
 @needs_core
 def test_a_decision_withdraws_its_premises_statement_only_at_the_ops_it_names():
     """A `decided` line naming ops (`Decided.at`) withdraws the statement of `change terms not anticorrelated`, which
-    mlp's dense layers read (`Cert.premised`), at those ops alone: off them the verdicts are the clean ones; on one of
-    them none certifies; naming no op or every op, they are those of the premise left unstated."""
+    mlp's ops past its first layer read (`Cert.premised`; `h1` for `b_h1`'s absent change, `Divisor.droppedChange`), at
+    those ops alone: off them the verdicts are the clean ones; on one of them none certifies; naming no op or every op,
+    they are those of the premise left unstated."""
     _, e = _emitted()
     statement = "stated " + certificate.token(_NONCANCELLING)
 
@@ -297,7 +298,7 @@ def test_a_decision_withdraws_its_premises_statement_only_at_the_ops_it_names():
     clean = report(e.text.split("\n"))
     unstated = report([line for line in e.text.split("\n") if line != statement])
     assert statement in e.text.split("\n") and clean != unstated
-    assert decided(("h0",)) == decided(("h0", "h1")) == clean
+    assert decided(("h0",)) == decided(("W_in", "b_in", "h0")) == clean
     assert decided(()) == decided(tuple(o.output.name for o in _emitted()[0].graph.ops)) == unstated
     for at in (("W_h1",), ("h0", "W_out")):
         verdicts = decided(at)
