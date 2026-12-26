@@ -100,7 +100,9 @@ twice = T.add(u, T.mul(u, T.one()))                                 # u + u has 
 assert T.mul(T.hom(twice, 0, "odd"), u, ("m",)).lo is not None      # of sizes
 level = T.mul(T.init(z), T.one(size=Q(-1, 2)))                      # u + c W x - clip(u): W x is independent of u, the
 for a, b, c in ((T.init(u), level, clip(u, Q(-1, 2))), (level, clip(u, Q(-1, 2)), T.init(u))):   # clip bounded; and a
-    assert {"independent", "tail"} <= T.add(T.add(a, b), c).rests   # sum is its terms, however it is bracketed
+    total = T.add(T.add(a, b), c)                                   # sum is its terms, however it is bracketed. Of
+    assert {"independent", "tail"} <= total.rests                   # the two Gaussian parts only W x's is still one:
+    assert {draw for draw, *_ in total.src} == {"W"}                # the clip knows u
 few = back(T.mul(z, u))
 assert few.lo is not None                                           # few images of W: a lower bound
 assert T.add(few, T.mul(few, T.one(tag=NEGATIVE))).lo is None       # less itself: an image over the same side
@@ -115,7 +117,11 @@ more = T.mul(T.hom(a, 1, "pos"), T.one(size=1))                     # positive, 
 assert not T.add(more, more).tag                                    # u plus it stands by independence, with neither's
 assert T.add(u, more).tag not in (u.tag, more.tag)                  # signs
 loud = T.add(z, more)                                               # W x plus more of unknown size: bounds apart, so it
-assert "overlap" in T.mul(T.add(u, project), loud).rests            # may sit on the few directions that sum lacks
+assert "overlap" in T.mul(T.add(u, project), loud).rests            # may sit on the few directions that sum lacks;
+assert T.mul(loud, loud, ("m",)).rests == T.sum(T.hom(loud, 2), ("m",)).rests   # times itself it is its square
+ones = T.one(("m",))                                                # a + (1 + u) and (a + u) + 1 are one tensor: a
+bracketed = [T.add(a, T.add(ones, u)), T.add(T.add(a, u), ones)]    # function of the same one, on the same grounds
+assert len({T.mul(X, T.hom(X, 1)).rests for X in bracketed}) == 1
 tilted = T.add(a, T.mul(T.data(("m",)), T.one(size=Q(-1, 4))))      # a plus a little of other signs has not a's signs:
 assert T.mul(tilted, T.mul(a, T.hom(loud, 1)), ("m",)).lo is None   # where a |loud| is largest it may be the little;
 assert "linear" in T.mul(tilted, a, ("m",)).rests                   # against a alone the little is too small to matter
@@ -176,12 +182,16 @@ led = V(("m",), {None: (Form(0),)}, Form(0), rests=frozenset({"signal"}), deps=s
 assert "overlap" in K.mul(g, led).rests                             # g is small, free of its draw as it is: a premise;
 again = K.mul(K.mul(w, rows, ("n",)), K.one(tag=NEGATIVE))          # and less the same Gaussians, read again, nothing
 assert K.add(some, again).lo is None                                # is left
-try:
-    E.data(("s",), distinct=("s",))
-except ValueError:
-    pass
-else:
-    raise AssertionError("scalar slices were stated distinct")
+lone = K.mul(w, K.one(("m",)), ("n", "m"))                          # one number, the sum of w m times over; added to
+wide = K.add(K.data(("n", "m")), lone)                              # a tensor along n and summed over n, n copies of
+assert single(K.mul(wide, K.one(("t",)), ("n", "t")).up[None]).c == 2   # it: no second sum of w over n, which is noise
+for refused, call in (("scalar slices were stated distinct", lambda: E.data(("s",), distinct=("s",))),
+                      ("an axis was summed twice", lambda: K.mul(w, K.data(("n",)), ("n", "n")))):
+    try:
+        call()
+    except ValueError:
+        continue
+    raise AssertionError(refused)
 
 
 F = Env({"v": 1, "d": 1, "s": 0, "t": 0}, {"init:W": Q(-1, 2)}, proving=True)
@@ -232,8 +242,8 @@ H = Env({"n": 1, "d": 1, "s": 0}, {"init:W": Q(-1, 2), "d:W": Q(-1, 2), "d:Z": Q
 family, H.recording = H.mul(H.mul(H.data(("n",)), H.one(("s",))), H.param("W", ("n", "d")), ("n",)), True
 assert "linear" in H.mul(family, H.data(("s", "d"), distinct=("s",)), ("s",)).rests
 assert len(H.sites) == 1 and not H.uses                             # a rewriting is no site or use of the program
-zero = H.param("Z", ("d",), init=False)
-assert H.add(zero, H.mul(zero, H.data(("d",)))).lo is None          # a sum with no init part has no terms
+zero = H.mul(H.param("Z", ("d",), init=False), H.one(("n",)))      # a tensor with no init part is no term of a sum:
+assert H.add(H.data(("d",)), zero).lo is not None                   # the other's bound stands
 
 assert not proved(reports["one unit", "sgd"], "init", "relu")       # the first plant, through the checker
 head = reports["attention", "adam"]                                 # the softmax backward is proved at init, and the

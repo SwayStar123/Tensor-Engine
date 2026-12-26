@@ -135,15 +135,13 @@ def still(X):
     return all(ax in X.const for ax in X.axes)
 
 
-def based(A, B, *quiet):
-    """What a product or sum is still a pointwise function of: the common base, else the base of its one operand
-    that is not quiet (by the first test that singles one out)."""
-    if A.base is B.base:
-        return A.base
-    for test in quiet:
-        loud = [X for X in (A, B) if not test(X)]
-        if len(loud) == 1:
-            return loud[0].base
+def based(tensors, *quiet):
+    """What a product or sum of ``tensors`` is still a pointwise function of: their one base, else that of the ones
+    not quiet (by the first test that leaves one base)."""
+    for test in (lambda X: False, *quiet):
+        bases = {X.base for X in tensors if not test(X)}
+        if len(bases) == 1:
+            return bases.pop()
     return None
 
 
@@ -328,8 +326,8 @@ class Env:
             return {"lo": both, "rests": rests.union({"spread"}, *(X.spread[summed[0]] for X in over)), "src": keep}
         if any(ax in summed for t in A.tag ^ B.tag for ax in t.axes):
             return {}                                               # summands of both signs can cancel
-        if not meet or plain(A) or plain(B):
-            how = set()                                             # no entry meets another: mean sizes multiply
+        if not meet or plain(A) or plain(B) or A is B:
+            how = set()                                             # no entry meets another, or a square: Jensen
         elif A.base is B.base and flat(A.base):
             how = {"pointwise"}                                     # functions of one flat tensor
         elif not led(A, B) and any(free_of(Y, draw) and all(ax in free for ax in X.axes if ax in Y.axes)
@@ -367,8 +365,8 @@ class Env:
             yield [self.mul(T, Y, summed, why) for T in terms]      # (U + V) Y = U Y + V Y
         for P, Q in (X.made[:2], X.made[1::-1]) if X.made and summed else ():
             inside = [ax for ax in summed if ax not in P.axes]      # (P Q) Y = P (Q Y), where Y meets Q alone along
-            if inside and not any(ax in Y.axes for ax in X.made[2]):    # some axis and names none summed in P Q
-                outside = (*X.made[2], *(ax for ax in summed if ax in P.axes))
+            if inside and not any(ax in Y.axes or ax in summed for ax in X.made[2]):    # some axis, and no axis
+                outside = (*X.made[2], *(ax for ax in summed if ax in P.axes))          # summed in P Q is named again
                 yield [self.mul(P, self.mul(Q, Y, inside, why), outside, why)]
 
     def _linear(self, sums, why, p=None):
@@ -452,6 +450,8 @@ class Env:
 
     def mul(self, A, B, summed=(), why="mul"):
         """Product of two tensors, summed over ``summed``: a change of one factor meets the whole of the other."""
+        if len(set(summed)) < len(summed):
+            raise ValueError(f"{why}: an axis is summed twice in {summed}")
         axes = tuple(dict.fromkeys(ax for ax in A.axes + B.axes if ax not in summed))
         shared, up = any(ax in B.axes for ax in axes if ax in A.axes), {}
         pairs = [(A, None, A.up.get(None), B, None, B.up.get(None))]
@@ -495,7 +495,7 @@ class Env:
                 cap=None if A.cap is None or B.cap is None else A.cap + B.cap + self.size(summed),
                 floor=None if A.floor is None or B.floor is None else A.floor + B.floor + self.size(summed),
                 tag=None if any(ax in summed for t in signs for ax in t.axes) else signs,
-                base=None if summed else based(A, B, plain, still) or (apart[0].base if len(apart) == 1 else None))
+                base=None if summed else based((A, B), plain, still) or (apart[0].base if len(apart) == 1 else None))
         if any(ax not in summed for t in gone for X in t for ax in X.axes):
             out.half |= {frozenset({out, ZONE})}                    # zero where a whole summed slice is masked
         if self.recording and any(X.leaf in self.params for X in (A, B)):
@@ -510,14 +510,15 @@ class Env:
         if not {*A.axes, *B.axes} <= set(big.axes):
             raise ValueError(f"{why}: axes {A.axes} and {B.axes} do not fit")
         up = {o: self.join(A.up.get(o), B.up.get(o), why=why) for o in dict.fromkeys((*A.up, *B.up))}
-        start = {"base": based(A, B, still), "half": A.half & B.half}   # what describes the init part
+        terms = [X for part in (A, B) for X in self._atoms(part)]   # all its terms, however it is bracketed
+        start = {"base": based(terms, still), "half": A.half & B.half}  # what describes the init part
         sole = [X for X, Y in ((A, B), (B, A)) if None not in Y.up and len(X.axes) == len(big.axes)]
         nested = len(sole) == 1 or A.half <= B.half or B.half <= A.half
         if len(sole) == 1:                                          # nothing is added to the init part
             start = {key: getattr(sole[0], key) for key in ("lo", "tag", "rests", "src", "base", "half", "spread",
                                                             "varies")}
-        elif self.proving:                                          # from all its terms, however it is bracketed
-            start |= self._added([X for part in (A, B) for X in self._atoms(part)], why)
+        elif self.proving:
+            start |= self._added(terms, why)
         if A.hp or B.hp:
             key = ",".join(sorted(filter(None, (A.hp, B.hp))))
             self.balances.append((key, A.up.get(None), B.up.get(None)))

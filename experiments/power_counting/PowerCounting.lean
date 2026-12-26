@@ -314,6 +314,12 @@ theorem tail_left {ι : Type*} (I : Finset ι) (a y : ι → ℝ) {K : ℝ} (hy 
   rw [abs_neg, sub_neg_eq_add] at hs
   linarith [hy i hi]
 
+/-- A tensor times itself needs no overlap: (Σ |x_i|)² ≤ |I| Σ x_i². -/
+-- behind the square in `Env._lower` (a factor times itself) and in `Env.hom` (the power 2): the mean of the squares
+-- is at least the squared mean absolute entry
+theorem square_mean {ι : Type*} (I : Finset ι) (x : ι → ℝ) : (∑ i ∈ I, |x i|) ^ 2 ≤ I.card * ∑ i ∈ I, x i ^ 2 := by
+  simpa [sq_abs] using sq_sum_le_card_mul_sum_sq (s := I) (f := fun i => |x i|)
+
 /-- Adam's first step u = g / (|g| + ε) pairs to at least |g|₁ m / (m + ε), m the mean |g_e| (Cauchy-Schwarz). -/
 -- justifies: the pairing <g, u> of Adam as written, u = lr g / (|g| + eps), in `balance.check`: the lower bound the
 -- calculus reads from "pointwise" and "same sign" (half of lr |g|_1 once eps is at most the mean |g|)
