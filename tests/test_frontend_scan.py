@@ -155,6 +155,8 @@ def test_cumsum_over_a_fixed_feature_dim_derives_as_the_unscanned_model():
     assert op.attrs["over"].base_size == 4 and not op.attrs["over"].size.powers
     assert position_map(op) == POSITION_WISE
     assert rules == derive(lambda h: h)[1]
+    # without a position label (the last position's features): the same fixed map
+    assert derive(lambda h: h[:, -1].cumsum(-1)[:, None])[1] == derive(lambda h: h[:, -1][:, None])[1]
 
 
 class _Ids(nn.Module):

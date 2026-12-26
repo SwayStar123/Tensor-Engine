@@ -542,7 +542,7 @@ _WE_SQUARES = "∑ s : Fin T, (if s ≤ t then (β s * " + _WE_X + ") ^ 2 else 0
 
 DELTA_RULE_STATE_CAP = Claim(
     name="delta_rule_state_cap",
-    used_by=("defn.chain.factor (an erasure factor's averaged gap: for any keys and uniformly in T the "
+    used_by=("defn.chain.factor (an erasure factor's horizon dk: for any keys and uniformly in T the "
              "read's squared weights, the independent memory sum, are at most C ||q||^2; at a constant write "
              "strength b and key norm^2 c, that is dk / h times one random-key position's b^2 c ||q||^2 / dk, the "
              "count dk being that unit convention. The aligned count is not covered: the energy cap only gives "

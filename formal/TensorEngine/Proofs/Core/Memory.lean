@@ -13,8 +13,8 @@ open TensorEngine.Rules TensorEngine.Rules.Exp TensorEngine.Chain TensorEngine.C
 
 variable {A : Finset String} {r : String → ℝ}
 
-/-- A factor's norms along the run (`ρf`) at size `lam` with constant `c`: a premised horizon bounds its own chain's
-    unit response. -/
+/-- A factor's step ratios `ρf` (norms; for a horizon, averaged ratios) at size `lam`, constant `c`: a premised
+    horizon bounds its own chain's unit response. -/
 def Holds (A : Finset String) (r : String → ℝ) (lam c : ℝ) (ρf : ℕ → ℝ) : Factor → Prop
   | .unit => ∀ t, 0 ≤ ρf t ∧ ρf t ≤ 1
   | .gap g => ∀ t, 0 ≤ ρf t ∧ ρf t ≤ 1 - c * lam ^ val A r g
@@ -105,7 +105,7 @@ theorem memory_sound {count : Exp} {s : Scale} {lam B C : ℝ} {T : ℕ} {ρ a :
 example : response (fun _ => 1 / 2) (fun _ => 1) 0 ≤ 1 * (1 + ([((fun _ => 1 / 2 : ℕ → ℝ), (1 / 2 : ℝ),
     Factor.gap [])].map fun x => x.2.1 + 1 / x.2.1).sum) * (2 : ℝ) ^ sval ∅ (fun _ => 0) [[[], []]] :=
   memory_sound (A := ∅) (r := fun _ => 0) (count := []) (C := 1) (T := 0) (by decide) (by norm_num)
-    (fun x hx => by simp at hx; subst hx; refine ⟨by norm_num, fun t => ?_⟩; simp [Holds, val] <;> norm_num)
-    (fun t => by simp <;> norm_num) (fun t => by norm_num) (by norm_num) (by simp [val])
+    (fun x hx => by simp at hx; subst hx; refine ⟨by norm_num, fun t => ?_⟩; simp [val]; norm_num)
+    (fun t => by simp) (fun t => by norm_num) (by norm_num) (by simp [val])
 
 end TensorEngine.Core.Memory

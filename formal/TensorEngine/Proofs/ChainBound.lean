@@ -47,7 +47,7 @@ theorem norm_chain {E : Type*} [SeminormedAddCommGroup E] {A : ℕ → E → E} 
     (hρ : ∀ t, 0 ≤ ρ t) (hA : ∀ t x, ‖A t x‖ ≤ ρ t * ‖x‖) (h0 : S 0 = 0) (hS : ∀ t, S (t + 1) = A t (S t) + w t)
     (T : ℕ) : ‖S T‖ ≤ response ρ (fun t => if t = 0 then 0 else ‖w (t - 1)‖) T :=
   chain_bound (e := fun t => ‖S t‖) hρ (by simp [h0]) (fun t => by
-    simp only [Nat.add_one_ne_zero, if_false, Nat.add_sub_cancel, hS]
+    simp only [Nat.add_one_ne_zero, ite_false, Nat.add_sub_cancel, hS]
     exact (norm_add_le _ _).trans (add_le_add_left (hA t (S t)) _)) T
 
 section regimes

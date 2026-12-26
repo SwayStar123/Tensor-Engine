@@ -124,7 +124,7 @@ class Scan(Primitive):
         labels = term.laid_out(op.inputs[0], term.features(op.inputs[0].dims), layout=op.inputs[0].physical_layout, counted=True)
         source = labels[axis]
         x = term.Input(labels, 0)
-        if fn == "sum" and source is next(lab for lab in labels if lab.sort == term.POSITION):
+        if fn == "sum" and source is next((lab for lab in labels if lab.sort == term.POSITION), None):
             # along the (first) positions: a chain with no transition factor (`defn.chain.prefix_sum`)
             state = tuple(lab for lab in labels if lab is not source)
             out = term.recurrence((x,), state, labels, ONE, lambda s, xi: (term.co("add", s, xi), term.co("add", s, xi)),
