@@ -13,6 +13,9 @@ from fractions import Fraction as Q
 
 from lp import Form, eliminate, reduce, var
 
+if not __debug__:
+    raise ImportError("this package's checks are assertions: run without -O")
+
 DERIVATIVE = {"abs": "odd", "odd": "abs", "pos": "pos"}
 MAPS = {                             # a map read at order one: its kind, and the premise its slope's floor needs
     "tanh": ("odd", "light"), "sigmoid": ("pos", "light"),          # where no bound on each entry is known

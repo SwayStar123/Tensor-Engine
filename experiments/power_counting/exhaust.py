@@ -1,13 +1,20 @@
-"""Bounds on every small product of masked tensors, measured: python exhaust.py [family,factors ...] (needs numpy).
+"""Bounds on small products and contractions of masked tensors, measured: python exhaust.py [family,factors ...].
 
-A family (FAMILIES) is a few tensors with sign patterns and zones of their own, and their sums over one axis. Every
-product of up to ``factors`` of them in every order, nested to the left or two by two, and, where the family says
-so, with sums of two among the factors, runs through the calculus and, the same program, on real tensors: a tensor
-that is identically zero has no lower exponent, a lower exponent does not exceed the exponent fitted to the mean
-absolute entry, nor the one fitted to the root mean square the upper exponent, by more than ``MARGIN``. A bound that
-fails is measured again at larger sizes before it is reported (exit status 1). A proof's lower bounds rest on where
-a tensor is large (calculus.V.marks): this checks that logic against the tensors themselves, on small products
-only. Nothing measured here is read by the calculus."""
+A family (FAMILIES) is a few tensors with sign patterns and zones of their own. Run through the calculus and, the
+same program, on real tensors (needs numpy): every product of up to ``factors`` of them and of their sums over one
+axis, in every order, nested to the left or two by two; every contraction of two of them over one axis, as one
+product and as the sum of a product, alone and on either side of each of the others; and, where the family says so,
+the products with a sum of two among the factors.
+
+The exponent fitted to a tensor's mean absolute entry lies between its lower and its upper exponent, to within
+``MARGIN`` (a root mean square is at least the mean absolute entry); a tensor that is identically zero has no lower
+exponent, and one that cannot be fitted fails (exit status 1). Every bound is judged at ``SIZES``: sums and
+contractions are computed whole, a product is read on a sample of its entries.
+
+Not seen: a root mean square carried by a vanishing share of entries (these tensors are dense), a term whose
+constant keeps it small at these sizes, a bound the calculus does not find. A proof's lower bounds rest on where a
+tensor is large (calculus.V.marks): this checks that logic, and the count of a contraction, against the tensors
+themselves. Nothing measured here is read by the calculus."""
 import itertools
 import sys
 from fractions import Fraction as Q
@@ -15,9 +22,9 @@ from fractions import Fraction as Q
 import numpy as np
 
 from calculus import NEGATIVE, Env, Undecided, single
-from measure import Real, fit
+from measure import Real, T, fit
 
-SIZES, AGAIN, MARGIN = ((64, 128, 256), 4), ((256, 512, 1024), 16), 0.3     # sizes, and draws at the largest of them
+SIZES, DRAWS, EACH, MARGIN = (256, 512, 1024), 64, 4, 0.3   # draws at the largest size
 DIMS = dict.fromkeys("ntdm", 1)
 
 
@@ -55,64 +62,84 @@ DEFAULT = ("masks,4", "masks2,3", "images,3")
 
 
 def build(E, expr, memo):
-    """A tensor's name, ("sum", e, axis), ("add", a, b) or ("mul", a, b) in the interface ``E``."""
+    """A tensor's name, ("sum", a, axis), ("dot", a, b, axis), ("add", a, b) or ("mul", a, b) in the interface ``E``;
+    ``memo`` keeps the sums over an axis and the contractions."""
     if expr in memo:
         return memo[expr]
-    if expr[0] == "sum":
-        memo[expr] = E.sum(build(E, expr[1], memo), (expr[2],))
-        return memo[expr]
-    a, b = build(E, expr[1], memo), build(E, expr[2], memo)
-    return E.add(a, b) if expr[0] == "add" else E.mul(a, b)
+    kind, first, *rest = expr
+    A = build(E, first, memo)
+    if kind == "sum":
+        memo[expr] = E.sum(A, tuple(rest))
+    elif kind == "dot":
+        memo[expr] = E.mul(A, build(E, rest[0], memo), tuple(rest[1:]))
+    else:
+        return (E.add if kind == "add" else E.mul)(A, build(E, rest[0], memo))
+    return memo[expr]
 
 
-def products(terms, sums, count):
-    """Left-nested products of up to ``count`` terms, a product of two products of two, and each sum of two terms:
-    alone, in each place of a product with up to two terms, and times each sum."""
+def products(plain, dots, twos, count):
+    """Left-nested products of up to ``count`` plain terms and a product of two products of two; each contraction,
+    alone and on either side of each term; each sum of two plain terms, alone, in each place of a product with up
+    to two plain terms, and times each such sum."""
     for k in range(2, count + 1):
-        for first, *rest in itertools.product(terms, repeat=k):
+        for first, *rest in itertools.product(plain, repeat=k):
             for factor in rest:
                 first = ("mul", first, factor)
             yield first
-    for a, b, c, d in itertools.product(terms, repeat=4) if count >= 4 else ():
+    for a, b, c, d in itertools.product(plain, repeat=4) if count >= 4 else ():
         yield ("mul", ("mul", a, b), ("mul", c, d))
-    for s in sums:
+    for dot in dots:
+        yield dot
+        for term in plain + dots:
+            yield from (("mul", dot, term), ("mul", term, dot))
+    for s in twos:
         yield s
-        for a in terms:
+        for a in plain:
             yield from (("mul", s, a), ("mul", a, s))
-            for b in terms:
+            for b in plain:
                 yield from (("mul", ("mul", s, a), b), ("mul", ("mul", a, s), b), ("mul", ("mul", a, b), s))
-    for s, r in itertools.product(sums, repeat=2):
+    for s, r in itertools.product(twos, repeat=2):
         yield ("mul", s, r)
 
 
-def fitted(atoms, state, exprs, sizes, draws):
-    """Per expression, the exponents fitted to its mean absolute entry and to its root mean square over entries and
-    draws (None where it is zero at a size): ``draws`` of them at the largest size, as many entries at each."""
-    total = np.zeros((2, len(exprs), len(sizes)))
-    for i, n in enumerate(sizes) if exprs else ():
-        count = draws * sizes[-1] // n
-        for seed in range(count):
+def measured(atoms, state, kept, exprs):
+    """Per expression and size, the mean absolute entry over a sample: ``kept``, the sums and contractions, are
+    computed whole in each draw and read at ``EACH * n`` random entries (as many, over the draws, at every size); a
+    product is taken on those."""
+    mean = np.zeros((len(exprs), len(SIZES)))
+    for i, n in enumerate(SIZES):
+        read = {}
+        for seed in range(DRAWS * SIZES[-1] // n):
             R = Real(DIMS, state, n, seed, seed, {})
             memo = atoms(R)
-            for j, expr in enumerate(exprs):
-                x = build(R, expr, memo).x
-                total[:, j, i] += np.abs(x).mean() / count, np.square(x).mean() / count
+            for term in kept:
+                build(R, term, memo)
                 R.tape.clear()
-    assert np.all(np.isfinite(total)), "a measured size is not finite"
-    return [(fit(sizes, mean), fit(sizes, np.sqrt(square))) for mean, square in zip(*total)]
+            at = dict(zip(DIMS, R.rng.integers(n, size=(len(DIMS), EACH * n))))
+            for expr, X in memo.items():
+                read.setdefault(expr, []).append(X.x[tuple(at[ax] for ax in X.axes)])
+        line = {expr: T(("n",), np.concatenate(parts)) for expr, parts in read.items()}
+        R = Real(DIMS, state, DRAWS * SIZES[-1] * EACH, 0, 0, {})   # its one axis: the sample
+        for j, expr in enumerate(exprs):
+            mean[j, i] = np.abs(build(R, expr, line).x).mean()
+            R.tape.clear()
+    return mean
 
 
-def false(bounds, fits):
-    """Which of (lower, upper) the fitted exponents contradict."""
-    (lo, up), (mean, rms) = bounds, fits
-    return lo is not None and (mean is None or mean < lo - MARGIN), rms is not None and rms > up + MARGIN
+def false(lo, up, mean):
+    """The exponent fitted to the mean absolute entry, and whether it contradicts the lower and the upper bound: a
+    tensor that is zero has no lower bound, and one that cannot be fitted and is not zero has neither."""
+    slope = fit(SIZES, mean)
+    if slope is None:
+        return slope, lo is not None, bool(mean.any())
+    return slope, lo is not None and slope < lo - MARGIN, slope > up + MARGIN
 
 
 def show(expr):
     if isinstance(expr, str):
         return expr
-    if expr[0] == "sum":
-        return f"sum_{expr[2]}({show(expr[1])})"
+    if expr[0] in ("sum", "dot"):
+        return f"sum_{expr[-1]}({' * '.join(map(show, expr[1:-1]))})"
     return f"({show(expr[1])} {'+' if expr[0] == 'add' else '*'} {show(expr[2])})"
 
 
@@ -122,26 +149,30 @@ def exhaust(name, factors):
     state = {f"init:{p}": Q(-1, 2) for p in params}
     E = Env(DIMS, state, proving=True)
     memo = atoms(E)
-    terms = list(memo) + [("sum", a, ax) for a, X in memo.items() if len(X.axes) > 1 for ax in X.axes]
-    nested = lambda a, b: set(build(E, a, memo).axes) >= set(build(E, b, memo).axes)
-    sums = [("add", a, b) for a, b in itertools.combinations(terms, 2) if added and (nested(a, b) or nested(b, a))]
+    names = list(memo)
+    axes = lambda e: set(build(E, e, memo).axes)
+    sums = [("sum", a, ax) for a in names if len(axes(a)) > 1 for ax in memo[a].axes]
+    over = [(a, b, ax) for a, b in itertools.combinations_with_replacement(names, 2) for ax in memo[a].axes
+            if ax in axes(b) and len(axes(a) | axes(b)) > 1]
+    dots = [("dot", *pair) for pair in over] + [("sum", ("mul", a, b), ax) for a, b, ax in over]
+    twos = [("add", a, b) for a, b in itertools.combinations(names + sums, 2)
+            if added and (axes(a) >= axes(b) or axes(b) >= axes(a))]
     bounds, refused = {}, 0
-    for expr in dict.fromkeys(products(terms, sums, factors)):
+    for expr in dict.fromkeys(products(names + sums, dots, twos, factors)):
         try:
             X = build(E, expr, memo)
             bounds[expr] = (None if X.lo is None else X.lo.c, single(X.up[None]).c)
         except Undecided:
             refused += 1
-    exprs = list(bounds)
-    doubt = [e for e, fits in zip(exprs, fitted(atoms, state, exprs, *SIZES)) if any(false(bounds[e], fits))]
-    wrong = [(e, fits) for e, fits in zip(doubt, fitted(atoms, state, doubt, *AGAIN)) if any(false(bounds[e], fits))]
-    number = lambda x: "zero" if x is None else f"{x:.2f}"
-    for expr, (mean, rms) in wrong:
-        print(f"   FALSE lower {bounds[expr][0]} upper {bounds[expr][1]}, measured {number(mean)} and {number(rms)}: "
-              f"{show(expr)}")
+    wrong = 0
+    for (expr, (lo, up)), mean in zip(bounds.items(), measured(atoms, state, sums + dots, list(bounds))):
+        slope, *bad = false(lo, up, mean)
+        if any(bad):
+            wrong += 1
+            print(f"   FALSE lower {lo} upper {up}, fitted {'none' if slope is None else f'{slope:.2f}'}: {show(expr)}")
     lower = sum(lo is not None for lo, _ in bounds.values())
-    print(f"{name}, {factors} factors: {len(exprs)} tensors, {lower} with a lower bound, {refused} refused; "
-          f"{len(doubt)} measured again, {len(wrong)} false", flush=True)
+    print(f"{name}, {factors} factors: {len(bounds)} tensors, {lower} with a lower bound, {refused} refused; "
+          f"{wrong} false", flush=True)
     return not wrong
 
 
