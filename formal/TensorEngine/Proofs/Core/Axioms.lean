@@ -23,6 +23,7 @@ import TensorEngine.Proofs.Core.NetsorGrad
 import TensorEngine.Proofs.Core.NetsorTermPasses
 import TensorEngine.Proofs.Core.NetsorTie
 import TensorEngine.Proofs.Core.NetsorTrainKink
+import TensorEngine.Proofs.Core.NetsorWidth
 import TensorEngine.Proofs.Core.NormGroup
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
@@ -488,6 +489,11 @@ namespace TensorEngine.Core.Netsor
 #print axioms gainForm_eval
 #print axioms prepare_sound
 #print axioms sameForm_eval
+#print axioms Width.uniform_lift
+#print axioms Width.edge_point
+#print axioms Width.edge_limit
+#print axioms Width.edge_stability
+#print axioms Width.edge_recipe
 #print axioms ub_lift
 #print axioms gaugeForm_gauge
 #print axioms gaugeGain_bwdClass

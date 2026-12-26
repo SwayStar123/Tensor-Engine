@@ -3185,6 +3185,17 @@ derivations.
   dropout noise and moves a loss read. Open: characterise the exact feasible set and justify a general desideratum
   that orders the choice.
 - **Depth alignments.** Derive them from structure (they decide α = 1 against ½ given non-laziness): P0.7.4.
+- **Backward edges up to logit gain √n (P520; `Proofs/Core/NetsorWidth.lean`).** Proved: at a `HomGrad` row the
+  mean square over the gain squared lies in `[a, A]` on one event for every rescaling with logit gain ≤ B√n
+  (`Width.uniform_lift`; the fresh readout makes those logits tight). At an `Edge` (marked op, unique reader, single
+  rule term tied to the compiled row, exponent −1 at x*) the compiled VJP's mean square is Θₚ(n^(2(b_R(y)+1))) for all
+  points with gain exponent ≤ L(x*) + ½ (`Width.edge_limit`), and over every recipe point given a dual over the
+  syntactically forward rows (`capCheck`, `Width.edge_stability`, `Width.edge_recipe`). Compiled seed `n ℓ'`: the
+  physical RMS `n^(b_R(y))` needs `vjpInput` linear in `dy` (unproved). No deterministic limit is claimed at the
+  boundary. Checked by `#eval` on `mlp`'s emitted certificate: `Edge`'s decidable fields hold at `h0` and `h1`, and
+  `capCheck` passes. Not consumed: `mlp` is the only zoo / llama-dense derivation in the compiled class and none of its
+  coefficients waits on this edge. Open: the row substitution (the `gradNode` replay's operand is `Edge.rebuild`'s
+  row, for the same VJP) and a Python-emitted dual, before `bwdLift` or `Gradient.updateAttained` reads it.
 
 ### P0.7.6 First-step constants from the limit
 
