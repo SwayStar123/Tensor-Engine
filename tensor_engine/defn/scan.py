@@ -316,7 +316,7 @@ def _stated(self, op, assumptions=None):
         "apart", *evidence.supports(law.params, _other_sources(inputs, slot))) for slot, law in laws.items())
     coupled = (chained and transition.erase and decay and transition.per == "channel"
                and bool(laws["decay"].fan_ins))
-    return (tuple(a for a in self.assumes if (decay or a is not EFFECTIVE_MEMORY)
+    return (tuple(a for a in self.assumes if (transition.erase or decay or a is not EFFECTIVE_MEMORY)
                   and (transition.erase or a not in ERASURE_HORIZON))
             + ((WRITE_ERASURE_NONCANCELLATION,) if transition.erase else ())
             + ((CONTRACTION_PREMISE,) if transition.erase and not erasure_contracts(inputs) else ())

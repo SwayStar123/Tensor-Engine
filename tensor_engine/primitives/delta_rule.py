@@ -77,7 +77,7 @@ UNVALIDATED_ERASING_MEMORY = (
     "an erasing scan's change rules fail conformance at a growing memory: measured over a fixed-memory control at the "
     "same sequence, one step's value and read changes fall below the rules' readings, where a non-erasing scan's "
     "conform (tests/test_recurrence.py::test_a_growing_memory_along_width); the energy horizon dk such a memory "
-    "reads is proved only for fresh isotropic keys (claims.DELTA_RULE_ERASURE_HORIZON). Keep the memory fixed: give the scan a decay "
+    "reads is proved only for fresh isotropic keys in a strength band (claims.DELTA_RULE_ERASURE_HORIZON). Keep the memory fixed: give the scan a decay "
     "without declaring a growing memory, or keep its sequence or key dim fixed")
 
 GRADIENT_INDEPENDENCE = Stated(

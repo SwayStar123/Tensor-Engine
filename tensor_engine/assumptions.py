@@ -3365,7 +3365,9 @@ FRESH_ERASURE_KEYS = Stated(
     "of every earlier position's key, value and write strength (so of the state); the current value and strength may "
     "depend on the current key. Fresh draws per position give it; a key read through a projection shared across "
     "positions, correlated tokens or trained keys can break it: a reused direction keeps one write's energy for any T, "
-    "one chosen perpendicular to the state adds a write's energy per step (claims.DELTA_RULE_ERASURE_HORIZON).")
+    "one chosen perpendicular to the state adds a write's energy per step (on paper). Every traced scan's keys come "
+    "through a weight shared across positions, so at finite width they are dependent across positions or, given the "
+    "weight, anisotropic: there the premise is an idealisation (claims.DELTA_RULE_ERASURE_HORIZON).")
 
 
 ISOTROPIC_ERASURE_KEYS = Stated(
@@ -3373,7 +3375,7 @@ ISOTROPIC_ERASURE_KEYS = Stated(
     "An erasing scan's key directions u = k / ||k|| have second moment E[u u^T] = I / dk (any key length). Centred "
     "keys of second-moment rank r < dk hold r / h whatever dk (on paper, tests/test_delta_rule_memory_laws.py): "
     "reading dk then over-estimates the horizon, which can only refuse an erasing memory that is in fact fixed. "
-    "Biased and trained keys are not covered (trained keys have no dimension-only ceiling).")
+    "Biased and trained keys are not covered (trained keys have no dimension-only ceiling): read at the init horizon.")
 
 
 ERASURE_STRENGTH_BAND = Stated(
@@ -3381,7 +3383,8 @@ ERASURE_STRENGTH_BAND = Stated(
     "An erasing scan's theta = beta ||k||^2 lies in a band [lo, hi] inside (0, 2) fixed along the scaling (the core "
     "decides only [0, 2], `Core.Premises.erasure`), and its writes' mean energies E||beta k v[j]||^2 lie within a fixed "
     "ratio of each other, so a state column's mean energy is Theta(min(T, dk)) writes "
-    "(claims.DELTA_RULE_ERASURE_HORIZON). Reading these energies as positions of memory is a modelling convention.")
+    "(claims.DELTA_RULE_ERASURE_HORIZON). An almost-sure band fails for a sigmoid strength (it can approach 0) or "
+    "unnormalised keys. Reading these energies as positions of memory is a modelling convention.")
 
 
 OWN_ROW = Stated(

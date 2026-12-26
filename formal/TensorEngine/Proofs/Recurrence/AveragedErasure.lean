@@ -3,8 +3,9 @@
    independent of every earlier input, so of the state) and θ = β ‖k‖² in [lo, hi] ⊂ (0, 2), one value column's mean
    energy is a chain of ratio 1 − c / n, c = min(lo, 2 − hi), forced by the write energy W / c, and at least
    (1 − 2 / n) times the previous energy plus W / 2 (`erasure_step`): Θ(min(T, n)) writes for comparable write
-   energies (`erasure_chain`), the horizon `Core.Memory.memory_sound` reads (`erasure_memory_sound`). The current
-   value and strength may depend on the current key and the past. -/
+   energies (`erasure_chain`). `erasure_holds` checks the ratio meets `Core.Memory.Holds (.horizon key)` (an averaged,
+   energy-unit ratio: no norm chain of the state is claimed). The current value and strength may depend on the current
+   key and the past. -/
 import TensorEngine.Proofs.Core.Memory
 import TensorEngine.Proofs.Recurrence.ErasureWitness
 

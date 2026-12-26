@@ -25,8 +25,8 @@ gate). Every exact fact the delta-rule rules use is one claim:
 * `delta_rule_decay_weights`: the read's position weights with erase = false are the decay products w_s = prod a_j on
   the executed scan; for a decay in [0, rho] their sum is at most min(T, 1 / (1 - rho)) and their squares' sum at most it;
 * `delta_rule_state_cap`: with erasure, the read's squared weights sum to at most C ||q||^2 (C = b^2 c / h at a
-  constant write strength b and key norm^2 c, h = b c (2 - b c)) for any keys (write-erasure telescoping): the
-  erasure horizon dk / h of the energy;
+  constant write strength b and key norm^2 c, h = b c (2 - b c)) for any keys (write-erasure telescoping): an
+  any-keys energy cap, read by no rule;
 * `delta_rule_erasure_horizon`: without decay, for fresh isotropic key directions and theta in [lo, hi] inside
   (0, 2), a state column's mean energy is a chain of averaged ratio 1 - c / dk (c = min(lo, 2 - hi)): Theta(min(T, dk))
   writes, the erasure horizon `defn.chain.factor` reads;
@@ -613,8 +613,8 @@ DELTA_RULE_ERASURE_HORIZON = Claim(
     name="delta_rule_erasure_horizon",
     bounds=Bounds.EXACT,
     used_by=("defn.chain.factor (an erasure factor's horizon dk: the chain's averaged ratio 1 - c / dk, its response "
-             "at most dk / c writes, `Core.Memory`'s `horizon key`; `Proofs/Recurrence/AveragedErasure.lean`'s "
-             "`erasure_memory_sound` applies `Core.Memory.memory_sound` to it)"),
+             "at most dk / c writes in energy units; `Proofs/Recurrence/AveragedErasure.lean`'s `erasure_holds` checks "
+             "that this ratio meets `Core.Memory.Holds (.horizon key)`)"),
     statement=("The executed erasing scan without decay (`Ops.deltaRuleScan` with erase = true, decay 1), keys k_t, "
                "write strengths beta_t and values v_t random, theta_t = beta_t ||k_t||^2, directions u_t = k_t / "
                "||k_t||. E_t = E||S_{t+1}[:, j]||^2, state column j's mean energy after position t (the read energy "
@@ -626,8 +626,8 @@ DELTA_RULE_ERASURE_HORIZON = Claim(
                "min(t + 1, n/c), and for n >= 2, E_t >= (L/6) min(t + 1, n): Theta(min(T, n)) writes uniformly in "
                "the count. Pointwise, ||S'||^2 = ||S||^2 - x^2 + ((1 - theta) x + beta ||k|| v[j])^2 with x = u . "
                "S[:, j]; isotropy and freshness give E x^2 = E||S[:, j]||^2 / n. Freshness against past writes is "
-               "needed: a reused direction keeps one write's energy for any T, one perpendicular to the state adds a "
-               "write per step. Exponent reading: the chain's unit response sum_{t <= T} (1 - c/dk)^t <= dk / c <= "
+               "needed (on paper): a reused direction keeps one write's energy for any T, one perpendicular to the "
+               "state adds a write per step. Exponent reading: the chain's unit response sum_{t <= T} (1 - c/dk)^t <= dk / c <= "
                "(K / c) N^g for dk <= K N^g: the horizon has dk's scale."),
     terms=((("key", F(1)),),),
     lean_identity=PROBABILITY + """
