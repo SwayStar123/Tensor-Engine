@@ -721,9 +721,7 @@ def _keeps_input_scale(op, init) -> bool:
 
 def _unit_entries(op, init) -> bool:
     """An rms statistic, or a layer one over a growing group (one entry centres to 0), as the core's `structuralHolds`."""
-    from ..graph import total_size
-    over = op.attrs["over"]
-    powers = [p for _, p in total_size(over if isinstance(over, tuple) else (over,)).powers]
+    powers = [p for _, p in op.attrs["over"].size.powers]
     return op.attrs["norm_kind"] == "rms" or (op.attrs["norm_kind"] == "layer" and any(p > 0 for p in powers)
                                               and all(p >= 0 for p in powers))
 

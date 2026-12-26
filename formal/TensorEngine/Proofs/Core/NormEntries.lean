@@ -1,13 +1,8 @@
-/- What the core's norm-entry conditions (`Core/Attained.lean`'s `structuralHolds`, unfolded by `unit_iff` and
-   `uncentred_iff`) give the norm's own gain update rows (`positivity.NORM_OWN_UPDATE`). The executed op's change under
-   a gain step `dg` is its normalised entries times `dg` (`rmsnormGain_own_update`). Under a flat step `|dg_i| = rho`
-   (the sign update with every gradient entry nonzero; another optimizer's `y dg` is trusted, as `gain_delta`'s `x dw`)
-   its mean square is `rho^2 ms(x) / (ms(x) + eps)` (`rmsnormGain_own_update_ms`): within 2 of `rho^2` above the
-   floor `eps <= ms(x)`, rms or layer (`unit mean-square entries`: `rmsnormGain_own_update_unit`,
-   `layernormGain_own_update_unit`; a layer statistic needs a nonzero centred input, which one entry never has), and
-   within `1 + C` of `rho^2 ms(x) / eps` on the floor `ms(x) <= C eps` of an rms statistic (`uncentred entries`:
-   `rmsnormGain_own_update_floor`; a layer statistic reads its centred input there, whose mean square can fall below
-   the input's). Each bound is per statistic group. -/
+/- What the core's norm-entry conditions (`Core/Attained.lean`'s `structuralHolds`) give the norm's own gain update rows
+   (`positivity.NORM_OWN_UPDATE`): the executed op's change is its entries times the gain step, of mean square within 2
+   of `rho^2` above the floor (rms; layer with a nonzero centred input) and within `1 + C` of `rho^2 ms(x) / eps` on an
+   rms floor, under a flat step `|dg_i| = rho` (a sign update, every gradient entry nonzero; another optimizer's `y dg`
+   is trusted, as `gain_delta`'s `x dw`). Per statistic group. -/
 import TensorEngine.Core.Attained
 import TensorEngine.OpsReal.Norm
 

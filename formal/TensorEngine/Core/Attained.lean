@@ -236,8 +236,10 @@ def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr →
     let (toInit, toGrown) := actingRoutes rt.channel decorrelates
     directParts rt lets init grown toInit toGrown 0 parts
   | .sum a b => (directRoutes rt lets a).flatMap fun x => (directRoutes rt lets b).map (joinRoles x)
-  -- a quotient is covered as a product is; one of two direct terms has no role name here
-  | .sub a b => (directRoutes rt lets a).flatMap fun _ => (directRoutes rt lets b).map fun _ => "?"
+  -- over the unit a quotient is its numerator; a claim-covered numerator covers it, as a factor covers a product; any
+  -- other direct quotient has no role name
+  | .sub a .unit => directRoutes rt lets a
+  | .sub a _ => (directRoutes rt lets a).map fun _ => "?"
   | .none | .require .. | .regime .. => []
   | .scale _ _ _ b => if rt.gains then directRoutes rt lets b else []
   | .claim c args present => if !rt.gains then [] else match args with
