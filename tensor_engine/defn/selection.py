@@ -170,7 +170,7 @@ def fresh_decided(op, d, optimizer) -> tuple[Decided, ...]:
     if r is None or op.attrs["selection_bias"] or r.param.ball is not None or optimizer.manifold_for(
             r.param, r.geometry) is not None:
         return ()
-    read = f"{op.output.name}: ranked by {r.param.name}'s Gaussian init rows on a (trusted nonzero) input they do not reach"
+    read = f"{op.output.name}: ranked by {r.param.name}'s Gaussian init rows on a nonzero (trusted) input they do not feed"
     a = d.assumptions
     margin = (Decided(ROUTE_MARGIN_EXPONENT.name, Decision.DERIVED, f"{read}: beta = 1"),) if (
         a.gradient_scale == GradientScale.INIT and a.route_margin_exponent == 1 and not a.held_selection) else ()
