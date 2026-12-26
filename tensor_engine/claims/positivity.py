@@ -1250,6 +1250,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: a pretrained norm gain's accumulated update: " + GROWN_STEPS,
     **{('norm', 'forward', 'rms_norm_output', 0, role): 'lower: rms_norm_output_lower'
        for role in ('1', 'sigma', 'x0', 'sigma+x0')},
+    # rms: ms(change) >= ms(perp x dx) / (ms(x + dx) + eps) (`NormEntries.rmsnorm_change_perp`); attained would also
+    # need a tangential share of dx and a gain floor, which the engine's stream does not provide (P510)
     **{('norm', 'delta', claim, 0, role):
        ('upper_only: the change gain + dx at the floor (a divisor sqrt(eps)) is attained where the moment is below '
         'eps; above it only by the tangential part of dx')
