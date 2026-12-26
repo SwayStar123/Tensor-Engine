@@ -119,12 +119,11 @@ lemma step_energy_le {n : ℕ} (c ρ : ℝ) (a kk x : Fin n → ℝ) (ha : ∀ i
   have := RecurrenceProofs.decay_sq_sum_le ρ a x ha
   nlinarith [mul_nonneg hc (sq_nonneg (∑ l, kk l * (a l * x l)))]
 
-/-- The geometric weights over the positions up to t, as the products `weight_sums_le` bounds. -/
+/-- The geometric weights over the positions up to t: the response of a chain of ratio ρ to unit forcings. -/
 lemma geom_fin_sum {T : ℕ} (t : Fin T) (ρ : ℝ) :
-    ∑ s : Fin T, (if s ≤ t then ρ ^ (t.val - s.val) else 0)
-      = ∑ s ∈ range (t.val + 1), ∏ j ∈ Finset.Ioc s t.val, ρ := by
+    ∑ s : Fin T, (if s ≤ t then ρ ^ (t.val - s.val) else 0) = Chain.response (fun _ => ρ) (fun _ => 1) t.val := by
   have h := Fin.sum_univ_eq_sum_range (fun s => if s ≤ t.val then ρ ^ (t.val - s) else 0) T
-  simp only [Fin.le_iff_val_le_val, h, Finset.prod_const, Nat.card_Ioc, ← Finset.sum_filter]
+  simp only [Chain.response, Fin.le_iff_val_le_val, h, Finset.prod_const, Nat.card_Ico, mul_one, ← Finset.sum_filter]
   congr 1
   ext s
   simp only [Finset.mem_filter, Finset.mem_range]
@@ -202,8 +201,11 @@ theorem read_weights_le (q : Fin T → Fin n → ℝ) (t : Fin T) {ρ B : ℝ} (
         _ = (B * ρ ^ (t.val - s.val)) ^ 2 := by ring
     have := sq_le_sq.mp hsq
     rwa [abs_of_nonneg (mul_nonneg hB (pow_nonneg hρ0 _))] at this
-  have hsums := weight_sums_le (a := fun _ => ρ) (t := t.val) hρ0 hρ1 fun _ _ _ => ⟨hρ0, le_rfl⟩
-  rw [← geom_fin_sum] at hsums
+  have hρ : ∀ _ : ℕ, 0 ≤ ρ ∧ ρ ≤ ρ := fun _ => ⟨hρ0, le_rfl⟩
+  have hH1 : ∑ s : Fin T, (if s ≤ t then ρ ^ (t.val - s.val) else 0) ≤ (t.val : ℝ) + 1 := by
+    simpa [geom_fin_sum] using Chain.marginal (T := t.val) (fun _ => ⟨hρ0, hρ1.le⟩) fun _ => zero_le_one
+  have hH : ∑ s : Fin T, (if s ≤ t then ρ ^ (t.val - s.val) else 0) ≤ 1 / (1 - ρ) := by
+    simpa [geom_fin_sum] using Chain.contractive (T := t.val) hρ hρ1 fun _ => ⟨zero_le_one, le_rfl⟩
   have habs : ∑ s : Fin T, (if s ≤ t then |β s * ∑ i, q t i * Φ (t.val + 1) (s.val + 1) (k s) i| else 0)
       ≤ B * ∑ s : Fin T, (if s ≤ t then ρ ^ (t.val - s.val) else 0) := by
     rw [Finset.mul_sum]
@@ -227,12 +229,12 @@ theorem read_weights_le (q : Fin T → Fin n → ℝ) (t : Fin T) {ρ B : ℝ} (
             mul_le_mul_of_nonneg_left hp1 (mul_nonneg (sq_nonneg B) hp0)
         _ = B ^ 2 * ρ ^ (t.val - s.val) := mul_one _
     · simp
-  refine ⟨hw, habs.trans (mul_le_mul_of_nonneg_left hsums.1 hB), ?_, ?_⟩
+  refine ⟨hw, habs.trans (mul_le_mul_of_nonneg_left hH1 hB), ?_, ?_⟩
   · calc _ ≤ _ := habs
-      _ ≤ B * (1 / (1 - ρ)) := mul_le_mul_of_nonneg_left hsums.2.1 hB
+      _ ≤ B * (1 / (1 - ρ)) := mul_le_mul_of_nonneg_left hH hB
       _ = B / (1 - ρ) := by ring
   · calc _ ≤ _ := hsq
-      _ ≤ B ^ 2 * (1 / (1 - ρ)) := mul_le_mul_of_nonneg_left hsums.2.1 (sq_nonneg B)
+      _ ≤ B ^ 2 * (1 / (1 - ρ)) := mul_le_mul_of_nonneg_left hH (sq_nonneg B)
       _ = B ^ 2 / (1 - ρ) := by ring
 
 end contraction

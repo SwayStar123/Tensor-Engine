@@ -1,6 +1,6 @@
 /- Stability under summable perturbations of uniformly bounded interval products. -/
 import TensorEngine.Proofs.HDepth.ForcedResponse
-import TensorEngine.Proofs.DiscreteGronwall
+import TensorEngine.Proofs.ChainBound
 
 open Finset
 

@@ -501,6 +501,7 @@ formal/TensorEngine/Core/Lp.lean
 formal/TensorEngine/Core/Mehler.lean
 formal/TensorEngine/Core/MehlerApi.lean
 formal/TensorEngine/Core/Member.lean
+formal/TensorEngine/Core/Memory.lean
 formal/TensorEngine/Core/Moment.lean
 formal/TensorEngine/Core/MomentApi.lean
 formal/TensorEngine/Core/Nest.lean
@@ -1523,6 +1524,7 @@ formal/TensorEngine/Proofs/Calculus/Moments.lean
 formal/TensorEngine/Proofs/Calculus/Semi.lean
 formal/TensorEngine/Proofs/Calculus/Tangent.lean
 formal/TensorEngine/Proofs/Capture.lean
+formal/TensorEngine/Proofs/ChainBound.lean
 formal/TensorEngine/Proofs/CharSupport.lean
 formal/TensorEngine/Proofs/Chart.lean
 formal/TensorEngine/Proofs/Coefficients.lean
@@ -1600,6 +1602,7 @@ formal/TensorEngine/Proofs/Core/Mehler.lean
 formal/TensorEngine/Proofs/Core/MehlerFits.lean
 formal/TensorEngine/Proofs/Core/MehlerFormula.lean
 formal/TensorEngine/Proofs/Core/Member.lean
+formal/TensorEngine/Proofs/Core/Memory.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
 formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
@@ -1758,7 +1761,6 @@ formal/TensorEngine/Proofs/DepthRay/Suffix.lean
 formal/TensorEngine/Proofs/DepthRay/SuffixBound.lean
 formal/TensorEngine/Proofs/DepthRay/TStep.lean
 formal/TensorEngine/Proofs/DepthRay/Trunc.lean
-formal/TensorEngine/Proofs/DiscreteGronwall.lean
 formal/TensorEngine/Proofs/Dropout.lean
 formal/TensorEngine/Proofs/Dropout/Basic.lean
 formal/TensorEngine/Proofs/Dropout/Pair.lean
@@ -4556,6 +4558,7 @@ tensor_engine/defn/alternating.py
 tensor_engine/defn/bases.py
 tensor_engine/defn/bounds.py
 tensor_engine/defn/canonical.py
+tensor_engine/defn/chain.py
 tensor_engine/defn/constants.py
 tensor_engine/defn/contract_premises.py
 tensor_engine/defn/contractions.py
