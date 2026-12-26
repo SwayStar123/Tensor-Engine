@@ -203,21 +203,45 @@ theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
 
 /-! ### Forward values -/
 
-/-- The greatest of the recipe forward terms. Every forward variable used has the corresponding
-    derivation for its owner; all other coefficients come from the solved point. Terms read without the divisor
-    premise (`decided`) peak at the op's exact scale in `ex` (`exactScale`). -/
+mutual
+/-- The greatest of the recipe forward terms that read known scales only (`kn`). Every known forward variable used has
+    its derivation for its owner; an unknown one is read at `x*` with a nonnegative coefficient and is bounded there
+    (`UpperAt`), so a term reading one is at most the greatest; all other coefficients come from the solved point.
+    Terms read without the divisor premise (`decided`) peak at the op's exact scale in `ex` (`exactScale`). -/
 inductive ScaleAt (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : String → ℚ → Prop where
-  | op (j : ℕ) (g : GOp) (decided : Bool) (terms : List (Row × Row)) (x : ℕ → ℚ) (q : ℚ)
+  | op (j : ℕ) (g : GOp) (decided : Bool) (terms : List (Row × Row)) (x : ℕ → ℚ) (kn : ℕ → Bool) (q : ℚ)
       (hg : c.ops[j]? = some g) (ht : forwardTerms c rs j g decided = .ok terms)
       (inputs : ∀ p ∈ terms, ∀ e ∈ p.1.form ++ p.2.form, ∀ t,
-        c.vars[e.1]? = some ("F", t) → ScaleAt c rs ex t (x e.1))
+        c.vars[e.1]? = some ("F", t) → kn e.1 = true → ScaleAt c rs ex t (x e.1))
+      (unknownAt : ∀ p ∈ terms, ∀ e ∈ p.1.form ++ p.2.form, ∀ t,
+        c.vars[e.1]? = some ("F", t) → kn e.1 = false → x e.1 = c.lp.at e.1)
+      (unknownSign : ∀ p ∈ terms, ∀ e ∈ p.1.form ++ p.2.form, ∀ t,
+        c.vars[e.1]? = some ("F", t) → kn e.1 = false → 0 ≤ e.2)
+      (unknownUpper : ∀ p ∈ terms, ∀ e ∈ p.1.form ++ p.2.form, ∀ t,
+        c.vars[e.1]? = some ("F", t) → kn e.1 = false → UpperAt c rs ex t)
       (others : ∀ i, (∀ t, c.vars[i]? ≠ some ("F", t)) → x i = c.lp.at i)
-      (attains : ∃ p ∈ terms, valueAt x p = q) (bounds : ∀ p ∈ terms, valueAt x p ≤ q)
+      (attains : ∃ p ∈ terms, (∀ e ∈ p.1.form ++ p.2.form, kn e.1 = true) ∧ valueAt x p = q)
+      (bounds : ∀ p ∈ terms, valueAt x p ≤ q)
       (exact : decided = true → ∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧
         formsValue c forms = some q) :
       ScaleAt c rs ex g.out q
 
-variable {ex : List (String × Exact)} {ss : Scales} {q : ℚ} {t : String}
+/-- Op output `t`'s scale is at most its variable at `x*`: it is known, or its forward reading without the divisor
+    premise reads each forward scale known (`kn`), at its derivation, or with a nonnegative coefficient and bounded. -/
+inductive UpperAt (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : String → Prop where
+  | known (t : String) (q : ℚ) (h : ScaleAt c rs ex t q) : UpperAt c rs ex t
+  | op (j : ℕ) (g : GOp) (terms : List (Row × Row)) (x : ℕ → ℚ) (kn : ℕ → Bool) (hg : c.ops[j]? = some g)
+      (ht : forwardTerms c rs j g true = .ok terms)
+      (inputs : ∀ p ∈ terms, ∀ e ∈ p.1.form ++ p.2.form, ∀ t,
+        c.vars[e.1]? = some ("F", t) → kn e.1 = true → ScaleAt c rs ex t (x e.1))
+      (unknownSign : ∀ p ∈ terms, ∀ e ∈ p.1.form ++ p.2.form, ∀ t,
+        c.vars[e.1]? = some ("F", t) → kn e.1 = false → 0 ≤ e.2)
+      (unknownUpper : ∀ p ∈ terms, ∀ e ∈ p.1.form ++ p.2.form, ∀ t,
+        c.vars[e.1]? = some ("F", t) → kn e.1 = false → UpperAt c rs ex t) :
+      UpperAt c rs ex g.out
+end
+
+variable {ex : List (String × Exact)} {ss : Scales} {ups : Uppers} {q : ℚ} {t : String}
 
 theorem checked_scale {f : Form} (h : checkReads c ss f = .ok ()) {e : ℕ × ℚ}
     (he : e ∈ f) (ht : c.vars[e.1]? = some ("F", t)) : ss.lookup t = some (.ok (scalePoint c ss e.1)) := by
@@ -231,40 +255,103 @@ theorem checked_scale {f : Form} (h : checkReads c ss f = .ok ()) {e : ℕ × �
     | none => simp [hs] at this
     | some a => cases a <;> simp [hs, Except.toOption] at this ⊢
 
-private theorem termsValue_max {j : ℕ} {g : GOp} {b : Bool} (h : termsValue c rs ss j g b = .ok q) :
-    ∃ terms, forwardTerms c rs j g b = .ok terms ∧
-      checkReads c ss (terms.flatMap fun p => p.1.form ++ p.2.form) = .ok () ∧
-      (terms.map (valueAt (scalePoint c ss))).max? = some q := by
+theorem checked_known {f : Form} (h : checkReads c ss f = .ok ()) {e : ℕ × ℚ} (he : e ∈ f) :
+    known c ss e.1 = true := by
+  unfold checkReads at h
+  split at h
+  · cases h
+  · rename_i hn
+    have := List.findSome?_eq_none_iff.mp hn e he
+    unfold known
+    cases hs : scaleRead c ss e.1 with
+    | error => simp [hs] at this
+    | ok => simp [Except.toOption]
+
+theorem known_lookup {v : ℕ} (hk : known c ss v = true) (ht : c.vars[v]? = some ("F", t)) :
+    ss.lookup t = some (.ok (scalePoint c ss v)) := by
+  simp only [known, scalePoint, scaleRead, ht] at hk ⊢
+  cases hs : ss.lookup t with
+  | none => simp [hs, Except.toOption] at hk
+  | some a => cases a <;> simp [hs, Except.toOption] at hk ⊢
+
+theorem upperPoint_known {v : ℕ} (hk : known c ss v = true) : upperPoint c ss v = scalePoint c ss v := by
+  simp only [known, upperPoint, scalePoint] at hk ⊢
+  cases hs : scaleRead c ss v <;> simp [hs, Except.toOption] at hk ⊢
+
+theorem upperPoint_unknown {v : ℕ} (hk : known c ss v = false) : upperPoint c ss v = c.lp.at v := by
+  simp only [known, upperPoint] at hk ⊢
+  cases hs : scaleRead c ss v <;> simp [hs, Except.toOption] at hk ⊢
+
+theorem known_other {v : ℕ} (hv : ∀ t, c.vars[v]? ≠ some ("F", t)) :
+    known c ss v = true ∧ upperPoint c ss v = c.lp.at v := by
+  have h : scaleRead c ss v = .ok (c.lp.at v) := by
+    unfold scaleRead
+    split
+    · rename_i t ht
+      exact absurd ht (hv t)
+    · rfl
+  simp [known, upperPoint, h, Except.toOption]
+
+theorem valueAt_congr {x z : ℕ → ℚ} {p : Row × Row} (h : ∀ e ∈ p.1.form ++ p.2.form, x e.1 = z e.1) :
+    valueAt x p = valueAt z p := by
+  have hf : ∀ f : Form, (∀ e ∈ f, x e.1 = z e.1) → Solver.eval f x = Solver.eval f z := fun f hf => by
+    unfold Solver.eval
+    congr 1
+    exact List.map_congr_left fun e he => by rw [hf e he]
+  unfold valueAt residual
+  rw [hf _ fun e he => h e (List.mem_append_left _ he), hf _ fun e he => h e (List.mem_append_right _ he)]
+
+/-- What a computed forward value shows: the greatest of the terms reading known scales is attained by one; each other
+    term is monotone and at most it at the upper point. -/
+def TermsSpec (c : Cert) (ss : Scales) (ups : Uppers) (terms : List (Row × Row)) (q : ℚ) : Prop :=
+  (∃ p ∈ terms, knownTerm c ss p = true ∧ valueAt (scalePoint c ss) p = q) ∧
+    (∀ p ∈ terms, knownTerm c ss p = true → valueAt (scalePoint c ss) p ≤ q) ∧
+    ∀ p ∈ terms, knownTerm c ss p = false → monotone c ss ups p = true ∧ valueAt (upperPoint c ss) p ≤ q
+
+private theorem termsValue_max {j : ℕ} {g : GOp} {b : Bool} (h : termsValue c rs ss ups j g b = .ok q) :
+    ∃ terms, forwardTerms c rs j g b = .ok terms ∧ TermsSpec c ss ups terms q := by
   simp only [termsValue, bind, Except.bind] at h
   split at h
   · cases h
   rename_i terms ht
+  refine ⟨terms, ht, ?_⟩
+  split at h
+  rotate_left
+  · split at h <;> cases h
   split at h
   · cases h
-  rename_i u hu
-  cases u
-  cases hm : (terms.map (valueAt (scalePoint c ss))).max? with
-  | none =>
-    rw [hm] at h
-    cases h
-  | some a =>
-    rw [hm] at h
-    cases h
-    exact ⟨terms, ht, hu, hm⟩
+  cases h
+  rename_i hm hu
+  obtain ⟨ha, hb⟩ := List.max?_eq_some_iff.mp hm
+  obtain ⟨p, hp, hv⟩ := List.mem_map.mp ha
+  refine ⟨⟨p, (List.mem_filter.mp hp).1, (List.mem_filter.mp hp).2, hv⟩,
+    fun p hp hk => hb _ (List.mem_map.mpr ⟨p, List.mem_filter.mpr ⟨hp, hk⟩, rfl⟩), fun p hp hk => ?_⟩
+  by_contra hn
+  have hin : p ∈ terms.filter fun p => !monotone c ss ups p || decide (q < valueAt (upperPoint c ss) p) := by
+    refine List.mem_filter.mpr ⟨hp, ?_⟩
+    by_cases hmo : monotone c ss ups p = true
+    · have : q < valueAt (upperPoint c ss) p := lt_of_not_ge fun hle => hn ⟨hmo, hle⟩
+      simp [this]
+    · simp [hmo]
+  have hall : knownTerm c ss p = true := List.all_eq_true.mpr fun e he =>
+    checked_known hu (List.mem_flatMap.mpr ⟨p, hin, he⟩)
+  rw [hall] at hk
+  cases hk
 
 /-- The core decides a divisor attained only at its exact scale: the forward terms, read without the divisor premise,
     peak at the largest of the op's exact forms at `x*`. That the forms are attained is `Cert.exactOf`'s trust (its average
     law; `passes_spec` for `passes`), not proved here. -/
-theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String} (h : exactScale c rs ex ss j g = some (q, ps)) :
+theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String}
+    (h : exactScale c rs ex ss ups j g = some (q, ps)) :
     (∃ forms, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) ∧
-      termsValue c rs ss j g true = .ok q := by
+      termsValue c rs ss ups j g true = .ok q := by
   simp only [exactScale, bind, Option.bind] at h
   split at h
   · rename_i forms ps' hl
     cases hf : formsValue c forms with
     | none => simp [hf] at h
     | some e =>
-      cases ht : termsValue c rs ss j g true with
+      cases ht : termsValue c rs ss ups j g true with
       | error => simp [hf, ht, Except.toOption] at h
       | ok q' =>
         by_cases hq : q' = e
@@ -275,59 +362,102 @@ theorem exactScale_attained {j : ℕ} {g : GOp} {ps : List String} (h : exactSca
         · simp [hf, ht, Except.toOption, hq, guard] at h
   · cases h
 
-private theorem scaleOf_max {j : ℕ} {g : GOp} (h : scaleOf c rs ex ss j g = .ok q) :
-    ∃ b terms, forwardTerms c rs j g b = .ok terms ∧
-      checkReads c ss (terms.flatMap fun p => p.1.form ++ p.2.form) = .ok () ∧
-      (terms.map (valueAt (scalePoint c ss))).max? = some q ∧
+private theorem scaleOf_max {j : ℕ} {g : GOp} (h : scaleOf c rs ex ss ups j g = .ok q) :
+    ∃ b terms, forwardTerms c rs j g b = .ok terms ∧ TermsSpec c ss ups terms q ∧
       (b = true → ∃ forms ps, ex.lookup g.out = some (.ok (some (forms, ps))) ∧ formsValue c forms = some q) := by
-  simp only [scaleOf, bind, Except.bind] at h
-  split at h
-  · cases h
+  simp only [scaleOf] at h
   split at h
   · rename_i q' ps he
     cases h
     obtain ⟨⟨forms, hl, hf⟩, ht⟩ := exactScale_attained he
-    obtain ⟨terms, h1, h2, h3⟩ := termsValue_max ht
-    exact ⟨true, terms, h1, h2, h3, fun _ => ⟨forms, ps, hl, hf⟩⟩
-  · obtain ⟨terms, h1, h2, h3⟩ := termsValue_max h
-    exact ⟨false, terms, h1, h2, h3, by simp⟩
+    obtain ⟨terms, h1, h2⟩ := termsValue_max ht
+    exact ⟨true, terms, h1, h2, fun _ => ⟨forms, ps, hl, hf⟩⟩
+  · obtain ⟨terms, h1, h2⟩ := termsValue_max h
+    exact ⟨false, terms, h1, h2, by simp⟩
 
-theorem scaleOf_sound {j : ℕ} {g : GOp} (hg : c.ops[j]? = some g)
-    (ih : ∀ t q, ss.lookup t = some (.ok q) → ScaleAt c rs ex t q)
-    (h : scaleOf c rs ex ss j g = .ok q) : ScaleAt c rs ex g.out q := by
-  obtain ⟨b, terms, ht, hu, hm, hx⟩ := scaleOf_max h
-  obtain ⟨ha, hb⟩ := List.max?_eq_some_iff.mp hm
-  refine .op j g b terms (scalePoint c ss) q hg ht ?_ ?_ (List.mem_map.mp ha) ?_ hx
-  · intro p hp e he t hv
-    exact ih _ _ (checked_scale hu (List.mem_flatMap.mpr ⟨p, hp, he⟩) hv)
-  · intro i hi
-    unfold scalePoint scaleRead
-    split
-    · rename_i t hv
-      simp [hv] at hi
-    · rfl
-  · exact fun p hp => hb _ (List.mem_map.mpr ⟨p, hp, rfl⟩)
+/-- The computed scales and bounded outputs so far are shown. -/
+def Shown (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (acc : Scales × Uppers) : Prop :=
+  (∀ t q, acc.1.lookup t = some (.ok q) → ScaleAt c rs ex t q) ∧ ∀ t ∈ acc.2, UpperAt c rs ex t
 
-theorem scales_sound (h : (scales c rs ex).lookup t = some (.ok q)) : ScaleAt c rs ex t q := by
-  suffices ∀ t q, (scales c rs ex).lookup t = some (.ok q) → ScaleAt c rs ex t q from this t q h
-  unfold scales
-  refine List.foldlRecOn (motive := fun ss : Scales => ∀ t q, ss.lookup t = some (.ok q) → ScaleAt c rs ex t q)
-    _ _ (by simp) ?_
-  intro ss hs j _ t q h
+theorem scaleOf_sound {j : ℕ} {g : GOp} (hg : c.ops[j]? = some g) (ih : Shown c rs ex (ss, ups))
+    (h : scaleOf c rs ex ss ups j g = .ok q) : ScaleAt c rs ex g.out q := by
+  obtain ⟨b, terms, ht, ⟨⟨p, hp, hk, hv⟩, hb, hu⟩, hx⟩ := scaleOf_max h
+  have hkp : ∀ p, knownTerm c ss p = true → valueAt (upperPoint c ss) p = valueAt (scalePoint c ss) p :=
+    fun p hk => valueAt_congr fun e he => upperPoint_known (List.all_eq_true.mp hk e he)
+  have hm : ∀ p ∈ terms, ∀ e ∈ p.1.form ++ p.2.form, ∀ t, c.vars[e.1]? = some ("F", t) →
+      known c ss e.1 = false → 0 ≤ e.2 ∧ t ∈ ups := by
+    intro p hp e he t hv hk
+    have hnot : knownTerm c ss p = false := by
+      cases hkt : knownTerm c ss p
+      · rfl
+      · simp [List.all_eq_true.mp hkt e he] at hk
+    have hm := List.all_eq_true.mp (hu p hp hnot).1 e he
+    simp only [hk, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at hm
+    exact ⟨hm.1, by simpa [bounded, hv] using hm.2⟩
+  refine .op j g b terms (upperPoint c ss) (known c ss) q hg ht ?_ (fun _ _ _ _ _ _ hk => upperPoint_unknown hk)
+    (fun p hp e he t hv hk => (hm p hp e he t hv hk).1) (fun p hp e he t hv hk => ih.2 t (hm p hp e he t hv hk).2)
+    ?_ ⟨p, hp, List.all_eq_true.mp hk, ?_⟩ ?_ hx
+  · intro p _ e _ t hv hk
+    rw [upperPoint_known hk]
+    exact ih.1 _ _ (known_lookup hk hv)
+  · exact fun i hi => (known_other hi).2
+  · rw [hkp p hk, hv]
+  · intro p hp
+    cases hkt : knownTerm c ss p
+    · exact (hu p hp hkt).2
+    · rw [hkp p hkt]
+      exact hb p hp hkt
+
+theorem upperOf_sound {j : ℕ} {g : GOp} (hg : c.ops[j]? = some g) (ih : Shown c rs ex (ss, ups))
+    (h : upperOf c rs ss ups j g = true) : UpperAt c rs ex g.out := by
+  unfold upperOf at h
+  split at h
+  · rename_i terms ht
+    have hr : ∀ p ∈ terms, ∀ e ∈ p.1.form ++ p.2.form, ∀ t, c.vars[e.1]? = some ("F", t) →
+        known c ss e.1 = false → 0 ≤ e.2 ∧ t ∈ ups := by
+      intro p hp e he t hv hk
+      have hr := List.all_eq_true.mp (List.all_eq_true.mp h p hp) e he
+      simp only [hk, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at hr
+      exact ⟨hr.1, by simpa [bounded, hv] using hr.2⟩
+    exact .op j g terms (scalePoint c ss) (known c ss) hg ht
+      (fun _ _ _ _ _ hv hk => ih.1 _ _ (known_lookup hk hv))
+      (fun p hp e he t hv hk => (hr p hp e he t hv hk).1) (fun p hp e he t hv hk => ih.2 t (hr p hp e he t hv hk).2)
+  · cases h
+
+theorem scalesUppers_shown : Shown c rs ex (scalesUppers c rs ex) := by
+  unfold scalesUppers
+  refine List.foldlRecOn (motive := Shown c rs ex) _ _ ⟨by simp, by simp⟩ ?_
+  intro acc hs j _
+  unfold scaleStep
   cases hg : c.ops[j]? with
-  | none => exact hs t q (by simpa [hg] using h)
+  | none => exact hs
   | some g =>
-    simp only [hg, List.lookup_append] at h
-    cases hl : ss.lookup t with
-    | some a => exact hs t q (by simpa [hl] using h)
-    | none =>
-      simp only [hl, Option.none_or, List.lookup_cons, List.lookup_nil] at h
-      split at h
-      · rename_i eq
-        rw [beq_iff_eq] at eq
-        subst t
-        exact scaleOf_sound hg hs (Option.some.inj h)
-      · cases h
+    obtain ⟨ss, ups⟩ := acc
+    refine ⟨fun t q h => ?_, fun t ht => ?_⟩
+    · simp only [List.lookup_append] at h
+      cases hl : ss.lookup t with
+      | some a => exact hs.1 t q (by simpa [hl] using h)
+      | none =>
+        simp only [hl, Option.none_or, List.lookup_cons, List.lookup_nil] at h
+        split at h
+        · rename_i eq
+          rw [beq_iff_eq] at eq
+          subst t
+          exact scaleOf_sound hg hs (Option.some.inj h)
+        · cases h
+    · dsimp only at ht
+      split at ht
+      · rename_i hc
+        rcases List.mem_append.mp ht with ht | ht
+        · exact hs.2 t ht
+        · rw [List.mem_singleton.mp ht]
+          cases hq : scaleOf c rs ex ss ups j g with
+          | ok q => exact .known _ q (scaleOf_sound hg hs hq)
+          | error => exact upperOf_sound hg hs (by simpa [hq, Except.toOption] using hc)
+      · exact hs.2 t ht
+
+theorem scales_sound (h : (scales c rs ex).lookup t = some (.ok q)) : ScaleAt c rs ex t q :=
+  scalesUppers_shown.1 t q h
 
 /-! ### Recipe entries at the solved point -/
 
@@ -545,16 +675,15 @@ private def Bounded (c : Cert) (ss : Scales) : Prop :=
 private theorem scale_step {j i : ℕ} {g : GOp} {more : Scales} (hg : c.ops[j]? = some g)
     (hy : Satisfies lower lazyRead c rs (exactPoint c (ss ++ more)) (solved c))
     (ih : Bounded c ss) (hv : c.vars[i]? = some ("F", g.out)) (fresh : ss.lookup g.out = none)
-    (h : scaleOf c rs ex ss j g = .ok q) : (q : ℝ) ≤ solved c i := by
-  obtain ⟨_, terms, ht, hu, hm, -⟩ := scaleOf_max h
-  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp (List.max?_mem hm)
+    (h : scaleOf c rs ex ss ups j g = .ok q) : (q : ℝ) ≤ solved c i := by
+  obtain ⟨_, terms, ht, ⟨⟨p, hp, hkp, rfl⟩, -, -⟩, -⟩ := scaleOf_max h
   obtain ⟨k, hk, _, _, hd⟩ := forward_demand (lower := lower) (i := i) ht hp
   have hb := hy.calls i "F" g.out hv rfl j g hg (by simp [ownedBy, hv]) "forward" (by simp [callChannels]) k hk _ hd
   have hx : ∀ e ∈ p.1.form ++ p.2.form,
       InputAt c (exactPoint c (ss ++ more)) (solved c) (scalePoint c ss) i e.1 := by
     intro e he
     have read := fun t (ht : c.vars[e.1]? = some ("F", t)) =>
-      checked_scale hu (List.mem_flatMap.mpr ⟨p, hp, he⟩) ht
+      known_lookup (List.all_eq_true.mp hkp e he) ht
     have hi : e.1 ≠ i := by
       intro heq
       have := read g.out (heq.symm ▸ hv)
@@ -588,14 +717,17 @@ theorem scales_capped (hy : Satisfies lower lazyRead c rs (exactPoint c (scales 
     CappedScales c (exactPoint c (scales c rs ex)) := by
   have bound : ∀ more : Scales,
       Satisfies lower lazyRead c rs (exactPoint c (scales c rs ex ++ more)) (solved c) → Bounded c (scales c rs ex) := by
-    unfold scales
-    refine List.foldlRecOn (motive := fun ss : Scales => ∀ more : Scales,
-      Satisfies lower lazyRead c rs (exactPoint c (ss ++ more)) (solved c) → Bounded c ss) _ _ (by simp [Bounded]) ?_
-    intro ss ih j _
+    unfold scales scalesUppers
+    refine List.foldlRecOn (motive := fun acc : Scales × Uppers => ∀ more : Scales,
+      Satisfies lower lazyRead c rs (exactPoint c (acc.1 ++ more)) (solved c) → Bounded c acc.1) _ _
+      (by simp [Bounded]) ?_
+    intro ⟨ss, ups⟩ ih j _
+    unfold scaleStep
     cases hg : c.ops[j]? with
     | none => exact ih
     | some g =>
       intro more h i t q hv hq
+      dsimp only at h hq ih
       simp only [List.lookup_append] at hq
       rw [List.append_assoc] at h
       have hb := ih _ h
