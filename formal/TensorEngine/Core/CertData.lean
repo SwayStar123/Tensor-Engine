@@ -3,6 +3,7 @@
    calls and channels a variable's rows read, and the parser. Free of the rule executor, which only the check replays.
    Lean core only. -/
 import TensorEngine.Core.Coherence
+import TensorEngine.Core.DepthRead
 import TensorEngine.Core.Linear
 import TensorEngine.Core.Lookup
 import TensorEngine.Core.Lp
@@ -481,6 +482,11 @@ def fieldVars (v : String) : List Nat :=
     let ds := s.toList.takeWhile Char.isDigit
     if ds.isEmpty then Option.none else parseNatChars ds
 
+/-- Whether the core decides op `g`'s `depth` read (`DepthRead.decide`, over every op line). -/
+def Cert.coreDepth (c : Cert) (g : GOp) : Bool :=
+  (DepthRead.earliest c.assume).any fun el =>
+    DepthRead.decide el (c.ops.map fun o => ⟨o.out, o.stream, Protocol.str o.fields "depth" "_"⟩) g.out
+
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
     the global setting); and whether the op has an own entry, its parameter an `xf` line and a rank the core decides,
     and its floored-divisor branch a stated premise. -/
@@ -511,6 +517,7 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
   let n := Protocol.str f "pname" "_"
   pure (g, f, { accepts := c.acceptsDecided, aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n,
                 coherent := c.coreCoherent call.op, overlap := (c.coreOverlap call.op).isSome,
+                depth := c.coreDepth g,
                 fixedAverage := c.coreAverage call.op,
                 floorPremised := c.floorPremised g f })
 

@@ -215,6 +215,8 @@ structure Own where
   lower : Bool := false
   /-- The core decides the op's init coherence (`Core/Coherence.lean`): its replay reads its sums CLT. -/
   coherent : Bool := false
+  /-- The core decides the op's `depth` read: its stream's declared depth (`Core/DepthRead.lean`). -/
+  depth : Bool := false
   /-- The core decides the op's score-value overlap and collision floor (`Core/Overlap.lean`): the replay reads them. -/
   overlap : Bool := false
   /-- The core decides the op's average over a width-free count has its values' scale (`Overlap.averages`): both sides
@@ -253,8 +255,8 @@ def Var.decided (env : Env) (own : Own) : Var → Option String
   | .coherentSize => own.coherenceDecided
   | _ => none
 
-def Attr.decided : Attr → Option String
-  | .depth => some "depth (vocabulary.earliest)"
+def Attr.decided (own : Own) : Attr → Option String
+  | .depth => if own.depth then none else some "depth (vocabulary.earliest)"
   | _ => none
 
 /-- An update structure the core decides is not the engine's; one set in `st` without an `xf` line is. -/
@@ -351,7 +353,7 @@ mutual
     result depends on (`Env.shareFree`) is not decided anywhere. -/
 def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List String
   | .var v => (v.decided env own).toList
-  | .attr a => a.decided.toList
+  | .attr a => (a.decided own).toList
   | .input _ | .change _ | .item _ _ | .unit | .none | .fail _ | .ref _ => []
   | .sum a b | .cat a b | .seq a b => a.decided env own mono ++ b.decided env own mono
   | .ite (.flag .floorBound) a b =>
