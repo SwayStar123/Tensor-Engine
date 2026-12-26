@@ -1166,6 +1166,13 @@ def core_overlaps(graph: Graph, init: dict | None = None) -> dict[str, tuple[Mon
     return _cached("overlaps", graph, init, lambda given: decide(graph, zero_params(graph, given)))
 
 
+def core_fresh(graph: Graph, init: dict | None = None) -> dict[str, str]:
+    """The core's fresh draws for ``graph`` (`core.fresh_draws`: output -> parameter), once per graph and zero set."""
+    from .certificate import overlap_lines
+    return _cached("fresh", graph, init, lambda given: core.fresh_draws("\n".join(overlap_lines(graph, zero_params(
+        graph, given)))))
+
+
 def across_overlaps(graph: Graph) -> tuple[tuple[str, Mono], ...]:
     """`Assumptions.across_overlaps` derived from structure: the score readers meeting only across positions through an
     input whose overlap is derived."""

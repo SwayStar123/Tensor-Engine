@@ -56,7 +56,7 @@ from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
-from ..param_geometry import UNRECORDED, op_share, step_uses
+from ..param_geometry import EVERY, UNRECORDED, op_share, step_uses
 from ..defn import reads, selection, term
 from ..defn.selected_updates import spreads, update_stated
 from ..defn import rules as exponents
@@ -75,26 +75,10 @@ def _centering(op: Op, size, uses: int, degrees) -> float:
     return math.sqrt(min((k - 1) / k, along))
 
 
-def selection_constant(op: Op) -> bool:
-    """Whether the normalised weights' simplex has dimension k - 1 = 0 at every size: k fixed at one member, whose
-    weight s / s is 1 (s / (s + eps) is not)."""
-    return op.attrs["top"] == ONE and selection_count(op).base_size == 1 and not op.attrs["eps"]
-
-
-def selection_count(op):
-    """Its k: a top Dim, or a top Mono at its reference count ``top_base``."""
-    return op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], op.attrs["top_base"])
-
-
 def _trained_upstream(op: Op, index: int) -> bool:
     """Whether a trained parameter is upstream of the route's input ``index``."""
     from ..solve import upstream_ops
     return any(o.param is not None and o.param.trainable for o in upstream_ops([op.inputs[index]]))
-
-
-def _trained_router(op: Op) -> bool:
-    """Whether a trained parameter is upstream of the route's scores."""
-    return _trained_upstream(op, 0)
 
 
 def _product_read(op: Op) -> bool:
@@ -173,7 +157,7 @@ class Route(Primitive):
         bias = (term.Buf((n,), term.FixedRead(lambda ctx: executed_bias(op, ctx.buffer)), moving=True)
                 if op.attrs["selection_bias"] else None)
         out = _expression(op.attrs["normalize"], n, s, v, tuple(lab for lab in v.labels if lab != n), bias=bias,
-                          count=selection_count(op),
+                          count=selection.count(op),
                           eps=op.attrs["eps"], scale=op.attrs["base_scale"])
 
         return term.Defn(out, lambda xs, w, ctx: _run(op, xs, ctx))
@@ -193,7 +177,7 @@ class Route(Primitive):
                 # keys on the re-selection, not the `FLIP` read: covers bias flips the graph does not model
                 + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
                 + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
-                + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
+                + ((ROUTER_MAXIMALITY,) if _trained_upstream(op, 0) else ())
                 + ((ROUTER_OWN_DESCENT,) if split else ())
                 + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())
                 + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
@@ -290,8 +274,9 @@ class Route(Primitive):
         # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
         # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output.
         # Normalised weights over one selected member are 1: the scores' gradient is identically zero (LOCAL: a finite
-        # change re-selects). s_e / (eps + sum s) is neither invariant nor scaled
-        if op.attrs["normalize"] and selection_constant(op):
+        # change re-selects): k fixed at one member. s_e / (eps + sum s) is neither invariant nor scaled
+        one = op.attrs["top"] == ONE and selection.count(op).base_size == 1
+        if op.attrs["normalize"] and not op.attrs["eps"] and one:
             return [ALL | {LOCAL}, passes(out, {SCALE})]
         if op.attrs["eps"]:
             return [frozenset(), passes(out, {SCALE})]
@@ -471,12 +456,6 @@ def refresh_routed_support(graph: Graph) -> None:
                 op.attrs.setdefault("support_spreads", (SPREAD_ROUTING,))
 
 
-def selects_every_member(op: Op) -> bool:
-    """Whether a routed parameter use's route selects every member at every size (exposure exactly one): the routing
-    is constant, so the use's output gradient is the unrouted one; not where no exposure is recorded."""
-    return op.attrs.get("exposure_scale") == ONE and op.attrs.get("exposure_constant") == 1
-
-
 def support_stated(op: Op) -> tuple[Stated, ...]:
     """What a parameter use carrying a route's selection rests on: the route's balance (its exposure and routed count),
     its members' selection at every step and spread weights."""
@@ -491,7 +470,7 @@ def selection_crossovers(op: Op, graph: Graph) -> tuple[Crossover, ...]:
     the use's per-step count, `step_uses`), a "below" crossover of its change at c = 1, of the coverage
     P(selected) = 1 - (1 - k / N)^P (each of its P positions selects it independently, `BALANCED_EXPOSURE`), terms 1
     and c; none for an unrecorded exposure (its growth unknown: stated only) or a route selecting every member."""
-    if op.param is None or "support_over" not in op.attrs or selects_every_member(op):
+    if op.param is None or "support_over" not in op.attrs or op_share(op) == EVERY:
         return ()
     uses, base = step_uses(op, graph)
     terms = _selected(op, uses, base)
@@ -723,7 +702,7 @@ def eps_selections(d, optimizer) -> dict[str, tuple[SelectionTail, ...]]:
     found = {}
     for name in eps_params(d, optimizer):
         ops = uses.get(name, [])
-        if ops and all("support_over" in op.attrs and not selects_every_member(op) for op in ops):
+        if ops and all("support_over" in op.attrs and op_share(op) != EVERY for op in ops):
             r = d.params[name]
             coupled = optimizer.gradient_coupled_l2_for(r.param, r.geometry)
             found[name] = tuple(dict.fromkeys(_tail(op, d.graph, coupled) for op in ops))
@@ -836,7 +815,7 @@ def members_sum(weights, values):
 def executed_k(op, ctx) -> int:
     """The selected count at the current shape: a top Dim's size, or a top Mono's reference count times its value,
     which must be an integer within 1..members (never rounded; the float error of the powers is allowed for)."""
-    count = selection_count(op)
+    count = selection.count(op)
     k = ctx.size(count) if isinstance(count, Dim) else count.resolve(ctx, f"route {op.output.name}")
     members = ctx.size(op.inputs[0].dims[0])
     if not 0 < k <= members:

@@ -85,7 +85,7 @@ from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
 from .onset import (changed_alone, gradient_tracked, init_reading, invariant_layers, loss_ignored, null_blocks,
                     null_changes, onset, zero_init_params)
-from .param_geometry import ParamGeometry, is_lookup_input, member_share, param_geometry
+from .param_geometry import EVERY, ParamGeometry, is_lookup_input, member_share, param_geometry
 from .parameterization import (Gauge, MultiplierFree, Rule, at_build, factor_branches, inherited_premises,
                                parameterize)
 from .index_maps import position_map
@@ -93,7 +93,7 @@ from .primitives import PRIMITIVES, of
 from .primitives.base import (Premise, branch_stated, floor_bound, introduced_premises, other_eps, premised_base,
                               weights_logits)
 from .primitives.softmax import plain_rows
-from .primitives.route import SelectionTail, eps_selections, selects_every_member
+from .primitives.route import SelectionTail, eps_selections
 from .rules import reselects, update_gains
 from .primitives.keymask import objective
 from .lineage import WHOLE
@@ -1128,7 +1128,7 @@ def counted_uses(d: Derivation, optimizer, lifted, *, first: bool
     out = {name: d.params[name].geometry for name in sorted(steady | stepped)}
     unverifiable = {name: "a routed member's rank rests on its routing share of the step's uses, which one executed "
                           "step does not show"
-                    for name in out if any(member_share(op) is not None and not selects_every_member(op)
+                    for name in out if any(member_share(op) not in (None, EVERY)
                                            for op in param_uses(d.graph, name))}
     return ({name: g for name, g in out.items() if name not in unverifiable}, unverifiable,
             frozenset(out.keys() - steady))

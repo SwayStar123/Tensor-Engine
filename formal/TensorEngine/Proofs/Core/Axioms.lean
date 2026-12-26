@@ -9,6 +9,7 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.Fold
+import TensorEngine.Proofs.Core.Fresh
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lookup
@@ -343,6 +344,7 @@ namespace TensorEngine.Core.Cert
 #print axioms moment_sound_mul
 #print axioms moment_sound_add
 #print axioms moment_sound_norm
+#print axioms fresh_sound
 #print axioms withLimit_limit
 #print axioms restsOn_route
 #print axioms relabel_iff

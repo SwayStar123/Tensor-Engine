@@ -465,6 +465,19 @@ def moment_facts(lines: str) -> dict[str, str]:
 
 
 @lru_cache(maxsize=256)
+def _fresh_reply(lines: str) -> str:
+    return ask("fresh\n" + lines)
+
+
+@verified(_no_graph_facts)
+def fresh_draws(lines: str) -> dict[str, str]:
+    """Output -> its parameter, where that is a nonzero draw at every use and the op's inputs do not depend on it,
+    carries included (`Cert.fresh`, `Proofs/Core/Fresh.lean`: `fresh_sound`)."""
+    return {_unname(name): _unname(param) for name, param in
+            (row.split(" ") for row in _fresh_reply(lines).splitlines())}
+
+
+@lru_cache(maxsize=256)
 def _product_reply(lines: str) -> str:
     return ask("product\n" + lines)
 

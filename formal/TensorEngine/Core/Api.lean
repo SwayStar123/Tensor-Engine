@@ -3,8 +3,8 @@
    Single-line queries: `Core/Queries.lean`. Nested quadrature: `Core/NestApi.lean`. A `cert` request checks a
    derivation's solves (`Core/Chain.lean`), a `solver` request runs the solver checkers on them (`Core/SolverData.lean`);
    an `overlap` request decides the score-value overlaps of a bound graph's lines (`Core/Overlap.lean`), a `product`
-   request its contractions' product laws (`Core/Product.lean`), a `witness` request `end_to_end`'s hypotheses on a
-   certificate (`Core/Witness.lean`).
+   request its contractions' product laws (`Core/Product.lean`), a `fresh` request its fresh draws (`Cert.fresh`), a
+   `witness` request `end_to_end`'s hypotheses on a certificate (`Core/Witness.lean`).
    `cert-whatif <family>|...` accepts those blocker families (`decided`: the engine's decisions): never a verdict. -/
 import TensorEngine.Core.NestApi
 import TensorEngine.Core.Queries
@@ -22,6 +22,7 @@ def call (request : String) : String :=
     | "overlap" :: lines => Cert.overlapAnswer ("\n".intercalate lines)
     | "passes" :: lines => Cert.passesAnswer ("\n".intercalate lines)
     | "moments" :: lines => Cert.momentAnswer ("\n".intercalate lines)
+    | "fresh" :: lines => Cert.freshAnswer ("\n".intercalate lines)
     | "product" :: lines => Cert.productAnswer ("\n".intercalate lines)
     | "witness" :: certificate => Witness.answer ("\n".intercalate certificate)
     | "solver" :: data => SolverData.answer ("\n".intercalate data)

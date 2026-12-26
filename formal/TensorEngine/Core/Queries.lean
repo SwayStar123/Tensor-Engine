@@ -152,6 +152,7 @@ def proved : List (String × List String) :=
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moments", ["TensorEngine.Core.Cert.moment_sound_mul", "TensorEngine.Core.Cert.moment_sound_add",
      "TensorEngine.Core.Cert.moment_sound_norm"]),
+   ("fresh", ["TensorEngine.Core.Cert.fresh_sound"]),
    ("moment", ["TensorEngine.Core.Moment.sound"]),
    ("mehler", ["TensorEngine.Core.Mehler.sound",
                "TensorEngine.Core.HermiteGauss.correlation_mem_enclosure"]),

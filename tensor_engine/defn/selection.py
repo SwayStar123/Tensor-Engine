@@ -70,6 +70,11 @@ def matches(normalize, parts_):
             and (normalize is None or normalize == parts_[3]))
 
 
+def count(op):
+    """Route ``op``'s k: a top Dim, or a top Mono at its reference count ``top_base``."""
+    return op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], op.attrs["top_base"])
+
+
 RECORDED = ("normalize", "top", "top_base", "selects_all", "selection_bias", "eps", "base_scale")
 
 
@@ -79,10 +84,9 @@ def applies(op, parts_):
     scores, _, sel, normalized, floor, scale = parts_
     # Registration is the only boundary where the term is checked against the rule language's recorded attributes;
     # its exposure and `every` are the selection's own, refreshed onto the op (`route.refresh_routed_support`).
-    count = op.attrs["top_dim"] or term.ScaledCount(op.attrs["top"], op.attrs["top_base"])
     return (matches(op.attrs["normalize"], parts_) and sel.labels == scores.labels
             and op.inputs[scores.index].dims == (sel.along.dim,)
-            and sel.executed_k == count and sel.k == op.attrs["top"]
+            and sel.executed_k == count(op) and sel.k == op.attrs["top"]
             # A global no-flip certificate must still hold on a ray. A ray alone cannot certify the whole family.
             and (not op.attrs["selects_all"] or sel.every)
             and (sel.arg is not scores) == op.attrs["selection_bias"]
@@ -152,20 +156,19 @@ def _decided(op, assumptions):
 
 
 def fresh_decided(op, d, optimizer) -> tuple[Decided, ...]:
-    """What ranking ``op``'s unbiased re-selection by one unconstrained parameter's fresh Gaussian rows
-    (`route.private_rows`) on an input it does not reach proves: each member's chance k / N at init through any
+    """What ranking ``op``'s unbiased re-selection by an unconstrained parameter's rows (`route.private_rows`), a fresh
+    draw for that use (the core's `provenance.core_fresh`), proves: each member's chance k / N at init through any
     order-preserving map (`Exposure.linear_rate`) and, at the init reading under the default beta, beta = 1
     (`Gaussian.linear_fresh`, `fresh_margin_one`; reversed by a decreasing map, `Exposure.neg_fresh`)."""
     from .. import rules
-    from ..primitives.base import parameter_law
     from ..primitives.route import private_rows
-    from ..solve import upstream_params
+    from ..provenance import core_fresh
     ranked = rules.ranked(op)
     producer = rules.ranking_tensor(ranked).producer if rules.reselects(op) else None
-    r = None if producer is None or not private_rows(producer, ranked.dims[-1]) else d.params.get(producer.param.name)
-    if (r is None or op.attrs["selection_bias"] or parameter_law(producer) != "normal" or r.param.ball is not None
-            or optimizer.manifold_for(r.param, r.geometry) is not None
-            or r.param.name in upstream_params(list(producer.inputs))):
+    fresh = producer is not None and core_fresh(d.graph).get(producer.output.name)
+    r = d.params.get(fresh) if fresh and private_rows(producer, ranked.dims[-1]) else None
+    if r is None or op.attrs["selection_bias"] or r.param.ball is not None or optimizer.manifold_for(
+            r.param, r.geometry) is not None:
         return ()
     read = f"{op.output.name}: its ranking is {r.param.name}'s Gaussian init rows on an input they do not reach"
     a = d.assumptions

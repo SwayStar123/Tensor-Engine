@@ -895,7 +895,7 @@ def test_an_eps_operand_transfers_where_its_limiting_member_holds():
 
 
 def test_a_route_selecting_every_member_carries_no_selection():
-    """k = N selects every member at every step (`selects_every_member`): its uses carry no coverage crossover and its
+    """k = N selects every member at every step (`param_geometry.EVERY`): its uses carry no coverage crossover and its
     eps operand no tail, however the per-step positions move (a batch of 1 and 2 positions); k = N / 2 carries both."""
     for top, carried in ((MOE_BASE["experts"], False), (MOE_BASE["experts"] // 2, True)):
         graph = moe_block("sqrt_softplus", shared_act="softplus", every_member=not carried)
@@ -3627,12 +3627,12 @@ def test_held_reading_states_boundary_avoidance_once(case):
 @pytest.mark.parametrize("case, exposure, margin", [
     ("fresh", True, True), ("decreasing", True, True), ("training", True, False), ("beta 2", True, False),
     ("held", True, False), ("bias", False, False), ("sum", False, False), ("every member", False, False),
-    ("sphere", False, False)])
+    ("sphere", False, False), ("pretrained", False, False)])
 def test_a_fresh_gaussian_read_decides_the_exposure_and_margin_exponent(case, exposure, margin):
     """`selection.fresh_decided`: a bias-free ranking of one unconstrained Gaussian router's read is decided k / N
     (`SELECTION_EXPOSURE_AT_INIT`, Exposure.linear_rate) and, at the init reading under the default beta, beta = 1
     (`ROUTE_MARGIN_EXPONENT`, RouteFlips.Gaussian; reversed through Exposure.neg_fresh); `route margin` and
-    `balanced exposure` stay stated."""
+    `balanced exposure` stay stated. Freshness is the core's (`provenance.core_fresh`)."""
     from tensor_engine.assumptions import ROUTE_MARGIN, ROUTE_MARGIN_EXPONENT, SELECTION_EXPOSURE_AT_INIT, Decision
     g = Graph()
     x = g.input("x", g.dim("in"), encoding="dense")
@@ -3646,6 +3646,8 @@ def test_a_fresh_gaussian_read_decides_the_exposure_and_margin_exponent(case, ex
     top = g.dim("top", base_size=4 if case == "every member" else 2)
     routed = g.route(scores, g.linear(x, (members, n), "V"), members, top, "routed", selection_bias=case == "bias")
     g.loss(g.linear(routed, g.dim("classes"), "readout"))
+    if case == "pretrained":
+        g.freeze("router", pretrained=True)
     assumptions = Assumptions(gradient_scale="training" if case == "training" else "init",
                               route_margin_exponent=2 if case == "beta 2" else 1, held_selection=case == "held")
     optimizer = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, SPHERE)], "sphere") if (
@@ -3654,5 +3656,5 @@ def test_a_fresh_gaussian_read_decides_the_exposure_and_margin_exponent(case, ex
     for decision, expected in ((SELECTION_EXPOSURE_AT_INIT, exposure), (ROUTE_MARGIN_EXPONENT, margin)):
         assert [item.outcome for item in d.decided if item.name == decision.name] == (
             [Decision.DERIVED] if expected else [])
-    assert (ROUTE_MARGIN in d.stated) == (case not in ("every member", "held"))
+    assert (ROUTE_MARGIN in d.stated) == (case not in ("every member", "held", "pretrained"))   # frozen: no flip
     assert BALANCED_EXPOSURE in d.stated
