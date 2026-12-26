@@ -7086,8 +7086,9 @@ class _Builder:
             recorded = self.records[k][self.groups[mask.name][k].name]
             follows = isinstance(replayed, torch.Tensor) and replayed.dim() == recorded.dim()
             if follows:
-                queries, keys = (size if count == 1 else count
-                                 for count, size in zip(replayed.shape[-2:], (query_sizes[k], key_sizes[k])))
+                # broadcast where the record broadcasts: a replayed length of 1 may be the cut extent itself
+                queries, keys = (size if length == 1 != size else count for count, length, size in zip(
+                    replayed.shape[-2:], recorded.shape[-2:], (query_sizes[k], key_sizes[k])))
                 visible = self.mask_visibility(n, replayed, queries, keys, true_means_visible)
                 follows = torch.equal(visible.cpu(), _mask_law(*laws[k], queries, keys))
             if not follows:

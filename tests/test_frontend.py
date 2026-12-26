@@ -4480,17 +4480,20 @@ class _OffsetMask(nn.Module):
         return self.out(scores.softmax(-1) @ v)
 
 
-def _offset_mask(w, route):
-    return trace(lambda width: _OffsetMask(width, w, route), lambda _m: (torch.randint(0, 16, (2, 8)),), (8, 16),
+def _offset_mask(w, route, length=8):
+    return trace(lambda width: _OffsetMask(width, w, route), lambda _m: (torch.randint(0, 16, (2, length)),), (8, 16),
                  {"tokens": "BT"})
 
 
 @pytest.mark.parametrize("route", ["sdpa", "masked_fill"])
-def test_a_mask_reading_its_positions_only_is_certified(route):
+@pytest.mark.parametrize("length", [8, 3])
+def test_a_mask_reading_its_positions_only_is_certified(route, length):
     """A mask is certified by `extent_free` before its law is read: one depending on the length only through its own
-    query and key positions traces as its law."""
-    assert next(op for op in _offset_mask("causal", route).graph.ops if op.kind == "softmax").attrs["mask"] == "causal"
-    assert next(op for op in _offset_mask("literal", route).graph.ops if op.kind == "keymask").attrs["count"] == 2
+    query and key positions traces as its law. At length 3 the cut replay's mask is 1 x 1, the law at one position,
+    not a broadcast of the recorded 3 x 3."""
+    traced = {w: _offset_mask(w, route, length).graph.ops for w in ("causal", "literal")}
+    assert next(op for op in traced["causal"] if op.kind == "softmax").attrs["mask"] == "causal"
+    assert next(op for op in traced["literal"] if op.kind == "keymask").attrs["count"] == 2
 
 
 @pytest.mark.parametrize("route", ["sdpa", "masked_fill"])
