@@ -3,7 +3,8 @@
    of `rho^2` above the floor (rms; layer with a nonzero centred input) and within `1 + C` of `rho^2 ms(x) / eps` on an
    rms floor, under a flat step `|dg_i| = rho` (a sign update, every gradient entry nonzero; another optimizer's `y dg`
    is trusted, as `gain_delta`'s `x dw`). Per statistic group. The change through the input is at least the input
-   change's part orthogonal to the input (`rmsnorm_change_perp`): the open half is a tangential share of that change. -/
+   change's part orthogonal to the input over the changed divisor `ms(x + d) + eps` (`rmsnorm_change_perp`): the open
+   half is a tangential share of that change. -/
 import TensorEngine.Core.Attained
 import TensorEngine.OpsReal.Norm
 
@@ -193,8 +194,8 @@ theorem layernorm_change {n : ℕ} (eps : ℝ) (x d : Fin n → ℝ) (i : Fin n)
   simp only [layernorm, this]
 
 /-- A flat change `|s_i| = rho` (a sign update acting on a one-hot input) has tangential share at least
-    `1 - m1(x)^2 / m2(x)`, `m1` and `m2` the input's mean absolute value and mean square: below 1 wherever the input's
-    entries differ in magnitude (`2 / pi` of it for Gaussian entries, in the limit). -/
+    `1 - m1(x)^2 / m2(x)`, `m1` and `m2` the input's mean absolute value and mean square: positive wherever the input's
+    entries differ in magnitude (`m1^2 / m2 → 2 / pi` for centred iid Gaussian entries). Tight at `s = rho sign x`. -/
 theorem flat_change_share {n : ℕ} (hn : 0 < n) (x s : Fin n → ℝ) {rho : ℝ} (h : ∀ i, |s i| = rho) :
     rho ^ 2 * (1 - (∑ i, |x i|) ^ 2 / (n * ∑ i, x i ^ 2)) ≤ meanSquare n (perp x s) := by
   set q := ∑ j, x j ^ 2
