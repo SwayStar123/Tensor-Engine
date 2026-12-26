@@ -11,12 +11,19 @@ namespace TensorEngine.Core.NormEntries
 open TensorEngine.Ops TensorEngine.Rules
 
 /-- The conditions as the core decides them: the op's declared statistic (`norm_kind`) and its group's growth. -/
+theorem unitEntries_iff (g : Cert.GOp) :
+    Cert.unitEntries g = true ↔
+      Protocol.str g.fields "norm_kind" "-" = "rms" ∨
+        Protocol.str g.fields "norm_kind" "-" = "layer" ∧ g.group.any Gradient.grows = true := by
+  unfold Cert.unitEntries
+  split <;> simp_all
+
 theorem unit_iff (c : Cert.Cert) (g : Cert.GOp) :
     Cert.structural c g "unit mean-square entries" = some [] ↔
       Protocol.str g.fields "norm_kind" "-" = "rms" ∨
         Protocol.str g.fields "norm_kind" "-" = "layer" ∧ g.group.any Gradient.grows = true := by
-  simp only [Cert.structural, Cert.unitEntries]
-  split <;> simp_all
+  rw [← unitEntries_iff]
+  cases h : Cert.unitEntries g <;> simp [Cert.structural, h]
 
 theorem uncentred_iff (c : Cert.Cert) (g : Cert.GOp) :
     Cert.structural c g "uncentred entries" = some [] ↔ Protocol.str g.fields "norm_kind" "-" = "rms" := by

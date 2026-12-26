@@ -670,6 +670,7 @@ end TensorEngine.Core.Lookup
 
 namespace TensorEngine.Core.NormEntries
 
+#print axioms unitEntries_iff
 #print axioms unit_iff
 #print axioms uncentred_iff
 #print axioms rmsnormGain_own_update
