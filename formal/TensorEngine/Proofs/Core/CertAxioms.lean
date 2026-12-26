@@ -30,6 +30,8 @@ namespace TensorEngine.Core.Cert
 #print axioms certified_ub
 #print axioms checkP_sound
 #print axioms splits_disjOk
+#print axioms splitsOf_eq
+#print axioms checkRow_ok
 #print axioms accepts_strict
 #print axioms exactOf_average
 #print axioms passes_spec
