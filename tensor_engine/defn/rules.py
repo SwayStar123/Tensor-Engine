@@ -413,7 +413,7 @@ def _fold(t, visit):
                    summary(fold.through, 2))
 
 
-def _coordinate(t, visit, local, region):
+def _coordinate(t, visit, local, region, widen):
     from . import normalise, selection
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
@@ -444,6 +444,8 @@ def _coordinate(t, visit, local, region):
         case "sq", (a,) if t.attr is None and not local:
             return program.arithmetic(replace(t, fn="mul", args=(a, a)), (visit(a), visit(a)))
         case "add" | "sub" | "mul" | "div" as fn, (a, b) if t.attr is None:
+            if not local and (wide := widen(t)) is not t:
+                return visit(wide)
             missing = "a coordinatewise value, finite-change and adjoint claim on this range"
             if fn == "div":
                 missing += "\nNeed a certified nonzero denominator and inverse moments at both endpoints."
@@ -470,12 +472,12 @@ def _coordinate(t, visit, local, region):
     require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
 
 
-def _instruction(t, visit, local, region):
+def _instruction(t, visit, local, region, widen):
     match t:
         case term.Input():
             return Reading(t, transfer=_port(t.index))
         case term.Co():
-            return _coordinate(t, visit, local, region)
+            return _coordinate(t, visit, local, region, widen)
         case term.Rec():
             from .scan import rank_one, unroll
             transition = rank_one(t)
@@ -517,6 +519,48 @@ def _instruction(t, visit, local, region):
         case term.Draw():
             require(False, t, "a fresh draw moment and gradient independence law for this use")
     require(False, t, "a value and finite-change bound outside a supported arithmetic instruction")
+
+
+def _copied(a, labels):
+    """An operand missing feature axes of a pointwise result read the same along each, as torch broadcasts (`Bc`)."""
+    for axis in (l for l in labels if l not in a.labels):
+        a = term.move(tuple(l for l in labels if l in a.labels or l == axis), term.Bc(axis, axis.dim), a)
+    return a
+
+
+def _matched(fn, a, b, labels):
+    """Graph arithmetic on matching ports: missing feature axes copied, a quotient the product with the reciprocal."""
+    if fn == "div":
+        b, fn = term.Co(b.labels, "div", (term.Const((), 1.0), b)), "mul"
+    return term.Co(labels, fn, (_copied(a, labels), _copied(b, labels)))
+
+
+def _broadcast(fn, a, b, labels):
+    """`_matched` on computed operands, checked equal to the original instruction; None where it changes nothing
+    or the ports would still differ."""
+    computed = (term.Co, term.Red, term.Ein, term.Input, term.Move)
+    if fn != "div" and a.labels == b.labels or not all(
+            isinstance(x, computed) and all(l.sort == term.FEATURE for l in labels if l not in x.labels)
+            for x in (a, b)):
+        return None
+    wide = _matched(fn, a, b, labels)
+    if any(x.labels != labels for x in wide.args):
+        return None
+    require(_equal(fn, a.labels, b.labels, labels), wide, "a broadcast form equal to the original arithmetic")
+    return wide
+
+
+@cache
+def _equal(fn, a, b, labels):
+    """`_matched` over fresh ports against the original instruction (`core.equivalent` on the value wires)."""
+    from types import SimpleNamespace
+    from .. import core
+    from .reads import valued
+    ports = term.Input(a, 0), term.Input(b, 1)
+    op = SimpleNamespace(inputs=tuple(SimpleNamespace(dims=program.dims(p)) for p in ports),
+                         output=SimpleNamespace(dims=tuple(l.dim for l in labels if l.sort == term.FEATURE)), attrs={})
+    wires = (valued(op, term.Defn(x), "")[0] for x in (term.Co(labels, fn, ports), _matched(fn, *ports, labels)))
+    return core.available() and core.equivalent(*wires)
 
 
 def _peer_source(t):
@@ -612,12 +656,39 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         operand = visit(base)
         return Reading(node, (operand,), regions.builder(original, operand.source), chart)
 
+    def widen(node):
+        """The broadcast form of graph arithmetic, built alike over the proposal's operands and the source's."""
+        original = sources.get(node, node)
+        if not isinstance(original, term.Co) or node.args[1] in tables or original.fn not in (node.fn, "div"):
+            return node
+        mirrored = _broadcast(original.fn, *original.args, node.labels)
+        pair = tuple(sources.get(a, a) for a in node.args)
+        ordered = node.args if pair[0] is original.args[0] else node.args[::-1]
+        if mirrored is None or sources.get(ordered[0], ordered[0]) is not original.args[0]:
+            return node
+        # A quotient the proposal already wrote as a product (x * rsqrt v for x / sqrt v) is only copied.
+        wide = (_matched(node.fn, *ordered, node.labels) if node.fn == original.fn else
+                term.Co(node.labels, node.fn, tuple(_copied(a, node.labels) for a in ordered)))
+        made = list(zip(wide.args, mirrored.args))
+        while made:
+            x, y = made.pop()
+            if x in ordered or number(x) is not None:
+                sources.setdefault(x, y)
+                continue
+            sources[x] = y
+            made.extend(zip(x.args, y.args))
+            if isinstance(x, term.Co):
+                base, = (a for a in x.args if number(a) is None)
+                cuts[x] = cuts.get(base, base)  # a reciprocal joins its operand's region
+        sources[node] = sources[wide] = mirrored
+        return wide
+
     def visit(node):
         if local and node in known and isinstance(node, term.Co) and node not in tables:
             require(False, node, "a separate graph instruction for a shared expression")
         if node not in known:
             cell = (Reading(node, transfer=_constant(ONE_), table=True) if node in tables else
-                    _instruction(node, lambda x: visit(_peer_source(x)), local, region))
+                    _instruction(node, lambda x: visit(_peer_source(x)), local, region, widen))
             if cell.materialize:
                 carriers.add(cell.resource)
             if isinstance(node, term.Co) and node.fn in ("mul", "div") and any(x in tables for x in node.args):

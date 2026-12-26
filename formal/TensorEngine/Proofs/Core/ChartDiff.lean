@@ -79,6 +79,9 @@ lemma runs_of_all [Inhabited α] {cs : List Code} (ha : (table a cs).all Option.
   simp only [Array.getElem?_eq_getElem ht, Option.join_some]
   cases e : (table a cs)[i] <;> simp [e] at *
 
+/-- Real arithmetic reading the input instruction as `g`. -/
+def realsWith (g : Fn) : Algebra Fn := { reals with input := g }
+
 lemma runs_real {cs : List Code} (ha : (table calculus cs).all Option.isSome) :
     ∃ v, Runs reals v cs.toArray := by
   let _ : Inhabited Summary := ⟨calculus.input⟩
@@ -88,7 +91,7 @@ lemma runs_real {cs : List Code} (ha : (table calculus cs).all Option.isSome) :
   obtain ⟨f,hf,_⟩ := table_sound cs i _ (by simpa using hx i hi)
   simp [hf]
 
-variable {f : Nat → Fn}
+variable {f : Nat → Fn} {g : Fn}
 
 def Factor.real (v : Nat → Fn) : Factor → Option Fn
   | .ref i => some (v i)
@@ -96,8 +99,8 @@ def Factor.real (v : Nat → Fn) : Factor → Option Fn
   | .one op a => (a.real v).bind (realUnary op)
   | .two op a b => (a.real v).bind fun x => (b.real v).bind (realBinary op x)
 
-lemma Factor.sound (a : Factor) (h : Runs reals f (a.emit p).1) :
-    Runs reals f p ∧ a.real f = some (f (a.emit p).2) := by
+lemma Factor.sound (a : Factor) (h : Runs (realsWith g) f (a.emit p).1) :
+    Runs (realsWith g) f p ∧ a.real f = some (f (a.emit p).2) := by
   induction a generalizing p with
   | ref i => exact ⟨h, rfl⟩
   | lit q => exact ⟨h.push.1, congrArg some h.push.2⟩
@@ -227,8 +230,8 @@ variable {t u : Tape} {z : ℝ}
 @[simp] lemma Tape.size_send (t : Tape) (i : Nat) (a : Factor) :
     (t.send i a).bars.size = t.bars.size := by simp [send]
 
-lemma Tape.send_sound {a : Factor} (h : Runs reals f (t.send i a).program) :
-    Runs reals f t.program ∧ ∃ x, a.real f = some x ∧
+lemma Tape.send_sound {a : Factor} (h : Runs (realsWith g) f (t.send i a).program) :
+    Runs (realsWith g) f t.program ∧ ∃ x, a.real f = some x ∧
     ∀ z k, i ≤ k → k < t.bars.size →
       (t.send i a).mass f z k = t.mass f z k + x z * velocity f z i := by
   let e := match t.bars[i]?.join with
@@ -261,8 +264,8 @@ lemma Tape.send_sound {a : Factor} (h : Runs reals f (t.send i a).program) :
   simp only [mass, w, add_mul, Finset.sum_add_distrib, ite_mul, zero_mul,
     Finset.sum_ite_eq', Finset.mem_range, Nat.lt_succ_of_le hi, ite_true]
 
-lemma Tape.pull_before {c : Code} (h : t.pull k c = some u) (hu : Runs reals f u.program) :
-    Runs reals f t.program ∧ u.bars.size = t.bars.size := by
+lemma Tape.pull_before {c : Code} (h : t.pull k c = some u) (hu : Runs (realsWith g) f u.program) :
+    Runs (realsWith g) f t.program ∧ u.bars.size = t.bars.size := by
   obtain ⟨r,_,he⟩ := Option.bind_eq_some_iff.mp h
   cases c <;> simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
   · subst u
@@ -274,20 +277,20 @@ lemma Tape.pull_before {c : Code} (h : t.pull k c = some u) (hu : Runs reals f u
   · subst u
     exact ⟨(send_sound (send_sound hu).1).1, by simp⟩
 
-lemma Tape.pull_sound {c : Code} (h : t.pull k c = some u) (hu : Runs reals f u.program)
-    (hs : k < t.bars.size) (hc : Reads reals f k c)
-    (hd : ∀ i, i < k → DifferentiableAt ℝ (f i) z) :
+lemma Tape.pull_sound {c : Code} (h : t.pull k c = some u) (hu : Runs (realsWith g) f u.program)
+    (hs : k < t.bars.size) (hc : Reads (realsWith g) f k c)
+    (hg : HasDerivAt g 1 z) (hd : ∀ i, i < k → DifferentiableAt ℝ (f i) z) :
     DifferentiableAt ℝ (f k) z ∧ u.mass f z k = t.mass f z (k+1) := by
   obtain ⟨r,hr,he⟩ := Option.bind_eq_some_iff.mp h
   rw [mass_succ, show t.weight f z (k+1) = f r z by simp [weight, hr]]
   cases c <;> simp only [bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he <;>
-    simp only [Reads, reals] at hc
+    simp only [Reads, realsWith, reals] at hc
   case input =>
     subst u
     obtain ⟨_,x,hx,hx'⟩ := send_sound hu
     cases hx
-    rw [hx' z k (Nat.zero_le _) hs, ← hc]
-    simp [velocity]
+    rw [hx' z k (Nat.zero_le _) hs, ← hc, hg.deriv]
+    exact ⟨hg.differentiableAt, rfl⟩
   case const q =>
     subst u
     rw [← hc]
@@ -341,9 +344,9 @@ variable {l : Nat → Bool}
 def Smooth (f : Nat → Fn) (l : Nat → Bool) (z : ℝ) (k : Nat) :=
   ∀ i, i < k → DifferentiableAt ℝ (f i) z ∧ (l i = false → ∀ a b, f i a = f i b)
 
-lemma inactive {c : Code} (hl : Reads activity l k c) (hf : Reads reals f k c)
+lemma inactive {c : Code} (hl : Reads activity l k c) (hf : Reads (realsWith g) f k c)
     (ha : l k = false) (hd : Smooth f l z k) : ∀ a b, f k a = f k b := by
-  cases c <;> simp only [Reads, reals, activity, ha, Option.some.injEq, Bool.or_eq_false_iff] at hl hf
+  cases c <;> simp only [Reads, realsWith, reals, activity, ha, Option.some.injEq, Bool.or_eq_false_iff] at hl hf
   · contradiction
   · rw [← hf]; exact fun _ _ => rfl
   · exact unary_closed hf.2 ((hd _ hl.1).2 hl.2)
@@ -354,16 +357,16 @@ lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
     (hp : ∀ j c, cs[j]? = some c → v[k+j]? = some c)
     (hn : k + cs.length = v.length)
     (he : sweep (table activity v) cs k (seed v) = some t)
-    (ht : Runs reals f t.program) :
-    Runs reals f (seed v).program ∧ t.bars.size = v.length+1 ∧
-    (Smooth f l z k → Smooth f l z v.length ∧ t.mass f z k = (seed v).mass f z v.length) := by
+    (ht : Runs (realsWith g) f t.program) :
+    Runs (realsWith g) f (seed v).program ∧ t.bars.size = v.length+1 ∧
+    (HasDerivAt g 1 z → Smooth f l z k → Smooth f l z v.length ∧ t.mass f z k = (seed v).mass f z v.length) := by
   induction cs generalizing k t with
   | nil =>
     simp [sweep] at he
     subst t
     simp at hn
     subst k
-    exact ⟨ht,by simp [seed], fun h => ⟨h,rfl⟩⟩
+    exact ⟨ht,by simp [seed], fun _ h => ⟨h,rfl⟩⟩
   | cons c cs ih =>
     have hk : k < v.length := by simp at hn; omega
     have e : v[k]? = some c := hp 0 c rfl
@@ -376,7 +379,7 @@ lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
       rw [List.zipIdx_cons, List.foldr_cons] at he
       simpa only [ha, bind, Option.bind_some, pure, Option.bind_eq_some_iff] using he
     obtain ⟨u,hu,hs⟩ := step
-    have before : Runs reals f u.program ∧ t.bars.size = u.bars.size := by
+    have before : Runs (realsWith g) f u.program ∧ t.bars.size = u.bars.size := by
       split at hs
       · exact Tape.pull_before hs ht
       cases hs
@@ -385,12 +388,12 @@ lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
       simpa [Nat.add_assoc, Nat.add_comm 1] using hp (j+1) d hj)
       (by simp at hn; omega) hu before.1
     have hf := hseed.push.1.read (i:=k) (c:=c) (by simpa)
-    refine ⟨hseed,before.2.trans hsize,fun hd => ?_⟩
+    refine ⟨hseed,before.2.trans hsize,fun hg hd => ?_⟩
     have next : (DifferentiableAt ℝ (f k) z ∧ (l k = false → ∀ a b, f k a = f k b)) ∧
         t.mass f z k = u.mass f z (k+1) := by
       split at hs
       next h =>
-        obtain ⟨hd',hm⟩ := Tape.pull_sound hs ht (by omega) hf (fun i hi => (hd i hi).1)
+        obtain ⟨hd',hm⟩ := Tape.pull_sound hs ht (by omega) hf hg (fun i hi => (hd i hi).1)
         exact ⟨⟨hd', by simp [h]⟩,hm⟩
       next h =>
         cases hs
@@ -399,16 +402,16 @@ lemma sweep_sound {v cs : List Code} (hv : Runs activity l v.toArray)
         refine ⟨⟨by rw [eq]; exact differentiableAt_const _, fun _ => hc⟩,?_⟩
         rw [Tape.mass_succ,eq]
         simp
-    obtain ⟨hlast,hm⟩ := H (fun i hi => by
+    obtain ⟨hlast,hm⟩ := H hg (fun i hi => by
       rcases Nat.lt_succ_iff.mp hi |>.eq_or_lt with rfl|h
       · exact next.1
       · exact hd i h)
     exact ⟨hlast,next.2.trans hm⟩
 
-lemma seed_mass {v : List Code} (hn : 0 < v.length) (h : Runs reals f (seed v).program) :
+lemma seed_mass {v : List Code} (hn : 0 < v.length) (h : Runs (realsWith g) f (seed v).program) :
     (seed v).mass f z v.length = deriv (f (v.length - 1)) z := by
   have one : (fun _ : ℝ => (1:ℝ)) = f v.length := by
-    simpa [Reads,reals] using h.push.2
+    simpa [Reads,realsWith,reals] using h.push.2
   unfold Tape.mass
   rw [Finset.sum_eq_single_of_mem v.length (Finset.mem_range.mpr (Nat.lt_succ_self _))]
   · have vel : velocity f z v.length = deriv (f (v.length - 1)) z := by
@@ -421,13 +424,14 @@ lemma seed_mass {v : List Code} (hn : 0 < v.length) (h : Runs reals f (seed v).p
   have hlt : i < v.length := by simp at hi; omega
   simp [Tape.weight, seed, Array.getElem?_push,hne,hlt]
 
-theorem derivative_sound {v d : List Code} (hn : 0 < v.length)
+/-- The tape is a derivative wherever the input reading has unit slope. -/
+theorem derivative_sound_with {v d : List Code} (hn : 0 < v.length)
     (hl : (table activity v).all Option.isSome) (he : derivative v = some d)
-    (hd : (table calculus d).all Option.isSome) :
-    ∃ x y, eval reals v = some x ∧ eval reals d = some y ∧ ∀ z, HasDerivAt x (y z) z := by
+    (hf : Runs (realsWith g) f d.toArray) :
+    ∃ x y, eval (realsWith g) v = some x ∧ eval (realsWith g) d = some y ∧
+      ∀ z, HasDerivAt g 1 z → HasDerivAt x (y z) z := by
   simp only [derivative, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at he
   obtain ⟨t,ht,r,hr,rfl⟩ := he
-  obtain ⟨f,hf⟩ := runs_real hd
   rw [Array.toArray_toList] at hf
   have eq : (fun z => f r z ^ 1) = f t.program.size := Option.some.inj hf.push.2.2
   have H (z : ℝ) := sweep_sound (z:=z) (runs_of_all hl)
@@ -436,13 +440,21 @@ theorem derivative_sound {v d : List Code} (hn : 0 < v.length)
   have hy := hf.last (by simp)
   simp only [Array.size_push, Nat.add_sub_cancel, ← eq, pow_one] at hy
   refine ⟨f (v.length-1), f r, by simpa using hx, hy, ?_⟩
-  intro z
+  intro z hg
   obtain ⟨hs,_,h⟩ := H z
-  obtain ⟨smooth,mass⟩ := h (by simp [Smooth])
+  obtain ⟨smooth,mass⟩ := h hg (by simp [Smooth])
   rw [seed_mass hn hs] at mass
   simp [Tape.mass, Tape.weight, hr, velocity] at mass
   rw [mass]
   exact (smooth _ (by omega)).1.hasDerivAt
+
+theorem derivative_sound {v d : List Code} (hn : 0 < v.length)
+    (hl : (table activity v).all Option.isSome) (he : derivative v = some d)
+    (hd : (table calculus d).all Option.isSome) :
+    ∃ x y, eval reals v = some x ∧ eval reals d = some y ∧ ∀ z, HasDerivAt x (y z) z := by
+  obtain ⟨f,hf⟩ := runs_real hd
+  obtain ⟨x,y,hx,hy,h⟩ := derivative_sound_with (g := id) hn hl he hf
+  exact ⟨x, y, hx, hy, fun z => h z (hasDerivAt_id z)⟩
 
 /-- Sign reflection preserves values and cotangents in absolute value. -/
 theorem reflection {x y : Fn} (h : realUnary .neg x = some y) (a b g : ℝ) :

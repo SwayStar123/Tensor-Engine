@@ -239,9 +239,76 @@ lemma profile_valid (v d : List Code) (sign : Option Bool) :
     · rw [ite_eq_right h]
       exact degrees_sound h₁
 
+/-- The half-line a signed point law lives on. -/
+def OnSide (sign : Option Bool) (z : ℝ) : Prop := match sign with
+  | none => True
+  | some neg => if neg then z < 0 else 0 < z
+
+/-- What `onSide sign` substitutes for the input. -/
+def sideInput : Option Bool → Fn
+  | none => id
+  | some neg => fun z => if neg then -|z| else |z|
+
+lemma sideInput_deriv {sign z} (h : OnSide sign z) : HasDerivAt (sideInput sign) 1 z := by
+  rcases sign with _|_|_
+  · exact hasDerivAt_id z
+  · exact hasDerivAt_abs_pos h
+  · exact (hasDerivAt_abs_neg h).neg.congr_deriv (neg_neg 1)
+
+/-- The three prefix slots end in the side input; every later slot is the program read there. -/
+lemma table_onSide (neg : Bool) (p : List Code) :
+    ∃ s : Array (Option Fn), s.size = 3 ∧ s[2]?.join = some (sideInput (some neg)) ∧
+      table reals (onSide (some neg) p) = s ++ table (realsWith (sideInput (some neg))) p := by
+  have h3 : (table reals (onSide (some neg) [])).size = 3 := by simp [onSide]
+  have h2 : (table reals (onSide (some neg) []))[2]?.join = some (sideInput (some neg)) := by
+    cases neg <;> simp [onSide, table, step, reals, realUnary, sideInput, rect, Function.comp_def]
+  refine ⟨table reals (onSide (some neg) []), h3, h2, ?_⟩
+  induction p using List.reverseRecOn with
+  | nil => simp [table]
+  | append_singleton cs c ih =>
+    have push {β} (b : Algebra β) (l : List Code) (c : Code) :
+        table b (l ++ [c]) = (table b l).push (step b (table b l) c) := by
+      simp [table, List.foldl_append]
+    have e : onSide (some neg) (cs ++ [c]) = onSide (some neg) cs ++ [c.lift] := by
+      simp [onSide]
+    rw [e, push, push, ih, Array.push_append]
+    have get (i : Nat) (t : Array (Option Fn)) :
+        (table reals (onSide (some neg) []) ++ t)[i+3]? = t[i]? := by
+      rw [Array.getElem?_append_right (by omega), h3, Nat.add_sub_cancel]
+    congr 2
+    cases c <;> simp only [Code.lift, step, get]
+    · rw [Array.getElem?_append_left (by omega), h2]
+      simp [reals, realsWith, realUnary]
+    all_goals rfl
+
+lemma eval_onSide (sign : Option Bool) {p : List Code} (hp : p ≠ []) :
+    eval reals (onSide sign p) = eval (realsWith (sideInput sign)) p := by
+  cases sign with
+  | none => rfl
+  | some neg =>
+    obtain ⟨s,_,_,e⟩ := table_onSide neg p
+    change (table reals _).back?.join = (table (realsWith _) p).back?.join
+    have h : 0 < (table (realsWith (sideInput (some neg))) p).size := by
+      simpa using List.length_pos_iff.mpr hp
+    rw [e, Array.back?_append, Array.back?_eq_getElem?, Array.getElem?_eq_getElem (by omega),
+      Option.some_or]
+
+lemma runs_onSide (sign : Option Bool) {F : Nat → Fn} {p : List Code}
+    (h : Runs reals F (onSide sign p).toArray) :
+    ∃ G, Runs (realsWith (sideInput sign)) G p.toArray := by
+  cases sign with
+  | none => exact ⟨F, h⟩
+  | some neg =>
+    obtain ⟨s,hs,_,e⟩ := table_onSide neg p
+    refine ⟨fun i => F (i+3), fun i hi => ?_⟩
+    have H := h (i+3) (by simp [onSide] at hi ⊢; omega)
+    rwa [List.toList_toArray, e, Array.getElem?_append_right (by omega), hs,
+      Nat.add_sub_cancel] at H
+
 theorem profile_sound {v d sign r} (h : checkedProfile v sign = some (r,d)) :
-    (∃ x y, eval reals v = some x ∧ eval reals d = some y ∧ ∀ z, HasDerivAt x (y z) z) ∧
-    Profile.Valid v d sign r := by
+    (∃ x y, eval reals (onSide sign v) = some x ∧ eval reals (onSide sign d) = some y ∧
+      ∀ z, OnSide sign z → HasDerivAt x (y z) z) ∧
+    Profile.Valid (onSide sign v) (onSide sign d) sign r := by
   simp only [checkedProfile, bind, pure, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
   obtain ⟨_,h₁,_,he,_,h₂,rfl,rfl⟩ := h
   unfold guard at h₁ h₂
@@ -250,11 +317,25 @@ theorem profile_sound {v d sign r} (h : checkedProfile v sign = some (r,d)) :
     split at h₂
     next valid =>
       simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at ok
-      exact ⟨derivative_sound (List.length_pos_iff.mpr ok.1) ok.2 he
-        (Bool.and_eq_true_iff.mp valid).2, profile_valid _ _ _⟩
+      refine ⟨?_, profile_valid _ _ _⟩
+      obtain ⟨F,hF⟩ := runs_real (Bool.and_eq_true_iff.mp valid).2
+      obtain ⟨G,hG⟩ := runs_onSide sign hF
+      obtain ⟨x,y,hx,hy,H⟩ := derivative_sound_with (List.length_pos_iff.mpr ok.1) ok.2 he hG
+      have ne (d : List Code) (e : eval (realsWith (sideInput sign)) d = some y) : d ≠ [] := by
+        rintro rfl
+        exact nomatch e
+      exact ⟨x, y, (eval_onSide sign ok.1).trans hx, (eval_onSide sign (ne _ hy)).trans hy,
+        fun z hz => H z (sideInput_deriv hz)⟩
     contradiction
   contradiction
 
+theorem nonvanishing_sound {p : List Code} (h : nonvanishing p = true) :
+    ∃ f, eval reals p = some f ∧ ∀ z, f z ≠ 0 := by
+  obtain ⟨x,hx,hn⟩ := Option.any_eq_true _ _ |>.mp h
+  have e : eval calculus p = some x := by
+    simpa only [eval, table] using hx
+  obtain ⟨f,hf,good⟩ := eval_sound p x e
+  exact ⟨f, hf, fun z => (good.sign z).nonzero hn⟩
 
 private theorem project_eval {α : Type} {a : Algebra α} {small : α → Bool} {p : List Code}
     {x : α} (hp : project a small p = some x) :

@@ -13,7 +13,7 @@ from ..assumptions import CHART_LAW, per_op
 from ..steps import STEPS
 from ..errors import DerivationError
 from . import term
-from .canonical import number
+from .canonical import number, rebuild
 from .correspondence import _local
 from .program import require
 
@@ -187,7 +187,7 @@ def _support(out, result, tangent, side, name):
         if result.mode not in ("free", "bounded" if scale < 0 else "growing"):
             continue
         for what, node in (("value", out), ("slope", tangent)):
-            witness = core.chart(node, scale)
+            witness = core.chart(on_side(node, side), scale)
             require(witness is not None, out, "the chart's weighted support witness")
             signs = ("+" if witness.positive else "") + ("−" if witness.negative else "")
             details.append(f"{regime} {what}: moment {2*witness.growth}, signs {signs}")
@@ -196,6 +196,20 @@ def _support(out, result, tangent, side, name):
                   "copies, joins and nonlinearities; affine offsets do not oppose the input mean. "
                   "Changes and gradients use the slope law. "
                   + "; ".join(details))
+
+
+def on_side(out, side):
+    """The program on its input's half-line, read on the whole line through ±|x| (as `Chart.onSide`)."""
+    if side is None:
+        return out
+    nodes = {}
+    for n in term.walk(out):
+        if isinstance(n, term.Input):
+            half = term.co("abs", n)
+            nodes[n] = half if side > 0 else term.co("neg", half)
+        else:
+            nodes[n] = rebuild(n, nodes)
+    return nodes[out]
 
 
 def _premises(out, x, name):
@@ -246,6 +260,14 @@ def profile(out, x):
     result, _, _ = certificates(out, x)
     _input_law(out, x)
     return result
+
+
+def nonvanishing(out, x):
+    """Whether the certified chart's value and slope are nonzero on x's whole domain; False where none is certified."""
+    try:
+        return certificates(out, x)[0].nonvanishing
+    except DerivationError:
+        return False
 
 
 def certificates(out, x):
@@ -306,7 +328,7 @@ def _executed_constants(out, tangent, atom=None):
     # unless at least one operation can execute without the input.
     def needs_cast(n):
         if (q := number(n)) is not None:
-            return q.numerator.bit_length() > 8
+            return q.numerator.bit_length() > 8 or 0 < abs(q) < Fraction(1, 2**14)
         return isinstance(n, term.Co) and all(isinstance(a, term.Const) for a in n.args)
 
     if atom is None and not any(map(needs_cast, nodes)):
@@ -329,6 +351,7 @@ def _executed_constants(out, tangent, atom=None):
                                                 all(isinstance(a, term.Const) for a in value.args)):
                 q = float(interpret(term.Defn(value), None, [], None, ctx))
                 require(math.isfinite(q), n, f"finite constants at {name} precision")
+                require(q or not number(n), n, f"a nonzero literal at {name} precision")
                 if q != number(n):
                     value = term.Const((), q)
             mapped[n] = value
@@ -341,8 +364,8 @@ def _profile(out, result, tangent, positive, negative):
     _unit((out, tangent), side)
     for n in term.walk(out):
         if (q := number(n)) is not None:
-            require(not q or Fraction(1, 2**14) <= abs(q) <= 256, n,
-                    "a literal within the common precision budget")
+            # Small literals are cast per dtype below (gradual underflow, as Scalar.literal models).
+            require(abs(q) <= 256, n, "a literal within the common precision budget")
     for dtype, rounded, slope in _executed_constants(out, tangent):
         if rounded is out and slope is tangent:
             continue

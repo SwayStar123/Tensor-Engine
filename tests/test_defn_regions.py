@@ -172,16 +172,16 @@ def test_replacing_an_executor_invalidates_the_cached_profile(monkeypatch):
 @pytest.mark.parametrize("expr,reference,expected", [
     # x²+2x has a simple zero and a quadratic tail.
     pytest.param(lambda x: co("add", co("sq", x), co("mul", c(2), x)),
-                 lambda x: (x+1)**2-1, ("free", 1, 0, 2, 1), id="bent_quadratic"),
+                 lambda x: (x+1)**2-1, ("free", 1, 0, 2, 1, False), id="bent_quadratic"),
     # A decaying oscillatory tail has no nonnegative chart degree.
     pytest.param(lambda x: co("div", co("cos", x), co("add", c(1), co("sq", x))),
-                 lambda x: x.cos() / (1+x*x), ("unit", 0, 0, None, None), id="damped_cos"),
+                 lambda x: x.cos() / (1+x*x), ("unit", 0, 0, None, None, False), id="damped_cos"),
     # x(x²−2)² starts at 4x and ends at x⁵.
     pytest.param(lambda x: co("mul", x, co("sq", co("sub", co("sq", x), c(2)))),
-                 lambda x: x**5-4*x**3+4*x, ("free", 1, 0, 5, 4), id="quintic_bump"),
+                 lambda x: x**5-4*x**3+4*x, ("free", 1, 0, 5, 4, False), id="quintic_bump"),
     # 1−cos x cancels the available constant jet, but the fifth power wins at infinity.
     pytest.param(lambda x: co("add", co("sub", x, co("sin", x)), co("pow", x, c(5))),
-                 lambda x: x-x.sin()+x**5, ("growing", 5, 4, None, None), id="sine_remainder"),
+                 lambda x: x-x.sin()+x**5, ("growing", 5, 4, None, None, False), id="sine_remainder"),
 ])
 def test_novel_region(expr, reference, expected):
     from tensor_engine.defn import regions
@@ -249,7 +249,7 @@ def test_registered_slope_boundaries_compose(expr, reference, named):
 ])
 def test_unproved_slope_refuses(expr, reference, named):
     g, h, x = _lift()
-    with pytest.raises(DerivationError, match="derivative in the verified scalar chart calculus|coordinatewise value, finite-change and adjoint claim"):
+    with pytest.raises(DerivationError, match="derivative in the verified scalar chart calculus|coordinatewise value, finite-change and adjoint claim|cotangent transfer across a registry boundary"):
         g.define(t.Defn(expr(x)), [h], "region")
     assert "region" not in g.tensors
     if named:
