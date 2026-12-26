@@ -637,8 +637,8 @@ private theorem forward_demand {j i : ℕ} {g : GOp} {b : Bool} {ps : List (Row 
   simp only [operandRows, bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at hs
   obtain ⟨l, hl, g, hg, rfl⟩ := hs
   refine ⟨k, hk, s!"a term of call {k} bounding variable {i}", rp, ?_⟩
-  simp only [demands, hn, Option.isNone_some, Bool.and_false, Bool.false_eq_true,
-    ite_false, hr]
+  simp only [demands, hn, Option.toList_none, List.map_nil, List.append_nil, Option.map_some, Option.isNone_some,
+    Bool.and_false, Bool.false_eq_true, ite_false, Option.bind_none, hr]
   refine List.mem_append_left _ (List.mem_map.mpr ⟨a, ha, ?_⟩)
   have h1 : termRow c.axis a.1 [(i, -1)] = some (deduct l i) := termRow_deduct i hl
   have h2 : termRow c.axis a.2 [(i, -1)] = some (deduct g i) := termRow_deduct i hg
