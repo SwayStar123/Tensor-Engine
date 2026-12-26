@@ -12,7 +12,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set",
                                  "TensorEngine.OpsReal.Route",
                                  "TensorEngine.Proofs.RouteFlips.Gate")
 LEAN_OPENS = ("MeasureTheory",)
-# the Gaussian margin law at a fresh read (`RouteFlips/Gaussian.lean`): proved, not yet read by any rule
+# the Gaussian margin law at a fresh read and the first-step crossings (`RouteFlips/Gaussian.lean`, `FirstStep.lean`):
+# proved, not yet read by any rule
 EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.boundary_witness",
                                    "RouteFlips.twoScale_witness", "RouteFlips.Gaussian.gaussian_gap",
                                    "RouteFlips.Gaussian.cdf_bounds", "RouteFlips.Gaussian.costs",
@@ -20,7 +21,11 @@ EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.bounda
                                    "RouteFlips.Gaussian.slope_le", "RouteFlips.Gaussian.fresh_gap",
                                    "RouteFlips.Gaussian.fresh_margin_one", "RouteFlips.Gaussian.linear_fresh",
                                    "RouteFlips.Gaussian.linear_margin", "RouteFlips.Gaussian.fresh_flip",
-                                   "RouteFlips.Gaussian.fresh_flip_sup", "RouteFlips.Gaussian.fresh_share_le")
+                                   "RouteFlips.Gaussian.fresh_flip_sup", "RouteFlips.Gaussian.fresh_share_le",
+                                   "RouteFlips.FirstStep.contract_route", "RouteFlips.FirstStep.pull_centered",
+                                   "RouteFlips.FirstStep.grad_deriv", "RouteFlips.FirstStep.first_crossing",
+                                   "RouteFlips.FirstStep.routed_first", "RouteFlips.FirstStep.crossing_limit",
+                                   "RouteFlips.FirstStep.routed_endpoint", "RouteFlips.FirstStep.single_use_endpoint")
 
 ROUTE_CHANGE_SPLIT = Claim(
     name="route_change_split",

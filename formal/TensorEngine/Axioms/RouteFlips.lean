@@ -29,5 +29,13 @@ namespace TensorEngine
 #print axioms RouteFlips.Gaussian.fresh_flip
 #print axioms RouteFlips.Gaussian.fresh_flip_sup
 #print axioms RouteFlips.Gaussian.fresh_share_le
+#print axioms RouteFlips.FirstStep.contract_route
+#print axioms RouteFlips.FirstStep.pull_centered
+#print axioms RouteFlips.FirstStep.grad_deriv
+#print axioms RouteFlips.FirstStep.first_crossing
+#print axioms RouteFlips.FirstStep.routed_first
+#print axioms RouteFlips.FirstStep.crossing_limit
+#print axioms RouteFlips.FirstStep.routed_endpoint
+#print axioms RouteFlips.FirstStep.single_use_endpoint
 
 end TensorEngine
