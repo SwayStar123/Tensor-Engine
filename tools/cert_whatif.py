@@ -156,7 +156,8 @@ def main() -> None:
                                            key=lambda kv: (kinds.index(kv[0][0]), -kv[1], kv[0][1], kv[0][2] or "")):
         print(f"  {kind}: {n:4d}  {' > '.join(chain) or '-'} -> {family or '-'}")
     print("stacks:")
-    for (m, k, kind, v), (chain, family) in sorted(done.items(), key=lambda kv: (kv[0][0], kv[0][1], kinds.index(kv[0][2]), str(kv[0][3]))):
+    order = lambda kv: (kv[0][0], kv[0][1], kinds.index(kv[0][2]), str(kv[0][3]))  # noqa: E731
+    for (m, k, kind, v), (chain, family) in sorted(done.items(), key=order):
         print(f"  {m}.{k} {kind} {v}: {' > '.join(chain) or '-'} -> {family or '-'}")
     print("ending families:")
     for family, n in Counter(f for _, f in done.values() if f).most_common():
