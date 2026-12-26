@@ -59,7 +59,7 @@ variable {ns : List Node} {cs : List Carry} {n : Node} {k b : Nat} {ps : List St
 private theorem fresh_drawn {p : String} {a : Node} (h : (analyse ns cs).fresh a p = true) : Drawn ns p :=
   (fresh_facts h).2.1
 
-private theorem through_sound {a : Analysis} {n : Node} {i : Nat} (h : through a n i ps = true)
+theorem through_sound {a : Analysis} {n : Node} {i : Nat} (h : through a n i ps = true)
     (ha : a = analyse ns cs) : Through.{u, v} ns cs n i ps := by
   subst ha
   intro p hp

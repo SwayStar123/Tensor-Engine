@@ -171,8 +171,14 @@ def rests : List (String × String) := [
   ("weighted_sum_coherent", "coherent averages"),
   ("weighted_sum_orthogonal", "orthogonal mixed terms"),
   ("weighted_sum_orthogonal", "stream-gradient independence"),
-  ("init_coherent=#averaged", "coherent averages")
+  ("init_coherent=#averaged", "coherent averages"),
+  ("depth_how built=aligned", "trained depth coherence"),
+  ("depth_how built=asserted", "asserted depth coherence"),
+  ("depth_how prop=independent", "depth coherence policy")
 ]
+
+/-- The readings in `rests`: no claim carries them, so no credit is due (`Core/Credit.lean`). -/
+def claimlessReadings : List String := ["init_coherent=#averaged", "depth_how built=aligned", "depth_how built=asserted", "depth_how prop=independent"]
 
 def restsByKind : List (String × String × String) := [
   ("attend", "equicorrelated_sum", "attained alignment"),

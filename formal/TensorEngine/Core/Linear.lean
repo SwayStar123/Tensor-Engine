@@ -226,6 +226,8 @@ structure Own where
   averaged : Bool := false
   /-- The decided-read families the check accepts (`Cert.acceptsDecided`): such a read is noted, never charged. -/
   accepts : String → Bool := fun _ => false
+  /-- The core shows the op's writes mean zero given the earlier blocks (`Core/DepthTie.lean`). -/
+  meanZero : Bool := false
 
 /-- Init coherence read where the core does not decide the op's (`Assumptions.init_coherent`: the engine's entry, or
     unset, which the engine resolves itself and no line may pass off as every sum incoherent). -/
@@ -239,6 +241,19 @@ def averagedReading : String := s!"init_coherent={averagedCount}"
     coherent (Cauchy-Schwarz) reading of the average, attained on its stated premise (`averagedReading`). -/
 def averagedPremised (a : Assumptions) (out : String) (sums : Bool) : Bool :=
   !sums && (a.initCoherent.bind (·.lookup out)).any fun dims => dims.map (·.1) == [averagedCount]
+
+/-- The change channels whose untied depth reading is the assumption's (`Assumptions.depth_coherence`). -/
+def builtChannels : List String := ["shared", "local", "prop_grown"]
+
+/-- A depth tying read the core decides: the engine reads the writes untied where the core shows them mean zero
+    (`Own.meanZero`), or, for `depth_how` (`how`), a change channel whose reading is the same tied or not; the reading's
+    premise is then named (`DepthTie.readings`). -/
+def Env.tieDecided (env : Env) (own : Own) (how : Bool) : Option String :=
+  let ch := env.ctx.channel
+  let dc := env.ctx.assumptions.depthCoherence
+  let same := how && builtChannels.contains ch &&
+    depthCoherencePolicy ch true dc == depthCoherencePolicy ch false dc
+  if own.meanZero && !env.flag .depthTied || same then none else some "depth tying (Assumptions.depth_tied)"
 
 def Var.decided (env : Env) (own : Own) : Var → Option String
   | .readShare => some "read_share (overlap.read_share)"
@@ -264,7 +279,7 @@ def StrVar.decided (env : Env) (own : Own) : StrVar → Option String
         some "update structure (the optimizer's, rules.param_structure)" else none
     | none => none
   | .activationAlignment => if own.aa then some "activation alignment (Assumptions.activation_alignments)" else none
-  | .depthHow => some "depth tying (Assumptions.depth_tied)"
+  | .depthHow => env.tieDecided own true
   | _ => none
 
 def Flag.decided (env : Env) (own : Own) : Flag → Option String
@@ -275,7 +290,7 @@ def Flag.decided (env : Env) (own : Own) : Flag → Option String
   | .initCoherent => own.coherenceDecided
   | .coherentAverage =>
     if own.averaged || (own.fixedAverage.isSome && !env.flag .coherentAverage) then none else own.coherenceDecided
-  | .depthTied => some "depth tying (Assumptions.depth_tied)"
+  | .depthTied => env.tieDecided own false
   | .copyCommon => if env.ctx.assumptions.copyCommon.isSome then some "copy common part (Assumptions.copy_common)"
     else none
   | _ => none

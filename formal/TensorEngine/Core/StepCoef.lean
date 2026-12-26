@@ -305,7 +305,7 @@ def derive (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (kind p : Str
     row's from above (`rowRun` shows it attained from below). -/
 def Derived.uncredited (c : Cert) (d : Derived) : Option Rejection :=
   ((d.rows.map (·, Generated.Side.upper)) ++ d.claims.map (·, Generated.Side.exact)).findSome? fun (name, side) =>
-    if Generated.readingsAt.any (·.1 == name) || c.accepts s!"credit {name}" then none
+    if Generated.readingsAt.any (·.1 == name) || Generated.claimlessReadings.contains name || c.accepts s!"credit {name}" then none
     else (creditFault c side d.ops (d.premises.map (·.premise)) name).map fun why =>
       ⟨s!"credit {name}", s!"{name}: {why}"⟩
 

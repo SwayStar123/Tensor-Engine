@@ -35,12 +35,19 @@ def by_kind() -> tuple[tuple[str, str, str], ...]:
                          for kind in getattr(entry, "kinds", ())}))
 
 
+# `Core/DepthTie.lean`'s keys: the update-built changes summed aligned or as asserted, the inherited ones independently
+DEPTH_READINGS = ("depth_how built=aligned", "depth_how built=asserted", "depth_how prop=independent")
+
+
 @cache
 def readings() -> tuple[tuple[str, str], ...]:
-    """(reading, premise): a rule reading no claim carries, resting on a premise: an averaged count read coherent."""
-    from ..assumptions import COHERENT_AVERAGE
+    """(reading, premise): a rule reading no claim carries, resting on a premise: an averaged count read coherent, and
+    a stream's per-block changes summed over depth (`rules.depth_coherence`)."""
+    from ..assumptions import ASSERTED_DEPTH_COHERENCE, COHERENT_AVERAGE, DEPTH_COHERENCE, TRAINED_DEPTH_COHERENCE
     from ..provenance import AVERAGED_READING
-    return ((AVERAGED_READING, COHERENT_AVERAGE.name),)
+    premises = (TRAINED_DEPTH_COHERENCE, ASSERTED_DEPTH_COHERENCE, DEPTH_COHERENCE)
+    return ((AVERAGED_READING, COHERENT_AVERAGE.name),
+            *((key, premise.name) for key, premise in zip(DEPTH_READINGS, premises)))
 
 
 @cache
@@ -131,6 +138,8 @@ def lean() -> str:
             "import TensorEngine.Generated.Credit\nimport TensorEngine.Rules.Lang\n\n"
             "namespace TensorEngine.Generated\n\n"
             "def rests : List (String × String) := [\n" + _table(pairs() + readings()) + "\n]\n\n"
+            "/-- The readings in `rests`: no claim carries them, so no credit is due (`Core/Credit.lean`). -/\n"
+            "def claimlessReadings : List String := [" + ", ".join(_string(r) for r, _ in readings()) + "]\n\n"
             "def restsByKind : List (String × String × String) := [\n" + _triples(by_kind()) + "\n]\n\n"
             "def restsAt : List (String × String) := [\n" + _table(by_family()) + "\n]\n\n"
             "def readingsAt : List (String × String) := [\n" + _table(by_reading()) + "\n]\n\n"

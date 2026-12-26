@@ -38,27 +38,32 @@ theorem coefVerdict_sound {c : Cert} {settled : List Nat} {refusal : Nat → Rej
 /-- No uncredited claim: each backward-row claim is credited from above and each step claim exact, for the
     coefficient's ops on its premises, unless a reading carries it or a what-if accepts it. -/
 theorem Derived.uncredited_sound {c : Cert} {d : Derived} (h : d.uncredited c = none) :
-    (∀ name ∈ d.rows, Generated.readingsAt.any (·.1 == name) = true ∨ c.accepts s!"credit {name}" = true ∨
-      creditFault c .upper d.ops (d.premises.map (·.premise)) name = none) ∧
-    ∀ name ∈ d.claims, Generated.readingsAt.any (·.1 == name) = true ∨ c.accepts s!"credit {name}" = true ∨
-      creditFault c .exact d.ops (d.premises.map (·.premise)) name = none := by
+    (∀ name ∈ d.rows, Generated.readingsAt.any (·.1 == name) = true ∨ Generated.claimlessReadings.contains name = true ∨
+      c.accepts s!"credit {name}" = true ∨ creditFault c .upper d.ops (d.premises.map (·.premise)) name = none) ∧
+    ∀ name ∈ d.claims, Generated.readingsAt.any (·.1 == name) = true ∨ Generated.claimlessReadings.contains name = true ∨
+      c.accepts s!"credit {name}" = true ∨ creditFault c .exact d.ops (d.premises.map (·.premise)) name = none := by
   unfold Derived.uncredited at h
   rw [List.findSome?_eq_none_iff] at h
   have key : ∀ name side, (name, side) ∈ d.rows.map (·, Generated.Side.upper) ++ d.claims.map (·, Generated.Side.exact) →
-      Generated.readingsAt.any (·.1 == name) = true ∨ c.accepts s!"credit {name}" = true ∨
-        creditFault c side d.ops (d.premises.map (·.premise)) name = none := by
+      Generated.readingsAt.any (·.1 == name) = true ∨ Generated.claimlessReadings.contains name = true ∨
+        c.accepts s!"credit {name}" = true ∨ creditFault c side d.ops (d.premises.map (·.premise)) name = none := by
     intro name side hm
     have := h (name, side) hm
     simp only at this
     by_cases hr : Generated.readingsAt.any (·.1 == name) = true
     · exact Or.inl hr
+    by_cases hl : Generated.claimlessReadings.contains name = true
+    · exact Or.inr (Or.inl hl)
     by_cases ha : c.accepts s!"credit {name}" = true
-    · exact Or.inr (Or.inl ha)
-    · refine Or.inr (Or.inr ?_)
-      have hcond : (Generated.readingsAt.any (·.1 == name) || c.accepts s!"credit {name}") = false := by
-        simp only [Bool.not_eq_true] at hr ha
-        simp [hr, ha]
-      simpa [hcond] using this
+    · exact Or.inr (Or.inr (Or.inl ha))
+    · refine Or.inr (Or.inr (Or.inr ?_))
+      have hcond : (Generated.readingsAt.any (·.1 == name) || Generated.claimlessReadings.contains name ||
+          c.accepts s!"credit {name}") = false := by
+        rw [Bool.not_eq_true] at hr hl ha
+        rw [hr, hl, ha]
+        rfl
+      simp only [hcond, Bool.false_eq_true, ite_false, Option.map_eq_none_iff] at this
+      exact this
   exact ⟨fun name hn => key name _ (List.mem_append_left _ (List.mem_map.mpr ⟨name, hn, rfl⟩)),
          fun name hn => key name _ (List.mem_append_right _ (List.mem_map.mpr ⟨name, hn, rfl⟩))⟩
 
