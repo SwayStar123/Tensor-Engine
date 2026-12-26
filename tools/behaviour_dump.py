@@ -350,6 +350,8 @@ RULE_RECORD = {
                      _verification),
     "assumes": (lambda found: [{"name": s.name, "statement": s.statement} for s in found], _assumes),    # names read
     "memory_class": (_same, _same),
+    # frozen without its derivation: a mixed build refuses (`require_mixed`); `model_ratios` grows every axis it moves
+    "mixed": (lambda _: None, _same),
 }
 
 
