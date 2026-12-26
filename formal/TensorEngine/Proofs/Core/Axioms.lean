@@ -670,6 +670,7 @@ namespace TensorEngine.Core.NormEntries
 #print axioms rmsnorm_change_share
 #print axioms rmsnormGain_change
 #print axioms layernorm_change
+#print axioms flat_change_share
 
 end TensorEngine.Core.NormEntries
 

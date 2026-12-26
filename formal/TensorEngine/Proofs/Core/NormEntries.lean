@@ -192,4 +192,36 @@ theorem layernorm_change {n : ℕ} (eps : ℝ) (x d : Fin n → ℝ) (i : Fin n)
     ring
   simp only [layernorm, this]
 
+/-- A flat change `|s_i| = rho` (a sign update acting on a one-hot input) has tangential share at least
+    `1 - m1(x)^2 / m2(x)`, `m1` and `m2` the input's mean absolute value and mean square: below 1 wherever the input's
+    entries differ in magnitude (`2 / pi` of it for Gaussian entries, in the limit). -/
+theorem flat_change_share {n : ℕ} (hn : 0 < n) (x s : Fin n → ℝ) {rho : ℝ} (h : ∀ i, |s i| = rho) :
+    rho ^ 2 * (1 - (∑ i, |x i|) ^ 2 / (n * ∑ i, x i ^ 2)) ≤ meanSquare n (perp x s) := by
+  set q := ∑ j, x j ^ 2
+  set p := ∑ j, s j * x j
+  have hss : ∑ i, s i ^ 2 = n * rho ^ 2 := by simp [← sq_abs (s _), h]
+  have hp : p ^ 2 ≤ rho ^ 2 * (∑ i, |x i|) ^ 2 := by
+    have : |p| ≤ rho * ∑ i, |x i| := by
+      calc |p| ≤ ∑ i, |s i * x i| := Finset.abs_sum_le_sum_abs _ _
+        _ = rho * ∑ i, |x i| := by simp [abs_mul, h, Finset.mul_sum]
+    have h0 : 0 ≤ rho := (h ⟨0, by omega⟩).symm ▸ abs_nonneg _
+    nlinarith [abs_nonneg p, sq_abs p]
+  have expand : ∑ i, perp x s i ^ 2 = ∑ i, s i ^ 2 - 2 * (p / q) * p + (p / q) ^ 2 * q := by
+    calc ∑ i, perp x s i ^ 2 = ∑ i, (s i ^ 2 - 2 * (p / q) * (s i * x i) + (p / q) ^ 2 * x i ^ 2) :=
+          Finset.sum_congr rfl fun i _ => by simp only [perp]; ring
+      _ = _ := by rw [Finset.sum_add_distrib, Finset.sum_sub_distrib, ← Finset.mul_sum, ← Finset.mul_sum]
+  rw [meanSquare_eq, expand, hss]
+  have hn' : (0 : ℝ) < n := by exact_mod_cast hn
+  rcases (Finset.sum_nonneg fun j _ => sq_nonneg (x j) : 0 ≤ q).eq_or_lt with hq | hq
+  · have hq0 : q = 0 := hq.symm
+    simp [hq0, hn'.ne']
+  · have key : -2 * (p / q) * p + (p / q) ^ 2 * q = -(p ^ 2 / q) := by field_simp; ring
+    rw [show n * rho ^ 2 - 2 * (p / q) * p + (p / q) ^ 2 * q = n * rho ^ 2 - p ^ 2 / q by linarith [key]]
+    rw [le_div_iff₀ hn', mul_sub, mul_one, sub_mul]
+    have : rho ^ 2 * ((∑ i, |x i|) ^ 2 / (n * q)) * n = rho ^ 2 * (∑ i, |x i|) ^ 2 / q := by
+      field_simp
+    rw [this]
+    have : p ^ 2 / q ≤ rho ^ 2 * (∑ i, |x i|) ^ 2 / q := div_le_div_of_nonneg_right hp hq.le
+    linarith
+
 end TensorEngine.Core.NormEntries
