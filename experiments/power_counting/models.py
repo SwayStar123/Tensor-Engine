@@ -1,4 +1,5 @@
 """Small models and optimizers written in the calculus (data for the demo and the tests)."""
+from fractions import Fraction as Q
 
 ACTS = {
     "relu": lambda E, z: E.hom(z, 1, "pos", "relu"),
@@ -82,26 +83,62 @@ def attention(distinct=("s",)):
     return model
 
 
+def norm(E, x, gain, axis, why):
+    """x / rms(x) over ``axis``, times a gain."""
+    count = E.hom(E.sum(E.one((axis,)), (axis,), "count"), -1, why="1/count")
+    mean = E.mul(E.sum(E.hom(x, 2, "abs", f"x^2 {why}"), (axis,), f"sum x^2 {why}"), count, why=f"mean {why}")
+    return E.mul(E.mul(x, E.hom(mean, "-1/2", why=f"1/rms {why}"), why=f"x/rms {why}"), gain, why=f"gain {why}")
+
+
 def block(E):
     """A pre-norm transformer block read at one query position: embedding, x + attention(norm x), x + MLP(norm x)."""
-    def norm(x, gain, why):                                         # x / rms(x) over the width, times a gain
-        count = E.hom(E.sum(E.one(("d",)), ("d",), "count"), -1, why="1/count")
-        mean = E.mul(E.sum(E.hom(x, 2, "abs", f"x^2 {why}"), ("d",), f"sum x^2 {why}"), count, why=f"mean {why}")
-        return E.mul(E.mul(x, E.hom(mean, "-1/2", why=f"1/rms {why}"), why=f"x/rms {why}"), gain, why=f"gain {why}")
     xs, xq, y = E.data(("s", "i"), distinct=("s",)), E.data(("i",)), E.data()
     emb, g1, g2 = E.param("E", ("d", "i")), E.param("g1", ("d",), init="one"), E.param("g2", ("d",), init="one")
-    x, keys = E.mul(emb, xq, ("i",), "E xq"), norm(E.mul(emb, xs, ("i",), "E xs"), g1, "keys")
-    q = E.mul(E.param("Wq", ("k", "d")), norm(x, g1, "query"), ("d",), "Wq x")
+    x, keys = E.mul(emb, xq, ("i",), "E xq"), norm(E, E.mul(emb, xs, ("i",), "E xs"), g1, "d", "keys")
+    q = E.mul(E.param("Wq", ("k", "d")), norm(E, x, g1, "d", "query"), ("d",), "Wq x")
     k = E.mul(E.param("Wk", ("k", "d")), keys, ("d",), "Wk xs")
     v = E.mul(E.param("Wv", ("v", "d")), keys, ("d",), "Wv xs")
     z = E.mul(E.mul(q, k, ("k",), "q.k"), E.hp("scale"), why="logits")
     e = E.trans(z, "exp")
     p = E.mul(e, E.hom(E.sum(e, ("s",), "sum exp"), -1, why="1/sum"), why="softmax")
     x = E.add(x, E.mul(E.param("Wo", ("d", "v")), E.mul(p, v, ("s",), "p.v"), ("v",), "Wo a"), "x + attn")
-    u = E.hom(E.mul(E.param("W1", ("h", "d")), norm(x, g2, "mlp"), ("d",), "W1 x"), 1, "pos", "relu")
+    u = E.hom(E.mul(E.param("W1", ("h", "d")), norm(E, x, g2, "d", "mlp"), ("d",), "W1 x"), 1, "pos", "relu")
     x = E.add(x, E.mul(E.param("W2", ("d", "h")), u, ("h",), "W2 u"), "x + mlp")
     f = E.own(E.mul(E.param("w", ("d",)), x, ("d",), "readout"), "output")
     return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
+
+
+def stack(two, reordered=False, normed=False):
+    """A residual stack x + m F_l(x) over the L slices along l, F_l(x) = W_l relu(x) (``two``: V_l relu(W_l x);
+    ``normed``: of x / rms(x) times a gain g_l in place of x), between a trained input layer and readout;
+    ``reordered`` declares the same model in another order."""
+    decls = [("U", "hd", True), ("w", "h", True), ("W", "lbh" if two else "lha", True)]
+    decls += [("V", "lhb", True)] * two + [("g", "lh", "one")] * normed
+
+    def model(E):
+        m, x, y = (E.hp("m"), E.data(("d",)), E.data()) if reordered else (None, None, None)
+        made = {name: E.param(name, tuple(axes), init=init)
+                for name, axes, init in (decls[::-1] if reordered else decls)}
+        if not reordered:
+            m, x, y = E.hp("m"), E.data(("d",)), E.data()
+
+        def block(E, S):
+            read = norm(E, S, E.slice(made["g"], "l"), "h", "block") if normed else S
+            if two:
+                u = E.hom(E.mul(E.slice(made["W"], "l"), read, ("h",), "W x"), 1, "pos", "relu")
+                return E.mul(m, E.mul(E.slice(made["V"], "l"), u, ("b",), "V u"), why="m F")
+            u = E.rename(E.hom(read, 1, "pos", "relu"), "h", "a")
+            return E.mul(m, E.mul(E.slice(made["W"], "l"), u, ("a",), "W u"), why="m F")
+
+        out = E.scan(E.mul(made["U"], x, ("d",), "U x"), block, "l")
+        f = E.own(E.mul(made["w"], out, ("h",), "w x_L"), "output")
+        return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
+    return model
+
+
+def ray(rho):
+    """Depth L = n^rho, every width n."""
+    return {"h": 1, "a": 1, "b": 1, "d": 0, "l": Q(rho)}
 
 
 MLP = {"h1": 1, "h2": 1, "d": 0}
@@ -118,7 +155,11 @@ CASES = {                                                           # every mode
     "narrow then wide": (mlp("relu"), {"h1": 1, "h2": 2, "d": 0}),
     "attention": (attention(), {"d": 1, "k": 1, "v": 1, "s": 0}),
     "block": (block, {"d": 1, "k": 1, "v": 1, "h": 1, "s": 0, "i": 0}),
+    **{f"stack {kind} L=n^{rho}": (stack(kind != "one", normed=kind == "norm"), ray(rho))
+       for kind in ("one", "two", "norm") for rho in ("1/2", "1")},      # "norm": two matrices behind a norm
 }
+REORDERED = {name: (stack("stack one" not in name, True, "norm" in name), dims) for name, (_, dims) in CASES.items()
+             if "stack" in name}
 
 
 def each(rule):

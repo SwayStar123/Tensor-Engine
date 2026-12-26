@@ -35,11 +35,29 @@ PREMISES = {
     "distinct": "along the named fixed-size axes the data has several slices, and no combination of them is small",
     "signal": "the loss signal at the named fixed-size cut is at its largest scale, in any direction",
     "steady": "the named positive tensors stay within constant factors of their init size, entry by entry",
+    "uniform": "along a scan's axis a slice's bounds hold at every slice at once, the upper ones given the earlier",
+    "bounded": "along the named scans no change of the stream is above a constant times the bound on its init part",
 }
 
 
 class Undecided(ValueError):
     """A rule's condition cannot be decided from the exponents at hand."""
+
+
+def closes(names, forms):
+    """Rows (each <= 0) under which a scan's hypothesis holds at every slice: each term is at least every form of its
+    closure, and each form's rising slopes in the hypothesis sum to at most one (discrete Groenwall: a gain of one
+    per sum of all slices keeps a constant factor). A slope below zero is a floor the step states on the stream's
+    init part ("steady"), which the hypothesis then holds from both sides; no bound falls in a change."""
+    rows = []
+    for o, p in forms.items():
+        for f in p:
+            slopes = {term: f.t.get(name, 0) for term, name in names.items()}
+            assert all(slope >= 0 for term, slope in slopes.items() if term is not None), f"{names[o]}: a falling bound"
+            if sum(max(slope, 0) for slope in slopes.values()) > 1:
+                raise Undecided(f"closure of {names[o]}: slopes {list(slopes.values())} in the hypothesis")
+            rows.append(f - var(names[o]))
+    return rows
 
 
 def join(*polys):
@@ -119,6 +137,11 @@ class V:
                                     # entries, any). Of the entries its base is large on, a constant fraction lie
                                     # in every mark: on all but a vanishing share of those the init part is that
                                     # large
+    centred: frozenset = frozenset()    # slices: each term of the init part is linear in one, its coefficient free
+                                    # of that one
+    near: tuple | None = None       # (A, r): the init part is A's plus at most n^r in root mean square
+    tops: frozenset = frozenset()   # the rules the init part's upper bound rests on beyond counting
+    run: "V | None" = None          # the stream of the run of a scan's step it was made in: no other step reads it
     noise: frozenset = frozenset()  # (draws, free): in each slice along the other axes, the init part's inner
                                     # product over ``free`` with any vector free of those draws is at most a level
                                     # times the vector's norm; the levels' RMS is at most the upper bound
@@ -132,6 +155,7 @@ class V:
 
 
 NEGATIVE = frozenset({V((), {})})   # the sign pattern of a negative constant
+START = ("lo", "tag", "rests", "src", "base", "marks", "spread", "varies")     # what describes an init part
 ZONE = V((), {})                    # with a tensor, the core of that tensor's own unknown zone
 OWN = (frozenset({ZONE}), frozenset())      # that mark before its tensor is made
 
@@ -182,8 +206,25 @@ def under(q, p, c=0):
     return q is None or (p is not None and all(any(not (f - g).t and (f - g).c >= c for f in p) for g in q))
 
 
+def whole(draw):
+    """The draw a slice is part of (a slice is (draw, axis); the slices at other positions (draw, axis, "others"))."""
+    return draw[0] if isinstance(draw, tuple) else draw
+
+
+def related(leaf, draw):
+    """Whether knowing ``leaf`` may be knowing ``draw``: the same, or parts of one draw other than a slice and the
+    slices at the other positions of its axis."""
+    apart = isinstance(leaf, tuple) and isinstance(draw, tuple) and leaf[:2] == draw[:2]
+    return leaf == draw or (whole(leaf) == whole(draw) and not apart)
+
+
+def raw(deps):
+    """What knows those draws through any images: each whole draw, raw."""
+    return frozenset((whole(leaf), None, None) for leaf, *_ in deps)
+
+
 def free_of(Y, draw):
-    return not any(leaf == draw for leaf, *_ in Y.deps)
+    return not any(related(leaf, draw) for leaf, *_ in Y.deps)
 
 
 def led(*tensors):
@@ -210,6 +251,9 @@ class Env:
         self.recording, self.wholes, self.unknowns, self.floors, self.draws = False, {}, [], {}, {}
         self.depth, self.first = 0, False                           # rewritings by linearity under way; whether
                                                                     # an optimizer reads the first step
+        self.scans, self.slices, self.inside = [], {}, None         # closures; slice draw -> its parameter; the
+                                                                    # axis of the scan whose step runs
+        self.run, self.drawn = None, set()                          # that run's stream; the slices it drew
 
     def val(self, name):
         if self.proving and name not in self.at:
@@ -272,8 +316,8 @@ class Env:
         vectors than the draw has directions there: given them, the draw is the part they fix plus an independent
         copy, so what meets it over ``side`` keeps a Gaussian part."""
         rest = self.draws[draw] - side
-        return all(met == rest and self.size(set(vectors.axes) - self.draws[draw]) < self.size(rest)
-                   for leaf, met, vectors in Y.deps if leaf == draw)
+        return all(leaf == draw and met == rest and self.size(set(vectors.axes) - self.draws[draw]) < self.size(rest)
+                   for leaf, met, vectors in Y.deps if related(leaf, draw))
 
     def _pooled(self, known, Y, side):
         """What a contraction with Y over ``side`` rests on when the Gaussian part is orthogonal to the ``known``
@@ -442,7 +486,8 @@ class Env:
                 continue
             rest = terms[:i] + terms[i + 1:]
             left = [Y for Y in rest if any(f.c >= X.lo.c for f in Y.up[None])]          # those that are not smaller
-            rests = X.rests.union(["dominant"] * (len(left) < len(rest)))
+            small = [Y for Y in rest if Y not in left]
+            rests = X.rests.union(["dominant"] * bool(small), *(Y.tops for Y in small))
             if all(Y.tag == X.tag for Y in left):
                 sources = [s for s in X.src if few(s, rest)]
                 found.append((X.lo, rests.union(["same sign"] * bool(left)), sources, X.marks))
@@ -472,6 +517,9 @@ class Env:
     def _record(self, out, inputs, why, back):
         if out.lo is not None and out.lo.c > single(out.up[None]).c:
             raise AssertionError(f"{why}: a lower bound above the upper bound")
+        if any(X.run not in (None, self.run) for X in inputs):      # its slices and "others" are that run's
+            raise Undecided(f"{why}: a tensor made in a scan's step, read outside that run of the step")
+        out.run = self.run
         for o, p in out.up.items() if self.recording and not self.at else ():
             if len(p) > MANY:                                       # the finder names a long maximum: an exact tie
                 out.up[o] = (self.wholes.setdefault(V(out.axes, {o: p}), var(f"whole:{len(self.wholes)}")),)
@@ -533,13 +581,14 @@ class Env:
                         noise |= {(draws | more, other - set(X.axes))       # one's own noise on the axes it does
                                   for more, other in Y.noise}               # not share
         out = V(axes, up, **low, deps=deps, noise=frozenset(entry for entry in noise if entry[1]),
-                made=(A, B, tuple(summed)),
+                made=(A, B, tuple(summed)), centred=frozenset().union(*(
+                    X.centred for X, Y in ((A, B), (B, A)) if all(free_of(Y, d) for d in X.centred))),
                 const=frozenset(ax for ax in axes if all(ax in X.const or ax not in X.axes for X in (A, B))),
                 cap=None if A.cap is None or B.cap is None else A.cap + B.cap + self.size(summed),
                 floor=None if A.floor is None or B.floor is None else A.floor + B.floor + self.size(summed),
                 tag=None if any(ax in summed for t in signs for ax in t.axes) else signs,
                 base=None if summed else based((A, B), plain, still) or (apart[0].base if len(apart) == 1 else None))
-        if self.recording and any(X.leaf in self.params for X in (A, B)):
+        if self.recording and any(X.leaf in self.params or X.leaf in self.slices for X in (A, B)):
             self.uses.append(out)
         rest = lambda g, X, Y: [ax for ax in dict.fromkeys(g.axes + X.axes) if ax not in Y.axes]
         return self._record(out, (A, B), why, lambda g: [(A, self.mul(g, B, rest(g, B, A), why)),
@@ -555,13 +604,13 @@ class Env:
         start = {"base": based(terms, still)}                       # what describes the init part
         sole = [X for X, Y in ((A, B), (B, A)) if None not in Y.up and len(X.axes) == len(big.axes)]
         if len(sole) == 1:                                          # nothing is added to the init part
-            start = {key: getattr(sole[0], key) for key in ("lo", "tag", "rests", "src", "base", "marks", "spread",
-                                                            "varies")}
+            start = {key: getattr(sole[0], key) for key in START}
         elif self.proving:
             start |= self._added(terms, why)
         if A.hp or B.hp:
             key = ",".join(sorted(filter(None, (A.hp, B.hp))))
             self.balances.append((key, A.up.get(None), B.up.get(None)))
+        kinds = [X.centred for X in (A, B) if None in X.up]
         noise = {(da | db, fa & fb) for da, fa in A.noise for db, fb in B.noise}     # both operands are noise
         for X, Y in ((A, B), (B, A)):                               # or the other has no init part; on the way back,
             q = Y.up.get(None)                                      # where exponents are known: or its norm is below
@@ -569,6 +618,7 @@ class Env:
                       and under(q, X.up.get(None), self.size(free) / 2)}
         out = V(big.axes, up, **start, deps=A.deps | B.deps, noise=frozenset(entry for entry in noise if entry[1]),
                 parts=(A, B),
+                centred=frozenset().union(*kinds) if all(kinds) else frozenset(),
                 cap=None if A.cap is None or B.cap is None else top(A.cap, B.cap),
                 floor=None if A.tag or B.tag else top(A.floor, B.floor))
         lack = lambda X: [ax for ax in big.axes if ax not in X.axes]
@@ -584,7 +634,7 @@ class Env:
         if self.proving and (X.tag or uneven or not flat(X) or any(single(q).c > p[0].c for q in X.up.values())):
             raise Undecided(f"{why}: not steady")
         self.premises.add(("steady", why))
-        if self.at:
+        if self.at or not self.recording:                           # a point, or a scan's closure: the init part
             return single(p)
         if X not in self.floors:                                    # the finder: the init part's largest term, and
             self.floors[X] = var(f"whole:{len(self.wholes)}")       # no term above it
@@ -619,6 +669,12 @@ class Env:
                 lo = single(X.up[None]) * k
             elif (k >= 1 and kind != "pos") or flat(X):             # Jensen again, or a constant fraction of entries
                 lo = X.lo * k
+        elif self.proving and X.near and k == 1:                    # 1-Lipschitz: within n^r of the image of what X
+            mark = self._state()                                    # is near, so as large where that image is larger
+            image = self.hom(X.near[0], k, kind, why)
+            self._state(mark)
+            if image.lo is not None and image.lo.c > X.near[1]:
+                lo, rests = image.lo, image.rests | X.rests
         ends = (floor, cap) if k < 0 else (cap, floor)
         out = V(X.axes, up, lo, tag=X.tag if kind == "odd" else frozenset(), base=X.base, deps=X.deps, rests=rests,
                 marks=marks, cap=Form(0) if k == 0 else ends[0] and ends[0] * k,
@@ -666,16 +722,209 @@ class Env:
     def sum(self, X, axes, why="sum"):
         return self.mul(X, self.one(axes), axes, why)
 
+    def rename(self, X, old, new, why="rename"):
+        """X with its axis ``old`` called ``new``: the same entries, in a zone and, along it, signs their own."""
+        if old not in X.axes or new in X.axes:
+            raise ValueError(f"{why}: {old} to {new} on axes {X.axes}")
+        name = lambda ax: new if ax == old else ax
+        out = V(tuple(map(name, X.axes)), dict(X.up), X.lo, X.cap, X.floor, rests=X.rests, deps=X.deps,
+                tag=None if any(old in t.axes for t in X.tag) else X.tag, marks=frozenset({OWN} if X.marks else ()),
+                noise=frozenset((draws, frozenset(map(name, free))) for draws, free in X.noise),
+                const=frozenset(map(name, X.const)), centred=X.centred)
+        return self._record(out, (X,), why, lambda g: [(X, self.rename(g, new, old, why))])
+
+    def slice(self, P, axis):
+        """A parameter's slice at the position a scan's step runs at along ``axis``: a draw of its own, (P, axis),
+        which the hypothesis of the scan (built from the slices at other positions, (P, axis, "others")) is free of.
+        Nothing the step reads from outside may know P: ``scan`` refuses that."""
+        if axis != self.inside or axis not in P.axes:
+            raise ValueError(f"a slice along {axis} of axes {P.axes}, in a step along {self.inside}")
+        if not isinstance(P.leaf, str):                             # a computed tensor may know every slice
+            raise Undecided(f"a slice along {axis} of a tensor that is no parameter: slice what it is made of")
+        draw, axes = (P.leaf, axis), tuple(ax for ax in P.axes if ax != axis)
+        self.slices[draw], gauss = P, bool(P.src)
+        self.drawn.add(draw)
+        if gauss:
+            self.draws[draw] = frozenset(axes)
+        return V(axes, dict(P.up), P.lo, P.cap, P.floor, None if gauss else P.tag, rests=P.rests, leaf=draw,
+                 src=frozenset({(draw, None, axes, True)} if gauss else ()), deps=frozenset({(draw, None, None)}),
+                 noise=frozenset({(frozenset({draw}), frozenset(axes))} if gauss else ()),
+                 centred=frozenset({draw} if gauss else ()),
+                 const=P.const - {axis}, run=self.run)
+
+    def _state(self, mark=None):
+        """The recorded state, to go back to (``mark``) before a step runs again."""
+        if mark is None:
+            return (len(self.tape), len(self.sites), len(self.uses), len(self.balances), len(self.unknowns),
+                    set(self.premises), dict(self.wholes), dict(self.floors))
+        for items, n in zip((self.tape, self.sites, self.uses, self.balances, self.unknowns), mark):
+            del items[n:]
+        self.premises, self.wholes, self.floors = set(mark[5]), dict(mark[6]), dict(mark[7])
+
+    def _step(self, step, S, axis):
+        """One run of a scan's step on the stream S: what it adds, made in that run (``drawn``: its slices)."""
+        self.inside, self.run, S.run, self.drawn = axis, S, S, set()
+        try:
+            D = step(self, S)
+        finally:
+            self.inside, self.run = None, None
+        if D.axes != S.axes:
+            raise ValueError(f"a step along {axis} maps axes {S.axes} to {D.axes}")
+        if D.run is not S:
+            raise Undecided(f"a step along {axis} returns a tensor that run of the step did not make")
+        return D
+
+    def _known(self, deps, keep, own):
+        """What a sum over the other slices knows, of what one slice knows (``deps``): the images in ``keep`` as they
+        are, every other draw raw, a slice of ``own`` as the slices at other positions."""
+        return frozenset(e if e in keep else ((*e[0], "others") if e[0] in own else e[0], None, None) for e in deps)
+
+    def _layers(self, D, x0, axis, why):
+        """The sum of D's slices along ``axis``: the triangle inequality, and for an init part centred given the
+        earlier slices (each of its terms linear in a slice the step drew, the coefficient free of it) second
+        moments that add (a martingale)."""
+        self.premises.add(("uniform", why))
+        own, centred, k = self.drawn, bool(D.centred), self.size((axis,))
+        up = {o: plus(p, (Form(0),), k / 2 if o is None and centred else k) for o, p in D.up.items()}
+        return V(x0.axes, up, deps=self._known(D.deps, self._through(D, x0, own), own),
+                 tops=frozenset({"martingale"} if centred else ()))
+
+    def _through(self, D, x0, own):
+        """What the stream after a slice knows that slice and x0's draws through: x0's images and D's of the slice."""
+        return x0.deps | {e for e in D.deps if e[0] in own}
+
+    def scan(self, x0, step, axis, why="scan"):
+        """x0 plus the sum along ``axis`` of D = step(E, S), S being x0 plus the earlier slices of D (a causal scan).
+        S is an induction hypothesis, an unknown per term (``closes`` states when it holds); the reverse pass is the
+        least cotangent its own reverse pass reproduces. The step is a function of S, of the slices it draws and of
+        tensors made outside every step that know none of the parameters it slices."""
+        if self.inside:
+            raise Undecided(f"{why}: a scan inside the step of a scan along {self.inside}")
+        i, mark, deps, names, low = len(self.scans), self._state(), x0.deps, {}, {}
+        if x0.lo is not None:                                       # before the first slice the stream is x0
+            low = {"lo": x0.lo, "rests": x0.rests, "marks": x0.marks, "near": (x0, float("-inf")), "spread": x0.spread}
+        for _ in range(len(self.draws) + 5):                        # the least terms and draws a step reproduces
+            self._state(mark)
+            names |= {o: f"s{i}:{o or 'init'}" for o in x0.up if o not in names}
+            hyp = {o: (self.val(name),) for o, name in names.items()}
+            if self.proving and any(single(p).c > single(hyp[o]).c for o, p in x0.up.items()):
+                raise Undecided(f"{why}: the hypothesis is below the stream's start")
+            S = self._record(V(x0.axes, hyp, deps=deps, **low), (), f"{why}: the stream", lambda g: [])
+            start, D = len(self.tape), self._step(step, S, axis)
+            steps = self.tape[start:]
+            inputs = {D, *(X for _, ins, _ in steps for X in ins)} - {out for out, _, _ in steps} - {S}
+            if any(whole(leaf) == whole(draw) for X in (x0, *inputs) if X.run is None for leaf, *_ in X.deps
+                   for draw in self.drawn):                         # its "others" would not be this scan's
+                raise Undecided(f"{why}: the stream's start or an input of the step knows a parameter the step slices")
+            more = deps | self._known(D.deps, x0.deps, self.drawn)
+            total, fit = self._layers(D, x0, axis, why), {}         # at every slice x0 plus at most this
+            part, how = total.up.get(None), total.tops | {"dominant"}
+            if part is None:                                        # nothing is added to the init part
+                fit = {key: getattr(x0, key) for key in START}
+            elif self.proving and x0.lo is not None and single(part).c < x0.lo.c:     # every combination of slices too
+                fit = {"lo": x0.lo, "rests": x0.rests | how, "marks": x0.marks, "near": (x0, single(part).c),
+                       "spread": {ax: grounds | how for ax, grounds in x0.spread.items()}}
+            if set(D.up) <= set(names) and more == deps and fit == low:
+                break
+            names, deps, low = names | {o: f"s{i}:{o or 'init'}" for o in D.up if o not in names}, more, fit
+        else:
+            raise Undecided(f"{why}: the step's terms and draws do not settle")
+        self.unknowns += [name for name in names.values() if name not in self.unknowns]
+        self.scans.append((names, self._closure(step, x0, axis, names, deps, why)))
+        open_ = [row for row in closes(*self.scans[-1]) if self.proving and row.at(self.at) > 0]
+        if open_:
+            raise Undecided(f"{why}: the hypothesis does not close: {open_[0]} is above zero")
+        own, k = frozenset(self.drawn), self.size((axis,))
+        summed = lambda X, deps: V(X.axes, {o: plus(p, (Form(0),), k) for o, p in X.up.items()}, deps=deps)
+        seen = {e for e in D.deps if e[0] in own}                   # how the stream after a slice knows that slice
+
+        def pull(R):
+            """The step's reverse pass on R: through its own records alone, inside its run."""
+            self.run = S
+            try:
+                return self.back(D, R, steps)
+            finally:
+                self.run = None
+
+        def drift():
+            """How near the identity the scan's tangent map at init is, on any vector: for a step centred given the
+            earlier slices its gain on a vector that knows every draw, counted half (a matrix martingale), if at most
+            one. The premises that gain rests on stay stated."""
+            some = V(D.axes, {None: (Form(0),)}, deps=frozenset((draw, None, None) for draw in self.draws))
+            mark = self._state()
+            gain = bool(D.centred) and pull(some).get(S)
+            stated = self.premises
+            self._state(mark)
+            self.premises |= stated
+            gain = gain and plus(gain.up.get(None), (Form(0),), k / 2)
+            return gain if gain and single(gain).c <= 0 else None
+
+        def back(g):
+            """The cotangent R of the stream after a slice is g plus the sum of the later steps' pull-backs of R, its
+            init part g's times ``drift``. The later steps know that slice through the stream alone: through the
+            images the slice's own step has of it."""
+            R, by = g, self.proving and None in g.up and drift()
+            for _ in range(len(self.params) + 3):
+                cot = pull(R)
+                if S not in cot:
+                    break
+                sent = summed(cot[S], self._known(cot[S].deps, self._through(D, x0, own), own) | seen)
+                if by and under(plus(g.up[None], by), sent.up.get(None)):
+                    sent.up[None], sent.tops = plus(g.up[None], by), frozenset({"martingale"})
+                new = self.add(g, sent, f"reverse {why}")
+                if R is not g and {o: [f.key() for f in p] for o, p in new.up.items()} == \
+                        {o: [f.key() for f in p] for o, p in R.up.items()}:
+                    break
+                R = new
+            else:
+                raise Undecided(f"{why}: the reverse pass does not close (a gain above one along the scan)")
+            out = [(x0, sent)] if S in cot else []                  # x0 is the stream before the first slice
+            for X in inputs & cot.keys():
+                P = self.slices.get(X.leaf)
+                out.append((P, self._spread(cot[X], P.axes)) if P else (X, summed(cot[X], raw(cot[X].deps))))
+            return out
+
+        parents = {self.slices.get(X.leaf, X) for X in inputs}      # what the sum of slices is made from
+        layers = self._record(self._layers(D, x0, axis, why), (x0, *parents), f"layers {why}", back)
+        return self.add(x0, layers, why)
+
+    def _closure(self, step, x0, axis, names, deps, why):
+        """Per term of a scan's hypothesis, the forms of x0 plus the sum of the step's slices with the hypothesis's
+        own unknowns left free: upper rules only, the rest at the exponents known. A form of higher degree in the
+        changes (a product of two changes of the stream) is read under the premise "bounded": every such factor
+        beyond the first of the form's own term at the bound on the init part, so that the form is of degree one."""
+        E = Env(self.dims, {v: x for v, x in self.at.items() if v not in names.values()})
+        layers = E._layers(E._step(step, V(x0.axes, {o: (var(name),) for o, name in names.items()}, deps=deps), axis),
+                           x0, axis, "closure")
+
+        def straight(o, f):
+            slopes = {name: f.t.get(name, 0) for term, name in names.items() if term is not None}
+            if None in (o, x0.up.get(None)) or sum(slopes.values()) <= 1:
+                return f
+            self.premises.add(("bounded", why))
+            keep = min(slopes[names[o]], 1)
+            flat = f - sum((var(name) * a for name, a in slopes.items()), Form(0))
+            return flat + var(names[o]) * keep + var(names[None]) * (sum(slopes.values()) - keep)
+
+        forms = {o: join(x0.up.get(o), layers.up.get(o)) for o in names}
+        return {o: p and join(tuple(straight(o, f) for f in p)) for o, p in forms.items()}
+
+    def _spread(self, X, axes):
+        """A slice's cotangent as the whole parameter's: every slice has its bounds; a zone and signs of its own."""
+        return V(tuple(axes), dict(X.up), X.lo, X.cap, X.floor, rests=X.rests, deps=raw(X.deps),
+                 marks=frozenset({OWN} if X.marks else ()))
+
     def forward(self, model):
         self.recording = True
         loss = model(self)
         self.recording, self.forward_tape = False, self.tape[:]
         return loss
 
-    def back(self, top, seed):
-        """Every tensor's cotangent below ``top``, from the cotangent ``seed`` there."""
+    def back(self, top, seed, tape=None):
+        """Every tensor's cotangent below ``top``, from the cotangent ``seed`` there, through the records of ``tape``
+        (the forward pass's unless given)."""
         sent, cot = {top: [seed]}, {}
-        for out, _, back in reversed(self.forward_tape):
+        for out, _, back in reversed(self.forward_tape if tape is None else tape):
             if out in sent:
                 cot[out] = self.gather(sent.pop(out))
                 for inp, g in back(cot[out]):
@@ -704,12 +953,12 @@ class Env:
         the first step that is the init part."""
         if self.first:
             return self.init(X) if None in X.up else V(X.axes, {})
-        return V(X.axes, {None: self.join(*X.up.values())}, cap=X.cap, floor=X.floor, deps=X.deps)
+        return V(X.axes, {None: self.join(*X.up.values())}, cap=X.cap, floor=X.floor, deps=X.deps, run=X.run)
 
     def init(self, X):
         """The tensor's init part alone: the first step's value."""
         return V(X.axes, {None: X.up[None]}, X.lo, X.cap, X.floor, X.tag, X.base, X.src, X.deps, X.rests, marks=X.marks,
-                 noise=X.noise, made=X.made, parts=X.parts)
+                 noise=X.noise, made=X.made, parts=X.parts, centred=X.centred, run=X.run)
 
     def cut(self, p, Y, loss):
         """Whether every forward path from p to the loss passes through Y."""

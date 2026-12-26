@@ -3,8 +3,8 @@ table, and the checker refuses what is false (every plant below was once accepte
 from fractions import Fraction as Q
 
 from balance import check, derive
-from calculus import DEEP, NEGATIVE, SIGNAL, Env, Undecided, V, single, where
-from lp import Form
+from calculus import DEEP, NEGATIVE, SIGNAL, Env, Undecided, V, closes, single, where
+from lp import Form, var
 from models import ACTS, CASES, OPTS, PROGRAMS, attention
 
 
@@ -26,9 +26,8 @@ for opt in OPTS:                                                    # spellings
         state, _, free = derive(model, OPTS[opt], dims)
         report = check(model, OPTS[opt], dims, state)
         assert not free, (act, opt, free)
-        for verdict in ("stable", "maximal"):
-            assert report[verdict], (act, opt, verdict)
-        for verdict in ("kept", "onset", "balanced"):
+        assert report["stable"], (act, opt)
+        for verdict in ("kept", "onset", "balanced", "maximal"):
             assert all(report[verdict].values()), (act, opt, verdict, report[verdict])
         grounds = [site[-1] for site in report["sites"]]
         assert all(grounds) and not any("overlap" in g for g in grounds), (act, opt, report["sites"])
@@ -250,7 +249,8 @@ lone = K.mul(w, K.one(("m",)), ("n", "m"))                          # one number
 wide = K.add(K.data(("n", "m")), lone)                              # a tensor along n and summed over n, n copies of
 assert single(K.mul(wide, K.one(("t",)), ("n", "t")).up[None]).c == 2   # it: no second sum of w over n, which is noise
 for refused, call in (("scalar slices were stated distinct", lambda: E.data(("s",), distinct=("s",))),
-                      ("an axis was summed twice", lambda: K.mul(w, K.data(("n",)), ("n", "n")))):
+                      ("an axis was summed twice", lambda: K.mul(w, K.data(("n",)), ("n", "n"))),
+                      ("a slice outside a scan", lambda: K.slice(W3, "n"))):
     try:
         call()
     except ValueError:
@@ -323,4 +323,285 @@ assert decayed("lora r fixed")["onset"] == {"A": False, "B": True}  # <cotangent
 model, dims = attention(distinct=()), CASES["attention"][1]         # without distinct keys there is no such proof
 state, _, _ = derive(model, OPTS["adam"], dims)
 assert not check(model, OPTS["adam"], dims, state)["onset"]["Wk"]
+
+
+def stream(block, c=-1, proving=True, readout=None, start=0, trained=False):
+    """A scan along l (L = n) from x0 = U x with steps c ``block`` (of the env, the hypothesis, the slice of a Gaussian
+    W, x0): (env, output, what the step last saw); ``readout(env, out)``, a loss, is differentiated; ``start`` is the
+    hypothesis's init exponent."""
+    at = {"init:W": Q(-1, 2), "init:U": 0, "init:w": Q(-1, 2), "d:w": -1, "d:W": -1, "s0:init": start, "s0:W": 0}
+    at["c"] = c
+    R, seen = Env({"n": 1, "m": 1, "l": 1, "d": 0}, at, proving=proving), {}
+    W, x0 = R.param("W", ("l", "n", "m"), trained=trained), R.mul(R.param("U", ("n", "d"), trained=False),
+                                                                R.data(("d",)), ("d",))
+
+    def step(E, S):
+        mine = seen if E is R else {}                               # not the closure's own run of the step
+        mine["S"] = S
+        return E.mul(E.hp("c"), block(E, mine, E.slice(W, "l"), x0))
+
+    out = R.scan(x0, step, "l")
+    if readout:
+        R.grad(R.forward(lambda E: readout(E, out)))
+    return R, out, seen
+
+
+def square(E, out):
+    """The loss (w . out)^2 of a trained readout w."""
+    return E.hom(E.mul(E.param("w", ("n",)), out, ("n",)), 2)
+
+
+def seeing(name, block):
+    """A block that keeps what it makes as ``name`` in what the step saw."""
+    def kept(E, seen, W, x0):
+        seen[name] = block(E, seen, W, x0)
+        return seen[name]
+    return kept
+
+
+relu = lambda E, seen, W, x0: E.mul(W, E.rename(E.hom(seen["S"], 1, "pos"), "n", "m"), ("m",))
+R, out, _ = stream(relu)                                            # linear in the slice drawn at its position, which
+assert single(out.parts[1].up[None]).c == Q(-1, 2) and ("uniform", "scan") in R.premises   # the earlier slices are
+for block in (lambda E, seen, W, x0: E.hom(relu(E, seen, W, x0), 1),    # free of: second moments add; |W u| is even,
+              lambda E, seen, W, x0: E.mul(relu(E, seen, W, x0), E.mul(W, E.data(("m",)), ("m",)))):
+    assert single(stream(block)[1].parts[1].up[None]).c == 0        # and a factor that knows the slice is not free
+G = Env({"n": 1, "l": 1, "d": 0}, {"init:U": 0, "init:g": 0, "s0:init": 0}, proving=True)
+gain, U = G.param("g", ("l", "n"), "one", False), G.param("U", ("n", "d"), trained=False)
+x0 = G.mul(U, G.data(("d",)), ("d",))
+lit = G.scan(x0, lambda E, S: E.mul(E.one(size=-1), E.mul(E.slice(gain, "l"), E.hom(S, 1, "pos"))), "l")
+assert single(lit.parts[1].up[None]).c == 0                         # a slice of positive gains: no sign to flip
+inner = seeing("x", lambda E, seen, W, x0: E.mul(W, E.rename(seen["S"], "n", "m"), ("m",)))
+assert "fresh" in stream(inner)[2]["x"].rests                       # x0 dominates the earlier slices: S keeps its
+cancel = lambda E, seen, W, x0: E.mul(E.one(tag=NEGATIVE), x0)      # lower bound; -x0 at each of L = n slices, of
+assert stream(cancel)[2]["S"].lo is None                            # x0's size in all, cancels it at the last
+for refused, block, c in (("a gain above one", relu, 0), ("a slope of two", lambda E, seen, W, x0: E.mul(
+        relu(E, seen, W, x0), seen["S"]), -1)):
+    try:                                                            # the hypothesis is refused where it does not
+        stream(block, c)                                            # close or grows faster than linearly
+    except Undecided:
+        continue
+    raise AssertionError(refused)
+stream(relu, readout=square)                                        # the reverse pass closes at a gain of one and,
+try:                                                                # at a gain of n^(1/2) a slice, does not (the
+    stream(relu, 0, proving=False, readout=square)                  # forward closure is the prover's to check)
+except Undecided:
+    pass
+else:
+    raise AssertionError("a reverse pass of gain above one was closed")
+z = out.parts[0]
+assert R.rename(z, "n", "m").lo.c == z.lo.c                         # renamed, a tensor keeps its bounds but not its
+assert R.mul(R.rename(z, "n", "m"), z, ("n", "m")).lo is None       # sign pattern: (sum z)^2 is no sum of squares
+pair = R.mul(R.one(("n",)), R.hom(R.data(("m",)), 2))              # constant along n, not along m: renamed n to l
+grown = R.mul(R.rename(R.rename(pair, "n", "l"), "m", "n"), R.one(("l",)), ("l",))  # and m to n, then summed over l
+try:                                                                # along n it varies, so its inverse has no floor
+    R.hom(grown, -1)
+except Undecided:
+    pass
+else:
+    raise AssertionError("a renamed axis kept the old one's constancy")
+lone = R.rename(z.made[0], "n", "m")                                # a draw along m: summed with ones along n it is
+assert single(R.mul(lone, R.one(("n",)), ("n",)).up[None]).c == 1   # n copies of itself, no noise along n
+for refused, call in (("a rename of a missing axis", lambda: R.rename(z, "l", "m")),
+                      ("a rename onto an existing axis", lambda: R.rename(R.mul(z, R.one(("m",))), "n", "m"))):
+    try:
+        call()
+    except ValueError:
+        continue
+    raise AssertionError(refused)
+for refused, block in (("a slice along l of axes", lambda E, seen, W, x0: E.mul(E.slice(
+        x0.made[0], "l"), E.data(("d",)), ("d",))),                 # U at every slice: its L copies add to n^0, no
+                       ("a slice along n of axes", lambda E, seen, W, x0: E.mul(E.mul(seen["S"], E.sum(E.slice(
+                           E.slices[("W", "l")], "n"), ("l", "m"))), E.one(size=-3))),   # martingale; S knows W
+                       ("a tensor that is no parameter", lambda E, seen, W, x0: E.mul(W, E.slice(E.mul(
+                           E.slices[("W", "l")], E.one(size=-1)), "l"), ("m",))),       # along n (no fresh draw);
+                       ("a scan inside the step", lambda E, seen, W, x0: E.scan(seen["S"], lambda F, T: F.mul(
+                           F.one(size=-2), T), "n"))):              # the inner hypothesis would be the outer's s0
+    try:
+        stream(block)
+    except ValueError as error:                                     # each by the rule that states it
+        assert refused in str(error), (refused, error)
+    else:
+        raise AssertionError(refused)
+inverse = lambda E, seen, W, x0: E.mul(x0, E.hom(E.mul(seen["S"], seen["S"], ("n",)), -1))
+R, out, _ = stream(inverse)                                         # x0 / |S|^2 needs S bounded below: a floor the
+assert ("steady", "hom") in R.premises and single(out.parts[1].up[None]).c == -1    # step states, on a stream that
+try:                                                                # starts as x0 and stays near it; at n^(1/2) a
+    stream(inverse, Q(1, 2))                                        # slice the layers exceed x0 and S has no floor
+except Undecided:
+    pass
+else:
+    raise AssertionError("a floor on a stream its layers exceed")
+
+
+def normed(E, seen, W, x0):
+    """W_l relu(S / rms(S))."""
+    mean = E.mul(E.sum(E.hom(seen["S"], 2), ("n",)), E.one(size=-1))
+    return E.mul(W, E.rename(E.hom(E.mul(seen["S"], E.hom(mean, "-1/2")), 1, "pos"), "n", "m"), ("m",))
+
+
+assert ("bounded", "scan") not in stream(normed)[0].premises        # a frozen W: no change of S, nothing to bound
+R, _, _ = stream(normed, trained=True)                              # S's change moves x / rms(x) through products
+names, forms = R.scans[0]                                           # of two changes: under "bounded" all but one
+assert ("bounded", "scan") in R.premises                            # count at the init part's size, which leaves
+assert {f.key() for f in forms["W"]} == {Form(0).key(), (var(names["W"]) - var(names[None])).key()}   # a gain of one
+try:                                                                # a hypothesis below x0, the stream's own start,
+    stream(relu, start=-1)                                          # holds at no slice
+except Undecided:
+    pass
+else:
+    raise AssertionError("a hypothesis below its start")
+images = lambda E, seen, W, x0: E.mul(W, E.mul(E.slices[("W", "l")], E.data(("m",)), ("m",)), ("n",))
+try:                                                                # W's images at every slice, W_l's included: the
+    stream(lambda E, seen, W, x0: E.mul(E.rename(E.sum(images(E, seen, W, x0), ("l",)), "m", "n"), E.one(size=-1)))
+except Undecided as error:                                          # step would read the parameter it slices
+    assert "knows a parameter the step slices" in str(error), error
+else:
+    raise AssertionError("a step that reads the parameter it slices")
+mixed = lambda E, seen, W, x0: E.add(relu(E, seen, W, x0), E.hom(relu(E, seen, W, x0), 1))
+assert single(stream(mixed)[1].parts[1].up[None]).c == 0           # W u + |W u| is not centred in W: no martingale
+G = Env({"n": 1, "m": 1, "l": 1, "d": 0}, {f"init:{p}": Q(-1, 2) for p in "WA"} | {
+    "init:U": 0, "s0:init": 0, "s1:init": 0, "s2:init": 0, "c": -1}, proving=True)
+W, A, kept = G.param("W", ("l", "n", "m"), trained=False), G.param("A", ("l", "n", "m"), trained=False), {}
+block = lambda P: lambda E, S: E.mul(E.hp("c"), E.mul(E.slice(P, "l"), E.rename(E.hom(S, 1, "pos"), "n", "m"), ("m",)))
+
+
+def keeping(E, S):
+    """c W_l relu(S), keeping the outer env's slice, stream and step."""
+    kept.update({"W": E.slice(W, "l"), "S": S, "D": block(W)(E, S)} if E is G else {})
+    return block(W)(E, S)
+
+
+x0 = G.mul(G.param("U", ("n", "d"), trained=False), G.data(("d",)), ("d",))
+first = G.scan(x0, keeping, "l")
+reads = lambda P: lambda E, S: E.add(block(P)(E, S), E.mul(E.one(size=-2), first))     # a step that reads the first
+again = G.scan(first, reads(A), "l")                                # scan's output: its own slices are another
+G.grad(G.forward(lambda E: E.mul(E.mul(E.data(("n",)), again, ("n",)), E.one(size=-1))))     # parameter's
+meets = lambda X: lambda E, S: E.mul(E.one(size=-1), E.mul(X, E.data(("m",)), ("m",)))
+for refused, begun, left in (
+        ("knows a parameter the step slices", first, block(W)),     # the start, then an input, knows the slices' W
+        ("knows a parameter the step slices", x0, reads(W)),
+        ("read outside that run", first, meets(kept["W"])),         # a kept slice, a kept stream, what a kept step
+        ("read outside that run", first, lambda E, S: block(A)(E, kept["S"])),     # made, a kept slice's init part
+        ("read outside that run", first, lambda E, S: E.mul(kept["D"], E.one(size=-1))),   # and whole: their
+        ("read outside that run", first, lambda E, S: meets(E.init(kept["W"]))(E, S)),     # slices and "others"
+        ("read outside that run", first, lambda E, S: meets(E.total(kept["W"]))(E, S)),    # are another run's
+        ("that run of the step did not make", first, lambda E, S: kept["D"])):
+    try:
+        G.scan(begun, left, "l")
+    except Undecided as error:
+        assert refused in str(error), (refused, error)
+    else:
+        raise AssertionError(refused)
+G = Env({"n": 1, "l": 0, "d": 0}, {"init:W": Q(-1, 2), "init:U": Q(-1, 2), "init:w": Q(-1, 2), "d:W": -1,
+                                   "s0:init": Q(-1, 2), "s0:W": -1}, proving=True)
+W, w, U = G.param("W", ("l", "n")), G.param("w", ("n",), trained=False), G.param("U", ("n", "d"), trained=False)
+out = G.scan(G.mul(U, G.data(("d",)), ("d",)), lambda F, S: F.slice(W, "l"), "l")
+assert single(G.grad(G.forward(lambda E: E.mul(w, out, ("n",))))["W"].up[None]).c == Q(-1, 2)   # a step that is its
+assert single(G.mul(W, out, ("l", "n")).up[None]).c == 0            # slice: W's gradient is w; <W, out> holds |W|^2
+G = Env({"n": 1, "a": 0, "l": 0, "d": 0}, {"init:U": Q(-1, 2), "init:W": Q(-1, 2), "init:v": 0, "d:v": -1} | {
+    f"s{i}:{o}": c for i in (0, 1) for o, c in (("init", Q(-1, 2)), ("v", -1))}, proving=True)
+U, W, v = G.param("U", ("n", "d"), trained=False), G.param("W", ("l", "n", "a"), trained=False), G.param("v", ("a",))
+plain = lambda E, S: E.mul(E.slice(W, "l"), v, ("a",))
+pooled = lambda E, step, gate: E.mul(E.one(("n",), size=-1), gate(E, E.scan(
+    E.mul(U, E.data(("d",)), ("d",)), step, "l")), ("n",))
+for step, gate in ((lambda E, S: E.add(plain(E, S), E.hom(S, 1, "pos")), lambda E, X: X),   # the later steps' gates,
+                   (plain, lambda E, X: E.hom(X, 1, "pos"))):                                # then the loss's, saw
+    assert single(G.grad(G.forward(lambda E: pooled(E, step, gate)))["v"].up[None]).c == Q(-1, 2)   # W_l v: the
+try:                                                                # cotangent at slice l is not free of W_l
+    closes({None: "a", "W": "b"}, {"W": (var("b") * 2 - var("a"),)})    # a floor's falling slope takes nothing off
+except Undecided:                                                   # the rising ones: a gain of two
+    pass
+else:
+    raise AssertionError("a closure of gain two")
+linear = lambda E, out: E.mul(E.mul(E.data(("n",)), out, ("n",)), E.one(size=-1))     # a loss with no change term
+even = lambda E, seen, W, x0: E.hom(relu(E, seen, W, x0), 1)
+smooth = lambda E, seen, W, x0: E.mul(W, E.rename(E.trans(seen["S"], "tanh"), "n", "m"), ("m",))
+R, out, _ = stream(even, readout=linear)                            # |W_l u| has Jacobians of nonzero mean: no near
+assert R.cot[out.parts[0]].lo is None                               # identity, so x0's cotangent has no floor
+R, out, _ = stream(smooth, readout=linear)                          # tanh's slope is at most one on any vector: a
+assert R.cot[out.parts[0]].lo.c == -1 and ("light", "tanh") in R.premises    # near identity, its premises stated
+rank = lambda E, seen, W, x0: E.mul(x0, E.mul(E.mul(W, E.one(("m",)), ("m",)), E.hom(seen["S"], 1, "pos"), ("n",)))
+try:                                                                # x0 <W_l 1, relu S>: a gain of n^(1/2) on a
+    stream(rank, readout=linear)                                    # vector that knows every draw, so no near
+except Undecided:                                                   # identity (unproved, not found false)
+    pass
+else:
+    raise AssertionError("a near identity of gain above one")
+try:                                                                # the finder's gain is a form's constant, not a
+    stream(relu, Q(-3, 4), proving=False, readout=linear)           # proved bound: no near identity from it
+except Undecided:                                                   # (unjustified, not false)
+    pass
+else:
+    raise AssertionError("a near identity in the finder")
+assert "martingale" in (lambda R, out, _: R.cot[out.parts[0]].rests)(*stream(relu, readout=linear))  # as x0's does
+R, out, _ = stream(lambda E, seen, W, x0: E.mul(x0.made[0], E.data(("d",)), ("d",)), 0, readout=square, start=1)
+assert single(R.cot[out.parts[0].made[0]].up[None]).c == Q(3, 2)  # U read at every slice: its L cotangents add
+R, out, _ = stream(relu, readout=square, trained=True)
+assert single(out.parts[1].up["W"]).c == 0                          # W's first step at every slice is coherent
+g, x = R.init(R.cot[R.params["W"]]), out.parts[0]
+assert R.mul(g, R.rename(R.hom(R.mul(x, R.one(tag=NEGATIVE)), 1, "pos"), "n", "m")).lo is None    # the gradient
+G = Env({"n": 1, "m": 1, "l": 1, "d": 0}, {"init:W": Q(-1, 2), "init:U": 0, "init:w": -2, "d:w": -2, "d:W": -1,
+                                         "s0:init": 0, "s0:W": 0}, proving=True)
+W, x0 = G.param("W", ("l", "n", "m")), G.mul(G.param("U", ("n", "d"), trained=False), G.data(("d",)), ("d",))
+out = G.scan(x0, lambda E, S: E.mul(E.one(size=-1), E.mul(E.slice(W, "l"), E.rename(E.hom(S, 1, "pos"), "n", "m"),
+                                                             ("m",))), "l")
+G.grad(G.forward(lambda E: E.add(square(E, out), linear(E, out))))
+assert single(G.cot[out].up["W"]).c == -3 and single(G.cot[x0].up["W"]).c == -1     # the steps' change of W turns
+def centred(step):
+    """The init exponent of the layer sum of a scan of ``step(env, P, S)``, P holding Gaussians A, B by l and V."""
+    G = Env({"n": 1, "m": 1, "l": 1, "d": 0}, {"init:A": Q(-1, 2), "init:B": Q(-1, 2), "init:V": Q(-1, 2),
+                                               "init:U": 0, "s0:init": 0}, proving=True)
+    P = {name: G.param(name, ("l", "n", "m"), trained=False) for name in "AB"} | {
+        "V": G.param("V", ("n", "m"), trained=False)}
+    x0 = G.mul(G.param("U", ("n", "d"), trained=False), G.data(("d",)), ("d",))
+    return single(G.scan(x0, lambda E, S: E.mul(E.one(size=-1), step(E, P, S)), "l").parts[1].up[None]).c
+
+
+branch = lambda E, P, S: E.mul(E.slice(P, "l"), E.rename(E.hom(S, 1, "pos"), "n", "m"), ("m",))
+ones = lambda E, X: E.mul(E.mul(X, E.one(("m",)), ("m",)), E.one(size=Q(-1, 2)))
+assert centred(lambda E, P, S: E.add(branch(E, P["A"], S), branch(E, P["B"], S))) == Q(-1, 2)  # A_l u + B_l u: centred
+assert centred(lambda E, P, S: E.mul(ones(E, E.slice(P["A"], "l")), ones(E, P["V"]))) == Q(-3, 2)  # (A_l 1) (V 1) too
+tied = lambda E, P, S: E.mul(P["V"], E.rename(E.hom(S, 1, "pos"), "n", "m"), ("m",))     # the same V at every l
+assert centred(lambda E, P, S: E.add(branch(E, P["A"], S), tied(E, P, S))) == 0            # adds coherently
+mean = lambda E, P, S: ones(E, E.slice(P["A"], "l"))               # (A_l u) (A_l 1) has mean u.1 / n, not zero
+assert centred(lambda E, P, S: E.mul(branch(E, P["A"], S), mean(E, P, S))) == Q(-1, 2)
+assert centred(lambda E, P, S: E.mul(E.add(branch(E, P["A"], S), branch(E, P["B"], S)), mean(E, P, S))) == Q(-1, 2)
+G = Env({"n": 1, "m": 1, "l": 1, "d": 0}, {"init:W": Q(-1, 2), "init:U": 0, "s0:init": 0}, proving=True)
+W, z, seen = G.param("W", ("l", "n", "m"), trained=False), G.mul(G.param("U", ("n", "d"), trained=False),
+                                                                 G.data(("d",)), ("d",)), {}
+flip = G.hom(G.mul(z, G.one(tag=NEGATIVE)), 1, "pos")
+
+
+def masked(E, S):
+    if E is G:
+        seen["S"], seen["step"] = E.mul(S, flip), E.hom(S, 0, "pos")
+    return E.mul(E.one(size=-2), E.mul(E.slice(W, "l"), E.rename(E.hom(S, 1, "pos"), "n", "m"), ("m",)))
+
+
+G.scan(G.hom(z, 1, "pos"), masked, "l")
+assert seen["S"].lo is None                                         # S is relu(z) plus less: small where relu(-z) is
+assert seen["step"].lo is None                                      # its step function is no Lipschitz image (unproved)
+def block(E, seen, W, x0):
+    seen["u"] = E.hom(seen["S"], 1, "pos")
+    return E.mul(W, E.rename(seen["u"], "n", "m"), ("m",))
+
+
+assert "martingale" in stream(block)[2]["u"].rests                  # relu(S)'s floor rests on the layers' martingale
+NORMED = [("bounded", "scan"), ("delocalised", "gain block"), ("delocalised", "x^2 block"), ("steady", "1/rms block"),
+          ("steady", "g")]
+for name in (name for name in CASES if name.startswith("stack")):  # every first step in a stack is proved, on the
+    for opt in ("sgd", "adam"):                                     # premise the scan states and, behind a norm,
+        assert all(reports[name, opt]["maximal"].values()), (name, opt)     # the norm's and the bounded stream
+        assert reports[name, opt]["premises"] == sorted(NORMED * ("norm" in name) + [("uniform", "scan")]), (name, opt)
+assert reports["attention", "sgd"]["maximal"]["Wq"] is None         # proved at a site from a signal, but no onset
+assert reports["wide then narrow", "adam"]["maximal"]["w"] is None  # an onset, but order one at a site by a bound
+model, dims = CASES["relu"]
+state = derive(model, OPTS["adam"], dims)[0]
+for shift, verdict in (("d:", False), ("lr:", None)):               # changes below order one; an update below the
+    smaller = check(model, OPTS["adam"], dims, {v: x - Q(v.startswith(shift), 2) for v, x in state.items()})
+    assert all(m is verdict for m in smaller["maximal"].values()), (shift, smaller["maximal"])  # one the bounds use
+weak = ("init:w", "d:w", "lr:w", "eps:W0", "eps:W1")               # a readout n^(-1/2) smaller: the hidden steps
+smaller = check(model, OPTS["adam"], dims, {v: x - Q(v in weak, 2) for v, x in state.items()})    # are proved at
+assert any(term == "W1" and v == 0 and proved for _, term, v, _, proved in smaller["sites"])    # order one inside,
+assert not any(smaller["maximal"].values()), smaller["maximal"]    # and below it wherever order one is read
 print("selfcheck passed")

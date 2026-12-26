@@ -1,4 +1,5 @@
-"""Shuffle everything that could carry an order and require the same derivation and proof.
+"""Shuffle everything that could carry an order and require the same derivation and proof; a model also written in
+another program order (models.REORDERED) must give the same answer.
 
 python order_test.py 5                    every model under sgd and adam, every program on relu, 5 runs each
 python order_test.py 30 relu,adam ...     the given cases
@@ -12,7 +13,7 @@ import balance
 import calculus
 from calculus import Env
 from lp import Form
-from models import CASES, OPTS, PROGRAMS
+from models import CASES, OPTS, PROGRAMS, REORDERED
 
 PLAIN = (balance.problem, balance.best, balance.maximize, balance.Env, calculus.join)
 
@@ -95,10 +96,13 @@ def answer(model, dims, opt, names=None):
     return plain({"state": state, "free": free, **report})
 
 
-def order_test(model, dims, opt, trials):
-    """Mismatching runs: (seed, what differs)."""
+def order_test(model, dims, opt, trials, reordered=None):
+    """Mismatching runs: (seed, what differs); seed "program" for the model written in another order."""
     restore()
     want, bad = answer(model, dims, opt), []
+    if reordered:
+        got = answer(*reordered, opt)
+        bad += [("program", {k: (want[k], got[k]) for k in want if want[k] != got[k]})] * (got != want)
     for trial in range(trials):
         wrapped, names = perturb(random.Random(trial), opt)
         try:
@@ -120,7 +124,7 @@ if __name__ == "__main__":
     for spec in specs:
         name, opt = spec.split(",")
         start = time.time()
-        bad = order_test(*CASES[name], (OPTS | PROGRAMS)[opt], trials)
+        bad = order_test(*CASES[name], (OPTS | PROGRAMS)[opt], trials, REORDERED.get(name))
         print(f"{spec:24} perturbations {trials:3}  mismatches {len(bad)}  ({time.time() - start:.0f}s)", flush=True)
         for trial, differs in bad[:2]:
             print(f"   seed {trial}: {str(differs)[:900]}", flush=True)

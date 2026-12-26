@@ -1,7 +1,7 @@
 """Exponents by greatest balance (an exact LP, no ordering), then a proof by evaluating the step at the point found."""
 from fractions import Fraction as Q
 
-from calculus import SIGNAL, Env, Sys, Undecided, V, join, single
+from calculus import SIGNAL, Env, Sys, Undecided, V, closes, join, single
 from lp import Form, eliminate, maximize, reduce, var
 
 
@@ -12,7 +12,8 @@ class Conflict(ValueError):
 def problem(E):
     """Rows (each <= 0), desiderata and ties of a forward pass: every term of a tensor at most its top, ideally at it.
 
-    A tie holds the unknown that stands for a whole tensor at that tensor's largest term."""
+    A tie holds the unknown that stands for a whole tensor at that tensor's largest term, and a scan's hypothesis at
+    its least closure: each term equal to one of its forms that is not the term itself plus a constant."""
     owned = {X for _, X, own in E.sites if own}
     ties = [[f - W for p in X.up.values() for f in p] for X, W in E.wholes.items()]
     rows, wants = [load for alts in ties for load in alts], {"change": [], "init": []}
@@ -23,6 +24,12 @@ def problem(E):
                 loads = tuple(f - top for f in p)
                 rows += loads
                 wants["init" if o is None else "change"].append((f"{i}:{why}[{o or 'init'}]", loads))
+    for names, forms in E.scans:
+        rows += closes(names, forms)
+        for o, p in forms.items():
+            ties.append([f - var(names[o]) for f in p if f.t.get(names[o], 0) != 1])
+            if not ties[-1]:
+                raise Undecided(f"{names[o]}: no form below the hypothesis to close at")
     return rows, wants, ties
 
 
@@ -175,7 +182,10 @@ def check(model, opt, dims, state):
     """Evaluate the step at ``state``: upper bounds give every step, lower bounds and the pairing give the first.
 
     ``kept``: no step's update exceeds d. ``onset``: the first step's update reaches d. ``balanced``: a balance
-    inside the optimizer holds at the largest gradient or at the first step's.
+    inside the optimizer holds at the largest gradient or at the first step's. ``maximal``: True when the first step
+    is proved to change by order one a site read at order one, False when the parameter's change stays below order
+    one at every such site (or there is none), None when its bound reaches order one there and no proof says the
+    step does.
 
     A change term is proved when (its upper bound) x (the cotangent's) equals the exactly known <gradient, update>:
     then neither bound can be slack. This is to first order in the update, and exact at a parameter's first use."""
@@ -233,7 +243,11 @@ def check(model, opt, dims, state):
     for i, proofs in found.items():
         out["sites"][i][4] = frozenset(min(proofs)[0])
         E.premises.add(("signal", min(proofs)[1]))
+    read = {X for _, X, own in E.sites if own}                      # the sites read at order one
+    reach = {name: [bool(proved) for _, term, v, _, proved, X in out["sites"] if term == name and X in read and v >= 0]
+             for name in grads}
+    out["maximal"] = {name: (out["onset"][name] and any(hits) or None) if hits else False
+                      for name, hits in reach.items()}
     out["sites"] = [tuple(site[:5]) for site in out["sites"]]
-    out["maximal"] = all(load == 0 for _, term, _, load, _ in out["sites"] if term != "init")
     out["premises"] = sorted(E.premises)
     return out

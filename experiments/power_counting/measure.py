@@ -47,12 +47,13 @@ class T:
 class Real:
     """The evaluator's interface on real tensors: sizes n^dims, hyperparameters at a state's exponents, the data of
     ``batch`` and its ``draw`` of the inits. ``gain``: each init's base constant; ``moved``: a change of the named
-    parameters. The tape holds, per tensor, each input with the tensor its change is multiplied by."""
+    parameters. The tape holds, per tensor, each input with the tensor its change is multiplied by; ``view`` the
+    tensors of the calculus's tape, a step of a scan's at every slice."""
 
     def __init__(self, dims, state, n, batch, draw, gain, moved=None):
         self.dims, self.state, self.n, self.gain, self.moved = dims, state, n, gain, moved or {}
         self.given, self.rng = np.random.default_rng(batch), np.random.default_rng((n, batch, draw))
-        self.params, self.tape = {}, []
+        self.params, self.tape, self.view, self.position = {}, [], [], {}
 
     def shape(self, axes):
         return tuple(round(self.n ** float(self.dims[ax])) if self.dims[ax] else FIXED for ax in axes)
@@ -87,8 +88,14 @@ class Real:
         return np.broadcast_to(x.reshape([n if ax in letter else 1 for ax, n in zip(axes, self.shape(axes))]),
                                self.shape(axes))
 
-    def record(self, axes, x, partials):
+    def clear(self):
+        self.tape.clear()
+        self.view.clear()
+
+    def record(self, axes, x, partials, seen=True):
         self.tape.append((T(axes, x), partials))
+        if seen:
+            self.view.append([self.tape[-1][0]])
         return self.tape[-1][0]
 
     def mul(self, A, B, summed=(), why="mul"):
@@ -117,6 +124,30 @@ class Real:
     def sum(self, X, axes, why="sum"):
         return self.mul(X, self.one(axes), axes, why)
 
+    def rename(self, X, old, new, why="rename"):
+        same = np.eye(self.shape((old,))[0])
+        return self.record(tuple(new if ax == old else ax for ax in X.axes), X.x, [(X, T((old, new), same))])
+
+    def slice(self, P, axis):
+        pick = np.eye(self.shape((axis,))[0])[self.position[axis]]
+        x = np.take(P.x, self.position[axis], P.axes.index(axis))
+        return self.record(tuple(ax for ax in P.axes if ax != axis), x, [(P, T((axis,), pick))], seen=False)
+
+    def scan(self, x0, step, axis, why="scan"):
+        """x0 plus each slice's step in turn; the step's tensors at every slice are one tensor of the view."""
+        S, start, unit, count = x0, len(self.view), T((), 1.0), None
+        for at in range(self.shape((axis,))[0]):
+            self.position[axis] = at
+            self.view.append([S])                                   # the stream a step reads
+            D = step(self, S)
+            count = count or len(self.view) - start                 # the step's tensors at the first slice
+            for i, Xs in enumerate(self.view[start + count:]):
+                self.view[start + i] += Xs
+            del self.view[start + count:]
+            S = self.record(S.axes, S.x + D.x, [(S, unit), (D, unit)], seen=False)
+        layers = self.record(x0.axes, S.x - x0.x, [(S, unit), (x0, T((), -1.0))])
+        return self.add(x0, layers, why)
+
     def total(self, X):
         return X
 
@@ -136,6 +167,11 @@ class Real:
             if parts:
                 change[out] = sum(parts)
         return change
+
+
+def stacked(arrays):
+    """The entries of a tensor of the view: at every slice of a scan's step, or one."""
+    return np.concatenate([np.ravel(x) for x in arrays])
 
 
 def claims(model, opt, dims, state):
@@ -162,7 +198,8 @@ def claims(model, opt, dims, state):
     assert next(rows, None) is None, "a site of the checker is not measured"
     firsts, sites = {}, {index[X]: why for why, X, _ in E.sites}
     for i, (X, inputs, _) in reversed(list(enumerate(E.forward_tape))):
-        firsts |= {A.leaf: (i, single(X.up[None]).c) for A in inputs if A.leaf and None in A.up and None in X.up}
+        firsts |= {E.slices[A.leaf].leaf if A.leaf in E.slices else A.leaf: (i, single(X.up[None]).c) for A in inputs
+                   if A.leaf and None in A.up and None in X.up}
     top = 2 ** int(np.log2(ENTRIES) / max(float(E.size(axes)) for axes in E.draws.values()))
     tape = [(X.axes, sites.get(i)) for i, (X, _, _) in enumerate(E.forward_tape)]
     return out, [top >> i for i in reversed(range(STEPS))], tape, firsts
@@ -178,7 +215,7 @@ def gains(model, dims, state, n, firsts):
         for draw in range(DRAWS, 2 * DRAWS):                        # not the draws measured
             R = Real(dims, state, n, draw % BATCHES, draw, gain)
             model(R)
-            squares.append(np.mean(np.square(R.tape[i][0].x)))
+            squares.append(np.mean(np.square(stacked(X.x for X in R.view[i]))))
         gain[name] = float(n) ** float(exponent) / float(np.sqrt(np.mean(squares)))
     return gain
 
@@ -188,17 +225,17 @@ def run(model, opt, dims, state, n, batch, draw, axes, gain):
     tape tensor, and of its change by each parameter's first step alone, to first order (a proof is of the
     linearised change)."""
     R = Real(dims, state, n, batch, draw, gain)
-    loss, tape = model(R), R.tape[:]
-    assert [X.axes for X, _ in tape] == axes, "the two evaluators' tapes differ"
+    loss, view = model(R), R.view[:]
+    assert [Xs[0].axes for Xs in view] == axes, "the two evaluators' tapes differ"
     grads = R.grad(loss)
     steps = {name: u.x for name, u in opt(R, grads).items()}
     size = lambda x: (float(np.sqrt(np.mean(np.square(x)))), float(np.mean(np.abs(x))))
     out = {(1, "gradient", name): size(g.x) for name, g in grads.items()}
     out |= {(1, "step", name): size(u) for name, u in steps.items()}
-    out |= {(1, None, i): size(X.x) for i, (X, _) in enumerate(tape)}
+    out |= {(1, None, i): size(stacked(X.x for X in Xs)) for i, Xs in enumerate(view)}
     for name, u in steps.items():
-        change = R.push({R.params[name]: -u}, tape)
-        out |= {(0, name, i): size(change[X]) if X in change else (0.0, 0.0) for i, (X, _) in enumerate(tape)}
+        change = R.push({R.params[name]: -u}, R.tape)
+        out |= {(0, name, i): size(stacked(change.get(X, np.zeros_like(X.x)) for X in Xs)) for i, Xs in enumerate(view)}
     return out
 
 

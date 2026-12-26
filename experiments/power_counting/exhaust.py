@@ -114,7 +114,7 @@ def measured(atoms, state, kept, exprs):
             memo = atoms(R)
             for term in kept:
                 build(R, term, memo)
-                R.tape.clear()
+                R.clear()
             at = dict(zip(DIMS, R.rng.integers(n, size=(len(DIMS), EACH * n))))
             for expr, X in memo.items():
                 read.setdefault(expr, []).append(X.x[tuple(at[ax] for ax in X.axes)])
@@ -122,7 +122,7 @@ def measured(atoms, state, kept, exprs):
         R = Real(DIMS, state, DRAWS * SIZES[-1] * EACH, 0, 0, {})   # its one axis: the sample
         for j, expr in enumerate(exprs):
             mean[j, i] = np.abs(build(R, expr, line).x).mean()
-            R.tape.clear()
+            R.clear()
     return mean
 
 
