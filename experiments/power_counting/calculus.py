@@ -16,7 +16,8 @@ from lp import Form, eliminate, reduce, var
 DERIVATIVE = {"abs": "odd", "odd": "abs", "pos": "pos"}
 ALL = object()                      # in place of a term's name: every term of the other factor at once
 MANY = 2                            # monomials the finder keeps in a term before naming their maximum
-DEEP = 2                            # rewritings by linearity nested at most this far
+DEEP = 2                            # rewritings by linearity nested at most this far: a bound on the search (each
+                                    # is exact, so a deeper search only finds more bounds)
 SIGNAL = object()                   # in place of a draw: a loss signal of any direction
 PREMISES = {
     "data": "inputs and targets have bounded entries of order one",
@@ -160,6 +161,11 @@ def led(*tensors):
     return any(leaf is SIGNAL for X in tensors for leaf, *_ in X.deps)
 
 
+def plainest(grounds, lo=0):
+    """Among grounds of bounds, the ones to report, as a key: the largest bound, the fewest premises, a fixed order."""
+    return min((-lo, len(PREMISES.keys() & set(g)), sorted(g)) for g in grounds)
+
+
 def merge(*maps):
     """Union of maps from an axis to grounds."""
     return {ax: frozenset().union(*(m[ax] for m in maps if ax in m)) for one in maps for ax in one}
@@ -298,20 +304,28 @@ class Env:
         return [X for X, Y in ((A, B), (B, A)) if along in X.spread
                 and not any(ax in Y.axes for ax in X.axes if ax != along)]
 
-    def _lower(self, A, B, summed, image):
-        """Lower exponent of (init part of A) x (init part of B) and what it rests on, where a rule gives one."""
+    def _lower(self, A, B, summed):
+        """Lower exponent of (init part of A) x (init part of B), what it rests on and the sources it keeps, where a
+        rule gives one."""
         if A.lo is None or B.lo is None:
             return {}
         both, rests, meet = A.lo + B.lo, A.rests | B.rests, any(ax in B.axes for ax in A.axes)
         if meet and not (A.half <= B.half or B.half <= A.half):
             return {}                                               # the factors may be nonzero on different entries
+        image = self._image(A, B, summed)
         if image and (image[2] or not led(A, B)):                   # a Gaussian image keeps its operands' spread
             keeps = merge(*({ax: g for ax, g in X.spread.items() if ax not in summed} for X in (A, B)))
             kind = "spread" if image[2] else "varies"               # rows left: every combination; none: Gaussian
-            return {"lo": both + self.size(summed) / 2, "rests": rests | image[1], kind: keeps}
+            return {"lo": both + self.size(summed) / 2, "rests": rests | image[1], kind: keeps, "src": image[0]}
         over = self._mixed(A, B, summed)
+        # a Gaussian part keeps its size under a factor that rescales every entry alike, or mixes its vectors with
+        # spread slices, and that is free of the draw or knows it through few images of its rows
+        keep = frozenset((draw, used, free, exact and free_of(Y, draw))
+                         for X, Y in ((A, B), (B, A)) for draw, used, free, exact in X.src
+                         if (plain(Y) if not summed else Y in over and summed[0] not in self.draws[draw])
+                         and (free_of(Y, draw) or self._few(draw, used or frozenset(), Y)))
         if over:                                                    # no combination along one spread axis is smaller
-            return {"lo": both, "rests": rests.union({"spread"}, *(X.spread[summed[0]] for X in over))}
+            return {"lo": both, "rests": rests.union({"spread"}, *(X.spread[summed[0]] for X in over)), "src": keep}
         if any(ax in summed for t in A.tag ^ B.tag for ax in t.axes):
             return {}                                               # summands of both signs can cancel
         if not meet or plain(A) or plain(B):
@@ -326,52 +340,97 @@ class Env:
             how = {"overlap"}                                       # directions it lacks hold little of a flat factor
         pairs = [(X, Y) for X, Y in ((A, B), (B, A)) if not summed and plain(Y)]
         return {"lo": both + self.size(summed), "rests": rests | how | ({"same sign"} if summed else set()),
-                "spread": merge(*({ax: g for ax, g in X.spread.items()
-                                   if ax not in Y.axes or all(a in X.spread for a in Y.axes)} for X, Y in pairs)),
+                "src": keep, "spread": merge(*({ax: g for ax, g in X.spread.items()
+                                                if ax not in Y.axes or all(a in X.spread for a in Y.axes)}
+                                               for X, Y in pairs)),
                 "varies": merge(*(X.varies for X, Y in pairs if not Y.axes))}
 
-    def _sums(self, X, why):
-        """Each way X is a sum of two tensors: written as one, or as a product with one."""
-        if X.parts:
-            yield X.parts
-        for P, Z in (X.made[:2], X.made[1::-1]) if X.made else ():
-            if P.parts:
-                yield [self.mul(T, Z, X.made[2], why) for T in P.parts]
+    def _atoms(self, X):
+        """The terms of X's init part, through every sum X is written as."""
+        if None not in X.up:
+            return []
+        return [atom for part in X.parts for atom in self._atoms(part)] if X.parts else [X]
 
-    def _ways(self, X, Y, why, summed):
-        """The product of X and Y summed over ``summed`` (None: their sum), written other ways by linearity in X."""
-        for U, V in self._sums(X, why):
-            if summed is not None:
-                yield self.add(self.mul(U, Y, summed, why), self.mul(V, Y, summed, why), why)   # (U + V) Y = U Y + V Y
-            for P, Q in ((U, V), (V, U)) if summed is None else ():
-                if set(P.axes) <= set(Y.axes) or set(Y.axes) <= set(P.axes):
-                    yield self.add(self.add(Y, P, why), Q, why)     # (P + Q) + Y = (Y + P) + Q
+    def _sums(self, X, why):
+        """Each way X is a sum of several terms: as it is written, or as a product one of whose factors is."""
+        terms = self._atoms(X)
+        if len(terms) > 1:
+            yield terms
+        for P, Z in (X.made[:2], X.made[1::-1]) if X.made else ():
+            terms = self._atoms(P)
+            if len(terms) > 1:
+                yield [self.mul(T, Z, X.made[2], why) for T in terms]
+
+    def _ways(self, X, Y, summed, why):
+        """The product of X and Y summed over ``summed`` as sums of terms, by linearity in X."""
+        for terms in self._sums(X, why):
+            yield [self.mul(T, Y, summed, why) for T in terms]      # (U + V) Y = U Y + V Y
         for P, Q in (X.made[:2], X.made[1::-1]) if X.made and summed else ():
             inside = [ax for ax in summed if ax not in P.axes]      # (P Q) Y = P (Q Y), where Y meets Q alone along
             if inside and not any(ax in Y.axes for ax in X.made[2]):    # some axis and names none summed in P Q
                 outside = (*X.made[2], *(ax for ax in summed if ax in P.axes))
-                yield self.mul(P, self.mul(Q, Y, inside, why), outside, why)
+                yield [self.mul(P, self.mul(Q, Y, inside, why), outside, why)]
 
-    def _linear(self, A, B, why, p, summed=None):
-        """Where no rule bounds a product (``summed`` None: a sum) from below as it is written, the same tensor
-        written other ways by linearity: (the largest lower exponent among them with its grounds, the smallest
-        upper bound among them and ``p``). The premises the attempts named stay only if one of them is used."""
-        if self.depth == DEEP or A.lo is None or B.lo is None:
+    def _linear(self, sums, why, p=None):
+        """Where no rule bounds a tensor from below as it is written: the largest lower exponent, with its grounds,
+        among the sums of terms ``sums`` writes it as by linearity, and the smallest upper bound among them and
+        ``p``. The premises a sum names stay only if it is used."""
+        if self.depth == DEEP:
             return {}, p
-        held = self.recording, set(self.premises), len(self.balances)
+        recording, before, ways = self.recording, set(self.premises), []
         self.depth, self.recording = self.depth + 1, False
-        ways = [Z for X, Y in ((A, B), (B, A)) for Z in self._ways(X, Y, why, summed) if None in Z.up]
-        self.depth, self.recording = self.depth - 1, held[0]
-        del self.balances[held[2]:]
-        found = [Z for Z in ways if Z.lo is not None]
-        least = min((p, *(Z.up[None] for Z in ways)), key=lambda q: single(q).c)   # p itself unless one is smaller
-        if not found:
-            if least is p:
-                self.premises.intersection_update(held[1])
-            return {}, least
-        top = max(Z.lo.c for Z in found)
-        rests = min(sorted(Z.rests) for Z in found if Z.lo.c == top)
-        return {"lo": Form(top), "rests": frozenset({"linear", *rests})}, least
+        for terms in sums():                                        # a sum's products are made as it comes: the
+            terms = [Z for Z in terms if None in Z.up]              # premises named since the last one are its own
+            if terms:
+                low, size = self._added(terms, why), single(self.join(*(Z.up[None] for Z in terms))).c
+                ways.append((plainest([low["rests"]], low["lo"].c) if "lo" in low else None, size,
+                             self.premises - before))
+            self.premises = set(before)
+        self.depth, self.recording = self.depth - 1, recording
+        best = min((key for key, _, _ in ways if key), default=None)
+        tight = min((size for _, size, _ in ways if p is not None and size < single(p).c), default=None)
+        self.premises.update(*(named for key, size, named in ways if size == tight or key and key == best))
+        return ({"lo": Form(-best[0]), "rests": frozenset({"linear", *best[2]})} if best else {},
+                p if tight is None else (Form(tight),))
+
+    def _added(self, terms, why):
+        """What describes the init part of a sum of ``terms``, in no order: the sign pattern all of them have, if
+        there is one, and where a rule bounds it below, its lower exponent, grounds and the sources kept.
+
+        A term stands against the others where each of them is smaller ("dominant") or has its sign pattern ("same
+        sign"). Its Gaussian part stands where each of them is smaller, independent of that part ("independent"), or
+        bounded at its size while its rows grow ("tail": its excess over any such bound is as large). A term that
+        varies along a fixed-size axis stands where each of them is smaller or constant along it ("varies"). A
+        Gaussian part stays a source where every other term is independent of it."""
+        found, low = [], {"tag": terms[0].tag} if len({X.tag for X in terms}) == 1 else {}
+        few = lambda source, others: all(self._few(source[0], source[1] or frozenset(), Y) for Y in others)
+        for i, X in enumerate(terms):
+            if X.lo is None:
+                continue
+            rest = terms[:i] + terms[i + 1:]
+            left = [Y for Y in rest if any(f.c >= X.lo.c for f in Y.up[None])]          # those that are not smaller
+            rests = X.rests.union(["dominant"] * (len(left) < len(rest)))
+            if all(Y.tag == X.tag for Y in left):
+                found.append((X.lo, rests.union(["same sign"] * bool(left)), [s for s in X.src if few(s, rest)]))
+            elif not led(*terms):
+                for s in X.src:
+                    bounded = [Y for Y in left if not few(s, [Y])]
+                    capped = all(Y.cap is not None and Y.cap.c <= X.lo.c for Y in bounded)
+                    if capped and (self.size(s[2]) or not bounded):
+                        how = ["independent"] * (len(bounded) < len(left)) + ["tail"] * bool(bounded)
+                        found.append((X.lo, rests.union(how), [s] * few(s, rest)))
+                wavy = [g for ax, g in merge(X.varies, X.spread).items()
+                        if all(ax not in Y.axes or ax in Y.const for Y in left)]
+                if wavy:
+                    found.append((X.lo, rests.union({"varies"}, *wavy), []))
+        if found:                                                   # the largest bound, by every rule that gives it
+            best = [rule for rule in found if rule[0].c == max(other[0].c for other in found)]
+            kept = frozenset((draw, side, free, False) for rule in best for draw, side, free, _ in rule[2])
+            return low | {"lo": best[0][0], "rests": frozenset(plainest(rule[1] for rule in best)[2]), "src": kept}
+        if len(terms) > 1:
+            low |= self._linear(lambda: (terms[:i] + pieces + terms[i + 1:] for i, X in enumerate(terms)
+                                         for pieces in self._sums(X, why)), why)[0]
+        return low
 
     def _record(self, out, inputs, why, back):
         if out.lo is not None and out.lo.c > single(out.up[None]).c:
@@ -409,18 +468,10 @@ class Env:
             term = join(*caps) if shared and average and caps else plus(p, q, c)
             if term is not None:
                 up[o] = self.join(up.get(o), term, why=why)
-        image = self._image(A, B, summed) if None in up else None
-        low = self._lower(A, B, summed, image) if self.proving and None in up else {}
-        mixed = self._mixed(A, B, summed)
-        # a Gaussian part keeps its size under a factor that rescales every entry alike, or mixes its vectors with
-        # spread slices, and that is free of the draw or knows it through few images of its rows
-        keep = frozenset((draw, used, free, exact and free_of(Y, draw))
-                         for X, Y in ((A, B), (B, A)) for draw, used, free, exact in X.src
-                         if (plain(Y) if not summed else Y in mixed and summed[0] not in self.draws[draw])
-                         and (free_of(Y, draw) or self._few(draw, used or frozenset(), Y)))
-        src = image[0] if image else keep
-        if self.proving and None in up and not (low or src):        # nothing is known of it as written
-            low, up[None] = self._linear(A, B, why, up[None], summed)
+        low = self._lower(A, B, summed) if self.proving and None in up else {}
+        if self.proving and None in up and not low:                 # no rule bounds it below as it is written
+            low, up[None] = self._linear(lambda: (terms for X, Y in ((A, B), (B, A))
+                                                  for terms in self._ways(X, Y, summed, why)), why, up[None])
         signs = A.tag ^ B.tag
         apart = [Y for X, Y in ((A, B), (B, A)) if any(free_of(Y, draw) for draw, *_ in X.src)]
         images = {(X.leaf, frozenset(ax for ax in summed if ax in X.axes), Y)   # a draw met from one side: an image
@@ -438,7 +489,7 @@ class Env:
                     carried = set(X.axes) | set(summed)             # and its own noise, on the axes the product keeps
                     noise |= {(draws | more, other - carried) for more, other in Y.noise}
         gone = {t for t in A.half | B.half if any(ax in summed for X in t for ax in X.axes)}
-        out = V(axes, up, **low, deps=deps, src=src, half=(A.half | B.half) - gone,
+        out = V(axes, up, **low, deps=deps, half=(A.half | B.half) - gone,
                 noise=frozenset(entry for entry in noise if entry[1]), made=(A, B, tuple(summed)),
                 const=frozenset(ax for ax in axes if all(ax in X.const or ax not in X.axes for X in (A, B))),
                 cap=None if A.cap is None or B.cap is None else A.cap + B.cap + self.size(summed),
@@ -458,40 +509,15 @@ class Env:
         big = A if len(A.axes) >= len(B.axes) else B
         if not {*A.axes, *B.axes} <= set(big.axes):
             raise ValueError(f"{why}: axes {A.axes} and {B.axes} do not fit")
-        up = {o: self.join(A.up.get(o), B.up.get(o), why=why) for o in {*A.up, *B.up}}
+        up = {o: self.join(A.up.get(o), B.up.get(o), why=why) for o in dict.fromkeys((*A.up, *B.up))}
         start = {"base": based(A, B, still), "half": A.half & B.half}   # what describes the init part
         sole = [X for X, Y in ((A, B), (B, A)) if None not in Y.up and len(X.axes) == len(big.axes)]
         nested = len(sole) == 1 or A.half <= B.half or B.half <= A.half
         if len(sole) == 1:                                          # nothing is added to the init part
             start = {key: getattr(sole[0], key) for key in ("lo", "tag", "rests", "src", "base", "half", "spread",
                                                             "varies")}
-        elif self.proving and A.tag == B.tag:                       # one sign pattern: nothing cancels
-            X = max((X for X in (A, B) if X.lo is not None), key=lambda X: (X.lo.c, sorted(X.rests)), default=None)
-            start |= {"tag": A.tag} | ({"lo": X.lo, "rests": X.rests | {"same sign"}} if X else {})
-        elif self.proving:
-            found = []
-            for X, Y in ((A, B), (B, A)):
-                wavy = [g for ax, g in merge(X.varies, X.spread).items() if ax not in Y.axes or ax in Y.const]
-                part = frozenset((draw, side, free, False) for draw, side, free, _ in X.src      # Gaussian parts Y
-                                 if self._few(draw, side or frozenset(), Y))                    # cannot cancel
-                if X.lo is not None and all(f.c < X.lo.c for f in Y.up.get(None) or ()):
-                    found.append((X.lo, X.tag, X.rests | {"dominant"}, part))             # the other cannot cancel it
-                elif X.lo is None or led(A, B):
-                    continue
-                elif part:
-                    found.append((X.lo, None, X.rests | {"independent"}, part))           # E|a + g| >= E|g|
-                elif Y.cap is not None and Y.cap.c <= X.lo.c and any(self.size(free) for _, _, free, _ in X.src):
-                    found.append((X.lo, None, X.rests | {"tail"}, frozenset()))   # a Gaussian part on growing rows:
-                                                                    # its excess over any bound of its size is as large
-                elif wavy:
-                    found.append((X.lo, None, X.rests.union({"varies"}, *wavy), frozenset()))   # nor can a constant
-            best = [rule for rule in found if rule[0].c == max(other[0].c for other in found)]
-            if best:                                                # every largest part's sources: no operand is first
-                lo, tag, rests = min(best, key=lambda rule: sorted(rule[2]))[:3]
-                start |= {"lo": lo, "tag": tag, "rests": rests, "src": frozenset().union(*(rule[3] for rule in best))}
-            elif None in up:
-                low, up[None] = self._linear(A, B, why, up[None])
-                start |= low
+        elif self.proving:                                          # from all its terms, however it is bracketed
+            start |= self._added([X for part in (A, B) for X in self._atoms(part)], why)
         if A.hp or B.hp:
             key = ",".join(sorted(filter(None, (A.hp, B.hp))))
             self.balances.append((key, A.up.get(None), B.up.get(None)))
@@ -613,8 +639,8 @@ class Env:
         return cot | {X: self.gather(parts) for X, parts in sent.items()}
 
     def gather(self, parts):
-        """The sum of what a tensor's uses send back, the largest init part first: a small part is then added to
-        all it is small against, whatever the order of the uses."""
+        """The sum of what a tensor's uses send back, the largest init part first: its noise then stands against
+        every smaller part, whatever the order of the uses (the sum's bounds and sources know no order)."""
         size = lambda g: max((f.c for f in g.up.get(None) or ()), default=float("-inf"))
         total, *rest = sorted(parts, key=size, reverse=True)
         for g in rest:

@@ -3,7 +3,7 @@ table, and the checker refuses what is false (every plant below was once accepte
 from fractions import Fraction as Q
 
 from balance import check, derive
-from calculus import NEGATIVE, SIGNAL, Env, Undecided, V, single
+from calculus import DEEP, NEGATIVE, SIGNAL, Env, Undecided, V, single
 from lp import Form
 from models import ACTS, CASES, OPTS, PROGRAMS, attention
 
@@ -89,10 +89,18 @@ for Y in (folded, T.mul(signs, image)):
 assert gain(T.mul(signs, image, ("m",)), image) == Q(3, 2)          # written <v, G sign(G d)>, v is noise: half of n
 turns = T.hom(T.mul(G, T.data(("n", "t")), ("n",)), 0, "odd")       # the same per column of a batch: that bound holds
 T.mul(turns, T.mul(G, T.mul(v, T.data(("t",))), ("n",)), ("m",), "rewritten")   # on average over the batch, and the
-assert ("delocalised", "rewritten") in T.premises                   # premise it names stays
+assert ("delocalised", "rewritten") in T.premises                   # premise it names stays;
+T.mul(turns, T.mul(G, T.mul(T.hom(v, 1), T.data(("t",))), ("n",)), ("m",), "unused")    # with |v|, no noise, it is no
+assert ("delocalised", "unused") not in T.premises                  # smaller: a rewriting not used names nothing
 clip = lambda X, size: T.mul(T.trans(T.mul(X, T.one(size=-size)), "odd", "clip"), T.one(tag=NEGATIVE, size=size))
 assert "tail" in T.add(u, clip(u, Q(-1, 2))).rests                  # u less u clipped at its size: its tail is left;
-assert T.add(u, clip(u, 0)).lo is None                              # clipped above its size, nothing need be
+assert T.add(u, clip(u, 0)).lo is None                              # clipped above its size, nothing need be;
+assert not T.add(T.init(u), clip(u, Q(-1, 2))).src                  # and what is left is no Gaussian part of u
+twice = T.add(u, T.mul(u, T.one()))                                 # u + u has u's signs: <sign(u + u), u> is a sum
+assert T.mul(T.hom(twice, 0, "odd"), u, ("m",)).lo is not None      # of sizes
+level = T.mul(T.init(z), T.one(size=Q(-1, 2)))                      # u + c W x - clip(u): W x is independent of u, the
+for a, b, c in ((T.init(u), level, clip(u, Q(-1, 2))), (level, clip(u, Q(-1, 2)), T.init(u))):   # clip bounded; and a
+    assert {"independent", "tail"} <= T.add(T.add(a, b), c).rests   # sum is its terms, however it is bracketed
 few = back(T.mul(z, u))
 assert few.lo is not None                                           # few images of W: a lower bound
 assert T.add(few, T.mul(few, T.one(tag=NEGATIVE))).lo is None       # less itself: an image over the same side
@@ -103,8 +111,17 @@ project = T.mul(T.mul(batch, T.mul(batch, u, ("m",)), ("t",)), T.one(tag=NEGATIV
 assert T.add(u, project).lo is not None and back(T.add(u, project)).lo is None  # the same vector, built from W X
 assert back(T.mul(z, u)).lo is not None                             # and an image a vector never met changes nothing
 a = T.data(("m",))
-loud = T.add(z, T.mul(T.hom(a, 1, "pos"), T.one(size=1)))           # W x plus more of unknown size: bounds apart, so it
+more = T.mul(T.hom(a, 1, "pos"), T.one(size=1))                     # positive, of unknown size: twice it is positive;
+assert not T.add(more, more).tag                                    # u plus it stands by independence, with neither's
+assert T.add(u, more).tag not in (u.tag, more.tag)                  # signs
+loud = T.add(z, more)                                               # W x plus more of unknown size: bounds apart, so it
 assert "overlap" in T.mul(T.add(u, project), loud).rests            # may sit on the few directions that sum lacks
+tilted = T.add(a, T.mul(T.data(("m",)), T.one(size=Q(-1, 4))))      # a plus a little of other signs has not a's signs:
+assert T.mul(tilted, T.mul(a, T.hom(loud, 1)), ("m",)).lo is None   # where a |loud| is largest it may be the little;
+assert "linear" in T.mul(tilted, a, ("m",)).rests                   # against a alone the little is too small to matter
+lesser = [T.mul(T.init(X), T.one(size=-1)) for X in (u, image)]     # two small uses and a large one, sent back in
+sent = T.gather([lesser[0], z, lesser[1]]).noise                    # two orders: one sum's noise, where the large one
+assert sent == T.gather([*lesser, z]).noise and (frozenset("Wu"), frozenset("m")) in sent   # stands with either small
 both = T.add(u, z)                                                  # noise from two draws
 assert count(both, a) == 1 and count(both, u) == 2 and count(both, z2) == 2     # a vector that knows one of them
 small = lambda size: T.add(u, T.mul(a, T.one(size=size)))           # u plus a multiple of a, paired with a: noise
@@ -116,8 +133,10 @@ squares = T.mul(T.mul(u, W), W, ("m",))                             # sum_m u_m 
 assert gain(T.mul(squares, T.data(("n",)), ("n",)), squares) == 1   # as the first factor knows W too
 assert T.trans(back(z), "odd", "bounds apart").lo is None           # tanh of a large tensor that may be mostly zero
 c = T.init(T.mul(v, T.data(("n", "t")), ("n",)))                    # a scale for each column, free of u
+T.depth = DEEP                                                      # as written, with no rewriting:
 T.mul(T.mul(T.init(u), c), T.mul(a, c), ("m",), "columns")          # c_t^2 <u, a>: the columns' levels multiply, so
 rows = T.mul(T.init(W), T.mul(T.init(u), T.init(v)), ("n",), "rows")    # the average needs "delocalised"; u_m (W v)_m
+T.depth = 0
 assert {why for _, why in T.premises} & {"columns", "rows"} == {"columns"}      # needs none, W being noise along m too;
 assert count(rows, a) == 2                                          # but its rows' levels u_m differ: not noise along m
 ghost = T.mul(u, v, ("n",))                                         # u_m sum_n v_n: no axis n is left to be noise
@@ -152,7 +171,11 @@ ratio = K.mul(K.mul(K.data(("t",)), some), K.hom(K.hom(some, 1), -2, why="1/g^2"
 assert K.mul(some, ratio, ("t",)).lo is None                        # b_t / g_t, where the sum is that of b;
 signal = V(("t",), {None: (Form(0),)}, Form(0), rests=frozenset({"signal"}), deps=frozenset({(SIGNAL, None, None)}))
 assert K.add(some, signal).lo is None                               # a signal of any direction may be their negative,
-assert K.mul(w, K.mul(signal, rows, ("t",)), ("n",)).lo is None     # or lie across them
+assert K.mul(w, K.mul(signal, rows, ("t",)), ("n",)).lo is None     # or lie across them; and what follows one may
+led = V(("m",), {None: (Form(0),)}, Form(0), rests=frozenset({"signal"}), deps=signal.deps)     # be large only where
+assert "overlap" in K.mul(g, led).rests                             # g is small, free of its draw as it is: a premise;
+again = K.mul(K.mul(w, rows, ("n",)), K.one(tag=NEGATIVE))          # and less the same Gaussians, read again, nothing
+assert K.add(some, again).lo is None                                # is left
 try:
     E.data(("s",), distinct=("s",))
 except ValueError:
@@ -195,7 +218,7 @@ small = F.mul(F.hom(family, 1), F.one(size=-1))                     # small, and
 both = F.add(family, small)
 assert not both.src and "linear" in F.mul(both, tokens(), ("s",)).rests     # (P + Q) Y = P Y + Q Y
 total = F.add(F.data(("v", "t")), F.mul(both, F.data(("s", "t"), distinct=("s",)), ("s",)))
-assert {"linear", "independent"} <= total.rests                     # (Y + P D) + Q D: mixed by D, P is still Gaussian
+assert {"linear", "independent"} <= total.rests                     # Y + P D + Q D: mixed by D, P is still Gaussian
 G = Env({"a": 1, "d": 1, "s": 0}, {f"init:{p}": Q(-1, 2) for p in "KNM"}, proving=True)
 K, N, M = (G.param(p, tuple(axes), trained=False) for p, axes in (("K", "ad"), ("N", "ads"), ("M", "as")))
 image = G.mul(G.mul(K, G.hom(N, 1), ("d",)), G.hom(M, 1), ("a", "s"), "site")   # K's image of |N| |M|, which meet
@@ -203,16 +226,14 @@ assert "linear" in image.rests and ("delocalised", "site") in G.premises   # ent
 known = G.mul(G.data(("s", "d"), distinct=("s",)), G.hom(G.mul(M, G.data(("a", "s")), ("a", "s")), 1))
 assert not G.mul(M, known, ("s",)).src                              # mixed along the draw's own axis: no source left
 assert G.mul(G.data(("a", "d"), distinct=("a",)), G.data(("a",)), ("a",)).lo is None    # nor along a growing axis
-H = Env({"n": 1, "d": 1, "s": 0}, {"init:W": Q(-1, 2), "d:W": Q(-1, 2), "d:Z": Q(-1, 2), "eps": Q(0)}, proving=True)
+images = G.mul(K, G.data(("s", "d"), distinct=("s",)), ("d",))     # K's images of distinct vectors, combined by
+assert not G.mul(images, G.data(("s",)), ("s",)).src                # weights: spread, but kept as no Gaussian part
+H = Env({"n": 1, "d": 1, "s": 0}, {"init:W": Q(-1, 2), "d:W": Q(-1, 2), "d:Z": Q(-1, 2)}, proving=True)
 family, H.recording = H.mul(H.mul(H.data(("n",)), H.one(("s",))), H.param("W", ("n", "d")), ("n",)), True
 assert "linear" in H.mul(family, H.data(("s", "d"), distinct=("s",)), ("s",)).rests
-assert len(H.sites) == 1 and not H.uses                             # a rewriting is no site or use of the program,
-H.add(H.add(H.data(("d",)), H.mul(H.data(("d",)), H.one(size=-1))), H.hp("eps"))
-assert [key for key, _, _ in H.balances] == ["eps"]                 # nor are its sums balances;
-thin = H.mul(H.data(("s",)), H.one(size=-1))
-assert H.add(H.add(H.data(("s", "d")), thin), H.data(("d",))).lo is None    # a part that fits no sum is passed over
+assert len(H.sites) == 1 and not H.uses                             # a rewriting is no site or use of the program
 zero = H.param("Z", ("d",), init=False)
-assert H.add(zero, H.mul(zero, H.data(("d",)))).lo is None          # and a sum with no init part has none to rewrite
+assert H.add(zero, H.mul(zero, H.data(("d",)))).lo is None          # a sum with no init part has no terms
 
 assert not proved(reports["one unit", "sgd"], "init", "relu")       # the first plant, through the checker
 head = reports["attention", "adam"]                                 # the softmax backward is proved at init, and the
