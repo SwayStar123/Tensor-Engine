@@ -17,7 +17,7 @@ from .calculus import STOCK_CLASSES, STOCK_TRANSFORMS, STOCK_UPDATES, check_beta
 from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
-from .parameterization import STEP_FIELDS, Rule, require_branch, rule_for
+from .parameterization import RENDERED_STEP_FIELDS, Rule, require_branch, rule_for
 from .sde import BASE_RECORDS, DOMINANT_EPS, FILTER_BASE, HYBRID_LIMIT, Undetermined, base_of
 from .decay_reading import DECAY_BOX, DecayRun, holds_at, run_record
 from .param_geometry import ParamGeometry, param_geometry
@@ -113,7 +113,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
 
         # a build off the branch the step fields rest on is refused first; then an undetermined lr, eps or decay,
         # before any base value is asked for
-        require_branch(rule, ratios if branch_ratios is None else branch_ratios, STEP_FIELDS, confirmed,
+        require_branch(rule, ratios if branch_ratios is None else branch_ratios, RENDERED_STEP_FIELDS, confirmed,
                        branch_reference, base_steps)
         lr = read("lr")
         eps = None if rule.eps is None else read("eps")

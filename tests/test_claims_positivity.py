@@ -1253,6 +1253,7 @@ def test_the_spread_premises_are_exported_on_the_rules_reading_the_softmax_rows(
             assert {positivity.SPREAD_MEMBERS, positivity.SPREAD_MEMBERS_DERIVATIVE} <= set(found[name].assumes), name
         else:
             assert not found[name].qualified_by and set(found[name].assumes) == set(d.param_stated[name]), name
+            assert positivity.SPREAD_MEMBERS_DERIVATIVE not in found[name].assumes, name
     assert positivity.SPREAD_MEMBERS in found["W_out"].assumes
     assert (positivity.SPREAD_MEMBERS_DERIVATIVE in found["W_out"].assumes) is spread
 

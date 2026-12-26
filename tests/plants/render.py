@@ -4,6 +4,7 @@ from __future__ import annotations
 import functools
 import json
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 import torch
@@ -22,6 +23,7 @@ from tensor_engine.rules_data import LINKS, _load_verification, base_gains
 from tensor_engine.sde import HYBRID_LIMIT, TrainingScale, clock_bound_record, filter_record
 from tensor_engine.torch_bridge import param_groups
 from tensor_engine.verification import Level, failed
+from tests.joint_router import heads_fan
 from tests.plants import Plant
 from tests.test_batch_duration import ranged
 from tests.test_codegen import TOKENS as GPT_TOKENS, MarkerGPT
@@ -58,6 +60,18 @@ def _groups(rules, optimizer=None, stock=None, betas=(0.9, 0.99)):
                         1.0, 1e-8, base_betas=betas, optimizer=optimizer,
                         graph=None if optimizer is None else mlp(biases=False),
                         stock=optimizer is None if stock is None else stock)
+
+
+@functools.cache
+def _heads_fan_sgd():
+    return parameterize(derive_for(heads_fan(), SGD), SGD)["W_ba"]
+
+
+def _mixed_momentum(clock: str | None = None):
+    """SGD momentum groups of W_ba wider with fewer heads (its lr is its cone's), its ``clock`` read as heads^1."""
+    rule = _heads_fan_sgd() if clock is None else replace(_heads_fan_sgd(), **{clock: Mono.of(heads=1)})
+    return param_groups({"W_ba": torch.nn.Parameter(torch.ones(2, 2))}, {"W_ba": rule},
+                        {"width": 256, "heads": Fraction(1, 16)}, 1.0, 1e-8, base_betas=(0.9, 0.99), stock=True)
 
 
 RUN = DecayRun(1e-2, 0.1, 40)
@@ -275,7 +289,10 @@ PLANTS = {
         Plant(fault=lambda: _run_chosen(None), clean=_run_chosen, raises=DerivationError),
         Plant(fault=lambda: _groups(_adam()[1], SGD), clean=lambda: _groups(_adam()[1], ADAM), raises=ValueError),
         Plant(fault=lambda: _groups(_adam()[1], ADAM, betas=(0.9, 0.0)), clean=lambda: _groups(_adam()[1], ADAM),
-              raises=DerivationError)),
+              raises=DerivationError),
+        # a beta clock reading a shrinking axis at a mixed build is checked like the lr, eps and decay
+        *(Plant(fault=lambda clock=clock: _mixed_momentum(clock), clean=_mixed_momentum, raises=DerivationError)
+          for clock in ("one_minus_beta1", "one_minus_beta2"))),
     "tensor_engine.torch_bridge:param_groups.<locals>.read": Plant(
         fault=lambda: _groups(_undetermined()), clean=lambda: _groups(_adam()[1]), raises=DerivationError),
     "tensor_engine.parameterization:rule_for": (

@@ -99,7 +99,7 @@ from .init_law import InitLaw, base_law, matrices
 from .norm_ball import NormBall
 from .param_geometry import contracted
 from . import roundoff
-from .parameterization import (STEP_FIELDS, Rule, Status, factor_branches, require_branch,
+from .parameterization import (RENDERED_STEP_FIELDS, Rule, Status, factor_branches, require_branch,
                                require_factor_branch, rule_for, unit_rules)
 from .primitives import of, traced_functions
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
@@ -1306,7 +1306,7 @@ class Traced:
                              f"tuned at); reference names every axis of scale, {sorted(scale)}")
         tuned = self.ratios(reference, set())
         for rule in rules.values():
-            require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned, kwarg="reference_confirmed")
+            require_branch(rule, tuned, RENDERED_STEP_FIELDS, reference_confirmed, tuned, kwarg="reference_confirmed")
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}

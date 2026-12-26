@@ -650,8 +650,9 @@ def test_zero_init_writes_add_over_depth_as_their_updates_do(graph, how):
 @pytest.mark.parametrize("graph", [readout_into_stack, two_stage_stack])
 def test_zero_init_writes_read_as_a_clt_sum_exceed_their_stream(graph, how, monkeypatch):
     """Planted: without the built writes' coherent reading (`solve._built_writes`), they are read as a CLT sum, and
-    their depth sum at the stated coherence exceeds the stream on some ray, or that ray's reading is refused (no
+    their depth sum at the stated coherence exceeds the stream on some ray, or a ray the clean run reads is refused (no
     rescaling of its own derivation, `Derivation._check_joint_ray`)."""
+    clean = _zero_init_write_excess(graph, how, how)[1]
     monkeypatch.setattr(solve, "_built_writes", lambda *args: {})
     excess, refused = _zero_init_write_excess(graph, how, how)
-    assert excess > 0 or refused
+    assert excess > 0 or refused - clean

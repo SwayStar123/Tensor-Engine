@@ -87,6 +87,7 @@ def _schedule_factor(base, factor):
 # ----- rendering -------------------------------------------------------------------------------
 
 STEP_FIELDS = ("lr", "eps", "weight_decay")
+RENDERED_STEP_FIELDS = (*STEP_FIELDS, "one_minus_beta1", "one_minus_beta2")    # what `param_groups` renders
 
 
 @dataclass(frozen=True)
