@@ -251,12 +251,12 @@ def mixing_bound(projection, source, composition_depth):
 def _leakage(rows, iters, eps, scale) -> Stated:
     """The consensus part's per-block retention under the column eps-defect: exact for identical copies (a
     copy-constant stream), a leading-order reading with disagreement. Proved special cases, which do not discharge
-    it: for every iters the column sums are at most ``bound``; for iters >= 2 the cap n/(n+eps) holds for every
-    logit (SINKHORN_LEAKAGE) and SINKHORN_STACK_SUP gives the write-free collapse (the "only if"); the
+    it: for every iters the column sums are at most ``bound``; for iters >= 2 the cap 1/(1 + eps/n + eps^2) holds for
+    every logit (SINKHORN_LEAKAGE) and SINKHORN_STACK_SUP gives the write-free collapse (the "only if"); the
     leading-order reading with disagreement is not proved."""
     n = rows.base_size
     bound = "1 - eps/(n(1+n eps)+eps)" if n is None else f"{1 - eps / (n * (1 + n * eps) + eps):.12g}"
-    cap = bound if iters == 1 else "n/(n+eps) (SINKHORN_LEAKAGE)"
+    cap = bound if iters == 1 else "1/(1 + eps/n + eps^2) (SINKHORN_LEAKAGE)"
     bounds = "" if iters == 1 else f"; at most {bound} for every iters"
     size = "" if n is None else f", n={n}"
     text = (f"under bounded sinkhorn logits, per block the consensus of identical copies (a copy-constant stream; "
