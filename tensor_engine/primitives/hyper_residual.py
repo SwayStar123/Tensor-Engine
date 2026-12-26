@@ -43,12 +43,12 @@ STREAM_CONSENSUS = Stated(
 
 NEAR_IDENTITY_SKIP = Stated(
     "near-identity mixing",
-    "the mixing is a fixed table plus a learned part D (`offset`), and the table is the identity (the graph records it "
-    "by name, not its values); at every step the mixing before the step has stream cost n (u + v) (entry bound u, "
-    "stream sensitivity v, HyperDepth.Dynamic.Cost) and the scaled writes stream Lipschitz constants g, summed over "
-    "the blocks to O(1) (at init: D zero or O(1/L), a bias included; the budget row reads D's typical response to "
-    "stream changes, not this sup bound), and the comparison path stays bounded with bounded prefix defects; then the "
-    "executed stack's deviation is at most e^C (initial difference + prefix defect) "
+    "the mixing is the identity (its recorded table, checked) plus a learned part D, whose solved init scale times "
+    "the depth is checked O(1) (`HyperResidual.post_solve_premises`); at every step the mixing before the step has "
+    "stream cost n (u + v) (entry bound u, stream sensitivity v, HyperDepth.Dynamic.Cost) and the scaled writes "
+    "stream Lipschitz constants g, summed over the blocks to O(1) (the budget row reads D's typical change and "
+    "response to stream changes, not these sup bounds), and the comparison path stays bounded with bounded prefix "
+    "defects; then the executed stack's deviation is at most e^C (initial difference + prefix defect) "
     "(HyperDepth.Dynamic.hyper_stack_dynamic), forward; the transport and backward reads "
     "(claims.COLUMN_SUBSTOCHASTIC_TRANSPORT's exponent) take that e^C bound, the backward one as the adjoint of the "
     "e^C-Lipschitz forward map (not formalised)")
@@ -56,9 +56,9 @@ NEAR_IDENTITY_SKIP = Stated(
 MIXER_ROW_BOUND = Stated(
     "mixer row bound",
     "the learned part of a near-identity mixing is W rmsnorm(stream) + b, whose per-step change has cost n (B + 2 K) "
-    "for row bounds K = sqrt(m) max_jk |dW_jk| and B = max |db| (HyperDepth.Dynamic.projected_cost); its rows' step "
-    "is taken aligned with the normalised stream, so K is at most the change's entry scale (an unaligned or "
-    "accumulated step can exceed it by up to sqrt(m), m the stream's coordinates)")
+    "for K = max_jk sqrt(m) ||dW_jk||_2 (dW_jk the step of the row giving entry jk, m the stream's coordinates) and "
+    "B = max |db| (HyperDepth.Dynamic.projected_cost); the rows' step is taken aligned with the normalised stream, so "
+    "K is the change's entry scale (an unaligned step's entry change can be below K by up to sqrt(m))")
 
 MIXER_STREAM_SENSITIVITY = Stated(
     "mixer stream sensitivity",
@@ -202,12 +202,18 @@ class HyperResidual(Primitive):
         depth = of(start.producer).stream_depth(start.producer)
         producer = mixing.producer
         bound = None if producer is None else of(producer).mixing_bound(producer, n.name, depth)
-        near_identity = bound is None and producer is not None and _tabled(producer)
+        tabled = producer is not None and producer.kind == "offset" and "table" in producer.attrs
+        near_identity = bound is None and tabled
         if bound is None and not near_identity:
             raise DerivationError(
                 f"hyper_residual {name}: mixing {mixing.name} lacks a product bound across depth, so constrain it "
                 "with g.sinkhorn(logits, n, n, name) or torch_ops.sinkhorn(logits, eps=self.eps) "
-                "with a writable float self.eps, or add it to a fixed identity table (g.offset(..., table=...))")
+                "with a writable float self.eps, or add a learned part to a fixed identity table "
+                "(g.offset(..., table=..., table_value=eye(n)))")
+        if near_identity and (why := _not_identity(producer, n)):
+            raise DerivationError(f"hyper_residual {name}: mixing {mixing.name} adds fixed table "
+                                  f"{producer.attrs['table']!r}, which {why}, so it is no near-identity skip and the "
+                                  "mixing lacks a product bound across depth")
         from .. import copies
         copy_start = 0 in copies.exact_axes(graph).get(start.name, frozenset())
         write_producer = write.producer
@@ -230,6 +236,22 @@ class HyperResidual(Primitive):
                          free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=bound.defect,
                          mixing_port=BoundPort(1, mixing.source), mixing_bound=bound.stated,
                          doubly_stochastic=bound.doubly_stochastic)
+
+    def post_solve_premises(self, op, d, readers):
+        """A near-identity mixing's learned part D, over the blocks, must stay O(1) at init: prod (I + D_l) is at most
+        e^(L max ||D_l||) (HyperDepth.Dynamic.hyper_stack_dynamic's initial difference), and nothing bounds it once
+        D's solved init scale times the depth grows (a sigmoid gate, a Sinkhorn matrix)."""
+        from ..solve import refute_premise
+        found = super().post_solve_premises(op, d, readers)
+        if not op.attrs.get("near_identity"):
+            return found
+        learned = op.inputs[1].producer.inputs[0]
+        over = d.forward[learned.name] + op.attrs["depth"]
+        if over.le(ONE):
+            return found
+        return found + refute_premise(op, d, NEAR_IDENTITY_SKIP, (
+            f"the learned part {learned.name} of its near-identity mixing is {d.forward[learned.name]} at init, "
+            f"{over} over its {op.attrs['depth']} blocks, not O(1)", None))
 
     def own_stated(self, op, assumptions=None):
         consensus = () if op.attrs.get("near_identity") else (STREAM_CONSENSUS,)
@@ -415,9 +437,18 @@ class HyperResidual(Primitive):
                                deviations=lambda: deviations)
 
 
-def _tabled(op) -> bool:
-    """A fixed table added to a learned part: the candidate identity skip of a near-identity mixing."""
-    return op.kind == "offset" and "table" in op.attrs
+def _not_identity(op, n) -> str | None:
+    """Why offset ``op``'s recorded table is not exactly eye(n) over the mixing's (n, n) (None: it is)."""
+    table = op.attrs.get("table_value")
+    if table is None or {"table_selection", "buffer"} & op.attrs.keys():
+        return "records no fixed values"
+    if n.base_size is None:
+        return f"cannot be checked against {n.name}, whose extent is not recorded"
+    import numpy as np
+    table = np.asarray(table, dtype=float)
+    while table.ndim > 2 and table.shape[0] == 1:
+        table = table[0]                    # the executed layout's leading broadcast axes
+    return None if np.array_equal(table, np.eye(n.base_size)) else f"is not the identity eye({n.base_size})"
 
 
 def _affine_of(x: Tensor, stream: Tensor) -> bool:
@@ -436,6 +467,11 @@ def _affine_of(x: Tensor, stream: Tensor) -> bool:
             and not at.get("clamp") and "constant_gain" not in at)
 
 
+def identity(n) -> list[list[float]]:
+    """eye(n) at ``n``'s recorded extent, as an offset's table values."""
+    return [[float(i == j) for j in range(n.base_size)] for i in range(n.base_size)]
+
+
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
                       streams: int | None = None, copied: bool = True, uniform_mixing: bool = False,
                       logit_scale: float | None = None, final: str = "rms", width: int | None = None,
@@ -445,7 +481,10 @@ def conformance_graph(scale: Mono | None = None, random_biases: bool = False, ep
     graph input per stream. ``uniform_mixing``: the mixing's map zero-initialised (with eps 0, exactly uniform).
     ``logit_scale``: the mixing's logits times this fixed factor (mHC's alpha). ``final``: the collapse's norm kind.
     ``width``: the base size of the width dims. ``reuse_mixing``: a second update of the block by the same mixing.
-    ``near_identity``: the mixing is the identity table plus the logits (hyper-connections), not their Sinkhorn."""
+    ``near_identity``: the mixing is the identity table plus the logits (hyper-connections), not their Sinkhorn
+    (needs ``streams``)."""
+    if near_identity and streams is None:
+        raise ValueError("an identity table needs the streams' extent")
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", base_size=width, width=1), g.dim("n", base_size=streams)
     d_ff = g.dim("d_ff", base_size=width, width=1)
@@ -463,7 +502,8 @@ def conformance_graph(scale: Mono | None = None, random_biases: bool = False, ep
     logits = gate((n, n), "res")
     if logit_scale is not None:
         logits = g.scale(logits, ONE, "alpha_res", base_factor=logit_scale)
-    B = (g.offset(logits, "B", table="identity") if near_identity else g.sinkhorn(logits, n, n, "B", eps=eps))
+    B = (g.offset(logits, "B", table="identity", table_value=identity(n)) if near_identity
+         else g.sinkhorn(logits, n, n, "B", eps=eps))
     h = g.norm(g.mix(A, X, n, "read"), "ln")
     branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     X = g.hyper_residual(X, B, C, branch, "res", scale=scale)

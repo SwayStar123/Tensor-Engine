@@ -148,8 +148,48 @@ def test_hyper_residual_needs_a_substochastic_product_bound():
     assert g.hyper_residual(X, bounded, c, branch, "res").producer.inputs[1] is bounded
     with pytest.raises(DerivationError, match="lacks a product bound"):    # a scalar offset adds c J, not I
         g.hyper_residual(X, g.offset(m, "shifted", value=1.0), c, branch, "res2")
-    tabled = g.hyper_residual(X, g.offset(m, "tabled", table="identity"), c, branch, "res3").producer
-    assert tabled.attrs["near_identity"] and tabled.attrs["defect"] == ONE
+
+
+@pytest.mark.parametrize("table,why", [
+    (None, "records no fixed values"), (1.0, "is not the identity"), ([[1., 1.], [1., 1.]], "is not the identity"),
+    ([[2., 0.], [0., 2.]], "is not the identity"), ([[[1., 0.], [0., 1.]]], None)])
+def test_a_near_identity_mixing_needs_a_recorded_identity_table(table, why):
+    """Only a table recorded as exactly eye(n) (up to the executed layout's leading broadcast axes) is a near-identity
+    skip: J, 2I, a one-element buffer or a table without values compound to n^L or 2^L and are refused."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=2)
+    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "s", depth=L)
+    c = g.act(g.linear(X, (n,), "Wc"), "sigmoid", name="c")
+    mixing = g.offset(g.linear(X, (n, n), "Wm"), "M", table="T", table_value=table)
+    call = lambda: g.hyper_residual(X, mixing, c, g.mix(c, X, n, "read"), "res")
+    if why is None:
+        op = call().producer
+        assert op.attrs["near_identity"] and op.attrs["defect"] == ONE
+    else:
+        with pytest.raises(DerivationError, match=f"adds fixed table 'T', which {why}"):
+            call()
+
+
+@pytest.mark.parametrize("learned", ["sigmoid", "sinkhorn"])
+def test_a_near_identity_mixing_refuses_a_learned_part_order_one_at_init(learned):
+    """I + D with D Theta(1) at init (a sigmoid gate, a Sinkhorn projection) compounds over the L blocks: the skip's
+    init check (D's solved init scale times the depth O(1)) fails, so the coefficients reading it are withheld; the
+    affine D of
+    `conformance_graph(near_identity=True)` derives (`test_a_near_identity_mixing_derives_its_depth_budget`, no
+    issue)."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=2)
+    X = g.stream(g.input("streams", (n, d), encoding="dense"), "s", depth=L)
+    xh = g.norm(X, "xh", gain=False)
+    logits = g.linear(xh, (n, n), "Wm")
+    part = g.act(logits, "sigmoid", name="D") if learned == "sigmoid" else g.sinkhorn(logits, n, n, "D", eps=0)
+    c = g.act(g.linear(xh, (n,), "Wc"), "sigmoid", name="c")
+    X = g.hyper_residual(X, g.offset(part, "M", table="eye", table_value=[[1., 0.], [0., 1.]]), c,
+                         g.linear(g.mix(c, X, n, "read"), d, "Wb"), "res")
+    g.loss(g.linear(g.mix(c, X, n, "out"), vocab, "head"))
+    issues = [str(issue) for issue in derive_for(g, ADAM).issues]
+    (refused,) = [issue for issue in issues if "refuted premise: near-identity mixing" in issue]
+    assert "the learned part D of its near-identity mixing is" in refused and "not O(1)" in refused
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
@@ -157,8 +197,9 @@ def test_a_near_identity_mixing_derives_its_depth_budget(optimizer):
     """Identity plus RMS-normalised affine logits (hyper-connections): the budget row sums the mixing's per-block
     change over depth to O(1) (HyperDepth.Dynamic.hyper_stack_dynamic_lr, r <= -1 - a - s), its own step and its
     init's response to stream changes; the identity table and the affine producer's row bound are premised
-    (projected_cost), the Sinkhorn's consensus is not."""
-    d = derive_for(conformance_graph(near_identity=True), optimizer)
+    (projected_cost), the Sinkhorn's consensus is not. Without the row W_res's init is L^-1/2 (the mixing's other
+    terms bind its step alone) and the init check refutes the skip."""
+    d = derive_for(conformance_graph(near_identity=True, streams=4), optimizer)
     assert not d.issues
     for name in ("W_res", "S_res"):
         assert d.params[name].mu.get("depth") == -1
@@ -171,15 +212,16 @@ def test_a_near_identity_mixing_derives_its_depth_budget(optimizer):
 def test_a_near_identity_mixing_premises_a_producer_it_cannot_bound():
     """A tanh between the projection and the table is not the affine producer `projected_cost` bounds: its stream
     sensitivity is premised, not its row bound."""
-    g = conformance_graph(near_identity=True)
+    g = conformance_graph(near_identity=True, streams=4)
     affine = next(op for op in g.ops if op.kind == "hyper_residual").attrs["mixing_bound"]
     g = Graph()
-    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n", base_size=2)
     X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "s", depth=L)
     xh = g.norm(X, "xh", gain=False)
     m = g.act(g.linear(xh, (n, n), "Wm", zero_init=True), "tanh", name="m")
     c = g.act(g.linear(xh, (n,), "Wc"), "sigmoid", name="c")
-    op = g.hyper_residual(X, g.offset(m, "M", table="identity"), c, g.mix(c, X, n, "read"), "res").producer
+    op = g.hyper_residual(X, g.offset(m, "M", table="eye", table_value=[[1., 0.], [0., 1.]]), c,
+                          g.mix(c, X, n, "read"), "res").producer
     assert [s.name for s in affine] == ["near-identity mixing", "mixer row bound"]
     assert [s.name for s in op.attrs["mixing_bound"]] == ["near-identity mixing", "mixer stream sensitivity"]
 

@@ -38,19 +38,23 @@ class Offset(Primitive):
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None,
                buffer: str | None = None, family: BufferFamily | None = None,
-               physical_rank: int | None = None) -> Tensor:
+               physical_rank: int | None = None, table_value: list | None = None) -> Tensor:
         """``x + c`` with a fixed nonzero constant c (e.g. the 1 in AdaNorm's ``1 + scale``, an eps). At the
         level of exponents any fixed nonzero constant is O(1), whatever its magnitude (a constant factor, like
         a fixed multiplier, is below the engine's resolution): the output is max(x, 1), the constant
         dominating once x is smaller. ``value`` records c, or ``table`` names a fixed table of O(1) entries
         added instead (e.g. a buffer), for an executor (not used by the derivation). ``buffer`` names a fixed buffer
         of the executor's ``physical_rank`` axes, its trailing ones in x's executed order, whose values the executor
-        samples from the declared width ``family`` (`BufferFamily`)."""
+        samples from the declared width ``family`` (`BufferFamily`). ``table_value``: the table's entries over x's
+        dims (a trace records them in x's executed layout)."""
         if (buffer is None) != (family is None) or (buffer is None) != (physical_rank is None):
             raise ValueError(f"{name}: a buffer needs its name, family and physical rank together")
+        if table_value is not None and table is None:
+            raise ValueError(f"{name}: table values need the table's name")
         # a buffer is a table: `table` marks entries that may differ between slices (`equivariant_at`, `added_table`)
         attrs = {k: v for k, v in (("value", value), ("table", table or buffer), ("buffer", buffer),
-                                   ("buffer_family", family), ("physical_rank", physical_rank)) if v is not None}
+                                   ("buffer_family", family), ("physical_rank", physical_rank),
+                                   ("table_value", table_value)) if v is not None}
         if buffer is not None:
             attrs["buffer_order"] = list(range(physical_rank))
         return graph._op(Offset.kind, (x,), x.dims, name, **attrs)
@@ -97,8 +101,9 @@ def fixed_table(op, x, floor=None):
     buffer's stated one; a selection's recorded source holds every entry it reads)."""
     source = term.Table(op.attrs.get("table"))
     if "table_value" in op.attrs and not {"table_selection", "buffer"} & op.attrs.keys():
+        import numpy as np
         table = op.attrs["table_value"]
-        return term.Const(() if isinstance(table, (int, float)) else x.labels, table, table=source)
+        return term.Const(x.labels[len(x.labels) - np.ndim(table):], table, table=source)   # broadcast over the rest
 
     def value(ctx, whole=False):
         import torch

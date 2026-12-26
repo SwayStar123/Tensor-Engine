@@ -115,31 +115,4 @@ theorem sinkhorn_stack_mass_geom {iters : ℕ} {eps σ : ℝ} (heps : 0 < eps) (
     (fun l i j => ((sinkhorn_exec_defect eps heps.le iters (Z l)).1 i j).le)
     (fun l k => sinkhorn_column_mass_le heps.le hiters (Z l) k) hW l
 
-/-- The executed stack: Sinkhorn mixers with `eps > 0`, `iters ≥ 2` and any logits contract by `n/(n+eps)`. -/
-theorem sinkhorn_stack_sup_le {iters : ℕ} {eps σ : ℝ} (heps : 0 < eps) (hiters : 2 ≤ iters)
-    (Z : ℕ → Fin n → Fin n → ℝ) (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ)
-    (hX : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l)) :
-    ∀ l, ‖X l‖ ≤ ((n : ℝ) / (n + eps)) ^ l * ‖X 0‖ +
-      ∑ j ∈ range l, ((n : ℝ) / (n + eps)) ^ (l - 1 - j) * ‖fun k r => σ * (c j k * b j r)‖ :=
-  stack_sup_le σ _ (by positivity) X (fun l => Ops.sinkhorn iters eps (Z l)) c b hX
-    (fun l i j => ((sinkhorn_exec_defect eps heps.le iters (Z l)).1 i j).le)
-    (fun l k => sinkhorn_column_sum_le (Fin.pos k) heps hiters (Z l) k)
-
-/-- Writes of sup norm at most `W` add at most `W (n+eps)/eps` in total (the geometric sum of the stack bound),
-so the stream collapses for any depth-scaled write. -/
-theorem sinkhorn_stack_sup_geom {iters : ℕ} {eps σ : ℝ} (heps : 0 < eps) (hiters : 2 ≤ iters)
-    (Z : ℕ → Fin n → Fin n → ℝ) (X : ℕ → Fin n → Fin d → ℝ) (c : ℕ → Fin n → ℝ) (b : ℕ → Fin d → ℝ) (W : ℝ)
-    (hX : ∀ l, X (l + 1) = Ops.hyperUpdate σ (X l) (Ops.sinkhorn iters eps (Z l)) (c l) (b l))
-    (hW : ∀ j, ‖fun k r => σ * (c j k * b j r)‖ ≤ W) :
-    ∀ l, ‖X l‖ ≤ ((n : ℝ) / (n + eps)) ^ l * ‖X 0‖ + W * ((n + eps) / eps) := by
-  have hpos : (0 : ℝ) < n + eps := by positivity
-  have hq1 : (n : ℝ) / (n + eps) < 1 := by rw [div_lt_one hpos]; linarith
-  have he : W / (1 - (n : ℝ) / (n + eps)) = W * ((n + eps) / eps) := by
-    rw [show 1 - (n : ℝ) / (n + eps) = eps / (n + eps) by field_simp; ring, div_div_eq_mul_div, mul_div_assoc]
-  intro l
-  rw [← he]
-  exact stack_sup_geom σ _ W (by positivity) hq1 X _ c b hX
-    (fun l i j => ((sinkhorn_exec_defect eps heps.le iters (Z l)).1 i j).le)
-    (fun l k => sinkhorn_column_sum_le (Fin.pos k) heps hiters (Z l) k) hW l
-
 end TensorEngine.HyperDepth

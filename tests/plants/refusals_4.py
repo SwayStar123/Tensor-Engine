@@ -41,7 +41,7 @@ from tensor_engine.precision.range import Kind, Regime, Stored, block_fractions,
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import MASKED, ZERO, KeyRestriction
 from tensor_engine.primitives.depth_stack import depth_stack
-from tensor_engine.primitives.hyper_residual import HyperResidual
+from tensor_engine.primitives.hyper_residual import HyperResidual, conformance_graph
 from tensor_engine.primitives.keymask import Keymask, Visibility, _within, keymask, members, visible
 from tensor_engine.primitives.linear import Linear, _row_gradient, spatial
 from tensor_engine.primitives import position_reduce
@@ -748,7 +748,6 @@ def _first_call(primitive, name: str, run, rule_hook: str | None = None):
 def _hyper_step():
     """`conformance_graph`'s hyper_residual with four equal-extent inputs: the engine's run refuses at its Sinkhorn
     before reaching it."""
-    from tensor_engine.primitives.hyper_residual import conformance_graph
     from tensor_engine.step_constants import Stat, StepContext
     op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
     sizes = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
@@ -763,11 +762,19 @@ def _hyper_first_step(underived: bool):
     return primitive.first_step(op, [replace(xs[0], along=None) if underived else xs[0], *xs[1:]], y, sc)
 
 
+def _not_identity(attrs):
+    """`hyper_residual._not_identity` on an offset recording ``attrs`` (``extent``: n's recorded extent, default 2)."""
+    from tensor_engine.primitives.hyper_residual import _not_identity as reason
+    attrs = dict(attrs)
+    n = Graph().dim("n", base_size=attrs.pop("extent", 2))
+    return reason(SimpleNamespace(attrs=attrs), n)
+
+
 def _hyper(fault: str | None = None):
     """A copy-constant stream of n copies of d features mixed by a Sinkhorn projection (`tests.test_copies`), with one
     operand of the builder call made wrong by ``fault``."""
     g = Graph()
-    d, n = g.dim("d", width=1), g.dim("n", width=fault == "growing streams")
+    d, n = g.dim("d", width=1), g.dim("n", base_size=2, width=fault == "growing streams")
     copies = g.expand(g.input("x", (d,), encoding="dense"), (n, d), "copies", new=(0,))
     stream = g.stream(g.input("raw", (n, d), encoding="dense") if fault == "not copies" else copies, "stream",
                       depth=Mono.of(depth=1))
@@ -777,7 +784,10 @@ def _hyper(fault: str | None = None):
     operands |= {"no stream dim": {"stream": g.input("flat", (), encoding="dense")}, "mixing dims": {"mixing": write},
                  "write dims": {"write": logits}, "branch dims": {"branch": copies},
                  "unbounded mixing": {"mixing": logits},
-                 "scalar offset": {"mixing": g.offset(logits, "shifted", value=1.0)}}.get(fault, {})
+                 "scalar offset": {"mixing": g.offset(logits, "shifted", value=1.0)},
+                 "identity table": {"mixing": g.offset(logits, "skip", table="eye", table_value=[[1., 0.], [0., 1.]])},
+                 "ones table": {"mixing": g.offset(logits, "ones", table="ones", table_value=[[1., 1.], [1., 1.]])}
+                 }.get(fault, {})
     return g.hyper_residual(*operands.values(), "res")
 
 
@@ -831,7 +841,16 @@ PRIMITIVES = {
         for f, raises in (("no stream dim", ValueError), ("growing streams", DerivationError),
                           ("mixing dims", ValueError), ("write dims", ValueError), ("branch dims", ValueError),
                           ("unbounded mixing", DerivationError), ("scalar offset", DerivationError),
-                          ("not copies", DerivationError))),
+                          ("not copies", DerivationError))) + (
+        Plant(lambda: _hyper("ones table"), lambda: _hyper("identity table"), raises=DerivationError),),
+    "tensor_engine.primitives.hyper_residual:conformance_graph": Plant(
+        lambda: conformance_graph(near_identity=True), lambda: conformance_graph(near_identity=True, streams=4),
+        raises=ValueError),
+    "tensor_engine.primitives.hyper_residual:_not_identity": tuple(
+        Plant(lambda t=t: _not_identity(t), lambda: _not_identity({"table_value": [[[1., 0.], [0., 1.]]]}))
+        for t in ({"table_value": [[1., 1.], [1., 1.]]}, {"table_value": [[2., 0.], [0., 2.]]},
+                  {"table_value": 1.0}, {}, {"table_value": [[1., 0.], [0., 1.]], "buffer": "eye"},
+                  {"table_value": [[1., 0.], [0., 1.]], "extent": None})),
     "tensor_engine.primitives.linear:Linear._row_profile": Plant(lambda: _row_profile((1, 2, 3, 4)),
                                                                  lambda: _row_profile((1, 2, 1, 2)),
                                                                  raises=FirstStepRefused),
