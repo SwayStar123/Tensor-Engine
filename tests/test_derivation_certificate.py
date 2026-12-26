@@ -1571,11 +1571,12 @@ def test_an_added_zero_init_parameter_passes_its_input_exact_scale(fault):
 
 @needs_core
 @pytest.mark.parametrize("fault", [None, "law=gaussian", "mapped=1", "kind=linear"])
-def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault):
+def test_a_divisor_is_read_attained_where_the_core_decides_its_scale(fault):
     """`Cert.exactScale`: x + 0's forward replay does not show its scale attained, but the core decides its exact scale
-    (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading it as a divisor needs no stated
-    premise. With the bias declared drawn or value-mapped it has no exact scale and the divisor rests on the premise,
-    which the engine does not state (it shows the divisor attained)."""
+    (its input's, `GOp.passes`) and its terms peak there at x*, so the norm reading the sum as a divisor needs no stated
+    premise. With the bias value-mapped it has no exact scale, but the sum's scale is still its embedding term's: the
+    bias's term, read at its bound (`upperOf`), stays below it, so no divisor premise is read either (the engine's own
+    reading, `solve._unattained_divisors`)."""
     premise = attained_divisors("b").name
     emitted = _zero_bias_cert(fault)
     assert certificate.token(premise) not in emitted.text
@@ -1587,7 +1588,7 @@ def test_a_divisor_is_read_attained_where_the_core_decides_its_exact_scale(fault
     if fault == "law=gaussian":     # declared drawn with no init exponent numbered: refused before any row
         assert verdicts and all("sigma[b] is no variable" in v for v in verdicts), verdicts
         return
-    assert verdicts and unstated == ([] if fault is None else verdicts), verdicts
+    assert verdicts and not unstated, verdicts
 
 
 @needs_core
