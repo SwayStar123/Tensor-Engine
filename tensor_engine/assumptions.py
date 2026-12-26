@@ -1951,6 +1951,14 @@ EXPERT_CONTRAST = Stated(
     "The post-step members' Gram form is at least lambda > 0 on zero-sum weights over A u B (on paper): the flip "
     "term's lower side, which no rule reads.")
 
+# decided, never stated: `route margin`'s beta where the theorems below give it
+ROUTE_MARGIN_EXPONENT = Stated(
+    "route margin exponent",
+    "At a fresh Gaussian read the cutoff gap has the small-gap law with beta = 1 (`RouteFlips.Gaussian`: "
+    "fresh_margin_one at scale S / m, linear_fresh for a Gaussian router's read, fresh_flip for any step's flip; "
+    "`RouteFlips.FirstStep.routed_first` for the router's own first Adam or sign step), so the flip term's default "
+    "beta is proved there; its scale's growth with N is `route margin`'s, stated.")
+
 ROUTE_MARGIN = Stated(
     "route margin",
     "A route's flip term reads the margin at the ranking tensor (`rules.ranking_tensor`), at its forward scale sigma, "

@@ -68,7 +68,7 @@ from tensor_engine import measurable, onset, validate
 from tensor_engine.onset import DegenerateInit
 from tensor_engine.defn.matrix import POSITIONS
 from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, SPREAD_ROUTING, Run, SelectionTail,
-                                            eps_selections, moe_block, rebase_routes, route,
+                                            eps_selections, moe_block, refresh_routed_support, route,
                                             selection_crossovers, support_stated)
 from tensor_engine.defn.selected_updates import row_keeping_use, router_use_splits
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
@@ -271,7 +271,7 @@ def test_a_normalised_single_selection_gives_the_router_no_gradient(growing_expe
 def _rebased(graph, sizes):
     """``graph`` with these reference sizes (by dim name) and its routes' exposures re-derived at them."""
     g = copy.deepcopy(graph, {id(d): replace(d, base_size=sizes[n]) for n, d in graph.dims.items() if n in sizes})
-    rebase_routes(g, {})
+    refresh_routed_support(g)
     return g
 
 
@@ -3622,3 +3622,29 @@ def test_held_reading_states_boundary_avoidance_once(case):
     d = derive_for(_counterexample(case), ADAM)
     names = [s.name for s in held_reading(d).stated]
     assert names.count("boundary avoidance") == 1
+
+
+@pytest.mark.parametrize("router, bias, scale, derived", [
+    ("router", False, "init", True),                # a fresh Gaussian read through a sigmoid
+    ("router", False, "training", False),           # trained scores: beta stays `route margin`'s
+    ("router", True, "init", False),                # a selection bias shifts the ranking off the fresh read
+    ("sum", False, "init", False),                  # the ranking is formed by a sum, not one matrix use's rows
+])
+def test_the_margin_exponent_is_decided_only_at_a_fresh_gaussian_read(router, bias, scale, derived):
+    """`selection.fresh_read`: beta = 1 is recorded derived (`ROUTE_MARGIN_EXPONENT`, RouteFlips.Gaussian) exactly
+    where the selection ranks a Gaussian router's read at init without a bias; `route margin` stays stated."""
+    from tensor_engine.assumptions import ROUTE_MARGIN, ROUTE_MARGIN_EXPONENT, Decision
+    g = Graph()
+    x = g.input("x", g.dim("in"), encoding="dense")
+    members, n = g.dim("members", base_size=4), g.dim("n", width=1)
+    logits = g.linear(x, members, "router")
+    if router == "sum":
+        logits = g.add(logits, g.linear(x, members, "router_b"), "logits")
+    scores = g.act(logits, "sigmoid", "scores")
+    routed = g.route(scores, g.linear(x, (members, n), "V"), members, g.dim("top", base_size=2), "routed",
+                     selection_bias=bias)
+    g.loss(g.linear(routed, g.dim("classes"), "readout"))
+    d = derive_for(g, ADAM, Assumptions(gradient_scale=scale))
+    decided = [item for item in d.decided if item.name == ROUTE_MARGIN_EXPONENT.name]
+    assert [item.outcome for item in decided] == ([Decision.DERIVED] if derived else [])
+    assert ROUTE_MARGIN in d.stated

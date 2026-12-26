@@ -13,7 +13,7 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set",
                                  "TensorEngine.Proofs.RouteFlips.Gate")
 LEAN_OPENS = ("MeasureTheory",)
 # the Gaussian margin law at a fresh read and the first-step crossings (`RouteFlips/Gaussian.lean`, `FirstStep.lean`):
-# proved, not yet read by any rule
+# they decide `route margin exponent` (`defn.selection.fresh_read`); no rule reads them
 EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.boundary_witness",
                                    "RouteFlips.twoScale_witness", "RouteFlips.Gaussian.gaussian_gap",
                                    "RouteFlips.Gaussian.cdf_bounds", "RouteFlips.Gaussian.costs",
