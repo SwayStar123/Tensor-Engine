@@ -285,11 +285,11 @@ def structuralHolds (g : GOp) : String → Bool
   | "two entries" | "three centred entries" => g.group.any Gradient.grows
   | _ => false
 
-/-- Row `r` is attained for op `g` on structural conditions it meets and premises each shown by the core or stated for
-    it and not decided by the engine. -/
+/-- Row `r` is attained for op `g` on structural conditions it meets and premises each shown by the core or read at
+    it (`Cert.premised`). -/
 def readingAttained (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
   (r.attained && r.structural.all (structuralHolds g) &&
-    r.premises.all fun p => g.shows p || c.statedFor g.out p && (c.decided.lookup p).isNone) || oneHotUpdate c g r
+    r.premises.all fun p => g.shows p || c.premised g.out p) || oneHotUpdate c g r
 
 /-- Every direct term needs an attained passthrough row in each variant, the role of an emission or acting part
     carrying the channel it reaches (`withEmits`); a role with no row, as in a kind without passthrough rows, is the

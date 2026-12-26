@@ -430,16 +430,20 @@ class Decision(Choice):
 @dataclass(frozen=True)
 class Decided:
     """An obligation the engine decided itself (`Derivation.decided`): its ``name``, ``outcome`` and ``reason`` (the
-    derivation, bound or failure). A failed reading with a ``ray`` is refuted only on that witnessed ray."""
+    derivation, bound or failure). A failed reading with a ``ray`` is refuted only on that witnessed ray. ``at``: the op
+    outputs it was decided at (empty: every op; the certificate checker reads a premise's statement elsewhere)."""
     name: str
     outcome: Decision
     reason: str
     ray: str | None = None
+    at: tuple[str, ...] = ()
 
     def __post_init__(self):
         object.__setattr__(self, "outcome", _parse(self.outcome, Decision, False, "decision"))
         if not self.name or not self.reason or (self.ray is not None and not isinstance(self.ray, str)):
             raise ValueError(f"decided obligation {self.name!r}: a name and a reason, with an optional ray label")
+        if self.outcome is Decision.FAILED and self.at:
+            raise ValueError(f"decided obligation {self.name!r}: a failure is not scoped to ops")
 
 
 EXCHANGE_EXECUTION_ARITHMETIC = Stated(

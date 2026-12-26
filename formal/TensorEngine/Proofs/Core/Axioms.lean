@@ -24,6 +24,7 @@ import TensorEngine.Proofs.Core.NetsorTrainKink
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
+import TensorEngine.Proofs.Core.Premised
 import TensorEngine.Proofs.Core.Premises
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
@@ -389,6 +390,10 @@ namespace TensorEngine.Core.Cert
 #print axioms lower_share_le
 #print axioms propagationGainPart_share_free
 #print axioms floorPremised_stated
+#print axioms decidedHere_iff
+#print axioms premised_iff
+#print axioms premised_failed
+#print axioms premised_undecided
 #print axioms coreAverage_true
 
 end TensorEngine.Core.Cert

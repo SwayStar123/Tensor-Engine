@@ -4706,7 +4706,8 @@ def _decide_grown_operators(d: Derivation, bounded: set[str]) -> None:
 
 
 def decide(d: Derivation, obligation: Stated | Decided, outcome: Decision, reason: str) -> None:
-    """Record ``obligation`` decided with ``outcome`` (`Derivation.decided`), joining the reasons of one outcome."""
+    """Record ``obligation`` decided with ``outcome`` (`Derivation.decided`) at every op, joining the reasons of one
+    outcome."""
     ray = obligation.ray if isinstance(obligation, Decided) else None
     same = [o for o in d.decided if o.name == obligation.name and o.outcome is outcome and o.ray == ray]
     rest = tuple(o for o in d.decided if o not in same)
@@ -8313,7 +8314,7 @@ def _moment_decisions(contexts: list) -> tuple[Decided, ...]:
     for ctx in contexts:
         for premise, out in ctx.moment_decisions:
             found[premise].add(out)
-    return tuple(Decided(name, Decision.DERIVED, f"{', '.join(sorted(ops))}: `Cert.moment`")
+    return tuple(Decided(name, Decision.DERIVED, f"{', '.join(sorted(ops))}: `Cert.moment`", at=tuple(sorted(ops)))
                  for name, ops in sorted(found.items()))
 
 

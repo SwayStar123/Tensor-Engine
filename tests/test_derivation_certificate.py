@@ -14,7 +14,8 @@ import pytest
 
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
                            param_geometry, parameterize, provenance, rules, solve)
-from tensor_engine.assumptions import ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Structure, attained_divisors
+from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Decided, Decision, Structure,
+                                      attained_divisors)
 from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
@@ -270,11 +271,27 @@ def test_a_premise_refuted_at_its_op_is_not_stated_there():
 def test_only_an_undecided_record_leaves_its_stated_premise_undecided():
     """`Decision.UNDECIDED` (the engine could not decide: the premise stays stated) emits no decided line; a failed
     record (refuted) emits one, which the core reads over the statement."""
-    from tensor_engine.assumptions import Decided, Decision
-
     d = SimpleNamespace(decided=(Decided("p", Decision.UNDECIDED, "no certificate"), Decided("q", Decision.FAILED, "x"),
                                  Decided("r", Decision.DERIVED, "y")), lazy=lambda: ())
-    assert [name for name, _ in certificate._decisions(d, [])] == ["q", "r"]
+    assert [name for name, *_ in certificate._decisions(d, [])] == ["q", "r"]
+
+
+@needs_core
+def test_a_decision_withdraws_its_premises_statement_only_at_the_ops_it_names():
+    """A `decided` line naming ops (`Decided.at`) withdraws the statement of `change terms not anticorrelated`, which
+    mlp's dense layers read (`Cert.premised`), at those ops alone; naming none, at every op."""
+    _, e = _emitted()
+
+    def certified(at: tuple[str, ...]) -> int:
+        decided = (Decided(_NONCANCELLING, Decision.DERIVED, "`y`", at=at),)
+        lines = e.text.split("\n") + [certificate.decided_line(*item) for item in
+                                       certificate._decisions(SimpleNamespace(decided=decided, lazy=lambda: ()), [])]
+        bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+        report, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
+        return sum(verdict == "certified" for verdict in report.verdicts.values())
+
+    assert certified(("h0",)) == certified(("h0", "h1")) == 9
+    assert certified(("W_h1",)) == certified(("h0", "W_out")) == certified(()) == 0
 
 
 @needs_core

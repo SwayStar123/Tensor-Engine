@@ -1,6 +1,6 @@
 /- Soundness of the credit decision (`Core/Credit.lean`): in the strict check, every claim a row of a certified
    coefficient's LP reads is credited by the table for the side it is pinned to (`reread`: a moment alternative's claims)
-   or else the row's, each of its own conditions a premise of the row stated for the row's ops and undecided. Relative to the table's declared sides and conditions, `rowSide`, and the row's claims list
+   or else the row's, each of its own conditions a premise of the row read at the row's ops (`Cert.premised`). Relative to the table's declared sides and conditions, `rowSide`, and the row's claims list
    (`checkRow`'s `read.1`) holding every claim its check relies on (for a replay, its `used`: the claims
    `usedExpr` counts, a superset of those the engine logs; that it holds every claim a row rests on is not mechanised); a row reading no claim is vacuously credited. -/
 import TensorEngine.Proofs.Core.Cert
@@ -10,8 +10,8 @@ namespace TensorEngine.Core.Cert
 open TensorEngine.Generated
 
 /-- Row `r`, justified by `w`, checks and every claim it reads (a reading no claim carries aside) has a credit table
-    entry, exact or of the side the claim is pinned to, else the row's, whose own conditions are stated, undecided
-    premises of the row. -/
+    entry, exact or of the side the claim is pinned to, else the row's, whose own conditions are premises of the row
+    read at its ops. -/
 def Credited (c : Cert) (rs : List Replay) (r : Solver.Row) (w : Why) : Prop :=
   ∃ read, checkRow c rs r w = .ok read ∧ ∀ name pin, (name, pin) ∈ read.1 → readingsAt.any (·.1 == name) = false →
     ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = pin.getD (rowSide c w)) ∧

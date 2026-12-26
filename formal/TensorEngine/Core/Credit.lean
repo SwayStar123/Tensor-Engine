@@ -27,9 +27,9 @@ def rowOps (c : Cert) : Why → List String
   | .rule _ calls | .require calls => calls.filterMap fun k => (c.calls[k]?).bind fun call => (c.ops[call.op]?).map (·.out)
   | _ => c.ops.map (·.out)
 
-/-- `cond` is stated for each of the row's ops and not decided by the engine. -/
+/-- `cond` may be read at each of the row's ops (`Cert.premised`). -/
 def conditionStated (c : Cert) (ops : List String) (cond : String) : Bool :=
-  ops.all (c.statedFor · cond) && (c.decided.lookup cond).isNone
+  ops.all (c.premised · cond)
 
 /-- Why `cr`, read by a row of ops `ops` resting on `premises`, is not credited (`none`: all its conditions are). -/
 def conditionFault (c : Cert) (ops premises : List String) (cr : Credit) : Option String :=

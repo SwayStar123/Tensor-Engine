@@ -396,6 +396,11 @@ def _given(d, axis: str, index: dict) -> list[str]:
     return [f"given {i} {given[v]}" for v, i in index.items() if v in given]
 
 
+def decided_line(name: str, how: str, at: tuple[str, ...]) -> str:
+    """A `decided` line, naming the ops it was decided at (none: every op)."""
+    return f"decided {token(name)} {token(how)}" + (f" {','.join(map(token, at))}" if at else "")
+
+
 def _decisions(d, lexes):
     """Bind the same failure scopes throughout the chain. Absorption is structural, not a ray comparison."""
     failed = {item.name for item in d.decided if item.outcome is Decision.FAILED}
@@ -410,11 +415,11 @@ def _decisions(d, lexes):
         if item.outcome is Decision.UNDECIDED:      # not decided: the premise stays stated
             continue
         if item.outcome is not Decision.FAILED:
-            yield item.name, _deciders(item.reason)
+            yield item.name, _deciders(item.reason), item.at
         elif item.name in scoped:
-            yield item.name, "failed:" + ("|".join(scoped[item.name]) or "-")
+            yield item.name, "failed:" + ("|".join(scoped[item.name]) or "-"), ()
         else:
-            yield item.name, "failed"
+            yield item.name, "failed", ()
 
 
 def _step_lines(d, optimizer, rendered: dict, weights: dict) -> tuple[list[str], list[str], dict]:
@@ -478,7 +483,7 @@ def emit(run: Callable, optimizer=None) -> tuple[object, list[Emitted]]:
             lines += _given(derivation, axis, enc.index)
         pins = [f"pin {i}" for i in cert.pins]
         premises = list(stated)
-        premises += [f"decided {token(name)} {token(why)}" for name, why in decided]
+        premises += [decided_line(*item) for item in decided]
         point = "point " + " ".join(str(q) for q in cert.point)
         bound = digest(lines + pins + [point] + premises)
         lines += [f"row {b} {sc.form_text(form)}" for form, b in cert.rows[:cert.base_row_count]]

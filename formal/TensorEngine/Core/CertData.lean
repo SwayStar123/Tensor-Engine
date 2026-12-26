@@ -146,6 +146,7 @@ structure Cert where
   stated : List String                    -- premises stated for the whole derivation
   statedAt : List (String × String) := [] -- (premise, op output): stated for that op only
   decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
+  decidedOps : List (String × Option (List String)) := []   -- per decided line: the ops it decided at (none: every op)
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   sxs : List (String × Rules.Step.Reading) := []    -- each stepped parameter's step reading (`sx`; trusted as `xf` is)
   coefs : List (String × String × Option Rat) := []  -- the step coefficients: kind, parameter, exponent (none: no one scale)
@@ -454,17 +455,27 @@ def wholePremises : List String := [limitPremise]
 def Cert.statedFor (c : Cert) (out p : String) : Bool :=
   c.stated.contains p || !wholePremises.contains p && c.statedAt.contains (p, out)
 
+/-- The engine decided premise `p` at op output `out`: by a decided line naming no op or naming `out`, or by any
+    failed one (`failed`, `failed:` and its rays: a failure is not scoped to ops). -/
+def Cert.decidedHere (c : Cert) (out p : String) : Bool :=
+  c.decided.any (fun (q, how) => q == p && how.startsWith "failed") ||
+    c.decidedOps.any fun (q, ops) => q == p && ops.all (·.contains out)
+
+/-- Premise `p` may be read at op output `out`: stated for it and not decided there by the engine. -/
+def Cert.premised (c : Cert) (out p : String) : Bool :=
+  c.statedFor out p && !c.decidedHere out p
+
 /-- Premise `p` is stated for the whole derivation, or for some op unless it is a premise on the whole model. -/
 def Cert.statedAny (c : Cert) (p : String) : Bool :=
   c.stated.contains p || !wholePremises.contains p && c.statedAt.any (·.1 == p)
 
 /-- Whether op `g`'s floored-divisor branch (`floorReading` of its `floor_bound` field) rests on its per-op premise
-    (`Generated.readingsAt`'s family for the reading, `<family> at <op>`), stated and not decided by the engine. -/
+    (`Generated.readingsAt`'s family for the reading, `<family> at <op>`), read at it (`Cert.premised`). -/
 def Cert.floorPremised (c : Cert) (g : GOp) (f : Protocol.Fields) : Bool :=
   let reading := floorReading (Protocol.str f "floor_bound" "0" == "1")
   Generated.readingsAt.any fun (key, family) => key == reading &&
     let premise := s!"{family} at {g.out}"
-    c.statedFor g.out premise && (c.decided.lookup premise).isNone
+    c.premised g.out premise
 
 /-- Whether op `g`'s engine entry reads only its averaged count coherent (`averagedPremised`), on its premise
     (`Generated.rests`' for `averagedReading`) stated and not decided by the engine. -/
@@ -636,14 +647,16 @@ def Cert.moment (c : Cert) (j : Nat) : Option String := do
     guard (["offset", "add", "bias", "score_bias"].contains kind && c.orthogonal g)
     return "orthogonal addends"
 
+/-- The premises `Cert.moment` shows. -/
+def momentPremises : List String := ["orthogonal addends", "independent product factors", "nonzero norm rows"]
+
 /-- Whether the core shows `premise` at op `op` (`indep`, `product`, `averages`, `freeCounts`, the op's moves). -/
 def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
   (c.indep.getD op false && independentPremises.contains premise) ||
     (c.product.getD op false && premise == productPremise) ||
     ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise) ||
     (c.ops[op]?).any (·.shows premise) ||
-    (["orthogonal addends", "independent product factors", "nonzero norm rows"].contains premise &&
-      c.moment op == some premise)
+    (momentPremises.contains premise && c.moment op == some premise)
 
 /-- The premise a backward edge's `linear_backward_random` reading rests on: the backward route's to replace. -/
 def bwdPremise : String := "random backward independence"
@@ -683,7 +696,7 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
     the engine's Python decided is not stated undecided, so it too gives way to the (weaker) alternative premises. -/
 def Cert.alternative (c : Cert) (out claim premise : String) : Option Generated.MomentAlternative := do
   let a ← Generated.momentAlternatives.find? fun a => a.claim == claim && a.premise == premise
-  let premised := fun q => c.statedFor out q && (c.decided.lookup q).isNone
+  let premised := c.premised out
   guard (!a.premises.isEmpty && !a.claims.isEmpty && !premised premise && a.premises.all premised)
   pure a
 
@@ -721,16 +734,17 @@ def restsOn (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (S
     (if limit then swapped.map (·, limitPremise) else [])
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
-    premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use or
-    given way to its alternative (`restsOn`). -/
+    premise the engine's Python decided at this op is not stated, even if also listed stated, unless discharged at this
+    use or given way to its alternative (`restsOn`). -/
 def unstated (c : Cert) (op : Nat) (rests : List (String × String)) : Option Rejection :=
   let out := ((c.ops[op]?).map (·.out)).getD ""
-  let missing := rests.find? fun (_, premise) => !c.statedFor out premise || (c.decided.lookup premise).isSome
+  let missing := rests.find? fun (_, premise) => !c.premised out premise
   missing.map fun (claim, premise) =>
-    match c.decided.lookup premise with
+    match if c.decidedHere out premise then c.decided.lookup premise else Option.none with
     | some how =>
       let also := if c.statedFor out premise then ", and listed stated" else ""
-      let why := if independentPremises.contains premise || premise == productPremise || premise == positionPremise then
+      let why := if independentPremises.contains premise || premise == productPremise || premise == positionPremise ||
+          momentPremises.contains premise then
           "not shown by the core at this use"
         else "no core fact checker"
       ⟨"decided premise", s!"{claim} rests on {premise}, decided by the engine ({how}){also}: {why}"⟩
@@ -1138,9 +1152,17 @@ def line (c : Cert) (l : String) : Except String Cert := do
     let entry := (kind, ← Protocol.pctDecode n, ← if q == "-" then pure none else some <$> rat q)
     if c.coefs.any fun e => e.1 == entry.1 && e.2.1 == entry.2.1 then throw s!"two coef lines of {kind} {n}"
     pure { c with coefs := c.coefs ++ [entry] }
-  | ["decided", n, how] =>
-    let premise := (← Protocol.pctDecode n, ← Protocol.pctDecode how)
-    pure { c with graph := c.graph ++ [l], decided := c.decided ++ [premise] }
+  | "decided" :: n :: how :: scope => do
+    let premise ← Protocol.pctDecode n
+    let ops ← match scope with
+      | [] => pure Option.none
+      | [ops] => some <$> (ops.splitOn ",").mapM fun o => do
+          let out ← Protocol.pctDecode o
+          if !c.ops.any (·.out == out) then throw s!"a decided line at {out}, no op's output"
+          pure out
+      | _ => throw "a decided line: name, how and at most one op list"
+    pure { c with graph := c.graph ++ [l], decided := c.decided ++ [(premise, ← Protocol.pctDecode how)],
+                  decidedOps := c.decidedOps ++ [(premise, ops)] }
   | ts => throw s!"bad certificate line {ts.take 3}"
 
 def parse (text : String) : Except String Cert := do

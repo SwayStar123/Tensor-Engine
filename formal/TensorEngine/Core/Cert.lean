@@ -152,7 +152,7 @@ def untied (c : Cert) (tables : List String) : Option (List String) :=
 def lowerReplay (c : Cert) (g : GOp) (rt : Routing) (channel : String) (kept : List (Env × Expr)) (read : List String)
     (terms : List (Exp × Exp)) (eff : Effects) :
     Option (List (Env × Expr) × List String × List (Exp × Exp) × Effects) := do
-  guard (c.statedFor g.out Generated.noncancellingChange && (c.decided.lookup Generated.noncancellingChange).isNone)
+  guard (c.premised g.out Generated.noncancellingChange)
   let gone ← unattainedRoles c g "delta" read Option.none rt.unchanged
   guard (!gone.isEmpty)
   let rg := { rt with gains := true }

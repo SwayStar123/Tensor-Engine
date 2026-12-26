@@ -343,8 +343,8 @@ def decided(graph, assumptions) -> tuple[Decided, ...]:
     for scale, regime in REGIMES.items():
         found = budgets(graph, replace(assumptions, gradient_scale=scale))
         for outcome, certified in ((Decision.DERIVED, True), (Decision.UNDECIDED, False)):
-            if reasons := list(dict.fromkeys(b.reason for use, b in found.items()
-                                             if use in read and b.certified == certified)):
+            uses = [use for use, b in found.items() if use in read and b.certified == certified]
+            if reasons := list(dict.fromkeys(found[use].reason for use in uses)):
                 tail = " (Gaussian draws; `init_law.stated` restates the regime under another law)" if certified else ""
-                out.append(Decided(regime.name, outcome, "; ".join(reasons) + tail))
+                out.append(Decided(regime.name, outcome, "; ".join(reasons) + tail, at=tuple(uses)))
     return tuple(out)
