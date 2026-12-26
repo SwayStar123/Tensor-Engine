@@ -648,6 +648,8 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"DeltaMemory.{name}" for name in (
     "shared_projection_state_floor", "shared_projection_read_moment", "shared_projection_witness",
     "shared_projection_read_witness", "erasure_state_energy", "erasure_state_energy_witness",
     "erasure_predict_sigma", "erasure_predict_sigma_witness", "erase_step_mean", "erase_step_mean_witness"))
+# the reverse chain rule and its delta-rule instance on the executed scan (the backward claims' adjoint G_s)
+EXTRA_THEOREMS += tuple(f"Chain.Reverse.{name}" for name in ("gradient", "affine_gradient", "adjoint_bound", "scan"))
 
 # Attainment of the terms the delta_rule / shortconv / bounded_decay rules return (`positivity.ATTAINS`; keys as the
 # instrumentation of tests/test_claims_positivity.py derives them).

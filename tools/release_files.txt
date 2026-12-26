@@ -1525,6 +1525,7 @@ formal/TensorEngine/Proofs/Calculus/Semi.lean
 formal/TensorEngine/Proofs/Calculus/Tangent.lean
 formal/TensorEngine/Proofs/Capture.lean
 formal/TensorEngine/Proofs/ChainBound.lean
+formal/TensorEngine/Proofs/ChainReverse.lean
 formal/TensorEngine/Proofs/CharSupport.lean
 formal/TensorEngine/Proofs/Chart.lean
 formal/TensorEngine/Proofs/Coefficients.lean
@@ -3139,6 +3140,7 @@ formal/TensorEngine/Proofs/Readouts/GeometricChaining.lean
 formal/TensorEngine/Proofs/Readouts/Transfer.lean
 formal/TensorEngine/Proofs/Readouts/UniformLimits.lean
 formal/TensorEngine/Proofs/Recurrence.lean
+formal/TensorEngine/Proofs/Recurrence/Backward.lean
 formal/TensorEngine/Proofs/Recurrence/DecayWeights.lean
 formal/TensorEngine/Proofs/Recurrence/Erasure.lean
 formal/TensorEngine/Proofs/Recurrence/ErasureWitness.lean
