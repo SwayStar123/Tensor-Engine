@@ -525,8 +525,8 @@ class Env:
                 elif clear:                                         # (capped, or delocalised as the count above states)
                     noise.add((draws, left - set(Y.axes)))          # summed with one: the rows it does not share
                     if free.issuperset(summed):                     # and, noise along all it is summed over, that
-                        carried = set(X.axes) | set(summed)         # one's own noise on the axes the product keeps
-                        noise |= {(draws | more, other - carried) for more, other in Y.noise}
+                        noise |= {(draws | more, other - set(X.axes))       # one's own noise on the axes it does
+                                  for more, other in Y.noise}               # not share
         out = V(axes, up, **low, deps=deps, noise=frozenset(entry for entry in noise if entry[1]),
                 made=(A, B, tuple(summed)),
                 const=frozenset(ax for ax in axes if all(ax in X.const or ax not in X.axes for X in (A, B))),

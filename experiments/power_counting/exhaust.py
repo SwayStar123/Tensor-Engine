@@ -98,6 +98,7 @@ def fitted(atoms, state, exprs, sizes, draws):
                 x = build(R, expr, memo).x
                 total[:, j, i] += np.abs(x).mean() / count, np.square(x).mean() / count
                 R.tape.clear()
+    assert np.all(np.isfinite(total)), "a measured size is not finite"
     return [(fit(sizes, mean), fit(sizes, np.sqrt(square))) for mean, square in zip(*total)]
 
 
