@@ -17,7 +17,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.bounda
                                    "RouteFlips.twoScale_witness", "RouteFlips.Gaussian.gaussian_gap",
                                    "RouteFlips.Gaussian.cdf_bounds", "RouteFlips.Gaussian.costs",
                                    "RouteFlips.Gaussian.slope_pos", "RouteFlips.Gaussian.slope_eq",
-                                   "RouteFlips.Gaussian.slope_le", "RouteFlips.Gaussian.fresh_margin_one",
+                                   "RouteFlips.Gaussian.slope_le", "RouteFlips.Gaussian.fresh_gap",
+                                   "RouteFlips.Gaussian.fresh_margin_one", "RouteFlips.Gaussian.linear_fresh",
                                    "RouteFlips.Gaussian.linear_margin", "RouteFlips.Gaussian.fresh_flip",
                                    "RouteFlips.Gaussian.fresh_flip_sup", "RouteFlips.Gaussian.fresh_share_le")
 

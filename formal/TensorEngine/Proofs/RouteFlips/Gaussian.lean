@@ -1,7 +1,4 @@
-import TensorEngine.OpsReal
 import TensorEngine.Proofs.RouteFlips.Crossing
-import TensorEngine.Proofs.AdamSde.Shift
-import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.PostFilter.CoordShift
@@ -665,14 +662,14 @@ lemma budget_le (N k : ℕ) (h : ℝ) :
     Finset.mul_sum, ← sum_add_distrib]
   exact sum_le_sum fun i _ => loss_upper A _ h
 
-/-- The replaced share: `E[L / k] ≤ (h m + h² k (1 - 1/N) / 2) / k` under oscillation below `S h`. -/
+/-- The replaced share: `E[L / k] ≤ (h m + h² k (1 - 1/N) / 2) / k + P(oscillation ≥ S h)` for any step. -/
 theorem fresh_share_le {s : Ω → Fin N → ℝ}
     (u : Ω → Fin N → ℝ) {S h : ℝ} (hs : Fresh μ s S) (hk : 0 < k) (hkN : k ≤ N)
-    (hS : 0 < S) (hh : 0 < h)
-    (hu : ∀ᵐ ω ∂μ, ∀ i j, u ω j - u ω i < S*h)
-    (hc : Integrable (excess s u k) μ) :
+    (hS : 0 < S) (hh : 0 < h) :
     (∫ ω, excess s u k ω / (k : ℝ) ∂μ) ≤
-      (h * slope N k + h^2 * swapCost N k) / (k : ℝ) := by
+      (h * slope N k + h^2 * swapCost N k) / (k : ℝ) + μ.real (tail u (S*h)) := by
+  have := hs.prob
+  have hkr : (0 : ℝ) < k := by exact_mod_cast hk
   have hm := scale_meas (N := N) S
   have hb : AEStronglyMeasurable (budget k (S*h)) (μ.map s) :=
     (budget_meas N k (S*h)).aestronglyMeasurable
@@ -682,14 +679,39 @@ theorem fresh_share_le {s : Ω → Fin N → ℝ}
     apply (integrable_map_measure (budget_meas N k (S*h)).aestronglyMeasurable
       hm.aemeasurable).mpr
     simpa only [Function.comp_def, budget_scale k hS] using budget_int N k h
-  rw [integral_div]
-  apply div_le_div_of_nonneg_right _ (by positivity)
-  refine (integral_mono_ae hc hi ?_).trans ?_
-  · filter_upwards [hu] with ω hω using count_le _ _ (mul_pos hS hh).le hkN hω
-  · rw [← integral_map hs.1.aemeasurable hb, hs.2, integral_map hm.aemeasurable
+  have hB : (∫ ω, budget k (S*h) (s ω) ∂μ) ≤ h * slope N k + h^2 * swapCost N k := by
+    rw [← integral_map hs.1.aemeasurable hb, hs.2, integral_map hm.aemeasurable
       (budget_meas N k (S*h)).aestronglyMeasurable]
     simp_rw [budget_scale k hS]
     exact budget_le N k h
+  have hB0 : 0 ≤ ∫ ω, budget k (S*h) (s ω) ∂μ := integral_nonneg fun ω =>
+    sum_nonneg fun A _ => sum_nonneg fun _ hi => lost_nonneg hi _ (mul_pos hS hh).le
+  let T := toMeasurable μ (tail u (S*h))
+  have hT : Integrable (T.indicator fun _ => (k : ℝ)) μ :=
+    (integrable_const _).indicator (measurableSet_toMeasurable μ _)
+  have hpt (ω : Ω) : excess s u k ω ≤ budget k (S*h) (s ω) + T.indicator (fun _ => (k : ℝ)) ω := by
+    by_cases ht : ω ∈ tail u (S*h)
+    · have hsub : excess s u k ω ≤ k := by
+        unfold excess
+        exact_mod_cast (card_le_card sdiff_subset).trans (routeSel_exp_topK (s ω) k hkN).1.le
+      rw [Set.indicator_of_mem (subset_toMeasurable μ _ ht)]
+      linarith [show 0 ≤ budget k (S*h) (s ω) from
+        sum_nonneg fun A _ => sum_nonneg fun _ hi => lost_nonneg hi _ (mul_pos hS hh).le]
+    · have hu : ∀ i j, u ω j - u ω i < S*h := fun i j => not_le.mp fun hl => ht ⟨i, j, hl⟩
+      exact (count_le _ _ (mul_pos hS hh).le hkN hu).trans
+        (le_add_of_nonneg_right (Set.indicator_nonneg (fun _ _ => hkr.le) _))
+  have hTk : (∫ ω, T.indicator (fun _ => (k : ℝ)) ω ∂μ) = k * μ.real (tail u (S*h)) := by
+    rw [integral_indicator_const _ (measurableSet_toMeasurable μ _), smul_eq_mul, mul_comm,
+      measureReal_def, measureReal_def, measure_toMeasurable]
+  rw [integral_div, div_le_iff₀ hkr, add_mul, div_mul_cancel₀ _ hkr.ne', mul_comm _ (k : ℝ)]
+  by_cases hc : Integrable (excess s u k) μ
+  · refine (integral_mono hc (hi.add hT) hpt).trans ?_
+    simp only [Pi.add_apply]
+    rw [integral_add hi hT, hTk]
+    linarith
+  · rw [integral_undef hc]
+    have := measureReal_nonneg (μ := μ) (s := tail u (S*h))
+    nlinarith
 
 lemma ind_int (A : Finset (Fin N)) : Integrable ((cone A).indicator (proj (dir A))) (stdPi N) :=
   ((proj_mem _).integrable (by norm_num)).indicator (cone_meas A)

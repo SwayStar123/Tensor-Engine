@@ -22,7 +22,9 @@ namespace TensorEngine
 #print axioms RouteFlips.Gaussian.slope_pos
 #print axioms RouteFlips.Gaussian.slope_eq
 #print axioms RouteFlips.Gaussian.slope_le
+#print axioms RouteFlips.Gaussian.fresh_gap
 #print axioms RouteFlips.Gaussian.fresh_margin_one
+#print axioms RouteFlips.Gaussian.linear_fresh
 #print axioms RouteFlips.Gaussian.linear_margin
 #print axioms RouteFlips.Gaussian.fresh_flip
 #print axioms RouteFlips.Gaussian.fresh_flip_sup
