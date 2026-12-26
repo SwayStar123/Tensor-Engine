@@ -1,6 +1,7 @@
 """Which blocker families stand between the derivation certificates and coverage (what-ifs, never verdicts). Per
-coefficient of each model's certificates under Adam, its stack: the families it needs, found by accepting its blocker's
-family (`Cert.Rejection`) and re-checking until it is certified or its blocker is one no what-if accepts. Then the
+coefficient of each model's certificates under Adam (exponents and step coefficients), its stack: the families it needs
+in the order it meets them, found by accepting its blocker's family (`Cert.Rejection`) and re-checking until it is
+certified or its blocker is one no what-if accepts; stacks are grouped by kind, chain and end. Then the
 smallest family sets (over those stacks; greedy, and marked so, past `SEARCH` candidates) whose stacks certify at least
 each target count, each pruned by joint re-checks (the core's `cert-whatif`, duals re-solved over the rows it accepts:
 `certificate.redual`): a stack is one coefficient's path, and a joint set's re-solved duals can need fewer families.
@@ -20,30 +21,40 @@ from tools.derivation_certificate import ZOO, checked, plain
 
 MODELS = ("llama-dense", *ZOO)
 SEARCH = 200_000        # family sets tried per size before the search falls back to greedy
+EXPONENT = "exponent"
 GIVEN = {"given": "given input"}  # a given exponent's stack ends at once: an input, never certified
 CREDIT = "credit "       # a claim's credit blocker family (`Core/Credit.lean`)
 
 
+def blocker(report: certificate.Report, kind: str, v) -> tuple[str | None, bool]:
+    """Coefficient ``v`` of ``kind`` (an exponent or a step kind): the family that blocks it (``None``: certified) and
+    whether a what-if may accept it."""
+    if kind == EXPONENT:
+        verdict = report.verdicts[v]
+        return report.blockers[v] if verdict.startswith("uncertified") else (GIVEN.get(verdict), False)
+    return (None, False) if report.steps[kind, v] == "certified" else report.step_blockers[kind, v]
+
+
 def stacks(emitted: dict) -> dict:
-    """Per coefficient ``(model, solve, variable)``: its stack and the family that ends it (``None``: certified)."""
-    need = {(m, k, e.variables[i]): frozenset() for m, es in emitted.items() for k, e in enumerate(es)
+    """Per coefficient ``(model, solve, kind, variable)``: the families it needs in the order it meets them, and the
+    family that ends it (``None``: certified)."""
+    need = {(m, k, EXPONENT, e.variables[i]): () for m, es in emitted.items() for k, e in enumerate(es)
             for i in e.solution}
+    need |= {(m, k, kind, name): () for m, es in emitted.items() for k, e in enumerate(es) for kind, name in e.steps}
     done = {}
     while need:
         groups = {}
-        for (m, k, v), accept in need.items():
-            groups.setdefault((m, accept), []).append((k, v))
+        for key, chain in need.items():
+            groups.setdefault((key[0], frozenset(chain)), []).append((key, chain))
         need = {}
-        for (m, accept), names in groups.items():
+        for (m, accept), members in groups.items():
             reports = checked(emitted[m], accept)
-            for k, v in names:
-                report = reports[k]
-                verdict = report.verdicts[v]
-                family, open_ = report.blockers[v] if verdict.startswith("uncertified") else (GIVEN.get(verdict), False)
+            for (_, k, kind, v), chain in members:
+                family, open_ = blocker(reports[k], kind, v)
                 if open_ and family not in accept:
-                    need[m, k, v] = accept | {family}
+                    need[m, k, kind, v] = (*chain, family)
                 else:
-                    done[m, k, v] = (accept, family)
+                    done[m, k, kind, v] = (chain, family)
     return done
 
 
@@ -91,7 +102,7 @@ def credit_targets(done: dict) -> list[tuple[str, tuple[int, int, int]]]:
             if f.startswith(CREDIT):
                 row = counts.setdefault(f.removeprefix(CREDIT), [0, 0, 0])
                 row[0 if family is None else 2] += 1
-                row[1] += family is None and accept == {f}
+                row[1] += family is None and set(accept) == {f}
     return sorted(((c, tuple(r)) for c, r in counts.items()), key=lambda cr: (-cr[1][0], -cr[1][2], cr[0]))
 
 
@@ -134,14 +145,24 @@ def main() -> None:
         emitted[m] = emit(m)
         print(f"emitted {m}", flush=True)
     done = stacks(emitted)
-    print(f"coefficients {len(done)}, certified strictly {sum(not s and f is None for s, f in done.values())}")
-    print("stacks (families accepted, then the family that ends it; - certified):")
-    for (m, k, v), (accept, family) in sorted(done.items(), key=lambda kv: (kv[0][0], kv[0][1], str(kv[0][2]))):
-        print(f"  {m}.{k} {v}: {'|'.join(sorted(accept)) or '-'} -> {family or '-'}")
+    kinds = (EXPONENT, *certificate.STEP_KINDS)
+    for kind in kinds:
+        of_kind = [(chain, family) for key, (chain, family) in done.items() if key[2] == kind]
+        print(f"{kind}: {len(of_kind)}, certified strictly {sum(not c and f is None for c, f in of_kind)}, "
+              f"with every accepted family {sum(f is None for _, f in of_kind)}")
+    print("chains (kind: count  families in the order met -> the family that ends it; - certified):")
+    chains = Counter((key[2], chain, family) for key, (chain, family) in done.items())
+    for (kind, chain, family), n in sorted(chains.items(),
+                                           key=lambda kv: (kinds.index(kv[0][0]), -kv[1], kv[0][1], kv[0][2] or "")):
+        print(f"  {kind}: {n:4d}  {' > '.join(chain) or '-'} -> {family or '-'}")
+    print("stacks:")
+    order = lambda kv: (kv[0][0], kv[0][1], kinds.index(kv[0][2]), str(kv[0][3]))  # noqa: E731
+    for (m, k, kind, v), (chain, family) in sorted(done.items(), key=order):
+        print(f"  {m}.{k} {kind} {v}: {' > '.join(chain) or '-'} -> {family or '-'}")
     print("ending families:")
     for family, n in Counter(f for _, f in done.values() if f).most_common():
         print(f"  {n:4d}  {family}")
-    reachable = [accept for accept, family in done.values() if family is None]
+    reachable = [frozenset(chain) for chain, family in done.values() if family is None]
     print(f"reachable by accepting families: {len(reachable)}")
     for family, n in Counter(f for s in reachable for f in s).most_common():
         print(f"  {n:4d}  {family}")
@@ -153,7 +174,7 @@ def main() -> None:
     @cache
     def joint(accept: frozenset) -> int:
         return sum(r == "certified" for es in emitted.values() for report in checked(es, accept)
-                   for r in report.verdicts.values())
+                   for r in (*report.verdicts.values(), *report.steps.values()))
 
     for target in dict.fromkeys([*args.targets, len(reachable)]):
         chosen, exact = smallest(reachable, target)

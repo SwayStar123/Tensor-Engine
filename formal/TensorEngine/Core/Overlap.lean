@@ -21,14 +21,14 @@
    An average of softmax rows over m = Theta(1) keys per query (`averages`; the op's three counts are keys per query,
    queries per key, value coordinates, the first read) has its values' scale: out = sum_j p_j v_j with
    p >= 0, sum p = 1 is a convex combination, so |out_e| <= max_j |v_je|, and over m positions
-   RMS(out)^2 <= m max RMS(v)^2 (the upper side, no premise). For v = W_v h with W_v a fresh draw neither p nor h
+   RMS(out)^2 <= m max RMS(v)^2 (the upper side, no premise; `Orthogonal.convex_upper`). For v = W_v h with W_v a fresh draw neither p nor h
    reads, E_{W_v}|out|^2 = sigma_v^2 p^T G p, G the Gram of h over the positions; h a lookup, or a sum of lookups
    (normed over the map's coordinates), has G = sum_k s_k B_k + O(n^-1/2), B_k the indicator of equal ids, s_k >= 0,
    sum s_k = 1, so p^T G p >= sum_k s_k / m = 1/m (the lower side, `Proofs/Core/Overlap.lean`'s `convex_gram_lower`
    for the inequality). A norm of a sum of lookups and maps of draws apart from them and from the maps' inputs (`ledBy`)
    has G = s G_L + G_R + O(n^-1/2), s the lookups' share, G_R a Gram, so p^T G p >= s / m (`led_gram_lower`): Theta(1/m)
    where the checker finds a table's init scale at the sum's forward scale at x* (`Cert.ledTied`). The Gram law is
-   trusted like the others. Any other h gives the upper side only. The position premise is discharged only where all
+   trusted like the others. Any other values give the upper side only. The position premise is discharged only where all
    three counts are width-free (`freeCounts`). -/
 import TensorEngine.Core.Dependence
 import TensorEngine.Rules.Exp
@@ -265,19 +265,26 @@ def ledBy (a : Analysis) (ops : List Op) (cs : List Carry) (m : MapAt) (h : Stri
     some (x, (lookupsOf a ops cs leaves).map (·.2))
   else none
 
-/-- An attention average over m = Theta(1) keys per query (the first of its three counts) of softmax rows whose values
-    are a map of a fresh draw that neither the weights nor the map's input read: it has its values' scale from above
-    (none: not that shape), and from below (`some true`) where the map's input is `lookupBuilt` or `ledBy` lookups. -/
+/-- The average `o` with weights `w` has its values' scale from below: its values are a map of a fresh draw that
+    neither the weights nor the map's input read, that input `lookupBuilt` or `ledBy` lookups. -/
+def bothSides (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) (w : String) : Bool :=
+  (do
+    let m ← mapBehind ops cs (← o.node.ins[1]?)
+    let p ← m.op.node.param
+    let h ← m.op.node.ins[0]?
+    guard (a.fresh m.op.node p && a.fresh { o.node with ins := [w] } p)
+    pure (lookupBuilt a ops cs m h || (ledBy a ops cs m h).isSome)).getD false
+
+/-- An attention average over m = Theta(1) keys per query (the first of its three counts) of softmax rows: it has its
+    values' scale from above whatever its values (none: not that shape), and from below (`some true`) where
+    `bothSides`. -/
 def averageAt (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) : Option Bool := do
   let w ← o.node.ins[0]?
-  let v ← o.node.ins[1]?
+  let _ ← o.node.ins[1]?
   let _ ← rowsBehind ops cs w
-  let m ← mapBehind ops cs v
-  let p ← m.op.node.param
-  let h ← m.op.node.ins[0]?
   if o.data.roles == [some Role.weights, some Role.values] && o.data.sizes.length == 3 &&
-      o.data.sizes[0]? == some Exp.one && a.fresh m.op.node p && a.fresh { o.node with ins := [w] } p then
-    some (lookupBuilt a ops cs m h || (ledBy a ops cs m h).isSome)
+      o.data.sizes[0]? == some Exp.one then
+    some (bothSides a ops cs o w)
   else none
 
 /-- Per op: whether its average has its values' scale from both sides (`some true`) or above only, none: undecided. -/

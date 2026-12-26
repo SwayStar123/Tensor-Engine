@@ -74,6 +74,14 @@ theorem block_second_moment {T : ι → Ω → ℝ} (hL : ∀ j ∈ s, MemLp (T 
     _ = s.card * ∑ j ∈ s, ∫ ω, T j ω ^ 2 ∂μ := by
         rw [integral_const_mul, integral_finsetSum _ hsq]
 
+/-- An average's upper side whatever its values (`Core/Overlap.lean`'s `averages`): weights `p` nonnegative summing to
+    one, so each coordinate of `sum_j p_j v_j` squares to at most `sum_j p_j v_j^2`, at most the largest `v_j^2`
+    (Jensen). -/
+theorem convex_upper {m : ℕ} (p v : Fin m → ℝ) (hp : ∀ i, 0 ≤ p i) (hs : ∑ i, p i = 1) :
+    (∑ i, p i * v i) ^ 2 ≤ ∑ i, p i * v i ^ 2 := by
+  simpa [smul_eq_mul] using
+    (even_two.convexOn_pow).map_sum_le (t := Finset.univ) (fun i _ => hp i) hs (fun i _ => Set.mem_univ (v i))
+
 /-- An average's second moment over a lookup-built input (`Core/Overlap.lean`'s `averages`): the weights `p` are
     nonnegative and sum to one over `m` positions, the Gram is a convex combination `sum_k s_k B_k` of equality
     indicators (each with ones on its diagonal), so `p^T G p >= 1 / m`. -/

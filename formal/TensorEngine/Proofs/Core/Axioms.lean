@@ -210,6 +210,7 @@ namespace TensorEngine.Orthogonal
 #print axioms sum_second_moment
 #print axioms blocks_orthogonal
 #print axioms block_second_moment
+#print axioms convex_upper
 #print axioms convex_gram_lower
 #print axioms led_gram_lower
 
@@ -612,6 +613,7 @@ namespace TensorEngine.Core.Overlap
 #print axioms pairShared_sound
 #print axioms grams_sound
 #print axioms lookupBuilt_sound
+#print axioms bothSides_sound
 #print axioms averageAt_sound
 #print axioms summands_spec
 #print axioms ledBy_sound

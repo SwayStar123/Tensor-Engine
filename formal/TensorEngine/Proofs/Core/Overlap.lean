@@ -11,12 +11,14 @@
    (`Proofs/Core/Dependence.lean`).
 
    An average of softmax rows over m = Theta(1) keys per query (`averages`): the structural shape is proved
-   (`averages_sound`, `lookupBuilt_sound`): softmax-row weights, three counts the first of size one, values a map of a fresh draw that neither the
-   weights nor the map's input read, and for both sides a lookup or sum of lookups behind that input, or a norm of a sum
+   (`averages_sound`, `averageAt_sound`, `bothSides_sound`, `lookupBuilt_sound`): softmax-row weights and three counts the first of size
+   one; for both sides also values a map of a fresh draw that neither the weights nor the map's input read, and a
+   lookup or sum of lookups behind that input, or a norm of a sum
    of lookups and maps of draws apart from them (`ledBy_sound`, `leads_sound`; their share Theta(1) at x* is
    `Cert.ledTied`'s). Not proved: the Gram law, E_{W_v}|out|^2 = sigma_v^2 p^T G p with G = sum_k s_k B_k + O(n^-1/2)
-   (for a led input, the lookups' share of that plus a Gram, the cross terms O(n^-1/2)), and the upper side's convex
-   bound |out_e| <= max_j |v_je|; the Gram bounds p^T G p >= 1/m and >= share/m for p >= 0, sum p = 1 are
+   (for a led input, the lookups' share of that plus a Gram, the cross terms O(n^-1/2)), and that the declared weights
+   and values are the average's. The upper side's bound (sum_j p_j v_j)^2 <= sum_j p_j v_j^2 is
+   `Orthogonal.convex_upper`; the Gram bounds p^T G p >= 1/m and >= share/m for p >= 0, sum p = 1 are
    `Orthogonal.convex_gram_lower` and `Orthogonal.led_gram_lower`. -/
 import Mathlib.Logic.Relation
 import TensorEngine.Core.Overlap
@@ -329,25 +331,47 @@ theorem ledBy_sound {a : Analysis} {m : MapAt} {h x : String} {outs : List Strin
           exact .inr ⟨mt, q, rfl, hq, fun hq' => by simp [hq'] at hnt, hng, fresh_independent hf⟩
   · cases hc
 
-/-- An average's values' scale is decided at a softmax-row average over a width-free keys-per-query count whose values are a map
-    of a draw that neither the weights nor the map's input read; `true` (both sides) at a lookup-built input. -/
+/-- The lower side's evidence: values a map of a draw that neither the weights nor the map's input read, that input
+    lookup-built or lookup-led. -/
+theorem bothSides_sound {a : Analysis} {w : String} (ha : a = analyse (ops.map (·.node)) cs)
+    (h : bothSides a ops cs o w = true) :
+    ∃ (v : String) (m : MapAt) (p h0 : String), o.node.ins[1]? = some v ∧ mapBehind ops cs v = some m ∧
+      m.op.node.param = some p ∧ m.op.node.ins[0]? = some h0 ∧
+      Independent.{u, v} (ops.map (·.node)) cs m.op.node p ∧
+      Independent.{u, v} (ops.map (·.node)) cs { o.node with ins := [w] } p ∧
+      (lookupBuilt a ops cs m h0 || (ledBy a ops cs m h0).isSome) = true := by
+  subst ha
+  simp only [bothSides, bind, Option.getD_eq_iff, Option.bind_eq_some_iff] at h
+  rcases h with ⟨v, hv, m, hm, p, hp, h0, hh, u, hg, hc⟩ | ⟨hn, hf⟩
+  · simp only [guard] at hg
+    split at hg
+    · rename_i hcond
+      simp only [Bool.and_eq_true] at hcond
+      simp only [pure, Option.some.injEq] at hc
+      exact ⟨v, m, p, h0, hv, hm, hp, hh, fresh_independent hcond.1, fresh_independent hcond.2, hc⟩
+    · cases hg
+  · cases hf
+
+/-- An average's values' scale is decided at a softmax-row average over a width-free keys-per-query count (from above,
+    the convex bound, whatever its values); `true` (both sides) where `bothSides_sound`'s evidence holds. -/
 theorem averageAt_sound {a : Analysis} {e : Bool} (ha : a = analyse (ops.map (·.node)) cs)
     (h : averageAt a ops cs o = some e) :
     o.data.roles = [some Role.weights, some Role.values] ∧ o.data.sizes.length = 3 ∧ o.data.sizes[0]? = some Exp.one ∧
-    ∃ (w r v : String) (m : MapAt) (p h0 : String), o.node.ins[0]? = some w ∧ rowsBehind ops cs w = some r ∧ o.node.ins[1]? = some v ∧
-      mapBehind ops cs v = some m ∧ m.op.node.param = some p ∧ m.op.node.ins[0]? = some h0 ∧
-      Independent.{u, v} (ops.map (·.node)) cs m.op.node p ∧
-      Independent.{u, v} (ops.map (·.node)) cs { o.node with ins := [w] } p ∧
-      (lookupBuilt a ops cs m h0 || (ledBy a ops cs m h0).isSome) = e := by
-  subst ha
+    ∃ (w r : String), o.node.ins[0]? = some w ∧ rowsBehind ops cs w = some r ∧ (o.node.ins[1]?).isSome ∧
+      (e = true →
+        ∃ (v : String) (m : MapAt) (p h0 : String), o.node.ins[1]? = some v ∧ mapBehind ops cs v = some m ∧
+          m.op.node.param = some p ∧ m.op.node.ins[0]? = some h0 ∧
+          Independent.{u, v} (ops.map (·.node)) cs m.op.node p ∧
+          Independent.{u, v} (ops.map (·.node)) cs { o.node with ins := [w] } p ∧
+          (lookupBuilt a ops cs m h0 || (ledBy a ops cs m h0).isSome) = true) := by
   simp only [averageAt, bind, Option.bind_eq_some_iff] at h
-  obtain ⟨w, hw, v, hv, r, hr, m, hm, p, hp, h0, hh, hc⟩ := h
+  obtain ⟨w, hw, v, hv, r, hr, hc⟩ := h
   split at hc
   · rename_i hcond
     cases hc
-    simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, Bool.not_eq_true'] at hcond
-    obtain ⟨⟨⟨⟨hroles, hlen⟩, hsz⟩, hf1⟩, hf2⟩ := hcond
-    exact ⟨hroles, hlen, hsz, w, r, v, m, p, h0, hw, hr, hv, hm, hp, hh, fresh_independent hf1, fresh_independent hf2, rfl⟩
+    simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+    obtain ⟨⟨hroles, hlen⟩, hsz⟩ := hcond
+    exact ⟨hroles, hlen, hsz, w, r, hw, hr, by simp [hv], fun he => bothSides_sound ha he⟩
   · cases hc
 
 /-- A decided op is an average `averageAt_sound` describes. -/
