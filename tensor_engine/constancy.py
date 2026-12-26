@@ -3,11 +3,12 @@ The graph is sent entry by entry, one node per tensor: a fixed entrywise op (`en
 scalar multiple or its term's instructions, every other tensor an atom in its producer's declared range. A constant
 tensor takes one value at every value of the atoms, so of the inputs and parameters: its total derivative in anything
 upstream is zero in exact arithmetic. A parameter's use every path from which to the loss passes one passes it no
-gradient (`cut_uses`: `onset` leaves a parameter whose every use is cut unstepped). Each tensor's hull bounds its
+gradient in exact arithmetic (`cut_uses`; in floats a rounding residue): `onset` leaves a parameter whose every use is
+cut unstepped, `GRADIENT_CUT_PARAMETER` stated. Each tensor's hull bounds its
 entries (never a law: nothing says a value is attained).
 
 Trusted: the encoding (each node is its op entry by entry), the producers' declared bounds and the activations' flat
-pieces. Without the core nothing is read: no tensor is constant and every hull is unbounded."""
+pieces, and the step from a constant tensor to a zero gradient (the chain rule through `cut_uses`' path walk). Without the core nothing is read: no tensor is constant and every hull is unbounded."""
 from __future__ import annotations
 
 import math
@@ -157,15 +158,18 @@ def cut_uses(graph: Graph) -> frozenset[str]:
     """The parameter uses (by output name) every path from which to the loss passes a tensor that cannot vary: each
     passes its parameter a gradient zero in exact arithmetic."""
     def compute():
-        read = reading(graph)
+        read, updates = reading(graph), {}
+        for op in graph.ops:       # a block's update reaches its stream start (`Graph.downstream_tensors`)
+            if op.stream_role == "update":
+                updates.setdefault(Graph.stream_of(op.output).name, []).append(op.output)
         seen, pending = set(), list(graph.loss_inputs)
         while pending:
             t = pending.pop()
             if t.name in seen:
                 continue
             seen.add(t.name)
-            if not read[t.name][0] and t.producer is not None:
-                pending += t.producer.inputs
+            if not read[t.name][0]:
+                pending += updates.get(t.name, []) + ([] if t.producer is None else list(t.producer.inputs))
         return frozenset(op.output.name for op in graph.ops if op.param is not None
                          and (op.output.name not in seen or read[op.output.name][0]))
     return rule_memo.once(("constancy cuts", graph), graph, compute)

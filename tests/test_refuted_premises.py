@@ -7,7 +7,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MSE, derive_for, parameterize, trace
 from tensor_engine.activations import bounded_decay
-from tensor_engine.assumptions import Decision
+from tensor_engine.assumptions import GRADIENT_CUT_PARAMETER, Decision
 from tensor_engine.exponents import ONE
 from tensor_engine.parameterization import Status
 from tensor_engine.provenance import NONCANCELLING
@@ -66,11 +66,11 @@ LIVE = {
 
 @pytest.mark.parametrize("kind", DEAD)
 def test_a_parameter_behind_a_tensor_that_cannot_vary_is_left_unstepped(kind):
-    """The core decides the tensor constant (`constancy.cut_uses`): the parameter gets no step, and no premise its
-    rule would have rested on is stated."""
+    """The core decides the tensor constant (`constancy.cut_uses`): the parameter gets no step, its gradient zero in
+    exact arithmetic only (`GRADIENT_CUT_PARAMETER`), and no premise its rule would have rested on is stated."""
     assert _gradient(DEAD[kind], "a") < 1e-15      # the graph's own cancellation, executed
     d, rules = _derived(DEAD[kind])
-    assert "a.weight" in d.unstepped
+    assert d.unstepped["a.weight"][0] == GRADIENT_CUT_PARAMETER
     assert rules["a.weight"].status is Status.UNSTEPPED and rules["a.weight"].lr is None
     assert not rules["a.weight"].refused
     assert _coefficients(d, rules, "b.weight") is None      # the live branch beside it keeps its rule

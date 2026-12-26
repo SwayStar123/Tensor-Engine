@@ -407,11 +407,9 @@ def gradient_free(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
 
 def gradient_cut(graph: Graph) -> frozenset[str]:
     """The `gradient_free` parameters whose every gradient path is cut by the graph's structure (a stop-gradient, a
-    detached use, a tensor that cannot vary: `constancy.cut_uses`), through no invariance: their gradient is zero in
-    exact arithmetic."""
+    detached use), through no invariance: their gradient is zero in any arithmetic."""
     # (cut is a subset of gradient_free, so no `zero` argument is needed)
-    reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False),
-                                 constancy.cut_uses(graph))
+    reached, _ = _live_gradients(graph, dict.fromkeys(graph.tensors), dict.fromkeys(graph.params, False))
     return loss_read(graph) - reached
 
 
@@ -419,7 +417,8 @@ def gradient_cuts(graph: Graph) -> tuple[frozenset[str], dict[str, frozenset]]:
     """What zeroes a loss gradient beyond the ops' terms (the certificate's trusted `ign` and `cut`): the tensors the
     loss ignores (`loss_ignored`), and per op (by output name) the slots (input index, `PARAM`) whose gradient is zero
     at any value: flat (`Primitive.flat_at`), a detached parameter use, one the loss is invariant to in its parameter
-    (`Invariances.null_uses`), or one every path from which passes a tensor that cannot vary (`constancy.cut_uses`)."""
+    (`Invariances.null_uses`), or one every path from which passes a tensor that cannot vary (`constancy.cut_uses`;
+    the last two zero in exact arithmetic only)."""
     null = invariances(graph, dominated=eps_dominated(graph)).null_uses | constancy.cut_uses(graph)
 
     def cut(op):
