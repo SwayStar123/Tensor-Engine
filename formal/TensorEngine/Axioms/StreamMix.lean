@@ -8,6 +8,8 @@ namespace TensorEngine
 
 #print axioms weighted_sum_coherent_identity_holds
 #print axioms weighted_sum_coherent_scaling_holds
+#print axioms coherent_sum_identity_holds
+#print axioms coherent_sum_lower_holds
 #print axioms weighted_sum_orthogonal_identity_holds
 #print axioms weighted_sum_orthogonal_scaling_holds
 #print axioms coefficient_gradient_identity_holds

@@ -994,6 +994,7 @@ def upperClaims : List (String × Nat) := [
   ("attention_sublayer_bounds", 0),
   ("block_softmax_derivative", 1),
   ("bounded_matrix_action", 0),
+  ("coherent_sum", 0),
   ("column_substochastic_transport", 1),
   ("contract_backward_keys", 2),
   ("contract_backward_queries", 2),

@@ -15,8 +15,8 @@ inductive Reaches (ns : List (Node α)) : String → List α → Prop
   | edge {n : Node α} {t : String} {via ps : List α} :
     n ∈ ns → Reaches ns n.out via → (t, some ps) ∈ n.ins.zip n.pass → Reaches ns t (via ++ ps)
 
-/-- What a norm's backward rows rely on (`structuralHolds`): its group of entries has an axis it grows on and none it
-    shrinks on. -/
+/-- What a norm's backward rows rely on for a growing group (`normRoom`): its group of entries has an axis it grows
+    on and none it shrinks on. -/
 theorem grows_iff {e : Exp} : grows e = true ↔ (∃ p ∈ e, 0 < p.2) ∧ ∀ p ∈ e, 0 ≤ p.2 := by
   simp [grows]
 

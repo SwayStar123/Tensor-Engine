@@ -6,15 +6,15 @@
    without such rows has none to give: refused); an acting rule's parts are routed as `actOn` routes them, and a part
    reading the change of an operand with none is absent. Every claim a replay reads is checked, exact ones too.
    Every classified role needs an attainment witness, even for an exact claim, but the roles a lower change replay
-   drops (`Cert.replay`'s `lowered`: `skip`). A witness matches the kind,
-   direction, variant and result slot, names only the operands and meets its structural conditions
-   (`Generated/Readings.lean`, `structuralHolds`; trusted: role and slot fix the value). One row the table cannot grant is decided at the
-   call (`oneHotUpdate`), in place of the row's own premises: a sign update on a lookup's one-hot input. Trusted: the
-   claim `sign_update_coherence` is the engine's Adam / sign update model (`dW = rho * sign(G)`), the row's `mu` is
-   this op's parameter, and `G_iJ != 0` (the gradient path, `ownPaths`); `Proofs/Core/Lookup.lean` proves the one-term
-   identity only. -/
+   drops (`Cert.replay`'s `lowered`: `skip`). A witness matches the kind, direction, variant and result slot, names
+   only the operands and meets its structural conditions on the premises they name (`Generated/Readings.lean`,
+   `Core/NormGroup.lean`; trusted: role and slot fix the value). One row the table cannot grant is decided at the call
+   (`oneHotUpdate`), in place of the row's own premises: a sign update on a lookup's one-hot input. Trusted: the claim
+   `sign_update_coherence` is the engine's Adam / sign update model (`dW = rho * sign(G)`), the row's `mu` is this op's
+   parameter, and `G_iJ != 0` (the gradient path, `ownPaths`); `Proofs/Core/Lookup.lean` proves the one-term identity
+   only. -/
 import TensorEngine.Core.CertData
-import TensorEngine.Core.Gradient
+import TensorEngine.Core.NormGroup
 import TensorEngine.Generated.Readings
 
 namespace TensorEngine.Core.Cert
@@ -278,18 +278,15 @@ def oneHotUpdate (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
     Generated.readings.any (fun s => s.kind == r.kind && s.claim == Claims.LINEAR_LOOKUP.name) &&
     factors.contains "mu" && factors.contains input && factors.all (["factor", "gain", "mu", input].contains)
 
-/-- The structural condition `name` (`positivity.STRUCTURAL`) holds at op `g`. A norm has room for a tangential gradient
-    where its statistic's group of entries grows on some axis and shrinks on none (its `group`, the size on every axis,
-    as `Norm.backward_entries` reads it); no other condition is decided. -/
-def structuralHolds (g : GOp) : String → Bool
-  | "two entries" | "three centred entries" => g.group.any Gradient.grows
-  | _ => false
-
-/-- Row `r` is attained for op `g` on structural conditions it meets and premises each shown by the core or read at
-    it (`Cert.premised`). -/
+/-- Row `r` is attained for op `g` on structural conditions it meets (`Core/NormGroup.lean`'s `structural`) and
+    premises each shown by the core or read at it (`Cert.premised`). -/
 def readingAttained (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
-  (r.attained && r.structural.all (structuralHolds g) &&
+  (r.attained && r.structural.all (structural c g · |>.isSome) &&
     r.premises.all fun p => g.shows p || c.premised g.out p) || oneHotUpdate c g r
+
+/-- The premises row `r` rests on at op `g`: its own and its structural conditions'. -/
+def readingPremises (c : Cert) (g : GOp) (r : Generated.Reading) : List String :=
+  r.premises ++ r.structural.flatMap fun s => (structural c g s).getD []
 
 /-- Every direct term needs an attained passthrough row in each variant, the role of an emission or acting part
     carrying the channel it reaches (`withEmits`); a role with no row, as in a kind without passthrough rows, is the
@@ -308,7 +305,7 @@ def directPremises (c : Cert) (rt : Routing) (direction : String) (slot : Option
       (rows.find? fun r =>
         let expected := if slot.isSome then s!"in{r.slot}: {role}" else role
         r.role == expected && readingAttained c g r).elim (throw s!"passthrough {role}") pure
-  pure <| (used.flatMap (·.premises)).filter (!g.shows ·)
+  pure <| (used.flatMap (readingPremises c g)).filter (!g.shows ·)
 
 /-- Claim `claim`'s attained rows at this use and the roles of its listed rows (those reading no absent change)
     that some variant has no attained row for (`none`: the use needs a decision this does not make). A claim the op
@@ -317,7 +314,8 @@ def directPremises (c : Cert) (rt : Routing) (direction : String) (slot : Option
     the claim's premises, with no role-specific gate. -/
 def attainment (c : Cert) (g : GOp) (direction claim : String) (slot : Option Nat) (unchanged : List Nat) :
     Option (List Generated.Reading × List String) := do
-  guard ((Generated.unattainedClaims.lookup claim).all fun gates => !gates.isEmpty && gates.all (structuralHolds g))
+  guard ((Generated.unattainedClaims.lookup claim).all fun gates =>
+    !gates.isEmpty && gates.all (structural c g · |>.isSome))
   let listed := claimRows g direction claim
   let table := listed.filter (!readsChange g unchanged ·.role)
   let required := (Generated.upperClaims.lookup claim).getD 0
@@ -343,7 +341,7 @@ def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Na
   guard (gaps.all skip.contains)
   let used := rows.filter (!skip.contains ·.role)
   guard (!used.isEmpty || (rows.isEmpty && gaps.isEmpty))
-  pure <| (used.flatMap (·.premises)).filter (!g.shows ·)
+  pure <| (used.flatMap (readingPremises c g)).filter (!g.shows ·)
 
 /-- The roles of the claims in `used` no attained row covers (`attainment`). -/
 def unattainedRoles (c : Cert) (g : GOp) (direction : String) (used : List String) (slot : Option Nat := Option.none)

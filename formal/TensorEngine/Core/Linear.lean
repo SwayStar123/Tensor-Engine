@@ -232,8 +232,8 @@ structure Own where
 def Own.coherenceDecided (own : Own) : Option String :=
   if own.coherent then none else some "init coherence (Assumptions.init_coherent)"
 
-/-- The reading an averaged count read coherent rests on (`provenance.AVERAGED_READING`, `Generated.rests`). -/
-def averagedReading : String := s!"init_coherent={averagedCount}"
+/-- The claim reading an average coherent (`claims.COHERENT_SUM`), credited on `coherent averages`. -/
+def averagedReading : String := "coherent_sum"
 
 /-- Op `out`'s `Assumptions.init_coherent` entry is its averaged count alone, and it sums no coordinate: the
     coherent (Cauchy-Schwarz) reading of the average, attained on its stated premise (`averagedReading`). -/
@@ -561,7 +561,8 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
     let read := c.decided env own
     if !read.isEmpty && !read.all (own.accepts ∘ label) && branchesAgree env a b then
       noteDecided (other.decided env own)
-      noteClaims env other.claims
+      -- a term no result keeps reads the claims of the branches it takes, as a kept one does
+      noteClaims env (← if takesA then b.specialize env own tainted else a.specialize env own tainted).claims
     else noteDecided read
     if takesA then a.specialize env own tainted else b.specialize env own tainted
   | .case s cs => do
@@ -591,7 +592,7 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
   | .maxOf (.cat (.sum t (.var .broadcastMean)) b) => do
     let b' ← b.specialize env own tainted
     if meanFree env t b then
-      noteClaims env t.claims
+      noteClaims env (← t.specialize env own tainted).claims
       noteDecided (t.decided env own)
       return .maxOf b'
     return .maxOf (.cat (.sum (← t.specialize env own tainted) (.var .broadcastMean)) b')

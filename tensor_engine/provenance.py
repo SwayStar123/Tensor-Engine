@@ -905,9 +905,6 @@ NONCANCELLING = Stated(
     "read coherent (`COHERENT_AVERAGE`); every constant read from their independence rejects, but the init moment of "
     "a scalar function of one Gaussian tensor (`scalar_maps`)")
 
-AVERAGED_READING = f"init_coherent={AVERAGED}"   # an averaged count read coherent, as the core keys its premise
-
-
 DILUTED_READS = Stated(
     "diluted reads do not saturate",
     "contractions read CLT along dims whose terms meet only through a source one operand reads through a fixed number "

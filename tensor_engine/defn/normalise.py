@@ -413,17 +413,40 @@ def centred_share_failure(op, d, projection) -> Annotated[tuple[str, str | None]
     return None
 
 
+def _group(square, graph):
+    """A norm statistic's group, its declared entries (None: not fixed and declared) and whether its only unknown is an
+    undeclared fixed extent; None without a statistic."""
+    over = statistic(square)
+    if over is None:
+        return None
+    entries = fixed_entries(over, graph)
+    return over, entries, entries is None and undeclared_fixed_extent(square, graph)
+
+
 def backward_entries(projection, graph) -> bool:
     """Room for a tangential gradient: three entries when centred, two otherwise (or a growing statistic). A fixed group
     of undeclared extent is read as having them, a stated premise (`assumptions.FIXED_NORM_GROUP_ENTRIES`)."""
     _, kind, square, *_ = projection
-    over = statistic(square)
-    if over is None:
+    group = _group(square, graph)
+    if group is None:
         return False
     from . import evidence
-    entries = fixed_entries(over, graph)
-    assumed = entries is None and undeclared_fixed_extent(square, graph)
+    over, entries, assumed = group
     return evidence.proves("room", evidence.powers(over.size), entries or 0, int(kind == "layer"), int(assumed))
+
+
+def room_fields(op, graph) -> dict[str, str]:
+    """What the core's `room` reads of a norm projection's statistic (`Core/NormGroup.lean`): its entries per statistic
+    (`grpn`, `_`: not fixed and declared) and whether its only unknown is an undeclared fixed extent (`grpu`)."""
+    from ..primitives import of  # Import cycle: primitives -> defn.
+    from .memo import term_for
+    defn = term_for(of(op), op)
+    projection = parts(defn.out) if defn is not None else None
+    group = _group(projection[2], graph) if projection else None
+    if group is None:
+        return {}
+    _, entries, undeclared = group
+    return {"grpn": "_" if entries is None else str(entries), "grpu": "1" if undeclared else "0"}
 
 
 def undeclared_fixed_extent(square, graph) -> bool:

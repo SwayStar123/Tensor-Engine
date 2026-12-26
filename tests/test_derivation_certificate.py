@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 import pytest
 
-from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
+from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, claims, core, derive_for, measurable,
                            param_geometry, parameterize, provenance, rules, solve)
 from tensor_engine.assumptions import (ATTAINED_GROWN_ACTION_ON_A_NEW_VECTOR, Assumptions, Decided, Decision, Structure,
                                       attained_divisors)
@@ -565,16 +565,17 @@ def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
 
 
 @needs_core
-@pytest.mark.parametrize("fixed", [False, True])
-def test_a_norms_backward_passes_a_gradient_on_a_growing_group_and_its_stated_share(fixed):
-    """The updates below a norm are attained where its statistic's group grows (two entries at least) and the engine's
-    stated `bounded radial share` holds; over a fixed-size group, or with the share unstated, no path passes the norm."""
+@pytest.mark.parametrize("entries", [None, 2], ids=["growing", "two fixed entries"])
+def test_a_norms_backward_passes_a_gradient_on_room_and_its_stated_share(entries):
+    """The updates below an rms norm are attained where its statistic's group has room (it grows, or has two declared
+    entries: `Core/NormGroup.lean`) and the engine's stated `bounded radial share` holds; with the share unstated, no
+    path passes the norm."""
     from tensor_engine.rulecheck_fields import token
 
     g = Graph()
-    d, w, h = g.dim("d"), g.dim("w", width=1), g.dim("h", base_size=4)
+    d, w = g.dim("d"), g.dim("w", width=1)
     a = g.linear(g.linear(g.input("x", d), w, "embed"), w, "a")
-    c = g.linear(g.act(a, "bounded_decay", "gate"), h if fixed else w, "c")
+    c = g.linear(g.act(a, "bounded_decay", "gate"), w if entries is None else g.dim("h", base_size=entries), "c")
     g.loss(g.bias(g.linear(g.norm(c, "ln"), d, "b"), "out"), MSE)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
 
@@ -582,9 +583,8 @@ def test_a_norms_backward_passes_a_gradient_on_a_growing_group_and_its_stated_sh
         return sum("no attained gradient path" in why for why in report.rejected.values())
     report, = certificate.check([e])
     lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", token("bounded radial share")]]
-    unstated = plants._checked(lines, frozenset(), rebound=True, of=lambda: e)
-    assert blocked(unstated) > 0
-    assert (blocked(report) > 0) == fixed
+    assert blocked(report) == 0
+    assert blocked(plants._checked(lines, frozenset(), rebound=True, of=lambda: e)) > 0
 
 
 def _unreached(e, report) -> set[str]:
@@ -751,6 +751,17 @@ def test_the_cores_product_premise_is_the_engines():
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
     listed = re.search(r'def productPremise : String := "([^"]+)"', source).group(1)
     assert listed == assumptions.CONTRACT_FORWARD_PRODUCT_LAW.name
+
+
+def test_the_cores_averaged_reading_and_fixed_group_premise_are_the_engines():
+    """`averagedReading` (`Core/Linear.lean`) and `fixedGroupPremise` (`Core/NormGroup.lean`) name the engine's claim and
+    premise."""
+    core_dir = Path(__file__).parents[1] / "formal/TensorEngine/Core"
+    linear = (core_dir / "Linear.lean").read_text(encoding="utf-8")
+    group = (core_dir / "NormGroup.lean").read_text(encoding="utf-8")
+    assert re.search(r'def averagedReading : String := "([^"]+)"', linear).group(1) == claims.COHERENT_SUM.name
+    assert (re.search(r'def fixedGroupPremise : String := "([^"]+)"', group).group(1)
+            == assumptions.FIXED_NORM_GROUP_ENTRIES.name)
 
 
 def test_the_cores_position_premise_is_the_engines():
@@ -1777,3 +1788,63 @@ def test_a_gradient_scaled_step_is_certified_only_through_its_backward_rows():
     assert report.steps["lr", "W_out"] == "certified" and "sgd_momentum" in report.step_reads["lr", "W_out"][0]
     assert report.step_blockers["lr", "W_h1"] == ("unattained", True)
     assert report.step_blockers["eps", "W_h1"] == ("unstated coefficient", True)
+
+
+@cache
+def _attention_steps():
+    return certificate.emit(lambda: derive_for(M.attention_block(), ADAM), ADAM)[1]
+
+
+@needs_core
+def test_an_average_read_coherent_is_credited_by_its_claim():
+    """`claims.COHERENT_SUM`: attention_block's attend average, read coherent on `coherent averages`, credits the rows
+    reading it, so its second solve certifies W_o's exponents and step."""
+    report = certificate.check(_attention_steps())[1]
+    for name in ("sigma[W_o]", "mu[W_o]"):
+        assert _verdict(report, name) == "certified"
+        claims_read, premises = {str(v): r for v, r in report.reads.items()}[name][:2]
+        assert claims.COHERENT_SUM.name in claims_read and assumptions.COHERENT_AVERAGE.name in premises
+    assert report.steps["lr", "W_o"] == report.steps["wd", "W_o"] == "certified"
+
+
+@needs_core
+@pytest.mark.parametrize("gain", ["ln", "ln_f"])
+def test_a_norm_gains_gradient_reads_no_claim_of_a_branch_it_does_not_take(gain):
+    """`Expr.specialize`: an rms norm's gain gradient drops its coherent term (mean-free) and a decided choice between
+    agreeing branches, noting only the claims of the branches they take, so no l2 output claim's unattained role is
+    charged."""
+    report = certificate.check(_attention_steps())[1]
+    assert report.step_blockers.get(("grad", gain), ("certified",))[0] != "unattained"
+
+
+@cache
+def _deep_steps():
+    return certificate.emit(lambda: derive_for(M.deep_transformer(), ADAM), ADAM)[1][0]
+
+
+def _q_norm_grad(edit=lambda line: line) -> tuple:
+    """The first blocker of deep_transformer's W_q gradient, each certificate line edited by ``edit`` (None: dropped)."""
+    emitted = _deep_steps()
+    lines = [edited for line in emitted.text.split("\n") if (edited := edit(line)) is not None]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    report, = certificate.check([replace(emitted, text="\n".join(lines), bound_digest=bound)])
+    return report.step_blockers.get(("grad", "W_q"), ("certified",))
+
+
+def _q_norm(**fields):
+    return lambda line: _with_fields([line], "q_norm", **fields)[0]
+
+
+@needs_core
+@pytest.mark.parametrize("edit, room", [
+    (lambda line: line, True),
+    (lambda line: None if line == "stated fixed%20norm%20group%20entries" else line, False),
+    (_q_norm(grpu=0), False),
+    (_q_norm(grpu=0, grpn=2), True),
+    (_q_norm(grpn=1), False),
+], ids=["undeclared stated", "undeclared unstated", "unknown", "two entries", "one declared entry stated"])
+def test_a_fixed_norm_group_has_room_on_its_entries_or_its_stated_premise(edit, room):
+    """`Core/NormGroup.lean`: deep_transformer's q_norm runs over a fixed head dim of undeclared extent; its backward
+    is attained on the stated `fixed norm group entries`, or on two declared entries (an rms norm's), never on one, which
+    the premise does not override."""
+    assert (_q_norm_grad(edit)[0] != "unattained") == room
