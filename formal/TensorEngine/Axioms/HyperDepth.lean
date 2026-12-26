@@ -18,5 +18,6 @@ namespace TensorEngine
 #print axioms HyperDepth.hyper_stack_near_identity
 #print axioms HyperDepth.hyper_stack_lr
 #print axioms HyperDepth.hyper_stack_lower
+#print axioms HyperDepth.hyper_stack_lr_sharp
 
 end TensorEngine

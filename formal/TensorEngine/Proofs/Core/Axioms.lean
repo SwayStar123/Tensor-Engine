@@ -93,6 +93,7 @@ namespace TensorEngine.Core
 #print axioms Dobrushin.check_sound
 #print axioms Dobrushin.checkExp_sound
 #print axioms Dobrushin.chain_memory
+#print axioms Dobrushin.sinkhorn_floor
 #print axioms Premises.apart_sound
 #print axioms Premises.disjoint_reads
 #print axioms Premises.scan_sound

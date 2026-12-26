@@ -1232,11 +1232,12 @@ GROWN_MAP_NEAR_IDENTITY = Stated(
     "grown-map near identity",
     "For one K over every depth L and block l, on one common event, the grown map has ||A_l^(L) - I|| <= K / L "
     "(claims.FORCED_RESPONSE_NEAR_IDENTITY at p = -1); a multi-stream residual requires the same, its transport being "
-    "nonexpansive in l1, up to the stream count (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; given the l2 operator bound, "
-    "the e^K bound is `HyperDepth.hyper_stack_near_identity`), and does not supply it (an exact consensus mix still "
-    "compounds (1 + a)^L). The engine checks only a block's tested change against L^-1, which does not bound the sandwiched gate term W2^0 (D - "
-    "D0) W1^0, the init factors or each update's operator (`grown update operator`); claims.GROWN_STEP_CERTIFICATE's "
-    "sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. Under a user-asserted fractional depth "
+    "nonexpansive in l1, up to the stream count (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT; for given writes and mixers "
+    "I + B_l^T / L with ||B_l||_2 <= K the stream transport's e^K bound is `HyperDepth.hyper_stack_near_identity`, "
+    "the branch's state dependence not covered), and does not supply it (an exact consensus mix still compounds "
+    "(1 + a)^L). The engine checks only a block's tested change against L^-1, which does not bound the sandwiched "
+    "gate term W2^0 (D - D0) W1^0, the init factors or each update's operator (`grown update operator`); "
+    "claims.GROWN_STEP_CERTIFICATE's sufficient budgets (first layer 1 / (L sqrt(h))) are not checked. Under a user-asserted fractional depth "
     "coherence the per-block deviation is L^-(1 - beta/2), outside the claim, and the check is not applied. An update "
     "without the applied check states `grown response unchecked`.",
     special_cases=("grown_depth_certificate", "grown_step_certificate", "grown_block_jacobian"),
@@ -3274,8 +3275,9 @@ GRAM_ACROSS_POSITIONS = Stated(
 BOUNDED_LOGITS = Stated(
     "bounded sinkhorn logits",
     "|Z_ij| <= H with H bounded independently of the scaling axes and 4 exp(8 H) eps <= 1: entries are Theta(1/n) "
-    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is 4^iters-type and "
-    "reads row sums <= 1 (eps > 0 leaves 1 - eps / (sum x + eps)); the "
+    "uniformly in the iteration count (claims.SINKHORN_EXECUTED); the step derivative's constant is uniform in the "
+    "iteration count (claims.SINKHORN_STEP_DERIVATIVE) and reads row sums <= 1 (eps > 0 leaves 1 - eps / (sum x + "
+    "eps)); the "
     "column-sum defect follows claims.SINKHORN_COLUMN_SENSITIVITY (eps <= 1/2, real arithmetic); a growing logit "
     "range (sharpening) makes these rules under-estimates")
 

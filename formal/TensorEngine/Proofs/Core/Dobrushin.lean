@@ -1,11 +1,13 @@
 /- Soundness of the Dobrushin floor (`Core/Dobrushin.lean`): an accepted table of entry lower bounds L s (scale s ≥ 0)
    bounds δ(P) by 1 - c s, so a chain of such kernels is a `gap` factor of `Core/Memory.lean` and its oscillation
-   response is at most the decided scale (`chain_memory`); an accepted exp check gives the entry floor's constant. -/
+   response is at most the decided scale (`chain_memory`); an accepted exp check bounds the executed Sinkhorn's δ
+   uniformly in its iteration count (`sinkhorn_floor`). -/
 import TensorEngine.Core.Dobrushin
 import TensorEngine.Proofs.Core.Elementary
 import TensorEngine.Proofs.Core.Memory
 import TensorEngine.Proofs.Dobrushin
 import TensorEngine.OpsReal
+import TensorEngine.Proofs.StreamMix
 
 namespace TensorEngine.Core.Dobrushin
 
@@ -76,7 +78,21 @@ theorem chain_memory [NeZero n] {A : Finset String} {r : String → ℝ} {count 
     (fun t => ⟨delta_nonneg _, by simp⟩) (fun t => ⟨charges_nonneg _ _ _, ha t⟩) hC hT
   exact (stochastic_chain hP hS T).trans (by simpa using h)
 
-/-- Witnesses: a uniform 2×2 table of 1/4 certifies the floor 1/2, and 1/5 < 1 / (4 e^(1/2)). -/
+/-- An accepted `checkExp 4 (8 H) c` certifies the executed Sinkhorn's floor: at ε = 0, logits |Z| ≤ H, its kernel in
+    action order (columns, `Ops.hyperUpdate`'s) has δ ≤ 1 - c, for every iteration count. -/
+theorem sinkhorn_floor [NeZero n] {K : ℕ} {H c : Rat} {Z : Fin n → Fin n → ℝ} (ok : checkExp 4 (8 * H) c = true)
+    (hZ : ∀ i j, |Z i j| ≤ H) : delta (fun i j => Ops.sinkhorn K 0 Z j i) ≤ 1 - c := by
+  obtain ⟨-, hc, hb⟩ := checkExp_sound ok
+  have hn : (0 : ℝ) < n := by exact_mod_cast Nat.pos_of_ne_zero (NeZero.ne n)
+  have he := Real.exp_pos (8 * (H : ℝ))
+  refine delta_le_of_entry (fun i => (sinkhorn_exec_defect 0 le_rfl K Z).2.2 rfl i) fun i j => ?_
+  refine le_trans ?_ (sinkhorn_entries_uniform K 0 H Z (Nat.pos_of_ne_zero (NeZero.ne n)) hZ le_rfl
+    (by simp) j i).1
+  rw [Fintype.card_fin, div_le_div_iff₀ hn (by positivity)]
+  push_cast at hb
+  nlinarith
+
+/-- Witnesses: a uniform 2×2 table of 1/4 certifies the floor 1/2, and 1/8 < 1 / (4 e^(1/2)). -/
 example : check (fun _ _ : Fin 2 => (1 / 4 : Rat)) (1 / 2) = true := by decide +kernel
 
 example : checkExp 4 (1 / 2) (1 / 8) = true := by decide +kernel

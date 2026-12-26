@@ -162,7 +162,9 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "JVP, VJP and finite change have gain exp(B) exp(4 H) / n, B independent of K and n "
                "(`SinkhornSensitivity.sinkhorn_chain_jvp`, `_vjp`, `_delta`: the potentials' increments summed as a "
                "chain under the Dobrushin contraction): exponent v - size uniformly in the count, an upper bound "
-               "(the lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
+               "(the lower bound is not proved; B depends on eps and H only, is H (exp(2 H) - 1) at eps = 0 and is "
+               "unbounded as eps -> 1-: an O(1) constant, not a usable number). The first step's softmax is the same "
+               "map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
     unattained=("two-sided only on the cotangent's part S-weighted orthogonal to the gauge matrices a 1^T + 1 b^T "
                 "(findings 2026-11-19); gauge parts pass only through the sums' defects, eps (sigma^2 + eps)^(K-1) "
@@ -466,8 +468,8 @@ _TIES = ("ties with possibly negative correlation can cancel (changes are correl
 _DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (the stated depth-coherence policy)"
 _DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
               "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
-_SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, "
-             "iters)); no lower bound is proved")
+_SINKHORN = ("upper_only: the composed sinkhorn_step_derivative (constant C(eps, H), uniform in iters); no lower "
+             "bound is proved")
 _HYPER_DELTA = {
     "dx0+dx1+gain+gain": ("the mixing's change on the stream's change, its deviation (fixed_sum_annihilation) and, "
                           "with a column defect, its mean (hyper_stream_deviation): bounded by the change; "),

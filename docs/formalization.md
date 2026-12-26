@@ -540,6 +540,25 @@ Since done (`docs/done.md`):
   proofs remain open (todo P0.8.1);
 - every primitive's Tensor Programs limit (T12, "Tensor Programs limits for every primitive").
 
+## CHAIN contraction certificates (P505–P507; `Proofs/Dobrushin.lean`, `Core/Dobrushin.lean`)
+- **Dobrushin** (proved): rows summing to 1 contract oscillation by δ(P) = 1 − min pairwise overlap, the least such
+  constant (`dobrushin`, `delta_le_overlap_iff`, `delta_optimal`); entry floor α/|J| ⇒ δ ≤ 1 − α; `stochastic_chain`
+  feeds `chain_bound` with ρ_t = δ(A_t). Floor decider `Core.Dobrushin.check` / `checkExp` with `check_sound`,
+  `chain_memory` (a `gap` factor of `Core.Memory`) and `sinkhorn_floor` (executed Sinkhorn at ε = 0, any K). Open: a
+  core query and an engine reader (the decider is outside `Core.Api`).
+- **Near-identity mixers** (proved, `HyperDepth/NearIdentity.lean`): `near_identity_budget` (Σ q_t ≤ c ⇒ e^c × marginal);
+  `hyper_stack_budget` / `_near_identity` on `Ops.hyperUpdate`; `hyper_stack_lr` (r ≤ −1 − a − s ⇒ budget n H K) and
+  `hyper_stack_lr_sharp` (sign-like steps grow n H K L^(a+r+s+1)). Not read: replacing hyper_residual's
+  "constrain it with g.sinkhorn" refusal needs a mixer-lr desideratum row and a feedback premise for state-dependent
+  mixers (first missing lemma: a producer rule bounding a learned mixer's stream Lipschitz cost).
+- **Sinkhorn** (proved): `potDeriv_osc` and `potDeriv_second_uniform` now run through `Chain.dobrushin` and
+  `contractive_invariant` (SINKHORN_COLUMN_SENSITIVITY re-credited, statement unchanged);
+  `SinkhornSensitivity/EnergyChain.lean` gives the K- and n-uniform Frobenius gain e^B e^(4H)/n of `Ops.sinkhorn`
+  (`sinkhorn_chain_jvp`, `_vjp`, `_delta`), now cited by SINKHORN_STEP_DERIVATIVE's prose. Open: register it as a claim
+  the primitive's delta/backward read (it cannot fold into the one-step identity: import cycle). Leakage is a mass bound
+  δ cannot give (identical rows have δ = 0): `sinkhorn_stack_response` is its depth chain; SINKHORN_STACK_SUP's proof
+  can migrate onto it.
+
 ## L1 — solver
 - [x] Stream fixed points (`Fixpoint`): at one ray, with slopes >= 0, `_holds`' piece test is the pre-fixed
   inequality, the least pre-fixed candidate is the least fixed point of the floored max-min-affine map, a pre-fixed

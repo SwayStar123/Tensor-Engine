@@ -102,8 +102,8 @@ class Sinkhorn(Primitive):
         "sinkhorn",
         # the iteration-uniform executed entry bound, valid for every eps >= 0
         forward=Do(Regime(0, "input"), present("SINKHORN_EXECUTED", size=ROWS)),
-        # each step subtracts the relative change's weighted mean (claims.SINKHORN_STEP_DERIVATIVE): ~ v/n; for eps > 0
-        # the constant is 4^iters-type (iters fixed): relative change at most doubles per step, entries Theta(1/n)
+        # each step subtracts the relative change's weighted mean (claims.SINKHORN_STEP_DERIVATIVE): ~ v/n, the composed
+        # constant uniform in iters under bounded logits
         delta=If(Absent(DX), NOTHING,
                  Do(Require(DX, BOUNDED_CHANGE), claim("SINKHORN_STEP_DERIVATIVE", v=DX, size=ROWS))),
         # the adjoint of the change map: the same bound

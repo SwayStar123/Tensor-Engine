@@ -1,6 +1,7 @@
-/- The Dobrushin floor (verified core): a table L of rational lower bounds on a kernel's entries certifies an overlap
-   floor c (every pair of rows shares at least c of L's mass), hence δ ≤ 1 - c; and an outward-rounded exp certifies
-   c ≤ 1 / (d e^w), the entry floor a range-bounded softmax or Sinkhorn gives. Soundness: `Proofs/Core/Dobrushin.lean`. -/
+/- The Dobrushin floor: a table L of rational lower bounds on a kernel's entries certifies an overlap floor c (every
+   pair of rows shares at least c of L's mass), hence δ ≤ 1 - c; an outward-rounded exp certifies c < 1 / (d e^w),
+   which with d = 4, w = 8 H is the executed Sinkhorn's floor (`sinkhorn_floor`). Soundness: `Proofs/Core/Dobrushin.lean`.
+   Not yet a core query (outside `Core.Api`'s closure) and not read by the engine. -/
 import TensorEngine.Ops
 import TensorEngine.Core.Elementary
 

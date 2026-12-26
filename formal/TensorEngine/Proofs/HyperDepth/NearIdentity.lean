@@ -1,9 +1,11 @@
 /- Near-identity hyper-connection stacks (`Ops.hyperUpdate`, mixing I + D_l): the stream's deviation from any
    comparison path is CHAIN's near-identity response, e^c times the start plus the comparison's per-block defects, when
    the mixers' feedback operators have RMS gains q_l with Σ q_l ≤ c. For an unconstrained mixer I + L^a (H L^r) U_l
-   with stored steps |U| ≤ K L^s this holds with c = n H K whenever r ≤ -1 - a - s (`hyper_stack_lr`), and a positive
-   family grows linearly in the depth times the per-block entry (`hyper_stack_lower`), so -1 - a - s is the largest
-   depth-uniform lr exponent. -/
+   with stored steps |U| ≤ K L^s this holds with c = n H K whenever r ≤ -1 - a - s (`hyper_stack_lr`; uniform in depth,
+   not in the stream count n), and the sign-like step U ≡ K L^s grows a feature by n H K L^(a + r + s + 1)
+   (`hyper_stack_lr_sharp`), so -1 - a - s is the largest depth-uniform lr exponent over steps with that envelope. The
+   mixers and writes are those of the run, held along the comparison path: a state-dependent mixer's feedback is not
+   covered. Not yet read by the engine. -/
 import TensorEngine.Proofs.ChainBound
 import TensorEngine.Proofs.HyperFeedback.Executed
 import TensorEngine.Proofs.HyperFeedback.Rms
@@ -143,5 +145,19 @@ theorem hyper_stack_lower (σ : ℕ → ℝ) (X : ℕ → Fin n → Fin d → �
     simp only [hmix m, add_mul, ite_mul, one_mul, zero_mul, sum_add_distrib, sum_ite_eq', mem_univ, ite_true,
       Nat.cast_succ]
     linarith [ih k, hwrite m k]
+
+/-- **The exponent is sharp.** The sign-like step U ≡ K L^s in a mixer I + L^a (H L^r) U, nonnegative writes and a
+    feature starting at 1 or more: after the L blocks it is at least 1 + n H K L^(a + r + s + 1), unbounded in L
+    whenever r > -1 - a - s and n H K > 0. -/
+theorem hyper_stack_lr_sharp (σ : ℕ → ℝ) (X : ℕ → Fin n → Fin d → ℝ) (M : ℕ → Fin n → Fin n → ℝ) (w : ℕ → Fin n → ℝ)
+    (b : ℕ → Fin d → ℝ) (r : Fin d) {a ρ s H K : ℝ} {L : ℕ} (hL : 1 ≤ L) (hH : 0 ≤ H) (hK : 0 ≤ K)
+    (hrun : ∀ l, X (l + 1) = Ops.hyperUpdate (σ l) (X l) (M l) (w l) (b l))
+    (hmix : ∀ l j k, M l j k = (if j = k then 1 else 0) + (L : ℝ) ^ a * (H * (L : ℝ) ^ ρ) * (K * (L : ℝ) ^ s))
+    (hstart : ∀ k, 1 ≤ X 0 k r) (hwrite : ∀ l k, 0 ≤ σ l * (w l k * b l r)) (k : Fin n) :
+    1 + n * H * K * (L : ℝ) ^ (a + ρ + s + 1) ≤ X L k r := by
+  have h0 : (0 : ℝ) < L := by exact_mod_cast hL
+  have h := hyper_stack_lower σ X M _ w b r (by positivity) le_rfl hrun hmix hstart (fun _ _ _ => le_rfl) hwrite L k
+  rw [Real.rpow_add h0, Real.rpow_add h0, Real.rpow_add h0, Real.rpow_one]
+  linarith
 
 end TensorEngine.HyperDepth

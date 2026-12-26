@@ -1,7 +1,8 @@
 /- The Dobrushin contraction, CHAIN's contraction certificate for stochastic-matrix steps: a kernel P whose rows sum
    to 1 contracts the oscillation (the seminorm modulo constants) by δ(P) = max_{i,k} Σ_j (P_ij - P_kj)_+, which is
    1 - (min pairwise row overlap) and the best such constant; an overlap or entry floor bounds it. A recurrence
-   S_{t+1} = A_t S_t + w_t is then a chain in oscillation with ρ_t = δ(A_t) (`stochastic_chain`). -/
+   S_{t+1} = A_t S_t + w_t is then a chain in oscillation with ρ_t = δ(A_t) (`stochastic_chain`). The Sinkhorn
+   sensitivity proofs read `dobrushin`; `stochastic_chain` is not yet read by the engine. -/
 import TensorEngine.Proofs.ChainBound
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
