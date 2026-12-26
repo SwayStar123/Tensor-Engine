@@ -1144,7 +1144,9 @@ def test_the_nondegenerate_reads_are_rebuilt_at_exact_scales():
     ids=["earliest layer", "not its stream's depth"])
 def test_a_stream_updates_depth_read_is_the_cores_only_at_its_streams_declared_depth(fault):
     """`DepthRead.decide`: the stack's residual reads its stream's declared depth, so the strict check names no `depth`
-    blocker; its stream read at the earliest layer (`el`), or a depth other than the stream start's, puts it back."""
+    blocker; its stream read at the earliest layer (`el`, emitted from `Assumptions.earliest`), or a depth other than
+    the stream start's, puts it back."""
+    assert " el=stream|res" in " " + certificate._assume(Assumptions(earliest=("stream", "res")), None)
     def blocked(lines):
         report = plants._checked(lines, frozenset(), rebound=True, of=_stack)
         return {family for family, _ in (*report.blockers.values(), *report.step_blockers.values())}

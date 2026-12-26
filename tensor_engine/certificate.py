@@ -43,7 +43,7 @@ from .onset import gradient_cuts, gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
 from .provenance import local_sources
 from .roles import blocks, stream_maps
-from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, param_fields, token, untoken
+from .rulecheck_fields import Along, assumption_fields, deviations, group, mono, monos, op_fields, opt, param_fields, token, untoken
 from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
@@ -237,7 +237,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "ord": str(rank[id(op)]),
                 "tr": "0" if op.param is not None and not op.param.trainable else "1",
                 "noise": primitives.of(op).noise_channel(op) or "-"}
-        fields = {**head, **op_fields(op, a, enc)}
+        # its declared depth, not `vocabulary.attr`'s earliest-layer read: the core checks that (`Core/DepthRead.lean`)
+        fields = {**head, **op_fields(op, a, enc), "depth": opt(op.attrs.get("depth"), enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     lines += stream_lines(graph)
     lines += [f"var {i} {v.kind} {token(v.owner)}" for i, v in enumerate(variables)]

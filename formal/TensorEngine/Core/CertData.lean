@@ -294,6 +294,9 @@ def addsParam : Rules.Expr → Option Nat
     if c.name == "add_forward" then some i else none
   | _ => none
 
+/-- Its output, stream and `depth` field, as `DepthRead.decide` reads them. -/
+def GOp.depthEntry (g : GOp) : DepthRead.Entry := ⟨g.out, g.stream, Protocol.str g.fields "depth" "_"⟩
+
 /-- Whether its parameter is exactly zero at init: declared zero (`law=zero`, never a pretrained one) and read through no
     value map. -/
 def GOp.paramZero (g : GOp) : Bool := g.param.isSome && !g.mapped && Protocol.str g.fields "law" "-" == "zero"
@@ -482,11 +485,6 @@ def fieldVars (v : String) : List Nat :=
     let ds := s.toList.takeWhile Char.isDigit
     if ds.isEmpty then Option.none else parseNatChars ds
 
-/-- Whether the core decides op `g`'s `depth` read (`DepthRead.decide`, over every op line). -/
-def Cert.coreDepth (c : Cert) (g : GOp) : Bool :=
-  (DepthRead.earliest c.assume).any fun el =>
-    DepthRead.decide el (c.ops.map fun o => ⟨o.out, o.stream, Protocol.str o.fields "depth" "_"⟩) g.out
-
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
     the global setting); and whether the op has an own entry, its parameter an `xf` line and a rank the core decides,
     and its floored-divisor branch a stated premise. -/
@@ -517,7 +515,7 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
   let n := Protocol.str f "pname" "_"
   pure (g, f, { accepts := c.acceptsDecided, aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n,
                 coherent := c.coreCoherent call.op, overlap := (c.coreOverlap call.op).isSome,
-                depth := c.coreDepth g,
+                depth := DepthRead.decide c.assume (c.ops.map GOp.depthEntry) g.depthEntry,
                 fixedAverage := c.coreAverage call.op,
                 floorPremised := c.floorPremised g f })
 
