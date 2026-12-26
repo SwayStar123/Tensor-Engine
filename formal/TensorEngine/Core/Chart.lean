@@ -667,11 +667,14 @@ def runLeaf : Parser String := do
 /-- The program's sign excludes zero on its whole (half-)line. -/
 def nonvanishing (p : List Code) : Bool := (table calculus p).back?.join.any (·.sign.nonzero)
 
-def runProfile : Parser String := do
+/-- The input's half-line from its floor and ceiling flags; none when both hold. -/
+def readSide : Parser (Option (Option Bool)) := do
   let pos ← flag
   let neg ← flag
-  if pos && neg then return "_"
-  let sign := if pos || neg then some neg else none
+  return if pos && neg then none else some (if pos || neg then some neg else none)
+
+def runProfile : Parser String := do
+  let some sign ← readSide | return "_"
   let some v ← readCode sign | return "_"
   let some (result,d) := checkedProfile v sign | return "_"
   -- A dtype projection of the emitted tape may veto, never supply, a witness.
@@ -685,10 +688,11 @@ def runProfile : Parser String := do
   return " ".intercalate (result.show :: roots ++ toString ext.length :: ext.map showCode)
 
 def run : Parser String := do
+  let some sign ← readSide | return "_"
   let s ← rat
-  let some p ← readCode | return "_"
+  let some p ← readCode sign | return "_"
   if !(← get).isEmpty then throw "trailing input"
-  let some r := compute p s | return "_"
+  let some r := compute (onSide sign p) s | return "_"
   let k := r.witness
   let x := r.charts
   return " ".intercalate [showRat r.value, showRat k.degree, showRat k.growth, toString k.pos, toString k.neg,

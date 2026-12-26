@@ -448,14 +448,6 @@ theorem derivative_sound_with {v d : List Code} (hn : 0 < v.length)
   rw [mass]
   exact (smooth _ (by omega)).1.hasDerivAt
 
-theorem derivative_sound {v d : List Code} (hn : 0 < v.length)
-    (hl : (table activity v).all Option.isSome) (he : derivative v = some d)
-    (hd : (table calculus d).all Option.isSome) :
-    ∃ x y, eval reals v = some x ∧ eval reals d = some y ∧ ∀ z, HasDerivAt x (y z) z := by
-  obtain ⟨f,hf⟩ := runs_real hd
-  obtain ⟨x,y,hx,hy,h⟩ := derivative_sound_with (g := id) hn hl he hf
-  exact ⟨x, y, hx, hy, fun z => h z (hasDerivAt_id z)⟩
-
 /-- Sign reflection preserves values and cotangents in absolute value. -/
 theorem reflection {x y : Fn} (h : realUnary .neg x = some y) (a b g : ℝ) :
     |y a| = |x a| ∧ |y a - y b| = |x a - x b| ∧

@@ -13,7 +13,7 @@ from ..assumptions import CHART_LAW, per_op
 from ..steps import STEPS
 from ..errors import DerivationError
 from . import term
-from .canonical import number, rebuild
+from .canonical import number
 from .correspondence import _local
 from .program import require
 
@@ -187,7 +187,7 @@ def _support(out, result, tangent, side, name):
         if result.mode not in ("free", "bounded" if scale < 0 else "growing"):
             continue
         for what, node in (("value", out), ("slope", tangent)):
-            witness = core.chart(on_side(node, side), scale)
+            witness = core.chart(node, scale, side)
             require(witness is not None, out, "the chart's weighted support witness")
             signs = ("+" if witness.positive else "") + ("−" if witness.negative else "")
             details.append(f"{regime} {what}: moment {2*witness.growth}, signs {signs}")
@@ -196,20 +196,6 @@ def _support(out, result, tangent, side, name):
                   "copies, joins and nonlinearities; affine offsets do not oppose the input mean. "
                   "Changes and gradients use the slope law. "
                   + "; ".join(details))
-
-
-def on_side(out, side):
-    """The program on its input's half-line, read on the whole line through ±|x| (as `Chart.onSide`)."""
-    if side is None:
-        return out
-    nodes = {}
-    for n in term.walk(out):
-        if isinstance(n, term.Input):
-            half = term.co("abs", n)
-            nodes[n] = half if side > 0 else term.co("neg", half)
-        else:
-            nodes[n] = rebuild(n, nodes)
-    return nodes[out]
 
 
 def _premises(out, x, name):
@@ -371,7 +357,8 @@ def _profile(out, result, tangent, positive, negative):
             continue
         reply = core.chart_profile(rounded, positive, negative, slope)
         # The unit regime consumes no asymptotic witnesses, only domain and moment certificates.
-        require(reply is not None and (reply[0] == result or result.mode == "unit"),
+        require(reply is not None and (reply[0] == result or result.mode == "unit" and (
+            reply[0].nonvanishing or not result.nonvanishing)),
                 out, f"the same certified scalar profile at {dtype} precision")
         _unit((rounded, reply[1]), side, dtype)
         _unit((rounded, slope), side, dtype)

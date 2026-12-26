@@ -255,6 +255,13 @@ lemma sideInput_deriv {sign z} (h : OnSide sign z) : HasDerivAt (sideInput sign)
   · exact hasDerivAt_abs_pos h
   · exact (hasDerivAt_abs_neg h).neg.congr_deriv (neg_neg 1)
 
+lemma sideInput_eq {sign z} (h : OnSide sign z) : sideInput sign z = z := by
+  rcases sign with _|_|_
+  · rfl
+  · exact abs_of_pos h
+  · change -|z| = z
+    rw [abs_of_neg h, neg_neg]
+
 /-- The three prefix slots end in the side input; every later slot is the program read there. -/
 lemma table_onSide (neg : Bool) (p : List Code) :
     ∃ s : Array (Option Fn), s.size = 3 ∧ s[2]?.join = some (sideInput (some neg)) ∧
@@ -305,8 +312,12 @@ lemma runs_onSide (sign : Option Bool) {F : Nat → Fn} {p : List Code}
     rwa [List.toList_toArray, e, Array.getElem?_append_right (by omega), hs,
       Nat.add_sub_cancel] at H
 
+/-- `v` and `d` are read as written, on an input that is the identity on the open half-line
+    (`sideInput_eq`); `onSide` is the same reading as one program, which `Profile.Valid` charts. -/
 theorem profile_sound {v d sign r} (h : checkedProfile v sign = some (r,d)) :
-    (∃ x y, eval reals (onSide sign v) = some x ∧ eval reals (onSide sign d) = some y ∧
+    (∃ x y, eval (realsWith (sideInput sign)) v = some x ∧
+      eval (realsWith (sideInput sign)) d = some y ∧
+      eval reals (onSide sign v) = some x ∧ eval reals (onSide sign d) = some y ∧
       ∀ z, OnSide sign z → HasDerivAt x (y z) z) ∧
     Profile.Valid (onSide sign v) (onSide sign d) sign r := by
   simp only [checkedProfile, bind, pure, Option.bind_eq_some_iff, Option.some.injEq, Prod.mk.injEq] at h
@@ -324,7 +335,7 @@ theorem profile_sound {v d sign r} (h : checkedProfile v sign = some (r,d)) :
       have ne (d : List Code) (e : eval (realsWith (sideInput sign)) d = some y) : d ≠ [] := by
         rintro rfl
         exact nomatch e
-      exact ⟨x, y, (eval_onSide sign ok.1).trans hx, (eval_onSide sign (ne _ hy)).trans hy,
+      exact ⟨x, y, hx, hy, (eval_onSide sign ok.1).trans hx, (eval_onSide sign (ne _ hy)).trans hy,
         fun z hz => H z (sideInput_deriv hz)⟩
     contradiction
   contradiction

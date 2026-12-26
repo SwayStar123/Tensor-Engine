@@ -539,13 +539,15 @@ def _broadcast(fn, a, b, labels):
     """`_matched` on computed operands, checked equal to the original instruction; None where it changes nothing
     or the ports would still differ."""
     computed = (term.Co, term.Red, term.Ein, term.Input, term.Move)
-    if fn != "div" and a.labels == b.labels or not all(
+    if a.labels == b.labels or not all(
             isinstance(x, computed) and all(l.sort == term.FEATURE for l in labels if l not in x.labels)
             for x in (a, b)):
         return None
     wide = _matched(fn, a, b, labels)
     if any(x.labels != labels for x in wide.args):
         return None
+    from .. import core
+    require(core.available(), wide, core.UNAVAILABLE.name + ": cannot check a broadcast form")
     require(_equal(fn, a.labels, b.labels, labels), wide, "a broadcast form equal to the original arithmetic")
     return wide
 
@@ -560,7 +562,7 @@ def _equal(fn, a, b, labels):
     op = SimpleNamespace(inputs=tuple(SimpleNamespace(dims=program.dims(p)) for p in ports),
                          output=SimpleNamespace(dims=tuple(l.dim for l in labels if l.sort == term.FEATURE)), attrs={})
     wires = (valued(op, term.Defn(x), "")[0] for x in (term.Co(labels, fn, ports), _matched(fn, *ports, labels)))
-    return core.available() and core.equivalent(*wires)
+    return core.equivalent(*wires)
 
 
 def _peer_source(t):

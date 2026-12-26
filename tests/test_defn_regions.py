@@ -249,7 +249,7 @@ def test_registered_slope_boundaries_compose(expr, reference, named):
 ])
 def test_unproved_slope_refuses(expr, reference, named):
     g, h, x = _lift()
-    with pytest.raises(DerivationError, match="derivative in the verified scalar chart calculus|coordinatewise value, finite-change and adjoint claim|cotangent transfer across a registry boundary"):
+    with pytest.raises(DerivationError, match="derivative in the verified scalar chart calculus|coordinatewise value, finite-change and adjoint claim"):
         g.define(t.Defn(expr(x)), [h], "region")
     assert "region" not in g.tensors
     if named:
@@ -755,6 +755,16 @@ def test_reverse_overflow_at_a_signed_atom_is_a_refusal():
     with pytest.raises(DerivationError, match="precision"):
         g.define(t.Defn(out), [a], "overflow")
     _coefficients(g, g.define(t.Defn(co("mul", x, c(8))), [a], "safe"))
+
+
+def test_small_literal_is_cast_per_dtype():
+    # A literal below the normal range is executed as its rounding (Scalar.literal); one that rounds to zero refuses.
+    g, h, x = _lift()
+    y = g.define(t.Defn(co("add", co("sq", x), c(2**-20))), [h], "subnormal")
+    _execution(g, h, y, lambda a: a*a + 2**-20)
+    _coefficients(g, y)
+    with pytest.raises(DerivationError, match="nonzero literal at float16 precision"):
+        g.define(t.Defn(co("add", co("sq", x), c(2**-30))), [h], "underflow")
 
 
 def test_two_sided_law_requires_a_finite_intermediate_witness():

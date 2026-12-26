@@ -68,29 +68,22 @@ def test_quadratic_coefficients(case):
     assert _coefficients(g, g.define(t.Defn(out), [h], "probe")) == _coefficients(ref, y)
 
 
-@pytest.mark.parametrize("case", ["powermean4", "pow4", "mean_abs_norm", "mean_abs", "max_norm", "max_neg",
-                                  "two_axis_max"])
+# Without a positive floor the reciprocal has no chart on the whole half-line; a max reduction has no moment law.
+# (powermean4 and mean_abs_norm, with a floor, derive: tests/generality_probes.py.)
+@pytest.mark.parametrize("case", ["pow4", "mean_abs", "max_norm", "max_neg", "two_axis_max"])
 def test_missing_profile_refuses_coefficients(case):
     g, h, x = _problem(case == "two_axis_max")
     axes = x.labels[2:]
     magnitude = co("max", x, co("neg", x)) if case == "max_neg" else co("abs", x)
-    if case == "powermean4":
-        m = red("mean", axes, co("sq", co("sq", x)))
-        divisor = co("sqrt", co("sqrt", co("add", m, c(1e-6))))
-    elif case == "pow4":
+    if case == "pow4":
         divisor = co("pow", red("mean", axes, co("pow", x, c(4))), c(.25))
     else:
-        divisor = red("mean" if case.startswith("mean_abs") else "max", axes, magnitude)
-        if case == "mean_abs_norm":
-            divisor = co("add", divisor, c(1e-6))
+        divisor = red("mean" if case == "mean_abs" else "max", axes, magnitude)
     definition = t.Defn(co("div", x, divisor))
     op = SimpleNamespace(inputs=(h,))  # The proposed op takes h, not the inputs of its producer.
-    if case in ("powermean4", "mean_abs_norm"):
-        assert isinstance(core.degrees(op, definition).inputs[0], core.FloorDegree)
-    else:
-        assert core.ray(op, definition, x.index, x.labels[:2])
+    assert core.ray(op, definition, x.index, x.labels[:2])
     # The value certificate above is not a coefficient rule.
-    with pytest.raises(DerivationError, match="coordinatewise value, finite-change and adjoint claim"):
+    with pytest.raises(DerivationError, match="verified scalar chart calculus|max reduction moment bound"):
         _coefficients(g, g.define(definition, [h], "probe"))
 
 
