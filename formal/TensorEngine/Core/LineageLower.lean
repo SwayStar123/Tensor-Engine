@@ -6,7 +6,8 @@
    (`inspect`: an `ein`, a sum or a mean) splits into blocks indexed by the chosen outer labels, the other summed labels
    summed inside each block (`blocks`); `request` checks those blocks with the strict row check. Inlining can cost
    exponential size. Proved: `lower_val` (the lowered term evaluates to `Valued.v`), `site_strict` and `cone_strict`
-   (an accepted request makes the sum's second moment the sum of its blocks'). Lean core only. -/
+   (an accepted request makes the sum's second moment at one coordinate the sum of its blocks', under a law every
+   admissible flip preserves and square-integrable blocks; one block, `outer = []`, says nothing). Lean core only. -/
 import TensorEngine.Core.TermEval
 import TensorEngine.Core.Lineage
 

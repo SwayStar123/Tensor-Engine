@@ -53,7 +53,8 @@ theorem lower_strict (v : Valued) (E : Lower.Inputs (Term K)) (j : ℕ) (a : Low
   rw [Lower.request, ha]
   change Lower.accepts a v E j outer q kind data (proposed L s f) = true
   simp only [Lower.accepts, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_iff_mem]
-  exact ⟨⟨⟨⟨⟨hv, hj⟩, ho⟩, hd⟩, hi⟩, lower_check ht hn L c f hf F hF kind hk (Lower.blocks a v E outer q) hb⟩
+  exact ⟨⟨⟨⟨⟨hv, hj⟩, ho⟩, hd⟩, hi⟩,
+    lower_check ht hn L c f hf F hF kind hk (Lower.blocks a v E outer q) hb⟩
 
 end TensorEngine.Core.Lineage.Width
 end

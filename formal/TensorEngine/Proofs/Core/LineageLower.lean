@@ -5,7 +5,8 @@
    (`blocks_total`: outer labels first, `perm_split`), and `site_strict` / `cone_strict`: an accepted `request` makes
    its second moment the sum of the blocks' under a law every admissible flip preserves. `off_support`: a value reads
    only its lowered term's keys. Trusted: that the inputs, leaves and draws are bound to the model's physical entries
-   (one key per entry, whatever reads it). -/
+   (one key per entry, whatever reads it), the ports (`Stage.port`), extents and each key's `Source` (a factor or
+   buffer labelled `draw` breaks only the law premise). -/
 import TensorEngine.Core.LineageLower
 import TensorEngine.Proofs.Core.Lineage
 import TensorEngine.Proofs.Core.TermEval
@@ -542,7 +543,8 @@ theorem cone_strict (ss : List (Stage K)) (initial : Bank K) (a : Stage K) (n : 
         ∫ u, (block s a.t (a.inputs u (run u ss initial)) outer ((coords a.ext outer c).get i))^2 ∂μ := by
   have hE (u : K → ℝ) := chain_inputs (fun _ => 0) u ss initial a
   have hp (i : Fin (coords a.ext outer c).length) : MemLp (fun u => block s a.t
-      (realInputs (fun _ => 0) u (a.inputs Term.key (chain ss initial))) outer ((coords a.ext outer c).get i)) 2 μ := by
+      (realInputs (fun _ => 0) u (a.inputs Term.key (chain ss initial))) outer
+      ((coords a.ext outer c).get i)) 2 μ := by
     simp only [hE]
     exact hp_L i
   have h := site_strict a.t (a.inputs Term.key (chain ss initial)) n s outer c src data extra μ (fun _ _ => 0) hs
@@ -550,9 +552,9 @@ theorem cone_strict (ss : List (Stage K)) (initial : Bank K) (a : Stage K) (n : 
   simp only [hE] at h
   exact h
 
-/-! Witnesses through the compiler: a dot product of two inputs bound to disjoint rows passes at every width
-    (`separated`), bound to one row it is refused (`tied`); a joint two-entry mask separates blocks sharing a
-    carrier (`joint`). -/
+/-! Witnesses. Through the compiler: a dot product of two inputs bound to disjoint rows passes at every width
+    (`separated`), bound to one row it is refused (`tied`). On a hand-written row: a joint two-entry mask separates
+    blocks sharing a carrier (`joint`). -/
 
 namespace Witness
 

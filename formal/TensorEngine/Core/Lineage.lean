@@ -6,8 +6,10 @@
    for parity, and the sum's second moment is bounded by `2nV + 4n²C/m` under a local sensitivity premise
    (`DILUTED_READS`). Summands come from a term graph (`Graph`: cells reading source keys and earlier cells) by
    substitution (`Graph.expand`), which keeps every key physical, so an entry read through `key` leaves shows up in
-   every summand reading it; a pool's value and count are given, not computed from the graph. Not wired into the engine: no lowering from a traced op to a `Graph` exists, and one finite width decides no
-   growth exponent. Soundness: Proofs/Core/Lineage.lean. Lean core only. -/
+   every summand reading it; a pool's value and count are given, not computed from the graph. Lowering from a valued
+   op term: `LineageLower`; the width-generic check: `LineageWidth`; their composition rests on the blocks' syntax
+   (`Proofs/Core/LineageSite.lean`, `hb`), which no normaliser proves for a traced cone, so none is wired into the
+   engine. Soundness: Proofs/Core/Lineage.lean. Lean core only. -/
 import TensorEngine.Core.Parity
 
 namespace TensorEngine.Core.Lineage
