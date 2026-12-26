@@ -19,7 +19,7 @@ from tensor_engine.sde import B, D, Undetermined
 from tensor_engine.geometry import PRESETS
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.torch_bridge import param_groups, stream_sides
-from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.torch_optim import ENGINE_OBJECT_KEYS, EngineOptimizer
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.model_zoo.torch_models import GPT, Llama, MLP
@@ -506,7 +506,7 @@ def _groups(t, rules, optimizer):
     torch.manual_seed(0)
     groups = t.param_groups(MLP(64), rules, {"width": 64}, 1e-2, 1e-8, optimizer=optimizer, base_betas=(0.9, 0.99),
                             reference=t.bases)
-    return [{k: v for k, v in g.items() if k not in ("params", "optimizer")} for g in groups]
+    return [{k: v for k, v in g.items() if k not in ("params", *ENGINE_OBJECT_KEYS)} for g in groups]
 
 
 def test_param_groups_refuse_rules_rendered_for_another_optimizer():
