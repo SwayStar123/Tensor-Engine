@@ -12,8 +12,14 @@ LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.MeasureTheory.Integral.Bochner.Set",
                                  "TensorEngine.OpsReal.Route",
                                  "TensorEngine.Proofs.RouteFlips.Gate")
 LEAN_OPENS = ("MeasureTheory",)
+# the Gaussian margin law at a fresh read (`RouteFlips/Gaussian.lean`): proved, not yet read by any rule
 EXTRA_THEOREMS: tuple[str, ...] = ("RouteFlips.flip_witness", "RouteFlips.boundary_witness",
-                                   "RouteFlips.twoScale_witness")
+                                   "RouteFlips.twoScale_witness", "RouteFlips.Gaussian.gaussian_gap",
+                                   "RouteFlips.Gaussian.cdf_bounds", "RouteFlips.Gaussian.costs",
+                                   "RouteFlips.Gaussian.slope_pos", "RouteFlips.Gaussian.slope_eq",
+                                   "RouteFlips.Gaussian.slope_le", "RouteFlips.Gaussian.fresh_margin_one",
+                                   "RouteFlips.Gaussian.linear_margin", "RouteFlips.Gaussian.fresh_flip",
+                                   "RouteFlips.Gaussian.fresh_flip_sup", "RouteFlips.Gaussian.fresh_share_le")
 
 ROUTE_CHANGE_SPLIT = Claim(
     name="route_change_split",

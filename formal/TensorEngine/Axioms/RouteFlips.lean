@@ -16,5 +16,16 @@ namespace TensorEngine
 #print axioms RouteFlips.flip_witness
 #print axioms RouteFlips.boundary_witness
 #print axioms RouteFlips.twoScale_witness
+#print axioms RouteFlips.Gaussian.gaussian_gap
+#print axioms RouteFlips.Gaussian.cdf_bounds
+#print axioms RouteFlips.Gaussian.costs
+#print axioms RouteFlips.Gaussian.slope_pos
+#print axioms RouteFlips.Gaussian.slope_eq
+#print axioms RouteFlips.Gaussian.slope_le
+#print axioms RouteFlips.Gaussian.fresh_margin_one
+#print axioms RouteFlips.Gaussian.linear_margin
+#print axioms RouteFlips.Gaussian.fresh_flip
+#print axioms RouteFlips.Gaussian.fresh_flip_sup
+#print axioms RouteFlips.Gaussian.fresh_share_le
 
 end TensorEngine

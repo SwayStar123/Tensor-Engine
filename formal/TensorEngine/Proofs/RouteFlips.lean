@@ -4,6 +4,7 @@ import TensorEngine.Generated.RouteFlips
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.RouteFlips.Crossing
 import TensorEngine.Proofs.RouteFlips.FlipRms
+import TensorEngine.Proofs.RouteFlips.Gaussian
 
 namespace TensorEngine
 
