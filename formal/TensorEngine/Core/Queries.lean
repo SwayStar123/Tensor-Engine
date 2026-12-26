@@ -173,6 +173,7 @@ def proved : List (String × List String) :=
    ("time.stepbound", time ["stepBound_bounded", "stepBound_unsupported", "stepBound_growing",
      "stepBound_growing_unbounded", "stepBound_unsupported_unbounded"]),
    ("quad.cells", interval ["cellsInt_mem"]),
+   ("constancy", ["TensorEngine.Core.Constancy.constant_sound", "TensorEngine.Core.Constancy.hull_sound"]),
    ("quad", interval ["expectRat_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"]),
    ("solver", ["TensorEngine.Core.SolverData.answer_sound"])]

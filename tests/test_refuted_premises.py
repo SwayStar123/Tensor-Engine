@@ -9,6 +9,7 @@ from tensor_engine import ADAM, MSE, derive_for, parameterize, trace
 from tensor_engine.activations import bounded_decay
 from tensor_engine.assumptions import Decision
 from tensor_engine.exponents import ONE
+from tensor_engine.parameterization import Status
 from tensor_engine.provenance import NONCANCELLING
 
 
@@ -46,16 +47,12 @@ def _gradient(body, name):
     return float(getattr(model, name).weight.grad.abs().max())
 
 
-# name -> (body, the parameter whose executed gradient is exactly zero, the stated premises its rule rested on)
+# name -> body: a.weight's every path to the loss passes a tensor that cannot vary (its executed gradient is exactly 0)
 DEAD = {
-    "consumer sum": (lambda a, b: (lambda h: h + (1 - h))(torch.tanh(a)) + torch.tanh(b), "a",
-                     ("consumer-sum noncancellation",)),
-    "activation off its active range": (lambda a, b: torch.relu(-torch.relu(a)) + torch.tanh(b), "a",
-                                        ("activation gradient independence",)),
-    "change terms": (lambda a, b: (lambda u: torch.exp(u) * torch.exp(-u))(torch.tanh(a)) + torch.tanh(b), "a",
-                     ("change terms not anticorrelated",)),
-    "disjoint supports": (lambda a, b: torch.relu(a) * torch.relu(-a) + torch.tanh(b), "a",
-                          ("monomial small ball",)),
+    "consumer sum": lambda a, b: (lambda h: h + (1 - h))(torch.tanh(a)) + torch.tanh(b),
+    "activation off its active range": lambda a, b: torch.relu(-torch.relu(a)) + torch.tanh(b),
+    "change terms": lambda a, b: (lambda u: torch.exp(u) * torch.exp(-u))(torch.tanh(a)) + torch.tanh(b),
+    "disjoint supports": lambda a, b: torch.relu(a) * torch.relu(-a) + torch.tanh(b),
 }
 
 # the same shapes with the refuting structure removed: the premise may be stated, the coefficients stay
@@ -68,13 +65,14 @@ LIVE = {
 
 
 @pytest.mark.parametrize("kind", DEAD)
-def test_a_parameter_with_an_identically_zero_gradient_is_refused_naming_its_premise(kind):
-    body, dead, premises = DEAD[kind]
-    assert _gradient(body, dead) < 1e-15      # the graph's own refutation, executed
-    d, rules = _derived(body)
-    why = _coefficients(d, rules, f"{dead}.weight")
-    assert why is not None, f"{dead}.weight keeps lr {rules[f'{dead}.weight'].lr} on a refuted premise"
-    assert any(f"refuted premise: {p}" in why for p in premises)
+def test_a_parameter_behind_a_tensor_that_cannot_vary_is_left_unstepped(kind):
+    """The core decides the tensor constant (`constancy.cut_uses`): the parameter gets no step, and no premise its
+    rule would have rested on is stated."""
+    assert _gradient(DEAD[kind], "a") < 1e-15      # the graph's own cancellation, executed
+    d, rules = _derived(DEAD[kind])
+    assert "a.weight" in d.unstepped
+    assert rules["a.weight"].status is Status.UNSTEPPED and rules["a.weight"].lr is None
+    assert not rules["a.weight"].refused
     assert _coefficients(d, rules, "b.weight") is None      # the live branch beside it keeps its rule
 
 

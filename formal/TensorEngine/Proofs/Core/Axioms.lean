@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Constancy
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.Fold
@@ -384,6 +385,13 @@ namespace TensorEngine.Core.Cert
 #print axioms coreAverage_true
 
 end TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.Constancy
+
+#print axioms constant_sound
+#print axioms hull_sound
+
+end TensorEngine.Core.Constancy
 
 namespace TensorEngine.Core.Dependence
 

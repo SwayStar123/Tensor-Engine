@@ -3,8 +3,7 @@ on the same shape without the refuting structure."""
 from unittest.mock import patch
 
 from tensor_engine import ADAM, SHAMPOO, Sphere, derive_for, premise_decisions
-from tensor_engine.assumptions import (ATTAINED_GATE_GRADIENT, CONTRACTION_PREMISE, Stated,
-                                       consumer_sum_noncancellation)
+from tensor_engine.assumptions import ATTAINED_GATE_GRADIENT, CONTRACTION_PREMISE, Stated
 from tensor_engine.calculus import CAPPED_RANK_GRADIENT, FULL_RANK_GRADIENT
 from tensor_engine.errors import EngineBug
 from tensor_engine.exponents import Mono
@@ -63,9 +62,6 @@ PLANTS = {
         _plant(FULL_RANK_GRADIENT, lambda: derive_for(ranks.chain(), SHAMPOO),
                lambda: derive_for(ranks.chain("tanh"), SHAMPOO), SHAMPOO),
         _plant(CAPPED_RANK_GRADIENT, _capped(None), _capped("tanh"), ranks.CAPPED)),
-    "tensor_engine.constancy:_gradient_through_a_constant": _plant(
-        consumer_sum_noncancellation(()), lambda: dead._derived(dead.DEAD["consumer sum"][0])[0],
-        lambda: dead._derived(dead.LIVE["consumer sum"])[0]),
     "tensor_engine.constancy:_input_outside_its_range": _plant(
         ATTAINED_GATE_GRADIENT, lambda: dead._gated(25.0)[0], lambda: dead._gated(0.0)[0]),
 }
