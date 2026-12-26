@@ -198,26 +198,27 @@ def valueAt (x : Nat → Rat) (p : Row × Row) : Rat := min (residual p.1 x) (re
 /-- Forward variable `v`'s scale is in `ss` (any other variable is read at `x*`). -/
 def known (c : Cert) (ss : Scales) (v : Nat) : Bool := (scaleRead c ss v).toOption.isSome
 
-/-- The op outputs whose scale is known or shown at most its variable at `x*` (`upperOf`). -/
-abbrev Uppers := List String
+/-- Per op output whose scale is known or bounded (`upperOf`), a value at least its scale. -/
+abbrev Uppers := List (String × Rat)
 
-/-- Variable `v` is no forward variable, or one whose owner is in `ups`. -/
-def bounded (c : Cert) (ups : Uppers) (v : Nat) : Bool :=
-  match c.vars[v]? with
-  | some ("F", t) => ups.contains t
-  | _ => true
+/-- What `F` variable `v` is read at: its owner's scale where known, else its owner's bound in `ups`; every other
+    variable at `x*`. -/
+def upperRead (c : Cert) (ss : Scales) (ups : Uppers) (v : Nat) : Option Rat :=
+  match scaleRead c ss v with
+  | .ok q => some q
+  | .error _ => match c.vars[v]? with
+    | some ("F", t) => ups.lookup t
+    | _ => Option.none
 
-/-- `F` variables at their owner's entry where known, every other variable at `x*`: an unknown scale at its upper
-    bound. -/
-def upperPoint (c : Cert) (ss : Scales) (v : Nat) : Rat := (scaleRead c ss v).toOption.getD (c.lp.at v)
+def upperPoint (c : Cert) (ss : Scales) (ups : Uppers) (v : Nat) : Rat := (upperRead c ss ups v).getD 0
 
 /-- A term reads only known scales. -/
 def knownTerm (c : Cert) (ss : Scales) (p : Row × Row) : Bool := (p.1.form ++ p.2.form).all (known c ss ·.1)
 
-/-- A term reads each unknown scale with a nonnegative coefficient and bounded (`ups`): at the upper point it is at
-    least the term at the true scales. -/
+/-- A term reads each scale known, or bounded with a nonnegative coefficient: at the upper point it is at least the
+    term at the true scales. -/
 def monotone (c : Cert) (ss : Scales) (ups : Uppers) (p : Row × Row) : Bool :=
-  (p.1.form ++ p.2.form).all fun e => known c ss e.1 || 0 ≤ e.2 && bounded c ups e.1
+  (p.1.form ++ p.2.form).all fun e => (upperRead c ss ups e.1).isSome && (known c ss e.1 || 0 ≤ e.2)
 
 /-- The largest of op `g`'s forward terms at `ss` and `x*` (`decided`: read without the divisor premise), over its
     terms reading known scales only. A term reading an unknown scale (an alternative the engine does not read attained,
@@ -229,17 +230,15 @@ def termsValue (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : N
   let some q := ((terms.filter (knownTerm c ss)).map (valueAt (scalePoint c ss))).max? | do
     reads terms
     throw (Rejection.other s!"no forward term of {g.out}")
-  reads (terms.filter fun p => !monotone c ss ups p || q < valueAt (upperPoint c ss) p)
+  reads (terms.filter fun p => !monotone c ss ups p || q < valueAt (upperPoint c ss ups) p)
   pure q
 
-/-- Op `g`'s scale is at most its variable at `x*`: its forward reading rests on its premises but attainment (the
-    divisor premise), each stated and undecided, and reads each scale with a negative coefficient known and every other
-    one bounded (`ups`), so its recipe rows at `x*` bound it. -/
-def upperOf (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : Nat) (g : GOp) : Bool :=
-  match forwardTerms c rs j g true with
-  | .ok terms => terms.all fun p => (p.1.form ++ p.2.form).all fun e =>
-      known c ss e.1 || 0 ≤ e.2 && bounded c ups e.1
-  | .error _ => false
+/-- A bound on op `g`'s unknown scale: its forward reading rests on its premises but attainment (the divisor
+    premise), each stated and undecided, and its terms are `monotone`; their largest at the upper point. -/
+def upperOf (c : Cert) (rs : List Replay) (ss : Scales) (ups : Uppers) (j : Nat) (g : GOp) : Option Rat := do
+  let terms ← (forwardTerms c rs j g true).toOption
+  guard (terms.all (monotone c ss ups))
+  (terms.map (valueAt (upperPoint c ss ups))).max?
 
 /-- The largest of exact forms at `x*`, where none reads a forward scale. -/
 def formsValue (c : Cert) (forms : List Exp) : Option Rat := do
@@ -264,16 +263,17 @@ def scaleOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (ss : Sc
   | some (q, _) => pure q
   | Option.none => termsValue c rs ss ups j g false
 
-/-- Op `j`'s scale and whether it is bounded, after those of the ops before it. -/
+/-- Op `j`'s scale and its bound, after those of the ops before it. -/
 def scaleStep (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (acc : Scales × Uppers) (j : Nat) :
     Scales × Uppers :=
   match c.ops[j]? with
   | some g =>
     let q := scaleOf c rs ex acc.1 acc.2 j g
-    (acc.1 ++ [(g.out, q)], if q.toOption.isSome || upperOf c rs acc.1 acc.2 j g then acc.2 ++ [g.out] else acc.2)
+    let up := q.toOption <|> upperOf c rs acc.1 acc.2 j g
+    (acc.1 ++ [(g.out, q)], acc.2 ++ up.toList.map (g.out, ·))
   | Option.none => acc
 
-/-- Exact divisor scales at `x*`, and the bounded ones (`Uppers`), in graph order. A failure propagates only to reads
+/-- Exact divisor scales at `x*`, and bounds (`Uppers`), in graph order. A failure propagates only to reads
     of that scale. -/
 def scalesUppers (c : Cert) (rs : List Replay) (ex : List (String × Exact)) : Scales × Uppers :=
   (List.range c.ops.length).foldl (scaleStep c rs ex) ([], [])
