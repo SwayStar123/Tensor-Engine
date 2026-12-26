@@ -719,15 +719,21 @@ def _keeps_input_scale(op, init) -> bool:
     return keeps_input_scale(op, init.assumptions)
 
 
-def _norm_kind(*kinds: str):
-    return lambda op, init: op.attrs["norm_kind"] in kinds
+def _unit_entries(op, init) -> bool:
+    """An rms statistic, or a layer one over a growing group (one entry centres to 0), as the core's `structuralHolds`."""
+    from ..graph import total_size
+    over = op.attrs["over"]
+    powers = [p for _, p in total_size(over if isinstance(over, tuple) else (over,)).powers]
+    return op.attrs["norm_kind"] == "rms" or (op.attrs["norm_kind"] == "layer" and any(p > 0 for p in powers)
+                                              and all(p >= 0 for p in powers))
 
 
 # a norm's own gain update y dG: scale mu where y's entries have unit mean square (an rms or layer statistic above its
 # floor; a unit-L2 entry is D^-1/2 of it), mu + x0 on the floor where y = x / sqrt(eps + ms) is x's own scale (rms: an
 # uncentred x; a layer statistic's centred x can be smaller)
-NORM_OWN_UPDATE = {('norm', 'delta', 'passthrough', 0, 'mu'): {"unit mean-square entries": _norm_kind("rms", "layer")},
-                   ('norm', 'delta', 'passthrough', 0, 'mu+x0'): {"uncentred entries": _norm_kind("rms")}}
+NORM_OWN_UPDATE = {('norm', 'delta', 'passthrough', 0, 'mu'): {"unit mean-square entries": _unit_entries},
+                   ('norm', 'delta', 'passthrough', 0, 'mu+x0'): {
+                       "uncentred entries": lambda op, init: op.attrs["norm_kind"] == "rms"}}
 
 STRUCTURAL = {
     **NORM_OWN_UPDATE,
