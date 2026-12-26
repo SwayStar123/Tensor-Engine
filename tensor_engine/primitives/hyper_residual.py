@@ -41,6 +41,25 @@ STREAM_CONSENSUS = Stated(
     "then reach the consensus only through its column and row sums' defects (a theorem on paper, not verified).")
 
 
+NEAR_IDENTITY_SKIP = Stated(
+    "near-identity mixing",
+    "the mixing is a fixed table plus a learned part D (`offset`), and the table is the identity (the graph records it "
+    "by name, not its values); D's initial stream cost n (u0 + v0) (entry bound u0, stream sensitivity v0, "
+    "HyperDepth.Dynamic.Cost) summed over the blocks is O(1): the budget row bounds v0 through D's response to stream "
+    "changes, not u0, so a part of D that does not read the stream (a bias) must start at zero or O(1/L). Then the "
+    "executed stack moves within e^C of a comparison path (HyperDepth.Dynamic.hyper_stack_dynamic), forward; the "
+    "transport and backward "
+    "reads (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT's exponent) take that e^C bound, the backward one as the adjoint of "
+    "the e^C-Lipschitz forward map (not formalised)")
+
+MIXER_STREAM_SENSITIVITY = Stated(
+    "mixer stream sensitivity",
+    "the learned part of a near-identity mixing changes, per step, by a function of the stream whose stream "
+    "sensitivity is at most its entry change (n (u' + v') at most its entry scale, HyperDepth.Dynamic.Cost); derived "
+    "for an RMS-normalised affine producer, W rmsnorm(stream) + b (HyperDepth.Dynamic.projected_cost: n (B + 2 K)), "
+    "not for this one")
+
+
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
 DEPTH, DEFECT, STREAMS = Attr("depth"), Attr("defect"), Var("copy_axis_size")
 FEATURES = Sub(Var("input_size"), STREAMS)         # the stream's coordinates per copy
@@ -67,6 +86,11 @@ THROUGH = present("COLUMN_SUBSTOCHASTIC_TRANSPORT", x=DX)
 # geometric memory (claims.HYPER_STREAM_DEVIATION): the contracted deviation, one block's write, and the mixing's
 # deviation on the stream's deviation and, through its column sums, on the mean (the forcing)
 DEVIATION_DELTA = Let("sources", SOURCES, Cat(THROUGH, Sum(K, WRITE_CHANGE), mixed(DX, STREAM)))
+# a near-identity mixing's learned step summed over the blocks stays O(1), r <= -1 - a - s for its lr exponent r
+# (HyperDepth.Dynamic.hyper_stack_dynamic_lr; the stream count is fixed)
+NEAR_IDENTITY_BUDGET = If(Flag("near_identity"), Require(
+    Sum(DEPTH, Change(1)), "the near-identity mixing of {name}: its per-block change summed over depth must be O(1)"),
+    NOTHING)
 # the writes summed over depth, and a mixing change acting on the stream's deviation after the step (that of `copies`
 # for a stream on a copy flow, else the stream) and on its mean through the column sums; the transport is by the
 # mixing's init part, a fixed matrix rather than an independent mean-zero draw, so it keeps the incoming channel
@@ -78,10 +102,10 @@ DEVIATION_DELTA = Let("sources", SOURCES, Cat(THROUGH, Sum(K, WRITE_CHANGE), mix
 GROWN_READ = And(str_eq(Str("channel"), "prop_grown"), And(str_eq(Str("depth_how"), "aligned"), present_(Change(0))))
 DEPTH_DELTA = Let("sources", SOURCES, Let("over_depth", SumGains(DEPTH, Str("depth_how")), Let(
     "writes", Sum(Ref("over_depth"), K, WRITE_CHANGE),
-    Let("mixing", Sum(Ref("over_depth"), mixed(SEEN_DEVIATION, TRAINED)), Do(
+    Let("mixing", Sum(Ref("over_depth"), mixed(SEEN_DEVIATION, TRAINED)), Do(NEAR_IDENTITY_BUDGET, Do(
         If(GROWN_READ, Require(Cat(Ref("writes"), Ref("mixing")), "per-block grown-map action through {name} must be "
                                "at most L^-1 relative to its incoming stream change", bound=Change(0)), NOTHING),
-        Cat(Ref("writes"), Acting(Cat(THROUGH, Ref("mixing")), init=(0,), grown=(1,), decorrelates=False)))))))
+        Cat(Ref("writes"), Acting(Cat(THROUGH, Ref("mixing")), init=(0,), grown=(1,), decorrelates=False))))))))
 # the mixing's and write's gradients: sums over the stream's feature coordinates (claims.COEFFICIENT_GRADIENT)
 GRADIENT_MEAN = common_part(FEATURES, Str("gradient_coherence"))
 
@@ -112,7 +136,7 @@ class HyperResidual(Primitive):
         # the start transported by the mixings plus the writes summed over depth
         # (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT), which must stay within the stream's scale: orthogonal across blocks
         # (claims.HYPER_DEPTH_BOUND), or coherent for writes read as one vector (claims.HYPER_DEPTH_SUM_COHERENT)
-        forward=Do(If(And(present_(DEFECT), Not(Le(Sum(DEFECT, DEPTH), ONE_))),
+        forward=Do(If(And(And(present_(DEFECT), Not(Flag("near_identity"))), Not(Le(Sum(DEFECT, DEPTH), ONE_))),
                       Fail("{kind} {name}: the mixing {inputs[1]}'s column sums fall short of one at scale {defect}, "
                            "which leaks the stream over {depth} blocks: its depth transfer is undetermined",
                            defect=DEFECT, depth=DEPTH), NOTHING),
@@ -147,8 +171,9 @@ class HyperResidual(Primitive):
     def hyper_residual(graph: Graph, stream: Tensor, mixing: Tensor, write: Tensor, branch: Tensor, name: str,
                        scale: Mono | None = None, free_axes: tuple[str, ...] | None = None) -> Tensor:
         """``X'_k = sum_j mixing[j, k] X_j + scale * write[k] * branch`` on the stream ``stream`` (dims (n, *d)),
-        repeated in every block. ``mixing`` (n, n) must come from an op with a `Primitive.mixing_bound` (`sinkhorn`),
-        ``write`` has dims (n,), ``branch`` the stream's feature dims. ``scale=None`` lets the engine derive it
+        repeated in every block. ``mixing`` (n, n) must come from an op with a `Primitive.mixing_bound` (`sinkhorn`)
+        or be a fixed table plus a learned part (`offset`: near-identity, its step budgeted over depth), ``write`` has
+        dims (n,), ``branch`` the stream's feature dims. ``scale=None`` lets the engine derive it
         (varying only along ``free_axes``)."""
         from . import of
         if not stream.dims:
@@ -169,11 +194,12 @@ class HyperResidual(Primitive):
         depth = of(start.producer).stream_depth(start.producer)
         producer = mixing.producer
         bound = None if producer is None else of(producer).mixing_bound(producer, n.name, depth)
-        if bound is None:
+        near_identity = bound is None and producer is not None and _tabled(producer)
+        if bound is None and not near_identity:
             raise DerivationError(
                 f"hyper_residual {name}: mixing {mixing.name} lacks a product bound across depth, so constrain it "
                 "with g.sinkhorn(logits, n, n, name) or torch_ops.sinkhorn(logits, eps=self.eps) "
-                "with a writable float self.eps")
+                "with a writable float self.eps, or add it to a fixed identity table (g.offset(..., table=...))")
         from .. import copies
         copy_start = 0 in copies.exact_axes(graph).get(start.name, frozenset())
         write_producer = write.producer
@@ -184,13 +210,22 @@ class HyperResidual(Primitive):
                 f"hyper_residual {name}: the forward scale coefficient is undetermined because stream "
                 f"{start.name} is not copy-constant along {n.name} and write {write.name} is not structurally "
                 "non-cancelling")
+        if near_identity:
+            # column sums free: a change of the mixing acts on the stream's mean in full (defect one)
+            stated = (NEAR_IDENTITY_SKIP,) + (() if _affine_of(producer.inputs[0], stream) else
+                                              (MIXER_STREAM_SENSITIVITY,))
+            return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
+                             free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=ONE,
+                             near_identity=True, mixing_port=BoundPort(1, mixing.source), mixing_bound=stated,
+                             doubly_stochastic=False)
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=bound.defect,
                          mixing_port=BoundPort(1, mixing.source), mixing_bound=bound.stated,
                          doubly_stochastic=bound.doubly_stochastic)
 
     def own_stated(self, op, assumptions=None):
-        return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
+        consensus = () if op.attrs.get("near_identity") else (STREAM_CONSENSUS,)
+        return self.assumes + consensus + op.attrs["mixing_bound"]
 
     def sum_rule(self, op, d):
         """Over the depth, one write c b per block (`stream_depth_sums`: under `FIXED_MIXING` as the forward rule's
@@ -372,15 +407,37 @@ class HyperResidual(Primitive):
                                deviations=lambda: deviations)
 
 
+def _tabled(op) -> bool:
+    """A fixed table added to a learned part: the candidate identity skip of a near-identity mixing."""
+    return op.kind == "offset" and "table" in op.attrs
+
+
+def _affine_of(x: Tensor, stream: Tensor) -> bool:
+    """``x`` is W rmsnorm(stream) + b up to fixed factors: a gain-free RMS norm over all of the stream's coordinates
+    read by one linear map, then biases and fixed scales (`HyperDepth.Dynamic.projected_cost`)."""
+    op = x.producer
+    while op is not None and (op.kind == "bias" or (op.kind == "scale" and op.param is None)):
+        op = op.inputs[0].producer
+    if op is None or op.kind != "linear" or tuple(op.param.in_dims) != tuple(stream.dims):
+        return False
+    norm = op.inputs[0].producer
+    if norm is None or norm.kind != "norm" or norm.inputs[0] is not stream or norm.param is not None:
+        return False
+    over, at = norm.attrs["over"], norm.attrs
+    return (at["norm_kind"] == "rms" and over.groups == 1 and tuple(over.extents) == tuple(stream.dims)
+            and not at.get("clamp") and "constant_gain" not in at)
+
+
 def conformance_graph(scale: Mono | None = None, random_biases: bool = False, eps: float = 0.0,
                       streams: int | None = None, copied: bool = True, uniform_mixing: bool = False,
                       logit_scale: float | None = None, final: str = "rms", width: int | None = None,
-                      reuse_mixing: bool = False) -> Graph:
+                      reuse_mixing: bool = False, near_identity: bool = False) -> Graph:
     """The multi-stream residual conformance graph; exact column sums isolate the supported depth rule. ``streams``:
     n's exact extent (as a trace records it). ``copied``: the streams start as copies of one embedding, else as a
     graph input per stream. ``uniform_mixing``: the mixing's map zero-initialised (with eps 0, exactly uniform).
     ``logit_scale``: the mixing's logits times this fixed factor (mHC's alpha). ``final``: the collapse's norm kind.
-    ``width``: the base size of the width dims. ``reuse_mixing``: a second update of the block by the same mixing."""
+    ``width``: the base size of the width dims. ``reuse_mixing``: a second update of the block by the same mixing.
+    ``near_identity``: the mixing is the identity table plus the logits (hyper-connections), not their Sinkhorn."""
     g = Graph()
     vocab, d, n = g.dim("vocab"), g.dim("d", base_size=width, width=1), g.dim("n", base_size=streams)
     d_ff = g.dim("d_ff", base_size=width, width=1)
@@ -398,7 +455,7 @@ def conformance_graph(scale: Mono | None = None, random_biases: bool = False, ep
     logits = gate((n, n), "res")
     if logit_scale is not None:
         logits = g.scale(logits, ONE, "alpha_res", base_factor=logit_scale)
-    B = g.sinkhorn(logits, n, n, "B", eps=eps)
+    B = (g.offset(logits, "B", table="identity") if near_identity else g.sinkhorn(logits, n, n, "B", eps=eps))
     h = g.norm(g.mix(A, X, n, "read"), "ln")
     branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     X = g.hyper_residual(X, B, C, branch, "res", scale=scale)

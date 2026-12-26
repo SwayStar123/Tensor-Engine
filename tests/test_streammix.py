@@ -146,6 +146,42 @@ def test_hyper_residual_needs_a_substochastic_product_bound():
         g.hyper_residual(X, m, c, branch, "res")
     bounded = g.sinkhorn(m, n, n, "bounded")
     assert g.hyper_residual(X, bounded, c, branch, "res").producer.inputs[1] is bounded
+    with pytest.raises(DerivationError, match="lacks a product bound"):    # a scalar offset adds c J, not I
+        g.hyper_residual(X, g.offset(m, "shifted", value=1.0), c, branch, "res2")
+    tabled = g.hyper_residual(X, g.offset(m, "tabled", table="identity"), c, branch, "res3").producer
+    assert tabled.attrs["near_identity"] and tabled.attrs["defect"] == ONE
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON])
+def test_a_near_identity_mixing_derives_its_depth_budget(optimizer):
+    """Identity plus RMS-normalised affine logits (hyper-connections): the budget row sums the mixing's per-block
+    change over depth to O(1) (HyperDepth.Dynamic.hyper_stack_dynamic_lr, r <= -1 - a - s), its own step and its
+    init's response to stream changes; the stream sensitivity is derived (projected_cost), the identity table and
+    the zero-started bias are premised, the Sinkhorn's consensus is not."""
+    d = derive_for(conformance_graph(near_identity=True), optimizer)
+    assert not d.issues
+    for name in ("W_res", "S_res"):
+        assert d.params[name].mu.get("depth") == -1
+    assert d.params["W_res"].sigma.get("depth") == -1
+    stated = {s.name for s in d.stated}
+    assert "near-identity mixing" in stated
+    assert not stated & {"mixer stream sensitivity", "stream consensus"}
+
+
+def test_a_near_identity_mixing_premises_a_producer_it_cannot_bound():
+    """A tanh between the projection and the table is not the affine producer `projected_cost` bounds: its stream
+    sensitivity is premised."""
+    g = conformance_graph(near_identity=True)
+    affine = next(op for op in g.ops if op.kind == "hyper_residual").attrs["mixing_bound"]
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    X = g.stream(g.expand(g.linear(g.input("tokens", vocab), d, "embed"), (n, d), "copies", new=(0,)), "s", depth=L)
+    xh = g.norm(X, "xh", gain=False)
+    m = g.act(g.linear(xh, (n, n), "Wm", zero_init=True), "tanh", name="m")
+    c = g.act(g.linear(xh, (n,), "Wc"), "sigmoid", name="c")
+    op = g.hyper_residual(X, g.offset(m, "M", table="identity"), c, g.mix(c, X, n, "read"), "res").producer
+    assert [s.name for s in affine] == ["near-identity mixing"]
+    assert [s.name for s in op.attrs["mixing_bound"]] == ["near-identity mixing", "mixer stream sensitivity"]
 
 
 def _assert_sinkhorn_reads_unknown(d, reported=()):

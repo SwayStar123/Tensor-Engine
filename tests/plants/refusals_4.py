@@ -776,7 +776,8 @@ def _hyper(fault: str | None = None):
                 "branch": g.input("branch", (d,), encoding="dense")}
     operands |= {"no stream dim": {"stream": g.input("flat", (), encoding="dense")}, "mixing dims": {"mixing": write},
                  "write dims": {"write": logits}, "branch dims": {"branch": copies},
-                 "unbounded mixing": {"mixing": logits}}.get(fault, {})
+                 "unbounded mixing": {"mixing": logits},
+                 "scalar offset": {"mixing": g.offset(logits, "shifted", value=1.0)}}.get(fault, {})
     return g.hyper_residual(*operands.values(), "res")
 
 
@@ -829,7 +830,8 @@ PRIMITIVES = {
         Plant(lambda f=f: _hyper(f), _hyper, raises=raises)
         for f, raises in (("no stream dim", ValueError), ("growing streams", DerivationError),
                           ("mixing dims", ValueError), ("write dims", ValueError), ("branch dims", ValueError),
-                          ("unbounded mixing", DerivationError), ("not copies", DerivationError))),
+                          ("unbounded mixing", DerivationError), ("scalar offset", DerivationError),
+                          ("not copies", DerivationError))),
     "tensor_engine.primitives.linear:Linear._row_profile": Plant(lambda: _row_profile((1, 2, 3, 4)),
                                                                  lambda: _row_profile((1, 2, 1, 2)),
                                                                  raises=FirstStepRefused),

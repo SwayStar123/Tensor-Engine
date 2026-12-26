@@ -66,7 +66,7 @@
      copy_axis_size (opt: its size), stack_depth (opt: `vocabulary._stack_depth`, `_` if input 0 is no stream),
      norm_kind (`-` none), per
      (`coordinate` or `example`, `-` none), slots (attrs["slots"] joined by `|`, `-` none); normalized, normalize,
-     batched, erase (bool), inserts_constant (bool, computed for an op with a transform: its padding inserts
+     batched, erase, near_identity (bool), inserts_constant (bool, computed for an op with a transform: its padding inserts
      a nonzero constant); fixed_sums (boolList, sent for an op with a copy axis, `-` otherwise: per input, whether its
      producer fixes its sums over the copy axis exactly, `vocabulary.fixes_sums`); targets (opt:
      total_size(attrs["targets"]));
@@ -115,6 +115,7 @@ def flagOf : String → Except String Flag
   | "memberValues" => pure .memberValues | "heldSelection" => pure .heldSelection | "selectsAll" => pure .selectsAll
   | "subgaussianInput" => pure .subgaussianInput | "nonpositiveInput" => pure .nonpositiveInput
   | "floorBound" => pure .floorBound | "selectsEntries" => pure .selectsEntries
+  | "nearIdentity" => pure .nearIdentity
   | n => throw s!"unknown flag '{n}'"
 
 def showOpt : Option Exp → String
