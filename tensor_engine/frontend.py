@@ -1893,7 +1893,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         for build in sorted(set(nearest.values())):
             label, model, inputs, gm, record, point = (labels[build], models[build], examples[build], gms[build],
                                                        exact_records[build], points[build - 1])
-            ratios = builder.result.ratios({**builder.result.bases, **point})
+            # a stack's axis at the blocks the probe holds, the traced ones (the deeper builds check its depth)
+            ratios = builder.result.ratios({**builder.result.bases, **{a: v for a, v in point.items()
+                                                                       if a not in builder.result.stacks.values()}})
             try:
                 _check_graph(_at_probe(builder.result, build, ratios), model, inputs, gm, record, ratios, False)
             except FrontendError as error:
