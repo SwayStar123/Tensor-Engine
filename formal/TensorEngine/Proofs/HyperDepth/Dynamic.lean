@@ -1,10 +1,4 @@
-import TensorEngine.OpsReal
-import TensorEngine.OpsReal.HyperResidual
-import TensorEngine.Proofs.ChainBound
 import TensorEngine.Proofs.HyperDepth.NearIdentity
-import TensorEngine.Proofs.HyperFeedback.Executed
-import TensorEngine.Proofs.HyperFeedback.Rms
-import TensorEngine.Proofs.TrainedDeep.Basic
 import TensorEngine.Proofs.TrainedStack.AttnOps
 
 /- State-dependent near-identity mixers (`Ops.hyperUpdate` with mixing I + D(X)): a mixer perturbation with entry

@@ -2,7 +2,8 @@ import Mathlib.Analysis.Normed.Group.Constructions
 import TensorEngine.Proofs.HyperDepth.Leakage
 
 /-! The executed Sinkhorn stack contracts in the sup norm: each column of `Ops.sinkhorn` keeps at most
-`q = n/(n+eps)` of its sources and `Ops.hyperUpdate` mixes through those columns. -/
+`q = 1/(1 + eps/n + eps²)` of its sources (`sinkhorn_column_mass_le`; at most `n/(n+eps)`) and `Ops.hyperUpdate` mixes
+through those columns. -/
 
 open Finset
 

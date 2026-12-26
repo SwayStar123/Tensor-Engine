@@ -44,20 +44,28 @@ STREAM_CONSENSUS = Stated(
 NEAR_IDENTITY_SKIP = Stated(
     "near-identity mixing",
     "the mixing is a fixed table plus a learned part D (`offset`), and the table is the identity (the graph records it "
-    "by name, not its values); D's initial stream cost n (u0 + v0) (entry bound u0, stream sensitivity v0, "
-    "HyperDepth.Dynamic.Cost) summed over the blocks is O(1): the budget row bounds v0 through D's response to stream "
-    "changes, not u0, so a part of D that does not read the stream (a bias) must start at zero or O(1/L). Then the "
-    "executed stack moves within e^C of a comparison path (HyperDepth.Dynamic.hyper_stack_dynamic), forward; the "
-    "transport and backward "
-    "reads (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT's exponent) take that e^C bound, the backward one as the adjoint of "
-    "the e^C-Lipschitz forward map (not formalised)")
+    "by name, not its values); at every step the mixing before the step has stream cost n (u + v) (entry bound u, "
+    "stream sensitivity v, HyperDepth.Dynamic.Cost) and the scaled writes stream Lipschitz constants g, summed over "
+    "the blocks to O(1) (at init: D zero or O(1/L), a bias included; the budget row reads D's typical response to "
+    "stream changes, not this sup bound), and the comparison path stays bounded with bounded prefix defects; then the "
+    "executed stack's deviation is at most e^C (initial difference + prefix defect) "
+    "(HyperDepth.Dynamic.hyper_stack_dynamic), forward; the transport and backward reads "
+    "(claims.COLUMN_SUBSTOCHASTIC_TRANSPORT's exponent) take that e^C bound, the backward one as the adjoint of the "
+    "e^C-Lipschitz forward map (not formalised)")
+
+MIXER_ROW_BOUND = Stated(
+    "mixer row bound",
+    "the learned part of a near-identity mixing is W rmsnorm(stream) + b, whose per-step change has cost n (B + 2 K) "
+    "for row bounds K = sqrt(m) max_jk |dW_jk| and B = max |db| (HyperDepth.Dynamic.projected_cost); its rows' step "
+    "is taken aligned with the normalised stream, so K is at most the change's entry scale (an unaligned or "
+    "accumulated step can exceed it by up to sqrt(m), m the stream's coordinates)")
 
 MIXER_STREAM_SENSITIVITY = Stated(
     "mixer stream sensitivity",
     "the learned part of a near-identity mixing changes, per step, by a function of the stream whose stream "
-    "sensitivity is at most its entry change (n (u' + v') at most its entry scale, HyperDepth.Dynamic.Cost); derived "
-    "for an RMS-normalised affine producer, W rmsnorm(stream) + b (HyperDepth.Dynamic.projected_cost: n (B + 2 K)), "
-    "not for this one")
+    "sensitivity is at most its entry change (n (u' + v') at most its entry scale, HyperDepth.Dynamic.Cost); proved "
+    "given row bounds for an RMS-normalised affine producer, W rmsnorm(stream) + b (HyperDepth.Dynamic."
+    "projected_cost: n (B + 2 K)), not this one")
 
 
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
@@ -212,8 +220,8 @@ class HyperResidual(Primitive):
                 "non-cancelling")
         if near_identity:
             # column sums free: a change of the mixing acts on the stream's mean in full (defect one)
-            stated = (NEAR_IDENTITY_SKIP,) + (() if _affine_of(producer.inputs[0], stream) else
-                                              (MIXER_STREAM_SENSITIVITY,))
+            stated = (NEAR_IDENTITY_SKIP, MIXER_ROW_BOUND if _affine_of(producer.inputs[0], stream) else
+                      MIXER_STREAM_SENSITIVITY)
             return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                              free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=ONE,
                              near_identity=True, mixing_port=BoundPort(1, mixing.source), mixing_bound=stated,

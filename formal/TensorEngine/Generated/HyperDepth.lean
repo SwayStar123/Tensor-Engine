@@ -5,7 +5,7 @@ import TensorEngine.Proofs.HyperDepth.Stack
 
 namespace TensorEngine
 
-/-- For at least two iterations, any logits and eps >= 0, every column sum of the executed mixer is at most 1/(1 + eps/n + eps^2) (below n/(n+eps)): the last row step leaves column mass s with s (c + n eps) <= n c from an input column c <= 1, and the column step maps s to s/(s+eps).
+/-- For at least two iterations, any logits and eps >= 0, every column sum of the executed mixer is at most 1/(1 + eps/n + eps^2) (at most n/(n+eps)): the last row step leaves column mass s with s (c + n eps) <= n c from an input column c <= 1, and the column step maps s to s/(s+eps).
     Used by: a special case of the "Sinkhorn leakage over depth" assumption (defn/alternating.py `_leakage`, iters >= 2); no rule reads it. -/
 def sinkhorn_leakage_identity : Prop :=
   ∀ {n iters : ℕ} {eps : ℝ}, 0 ≤ eps → 2 ≤ iters → ∀ (Z : Fin n → Fin n → ℝ) (j : Fin n),

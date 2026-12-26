@@ -22,7 +22,7 @@ SINKHORN_LEAKAGE = Claim(
     used_by=("a special case of the \"Sinkhorn leakage over depth\" assumption (defn/alternating.py `_leakage`, "
              "iters >= 2); no rule reads it"),
     statement=("For at least two iterations, any logits and eps >= 0, every column sum of the executed mixer is at "
-               "most 1/(1 + eps/n + eps^2) (below n/(n+eps)): the last row step leaves column mass s with "
+               "most 1/(1 + eps/n + eps^2) (at most n/(n+eps)): the last row step leaves column mass s with "
                "s (c + n eps) <= n c from an input column c <= 1, and the column step maps s to s/(s+eps)."),
     terms=(),
     lean_identity="""
