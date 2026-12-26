@@ -126,6 +126,11 @@ class Scan(Primitive):
         row = term.Label("row", source.sort, source.dim, extent=source)
         prefix = term.pred(("<=", source, row))
         x = term.Input(labels, 0)
+        if fn == "sum" and op.attrs["over"] is None:      # along the positions: a chain with no transition factor
+            state = tuple(lab for lab in labels if lab is not source)
+            out = term.recurrence((x,), state, labels, ONE, lambda s, xi: (term.co("add", s, xi), term.co("add", s, xi)),
+                                   "cumsum")
+            return term.Defn(out, lambda xs, w, ctx: xs[0].cumsum(axis))
         neutral = term.Const((), 0. if fn == "sum" else 1.)
         selected = term.Co((*labels[:axis], row, *labels[axis:]), "where", (prefix, x, neutral))
         out = term.red(fn, (source,), selected, "prefix" if fn == "sum" else None, axes=(axis,))

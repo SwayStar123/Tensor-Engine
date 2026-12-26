@@ -22,6 +22,7 @@ import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.ParamUse
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Premises
+import TensorEngine.Proofs.Core.Memory
 import TensorEngine.Proofs.Core.Projection
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsLevels
@@ -87,6 +88,7 @@ namespace TensorEngine.Core
 #print axioms Degree.exact_sound
 #print axioms Degree.floor_sound
 #print axioms Degree.eval_agrees
+#print axioms Memory.memory_sound
 #print axioms Premises.apart_sound
 #print axioms Premises.disjoint_reads
 #print axioms Premises.scan_sound

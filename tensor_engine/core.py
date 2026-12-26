@@ -117,6 +117,12 @@ def ask(text: str) -> str:
     return decode_reply(text, request(text))
 
 
+def chain_memory(count: Mono, gaps) -> Scale:
+    """min(count, 1 / gap) over a transition's gapped factors (`Core/Memory.lean`)."""
+    words = " ".join(f"gap {_mono(g)}" for g in gaps)
+    return decode(ask(f"chain.memory {_mono(count)} {len(gaps)} {words}"))
+
+
 def equivalent(a: str, b: str) -> bool:
     """Two valued wires in common label and leaf coordinates. Unknown is not permission."""
     return available() and ask(f"equivalent {a} {b}") == "1"

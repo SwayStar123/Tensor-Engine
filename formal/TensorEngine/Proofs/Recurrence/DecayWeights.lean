@@ -2,6 +2,7 @@
    read at t carried by w_s = ∏_{s<j≤t} decay_j (`deltaRuleScan_read`); with 0 ≤ α_j ≤ ρ < 1 their sum H₁ is at most
    min(positions, 1/(1-ρ)) and their squares' sum H₂ at most H₁. For either erase flag and a per-channel decay
    |α| ≤ ρ < 1 (erasing with β (2 - β ‖k‖²) ≥ 0) the weights shrink like ρ^(t-s) (`read_weights_le`). -/
+import TensorEngine.Proofs.ChainBound
 import TensorEngine.Proofs.Recurrence.WriteErasure
 
 open Finset
@@ -71,35 +72,38 @@ section sums
 
 variable {a : ℕ → ℝ} {t : ℕ}
 
-lemma weight_le_pow {ρ : ℝ} (h : ∀ j, 0 < j → j ≤ t → 0 ≤ a j ∧ a j ≤ ρ) (s : ℕ) :
-    ∏ j ∈ Finset.Ioc s t, a j ≤ ρ ^ (t - s) := by
-  calc ∏ j ∈ Finset.Ioc s t, a j ≤ ∏ j ∈ Finset.Ioc s t, ρ :=
-        Finset.prod_le_prod₀
-          (fun j hj => (h j (by have := Finset.mem_Ioc.1 hj; omega) (Finset.mem_Ioc.1 hj).2).1)
-          (fun j hj => (h j (by have := Finset.mem_Ioc.1 hj; omega) (Finset.mem_Ioc.1 hj).2).2)
-    _ = ρ ^ (t - s) := by simp
+/-- The weights are a chain's response (`Chain.response`) to unit forcings with ratios a_{s+1}. -/
+lemma weights_response (a : ℕ → ℝ) (t : ℕ) :
+    ∑ s ∈ range (t + 1), ∏ j ∈ Finset.Ioc s t, a j = Chain.response (fun s => a (s + 1)) (fun _ => 1) t :=
+  sum_congr rfl fun s _ => by rw [mul_one, prod_Ico_add' a s t 1, Finset.Ico_add_one_add_one_eq_Ioc]
 
-/-- With 0 ≤ a_j ≤ ρ < 1 the weights' sum H₁ is at most the number of positions and the horizon 1/(1-ρ), and their
-    squares' sum H₂ is at most H₁ (each weight is in [0, 1]). -/
+/-- With 0 ≤ a_j ≤ ρ < 1 the weights' sum H₁ is at most the number of positions and the horizon 1/(1-ρ) (the chain's
+    marginal and contractive regimes), and their squares' sum H₂ is at most H₁ (each weight is in [0, 1]). -/
 theorem weight_sums_le {ρ : ℝ} (hρ0 : 0 ≤ ρ) (hρ1 : ρ < 1) (h : ∀ j, 0 < j → j ≤ t → 0 ≤ a j ∧ a j ≤ ρ) :
     (∑ s ∈ range (t + 1), ∏ j ∈ Finset.Ioc s t, a j) ≤ (t : ℝ) + 1 ∧
       (∑ s ∈ range (t + 1), ∏ j ∈ Finset.Ioc s t, a j) ≤ 1 / (1 - ρ) ∧
       (∑ s ∈ range (t + 1), (∏ j ∈ Finset.Ioc s t, a j) ^ 2)
         ≤ ∑ s ∈ range (t + 1), ∏ j ∈ Finset.Ioc s t, a j := by
-  have hw0 : ∀ s, 0 ≤ ∏ j ∈ Finset.Ioc s t, a j := fun s => Finset.prod_nonneg fun j hj =>
-    (h j (by have := Finset.mem_Ioc.1 hj; omega) (Finset.mem_Ioc.1 hj).2).1
-  have hw1 : ∀ s, ∏ j ∈ Finset.Ioc s t, a j ≤ 1 := fun s =>
-    (weight_le_pow h s).trans (pow_le_one₀ hρ0 hρ1.le)
-  refine ⟨?_, ?_, Finset.sum_le_sum fun s _ => ?_⟩
-  · simpa using Finset.sum_le_sum fun s (_ : s ∈ range (t + 1)) => hw1 s
-  · have hpos : 0 < 1 - ρ := by linarith
-    calc (∑ s ∈ range (t + 1), ∏ j ∈ Finset.Ioc s t, a j) ≤ ∑ s ∈ range (t + 1), ρ ^ (t - s) :=
-          Finset.sum_le_sum fun s _ => weight_le_pow h s
-      _ = ∑ l ∈ range (t + 1), ρ ^ l := Finset.sum_range_reflect (fun l => ρ ^ l) (t + 1)
-      _ = (1 - ρ ^ (t + 1)) / (1 - ρ) := by
-          rw [eq_div_iff hpos.ne', mul_comm, mul_neg_geom_sum]
-      _ ≤ 1 / (1 - ρ) := div_le_div_of_nonneg_right (by linarith [pow_nonneg hρ0 (t + 1)]) hpos.le
-  · nlinarith [hw0 s, hw1 s]
+  -- the ratios past t never enter the weights up to t: read them as ρ
+  let b : ℕ → ℝ := fun j => if j ≤ t then a j else ρ
+  have hb : ∀ s, 0 ≤ b (s + 1) ∧ b (s + 1) ≤ ρ := fun s => by
+    simp only [b]
+    split_ifs with hs
+    · exact h (s + 1) (Nat.succ_pos s) hs
+    · exact ⟨hρ0, le_rfl⟩
+  have hw : ∀ s, ∏ j ∈ Finset.Ioc s t, a j = ∏ j ∈ Finset.Ioc s t, b j := fun s =>
+    prod_congr rfl fun j hj => by simp [b, (Finset.mem_Ioc.1 hj).2]
+  have hw01 : ∀ s, 0 ≤ ∏ j ∈ Finset.Ioc s t, a j ∧ ∏ j ∈ Finset.Ioc s t, a j ≤ 1 := fun s => by
+    rw [hw, ← Finset.Ico_add_one_add_one_eq_Ioc, ← prod_Ico_add' b s t 1]
+    exact ⟨prod_nonneg fun j _ => (hb j).1, prod_le_one₀ (fun j _ => (hb j).1) fun j _ => (hb j).2.trans hρ1.le⟩
+  simp only [hw, weights_response b]
+  refine ⟨?_, Chain.contractive (fun s => hb s) hρ1 fun _ => ⟨zero_le_one, le_rfl⟩, ?_⟩
+  · simpa using Chain.marginal (T := t) (fun s => ⟨(hb s).1, (hb s).2.trans hρ1.le⟩) fun _ => zero_le_one
+  · rw [← weights_response b]
+    refine Finset.sum_le_sum fun s _ => ?_
+    have := hw01 s
+    rw [hw] at this
+    nlinarith
 
 end sums
 

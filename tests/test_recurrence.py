@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from tensor_engine.defn import chain
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.solve import resolve_assumptions
@@ -31,7 +32,7 @@ from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import _depthwise_conv1d, short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import TRAINED_MEMORY, conformance_graph, effective_memory
+from tensor_engine.primitives.delta_rule import TRAINED_MEMORY, conformance_graph
 from tensor_engine.rules import aligned_gain, coherent_average_names
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import UPPER, Bound
@@ -524,7 +525,7 @@ def test_an_erasing_scan_with_a_growing_memory_is_refused(seq, key):
     """Its change rules fail conformance there (`UNVALIDATED_ERASING_MEMORY`, `test_a_growing_memory_along_width`):
     the derived memory min(seq, dk) (an envelope when they grow apart) and any growing one declared next to a decay are
     refused; a fixed sequence or key dim, a decay's fixed default, or no erasure keeps it built."""
-    memory = effective_memory(seq, key, False, True)
+    memory = chain.memory(seq, [chain.Erase], key)
     assert not memory.le(ONE)
     for decay, declared in ((False, None), (False, memory), (True, seq)):
         with pytest.raises(DerivationError, match="change rules fail conformance at a growing memory"):
@@ -547,7 +548,7 @@ def test_without_a_decay_only_the_derived_memory_may_be_declared(seq, key, erase
     the derived memory; next to a decay one may be declared (the decay -> 1 regime, `defn.scan.issues`), a growing one
     only without erasure."""
     derived = _bare_scan(seq, key, erase=erase).producer.attrs["memory"]
-    assert derived == effective_memory(seq, key, False, erase)
+    assert derived == chain.memory(seq, [chain.Erase] * erase, key)
     assert _bare_scan(seq, key, erase=erase, memory=derived).producer.attrs["memory"] == derived
     for other in {Mono(), key, seq} - {derived}:
         with pytest.raises(ValueError, match="memory is structural"):
@@ -584,7 +585,7 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
     v = g.linear(own("x_v"), (heads, dv), "W_v")
     beta = g.act(g.linear(own("x_beta"), (heads,), "W_beta"), "sigmoid", "beta")
     a = g.act(g.linear(own("x_decay"), (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
-    derived = effective_memory(seq, dk.size, decay, erase)
+    derived = chain.memory(seq, [chain.Gate] * decay + [chain.Erase] * erase, dk.size)
     if erase and memory is None and not derived.le(ONE):     # the builder's op, then only what its refusal reads
         o = g.delta_rule(q, k, v, None, beta, "o", erase=False)
         o.producer.attrs.update(erase=True, memory=derived)
@@ -1633,7 +1634,7 @@ def test_a_growing_memory_over_a_fixed_vocabularys_ids_is_read_coherent(own_valu
     (`test_conformance`). The read over the values grows as seq."""
     graph = _ids_graph(own_values)
     d = derive_for(graph, ADAM)
-    memory = effective_memory(graph.counts.seq, Mono.of(), False, False)
+    memory = graph.counts.seq
     assert coherent_average_names(d.assumptions) == ("o",)
     assert d.forward["o"] - d.forward["W_v"] == aligned_gain(memory, "aligned")
 
@@ -1651,7 +1652,7 @@ def test_the_trained_memory_reading_is_stated_only_over_a_growing_memory(own_val
     gains the memory's whole derived count over the value's (the aligned reading), as does the init read."""
     growing = _ids_graph(own_values)
     derived = derive_for(growing, ADAM)
-    memory = effective_memory(growing.counts.seq, Mono.of(), False, False)
+    memory = growing.counts.seq
     assert TRAINED_MEMORY in derived.stated
     assert derived.forward["o"] - derived.forward["W_v"] == aligned_gain(memory, "aligned")
     assert derived.delta["o"] - derived.delta["W_v"] == aligned_gain(memory, "aligned")

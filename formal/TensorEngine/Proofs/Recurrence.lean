@@ -13,6 +13,7 @@ import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.OpsReal.Gates
+import TensorEngine.Proofs.ChainBound
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Recurrence.DecayWeights
 import TensorEngine.Proofs.Recurrence.SharedProjectionWitness
@@ -81,36 +82,27 @@ theorem delta_rule_contraction_scaling_holds : delta_rule_contraction_scaling :=
 
 /-! ### delta_rule_state_bound -/
 
+/-- The chain bound in its norm form (`Chain.norm_chain`): forcing ‖w_{t-1}‖ ≤ b at t ≥ 1, ratio a. -/
 theorem delta_rule_state_bound_identity_holds : delta_rule_state_bound_identity := by
   intro E _ A w S a b ha hA hw h0 hS
-  have hb : 0 ≤ b := (norm_nonneg _).trans (hw 0)
-  have h1 : ∀ t, ‖S t‖ ≤ b * ∑ i ∈ Finset.range t, a ^ i := by
-    intro t
-    induction t with
-    | zero => simp [h0]
-    | succ t ih =>
-      rw [hS, Finset.sum_range_succ', pow_zero]
-      have hsh : ∑ i ∈ Finset.range t, a ^ (i + 1) = a * ∑ i ∈ Finset.range t, a ^ i := by
-        rw [Finset.mul_sum]
-        exact Finset.sum_congr rfl fun i _ => by ring
-      calc ‖A t (S t) + w t‖ ≤ ‖A t (S t)‖ + ‖w t‖ := norm_add_le _ _
-        _ ≤ a * ‖S t‖ + b := add_le_add (hA t _) (hw t)
-        _ ≤ a * (b * ∑ i ∈ Finset.range t, a ^ i) + b := by gcongr
-        _ = b * (∑ i ∈ Finset.range t, a ^ (i + 1) + 1) := by rw [hsh]; ring
-  refine ⟨h1, fun ha1 t => ?_, fun ha1 t => ?_⟩
-  · have hgeom : ∑ i ∈ Finset.range t, a ^ i ≤ 1 / (1 - a) := by
-      rw [le_div_iff₀ (by linarith), geom_sum_mul_neg]
-      have : 0 ≤ a ^ t := pow_nonneg ha t
-      linarith
-    calc ‖S t‖ ≤ b * ∑ i ∈ Finset.range t, a ^ i := h1 t
-      _ ≤ b * (1 / (1 - a)) := mul_le_mul_of_nonneg_left hgeom hb
-      _ = b / (1 - a) := mul_one_div b _
-  · have hsum : ∑ i ∈ Finset.range t, a ^ i ≤ t := by
-      calc ∑ i ∈ Finset.range t, a ^ i ≤ ∑ _i ∈ Finset.range t, (1 : ℝ) :=
-            Finset.sum_le_sum fun i _ => pow_le_one₀ ha ha1
-        _ = t := by simp
-    calc ‖S t‖ ≤ b * ∑ i ∈ Finset.range t, a ^ i := h1 t
-      _ ≤ b * t := mul_le_mul_of_nonneg_left hsum hb
+  have hf : ∀ t, 0 ≤ (if t = 0 then 0 else ‖w (t - 1)‖) ∧ (if t = 0 then 0 else ‖w (t - 1)‖) ≤ b := fun t => by
+    split_ifs
+    · exact ⟨le_rfl, (norm_nonneg _).trans (hw 0)⟩
+    · exact ⟨norm_nonneg _, hw _⟩
+  have hc := Chain.norm_chain (fun _ => ha) hA h0 hS
+  refine ⟨fun t => (hc t).trans ?_, fun ha1 t => (hc t).trans (Chain.contractive (fun _ => ⟨ha, le_rfl⟩) ha1 hf),
+    fun ha1 t => (hc t).trans ((Chain.marginal (fun _ => ⟨ha, ha1⟩) fun s => (hf s).1).trans ?_)⟩
+  · calc Chain.response (fun _ => a) (fun t => if t = 0 then 0 else ‖w (t - 1)‖) t
+          = ∑ i ∈ Finset.range t, a ^ (t - (i + 1)) * ‖w i‖ := by
+            rw [Chain.response, Finset.sum_range_succ']
+            simp
+      _ ≤ ∑ i ∈ Finset.range t, b * a ^ (t - 1 - i) := Finset.sum_le_sum fun i _ => by
+            rw [show t - (i + 1) = t - 1 - i by omega, mul_comm b]
+            exact mul_le_mul_of_nonneg_left (hw i) (pow_nonneg ha _)
+      _ = b * ∑ i ∈ Finset.range t, a ^ i := by
+            rw [← Finset.mul_sum, Finset.sum_range_reflect (fun i => a ^ i) t]
+  · rw [Finset.sum_range_succ']
+    simpa [mul_comm] using Finset.sum_le_sum fun s (_ : s ∈ Finset.range t) => hw s
 
 theorem delta_rule_state_bound_scaling_holds : delta_rule_state_bound_scaling := by
   intro N μ ω hN
