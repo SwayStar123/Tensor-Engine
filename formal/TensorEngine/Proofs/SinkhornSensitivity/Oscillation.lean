@@ -7,72 +7,6 @@ namespace TensorEngine.SinkhornSensitivity
 
 open scoped BigOperators
 
-private lemma sum_posPart_eq {κ : Type*} [Fintype κ] (p q : κ → ℝ)
-    (h : ∑ j, p j = ∑ j, q j) :
-    ∑ j, max (p j - q j) 0 = ∑ j, max (q j - p j) 0 := by
-  have hz : ∑ j, (p j - q j) = 0 := by simp [h]
-  have he (j : κ) : p j - q j = max (p j - q j) 0 - max (q j - p j) 0 := by
-    rcases le_total (p j) (q j) with hj | hj <;> simp [max_eq_left, max_eq_right, hj]
-  rw [← sub_eq_zero]
-  rw [← Finset.sum_sub_distrib, ← Finset.sum_congr rfl (fun j _ ↦ he j), hz]
-
-private lemma expectation_tv {κ : Type*} [Fintype κ] (p q : κ → ℝ) (t D : ℝ)
-    (hs : ∑ j, p j = 1) (ht : ∑ j, q j = 1)
-    (htv : ∑ j, max (p j - q j) 0 ≤ t)
-    (v : κ → ℝ) (hv : ∀ j l, |v j - v l| ≤ D) :
-    |∑ j, p j * v j - ∑ j, q j * v j| ≤ t * D := by
-  classical
-  by_cases hκ : Nonempty κ
-  · haveI : Nonempty κ := hκ
-    obtain ⟨l, -, hl⟩ := Finset.exists_min_image Finset.univ v Finset.univ_nonempty
-    have hD : 0 ≤ D := le_trans (abs_nonneg (v l - v l)) (hv l l)
-    let w := fun j ↦ v j - v l
-    have hw0 : ∀ j, 0 ≤ w j := fun j ↦ sub_nonneg.mpr (hl j (Finset.mem_univ j))
-    have hwD : ∀ j, w j ≤ D := fun j ↦ by
-      have := hv j l
-      rwa [abs_of_nonneg (hw0 j)] at this
-    have he : ∑ j, p j * v j - ∑ j, q j * v j = ∑ j, (p j - q j) * w j := by
-      simp only [w]
-      rw [← Finset.sum_sub_distrib]
-      calc
-        _ = ∑ j, (p j - q j) * v j := by
-          apply Finset.sum_congr rfl; intro j hj; ring
-        _ = ∑ j, (p j - q j) * (v j - v l) := by
-          simp_rw [mul_sub]
-          rw [Finset.sum_sub_distrib, ← Finset.sum_mul]
-          simp [hs, ht]
-    rw [he]
-    let u := fun j ↦ max (p j - q j) 0
-    let z := fun j ↦ max (q j - p j) 0
-    have hsplit (j : κ) : p j - q j = u j - z j := by
-      dsimp [u, z]
-      rcases le_total (p j) (q j) with hj | hj <;> simp [max_eq_left, max_eq_right, hj]
-    have hu : ∑ j, u j ≤ t := htv
-    have hz : ∑ j, z j ≤ t := by
-      rw [sum_posPart_eq p q (hs.trans ht.symm)] at htv
-      exact htv
-    rw [show (∑ j, (p j - q j) * w j) = ∑ j, (u j - z j) * w j by
-      apply Finset.sum_congr rfl; intro j _; rw [hsplit]]
-    rw [abs_le]
-    constructor
-    · calc
-        -(t * D) ≤ -((∑ j, z j) * D) := neg_le_neg (mul_le_mul_of_nonneg_right hz hD)
-        _ = ∑ j, -(z j * D) := by rw [Finset.sum_neg_distrib, Finset.sum_mul]
-        _ ≤ ∑ j, (u j - z j) * w j := Finset.sum_le_sum fun j _ ↦ by
-            have hz0 : 0 ≤ z j := by dsimp [z]; exact le_max_right _ _
-            have hu0 : 0 ≤ u j := by dsimp [u]; exact le_max_right _ _
-            nlinarith [mul_nonneg hu0 (hw0 j), mul_le_mul_of_nonneg_left (hwD j) hz0]
-    · calc
-        ∑ j, (u j - z j) * w j ≤ ∑ j, u j * D := Finset.sum_le_sum fun j _ ↦ by
-            have hz0 : 0 ≤ z j := by dsimp [z]; exact le_max_right _ _
-            have hu0 : 0 ≤ u j := by dsimp [u]; exact le_max_right _ _
-            nlinarith [mul_nonneg hz0 (hw0 j), mul_le_mul_of_nonneg_left (hwD j) hu0]
-        _ = (∑ j, u j) * D := by rw [Finset.sum_mul]
-        _ ≤ t * D := mul_le_mul_of_nonneg_right hu hD
-  · simp only [not_nonempty_iff] at hκ
-    have : (0 : ℝ) = 1 := by simpa [hκ] using hs
-    norm_num at this
-
 /-- A cross-ratio bound controls total variation of positive probability vectors. -/
 theorem crossRatio_tv {n : ℕ} (p q : Fin n → ℝ) (R : ℝ) (hR : 1 ≤ R)
     (hp : ∀ j, 0 < p j) (hq : ∀ j, 0 < q j) (hps : ∑ j, p j = 1)
@@ -176,17 +110,5 @@ theorem colConditional_tv {n : ℕ} (X : Fin n → Fin n → ℝ)
       (R - 1) / (R + 1) := by
   simpa [mul_comm] using rowConditional_tv (fun j i ↦ X i j) (fun _ _ ↦ hX _ _) R hR
     (fun j l i k ↦ by simpa [mul_comm] using hcr i k j l)
-
-/-- Pairwise row total variation contracts the oscillation of expectations. -/
-theorem dobrushin_osc {ι κ : Type*} [Fintype ι] [Fintype κ]
-    (P : ι → κ → ℝ) (τ D : ℝ)
-    (hP1 : ∀ i, ∑ j, P i j = 1)
-    (htv : ∀ i k, ∑ j, max (P i j - P k j) 0 ≤ τ)
-    (v : κ → ℝ) (hv : ∀ j l, |v j - v l| ≤ D) :
-    ∀ i k, |∑ j, P i j * v j - ∑ j, P k j * v j| ≤ τ * D := by
-  intro i k
-  exact expectation_tv _ _ τ D (hP1 i) (hP1 k) (htv i k) v hv
-
-
 
 end TensorEngine.SinkhornSensitivity

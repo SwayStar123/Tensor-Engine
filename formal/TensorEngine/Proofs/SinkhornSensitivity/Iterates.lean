@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.ChainBound
 import TensorEngine.Proofs.SinkhornSensitivity.BlockForced
 import TensorEngine.Proofs.SinkhornSensitivity.Conditional
 import TensorEngine.Proofs.SinkhornSensitivity.Constants
@@ -124,17 +125,10 @@ theorem potDeriv_osc [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε1 : ε 
     have hm := mul_le_mul hsquare ht.2 ht.1 (by norm_num : 0 ≤ (1 : ℝ))
     nlinarith
   have hq0 : 0 ≤ q := by dsimp [q, sinkQ]; linarith
-  have hC0 : 0 ≤ 8 / sinkGap ε H := div_nonneg (by norm_num) hgap0.le
-  have hC2 : 2 ≤ 8 / sinkGap ε H := by
-    apply (le_div_iff₀ hgap0).2
-    nlinarith [hgap1]
-  have hC4 : 4 ≤ 8 / sinkGap ε H := by
-    apply (le_div_iff₀ hgap0).2
-    nlinarith [hgap1]
   obtain ⟨zstar, lo, hi, hlohi, _hlo, _hhi, hwidth, hfix, hrowfix, hinit, hpot, hhalf, hmarg⟩ :=
     executed_interval hn ε H Zs hε0 hε1 hs
   have hbase : OscLe (potDeriv ε (fun t => logInput ε
-      (fun a b => Z a b + t * E a b)) B1 0 s) (8 / sinkGap ε H) := by
+      (fun a b => Z a b + t * E a b)) B1 0 s) 8 := by
     intro r r'
     have hy (j : Fin n) : |(potDeriv ε (fun t => logInput ε
         (fun a b => Z a b + t * E a b)) B1 0 s).2 j| ≤ 2 := by
@@ -161,26 +155,26 @@ theorem potDeriv_osc [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε1 : ε 
     cases r with
     | inl i =>
       cases r' with
-      | inl i' => simpa [potDeriv] using hC0
+      | inl i' => simp [potDeriv]
       | inr j =>
         simp only [Sum.elim_inl, Sum.elim_inr, potDeriv, Prod.fst, Prod.snd, zero_sub,
           abs_neg]
-        simpa [potDeriv] using (hy j).trans hC2
+        simpa [potDeriv] using (hy j).trans (by norm_num)
     | inr j =>
       cases r' with
       | inl i =>
         simp only [Sum.elim_inr, Sum.elim_inl, potDeriv, Prod.fst, Prod.snd, sub_zero]
-        simpa [potDeriv] using (hy j).trans hC2
+        simpa [potDeriv] using (hy j).trans (by norm_num)
       | inr j' =>
         calc
           |_ - _| ≤ |(potDeriv ε (fun t => logInput ε (fun a b => Z a b + t * E a b)) B1 0 s).2 j| +
               |(potDeriv ε (fun t => logInput ε (fun a b => Z a b + t * E a b)) B1 0 s).2 j'| := abs_sub _ _
           _ ≤ 2 + 2 := add_le_add (hy j) (hy j')
-          _ ≤ 8 / sinkGap ε H := by norm_num at hC4 ⊢; exact hC4
-  intro k
-  induction k with
-  | zero => exact hbase
-  | succ k ih =>
+          _ ≤ 8 := by norm_num
+  let Pk := fun (k : ℕ) (d : ℝ) => OscLe
+    (potDeriv ε (fun t => logInput ε (fun a b => Z a b + t * E a b)) B1 k s) d
+  have hstep : ∀ k d, Pk k d → Pk (k + 1) (q * d + 8) := by
+    intro k d ih
     let z := pot ε Bs k
     let v := potDeriv ε (fun t => logInput ε (fun a b => Z a b + t * E a b)) B1 k s
     let X := scaled Bs z
@@ -222,7 +216,7 @@ theorem potDeriv_osc [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε1 : ε 
         (hBd s)
         (fun i => hasDerivAt_const s _) (fun j => hasDerivAt_const s _)).2.2
       simpa [fx, fy, Bs, Zs, xr] using hd (hB1 s)
-    have hout := block_forced_osc (sinkTau H) a (8 / sinkGap ε H) 2 P Q α β
+    have hout := block_forced_osc (sinkTau H) a d 2 P Q α β
       v.1 v.2 fx fy hτ1 ha0 ha1 hP0 hP1 htv hQ0 hQ1 hα hβ ih
       (by norm_num) hforce.1 hforce.2
     have hcoef : 1 - (1 - a) ^ 2 * (1 - sinkTau H) = q := by
@@ -255,11 +249,7 @@ theorem potDeriv_osc [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε1 : ε 
           using hsweep.2.1 j
       exact HasDerivAt.unique hd ((hpall (k + 1) s).2 j)
     rw [hcoef] at hout
-    have : q * (8 / sinkGap ε H) + 4 * 2 = 8 / sinkGap ε H := by
-      dsimp [q, sinkQ]
-      field_simp [ne_of_gt hgap0]
-      ring
-    rw [this] at hout
+    rw [show (4 : ℝ) * 2 = 8 by norm_num] at hout
     have hstate :
         (fun i => α i * v.1 i + (1 - α i) * ∑ j, P i j * v.2 j + fx i,
           fun j => β j * v.2 j + (1 - β j) * ∑ i, Q j i *
@@ -270,6 +260,9 @@ theorem potDeriv_osc [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε) (hε1 : ε 
       · funext j; simpa [vx] using hvy j
     rw [hstate] at hout
     exact hout
+  have hq1 : q < 1 := by dsimp [q, sinkQ]; linarith
+  simpa only [q, sinkQ, sub_sub_cancel] using Chain.contractive_invariant (P := Pk) hq0 hq1 (by norm_num)
+    (fun _ _ _ h hv r r' => (hv r r').trans h) hbase hstep
 
 
 /-- Each executed Sinkhorn log-entry has dimension-free directional sensitivity. -/

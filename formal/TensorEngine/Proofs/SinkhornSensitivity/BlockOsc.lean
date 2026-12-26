@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.SinkhornSensitivity.Defs
-import TensorEngine.Proofs.SinkhornSensitivity.Oscillation
+import TensorEngine.Proofs.Dobrushin
 /-! Oscillation estimate for the two-block Jacobian. -/
 
 namespace TensorEngine.SinkhornSensitivity
@@ -54,8 +54,11 @@ theorem block_jacobian_osc {n : ℕ} (τ a d : ℝ) (P Q : Fin n → Fin n → �
     have hc (i : Fin n) : c ≤ u i :=
       le_trans (min_le_left _ _) (hr i (Finset.mem_univ i))
     have huc (i : Fin n) : u i ≤ c + τ * d := by
-      have hosc := dobrushin_osc P τ d hP1 htv y (fun j l ↦ by
-        rw [abs_le]; constructor <;> nlinarith [(hy j).1, (hy j).2, (hy l).1, (hy l).2]) i r
+      have ht : Chain.delta P ≤ τ := Chain.delta_le_iff.mpr htv
+      have hyosc : Chain.osc y ≤ d := Chain.osc_le_iff.mpr fun j l ↦ by
+        rw [abs_le]; constructor <;> linarith [(hy j).1, (hy j).2, (hy l).1, (hy l).2]
+      have hosc := Chain.osc_le_iff.mp ((Chain.dobrushin hP1 y).trans
+        (mul_le_mul ht hyosc (Chain.osc_nonneg y) ((Chain.delta_nonneg P).trans ht))) i r
       change |u i - u r| ≤ τ * d at hosc
       have hir : 0 ≤ u i - u r := sub_nonneg.mpr (hr i (Finset.mem_univ i))
       rw [abs_of_nonneg hir] at hosc

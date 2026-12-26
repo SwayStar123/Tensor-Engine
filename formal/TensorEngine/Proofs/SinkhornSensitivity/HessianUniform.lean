@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.ChainBound
 import TensorEngine.Proofs.SinkhornSensitivity.HessianBase
 import TensorEngine.Proofs.SinkhornSensitivity.HessianStep
 import TensorEngine.Proofs.SinkhornSensitivity.HessianCross
@@ -38,59 +39,35 @@ theorem potDeriv_second_uniform [Nonempty (Fin n)] (ε H : ℝ) (hε0 : 0 < ε)
       s * E (Classical.choice inferInstance) (Classical.choice inferInstance))) (hs _ _)
   have hgap := (sinkGap_general hε0 hε1 hH).1
   have hgap1 := (sinkGap_general hε0 hε1 hH).2
-  have hV0 := (sinkV_nonneg ε H hgap).2
-  have hfixed : sinkQ ε H * sinkV ε H + 4 * sinkSecondForce ε H = sinkV ε H := by
-    rw [sinkQ, sinkV]
-    field_simp [ne_of_gt hgap]
-    ring
-  have hlarge : 20 ≤ sinkV ε H := by
-    have hspan4 : 4 ≤ sinkSecondSpan ε H := by
-      rw [sinkSecondSpan]
-      have : 0 ≤ 8 / sinkGap ε H := div_nonneg (by norm_num) hgap.le
-      linarith
-    have hf6 : 6 ≤ sinkSecondForce ε H := by
-      rw [sinkSecondForce]
-      nlinarith [sq_nonneg (sinkSecondSpan ε H - 4)]
-    rw [sinkV]
-    have hd : 4 * sinkSecondForce ε H ≤
-        4 * sinkSecondForce ε H / sinkGap ε H := by
-      apply (le_div_iff₀ hgap).2
-      nlinarith
-    linarith
-  have hall : ∀ k, ∃ v : State n,
+  let A := 4 * sinkSecondForce ε H
+  have hA : 20 ≤ A := by
+    have : 0 ≤ 8 / sinkGap ε H := div_nonneg (by norm_num) hgap.le
+    dsimp only [A, sinkSecondForce, sinkSecondSpan]
+    nlinarith [sq_nonneg (8 / sinkGap ε H)]
+  let P := fun (k : ℕ) (d : ℝ) => ∃ v : State n,
       (∀ i, HasDerivAt (fun r => (potDeriv ε Bs B1 k r).1 i) (v.1 i) s) ∧
       (∀ j, HasDerivAt (fun r => (potDeriv ε Bs B1 k r).2 j) (v.2 j) s) ∧
-      OscLe v (sinkV ε H) := by
-    intro k
-    induction k with
-    | zero =>
-        obtain ⟨v, hvx, hvy, hv0, hv10⟩ :=
-          potDeriv_zero_second ε hε0.le Bs B1 (fun _ => B2) s
-            (by simpa [Bs] using hB) (by simpa using hB2) (hB1 s) hB2b
-        refine ⟨v, hvx, hvy, ?_⟩
-        intro a b
-        rcases a with i | j <;> rcases b with i' | j'
-        · change |v.1 i - v.1 i'| ≤ _
-          simp [hv0, hV0]
-        · change |v.1 i - v.2 j'| ≤ _
-          simpa [hv0] using (hv10 j').trans (show 10 ≤ sinkV ε H by linarith)
-        · change |v.2 j - v.1 i'| ≤ _
-          simpa [hv0] using (hv10 j).trans (show 10 ≤ sinkV ε H by linarith)
-        · change |v.2 j - v.2 j'| ≤ _
-          calc
-            _ ≤ |v.2 j| + |v.2 j'| := abs_sub _ _
-            _ ≤ 20 := by linarith [hv10 j, hv10 j']
-            _ ≤ _ := hlarge
-    | succ k ih =>
-        obtain ⟨v, hvx, hvy, hvosc⟩ := ih
-        obtain ⟨v', hvx', hvy', hvosc', _⟩ := potDeriv_second_step ε H hε0 hε1 Z E
-          B1 hB hB1 B2 s hB2 hB2b hs k v (by simpa [Bs] using hvx)
-          (by simpa [Bs] using hvy) (sinkV ε H) hvosc
-          (potDeriv_cross ε H hε0 hε1 Z E B1 hB hB1 s hs k)
-        refine ⟨v', ?_, ?_, ?_⟩
-        · simpa [Bs] using hvx'
-        · simpa [Bs] using hvy'
-        · rwa [hfixed] at hvosc'
+      OscLe v d
+  have h0 : P 0 A := by
+    obtain ⟨v, hvx, hvy, hv0, hv10⟩ :=
+      potDeriv_zero_second ε hε0.le Bs B1 (fun _ => B2) s
+        (by simpa [Bs] using hB) (by simpa using hB2) (hB1 s) hB2b
+    have hb (p : Fin n ⊕ Fin n) : |Sum.elim v.1 v.2 p| ≤ 10 := by
+      rcases p with i | j
+      · simp [hv0]
+      · exact hv10 j
+    exact ⟨v, hvx, hvy, fun a b => (abs_sub _ _).trans (by linarith [hb a, hb b])⟩
+  have hstep : ∀ k d, P k d → P (k + 1) (sinkQ ε H * d + A) := by
+    rintro k d ⟨v, hvx, hvy, hvosc⟩
+    obtain ⟨v', hvx', hvy', hvosc', _⟩ := potDeriv_second_step ε H hε0 hε1 Z E
+      B1 hB hB1 B2 s hB2 hB2b hs k v (by simpa [Bs] using hvx)
+      (by simpa [Bs] using hvy) d hvosc
+      (potDeriv_cross ε H hε0 hε1 Z E B1 hB hB1 s hs k)
+    exact ⟨v', by simpa [Bs] using hvx', by simpa [Bs] using hvy', hvosc'⟩
+  have hall (k : ℕ) : P k (sinkV ε H) := by
+    simpa only [sinkV, A, sinkQ, sub_sub_cancel] using Chain.contractive_invariant (P := P)
+      (by rw [sinkQ]; linarith) (by rw [sinkQ]; linarith) (by linarith)
+      (fun _ _ _ h ⟨v, hx, hy, ho⟩ => ⟨v, hx, hy, fun a b => (ho a b).trans h⟩) h0 hstep k
   intro k
   obtain ⟨v, hvx, hvy, hvosc⟩ := hall k
   obtain ⟨v', hvx', hvy', _, hdiff⟩ := potDeriv_second_step ε H hε0 hε1 Z E

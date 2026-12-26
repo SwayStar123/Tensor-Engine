@@ -78,22 +78,38 @@ theorem contractive {r A : ℝ} (hρ : ∀ t, 0 ≤ ρ t ∧ ρ t ≤ r) (hr : r
         linarith [pow_nonneg hr0 (T + 1)]
     _ = A / (1 - r) := by ring
 
-/-- Near-identity (‖A_t‖ ≤ 1 + c / T, discrete Grönwall): at most e^c times the marginal bound. -/
-theorem near_identity {c : ℝ} (hc : 0 ≤ c) (hρ : ∀ t, 0 ≤ ρ t ∧ ρ t ≤ 1 + c / T) (ha : ∀ t, 0 ≤ a t) :
+/-- Contractive, as an invariant: a property monotone in its bound that holds at A and passes from d to r d + A holds
+    at A / (1 - r) at every step. -/
+theorem contractive_invariant {P : ℕ → ℝ → Prop} {r A : ℝ} (hr : 0 ≤ r) (hr1 : r < 1) (hA : 0 ≤ A)
+    (hmono : ∀ t d d', d ≤ d' → P t d → P t d') (h0 : P 0 A) (hs : ∀ t d, P t d → P (t + 1) (r * d + A)) (t : ℕ) :
+    P t (A / (1 - r)) := by
+  have hresp : ∀ t, P t (response (fun _ => r) (fun _ => A) t) := fun t => by
+    induction t with
+    | zero => simpa [response_zero] using h0
+    | succ t ih => simpa only [response_succ] using hs t _ ih
+  exact hmono t _ _ (contractive (fun _ => ⟨hr, le_rfl⟩) hr1 (fun _ => ⟨hA, le_rfl⟩)) (hresp t)
+
+/-- Near-identity with a budget (‖A_t‖ ≤ 1 + q_t, Σ_{t<T} q_t ≤ c, discrete Grönwall): at most e^c times the
+    marginal bound. -/
+theorem near_identity_budget {q : ℕ → ℝ} {c : ℝ} (hq : ∀ t, 0 ≤ q t) (hρ : ∀ t, 0 ≤ ρ t ∧ ρ t ≤ 1 + q t)
+    (hc : ∑ t ∈ range T, q t ≤ c) (ha : ∀ t, 0 ≤ a t) :
     response ρ a T ≤ Real.exp c * ∑ t ∈ range (T + 1), a t := by
   rw [mul_sum]
-  refine sum_le_sum fun t ht => mul_le_mul_of_nonneg_right ?_ (ha t)
-  have hq : 0 ≤ c / T := div_nonneg hc T.cast_nonneg
-  calc ∏ s ∈ Ico t T, ρ s ≤ (1 + c / T) ^ (T - t) := by
-        simpa using prod_le_prod₀ (s := Ico t T) (g := fun _ => 1 + c / T) (fun s _ => (hρ s).1)
-          fun s _ => (hρ s).2
-    _ ≤ Real.exp (c / T) ^ (T - t) := pow_le_pow_left₀ (by linarith) (by linarith [Real.add_one_le_exp (c / T)]) _
-    _ = Real.exp ((T - t : ℕ) * (c / T)) := by rw [← Real.exp_nat_mul]
-    _ ≤ Real.exp c := Real.exp_le_exp.2 (by
-        rcases Nat.eq_zero_or_pos T with h | h
-        · simp [h, hc]
-        · rw [mul_div_assoc', div_le_iff₀ (by exact_mod_cast h)]
-          exact mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.sub_le T t) hc |>.trans_eq (mul_comm _ _))
+  refine sum_le_sum fun t _ => mul_le_mul_of_nonneg_right ?_ (ha t)
+  calc ∏ s ∈ Ico t T, ρ s ≤ ∏ s ∈ Ico t T, Real.exp (q s) :=
+        prod_le_prod₀ (fun s _ => (hρ s).1) fun s _ => (hρ s).2.trans (by linarith [Real.add_one_le_exp (q s)])
+    _ = Real.exp (∑ s ∈ Ico t T, q s) := (Real.exp_sum _ _).symm
+    _ ≤ Real.exp c := Real.exp_le_exp.2 <| (sum_le_sum_of_subset_of_nonneg
+        (fun s hs => mem_range.2 (mem_Ico.1 hs).2) fun s _ _ => hq s).trans hc
+
+/-- Near-identity (‖A_t‖ ≤ 1 + c / T): at most e^c times the marginal bound. -/
+theorem near_identity {c : ℝ} (hc : 0 ≤ c) (hρ : ∀ t, 0 ≤ ρ t ∧ ρ t ≤ 1 + c / T) (ha : ∀ t, 0 ≤ a t) :
+    response ρ a T ≤ Real.exp c * ∑ t ∈ range (T + 1), a t :=
+  near_identity_budget (fun _ => div_nonneg hc T.cast_nonneg) hρ (by
+    rw [sum_const, card_range, nsmul_eq_mul]
+    rcases Nat.eq_zero_or_pos T with h | h
+    · simp [h, hc]
+    · rw [mul_div_cancel₀ _ (by exact_mod_cast h.ne')]) ha
 
 end regimes
 
