@@ -11,6 +11,7 @@ import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.InitMoment
+import TensorEngine.Proofs.Core.Lineage
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
@@ -585,6 +586,23 @@ namespace TensorEngine.Core.Coherence
 #print axioms initCoherent_decided
 
 end TensorEngine.Core.Coherence
+
+namespace TensorEngine.Core.Lineage
+
+#print axioms strict_sound
+#print axioms diluted_sound
+#print axioms contract_sound
+#print axioms own_ok
+#print axioms square_refused
+#print axioms gaussian_halves
+#print axioms tanhPool_diluted
+#print axioms expand_val
+#print axioms graph_strict_sound
+#print axioms graph_diluted_sound
+#print axioms shared_refused
+#print axioms fanned_ok
+
+end TensorEngine.Core.Lineage
 
 namespace TensorEngine.Core.Overlap
 
