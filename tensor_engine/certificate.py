@@ -30,7 +30,7 @@ from fractions import Fraction
 from . import core, measurable, overlap, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
-from .defn import reads, term
+from .defn import normalise, reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
@@ -168,7 +168,7 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
             "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
             **valued_fields(op, enc),
-            "grp": group(op), "mv": _moves(op), **overlap.fields(op, enc)}
+            "grp": group(op), **normalise.room_fields(op, graph), "mv": _moves(op), **overlap.fields(op, enc)}
 
 
 def stream_lines(graph) -> list[str]:

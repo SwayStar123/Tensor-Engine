@@ -426,6 +426,20 @@ def backward_entries(projection, graph) -> bool:
     return evidence.proves("room", evidence.powers(over.size), entries or 0, int(kind == "layer"), int(assumed))
 
 
+def room_fields(op, graph) -> dict[str, str]:
+    """What the core's `room` reads of a norm projection's statistic (`Core/NormGroup.lean`): its entries per statistic
+    (`grpn`, `_`: not fixed and declared) and whether its only unknown is an undeclared fixed extent (`grpu`)."""
+    from ..primitives import of  # Import cycle: primitives -> defn.
+    from .memo import term_for
+    defn = term_for(of(op), op)
+    projection = parts(defn.out) if defn is not None else None
+    if not projection or (over := statistic(projection[2])) is None:
+        return {}
+    entries = fixed_entries(over, graph)
+    return {"grpn": "_" if entries is None else str(entries),
+            "grpu": "1" if undeclared_fixed_extent(projection[2], graph) else "0"}
+
+
 def undeclared_fixed_extent(square, graph) -> bool:
     """Whether the statistic is over a fixed group whose only unknown is a dimension without a declared extent."""
     over = statistic(square)

@@ -561,7 +561,8 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
     let read := c.decided env own
     if !read.isEmpty && !read.all (own.accepts ∘ label) && branchesAgree env a b then
       noteDecided (other.decided env own)
-      noteClaims env other.claims
+      -- a term no result keeps reads the claims of the branches it takes, as a kept one does
+      noteClaims env (← if takesA then b.specialize env own tainted else a.specialize env own tainted).claims
     else noteDecided read
     if takesA then a.specialize env own tainted else b.specialize env own tainted
   | .case s cs => do
@@ -591,7 +592,7 @@ def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → S
   | .maxOf (.cat (.sum t (.var .broadcastMean)) b) => do
     let b' ← b.specialize env own tainted
     if meanFree env t b then
-      noteClaims env t.claims
+      noteClaims env (← t.specialize env own tainted).claims
       noteDecided (t.decided env own)
       return .maxOf b'
     return .maxOf (.cat (.sum (← t.specialize env own tainted) (.var .broadcastMean)) b')
