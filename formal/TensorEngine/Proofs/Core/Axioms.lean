@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Core.Canonical
 import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Constancy
+import TensorEngine.Proofs.Core.ConstancyCut
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
 import TensorEngine.Proofs.Core.Fold
@@ -390,6 +391,12 @@ namespace TensorEngine.Core.Constancy
 
 #print axioms constant_sound
 #print axioms hull_sound
+#print axioms Cut.edge_iff
+#print axioms Cut.live_iff
+#print axioms Cut.covered_iff
+#print axioms Cut.cutUses_iff
+#print axioms Cut.hit_sound
+#print axioms Cut.loss_eq
 
 end TensorEngine.Core.Constancy
 

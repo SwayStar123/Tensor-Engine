@@ -2,14 +2,15 @@
 The graph is sent entry by entry, one node per tensor: a fixed entrywise op (`entrywise_cones.scalar_cone_op`) as its
 scalar multiple or its term's instructions, every other tensor an atom in its producer's declared range. A constant
 tensor takes one value at every value of the atoms, so of the inputs and parameters: its total derivative in anything
-upstream is zero in exact arithmetic. A parameter's use every path from which to the loss passes one passes it no
-gradient in exact arithmetic (`cut_uses`; in floats a rounding residue): `onset` leaves a parameter whose every use is
-cut unstepped, `GRADIENT_CUT_PARAMETER` stated. Each tensor's hull bounds its entries (never a law: nothing says a
-value is attained).
+upstream is zero in exact arithmetic. A parameter's use every path from which to the loss passes one (`cut_uses`,
+decided in `Core/ConstancyCut.lean`) passes it no gradient in exact arithmetic (in floats a rounding residue): `onset`
+leaves a parameter whose every use is cut unstepped, `GRADIENT_CUT_PARAMETER` stated. Each tensor's hull bounds its
+entries (never a law: nothing says a value is attained).
 
-Trusted: the encoding (each node is its op entry by entry), the producers' declared bounds and the activations' flat
-pieces, and the step from a constant tensor to a zero gradient (the chain rule through `cut_uses`' path walk). Without
-the core nothing is read: no tensor is constant and every hull is unbounded."""
+Trusted: the encoding (each node is its op entry by entry; each op's output, inputs, parameter use and stream start,
+and the loss inputs), the producers' declared bounds and the activations' flat pieces, and the step from a constant
+tensor on every path to a zero gradient (`loss_eq` proves the forward equality, not the per-use binding). Without the
+core nothing is read: no tensor is constant, every hull is unbounded and no use is cut."""
 from __future__ import annotations
 
 import math
@@ -123,10 +124,17 @@ def _op_nodes(op: Op, index: dict[str, int], nodes: list[str]) -> None:
     nodes.append(f"atom {declared}")
 
 
-def _read(graph: Graph) -> dict[str, tuple[bool, Hull]]:
-    """Per tensor: whether it cannot vary, and its hull."""
+def _op_line(op: Op, index: dict[str, int]) -> str:
+    """``op`` as a cut's graph op: its output, whether it uses a parameter, the stream start it updates, its inputs."""
+    stream = str(index[Graph.stream_of(op.output).name]) if op.stream_role == "update" else "_"
+    ins = [str(index[x.name]) for x in op.inputs]
+    return " ".join(["op", str(index[op.output.name]), str(int(op.param is not None)), stream, str(len(ins)), *ins])
+
+
+def _read(graph: Graph) -> tuple[dict[str, tuple[bool, Hull]], frozenset[str]]:
+    """Per tensor: whether it cannot vary, and its hull; and the cut parameter uses (by output name)."""
     if not core.available():
-        return {name: (False, (None, None)) for name in graph.tensors}
+        return {name: (False, (None, None)) for name in graph.tensors}, frozenset()
     index, nodes = {}, []
     for t in graph.tensors.values():
         if t.producer is None:
@@ -135,15 +143,24 @@ def _read(graph: Graph) -> dict[str, tuple[bool, Hull]]:
     for op in graph.ops:
         _op_nodes(op, index, nodes)
         index[op.output.name] = len(nodes) - 1
-    replies = core.ask("\n".join(["constancy", *nodes])).split("\n")
+    loss = [str(index[t.name]) for t in graph.loss_inputs]
+    ops = [_op_line(op, index) for op in graph.ops]
+    *replies, cut = core.ask("\n".join(["constancy", *nodes, "cut", *ops, " ".join(["loss", str(len(loss)), *loss])])
+                             ).split("\n")
+    names = {i: name for name, i in index.items()}
 
     def hull(low: str, high: str) -> Hull:
         return None if low == "!" else tuple(None if end == "_" else Fraction(end) for end in (low, high))
-    return {name: (replies[i].split()[0] == "1", hull(*replies[i].split()[1:])) for name, i in index.items()}
+    read = {name: (replies[i].split()[0] == "1", hull(*replies[i].split()[1:])) for name, i in index.items()}
+    return read, frozenset(names[int(i)] for i in cut.split()[1:])
+
+
+def _reading(graph: Graph) -> tuple[dict[str, tuple[bool, Hull]], frozenset[str]]:
+    return rule_memo.once(("constancy", graph), graph, lambda: _read(graph))
 
 
 def reading(graph: Graph) -> dict[str, tuple[bool, Hull]]:
-    return rule_memo.once(("constancy", graph), graph, lambda: _read(graph))
+    return _reading(graph)[0]
 
 
 def hull(graph: Graph, t: Tensor) -> Hull:
@@ -151,24 +168,11 @@ def hull(graph: Graph, t: Tensor) -> Hull:
 
 
 def cut_uses(graph: Graph) -> frozenset[str]:
-    """The parameter uses (by output name) every path from which to the loss passes a tensor that cannot vary: each
-    passes its parameter a gradient zero in exact arithmetic."""
-    def compute():
-        read, updates = reading(graph), {}
-        for op in graph.ops:       # a block's update reaches its stream start (`Graph.downstream_tensors`)
-            if op.stream_role == "update":
-                updates.setdefault(Graph.stream_of(op.output).name, []).append(op.output)
-        seen, pending = set(), list(graph.loss_inputs)
-        while pending:
-            t = pending.pop()
-            if t.name in seen:
-                continue
-            seen.add(t.name)
-            if not read[t.name][0]:
-                pending += updates.get(t.name, []) + ([] if t.producer is None else list(t.producer.inputs))
-        return frozenset(op.output.name for op in graph.ops if op.param is not None
-                         and (op.output.name not in seen or read[op.output.name][0]))
-    return rule_memo.once(("constancy cuts", graph), graph, compute)
+    """The parameter uses (by output name) every path from which to the loss passes a tensor that cannot vary, decided
+    in the core (`Core/ConstancyCut.lean`: `cutUses_iff`); that each passes its parameter a gradient zero in exact
+    arithmetic is trusted. A path follows an op's inputs and a block's update to its stream start
+    (`Graph.downstream_tensors`)."""
+    return _reading(graph)[1]
 
 
 # the premises whose statement places the op's input in [-b, b] (a gate's mean square at most 1; its change read on

@@ -8,8 +8,8 @@
 
    Theorems: `hull_sound` (each node's value lies in its hull) and `constant_sound` (a node read constant takes one
    value over every admissible model sharing the powers, whatever the atoms and activations: so whatever the inputs and
-   parameters upstream of them, and its total derivative in any of them is zero in exact arithmetic). Not covered:
-   the engine's step from a constant tensor to a zero parameter gradient (`constancy.cut_uses`' path walk). -/
+   parameters upstream of them, and its total derivative in any of them is zero in exact arithmetic). The cut
+   over graph paths: `Proofs/Core/ConstancyCut.lean`. -/
 import Mathlib.Analysis.SpecialFunctions.Exp
 import Mathlib.Data.List.GetD
 import TensorEngine.Core.Constancy

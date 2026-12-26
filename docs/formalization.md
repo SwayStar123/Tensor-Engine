@@ -128,6 +128,10 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   `formal/PrimCheck/<Area>.lean`, per-area tests) so several agents can work in parallel; behaviour unchanged
   (derivation dump over 14 graphs x 5 optimizers x 4 assumption sets x 2 gauges x 3 training scales
   byte-identical)
+- [x] Constancy cuts in the core (`Core/ConstancyCut.lean`, `Proofs/Core/ConstancyCut.lean`): `cutUses_iff` (a use is
+  cut iff every graph path from it to a loss input, update-to-stream edges and cycles included, passes a constant
+  tensor), `hit_sound`, `loss_eq` (two finite executions bound to the graph agree at the loss). Open: binding the
+  executed per-use gradient (one use perturbed, stops held) to `loss_eq`'s admissible models
 
 ## L2 — sums (behind every rule)
 - [x] Sum of mean + independent noise: E[(Σ(m+ξ_j))²] = K²m² + Ks² (`sum_gains`, `init_gain`)
