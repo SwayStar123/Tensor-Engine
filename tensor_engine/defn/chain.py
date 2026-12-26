@@ -4,6 +4,7 @@ state (a gate, a rank-one erasure), W free of it. Its effective count min(count,
 from dataclasses import dataclass, replace
 
 from .. import claims as claim_registry, core
+from ..errors import DerivationError
 from ..exponents import ONE, Mono, Scale, mono_max
 from . import term
 
@@ -54,25 +55,27 @@ def split(t: term.Rec) -> Split | None:
     return Split(tuple(factors), t.next.args[1])
 
 
-def gap(kind: type, key: Mono) -> Mono:
-    """A factor kind's gap exponent: a gate's fixed gap (`DELTA_RULE_DECAY_WEIGHTS`' horizon Theta(1)), a rank-one
-    erasure's averaged gap 1 / dk over the state's key directions (`DELTA_RULE_STATE_CAP`'s horizon)."""
+def factor(kind: type, key: Mono) -> tuple[str, Mono]:
+    """A factor kind's premised contraction: a gate's fixed gap (`EFFECTIVE_MEMORY`, `DELTA_RULE_DECAY_WEIGHTS`'
+    horizon Theta(1)); a rank-one erasure's averaged horizon dk over the state's key directions, its norm being 1
+    (`EFFECTIVE_MEMORY`, `DELTA_RULE_STATE_CAP`)."""
     if kind is Gate:
-        return -mono_max(claim_registry.DELTA_RULE_DECAY_WEIGHTS.exponent(horizon=ONE))
-    return -mono_max(claim_registry.DELTA_RULE_STATE_CAP.exponent(key=key))
+        return "gap", -mono_max(claim_registry.DELTA_RULE_DECAY_WEIGHTS.exponent(horizon=ONE))
+    return "horizon", mono_max(claim_registry.DELTA_RULE_STATE_CAP.exponent(key=key))
 
 
 def memory(count: Mono, kinds, key: Mono) -> Scale:
-    """The effective count of a chain with factors of ``kinds``: min(count, 1 / gap); without the core the count (no
-    gap read)."""
+    """The effective count of a chain with factors of ``kinds``: min(count, their horizons); refused without the core."""
     if not core.available():
-        return count
-    return core.chain_memory(count, [gap(kind, key) for kind in kinds])
+        raise DerivationError(f"{core.UNAVAILABLE.name}: a chain's effective count is the core's")
+    return core.chain_memory(count, [factor(kind, key) for kind in kinds])
 
 
 def prefix_sum(t: term.Rec) -> bool:
-    """Whether ``t`` sums its one operand along the positions: no transition factor, the operand the write, and the
-    output the next state."""
+    """Whether ``t`` sums its one operand along its first positions over a fixed count: no transition factor, the
+    operand the write, the output the next state, both with the operand's labels."""
     parts = split(t)
+    position = next((lab for lab in t.labels if lab.sort == term.POSITION), None)
     return (len(t.args) == 1 and not t.reverse and parts is not None and not parts.factors
-            and parts.write is t.at[0] and split(replace(t, next=t.out)) == parts)
+            and parts.write is t.at[0] and split(replace(t, next=t.out)) == parts and t.labels == t.args[0].labels
+            and t.state.labels == tuple(lab for lab in t.labels if lab is not position) and t.memory == ONE)

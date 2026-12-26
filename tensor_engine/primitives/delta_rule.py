@@ -392,8 +392,8 @@ class DeltaRule(Primitive):
             inputs.append(decay)
             slots.append("decay")
             per = {"per": "channel" if decay.dims == q.dims else "head"}
-        parts = chain.split(_expression(tuple(slots), erase, decay is not None and decay.dims == q.dims))
-        derived = chain.memory(graph.counts.seq, map(type, parts.factors), q.dims[-1].size)
+        derived = chain.memory(graph.counts.seq, [chain.Erase] * erase + [chain.Gate] * (decay is not None),
+                               q.dims[-1].size)
         if memory is None:
             memory = derived
         elif decay is None and memory != derived:

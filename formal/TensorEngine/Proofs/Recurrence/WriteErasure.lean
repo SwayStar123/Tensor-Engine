@@ -1,7 +1,7 @@
 /- Write-erasure telescoping of the erasing delta rule (`Ops.deltaRuleScan` with `erase = true`): the read's
    weights (for either erase flag), the identity that the writes' squared weights plus the surviving read of the initial state equal the
    query's energy (exactly without decay, bounded with it), and the uniform bound on the sum of squared weights
-   behind `defn.chain.gap`'s erasure horizon (`delta_rule_state_cap`). -/
+   behind `defn.chain.factor`'s erasure horizon (`delta_rule_state_cap`). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Gram

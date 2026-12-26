@@ -22,6 +22,16 @@ theorem response_succ (ρ a : ℕ → ℝ) (T : ℕ) : response ρ a (T + 1) = �
   rw [prod_Ico_succ_top (by have := mem_range.1 ht; omega)]
   ring
 
+/-- More ratio and more forcing, more response. -/
+theorem response_mono {ρ ρ' a a' : ℕ → ℝ} (hρ : ∀ t, 0 ≤ ρ t ∧ ρ t ≤ ρ' t) (ha : ∀ t, 0 ≤ a t ∧ a t ≤ a' t)
+    (T : ℕ) : response ρ a T ≤ response ρ' a' T :=
+  sum_le_sum fun t _ => mul_le_mul (prod_le_prod₀ (fun s _ => (hρ s).1) fun s _ => (hρ s).2) (ha t).2 (ha t).1
+    (prod_nonneg fun s _ => (hρ s).1.trans (hρ s).2)
+
+theorem response_const (ρ : ℕ → ℝ) (B : ℝ) (T : ℕ) :
+    response ρ (fun _ => B) T = B * response ρ (fun _ => 1) T := by
+  simp [response, mul_sum, mul_comm]
+
 /-- **The chain bound.** -/
 theorem chain_bound {ρ a e : ℕ → ℝ} (hρ : ∀ t, 0 ≤ ρ t) (h0 : e 0 ≤ a 0)
     (hstep : ∀ t, e (t + 1) ≤ ρ t * e t + a (t + 1)) (T : ℕ) : e T ≤ response ρ a T := by

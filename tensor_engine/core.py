@@ -117,10 +117,10 @@ def ask(text: str) -> str:
     return decode_reply(text, request(text))
 
 
-def chain_memory(count: Mono, gaps) -> Scale:
-    """min(count, 1 / gap) over a transition's gapped factors (`Core/Memory.lean`)."""
-    words = " ".join(f"gap {_mono(g)}" for g in gaps)
-    return decode(ask(f"chain.memory {_mono(count)} {len(gaps)} {words}"))
+def chain_memory(count: Mono, factors) -> Scale:
+    """min(count, each factor's horizon) (`Core/Memory.lean`); ``factors``: (kind, Mono) pairs, "gap" or "horizon"."""
+    words = " ".join(f"{kind} {_mono(m)}" for kind, m in factors)
+    return decode(ask(f"chain.memory {_mono(count)} {len(factors)} {words}"))
 
 
 def equivalent(a: str, b: str) -> bool:
