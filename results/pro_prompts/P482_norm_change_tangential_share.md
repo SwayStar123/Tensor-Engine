@@ -68,5 +68,5 @@ there), so the proof has to be a per-row decision on the graph that the verified
    (`⟨f, D⟩ ≥ 0`), since `⟨perp f, perp D⟩ = ⟨f, D⟩ - (x·f)(x·D)/|x|²`. Say which form a proof can give.
 
 Deliverable: a Lean statement and proof of route 1, and for route 2 either a proof of the sufficient condition at the
-engine's stream (state precisely the Netsor class it needs) or a counterexample showing the share can approach 1 under
+engine's stream (state precisely the Netsor class it needs) or a counterexample showing the share can approach 0 under
 the engine's derivation.
