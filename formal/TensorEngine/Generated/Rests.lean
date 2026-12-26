@@ -2,7 +2,7 @@
    (`tensor_engine/claims/rests.py`): (claim, premise), the claim's engine reading resting on the
    premise; (kind, claim, premise), the same at ops of that kind only; (claim, family), its reading at an
    op resting on the premise `<family> at <op>`; (reading, family), a rule reading no claim carries,
-   resting on that premise at its op; and a claim's moment premise's alternative.
+   resting on that premise at its op (on a premise, in `rests`); and a claim's moment premise's alternative.
    Compiled into the verified core (`Core/CertData.lean`). Lean core only. -/
 
 import TensorEngine.Generated.Credit
@@ -170,8 +170,14 @@ def rests : List (String × String) := [
   ("weight_decay_equilibrium", "decay step stationarity"),
   ("weighted_sum_coherent", "coherent averages"),
   ("weighted_sum_orthogonal", "orthogonal mixed terms"),
-  ("weighted_sum_orthogonal", "stream-gradient independence")
+  ("weighted_sum_orthogonal", "stream-gradient independence"),
+  ("depth_how built=aligned", "trained depth coherence"),
+  ("depth_how built=asserted", "asserted depth coherence"),
+  ("depth_how prop=independent", "depth coherence policy")
 ]
+
+/-- The readings in `rests`: no claim carries them, so no credit is due (`Core/Credit.lean`). -/
+def claimlessReadings : List String := ["depth_how built=aligned", "depth_how built=asserted", "depth_how prop=independent"]
 
 def restsByKind : List (String × String × String) := [
   ("attend", "equicorrelated_sum", "attained alignment"),

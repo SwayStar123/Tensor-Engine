@@ -4,6 +4,7 @@
    Lean core only. -/
 import TensorEngine.Core.Coherence
 import TensorEngine.Core.DepthRead
+import TensorEngine.Core.DepthTie
 import TensorEngine.Core.Linear
 import TensorEngine.Core.Lookup
 import TensorEngine.Core.Lp
@@ -164,6 +165,7 @@ structure Cert where
   leads : List (Option (String × List String)) := []  -- per op, a lookup-led average's sum, lookups (`Overlap.leads`)
   freeCounts : List Bool := []            -- per op, whether all of an average's counts are width-free (`Overlap.freeCounts`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
+  meanZero : List Bool := []              -- per op, whether its writes are mean zero over depth (`DepthTie.decide`)
   updated : List (String × List Source) := []  -- parameter and attained gradient path premises
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, an unjustified pin,
@@ -527,7 +529,7 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
                 coherent := c.coreCoherent call.op, overlap := (c.coreOverlap call.op).isSome,
                 depth := DepthRead.decide c.assume (c.ops.map GOp.depthEntry) g.depthEntry,
                 fixedAverage := c.coreAverage call.op,
-                floorPremised := c.floorPremised g f })
+                floorPremised := c.floorPremised g f, meanZero := c.meanZero.getD call.op false })
 
 /-- A regime read at an ordinary operand (none: the op's parameter). -/
 structure RegimeRead where
@@ -1194,7 +1196,8 @@ def parse (text : String) : Except String Cert := do
   let leads := Overlap.leads (c.ops.map (·.overlapOp c)) c.streams
   let freeCounts := Overlap.freeCounts (c.ops.map (·.overlapOp c))
   let product := Product.decide (c.ops.map (·.productOp c)) c.streams
+  let meanZero := DepthTie.decide (c.ops.map (·.node c)) c.streams
   pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, averages, leads, freeCounts
-                product }
+                product, meanZero }
 
 end TensorEngine.Core.Cert

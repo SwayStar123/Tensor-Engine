@@ -9,16 +9,16 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Generated
 
-/-- Row `r`, justified by `w`, checks and every claim it reads (a reading no claim carries aside) has a credit table
+/-- Row `r`, justified by `w`, checks and every claim it reads (a `claimless` reading aside) has a credit table
     entry, exact or of the side the claim is pinned to, else the row's, whose own conditions are premises of the row
     read at its ops. -/
 def Credited (c : Cert) (rs : List Replay) (r : Solver.Row) (w : Why) : Prop :=
-  ∃ read, checkRow c rs r w = .ok read ∧ ∀ name pin, (name, pin) ∈ read.1 → readingsAt.any (·.1 == name) = false →
+  ∃ read, checkRow c rs r w = .ok read ∧ ∀ name pin, (name, pin) ∈ read.1 → claimless name = false →
     ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = pin.getD (rowSide c w)) ∧
       ∀ cond ∈ cr.conditions, cond ∈ read.2.1.map (·.premise) ∧ conditionStated c (rowOps c w) cond = true
 
 theorem uncredited_sound {c : Cert} (h : c.whatIf = []) {w : Why} {read : Read} (hu : uncredited c w read = none)
-    {name : String} {pin : Option Side} (hn : (name, pin) ∈ read.1) (hr : readingsAt.any (·.1 == name) = false) :
+    {name : String} {pin : Option Side} (hn : (name, pin) ∈ read.1) (hr : claimless name = false) :
     ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = pin.getD (rowSide c w)) ∧
       ∀ cond ∈ cr.conditions, cond ∈ read.2.1.map (·.premise) ∧ conditionStated c (rowOps c w) cond = true := by
   have hf := List.findSome?_eq_none_iff.mp hu (name, pin) hn

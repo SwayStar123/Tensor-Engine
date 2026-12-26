@@ -36,6 +36,17 @@ def by_kind() -> tuple[tuple[str, str, str], ...]:
 
 
 @cache
+def readings() -> tuple[tuple[str, str], ...]:
+    """(reading, premise): a rule reading no claim carries, resting on a premise: a stream's per-block changes summed
+    over depth (`Core/DepthTie.lean`'s keys): the update-built ones aligned or as asserted, the inherited ones
+    independently."""
+    from ..assumptions import ASSERTED_DEPTH_COHERENCE, DEPTH_COHERENCE, TRAINED_DEPTH_COHERENCE
+    return (("depth_how built=aligned", TRAINED_DEPTH_COHERENCE.name),
+            ("depth_how built=asserted", ASSERTED_DEPTH_COHERENCE.name),
+            ("depth_how prop=independent", DEPTH_COHERENCE.name))
+
+
+@cache
 def by_family() -> tuple[tuple[str, str], ...]:
     """(claim, family): the claim's reading at an op rests on `<family> at <op>`, sorted."""
     from ..primitives.act import per_op_claims
@@ -117,11 +128,13 @@ def lean() -> str:
             "   (`tensor_engine/claims/rests.py`): (claim, premise), the claim's engine reading resting on the\n"
             "   premise; (kind, claim, premise), the same at ops of that kind only; (claim, family), its reading at an\n"
             "   op resting on the premise `<family> at <op>`; (reading, family), a rule reading no claim carries,\n"
-            "   resting on that premise at its op; and a claim's moment premise's alternative.\n"
+            "   resting on that premise at its op (on a premise, in `rests`); and a claim's moment premise's alternative.\n"
             "   Compiled into the verified core (`Core/CertData.lean`). Lean core only. -/\n\n"
             "import TensorEngine.Generated.Credit\nimport TensorEngine.Rules.Lang\n\n"
             "namespace TensorEngine.Generated\n\n"
-            "def rests : List (String × String) := [\n" + _table(pairs()) + "\n]\n\n"
+            "def rests : List (String × String) := [\n" + _table(pairs() + readings()) + "\n]\n\n"
+            "/-- The readings in `rests`: no claim carries them, so no credit is due (`Core/Credit.lean`). -/\n"
+            "def claimlessReadings : List String := [" + ", ".join(_string(r) for r, _ in readings()) + "]\n\n"
             "def restsByKind : List (String × String × String) := [\n" + _triples(by_kind()) + "\n]\n\n"
             "def restsAt : List (String × String) := [\n" + _table(by_family()) + "\n]\n\n"
             "def readingsAt : List (String × String) := [\n" + _table(by_reading()) + "\n]\n\n"

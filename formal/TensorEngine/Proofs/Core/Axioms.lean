@@ -9,6 +9,7 @@ import TensorEngine.Proofs.Core.Chart
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Copy
 import TensorEngine.Proofs.Core.Degree
+import TensorEngine.Proofs.Core.DepthTie
 import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.InitMoment
@@ -111,6 +112,13 @@ namespace TensorEngine.Core
 #print axioms Copy.anchor_sound
 #print axioms Copy.contrast_zero
 #print axioms Fold.decide_sound
+#print axioms DepthTie.decide_sound
+#print axioms DepthTie.policy_tie_free
+#print axioms DepthTie.tieDecided_none
+#print axioms DepthTie.flip_mean_zero
+#print axioms DepthTie.depth_sum_second_moment
+#print axioms DepthTie.flipsOver_cross
+#print axioms DepthTie.readings_premised
 #print axioms Fold.history_sound
 #print axioms ParamUse.coverage
 #print axioms ParamUse.orientation

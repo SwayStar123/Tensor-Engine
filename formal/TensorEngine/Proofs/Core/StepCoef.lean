@@ -38,24 +38,24 @@ theorem coefVerdict_sound {c : Cert} {settled : List Nat} {refusal : Nat → Rej
 /-- No uncredited claim: each backward-row claim is credited from above and each step claim exact, for the
     coefficient's ops on its premises, unless a reading carries it or a what-if accepts it. -/
 theorem Derived.uncredited_sound {c : Cert} {d : Derived} (h : d.uncredited c = none) :
-    (∀ name ∈ d.rows, Generated.readingsAt.any (·.1 == name) = true ∨ c.accepts s!"credit {name}" = true ∨
+    (∀ name ∈ d.rows, claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
       creditFault c .upper d.ops (d.premises.map (·.premise)) name = none) ∧
-    ∀ name ∈ d.claims, Generated.readingsAt.any (·.1 == name) = true ∨ c.accepts s!"credit {name}" = true ∨
+    ∀ name ∈ d.claims, claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
       creditFault c .exact d.ops (d.premises.map (·.premise)) name = none := by
   unfold Derived.uncredited at h
   rw [List.findSome?_eq_none_iff] at h
   have key : ∀ name side, (name, side) ∈ d.rows.map (·, Generated.Side.upper) ++ d.claims.map (·, Generated.Side.exact) →
-      Generated.readingsAt.any (·.1 == name) = true ∨ c.accepts s!"credit {name}" = true ∨
+      claimless name = true ∨ c.accepts s!"credit {name}" = true ∨
         creditFault c side d.ops (d.premises.map (·.premise)) name = none := by
     intro name side hm
     have := h (name, side) hm
     simp only at this
-    by_cases hr : Generated.readingsAt.any (·.1 == name) = true
+    by_cases hr : claimless name = true
     · exact Or.inl hr
     by_cases ha : c.accepts s!"credit {name}" = true
     · exact Or.inr (Or.inl ha)
     · refine Or.inr (Or.inr ?_)
-      have hcond : (Generated.readingsAt.any (·.1 == name) || c.accepts s!"credit {name}") = false := by
+      have hcond : (claimless name || c.accepts s!"credit {name}") = false := by
         simp only [Bool.not_eq_true] at hr ha
         simp [hr, ha]
       simpa [hcond] using this
