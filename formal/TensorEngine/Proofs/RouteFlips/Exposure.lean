@@ -7,7 +7,8 @@ import TensorEngine.Proofs.Programs.OddGauss
 # Exposure at init and reversed rankings
 Under a measure-preserving action of the member permutations on the draw that permutes the ranking keys, with an
 almost surely strict cutoff, each member is selected by the executed top-`k` with probability exactly `k / N`
-(`exact_rate`); a Gaussian router's read is such a draw (`linear_rate`). This is the expected share only: its
+(`exact_rate`); a Gaussian router's read, through any permutation-equivariant injective map, is such a draw
+(`linear_rate`). This is the expected share only: its
 concentration over positions is not claimed. A fresh read's negation is fresh (`neg_fresh`), so a decreasing map
 of it is ranked by a fresh read.
 -/
@@ -123,9 +124,13 @@ lemma inj_meas : MeasurableSet {y : Fin N → ℝ | Function.Injective y} := by
     rw [e']
     exact (measurableSet_eq_fun (measurable_pi_apply i) (measurable_pi_apply j)).compl
 
-/-- A Gaussian router read on a nonzero input (`linear_fresh`) selects each member with probability `k / N`. -/
-theorem linear_rate {n : ℕ} {σ : ℝ} (hσ : 0 < σ) {x : Fin n → ℝ} (hx : x ≠ 0) (hk : k ≤ N) (i : Fin N) :
-    (Measure.pi fun _ : Fin N => stdPi n).real (hit (fun W => Ops.linear σ W x) k i) = (k : ℝ) / N := by
+/-- A Gaussian router read on a nonzero input (`linear_fresh`), through any measurable map of the scores that commutes
+with the member permutations and keeps distinct scores distinct (an elementwise strictly monotone map, a softmax),
+selects each member with probability `k / N`. -/
+theorem linear_rate {n : ℕ} {σ : ℝ} (hσ : 0 < σ) {x : Fin n → ℝ} (hx : x ≠ 0) (hk : k ≤ N)
+    (F : (Fin N → ℝ) → Fin N → ℝ) (hF : Measurable F) (hF_perm : ∀ (π : Equiv.Perm (Fin N)) y, F (y ∘ π) = F y ∘ π)
+    (hF_inj : ∀ y, Function.Injective y → Function.Injective (F y)) (i : Fin N) :
+    (Measure.pi fun _ : Fin N => stdPi n).real (hit (fun W => F (Ops.linear σ W x)) k i) = (k : ℝ) / N := by
   have hf := linear_fresh (N := N) σ x
   have hS : 0 < σ * Real.sqrt (∑ j, x j ^ 2) := by
     obtain ⟨j, hj⟩ := Function.ne_iff.mp hx
@@ -133,14 +138,17 @@ theorem linear_rate {n : ℕ} {σ : ℝ} (hσ : 0 < σ) {x : Fin n → ℝ} (hx 
     exact mul_pos hσ (Real.sqrt_pos.2 (lt_of_lt_of_le hj2
       (single_le_sum (fun i _ => sq_nonneg (x i)) (mem_univ j))))
   refine exact_rate hk (fun π W => W ∘ π) (fun π => ⟨measurable_pi_iff.mpr fun i => measurable_pi_apply (π i),
-    Blocks.pi_map_inj (stdPi n) π.injective⟩) (fun π W => by funext e; simp [Ops.linear_apply]) hf.1 ?_ i
+    Blocks.pi_map_inj (stdPi n) π.injective⟩) (fun π W => by
+      simp only [Function.comp_apply]
+      rw [show Ops.linear σ (W ∘ π) x = Ops.linear σ W x ∘ π by funext e; simp [Ops.linear_apply], hF_perm])
+    (hF.comp hf.1) ?_ i
   have hinj : ∀ᵐ y ∂(stdPi N).map (scale (σ * Real.sqrt (∑ j, x j ^ 2))), Function.Injective y := by
     rw [ae_map_iff (scale_meas _).aemeasurable inj_meas]
     filter_upwards [distinct_ae N] with z hz a b hab
     exact hz (mul_left_cancel₀ hS.ne' (by simpa [scale] using hab))
   rw [← hf.2] at hinj
   filter_upwards [ae_of_ae_map hf.1.aemeasurable hinj] with W hW
-  exact clear_of_injective hk hW
+  exact clear_of_injective hk (hF_inj _ hW)
 
 omit [IsProbabilityMeasure μ] in
 /-- The negation of a fresh read is a fresh read at the same scale. -/

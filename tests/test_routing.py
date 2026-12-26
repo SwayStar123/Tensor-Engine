@@ -3654,5 +3654,5 @@ def test_a_fresh_gaussian_read_decides_the_exposure_and_margin_exponent(case, ex
     for decision, expected in ((SELECTION_EXPOSURE_AT_INIT, exposure), (ROUTE_MARGIN_EXPONENT, margin)):
         assert [item.outcome for item in d.decided if item.name == decision.name] == (
             [Decision.DERIVED] if expected else [])
-    assert ROUTE_MARGIN in d.stated or case in ("every member", "held")
+    assert (ROUTE_MARGIN in d.stated) == (case not in ("every member", "held"))
     assert BALANCED_EXPOSURE in d.stated

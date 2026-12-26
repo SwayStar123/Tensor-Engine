@@ -153,9 +153,9 @@ def _decided(op, assumptions):
 
 def fresh_decided(op, d, optimizer) -> tuple[Decided, ...]:
     """What ranking ``op``'s unbiased re-selection by one unconstrained parameter's fresh Gaussian rows
-    (`route.private_rows`) on an input it does not reach proves: each member's chance k / N at init
-    (`Exposure.linear_rate`) and, at the init reading under the default beta, beta = 1 (`Gaussian.linear_fresh`,
-    `fresh_margin_one`; reversed by a decreasing map, `Exposure.neg_fresh`)."""
+    (`route.private_rows`) on an input it does not reach proves: each member's chance k / N at init through any
+    order-preserving map (`Exposure.linear_rate`) and, at the init reading under the default beta, beta = 1
+    (`Gaussian.linear_fresh`, `fresh_margin_one`; reversed by a decreasing map, `Exposure.neg_fresh`)."""
     from .. import rules
     from ..primitives.base import parameter_law
     from ..primitives.route import private_rows
