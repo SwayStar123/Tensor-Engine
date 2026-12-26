@@ -47,7 +47,7 @@ from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.assumptions import (FIXED_ID_LAW, GROWN_MAP_ATTAINMENT, GradientScale, bounded_input_range,
                                        nonpositive_input, positive_input_floor, subgaussian_input)
-from tensor_engine.solve import evaluate, evaluate_resolved
+from tensor_engine.solve import eps_sized_for, evaluate, evaluate_resolved
 
 from tensor_engine.model_zoo.models import attention_block, deep_transformer, hourglass, mlp, prenorm_attention_block
 from tensor_engine.rules import Assumptions, coherent_average_names
@@ -1339,16 +1339,18 @@ def test_the_init_gradient_reading_is_taken_from_the_shipped_scales_not_a_new_so
     graph = attention_block()
     maximal = derive_for(graph, ADAM)
     scales = {n: replace(s, sigma=s.sigma + Mono.of(width=-1)) if n == "W_v" else s for n, s in maximal.scales.items()}
-    shipped = evaluate(graph, scales, maximal.assumptions, maximal.evaluated_factors)
-    shipped.contract = maximal.contract     # evaluated under Adam's derivation's reads: executed under its contract
+    from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
+    evaluated = evaluate(graph, scales, maximal.assumptions, maximal.evaluated_factors)
+    assert RANDOM_BACKWARD_INDEPENDENCE not in evaluated.stated     # the training reading's own premises
+    evaluated.contract = maximal.contract   # evaluated under Adam's derivation's reads: executed under its contract
+    evaluated.row_steps = maximal.row_steps     # and its steps over row slices
+    shipped = eps_sized_for(evaluated, ADAM)    # its eps sized from its own gradients (they read the init ones)
     init = replace(shipped.assumptions, gradient_scale=GradientScale.INIT)
     reading = evaluate_resolved(graph, shipped.scales, init, shipped.evaluated_factors)
     assert reading.params["W_q"].grad != derive_for(graph, ADAM, init).params["W_q"].grad
     ratios = (1, 2, 4)
     checks = conformance(graph, ADAM, "width", ratios=ratios, base={"vocab": 64, "d_model": 16, "heads": 2, "head_dim": 8},
                          batch=1, seq=4, seeds=1, derivation=shipped, gradient_scale="init")
-    from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE
-    assert RANDOM_BACKWARD_INDEPENDENCE not in shipped.stated
     assert all(RANDOM_BACKWARD_INDEPENDENCE in c.stated for c in checks if c.quantity in ("grad", "param"))
 
     def slope(m):

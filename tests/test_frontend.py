@@ -4149,8 +4149,8 @@ def test_fixed_attention_masks_execute_at_changed_extents(frontend, growing_wind
         values = ops["attend"].inputs[1].name      # keys and values of one memory meet across the window
         assert coefficients.forward[ops["attend"].output.name] == coefficients.forward[values]
 
-    configs = [{"width": 8, "query": 6, "key": 16},
-               {"width": 16, "query": 12, "key": 32}]
+    configs = [{"width": 8, "query": 6, "key": 16},     # every axis at or below its base, then at or above it
+               {"width": 16, "query": 24, "key": 96}]
     if visibility == "causal":
         configs = [{"width": 8, "length": 3}, {"width": 16, "length": 6}]
     if growing_window:
