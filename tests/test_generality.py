@@ -94,7 +94,7 @@ def check_first_step(g, result, base):
     """First-step coverage and absence of "off" quantities are weaker than coefficient equality."""
     checks = validate.conformance(g, ADAM, "width", derivation=result, base=base, ratios=(2, 8, 32), seeds=32)
     assert validate.measured(checks) == validate.expected_quantities(g, first_step=True)
-    assert not validate.off(checks, validate.SMALL_SIZES)
+    assert validate.off(checks, validate.SMALL_SIZES) == validate.unchecked_lines(checks)
 
 
 def run(probe):

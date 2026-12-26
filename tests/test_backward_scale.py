@@ -519,7 +519,7 @@ def test_certified_trained_gradients_conform_on_graphmodel():
     W_out tall, 16 / 32; W_in's backward reaches only the data), so no random backward regime is stated, and the
     measured trained gradients match the derived exponents."""
     from tensor_engine.model_zoo.models import mlp
-    from tensor_engine.validate import at_measurement, conformance, expected_quantities, measured, off
+    from tensor_engine.validate import at_measurement, conformance, expected_quantities, measured, off, unchecked_lines
     graph, base = mlp(), {"in": 32, "hidden": 32, "out": 16}
     found = budgets(at_measurement(graph, base, {}, batch=1, seq=1), Assumptions(steps=3, weight_reads=()))
     assert {name for name, b in found.items() if b.certified} == {"W_h1", "W_out"}
@@ -529,7 +529,7 @@ def test_certified_trained_gradients_conform_on_graphmodel():
     stated = {s for c in checks if c.quantity in ("grad", "param") for s in c.stated}
     assert PRODUCT_SCALE_COEFFICIENT in stated
     assert not stated & {TRAINED_RANDOM_BACKWARD_INDEPENDENCE, RANDOM_BACKWARD_INDEPENDENCE}
-    assert off(checks, 0.15) == []
+    assert off(checks, 0.15) == unchecked_lines(checks)
 
 
 def test_a_nested_pretraining_solve_reads_its_backward_regimes_under_its_own_zero_set():

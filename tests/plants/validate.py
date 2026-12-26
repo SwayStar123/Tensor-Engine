@@ -25,12 +25,13 @@ from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.graph import Graph
 from tensor_engine.liveness import Liveness
-from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, ConformanceCase, Deviation, Finding,
+from tensor_engine.validate import (ERROR_RATE, LOWER, UPPER, Check, CheckReading, Conformance, ConformanceCase,
+                                    Deviation, Finding,
                                     ShippedModel, _checks, _contradicted, _zero_inputs, bounded_radial_share,
                                     conformance, dense_gradient_support, expect, expected_quantities, gate, law_free,
                                     measured, misses, module_conformance, norm_eps_dominance, off, own_bounded,
                                     SweepRun, _row_hits, fixed_id_law, row_step_hits, spread_attention, stale,
-                                    use_sum_noncancellation)
+                                    unchecked_lines, use_sum_noncancellation)
 from tensor_engine.verification import Level, Verification, _follows_one, failed, follows, statuses, verified
 from tests import test_gradient_checks as gradient, test_norm_eps_dominance as eps, test_id_law_premises as ids
 from tests.derivation_grid import BASE
@@ -58,12 +59,16 @@ def _mlp_fired(checks) -> bool:
 
 def _clean(allowance: float, graph):
     """A clean reading of checks: every expected quantity of ``graph()`` measured (first-step rows included), and `gate`
-    neither failing nor underpowered at ``allowance``."""
+    neither failing nor leaving anything but the run's unchecked coefficients unresolved at ``allowance``."""
     return lambda checks: (bool(checks) and measured(checks) == expected_quantities(graph(), first_step=True)
-                           and gate(checks, allowance) == ([], []))
+                           and gate(checks, allowance) == ([], unchecked_lines(checks)))
 
 
 MLP_CLEAN = _clean(MLP_SIZES, M.mlp)
+
+
+def _unresolved(found: tuple) -> bool:
+    return found != ([], [])
 
 
 def _gated(checks) -> bool:
@@ -361,8 +366,15 @@ PLANTS = {
         lambda: validate._decoded(bytes(validate.ForkingPickler.dumps(("row", 1))), "a"), raises=validate.Undecoded),
     "tensor_engine.validate:Check.failure": Plant(lambda: OFF.failure(MODULE_SIZES, ERROR_RATE),
                                                   lambda: AT.failure(MODULE_SIZES, ERROR_RATE)),
-    "tensor_engine.validate:gate": Plant(lambda: gate([OFF], MODULE_SIZES), lambda: gate([AT], MODULE_SIZES),
-                                         fired=lambda found: found != ([], [])),
+    "tensor_engine.validate:gate": (
+        Plant(lambda: gate([OFF], MODULE_SIZES), lambda: gate([AT], MODULE_SIZES), fired=_unresolved),
+        Plant(lambda: gate([replace(AT, incomplete="a side its steps do not read")], MODULE_SIZES),
+              lambda: gate([AT], MODULE_SIZES), fired=_unresolved),
+        Plant(lambda: gate(Conformance([AT], {("weight_decay", "W"): "no row reads it"}), MODULE_SIZES),
+              lambda: gate(Conformance([AT]), MODULE_SIZES), fired=_unresolved)),
+    "tensor_engine.validate:unchecked_lines": Plant(
+        lambda: unchecked_lines(Conformance([AT], {("weight_decay", "W"): "no row reads it"})),
+        lambda: unchecked_lines(Conformance([AT]))),
     "tensor_engine.validate:off": Plant(lambda: off([NOISY], MODULE_SIZES), lambda: off([AT], MODULE_SIZES)),
     "tensor_engine.validate:misses": Plant(lambda: misses([NOISY], MODULE_SIZES), lambda: misses([AT], MODULE_SIZES)),
     "tensor_engine.validate:fired": Plant(lambda: validate.fired([OFF], MODULE_SIZES),

@@ -330,7 +330,7 @@ def test_a_drawn_weight_outgrown_by_its_update_keeps_its_forward_read_at_init():
     from tensor_engine.calculus import SGD
     from tensor_engine.graph import Graph
     from tensor_engine.objectives import CROSS_ENTROPY
-    from tensor_engine.validate import conformance, off
+    from tensor_engine.validate import conformance, off, unchecked_lines
     from tests.test_conformance import MLP_SIZES
     g = Graph()
     h = g.linear(g.input("x", g.dim("in", width=1), encoding="dense"), g.dim("hidden", width=1), "W1")
@@ -346,7 +346,7 @@ def test_a_drawn_weight_outgrown_by_its_update_keeps_its_forward_read_at_init():
     # h's growth over its forward (n^1) is gated two-sided: W1's delta at the engine's 0, its forward at -1
     assert rows["delta", "W1"].side is None and rows["forward", "W1"].side is None
     assert rows["delta", "W1"].engine - rows["forward", "W1"].engine == 1
-    assert off(checks, MLP_SIZES) == []
+    assert off(checks, MLP_SIZES) == unchecked_lines(checks)
 
 
 def test_evaluate_reads_a_parameter_given_no_init_scale_as_zero():

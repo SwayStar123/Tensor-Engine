@@ -974,7 +974,7 @@ def test_hyperp_conforms_on_the_one_example_case():
     checks = validate.conformance(_two_layer(None), HYPERP, "width", ratios=(1, 2, 4),
                                   base={"in": 8, "d": 32, "out": 8}, batch=1, seq=1, seeds=64)
     assert all(c.undetermined is None for c in checks)
-    assert validate.off(checks, validate.SMALL_SIZES) == []
+    assert validate.off(checks, validate.SMALL_SIZES) == validate.unchecked_lines(checks)
 
 
 def _cap_graph(fan_in: int, fan_out: int, vocab: int | None = 64, vocab_width: int = 0):
@@ -1065,7 +1065,7 @@ def test_a_normalised_sphere_steps_change_follows_the_vocabularys_fixed_rank_pas
     assert set(HIDDEN) <= set(crossed) and all(RANK_READING.name in c.undetermined for c in crossed.values())
     past = validate.conformance(case.graph(), HYPERP, "width", **dict(case.kwargs, ratios=(4, 8, 16)))
     assert all(c.undetermined is None for c in past)
-    assert validate.off(past, case.allowance) == []
+    assert validate.off(past, case.allowance) == validate.unchecked_lines(past)
 
 
 def test_hyperp_on_the_grouped_case_conforms_along_groups():
@@ -1078,4 +1078,4 @@ def test_hyperp_on_the_grouped_case_conforms_along_groups():
     checks = validate.expect(validate.conformance(case.graph(), HYPERP, "groups", **dict(case.kwargs)),
                              case.deviations(), "groups")
     assert all(c.undetermined is None for c in checks)
-    assert validate.off(checks, case.allowance) == []
+    assert validate.off(checks, case.allowance) == validate.unchecked_lines(checks)

@@ -40,7 +40,7 @@ from tensor_engine.primitives.depth_read import ATTNRES_KWARGS, ATTNRES_SIZES, H
 from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _classes, _inputs, _ratios, conformance,
                                     engine_slope, expect, expected_quantities, fired, gate, held_reading,
                                     mean_loss, measure, measure_first_step, measured, off, powered_seeds,
-                                    stale)
+                                    stale, unchecked_lines)
 from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
@@ -267,7 +267,7 @@ def test_mlp_width(opt, init_law):
     graph = mlp(zero_bias=not opt.transform.weight_relative)
     checks = conformance(graph, opt, "width", **MLP_KWARGS, init_law=init_law, base_betas=domain_betas(opt.transform))
     assert measured(checks) == expected_quantities(graph, first_step=True)
-    assert off(checks, MLP_SIZES) == []
+    assert off(checks, MLP_SIZES) == unchecked_lines(checks)
     # one use, no history: a rule with a rank-one lift (AdaMuon's: Sign(M) is exactly rank one, above the flat rule,
     # `update_norms.SIGN_RANK_ONE_STEP`) bounds the changes it reaches from below where the lift grows; exactly those
     # are seen. The upper bounds are the unattained readings' (the relu's change, `act_lipschitz`'s upper_only row)
@@ -723,7 +723,7 @@ def test_mlp_width_leaky_relu(slope):
     g.loss(g.bias(g.linear(h, d_out, "W_out"), "b_out"), CROSS_ENTROPY)
     checks = conformance(g, ADAM, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(g, first_step=True)
-    assert off(checks, MLP_SIZES) == []
+    assert off(checks, MLP_SIZES) == unchecked_lines(checks)
 
 
 _KINK_ACTIVATIONS = [*ACTIVATIONS, "leaky_relu@0.3", "leaky_relu@0.7"]
@@ -798,7 +798,7 @@ def test_mlp_width_exp_on_a_bounded_range(opt):
     assert _exp_premises(_ranged_exp()) == {bounded_input_range(f"e{i}", "exp", claims) for i in range(2)}
     checks = conformance(_ranged_exp(), opt, "width", **MLP_KWARGS)
     assert measured(checks) == expected_quantities(_ranged_exp(), first_step=True)
-    assert off(checks, MLP_SIZES) == []
+    assert off(checks, MLP_SIZES) == unchecked_lines(checks)
 
 
 def _nonpositive_exp(depth: int = 2) -> Graph:
@@ -844,7 +844,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input():
     assert not [s for s in derive(graph).stated if s.name.startswith("bounded data")]
     checks = conformance(graph, ADAM, "width", **{**MLP_KWARGS, "seeds": powered_seeds(35)})    # 35 needed
     assert measured(checks) == expected_quantities(graph, first_step=True)
-    assert off(checks, MLP_SIZES) == []
+    assert off(checks, MLP_SIZES) == unchecked_lines(checks)
 
 
 @pytest.mark.parametrize("factor", (1.0, 3.0))
@@ -862,7 +862,7 @@ def test_mlp_width_exp_of_a_sub_gaussian_input_at_v_9_is_detected(factor):
     assert _exp_premises(g) == {subgaussian_input("h0", "exp", range_claims("exp"))}
     checks = conformance(g, ADAM, "width", **{**MLP_KWARGS, "seeds": 50})
     if factor == 1.0:
-        assert off(checks, MLP_SIZES) == []
+        assert off(checks, MLP_SIZES) == unchecked_lines(checks)
     else:
         assert _fired(checks, MLP_SIZES, "forward h0")
 
@@ -1038,7 +1038,12 @@ def test_frontend_fixed_node_map_conformance(aggregate):
     the gather a selection of positions and the segment sum or dense adjacency a fixed table (`PositionReduce`)."""
     traced, checks = _node_map_checks(aggregate)
     assert expected_quantities(traced.graph) <= measured(checks)
-    assert off(checks, GRAPH_SIZES) == []
+    assert gate(checks, GRAPH_SIZES) == ([], _incomplete(checks))
+
+
+def _incomplete(checks) -> list[str]:
+    """The rows a clean run leaves unresolved: the damped rows whose sizing reading the solver does not derive."""
+    return [str(c) for c in checks if c.incomplete is not None] + unchecked_lines(checks)
 
 
 # a biased readout's output is W h (n^-1/2) plus the bias (n^0): its slope reads the bias only once the bias leads
@@ -1051,7 +1056,7 @@ def test_frontend_fixed_node_map_conformance_of_a_biased_readout():
     (0.09 at width 32) over the widths: every check passes (head.bias forward -0.09 se 0.04, held-out +0.05)."""
     traced, checks = _node_map_checks("index_add", seeds=BIASED_SEEDS, bias_std=1.0, **BIASED)
     assert expected_quantities(traced.graph) <= measured(checks)
-    assert off(checks, GRAPH_SIZES) == []
+    assert gate(checks, GRAPH_SIZES) == ([], _incomplete(checks))
 
 
 def test_frontend_biased_readout_with_torch_bias_is_its_weight_term_below_the_crossover():
@@ -2497,8 +2502,8 @@ def test_group_norm_coefficients_conform_across_widths():
                                          ratios=(4, 8, 16), seeds=GROUP_NORM_SEEDS, device="cpu")
     assert {(check.quantity, check.name) for check in checks["width"]} >= {
         ("forward", "norm.weight"), ("grad", "norm.weight"), ("delta", "norm.weight"), ("forward", "mix.weight")}
-    failures = [f for axis_checks in checks.values() for f in validate.off(axis_checks, GROUP_NORM_SIZES)]
-    assert not failures, "\n".join(map(str, failures))
+    for axis_checks in checks.values():
+        assert gate(axis_checks, GROUP_NORM_SIZES) == ([], _incomplete(axis_checks))
 
 
 # The unit gauge's coherent forward use of a shared query / key projection stays order one; a CLT multiplier would

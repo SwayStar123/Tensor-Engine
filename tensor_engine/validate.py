@@ -12,7 +12,8 @@ of
               (the derivation's first step, `first_update`: a wrong lr moves it one for one);
   * own:      at the first step, RMS change of a parameter's use outputs from its own step alone (`own_change`);
               undetermined where its executed first steps refute or do not read `FIRST_STEP_ALIGNMENT` (`aligned_rows`);
-and reports where the measured slope and the engine's exponent disagree. It is a validation of the
+and reports where the measured slope and the engine's exponent disagree, and the coefficients no row reads
+(`Conformance.unchecked`: the moment clocks and the weight decay, `UNREAD_COEFFICIENTS`). It is a validation of the
 theory (an experiment), never an input to a derivation.
 
 Conventions matching the engine's: the step is the mean loss's (over the batch and the loss's positions,
@@ -190,6 +191,25 @@ class ModuleConformance(dict):
         self.past: dict[str, ModuleConformance] = {}
 
 
+CLOCKS_UNREAD = "no check reads the moment clocks (a measured run's first steps are bias-corrected)"
+# The step coefficients no conformance row identifies: the derived decay is sized by its trained equilibrium radius;
+# the first step's decay change (`_class_changes`' "decay" row, the module path's) sits half a power below the update's
+# bound on the MLP, so it sees only an n^+1 excess (the decay row is an upper bound, never an identification).
+DECAY_UNREAD = ("no check identifies the weight decay: its equilibrium radius is a trained-regime claim, and the first "
+                "step's decay row bounds it from above only")
+UNREAD_COEFFICIENTS = {"one_minus_beta1": CLOCKS_UNREAD, "one_minus_beta2": CLOCKS_UNREAD,
+                       "weight_decay": DECAY_UNREAD}
+
+
+class Conformance(list):
+    """`conformance`'s checks, and the coefficients none of them reads, with why (``unchecked``: {(coefficient,
+    parameter): reason}): the checks passing says nothing of these."""
+
+    def __init__(self, checks=(), unchecked: Mapping[tuple[str, str], str] = MappingProxyType({})):
+        super().__init__(checks)
+        self.unchecked = dict(unchecked)
+
+
 # Finite-size allowance (`off`): how far a slope at a case's small sizes may sit from its exponent (subleading terms).
 SMALL_SIZES = 0.25
 # Bounds the rate of failing a correct engine through a test rejecting: split Bonferroni over a run's tests (`n_tests`,
@@ -288,7 +308,8 @@ class Check:
     unresolved: frozenset[Unresolved] = frozenset()     # an undetermined row's coverage lost (measured, not read)
     refuted: str | None = None      # a stated premise its executed run refutes (`aligned_rows`): it fails
     ceiling: float | None = None    # a lower bound's far edge (a damped row's larger step reading): gated above
-    incomplete: str | None = None   # what the check cannot cover (a damped row's sizing reading outside its steps)
+    # what the check cannot cover (a damped row's sizing reading outside its steps): never a pass
+    incomplete: str | None = None
     unmeasured: str | None = None   # a damped row's units not read (at roundoff, no held-out choice): never a pass
     uncalibrated: str | None = None     # finite-window null missing: measurement only, no agreement/separation gate
     share: float = 1.0      # the seeds' effective share (`fit`): the margin's Student t has share n - 1 df at n seeds
@@ -448,7 +469,7 @@ class Finding:
     evidence: str
     failed: str | None = None
     unexpected_zero: bool = False
-    floor = expected = bound = undetermined = refuted = uncalibrated = side = unmeasured = None
+    floor = expected = bound = undetermined = refuted = uncalibrated = side = unmeasured = incomplete = None
     unresolved = frozenset()
 
     def failure(self, allowance: float, level: float) -> str | None:
@@ -477,7 +498,9 @@ def gate(checks: Sequence[Check], allowance: float, level: float | None = None) 
     """The checks failing at a finite-size ``allowance`` (`Check.failure`, underpowered or not) or refuting a stated
     premise (`Check.refuted`), and the others unresolved: undetermined ones (no exponent to compare, so never a
     failure), underpowered ones (k se above the allowance: their noise would hide a deviation it admits) with the seeds
-    the power rule needs, and a damped row with units it could not read (`Check.unmeasured`); k from ``level`` (default
+    the power rule needs, a damped row with units it could not read (`Check.unmeasured`) or a side it cannot cover
+    (`Check.incomplete`), and each coefficient no check reads (`Conformance.unchecked`, `unchecked_lines`); k from
+    ``level`` (default
     ERROR_RATE split over the tests, `n_tests`, `Check.margin`). An upper bound's floor and a lower bound's ceiling are
     second one-sided tests at the same level, so they count in that split. A pooled row (`Check.pooled`) is gated at
     it too, though its tails exceed it (`POOLED_TAILS`)."""
@@ -493,9 +516,16 @@ def gate(checks: Sequence[Check], allowance: float, level: float | None = None) 
         elif (n := c.seeds_needed(allowance, level)) is not None:
             unresolved.append(f"{c}: underpowered, k se {c.margin(level):.2f} > allowance {allowance:.2f}: "
                               f"needs ~{n} seeds")
-        elif c.unmeasured is not None:
+        elif c.unmeasured is not None or c.incomplete is not None:
             unresolved.append(str(c))
-    return failing, unresolved
+    return failing, unresolved + unchecked_lines(checks)
+
+
+def unchecked_lines(checks: Sequence[Check]) -> list[str]:
+    """One line per coefficient no check of ``checks`` reads (`Conformance.unchecked`): `gate` leaves each unresolved,
+    so a clean conformance run reads ``gate(...) == ([], unchecked_lines(...))``."""
+    return [f"UNCHECKED {coefficient} {name}: {why}"
+            for (coefficient, name), why in getattr(checks, "unchecked", {}).items()]
 
 
 def off(checks: Sequence[Check], allowance: float) -> list[str]:
@@ -514,13 +544,14 @@ def fired(checks: Sequence[Check], allowance: float) -> list[str]:
     return gate(checks, allowance)[0]
 
 
-def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> list[Check]:
+def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) -> Conformance:
     """New checks: ``checks`` with each `Deviation` that applies along ``axis`` (and to the check's derivation:
     `Deviation.rests_on`) attached; one naming no check raises (a misspelt expectation; a damped one of a parameter
     measured without eps does not apply), as does one on a derived bound's side (the derivation already allows it)
     unless `Deviation.derived` (a two-sided prediction refining it), and a derived offset whose premises the run does
     not state. An open side of a parameter's gradient row opens its damped row's too: eps is sized on that gradient
-    (`solve.eps_readings`; an offset or cap scales with the damped quantity's degree, so a case states those itself)."""
+    (`solve.eps_readings`; an offset or cap scales with the damped quantity's degree, so a case states those itself).
+    ``checks``' unread coefficients (`Conformance.unchecked`) are kept."""
     by_key = {(c.quantity, c.name): c for c in checks}
     for dev in deviations:
         if dev.axis not in (None, axis):
@@ -542,7 +573,7 @@ def expect(checks: Sequence[Check], deviations: Sequence[Deviation], axis: str) 
         if (dev.quantity == "param" and not dev.bounded and damped is not None and damped.expected is None
                 and (damped.bound is None or damped.bound.side != dev.side)):
             by_key["damped", dev.name] = replace(damped, expected=replace(dev, quantity="damped"))
-    return list(by_key.values())
+    return Conformance(by_key.values(), getattr(checks, "unchecked", {}))
 
 
 def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allowance: float) -> list[Deviation]:
@@ -2098,7 +2129,8 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
 
     Returns:
         A check for every measured tensor and parameter quantity (at a first step, also every stepped class's
-        displacement and own change: `_update_checks`, `own_bounded`); one measured across a crossover of its derived
+        displacement and own change: `_update_checks`, `own_bounded`), with the coefficients no check reads
+        (`Conformance.unchecked`, `unread_coefficients`); one measured across a crossover of its derived
         exponent (`Derivation.crossed_along`, at the measured ``step``; a first-step row also its first step's,
         `first_step_crossings`) is undetermined (`Check.undetermined`), not compared, as is one resting on a floored
         divisor whose executed rows left its branch (`Executed.off_branch`) or whose crossover location rests on a
@@ -2113,12 +2145,20 @@ def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict |
     supplied = kwargs.get("derivation")
     refusal = None if supplied is None else supplied.ray_refusal({axis: Fraction(1)})
     if refusal := refusal or excluded_axis(graph):
-        return _domain_checks(expected_quantities(graph, first_step=step == 1), refusal)
+        return Conformance(_domain_checks(expected_quantities(graph, first_step=step == 1), refusal))
     d, rules, data, executed = measure(graph, optimizer, axis, ratios, base, base_depth or {}, step=step,
                                       gradient_scale=gradient_scale, **kwargs)
     checks = _checks(d.graph, d, rules, axis, ratios, data, gradient_scale, executed, step=step,
                      own_row_budget=own_row_budget)
-    return aligned_rows(checks, executed, ERROR_RATE / max(n_tests(checks), 1), allowance)[0]     # `gate`'s level
+    checks = aligned_rows(checks, executed, ERROR_RATE / max(n_tests(checks), 1), allowance)[0]     # `gate`'s level
+    return Conformance(checks, unread_coefficients(rules))
+
+
+def unread_coefficients(rules: Mapping[str, Rule]) -> dict[tuple[str, str], str]:
+    """The step coefficients of the stepped parameters of ``rules`` that no conformance row identifies, with why
+    (`UNREAD_COEFFICIENTS`)."""
+    return {(coefficient, name): why for name, rule in rules.items() if rule.lr is not None
+            for coefficient, why in UNREAD_COEFFICIENTS.items() if getattr(rule, coefficient) is not None}
 
 
 # A parameter gradient's and displacement's seeds hold mean squares; every other quantity's an RMS.
