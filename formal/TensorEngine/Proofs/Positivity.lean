@@ -1,7 +1,7 @@
 /- Proofs of the generated claim statements of area Positivity (`TensorEngine/Generated/Positivity.lean`, generated
    from `tensor_engine/claims/positivity.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Positivity.lean` checks they use no
-   `sorry`. Helper lemmas: `Proofs/Positivity/{NonCancel,Norm,Attention,Elementwise}.lean` (namespace
+   `sorry`. Helper lemmas: `Proofs/Positivity/{NonCancel,Norm,Attention,Elementwise,Collision}.lean` (namespace
    `TensorEngine.Positivity`), built on the exact identities of the Norm, Attention, Elementwise, Sums and Limits
    areas.
 
@@ -15,6 +15,7 @@ import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Generated.Positivity
 import TensorEngine.Proofs.Composition.Gaussian
 import TensorEngine.Proofs.Positivity.Attention
+import TensorEngine.Proofs.Positivity.Collision
 import TensorEngine.Proofs.Positivity.Conditioning
 import TensorEngine.Proofs.Positivity.Elementwise
 import TensorEngine.Proofs.Positivity.NonCancel

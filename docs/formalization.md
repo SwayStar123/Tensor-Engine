@@ -926,6 +926,13 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   `fresh_weight_conditioning(_sum)`, `attention_value_weight_gradient`, `attention_average_energy`, `gain_sgd_step`,
   `normalized_residual_forward_lower`. Groundwork no certificate reads: `attention_query_backward_energy`, `_upper`,
   `attention_query_backward_abs` (W_q; e^{-2B} softmax floor).
+- [x] P519 (`Proofs/Positivity/Collision.lean`, groundwork no certificate reads): for a causal softmax row of K visible
+  keys and any scores, 1/K ≤ C = Σp² ≤ min(1, 1/K + E/log²(K+1), tilt/K²) (E, tilt: centred score energy and Σe^{2x});
+  values independent of the scores, orthogonal of second moment τ²: E attend² = τ² E C (`fresh_moment`; one channel of
+  a position-table lookup at injective ids, iid centred entries, i.e. init only: `lookup_moment`); so 1/E C = Θ(K) for
+  bounded K, centred RMS O(log(K+1)/K) or bounded tilt (`effective`), and a table fed straight to `attend` reads ν − κ/2
+  two-sided (`attained`). No engine row: by the strict cert check, every `attained divisors at attn` blocker in the
+  zoo + llama-dense reads values W_v·norm(stream), whose Gram across keys the core does not decide.
 
 ## L3 — composition (research; hypotheses stated)
 - [x] Two-layer MLP at init (`mlp_init_forward`, `mlp_init_backward`). Assumed: x fixed; entries within each row of
