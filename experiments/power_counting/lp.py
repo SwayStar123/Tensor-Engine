@@ -1,4 +1,6 @@
-"""Exact linear programs over affine forms (rational simplex, Bland's rule): the finder's tool, never the checker's."""
+"""Affine forms, and exact linear programs over them (rational simplex, Bland's rule): the programs are the finder's
+tool, never a checker's."""
+import copy
 from fractions import Fraction as Q
 
 
@@ -55,60 +57,117 @@ def eliminate(solved, d):
     return {**{u: reduce(e, new) for u, e in solved.items()}, **new}
 
 
-def _pivot(rows, basis, nonb, r, s):
-    """Solve row r for nonbasic column s and substitute it everywhere."""
-    row = rows[r]
-    a = row[s + 1]
-    new = [-x / a for x in row]
-    new[s + 1] = 1 / a
-    for i, other in enumerate(rows):
-        if i != r and other[s + 1]:
-            k = other[s + 1]
-            rows[i] = [x + k * y for x, y in zip(other, new)]
-            rows[i][s + 1] = k * new[s + 1]
-    rows[r] = new
-    basis[r], nonb[s] = nonb[s], basis[r]
+class Program:
+    """{x : every row <= 0}, the rows given by name, as a simplex dictionary at one of its vertices, kept from one
+    objective to the next; ``empty``: if there is no such x, weights of the rows that add them up to one.
 
+    A basic variable's row holds its nonzero entries by nonbasic variable (0: the constant). An unknown is the
+    difference of two columns; a row's slack is minus the row. A variable held at zero (``held``) stays nonbasic."""
 
-def _simplex(rows, basis, nonb, obj):
-    """Maximise objective row ``obj`` over the dictionary; False when unbounded."""
-    m = len(basis)
-    while True:
-        enter = [s for s in range(len(nonb)) if rows[obj][s + 1] > 0]
-        if not enter:
-            return True
-        s = min(enter, key=lambda j: nonb[j])
-        leave = [(rows[r][0] / -rows[r][s + 1], basis[r], r) for r in range(m) if rows[r][s + 1] < 0]
-        if not leave:
-            return False
-        _pivot(rows, basis, nonb, min(leave)[2], s)
+    def __init__(self, rows):
+        names = sorted({v for f in rows.values() for v in f.t})
+        self.column, self.rows, self.goal, self.held = {v: 2 * i + 1 for i, v in enumerate(names)}, {}, {}, set()
+        cons = {f.key(): (name, f) for name, f in rows.items() if f.t or f.c > 0}
+        self.slack = {key: 2 * len(names) + 1 + i for i, key in enumerate(cons)}
+        self.names = {self.slack[key]: name for key, (name, _) in cons.items()}
+        self.rows = {self.slack[key]: self._line(f * -1) for key, (_, f) in cons.items()}
+        low, self.empty = min(self.rows, key=lambda r: (self.rows[r].get(0, 0), r), default=0), None
+        if low and self.rows[low].get(0, 0) < 0:                    # phase one: an artificial column
+            extra = 2 * len(names) + 1 + len(cons)
+            for row in self.rows.values():
+                row[extra] = Q(1)
+            self.goal = {extra: Q(-1)}
+            self._pivot(low, extra)
+            self._simplex()
+            if self.goal.get(0):
+                self.empty = {name: a / -self.goal[0] for name, a in self.dual().items()}
+            self._hold(extra)
+            for row in self.rows.values():
+                row.pop(extra, 0)
 
+    def copy(self):
+        new = copy.copy(self)
+        new.rows, new.goal, new.held = {r: dict(row) for r, row in self.rows.items()}, dict(self.goal), set(self.held)
+        return new
 
-def maximize(objective, rows):
-    """max objective s.t. every row <= 0: (value, point), None if infeasible, "unbounded"."""
-    names = sorted({v for f in (objective, *rows) for v in f.t})
-    cons = list({f.key(): f for f in rows if f.t or f.c > 0}.values())
-    n, m = 2 * len(names), len(cons)
-    line = lambda f, sign: [sign * f.c] + [sign * s * f.t.get(v, 0) for v in names for s in (1, -1)]
-    table = [line(f, -1) for f in cons] + [line(objective, 1)]        # slack_i = -c - a.x ; objective = c + a.x
-    basis, nonb = list(range(n, n + m)), list(range(n))
-    if m and min(row[0] for row in table[:m]) < 0:                     # phase one: an artificial column
-        for row in table[:m]:
-            row.append(Q(1))
-        table[m].append(Q(0))
-        table.append([Q(0)] * (n + 1) + [Q(-1)])
-        nonb.append(n + m)
-        _pivot(table, basis, nonb, min(range(m), key=lambda r: table[r][0]), n)
-        _simplex(table, basis, nonb, m + 1)
-        if table[m + 1][0] < 0:
-            return None
-        if n + m in basis:
-            r = basis.index(n + m)
-            _pivot(table, basis, nonb, r, next(s for s in range(n + 1) if table[r][s + 1]))
-        s = nonb.index(n + m)
-        table = [row[:s + 1] + row[s + 2:] for row in table[:m + 1]]
-        del nonb[s]
-    if not _simplex(table, basis, nonb, m):
+    def _line(self, f):
+        """f over the nonbasic variables."""
+        line = {0: f.c}
+        for v, a in f.t.items():
+            for j, x in ((self.column[v], a), (self.column[v] + 1, -a)):
+                for k, y in self.rows.get(j, {j: 1}).items():
+                    line[k] = line.get(k, 0) + x * y
+        return {k: y for k, y in line.items() if y}
+
+    def _pivot(self, r, s):
+        """Solve basic r's row for nonbasic s and substitute it everywhere."""
+        row = self.rows.pop(r)
+        a = row.pop(s)
+        new = {j: -x / a for j, x in row.items()}
+        new[r] = 1 / a
+        for other in (*self.rows.values(), self.goal):
+            k = other.pop(s, 0)
+            for j, y in new.items() if k else ():
+                x = k * y + other[j] if j in other else k * y
+                if x:
+                    other[j] = x
+                else:
+                    del other[j]
+        self.rows[s] = new
+
+    def _simplex(self):
+        """Maximise the goal row from this vertex: None, or a nonbasic variable that raises it without limit."""
+        while True:
+            enter = [j for j, x in self.goal.items() if j and x > 0 and j not in self.held]
+            if not enter:
+                return None
+            s = min(enter)
+            leave = [(row.get(0, 0) / -row[s], r) for r, row in self.rows.items() if row.get(s, 0) < 0]
+            if not leave:
+                return s
+            self._pivot(min(leave)[1], s)
+
+    def _hold(self, j):
+        """Stay where variable j, zero at this vertex, is zero."""
+        others = [k for k in self.rows.get(j, ()) if k and k not in self.held]
+        if others:                                                  # basic at zero: a pivot that moves nothing
+            self._pivot(j, min(others))
+        if j not in self.rows:                                      # else zero wherever the held ones are
+            self.held.add(j)
+
+    def maximize(self, f):
+        """The maximum of f, the dictionary left at a vertex where it is reached; or "unbounded", ``ray`` then a
+        direction of the unknowns along which f grows, no row does and what is held stays zero."""
+        self.ray = {v: a for v, a in f.t.items() if v not in self.column}      # unknowns no row holds
+        if self.ray:
+            return "unbounded"
+        self.goal = self._line(f)
+        s = self._simplex()
+        if s is None:
+            return self.goal.get(0, Q(0))
+        move = lambda j: (j == s) + self.rows.get(j, {}).get(s, 0)
+        self.ray = {v: move(j) - move(j + 1) for v, j in self.column.items()}
         return "unbounded"
-    value = dict(zip(basis, (row[0] for row in table[:m])))
-    return table[m][0], {v: value.get(2 * i, Q(0)) - value.get(2 * i + 1, Q(0)) for i, v in enumerate(names)}
+
+    def reason(self):
+        """The variables held at zero that the last maximum rests on: freeing any other would not raise it."""
+        return {j for j, x in self.goal.items() if x > 0 and j in self.held}
+
+    def dual(self):
+        """The rows' weights in the last maximum: the objective is that maximum plus the weighted rows, identically,
+        and only a row held at zero is weighted below zero."""
+        return {self.names[j]: -x for j, x in self.goal.items() if j in self.names}
+
+    def keep(self):
+        """Stay where the last objective is at its maximum: a face."""
+        self.held |= {j for j, x in self.goal.items() if j and x < 0}
+
+    def fix(self, f):
+        """Stay where the row f is zero, as it is at this vertex (a face): its slack, held at zero unless it is zero
+        wherever the held ones are."""
+        self._hold(self.slack[f.key()])
+        return self.slack[f.key()]
+
+    def point(self):
+        value = lambda j: self.rows[j].get(0, Q(0)) if j in self.rows else Q(0)
+        return {v: value(j) - value(j + 1) for v, j in self.column.items()}

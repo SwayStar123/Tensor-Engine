@@ -2,10 +2,35 @@
 table, and the checker refuses what is false (every plant below was once accepted)."""
 from fractions import Fraction as Q
 
-from balance import check, derive
+import balance
+from balance import OPEN, Conflict, best, check, derive, pinned, problem, settle, spans, within
 from calculus import DEEP, NEGATIVE, SIGNAL, Env, Undecided, V, closes, single, where
-from lp import Form, var
-from models import ACTS, CASES, OPTS, PROGRAMS, attention
+from certificate import Unproved, climbs, gaps, inside
+from lp import Form, Program, var
+from measure import Real
+from models import ACTS, CASES, OPTS, PROGRAMS, SLOW, attention, norm, ray
+
+
+def rejected(proof, f, v, rows, groups, face=None):
+    """Whether the checker of the search's proofs turns one down."""
+    try:
+        gaps(f, v, proof, rows, groups, face or {})
+    except Unproved:
+        return True
+    return False
+
+
+def stopped(owner, name, wrong, run):
+    """Whether a search with a fault put in one of its tools is stopped by the check of its answer."""
+    plain = getattr(owner, name)
+    setattr(owner, name, wrong)
+    try:
+        run()
+    except Unproved:
+        return True
+    finally:
+        setattr(owner, name, plain)
+    return False
 
 
 def proved(report, term, at):
@@ -258,7 +283,7 @@ for refused, call in (("scalar slices were stated distinct", lambda: E.data(("s"
     raise AssertionError(refused)
 
 
-F = Env({"v": 1, "d": 1, "s": 0, "t": 0}, {"init:W": Q(-1, 2)}, proving=True)
+F = Env({"v": 1, "d": 1, "s": 0, "t": 0}, {f"init:{p}": Q(-1, 2) for p in "WNM"}, proving=True)
 W, ones = F.param("W", ("d", "v"), trained=False), F.one(("s",))
 tokens = lambda *more: F.data(("s", *more, "v"), distinct=("s",))
 
@@ -272,7 +297,9 @@ def reread(weights, vectors, summed=("s",), other=None, again=False):
 
 
 mean = reread(ones, tokens())                                       # positive weights over distinct vectors: all but
-assert "pooled" in mean.rests and "s" in mean.varies                # one combination of them lies across a
+assert "pooled" in mean.rests and "s" in mean.varies                # one combination of them lies across a; it
+assert "t" in F.rename(mean, "s", "t").varies                       # varies as much by another name, or plus a
+assert "dominant" in F.add(mean, F.mul(F.data(("s",)), F.one(size=-1))).varies["s"]         # smaller term
 assert reread(F.data(("s",)), tokens()).lo is None                  # weights (1, -1): what is left is constant along s
 assert reread(ones, F.hom(F.data(("s", "v")), 1)).lo is None        # vectors that may all be along a
 assert reread(F.one(), F.data(("v",)), ()).lo is None               # a scalar multiplier: zero behind a normaliser
@@ -293,10 +320,30 @@ both = F.add(family, small)
 assert not both.src and "linear" in F.mul(both, tokens(), ("s",)).rests     # (P + Q) Y = P Y + Q Y
 total = F.add(F.data(("v", "t")), F.mul(both, F.data(("s", "t"), distinct=("s",)), ("s",)))
 assert {"linear", "independent"} <= total.rests                     # Y + P D + Q D: mixed by D, P is still Gaussian
+seen = F.mul(W, tokens(), ("v",))                                   # W's image of distinct vectors: a row is a
+signed = lambda Z, ax="s": F.mul(F.data((ax, "v")), Z, (ax,))       # Gaussian vector that takes every value, so its
+assert "full support" in signed(F.hom(seen, 1, "pos")).rests        # relu, summed over s with any signs, is as large;
+one_row = frozenset({("W", None, ("t",), True)})
+sparse = V(("t", "s"), {None: (Form(0),)}, Form(0), src=one_row, spread={"s": frozenset()})
+assert not F.hom(sparse, 1, "pos").spread                           # (of a few rows, each may be zero);
+assert signed(F.hom(seen, 0)).lo is None                            # |x|^0 is one for each s, and
+assert signed(F.hom(F.mul(W, tokens("t"), ("v",)), 1)).lo is None   # a vector for each t too may come in pairs x, -x,
+assert signed(F.hom(F.mul(W, F.data(("s", "v")), ("v",)), 1, "pos")).lo is None     # as may ones not stated distinct;
+assert signed(F.rename(seen, "s", "t"), "t").lo is not None         # an axis by another name is as spread
+assert signed(F.add(seen, F.mul(W, F.data(("s", "v")), ("v",)))).lo is None     # plus W's image of -x for each x: zero
+pair = F.add(F.hom(seen, 1, "pos"), F.hom(F.mul(W, tokens(), ("v",)), 1, "pos"))    # relu of W's image of other
+assert signed(pair).lo is None                                      # vectors, maybe the same ones in another order;
+other = F.mul(F.param("N", ("d", "v"), trained=False), F.data(("s", "v")), ("v",))  # a smaller term added leaves the
+nudged = F.add(seen, F.mul(other, F.one(size=-1)))                  # sum as spread, but not Gaussian alone: its relu
+assert "dominant" in nudged.spread["s"] and signed(F.hom(nudged, 1, "pos")).lo is None      # is not proved, that of a
+image = F.hom(F.mul(F.param("M", ("v", "d"), trained=False), nudged, ("d",)), 1, "pos")     # fresh matrix's image is
+assert {"dominant", "full support"} <= F.mul(F.data(("s", "d")), image, ("s",)).rests
 G = Env({"a": 1, "d": 1, "s": 0}, {f"init:{p}": Q(-1, 2) for p in "KNM"}, proving=True)
 K, N, M = (G.param(p, tuple(axes), trained=False) for p, axes in (("K", "ad"), ("N", "ads"), ("M", "as")))
 image = G.mul(G.mul(K, G.hom(N, 1), ("d",)), G.hom(M, 1), ("a", "s"), "site")   # K's image of |N| |M|, which meet
 assert "linear" in image.rests and ("delocalised", "site") in G.premises   # entry by entry: a premise, and it stays
+G.mul(N, G.hom(G.mul(M, G.one(("a",)), ("a",)), 1), why="met along s")     # along a fixed-size axis alone the count
+assert ("delocalised", "met along s") not in G.premises                    # holds entry by entry: no premise
 known = G.mul(G.data(("s", "d"), distinct=("s",)), G.hom(G.mul(M, G.data(("a", "s")), ("a", "s")), 1))
 assert not G.mul(M, known, ("s",)).src                              # mixed along the draw's own axis: no source left
 assert G.mul(G.data(("a", "d"), distinct=("a",)), G.data(("a",)), ("a",)).lo is None    # nor along a growing axis
@@ -402,7 +449,8 @@ else:
 lone = R.rename(z.made[0], "n", "m")                                # a draw along m: summed with ones along n it is
 assert single(R.mul(lone, R.one(("n",)), ("n",)).up[None]).c == 1   # n copies of itself, no noise along n
 for refused, call in (("a rename of a missing axis", lambda: R.rename(z, "l", "m")),
-                      ("a rename onto an existing axis", lambda: R.rename(R.mul(z, R.one(("m",))), "n", "m"))):
+                      ("a rename onto an existing axis", lambda: R.rename(R.mul(z, R.one(("m",))), "n", "m")),
+                      ("a rename onto an axis of another size", lambda: R.rename(z, "n", "d"))):
     try:
         call()
     except ValueError:
@@ -444,6 +492,25 @@ R, _, _ = stream(normed, trained=True)                              # S's change
 names, forms = R.scans[0]                                           # of two changes: under "bounded" all but one
 assert ("bounded", "scan") in R.premises                            # count at the init part's size, which leaves
 assert {f.key() for f in forms["W"]} == {Form(0).key(), (var(names["W"]) - var(names[None])).key()}   # a gain of one
+def floored(read):
+    """The layer sum of a scan of c B_l norm(read(E, S, A_l)) along L = n^(1/2), c = n^(-1/2)."""
+    G = Env({"n": 1, "m": 1, "l": Q(1, 2), "d": 0}, {"init:A": Q(-1, 2), "init:B": Q(-1, 2), "init:U": 0, "init:g": 0,
+                                                    "s0:init": 0, "c": Q(-1, 2)}, proving=True)
+    A, B, g = (G.param(name, axes, init, False) for name, axes, init in (
+        ("A", ("l", "n", "m"), True), ("B", ("l", "n", "m"), True), ("g", ("l", "n"), "one")))
+    step = lambda E, S: E.mul(E.hp("c"), E.mul(E.slice(B, "l"), E.rename(norm(
+        E, read(E, S, E.slice(A, "l")), E.slice(g, "l"), "n", "read"), "n", "m"), ("m",)))
+    return G.scan(G.mul(G.param("U", ("n", "d"), trained=False), G.data(("d",)), ("d",)), step, "l").parts[1]
+
+
+branch = lambda E, S, A: E.add(S, E.mul(E.hp("c"), E.mul(A, E.data(("m",)), ("m",))))  # S plus an earlier sublayer
+assert single(floored(branch).up[None]).c == Q(-1, 4)               # below it: the norm's floor is the form of the
+try:                                                                # two largest at the state, the stream's; S + S^2
+    floored(lambda E, S, A: E.add(E.hom(S, 1, "pos"), E.hom(E.hom(S, 1, "pos"), 2)))    # has two that tie there
+except Undecided as error:
+    assert "not one monomial" in str(error), error
+else:
+    raise AssertionError("a floor of two forms that tie")
 try:                                                                # a hypothesis below x0, the stream's own start,
     stream(relu, start=-1)                                          # holds at no slice
 except Undecided:
@@ -604,4 +671,157 @@ weak = ("init:w", "d:w", "lr:w", "eps:W0", "eps:W1")               # a readout n
 smaller = check(model, OPTS["adam"], dims, {v: x - Q(v in weak, 2) for v, x in state.items()})    # are proved at
 assert any(term == "W1" and v == 0 and proved for _, term, v, _, proved in smaller["sites"])    # order one inside,
 assert not any(smaller["maximal"].values()), smaller["maximal"]    # and below it wherever order one is read
+x, y, z, w, top = (var(name) for name in "xyzwW")                  # the finder's search, on sets drawn by hand
+ends = [[y - 2, y * -1], [z * -1, z - 1]]                           # y is 2 or 0, z is 0 or 1
+highest = lambda f, rows, ors: best(f, within(rows, ors)[:-1])       # with no point known to start from
+slopes = [x - y - 1, x + y * 4 - Q(17, 2)]                          # x <= min(y + 1, 17/2 - 4 y) + min(z, 1 - z): the
+rows = [f - bonus for f in slopes for bonus in (z, z * -1 + 1)]     # peak is nearer each group's worse end, and a
+for ors in (ends, ends[::-1]):                                      # branch left on what its bound rested on must not
+    assert highest(x, rows, ors)[0] == 1                            # skip the other end, whichever group splits first
+rows = [x + z - y * Q(1, 4) - 2, y - z - Q(3, 2)]                   # with y = 2, z = 0 cannot hold: that too is why
+assert highest(x, rows, ends)[0] == 2                               # the branch y = 2 ends below the best
+rows = [x - y, x - w, y - 1, w - 1]                                 # x <= min(y, w) <= 1 with y or w zero: the best
+assert highest(x, rows, [[y * -1, w * -1]])[0] == 0                 # point of the relaxation is not one of the set's
+whole = [x - top, y - top]                                          # W = max(x, y): unbounded above in the relaxation
+rows = [x - 1, y - 2, *whole]                                       # alone, and below in fact
+assert highest(top, rows, [whole])[0] == 2 and highest(top * -1, rows, [whole]) == "unbounded"
+assert highest(top, [(x - y) * 2, *rows], [whole])[0] == 2          # 2 x <= 2 y: W = y is the one kept (W = x: 1);
+assert highest(top, [x - y - 1, y, *rows], [whole])[0] == 1         # x <= y + 1 drops neither (W = y: 0);
+assert highest(top, [x - 1, x - top], [[x - top, x - 1 - top]])[0] == 1     # of W = x and W = x - 1, the first
+A, B, C, D, half = x - 1, x * -1, y - x, y + x - 1, x * -1 + Q(1, 2)        # the checker of the search's proofs, on
+table = {f.key(): f for f in (A, B, C, D, x - top, y - top)}        # 0 <= x <= 1, y <= min(x, 1 - x), W >= x, y
+either = {0: {0: A, 1: B}, 1: {0: x - top, 1: y - top}, 2: {0: B, 1: A * -1}}       # where x is 1 or 0: y <= 0
+by = lambda *pairs: ("bound", {f.key(): a for f, a in pairs})
+ends = lambda one, nil: ("split", 0, {0: one, 1: nil})
+one, nil = by((D, 1), (A, -1)), by((C, 1))                          # y is D - A, and A is zero where x = 1
+assert gaps(y, 0, ends(one, nil), table, either, {}) == []
+assert rejected(one, y, 0, table, either)                           # A weighted below zero where it is not zero
+assert rejected(ends(by((D, Q(1, 2))), nil), y, 0, table, either)   # weights that do not add up to y
+assert rejected(by((D, 1), (B, -1)), y, -1, table, either, {"x": Form(1)})  # -x weighted below zero where it is -1
+assert rejected(ends(one, nil), y, Q(-1, 2), table, either)         # a value below what the branches show
+assert rejected(("split", 0, {0: one}), y, 0, table, either)        # x = 0 left out,
+assert rejected(ends(one, ("cut", by((B, 1))[1])), y, 0, table, either)     # or ruled out by x >= 0, which does not
+assert gaps(y, 0, ends(one, ("cut", by((half, 1))[1])), table | {half.key(): half}, either, {}) == []   # x >= 1/2 does
+at_one = {"x": Form(1)}                                             # where x = 1, -x is not zero: nothing to show
+assert gaps(y, 0, ("split", 0, {0: by((D, 1))}), table, either, at_one) == []      # for it, but x - 1 is zero:
+assert rejected(("split", 0, {}), y, 0, table, either, at_one)      # its branch is owed
+(groups, face), = gaps(y, 0, ends(OPEN, nil), table, either, {})    # a part left open: the face x = 1, the group gone
+assert set(groups) == {1, 2} and face["x"].key() == (1, ())         # (the branches after it are checked all the same)
+assert rejected(ends(OPEN, by()), y, 0, table, either)
+(groups, _), = gaps(y, 0, ("drop", 1, 1, 0, by((C, 1))[1], OPEN), table, either, {})       # y <= x: W = y only where
+assert groups[1].keys() == {0}                                      # W = x; not the other way round, nor W = x
+assert rejected(("drop", 1, 0, 1, by((C, -1))[1], OPEN), y, 0, table, either)       # where W = x; and x = 0 is not
+assert rejected(("drop", 1, 0, 0, {}, OPEN), y, 0, table, either)   # dropped for 1 - x, which is above it but can
+assert rejected(("drop", 2, 0, 1, {}, OPEN), y, 0, table, either)   # be above zero: not a row, even if a row has
+assert rejected(("drop", 2, 0, 1, {}, OPEN), y, 0, table | {(A * -1).key(): B}, either)    # its name
+assert rejected(by((half, 1)), half, 0, table, either)              # a row, a group or an alternative that the
+made_up = ("split", 3, {}), ("drop", 1, 0, 2, {}, OPEN)             # proof makes up is none
+assert all(rejected(proof, y, 0, table, either) for proof in made_up)
+origin = dict.fromkeys("xyW", Q(0))
+assert inside(origin, table, either) and not inside(origin | {"y": Q(1)}, table, either)    # y <= x fails,
+halves = dict.fromkeys("xyW", Q(1, 2))
+assert not inside(halves, table, either)                            # x is neither 1 nor 0
+down = {"y": Q(-1)}                                                 # from the origin y falls for ever: -y has no
+assert climbs(y * -1, origin, down, table, either)                  # maximum; x does not grow that way, nor does
+assert not climbs(x, origin, down, table, either) and not climbs(y, origin, {"y": Q(1)}, table, either)     # y past
+assert not climbs(top, origin, {"W": Q(1)}, table, either)          # y <= x, nor W off both x and y, nor anything
+assert not any(climbs(y * -1, off, down, table, either) for off in (origin | {"y": Q(1)}, halves))  # from outside
+rows = [f - bonus for f in slopes for bonus in (z, z * -1 + 1)]     # the search's answers go through it: a search
+ors = [[y - 2, y * -1], [z * -1, z - 1]]                            # that leaves a branch for no reason
+assert stopped(Program, "reason", lambda self: set(), lambda: highest(x, rows, ors))
+rows = [x - y, x - w, y - 1, w - 1]                                 # one whose point is not at its value
+assert stopped(Program, "keep", lambda self: None, lambda: highest(x, rows, [[y * -1, w * -1]]))
+assert stopped(Program, "point", lambda self: {}, lambda: within([x * -1 + 1]))     # or not in the set (x >= 1),
+start = within([x - 1, x * -1, y - 1, y * -1])                      # even when a point of it was known before
+assert stopped(Program, "point", lambda self: {"x": Q(1), "y": Q(5)}, lambda: best(x, start))
+ors = [[x - 1, y - 1]]                                              # x or y is 1, neither above it: not empty,
+assert stopped(Program, "maximize", lambda self, f: Q(-1), lambda: within([], ors))        # whatever the search,
+assert stopped(balance, "reduce", lambda f, solved: Form(1), lambda: within([], ors))      # the propagation
+
+
+def lying(self, rows, plain=Program.__init__):
+    plain(self, rows)
+    self.empty = {}
+
+
+assert stopped(Program, "__init__", lying, lambda: within([], ors))                 # or the linear program says;
+
+
+def boundless(self, f, plain=Program.maximize):
+    plain(self, f)
+    return "unbounded"
+
+
+assert stopped(Program, "maximize", boundless, lambda: highest(x, [x - 1], []))     # one that has no maximum where
+assert within([x, x * -1 + Q(1, 2)]) is None                        # there is one; x <= 0 and x >= 1/2: no point
+for rows, face in (([x - 1, x * -1], {}), ([x - 1, x * -1, y - 2], {"y": Form(2)})):
+    loose = within(rows, [[x - y]])                                 # y = x in [0, 1]: a search whose face has lost
+    groups, _, live = loose[2]                                      # that equation finds y without limit, one with
+    try:                                                            # y = 2 for it finds 2: both are stopped, the
+        best(y, (*loose[:2], (groups, face, live), *loose[3:]))     # point and the ray being checked on the set as
+    except Unproved:                                                # given
+        continue
+    raise AssertionError(f"an answer on the face {face}")
+rows = [x + y - 3, x - y * 4 - Q(1, 2), z - 1, z * -1 + 1]          # x <= min(3 - y, 1/2 + 4 y), y is 2 or 0, z is 1:
+found = spans(rows, [[y - 2, y * -1]], "yxuz", nodes=1)             # the ends of y are found at once and those of x,
+assert found == {"y": (0, 2), "x": (None, 1), "u": (None, None)}, found    # cut short, in a later round: y stays at
+assert pinned(y, within(rows, [[y - 2]])) and not pinned(y, within(rows, [[y - 2, y * -1]]))    # neither, and z, of
+knot = [[x * -1 - y * 2, x * -2], [x * -2, x + y - 2, y - x], [x - y * 2 - 1, y - x],       # one value, is not listed
+        [x + y - 2, x - y * 2 - 1, x * -2]]
+assert highest(x, [], knot)[0] == 0                                 # (a held variable set free again once gave 1)
+try:                                                                # x and y can each be 1, not both: a trade-off
+    balance.balance([x + y - 1, x - 1, y - 1], [("change", [("p", (x - 1,)), ("q", (y - 1,))])])
+except Conflict:
+    pass
+else:
+    raise AssertionError("a trade-off was resolved")
+settled = settle([x + 3, x * -1 - 5, y - 1, y * -1 - 1], [], [(x,), (y,)])     # scales in [-5, -3] and [-1, 1] come as
+point = within(*settled)[-1]                                        # near zero as they can: one to -3, then one to 0
+assert (point["x"], point["y"]) == (-3, 0) and not spans(*settled, "xy"), point
+bare = Env({})                                                      # a hypothesis is held at one of the forms that do
+bare.scans.append(({None: "s"}, {None: (var("s"), Form(0))}))       # not hold it at itself: here at zero. With no such
+assert [[a.key() for a in tie] for tie in problem(bare)[2]] == [[(var("s") * -1).key()]]    # form it is none
+bare.scans[0] = {None: "s"}, {None: (var("s"),)}
+try:
+    problem(bare)
+except Undecided:
+    pass
+else:
+    raise AssertionError("a hypothesis held only at itself")
+
+
+def over(swap):
+    """A stack of matrices over the positions t, the step's product written either way round."""
+    def model(E):
+        x, y, c, m = E.data(("t", "d"), distinct=("t",)), E.data(), E.data(("t",)), E.hp("m")
+        U, W, w = E.param("U", ("h", "d")), E.param("W", ("l", "h", "a")), E.param("w", ("h",))
+
+        def block(E, S):
+            pair = E.slice(W, "l"), E.rename(E.hom(S, 1, "pos", "relu"), "h", "a")
+            return E.mul(m, E.mul(*pair[::-1 if swap else 1], ("a",), "W u"), why="m F")
+
+        out = E.scan(E.mul(U, x, ("d",), "U x"), block, "l")
+        f = E.own(E.mul(E.mul(w, out, ("h",), "readout"), c, ("t",), "pooled"), "output")
+        return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
+    return model
+
+
+ways = [derive(over(swap), OPTS["sgd"], ray("1/2") | {"t": 0}) for swap in (False, True)]   # a stream of two axes: its
+assert ways[0] == ways[1] and not ways[0][2], ways                  # step may return them in either order, and the
+real = [float(over(swap)(Real(ray("1/2") | {"t": 0}, ways[0][0], 4, 0, 0, {})).x) for swap in (False, True)]
+assert real[0] == real[1], real                                     # network measured is the same one
+stacked = Env(CASES["stack one L=n^1/2"][1])                        # the finder's set: along a scan the stream's init
+stacked.forward(CASES["stack one L=n^1/2"][0])                      # part has gains of at most one, and can have one
+held, _, ties = problem(stacked)
+names, least = stacked.scans[0]
+gains = [f - var(names[None]) for f in least[None] if f.t.get(names[None]) == 1]
+assert gains and all(highest(gain, held, ties)[0] == 0 for gain in gains), gains
+model, dims = SLOW["transformer L=n^1/2"]                           # a deep transformer: one point, shown to be the
+state, _, free = derive(model, OPTS["sgd"], dims)                   # only one in about a minute; the first steps of
+report = check(model, OPTS["sgd"], dims, state)                     # the attention and its gain are bounds, the others
+assert not free and report["stable"] and all(report["kept"].values()), (free, report["kept"])       # are proved
+assert {p for p, ok in report["maximal"].items() if ok} == {"E", "g2", "W1", "W2", "w"}, report["maximal"]
+mean = check(SLOW["transformer mean L=n^1/2"][0], OPTS["sgd"], dims, state)     # pooled by equal weights, the values
+firsts = {p for p, ok in mean["maximal"].items() if ok}             # and their outputs too (weights that sum to
+assert firsts == {"E", "g2", "W1", "W2", "w", "Wv", "Wo"}, firsts   # zero cancel them: the init attends evenly)
 print("selfcheck passed")

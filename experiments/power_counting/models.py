@@ -68,6 +68,13 @@ def twice(E):
     return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
 
 
+def attend(E, q, k, v):
+    """The values v averaged over s by the softmax of scale q.k."""
+    e = E.trans(E.mul(E.mul(q, k, ("k",), "q.k"), E.hp("scale"), why="logits"), "exp")
+    p = E.mul(e, E.hom(E.sum(e, ("s",), "sum exp"), -1, why="1/sum"), why="softmax")
+    return E.mul(p, v, ("s",), "p.v")
+
+
 def attention(distinct=("s",)):
     """One attention head over s keys and a query, read by a linear readout; the keys are stated ``distinct``."""
     def model(E):
@@ -75,10 +82,7 @@ def attention(distinct=("s",)):
         q = E.mul(E.param("Wq", ("k", "d")), xq, ("d",), "Wq x")
         k = E.mul(E.param("Wk", ("k", "d")), xs, ("d",), "Wk xs")
         v = E.mul(E.param("Wv", ("v", "d")), xs, ("d",), "Wv xs")
-        z = E.mul(E.mul(q, k, ("k",), "q.k"), E.hp("scale"), why="logits")
-        e = E.trans(z, "exp")
-        p = E.mul(e, E.hom(E.sum(e, ("s",), "sum exp"), -1, why="1/sum"), why="softmax")
-        f = E.own(E.mul(E.param("w", ("v",)), E.mul(p, v, ("s",), "p.v"), ("v",), "w o"), "output")
+        f = E.own(E.mul(E.param("w", ("v",)), attend(E, q, k, v), ("v",), "w o"), "output")
         return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
     return model
 
@@ -98,10 +102,7 @@ def block(E):
     q = E.mul(E.param("Wq", ("k", "d")), norm(E, x, g1, "d", "query"), ("d",), "Wq x")
     k = E.mul(E.param("Wk", ("k", "d")), keys, ("d",), "Wk xs")
     v = E.mul(E.param("Wv", ("v", "d")), keys, ("d",), "Wv xs")
-    z = E.mul(E.mul(q, k, ("k",), "q.k"), E.hp("scale"), why="logits")
-    e = E.trans(z, "exp")
-    p = E.mul(e, E.hom(E.sum(e, ("s",), "sum exp"), -1, why="1/sum"), why="softmax")
-    x = E.add(x, E.mul(E.param("Wo", ("d", "v")), E.mul(p, v, ("s",), "p.v"), ("v",), "Wo a"), "x + attn")
+    x = E.add(x, E.mul(E.param("Wo", ("d", "v")), attend(E, q, k, v), ("v",), "Wo a"), "x + attn")
     u = E.hom(E.mul(E.param("W1", ("h", "d")), norm(E, x, g2, "d", "mlp"), ("d",), "W1 x"), 1, "pos", "relu")
     x = E.add(x, E.mul(E.param("W2", ("d", "h")), u, ("h",), "W2 u"), "x + mlp")
     f = E.own(E.mul(E.param("w", ("d",)), x, ("d",), "readout"), "output")
@@ -136,6 +137,33 @@ def stack(two, reordered=False, normed=False):
     return model
 
 
+def transformer(pool):
+    """A pre-norm transformer over the positions t, its L layers one scan along l: each adds m attention(norm x),
+    then m MLP(norm of that sum); the last stream is read out and pooled over the positions by the weights that
+    ``pool`` makes."""
+    def model(E):
+        xs, c, y, m = E.data(("t", "i"), distinct=("t",)), pool(E), E.data(), E.hp("m")
+        made = {name: E.param(name, tuple(axes), init=init) for name, axes, init in (
+            ("E", "di", True), ("g1", "ld", "one"), ("g2", "ld", "one"), ("Wq", "lkd", True), ("Wk", "lkd", True),
+            ("Wv", "lvd", True), ("Wo", "ldv", True), ("W1", "lhd", True), ("W2", "ldh", True), ("w", "d", True))}
+
+        def layer(E, S):
+            cut = lambda name: E.slice(made[name], "l")
+            x = norm(E, S, cut("g1"), "d", "attn")
+            q = E.mul(cut("Wq"), x, ("d",), "Wq x")
+            k = E.rename(E.mul(cut("Wk"), x, ("d",), "Wk x"), "t", "s")
+            v = E.rename(E.mul(cut("Wv"), x, ("d",), "Wv x"), "t", "s")
+            attn = E.mul(m, E.mul(cut("Wo"), attend(E, q, k, v), ("v",), "Wo a"), why="m attn")
+            u = E.mul(cut("W1"), norm(E, E.add(S, attn, "x + attn"), cut("g2"), "d", "mlp"), ("d",), "W1 x")
+            return E.add(attn, E.mul(m, E.mul(cut("W2"), E.hom(u, 1, "pos", "relu"), ("h",), "W2 u"), why="m mlp"),
+                         "attn + mlp")
+
+        out = E.scan(E.mul(made["E"], xs, ("i",), "E x"), layer, "l")
+        f = E.own(E.mul(E.mul(made["w"], out, ("d",), "readout"), c, ("t",), "pooled"), "output")
+        return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
+    return model
+
+
 def ray(rho):
     """Depth L = n^rho, every width n."""
     return {"h": 1, "a": 1, "b": 1, "d": 0, "l": Q(rho)}
@@ -160,6 +188,10 @@ CASES = {                                                           # every mode
 }
 REORDERED = {name: (stack("stack one" not in name, True, "norm" in name), dims) for name, (_, dims) in CASES.items()
              if "stack" in name}
+POOLS = {"": lambda E: E.data(("t",)), " mean": lambda E: E.one(("t",))}       # weights of any signs, or equal ones
+SLOW = {f"transformer{how} L=n^{rho}": (transformer(pool), dict.fromkeys("dkvh", 1) | dict.fromkeys("tsi", 0)
+                                        | {"l": Q(rho)})
+        for how, pool in POOLS.items() for rho in ("1/2", "1")}     # about a minute to derive each: run by name
 
 
 def each(rule):

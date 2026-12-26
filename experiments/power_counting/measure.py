@@ -23,7 +23,7 @@ import numpy as np
 
 from balance import check, derive
 from calculus import DERIVATIVE, MAPS, Env, single
-from models import CASES, OPTS, PROGRAMS
+from models import CASES, OPTS, PROGRAMS, SLOW
 
 KINDS = {False: "upper", True: "proved"}
 FIXED, DRAWS, BATCHES, ENTRIES, STEPS, MARGIN = 4, 64, 3, 5e6, 5, 0.15
@@ -144,7 +144,7 @@ class Real:
             for i, Xs in enumerate(self.view[start + count:]):
                 self.view[start + i] += Xs
             del self.view[start + count:]
-            S = self.record(S.axes, S.x + D.x, [(S, unit), (D, unit)], seen=False)
+            S = self.record(S.axes, S.x + self.reduce(D, unit, S.axes), [(S, unit), (D, unit)], seen=False)
         layers = self.record(x0.axes, S.x - x0.x, [(S, unit), (x0, T((), -1.0))])
         return self.add(x0, layers, why)
 
@@ -306,7 +306,7 @@ def main():
     show = lambda fits: " ".join("    -" if f is None else f"{f:5.2f}" for f in fits)
     for spec in specs:
         name, opt = spec.split(",")
-        (model, dims), program = CASES[name], (OPTS | PROGRAMS)[opt]
+        (model, dims), program = (CASES | SLOW)[name], (OPTS | PROGRAMS)[opt]
         rows, ns, unlisted = measure(model, program, dims, derive(model, program, dims)[0])
         misses, count = [row for row in rows if missed(*row[1:])], lambda kind: sum(row[2] == kind for row in rows)
         open_ = [(claimed, whole[0], zero) for _, claimed, kind, whole, _, zero in rows if kind in ("upper", "signal")]

@@ -1,11 +1,16 @@
 /- The deterministic facts behind the power-counting checker (`experiments/power_counting/balance.py`, `check`):
    the duality gap of a pairing ("proved by pairing"), one-signed sums ("same sign"), the inductive invariant of
-   `kept`, and the exponent bookkeeping `v + cot + count == pairing`. Mathlib only, outside the lake roots:
+   `kept`, and the exponent bookkeeping `v + cot + count == pairing`; and the soundness of the rules by which the
+   finder's search is checked (`certificate.py`, section 6). Mathlib only, outside the lake roots:
    check with `cd formal && lake env lean ../experiments/power_counting/PowerCounting.lean`. -/
+import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Algebra.Order.Chebyshev
+import Mathlib.Algebra.Order.Field.Basic
 import Mathlib.Analysis.InnerProductSpace.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Algebra.Order.Chebyshev
 import Mathlib.Basic.Real.Sign
+import Mathlib.Data.Set.Lattice.Indexed
+import Mathlib.Tactic.Linarith
 
 open Finset
 
@@ -494,6 +499,198 @@ theorem pooled_point (p f G : S → ℝ) (t : ℝ) (hp : 0 < ∑ s, p s) (lost :
   rw [hG s, eq_div_of_mul_eq hp.ne' (by linear_combination lost : t * ∑ s, p s = ∑ s, p s * f s)]
 
 end Pooling
+
+/-! ### 6. The search's proofs (`certificate.py`)
+
+Every answer of the finder's search (`balance.best`) is accepted only with a check: a value with a point of the set
+(`inside`) and a proof that `gaps` checks (`best_greatest`), "no point" with such a proof of 0 ≤ -1 (`gaps_empty`),
+"unbounded" with a point and a ray (`climbs`, `climbs_sound`). The point and the ray are checked on the set as
+given, the proofs on what `propagate` made of it: each of its steps is a proof with one description left open, in
+which the set stays (`gaps_subset`). The rules are proved here on the semantic face (a set `F` of points, forms as
+functions `X → K`). Not modelled: the substitution of the face's equations (`reduce`, `eliminate`), by which the
+Python establishes each premise; and nothing generated ties `Checks` to `gaps`, of which it is a transcription by
+hand. -/
+
+section Certificate
+
+variable {X K ι γ α : Type*} [Field K] [LinearOrder K] [IsStrictOrderedRing K]
+
+/-- The set of a description: on the face, every row at most zero, each group in `Γ` with a live alternative at zero. -/
+def Within (rows : ι → X → K) (alt : γ → α → X → K) (Γ : Set γ) (live : γ → Set α) (F : Set X) : Set X :=
+  {x | x ∈ F ∧ (∀ k, rows k x ≤ 0) ∧ ∀ g ∈ Γ, ∃ i ∈ live g, alt g i x = 0}
+
+/-- What `ceiling` checks when it returns `c`: on the face f is c plus the weighted rows, and a row is
+    weighted below zero only where it is zero on the face. -/
+def Ceiling (rows : ι → X → K) (F : Set X) (f : X → K) (s : Finset ι) (w : ι → K) (c : K) : Prop :=
+  (∀ x ∈ F, f x = c + ∑ k ∈ s, w k * rows k x) ∧ ∀ k ∈ s, 0 ≤ w k ∨ ∀ x ∈ F, rows k x = 0
+
+/-- `ceiling`: where the weighted rows are at most zero, f is at most the returned constant. -/
+theorem ceiling_le {rows : ι → X → K} {F : Set X} {f : X → K} {s : Finset ι} {w : ι → K} {c : K}
+    (h : Ceiling rows F f s w c) {x : X} (hx : x ∈ F) (hr : ∀ k ∈ s, rows k x ≤ 0) : f x ≤ c := by
+  have hs : ∑ k ∈ s, w k * rows k x ≤ 0 := Finset.sum_nonpos fun k hk => by
+    rcases h.2 k hk with hw | h0
+    · exact mul_nonpos_of_nonneg_of_nonpos hw (hr k hk)
+    · rw [h0 x hx, mul_zero]
+  rw [h.1 x hx]
+  linarith
+
+variable {rows : ι → X → K} {alt : γ → α → X → K} {f : X → K} {v : K} {Γ : Set γ} {live : γ → Set α} {F : Set X}
+
+/-- `gaps`, `("bound", weights)`: a ceiling at most v bounds f by v on the whole set. -/
+theorem bound_sound {s : Finset ι} {w : ι → K} {c : K} (h : Ceiling rows F f s w c) (hv : c ≤ v) :
+    ∀ x ∈ Within rows alt Γ live F, f x ≤ v :=
+  fun _ hx => (ceiling_le h hx.1 fun k _ => hx.2.1 k).trans hv
+
+omit [IsStrictOrderedRing K] in
+/-- `gaps`, `("drop", g, i, j, weights, rest)`: alternative i is not needed once j, a row, is at least it. -/
+theorem drop_sound [DecidableEq γ] {g : γ} {i j : α} (hij : i ≠ j) (hj : j ∈ live g) (hrow : ∃ k, alt g j = rows k)
+    (hle : ∀ x ∈ F, (∀ k, rows k x ≤ 0) → alt g i x ≤ alt g j x) :
+    Within rows alt Γ live F ⊆ Within rows alt Γ (Function.update live g (live g \ {i})) F := by
+  rintro x ⟨hF, hr, hΓ⟩
+  refine ⟨hF, hr, fun g' hg' => ?_⟩
+  obtain ⟨i', hi', h0⟩ := hΓ g' hg'
+  by_cases hg : g' = g
+  · subst hg
+    rw [Function.update_self]
+    by_cases hii : i' = i
+    · rw [hii] at h0
+      obtain ⟨k, hk⟩ := hrow
+      refine ⟨j, ⟨hj, fun h => hij (Set.mem_singleton_iff.1 h).symm⟩, le_antisymm ?_ ?_⟩
+      · rw [hk]
+        exact hr k
+      · rw [← h0]
+        exact hle x hF hr
+    · exact ⟨i', ⟨hi', hii⟩, h0⟩
+  · rw [Function.update_of_ne hg]
+    exact ⟨i', hi', h0⟩
+
+omit [IsStrictOrderedRing K] in
+/-- `gaps`, `("split", g, branches)`: some live alternative of g is zero; each is never zero on the set or has
+    f ≤ v where it is zero, with g gone. -/
+theorem split_sound {g : γ} (hg : g ∈ Γ)
+    (hbr : ∀ i ∈ live g, (∀ x ∈ F, (∀ k, rows k x ≤ 0) → alt g i x ≠ 0) ∨
+      ∀ x ∈ Within rows alt (Γ \ {g}) live (F ∩ {x | alt g i x = 0}), f x ≤ v) :
+    ∀ x ∈ Within rows alt Γ live F, f x ≤ v := by
+  rintro x ⟨hF, hr, hΓ⟩
+  obtain ⟨i, hi, h0⟩ := hΓ g hg
+  rcases hbr i hi with hne | hsub
+  · exact absurd h0 (hne x hF hr)
+  · exact hsub x ⟨⟨hF, h0⟩, hr, fun g' hg' => hΓ g' hg'.1⟩
+
+/-- The proof terms of `gaps`: `gap` is `("open",)`; `cut` stands only as a branch of a split. -/
+inductive Proof (ι γ α K : Type*) where
+  | gap
+  | bound (s : Finset ι) (w : ι → K)
+  | drop (g : γ) (i j : α) (s : Finset ι) (w : ι → K) (rest : Proof ι γ α K)
+  | split (g : γ) (branch : α → Proof ι γ α K)
+  | cut (s : Finset ι) (w : ι → K)
+
+/-- A split's alternative that needs no proof: a constant other than zero on the face, or a cut. -/
+def Settled (rows : ι → X → K) (alt : γ → α → X → K) (F : Set X) (g : γ) (i : α) (b : Proof ι γ α K) : Prop :=
+  (∃ c ≠ 0, ∀ x ∈ F, alt g i x = c) ∨ ∃ s w c, b = .cut s w ∧ Ceiling rows F (alt g i) s w c ∧ c < 0
+
+/-- A settled alternative is never zero on the set. -/
+theorem settled_ne {g : γ} {i : α} {b : Proof ι γ α K} (h : Settled rows alt F g i b) :
+    ∀ x ∈ F, (∀ k, rows k x ≤ 0) → alt g i x ≠ 0 := by
+  rcases h with ⟨c, hc, he⟩ | ⟨s, w, c, -, hce, hc⟩
+  · intro x hx _
+    rw [he x hx]
+    exact hc
+  · intro x hx hr
+    exact (lt_of_le_of_lt (ceiling_le hce hx fun k _ => hr k) hc).ne
+
+/-- `gaps` as a relation: a proof checks on (Γ, live, F) and leaves the descriptions in the last index
+    open; a split leaves the union over its alternatives outside `S` (the settled ones) of what their proofs leave. -/
+inductive Checks [DecidableEq γ] (rows : ι → X → K) (alt : γ → α → X → K) (f : X → K) (v : K) :
+    Proof ι γ α K → Set γ → (γ → Set α) → Set X → Set (Set γ × (γ → Set α) × Set X) → Prop
+  | gap {Γ : Set γ} {live : γ → Set α} {F : Set X} : Checks rows alt f v .gap Γ live F {(Γ, live, F)}
+  | bound {Γ : Set γ} {live : γ → Set α} {F : Set X} {s : Finset ι} {w : ι → K} (c : K) :
+      Ceiling rows F f s w c → c ≤ v → Checks rows alt f v (.bound s w) Γ live F ∅
+  | drop {Γ : Set γ} {live : γ → Set α} {F : Set X} {goals : Set (Set γ × (γ → Set α) × Set X)}
+      {rest : Proof ι γ α K} (g : γ) (i j : α) (s : Finset ι) (w : ι → K) (c : K) :
+      i ≠ j → j ∈ live g → (∃ k, alt g j = rows k) → Ceiling rows F (fun x => alt g i x - alt g j x) s w c → c ≤ 0 →
+      Checks rows alt f v rest Γ (Function.update live g (live g \ {i})) F goals →
+      Checks rows alt f v (.drop g i j s w rest) Γ live F goals
+  | split {Γ : Set γ} {live : γ → Set α} {F : Set X} (g : γ) (branch : α → Proof ι γ α K) (S : Set α)
+      (goals : α → Set (Set γ × (γ → Set α) × Set X)) : g ∈ Γ →
+      (∀ i ∈ live g, i ∈ S → Settled rows alt F g i (branch i)) →
+      (∀ i ∈ live g, i ∉ S → Checks rows alt f v (branch i) (Γ \ {g}) live (F ∩ {x | alt g i x = 0}) (goals i)) →
+      Checks rows alt f v (.split g branch) Γ live F (⋃ i ∈ live g \ S, goals i)
+
+/-- The docstring of `gaps`: f ≤ v on the set if it holds on the set of every description left open. -/
+theorem gaps_sound [DecidableEq γ] {p : Proof ι γ α K} {goals : Set (Set γ × (γ → Set α) × Set X)}
+    (h : Checks rows alt f v p Γ live F goals) :
+    (∀ d ∈ goals, ∀ x ∈ Within rows alt d.1 d.2.1 d.2.2, f x ≤ v) → ∀ x ∈ Within rows alt Γ live F, f x ≤ v := by
+  induction h with
+  | gap => exact fun hd => hd _ rfl
+  | bound c hc hv => exact fun _ => bound_sound hc hv
+  | drop g i j s w c hij hj hrow hc hc0 _ ih =>
+    intro hd x hx
+    refine ih hd x (drop_sound hij hj hrow (fun y hy hr => ?_) hx)
+    have := ceiling_le hc hy fun k _ => hr k
+    linarith
+  | split g branch S goals hg hS _ ih =>
+    intro hd
+    refine split_sound hg fun i hi => ?_
+    by_cases hiS : i ∈ S
+    · exact Or.inl (settled_ne (hS i hi hiS))
+    · exact Or.inr (ih i hi hiS fun d hd' => hd d (Set.mem_biUnion ⟨hi, hiS⟩ hd'))
+
+/-- A proof that leaves nothing open (`gaps` returns `[]`) bounds f by v on the whole set. -/
+theorem gaps_closed [DecidableEq γ] {p : Proof ι γ α K} (h : Checks rows alt f v p Γ live F ∅) :
+    ∀ x ∈ Within rows alt Γ live F, f x ≤ v :=
+  gaps_sound h fun _ hd => hd.elim
+
+/-- With f = 0 and v < 0, a proof that leaves nothing open shows the set empty. -/
+theorem gaps_empty [DecidableEq γ] {p : Proof ι γ α K} (h : Checks rows alt (fun _ => 0) v p Γ live F ∅)
+    (hv : v < 0) : Within rows alt Γ live F = ∅ :=
+  Set.eq_empty_of_forall_notMem fun x hx => absurd (gaps_closed h x hx) (not_le.2 hv)
+
+/-- A step of `propagate`: a proof that checks whatever f and v are and leaves one description open keeps the set
+    inside that description's. Steps compose (`Set.Subset.trans`). -/
+theorem gaps_subset [DecidableEq γ] {p : Proof ι γ α K} {Γ' : Set γ} {live' : γ → Set α} {F' : Set X}
+    (h : ∀ (f : X → K) (v : K), Checks rows alt f v p Γ live F {(Γ', live', F')}) :
+    Within rows alt Γ live F ⊆ Within rows alt Γ' live' F' := by
+  classical
+  intro x hx
+  by_contra hne
+  have hle : (if x ∈ Within rows alt Γ' live' F' then (0 : K) else 1) ≤ 0 :=
+    gaps_sound (h (fun y => if y ∈ Within rows alt Γ' live' F' then 0 else 1) 0) (fun d hd y hy => by
+      rw [Set.mem_singleton_iff.1 hd] at hy
+      simp only [show y ∈ Within rows alt Γ' live' F' from hy, ↓reduceIte, le_refl]) x hx
+  simp only [hne, ↓reduceIte] at hle
+  exact absurd hle (not_le.2 zero_lt_one)
+
+/-- A value of `best`: a point of the set as given with the value (`inside`), and a proof that leaves nothing open
+    on a description the set is inside (`gaps_subset`), make it f's greatest value on the set. -/
+theorem best_greatest [DecidableEq γ] {p : Proof ι γ α K} {Γ' : Set γ} {live' : γ → Set α} {F' : Set X}
+    (hsub : Within rows alt Γ live F ⊆ Within rows alt Γ' live' F') (h : Checks rows alt f v p Γ' live' F' ∅)
+    {x : X} (hx : x ∈ Within rows alt Γ live F) (hv : f x = v) : IsGreatest (f '' Within rows alt Γ live F) v :=
+  ⟨⟨x, hx, hv⟩, fun _ ⟨y, hy, he⟩ => he ▸ gaps_closed h y (hsub hy)⟩
+
+/-- g on the line from p along r: its value at p plus t times s (for a form, `slope` in `climbs`). -/
+def Along [Add X] [SMul K X] (p r : X) (g : X → K) (s : K) : Prop :=
+  ∀ t : K, g (p + t • r) = g p + t * s
+
+/-- `climbs`: from a point where every row is at most zero, along a ray on which f grows, no row does and each
+    group has an alternative that is zero and stays so, f is unbounded above on the set (no face). -/
+theorem climbs_sound [Add X] [SMul K X] {p r : X} {sf : K} {sr : ι → K} (hf : Along p r f sf) (hsf : 0 < sf)
+    (hr : ∀ k, rows k p ≤ 0 ∧ sr k ≤ 0 ∧ Along p r (rows k) (sr k))
+    (hΓ : ∀ g ∈ Γ, ∃ i ∈ live g, alt g i p = 0 ∧ Along p r (alt g i) 0) (M : K) :
+    ∃ x ∈ Within rows alt Γ live Set.univ, M < f x := by
+  have ht : (0 : K) ≤ max 0 ((M - f p) / sf + 1) := le_max_left _ _
+  have hM : (M - f p) / sf + 1 ≤ max 0 ((M - f p) / sf + 1) := le_max_right _ _
+  refine ⟨p + max 0 ((M - f p) / sf + 1) • r, ⟨Set.mem_univ _, fun k => ?_, fun g hg => ?_⟩, ?_⟩
+  · obtain ⟨h0, hs, ha⟩ := hr k
+    rw [ha]
+    linarith [mul_nonpos_of_nonneg_of_nonpos ht hs]
+  · obtain ⟨i, hi, h0, ha⟩ := hΓ g hg
+    exact ⟨i, hi, by rw [ha, h0, mul_zero, add_zero]⟩
+  · rw [hf]
+    have h1 : (M - f p) / sf * sf = M - f p := div_mul_cancel₀ _ hsf.ne'
+    linarith [mul_le_mul_of_nonneg_right hM hsf.le]
+
+end Certificate
 
 /-! ### Probabilistic rules of `calculus.py`: what exists and what does not
 

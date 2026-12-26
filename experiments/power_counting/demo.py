@@ -1,4 +1,4 @@
-"""Derive and check a model (names: models.CASES): python demo.py relu,adam "attention,adam,-v,eps:Wk=-1".
+"""Derive and check a model (names: models.CASES and SLOW): python demo.py relu,adam "attention,adam,-v,eps:Wk=-1".
 
 ``-v`` lists every site term; ``name=x`` checks the derived state with that exponent replaced."""
 import sys
@@ -7,7 +7,7 @@ from fractions import Fraction as Q
 
 from balance import check, derive
 from calculus import PREMISES
-from models import CASES, OPTS, PROGRAMS
+from models import CASES, OPTS, PROGRAMS, SLOW
 
 
 def show(report, verbose):
@@ -25,7 +25,7 @@ def show(report, verbose):
 if __name__ == "__main__":
     for spec in sys.argv[1:]:
         name, opt, *flags = spec.split(",")
-        model, dims = CASES[name]
+        model, dims = (CASES | SLOW)[name]
         start = time.time()
         state, _, free = derive(model, (OPTS | PROGRAMS)[opt], dims)
         print(f"== {spec} ({time.time() - start:.1f}s): " + "  ".join(f"{v}={x}" for v, x in sorted(state.items())))

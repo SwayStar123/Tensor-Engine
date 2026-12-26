@@ -1,19 +1,27 @@
 """Exponents by greatest balance (an exact LP, no ordering), then a proof by evaluating the step at the point found."""
 from fractions import Fraction as Q
 
-from calculus import SIGNAL, Env, Sys, Undecided, V, closes, join, single
-from lp import Form, eliminate, maximize, reduce, var
+from calculus import SIGNAL, Env, Sys, Undecided, V, join, single
+from certificate import Unproved, climbs, gaps, inside
+from lp import Form, Program, reduce, var
+
+OPEN = ("open",)
 
 
 class Conflict(ValueError):
     """Desiderata of one class that cannot all reach their own maximum: a trade-off, never silently resolved."""
 
 
+class Stalled(Exception):
+    """A search that spent the nodes it was given."""
+
+
 def problem(E):
     """Rows (each <= 0), desiderata and ties of a forward pass: every term of a tensor at most its top, ideally at it.
 
     A tie holds the unknown that stands for a whole tensor at that tensor's largest term, and a scan's hypothesis at
-    its least closure: each term equal to one of its forms that is not the term itself plus a constant."""
+    its least: each term at least the forms of the stream's start plus the sum of the step's slices on a stream that is
+    its init part alone, and equal to one of them (not one of slope one in the term itself, which cannot hold it)."""
     owned = {X for _, X, own in E.sites if own}
     ties = [[f - W for p in X.up.values() for f in p] for X, W in E.wholes.items()]
     rows, wants = [load for alts in ties for load in alts], {"change": [], "init": []}
@@ -24,68 +32,167 @@ def problem(E):
                 loads = tuple(f - top for f in p)
                 rows += loads
                 wants["init" if o is None else "change"].append((f"{i}:{why}[{o or 'init'}]", loads))
-    for names, forms in E.scans:
-        rows += closes(names, forms)
-        for o, p in forms.items():
+    for names, least in E.scans:
+        for o, p in least.items():
+            rows += [f - var(names[o]) for f in p]
             ties.append([f - var(names[o]) for f in p if f.t.get(names[o], 0) != 1])
             if not ties[-1]:
                 raise Undecided(f"{names[o]}: no form below the hypothesis to close at")
     return rows, wants, ties
 
 
-def propagate(solved, groups):
-    """Reduce each group of alternative equalities by ``solved``, taking every forced one: None if one cannot hold."""
-    step = solved                                                   # groups are kept reduced by all but ``step``
+def ray(f):
+    """A form's variable part up to a positive factor, its constant by the same factor, and the factor."""
+    k = abs(max(f.t.items())[1])
+    return tuple(sorted((v, a / k) for v, a in f.t.items())), f.c / k, k
+
+
+def propagate(rows, groups):
+    """The set after the steps that need no search, each one checked (``gaps``): its groups and face, and the
+    groups still to search, reduced; None if it is empty.
+
+    A group's only alternative is solved for. An alternative that a row keeps at or below another of its group is
+    dropped: a maximum whose terms are known is evaluated, not branched on."""
+    face, step, view = {}, {}, {g: dict(alts) for g, alts in groups.items()}
+
+    def take(*proof):
+        nonlocal groups, face
+        (groups, face), = gaps(None, None, proof, rows, groups, face)
+
     while True:
-        live = {}
-        for alts in groups:
-            reduced = {a.key(): a for a in (reduce(a, step) for a in alts)}
-            if (0, ()) in reduced:
-                continue                                            # holds everywhere
-            reduced = {key: a for key, a in reduced.items() if a.t}
-            if not reduced:
+        seen = set()
+        for g, alts in list(view.items()):                          # brought up to date with the last step
+            alts = {i: d for i, d in ((i, reduce(a, step)) for i, a in alts.items()) if d.t or not d.c}
+            keys = frozenset(d.key() for d in alts.values())
+            if (0, ()) in keys or keys in seen:                     # it holds everywhere, or wherever another does
+                del view[g]
+                continue
+            seen.add(keys)
+            first = {}
+            for i, d in alts.items():
+                if first.setdefault(d.key(), i) != i:
+                    take("drop", g, i, first[d.key()], {}, OPEN)
+            view[g] = {i: alts[i] for i in first.values()}
+        g = next((g for g, alts in view.items() if len(alts) < 2), None)
+        if g is not None:
+            alts, before = view.pop(g), face
+            if not alts:
+                gaps(None, None, ("split", g, {}), rows, groups, face)
                 return None
-            live[frozenset(reduced)] = list(reduced.values())
-        forced = next((alts[0] for alts in live.values() if len(alts) == 1), None)
-        if forced is None:
-            return solved, list(live.values())
-        before, groups = solved, live.values()
-        solved = eliminate(solved, forced)
-        step = {v: e for v, e in solved.items() if v not in before}
+            take("split", g, dict.fromkeys(alts, OPEN))
+            step = {v: e for v, e in face.items() if v not in before}
+            continue
+        tight, step, dropped = {}, {}, False
+        for key, row in rows.items():
+            row = reduce(row, face)
+            part, c, k = ray(row) if row.t else (None, 0, 0)
+            if row.t and (part not in tight or c > tight[part][0]):
+                tight[part] = c, key, k
+
+        def under(d):
+            """The weight of the row that keeps the form d at or below zero, None if no single row does."""
+            if not d.t:
+                return None if d.c > 0 else {}
+            part, c, k = ray(d)
+            return {tight[part][1]: k / tight[part][2]} if part in tight and c <= tight[part][0] else None
+
+        for g, alts in view.items():
+            for i in list(alts):
+                above = ((j, under(alts[i] - alts[j])) for j in alts if j != i)
+                above = next(((j, weights) for j, weights in above if weights is not None), None)
+                if above:
+                    take("drop", g, i, *above, OPEN)
+                    del alts[i]
+                    dropped = True
+        if not dropped:
+            return groups, face, view
 
 
-def best(f, rows, ors=()):
-    """Exact maximum of f where every row <= 0 and each member of ``ors`` has an alternative equal to zero.
+def within(rows, ors=()):
+    """Where every row is <= 0 and each member of ``ors`` has an alternative at zero, for ``best``: None if empty.
 
-    Branch and bound over the alternatives: the value does not depend on the order anything is visited in."""
-    top, stack = None, [(None, {}, ors)]
-    while stack and top != "unbounded":
-        bound, solved, groups = stack.pop()                         # bound: the parent's value, None if unbounded
-        if top is not None and bound is not None and bound <= top[0]:
-            continue
-        node = propagate(solved, groups)
-        if node is None:
-            continue
-        solved, groups = node
-        here, goal = [reduce(row, solved) for row in rows], reduce(f, solved)
-        got = maximize(goal, here)
-        if got is None or (top is not None and got != "unbounded" and got[0] <= top[0]):
-            continue
-        found = (maximize(Form(0), here) if got == "unbounded" else got)[1]
-        point = {v: found.get(v, Q(0)) for x in (f, *rows) for v in x.t}
-        point.update({v: found.get(v, Q(0)) for alts in ors for a in alts for v in a.t})
-        failed = [alts for alts in groups if all(a.at(point) != 0 for a in alts)]
+    An alternative is a row too (never above zero), so the set is a union of faces of one polyhedron. One of its
+    points is found here: every search starts from it."""
+    rows = {f.key(): f for f in (*rows, *(a for alts in ors for a in alts))}
+    whole = {g: dict(enumerate(alts)) for g, alts in enumerate(ors)}
+    node = propagate(rows, whole)
+    if node is None:
+        return None
+    program = Program({key: reduce(row, node[1]) for key, row in rows.items()})
+    if program.empty is not None:
+        gaps(Form(0), -1, ("bound", program.empty), rows, *node[:2])
+        return None
+    start = rows, whole, node, program, dict.fromkeys((v for row in rows.values() for v in row.t), Q(0))
+    found = best(Form(0), start)
+    return found and (*start, found[1])
+
+
+def best(f, start, nodes=float("inf")):
+    """Exact maximum of f over ``within``'s set: (value, point), "unbounded", or None if the set is empty; ``Stalled``
+    past ``nodes`` nodes.
+
+    Branch and bound over the alternatives, each node a face. Of a node's best points the one looked at brings the
+    alternatives nearest zero, all at once, so few groups are left to branch on; a node is left with the
+    alternatives its bound rested on, and one that rested on none of a branch skips the branch's other
+    alternatives. None of it is trusted. A value's point is checked to be in the set (the one known from the start
+    was, when it was found) and the search's proof that nothing there exceeds it is checked by ``gaps``, as is,
+    with no point, its proof that the set is empty; "unbounded" is checked by a point and a ray (``climbs``)."""
+    if start is None:
+        return None
+    rows, whole, (groups, face, live), program, zero, *known = start
+    goal = reduce(f, face)
+    top = (f.at(known[0]), known[0]) if known and f.t.keys() <= known[0].keys() else None
+
+    def search(node, todo):
+        """Raise ``top`` to the node's best: the alternatives held at zero that keep the node from beating it, and
+        the proof that it does not."""
+        nonlocal top, nodes
+        nodes -= 1
+        if nodes < 0:
+            raise Stalled
+        got = node.maximize(goal)
+        if got != "unbounded" and top is not None and got <= top[0]:
+            return node.reason(), ("bound", node.dual())
+        spot = node.copy()
+        if got != "unbounded":
+            spot.keep()
+        spot.maximize(sum((a for g in todo for a in live[g].values()), Form(0)))
+        point = zero | spot.point()
+        failed = [g for g in todo if all(a.at(point) != 0 for a in live[g].values())]
         if got == "unbounded":
-            failed = failed or groups
-        if failed:
-            split = min(failed, key=len)
-            rest = [alts for alts in groups if alts is not split]
-            value = None if got == "unbounded" else got[0]
-            stack += [(value, eliminate(solved, a), rest) for a in split]
-        elif got == "unbounded":
-            top = got
-        else:
-            top = got[0], {**point, **{v: e.at(point) for v, e in solved.items()}}
+            failed = failed or todo
+        if not failed:
+            point |= {v: e.at(point) for v, e in face.items()}
+            if got != "unbounded":
+                top = got, point
+                return node.reason(), ("bound", node.dual())
+            top, ray = got, zero | node.ray                         # the unknowns the face solved for move too
+            return set(), ("climb", point, ray | {v: e.at(ray) - e.c for v, e in face.items()})
+        split, reason, branches = min(failed, key=lambda g: len(live[g])), set(), {}
+        rest = [g for g in todo if g != split]
+        for i, a in sorted(live[split].items(), key=lambda item: -item[1].at(point)):     # the nearest zero first
+            child = node.copy()
+            if child.maximize(a) < 0:                               # it cannot be zero here
+                reason |= child.reason()
+                branches[i] = "cut", child.dual()
+                continue
+            held = child.fix(a)
+            why, branches[i] = search(child, rest)
+            if top == "unbounded" or held not in why:               # the branch was not what kept the node below
+                return why, branches[i]
+            reason |= why - {held}
+        return reason, ("split", split, branches)
+
+    proof = search(program.copy(), list(live))[1]
+    if top == "unbounded":
+        shown = climbs(f, *proof[1:], rows, whole)
+    elif top is None:                                               # no point: 0 <= -1 over the set
+        shown = not gaps(Form(0), -1, proof, rows, groups, face)
+    else:
+        attained = f.at(top[1]) == top[0] and (top[1] in known or inside(top[1], rows, whole))
+        shown = attained and not gaps(f, top[0], proof, rows, groups, face)
+    if not shown:
+        raise Unproved(f"the search's answer for {f}")
     return top
 
 
@@ -96,30 +203,48 @@ def balance(rows, classes, ors=()):
     ors, profile = list(ors), {}
     for name, wants in classes:
         new = [list(loads) for _, loads in wants]
-        if best(Form(0), rows, ors + new) is not None:             # every load can be zero at once: the maximum
+        if within(rows, ors + new) is not None:                     # every load can be zero at once: the maximum
             profile.update({label: Q(0) for label, _ in wants})
             ors = ors + new
             continue
-        new = []
+        new, start = [], within(rows, ors)
         for label, loads in wants:
-            got = [(best(f, rows, ors)[0], f) for f in loads]
+            got = [(best(f, start)[0], f) for f in loads]
             profile[label] = max(v for v, _ in got)
             new.append([f - profile[label] for v, f in got if v == profile[label]])
-        if best(Form(0), rows, ors + new) is None:
+        if within(rows, ors + new) is None:
             raise Conflict(f"{name}: these cannot all reach their own maximum: {[label for label, _ in wants]}")
         ors = ors + new
     return ors, profile
 
 
-def span(f, rows, ors):
-    """(min, max) of a form over the balanced set; None where unbounded."""
-    hi, lo = best(f, rows, ors), best(f * -1, rows, ors)
-    return (None if lo == "unbounded" else -lo[0]), (None if hi == "unbounded" else hi[0])
+def pinned(f, start):
+    """Whether a form takes one value over the set."""
+    hi, lo = best(f, start), best(f * -1, start)
+    return "unbounded" not in (hi, lo) and hi[0] == -lo[0]
 
 
-def pinned(f, rows, ors):
-    lo, hi = span(f, rows, ors)
-    return lo is not None and lo == hi
+def spans(rows, ors, names, nodes=64):
+    """(min, max) of each unknown that takes more than one value over the balanced set, None where unbounded.
+
+    The searches run in rounds, each within a number of nodes (``nodes`` at first) that grows when a round ends
+    none of them; every bound found is a row, and every unknown found pinned an equality, for the rounds after it."""
+    todo, ends = [(v, sign) for v in names for sign in (-1, 1)], {}
+    while todo:
+        start, late = within(rows, ors), []
+        for v, sign in todo:
+            try:
+                got = best(var(v) * sign, start, nodes)
+            except Stalled:
+                late.append((v, sign))
+                continue
+            ends[v, sign] = None if got == "unbounded" else got[0] * sign
+            if got != "unbounded":
+                rows = rows + [(var(v) - ends[v, sign]) * sign]
+                ors = ors + [[var(v) - ends[v, sign]]] * (ends.get((v, -sign)) == ends[v, sign])
+        todo, nodes = late, nodes * (4 if len(late) == len(todo) else 1)
+    found = {v: (ends[v, -1], ends[v, 1]) for v in names}
+    return {v: span for v, span in found.items() if None in span or span[0] != span[1]}
 
 
 def settle(rows, ors, polys):
@@ -128,13 +253,15 @@ def settle(rows, ors, polys):
 
     The largest distance is made smallest, then the next: symmetric in the scales. A convention, not a claim;
     where even that leaves a choice, nothing more is settled and ``derive`` reports what is free."""
-    loose = {var(f"scale:{i}"): p for i, p in enumerate(polys) if not all(pinned(f, rows, ors) for f in p)}
-    rows = rows + [f - scale for scale, p in loose.items() for f in p]
+    start = within(rows, ors)
+    loose = {var(f"scale:{i}"): p for i, p in enumerate(polys) if not all(pinned(f, start) for f in p)}
     ors, far, left = ors + [[f - scale for f in p] for scale, p in loose.items()], var("scale:far"), list(loose)
     while left:
-        least = -best(far * -1, rows + [x for scale in left for x in (scale - far, scale * -1 - far)], ors)[0]
+        ends = [x for scale in left for x in (scale - far, scale * -1 - far)]
+        least = -best(far * -1, within(rows + ends, ors))[0]
         rows = rows + [x for scale in left for x in (scale - least, scale * -1 - least)]
-        ends = {scale: [sign * least for sign in (1, -1) if best(scale * -sign, rows, ors)[0] == -least]
+        start = within(rows, ors)
+        ends = {scale: [sign * least for sign in (1, -1) if best(scale * -sign, start)[0] == -least]
                 for scale in left}                                  # the scales that cannot come nearer
         rows = rows + [x for scale, end in ends.items() for at in end for x in (scale - at, (scale - at) * -1)]
         left = [scale for scale in left if not ends[scale]] if any(ends.values()) else []
@@ -164,8 +291,7 @@ def derive(model, opt, dims):
     ors, profile = balance(rows, [("change", wants["change"]), ("init", wants["init"])], ties)
     rows, ors = settle(rows, ors, [join(*X.up.values()) for X in E.uses])
     names = E.unknowns
-    free = {v: span(var(v), rows, ors) for v in names if not pinned(var(v), rows, ors)}
-    point = best(Form(0), rows, ors)[1]
+    free, point = spans(rows, ors, names), within(rows, ors)[-1]
     state, late = {v: point.get(v, Q(0)) for v in names}, set()
     while True:
         solved = tune(model, opt, dims, state, late)

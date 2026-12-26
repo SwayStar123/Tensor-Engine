@@ -12,19 +12,19 @@ import time
 import balance
 import calculus
 from calculus import Env
-from lp import Form
-from models import CASES, OPTS, PROGRAMS, REORDERED
+from lp import Form, Program
+from models import CASES, OPTS, PROGRAMS, REORDERED, SLOW
 
-PLAIN = (balance.problem, balance.best, balance.maximize, balance.Env, calculus.join)
+PLAIN = (balance.problem, balance.best, balance.within, balance.Program, balance.Env, calculus.join)
 
 
 def restore():
-    balance.problem, balance.best, balance.maximize, balance.Env, calculus.join = PLAIN
+    balance.problem, balance.best, balance.within, balance.Program, balance.Env, calculus.join = PLAIN
 
 
 def perturb(rng, opt):
     """Patch the solver and the evaluator for one run: (optimizer to hand in, parameter -> its random name)."""
-    problem, best, maximize, _, join = PLAIN
+    problem, best, within, _, _, join = PLAIN
     names = {}
 
     def mixed(items):
@@ -51,6 +51,7 @@ def perturb(rng, opt):
         def forward(self, model):
             loss = super().forward(model)
             self.params, self.sites = dict(mixed(self.params.items())), mixed(self.sites)
+            self.uses, self.unknowns, self.scans = mixed(self.uses), mixed(self.unknowns), mixed(self.scans)
             return loss
 
     def alternatives(groups):
@@ -61,20 +62,34 @@ def perturb(rng, opt):
         wants = {k: mixed((label, tuple(mixed(loads))) for label, loads in v) for k, v in wants.items()}
         return mixed(rows), wants, alternatives(ties)
 
-    def renumbered(f, rows):
+    class Renumbered(Program):
         """The simplex under a random numbering of the variables and order of the constraints."""
-        new = {v: word() for v in sorted({v for x in (f, *rows) for v in x.t})}
-        swap = lambda x: Form(x.c, {new[v]: a for v, a in x.t.items()})
-        got = maximize(swap(f), mixed(map(swap, rows)))
-        return got if got is None or got == "unbounded" else (got[0], {v: got[1].get(new[v], 0) for v in new})
 
-    source = inspect.getsource(best)
-    assert source.count("stack.pop()") == 1
-    space = {**vars(balance), "rng": rng, "maximize": renumbered}
-    exec(source.replace("stack.pop()", "stack.pop(rng.randrange(len(stack)))"), space)
-    visit = space["best"]
-    space["best"] = balance.best = lambda f, rows, ors=(): visit(f, mixed(rows), alternatives(ors))
-    balance.problem, balance.maximize, balance.Env = shuffled_problem, renumbered, Shuffled
+        def __init__(self, rows):
+            self.new = {}
+            super().__init__(dict(mixed((name, self.swap(f)) for name, f in rows.items())))
+
+        def swap(self, f):
+            return Form(f.c, {self.new.setdefault(v, word()): a for v, a in f.t.items()})
+
+        def maximize(self, f):
+            got = super().maximize(self.swap(f))
+            self.ray = {v: self.ray[new] for v, new in self.new.items() if new in self.ray}
+            return got
+
+        def fix(self, f):
+            return super().fix(self.swap(f))
+
+        def point(self):
+            got = super().point()
+            return {v: got[new] for v, new in self.new.items() if new in got}
+
+    source = inspect.getsource(best)                                # the search: any group to branch on, its
+    assert source.count("min(failed") == source.count("sorted(live[split]") == 1       # alternatives in any order
+    space = {**vars(balance), "min": lambda items, key: rng.choice(items), "sorted": lambda items, key: mixed(items)}
+    exec(source, space)
+    balance.best, balance.within = space["best"], lambda rows, ors=(): within(mixed(rows), alternatives(ors))
+    balance.problem, balance.Program, balance.Env = shuffled_problem, Renumbered, Shuffled
     calculus.join = lambda *polys: (p := join(*polys)) and tuple(mixed(p))
     return (lambda E, grads: opt(E, dict(mixed(grads.items())))), names
 
@@ -124,7 +139,7 @@ if __name__ == "__main__":
     for spec in specs:
         name, opt = spec.split(",")
         start = time.time()
-        bad = order_test(*CASES[name], (OPTS | PROGRAMS)[opt], trials, REORDERED.get(name))
+        bad = order_test(*(CASES | SLOW)[name], (OPTS | PROGRAMS)[opt], trials, REORDERED.get(name))
         print(f"{spec:24} perturbations {trials:3}  mismatches {len(bad)}  ({time.time() - start:.0f}s)", flush=True)
         for trial, differs in bad[:2]:
             print(f"   seed {trial}: {str(differs)[:900]}", flush=True)
