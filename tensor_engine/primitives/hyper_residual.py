@@ -367,7 +367,7 @@ class HyperResidual(Primitive):
                                optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}), ("ratios", (1, 2, 4, 8)),
                                        ("base_depth", {"stream": 2}), ("batch", 2), ("seq", 4),
-                                       ("seeds", powered_seeds(58)), ("gradient_scale", "init"),
+                                       ("seeds", powered_seeds(74)), ("gradient_scale", "init"),
                                        ("init_independent_of", ())),
                                deviations=lambda: deviations)
 
