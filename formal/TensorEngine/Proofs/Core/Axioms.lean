@@ -663,6 +663,13 @@ namespace TensorEngine.Core.NormEntries
 #print axioms rmsnormGain_own_update_unit
 #print axioms layernormGain_own_update_unit
 #print axioms rmsnormGain_own_update_floor
+#print axioms perp_sq_le
+#print axioms meanSquare_smul
+#print axioms perp_affine
+#print axioms rmsnorm_change_perp
+#print axioms rmsnorm_change_share
+#print axioms rmsnormGain_change
+#print axioms layernorm_change
 
 end TensorEngine.Core.NormEntries
 
