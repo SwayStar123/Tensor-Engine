@@ -19,7 +19,7 @@ rule states it (`Rule.assumes`) and, of those, the rows whose first-step change 
 onset for the parameter and every site of its change proved, none on a loss signal. No premise is discharged by
 that: the engine's premises also cover later steps and other axes, and it charges every coefficient of a derivation
 with all the derivation's premises (`verification.statuses`); the calculus proves the first step only, along width
-only, on grounds and premises of its own, counted beside."""
+only, on grounds of its own, counted beside with the premises among them (a case's other premises: the notes)."""
 import collections
 import sys
 import time
@@ -259,21 +259,23 @@ def run(case, opts):
                              f"kept {all(report['kept'].values())}, onset {all(report['onset'].values())}, "
                              f"balanced {all(report['balanced'].values())}, free {sorted(free) or 'none'}, "
                              f"premises {report['premises'] or 'none'}")
+            cells = lambda mine: (str(state.get(f"init:{mine}", "zero" if state else "?")),
+                                  str(state.get(f"lr:{mine}", "?")),
+                                  str(state.get(f"eps:{mine}", "?")) if opt == "adam" else "-")
             for name, (init, lr, eps, m, stated) in eng.items():
                 mine = alias.get(name, name)
-                cells = (str(state.get(f"init:{mine}", "zero" if state else "?")), str(state.get(f"lr:{mine}", "?")),
-                         str(state.get(f"eps:{mine}", "?")) if opt == "adam" else "-")
                 sites = [(why, proved) for why, term, _, _, proved in (report or {}).get("sites", ()) if term == mine]
                 first = report["onset"][mine] and all(proved and "signal" not in proved for _, proved in sites) \
                     if sites and mine in report["onset"] else None      # None: no verdict on its first step
                 grounds = set().union(*(proved for _, proved in sites if proved))
                 unproved = [why for why, proved in sites if not proved]
-                rows.append((case.name, opt, name, cells, (init, lr, eps), m, unproved, (stated, first, grounds)))
+                rows.append((case.name, opt, name, cells(mine), (init, lr, eps), m, unproved, (stated, first, grounds)))
             if block:
                 rows.append((case.name, opt, "scale", (str(state.get("scale", "?")), "-", "-"), (str(SCALE), "-", "-"),
                              0, [], None))
             lone = sorted({v[2:] for v in state if v.startswith("d:")} - {alias.get(name, name) for name in eng})
-            rows += [(case.name, opt, name, ("?",) * 3, ("none",) * 3, "-", [], None) for name in lone]
+            absent = ("none", "none", "none" if opt == "adam" else "-")      # the engine has no such parameter
+            rows += [(case.name, opt, name, cells(name), absent, "-", [], None) for name in lone]
     return rows, notes
 
 
@@ -296,6 +298,8 @@ def main():
             if not agree:
                 disagreements.append((name, opt, param, mine, theirs))
             verdict = ("agree" if agree else "DISAGREE") + (f"; calc upper bound only at {unproved}" * bool(unproved))
+            if pair and pair[1] is not True and not unproved:
+                verdict += "; calc: no first-step proof"
             print(f"{name:16} {opt:4} {param:12} {cells[0]:14} {cells[1]:14} {cells[2]:14} {str(m):4} {verdict}")
         sys.stdout.flush()
     print("\nnotes:")
@@ -313,7 +317,7 @@ def main():
     used = collections.Counter(ground for _, first, grounds in paired if first for ground in grounds)
     print(f"\ncalculus: {len(paired)} parameter rows; first-step change proved on {firsts[True]}, an upper bound "
           f"only on {firsts[False]}, no verdict on {firsts[None]}")
-    print(f"  grounds of the proved rows, by rows: {dict(used.most_common())}")
+    print(f"  grounds of the proved rows, by rows: {dict(sorted(used.items(), key=lambda item: (-item[1], item[0])))}")
     print(f"  premises among those grounds: {sorted(used.keys() & PREMISES.keys())}; per case: the notes above")
 
 
