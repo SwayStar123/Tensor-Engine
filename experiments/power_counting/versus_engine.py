@@ -12,7 +12,15 @@ hidden width i is n**rates[i], traced by the engine as one width axis (sizes wid
 axis per hidden layer read on the ray. In the table "~" marks an engine envelope evaluated on the ray, "zero" a
 zero init. The transformer block is ``models.block`` (one query position over a few key positions) against the same
 block in torch (every position a query); its row "scale" compares the attention scale the calculus derives with the
-one the torch model is written with (a constant of that model, not an engine output)."""
+one the torch model is written with (a constant of that model, not an engine output).
+
+Premises: per premise family the engine states (a per-op premise's family, else its name), the parameter rows whose
+rule states it (`Rule.assumes`) and, of those, the rows whose first-step change the calculus proves: ``check``'s
+onset for the parameter and every site of its change proved, none on a loss signal. No premise is discharged by
+that: the engine's premises also cover later steps and other axes, and it charges every coefficient of a derivation
+with all the derivation's premises (`verification.statuses`); the calculus proves the first step only, along width
+only, on grounds and premises of its own, counted beside."""
+import collections
 import sys
 import time
 import warnings
@@ -24,7 +32,7 @@ from torch import nn
 
 import models
 from balance import check, derive
-from calculus import Undecided
+from calculus import PREMISES, Undecided
 from models import ACTS, OPTS
 from tensor_engine import ADAM, SGD, Envelope, Objective, Undetermined, derive_for, parameterize, trace
 
@@ -170,15 +178,21 @@ def exponent(m, rates, shift):
     return f"{m.at(rates) + shift}" + "~" * isinstance(m, Envelope)
 
 
+def families(stated):
+    return {s.family or s.name for s in stated}
+
+
 def engine(case, opt, traced):
-    """Per parameter: (init, lr, eps) exponents of n in the multiplier-free convention, and the multiplier's."""
+    """Per parameter: (init, lr, eps) exponents of n in the multiplier-free convention, the multiplier's and its
+    rule's premise families; and the derivation's own premise families."""
     rates = {f"width_{i}": Q(r) for i, r in enumerate(case.hidden)} if case.axes else {"width": Q(1)}
-    out = {}
-    for name, rule in parameterize(derive_for(traced.graph, ENGINE_OPTS[opt]), ENGINE_OPTS[opt]).items():
+    out, d = {}, derive_for(traced.graph, ENGINE_OPTS[opt])
+    for name, rule in parameterize(d, ENGINE_OPTS[opt]).items():
         m = rule.multiplier.at(rates)
         lr = exponent(rule.lr, rates, m * (1 if opt == "adam" else 2))
-        out[name] = (exponent(rule.init_std, rates, m), lr, exponent(rule.eps, rates, -m) if opt == "adam" else "-", m)
-    return out
+        eps = exponent(rule.eps, rates, -m) if opt == "adam" else "-"
+        out[name] = (exponent(rule.init_std, rates, m), lr, eps, m, families(rule.assumes))
+    return out, families(d.stated)
 
 
 def calculus(case, opt):
@@ -228,7 +242,9 @@ def run(case, opts):
             start = time.time()
             got = calculus(case, opt)
             seconds = time.time() - start
-            eng = engine(case, opt, traced)
+            eng, wide = engine(case, opt, traced)
+            rest = sorted(wide.difference(*(stated for *_, stated in eng.values())))
+            notes.append(f"{case.name} {opt}: engine premises no row's rule states {rest or 'none'}")
             if isinstance(got, Exception):
                 notes.append(f"{case.name} {opt}: derive raised {type(got).__name__}: {got}")
                 state, free, report = {}, {}, None
@@ -243,16 +259,21 @@ def run(case, opts):
                              f"kept {all(report['kept'].values())}, onset {all(report['onset'].values())}, "
                              f"balanced {all(report['balanced'].values())}, free {sorted(free) or 'none'}, "
                              f"premises {report['premises'] or 'none'}")
-            for name, (init, lr, eps, m) in eng.items():
+            for name, (init, lr, eps, m, stated) in eng.items():
                 mine = alias.get(name, name)
                 cells = (str(state.get(f"init:{mine}", "zero" if state else "?")), str(state.get(f"lr:{mine}", "?")),
                          str(state.get(f"eps:{mine}", "?")) if opt == "adam" else "-")
-                sites = (report or {}).get("sites", ())
-                unproved = [why for why, term, _, _, proved in sites if term == mine and not proved]
-                rows.append((case.name, opt, name, cells, (init, lr, eps), m, unproved))
+                sites = [(why, proved) for why, term, _, _, proved in (report or {}).get("sites", ()) if term == mine]
+                first = report["onset"][mine] and all(proved and "signal" not in proved for _, proved in sites) \
+                    if sites and mine in report["onset"] else None      # None: no verdict on its first step
+                grounds = set().union(*(proved for _, proved in sites if proved))
+                unproved = [why for why, proved in sites if not proved]
+                rows.append((case.name, opt, name, cells, (init, lr, eps), m, unproved, (stated, first, grounds)))
             if block:
                 rows.append((case.name, opt, "scale", (str(state.get("scale", "?")), "-", "-"), (str(SCALE), "-", "-"),
-                             0, []))
+                             0, [], None))
+            lone = sorted({v[2:] for v in state if v.startswith("d:")} - {alias.get(name, name) for name in eng})
+            rows += [(case.name, opt, name, ("?",) * 3, ("none",) * 3, "-", [], None) for name in lone]
     return rows, notes
 
 
@@ -263,11 +284,13 @@ def main():
     picked = [c for c in CASES if not prefixes or any(c.name.startswith(p) for p in prefixes)]
     print(f"{'case':16} {'opt':4} {'param':12} {'init calc/eng':14} {'lr calc/eng':14} {'eps calc/eng':14} "
           f"{'mult':4} verdict")
-    disagreements, notes = [], []
+    disagreements, notes, paired = [], [], []
     for case in picked:
         rows, more = run(case, opts)
         notes += more
-        for name, opt, param, mine, theirs, m, unproved in rows:
+        for name, opt, param, mine, theirs, m, unproved, pair in rows:
+            if pair:
+                paired.append(pair)
             cells = [f"{a}/{b}" if a == b.rstrip("~") else f"{a}/{b} !=" for a, b in zip(mine, theirs)]
             agree = all(not c.endswith("!=") for c in cells)
             if not agree:
@@ -281,6 +304,17 @@ def main():
     print("\ndisagreements:")
     for d in disagreements:
         print(" ", *d)
+    print("\npremises (engine premise family: rows whose rule states it; of those, first-step change proved):")
+    stating = collections.Counter(family for stated, _, _ in paired for family in stated)
+    proving = collections.Counter(family for stated, first, _ in paired if first for family in stated)
+    for family in sorted(stating, key=lambda family: (-stating[family], family)):
+        print(f"  {family}: {stating[family]} rows, {proving[family]} proved")
+    firsts = collections.Counter(first for _, first, _ in paired)
+    used = collections.Counter(ground for _, first, grounds in paired if first for ground in grounds)
+    print(f"\ncalculus: {len(paired)} parameter rows; first-step change proved on {firsts[True]}, an upper bound "
+          f"only on {firsts[False]}, no verdict on {firsts[None]}")
+    print(f"  grounds of the proved rows, by rows: {dict(used.most_common())}")
+    print(f"  premises among those grounds: {sorted(used.keys() & PREMISES.keys())}; per case: the notes above")
 
 
 if __name__ == "__main__":
