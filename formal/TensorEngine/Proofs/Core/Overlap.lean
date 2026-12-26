@@ -11,13 +11,14 @@
    (`Proofs/Core/Dependence.lean`).
 
    An average of softmax rows over m = Theta(1) keys per query (`averages`): the structural shape is proved
-   (`averages_sound`, `bothSides_sound`, `lookupBuilt_sound`): softmax-row weights and three counts the first of size
+   (`averages_sound`, `averageAt_sound`, `bothSides_sound`, `lookupBuilt_sound`): softmax-row weights and three counts the first of size
    one; for both sides also values a map of a fresh draw that neither the weights nor the map's input read, and a
    lookup or sum of lookups behind that input, or a norm of a sum
    of lookups and maps of draws apart from them (`ledBy_sound`, `leads_sound`; their share Theta(1) at x* is
    `Cert.ledTied`'s). Not proved: the Gram law, E_{W_v}|out|^2 = sigma_v^2 p^T G p with G = sum_k s_k B_k + O(n^-1/2)
-   (for a led input, the lookups' share of that plus a Gram, the cross terms O(n^-1/2)), and the upper side's convex
-   bound |out_e| <= max_j |v_je|; the Gram bounds p^T G p >= 1/m and >= share/m for p >= 0, sum p = 1 are
+   (for a led input, the lookups' share of that plus a Gram, the cross terms O(n^-1/2)), and that the declared weights
+   and values are the average's. The upper side's bound (sum_j p_j v_j)^2 <= sum_j p_j v_j^2 is
+   `Orthogonal.convex_upper`; the Gram bounds p^T G p >= 1/m and >= share/m for p >= 0, sum p = 1 are
    `Orthogonal.convex_gram_lower` and `Orthogonal.led_gram_lower`. -/
 import Mathlib.Logic.Relation
 import TensorEngine.Core.Overlap

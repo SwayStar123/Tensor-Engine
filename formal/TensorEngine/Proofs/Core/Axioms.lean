@@ -207,6 +207,7 @@ namespace TensorEngine.Orthogonal
 #print axioms sum_second_moment
 #print axioms blocks_orthogonal
 #print axioms block_second_moment
+#print axioms convex_upper
 #print axioms convex_gram_lower
 #print axioms led_gram_lower
 

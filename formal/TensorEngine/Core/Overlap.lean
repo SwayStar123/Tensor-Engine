@@ -21,7 +21,7 @@
    An average of softmax rows over m = Theta(1) keys per query (`averages`; the op's three counts are keys per query,
    queries per key, value coordinates, the first read) has its values' scale: out = sum_j p_j v_j with
    p >= 0, sum p = 1 is a convex combination, so |out_e| <= max_j |v_je|, and over m positions
-   RMS(out)^2 <= m max RMS(v)^2 (the upper side, no premise). For v = W_v h with W_v a fresh draw neither p nor h
+   RMS(out)^2 <= m max RMS(v)^2 (the upper side, no premise; `Orthogonal.convex_upper`). For v = W_v h with W_v a fresh draw neither p nor h
    reads, E_{W_v}|out|^2 = sigma_v^2 p^T G p, G the Gram of h over the positions; h a lookup, or a sum of lookups
    (normed over the map's coordinates), has G = sum_k s_k B_k + O(n^-1/2), B_k the indicator of equal ids, s_k >= 0,
    sum s_k = 1, so p^T G p >= sum_k s_k / m = 1/m (the lower side, `Proofs/Core/Overlap.lean`'s `convex_gram_lower`
