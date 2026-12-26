@@ -274,7 +274,8 @@ structure MomentAlternative where
   claims : List (String × Side)
 
 def momentAlternatives : List MomentAlternative := [
-  ⟨"add_forward", "orthogonal addends", ["init sum separation"], [("add_bound", .upper), ("noncancel_correlated", .lower)]⟩
+  ⟨"add_forward", "orthogonal addends", ["init sum separation"], [("add_bound", .upper), ("noncancel_correlated", .lower)]⟩,
+  ⟨"mul_forward", "independent product factors", ["monomial domain", "monomial moments", "monomial small ball", "monomial scales"], [("monomial_exponent", .exact)]⟩
 ]
 
 /-- (kind, direction, claim, premise) and the count whose growth needs that premise. -/

@@ -346,6 +346,7 @@ namespace TensorEngine.Core.Cert
 #print axioms mem_reread_iff
 #print axioms momentAlternatives_eq
 #print axioms add_forward_alternative
+#print axioms mul_forward_alternative
 #print axioms restsOn_iff
 #print axioms discharged_iff
 #print axioms moment_sound_mul

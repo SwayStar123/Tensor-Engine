@@ -963,6 +963,34 @@ def test_attends_forward_rows_rest_on_its_stated_value_independence():
     assert any(f"attend_mean_plus_noise rests on {premise}, not stated" in why for why in without.rejected.values())
 
 
+def _gated() -> Graph:
+    """Two maps of one normed input multiplied, one gated by silu: the factors share their input."""
+    g = Graph()
+    d, ff = g.dim("d_model", width=1), g.dim("d_ff", width=1)
+    x = g.norm(g.linear(g.input("x", g.dim("d_in")), d, "W_in"), "ln", gain=False)
+    u = g.mul(g.act(g.linear(x, ff, "W1"), "silu", name="gate"), g.linear(x, ff, "W3"), "glu")
+    g.loss(g.linear(u, g.dim("d_out"), "W2"), MSE)
+    return g
+
+
+@needs_core
+def test_a_shared_input_product_reads_the_monomial_law_and_rebuilds_its_attained_change_without_the_gate():
+    """The engine reads the factors' monomial law on its stated premises; the core gives `mul_forward`'s independence
+    way to them (`Generated.momentAlternatives`), and rebuilds the product's attained change with the gate's change,
+    which has no attained part (no `A` variable), read absent (`recipeCall`). Everything certifies; with
+    `monomial scales` unstated at the product its forward row is refused."""
+    _, (e,) = certificate.emit(lambda: derive_for(_gated(), ADAM))
+    report, = certificate.check([e])
+    names = {line.split(" ", 3)[3] for line in e.text.split("\n") if line.startswith("var ") and " A" in line}
+    assert "glu" in names and "gate" not in names, names
+    assert report.verdicts and set(report.verdicts.values()) == {"certified"}, report.verdicts
+    assert not any("mul_forward" in why for why in report.rejected.values()), _rejections(report)
+    without = _unstated(e, {assumptions.MONOMIAL_SCALES.name}, "glu")
+    assert any(f"mul_forward rests on {assumptions.INDEPENDENT_FACTORS.name}, not stated" in why
+               for why in without.rejected.values())
+    assert without.rows[0] < report.rows[0]
+
+
 @needs_core
 def test_an_attained_change_rereads_no_role_without_an_attained_row():
     """An identity mlp's hidden changes are attained, so Adam's next layers act on attained changes: the engine's
