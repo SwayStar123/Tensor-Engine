@@ -3286,3 +3286,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   μ ⊗ weightLaw for S = C(u) + k Wᵀ g(u), u = k W X, g and C any measurable functions of ω and u (Gaussian rotation
   invariance splits W into the block u reads and an independent one), with `fresh_gaussian_innovation_witness`; the
   stated premise `INNOVATION_CONDITIONING` and its charge are gone.
+- **Innovation small ball (2026-12-26).** `fresh_gaussian_innovation` adds P(|S|² < ε (n - Q) k² |g|²) ≤
+  (ε e^{1-ε})^{(n-Q)/2} for 0 < ε ≤ 1, no moment hypothesis (`fresh_innovation_smallBall`: Chernoff per unseen column,
+  Jensen over the queries), sharing `innovation_split` with the mean-square bound. No engine reader change: attainment
+  is read in mean square, so no coefficient's credit changes.

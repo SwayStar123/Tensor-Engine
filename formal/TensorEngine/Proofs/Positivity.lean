@@ -132,9 +132,10 @@ theorem fresh_weight_conditioning_sum_identity_holds : fresh_weight_conditioning
   exact Positivity.fresh_sum μ m n A k c g hA hF
 
 theorem fresh_gaussian_innovation_identity_holds : fresh_gaussian_innovation_identity := by
-  intro Ω _ μ _ m n Q k X g C hk hX hg hC P u S hS
-  simp only [S, biasAdd] at hS ⊢
-  exact Positivity.fresh_innovation μ k X g C hk hX hg hC hS
+  intro Ω _ μ _ m n Q k X g C hk hX hg hC P u S
+  simp only [S, biasAdd]
+  exact ⟨fun hS => Positivity.fresh_innovation μ k X g C hk hX hg hC hS,
+    fun ε hε hε1 => Positivity.fresh_innovation_smallBall μ k X g C hk hX hg hC hε hε1⟩
 
 /-- Non-vacuity: on the uniform two-point space, a 1 x 2 draw read at the input e₁ (Q = 1 < n = 2) with output gradient
 g = ±1 (nonconstant) and no other contribution: the hypotheses hold and E|S|² ≥ (2 - 1) E g² = 1. -/
@@ -157,9 +158,9 @@ theorem fresh_gaussian_innovation_witness :
   have hint : Integrable (fun z : Fin 2 × (Fin 1 → Fin 2 → ℝ) => ∑ j : Fin 2, z.2 0 j ^ 2)
       (μ.prod (Limits.weightLaw 1 2)) :=
     (integrable_finsetSum _ fun j _ => (Positivity.weightLaw_coord_memLp 1 2 0 j).integrable_sq).comp_snd μ
-  have h := fresh_gaussian_innovation_identity_holds μ 1 2 1 (fun _ => 1) (fun _ _ j => if j = 0 then 1 else 0)
+  have h := (fresh_gaussian_innovation_identity_holds μ 1 2 1 (fun _ => 1) (fun _ _ j => if j = 0 then 1 else 0)
     (fun ω _ _ _ => A ω) (fun _ _ _ _ => 0) measurable_const (Measurable.of_discrete) (by fun_prop)
-    measurable_const (by simpa only [hS] using hint)
+    measurable_const).1 (by simpa only [hS] using hint)
   simp only [hA2] at h
   refine ⟨by norm_num [A], ?_⟩
   norm_num at h ⊢
