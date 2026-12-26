@@ -1115,13 +1115,19 @@ def test_depth_tied_draw_feeds_its_own_input_through_the_stream():
     report = _unbuilt_unstated(e, frozenset({"split reads"}))
     assert set(report.indep) == {"embed", "head"}
     assert "reads init coherence" in report.rejected[_forward_row(e, "W")]
-    # Accept the coherence read to reach each use's premises.
-    report = _unbuilt_unstated(e, frozenset({"split reads", "init coherence"}))
-    rows = report.rejected
+    # Accept the coherence read to reach each use's premises: W_up reads the forward premises on their statement for
+    # it (decided at head only), head on the core's independence; left unstated for W_up, its row rests on them.
+    accept = frozenset({"split reads", "init coherence"})
+    rows = _unbuilt_unstated(e, accept).rejected
     premises = (assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name)
-    assert any(p in rows[_forward_row(e, "W_up")] for p in premises)
-    head = rows[_forward_row(e, "head")]
-    assert assumptions.UNBUILT_CHANGE_INDEPENDENCE.name in head and not any(p in head for p in premises)
+    for use in ("W_up", "head"):
+        row = rows[_forward_row(e, use)]
+        assert assumptions.UNBUILT_CHANGE_INDEPENDENCE.name in row and not any(p in row for p in premises), use
+    dropped = {f"stated {certificate.token(p)} W_up" for p in premises}
+    assert dropped <= set(e.text.splitlines())
+    lines = [line for line in e.text.splitlines() if line not in dropped]
+    row = plants._checked(lines, accept, rebound=True, of=lambda: e).rejected[_forward_row(e, "W_up")]
+    assert any(p in row for p in premises)
 
 
 @needs_core
