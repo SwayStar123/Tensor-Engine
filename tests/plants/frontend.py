@@ -691,10 +691,13 @@ PLANTS = {
     "tensor_engine.frontend:_check_block_inits": Plant(lambda: _blocks(True), lambda: _blocks(False),
                                                        raises=FrontendError),
     **{f"tensor_engine.frontend:_Builder.{name}": tuple(
-        Plant(lambda rows=rows: _tokens(rows), lambda: _tokens(lambda h: torch.cat([h[:3], h[3:]])),
-              raises=FrontendError) for rows in faults)
-       for name, faults in (("check_batch_rows", (lambda h: h[::2],)),
-                            ("join_parts", (lambda h: h[:3], lambda h: h[:3] + h[3:])))},
+        Plant(lambda rows=rows: _tokens(rows), lambda clean=clean: _tokens(clean), raises=FrontendError)
+        for rows in faults)
+       for name, faults, clean in (
+           ("check_batch_rows", (lambda h: h[::2],), lambda h: torch.cat([h[:3], h[3:]])),
+           ("join_parts", (lambda h: h[:3], lambda h: h[:3] + h[3:]), lambda h: torch.cat([h[:3], h[3:]])),
+           ("unstack", (lambda h: torch.cat([h, 2 * h]), lambda h: torch.cat([h, 2 * h])[3:9]),
+            lambda h: torch.cat([h, 2 * h])[6:]))},
     "tensor_engine.frontend:_check_module_flags": Plant(
         lambda: frontend._check_module_flags("emb", [nn.Embedding(10, 8, scale_grad_by_freq=True)]),
         lambda: frontend._check_module_flags("emb", [nn.Embedding(10, 8, padding_idx=0)]), raises=FrontendError),

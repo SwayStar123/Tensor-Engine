@@ -5389,6 +5389,7 @@ class _Builder:
         self.batch_extents: set[int] = set()       # the inputs' batch extents in the base build's example
         self.batch_sources: dict[str, frozenset[str]] = {}     # per node, the inputs whose batch rows it holds
         self.batch_parts: dict[str, tuple] = {}        # per node holding a slice of a batch: `_Part`
+        self.batch_stacks: dict[str, list] = {}       # per batch cat of operands sharing examples: their blocks
         # models[1:] are one build per axis, then the third builds of the axes the pair moves: build_axes gives each
         # one's axis, third_builds each axis's third build's index (its pair build's for an axis the pair does not move)
         moving = [a for a, v in axes.items() if v[2] != v[1]]
@@ -10996,7 +10997,8 @@ class _Builder:
         examples, which a slice, a narrow, a step or a cat of a value with itself selects, drops or duplicates (the
         batch axes of one operand flattened together, every entry kept, hold their product). A
         contiguous slice of a batch is a part of it (`_Part`), carried through ops keeping its rows, which a cat
-        rejoins: one whole's parts in order, end to end; a part used otherwise is refused. Records the
+        rejoins: one whole's parts in order, end to end; a part used otherwise is refused. A cat of operands sharing
+        examples is a stack of them, read only through a view of one operand's block (`unstack`). Records the
         inputs whose rows ``n`` holds (`batch_sources`)."""
         operands = []
         fx.map_arg((n.args, n.kwargs), operands.append)
@@ -11006,6 +11008,9 @@ class _Builder:
             return
         self.batch_sources[n.name] = frozenset().union(*(self.batch_sources[m.name] for m in operands))
         held = {rows for m in operands for rows in self.batch_rows(m)}
+        if any(m.name in self.batch_stacks for m in operands):
+            self.unstack(n, operands, held)
+            return
         parts = [self.batch_parts.get(m.name) for m in operands if self.batch_rows(m)]
         if any(parts):
             self.join_parts(n, parts, held)
@@ -11015,12 +11020,28 @@ class _Builder:
         joined = [rows for m in operands for rows in self.batch_rows(m)[:1]]
         disjoint = sum(len(self.batch_sources[m.name]) for m in operands) == len(self.batch_sources[n.name])
         for rows in self.batch_rows(n):
-            concatenated = op_key(n) in ("cat", "concat") and disjoint and rows == tuple(map(sum, zip(*joined)))
-            if rows not in held and not concatenated and not self.merged_rows(n, operands, rows):
+            joins = op_key(n) in ("cat", "concat") and rows == tuple(map(sum, zip(*joined)))
+            if joins and not disjoint and len(joined) == len(operands):
+                starts = [tuple(map(sum, zip(*joined[:i]))) or (0,) * len(rows) for i in range(len(joined))]
+                self.batch_stacks[n.name] = [(m.name, tuple(zip(start, map(sum, zip(start, block)))))
+                                             for m, start, block in zip(operands, starts, joined)]
+                continue
+            if rows not in held and not (joins and disjoint) and not self.merged_rows(n, operands, rows):
                 part = self.sliced(n, operands)
                 if part is None:
                     raise self.rows_error(n, rows, held)
                 self.batch_parts[n.name] = part
+
+    def unstack(self, n, operands, held) -> None:
+        """``n`` reading a batch cat of operands sharing examples (`batch_stacks`), whose rows repeat them: only a view
+        of exactly one operand's block holds independent examples, that operand's."""
+        part = self.sliced(n, operands)
+        blocks = self.batch_stacks.get(operands[0].name, ()) if part is not None else ()
+        source = next((m for m, ranges in blocks if ranges == part.ranges), None)
+        if source is None:
+            rows = (self.batch_rows(n) or [r for m in operands for r in self.batch_rows(m)])[0]
+            raise self.rows_error(n, rows, held)
+        self.batch_sources[n.name] = self.batch_sources[source]
 
     def merged_rows(self, n, operands, rows) -> bool:
         """Whether ``n`` flattens its one operand's batch axes into one of ``rows`` rows, their product, every entry

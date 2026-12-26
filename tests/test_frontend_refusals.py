@@ -967,8 +967,9 @@ def _tokens(rows):
 @pytest.mark.parametrize("rows", [
     lambda h: h[:3], lambda h: h[3:], lambda h: h[::2], lambda h: h.narrow(0, 1, 4), lambda h: torch.cat([h, h[:1]]),
     lambda h: torch.cat([h, 2 * h]), lambda h: torch.cat([h[3:], h[:3]]), lambda h: h[:3] + h[3:],
-    lambda h: torch.cat([h[:2], h[3:]]),
-], ids=["head", "tail", "step", "narrow", "cat", "duplicated", "parts_reordered", "parts_mixed", "part_dropped"])
+    lambda h: torch.cat([h[:2], h[3:]]), lambda h: torch.cat([h, 2 * h])[3:9],
+], ids=["head", "tail", "step", "narrow", "cat", "duplicated", "parts_reordered", "parts_mixed", "part_dropped",
+        "stack_straddled"])
 def test_rows_selected_from_the_batch_are_refused(rows):
     """Before, these traced with the batch rules of all six rows (the readout's uses counted per row kept)."""
     with pytest.raises(FrontendError, match="leaves a batch axis with"):
@@ -977,9 +978,11 @@ def test_rows_selected_from_the_batch_are_refused(rows):
 
 @pytest.mark.parametrize("rows", [
     lambda h: torch.cat([h[:3], h[3:]]), lambda h: torch.cat([2 * h[:2], h[2:5].sin(), h.narrow(0, 5, 1)]),
-], ids=["halves", "processed_thirds"])
+    lambda h: torch.cat([h, 2 * h])[6:],
+], ids=["halves", "processed_thirds", "stack_block"])
 def test_a_batch_partitioned_and_rejoined_in_order_traces(rows):
-    """Each row still one example, processed apart: a partition is no batch mix (the h[:B//2] / h[B//2:] pattern)."""
+    """Each row still one example, processed apart: a partition is no batch mix (the h[:B//2] / h[B//2:] pattern),
+    nor one operand's block of a stack of the batch's values."""
     assert "out.weight" in _tokens(rows).graph.params
 
 
