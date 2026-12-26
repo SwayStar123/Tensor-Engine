@@ -294,8 +294,9 @@ theorem const_no_cancel_slices {S ι : Type*} [Fintype S] [Fintype ι] [Decidabl
 /-- A term stands in a sum against terms of its sign and smaller ones: Σ |x_i| - Σ |s_i| ≤ Σ |x_i + y_i + s_i|
 where x_i y_i ≥ 0. -/
 -- behind "same sign" and "dominant" in `Env._added` (y: the terms with x's sign pattern; s: the smaller ones, whose
--- mean absolute entry is at most their root mean square; I: all entries, or those where x is large, which is why the
--- sum is large wherever such a term is)
+-- mean absolute entry is at most their root mean square; I: all entries, or those where x is large, a constant
+-- fraction of them, over which the smaller terms then sum to less: which is why the sum is large wherever such a
+-- term is)
 theorem stands_in_sum {ι : Type*} (I : Finset ι) (x y s : ι → ℝ) (h : ∀ i ∈ I, 0 ≤ x i * y i) :
     ∑ i ∈ I, |x i| - ∑ i ∈ I, |s i| ≤ ∑ i ∈ I, |x i + y i + s i| := by
   rw [← Finset.sum_sub_distrib]
@@ -315,6 +316,30 @@ theorem tail_left {ι : Type*} (I : Finset ι) (a y : ι → ℝ) {K : ℝ} (hy 
   have hs := abs_sub_abs_le_abs_sub (a i) (-(y i))
   rw [abs_neg, sub_neg_eq_add] at hs
   linarith [hy i hi]
+
+/-- The entries of a region in slices that hold fewer than k of them number at most k a slice. -/
+-- behind `inside` in `calculus.py`, a mark past a sum: the entries in all the marks of its core lie in the slices
+-- that hold at least k of them, all but a share k / |S| of all entries (k a small fraction of |S|)
+theorem poor_slices_hold_little {L S : Type*} [Fintype L] [DecidableEq L] (G : Finset (L × S)) (k : ℕ) :
+    (G.filter fun p => (G.filter fun q => q.1 = p.1).card < k).card ≤ k * Fintype.card L := by
+  refine (Finset.card_le_mul_card_image (f := Prod.fst) _ k fun a ha => ?_).trans
+    (Nat.mul_le_mul_left k (Finset.card_le_univ _))
+  obtain ⟨p, hp, rfl⟩ := Finset.mem_image.1 ha
+  refine (Finset.card_le_card fun q hq => ?_).trans (Finset.mem_filter.1 hp).2.le
+  exact Finset.mem_filter.2 ⟨(Finset.mem_filter.1 (Finset.mem_filter.1 hq).1).1, (Finset.mem_filter.1 hq).2⟩
+
+/-- So the slices that hold at least k are many: |G| ≤ (their number) |S| + k |L|. -/
+-- behind the mark `Env.mul` gives a sum: where the summands are large on a constant fraction of the entries, the
+-- slices that hold a constant fraction of those are a constant fraction of the slices
+theorem rich_slices_many {L S : Type*} [Fintype L] [Fintype S] [DecidableEq L] (G : Finset (L × S)) (k : ℕ) :
+    G.card ≤ (Finset.univ.filter fun l : L => k ≤ (G.filter fun q => q.1 = l).card).card * Fintype.card S
+      + k * Fintype.card L := by
+  rw [← Finset.card_filter_add_card_filter_not (s := G) fun p : L × S => k ≤ (G.filter fun q => q.1 = p.1).card]
+  refine add_le_add ?_ ?_
+  · rw [← Finset.card_univ (α := S), ← Finset.card_product]
+    refine Finset.card_le_card fun p hp => ?_
+    exact Finset.mem_product.2 ⟨Finset.mem_filter.2 ⟨Finset.mem_univ _, (Finset.mem_filter.1 hp).2⟩, Finset.mem_univ _⟩
+  · simpa only [not_le] using poor_slices_hold_little G k
 
 /-- A tensor times itself needs no overlap: (Σ |x_i|)² ≤ |I| Σ x_i². -/
 -- behind the square in `Env._lower` (a factor times itself) and in `Env.hom` (the power 2): the mean of the squares
@@ -391,9 +416,10 @@ theorem noise_mask_norm {I : Type*} [Fintype I] (M t : I → ℝ) {c : ℝ} (hM 
   nlinarith [h]
 
 /-- A contraction moves across: Σ_j (Σ_i X_i Y_ij) t_j = Σ_i X_i (Σ_j Y_ij t_j). -/
--- justifies: `Env.mul`, noise carried along the other factor's axes (X meets the vector Y t, free of X's draws,
--- and |Y t|² is the sum over rows of the factor's own pairings with t, bounded by its noise). Not proved here: the
--- leaf's case (a Gaussian's inner product with an independent vector, the "fresh" entry below)
+-- justifies: `Env.mul`, noise carried along the other factor's axes where X is noise along every summed axis (X
+-- meets the vector Y t, free of X's draws, at its noise level, and |Y t|² is the sum over rows of the factor's own
+-- pairings with t, bounded by its noise). Not proved here: the leaf's case (a Gaussian's inner product with an
+-- independent vector, the "fresh" entry below)
 theorem noise_carry {I J : Type*} [Fintype I] [Fintype J] (X : I → ℝ) (Y : I → J → ℝ) (t : J → ℝ) :
     ∑ j, (∑ i, X i * Y i j) * t j = ∑ i, X i * ∑ j, Y i j * t j := by
   simp_rw [Finset.sum_mul, Finset.mul_sum]

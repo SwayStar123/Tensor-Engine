@@ -5,7 +5,8 @@ ACTS = {
     "z**2": lambda E, z: E.hom(z, 2, "abs", "square"),
     "z*z": lambda E, z: E.mul(z, z, why="z*z"),
     "|z|**2": lambda E, z: E.hom(E.hom(z, 1, "abs", "abs"), 2, "abs", "square"),
-    "tanh": lambda E, z: E.trans(z, "odd", "tanh"),
+    "tanh": lambda E, z: E.trans(z, "tanh"),
+    "softsign": lambda E, z: E.trans(z, "softsign"),
 }
 
 
@@ -27,7 +28,7 @@ def lora(E):
     A, B = E.param("A", ("r", "m")), E.param("B", ("n", "r"), init=False)
     x, y = E.data(("m",)), E.data()
     h = E.add(E.mul(W, x, ("m",), "W x"), E.mul(B, E.mul(A, x, ("m",), "A x"), ("r",), "B A x"), "W x + B A x")
-    f = E.own(E.mul(w, E.trans(h, "odd", "tanh"), ("n",), "w tanh h"), "output")
+    f = E.own(E.mul(w, E.trans(h, "tanh"), ("n",), "w tanh h"), "output")
     return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
 
 
@@ -74,7 +75,7 @@ def attention(distinct=("s",)):
         k = E.mul(E.param("Wk", ("k", "d")), xs, ("d",), "Wk xs")
         v = E.mul(E.param("Wv", ("v", "d")), xs, ("d",), "Wv xs")
         z = E.mul(E.mul(q, k, ("k",), "q.k"), E.hp("scale"), why="logits")
-        e = E.trans(z, "pos", "exp")
+        e = E.trans(z, "exp")
         p = E.mul(e, E.hom(E.sum(e, ("s",), "sum exp"), -1, why="1/sum"), why="softmax")
         f = E.own(E.mul(E.param("w", ("v",)), E.mul(p, v, ("s",), "p.v"), ("v",), "w o"), "output")
         return E.hom(E.add(f, y, "f + y"), 2, "abs", "square loss")
@@ -94,7 +95,7 @@ def block(E):
     k = E.mul(E.param("Wk", ("k", "d")), keys, ("d",), "Wk xs")
     v = E.mul(E.param("Wv", ("v", "d")), keys, ("d",), "Wv xs")
     z = E.mul(E.mul(q, k, ("k",), "q.k"), E.hp("scale"), why="logits")
-    e = E.trans(z, "pos", "exp")
+    e = E.trans(z, "exp")
     p = E.mul(e, E.hom(E.sum(e, ("s",), "sum exp"), -1, why="1/sum"), why="softmax")
     x = E.add(x, E.mul(E.param("Wo", ("d", "v")), E.mul(p, v, ("s",), "p.v"), ("v",), "Wo a"), "x + attn")
     u = E.hom(E.mul(E.param("W1", ("h", "d")), norm(x, g2, "mlp"), ("d",), "W1 x"), 1, "pos", "relu")
@@ -131,7 +132,7 @@ def sgd(E, name, g):
 
 def adam(E, name, g):
     """Adam with its averages at their fixed point, lr g / (|g| + eps): a bounded odd map of g / eps."""
-    return E.mul(E.hp(f"lr:{name}"), E.trans(E.mul(g, E.hom(E.hp(f"eps:{name}"), -1)), "odd", f"eps:{name}"))
+    return E.mul(E.hp(f"lr:{name}"), E.trans(E.mul(g, E.hom(E.hp(f"eps:{name}"), -1)), "softsign", f"eps:{name}"))
 
 
 def adam_as_written(E, name, g):
@@ -142,14 +143,14 @@ def adam_as_written(E, name, g):
 def adagrad(E, name, g):
     """Adagrad / RMSprop from the accumulator's initial value: lr g / sqrt(g^2 + acc0), a bounded odd map."""
     scaled = E.mul(g, E.hom(E.hp(f"acc0:{name}"), "-1/2"))
-    return E.mul(E.hp(f"lr:{name}"), E.trans(scaled, "odd", f"acc0:{name}"))
+    return E.mul(E.hp(f"lr:{name}"), E.trans(scaled, "isru", f"acc0:{name}"))
 
 
 def adadelta(E, name, g):
     """lr sqrt(acc + eps) g / sqrt(g^2 + eps), where acc is the running average of the squared step."""
     eps, acc = E.hp(f"eps:{name}"), E.hp(f"acc:{name}")
     size = E.hom(E.add(acc, eps, f"acc+eps {name}"), "1/2")
-    step = E.mul(size, E.trans(E.mul(g, E.hom(eps, "-1/2")), "odd", f"eps:{name}"))
+    step = E.mul(size, E.trans(E.mul(g, E.hom(eps, "-1/2")), "isru", f"eps:{name}"))
     E.add(acc, E.hom(step, 2), f"average {name}")                  # the average's fixed point balances its two terms
     return E.mul(E.hp(f"lr:{name}"), step)
 
@@ -160,7 +161,7 @@ def signsgd(E, name, g):
 
 def adamw(E, name, g):
     """Adam with decoupled weight decay: decay and normalised gradient are summed, so they balance."""
-    step = E.trans(E.mul(g, E.hom(E.hp(f"eps:{name}"), -1)), "odd", f"eps:{name}")
+    step = E.trans(E.mul(g, E.hom(E.hp(f"eps:{name}"), -1)), "softsign", f"eps:{name}")
     decay = E.mul(E.hp(f"wd:{name}"), E.total(E.params[name]))
     return E.mul(E.hp(f"lr:{name}"), E.add(step, decay, f"decay {name}"))
 

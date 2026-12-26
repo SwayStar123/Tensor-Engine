@@ -3,7 +3,7 @@ table, and the checker refuses what is false (every plant below was once accepte
 from fractions import Fraction as Q
 
 from balance import check, derive
-from calculus import DEEP, NEGATIVE, SIGNAL, Env, Undecided, V, single
+from calculus import DEEP, NEGATIVE, SIGNAL, Env, Undecided, V, single, where
 from lp import Form
 from models import ACTS, CASES, OPTS, PROGRAMS, attention
 
@@ -33,7 +33,8 @@ for opt in OPTS:                                                    # spellings
         grounds = [site[-1] for site in report["sites"]]
         assert all(grounds) and not any("overlap" in g for g in grounds), (act, opt, report["sites"])
         named = {name for name, _ in report["premises"]}
-        assert named == (set() if act == "relu" and opt != "adam as written" else {"delocalised"}), (act, opt, named)
+        written = {"delocalised"} if opt == "adam as written" else set()
+        assert named == written | {"relu": set(), "tanh": {"light"}}.get(act, {"delocalised"}), (act, opt, named)
         states[act] = state
     assert len({tuple(sorted(s.items())) for s in states.values()}) == 1, (opt, states)
     print(opt, "  ".join(f"{v}={x}" for v, x in sorted(states["relu"].items())))
@@ -48,25 +49,41 @@ for name, (model, dims) in CASES.items():                           # every mode
         for p in less["onset"]:
             assert not less["onset"][p] and not any(g for _, term, _, _, g in less["sites"] if term == p), (name, p)
 
-E = Env({"n": 1, "m": 1, "d": 1, "s": 0, "t": 0}, {f"{kind}:{p}": Q(-1, 2) for kind in ("init", "d") for p in "wWM"},
-        proving=True)
+E = Env({"n": 1, "m": 1, "d": 1, "s": 0, "t": 0},
+        {f"{kind}:{p}": Q(-1, 2) for kind in ("init", "d") for p in "wWMNqc"}, proving=True)
 W, x = E.param("W", ("n", "d")), E.data(("d",))
 u = E.mul(E.param("w", ("d",)), x, ("d",))                          # a scalar Gaussian
 every = E.mul(u, E.one(("n",)))                                     # the same one in every entry: clipped at its
-assert E.add(every, E.mul(E.trans(every, "odd", "clip"), E.one(tag=NEGATIVE))).lo is None    # size, none may be left
+assert E.add(every, E.mul(E.trans(every, "tanh", "clip"), E.one(tag=NEGATIVE))).lo is None    # size, none may be left
 z = E.mul(W, x, ("d",))
 grid = E.data(("s", "t", "d"), distinct=("s", "t"))                 # a token plus a position: not jointly distinct
 M, tiny = E.param("M", ("n", "m")), E.one(size=-2)
 masked = E.mul(E.hom(z, 1, "pos"), M, ("m",))                       # relu(z) g with g a fresh Gaussian vector
 flip = lambda t: E.hom(E.mul(t, E.one(tag=NEGATIVE)), 1, "pos")     # relu(-t)
 cols = E.mul(W, E.data(("s", "d")), ("d",))                         # a few columns: one of them may be the only one
+rows, q = E.sum(E.hom(cols, 1, "pos"), ("s",)), E.param("q", ("d",))    # the row sums of relu(Z); a column mask's draw
+image = lambda P, mask: E.mul(P, E.mul(E.data(("m", "d")), mask), ("m",))   # P's image of the masked columns
+N, on = E.param("N", ("n", "m")), E.hom(q, 1, "pos")
+either = E.add(image(M, on), image(N, flip(q)))                     # large where either mask is: a zone of its own
 PLANTS = {
     "the positive part of a fixed-size Gaussian (zero half of the time)": E.hom(u, 1, "pos"),
     "the same, repeated along a growing axis": E.sum(E.hom(E.mul(u, E.one(("n",))), 1, "pos"), ("n",)),
     "relu(z) relu(-z)": E.mul(E.hom(z, 1, "pos"), flip(z)),
     "c relu(-z) times relu(z)": E.mul(E.mul(tiny, flip(z)), E.hom(z, 1, "pos")),
     "relu(-z) c times relu(z)": E.mul(E.mul(flip(z), tiny), E.hom(z, 1, "pos")),
-    "the sum of a few columns of relu(Z), times relu(-Z)": E.mul(E.sum(E.hom(cols, 1, "pos"), ("s",)), flip(cols)),
+    "the sum of a few columns of relu(Z), times relu(-Z)": E.mul(rows, flip(cols)),
+    "the row sums of relu(Z) times the column sums of relu(-Z), times relu(Z)": E.mul(
+        E.mul(rows, E.sum(flip(cols), ("n",))), E.hom(cols, 1, "pos")),
+    "(relu(z) + a change alone) relu(-z)": E.mul(
+        E.add(E.hom(z, 1, "pos"), E.param("c", ("n",), init=False)), flip(z)),
+    "the init part of relu(z), times relu(-z)": E.mul(E.init(E.hom(z, 1, "pos")), flip(z)),
+    "relu(z)^2 relu(-z)": E.mul(E.hom(E.hom(z, 1, "pos"), 2), flip(z)),
+    "tanh(relu(z)) relu(-z)": E.mul(E.trans(E.hom(z, 1, "pos"), "tanh"), flip(z)),
+    "two images of columns masked by relu(q), times relu(-q)": E.mul(E.add(image(M, on), image(N, on)), flip(q)),
+    "the row sums of relu(S), S large on a zone of its own, times relu(-S)": E.mul(
+        E.sum(E.hom(either, 1, "pos"), ("d",)), flip(either)),
+    "(relu(z) + relu(-z)) relu(z), times relu(-z)": E.mul(
+        E.mul(E.add(E.hom(z, 1, "pos"), flip(z)), E.hom(z, 1, "pos")), flip(z)),
     "a contraction over two spread axes at once": E.mul(grid, E.mul(E.data(("s",)), E.data(("t",))), ("s", "t")),
     "relu(z) g (relu(-z) + relu(-z)), the masks from two copies of z": E.mul(
         masked, E.add(flip(E.mul(W, x, ("d",))), flip(E.mul(W, x, ("d",))))),
@@ -85,16 +102,30 @@ APART = {
 }
 for claim, (X, size) in APART.items():
     assert X.lo.c == size, claim
-full = E.mul(E.add(E.hom(z, 1, "pos"), E.one()), flip(z))           # relu(z) + 1 is large everywhere: it meets relu(-z)
-assert full.lo.c == 0 and "linear" not in full.rests                # as it is written
-assert E.mul(E.sum(E.hom(cols, 1, "pos"), ("s",)), E.hom(cols, 1, "pos")).lo is not None    # a row sum: on its mask;
+full = E.mul(E.add(E.hom(z, 1), E.hom(z, 1, "pos")), flip(z))       # |z| + relu(z) is large wherever |z| is: it meets
+assert full.lo.c == 0 and "linear" not in full.rests                # relu(-z) as it is written
+for narrow, wide in ((frozenset({4, 1}), frozenset({4})), (frozenset({1, 2}), frozenset({1}))):
+    assert where([narrow, wide]) == wide == where([wide, narrow])   # the widest of the marks, in either order
+again = E.sum(E.mul(rows, E.one(("s",))), ("s",))                   # the row sums are large on the rows of their mask,
+for X in (rows, again):                                             # also repeated along the summed axis and summed
+    assert E.mul(X, E.hom(cols, 1, "pos")).lo is not None           # again: they meet the mask itself;
 mask = E.hom(E.mul(M, E.data(("n",)), ("n",)), 1, "pos")            # summed over, a mark is none: the image of a masked
 zoned = E.hom(E.add(E.hom(z, 1, "pos"), flip(z)), 2)                # vector, of one large on a zone of its own, or
-for X in (E.hom(z, 1, "pos"), zoned, E.sum(E.hom(cols, 1, "pos"), ("s",))):     # of a masked matrix's row sums,
+for X in (E.hom(z, 1, "pos"), zoned, rows):                         # of a masked matrix's row sums,
     assert E.mul(E.mul(M, X, ("n",)), mask).lo is not None          # meets any mask
-assert E.trans(E.mul(z, E.one(size=1)), "pos", "a large input").floor is None   # no floor for a sigmoid of it
-assert E.trans(E.mul(z, E.one(size=1)), "odd", "a large input").lo.c == 0       # tanh of it: of order one
-T = Env({"m": 2, "n": 1, "t": 1}, {f"{kind}:{p}": Q(-1, 2) for kind in ("init", "d") for p in "WGuv"}, proving=True)
+large = E.trans(E.mul(E.hom(z, 1), E.one(tag=NEGATIVE, size=1)), "sigmoid", "a large input")
+assert large.floor is None and large.lo is None                     # a sigmoid of -n |z|: no floor, no lower bound
+assert E.trans(E.mul(z, E.one(size=1)), "tanh", "a large input").lo.c == 0      # tanh of it: of order one
+assert E.trans(E.init(z), "sigmoid").floor.c == 0 and ("light", "sigmoid") in E.premises   # of a Gaussian: a premise
+wide = E.mul(E.trans(E.mul(E.init(z), E.one(size=Q(-1, 2))), "tanh", "clip"), E.one(size=Q(1, 2)))  # clipped at sqrt(n)
+for unbounded in (E.mul(z, E.one(size=1)), E.mul(u, E.one(size=1)), E.init(z), wide):   # the exponential of a large
+    try:                                                            # input, of fixed size too, or of entries with
+        E.trans(unbounded, "exp")                                   # no bound of order one on each, is no bounded
+    except Undecided:                                               # map
+        continue
+    raise AssertionError("the exponential of unbounded entries was bounded")
+assert E.trans(E.data(("n",)), "exp").floor.c == 0                  # of bounded entries it is
+T = Env({"m": 2, "n": 1, "t": 1}, {f"{kind}:{p}": Q(-1, 2) for kind in ("init", "d") for p in "WGuvg"}, proving=True)
 W, G, u, v = T.param("W", ("m", "n")), T.param("G", ("n", "m")), T.param("u", ("m",)), T.param("v", ("n",))
 z, z2 = (T.mul(W, T.data(("n",)), ("n",)) for _ in range(2))
 back = lambda Y: T.mul(W, Y, ("m",))                                # W^T Y: more rows are summed than columns left
@@ -105,6 +136,8 @@ assert gain(back(masked), masked) == Q(1, 2)                        # central li
 assert gain(T.sum(T.mul(back(masked), T.data(("n",))), ("n",)), back(masked)) == Q(1, 2)    # and still noise after
 for Y in (z, T.mul(T.hom(z, 0, "pos"), z2)):                        # vectors aligned with W: the operator norm
     assert gain(back(Y), Y) == 1 and gain(T.sum(T.mul(back(Y), T.data(("n",))), ("n",)), back(Y)) == 1
+lined = T.mul(T.mul(T.param("g", ("t",)), z), T.mul(W, T.data(("t",))), ("m", "t"))    # (g . c) W^T z: noise from g
+assert gain(T.sum(T.mul(lined, T.data(("n",))), ("n",)), lined) == 1    # along t alone, so W's is none of its own
 folded, image = T.mul(T.hom(u, 0, "odd"), u), T.mul(G, v, ("n",))   # |u|: a factor that knows the draw; and G v
 signs = T.hom(T.mul(G, T.data(("n",)), ("n",)), 0, "odd")           # sign(G d) knows G, one of the two draws of G v
 for Y in (folded, T.mul(signs, image)):
@@ -115,9 +148,9 @@ T.mul(turns, T.mul(G, T.mul(v, T.data(("t",))), ("n",)), ("m",), "rewritten")   
 assert ("delocalised", "rewritten") in T.premises                   # premise it names stays;
 T.mul(turns, T.mul(G, T.mul(T.hom(v, 1), T.data(("t",))), ("n",)), ("m",), "unused")    # with |v|, no noise, it is no
 assert ("delocalised", "unused") not in T.premises                  # smaller: a rewriting not used names nothing
-clip = lambda X, size: T.mul(T.trans(T.mul(X, T.one(size=-size)), "odd", "clip"), T.one(tag=NEGATIVE, size=size))
+clip = lambda X, size: T.mul(T.trans(T.mul(X, T.one(size=-size)), "tanh", "clip"), T.one(tag=NEGATIVE, size=size))
 tail = T.add(u, clip(u, Q(-1, 2)))                                  # u less u clipped at its size: its tail is left,
-assert "tail" in tail.rests and tail.half                           # on entries of its own (zero where u is small);
+assert "tail" in tail.rests and tail.marks                          # on entries of its own (zero where u is small);
 assert T.add(u, clip(u, 0)).lo is None                              # clipped above its size, nothing need be;
 assert not T.add(T.init(u), clip(u, Q(-1, 2))).src                  # and what is left is no Gaussian part of u
 twice = T.add(u, T.mul(u, T.one()))                                 # u + u has u's signs: <sign(u + u), u> is a sum
@@ -164,7 +197,7 @@ assert count(small(Q(-3, 2)), a) == 2                               # and the ch
 T.recording = False
 squares = T.mul(T.mul(u, W), W, ("m",))                             # sum_m u_m W_mn^2: along n its mean is not noise,
 assert gain(T.mul(squares, T.data(("n",)), ("n",)), squares) == 1   # as the first factor knows W too
-assert T.trans(back(z), "odd", "bounds apart").lo is None           # tanh of a large tensor that may be mostly zero
+assert T.trans(back(z), "tanh", "bounds apart").lo is None           # tanh of a large tensor that may be mostly zero
 c = T.init(T.mul(v, T.data(("n", "t")), ("n",)))                    # a scale for each column, free of u
 T.depth = DEEP                                                      # as written, with no rewriting:
 T.mul(T.mul(T.init(u), c), T.mul(a, c), ("m",), "columns")          # c_t^2 <u, a>: the columns' levels multiply, so
@@ -181,7 +214,7 @@ assert T.mul(rowed, T.data(("m",)), ("m",)).lo is None              # summed aga
 assert "overlap" in T.mul(rowed, T.data(("m",))).rests              # and entry by entry the two must overlap
 tall = T.mul(G, T.mul(G, T.data(("n",)), ("n",)), ("m",))           # like W^T z, a Gaussian part less a few directions
 assert "overlap" in T.mul(back(z), tall).rests                      # under bounds that are apart: each may sit there;
-known = T.mul(T.init(v), T.trans(T.init(T.mul(v, T.data(("n",)), ("n",))), "pos", "sigmoid"))  # so may |tall| against
+known = T.mul(T.init(v), T.trans(T.init(T.mul(v, T.data(("n",)), ("n",))), "sigmoid"))  # so may |tall| against
 assert "overlap" in T.mul(known, T.hom(tall, 1, "abs")).rests       # v times a scalar that knows v: no longer exact
 K = Env({"m": 1, "n": 1, "r": 1, "t": 0}, {"init:W": Q(-1, 2), "init:w": Q(-1, 2)}, proving=True)   # untrained draws
 W3, w = K.param("W", ("m", "n", "r"), trained=False), K.param("w", ("n",), trained=False)
@@ -232,7 +265,7 @@ def reread(weights, vectors, summed=("s",), other=None, again=False):
     """<W^T c, the vectors> over v, where c is a function of W a (and of a second W a with ``again``), a being the
     vectors pooled over ``summed`` with the weights: given W a, W^T c is Gaussian only across a."""
     z = [F.mul(W, F.mul(weights, vectors, summed), ("v",)) for _ in range(1 + again)]
-    c = F.trans(F.add(*z) if again else z[0], "pos", "c")
+    c = F.trans(F.add(*z) if again else z[0], "sigmoid", "c")
     return F.mul(F.mul(W, c, ("d",)), other or vectors, ("v",))
 
 
