@@ -227,12 +227,12 @@ def gradOf (c : Cert) (rs : List Replay) (ss : Scales) (w : Swept) (p : String) 
          vars := readVars c rs ex above, ops := above }
 
 /-- The (claim, premise) pairs step claims `claims` rest on at parameter `p`'s uses, each stated for the use or for
-    `p`'s step (`stepStated`: its rendered rule's, which no exponent row reads) and not decided by the engine. -/
+    `p`'s step (`stepStated`: its rendered rule's, which no exponent row reads) and not decided there by the engine. -/
 def stepRests (c : Cert) (p : String) (claims : List String) : Checked (List Source) :=
   (c.ops.zipIdx.filter (·.1.param == some p)).flatMapM fun (g, j) => do
     let rests := restsOn c j .change claims
     if let some (claim, premise) := rests.find? fun (_, premise) =>
-        !(c.statedFor g.out premise || c.stepStated.contains (premise, p)) || (c.decided.lookup premise).isSome then
+        !(c.statedFor g.out premise || c.stepStated.contains (premise, p)) || c.decidedHere g.out premise then
       throw ⟨"unstated premise", s!"{claim} rests on {premise}, not stated undecided for {p}'s step"⟩
     pure (rests.map fun (claim, premise) => ({ premise, claim := some claim, site := some (j, .change) } : Source))
 

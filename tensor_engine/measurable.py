@@ -331,7 +331,7 @@ def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
     from .primitives import of
     stated = of(op).stated(op, assumptions)
     use = op.output.name if op.param is None else f"{op.output.name} (weight {op.param.name})"
-    return tuple(Decided(s.name, Decision.DERIVED, f"{use}: `measurable.{holds.__name__}`")
+    return tuple(Decided(s.name, Decision.DERIVED, f"{use}: `measurable.{holds.__name__}`", at=(op.output.name,))
                  for s, holds in of(op).certificates(op).items() if s in stated and holds(facts, op))
 
 

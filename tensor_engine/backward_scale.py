@@ -335,16 +335,18 @@ def reading(regime: Stated, use: str | None, certified: dict[str, Budget]) -> St
 
 def decided(graph, assumptions) -> tuple[Decided, ...]:
     """Both scales' certificates of the uses whose input depends on a trained parameter, one per outcome (undecided:
-    their regime stays stated)."""
+    their regime stays stated); a derived one is at every use either scale certifies, where `reading` may swap its
+    regime."""
     from .provenance import trainable_upstream
     upstream = trainable_upstream(graph)
     read = {op.output.name for op in graph.ops if op.param is not None and upstream[op.inputs[0].name]}
+    found = {scale: budgets(graph, replace(assumptions, gradient_scale=scale)) for scale in REGIMES}
+    swapped = tuple(sorted({use for b in found.values() for use, budget in b.items() if budget.certified}))
     out = []
     for scale, regime in REGIMES.items():
-        found = budgets(graph, replace(assumptions, gradient_scale=scale))
         for outcome, certified in ((Decision.DERIVED, True), (Decision.UNDECIDED, False)):
-            uses = [use for use, b in found.items() if use in read and b.certified == certified]
-            if reasons := list(dict.fromkeys(found[use].reason for use in uses)):
+            if reasons := list(dict.fromkeys(b.reason for use, b in found[scale].items()
+                                             if use in read and b.certified == certified)):
                 tail = " (Gaussian draws; `init_law.stated` restates the regime under another law)" if certified else ""
-                out.append(Decided(regime.name, outcome, "; ".join(reasons) + tail, at=tuple(uses)))
+                out.append(Decided(regime.name, outcome, "; ".join(reasons) + tail, at=swapped if certified else ()))
     return tuple(out)

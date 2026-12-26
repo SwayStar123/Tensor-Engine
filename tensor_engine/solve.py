@@ -1788,13 +1788,18 @@ def _decide_desiderata(graph: Graph, d: Derivation) -> None:
 
 def _decided_by_ops(graph: Graph, assumptions: Assumptions) -> tuple[Decided, ...]:
     """The ops' decided obligations (`Primitive.decided`, and the readings `measurable` certifies), one per name and
-    outcome, their reasons joined."""
+    outcome, their reasons joined and their ops united (every op if one names none)."""
     facts = measurable.analyse(graph)
     reasons: dict[tuple[str, Decision], set[str]] = {}
+    scopes: dict[tuple[str, Decision], set[str] | None] = {}
     for op in graph.ops:
         for item in primitives.of(op).decided(op, assumptions) + measurable.decided(op, facts, assumptions):
-            reasons.setdefault((item.name, item.outcome), set()).add(item.reason)
-    return tuple(Decided(name, outcome, "; ".join(sorted(why))) for (name, outcome), why in sorted(reasons.items()))
+            key = (item.name, item.outcome)
+            reasons.setdefault(key, set()).add(item.reason)
+            scope = scopes.setdefault(key, set())
+            scopes[key] = None if scope is None or not item.at else scope | set(item.at)
+    return tuple(Decided(name, outcome, "; ".join(sorted(why)), at=tuple(sorted(scopes[name, outcome] or ())))
+                 for (name, outcome), why in sorted(reasons.items()))
 
 
 def unattained_below(d: Derivation, name: str) -> bool:

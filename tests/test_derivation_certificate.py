@@ -279,19 +279,45 @@ def test_only_an_undecided_record_leaves_its_stated_premise_undecided():
 @needs_core
 def test_a_decision_withdraws_its_premises_statement_only_at_the_ops_it_names():
     """A `decided` line naming ops (`Decided.at`) withdraws the statement of `change terms not anticorrelated`, which
-    mlp's dense layers read (`Cert.premised`), at those ops alone; naming none, at every op."""
+    mlp's dense layers read (`Cert.premised`), at those ops alone: off them the verdicts are the clean ones; on one of
+    them none certifies; naming no op or every op, they are those of the premise left unstated."""
     _, e = _emitted()
+    statement = "stated " + certificate.token(_NONCANCELLING)
 
-    def certified(at: tuple[str, ...]) -> int:
-        decided = (Decided(_NONCANCELLING, Decision.DERIVED, "`y`", at=at),)
-        lines = e.text.split("\n") + [certificate.decided_line(*item) for item in
-                                       certificate._decisions(SimpleNamespace(decided=decided, lazy=lambda: ()), [])]
+    def report(lines: list[str]):
         bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-        report, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
-        return sum(verdict == "certified" for verdict in report.verdicts.values())
+        checked, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
+        return checked.verdicts
 
-    assert certified(("h0",)) == certified(("h0", "h1")) == 9
-    assert certified(("W_h1",)) == certified(("h0", "W_out")) == certified(()) == 0
+    def decided(at: tuple[str, ...]):
+        items = (Decided(_NONCANCELLING, Decision.DERIVED, "`y`", at=at),)
+        return report(e.text.split("\n") + [certificate.decided_line(*item) for item in
+                                            certificate._decisions(SimpleNamespace(decided=items, lazy=lambda: ()), [])])
+
+    clean = report(e.text.split("\n"))
+    unstated = report([line for line in e.text.split("\n") if line != statement])
+    assert statement in e.text.split("\n") and clean != unstated
+    assert decided(("h0",)) == decided(("h0", "h1")) == clean
+    assert decided(()) == decided(tuple(o.output.name for o in _emitted()[0].graph.ops)) == unstated
+    for at in (("W_h1",), ("h0", "W_out")):
+        verdicts = decided(at)
+        assert verdicts.keys() == clean.keys() and "certified" not in verdicts.values(), at
+
+
+def test_an_engine_decision_names_the_ops_it_discharged_and_none_stating_its_premise():
+    """lookup_mlp's forward independence, discharged per use (`measurable.decided`): its `decided` line names exactly
+    those uses, none of which keeps a `stated` line of it."""
+    derivation, (e,) = certificate.emit(lambda: derive_for(M.lookup_mlp(), ADAM))
+    facts = measurable.analyse(derivation.graph)
+    lines = e.text.split("\n")
+    scoped = [line.split() for line in lines if line.startswith("decided ") and len(line.split()) == 4]
+    assert scoped
+    for _, name, _, ops in scoped:
+        premise = certificate.untoken(name)
+        at = {certificate.untoken(op) for op in ops.split(",")}
+        assert at == {op.output.name for op in derivation.graph.ops
+                      if any(item.name == premise for item in measurable.decided(op, facts, derivation.assumptions))}
+        assert not any(f"stated {name} {certificate.token(op)}" in lines for op in at), premise
 
 
 @needs_core

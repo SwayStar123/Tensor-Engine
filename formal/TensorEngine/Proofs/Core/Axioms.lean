@@ -392,7 +392,7 @@ namespace TensorEngine.Core.Cert
 #print axioms floorPremised_stated
 #print axioms decidedHere_iff
 #print axioms premised_iff
-#print axioms premised_failed
+#print axioms premised_unscoped
 #print axioms premised_undecided
 #print axioms coreAverage_true
 

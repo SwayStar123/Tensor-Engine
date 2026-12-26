@@ -145,8 +145,8 @@ structure Cert where
   assume : Protocol.Fields                -- the derivation's assumptions (rulecheck fields, `aas` per op), echoed
   stated : List String                    -- premises stated for the whole derivation
   statedAt : List (String × String) := [] -- (premise, op output): stated for that op only
-  decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
-  decidedOps : List (String × Option (List String)) := []   -- per decided line: the ops it decided at (none: every op)
+  decided : List (String × String)        -- (premise, how): decided by the engine's Python (where: `decidedOps`)
+  decidedOps : List (String × Option (List String))   -- per decided line: the ops it decided at (none: every op)
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   sxs : List (String × Rules.Step.Reading) := []    -- each stepped parameter's step reading (`sx`; trusted as `xf` is)
   coefs : List (String × String × Option Rat) := []  -- the step coefficients: kind, parameter, exponent (none: no one scale)
@@ -455,11 +455,10 @@ def wholePremises : List String := [limitPremise]
 def Cert.statedFor (c : Cert) (out p : String) : Bool :=
   c.stated.contains p || !wholePremises.contains p && c.statedAt.contains (p, out)
 
-/-- The engine decided premise `p` at op output `out`: by a decided line naming no op or naming `out`, or by any
-    failed one (`failed`, `failed:` and its rays: a failure is not scoped to ops). -/
+/-- The engine decided premise `p` at op output `out`: by a decided line naming no op (every failed one: `line`) or
+    naming `out`. -/
 def Cert.decidedHere (c : Cert) (out p : String) : Bool :=
-  c.decided.any (fun (q, how) => q == p && how.startsWith "failed") ||
-    c.decidedOps.any fun (q, ops) => q == p && ops.all (·.contains out)
+  c.decidedOps.any fun (q, ops) => q == p && ops.all (·.contains out)
 
 /-- Premise `p` may be read at op output `out`: stated for it and not decided there by the engine. -/
 def Cert.premised (c : Cert) (out p : String) : Bool :=
@@ -692,8 +691,8 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
 /-- What claim `claim`'s premise `premise`, not shown at op output `out`, gives way to (`Generated.momentAlternatives`):
-    where the premise is not stated undecided there and each of a nonempty list of alternative premises is. A premise
-    the engine's Python decided is not stated undecided, so it too gives way to the (weaker) alternative premises. -/
+    where the premise is not read there (`Cert.premised`) and each of a nonempty list of alternative premises is. A
+    premise the engine's Python decided there is not read, so it too gives way to the (weaker) alternative premises. -/
 def Cert.alternative (c : Cert) (out claim premise : String) : Option Generated.MomentAlternative := do
   let a ← Generated.momentAlternatives.find? fun a => a.claim == claim && a.premise == premise
   let premised := c.premised out
@@ -740,7 +739,8 @@ def unstated (c : Cert) (op : Nat) (rests : List (String × String)) : Option Re
   let out := ((c.ops[op]?).map (·.out)).getD ""
   let missing := rests.find? fun (_, premise) => !c.premised out premise
   missing.map fun (claim, premise) =>
-    match if c.decidedHere out premise then c.decided.lookup premise else Option.none with
+    let deciding := (c.decided.zip c.decidedOps).find? fun ((q, _), (_, ops)) => q == premise && ops.all (·.contains out)
+    match deciding.map (·.1.2) with
     | some how =>
       let also := if c.statedFor out premise then ", and listed stated" else ""
       let why := if independentPremises.contains premise || premise == productPremise || premise == positionPremise ||
@@ -1152,23 +1152,27 @@ def line (c : Cert) (l : String) : Except String Cert := do
     let entry := (kind, ← Protocol.pctDecode n, ← if q == "-" then pure none else some <$> rat q)
     if c.coefs.any fun e => e.1 == entry.1 && e.2.1 == entry.2.1 then throw s!"two coef lines of {kind} {n}"
     pure { c with coefs := c.coefs ++ [entry] }
-  | "decided" :: n :: how :: scope => do
+  | "decided" :: n :: h :: scope => do
     let premise ← Protocol.pctDecode n
+    let how ← Protocol.pctDecode h
     let ops ← match scope with
       | [] => pure Option.none
-      | [ops] => some <$> (ops.splitOn ",").mapM fun o => do
+      | [ops] => do
+        if how.startsWith "failed" || wholePremises.contains premise then
+          throw s!"a decided line of {premise}: a failure or a premise on the whole model names no op"
+        some <$> (ops.splitOn ",").mapM fun o => do
           let out ← Protocol.pctDecode o
           if !c.ops.any (·.out == out) then throw s!"a decided line at {out}, no op's output"
           pure out
       | _ => throw "a decided line: name, how and at most one op list"
-    pure { c with graph := c.graph ++ [l], decided := c.decided ++ [(premise, ← Protocol.pctDecode how)],
+    pure { c with graph := c.graph ++ [l], decided := c.decided ++ [(premise, how)],
                   decidedOps := c.decidedOps ++ [(premise, ops)] }
   | ts => throw s!"bad certificate line {ts.take 3}"
 
 def parse (text : String) : Except String Cert := do
   let empty : Cert := { graph := [], ops := [], vars := [], axis := "",
                         lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
-                        calls := [], whys := [], assume := [], stated := [], decided := [] }
+                        calls := [], whys := [], assume := [], stated := [], decided := [], decidedOps := [] }
   let c ← (text.splitOn "\n").foldlM line empty
   let c := { c with ops := decideLives (decideZeros c.ops) }
   let c : Cert := { c with ops := c.ops.map fun g => (g.decideSums (produced c)).decideOdd }
