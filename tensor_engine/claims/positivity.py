@@ -719,7 +719,22 @@ def _keeps_input_scale(op, init) -> bool:
     return keeps_input_scale(op, init.assumptions)
 
 
+def _unit_entries(op, init) -> bool:
+    """An rms statistic, or a layer one over a growing group (one entry centres to 0), as the core's `unitEntries`."""
+    powers = [p for _, p in op.attrs["over"].size.powers]
+    return op.attrs["norm_kind"] == "rms" or (op.attrs["norm_kind"] == "layer" and any(p > 0 for p in powers)
+                                              and all(p >= 0 for p in powers))
+
+
+# a norm's own gain update y dG: scale mu where y's entries have unit mean square (an rms or layer statistic above its
+# floor; a unit-L2 entry is D^-1/2 of it), mu + x0 on the floor where y = x / sqrt(eps + ms) is x's own scale (rms: an
+# uncentred x; a layer statistic's centred x can be smaller)
+NORM_OWN_UPDATE = {('norm', 'delta', 'passthrough', 0, 'mu'): {"unit mean-square entries": _unit_entries},
+                   ('norm', 'delta', 'passthrough', 0, 'mu+x0'): {
+                       "uncentred entries": lambda op, init: op.attrs["norm_kind"] == "rms"}}
+
 STRUCTURAL = {
+    **NORM_OWN_UPDATE,
     ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): {
         "self-contraction": lambda op, init: op.inputs[0] is op.inputs[1]},
     **{('norm', 'backward', f'{kind}_norm_backward', 0, role): {condition: _backward_entries}
@@ -1251,8 +1266,9 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('norm', 'delta', 'l2_norm_output', 0, 'sigma'):
         ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
          'to the input (a rotation by Theta(1))'),
-    **{('norm', 'delta', 'passthrough', 0, role): "upper_only: the gain's own update: " + OWN_STEP
-       for role in ('mu', 'mu+x0')},
+    # the gain's own update y dG on the normalised entries y (`Proofs/Core/NormEntries.lean`), as gain_delta's x dw: a tie
+    # with the gain acting on the entries' change is the sum's (stated)
+    **{key: TIES_CONDITIONAL for key in NORM_OWN_UPDATE},
     # the floor-bound update dG x / sqrt(eps) has scale mu + x; the rule's nominal mu omits an l2 entry's D^-1/2
     ('norm', 'delta', 'l2_norm_output', 0, 'mu+x0'):
         'upper_only: over-estimates by size / 2 (the vector length times the nominal mu, not the unit-L2 entries)',

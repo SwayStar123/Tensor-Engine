@@ -18,6 +18,7 @@ import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Moments
+import TensorEngine.Proofs.Core.NormEntries
 import TensorEngine.Proofs.Core.NetsorGrad
 import TensorEngine.Proofs.Core.NetsorTermPasses
 import TensorEngine.Proofs.Core.NetsorTie
@@ -665,6 +666,20 @@ namespace TensorEngine.Core.Lookup
 #print axioms sign_update_onehot_abs
 
 end TensorEngine.Core.Lookup
+
+namespace TensorEngine.Core.NormEntries
+
+#print axioms unit_iff
+#print axioms uncentred_iff
+#print axioms rmsnormGain_own_update
+#print axioms flat_step_ms
+#print axioms rmsnorm_ms
+#print axioms rmsnormGain_own_update_ms
+#print axioms rmsnormGain_own_update_unit
+#print axioms layernormGain_own_update_unit
+#print axioms rmsnormGain_own_update_floor
+
+end TensorEngine.Core.NormEntries
 
 namespace TensorEngine.Core.Structure
 

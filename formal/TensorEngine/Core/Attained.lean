@@ -225,7 +225,7 @@ def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr →
   | .var .grown => ["grown"]
   | .var .mu => ["mu"]
   | .var .sigma => ["sigma"]
-  | .cat a b | .ite _ a b | .orElse a b => directRoutes rt lets a ++ directRoutes rt lets b
+  | .cat a b | .ite _ a b | .orElse a b | .saturate a b => directRoutes rt lets a ++ directRoutes rt lets b
   -- `a`'s value is discarded: only its emissions reach a result
   | .seq a b => (directRoutes rt lets a).filter (·.startsWith "emit ") ++ directRoutes rt lets b
   | .need b _ | .prune b | .maxOf b | .term b _ _ => directRoutes rt lets b
@@ -236,6 +236,10 @@ def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr →
     let (toInit, toGrown) := actingRoutes rt.channel decorrelates
     directParts rt lets init grown toInit toGrown 0 parts
   | .sum a b => (directRoutes rt lets a).flatMap fun x => (directRoutes rt lets b).map (joinRoles x)
+  -- over the unit a quotient is its numerator; a claim-covered numerator covers it, as a factor covers a product; any
+  -- other direct quotient has no role name
+  | .sub a .unit => directRoutes rt lets a
+  | .sub a _ => (directRoutes rt lets a).map fun _ => "?"
   | .none | .require .. | .regime .. => []
   | .scale _ _ _ b => if rt.gains then directRoutes rt lets b else []
   | .claim c args present => if !rt.gains then [] else match args with
