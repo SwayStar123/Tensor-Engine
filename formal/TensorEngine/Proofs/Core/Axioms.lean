@@ -12,6 +12,7 @@ import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lineage
+import TensorEngine.Proofs.Core.LineageSite
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
@@ -603,6 +604,46 @@ namespace TensorEngine.Core.Lineage
 #print axioms fanned_ok
 
 end TensorEngine.Core.Lineage
+
+namespace TensorEngine.Core.Lineage.Width
+
+#print axioms packed_index
+#print axioms all_widths
+#print axioms all_sites
+#print axioms graph_value
+#print axioms strict
+#print axioms diluted
+#print axioms physical_check
+#print axioms physical_strict
+#print axioms alias_bad
+#print axioms two_ok
+#print axioms score_moment
+#print axioms gaussian_score
+#print axioms score_upper
+#print axioms lower_check
+#print axioms lower_strict
+
+end TensorEngine.Core.Lineage.Width
+
+namespace TensorEngine.Core.Lineage.Lower
+
+#print axioms lower_val
+#print axioms chain_val
+#print axioms eval_graph
+#print axioms chain_graph
+#print axioms off_support
+#print axioms chain_off_support
+#print axioms pack_valid
+#print axioms block_val
+#print axioms site_graph
+#print axioms pack_check
+#print axioms site_strict
+#print axioms cone_strict
+#print axioms Witness.separated
+#print axioms Witness.tied
+#print axioms Witness.joint
+
+end TensorEngine.Core.Lineage.Lower
 
 namespace TensorEngine.Core.Overlap
 
