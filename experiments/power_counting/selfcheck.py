@@ -56,12 +56,17 @@ every = E.mul(u, E.one(("n",)))                                     # the same o
 assert E.add(every, E.mul(E.trans(every, "odd", "clip"), E.one(tag=NEGATIVE))).lo is None    # size, none may be left
 z = E.mul(W, x, ("d",))
 grid = E.data(("s", "t", "d"), distinct=("s", "t"))                 # a token plus a position: not jointly distinct
-masked = E.mul(E.hom(z, 1, "pos"), E.param("M", ("n", "m")), ("m",))    # relu(z) g with g a fresh Gaussian vector
+M, tiny = E.param("M", ("n", "m")), E.one(size=-2)
+masked = E.mul(E.hom(z, 1, "pos"), M, ("m",))                       # relu(z) g with g a fresh Gaussian vector
 flip = lambda t: E.hom(E.mul(t, E.one(tag=NEGATIVE)), 1, "pos")     # relu(-t)
+cols = E.mul(W, E.data(("s", "d")), ("d",))                         # a few columns: one of them may be the only one
 PLANTS = {
     "the positive part of a fixed-size Gaussian (zero half of the time)": E.hom(u, 1, "pos"),
     "the same, repeated along a growing axis": E.sum(E.hom(E.mul(u, E.one(("n",))), 1, "pos"), ("n",)),
     "relu(z) relu(-z)": E.mul(E.hom(z, 1, "pos"), flip(z)),
+    "c relu(-z) times relu(z)": E.mul(E.mul(tiny, flip(z)), E.hom(z, 1, "pos")),
+    "relu(-z) c times relu(z)": E.mul(E.mul(flip(z), tiny), E.hom(z, 1, "pos")),
+    "the sum of a few columns of relu(Z), times relu(-Z)": E.mul(E.sum(E.hom(cols, 1, "pos"), ("s",)), flip(cols)),
     "a contraction over two spread axes at once": E.mul(grid, E.mul(E.data(("s",)), E.data(("t",))), ("s", "t")),
     "relu(z) g (relu(-z) + relu(-z)), the masks from two copies of z": E.mul(
         masked, E.add(flip(E.mul(W, x, ("d",))), flip(E.mul(W, x, ("d",))))),
@@ -69,6 +74,24 @@ PLANTS = {
 }
 for claim, X in PLANTS.items():
     assert X.lo is None, claim
+less = lambda X: E.mul(X, E.one(size=-1))                           # a sum is large where the term that stands is:
+lean = E.add(E.hom(z, 1, "pos"), tiny)                              # relu(z) + c where z is positive, and there alone
+both = E.mul(lean, E.add(flip(z), less(E.hom(z, 1, "pos"))))        # it meets a factor, also one found by linearity
+APART = {
+    "(relu(z) + c) (relu(-z) + c) = c |z|": (E.mul(lean, E.add(flip(z), tiny)), -2),
+    "(relu(z) + c) (relu(-z) + relu(z) / n)": (both, -1),
+    "the same times relu(-z)": (E.mul(both, flip(z)), -2),
+    "(relu(z) + c + relu(-z) / n) relu(-z)": (E.mul(E.add(lean, less(flip(z))), flip(z)), -1),
+}
+for claim, (X, size) in APART.items():
+    assert X.lo.c == size, claim
+full = E.mul(E.add(E.hom(z, 1, "pos"), E.one()), flip(z))           # relu(z) + 1 is large everywhere: it meets relu(-z)
+assert full.lo.c == 0 and "linear" not in full.rests                # as it is written
+assert E.mul(E.sum(E.hom(cols, 1, "pos"), ("s",)), E.hom(cols, 1, "pos")).lo is not None    # a row sum: on its mask;
+mask = E.hom(E.mul(M, E.data(("n",)), ("n",)), 1, "pos")            # summed over, a mark is none: the image of a masked
+zoned = E.hom(E.add(E.hom(z, 1, "pos"), flip(z)), 2)                # vector, of one large on a zone of its own, or
+for X in (E.hom(z, 1, "pos"), zoned, E.sum(E.hom(cols, 1, "pos"), ("s",))):     # of a masked matrix's row sums,
+    assert E.mul(E.mul(M, X, ("n",)), mask).lo is not None          # meets any mask
 assert E.trans(E.mul(z, E.one(size=1)), "pos", "a large input").floor is None   # no floor for a sigmoid of it
 assert E.trans(E.mul(z, E.one(size=1)), "odd", "a large input").lo.c == 0       # tanh of it: of order one
 T = Env({"m": 2, "n": 1, "t": 1}, {f"{kind}:{p}": Q(-1, 2) for kind in ("init", "d") for p in "WGuv"}, proving=True)
@@ -93,16 +116,17 @@ assert ("delocalised", "rewritten") in T.premises                   # premise it
 T.mul(turns, T.mul(G, T.mul(T.hom(v, 1), T.data(("t",))), ("n",)), ("m",), "unused")    # with |v|, no noise, it is no
 assert ("delocalised", "unused") not in T.premises                  # smaller: a rewriting not used names nothing
 clip = lambda X, size: T.mul(T.trans(T.mul(X, T.one(size=-size)), "odd", "clip"), T.one(tag=NEGATIVE, size=size))
-assert "tail" in T.add(u, clip(u, Q(-1, 2))).rests                  # u less u clipped at its size: its tail is left;
+tail = T.add(u, clip(u, Q(-1, 2)))                                  # u less u clipped at its size: its tail is left,
+assert "tail" in tail.rests and tail.half                           # on entries of its own (zero where u is small);
 assert T.add(u, clip(u, 0)).lo is None                              # clipped above its size, nothing need be;
 assert not T.add(T.init(u), clip(u, Q(-1, 2))).src                  # and what is left is no Gaussian part of u
 twice = T.add(u, T.mul(u, T.one()))                                 # u + u has u's signs: <sign(u + u), u> is a sum
 assert T.mul(T.hom(twice, 0, "odd"), u, ("m",)).lo is not None      # of sizes
 level = T.mul(T.init(z), T.one(size=Q(-1, 2)))                      # u + c W x - clip(u): W x is independent of u, the
 for a, b, c in ((T.init(u), level, clip(u, Q(-1, 2))), (level, clip(u, Q(-1, 2)), T.init(u))):   # clip bounded; and a
-    total = T.add(T.add(a, b), c)                                   # sum is its terms, however it is bracketed. Of
-    assert {"independent", "tail"} <= total.rests                   # the two Gaussian parts only W x's is still one:
-    assert {draw for draw, *_ in total.src} == {"W"}                # the clip knows u
+    total = T.add(T.add(a, b), c)                                   # sum is its terms, however it is bracketed. No
+    assert {"independent", "tail"} <= total.rests and not total.src # Gaussian part is kept: the clip knows u, and W x
+assert {draw for draw, *_ in T.add(T.init(u), level).src} == {"u"}  # is one on the data premise, not on these grounds
 few = back(T.mul(z, u))
 assert few.lo is not None                                           # few images of W: a lower bound
 assert T.add(few, T.mul(few, T.one(tag=NEGATIVE))).lo is None       # less itself: an image over the same side
@@ -118,10 +142,13 @@ assert not T.add(more, more).tag                                    # u plus it 
 assert T.add(u, more).tag not in (u.tag, more.tag)                  # signs
 loud = T.add(z, more)                                               # W x plus more of unknown size: bounds apart, so it
 assert "overlap" in T.mul(T.add(u, project), loud).rests            # may sit on the few directions that sum lacks;
-assert T.mul(loud, loud, ("m",)).rests == T.sum(T.hom(loud, 2), ("m",)).rests   # times itself it is its square
+square = T.mul(loud, loud, ("m",))                                  # times itself it is its square, which two
+assert square.lo is not None and square.rests == T.sum(T.hom(loud, 2), ("m",)).rests    # functions of it are not
+assert "overlap" in T.mul(T.hom(loud, 1), T.hom(loud, 2)).rests
 ones = T.one(("m",))                                                # a + (1 + u) and (a + u) + 1 are one tensor: a
 bracketed = [T.add(a, T.add(ones, u)), T.add(T.add(a, u), ones)]    # function of the same one, on the same grounds
-assert len({T.mul(X, T.hom(X, 1)).rests for X in bracketed}) == 1
+products = [T.mul(X, T.hom(X, 1)) for X in bracketed]
+assert products[0].lo is not None and products[0].rests == products[1].rests
 tilted = T.add(a, T.mul(T.data(("m",)), T.one(size=Q(-1, 4))))      # a plus a little of other signs has not a's signs:
 assert T.mul(tilted, T.mul(a, T.hom(loud, 1)), ("m",)).lo is None   # where a |loud| is largest it may be the little;
 assert "linear" in T.mul(tilted, a, ("m",)).rests                   # against a alone the little is too small to matter
@@ -175,6 +202,8 @@ rows = K.data(("t", "n"), distinct=("t",))
 some = K.mul(w, rows, ("n",))                                       # sums over t are. A few Gaussians: one combination
 ratio = K.mul(K.mul(K.data(("t",)), some), K.hom(K.hom(some, 1), -2, why="1/g^2"))  # of them may be small, as with
 assert K.mul(some, ratio, ("t",)).lo is None                        # b_t / g_t, where the sum is that of b;
+shifted = [K.add(some, K.mul(some, K.data(("t",)), ("t",))) for _ in range(2)]  # g_t plus a combination of the g's
+assert "varies" in shifted[0].rests and K.mul(*shifted).lo is None  # may be zero on a slice: two, each on its own;
 signal = V(("t",), {None: (Form(0),)}, Form(0), rests=frozenset({"signal"}), deps=frozenset({(SIGNAL, None, None)}))
 assert K.add(some, signal).lo is None                               # a signal of any direction may be their negative,
 assert K.mul(w, K.mul(signal, rows, ("t",)), ("n",)).lo is None     # or lie across them; and what follows one may

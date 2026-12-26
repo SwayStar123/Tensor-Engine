@@ -294,7 +294,8 @@ theorem const_no_cancel_slices {S ι : Type*} [Fintype S] [Fintype ι] [Decidabl
 /-- A term stands in a sum against terms of its sign and smaller ones: Σ |x_i| - Σ |s_i| ≤ Σ |x_i + y_i + s_i|
 where x_i y_i ≥ 0. -/
 -- behind "same sign" and "dominant" in `Env._added` (y: the terms with x's sign pattern; s: the smaller ones, whose
--- mean absolute entry is at most their root mean square)
+-- mean absolute entry is at most their root mean square; I: all entries, or those where x is large, which is why the
+-- sum is large wherever such a term is)
 theorem stands_in_sum {ι : Type*} (I : Finset ι) (x y s : ι → ℝ) (h : ∀ i ∈ I, 0 ≤ x i * y i) :
     ∑ i ∈ I, |x i| - ∑ i ∈ I, |s i| ≤ ∑ i ∈ I, |x i + y i + s i| := by
   rw [← Finset.sum_sub_distrib]
@@ -305,8 +306,9 @@ theorem stands_in_sum {ι : Type*} (I : Finset ι) (x y s : ι → ℝ) (h : ∀
   linarith [abs_nonneg (y i)]
 
 /-- A bounded term takes at most its bound off each entry: Σ max(|a_i| - K, 0) ≤ Σ |a_i + y_i| where |y_i| ≤ K. -/
--- behind "tail" in `Env._added` (a: the Gaussian part with what is independent of it; that its excess over K is as
--- large as the part itself is the rule's probabilistic half, not proved here)
+-- behind "tail" in `Env._added` (a: the Gaussian part with what is independent of it; that its excess over K keeps
+-- the part's exponent, on a constant fraction of entries once its rows grow, is the rule's probabilistic half, not
+-- proved here)
 theorem tail_left {ι : Type*} (I : Finset ι) (a y : ι → ℝ) {K : ℝ} (hy : ∀ i ∈ I, |y i| ≤ K) :
     ∑ i ∈ I, max (|a i| - K) 0 ≤ ∑ i ∈ I, |a i + y i| := by
   refine Finset.sum_le_sum fun i hi => max_le ?_ (abs_nonneg _)
