@@ -1073,12 +1073,12 @@ def _dense_values() -> tensor_engine.Graph:
     return g
 
 
-def _along(foreign: bool):
-    """`_along_assumptions` of mlp onto itself, its sums coherent at init including another graph's tensor if
+def _onto(foreign: bool):
+    """`_onto_assumptions` of mlp onto itself, its sums coherent at init including another graph's tensor if
     ``foreign``."""
     graph = M.mlp()
     coherent = ((M.mlp().tensors["h0"] if foreign else graph.tensors["h0"], ("hidden",)),)
-    return solve._along_assumptions(tensor_engine.Assumptions(init_coherent=coherent), {}, graph, graph)
+    return solve._onto_assumptions(tensor_engine.Assumptions(init_coherent=coherent), {}, graph, graph)
 
 
 def _cut(zero: bool):
@@ -1170,7 +1170,7 @@ EVALUATE = {
         (M.mlp(), {"sinkhorn_defect_decay": Mono.of(width=1)}, True),
         (_dense_values(), {"across_overlaps": (("attn", Mono()),)}, True),
         (M.attention_block(), {}, False)], DerivationError),
-    "tensor_engine.solve:_along_assumptions": guards(_along, (False,), [(True,)], DerivationError),
+    "tensor_engine.solve:_onto_assumptions": guards(_onto, (False,), [(True,)], DerivationError),
     "tensor_engine.solve:unstepped_graph": guards(_cut, (False,), [(True,)], DerivationError),
     "tensor_engine.solve:_role_terms": guards(_role_terms, (1,), [(9,)], EngineBug),
     "tensor_engine.solve:_settled": guards(_settled, ((),), [(("planted",),)], solve.Unsettled),

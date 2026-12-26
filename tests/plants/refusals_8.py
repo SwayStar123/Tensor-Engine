@@ -415,13 +415,16 @@ def _mapped(fault: str | None = None) -> Graph:
 
 def _scores(masked: bool = False, objective: Objective = CROSS_ENTROPY) -> Graph:
     """Token embeddings' pairwise attention scores (masked to a window) as a loss input under ``objective``, through
-    tanh if ``masked``."""
+    tanh and returned if ``masked`` (a traced model's output, not a selector objective)."""
     g = Graph()
     vocab, d = g.dim("vocab", base_size=4), g.dim("d", width=1, base_size=2)
     x = g.linear(g.input("tokens", vocab), d, "embed")
     q, k = (g.linear(x, d, f"W_{name}") for name in "qk")
     scores = g.contract(q, k, over=d, name="scores", scale=Mono.of(width=-1))
-    g.loss(g.act(g.keymask(scores, "masked", "window", count=2), "tanh", "y") if masked else scores, objective)
+    if masked:
+        scores = g.act(g.keymask(scores, "masked", "window", count=2), "tanh", "y")
+        g.return_inputs.append(scores)
+    g.loss(scores, objective)
     return g
 
 
