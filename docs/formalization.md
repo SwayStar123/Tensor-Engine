@@ -203,6 +203,12 @@ Release models, coefficients per level (Adam; conformance-failed from the listed
   E[(Wᵀg)_j²] = k² s² Σ g_i² for W independent of g (`linear_backward_random`, gradient-independence
   stated as an assumption); grown aligned part (a xᵀ)ᵀ g = x (a·g) (`linear_backward_aligned`; flat / sign
   / independent structures still go through `update_gains`)
+  - P509 (`Proofs/RandomBackward.lean`, claims `fresh_backward_read`, `fresh_backward_concentration`,
+    `transpose_reuse_excess`): the core's `Premises.fresh` on the cotangent's bound sources gives the independence
+    (`fresh_energy`, `fresh_row`); fresh energy concentrates by its fourth moment; reuse exceeds the fresh law by
+    k⁴ m((m − 2)s⁴ + μ₄)|dy|² (Rademacher witness). No use in the release models or the derivation grid is fresh (a
+    cross-entropy / mse seed reads every matrix reaching the loss), so no checker reads it. Open: a reverse support
+    analysis in the core; the per-token decision (`backward_scale._per_token`) as a core fact checker.
 - [x] norm backward (rms and l2): `Ops.rmsnormVjp` / `l2normVjp` are the VJP (HasDerivAt); exact
   mean(dx²) = mean(u²)/(ms+ε) − T²(2 − ms/(ms+ε))/(n²(ms+ε)²), T = Σ u x, so ≤ mean(u²)/(ms+ε) with
   equality iff T = 0 (`rms_norm_backward`, `l2_norm_backward`); the rule reads the bound (over-estimates a

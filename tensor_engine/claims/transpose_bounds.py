@@ -8,6 +8,8 @@ No rule reads them. `TRANSPOSE_EVENT_CORE` (`Event.lean`) is P51's deterministic
 to `VardimReal.execute`; `TRANSPOSE_EVENT_PROGRAM` is P51 Theorem 1A on GenX programs (`Program.lean`, using the
 core's band arithmetic, not its split; with probability >= 1 - delta, only at d_w >= 64 ln 9 (1 + rho) cap / eps^2,
 no realistic width), research toward task 129's sum lemma (P51 Theorem 1B).
+P509 (`Proofs/RandomBackward.lean`): a fresh transposed read has the CLT second moment exactly and concentrates
+(`FRESH_BACKWARD_READ`, `FRESH_BACKWARD_CONCENTRATION`); W read by k W (k W^T dy) need not (`TRANSPOSE_REUSE_EXCESS`).
 `PER_TOKEN_STEP0_BACKWARD` (`PerToken.lean`) is the per-token step-0 backward band of a Gaussian source used once, for
 any token count (its eps grows like sqrt(log Q / min(n_in, n_out))), read by `backward_scale` at init."""
 from __future__ import annotations
@@ -16,10 +18,10 @@ import math
 from fractions import Fraction
 
 from .. import certified
-from .core import Bounds, Claim, claim_exports
+from .core import PROBABILITY, Bounds, Claim, claim_exports
 
 AREA = "TransposeBounds"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TransposeBounds.Limit",
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.RandomBackward", "TensorEngine.Proofs.TransposeBounds.Limit",
                                  "TensorEngine.Proofs.TransposeBounds.Program", "TensorEngine.Proofs.VardimReal.Coupled")
 LEAN_OPENS = ("Finset", "MeasureTheory", "Filter", "Topology")
 EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "TransposeBounds.unordered_witness",
@@ -28,7 +30,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("TransposeBounds.sandwich_witness", "Transpos
                                    "TransposeBounds.sandwich_limit_reuse_witness",
                                    "TransposeBounds.sandwich_limit_ordered_witness",
                                    "TransposeBounds.event_core_witness", "TransposeBounds.event_program_witness",
-                                   "TransposeBounds.per_token_witness")
+                                   "TransposeBounds.per_token_witness", "RandomBackward.fresh_row",
+                                   "RandomBackward.fresh_witness", "RandomBackward.reuse_rademacher")
 
 _SPACE = "∀ {E : Type} [NormedAddCommGroup E] [InnerProductSpace ℝ E]"
 
@@ -388,7 +391,89 @@ PER_TOKEN_STEP0_BACKWARD = Claim(
 """,
 )
 
+_LINEAR_T = "Ops.linearT 1 (fun i l => W i l ω) g j"
+
+FRESH_BACKWARD_READ = Claim(
+    name="fresh_backward_read",
+    used_by=("evidence that assumptions.RANDOM_BACKWARD_INDEPENDENCE is not needed at a fresh read (the cotangent "
+             "built from no draw sharing W); read by no rule: no use of llama-dense or the derivation grid's graphs is "
+             "fresh (a cross-entropy or mse seed reads the logits, which every drawn matrix reaching the loss feeds)"),
+    statement=("A fresh transposed read has the CLT second moment exactly (P509, Lean `RandomBackward.fresh_energy`): "
+               "W an m x n init draw whose entries are centred, of second moment s^2 and pairwise independent within "
+               "each column (`RandomBackward.EntryLaw`, implied by an iid declaration: `iid_law`), g the incoming "
+               "cotangent with L^2 entries. A `RandomBackward.Binding` ties draw ids to independent source "
+               "sigma-algebras (`AbsInt.Sources`): W's columns read source w, g reads the sources `atoms`, w in "
+               "`draws` declares W's law. If the core's `Premises.fresh w draws atoms grown` holds (w is a declared "
+               "draw outside g's sources, and grown = false, a flag the binding does not tie to the model) then "
+               "E (k W^T g)_j^2 = k^2 s^2 sum_i E g_i^2 for every column j. The column's independence of g is not a "
+               "separate hypothesis: it follows from the sources' independence and g's declared support. "
+               "`RandomBackward.fresh_row` feeds it to the rule model's "
+               "init backward hypothesis (`bwdHyp_linearInit_of_claim`) in place of its independence hypothesis. Not "
+               "formalised: a reverse support analysis computing `atoms` from the graph; the binding is trusted, as "
+               "`AbsInt.Facts`' sources. The CLT exponent's lower side needs E g_i^2 bounded below, which this does "
+               "not give. Witness (`RandomBackward.fresh_witness`): W an m x n table of iid N(0, 1) entries (source 0), g "
+               "iid N(0, 1) entries of source 1, `fresh 0 [0] [1] false`, the binding inhabited, each column's "
+               "second moment m."),
+    terms=(),
+    lean_identity=PROBABILITY + """ {m n : ℕ} {W : Fin m → Fin n → Ω → ℝ} {s : ℝ} {g : Ω → Fin m → ℝ}
+  {w : ℕ} {draws atoms : List ℕ} {grown : Bool},
+  RandomBackward.Binding w draws atoms W s g → Core.Premises.fresh w draws atoms grown = true →
+  ∀ (hr_memlp_two : ∀ i, MemLp (fun ω => g ω i) 2 volume) (k : ℝ) (j : Fin n),
+  ∫ ω, (Ops.linearT k (fun i a => W i a ω) (g ω) j) ^ 2 = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g ω i) ^ 2)
+""",
+)
+
+FRESH_BACKWARD_CONCENTRATION = Claim(
+    name="fresh_backward_concentration",
+    used_by="the whole-vector reading of FRESH_BACKWARD_READ; read by no rule",
+    statement=("A fixed cotangent g read through a standardized fresh matrix concentrates (P509, Lean "
+               "`RandomBackward.fresh_vector`, `fresh_tail`): W m x n with independent columns, independent entries "
+               "within each, mean 0, second moment 1, fourth moment kappa. With T = |g|^2 the energy deviation "
+               "V = |W^T g|^2 - n T has E V^2 = n (2 T^2 + (kappa - 3) sum_i g_i^4), so for T > 0, n > 0, eta > 0, "
+               "P(|V| >= eta n T) <= (2 + (kappa - 3) sum_i g_i^4 / T^2) / (n eta^2) <= max(2, kappa - 1) / "
+               "(n eta^2) (Chebyshev; the last step on paper): 1/32 at n = 1024, eta = 1/4 and uniform entries. For "
+               "a cotangent from independent side draws, condition on them (on paper). Witness: on paper, iid "
+               "Rademacher or uniform entries."),
+    terms=(),
+    lean_identity=PROBABILITY + f""" {{m n : ℕ}} (W : Fin m → Fin n → Ω → ℝ) (g : Fin m → ℝ) (κ : ℝ),
+  ProbabilityTheory.iIndepFun (fun j ω i => W i j ω) volume →
+  (∀ j, ProbabilityTheory.iIndepFun (fun i => W i j) volume) →
+  ∀ (hr_memlp_four : ∀ i j, MemLp (W i j) 4 volume), (∀ i j, ∫ ω, W i j ω = 0) →
+  (∀ i j, ∫ ω, W i j ω ^ 2 = 1) → (∀ i j, ∫ ω, W i j ω ^ 4 = κ) →
+  ∫ ω, (∑ j, (({_LINEAR_T}) ^ 2 - ∑ i, g i ^ 2)) ^ 2 =
+      (n : ℝ) * (2 * (∑ i, g i ^ 2) ^ 2 + (κ - 3) * ∑ i, g i ^ 4) ∧
+  (0 < ∑ i, g i ^ 2 → 0 < n → ∀ η : ℝ, 0 < η →
+    (volume : Measure Ω).real {{ω | η * (n * ∑ i, g i ^ 2) ≤ |∑ j, ({_LINEAR_T}) ^ 2 - n * ∑ i, g i ^ 2|}} ≤
+      (2 + (κ - 3) * (∑ i, g i ^ 4) / (∑ i, g i ^ 2) ^ 2) / (n * η ^ 2))
+""",
+)
+
+TRANSPOSE_REUSE_EXCESS = Claim(
+    name="transpose_reuse_excess",
+    used_by=("evidence against reading assumptions.RANDOM_BACKWARD_INDEPENDENCE at a reused draw whatever the aspect "
+             "(a fan ratio growing with width); read by no rule"),
+    statement=("A read whose vector reuses its draw need not have the fresh second moment (P509, Lean "
+               "`RandomBackward.reuse_excess`), shown for one pattern: W p x m with iid entries, mean 0, second moment s^2, fourth moment "
+               "mu4, g = k W^T dy built from the same draw and read again by k W g. Its energy is the fresh "
+               "prediction (p outputs, each k^2 s^2 sum_j E g_j^2) plus k^4 m ((m - 2) s^4 + mu4) |dy|^2, at least "
+               "k^4 m (m - 1) s^4 |dy|^2, positive for m >= 2, s != 0, dy != 0: the ratio 1 + (m - 2 + mu4 / s^4) / p, "
+               "unbounded in the aspect m / p. "
+               "Witness (`RandomBackward.reuse_rademacher`): iid Rademacher entries on the product space, dy = e0, "
+               "k = 1: energy m (m + p - 1) against the fresh p m."),
+    terms=(),
+    lean_identity=PROBABILITY + """ {m : ℕ} (p : ℕ) (k s μ4 : ℝ) (W : Fin p → Fin m → Ω → ℝ) (dy : Fin p → ℝ),
+  ∀ (hr_memlp_four : ∀ i j, MemLp (W i j) 4 volume),
+  ProbabilityTheory.iIndepFun (fun q : Fin p × Fin m => W q.1 q.2) volume →
+  (∀ i j, ∫ ω, W i j ω = 0) → (∀ i j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) → (∀ i j, ∫ ω, (W i j ω) ^ 4 = μ4) → 0 < p →
+  ∑ i, ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (Ops.linearT k (fun i' j => W i' j ω) dy) i) ^ 2 =
+      p * (k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (Ops.linearT k (fun i' j => W i' j ω) dy j) ^ 2)) +
+        k ^ 4 * (m * ((m - 2) * s ^ 4 + μ4) * ∑ i, dy i ^ 2) ∧
+    k ^ 4 * (m * (m - 1) * s ^ 4 * ∑ i, dy i ^ 2) ≤ k ^ 4 * (m * ((m - 2) * s ^ 4 + μ4) * ∑ i, dy i ^ 2)
+""",
+)
+
 CLAIMS = (TRANSPOSE_SANDWICH, TRANSPOSE_SANDWICH_LIMIT, TRANSPOSE_EVENT_CORE, TRANSPOSE_EVENT_PROGRAM,
-          TRANSPOSE_UNORDERED, RADIAL_SHARE_BOUND, PER_TOKEN_STEP0_BACKWARD)
+          TRANSPOSE_UNORDERED, RADIAL_SHARE_BOUND, PER_TOKEN_STEP0_BACKWARD, FRESH_BACKWARD_READ,
+          FRESH_BACKWARD_CONCENTRATION, TRANSPOSE_REUSE_EXCESS)
 
 __all__ = claim_exports(globals())

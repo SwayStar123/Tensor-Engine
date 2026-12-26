@@ -1,5 +1,6 @@
 /- Proofs of the TransposeBounds claims (`tensor_engine/claims/transpose_bounds.py`), from
-   `Proofs/TransposeBounds/{Core,Limit,Width,Event,Program,PerToken}.lean`. -/
+   `Proofs/TransposeBounds/{Core,Limit,Width,Event,Program,PerToken}.lean` and
+   `Proofs/RandomBackward.lean`. -/
 import TensorEngine.Generated.TransposeBounds
 import TensorEngine.Proofs.TransposeBounds.LimitWitness
 import TensorEngine.Proofs.TransposeBounds.Width
@@ -42,5 +43,15 @@ theorem per_token_step0_backward_identity_holds : per_token_step0_backward_ident
 
 theorem per_token_step0_backward_any_token_count_holds : per_token_step0_backward_any_token_count :=
   per_token_step0_backward_identity_holds.1
+
+theorem fresh_backward_read_identity_holds : fresh_backward_read_identity :=
+  fun B ok hg k j => RandomBackward.fresh_energy B ok hg k j
+
+theorem fresh_backward_concentration_identity_holds : fresh_backward_concentration_identity :=
+  fun W g κ hc hr hL h0 h2 h4 => ⟨(RandomBackward.fresh_vector W g κ hc hr hL h0 h2 h4).2,
+    fun hT hn _ hη => RandomBackward.fresh_tail W g κ hc hr hL h0 h2 h4 hT hn hη⟩
+
+theorem transpose_reuse_excess_identity_holds : transpose_reuse_excess_identity :=
+  fun p k s μ4 W dy hL hi h0 h2 h4 hp => RandomBackward.reuse_excess p k s μ4 W dy hL hi h0 h2 h4 hp
 
 end TensorEngine
