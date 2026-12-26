@@ -14,6 +14,7 @@ import TensorEngine.Proofs.Core.Fold
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.InitMoment
 import TensorEngine.Proofs.Core.Lookup
+import TensorEngine.Proofs.Core.LookupShare
 import TensorEngine.Proofs.Core.MehlerFits
 import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
@@ -667,6 +668,27 @@ namespace TensorEngine.Core.Lookup
 #print axioms sign_update_onehot_abs
 
 end TensorEngine.Core.Lookup
+
+namespace TensorEngine.Core.LookupShare
+
+#print axioms spread_failure
+#print axioms quarter_failure
+#print axioms spread_limit
+#print axioms flat_share
+#print axioms allFlat_iff
+#print axioms uniform_flat_limit
+#print axioms regular_failure
+#print axioms band_except
+#print axioms band_share
+#print axioms pass_of_share
+#print axioms action_energy
+#print axioms lookup_on_event
+#print axioms lookup_adam
+#print axioms lookup_failure
+#print axioms common_failure
+#print axioms common_limit
+
+end TensorEngine.Core.LookupShare
 
 namespace TensorEngine.Core.NormEntries
 

@@ -2585,6 +2585,15 @@ is stated below the threshold; an expectation only: a lower bound does not imply
   (`Node.discharged`); depth_stack's and depth_push's step rules are the uniformly-read share, not
   the executed change.
 
+## A Gaussian lookup row keeps a flat change's tangential share (P523; `Proofs/Core/LookupShare.lean`)
+
+Proved in Lean, initial law only, per row: a flat change keeps share `1 - q` (`q > 2/pi`) except w.p. `cost q / n`; on
+an event failing w.p. `4 e^{-n/32}` every sign change, any zero mask, keeps 1/300, and a first Adam step with at most
+`kappa n` weak entries `(1 - 32 kappa)/1200`, lower-bounding the executed `rmsnormGain` change at a fixed gain. Not wired:
+the corpus's only blocked norm change row (deep_transformer call 16, 164 coefficients) reads the stream's propagated
+`Sprop` change, not a lookup's own. Open: the stream (P510's route 2/3, summed changes cancel); the share for the summed
+lookup VJP's counts (`lookup_adam`'s weak/strong fractions); sharpness of `2/pi` (paper only).
+
 ## Engine findings (wave 2)
 Recorded in `docs/findings.md`; each traceable to the claim or test that found it.
 19. (T9, updates finding 7) The default 'spectral' reading was the share-0 case of a derived quantity: a readout is the loss's only consumer of its input, so the whole change of its input is built through its own transpose; tied heads, shared QK and GQA's K / V derive the same share 0 (they are the largest consumers of what they read). `delta_propagation` is gone
