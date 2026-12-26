@@ -280,9 +280,13 @@ def oneHotUpdate (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
 
 /-- The structural condition `name` (`positivity.STRUCTURAL`) holds at op `g`. A norm has room for a tangential gradient
     where its statistic's group of entries grows on some axis and shrinks on none (its `group`, the size on every axis,
-    as `Norm.backward_entries` reads it); no other condition is decided. -/
+    as `Norm.backward_entries` reads it). Its entries have unit mean square for an rms or layer statistic, and are its
+    input's own entries over the floor for an rms one (`norm_kind`; trusted: the field is the op's statistic,
+    `Proofs/Core/NormEntries.lean` proves what each gives). No other condition is decided. -/
 def structuralHolds (g : GOp) : String → Bool
   | "two entries" | "three centred entries" => g.group.any Gradient.grows
+  | "unit mean-square entries" => ["rms", "layer"].contains (Protocol.str g.fields "norm_kind" "-")
+  | "uncentred entries" => Protocol.str g.fields "norm_kind" "-" == "rms"
   | _ => false
 
 /-- Row `r` is attained for op `g` on structural conditions it meets and premises each shown by the core or stated for
