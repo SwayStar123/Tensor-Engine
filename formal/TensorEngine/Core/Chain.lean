@@ -8,9 +8,10 @@ namespace TensorEngine.Core.Cert
 open TensorEngine.Rules
 
 def settle (prior : List Solved) (c : Cert) (lift : Lift) : Solved :=
-  let errs := errors c
-  let recipe := unmet c
-  let ds := splitsOf c (replays c)
+  let rs := replays c
+  let errs := errors c rs
+  let recipe := unmet c rs
+  let ds := splitsOf c rs
   -- each step's own verdict and the lex order once: `verdict` at every step (`chain_sound`)
   let own := (List.range c.lp.steps.length).map (stepVerdict c ds errs recipe (pinWhy prior c))
   let objective := c.objective (heldPins c (pinWhy prior c))
