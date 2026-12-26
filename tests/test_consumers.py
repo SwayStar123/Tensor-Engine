@@ -174,8 +174,9 @@ def _outputs(name, edit, steps):
         own = {k: p.detach().clone() for k, p in traced.engine_model(CASES[name][3], rules, d).params.items()}
         return own, _graph_model_leg(name, ADAM, "mup", DECAY, *_initialised(name, ADAM, "mup"), edit=edit,
                                      base_steps=steps)
-    def traced(stock):
-        return _traced_leg(name, ADAM, "mup", DECAY, stock=stock, edit=edit, base_steps=steps)[2:]
+    def traced(stock):      # the groups without their guard, a check object compared by identity
+        steps_run, groups = _traced_leg(name, ADAM, "mup", DECAY, stock=stock, edit=edit, base_steps=steps)[2:]
+        return steps_run, [{k: v for k, v in group.items() if k != "guard"} for group in groups]
     return {"GraphModel": _outcome(graph_model), "Traced": _outcome(lambda: traced(False)),
             "stock": _outcome(lambda: traced(True)),
             "codegen": _outcome(lambda: _generated_leg(name, ADAM, "mup", DECAY, edit=edit, base_steps=steps))}
