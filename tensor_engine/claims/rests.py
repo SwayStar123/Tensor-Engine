@@ -3,7 +3,7 @@
 `Stated` or `Premise` a claim names; keyed by family, every premise stated per op (`assumptions.per_op`: `<family> at
 <op>`), from every one an activation's rules can state (`primitives.act.per_op_claims`); and, keyed by a rule reading no
 claim carries, desiderata, divisor attainment and floor branches (`by_reading`); and, keyed by (claim, premise), the
-joint premises and claims a sum's moment premise gives way to (`alternatives`)."""
+joint premises and claims a sum's or product's moment premise gives way to (`alternatives`)."""
 from __future__ import annotations
 
 from functools import cache
@@ -65,14 +65,19 @@ def by_reading() -> tuple[tuple[str, str], ...]:
 
 @cache
 def alternatives() -> tuple[tuple[str, str, tuple[str, ...], tuple[tuple[str, str], ...]], ...]:
-    """(claim, premise, premises, claims): where the core does not show a sum's moment premise, a claim resting on it
-    (the exact reading) gives way to the joint premises and to the joint claims, each read for its own side
-    (`Claim.bounds`): the same terms up to constants, Theta, not the identity (`defn.rules.SumRules`)."""
+    """(claim, premise, premises, claims): where the core does not show a joint rule set's declared moment premise
+    (`defn.rules._Joint`), a claim resting on it (the exact reading) gives way to the joint reading's premises (its own
+    and its claims' rests) and to its claims, each read for its own side (`Claim.bounds`): the same terms up to
+    constants, Theta, not the identity (each row's lemma: `Proofs/Core/Alternative.lean`)."""
     from .. import claims
-    from ..defn.rules import SumRules
-    joint = tuple((c.name, c.bounds.value) for c in (getattr(claims, name) for name in SumRules.joint_claims))
-    return tuple((claim.name, SumRules.premise.name, tuple(p.name for p in SumRules.joint), joint)
-                 for claim in sorted(claims.CLAIMS.values(), key=lambda c: c.name) if SumRules.premise in claim.rests)
+    from ..defn.rules import _Joint
+    rows = []
+    for rules in _Joint.__subclasses__():
+        joint = [getattr(claims, name) for name in rules.joint_claims]
+        premises = tuple(dict.fromkeys(p.name for p in (*rules.joint, *(q for c in joint for q in c.rests))))
+        rows += [(claim.name, rules.premise.name, premises, tuple((c.name, c.bounds.value) for c in joint))
+                 for claim in claims.CLAIMS.values() if rules.premise in claim.rests]
+    return tuple(sorted(rows))
 
 
 def _string(s: str) -> str:

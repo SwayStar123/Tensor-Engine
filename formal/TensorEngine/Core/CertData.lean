@@ -719,7 +719,7 @@ def Cert.swap (c : Cert) (op : Nat) (pass : Pass) (claim : String) : Option Gene
   (kept c op pass [claim]).findSome? fun (_, premise) => c.alternative out claim premise
 
 /-- `claims` as a call of op `op` in `pass` reads them: one whose premise gives way (`Cert.swap`) is read as its
-    alternative's claims, each pinned to its own side (together Theta, not the claim's identity); the rest unpinned,
+    alternative's claims, each pinned to its side (Theta, not the claim's identity); the rest unpinned,
     on the side of the row reading them (`Core/Credit.lean`). -/
 def reread (c : Cert) (op : Nat) (pass : Pass) (claims : List String) : List (String × Option Generated.Side) :=
   (claims.flatMap fun claim => match c.swap op pass claim with
@@ -824,8 +824,9 @@ def changeVar (c : Cert) (channel t : String) : Option Nat :=
 
 /-- Call `k` is op `op`'s call in `channel` (`forward`: its forward call, in channel `shared`) as the rows of a `kind`
     variable read it: no exact point, each input at its forward variable and, in a change channel, each input's change
-    at its attained part (`A<channel>`) for an attained kind where it has one, else at its change variable
-    (`changeVar`, `_` where none). -/
+    at its change variable (`changeVar`, `_` where none); for an attained kind, at its attained part (`A<channel>`)
+    where it has one, else at its change variable or absent (`_`: the trivial lower input, its dropped roles resting on
+    noncancellation, `droppedChange`; the engine's `A` variables are trusted, `absent` checks only `F` and `D`). -/
 def recipeCall (c : Cert) (kind : String) (op : Nat) (channel : String) (k : Nat) : Bool :=
   match c.calls[k]?, c.ops[op]? with
   | some call, some g =>
@@ -835,8 +836,10 @@ def recipeCall (c : Cert) (kind : String) (op : Nat) (channel : String) (k : Nat
     let read := if channel == "forward" then "shared" else channel
     let changes := Protocol.str call.fields "channel" "shared" == read && (channel == "forward" ||
       (changeVars c k).length == g.ins.length && ((changeVars c k).zip g.ins).all fun (d, t) =>
-        d == if kind.startsWith "A" then (varOf c ("A" ++ channel) t).orElse fun _ => changeVar c channel t
-          else changeVar c channel t)
+        match kind.startsWith "A", varOf c ("A" ++ channel) t with
+        | true, some a => d == some a
+        | true, Option.none => d == changeVar c channel t || d.isNone
+        | false, _ => d == changeVar c channel t)
     call.op == op && call.fn == (if channel == "forward" then "forward" else "delta") &&
       (call.fields.lookup "exact").isNone && inputs && changes
   | _, _ => false

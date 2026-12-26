@@ -715,16 +715,20 @@ class _Joint(r.RuleSet):
     """Two forward readings of the same ports: the declared law (``premise``), and the joint one where the graph's
     moment facts do not prove it (`JOINT_LAW`). Static replay only knows the declared law."""
     premise: Stated | None = None       # the declared law's premise (a class attribute, not a field)
+    joint: tuple[Stated, ...] = ()      # the joint reading's own premises (beside its claims' rests)
+    joint_claims: tuple[str, ...] = ()  # the claims the joint reading reads (`claims.rests.alternatives`)
 
 
 class ProductRules(_Joint):
     """The independence law, or the monomial law (claims.MONOMIAL_EXPONENT) of factors sharing a source."""
     premise = INDEPENDENT_FACTORS
+    joint_claims = ("MONOMIAL_EXPONENT",)
 
-    @staticmethod
-    def reading(value):
+    @classmethod
+    def reading(cls, value):
         left, right = (v for _, v in value.args)
-        return r.If(JOINT_LAW, claim("MONOMIAL_EXPONENT", partial=left, factor=right), value)
+        name, = cls.joint_claims
+        return r.If(JOINT_LAW, claim(name, partial=left, factor=right), value)
 
 
 class SignedPaths(r.RuleSet):
@@ -734,7 +738,7 @@ class SignedPaths(r.RuleSet):
 class SumRules(_Joint):
     """Two signed inputs: ADD_BOUND and NONCANCEL_CORRELATED give max under uniform separation."""
     premise = ORTHOGONAL_ADDENDS
-    joint = (INIT_SUM_SEPARATION,)  # the premises of the same terms where the declared one is not shown
+    joint = (INIT_SUM_SEPARATION,)
     joint_claims = ("ADD_BOUND", "NONCANCEL_CORRELATED")  # their upper and lower bounds: Theta, not the identity
 
     @classmethod
