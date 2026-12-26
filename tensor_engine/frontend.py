@@ -10993,7 +10993,8 @@ class _Builder:
     def check_batch_rows(self, n) -> None:
         """Each batch axis of ``n``'s value holds, in every build, the rows of an operand's batch axis, or (a cat) the
         rows of operands holding disjoint inputs end to end: the batch rules read the rows as the step's independent
-        examples, which a slice, a narrow, a step or a cat of a value with itself selects, drops or duplicates. A
+        examples, which a slice, a narrow, a step or a cat of a value with itself selects, drops or duplicates (the
+        batch axes of one operand flattened together, every entry kept, hold their product). A
         contiguous slice of a batch is a part of it (`_Part`), carried through ops keeping its rows, which a cat
         rejoins: one whole's parts in order, end to end; a part used otherwise is refused. Records the
         inputs whose rows ``n`` holds (`batch_sources`)."""
@@ -11015,11 +11016,17 @@ class _Builder:
         disjoint = sum(len(self.batch_sources[m.name]) for m in operands) == len(self.batch_sources[n.name])
         for rows in self.batch_rows(n):
             concatenated = op_key(n) in ("cat", "concat") and disjoint and rows == tuple(map(sum, zip(*joined)))
-            if rows not in held and not concatenated:
+            if rows not in held and not concatenated and not self.merged_rows(n, operands, rows):
                 part = self.sliced(n, operands)
                 if part is None:
                     raise self.rows_error(n, rows, held)
                 self.batch_parts[n.name] = part
+
+    def merged_rows(self, n, operands, rows) -> bool:
+        """Whether ``n`` flattens its one operand's batch axes into one of ``rows`` rows, their product, every entry
+        kept: each row a tuple of their rows."""
+        return (len(operands) == 1 and rows == tuple(map(math.prod, zip(*self.batch_rows(operands[0]))))
+                and all(record[n.name].numel() == record[operands[0].name].numel() for record in self.records))
 
     @staticmethod
     def rows_error(n, rows, held) -> FrontendError:
