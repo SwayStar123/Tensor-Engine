@@ -1198,6 +1198,25 @@ def test_the_nondegenerate_reads_are_rebuilt_at_exact_scales():
 
 
 @needs_core
+@pytest.mark.parametrize("fault", [
+    lambda line: re.sub(r" el=\S+", " el=stream", line) if line.startswith("assume ") else line,
+    lambda line: line.replace(" depth=depth:1 ", " depth=depth:1/2 ") if " out=res " in line else line],
+    ids=["earliest layer", "not its stream's depth"])
+def test_a_stream_updates_depth_read_is_the_cores_only_at_its_streams_declared_depth(fault):
+    """`DepthRead.decide`: the stack's residual reads its stream's declared depth, so no coefficient is blocked on its
+    `depth` read (with `depth tying`, which reads first, accepted); its stream read at the earliest layer (`el`,
+    emitted from `Assumptions.earliest`), or a depth other than the stream start's, puts it back."""
+    assert " el=stream|res" in " " + certificate._assume(Assumptions(earliest=("stream", "res")), None)
+    def blocked(lines):
+        report = plants._checked(lines, frozenset({"depth tying"}), rebound=True, of=_stack)
+        return {family for family, _ in (*report.blockers.values(), *report.step_blockers.values())}
+    lines = _stack().text.split("\n")
+    assert "depth" not in blocked(lines)
+    faulty = [fault(line) for line in lines]
+    assert faulty != lines and "depth" in blocked(faulty)
+
+
+@needs_core
 def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error():
     """Only rebuild nondegenerate rows. The producer's forward call sets an op field, a model error even there."""
     lines = [re.sub(r" ds=\S+", " ds=nondegenerate", line) if line.startswith("assume ") else line

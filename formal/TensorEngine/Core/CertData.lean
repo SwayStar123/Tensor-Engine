@@ -3,6 +3,7 @@
    calls and channels a variable's rows read, and the parser. Free of the rule executor, which only the check replays.
    Lean core only. -/
 import TensorEngine.Core.Coherence
+import TensorEngine.Core.DepthRead
 import TensorEngine.Core.Linear
 import TensorEngine.Core.Lookup
 import TensorEngine.Core.Lp
@@ -294,6 +295,9 @@ def addsParam : Rules.Expr → Option Nat
     if c.name == "add_forward" then some i else none
   | _ => none
 
+/-- Its output, stream and `depth` field, as `DepthRead.decide` reads them. -/
+def GOp.depthEntry (g : GOp) : DepthRead.Entry := ⟨g.out, g.stream, Protocol.str g.fields "depth" "_"⟩
+
 /-- Whether its parameter is exactly zero at init: declared zero (`law=zero`, never a pretrained one) and read through no
     value map. -/
 def GOp.paramZero (g : GOp) : Bool := g.param.isSome && !g.mapped && Protocol.str g.fields "law" "-" == "zero"
@@ -521,6 +525,7 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
   let n := Protocol.str f "pname" "_"
   pure (g, f, { accepts := c.acceptsDecided, aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n,
                 coherent := c.coreCoherent call.op, overlap := (c.coreOverlap call.op).isSome,
+                depth := DepthRead.decide c.assume (c.ops.map GOp.depthEntry) g.depthEntry,
                 fixedAverage := c.coreAverage call.op,
                 floorPremised := c.floorPremised g f })
 

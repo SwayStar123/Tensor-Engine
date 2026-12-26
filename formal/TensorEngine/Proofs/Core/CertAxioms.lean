@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.Core.Carries
 import TensorEngine.Proofs.Core.Chain
 import TensorEngine.Proofs.Core.Credit
+import TensorEngine.Proofs.Core.DepthRead
 import TensorEngine.Proofs.Core.ScalarParity
 import TensorEngine.Proofs.Core.ScalarSums
 import TensorEngine.Proofs.Core.SliceParity
@@ -10,6 +11,8 @@ import TensorEngine.Proofs.Core.SliceParity
 namespace TensorEngine.Core.Cert
 
 #print axioms errors_none
+#print axioms TensorEngine.Core.DepthRead.decide_spec
+#print axioms fieldsOf_depth
 #print axioms certified
 #print axioms nondegenerate_met
 #print axioms named_reported
