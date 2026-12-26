@@ -1,6 +1,7 @@
 /- Minimum and divisor rows for derivation certificates. The checker supplies the lower replay of a call
    and the terms read by `Core/Lazy.lean`. Soundness: `Proofs/Core/Divisor.lean`. -/
 import TensorEngine.Core.Lazy
+import TensorEngine.Generated.Readings
 
 namespace TensorEngine.Core.Cert
 
@@ -51,14 +52,27 @@ def matchesDemand (c : Cert) (r : Row) (d : Demand) : Bool :=
 def operandRows (c : Cert) (sub : Form) (p : Exp × Exp) : Option (Row × Row) := do
   pure (← termRow c.axis p.1 sub, ← termRow c.axis p.2 sub)
 
+/-- The op and an input call `k` reads absent though it changes in the call's channel: the dropped roles of a lower
+    replay, which rest on `Generated.noncancellingChange` as `lowerReplay`'s do. -/
+def droppedChange (c : Cert) (k : Nat) : Option (Nat × String) := do
+  let call ← c.calls[k]?
+  let g ← c.ops[call.op]?
+  let channel := Protocol.str call.fields "channel" "shared"
+  let (_, t) ← ((changeVars c k).zip g.ins).find? fun (d, t) => d.isNone && (changeVar c channel t).isSome
+  pure (call.op, t)
+
 /-- Terms of a recipe call, and its requires. An attained change takes its terms from the lower replay, its upper
     claims shown attained (their witnesses' premises then read), its requires from the ordinary one. -/
 def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : List (Checked Demand) :=
   let upper := rs.getD k (.error (.other s!"no call {k}"))
   let lower := kind.startsWith "A"
-  let path := if lower then updatePath c k else some []
+  let dropped := if lower then droppedChange c k else Option.none
+  let premise := Generated.noncancellingChange
+  let path := (if lower then updatePath c k else some []).map (· ++ dropped.toList.map fun _ => { premise })
   if !c.acceptsDecided "update attained" && path.isNone then
     [.error ⟨"update attained", s!"call {k} {attainedUpdate}"⟩]
+  else if let some e := dropped.bind fun (op, t) => unstated c op [(s!"the absent change of {t}", premise)] then
+    [.error (e.prefixed s!"call {k}: ")]
   else
     let terms := if lower then (c.calls[k]?).elim (.error (.other s!"no call {k}")) (lowerCall k) else upper
     let make := fun what (rp : Replayed) own pass sub p => match operandRows c sub p with

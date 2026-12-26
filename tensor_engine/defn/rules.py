@@ -727,7 +727,8 @@ class ProductRules(_Joint):
     @classmethod
     def reading(cls, value):
         left, right = (v for _, v in value.args)
-        return r.If(JOINT_LAW, claim(*cls.joint_claims, partial=left, factor=right), value)
+        name, = cls.joint_claims
+        return r.If(JOINT_LAW, claim(name, partial=left, factor=right), value)
 
 
 class SignedPaths(r.RuleSet):

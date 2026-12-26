@@ -39,8 +39,8 @@ theorem add_forward_alternative {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMea
 open Monomial in
 /-- `mul_forward`'s row: for any coupling of the two factors, on `monomial_exponent`'s domain, moment and small-ball
     premises at powers (1, 1) (its `monomial scales` give the exponent), ‖XY‖₂ lies between π^½ a₀ a₁ > 0 and
-    Π H_i times `mul_forward`'s term ‖X‖₂ ‖Y‖₂: the same term up to constants, not its identity. From the claim's two
-    proved halves (`monomial_upper`, `monomial_lower`). -/
+    Π H_i times `mul_forward`'s term ‖X‖₂ ‖Y‖₂: the same term up to constants, not its identity. From
+    `monomial_upper`'s and `monomial_lower`'s identities. -/
 theorem mul_forward_alternative {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (X : Fin 2 → Ω → ℝ) (hX : ∀ i, MemLp (X i) 2 volume) (hs : ∀ i, 0 < lpNorm (X i) 2 volume)
     (w : Fin 2 → ℝ) (hw : ∀ i, 0 ≤ w i) (hsum : ∑ i, w i ≤ 1)
