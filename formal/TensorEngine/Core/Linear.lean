@@ -242,18 +242,21 @@ def averagedReading : String := s!"init_coherent={averagedCount}"
 def averagedPremised (a : Assumptions) (out : String) (sums : Bool) : Bool :=
   !sums && (a.initCoherent.bind (·.lookup out)).any fun dims => dims.map (·.1) == [averagedCount]
 
-/-- The change channels whose untied depth reading is the assumption's (`Assumptions.depth_coherence`). -/
+/-- The update-built change channels, whose untied depth reading is the assumption's (`Assumptions.depth_coherence`;
+    so is `deviation`'s, no change channel, whose depth reads stay refused). -/
 def builtChannels : List String := ["shared", "local", "prop_grown"]
 
 /-- A depth tying read the core decides: the engine reads the writes untied where the core shows them mean zero
-    (`Own.meanZero`), or, for `depth_how` (`how`), a change channel whose reading is the same tied or not; the reading's
-    premise is then named (`DepthTie.readings`). -/
+    (`Own.meanZero`), or, for `depth_how` (`how`), a built channel whose reading is the same tied or not. A `depth_how`
+    read is decided only in a built channel or `prop`, where it names its premise (`DepthTie.readings`). -/
 def Env.tieDecided (env : Env) (own : Own) (how : Bool) : Option String :=
   let ch := env.ctx.channel
   let dc := env.ctx.assumptions.depthCoherence
-  let same := how && builtChannels.contains ch &&
-    depthCoherencePolicy ch true dc == depthCoherencePolicy ch false dc
-  if own.meanZero && !env.flag .depthTied || same then none else some "depth tying (Assumptions.depth_tied)"
+  let built := builtChannels.contains ch
+  let same := built && depthCoherencePolicy ch true dc == depthCoherencePolicy ch false dc
+  if !how && own.meanZero && !env.flag .depthTied ||
+      how && (built || ch == "prop") && (own.meanZero && !env.flag .depthTied || same) then none
+  else some "depth tying (Assumptions.depth_tied)"
 
 def Var.decided (env : Env) (own : Own) : Var → Option String
   | .readShare => some "read_share (overlap.read_share)"

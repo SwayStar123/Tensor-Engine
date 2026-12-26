@@ -114,6 +114,8 @@ namespace TensorEngine.Core
 #print axioms DepthTie.tieDecided_none
 #print axioms DepthTie.flip_mean_zero
 #print axioms DepthTie.depth_sum_second_moment
+#print axioms DepthTie.flipsOver_cross
+#print axioms DepthTie.readings_premised
 #print axioms Fold.history_sound
 #print axioms ParamUse.coverage
 #print axioms ParamUse.orientation

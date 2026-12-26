@@ -1,12 +1,15 @@
-/- `Core/DepthTie.lean`'s decision and reads. `decide_sound`: a stream update decided mean zero has, at each write, a
-   slice (`Slices.Sliced`) of draws local to its block read through that slot alone (`Slices.Through`). The semantic
-   step, trusted as in `Proofs/Core/Slices.lean`: unrolled over the layers, flipping layer x's copy of those draws is a
-   measure-preserving involution that negates layer x's write and fixes every earlier layer's (`FlipsOver`, the copies
-   fresh per layer: `Dependence.Independent`). `depth_sum_second_moment` and `flip_mean_zero` then give the hypotheses
-   `residual_forward` reads (mean-zero, pairwise uncorrelated branches) and `residual_depth_sums`' orthogonal reading.
-   `tieDecided_none` says what an accepted read rests on; `policy_tie_free` that a built channel's reading the same
-   tied or not does not depend on the engine's `depth_tied` list. -/
+/- `Core/DepthTie.lean`'s decision and reads. `decide_sound`: a stream update decided mean zero has one stream slot
+   and, at each other slot (a write), a slice (`Slices.Sliced`) of draws local to its block read through that slot
+   alone (`Slices.Through`). The semantic step is trusted, as in `Proofs/Core/Slices.lean`, and no theorem here makes
+   it: unrolled over the layers, flipping layer x's copy of those draws in an entry's class is a measure-preserving
+   involution that negates that entry of layer x's write and fixes every earlier layer's (`FlipsOver`, entrywise).
+   From `FlipsOver`, `flip_mean_zero` and `flipsOver_cross` give `residual_forward`'s hypotheses (mean-zero, pairwise
+   uncorrelated branches) and `depth_sum_second_moment` the orthogonal reading of `residual_depth_sums`; no theorem
+   instantiates those claims from it. `tieDecided_none` says what an accepted read rests on, `policy_tie_free` that a
+   reading the same tied or not does not read the engine's `depth_tied` list, `readings_premised` that each depth
+   reading key is claimless with a premise in `Generated.rests`. -/
 import TensorEngine.Core.DepthTie
+import TensorEngine.Generated.Rests
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Slices
 
@@ -20,7 +23,7 @@ variable {ns : List Node} {cs : List Carry} {j : Nat}
 
 theorem decide_sound (h : (decide ns cs)[j]? = some true) :
     ∃ n c, ns[j]? = some n ∧ c ∈ cs ∧ n.stream = some c.start ∧ n.out ≠ c.start ∧ writes ns c n ≠ [] ∧
-      ∀ i ∈ writes ns c n, ∃ t k ps b, n.ins[i]? = some t ∧ Sliced.{u, v} ns cs t k ps b ∧ ps ≠ [] ∧
+      (writes ns c n).length + 1 = n.ins.length ∧ ∀ i ∈ writes ns c n, ∃ t k ps b, n.ins[i]? = some t ∧ Sliced.{u, v} ns cs t k ps b ∧ ps ≠ [] ∧
         (∀ p ∈ ps, p ∈ c.own) ∧ Through.{u, v} ns cs n i ps := by
   simp only [decide, List.getElem?_map, Option.map_eq_some_iff] at h
   obtain ⟨n, hn, hm⟩ := h
@@ -29,7 +32,7 @@ theorem decide_sound (h : (decide ns cs)[j]? = some true) :
   | none => simp [hc] at hm
   | some c =>
     simp only [hc, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, List.all_eq_true] at hm
-    obtain ⟨hne, hall⟩ := hm
+    obtain ⟨⟨hne, hlen⟩, hall⟩ := hm
     unfold carryOf at hc
     cases hs : n.stream with
     | none => simp [hs] at hc
@@ -42,7 +45,7 @@ theorem decide_sound (h : (decide ns cs)[j]? = some true) :
         have hmem := List.mem_of_find?_eq_some hc
         have hstart : c.start = s := by simpa using hfind
         subst hstart
-        refine ⟨n, c, hn, hmem, hs, fun he => hout (by simp [he]), hne, fun i hi => ?_⟩
+        refine ⟨n, c, hn, hmem, hs, fun he => hout (by simp [he]), hne, by simpa using hlen, fun i hi => ?_⟩
         have hl := hall i hi
         simp only [localFlip, Option.any_eq_true] at hl
         obtain ⟨t, ht, hany⟩ := hl
@@ -53,8 +56,8 @@ theorem decide_sound (h : (decide ns cs)[j]? = some true) :
         exact ⟨t, k, ps, b, ht, facts_sound hf, hps, hown, through_sound hth rfl⟩
 
 open TensorEngine.Rules in
-/-- In a built channel whose reading is the same tied or not, `depth_how` reads the same whatever the `depth_tied`
-    list: the engine's decision is not read. -/
+/-- Where the reading is the same tied or not, `depth_how` reads the same whatever the `depth_tied` list: the
+    engine's decision is not read. -/
 theorem policy_tie_free (op : OpInfo) (a : Assumptions) (ch : String) (tied : List String)
     (same : depthCoherencePolicy ch true a.depthCoherence = depthCoherencePolicy ch false a.depthCoherence) :
     opDepthCoherencePolicy op a ch = opDepthCoherencePolicy op { a with depthTied := tied } ch := by
@@ -63,21 +66,24 @@ theorem policy_tie_free (op : OpInfo) (a : Assumptions) (ch : String) (tied : Li
 
 open TensorEngine.Rules in
 /-- What an accepted depth tying read rests on: the core's mean-zero writes with the engine's flag untied, or a
-    `depth_how` read in a built channel the same tied or not. -/
+    `depth_how` read in a built channel the same tied or not; a `depth_how` read only in a built channel or `prop`. -/
 theorem tieDecided_none {env : Env} {own : Own} {how : Bool} (h : env.tieDecided own how = none) :
-    (own.meanZero = true ∧ env.flag .depthTied = false) ∨
-      (how = true ∧ builtChannels.contains env.ctx.channel = true ∧
-        depthCoherencePolicy env.ctx.channel true env.ctx.assumptions.depthCoherence =
-          depthCoherencePolicy env.ctx.channel false env.ctx.assumptions.depthCoherence) := by
+    (how = true → builtChannels.contains env.ctx.channel = true ∨ env.ctx.channel = "prop") ∧
+      ((own.meanZero = true ∧ env.flag .depthTied = false) ∨
+        (how = true ∧ builtChannels.contains env.ctx.channel = true ∧
+          depthCoherencePolicy env.ctx.channel true env.ctx.assumptions.depthCoherence =
+            depthCoherencePolicy env.ctx.channel false env.ctx.assumptions.depthCoherence)) := by
   unfold Env.tieDecided at h
   dsimp only at h
   split at h
   · rename_i hc
-    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hc
-    rcases hc with ⟨h1, h2⟩ | ⟨⟨h1, h2⟩, h3⟩
-    · exact Or.inl ⟨h1, h2⟩
-    · exact Or.inr ⟨h1, h2, h3⟩
+    cases how <;> simp_all
   · cases h
+
+/-- Each depth reading key is claimless and rests on a premise in `Generated.rests`. -/
+theorem readings_premised : ∀ r ∈ [builtAligned, builtAsserted, propIndependent],
+    Generated.claimlessReadings.contains r = true ∧ Generated.rests.any (·.1 == r) = true := by
+  decide
 
 /-! ### Depth sums of writes that flip over the earlier layers -/
 
@@ -114,22 +120,11 @@ theorem flip_mean_zero {X : Ω → ℝ} {σ : Ω → Ω} (hmp : MeasurePreservin
     orthogonal reading, `residual_depth_sums` (3)). -/
 theorem depth_sum_second_moment [LinearOrder ι] {s : Finset ι} {A : ι → Ω → ℝ} (hL : ∀ x ∈ s, MemLp (A x) 2 μ)
     (hflip : ∀ x ∈ s, ∀ y ∈ s, y < x → FlipsOver μ A x y) :
-    ∫ ω, (∑ x ∈ s, A x ω) ^ 2 ∂μ = ∑ x ∈ s, ∫ ω, A x ω ^ 2 ∂μ := by
-  have hint : ∀ x ∈ s, ∀ y ∈ s, Integrable (fun ω => A x ω * A y ω) μ := fun x hx y hy =>
-    (hL x hx).integrable_mul (hL y hy)
-  have hexp : ∀ ω, (∑ x ∈ s, A x ω) ^ 2 = ∑ x ∈ s, ∑ y ∈ s, A x ω * A y ω := fun ω => by
-    rw [sq, Finset.sum_mul_sum]
-  simp_rw [hexp]
-  rw [integral_finsetSum _ fun x hx => integrable_finsetSum _ fun y hy => hint x hx y hy]
-  refine Finset.sum_congr rfl fun x hx => ?_
-  rw [integral_finsetSum _ fun y hy => hint x hx y hy, Finset.sum_eq_single x]
-  · simp only [sq]
-  · intro y hy hne
+    ∫ ω, (∑ x ∈ s, A x ω) ^ 2 ∂μ = ∑ x ∈ s, ∫ ω, A x ω ^ 2 ∂μ :=
+  sum_second_moment_of_cross hL fun x hx y hy hne => by
     rcases lt_or_gt_of_ne hne with hlt | hgt
     · exact flipsOver_cross (hflip x hx y hy hlt)
     · rw [show (fun ω => A x ω * A y ω) = fun ω => A y ω * A x ω from funext fun ω => mul_comm _ _]
       exact flipsOver_cross (hflip y hy x hx hgt)
-  · intro hx'
-    exact absurd hx hx'
 
 end TensorEngine.Core.DepthTie

@@ -35,19 +35,17 @@ def by_kind() -> tuple[tuple[str, str, str], ...]:
                          for kind in getattr(entry, "kinds", ())}))
 
 
-# `Core/DepthTie.lean`'s keys: the update-built changes summed aligned or as asserted, the inherited ones independently
-DEPTH_READINGS = ("depth_how built=aligned", "depth_how built=asserted", "depth_how prop=independent")
-
-
 @cache
 def readings() -> tuple[tuple[str, str], ...]:
     """(reading, premise): a rule reading no claim carries, resting on a premise: an averaged count read coherent, and
-    a stream's per-block changes summed over depth (`rules.depth_coherence`)."""
+    a stream's per-block changes summed over depth (`Core/DepthTie.lean`'s keys): the update-built ones aligned or as
+    asserted, the inherited ones independently."""
     from ..assumptions import ASSERTED_DEPTH_COHERENCE, COHERENT_AVERAGE, DEPTH_COHERENCE, TRAINED_DEPTH_COHERENCE
     from ..provenance import AVERAGED_READING
-    premises = (TRAINED_DEPTH_COHERENCE, ASSERTED_DEPTH_COHERENCE, DEPTH_COHERENCE)
     return ((AVERAGED_READING, COHERENT_AVERAGE.name),
-            *((key, premise.name) for key, premise in zip(DEPTH_READINGS, premises)))
+            ("depth_how built=aligned", TRAINED_DEPTH_COHERENCE.name),
+            ("depth_how built=asserted", ASSERTED_DEPTH_COHERENCE.name),
+            ("depth_how prop=independent", DEPTH_COHERENCE.name))
 
 
 @cache

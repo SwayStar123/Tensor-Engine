@@ -9,24 +9,21 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Generated
 
-/-- Row `r`, justified by `w`, checks and every claim it reads (a reading no claim carries aside: `readingsAt`,
-    `claimlessReadings`) has a credit table
+/-- Row `r`, justified by `w`, checks and every claim it reads (a `claimless` reading aside) has a credit table
     entry, exact or of the side the claim is pinned to, else the row's, whose own conditions are stated, undecided
     premises of the row. -/
 def Credited (c : Cert) (rs : List Replay) (r : Solver.Row) (w : Why) : Prop :=
-  ∃ read, checkRow c rs r w = .ok read ∧ ∀ name pin, (name, pin) ∈ read.1 → readingsAt.any (·.1 == name) = false →
-    claimlessReadings.contains name = false →
+  ∃ read, checkRow c rs r w = .ok read ∧ ∀ name pin, (name, pin) ∈ read.1 → claimless name = false →
     ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = pin.getD (rowSide c w)) ∧
       ∀ cond ∈ cr.conditions, cond ∈ read.2.1.map (·.premise) ∧ conditionStated c (rowOps c w) cond = true
 
 theorem uncredited_sound {c : Cert} (h : c.whatIf = []) {w : Why} {read : Read} (hu : uncredited c w read = none)
-    {name : String} {pin : Option Side} (hn : (name, pin) ∈ read.1) (hr : readingsAt.any (·.1 == name) = false)
-    (hl : claimlessReadings.contains name = false) :
+    {name : String} {pin : Option Side} (hn : (name, pin) ∈ read.1) (hr : claimless name = false) :
     ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = pin.getD (rowSide c w)) ∧
       ∀ cond ∈ cr.conditions, cond ∈ read.2.1.map (·.premise) ∧ conditionStated c (rowOps c w) cond = true := by
   have hf := List.findSome?_eq_none_iff.mp hu (name, pin) hn
   have ha : c.accepts s!"credit {name}" = false := (accepts_strict h _).1
-  simp only [hr, hl, ha, Bool.or_false, Bool.false_eq_true, ite_false, Option.map_eq_none_iff] at hf
+  simp only [hr, ha, Bool.or_false, Bool.false_eq_true, ite_false, Option.map_eq_none_iff] at hf
   unfold creditFault at hf
   split at hf
   · rename_i cr hcr
@@ -54,7 +51,7 @@ theorem rowError_credited {c : Cert} (h : c.whatIf = []) {rs : List Replay} {r :
   unfold rowError at he
   split at he
   · rename_i read hread
-    exact ⟨read, hread, fun _ _ hn hr hl => uncredited_sound h he hn hr hl⟩
+    exact ⟨read, hread, fun _ _ hn hr => uncredited_sound h he hn hr⟩
   · simp [(accepts_strict h _).1] at he
 
 /-- In the strict check every masked row is `0 ≤ 0` or a listed row that is `Credited`: the credit half of the headlines
