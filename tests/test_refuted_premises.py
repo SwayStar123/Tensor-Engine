@@ -1,6 +1,7 @@
 """A stated premise the traced graph refutes is never the ground a coefficient is emitted on
-(`tensor_engine.premise_decisions`): the coefficients resting on it are refused with the premise named. One model per
-kind of premise; a control beside each keeps its coefficients."""
+(`tensor_engine.premise_decisions`): the coefficients resting on it are refused with the premise named, or, behind a
+tensor the core decides cannot vary, the parameter is not stepped. One model per kind; a control beside each keeps its
+coefficients."""
 import pytest
 import torch
 from torch import nn
@@ -8,6 +9,7 @@ from torch import nn
 from tensor_engine import ADAM, MSE, derive_for, parameterize, trace
 from tensor_engine.activations import bounded_decay
 from tensor_engine.assumptions import GRADIENT_CUT_PARAMETER, Decision
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import ONE
 from tensor_engine.parameterization import Status
 from tensor_engine.provenance import NONCANCELLING
@@ -74,6 +76,19 @@ def test_a_parameter_behind_a_tensor_that_cannot_vary_is_left_unstepped(kind):
     assert rules["a.weight"].status is Status.UNSTEPPED and rules["a.weight"].lr is None
     assert not rules["a.weight"].refused
     assert _coefficients(d, rules, "b.weight") is None      # the live branch beside it keeps its rule
+
+
+def test_a_zero_init_parameter_behind_a_constant_is_refused_as_any_gradient_free_one():
+    """It never trains, so it is identically zero: refused as a stop-gradient's would be (`solve.unstepped_graph`)."""
+    class Zero(Net):
+        def __init__(self, width, body):
+            super().__init__(width, body)
+            nn.init.zeros_(self.a.weight)
+    x = torch.randn(32, 8, generator=torch.Generator().manual_seed(0))
+    traced = trace(lambda width: Zero(width, DEAD["consumer sum"]), lambda model: (x,), widths=(4, 8),
+                   layouts={"x": "BF"}, objective=MSE)
+    with pytest.raises(DerivationError, match="a.weight: zero at init with an identically zero gradient"):
+        derive_for(traced.graph, ADAM)
 
 
 @pytest.mark.parametrize("kind", LIVE)

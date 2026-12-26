@@ -1351,9 +1351,10 @@ GAUSSIAN_DRIFT_SEEDS = Stated(
 
 GRADIENT_CUT_PARAMETER = Stated(
     "gradient-cut parameter",
-    "Every gradient path from the loss is cut or passes a use or tensor the loss is invariant to or a tensor that "
-    "cannot vary (`constancy.cut_uses`), some one of the latter (`onset.gradient_free`): the gradient is zero only in exact arithmetic, so the parameter is not stepped (no lr, "
-    "eps, decay or beta clocks; no step reads the float residue) and keeps its init.")
+    "Every gradient path from the loss is cut, passes a use or tensor the loss is invariant to, or passes a tensor "
+    "that cannot vary (`constancy.cut_uses`), some path one of the last two (`onset.gradient_free`): the gradient is "
+    "zero only in exact arithmetic, so the parameter is not stepped (no lr, eps, decay or beta clocks; no step reads "
+    "the float residue) and keeps its init.")
 
 UNREACHED_PARAMETER = Stated(
     "unreached parameter",

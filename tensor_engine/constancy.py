@@ -4,11 +4,12 @@ scalar multiple or its term's instructions, every other tensor an atom in its pr
 tensor takes one value at every value of the atoms, so of the inputs and parameters: its total derivative in anything
 upstream is zero in exact arithmetic. A parameter's use every path from which to the loss passes one passes it no
 gradient in exact arithmetic (`cut_uses`; in floats a rounding residue): `onset` leaves a parameter whose every use is
-cut unstepped, `GRADIENT_CUT_PARAMETER` stated. Each tensor's hull bounds its
-entries (never a law: nothing says a value is attained).
+cut unstepped, `GRADIENT_CUT_PARAMETER` stated. Each tensor's hull bounds its entries (never a law: nothing says a
+value is attained).
 
 Trusted: the encoding (each node is its op entry by entry), the producers' declared bounds and the activations' flat
-pieces, and the step from a constant tensor to a zero gradient (the chain rule through `cut_uses`' path walk). Without the core nothing is read: no tensor is constant and every hull is unbounded."""
+pieces, and the step from a constant tensor to a zero gradient (the chain rule through `cut_uses`' path walk). Without
+the core nothing is read: no tensor is constant and every hull is unbounded."""
 from __future__ import annotations
 
 import math
@@ -27,7 +28,7 @@ from .graph import Graph, Op, Tensor
 from .uniform_value import DTYPES
 
 Hull = tuple[Fraction | None, Fraction | None] | None    # (low, high), an end None unbounded; None: no entry
-_TERM = {"add": "add", "sub": "sub", "mul": "mul", "neg": "neg", "exp": "exp"}
+_TERM = {"add": 2, "sub": 2, "mul": 2, "neg": 1, "exp": 1}     # instruction -> arity
 
 
 def _rat(value) -> str:
@@ -90,8 +91,8 @@ def _term_nodes(op: Op, slots: list[int], nodes: list[str]) -> int | None:
         elif node.fn == "identity" and len(args) == 1:
             at[id(node)] = args[0]
             continue
-        elif node.fn in _TERM and len(args) == (1 if node.fn in ("neg", "exp") else 2):
-            line = f"{_TERM[node.fn]} {' '.join(map(str, args))}"
+        elif _TERM.get(node.fn) == len(args):
+            line = " ".join([node.fn, *map(str, args)])
         elif node.fn.partition("@")[0] in ACTIVATIONS and len(args) == 1:
             line = _activation(node.fn, args[0])
         else:
@@ -143,11 +144,6 @@ def _read(graph: Graph) -> dict[str, tuple[bool, Hull]]:
 
 def reading(graph: Graph) -> dict[str, tuple[bool, Hull]]:
     return rule_memo.once(("constancy", graph), graph, lambda: _read(graph))
-
-
-def constant(graph: Graph, t: Tensor) -> bool:
-    """Whether ``t`` cannot vary with the data or the parameters, at each size."""
-    return reading(graph)[t.name][0]
 
 
 def hull(graph: Graph, t: Tensor) -> Hull:
