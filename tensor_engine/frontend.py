@@ -7263,9 +7263,11 @@ class _Builder:
 
     def feature_norm_module(self, n, x: Value, mod, path: str) -> Value:
         """`nn.LayerNorm`, `nn.RMSNorm` and batch norms (batch or running statistics)."""
-        # the rules read one epsilon (the probes', held to the target builds by `check_reads`), not a law of it
-        if len({m[path].eps for m in self.modules[:self.probe_count]}) != 1:
+        # the rules read one epsilon (the probes', held to the target builds by `compare`), not a law of it
+        epsilons = [m[path].eps for m in self.modules]
+        if len(set(epsilons[:self.probe_count])) != 1:
             raise FrontendError(f"{path}: normalization epsilon varies between builds")
+        self.compare(f"{path}.eps", epsilons)
         batch_norm = isinstance(mod, _BatchNorm)
         if batch_norm:
             # each channel normalised over the batch and the positions (a `Reduction`), with a feature norm's scale
