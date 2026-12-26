@@ -226,7 +226,7 @@ theorem unions_congr : unions a c rs = unions b c rs := by
   unfold unions
   split
   · rfl
-  · simp only []
+  · dsimp only
     congr 1
     funext j
     cases hg : c.ops[j]? with
