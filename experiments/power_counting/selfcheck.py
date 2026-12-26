@@ -74,6 +74,8 @@ PLANTS = {
     "the sum of a few columns of relu(Z), times relu(-Z)": E.mul(rows, flip(cols)),
     "the row sums of relu(Z) times the column sums of relu(-Z), times relu(Z)": E.mul(
         E.mul(rows, E.sum(flip(cols), ("n",))), E.hom(cols, 1, "pos")),
+    "the sum of relu(Z) relu(q) over the columns and over q's axis at once, times relu(-Z)": E.mul(
+        E.mul(E.hom(cols, 1, "pos"), on, ("s", "d")), flip(cols)),
     "(relu(z) + a change alone) relu(-z)": E.mul(
         E.add(E.hom(z, 1, "pos"), E.param("c", ("n",), init=False)), flip(z)),
     "the init part of relu(z), times relu(-z)": E.mul(E.init(E.hom(z, 1, "pos")), flip(z)),

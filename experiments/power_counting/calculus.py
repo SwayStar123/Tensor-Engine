@@ -112,9 +112,10 @@ class V:
     marks: frozenset = frozenset()  # where ``lo`` holds, as (core, the axes it lives on): the positive side of a
                                     # sign pattern, a tensor's own unknown zone or, past a sum over some of their
                                     # axes, the slices that hold a constant fraction of entries in all the marks
-                                    # of ``core`` at once. Of the entries its base is large on, a constant fraction
-                                    # lie in every mark: on all but a vanishing share of those the init part is
-                                    # that large
+                                    # of ``core`` at once (as small a fraction as wanted; of a fixed number of
+                                    # entries, any). Of the entries its base is large on, a constant fraction lie
+                                    # in every mark: on all but a vanishing share of those the init part is that
+                                    # large
     noise: frozenset = frozenset()  # (draws, free): in each slice along the other axes, the init part's inner
                                     # product over ``free`` with any vector free of those draws is at most a level
                                     # times the vector's norm; the levels' RMS is at most the upper bound
@@ -167,8 +168,9 @@ def where(marks):
 
 
 def inside(some, others):
-    """Whether the entries in all the marks ``some`` lie in every mark of ``others``, all but a vanishing share of
-    them: each is one of ``some``, or the slices that hold a constant fraction of entries in marks that all are."""
+    """Whether the entries in all the marks ``some`` lie in every mark of ``others``, all but as small a share of
+    them as wanted: each is one of ``some``, or the slices that hold a constant fraction of entries in marks that
+    all are (the smaller the fraction, the fewer entries outside)."""
     return all(mark in some or mark[0] <= some for mark in others)
 
 

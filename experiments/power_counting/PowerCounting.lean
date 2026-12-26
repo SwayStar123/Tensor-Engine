@@ -317,23 +317,24 @@ theorem tail_left {ι : Type*} (I : Finset ι) (a y : ι → ℝ) {K : ℝ} (hy 
   rw [abs_neg, sub_neg_eq_add] at hs
   linarith [hy i hi]
 
-/-- The entries of a region in slices that hold fewer than k of them number at most k a slice. -/
+/-- The entries of a region in slices that hold fewer than k of them number at most k - 1 a slice. -/
 -- behind `inside` in `calculus.py`, a mark past a sum: the entries in all the marks of its core lie in the slices
--- that hold at least k of them, all but a share k / |S| of all entries (k a small fraction of |S|)
+-- that hold at least k of them, all but a share (k - 1) / |S| of all entries: none for k = 1 (a sum of fixed size:
+-- the slices that hold any), as small a share as wanted for k a small fraction of |S|
 theorem poor_slices_hold_little {L S : Type*} [Fintype L] [DecidableEq L] (G : Finset (L × S)) (k : ℕ) :
-    (G.filter fun p => (G.filter fun q => q.1 = p.1).card < k).card ≤ k * Fintype.card L := by
-  refine (Finset.card_le_mul_card_image (f := Prod.fst) _ k fun a ha => ?_).trans
-    (Nat.mul_le_mul_left k (Finset.card_le_univ _))
+    (G.filter fun p => (G.filter fun q => q.1 = p.1).card < k).card ≤ (k - 1) * Fintype.card L := by
+  refine (Finset.card_le_mul_card_image (f := Prod.fst) _ (k - 1) fun a ha => ?_).trans
+    (Nat.mul_le_mul_left (k - 1) (Finset.card_le_univ _))
   obtain ⟨p, hp, rfl⟩ := Finset.mem_image.1 ha
-  refine (Finset.card_le_card fun q hq => ?_).trans (Finset.mem_filter.1 hp).2.le
+  refine (Finset.card_le_card fun q hq => ?_).trans (Nat.le_sub_one_of_lt (Finset.mem_filter.1 hp).2)
   exact Finset.mem_filter.2 ⟨(Finset.mem_filter.1 (Finset.mem_filter.1 hq).1).1, (Finset.mem_filter.1 hq).2⟩
 
-/-- So the slices that hold at least k are many: |G| ≤ (their number) |S| + k |L|. -/
+/-- So the slices that hold at least k are many: |G| ≤ (their number) |S| + (k - 1) |L|. -/
 -- behind the mark `Env.mul` gives a sum: where the summands are large on a constant fraction of the entries, the
 -- slices that hold a constant fraction of those are a constant fraction of the slices
 theorem rich_slices_many {L S : Type*} [Fintype L] [Fintype S] [DecidableEq L] (G : Finset (L × S)) (k : ℕ) :
     G.card ≤ (Finset.univ.filter fun l : L => k ≤ (G.filter fun q => q.1 = l).card).card * Fintype.card S
-      + k * Fintype.card L := by
+      + (k - 1) * Fintype.card L := by
   rw [← Finset.card_filter_add_card_filter_not (s := G) fun p : L × S => k ≤ (G.filter fun q => q.1 = p.1).card]
   refine add_le_add ?_ ?_
   · rw [← Finset.card_univ (α := S), ← Finset.card_product]
