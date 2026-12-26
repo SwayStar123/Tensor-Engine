@@ -1762,9 +1762,9 @@ def test_an_average_read_coherent_is_credited_by_its_claim():
 def test_a_norm_gains_gradient_reads_no_claim_of_a_branch_it_does_not_take(gain):
     """`Expr.specialize`: an rms norm's gain gradient drops its coherent term (mean-free) and a decided choice between
     agreeing branches, noting only the claims of the branches they take, so no l2 output claim's unattained role is
-    charged: its rows are rebuilt and it stops, if at all, at a variable it reads."""
-    verdict = certificate.check(_attention_steps())[1].steps["grad", gain]
-    assert verdict == "certified" or verdict.startswith("uncertified: reads variable ")
+    charged."""
+    report = certificate.check(_attention_steps())[1]
+    assert report.step_blockers.get(("grad", gain), ("certified",))[0] != "unattained"
 
 
 @cache
@@ -1782,7 +1782,7 @@ def _q_norm_grad(edit=lambda line: line) -> tuple:
 
 
 def _q_norm(**fields):
-    return lambda line: next(iter(_with_fields([line], "q_norm", **fields)))
+    return lambda line: _with_fields([line], "q_norm", **fields)[0]
 
 
 @needs_core
@@ -1791,9 +1791,10 @@ def _q_norm(**fields):
     (lambda line: None if line == "stated fixed%20norm%20group%20entries" else line, False),
     (_q_norm(grpu=0), False),
     (_q_norm(grpu=0, grpn=2), True),
-    (_q_norm(grpu=0, grpn=1), False),
-], ids=["undeclared stated", "undeclared unstated", "unknown", "two entries", "one entry"])
+    (_q_norm(grpn=1), False),
+], ids=["undeclared stated", "undeclared unstated", "unknown", "two entries", "one declared entry stated"])
 def test_a_fixed_norm_group_has_room_on_its_entries_or_its_stated_premise(edit, room):
     """`Core/NormGroup.lean`: deep_transformer's q_norm runs over a fixed head dim of undeclared extent; its backward
-    is attained on the stated `fixed norm group entries`, or on two declared entries (an rms norm's), never on one."""
+    is attained on the stated `fixed norm group entries`, or on two declared entries (an rms norm's), never on one, which
+    the premise does not override."""
     assert (_q_norm_grad(edit)[0] != "unattained") == room

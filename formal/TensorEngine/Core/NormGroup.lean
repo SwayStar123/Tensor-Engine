@@ -24,7 +24,7 @@ def normRoom (c : Cert) (g : GOp) (centred : Bool) : Option (List String) :=
   else if g.group != some [] then none
   else
     let entries := declaredEntries g
-    let assumed := Protocol.str g.fields "grpu" "0" == "1" && c.statedFor g.out fixedGroupPremise &&
+    let assumed := entries == 0 && Protocol.str g.fields "grpu" "0" == "1" && c.statedFor g.out fixedGroupPremise &&
       (c.decided.lookup fixedGroupPremise).isNone
     if Premises.room [] entries centred false then some []
     else if Premises.room [] entries centred assumed then some [fixedGroupPremise]

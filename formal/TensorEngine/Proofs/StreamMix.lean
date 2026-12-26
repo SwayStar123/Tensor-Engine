@@ -83,16 +83,22 @@ theorem coherent_sum_identity_holds : coherent_sum_identity := by
         rw [integral_const_mul, integral_finsetSum _ fun i _ => (hu i).integrable_sq]
 
 theorem coherent_sum_lower_holds : coherent_sum_lower := by
-  intro Ω _ _ n u hu μ hμ hmean
+  intro Ω _ _ n u hu μ C hC hμ hmean hsec
   have hsum : MemLp (fun ω => ∑ i, u i ω) 2 volume := memLp_finsetSum _ fun i _ => hu i
   have hint : ∫ ω, ∑ i, u i ω = ∑ i, ∫ ω, u i ω :=
     integral_finsetSum _ fun i _ => (hu i).integrable one_le_two
   have hlow : (n : ℝ) * μ ≤ ∫ ω, ∑ i, u i ω := by
     rw [hint]
     simpa using Finset.sum_le_sum fun i (_ : i ∈ Finset.univ) => hmean i
-  calc ((n : ℝ) * μ) ^ 2 ≤ (∫ ω, ∑ i, u i ω) ^ 2 :=
-        pow_le_pow_left₀ (mul_nonneg (Nat.cast_nonneg n) hμ) hlow 2
-    _ ≤ ∫ ω, (∑ i, u i ω) ^ 2 := L2.sq_integral_le hsum
+  have hcoh : ((n : ℝ) * μ) ^ 2 ≤ ∫ ω, (∑ i, u i ω) ^ 2 :=
+    (pow_le_pow_left₀ (mul_nonneg (Nat.cast_nonneg n) hμ.le) hlow 2).trans (L2.sq_integral_le hsum)
+  have hsq : ∑ i, ∫ ω, (u i ω) ^ 2 ≤ (n : ℝ) * (C * μ ^ 2) := by
+    simpa using Finset.sum_le_sum fun i (_ : i ∈ Finset.univ) => hsec i
+  refine ⟨hcoh, ?_⟩
+  calc (n : ℝ) * ∑ i, ∫ ω, (u i ω) ^ 2 ≤ (n : ℝ) * ((n : ℝ) * (C * μ ^ 2)) :=
+        mul_le_mul_of_nonneg_left hsq (Nat.cast_nonneg n)
+    _ = C * ((n : ℝ) * μ) ^ 2 := by ring
+    _ ≤ C * ∫ ω, (∑ i, u i ω) ^ 2 := mul_le_mul_of_nonneg_left hcoh hC
 
 /-! ### weighted_sum_orthogonal -/
 

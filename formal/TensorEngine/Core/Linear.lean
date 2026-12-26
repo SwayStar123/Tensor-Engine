@@ -232,8 +232,7 @@ structure Own where
 def Own.coherenceDecided (own : Own) : Option String :=
   if own.coherent then none else some "init coherence (Assumptions.init_coherent)"
 
-/-- The claim an averaged count read coherent reads (`claims.COHERENT_SUM`: its lower credit rests on its premise in
-    `Generated.rests`). -/
+/-- The claim reading an average coherent (`claims.COHERENT_SUM`), credited on `coherent averages`. -/
 def averagedReading : String := "coherent_sum"
 
 /-- Op `out`'s `Assumptions.init_coherent` entry is its averaged count alone, and it sums no coordinate: the

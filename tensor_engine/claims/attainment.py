@@ -851,7 +851,7 @@ def readings_lean() -> str:
     """`positivity.ATTAINS`' rows for the verified core (`Core/Attained.lean`'s `attainedAt`), each with its role (the
     term's value), its result slot (`_in_slot`), the operand names its role reads (`_names_operands`), whether it is
     attained (exact, lower or conditional), the `positivity.STRUCTURAL` conditions it needs (the core decides the ones
-    `Core/Attained.lean`'s `structuralHolds` names and refuses the rest) and the premises it is attained on
+    `Core/NormGroup.lean`'s `structural` names and refuses the rest) and the premises it is attained on
     (`positivity.READINGS` and its `given`); the UPPER claims a missing row makes unattained, with their
     term counts; and the claims whose unattainment the op decides (`Claim.unattained`)."""
     from . import CLAIMS
@@ -903,7 +903,7 @@ def _string(s: str) -> str:
 
 def _decision(claim: str) -> list[str]:
     """The structural conditions every STRUCTURAL row of ``claim`` needs: where they hold, the op's unattainment decision
-    (`Primitive.unattained_inputs`) leaves it attained (the norm's `backward_entries`, read by both)."""
+    (`Primitive.unattained_inputs`) leaves it attained (`normalise.backward_entries` here, `Core/NormGroup.lean`'s `normRoom` in the core)."""
     gates = [set(conditions) for key, conditions in STRUCTURAL.items() if key[2] == claim]
     return sorted(set.intersection(*gates)) if gates else []
 

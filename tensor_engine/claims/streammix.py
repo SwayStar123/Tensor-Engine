@@ -50,11 +50,12 @@ COHERENT_SUM = Claim(
              "`Assumptions.init_coherent` entry is its averaged count alone reads that average coherent, as its "
              "Cauchy-Schwarz bound, attained on `coherent averages`"),
     statement=("A sum of n terms u_i in L^2 (any joint law) has E[(sum_i u_i)^2] <= n sum_i E[u_i^2] (Cauchy-Schwarz, "
-               "every draw): the coherent bound, which grows with the count. Below, where every term's mean is at "
-               "least mu >= 0 (`coherent averages`: the operands' cross moment E[u_i] does not vanish with the count), "
-               "E[(sum_i u_i)^2] >= (sum_i E[u_i])^2 >= (n mu)^2 (Jensen), so the sum attains that bound where "
-               "mu^2 and the terms' mean squares are of one scale. A normalised average puts its weights in the "
-               "u_i."),
+               "every draw): the coherent bound, which grows with the count. Below, on `coherent averages` read as "
+               "every term's mean at least mu > 0 with E[u_i^2] <= C mu^2 (the operands' cross moment E[u_i] does not "
+               "vanish with the count, on the terms' scale): E[(sum_i u_i)^2] >= (sum_i E[u_i])^2 >= (n mu)^2 "
+               "(Jensen), so n sum_i E[u_i^2] <= C E[(sum_i u_i)^2], the coherent bound attained up to C, whatever "
+               "the count. A normalised average puts its weights in the u_i. The forward average only: the op's other "
+               "calls rest on their own claims."),
     terms=(),
     lean_identity=PROBABILITY + """
   (n : ℕ) (u : Fin n → Ω → ℝ) (hr_memlp_two : ∀ i, MemLp (u i) 2 volume),
@@ -64,9 +65,11 @@ COHERENT_SUM = Claim(
     lower=LowerCredit(
         conditions=(COHERENT_AVERAGE.name,),
         lean=PROBABILITY + """
-  (n : ℕ) (u : Fin n → Ω → ℝ) (hr_memlp_two : ∀ i, MemLp (u i) 2 volume) (μ : ℝ)
-  (hp_coherent_averages : 0 ≤ μ) (hp_coherent_averages : ∀ i, μ ≤ ∫ ω, u i ω),
-  ((n : ℝ) * μ) ^ 2 ≤ ∫ ω, (∑ i, u i ω) ^ 2
+  (n : ℕ) (u : Fin n → Ω → ℝ) (hr_memlp_two : ∀ i, MemLp (u i) 2 volume) (μ C : ℝ) (hd_nonnegative_constant : 0 ≤ C)
+  (hp_coherent_averages : 0 < μ) (hp_coherent_averages : ∀ i, μ ≤ ∫ ω, u i ω)
+  (hp_coherent_averages : ∀ i, ∫ ω, (u i ω) ^ 2 ≤ C * μ ^ 2),
+  ((n : ℝ) * μ) ^ 2 ≤ ∫ ω, (∑ i, u i ω) ^ 2 ∧
+    (n : ℝ) * ∑ i, ∫ ω, (u i ω) ^ 2 ≤ C * ∫ ω, (∑ i, u i ω) ^ 2
 """,
     ),
 )
