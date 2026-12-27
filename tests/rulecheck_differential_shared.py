@@ -104,7 +104,7 @@ from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str,
 from tensor_engine.rulelang import lean as rulelang_lean
 from tensor_engine.rulelang.lean import camel
 from tests import child_process
-from tests.lean_runner import build_exe, requires_lean, run_exe
+from tests.lean_runner import requires_lean, run_exe
 from tests.patching import holders_of, patch_everywhere
 
 READS = pytest.mark.usefixtures("rulecheck_corpus")     # a test reading the corpus or the witnesses
@@ -1363,7 +1363,7 @@ def _helper_queries(queries: dict) -> None:
 
 
 def _run_lean(queries: list[str]) -> list[str]:
-    return run_exe(build_exe("rulecheck"), queries)
+    return run_exe("rulecheck", queries)
 
 
 def _parse_answer(line: str):
