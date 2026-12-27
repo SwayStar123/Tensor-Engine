@@ -18,15 +18,14 @@ has none makes the call itself, recorded: if it read none of its patches, the co
 reads for the run's next ones. Not seen: a class attribute or module binding looked up by a name built at run time
 (but a class's function, whose code runs)."""
 import ast
-import dataclasses
-import dis
 import builtins
 import copyreg
+import dataclasses
+import dis
 import functools
 import gc
 import hashlib
 import importlib
-import importlib.util
 import io
 import os
 import pickle
@@ -35,8 +34,10 @@ import re
 import select
 import signal
 import sys
+import sysconfig
 import tempfile
 import time
+import traceback
 import types
 import typing
 import warnings
@@ -136,7 +137,8 @@ class Pristine:
         self.environ = self.variables()
         self.pending = False    # an engine module was still being imported at the last note
         self.noting = False     # (a snapshot's own imports note nothing)
-        self.patching: dict[int, object] = {}    # id -> a patcher holding an engine container patched
+        self.patching: dict[int, object] = {}    # id -> a patcher holding an engine patch
+        self.opaque: set[int] = set()       # the patchers among them holding an engine container or instance patched
         self.contexts: dict[ContextVar, object] = {}     # engine context variable -> its value as imported
 
     def watch(self) -> None:
@@ -160,6 +162,7 @@ class Pristine:
             def patched(patcher, dic, *args, **kwargs):
                 if pristine.engine_container(dic) or pristine.engine_instance_dict(dic):
                     pristine.patching[id(patcher)] = patcher
+                    pristine.opaque.add(id(patcher))
                 return original(patcher, dic, *args, **kwargs)
             return patched
 
@@ -167,6 +170,7 @@ class Pristine:
             @functools.wraps(original)
             def undone(patcher, *args, **kwargs):
                 pristine.patching.pop(id(patcher), None)
+                pristine.opaque.discard(id(patcher))
                 return original(patcher, *args, **kwargs)
             return undone
 
@@ -176,6 +180,7 @@ class Pristine:
                 found = original(patcher)
                 if pristine.engine_container(patcher.in_dict):
                     pristine.patching[id(patcher)] = patcher
+                    pristine.opaque.add(id(patcher))
                 return found
             return entered
         MonkeyPatch.setitem, MonkeyPatch.delitem = item(MonkeyPatch.setitem), item(MonkeyPatch.delitem)
@@ -248,9 +253,6 @@ class Pristine:
         """The variables steering the suite (PYTHONHASHSEED, TE_*); the engine reads none."""
         return {key: value for key, value in os.environ.items() if key == "PYTHONHASHSEED" or key.startswith("TE_")}
 
-    def intact(self) -> bool:
-        return self.patches() == ()
-
     def patches(self) -> tuple["Patch", ...] | None:
         """The engine functions a tracked monkeypatch rebinds on an engine module or class (`Patch`), or None when the
         engine differs from its import otherwise: an observer, a patched container or instance, a rebound value holding
@@ -264,24 +266,27 @@ class Pristine:
                 var.get(None) is not value for var, value in self.contexts.items()) or (
                 exponents is not None and exponents.search_steps_remaining() is not None):
             return None
+        if self.opaque:
+            return None
         found = {}
         for patcher in self.patching.values():
-            if hasattr(patcher, "in_dict") or any(self.engine_container(dic) or self.engine_instance_dict(dic)
-                                                  for dic, _, _ in patcher._setitem):
-                return None
-            for owner, name, original in patcher._setattr:
+            for owner, name, _ in patcher._setattr:
                 slot = self.slot(owner, name)
-                if slot is None:
-                    if self.engine_owner(owner):
-                        return None
-                    continue
-                found.setdefault(slot, (original, getattr(owner, name, None)))
+                if slot is None and self.engine_owner(owner):
+                    return None
+                if slot is not None:
+                    found[slot] = getattr(owner, name, None)
         patches = []
-        for (module, key), (original, now) in found.items():
+        for (module, key), now in found.items():
+            original = self.seen[module].get(key)
+            if rewrapped(now, original):
+                continue
             before, after = code_keys(original), code_keys(now)
             if not before or not after:
                 return None
             owner, name = key if isinstance(key, tuple) else (None, key)
+            if owner is None and getattr(original, "__module__", None) != module:
+                before = frozenset()        # an alias (``from x import f``): its code runs whoever calls it
             patches.append(Patch(module, owner, name, before | after))
         for name, before in self.seen.items():
             module = sys.modules.get(name)
@@ -309,7 +314,7 @@ pristine = Pristine()
 @dataclasses.dataclass(frozen=True)
 class Patch:
     """A rebound engine function: its module, its class (None for a module's binding), its name, and the code
-    (`code_key`) of its original and current values."""
+    (`code_key`) of its current value and of its original (but one a module binds by import from another)."""
     module: str
     owner: str | None
     name: str
@@ -344,11 +349,10 @@ class Reads(typing.NamedTuple):
     code: frozenset[str]
 
     def touch(self, patches) -> bool:
-        """Whether the call could read a patched function: a module's binding by its slot or as an attribute, a
-        class's as an attribute or by running its code reached by a name built at run time (a dunder is looked up
-        implicitly)."""
-        return any(p.name.startswith("__") or p.name in self.attributes or (
-            f"{p.module}:{p.name}" in self.slots if p.owner is None else p.code & self.code) for p in patches)
+        """Whether the call could read a patched function: by its slot (a module's binding) or as an attribute, or by
+        running its code reached by a name built at run time (a dunder is looked up implicitly)."""
+        return any(p.name.startswith("__") or p.name in self.attributes or p.code & self.code or (
+            p.owner is None and f"{p.module}:{p.name}" in self.slots) for p in patches)
 
 
 IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
@@ -364,25 +368,18 @@ def string_names(text: str) -> set[str]:
 
 @functools.cache
 def code_reads(code: types.CodeType, module: str | None) -> tuple[frozenset[str], frozenset[str]]:
-    """The slots ("module:name") ``code`` of ``module`` loads (its globals, ``from module import name``) and the
-    attribute names it loads or the strings it loads name; the globals of code of no known module count as
+    """The slots ("module:name") of its globals ``code`` of ``module`` loads, and the attribute names it loads (``from
+    x import name`` included) or the strings it loads name; the globals of code of no known module count as
     attributes."""
-    slots, attributes, constants, source = set(), set(), [], None
+    slots, attributes, constants = set(), set(), []
     for instruction in dis.get_instructions(code):
         op, value = instruction.opname, instruction.argval
         if op in ("LOAD_GLOBAL", "LOAD_NAME", "LOAD_FROM_DICT_OR_GLOBALS") and module:
             slots.add(f"{module}:{value}")
-        elif op in ("LOAD_GLOBAL", "LOAD_NAME", "LOAD_FROM_DICT_OR_GLOBALS", "LOAD_ATTR", "LOAD_SUPER_ATTR"):
+        elif op in ("LOAD_GLOBAL", "LOAD_NAME", "LOAD_FROM_DICT_OR_GLOBALS", "LOAD_ATTR", "LOAD_SUPER_ATTR",
+                    "IMPORT_FROM"):
             attributes.add(value)
-        elif op == "IMPORT_NAME":
-            level, names = constants[-2:] if len(constants) > 1 else (0, None)
-            source = importlib.util.resolve_name("." * level + value, package(module)) if names and (
-                    module or not level) else None
-        elif op == "IMPORT_FROM" and source:
-            slots.add(f"{source}:{value}")
-        elif op == "IMPORT_FROM":
-            attributes.add(value)
-        if op in ("LOAD_CONST", "RETURN_CONST"):    # (a docstring is no constant the code loads)
+        elif op in ("LOAD_CONST", "RETURN_CONST"):    # (a docstring is no constant the code loads)
             constants.append(value)
     todo = list(constants)
     while todo:
@@ -392,11 +389,6 @@ def code_reads(code: types.CodeType, module: str | None) -> tuple[frozenset[str]
         elif isinstance(item, (tuple, frozenset)):
             todo.extend(item)
     return frozenset(slots), frozenset(attributes)
-
-
-def package(module: str | None) -> str | None:
-    loaded = sys.modules.get(module or "")
-    return getattr(loaded, "__package__", None)
 
 
 def called(function, args, kwargs) -> tuple[bool, object]:
@@ -530,38 +522,74 @@ def blob_strings(blob: bytes) -> frozenset[str]:
                                and op.name in ("SHORT_BINUNICODE", "BINUNICODE", "BINUNICODE8", "UNICODE")))
 
 
-def named_modules(blob: bytes) -> set[str]:
-    """The modules of the globals (classes, functions) the pickle ``blob`` names."""
-    found, memo, pushed = set(), [], []
-    for op, arg, _ in pickletools.genops(blob):
-        if op.name in ("SHORT_BINUNICODE", "BINUNICODE", "BINUNICODE8", "UNICODE"):
-            pushed.append(arg)
-        elif op.name == "MEMOIZE":
-            memo.append(pushed[-1] if pushed else None)
-        elif op.name in ("BINGET", "LONG_BINGET"):
-            pushed.append(memo[arg])
-        elif op.name == "STACK_GLOBAL":
-            found.add(pushed[-2])
-            pushed.append(None)
-        elif op.name in ("GLOBAL", "INST"):
-            found.add(arg.split(" ")[0])
-            pushed.append(None)
-        elif op.name != "FRAME":
-            pushed.append(None)
-    return found
+def foreign(value) -> bool:
+    """Whether ``value`` (or its class) is defined outside the engine and every library: a test's, made on this
+    process's engine."""
+    module = getattr(value if isinstance(value, (type, types.FunctionType)) else type(value), "__module__", None)
+    if module is None or module.partition(".")[0] in (ENGINE, *sys.stdlib_module_names):
+        return False
+    file = getattr(sys.modules.get(module), "__file__", None)
+    return file is None or not any(Path(file).resolve().is_relative_to(path) for path in LIBRARIES)
 
 
-def cold_call(blob: bytes) -> bytes | None:
-    """In a forked child: the call ``blob`` pickles, made on a fresh import of the engine (no patch, no memo filled),
-    as the pickled (`Reads`, entry); None when its arguments name a repository module outside the engine (a test's,
-    bound to this process's engine), or when it warns, edits its arguments or its outcome cannot be shared."""
-    for name in named_modules(blob):
-        file = getattr(sys.modules.get(name), "__file__", None)
-        if not (name == ENGINE or name.startswith(ENGINE + ".")) and file and Path(file).resolve().is_relative_to(REPO):
-            return None
+LIBRARIES = {Path(sysconfig.get_path(kind)).resolve() for kind in ("stdlib", "platstdlib", "purelib", "platlib")}
+
+
+def registered_foreign() -> bool:
+    """Whether a container an engine module binds holds a `foreign` key or item (a test's registration)."""
+    containers = [value for bindings in pristine.seen.values() for value in bindings.values()
+                  if isinstance(value, (dict, list, set, tuple))]
+    return any(foreign(item) for container in containers
+               for item in ([*container.keys(), *container.values()] if isinstance(container, dict) else container))
+
+
+class _ColdArgs(_Plain):
+    """`_Plain`, an engine module's instance binding (a singleton the call may compare by identity) by reference."""
+
+    def __init__(self, file):
+        super().__init__(file, protocol=5)
+        self.globals = engine_globals(pristine.seen)
+
+    def persistent_id(self, obj):
+        return self.globals.get(id(obj))
+
+
+def cold_blob(asked: tuple) -> bytes | None:
+    """``asked`` pickled for `cold_call`, or None when the engine or the arguments hold something `foreign`."""
+    buffer = io.BytesIO()
+    try:
+        _ColdArgs(buffer).dump(asked)
+    except Exception:
+        return None
+    blob = buffer.getvalue()
+    return None if registered_foreign() else blob
+
+
+class Foreign(Exception):
+    """Arguments naming a `foreign` class or function."""
+
+
+class _Fresh(pickle.Unpickler):
+    def find_class(self, module, name):
+        found = super().find_class(module, name)
+        if foreign(found):
+            raise Foreign(module)
+        return found
+
+    def persistent_load(self, path):
+        return getattr(importlib.import_module(path[1]), path[2])
+
+
+def cold_call(blob: bytes) -> tuple[Reads, bytes] | None:
+    """In a forked child: the call ``blob`` pickles, made on a fresh import of the engine (no patch, no memo filled):
+    its `Reads` and entry; None when its arguments are `Foreign`, or it warns, edits its arguments or its outcome
+    cannot be shared."""
     for name in [name for name in sys.modules if name == ENGINE or name.startswith(ENGINE + ".")]:
         del sys.modules[name]
-    root = pickle.loads(blob)
+    try:
+        root = _Fresh(io.BytesIO(blob)).load()
+    except Foreign:
+        return None
     module, name, args, kwargs = root
     function, before = getattr(importlib.import_module(module), name), encode_plain(root)
     with warnings.catch_warnings(record=True) as caught:
@@ -569,42 +597,58 @@ def cold_call(blob: bytes) -> bytes | None:
         raised, value, reads = recorded(function, args, kwargs)
     if caught or encode_plain(root) != before:
         return None
-    reads = reads._replace(attributes=reads.attributes | blob_strings(encode_plain((args, kwargs))))
     seen = {found: Pristine.bindings(loaded) for found, loaded in list(sys.modules.items())
             if found == ENGINE or found.startswith(ENGINE + ".")}
     entry = encode(raised, value, root, seen)
-    return None if entry is None else pickle.dumps((reads, entry), protocol=5)
+    attributes = reads.attributes | blob_strings(encode_plain((args, kwargs)))
+    return None if entry is None else (reads._replace(attributes=attributes), entry)
 
 
 def cold(blob: bytes) -> tuple[Reads, bytes] | None:
-    """`cold_call` in a forked child (this process's engine, patches and memos untouched), within `COLD_SECONDS`."""
+    """`cold_call` in a forked child (this process's engine, patches and memos untouched); a failure of the child
+    raises, as does its outlasting `COLD_SECONDS`."""
     read, written = os.pipe()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)     # a fork of a process with threads
         pid = os.fork()
     if pid == 0:
-        status = 1
         try:
             os.close(read)
-            found = cold_call(blob)
-            if found is not None:
-                with os.fdopen(written, "wb") as file:
-                    file.write(found)
-                status = 0
+            try:
+                found = False, cold_call(blob)
+            except BaseException:
+                found = True, traceback.format_exc()
+            with os.fdopen(written, "wb") as file:
+                file.write(pickle.dumps(found, protocol=5))
         finally:
-            os._exit(status)
+            os._exit(0)
     os.close(written)
-    chunks, deadline = [], time.monotonic() + COLD_SECONDS
-    with os.fdopen(read, "rb", buffering=0) as file:
-        while select.select([file], [], [], max(0.0, deadline - time.monotonic()))[0]:
-            chunk = file.read(1 << 20)
-            if not chunk:
+    chunks, deadline, poll = [], time.monotonic() + COLD_SECONDS, select.poll()
+    poll.register(read, select.POLLIN)
+    try:
+        while poll.poll(max(0.0, deadline - time.monotonic()) * 1000):
+            if not (chunk := os.read(read, 1 << 20)):
                 break
             chunks.append(chunk)
         else:
             os.kill(pid, signal.SIGKILL)
-    _, status = os.waitpid(pid, 0)
-    return pickle.loads(b"".join(chunks)) if status == 0 else None
+            raise TimeoutError(f"derive_cache: the cold call outlasted {COLD_SECONDS} s")
+    finally:
+        os.close(read)
+        os.waitpid(pid, 0)
+    failed, found = pickle.loads(b"".join(chunks))
+    if failed:
+        raise RuntimeError(f"derive_cache: the cold call failed:\n{found}")
+    return found
+
+
+def share_cold(path: Path, blob: bytes | None) -> None:
+    """Write the `Reads` of the `cold` call ``blob`` pickles (`cold_blob`) beside ``path`` (None: a refusal), and its
+    entry there if none is."""
+    reads, entry = (cold(blob) if blob is not None else None) or (None, None)
+    if entry is not None and not path.exists():
+        write(path, entry)
+    write(path.with_suffix(".reads"), pickle.dumps(reads, protocol=5))
 
 
 def wrap(original):
@@ -624,11 +668,12 @@ def wrap(original):
         path = folder / f"{hashlib.sha256(blob).hexdigest()}.pkl"
         with filelock.FileLock(f"{path}.lock"):
             known = path.with_suffix(".reads")
+            shared = path.exists()
             reads = pickle.loads(known.read_bytes()) if patches and known.exists() else None
-            if path.exists() and (not patches or reads is not None and not reads.touch(patches)):
+            if shared and (not patches or reads is not None and not reads.touch(patches)):
                 raised, value = _Bound(io.BytesIO(path.read_bytes()), asked).load()
                 return outcome(raised, value)
-            if not path.exists() or reads is None:
+            if not (patches and known.exists()):
                 depth[0] += 1
                 start = time.perf_counter()
                 try:
@@ -642,11 +687,12 @@ def wrap(original):
                 for warned in caught:   # (shown again under the caller's filters)
                     warnings.warn_explicit(warned.message, warned.category, warned.filename, warned.lineno,
                                            source=warned.source)
-                if encode_plain(asked) == blob and not caught and time.perf_counter() - start >= MIN_SECONDS:
+                if encode_plain(asked) == blob and not caught and (
+                        shared or time.perf_counter() - start >= MIN_SECONDS):
                     if not patches and (entry := encode(raised, value, asked, pristine.seen)) is not None:
                         write(path, entry)
                     elif patches and not reads.touch(patches):     # (a warm call's reads, a cold one's subset)
-                        share_cold(path, blob)
+                        share_cold(path, cold_blob(asked))
                 return outcome(raised, value)
         return original(*args, **kwargs)     # a patched function the call reads
     # filed as the engine's, by file (a forward-state digest, `frontend._library`, reads it by name, not through the
@@ -660,14 +706,6 @@ def outcome(raised: bool, value):
     if raised:
         raise value
     return value
-
-
-def share_cold(path: Path, blob: bytes) -> None:
-    """(Re)write the entry at ``path`` and its `Reads` beside from the `cold` call ``blob`` pickles, if shared."""
-    found = cold(blob)
-    if found is not None:
-        write(path, found[1])
-        write(path.with_suffix(".reads"), pickle.dumps(found[0], protocol=5))
 
 
 class _Named(dict):

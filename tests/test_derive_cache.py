@@ -20,44 +20,44 @@ from tests import derive_cache, disk_cache
 def test_a_monkeypatch_leaves_the_engine_not_pristine_but_a_library_rewrap_does_not(monkeypatch):
     pristine = derive_cache.Pristine()
     pristine.note()
-    assert pristine.intact()
+    assert pristine.patches() == ()
     monkeypatch.setattr(solve.Derivation, "settled", property(lambda self: True))
-    assert not pristine.intact()
+    assert pristine.patches() != ()
     monkeypatch.undo()
-    assert pristine.intact()
+    assert pristine.patches() == ()
     monkeypatch.setattr(solve, "derive_for", contextlib.contextmanager(solve.derive_for))    # a stdlib wrapper
-    assert pristine.intact()
+    assert pristine.patches() == ()
     monkeypatch.setattr(solve, "derive_for", functools.wraps(solve.derive_for)(lambda *args, **kwargs: None))
-    assert not pristine.intact()     # a wrapper defined in the repository is a test's spy
+    assert pristine.patches() != ()     # a wrapper defined in the repository is a test's spy
 
 
 def test_an_engine_container_patched_in_place_or_a_name_added_leaves_the_engine_not_pristine(monkeypatch):
     from tensor_engine.activations import ACTIVATIONS
     pristine = derive_cache.pristine      # the run's, watching the run's patchers
-    assert pristine.intact()
+    assert pristine.patches() == ()
     with monkeypatch.context() as patched:
         patched.setitem(ACTIVATIONS, "silu", ACTIVATIONS["relu"])
-        assert not pristine.intact()
-    assert pristine.intact()
+        assert pristine.patches() != ()
+    assert pristine.patches() == ()
     with monkeypatch.context() as patched:
         patched.setattr(solve, "hook_read_by_getattr", object(), raising=False)
-        assert not pristine.intact()
-    assert pristine.intact()
+        assert pristine.patches() != ()
+    assert pristine.patches() == ()
 
 
 def test_an_engine_instance_patched_by_attribute_or_through_its_dict_leaves_the_engine_not_pristine(monkeypatch):
     from tensor_engine.primitives import of
     primitive = of(mlp().ops[0])      # a registered rule object: its methods are engine state
     pristine = derive_cache.pristine
-    assert pristine.intact()
+    assert pristine.patches() == ()
     with monkeypatch.context() as patched:
         patched.setitem(vars(primitive), "gradient_support", lambda op: None)
-        assert not pristine.intact()
-    assert pristine.intact()
+        assert pristine.patches() != ()
+    assert pristine.patches() == ()
     with monkeypatch.context() as patched:
         patched.setattr(primitive, "gradient_support", lambda op: None)
-        assert not pristine.intact()
-    assert pristine.intact()
+        assert pristine.patches() != ()
+    assert pristine.patches() == ()
 
 
 def test_a_memo_the_engine_rebuilds_after_an_undone_patch_leaves_the_engine_pristine(monkeypatch):
@@ -68,25 +68,25 @@ def test_a_memo_the_engine_rebuilds_after_an_undone_patch_leaves_the_engine_pris
         patched.setitem(ACTIVATIONS, "silu", ACTIVATIONS["relu"])
         act._registered()
     act._registered()       # the registry's memo, rebuilt to equal but new objects
-    assert pristine.intact()
+    assert pristine.patches() == ()
 
 
 def test_an_observer_or_an_open_budget_leaves_the_engine_not_pristine():
     pristine = derive_cache.pristine
     _counter()        # the step meter a derive sets and keeps
-    assert pristine.intact()
+    assert pristine.patches() == ()
     with solve.solve_log():
-        assert not pristine.intact()
+        assert pristine.patches() != ()
     with search_budget(10):
-        assert not pristine.intact()
+        assert pristine.patches() != ()
     with record_branches():
-        assert not pristine.intact()
+        assert pristine.patches() != ()
     sys.setprofile(lambda *args: None)
     try:
-        assert not pristine.intact()
+        assert pristine.patches() != ()
     finally:
         sys.setprofile(None)
-    assert pristine.intact()
+    assert pristine.patches() == ()
 
 
 @pytest.mark.skipif(not hasattr(sys, "monitoring"), reason="sys.monitoring is Python 3.12+")
@@ -95,10 +95,10 @@ def test_a_monitoring_tool_leaves_the_engine_not_pristine():
     tool = next(t for t in range(6) if sys.monitoring.get_tool(t) is None)
     sys.monitoring.use_tool_id(tool, "watch")
     try:
-        assert not pristine.intact()
+        assert pristine.patches() != ()
     finally:
         sys.monitoring.free_tool_id(tool)
-    assert pristine.intact()
+    assert pristine.patches() == ()
 
 
 def exponents(derivation):
@@ -194,6 +194,9 @@ def test_a_result_naming_a_global_of_an_engine_module_the_reader_has_not_importe
     assert loaded[0] is sys.modules["tensor_engine.torch_ops"].ACTIVATIONS
 
 
+STATED = ("assumed", "stated", "param_stated", "op_stated", "issues", "unsound", "violations", "certification")
+
+
 def unread(patched):
     """Patch a function no derivation reads."""
     from tensor_engine import validate
@@ -237,6 +240,7 @@ def test_a_derivation_under_a_patch_it_does_not_read_is_served_and_equals_a_fres
             served = shared(build(), ADAM)
             assert {path: path.stat().st_mtime_ns for path in folder.glob("*")} == entries     # read, not made
         assert exponents(served) == exponents(fresh)
+        assert [repr(getattr(served, part)) for part in STATED] == [repr(getattr(fresh, part)) for part in STATED]
     assert len(list(folder.glob("*.reads"))) == 2
 
 
@@ -255,3 +259,38 @@ def test_the_cold_call_sees_a_read_a_filled_memo_hides():
     assert not warm.touch(patches)
     reads, _ = derive_cache.cold(derive_cache.encode_plain(("tensor_engine.activations", "at_zero", ("relu",), {})))
     assert reads.touch(patches)
+
+
+def numpy_functions_by_a_built_name():
+    from tensor_engine import activations
+    return getattr(activations, "_".join(("numpy", "functions")))()
+
+
+def test_a_patched_function_reached_by_a_name_built_at_run_time_is_seen_by_its_code_but_an_alias_is_not():
+    from tensor_engine import activations
+    *_, reads = derive_cache.recorded(numpy_functions_by_a_built_name, (), {})
+    defined = derive_cache.Patch("tensor_engine.activations", None, "numpy_functions",
+                                 derive_cache.code_keys(activations.numpy_functions))
+    assert "numpy_functions" not in reads.attributes and reads.touch((defined,))
+    with pytest.MonkeyPatch.context() as patched:
+        unread(patched)
+        (alias,) = derive_cache.pristine.patches()      # `solve.derive_for`, whose code any derivation runs
+    assert not alias.code & derive_cache.code_keys(solve.derive_for)
+
+
+def local_function():
+    """A test's function: bound to this process's engine, never to a fresh import's."""
+
+
+def test_a_cold_call_refuses_a_tests_object_in_its_arguments_or_registered_in_the_engine():
+    from tensor_engine import core
+    assert derive_cache.cold(derive_cache.cold_blob(("tensor_engine.activations", "resolve", ("math.cos",), {})))
+    assert derive_cache.cold(derive_cache.cold_blob(("tensor_engine.activations", "resolve", (local_function,), {}))) \
+        is None
+    asked = ("tensor_engine.activations", "resolve", ("math.cos",), {})
+    core.FALLBACKS["a test's"] = local_function      # a registration made in place
+    try:
+        assert derive_cache.cold_blob(asked) is None
+    finally:
+        del core.FALLBACKS["a test's"]
+    assert derive_cache.cold_blob(asked) is not None
