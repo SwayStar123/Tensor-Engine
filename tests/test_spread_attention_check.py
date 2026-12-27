@@ -65,8 +65,8 @@ class Replayed:
         return {op: [([self.edit(torch.randn(4, 16, 16, 2, generator=g, dtype=torch.float64) * scale * self.factor
                                  * self._rms(op.inputs[0].name))], None, None)] for op in ops}
 
-    def predicted_rms(self, seq, batch):
-        return {name: [self._rms(name)] for name in self.derivation.graph.tensors}
+    def predicted_rms(self, seq, batch, through):
+        return {name: [self._rms(name)] for name in through}
 
     def undeclared(self, op):
         return None

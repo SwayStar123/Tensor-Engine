@@ -24,7 +24,7 @@ import math
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import cached_property
-from typing import Mapping
+from typing import Iterable, Mapping
 
 import torch
 import torch.nn.functional as F
@@ -324,7 +324,8 @@ class GraphModel(torch.nn.Module):
 
     def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
                       with_rho: bool = False, make_unit: bool = False, batch: int | None = None,
-                      inputs: Mapping[str, float] | None = None, with_laws: bool = False):
+                      inputs: Mapping[str, float] | None = None, with_laws: bool = False,
+                      through: Iterable[str] | None = None):
         """RMS of every tensor at init (block tensors per layer), from the rules and the constants of
         `constants.py`, under their stated assumptions (Gaussian pre-activations, independent product
         inputs or a scalar function of one tensor (`scalar_maps`), a use reading its weight's own rows (`own_rows`),
@@ -340,8 +341,12 @@ class GraphModel(torch.nn.Module):
         dense graph inputs, by name (default 1, `torch_ops.ENCODINGS`), the same at every position.
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``; with
         ``with_laws`` return each tensor's law. Its ``stated(dims)`` gives the variance dropped when its energy
-        and Gram over those features are read at their means, under the indicated assumptions."""
+        and Gram over those features are read at their means, under the indicated assumptions.
+        ``through``: only these tensors, by name, running only the ops they depend on (`_upstream`)."""
         from .defn.laws import Law, opaque
+        if through is not None and make_unit:
+            raise ValueError("make_unit sets every op's scale: it predicts the whole graph, not `through` tensors")
+        needed = None if through is None else self._upstream(through)
         state: dict[Tensor, Law] = {}
         ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=None if unit_inputs else state)
         own: dict[Tensor, dict[Op, float]] = {}        # each tensor's coefficient on an own-row source's output
@@ -383,7 +388,8 @@ class GraphModel(torch.nn.Module):
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
             law = state.get(op.output) or opaque(y)
             state[op.output] = law = law.scaled(factor)
-            out.setdefault(op.output.name, []).append(law if with_laws else law.moments if with_rho else law.rms)
+            out.setdefault(op.output.name, []).append(law if with_laws else (law.rms, float(law.moments[1])) if with_rho
+                                                      else law.rms)
 
         stated = dict(inputs or {})
         for t in self.graph.tensors.values():
@@ -398,8 +404,30 @@ class GraphModel(torch.nn.Module):
                 state[t] = opaque(ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), rho))
         if stated:
             raise ValueError(f"no graph input named {sorted(stated)}")
-        self._walk(run, state, own)
-        return out
+        self._walk(run, state, own, only=needed)
+        return out if through is None else {name: out[name] for name in through}
+
+    def _upstream(self, names: Iterable[str]) -> set[Op]:
+        """The ops `predicted_rms` runs to predict the tensors ``names``: their producers and, recursively, every op an
+        op reads from: its inputs' producers, a block op's block output (its stream at the next layer), a scalar map's
+        source and an own-row use's source."""
+        needed: set[Op] = set()
+        stack = [self.graph.tensors[name].producer for name in names]
+        while stack:
+            op = stack.pop()
+            if op is None or op in needed:
+                continue
+            needed.add(op)
+            reads = list(op.inputs)
+            if op in self.in_block:
+                reads.append(self.blocks[self.in_block[op]].output)
+            if (scalar := self.scalar_maps.get(op.output.name)) is not None:
+                reads.append(scalar.source)
+            if (row := self.own_rows.get(op.output.name)) is not None and row.source is not None:
+                reads.extend(row.source.inputs)
+                stack.append(row.source)
+            stack.extend(t.producer for t in reads)
+        return needed
 
     @cached_property
     def _fact_producers(self) -> frozenset[Op]:
@@ -565,18 +593,19 @@ class GraphModel(torch.nn.Module):
         return value if derived is None else moved(derived[0], self.shape.ratios, what, value)
 
     # ----- execution ----------------------------------------------------------------------------
-    def _walk(self, run, *values: dict) -> None:
-        """Call ``run(op, layer)`` for every op in order, each stream's block once per layer; the next block
-        reads the previous block's output as its stream (``values``: the per-tensor states)."""
+    def _walk(self, run, *values: dict, only: set[Op] | None = None) -> None:
+        """Call ``run(op, layer)`` for every op in order (``only``: those of these ops), each stream's block once per
+        layer; the next block reads the previous block's output as its stream (``values``: the per-tensor states)."""
         done: set[Op] = set()
         for op in self.graph.ops:
-            if op in done:
+            if op in done or (only is not None and op not in only):
                 continue
             if op in self.in_block:
                 block = self.blocks[self.in_block[op]]
                 for layer in range(self.shape.blocks(self.graph, self.in_block[op])):
                     for block_op in block.ops:
-                        run(block_op, layer)
+                        if only is None or block_op in only:
+                            run(block_op, layer)
                     for state in values:
                         state[block.stream] = state[block.output]
                 done.update(block.ops)

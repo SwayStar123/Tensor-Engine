@@ -4889,13 +4889,13 @@ class ShippedModel:
         from ``data``)."""
         return None
 
-    def predicted_rms(self, seq: int, batch: int) -> dict:
+    def predicted_rms(self, seq: int, batch: int, through=None) -> dict:
         """`GraphModel.predicted_rms` at the base build (read after `executions` found one)."""
         base, base_depth = self._base_build()
         d = self.derivation
         model = GraphModel(d.graph, d, _unrefused(parameterize(d, self.optimizer)),
                            Shape(base, _ratios_of({}), base_depth), init_law=self.init_law)
-        return model.predicted_rms(seq, batch=batch)
+        return model.predicted_rms(seq, batch=batch, through=through)
 
 
 @dataclass(frozen=True)
@@ -4972,12 +4972,12 @@ class UserModule:
             return f"{t.name}: the trace recorded no layout of its axes"
         return tuple(dims[layout.index(axis)] for axis in range(len(layout)))
 
-    def predicted_rms(self, seq: int, batch: int) -> dict:
+    def predicted_rms(self, seq: int, batch: int, through=None) -> dict:
         """`GraphModel.predicted_rms` of the traced graph at the build (`Traced.engine_model`); for a
         tensor computed from a parameter the module keeps at its own init (`Traced.kept_init`), why it predicts none."""
         d, rules = self._run
         model = self.traced._engine_model(self._at, rules, d, self.init_law, seq)
-        found = model.predicted_rms(seq, batch=batch)
+        found = model.predicted_rms(seq, batch=batch, through=through)
         kept, graph = self.traced.kept_init(), self.traced.graph
         for name in found if kept else ():
             producer = graph.tensors[name].producer
@@ -6108,13 +6108,13 @@ def _row_variances(op, i: int, executions, rms) -> np.ndarray | str:
     return np.concatenate(out)
 
 
-def _predicted_rms(model, scores: torch.Tensor, name: str, cache: dict) -> list | str:
+def _predicted_rms(model, scores: torch.Tensor, name: str, names, cache: dict) -> list | str:
     """``model.predicted_rms`` of tensor ``name`` at the (batch, positions) ``scores`` executed at, or why there is
-    none; ``cache``: each shape's predictions, filled as read."""
+    none; ``cache``: each shape's predictions of the tensors ``names``, filled as read."""
     shape = tuple(scores.shape[:2])
     if shape not in cache:
         try:
-            cache[shape] = model.predicted_rms(shape[1], shape[0])
+            cache[shape] = model.predicted_rms(shape[1], shape[0], through=names)
         except FirstStepRefused as error:
             cache[shape] = f"no predicted score RMS: {error}"
     found = cache[shape]
@@ -6142,6 +6142,7 @@ def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 5, first_
     ops = list(dict.fromkeys(normalising[op] for op in sites))
     means: dict[tuple, list[float]] = {found: [] for found in ops}
     nonfinite = dict.fromkeys(ops, 0)
+    read = [op.inputs[i].name for op, i in ops]
     why: dict[tuple, str] = {}
     predicted: dict[tuple[int, int], Mapping | str] = {}
     for seed in range(first_seed, first_seed + seeds) if ops else ():
@@ -6151,8 +6152,8 @@ def spread_attention(model: ShippedModel | UserModule, *, seeds: int = 5, first_
             executed = {op: str(error) for op, _ in ops}
         for op, i in ops:
             runs = executed[op]
-            rows = (runs if isinstance(runs, str) else "not executed" if not runs else
-                    _row_variances(op, i, runs, _predicted_rms(model, runs[0][0][i], op.inputs[i].name, predicted)))
+            rows = (runs if isinstance(runs, str) else "not executed" if not runs else _row_variances(
+                op, i, runs, _predicted_rms(model, runs[0][0][i], op.inputs[i].name, read, predicted)))
             if isinstance(rows, str) or not rows.size:
                 why.setdefault((op, i), rows if isinstance(rows, str) else "no row with two unmasked keys executed")
             else:

@@ -25,6 +25,7 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
+from ..deferred import Deferred
 from ..defn import term
 from ..exponents import ONE, is_mono
 from ..graph import Dim, Graph, Tensor
@@ -183,7 +184,8 @@ class FeatureSoftmax(Primitive):
             raise FirstStepRefused(f"{op.output.name}: grouped softmax moments require position covariance "
                                    "statistics")
         (x, rho), n = xs[0], ctx.size(op.attrs["over"])
-        return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, x)(rho))
+        # the weights' correlation is a certified Mehler enclosure: computed only where something reads it
+        return math.sqrt(mean_sum_p2(n, x) / n), Deferred(lambda: correlation_map(n, x)(float(rho)))
 
     limit_masked = True
 
@@ -485,7 +487,7 @@ def sharpness_deviation(graph, optimizer, softmax: str, axis: str, *, base: dict
         if rounded:
             raise DerivationError(f"sharpness_deviation: ratio {r} along {axis} rounds the counts of {rounded}: only "
                                   "an exact-count sweep separates the weights' sharpness from count rounding")
-        pooled = math.sqrt(np.mean(np.square(model.predicted_rms(seq, batch=batch)[softmax])))
+        pooled = math.sqrt(np.mean(np.square(model.predicted_rms(seq, batch=batch, through=[softmax])[softmax])))
         correction.append(pooled / exponent.value(_ratios(axis, r)))
     if math.isclose(max(correction), min(correction), rel_tol=1e-12):     # roundoff: uniform or fixed weights
         return ()

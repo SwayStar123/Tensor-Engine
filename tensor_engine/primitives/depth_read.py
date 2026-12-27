@@ -532,7 +532,7 @@ def final_gain_bend(graph, optimizer, gain: str, base: dict, base_depth: dict, b
     bend = []
     for ratio in ratios:
         model = GraphModel(graph, d, rules, Shape(base, AxisRatios({"width": float(ratio)}), base_depth))
-        rms, vocab = model.predicted_rms(seq)[logits.name][0], model.ctx.numel(logits.dims)
+        rms, vocab = model.predicted_rms(seq, through=[logits.name])[logits.name][0], model.ctx.numel(logits.dims)
         bend.append(0.5 * math.log1p(batch * seq * rms ** 2 * (1 - 1 / vocab) / model.ctx.numel(op.output.dims)))
     return float(np.polyfit(np.log(ratios), bend, 1)[0])
 

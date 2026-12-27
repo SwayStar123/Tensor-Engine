@@ -18,7 +18,7 @@ from tensor_engine.parameterization import COEFFICIENTS, factor_branches, requir
 from tensor_engine.primitives.delta_rule import _rounds_to_unit
 from tensor_engine.primitives.feature_softmax import (sharpness_deviation)
 from tensor_engine.primitives.route import moe_block
-from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Undetermined
@@ -598,3 +598,23 @@ def test_a_normalised_one_hot_row_concentrates_the_softmax():
         assert logits[0] == math.sqrt(2 * half)
         p = of(op).run(op, [logits], None, None)
         assert 1 - p[0] <= (2 * half) * math.exp(-math.sqrt(2 * half))
+
+
+def test_the_weights_correlation_is_computed_only_where_read(monkeypatch):
+    """`FeatureSoftmax.predict` defers the weights' cross-position correlation (a certified Mehler enclosure,
+    `deferred.Deferred`): a softmax MoE's logits RMS never reads it, and asking for every tensor's rho computes it."""
+    from tensor_engine.primitives import feature_softmax
+    from tensor_engine.primitives.route import MOE_BASE
+
+    class Read(Exception):
+        pass
+
+    def correlation_map(*args, **kwargs):
+        raise Read
+    graph = moe_block("softmax", shared_act="softplus", normalize=False)
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape(dict(MOE_BASE), AxisRatios(), {}))
+    monkeypatch.setattr(feature_softmax, "correlation_map", correlation_map)
+    assert model.predicted_rms(16)["unembed"][0] > 0
+    with pytest.raises(Read):
+        model.predicted_rms(16, with_rho=True)
