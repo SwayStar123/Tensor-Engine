@@ -2,7 +2,6 @@
 from tensor_engine.objectives import CROSS_ENTROPY
 import json
 from dataclasses import replace
-from functools import cache
 
 import pytest
 import torch
@@ -14,6 +13,7 @@ from tensor_engine.assumptions import (_SUPPLIED, BOUNDED_RADIAL_SHARE, CHECKS, 
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE, supplied)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.linear import LINEAR_BACKWARD_RANDOM
+from tests.cached import cache
 from tests.derivation_grid import (ASSUMPTIONS, BASE_BUILDS, GRAPHS, OPTIMIZERS, RULE_SETTINGS, derivation_cases,
                                    rank_cases)
 from tools import assumption_reach as reach
@@ -29,6 +29,12 @@ def derived(graph, optimizer):
     return d, [parameterize(d, OPTIMIZERS[optimizer], gauge, ts) for gauge, ts in RULE_SETTINGS]
 
 
+@cache
+def _analysed(model):
+    """One clean report per grid label, read only. The CLI and planted checks run independently."""
+    return reach.analyse(model)[1]
+
+
 def by_rung(data):
     return {rung: sum(1 for a in data["stated"].values() if a["rung"] == rung) for rung in Rung}
 
@@ -36,7 +42,7 @@ def by_rung(data):
 @pytest.mark.parametrize("graph, optimizer", MODELS + CAPTURE_MODELS)
 def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     d, rules_list = derived(graph, optimizer)
-    _, analysed = reach.analyse(f"grid:{graph} / {optimizer} / default")
+    analysed = _analysed(f"grid:{graph} / {optimizer} / default")
     data = analysed["stated"]
     assert {s.name for s in d.stated} <= data.keys()
     for param, items in d.param_stated.items():
@@ -65,8 +71,8 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     # every assumption but a declared irreducible fact or one whose check ran here and confirmed is unchecked, and
     # each failure not stated besides
     run = validate.ShippedModel(d, OPTIMIZERS[optimizer], *BASE_BUILDS[graph])
-    confirmed = {s.name for s in stated.values()
-                 if s.check and reach.reading_of(s, getattr(validate, s.check)(run)).confirmed}
+    readings = {check: getattr(validate, check)(run) for check in {s.check for s in stated.values() if s.check}}
+    confirmed = {s.name for s in stated.values() if s.check and reach.reading_of(s, readings[s.check]).confirmed}
     assert reach.unchecked(analysed) == (sum(1 for s in stated.values()
                                              if s.rung is not Rung.IRREDUCIBLE and s.name not in confirmed)
                                          + sum(o.outcome is Decision.FAILED and o.name not in stated
@@ -110,7 +116,7 @@ def test_main_writes_json_and_report_for_the_models_it_is_given(monkeypatch, tmp
     dump = json.loads(path.read_text(encoding="utf-8"))
     assert dump.keys() == {f"grid:{label}" for label in LABELS[:2]}
     for model, data in dump.items():
-        assert data == reach.analyse(model)[1]
+        assert data == _analysed(model)
     out = capsys.readouterr().out
     assert "corpus: skipped (--golden-only)" in out
     assert all(f"| {model} |" in out for model in dump)
@@ -385,7 +391,7 @@ def test_a_derived_or_bounded_obligation_replaces_an_inventory_assumption():
 
 def test_every_family_reported_is_in_the_inventory():
     for label in LABELS:
-        _, data = reach.analyse(f"grid:{label}")
+        data = _analysed(f"grid:{label}")
         assert {a["family"] for a in data["stated"].values()} <= set(reach.inventory())
 
 
@@ -402,7 +408,7 @@ def test_prefix_instances_resolve_to_their_longest_family(monkeypatch):
 
 
 def test_compare_reports_the_difference_of_two_dumps():
-    dumps = [reach.analyse(f"grid:{label}")[1] for label in LABELS[:2]]
+    dumps = [_analysed(f"grid:{label}") for label in LABELS[:2]]
     before = {"m": dumps[0], "gone": dumps[1]}
     after = {"m": {"stated": {name: dict(a, status="irreducible") for name, a in dumps[0]["stated"].items()},
                    "decided": []}, "new": dumps[1]}
@@ -439,7 +445,7 @@ def test_compare_counts_removed_instances_by_the_record_that_replaces_them():
 def test_capture_premises_are_attributed_to_their_parameters():
     d, _ = derived("mlp2_relu", "muon")
     assert d.capture
-    _, data = reach.analyse("grid:mlp2_relu / muon / default")
+    data = _analysed("grid:mlp2_relu / muon / default")
     for param, capture in d.capture.items():
         assert capture.stated
         for s in capture.stated:
@@ -490,7 +496,7 @@ def test_compare_reports_a_family_removed_from_the_inventory():
 def test_the_bounds_levels_decisions_are_counted(label, expected):
     """The obligations the bounds level stopped stating are recorded decided (`Derivation.decided`), each bounded one
     with its `NotMaximal` gap on the parameters it names, and counted by outcome."""
-    _, data = reach.analyse(f"grid:{label}")
+    data = _analysed(f"grid:{label}")
     assert expected <= {(o["name"], o["outcome"]) for o in data["decided"]}
     counts = reach.counts(data)
     assert all(counts[f"{d.value} records"] == sum(o["outcome"] == d.value for o in data["decided"]) for d in Decision)
@@ -545,7 +551,7 @@ def _exp_of_data() -> Graph:
 def test_undeclared_data_facts_count_unchecked():
     """A fixed id law and bounded dense entries are facts of data the derivation is not given: the first's check reads
     no undeclared sweep laws, the second is stated; both unchecked."""
-    _, ids = reach.analyse(MODEL)
+    ids = _analysed(MODEL)
     d = derive_for(_exp_of_data(), ADAM)
     dense = _assess(d, [parameterize(d, ADAM)], validate.ShippedModel(d, ADAM))
     for data, name, status in ((ids, "fixed id law", "unmeasured"), (dense, "bounded data entries at x", "stated")):
@@ -579,7 +585,7 @@ def test_a_counterfactual_zero_mean_is_never_reported_declared():
 
 
 def test_compare_reads_a_current_dump_back_from_its_json():
-    dump = {label: reach.analyse(f"grid:{label}")[1] for label in LABELS[:2]}
+    dump = {label: _analysed(f"grid:{label}") for label in LABELS[:2]}
     back = json.loads(json.dumps(dump, sort_keys=True))
     assert reach.headline(back) == reach.headline(dump)
     assert reach.compare(back, dump) == reach.compare(dump, dump)
@@ -628,23 +634,32 @@ class _OffScale:
                 for op, found in self.shipped.executions(ops, seed).items()}
 
 
+@cache
+def _moving_rules(built):
+    d = derive_for(_moving_norm_mlp(built), ADAM)
+    return d, [parameterize(d, ADAM)]
+
+
 def _assessed(scale: float = 1.0, built: bool = True) -> dict:
     """`_moving_norm_mlp` assessed on its shipped model, its data scaled by ``scale``."""
-    d = derive_for(_moving_norm_mlp(built), ADAM)
+    d, rules_list = _moving_rules(built)
     shipped = validate.ShippedModel(d, ADAM)
-    return _assess(d, [parameterize(d, ADAM)], shipped if scale == 1.0 else _OffScale(shipped, scale))
+    return _assess(d, rules_list, shipped if scale == 1.0 else _OffScale(shipped, scale))
+
+
+_clean_assessed = cache(_assessed)     # tests planting a floor_branch below call _assessed directly
 
 
 def test_the_branch_statement_counts_as_checked_only_where_its_check_confirms():
     """The branch the rules read is stated with its check (`validate.floor_branch`): checked on the model as built,
     refuted on data that puts every row below the floor (the derivation read it above), unmeasured without a base
     build; only the first is off the unchecked count."""
-    confirmed, refuted = _assessed(), _assessed(1e-8)
+    confirmed, refuted = _clean_assessed(), _clean_assessed(1e-8)
     assert confirmed["stated"][BRANCH]["rung"] == Rung.CHECKABLE.value
     assert confirmed["stated"][BRANCH]["status"] == "checked"
     assert refuted["stated"][BRANCH]["status"] == "refuted" and refuted["stated"][BRANCH]["refuted"] == ["norm"]
     assert reach.unchecked(refuted) == reach.unchecked(confirmed) + 1
-    found = _assessed(built=False)["stated"][BRANCH]
+    found = _clean_assessed(built=False)["stated"][BRANCH]
     assert found["status"] == "unmeasured" and "no base build" in found["unmeasured"]["norm"]
     assert f"| {BRANCH} | refuted | norm | 1 |" in reach.report({"confirmed": confirmed, "refuted": refuted},
                                                               golden_only=True)
@@ -659,6 +674,7 @@ def test_a_per_op_branch_statement_reads_its_own_op_only(monkeypatch):
         return validate.CheckReading({**found.margins, "other": (0.5,)}, found.unmeasured)
 
     with_other.checks = real.checks
+    _moving_rules(True)
     monkeypatch.setattr(validate, "floor_branch", with_other)
     found = _assessed()["stated"][BRANCH]
     assert found["status"] == "checked" and found["refuted"] == []
@@ -686,6 +702,7 @@ class _SoftmaxNormMLP(nn.Module):
         return self.down(self.norm(torch.softmax(self.up(x), -1)))
 
 
+@cache
 def _module(eps: float, inputs_are_data: bool = True) -> dict:
     """`_SoftmaxNormMLP` of norm epsilon ``eps`` as a user's module, assessed by the tool."""
     from tensor_engine import derive
@@ -740,14 +757,15 @@ def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
 
 @pytest.mark.parametrize("path", ["shipped", "module"])
 def test_a_refuted_check_stays_unchecked_in_the_report_and_the_totals(path):
-    confirmed, refuted = ((_assessed(), _assessed(1e-8)) if path == "shipped" else (_module(1e-5), _module(1e-2)))
+    confirmed, refuted = ((_clean_assessed(), _clean_assessed(1e-8)) if path == "shipped"
+                          else (_module(1e-5), _module(1e-2)))
     _assert_counted_unchecked(refuted, confirmed, "refuted")
 
 
 @pytest.mark.parametrize("path", ["shipped", "module"])
 def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path):
     """No base build (shipped), or a synthetic example whose law decides the op (module): the check does not run."""
-    confirmed, unrun = ((_assessed(), _assessed(built=False)) if path == "shipped"
+    confirmed, unrun = ((_clean_assessed(), _clean_assessed(built=False)) if path == "shipped"
                         else (_module(1e-5), _module(1e-5, inputs_are_data=False)))
     # without base sizes the fans are unknown, so the tall readout W_out's backward is not certified: both readings stay stated
     assert set(unrun["stated"]) - set(confirmed["stated"]) == (
@@ -756,8 +774,7 @@ def test_a_check_never_run_stays_unchecked_in_the_report_and_the_totals(path):
 
 
 def test_a_runs_verdict_cannot_be_edited_into_a_confirmation():
-    d = derive_for(_moving_norm_mlp(), ADAM)
-    rules_list = [parameterize(d, ADAM)]
+    d, rules_list = _moving_rules(True)
     run = reach.runs_on(d, rules_list, MODEL, _OffScale(validate.ShippedModel(d, ADAM), 1e-8))[BRANCH]
     assert run.status == "refuted"
     for edit in (lambda v: v.margins.__setitem__("norm", (5.0,)), lambda v: v.unmeasured.clear(),
@@ -771,6 +788,7 @@ def test_a_check_that_raises_is_never_confirmed(monkeypatch):
     def broken(model, **_):
         raise RuntimeError("the check failed to run")
     broken.checks = validate.floor_branch.checks
+    _moving_rules(True)
     monkeypatch.setattr(validate, "floor_branch", broken)
     with pytest.raises(RuntimeError, match="failed to run"):
         _assessed()
