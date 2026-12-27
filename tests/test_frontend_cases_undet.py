@@ -23,10 +23,16 @@ SLICED = [name for name in CASES if name != "separate_qkv"] + ["mamba"]
 
 
 @cache
+def _graph(build, example, layouts, axes):
+    """The two fused-QKV optimizers see one identical lowering."""
+    return trace(build, example, None, dict(layouts), axes=dict(axes)).graph
+
+
+@cache
 def reported(name):
     """The case's derivation and its uniqueness report."""
     build, example, layouts, axes, optimizer = (CASES | MAMBA)[name]
-    d = derive_for(trace(build, example, None, layouts, axes=axes).graph, optimizer)
+    d = derive_for(_graph(build, example, tuple(layouts.items()), tuple(axes.items())), optimizer)
     return d, d.uniqueness()
 
 
