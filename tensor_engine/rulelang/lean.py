@@ -1,4 +1,5 @@
-"""Emit the registry's rule sets as Lean data (`formal/TensorEngine/Rules/Gen.lean`), run by `Rules/Lang.lean`."""
+"""Emit the registry's rule sets as Lean data (`formal/TensorEngine/Rules/Gen.lean`), run by `Rules/Lang.lean`, and as
+written (`Proofs/RuleCheck/GenSource.lean`, lowered by `Rules/Source.lean`)."""
 from __future__ import annotations
 
 import sys
@@ -56,9 +57,9 @@ def _fold(op: str, parts: tuple, names: dict, empty: str | None = None) -> str:
     return out
 
 
-def _source(n, names: dict, e, c) -> str | None:
+def _source(n, names: dict, e) -> str | None:
     """The text both printers share (`Rules/Source.lean`'s `Src` and the `Expr` it lowers to: one constructor per
-    class), printed through ``e`` and ``c``; None where they differ."""
+    class), its children printed through ``e``; None where they differ."""
     if isinstance(n, Input):
         return f"(.input {n.index})"
     if isinstance(n, Change):
@@ -95,7 +96,7 @@ def _source(n, names: dict, e, c) -> str | None:
         count = "none" if n.count is None else f"(some {n.count})"
         return f"(.term {e(n.e, names)} {n.index} {count})"
     if isinstance(n, If):
-        return f"(.ite {c(n.cond, names)} {e(n.then, names)} {e(n.orelse, names)})"
+        return f"(.ite {cond(n.cond, names, e)} {e(n.then, names)} {e(n.orelse, names)})"
     if isinstance(n, Case):
         cases = ".nil"
         for values, part in reversed(n.cases):
@@ -131,7 +132,7 @@ def src(n, names: dict | None = None) -> str:
     names = names or {}
     if id(n) in names:
         return names[id(n)]
-    if source := _source(n, names, src, src_cond):
+    if source := _source(n, names, src):
         return source
     if isinstance(n, Var):
         return f"(.var .{camel(n.name)})"
@@ -141,8 +142,12 @@ def src(n, names: dict | None = None) -> str:
             parts = f"(.cons {src(part, names)} {parts})"
         return f"(.{'sum' if isinstance(n, Sum) else 'cat'} {parts})"
     if isinstance(n, Regime):
-        operand = (".param" if n.input_index is None else f"(.slot {_string(n.input_index)})"
-                   if isinstance(n.input_index, str) else f"(.input {n.input_index})")
+        if n.input_index is None:
+            operand = ".param"
+        elif isinstance(n.input_index, str):
+            operand = f"(.slot {_string(n.input_index)})"
+        else:
+            operand = f"(.input {n.input_index})"
         return (f"(.regime {operand} {_string(n.what)} {'true' if n.saturates else 'false'} "
                 f"{src(n.gain, names)})")
     if isinstance(n, Acting):
@@ -163,7 +168,7 @@ def expr(n, names: dict | None = None) -> str:
     names = names or {}
     if id(n) in names:
         return names[id(n)]
-    if source := _source(n, names, expr, cond):
+    if source := _source(n, names, expr):
         return source
     if isinstance(n, Var):
         if n.name == "rank":     # `Proofs/Core/Rank.lean`'s `rank_unread` covers only `updateGains`' read of it
@@ -230,10 +235,6 @@ def cond(c, names: dict | None = None, e=expr) -> str:
     if isinstance(c, Or):
         return f"(.or {cond(c.a, names, e)} {cond(c.b, names, e)})"
     raise TypeError(c)
-
-
-def src_cond(c, names: dict | None = None) -> str:
-    return cond(c, names, src)
 
 
 def dispatch() -> dict[str, dict[str, RuleSet]]:
@@ -333,19 +334,7 @@ def render() -> str:
              "   `tests/test_rulelang.py` checks this file is fresh. -/",
              *(f"import {m}" for m in imports()), "", "namespace TensorEngine.Rules.Gen", "",
              "open TensorEngine.Rules", ""]
-    names: dict = {}
-    for lean_name, python_name, e in parts():
-        lines += [f"/-- `{python_name}` -/", f"def {lean_name} : Expr :=", f"  {expr(e, names)}", ""]
-        names[id(e)] = lean_name
-    for rs in rule_sets():
-        if isinstance(rs.backward, Each):
-            backward = f".each {expr(rs.backward.body, names)}"
-        else:
-            backward = f".inputs [{', '.join(expr(e, names) for e in rs.backward)}]"
-        param = "none" if rs.param_activation is None else f"some {expr(rs.param_activation, names)}"
-        lines += [f"/-- `{rs.name}` -/", f"@[simp] def {rs.name} : RuleSet where",
-                  f"  forward := {expr(rs.forward, names)}", f"  delta := {expr(rs.delta, names)}",
-                  f"  backward := {backward}", f"  paramActivation := {param}", ""]
+    lines += _rule_sets(expr, "Expr", "@[simp] def {} : RuleSet")
     for direction, kinds in dispatch().items():
         table = textwrap.wrap(", ".join(f"({_string(kind)}, {rs.name})" for kind, rs in kinds.items()), 112,
                               break_long_words=False, break_on_hyphens=False)
@@ -375,27 +364,34 @@ def desiderata_lean() -> str:
 
 def render_source() -> str:
     """The rule sets as written (`Src`), each tied by `rfl` to its generated `Rules/Gen.lean` rule set: that rule set is
-    the source's lowering, whose evaluation is the source's denotation (`Proofs/RuleCheck/Lowering.lean`)."""
+    the source's lowering (`Proofs/RuleCheck/Lowering.lean`)."""
     lines = ["/- GENERATED by `python -m tensor_engine.rulelang --write` from the primitives' rule sets, as written",
              "   (`Rules/Source.lean`). Do not edit. `tests/test_rulelang.py` checks this file is fresh. -/",
              "import TensorEngine.Rules.Gen", "import TensorEngine.Rules.Source", "",
-             "namespace TensorEngine.Rules.GenSource", "", "open TensorEngine.Rules", ""]
+             "namespace TensorEngine.Rules.GenSource", "", "open TensorEngine.Rules", "",
+             *_rule_sets(src, "Src", "def {} : SrcRuleSet", "theorem {0}_lowered : {0}.lower = Gen.{0} := rfl"),
+             "end TensorEngine.Rules.GenSource"]
+    return "\n".join(lines) + "\n"
+
+
+def _rule_sets(printer, part_type: str, header: str, tie: str | None = None) -> list[str]:
+    """The named parts and rule sets printed by ``printer``, each rule set under ``header`` and followed by ``tie``."""
+    lines: list[str] = []
     names: dict = {}
     for lean_name, python_name, e in parts():
-        lines += [f"/-- `{python_name}` -/", f"def {lean_name} : Src :=", f"  {src(e, names)}", ""]
+        lines += [f"/-- `{python_name}` -/", f"def {lean_name} : {part_type} :=", f"  {printer(e, names)}", ""]
         names[id(e)] = lean_name
     for rs in rule_sets():
         if isinstance(rs.backward, Each):
-            backward = f".each {src(rs.backward.body, names)}"
+            backward = f".each {printer(rs.backward.body, names)}"
         else:
-            backward = f".inputs [{', '.join(src(e, names) for e in rs.backward)}]"
-        param = "none" if rs.param_activation is None else f"some {src(rs.param_activation, names)}"
-        lines += [f"/-- `{rs.name}` -/", f"def {rs.name} : SrcRuleSet where",
-                  f"  forward := {src(rs.forward, names)}", f"  delta := {src(rs.delta, names)}",
+            backward = f".inputs [{', '.join(printer(e, names) for e in rs.backward)}]"
+        param = "none" if rs.param_activation is None else f"some {printer(rs.param_activation, names)}"
+        lines += [f"/-- `{rs.name}` -/", header.format(rs.name) + " where",
+                  f"  forward := {printer(rs.forward, names)}", f"  delta := {printer(rs.delta, names)}",
                   f"  backward := {backward}", f"  paramActivation := {param}", "",
-                  f"theorem {rs.name}_lowered : {rs.name}.lower = Gen.{rs.name} := rfl", ""]
-    lines.append("end TensorEngine.Rules.GenSource")
-    return "\n".join(lines) + "\n"
+                  *((tie.format(rs.name), "") if tie else ())]
+    return lines
 
 
 def write() -> list[Path]:

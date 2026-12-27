@@ -472,8 +472,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # the rule language's instances (LangAct.lean, LangSound.lean): every activation of the generated act rule from its
     # claim's reading, and a linear op at init from the per-op theorem's hypotheses
     "act_forward_reads", "linear_init_forward_reads",
-    # generator soundness (Lowering.lean): the generated rules evaluate to their sources' denotation (GenSource.lean
-    # ties each generated rule set to its source)
+    # the generator's restructuring (Lowering.lean): lowering commutes with the model's evaluation (GenSource.lean ties
+    # each generated rule set to its source)
     "Src.eval_lower", "Src.readsRank_lower",
     # exponent vectors
     "Exp.get_build", "Exp.get_add", "Exp.get_sub", "Exp.get_max", "Exp.get_min", "Exp.get_smul", "Exp.le_true_iff",

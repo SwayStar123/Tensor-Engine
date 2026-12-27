@@ -1,7 +1,8 @@
-/- Generator soundness: the generated rule model (`Rules/Gen.lean`, the lowering `Src.lower` of each rule as the
-   primitives write it, `GenSource.lean`) evaluates (`Rules/Lang.lean` `eval`) to the source's denotation
-   (`Src.denote`), for every source and environment. Verifies `rulelang/lean.py`'s lowering: its folds of `Sum` and `Cat`,
-   the dropped `Under` / `OnTestedInput`, a regime's operand, an `Acting`'s components and the literal rank read. -/
+/- Generator soundness for what the generator restructures: evaluating a lowering (`Rules/Gen.lean`, each rule set the
+   lowering of its source, `GenSource.lean`) is the source's denotation (`Src.denote`) for every source and environment.
+   Verifies `rulelang/lean.py`'s handling of `Sum` and `Cat` (left folds), `Under` and `OnTestedInput` (dropped), a
+   regime's operand, `Acting`'s components and the literal rank read; the other constructors are printed by code
+   shared with the source printer, and `denote` is the model's semantics, not `semantics.py`'s (`Rules/Source.lean`). -/
 import TensorEngine.Rules.Source
 
 namespace TensorEngine.Rules

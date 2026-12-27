@@ -3278,3 +3278,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **The generator's restructuring verified (2026-12-27).** `Rules/Source.lean`: the rule language as written (`Src`), its
+  lowering (lean.py's) and the model's semantics on it; `Src.eval_lower` proves lowering commutes with `eval` for every
+  source and environment (Sum / Cat folds, dropped Under / OnTestedInput, regime operand, Acting, rank read), and
+  `Proofs/RuleCheck/GenSource.lean` ties all 46 generated rule sets to their sources by `rfl`. Not the engine's
+  evaluator: the engine still runs `semantics.py` (forward / delta on the LP's `Affine` forms, recording the premises
+  and readings `Derivation.stated` reads), so the rulecheck corpus stays.

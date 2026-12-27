@@ -1,20 +1,27 @@
 /- The rule language as the primitives write it (`tensor_engine/rulelang`), its lowering to the model's `Expr` (what
    `python -m tensor_engine.rulelang --write` emits into `Rules/Gen.lean`) and its denotation.
 
-   `Src` has one constructor per Python class and the fields Lean reads (`walk(lean=True)`), n-ary where Python is:
-   `Sum` and `Cat` take their parts, `Under` and `OnTestedInput` wrap their expression, `Regime` names its operand,
-   `Acting` holds the expression it acts on. `Src.lower` is the generator's lowering (`rulelang/lean.py` `expr`):
-   left-nested binary sums and concatenations, the wrappers dropped, the operand spelled as an expression.
-   `Src.denote` reads the source directly, clause by clause as `rulelang/semantics.py` evaluates it, with the model's
-   readers, gains and claims (`Rules/Lang.lean`). `Proofs/RuleCheck/Lowering.lean` proves `eval (lower s) = denote s`
-   for every source and environment; `Proofs/RuleCheck/GenSource.lean` ties each generated rule set to its source by `rfl`.
-
-   Not in the denotation (Python only): the fields the generator does not emit (`Under`'s stated premises, count and
-   `init_only`; `OnTestedInput`'s `routed`, `fan_in`, `positions`; `Regime`'s `divisor` and `desideratum`; `Require`'s
-   and `Fail`'s messages and arguments), which only state premises or refuse; `Regime`'s declaration of the read; the
-   order of a regime's gain and operand (Python reads the gain first) and its parameter with no scales at all (Python
-   skips the read, the model refuses); the refusal of a claim argument with several terms and a negative coefficient
-   and of an acting claim that declares counts. Lean core only. -/
+   `Src` has one constructor per Python class and the fields Lean reads (`walk(lean=True)`), n-ary where Python is.
+   `Src.lower` is `rulelang/lean.py`'s lowering, total (lean.py refuses an empty `Sum`, `Var("rank")` outside an
+   `UpdateGains` rank, and copy reads along an attribute other than `copy_axis`): left-nested `Sum` and `Cat`, `Under`
+   and `OnTestedInput` dropped, a regime's operand spelled as an expression, an `Acting`'s components.
+   `Src.denote` is the model's semantics (`Lang.lean` `eval`, clause for clause, with its readers, gains, claims and
+   single refusal) read on the source. `Proofs/RuleCheck/Lowering.lean` proves lowering commutes with `eval`;
+   `Proofs/RuleCheck/GenSource.lean` ties each generated rule set to its source by `rfl`. Unverified: `rulelang.lean.src`
+   (it prints most constructors through code shared with the lowering), and every way the model differs from
+   `semantics.py`, which the rulecheck corpus checks on samples. Known differences:
+   * Python-only bookkeeping: the premises and readings `Derivation.stated` records (`Under`, `OnTestedInput`,
+     `held_readings` in Sum / Sub / Let / Ref, `effect_regimes`, `requiring`, `constant_read`, `gradient_of`), a regime's
+     declaration and its `divisor` / `desideratum`, branch recording, the refusals' kinds and messages;
+   * `Saturate`: Python calls `ctx.saturate`; the model reads `a` at `ctx.exact` and takes the ordered choice;
+   * `Regime`: Python reads the gain first; on a parameter with neither random nor grown part it skips a
+     non-saturating read and refuses a saturating one only with an update, where the model refuses;
+   * the rank: Python reads `Var("rank")` anywhere as the rank setting, an `ExactRank` included (the model refuses an
+     exact one outside `readsRank`); lean.py refuses those reads;
+   * refusals Python adds: a claim argument with several terms and a negative coefficient, an acting claim that declares
+     counts, its Python-only fields' evaluation;
+   * the rule runners (`semantics.forward` ... `param_activation`, `RuleSet.run*`) and Gen's dispatch tables.
+   Lean core only. -/
 import TensorEngine.Rules.Lang
 
 namespace TensorEngine.Rules
@@ -97,9 +104,8 @@ def RegimeInput.lower : RegimeInput → Expr
   | .input i => .input i
   | .slot name => .item .input (some name)
 
-/-- An `UpdateGains` rank argument that reads the rank setting whole (an `ExactRank` included): `Var("rank")`, under
-    wrappers that keep its one term (`Under`, `OnTestedInput`, a one-part `Sum` or `Cat`). `lean.py` refuses any other
-    read of it (`_rank_argument`). -/
+/-- An `UpdateGains` rank argument read as the rank setting whole (an `ExactRank` included): `Var("rank")`, also
+    under the wrappers that lower to it (`Under`, `OnTestedInput`, a one-part `Sum` or `Cat`), which lean.py refuses. -/
 def Src.readsRank : Src → Bool
   | .var .rank => true
   | .under e | .onTestedInput e => e.readsRank
@@ -206,8 +212,8 @@ def SrcRuleSet.lower (rs : SrcRuleSet) : RuleSet where
     | .each body => .each body.lower
   paramActivation := rs.paramActivation.map Src.lower
 
-/-- `semantics._eval_Regime`'s operand: the parameter's random part, else its grown part (`Python`: `p.grown if
-    p.sigma is None else p.sigma`), an input, or the input the op names so (none: no terms). -/
+/-- A regime's operand: the parameter's random part, else its grown part, an input, or the input the op names so
+    (none: no terms, refused by the regime). -/
 def RegimeInput.read (env : Env) : RegimeInput → RuleM (List Exp)
   | .param => do
     let sigma ← env.var .sigma
@@ -218,7 +224,7 @@ def RegimeInput.read (env : Env) : RegimeInput → RuleM (List Exp)
     | none => pure []
 
 mutual
-/-- `semantics.evaluate` on the source: the terms of an expression (their max is its value). -/
+/-- The model's evaluation (`eval`) read on the source: the terms of an expression (their max is its value). -/
 def Src.denote (env : Env) : Src → RuleM (List Exp)
   | .input i => do return [← nth env.xs i "xs[i]"]
   | .change i => do return (← nth env.dxs i "dxs[i]").toList
