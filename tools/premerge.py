@@ -60,6 +60,8 @@ class Selection:
     why: dict[str, str] = field(default_factory=dict)   # selected file or unit: the path that selected it
 
     def add(self, unit: str, why: str) -> None:
+        if schedule.file_of(unit) not in schedule.PER_TEST:
+            unit = schedule.file_of(unit)       # (a `BY_FIRST_PARAMETER` unit is no node id: its file runs)
         target = self.files if "::" not in unit else self.units
         if unit not in target:
             target.add(unit)
@@ -346,8 +348,7 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "", gate: b
         if kind == "A" and "/" in path:     # an added file: whoever listed its directory
             reached |= by_path.get(path.rsplit("/", 1)[0], set())
         for unit in reached:
-            chosen.add(unit if schedule.file_of(unit) in schedule.PER_TEST | schedule.BY_FIRST_PARAMETER and "::" in unit
-                       else schedule.file_of(unit), path)
+            chosen.add(unit, path)
     for test in sorted(set(suite) - mapped_files):     # a test file the map never saw runs whole
         chosen.add(test, "not in the map")
     if data["mode"] != "map":       # measurement only: children's code is unrecorded, so their static reach counts

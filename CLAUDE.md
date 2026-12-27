@@ -179,14 +179,13 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 
 ## Tests and experiment protocol
 
-- One suite, one command, no tiers, which must fit 1 h on one xlarge box at `-n 14`; `tests/test_file_times.py` fails a
-  scheduling unit above 1,200 s and a last measured reference run (`file_times.json`'s ``wall``) above 1 h. Splitting
-  work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
-  A task branch is verified by the train's full run, never by its own full-suite run (a lead may run the tests it
-  touched while developing): `python tools/train.py start N <branches...>` lands reviewed branches after one
-  checkpointed full run of the combined tree, baseline-relative (a node seen failing on master is never blamed on a
-  branch; it is reported); its docstring has the phases and refusals. Master's known failures live in
-  `tests/known_reds.txt` (it only shrinks; an addition needs a reviewed PR). The release still runs the full suite.
+- The pre-merge gate (`tools/premerge.py` via `python tools/train.py start N <branches...>`) must fit 15 min on one
+  xlarge at `-n 14`: it runs the always-on behaviour gates plus the tests whose recorded coverage reaches the change,
+  and falls back to the full suite when the change is unmapped. The full suite runs after each landed train on the new
+  master (and at release), records the coverage map and times; a red master is fixed or reverted before the next
+  train. Details: `premerge.py`'s and `train.py`'s docstrings. `tests/test_file_times.py` fails a scheduling unit
+  above 1,200 s. Master's known failures live in `tests/known_reds.txt` (it only shrinks; an addition needs a
+  reviewed PR).
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,
