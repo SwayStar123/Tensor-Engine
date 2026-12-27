@@ -28,6 +28,12 @@ The three defects pinned on `cl-autop-differential` now pass (`test_depth.py`, `
   (scores = alpha q.k), and order probes then left a matrix's lr unbounded.
 - **Desideratum premises.** Every member that did not fail is stated, attained or open: before, attained members were
   stated only where no member was open, so W_q went unstated in attention shards while W_h1 was stated in MLP ones.
+- **Exact check.** A row comparing attained terms alone (`Build.attained_compared`) is checked so too (`unmet`, the
+  solve's `lazy_along`): the whole change's upper bound had passed points the row excludes (W_h1's lr n^-2), so S
+  missed exact solutions (test_uniqueness). No golden moved. The core rebuilds rows from all own-change terms, so the
+  MLP's W_h1 / W_out rows stay core-uncovered (their members stated).
+- **Hourglass.** Its markers sit on single-use weights' outputs, so the factors now carry the envelopes the inits had
+  (merge: alpha = min(1, (inner/outer)^1/2), init outer^-1/2); alpha W, alpha lr, alpha eps equal the old ones exactly.
 
 ## 2026-12-22 — Referee: the onset-sized router ε is not a soundness bug on master
 
