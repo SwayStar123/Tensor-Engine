@@ -413,7 +413,7 @@ class Pool(Primitive):
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, axes=("width", "compression"),
                                kwargs=(("base", base), ("ratios", (1, 4, 16)), ("seq", 32), ("batch", 8),
                                        ("seeds", 14)),
-                               deviations=lambda: tuple(
+                               derived=lambda: tuple(
                                    Deviation("param", name, "lower", pooled, axis="compression", offset=offset,
                                              derived=True)
                                    for name, offset in offsets.items()))

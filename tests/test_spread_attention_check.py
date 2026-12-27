@@ -152,9 +152,8 @@ def test_one_seeds_constant_scores_do_not_pass_the_rest():
     assert "constant scores" in _log_mean_margin(np.array([0.0, 4.0]), ERROR_RATE)
 
 
-def test_constant_scores_hold_and_a_sink_without_its_logit_is_unmeasured():
-    d = derive_for(M.transformer(n_layers=1), ADAM)
-    zero = spread_attention(Replayed(d, 0.0))
+def test_constant_scores_hold_and_a_sink_without_its_logit_is_unmeasured(one_layer):
+    zero = spread_attention(Replayed(one_layer, 0.0))
     assert zero.confirmed and all(m == (math.inf,) for m in zero.margins.values())
     shipped = _shipped(conformance_graph(), SINK_BASE)
 
@@ -204,7 +203,8 @@ def test_the_module_check_confirms_and_fires_on_a_scaled_query(monkeypatch):
     d = derive(traced.graph)
     module = UserModule(Attention, _example, traced, d, parameterize(d, ADAM), inputs_are_data=True)
     sites = _stating(d)
-    assert spread_attention(module).margins.keys() == sites and spread_attention(module).confirmed
+    clean = spread_attention(module)
+    assert clean.margins.keys() == sites and clean.confirmed
     init = traced.init_
 
     def scaled(model, *args, **kwargs):

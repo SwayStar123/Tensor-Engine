@@ -434,7 +434,7 @@ class Route(Primitive):
             return moe_block("sqrt_softplus", shared_act="softplus")
         return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
                                optimizers=("adam", "muon"), kwargs=kwargs,
-                               deviations=functools.cache(lambda: moe_deviations(graph(), dict(kwargs))))
+                               derived=functools.cache(lambda: moe_deviations(graph(), dict(kwargs))))
 
 
 ROUTED_ATTRS = ("support_over", "support", "exposure_scale", "exposure_constant", "support_spreads")
