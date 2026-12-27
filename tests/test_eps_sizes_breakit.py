@@ -16,6 +16,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.torch_model import GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
 from tensor_engine.validate import BASE_EPS, _classes, _inputs, mean_loss, _ratios, at_measurement
+from tests.cached import cache
 
 BASE = {"in": 8, "hidden": 8, "out": 4, "rank": 2, "cat": 16, "cat2": 16}
 RATIOS = (2, 4, 8, 16, 32)
@@ -88,6 +89,16 @@ def slopes(d, optimizer, reads: dict[str, tuple | None]) -> dict[str, np.ndarray
     return {name: np.array([np.polyfit(x, logs[name][:, k], 1)[0] for k in range(STEPS)]) for name in reads}
 
 
+@cache
+def _adam_run(between):
+    """Measure the sliced and whole-parameter controls on the same clean Adam trajectory."""
+    d = derive_for(at_measurement(bottleneck(between), BASE, {}, batch=BATCH, seq=SEQ), ADAM)
+    reads = {"W_mix[0.5:1]": (0.5, 1.0), "W_mix[0:0.5]": (0.0, 0.5), "W_in": None}
+    if between is None:
+        reads.update(W_r=None, W_mix=None)
+    return stated(d), slopes(d, ADAM, reads)
+
+
 @pytest.mark.parametrize("between", [None, "relu", "tanh", "reshape", "norm"])
 def test_a_concat_readers_small_column_block_is_eps_damped(between):
     """Counterexample. W_mix reads concat([h, u]) with h Theta(1) and u n^-1/2 per coordinate (at init and in
@@ -97,11 +108,10 @@ def test_a_concat_readers_small_column_block_is_eps_damped(between):
     nothing is stated. (The u block carries a vanishing share of W_mix's input energy, which `attained step magnitude`
     exempts from its attainment claim; the step itself is still damped.) So too through one op between the concat and
     W_mix that keeps each coordinate in its part's block."""
-    d = derive_for(at_measurement(bottleneck(between), BASE, {}, batch=BATCH, seq=SEQ), ADAM)
-    s = slopes(d, ADAM, {"W_mix[0.5:1]": (0.5, 1.0), "W_mix[0:0.5]": (0.0, 0.5), "W_in": None})
+    names, s = _adam_run(between)
     excess = s["W_mix[0.5:1]"] - np.maximum(s["W_mix[0:0.5]"], s["W_in"])
     assert excess.min() > EXCESS, s         # the damping is real and grows with width at every step
-    assert "W_mix" in stated(d), f"W_mix's u columns are eps-damped (eps / Q slope excess {excess}) but unstated"
+    assert "W_mix" in names, f"W_mix's u columns are eps-damped (eps / Q slope excess {excess}) but unstated"
 
 
 def test_a_normalised_sphere_steps_eps_is_sized():
@@ -139,7 +149,6 @@ def test_a_refused_init_reading_states_a_real_damping(monkeypatch):
 def test_the_sized_bottleneck_is_undamped():
     """The control of the two above: Adam, eps sized at W_r's init-scale reading: W_r's executed eps / Q does not grow
     beyond the null (W_mix's u columns aside, the first test)."""
-    d = derive_for(at_measurement(bottleneck(), BASE, {}, batch=BATCH, seq=SEQ), ADAM)
-    assert "W_r" not in stated(d)
-    s = slopes(d, ADAM, {"W_r": None, "W_in": None, "W_mix": None})
+    names, s = _adam_run(None)
+    assert "W_r" not in names
     assert (s["W_r"] - np.maximum(s["W_in"], s["W_mix"])).max() < EXCESS / 2, s
