@@ -4718,7 +4718,7 @@ def test_projected_causal_constants_refuse_values_of_the_keys_input():
                "constant has no rule for correlated operands")
     shared, own = _projected_causal_model(2, 3, own_values=False), _projected_causal_model(2, 3)
     attend = next(op.output.name for op in shared.graph.ops if op.kind == "attend")
-    assert shared.predicted_rms(3)[attend] == pytest.approx(own.predicted_rms(3)[attend])
+    assert shared.predicted_rms(2)[attend] == pytest.approx(own.predicted_rms(2)[attend])
     with pytest.raises(DerivationError, match=f"^{re.escape(meeting)}$"):
         step_constants(shared, ADAM, batch=2, seq_len=2, betas=DEFAULT_BETAS)
     assert step_constants(own, ADAM, batch=2, seq_len=2, betas=DEFAULT_BETAS).params
@@ -9866,7 +9866,7 @@ def _rejects_random_appended_keys():
     ("zero_attn", False), ("zero_attn", True), ("bias_k", False), ("zero_bias_k", False)])
 def test_multihead_attention_appended_zero_keys_have_first_step_constants(option, zero_readout):
     """An appended zero key / value (add_zero_attn, zero-initialised bias_k / bias_v) is a constant key of the score rows
-    and a zero value (`softmax.ScoreClasses`): the projections step on the source extent (1, not the 2 keys), zero bias_k /
+    and a zero value (`softmax.ScoreClasses`): the projections step on the source extent (2, not the 3 keys), zero bias_k /
     bias_v step on their one position, under the score-row law. A random bias_k still rejects."""
     from tensor_engine.primitives.softmax import SCORE_ROWS
     from tensor_engine.step_constants import step_constants
@@ -9888,7 +9888,7 @@ def test_multihead_attention_appended_zero_keys_have_first_step_constants(option
             return self.head(self.attn(q, source, source, need_weights=False)[0])
 
     traced = trace(Attention, lambda model: (torch.randn(2, 4, model.head.in_features),
-                                             torch.randn(2, 1, 2 * model.head.in_features)),
+                                             torch.randn(2, 2, 2 * model.head.in_features)),
                    (8, 16), {"q": "BTF", "source": "BTF"}, objective=CROSS_ENTROPY)
     derivation = derive_for(traced.graph, ADAM)
     base = {name: size for name, size in traced.base_sizes.items() if name in traced.graph.dims}
@@ -9904,7 +9904,7 @@ def test_multihead_attention_appended_zero_keys_have_first_step_constants(option
         return
     positions = {name: step.law.delta.positions for (name, _), step in result.params.items()}
     assert {name: positions[name] for name in ("attn.q_proj_weight", "attn.k_proj_weight", "attn.v_proj_weight")} == {
-        "attn.q_proj_weight": 4, "attn.k_proj_weight": 1, "attn.v_proj_weight": 1}
+        "attn.q_proj_weight": 4, "attn.k_proj_weight": 2, "attn.v_proj_weight": 2}
     biases = {"attn.bias_k", "attn.bias_v"}
     assert biases <= positions.keys() if option == "zero_bias_k" else not biases & positions.keys()
     assert all(positions[name] == 1 and result.params[(name, 0)].gain > 0 for name in biases & positions.keys())
