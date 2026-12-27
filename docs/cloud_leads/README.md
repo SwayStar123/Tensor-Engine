@@ -223,9 +223,9 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - `python -m tests.gen_rulecheck_claims`
   - `python tools/behaviour_dump.py derivation --update [--only SHARD ...]`, only when every diff line is explained.
 
-  `python tools/regen.py` runs all of them in dependency order (`GENERATORS` there). Each currency check carries
-  `@pytest.mark.generated("<generator>")`: your branch must pass `pytest -m generated` alone on master, or the train
-  skips it. An integration train never hand-merges a generated file: it resolves the conflict with either side and
+  `python tools/regen.py` runs all of them in dependency order (`GENERATORS` there). Each currency check but a frozen
+  generator's (`regen.FROZEN`) carries `@pytest.mark.generated("<generator>")`: your branch must pass `pytest -m
+  generated` alone on master, or the train skips it. An integration train never hand-merges a generated file: it resolves the conflict with either side and
   runs `tools/regen.py --stale` on the combined tree; a golden no check marks (the derivation golden) is the branch's.
 - **Setup.** Run `tools/bootstrap.sh` first (`--lean` for Lean); it ends with `BOOTSTRAP OK`.
 - **Lean.** You are allowed to install it; don't ask. Install elan (the toolchain is in `formal/lean-toolchain`) and

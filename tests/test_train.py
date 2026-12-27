@@ -44,9 +44,12 @@ def pytest_collection_modifyitems(config, items):
 """
 # writes gen.txt: the number of other top-level .txt files, so two branches each adding one agree alone and are stale
 # together
-REGEN = """import pathlib
-names = [path for path in pathlib.Path(".").glob("*.txt") if path.name != "gen.txt"]
-pathlib.Path("gen.txt").write_text(f"{len(names)}\\n")
+REGEN = """import pathlib, sys
+if "--outputs" in sys.argv:
+    print("gen.txt")
+else:
+    names = [path for path in pathlib.Path(".").glob("*.txt") if path.name != "gen.txt"]
+    pathlib.Path("gen.txt").write_text(f"{len(names)}\\n")
 """
 GEN_CHECK = """import pathlib
 
@@ -112,6 +115,22 @@ def test_{name}():
         os._exit(1)
     if "{name}" == "zcrash" and (home / "killed").exists() and not (home / "crashed").exists():
         (home / "crashed").write_text("")
+        os._exit(1)
+"""
+# notes its run; with KILLING, its first run kills the train runner (its session's parent) and the session
+KILLER = """import os, pathlib, signal
+
+
+def test_killer():
+    home = pathlib.Path(os.environ["TRAIN_HOME"])
+    with open(home / "runs.log", "a") as log:
+        log.write("killer\\n")
+    if KILLING and not (home / "killed").exists():
+        (home / "killed").write_text("")
+        session = os.getppid()
+        runner = int(pathlib.Path(f"/proc/{session}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        os.kill(runner, signal.SIGKILL)
+        os.kill(session, signal.SIGKILL)
         os._exit(1)
 """
 SKIPPED = "import pytest\n\n\ndef test_fake():\n    pytest.skip()\n"
@@ -403,9 +422,26 @@ def test_a_master_moved_during_verification_is_followed_unless_it_conflicts(toy,
     assert (log(bare)[-2:] == ["other", "init"]) == bool(moved)
 
 
+@pytest.mark.parametrize("kill", [False, True])
+def test_a_runner_killed_while_rerunning_a_re_squashed_train_reruns_it_before_landing(toy, kill):
+    """Master and the branch both add c.txt, so the re-squash reruns the test files they touched."""
+    bare, clone, home = toy
+    branch(clone, "one", {"a.txt": "a", "c.txt": "same"})
+    assert start(clone, home, "one", "--until", "verify").returncode == 0
+    on_master(clone, {"c.txt": "same", "tests/test_killer.py": KILLER.replace("KILLING", str(kill))})
+    done = resume(home)
+    if kill:
+        assert done.returncode != 0 and "work" not in log(bare), done.stdout + done.stderr
+        done = resume(home)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert runs(home).count("killer") == (2 if kill else 1)
+    assert log(bare)[-3:] == ["work", "other", "init"]
+
+
 @pytest.mark.parametrize("fault", [False, True])
 def test_tables_failing_a_test_that_reads_them_refuse_the_landing(toy, fault):
-    """This box is the toy's reference box, so the run's tables carry its measured wall, which ``fault`` fails."""
+    """This box is the toy's reference box, so the run's tables carry its measured wall, which ``fault`` fails (and
+    master, with no wall, does not: not one of its failures)."""
     bare, clone, home = toy
     schedule = (ROOT / "tests/schedule.py").read_text().replace("REFERENCE_CORES = 16", f"REFERENCE_CORES = {cores()}")
     on_master(clone, {"tests/schedule.py": schedule.replace("WORKERS = 14 ", "WORKERS = 1 "),

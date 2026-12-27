@@ -13,13 +13,13 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
   it is dropped; else bisection over prefixes drops the branch ending the shortest failing one. A drop starts a new
   round of the whole suite.
 - land: re-squash onto a moved master (`follow`); write the tables, drop the known reds that passed, check the tests
-  reading the tables on that commit (outright when it measured times); push one commit per branch plus the runner's.
+  reading the tables on that commit (master's failures excepted); push one commit per branch plus the runner's.
 
 Master's baseline, ~/train/baselines/<sha>.json: the nodes seen failing on that sha twice (once, then on a rerun
 there). First run on a box: nothing to seed. Setup: the box's clone as in CLAUDE.md (venv, elan, core and Lean cache
-built: new trees copy its formal/core/.lake) and `gh` authenticated (GH_TOKEN) for the te/review statuses; the unit's
-environment is the start shell's `ENV` variables (~/train/N/env, mode 600, removed at the end). Without systemd:
-`start --foreground` under a detached `boat exec`.
+built: new trees copy its formal/core/.lake) and `gh auth login` (its own config) for the te/review statuses. The
+systemd unit gets only the start shell's non-secret `ENV` variables (~/train/N/env), so no R2 keys: Lean builds
+locally. Without systemd: `start --foreground` (the whole shell environment) under a detached `boat exec`.
 
 A refusal stops with nothing pushed. The train never resolves a conflict, edits hand-written code or decides a
 finding. `start N --baseline` runs master alone and writes ~/train/N/known_reds.txt (failures that failed again) for a
@@ -53,8 +53,8 @@ STALLS = 2      # segments in a row that add no verdict before the run counts as
 REFUSED = 2     # the exit code of a refusal, which is final: the unit does not restart on it
 MOVES = 3       # re-squashes onto a moved master before the train gives up
 BEHAVIOUR = "tests/test_behaviour_dump.py"      # the derivation golden's check, rerun after any re-squash that overlaps
-# what the runner's environment keeps (~/train/N/env, removed when the train ends)
-ENV = re.compile(r"PATH|HOME|LANG|LC_\w+|VIRTUAL_ENV|ELAN_HOME|GH_TOKEN|GITHUB_TOKEN|R2_\w+|TRAIN_HOME")
+# what the systemd unit's environment keeps from the start shell (~/train/N/env): never a secret
+ENV = re.compile(r"PATH|HOME|LANG|LC_\w+|VIRTUAL_ENV|ELAN_HOME|TRAIN_HOME")
 
 
 class Refused(Exception):
@@ -223,12 +223,14 @@ class Train:
         if not (stale := sorted(set(check["failed"]) - self.excepted())):
             return False
         log = self.logs / f"regen-{tag}.log"
-        if self.python(tree, "tools/regen.py", "--stale", *stale, log=log).returncode:
-            raise Refused(f"regen failed: see {log}")
-        generated = bool(git(tree, "status", "--porcelain"))
-        if generated:
+        outputs = self.python(tree, "tools/regen.py", "--outputs", *stale)
+        if outputs.returncode or self.python(tree, "tools/regen.py", "--stale", *stale, log=log).returncode:
+            raise Refused(f"regen failed: {outputs.stdout}{outputs.stderr} (see {log})")
+        git(tree, "add", "--all", "--", *outputs.stdout.split())
+        if stray := git(tree, "diff", "--name-only") + git(tree, "ls-files", "--others", "--exclude-standard"):
+            raise Refused(f"regen wrote outside its generators' outputs: {' '.join(stray.split())}")
+        if generated := bool(git(tree, "diff", "--cached", "--name-only")):
             self.core(tree, f"{tag}-rebuild")
-            git(tree, "add", "-A")
             git(tree, "commit", "-m", f"Train {self.n}: generated files")
         again = finished(self.parallel({tag: (tree, None)}, "generated-again"), [tag], "generated-again")[tag]
         if still := sorted(set(again["failed"]) - self.excepted()):
@@ -499,41 +501,44 @@ class Train:
     def follow(self) -> None:
         """Re-squash the verified train onto a master that moved (a conflict refuses); rerun the test files either
         side changed and the derivation golden's check when their changes share a file, else nothing (land.py's
-        rule)."""
-        while (master := self.master()) != self.state["base"]:
-            moves = self.state["moves"] = self.state.get("moves", 0) + 1
-            if moves > MOVES:
-                raise Refused(f"moved master: {REMOTE}/master moved {MOVES} times")
-            old, branches = self.state["base"], [branch for branch, _ in self.state["train"]]
-            ours = set(git(self.tree, "diff", "--name-only", old, self.state["train"][-1][1]).split())
-            theirs = set(git(self.repo, "diff", "--name-only", old, master).split())
-            say(self.n, f"master moved to {master[:10]}: re-squashing the train onto it")
-            self.state["base"] = master
-            self.state["train"] = self.compose(self.tree, branches)
-            if [branch for branch, _ in self.state["train"]] != branches:
-                raise Refused(f"moved master: {', '.join(set(branches) - set(dict(self.state['train'])))} conflicts")
-            self.state["generated"] = self.assemble(self.tree, f"moved-{moves}")
-            self.state["built"] = git(self.tree, "rev-parse", "HEAD")
+        rule). The re-squashed tree counts as verified only once that rerun passed (``pending``: a restart reruns)."""
+        while (master := self.master()) != self.state["base"] or "pending" in self.state:
+            if master != self.state["base"]:
+                moves = self.state["moves"] = self.state.get("moves", 0) + 1
+                if moves > MOVES:
+                    raise Refused(f"moved master: {REMOTE}/master moved {MOVES} times")
+                old, branches = self.state["base"], [branch for branch, _ in self.state["train"]]
+                ours = set(git(self.tree, "diff", "--name-only", old, self.state["train"][-1][1]).split())
+                theirs = set(git(self.repo, "diff", "--name-only", old, master).split())
+                say(self.n, f"master moved to {master[:10]}: re-squashing the train onto it")
+                self.state["base"] = master
+                self.state.pop("masters", None)     # seen failing on the old base
+                self.state["train"] = self.compose(self.tree, branches)
+                if [branch for branch, _ in self.state["train"]] != branches:
+                    missing = set(branches) - set(dict(self.state["train"]))
+                    raise Refused(f"moved master: {', '.join(missing)} conflicts")
+                self.state["generated"] = self.assemble(self.tree, f"moved-{moves}")
+                self.state["built"] = git(self.tree, "rev-parse", "HEAD")
+                self.state["pending"] = sorted({path for path in ours | theirs if re.fullmatch(
+                    r"tests/test_\w+\.py", path)} | {BEHAVIOUR}) if ours & theirs else []
+                self.save()
+            self.as_built()
+            tag = f"moved-{self.state['moves']}"
+            result = finished(self.parallel({"train": (self.tree, self.state["pending"])}, tag), ["train"], tag)
+            if failed := sorted(set(result["train"]["failed"]) - self.excepted()):
+                raise Refused(f"moved master: the re-squashed train fails {', '.join(failed)} (see "
+                              f"{self.logs / f'{tag}-train.log'})")
             self.state["verified"]["tree"] = git(self.tree, "rev-parse", "HEAD^{tree}")
+            del self.state["pending"]
             self.save()
-            if ours & theirs:
-                files = sorted({path for path in ours | theirs if re.fullmatch(r"tests/test_\w+\.py", path)}
-                               | {BEHAVIOUR})
-                tag = f"moved-{moves}"
-                result = finished(self.parallel({"train": (self.tree, files)}, tag), ["train"], tag)["train"]
-                if failed := sorted(set(result["failed"]) - self.excepted()):
-                    raise Refused(f"moved master: the re-squashed train fails {', '.join(failed)} (see "
-                                  f"{self.logs / f'{tag}-train.log'})")
 
     def tables_hold(self) -> None:
         """The tests reading the tables (`schedule.FILE_TIMES`, `FILE_MEMORY`), written after verification, pass on
-        the final commit: outright when it measured new times (the hour gate and unit cap enforce), else with
-        master's exceptions (the tables are master's)."""
+        the final commit, master's failures excepted (a gate red on master blocks once it leaves its known reds)."""
         readers = run(["git", "grep", "-lE", r"\bFILE_(TIMES|MEMORY)\b", "--", "tests/test_*.py"], self.tree)
         result = finished(self.parallel({"final": (self.tree, readers.stdout.split())}, "tables"), ["final"],
                           "tables")["final"]
-        timed = "tests/file_times.json" in git(self.tree, "diff", "--name-only", self.state["built"], "HEAD").split()
-        if failed := sorted(set(result["failed"]) - (set() if timed else self.excepted())):
+        if failed := sorted(set(result["failed"]) - self.excepted()):
             raise Refused(f"the run's tables fail {', '.join(failed)}: see {self.logs / 'tables-final.log'}")
 
     def tables_only(self, commit: str) -> bool:
@@ -589,7 +594,6 @@ class Train:
                 self.state["phase"] = phases[following] if following < len(phases) else "done"
             self.save()
             if self.state["phase"] in ("done", "refused"):
-                (self.dir / "env").unlink(missing_ok=True)
                 line = self.report()
                 with (self.dir / "report.txt").open("a", encoding="utf-8") as out:
                     out.write(line + "\n")
@@ -643,7 +647,7 @@ StartLimitBurst=3
 [Service]
 Type=simple
 WorkingDirectory={runner}
-EnvironmentFile=-{env_file}
+EnvironmentFile={env_file}
 ExecStart={python} {runner / 'tools' / 'train.py'} run {n}
 SuccessExitStatus={REFUSED}
 Restart=on-failure

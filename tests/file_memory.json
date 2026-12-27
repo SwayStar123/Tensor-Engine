@@ -3043,6 +3043,8 @@
   "tests/test_train.py::test_a_review_carries_over_a_clean_master_merge_only[True]": [1.8, -0.01],
   "tests/test_train.py::test_a_run_leaving_test_files_uncollected_is_refused[False]": [1.8, -0.01],
   "tests/test_train.py::test_a_run_leaving_test_files_uncollected_is_refused[True]": [1.8, -0.01],
+  "tests/test_train.py::test_a_runner_killed_while_rerunning_a_re_squashed_train_reruns_it_before_landing[False]": [1.8, -0.01],
+  "tests/test_train.py::test_a_runner_killed_while_rerunning_a_re_squashed_train_reruns_it_before_landing[True]": [1.8, -0.01],
   "tests/test_train.py::test_a_train_tree_changed_after_verification_is_refused[False]": [1.8, -0.01],
   "tests/test_train.py::test_a_train_tree_changed_after_verification_is_refused[True]": [1.8, -0.01],
   "tests/test_train.py::test_a_train_with_every_branch_red_is_refused_and_nothing_lands[False]": [1.8, -0.01],

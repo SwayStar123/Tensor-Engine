@@ -46,23 +46,31 @@ def test_every_module_and_script_regen_names_exists():
 
 
 def test_every_staleness_check_carries_the_mark_of_the_generator_its_message_names():
+    """A frozen generator's check (the derivation golden, the demos predictions) carries none: a train never reruns it."""
     modules = {name: identity(arguments[1] if arguments[0] == "-m" else arguments[0])
                for name, arguments in regen.GENERATORS}
     marked = regen.checks()
-    assert set(marked.values()) <= modules.keys()
+    assert set(marked.values()) <= modules.keys() - regen.FROZEN
     for path in sorted((regen.ROOT / "tests").glob("test_*.py")):
         for function in re.split(r"^def ", path.read_text(encoding="utf-8"), flags=re.M)[1:]:
-            named = {identity(name) for line in function.splitlines() if "stale" in line
-                     for name in re.findall(MESSAGE, line)} & set(modules.values())
+            named = {name for name, module in modules.items() for line in function.splitlines() if "stale" in line
+                     for found in re.findall(MESSAGE, line) if identity(found) == module}
             node = f"{path.relative_to(regen.ROOT).as_posix()}::{function.split('(')[0]}"
-            assert not named or node in marked and modules[marked[node]] in named, node
+            if named - regen.FROZEN:
+                assert marked.get(node) in named, node
+            elif named:
+                assert node not in marked, node
 
 
-def test_a_trains_regen_reruns_only_marked_generators_and_their_readers_never_the_derivation_golden():
-    """`regen.stale`: a failed currency check names its generator; the golden (no mark) stays a failure, and a node
-    that is not a currency check is refused rather than read as "regenerate everything"."""
+def test_a_trains_regen_reruns_only_marked_generators_never_a_frozen_one_and_declares_their_outputs(monkeypatch):
+    """`regen.stale`: a failed currency check names its generator, which declares what it writes (`OUTPUTS`, all a
+    train commits); a frozen one is refused, and a node that is not a currency check too, rather than read as
+    "regenerate everything"."""
     marked = regen.checks()
     chosen = {name for node in marked for name in regen.stale([node])}
-    assert "derivation golden" not in chosen and chosen <= set(marked.values()) | set(regen.READS)
+    assert not chosen & regen.FROZEN and chosen <= regen.OUTPUTS.keys()
     with pytest.raises(SystemExit, match="not a generated check"):
         regen.stale(["tests/test_behaviour_dump.py::test_derivation"])
+    monkeypatch.setattr(regen, "checks", lambda: {"tests/test_x.py::test_x": "demos predictions"})
+    with pytest.raises(SystemExit, match="frozen"):
+        regen.stale(["tests/test_x.py::test_x"])
