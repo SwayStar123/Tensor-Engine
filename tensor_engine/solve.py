@@ -277,6 +277,7 @@ class Build:
     desiderata: tuple[Desideratum, ...]
     reads: tuple[Read, ...]
     exempt: tuple[str, ...]
+    attained_compared: tuple[str, ...]      # outputs whose non-lazy row compares their attained change terms alone
     divided: frozenset[str]
     forward_attainment: dict
     imposed: tuple[tuple[frozenset[str], Desideratum], ...]
@@ -567,6 +568,7 @@ class Derivation(DesiderataReport):
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
     reads: tuple[Read, ...] | None = None
     exempt: tuple[str, ...] | None = None    # outputs with no attained non-lazy comparison: no desideratum applies
+    attained_compared: tuple[str, ...] | None = None    # `Build.attained_compared` (`attained_lazy` reads them)
     # by desideratum, the axes and joint rays where it bound: on one whose enforced solution was kept, the rule
     # variables dropping it moves (`_bound_by`); on an axis at the order's point, those it moved in an order choice's
     # probe (`_solve_rows`' ``probe``)
@@ -779,6 +781,19 @@ class Derivation(DesiderataReport):
             elif own is not None and not natural.le(own + self._own_budget(t.name)):
                 result[t.name] = own
         return result
+
+    def attained_lazy(self) -> dict[str, Mono | None]:
+        """The `attained_compared` tensors `lazy` does not find lazy whose attained change, or its own channels' part,
+        is below their natural scale: the comparison their non-lazy row makes fails. Entries: the offending change."""
+        def offending(name: str) -> Mono | None:
+            attained = self.attained_delta.get(name)
+            short = attained is None or not self.forward[name].min(ONE).le(attained)
+            return attained if short else self.attained_own.get(name)
+
+        self._structure()
+        lazy = self.lazy()
+        return {name: offending(name) for name in self.attained_compared
+                if name not in lazy and not self._attained_non_lazy(name)}
 
     def _learning(self) -> list[Tensor]:
         """The tensors the non-lazy desideratum reads: every computed one outside the streams (`_in_stream`)."""
@@ -1986,6 +2001,7 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     imposed: list[tuple[frozenset[str], Desideratum]] = []
     reads: list[Read] = []
     exempt: list[str] = []
+    attained_compared: list[str] = []
     forward_terms_of: dict[Tensor, list] = {}
     # each tensor's forward scale (exact where single-term, else its terms) typed (`bound_types.typed`): upper-only
     # where it rests on an upper-only forward claim reading or on an upper-only scale its terms read
@@ -2238,6 +2254,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
                                          and None not in exact_inputs else None)
         if not attained and not (witnessed and any(witnessed.values())):
             exempt.append(out.name)
+        elif not attained:
+            attained_compared.append(out.name)
         has_change = any(terms.values())       # (an op that never changes carries none)
         if learns and carries and op.param is None and id(op) not in maps and has_change:
             carried = _carry(op, operand_xs, carried_of, ctx, nonzero)
@@ -2392,7 +2410,9 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
     # (claims.DROPOUT_NOISE): they rest the noise report on the fixed point, not a parameter's rule
     rule_rows = [expr for i, (expr, why) in enumerate(ctx.rows) if isinstance(why, Frozen) and i not in ctx.noise_rows]
     return Build(rows=ctx.rows, stability=stability, desiderata=pruning.after,
-                 reads=tuple(reads), exempt=tuple(dict.fromkeys(exempt)), divided=frozenset(ctx.divided),
+                 reads=tuple(reads), exempt=tuple(dict.fromkeys(exempt)),
+                 attained_compared=tuple(n for n in dict.fromkeys(attained_compared) if n not in exempt),
+                 divided=frozenset(ctx.divided),
                  forward_attainment=forward_attainment, imposed=tuple(imposed), pruning=pruning,
                  terms=dict(ctx.terms), frozen_terms=frozenset(ctx.frozen_terms), pieces=dict(ctx.pieces),
                  held=holding, frozen_reads=frozenset(ctx.known_reads) if frozen_rows else frozenset(),
@@ -6576,6 +6596,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         builds.append(built)
     rows, stability = built.rows, built.stability
     reads, exempt, divided, imposed = built.reads, built.exempt, built.divided, built.imposed
+    compared = built.attained_compared
     forward_attainment = built.forward_attainment
     variables = sorted({v for expr in [*(e for e, _ in rows), *(a for d in stability for a in d.alternatives)]
                         for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
@@ -6633,7 +6654,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         return _evaluated(g, solved, a, factors, unsettled)
 
     def violated(d: Derivation, weights: dict[str, Fraction]) -> tuple[str, ...]:
-        return _violates(d, reads, exempt, assumptions, weights)
+        return _violates(d, reads, exempt, compared, assumptions, weights)
 
     # The desiderata bind only where the pure order violates one (checked exactly on the evaluated solution, per axis).
     # Such an axis is solved again with them (`desiderata.enforce`), and the new solution kept only if it satisfies them exactly
@@ -6842,7 +6863,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     derivation.exchanges = tuple(choices.exchanged)
     for name, items in choices.by_param.items():
         derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
-    derivation.reads, derivation.exempt = reads, exempt
+    derivation.reads, derivation.exempt, derivation.attained_compared = reads, exempt, compared
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     derivation.refusal_only_attainment = built.refusal_only_attainment
     if unattained_divided:
