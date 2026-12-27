@@ -156,12 +156,13 @@ def test_the_init_energy_follows_the_gate_law_where_the_pooled_one_misses(monkey
     (the sphere projection's light tails offset its chi^2_n0 spread)."""
     g = graph(decay, erase)
     d = derive_for(g, ADAM)
-    model = GraphModel(g, d, parameterize(d, ADAM), Shape(BASE, {"width": RATIO}, {}))
+    rules = parameterize(d, ADAM)
+    model = GraphModel(g, d, rules, Shape(BASE, {"width": RATIO}, {}))
     derived = model.predicted_rms(T, inputs={"c": SCALE ** 2})["o"][0] ** 2
+    mean, band = _mean_band(_measured(g, d, rules), 2)
     laws = gate_laws
     monkeypatch.setattr(scan, "gate_laws", lambda op: dict.fromkeys(laws(op)))
     pooled = model.predicted_rms(T, inputs={"c": SCALE ** 2})["o"][0] ** 2
-    mean, band = _mean_band(_measured(g, d, parameterize(d, ADAM)), 2)
     assert band < POWER_RESOLUTION * derived and abs(mean - derived) < band, (mean, derived, band)
     separated = abs(derived - pooled) > 2 * band
     assert separated == (decay in ("bottleneck", "head", "kda")), (derived, pooled, band)
