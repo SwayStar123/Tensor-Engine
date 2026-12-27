@@ -3013,7 +3013,7 @@
   "tests/test_tp_trained_reader.py": [0.13, 0.0],
   "tests/test_tp_transpose_reuse.py": [0.06, 0.0],
   "tests/test_trace_reference.py": [0.05, 0.01],
-  "tests/test_train.py": [1.79, -0.01],
+  "tests/test_train.py": [1.8, -0.01],
   "tests/test_transformer_width.py": [0.0, -0.0],
   "tests/test_transpose_bounds.py": [0.14, -0.0],
   "tests/test_two_step_cert.py": [0.03, 0.0],
