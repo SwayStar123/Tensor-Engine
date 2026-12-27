@@ -1258,9 +1258,9 @@ def test_graph_check_enables_autograd_and_checks_constant_and_random_projections
         trace(OneOutput, lambda m: (torch.randn(2, 3),), (1, 2), {"x": "BF"})
 
 
-# the small entries only at the smallest inputs: an absolute tolerance large enough to pass them at 1e-4 or 1e-8 passes
-# them at 1e-10 too
-@pytest.mark.parametrize("corruption,input_scale", [("all", 1e-4), ("all", 1e-8), ("all", 1e-10), ("small", 1e-10)])
+# the budget is relative: an absolute tolerance that passes a corruption at 1e-4 passes it at 1e-10 too, so the small
+# entries (the dearer shape) are read at 1e-10 only
+@pytest.mark.parametrize("corruption,input_scale", [("all", 1e-4), ("all", 1e-10), ("small", 1e-10)])
 def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, input_scale, corruption):
     from tensor_engine.torch_model import GraphModel
 
