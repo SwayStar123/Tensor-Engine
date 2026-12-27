@@ -333,8 +333,11 @@ def test_a_build_in_runs_equals_one_run(monkeypatch):
     helper grid (cheap ones: the partition reads no unit's content)."""
     monkeypatch.setattr(shared, "_BUILTIN_SWEEPS", {name: shared._BUILTIN_SWEEPS[name]
                                                     for name in ("mlp2_relu_adam", "cat_norm_adam")})
-    graphs = ["frontier_zero", "frontier_mix_keyed", "frontier_stop_gradient"]
-    assert len(shared._units(graphs, True)) > 2 * 2          # several runs
+    graphs = ["frontier_zero", "frontier_mix_keyed", "frontier_stop_gradient", "frontier_depth_read"]
+    units = shared._units(graphs, True)
+    assert len(units) > 2 * 2          # several runs
+    assert {"cell" if isinstance(u, tuple) else "frontier" if u in shared._FRONTIER_UNITS else
+            "helpers" if u == "helper_queries" else "builtin" for u in units} == {"cell", "frontier", "builtin", "helpers"}
     serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, True, per_task=10 ** 6))
     parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, True, per_task=1))
     whole = exact(serial)

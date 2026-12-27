@@ -323,17 +323,19 @@ def _expected_share(op, derivation, how):
     raise ValueError(f"{op.kind}: not a stream update")
 
 
-@pytest.mark.parametrize("graph, output", [(deep_transformer(), "res_attn"), (conformance_graph(), "res"),
-                                           (attnres_graph(), "push")], ids=["residual", "hyper_residual", "depth_push"])
-def test_depth_share_follows_the_rules_depth_sums(monkeypatch, graph, output):
-    """`depth_share` reads the primitive's own rules: reading the blocks' own channel as independent moves
+@pytest.mark.parametrize("graph, output, how", [
+    (deep_transformer(), "res_attn", "aligned"), (deep_transformer(), "res_attn", "independent"),
+    (conformance_graph(), "res", "independent"), (attnres_graph(), "push", "independent")],
+    ids=["residual_aligned", "residual", "hyper_residual", "depth_push"])
+def test_depth_share_follows_the_rules_depth_sums(monkeypatch, graph, output, how):
+    """`depth_share` reads the primitive's own rules: reading the blocks' own channel with another depth coherence moves
     its per-step sum with the delta rule's (a hard-coded coherent sum fails the independent reading), and every field
     equals the sums computed from the claims; the per-step sum never exceeds the stream's change the derivation reports."""
-    patch_depth_coherence(monkeypatch, shared="independent")
+    patch_depth_coherence(monkeypatch, shared=how)
     derivation = derive_for(graph, ADAM)
     op = graph.tensors[output].producer
     share = of(op).depth_share(op, derivation)
-    assert (share.each, share.each_change, share.init, share.change) == _expected_share(op, derivation, "independent")
+    assert (share.each, share.each_change, share.init, share.change) == _expected_share(op, derivation, how)
     assert share.change.le(derivation.delta[output])
 
 

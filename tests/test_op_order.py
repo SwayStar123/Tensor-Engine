@@ -202,18 +202,19 @@ def test_a_tied_weight_is_derived_at_its_most_upstream_use():
     assert owned[0].pop("lm.weight") == expected[0].pop("emb.weight") and owned[:3] == expected[:3]
 
 
-@pytest.mark.parametrize("tied, normed", [(True, True), (True, False), (False, True)],
-                         ids=["tied_norm", "tied_plain", "read_twice_norm"])
-def test_a_scale_read_twice_wins_an_equal_depth_tie(tied, normed):
+@pytest.mark.parametrize("tied, normed, optimizer", [(True, True, ADAM), (True, True, SGD), (True, False, ADAM),
+                                                     (False, True, ADAM)],
+                         ids=["tied_norm", "tied_norm_sgd", "tied_plain", "read_twice_norm"])
+def test_a_scale_read_twice_wins_an_equal_depth_tie(tied, normed, optimizer):
     """W and U sit at one depth and trade in their score; W is read again by another branch. Swapping the loss's
     commutative sum changes nothing: W, whose scale a norm or a second read needs, is maximised first (U takes the
     trade), so the second branch's norm reads W Theta(1) (no degenerate issue). The read-count tie-break selects within
     a rescaling orbit: maximising U first gives a rescaled point, exactly without a norm (no selection is stated),
     through the floored norm only under `norm eps negligible` (`Rescalings.exact` refuses it: a stated selection
     naming the premise)."""
-    expected = rules(equal_depth(False, normed, tied), ADAM)
-    assert rules(equal_depth(True, normed, tied), ADAM) == expected
-    selections = [s for s in derive_for(equal_depth(False, normed, tied), ADAM).stated
+    expected = rules(equal_depth(False, normed, tied), optimizer)
+    assert rules(equal_depth(True, normed, tied), optimizer) == expected
+    selections = [s for s in derive_for(equal_depth(False, normed, tied), optimizer).stated
                   if s.name == ORDER_SELECTION]
     assert not expected[2] and len(selections) == normed
     assert all(s.at == ("U", "W") and f"one exact only under {NORM_EPS_NEGLIGIBLE.name} does" in s.statement
@@ -288,16 +289,17 @@ def certified(graph, optimizer):
     return [c.params for c in d.exchange_certificates]
 
 
-@pytest.mark.parametrize("combine", ["contract", "mul", "add"])
-def test_swapped_operands_derive_the_same_rules(combine):
+@pytest.mark.parametrize("combine, optimizer", [("contract", ADAM), ("mul", ADAM), ("add", ADAM), ("mul", SGD),
+                                                ("add", SGD)], ids=["contract", "mul", "add", "mul_sgd", "add_sgd"])
+def test_swapped_operands_derive_the_same_rules(combine, optimizer):
     """A commutative op's operand order is a spelling: swapping it changes no rule, issue or statement. Through a
     contraction U and W trade exactly (U c, W / c), and only the walk would rank them: the derivation splits the
     exchange equally (one rule for both), a gauge choice the exchange certificate shows trains as each order's point;
     a product or a sum bounds each alone."""
-    expected = rules(pair(combine), ADAM)
-    assert rules(pair(combine, swap=True), ADAM) == expected
+    expected = rules(pair(combine), optimizer)
+    assert rules(pair(combine, swap=True), optimizer) == expected
     assert expected[0]["U"] == expected[0]["W"]
-    assert certified(pair(combine), ADAM) == ([("U", "W")] if combine == "contract" else [])
+    assert certified(pair(combine), optimizer) == ([("U", "W")] if combine == "contract" else [])
 
 
 def test_swapped_attention_scores_derive_the_same_rules():
@@ -319,13 +321,14 @@ def test_an_automorphic_tie_no_rescaling_relates_takes_its_symmetric_point():
     assert Rescalings.of(pair("contract")).exact(exchange)
     assert not Rescalings.of(pair("contract", coupled=True, separate=True)).exact(exchange)
     assert pair("contract", coupled=True, separate=True).automorphism({"U": "W", "W": "U"}) is not None
-    expected = rules(pair("contract", coupled=True, separate=True), ADAM)
-    assert rules(pair("contract", True, coupled=True, separate=True), ADAM) == expected
-    assert expected[0]["U"] == expected[0]["W"]
-    assert named(pair("contract", coupled=True, separate=True), ADAM, SYMMETRIC_POINT) == ["U, W"]
-    assert all(SYMMETRIC_POINT in {s.name for s in rule.assumes}
-               for name, rule in parameterize(derive_for(pair("contract", coupled=True, separate=True), ADAM),
-                                              ADAM).items() if name in ("U", "W"))
+    for optimizer in (ADAM, SGD):
+        expected = rules(pair("contract", coupled=True, separate=True), optimizer)
+        assert rules(pair("contract", True, coupled=True, separate=True), optimizer) == expected
+        assert expected[0]["U"] == expected[0]["W"]
+        assert named(pair("contract", coupled=True, separate=True), optimizer, SYMMETRIC_POINT) == ["U, W"]
+        assert all(SYMMETRIC_POINT in {s.name for s in rule.assumes}
+                   for name, rule in parameterize(derive_for(pair("contract", coupled=True, separate=True), optimizer),
+                                                  optimizer).items() if name in ("U", "W"))
 
 
 def test_a_tie_neither_a_rescaling_nor_an_automorphism_relates_is_a_stated_selection():
