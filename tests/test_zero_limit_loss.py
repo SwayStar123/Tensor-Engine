@@ -18,6 +18,7 @@ from tensor_engine.objectives import MSE
 from tensor_engine.torch_model import GraphModel, Shape, _measuring_param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import _inputs, _ratios, at_measurement, mean_loss
+from tests.cached import cache
 from tests.slope_null import SMALL_SIZES, Mean
 
 BASE = {"d": 64, "one": 1}
@@ -34,25 +35,30 @@ def zero_limit_loss() -> Graph:
     return g
 
 
+@cache
 def derived():
     return derive_for(at_measurement(zero_limit_loss(), BASE, {}, batch=BATCH, seq=SEQ), ADAM, init=READOUT_INIT)
 
 
-def first_step(d, rules, ratio: int, seed: int, target: str, base_eps: float) -> tuple[float, float]:
-    """alpha's first gradient RMS and its update over its group's lr."""
+def first_step(d, rules, ratio: int, seed: int, target: str, base_eps: float | None = None) -> float:
+    """On held-out draws return alpha's first gradient RMS. With eps, measure its update over the group's lr."""
     torch.manual_seed(seed)
     shape = Shape(BASE, _ratios("width", ratio), {})
     model = GraphModel(d.graph, d, rules, shape)
-    opt = EngineOptimizer(_measuring_param_groups(model, 1e-3, base_eps, optimizer=ADAM, base_betas=(0.0, 0.99)))
     alpha = next(p for key, p in model.params.items() if key.rsplit("__", 1)[0] == "alpha")
     logits, _ = model(None, inputs=_inputs(d.graph, shape, BATCH, SEQ))
     targets = torch.zeros_like(logits[0]) if target == "zero" else TARGET_SCALE * torch.randn_like(logits[0])
+    loss = mean_loss(d.graph, logits, targets, BATCH)
+    if base_eps is None:
+        gradient, = torch.autograd.grad(loss, alpha)
+        return gradient.double().pow(2).mean().sqrt().item()
+    opt = EngineOptimizer(_measuring_param_groups(model, 1e-3, base_eps, optimizer=ADAM, base_betas=(0.0, 0.99)))
     opt.zero_grad()
-    mean_loss(d.graph, logits, targets, BATCH).backward()
-    before, gradient = alpha.detach().clone(), alpha.grad.detach().double().pow(2).mean().sqrt().item()
+    loss.backward()
+    before = alpha.detach().clone()
     lr = next(g["lr"] for g in opt.param_groups if any(p is alpha for p in g["params"]))
     opt.step()
-    return gradient, (alpha.detach() - before).double().pow(2).mean().sqrt().item() / lr
+    return (alpha.detach() - before).double().pow(2).mean().sqrt().item() / lr
 
 
 def conforms(slope: Mean) -> bool:
@@ -64,9 +70,9 @@ def conforms(slope: Mean) -> bool:
 def update_slope(d, rules, target: str) -> Mean:
     """The width slope of alpha's first update over lr, over seeds, with eps(ratio 1) = the median ratio-1 gradient of
     held-out seeds."""
-    base_eps = float(np.median([first_step(d, rules, 1, seed, target, 1e-30)[0] for seed in range(SEEDS, 2 * SEEDS)]))
+    base_eps = float(np.median([first_step(d, rules, 1, seed, target) for seed in range(SEEDS, 2 * SEEDS)]))
     x = np.log(RATIOS)
-    return Mean.of([np.polyfit(x, np.log([first_step(d, rules, r, seed, target, base_eps)[1] for r in RATIOS]), 1)[0]
+    return Mean.of([np.polyfit(x, np.log([first_step(d, rules, r, seed, target, base_eps) for r in RATIOS]), 1)[0]
                     for seed in range(SEEDS)])
 
 
