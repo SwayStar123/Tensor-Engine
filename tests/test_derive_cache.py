@@ -1,5 +1,5 @@
-"""`tests/derive_cache.py`: a derivation made after a monkeypatch, under an observer or one that warns is not shared,
-and a shared one is bound to the caller's arguments."""
+"""`tests/derive_cache.py`: a derivation made under an observer, a patch it reads or one that warns is not shared, one
+made under a patch it does not read is, and a shared one is bound to the caller's arguments."""
 import contextlib
 import dataclasses
 import functools
@@ -121,7 +121,7 @@ def test_the_run_shares_a_derivation_and_binds_what_it_shares_to_the_callers_arg
     assert derive_cache.encode_plain(graph) == key and again.graph is not graph
 
 
-def test_a_derivation_made_after_a_monkeypatch_is_not_shared(tmp_path, monkeypatch):
+def test_a_derivation_made_after_a_monkeypatch_it_reads_is_not_shared(tmp_path, monkeypatch):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
     shared = derive_cache.wrap(getattr(solve.derive_for, "__wrapped__", solve.derive_for))
@@ -186,9 +186,72 @@ def test_a_result_naming_a_global_of_an_engine_module_the_reader_has_not_importe
     """A worker that loads a shared result runs none of the lazy imports that made it (`torch_ops`)."""
     from tensor_engine import torch_ops
     path = tmp_path / "shared.pkl"
-    derive_cache.store(path, False, [torch_ops.ACTIVATIONS], ())
+    derive_cache.write(path, derive_cache.encode(False, [torch_ops.ACTIVATIONS], (), derive_cache.pristine.seen))
     assert path.exists()
     monkeypatch.setattr(tensor_engine, "torch_ops", torch_ops)
     monkeypatch.delitem(sys.modules, "tensor_engine.torch_ops")
     _, loaded = derive_cache._Bound(io.BytesIO(path.read_bytes()), ()).load()
     assert loaded[0] is sys.modules["tensor_engine.torch_ops"].ACTIVATIONS
+
+
+def unread(patched):
+    """Patch a function no derivation reads."""
+    from tensor_engine import validate
+    patched.setattr(validate, "derive_for", lambda *args, **kwargs: None)
+
+
+def shared_mlp(tmp_path, monkeypatch):
+    """A run-shared `derive_for` (every call stored), its entry for `mlp` under Adam made, with its cold reads."""
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
+    shared = derive_cache.wrap(getattr(solve.derive_for, "__wrapped__", solve.derive_for))
+    with monkeypatch.context() as patched:
+        unread(patched)
+        shared(mlp(), ADAM)
+    assert len(list((tmp_path / "derive_cache" / derive_cache.run[0]).glob("*.reads"))) == 1
+    return shared
+
+
+def test_a_patch_of_a_function_the_derivation_calls_is_not_served_the_shared_derivation(tmp_path, monkeypatch):
+    shared = shared_mlp(tmp_path, monkeypatch)
+
+    def refused(*args, **kwargs):
+        raise RuntimeError("the patched rule ran")
+    with monkeypatch.context() as patched:
+        patched.setattr(solve, "derive_propagation", refused)
+        assert derive_cache.pristine.patches()
+        with pytest.raises(RuntimeError, match="the patched rule ran"):
+            shared(mlp(), ADAM)
+
+
+def test_a_derivation_under_a_patch_it_does_not_read_is_served_and_equals_a_fresh_one(tmp_path, monkeypatch):
+    from tensor_engine.model_zoo.models import transformer
+    shared = shared_mlp(tmp_path, monkeypatch)
+    folder = tmp_path / "derive_cache" / derive_cache.run[0]
+    for build in (mlp, transformer):      # the differential sample
+        fresh = solve.derive_for.__wrapped__(build(), ADAM)
+        with monkeypatch.context() as patched:
+            unread(patched)
+            shared(build(), ADAM)       # transformer: derived here, recorded; its cold reads written beside
+            entries = {path: path.stat().st_mtime_ns for path in folder.glob("*")}
+            served = shared(build(), ADAM)
+            assert {path: path.stat().st_mtime_ns for path in folder.glob("*")} == entries     # read, not made
+        assert exponents(served) == exponents(fresh)
+    assert len(list(folder.glob("*.reads"))) == 2
+
+
+def test_a_patched_constant_leaves_the_engine_not_pristine(monkeypatch):
+    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
+    assert derive_cache.pristine.patches() is None
+
+
+def test_the_cold_call_sees_a_read_a_filled_memo_hides():
+    """`activations.at_zero` is memoised: once filled, its body (which reads `activations.resolve`) does not run."""
+    from tensor_engine import activations
+    activations.at_zero("relu")
+    patches = (derive_cache.Patch("tensor_engine.activations", None, "resolve",
+                                  derive_cache.code_keys(activations.resolve)),)
+    *_, warm = derive_cache.recorded(activations.at_zero, ("relu",), {})
+    assert not warm.touch(patches)
+    reads, _ = derive_cache.cold(derive_cache.encode_plain(("tensor_engine.activations", "at_zero", ("relu",), {})))
+    assert reads.touch(patches)
