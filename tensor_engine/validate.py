@@ -1309,7 +1309,6 @@ def _unrefused(rules: Mapping[str, Rule]) -> dict[str, Rule]:
     return {name: replace(rule, refused=()) for name, rule in rules.items()}
 
 
-@structural.scope()
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
             base_weight_decay: float | None = None, seeds: int = 3, assumptions=None,
@@ -6584,7 +6583,6 @@ def _record_pass(graph, model, inputs, *, batch: int, seq: int, data) -> tuple:
     return outputs, rec, targets
 
 
-@structural.scope()
 def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
                    init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple:
@@ -6714,7 +6712,6 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     return SpectralProbe(forward, backward)
 
 
-@structural.scope()
 def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                        base_depth: dict | None = None, groups: Mapping[str, Sequence[str]] | None = None,
                        eta: float = 1e-6, base_eps: float = DEFAULT_EPS,
@@ -6732,52 +6729,54 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     if groups and len(graph.loss_inputs) > 1:
         raise UnsupportedMeasurementError(f"the first step's function-space change over {len(graph.loss_inputs)} loss "
                                           "inputs: it reads one loss input's logits")
-    model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
-                                      base_depth=base_depth, data=data, derivation=derivation,
-                                      init_independent_of=init_independent_of, init_law=init_law)
-    masks = generator_states()
-    outputs, rec, _ = _record_pass(graph, model, inputs, batch=batch, seq=seq, data=data)
-    keys = {key: p for key, p in model.params.items() if p.grad is not None}
-    grads = {key: p.grad.detach().clone() for key, p in keys.items()}
+    derivation = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
+    with structural.scope():        # after the derivation: the suite's derive cache serves it only outside a scope
+        model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
+                                          base_depth=base_depth, data=data, derivation=derivation,
+                                          init_independent_of=init_independent_of, init_law=init_law)
+        masks = generator_states()
+        outputs, rec, _ = _record_pass(graph, model, inputs, batch=batch, seq=seq, data=data)
+        keys = {key: p for key, p in model.params.items() if p.grad is not None}
+        grads = {key: p.grad.detach().clone() for key, p in keys.items()}
 
-    def step(active) -> tuple:
-        saved = {key: p.detach().clone() for key, p in keys.items()}
-        pgroups = _measuring_param_groups(model, eta, base_eps, optimizer=optimizer, base_betas=base_betas)
-        for g in pgroups:
-            if g["name"] not in active:
-                g["lr"] = 0.0
-        EngineOptimizer(pgroups).step()
-        restore_generators(masks)                      # the same dropout masks as the recorded forward
-        with torch.no_grad():
-            after, _ = model(None, inputs=inputs)
-        moved = {key: saved[key] - p.detach() for key, p in keys.items()}
-        with torch.no_grad():
-            for key, p in keys.items():
-                p.copy_(saved[key])
-        return moved, after[0].detach()
-    moved, _ = step(set(keys))
-    split = lambda key: tuple([key.rsplit("__", 1)[0], int(key.rsplit("__", 1)[1])])  # noqa: E731
-    gain = {split(k): float((grads[k] * moved[k]).sum()) / eta for k in keys}
-    l1 = {split(k): float(grads[k].abs().sum()) for k in keys}
-    f2 = {split(k): float(grads[k].pow(2).sum()) for k in keys}
-    fro = {split(k): float(moved[k].norm()) / eta for k in keys}
-    aligned, rms = {}, {}
-    before, dl = outputs[0].detach(), rec[graph.loss_inputs[0].name][0].grad.detach()
-    dl_norm = float(dl.norm())
-    _finite_reading(dl_norm, "the loss gradient's norm")
-    if groups and dl_norm == 0:
-        raise UnsupportedMeasurementError("the first step's aligned change is undefined at a zero loss gradient")
-    for name, params in (groups or {}).items():
-        active = {k for k in keys if k.rsplit("__", 1)[0] in set(params)}
-        _, after = step(active)
-        df = (after - before) / eta
-        aligned[name] = float(-(df * dl).sum()) / dl_norm
-        rms[name] = float(df.pow(2).mean().sqrt())
-    for table, quantity in ((gain, "gain"), (l1, "gradient l1 norm"), (f2, "gradient squared norm"),
-                            (fro, "step norm"), (aligned, "aligned change"), (rms, "function-space step RMS")):
-        for key, value in table.items():
-            _finite_reading(value, f"the first step's {quantity} of {key}")
-    return StepMeasure(gain, l1, f2, fro, aligned, rms)
+        def step(active) -> tuple:
+            saved = {key: p.detach().clone() for key, p in keys.items()}
+            pgroups = _measuring_param_groups(model, eta, base_eps, optimizer=optimizer, base_betas=base_betas)
+            for g in pgroups:
+                if g["name"] not in active:
+                    g["lr"] = 0.0
+            EngineOptimizer(pgroups).step()
+            restore_generators(masks)                      # the same dropout masks as the recorded forward
+            with torch.no_grad():
+                after, _ = model(None, inputs=inputs)
+            moved = {key: saved[key] - p.detach() for key, p in keys.items()}
+            with torch.no_grad():
+                for key, p in keys.items():
+                    p.copy_(saved[key])
+            return moved, after[0].detach()
+        moved, _ = step(set(keys))
+        split = lambda key: tuple([key.rsplit("__", 1)[0], int(key.rsplit("__", 1)[1])])  # noqa: E731
+        gain = {split(k): float((grads[k] * moved[k]).sum()) / eta for k in keys}
+        l1 = {split(k): float(grads[k].abs().sum()) for k in keys}
+        f2 = {split(k): float(grads[k].pow(2).sum()) for k in keys}
+        fro = {split(k): float(moved[k].norm()) / eta for k in keys}
+        aligned, rms = {}, {}
+        before, dl = outputs[0].detach(), rec[graph.loss_inputs[0].name][0].grad.detach()
+        dl_norm = float(dl.norm())
+        _finite_reading(dl_norm, "the loss gradient's norm")
+        if groups and dl_norm == 0:
+            raise UnsupportedMeasurementError("the first step's aligned change is undefined at a zero loss gradient")
+        for name, params in (groups or {}).items():
+            active = {k for k in keys if k.rsplit("__", 1)[0] in set(params)}
+            _, after = step(active)
+            df = (after - before) / eta
+            aligned[name] = float(-(df * dl).sum()) / dl_norm
+            rms[name] = float(df.pow(2).mean().sqrt())
+        for table, quantity in ((gain, "gain"), (l1, "gradient l1 norm"), (f2, "gradient squared norm"),
+                                (fro, "step norm"), (aligned, "aligned change"), (rms, "function-space step RMS")):
+            for key, value in table.items():
+                _finite_reading(value, f"the first step's {quantity} of {key}")
+        return StepMeasure(gain, l1, f2, fro, aligned, rms)
 
 
 def _ratios_of(ratios: Mapping) -> dict:

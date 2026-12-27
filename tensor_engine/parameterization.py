@@ -470,7 +470,7 @@ def refusal(d: Derivation, optimizer: Optimizer,
     return None
 
 
-@structural.scope()     # after derive's scope closed: share terms and their facts across the rendering
+@structural.scope()     # share terms and their facts across the rendering
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE,
