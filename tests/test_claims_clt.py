@@ -31,7 +31,8 @@ HALF_ORDER = Fraction(-1, 2)
 pytestmark = pytest.mark.usefixtures("one_thread")
 
 
-def _witness(*, inputs=1, outputs=1, base_width=1, virtual=1, fluctuations=True):
+@cache
+def _linear_witness():
     graph = Graph()
     fixed = graph.dim("input")
     width = graph.dim("width", width=1)
@@ -39,7 +40,11 @@ def _witness(*, inputs=1, outputs=1, base_width=1, virtual=1, fluctuations=True)
     hidden = graph.linear(graph.input("x", fixed, encoding="dense"), width, "hidden")
     graph.loss(graph.linear(hidden, out, "readout"))
     derivation = derive_for(graph, SGD)
-    rules = parameterize(derivation, SGD)
+    return graph, derivation, parameterize(derivation, SGD)
+
+
+def _witness(*, inputs=1, outputs=1, base_width=1, virtual=1, fluctuations=True):
+    graph, derivation, rules = _linear_witness()
     base = {"input": inputs, "width": base_width, "output": outputs}
     model = LimitModel(graph, derivation, rules, SGD, base, virtual=virtual, fluctuations=fluctuations)
     return model, derivation
@@ -343,7 +348,12 @@ def _executed_statistics(width, shifted_tanh, cases, seeds, first_seed=0):
     with torch.random.fork_rng(), torch.no_grad():
         for seed in range(first_seed, seeds):
             torch.manual_seed(seed)
-            model = GraphModel(graph, derivation, rules, shape).to(DTYPE)
+            if seed == first_seed:
+                model = GraphModel(graph, derivation, rules, shape).to(DTYPE)
+            else:
+                # Same graph-order Gaussian draws as construction, copied into the float64 parameters.
+                for key, value in model.initial_params().items():
+                    model.params[key].copy_(value)
             for (x, statistics), sample in zip(cases, samples):
                 _, recorded = model(None, record=True, inputs={"x": x})
                 rows = len(x)
