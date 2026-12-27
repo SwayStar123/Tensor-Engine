@@ -156,15 +156,16 @@ PLANTS = {
                                audit.gained_mix()),
               lambda: audit.lp_misses_deviation(audit.gained_mix())),
         # a repeated mHC stream starting from exact copies: its variable registered after its consumers
+        # (silence on the MHC graph itself: `test_copies`; the clean case here is the cheaper stream)
         Plant(lambda: _no_stream_deviation(audit.lp_misses_deviation, _MHC),
-              lambda: audit.lp_misses_deviation(_MHC)),
+              lambda: audit.lp_misses_deviation(audit.branch_biased_stream())),
         # a stream whose branch alone updates a per-copy parameter: the stream ops' own parameters do not tell it
         Plant(lambda: _without(copies, "deviating_streams", _stream_ops_only, audit.lp_misses_deviation,
                                audit.branch_biased_stream()),
               lambda: audit.lp_misses_deviation(audit.branch_biased_stream()))),
     "tests.copy_deviation_audit:mixing_drops_stream_deviation": (
         Plant(lambda: _no_stream_deviation(audit.mixing_drops_stream_deviation, _MHC, "stream", "B"),
-              lambda: audit.mixing_drops_stream_deviation(_MHC, "stream", "B")),
+              lambda: audit.mixing_drops_stream_deviation(audit.cross_fed_streams(), "A", "M")),
         # a stream deviating only through another stream's feedback: the upstream walk misses that stream's update
         Plant(lambda: _without(copies, "deviating_streams", _upstream_only, audit.mixing_drops_stream_deviation,
                                audit.cross_fed_streams(), "A", "M"),
