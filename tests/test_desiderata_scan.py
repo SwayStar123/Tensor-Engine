@@ -65,7 +65,7 @@ CONFLICTS = {f"model_zoo/{model}/{optimizer}": {ray: CONFLICT.format(witness) fo
 
 def test_shipped_derivation_desiderata_outcomes_are_stable():
     """Freeze the manifest, enforced axes, coupled rays, fallback reasons and stability conflicts."""
-    outcomes = scan(jobs=1)     # in process: `tests.derive_cache` shares each derivation with the run's other readers
+    outcomes = scan(jobs=3)
     assert set(outcomes) == EXPECTED_LABELS
     expected = {label: {"enforced": {}, "coupled_unmet": {}, "conflicts": {}} for label in EXPECTED_LABELS}
     for label, rays in CONFLICTS.items():
