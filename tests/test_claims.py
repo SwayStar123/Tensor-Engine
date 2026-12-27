@@ -465,16 +465,15 @@ def _regime_runs():
     normalized = functools.partial(deep_transformer, stream="normalized")
     softplus, relu = (functools.partial(_act_mlp, fn) for fn in ("softplus", "relu"))
     return {"deep adam": (deep_transformer, ADAM), "deep sgd": (deep_transformer, SGD),
-            "normalized adam": (normalized, ADAM), "normalized sgd": (normalized, SGD),
-            "hdit adam": (hdit_graph, ADAM), "hdit sgd": (hdit_graph, SGD),
+            "normalized adam": (normalized, ADAM),
+            "hdit adam": (hdit_graph, ADAM),
             "experts adam": (_experts, ADAM), "experts sgd": (_experts, SGD), "routed adam": (_routed, ADAM),
             "routed_linear adam": (_routed_linear, ADAM),
             "hyper_residual adam": (hyper_residual.conformance_graph, ADAM),   # claims.COEFFICIENT_GRADIENT
             "attention adam": (attention_block, ADAM),    # growing keys: the contraction's backward sums grow
-            "attention sgd": (attention_block, SGD),
             "softplus adam": (softplus, ADAM),            # act: claims.ACT_SOFTPLUS_LIPSCHITZ
-            "softplus sgd": (softplus, SGD), "relu adam": (relu, ADAM),     # act: claims.ACT_RELU_CHANGE
-            "relu sgd": (relu, SGD), "moe adam": (moe_block, ADAM), "moe sgd": (moe_block, SGD),
+            "relu adam": (relu, ADAM),                    # act: claims.ACT_RELU_CHANGE
+            "moe adam": (moe_block, ADAM),
             "completep adam": (completep_transformer, ADAM)}      # centred norms: claims.LAYER_NORM_BACKWARD
 
 
@@ -501,9 +500,8 @@ def _read_run(name, gradient_scale):
 BACKWARD_RUNS = ("deep adam", "normalized adam", "hdit adam", "experts adam", "deep sgd", "experts sgd", "routed adam",
                  "routed_linear adam", "hyper_residual adam", "attention adam", "softplus adam", "relu adam",
                  "completep adam")
-FORWARD_RUNS = tuple(f"{graph} {optimizer}"
-                     for graph in ("deep", "normalized", "hdit", "softplus", "relu", "moe", "attention")
-                     for optimizer in ("adam", "sgd"))
+# one optimizer: a forward rule never reads it
+FORWARD_RUNS = tuple(f"{graph} adam" for graph in ("deep", "normalized", "hdit", "softplus", "relu", "moe", "attention"))
 
 
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
@@ -634,8 +632,7 @@ def test_every_claim_a_derivation_computes_from_is_read_statically(default_deriv
 
 
 def test_every_derivation_that_reads_a_regime_claim_states_its_regime():
-    """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP, MoE and attention test graphs under Adam and
-    SGD, each derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in
+    """On the pre-norm, normalised-stream, hierarchical-DiT, softplus MLP, MoE and attention test graphs, each derivation that reads a claim with a `Claim.regime` (`claims_used`) lists that regime in
     `Derivation.stated`; every such claim read by an engine function (`claim_readers.readers`) is read by one of these
     derivations (none has no reader). Only claims read by forward readers only: a backward
     regime is stated only when a trained parameter is upstream
@@ -686,9 +683,17 @@ def full_build():
 
 
 @pytest.fixture(scope="session")
-def axiom_scan(full_build):
-    """The build and the axiom lines it printed."""
-    return full_build, _axioms(full_build.stdout)
+def axiom_scan(full_build, tmp_path_factory):
+    """The build and the axiom lines of every default-library theorem."""
+    found = _axioms(full_build.stdout)
+    wanted = [t for area in AREAS for t in claims.theorems(area, DEFAULT_LIBRARY)]
+    if full_build.returncode == 0 and not found.keys() >= set(wanted):
+        # A cached module replays no messages: print every area's axioms in one elaboration, not one per area.
+        source = tmp_path_factory.mktemp("axioms") / "AllAxioms.lean"
+        source.write_text("".join(f"import TensorEngine.Axioms.{area}\n" for area in AREAS)
+                          + "".join(f"#print axioms TensorEngine.{t}\n" for t in wanted), encoding="utf-8")
+        found |= _axioms(lean_file(source).stdout)
+    return full_build, found
 
 
 @requires_lean

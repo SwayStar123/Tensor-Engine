@@ -202,6 +202,12 @@ def compiler(tmp_path: Path, monkeypatch, content: bytes, name: str = "fake") ->
     return binary
 
 
+def unpack_in_process(data: bytes, leantar: Path) -> dict[str, bytes]:
+    """`lean_artifact.unpack` of the stand-in's format without its interpreter start; the tests without `project`
+    run the real subprocess."""
+    return {name: bytes.fromhex(body) for name, body in json.loads(data).items()}
+
+
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     """A fake `formal/` (A <- B <- Main, unrelated C), its build traces and local Lake cache; returns the FakeLake."""
@@ -234,6 +240,7 @@ def project(tmp_path, monkeypatch):
         monkeypatch.setenv(name, "x")
     fake = FakeLake(cache, tmp_path / "toolchain")
     install_leantar(fake.sysroot)
+    monkeypatch.setattr(lean_artifact, "unpack", unpack_in_process)
     fake.mappings = "\n".join(['"2026-03-17"', *(json.dumps([h(d), a]) for e in TARGETS.values() for d, a, _ in e),
                                ORPHAN]) + "\n"
     monkeypatch.setattr(lean_cache, "lake", fake)
@@ -1154,29 +1161,37 @@ class FakeS3(http.server.BaseHTTPRequestHandler):
         pass
 
 
-@pytest.fixture
-def s3(tmp_path, monkeypatch):
-    """An https S3 endpoint with a throwaway certificate (trusted through SSL_CERT_FILE); yields a `Store` on it."""
+@pytest.fixture(scope="module")
+def s3_server(tmp_path_factory):
+    """An https S3 server with a throwaway certificate: (certificate, port)."""
     if shutil.which("openssl") is None:
         pytest.skip("openssl is needed to make the throwaway certificate")
-    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+    folder = tmp_path_factory.mktemp("s3")
+    cert, key = folder / "cert.pem", folder / "key.pem"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", cert, "-days", "2",
                     "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"], check=True, capture_output=True)
-    FakeS3.objects, FakeS3.fail, FakeS3.drop_after, FakeS3.transient, FakeS3.requests = {}, False, False, 0, 0
-    monkeypatch.setattr(lean_cache, "BACKOFF", 0)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeS3)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
     server.socket = context.wrap_socket(server.socket, server_side=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield cert, server.server_address[1]
+    server.shutdown()
+
+
+@pytest.fixture
+def s3(s3_server, monkeypatch):
+    """A `Store` on the emptied server, its certificate trusted through SSL_CERT_FILE."""
+    cert, port = s3_server
+    FakeS3.objects, FakeS3.fail, FakeS3.drop_after, FakeS3.transient, FakeS3.requests = {}, False, False, 0, 0
+    monkeypatch.setattr(lean_cache, "BACKOFF", 0)
     for name in ("HTTPS_PROXY", "https_proxy"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("SSL_CERT_FILE", str(cert))
-    for name, value in (("R2_ENDPOINT", f"https://localhost:{server.server_address[1]}"), ("R2_BUCKET", "bucket"),
+    for name, value in (("R2_ENDPOINT", f"https://localhost:{port}"), ("R2_BUCKET", "bucket"),
                         ("R2_ACCESS_KEY_ID", "ACCESS"), ("R2_SECRET_ACCESS_KEY", "SECRETVALUE")):
         monkeypatch.setenv(name, value)
-    yield lean_cache.Store()
-    server.shutdown()
+    return lean_cache.Store()
 
 
 def test_the_store_client_round_trips_against_a_signature_checking_s3_server(s3):
@@ -1313,20 +1328,9 @@ def select_toy(tmp_path, copy, monkeypatch):
     monkeypatch.setenv("LAKE_CACHE_DIR", str(tmp_path / f"cache-{copy}"))
 
 
-@pytest.fixture
-def toy(tmp_path, monkeypatch, store):
-    """Copies A and B of the toy project with separate Lake caches: ``switch('A')`` points the tool at a copy."""
-    for copy in "AB":
-        write_toy(tmp_path / copy)
-
-    def switch(copy: str) -> None:
-        select_toy(tmp_path, copy, monkeypatch)
-
-    return switch
-
-
 @pytest.fixture(scope="module")
 def built_toy(tmp_path_factory):
+    """One cold build of the toy project: the folder holding its `bucket`, the built copy `A` and its `cache-A`."""
     # These asserts surface a failed build as fixture errors in the dependent tests.
     root = tmp_path_factory.mktemp("built-toy")
     store = FakeStore(root / "bucket")
@@ -1339,17 +1343,32 @@ def built_toy(tmp_path_factory):
             assert lean_cache.build([], False) == 0, stderr.getvalue()
         assert store.read(module_key("Toy.A")) is not None and store.read(module_key("Main")) is not None
         assert "match no module trace" not in stderr.getvalue()        # every mapping was attributed to a module
-    return store.root
+    return root
+
+
+@pytest.fixture
+def toy(tmp_path, monkeypatch, store, built_toy):
+    """Copies A and B of the toy project with separate Lake caches: ``switch('A')`` points the tool at a copy. Each
+    starts with the built toy's digest memo, which is keyed by the toolchain files' stats, so none rehashes them."""
+    for copy in "AB":
+        write_toy(tmp_path / copy)
+        (tmp_path / copy / ".lake").mkdir()
+        shutil.copy(built_toy / "A" / ".lake" / "digests.json", tmp_path / copy / ".lake")
+
+    def switch(copy: str) -> None:
+        select_toy(tmp_path, copy, monkeypatch)
+
+    return switch
 
 
 @pytest.fixture
 def toy_artifacts(built_toy, store):
-    shutil.copytree(built_toy, store.root)
+    shutil.copytree(built_toy / "bucket", store.root, dirs_exist_ok=True)
     return store
 
 
-def build_log() -> str:
-    done = lean_cache.lake("build", "-v", capture_output=True, text=True)
+def build_log(*targets: str) -> str:
+    done = lean_cache.lake("build", "-v", *targets, capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr
     return done.stdout + done.stderr
 
@@ -1431,23 +1450,25 @@ def value_of_a(tmp_path: Path) -> str:
 @requires_lean
 @pytest.mark.parametrize("guarded", [True, False])
 def test_a_build_directory_hardlinked_from_a_tree_that_rebuilt_a_module_is_cleared_or_its_archive_refused(
-        toy, store, tmp_path, monkeypatch, capsys, guarded):
+        toy, toy_artifacts, built_toy, tmp_path, monkeypatch, capsys, guarded):
     """Y rewrites a trace in place that X shares: X's trace then carries the new input hash over X's older olean."""
+    store = toy_artifacts                                   # X: the built toy, its build, record and Lake cache
+    shutil.copytree(built_toy / "A" / ".lake", tmp_path / "A" / ".lake", dirs_exist_ok=True)
+    shutil.copytree(built_toy / "cache-A", tmp_path / "cache-A")
     toy("A")
-    assert lean_cache.build([], False) == 0
     assert value_of_a(tmp_path) == "1"
     shutil.copytree(tmp_path / "A" / ".lake" / "build", tmp_path / "B" / ".lake" / "build", copy_function=os.link)
     shutil.copy(tmp_path / "A" / ".lake" / "compiler.json", tmp_path / "B" / ".lake" / "compiler.json")
     for copy in "AB":
         (tmp_path / copy / "Toy" / "A.lean").write_text("def a : Nat := 2\n")
     toy("B")
-    build_log()                                             # Y builds the new source: X's trace changes with it
+    build_log("Toy")                                        # Y builds the new source: X's trace changes with it
     toy("A")
     store.puts.clear()
     capsys.readouterr()
     if not guarded:
         monkeypatch.setattr(lean_cache, "shared_paths", lambda: [])
-    assert lean_cache.build([], False) == 0
+    assert lean_cache.build(["Toy"], False) == 0
     err = capsys.readouterr().err
     prefix, ltars = lean_cache.scope(), []
     for module in ("Toy.A", "Toy.B"):
@@ -2314,9 +2335,8 @@ def test_a_gc_repair_keeps_an_entry_whose_artifact_an_uploader_restored_after_gc
 
 
 @requires_lean
-def test_lake_cache_get_through_the_proxy_shows_no_credential_and_only_plain_artifact_urls(toy, store, monkeypatch):
-    toy("A")
-    assert lean_cache.build([], False) == 0
+def test_lake_cache_get_through_the_proxy_shows_no_credential_and_only_plain_artifact_urls(toy, toy_artifacts,
+                                                                                           monkeypatch):
     toy("B")
     secrets = {"R2_ACCESS_KEY_ID": "AKIAFAKEACCESSVALUE", "R2_SECRET_ACCESS_KEY": "fake-secret-value",
                "HTTPS_PROXY": "http://proxy-user:proxy-pass@127.0.0.1:9"}
