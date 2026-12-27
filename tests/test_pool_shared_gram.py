@@ -114,28 +114,14 @@ def test_maps_of_one_input_at_random_logits_match_the_executed_first_step(optimi
     assert_gains_within(sc, _measured(optimizer), lambda key: True, lambda key: BUDGETS[optimizer])
 
 
-def test_maps_of_one_input_away_from_unit_logit_rms_match_the_executed_first_step():
-    """At RMS 0.5 the pool's s^2 and s differ (at 1 both are 1): the two-width graph's SGD gains within their budget."""
-    sc = predict(_graph(0.5), SGD, BASE, {}, BATCH, SEQ)
-    assert_gains_within(sc, _measured("sgd", 0.5, False), lambda key: True, lambda key: TWO_WIDTH_SGD_BUDGET)
-
-
-class _SharedRead(Exception):
-    pass
-
-
-def test_the_shared_gram_reading_covers_logit_rms_2(monkeypatch):
-    """`predict` reads the shared-Gram moments at RMS 2 rather than refusing. Stopped there: the slot quadratures after
-    it take 15 minutes at this RMS."""
-    read = pool_module._shared_input
-
-    def stop(*args):
-        read(*args)
-        raise _SharedRead
-
-    monkeypatch.setattr(pool_module, "_shared_input", stop)
-    with pytest.raises(_SharedRead):
-        predict(_graph(2.0), SGD, BASE, {}, BATCH, SEQ)
+@pytest.mark.parametrize("rms", [0.5, 2.0])
+def test_maps_of_one_input_away_from_unit_logit_rms_match_the_executed_first_step(rms):
+    """Off RMS 1 the pool's s^2 and s differ (at 1 both are 1); at 2 the softmax saturates. The two-width graph's SGD
+    gains within their budget (the moments read no optimizer; SGD reads them linearly). Power: the band is the budget
+    plus k SE, and 960 seeds give k SE ~ 0.03, the budget itself (`assert_gains_within`: underpowered beyond it); fewer
+    seeds widen the band, so 960 on the smallest graph is the least that keeps it."""
+    sc = predict(_graph(rms), SGD, BASE, {}, BATCH, SEQ)
+    assert_gains_within(sc, _measured("sgd", rms, False), lambda key: True, lambda key: TWO_WIDTH_SGD_BUDGET)
 
 
 @pytest.mark.parametrize("chain", (False, True))
