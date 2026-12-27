@@ -131,19 +131,27 @@ def refused(*args, **kwargs):
     raise RuntimeError("the patched rule ran")
 
 
-def test_a_derivation_under_a_patch_it_reads_runs_it_when_first_asked_and_when_asked_again(tmp_path, monkeypatch):
+def test_a_derivation_under_a_patch_it_reads_runs_it_and_is_neither_marked_nor_answered_by_the_cold_call(
+        tmp_path, monkeypatch):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
     shared = derive_cache.wrap(getattr(solve.derive_for, "__wrapped__", solve.derive_for))
     folder = tmp_path / "derive_cache" / derive_cache.run[0]
-    monkeypatch.setattr(solve, "derive_propagation", refused)
-    with pytest.raises(RuntimeError, match="the patched rule ran"):
+    with monkeypatch.context() as patched:
+        patched.setattr(solve, "derive_propagation", refused)
+        with pytest.raises(RuntimeError, match="the patched rule ran"):
+            shared(mlp(), ADAM)
+    assert {path.suffix for path in folder.glob("*")} == {".lock"}     # its reads show the patch: no mark
+    with monkeypatch.context() as patched:
+        unread(patched)
         shared(mlp(), ADAM)
     assert {path.suffix for path in folder.glob("*")} == {".asked", ".lock"}     # marked, no cold call yet
-    with pytest.raises(RuntimeError, match="the patched rule ran"):
-        shared(mlp(), ADAM)     # the cold call's reads show the patch read
-    (reads,) = folder.glob("*.reads")
-    assert pickle.loads(reads.read_bytes()).touch(derive_cache.pristine.patches())
+    with monkeypatch.context() as patched:
+        patched.setattr(solve, "derive_propagation", refused)
+        with pytest.raises(RuntimeError, match="the patched rule ran"):
+            shared(mlp(), ADAM)     # the cold call's reads show the patch read
+        (reads,) = folder.glob("*.reads")
+        assert pickle.loads(reads.read_bytes()).touch(derive_cache.pristine.patches())
 
 
 def warning_original(graph, optimizer):
@@ -220,15 +228,16 @@ def unread(patched):
 
 
 def shared_mlp(tmp_path, monkeypatch):
-    """A run-shared `derive_for` (every call stored), its entry for `mlp` under Adam made, then its cold reads by a
-    patched call."""
+    """A run-shared `derive_for` (every call stored), its entry for `mlp` under Adam made, then its cold reads by
+    patched calls."""
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
     shared = derive_cache.wrap(getattr(solve.derive_for, "__wrapped__", solve.derive_for))
     shared(mlp(), ADAM)
     with monkeypatch.context() as patched:
         unread(patched)
-        shared(mlp(), ADAM)
+        shared(mlp(), ADAM)     # marked
+        shared(mlp(), ADAM)     # asked again: the cold call
     (reads,) = (tmp_path / "derive_cache" / derive_cache.run[0]).glob("*.reads")
     assert pickle.loads(reads.read_bytes()) is not None
     return shared
@@ -253,7 +262,7 @@ def test_a_derivation_under_a_patch_it_does_not_read_is_served_and_equals_a_fres
             unread(patched)
             shared(build(), ADAM)       # transformer: derived here, marked asked under a patch
             if build is transformer:
-                assert len(list(folder.glob("*.asked"))) == 1 and len(list(folder.glob("*.reads"))) == 1
+                assert len(list(folder.glob("*.asked"))) == 2 and len(list(folder.glob("*.reads"))) == 1
             cold = shared(build(), ADAM)    # transformer: asked again, the cold call's; its reads written beside
             entries = {path: path.stat().st_mtime_ns for path in folder.glob("*")}
             served = shared(build(), ADAM)
