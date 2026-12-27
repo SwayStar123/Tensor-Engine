@@ -13,10 +13,11 @@ its own copy of the rest, its arguments untouched. A call taking under `MIN_SECO
 A call made while engine functions are rebound by a tracked monkeypatch (`Pristine.patches`) reads an entry whose
 `Reads` show none of them read. Those reads are the call's made `cold`: on a fresh import of the engine in a forked
 child, where no memo is filled (in this process, a filled memo hides what its body reads) and no patch applies, so that
-any run of the call reads no more; until the patches are read, a run under them is that run. A patched call whose entry
-has none makes the call itself, recorded: if it read none of its patches, the cold call writes the entry and its
-reads for the run's next ones, unless the call's arguments hold a test's object or it reads an engine registry holding
-one (`registrations`): a fresh import lacks them. Not seen: a binding looked up by a name built at run time (but a
+any run of the call reads no more; until the patches are read, a run under them is that run. A patched call with no
+reads makes the call itself, unless its key is asked again (an entry, or an earlier patched call's `.asked` mark): then
+the cold call writes the entry and its reads, and is the answer if it read none of the patches. It is refused (reads
+None) when the call's arguments hold a test's object or it reads an engine registry holding one (`registrations`): a
+fresh import lacks them. Not seen: a binding looked up by a name built at run time (but a
 function its module defines, whose code runs), a registry reached by no name, and an engine container edited in place
 but through a monkeypatch (as for every entry)."""
 import ast
@@ -652,7 +653,7 @@ def cold(blob: bytes) -> tuple[Reads, bytes] | None:
     return found
 
 
-def share_cold(path: Path, blob: bytes | None) -> None:
+def share_cold(path: Path, blob: bytes | None) -> Reads | None:
     """Write the `Reads` of the `cold` call ``blob`` pickles (`cold_blob`) beside ``path``, and its entry there if none
     is; a refusal (None) when it cannot be made or reads one of the `registrations`."""
     reads, entry = (cold(blob) if blob is not None else None) or (None, None)
@@ -661,6 +662,7 @@ def share_cold(path: Path, blob: bytes | None) -> None:
     if entry is not None and not path.exists():
         write(path, entry)
     write(path.with_suffix(".reads"), pickle.dumps(reads, protocol=5))
+    return reads
 
 
 def wrap(original):
@@ -685,15 +687,18 @@ def wrap(original):
             if shared and (not patches or reads is not None and not reads.touch(patches)):
                 raised, value = _Bound(io.BytesIO(path.read_bytes()), asked).load()
                 return outcome(raised, value)
-            if not (patches and known.exists()):
+            asked_before = path.with_suffix(".asked")
+            if patches and not known.exists() and (shared or asked_before.exists()):    # a key asked again
+                reads = share_cold(path, cold_blob(asked))
+                if reads is not None and not reads.touch(patches):
+                    raised, value = _Bound(io.BytesIO(path.read_bytes()), asked).load()
+                    return outcome(raised, value)
+            elif not (patches and known.exists()):
                 depth[0] += 1
                 start = time.perf_counter()
                 try:
                     with warnings.catch_warnings(record=True) as caught:
-                        if patches:
-                            raised, value, reads = recorded(original, args, kwargs)
-                        else:
-                            raised, value = called(original, args, kwargs)
+                        raised, value = called(original, args, kwargs)
                 finally:
                     depth[0] -= 1
                 for warned in caught:   # (shown again under the caller's filters)
@@ -703,8 +708,8 @@ def wrap(original):
                         shared or time.perf_counter() - start >= MIN_SECONDS):
                     if not patches and (entry := encode(raised, value, asked, pristine.seen)) is not None:
                         write(path, entry)
-                    elif patches and not reads.touch(patches):     # (a warm call's reads, a cold one's subset)
-                        share_cold(path, cold_blob(asked))
+                    elif patches:       # its cold reads are made once it is asked again
+                        write(asked_before, b"")
                 return outcome(raised, value)
         return original(*args, **kwargs)     # a patched function the call reads
     # filed as the engine's, by file (a forward-state digest, `frontend._library`, reads it by name, not through the

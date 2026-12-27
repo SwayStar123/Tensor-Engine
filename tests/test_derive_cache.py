@@ -210,10 +210,12 @@ def unread(patched):
 
 
 def shared_mlp(tmp_path, monkeypatch):
-    """A run-shared `derive_for` (every call stored), its entry for `mlp` under Adam made, with its cold reads."""
+    """A run-shared `derive_for` (every call stored), its entry for `mlp` under Adam made, then its cold reads by a
+    patched call."""
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
     shared = derive_cache.wrap(getattr(solve.derive_for, "__wrapped__", solve.derive_for))
+    shared(mlp(), ADAM)
     with monkeypatch.context() as patched:
         unread(patched)
         shared(mlp(), ADAM)
@@ -242,12 +244,14 @@ def test_a_derivation_under_a_patch_it_does_not_read_is_served_and_equals_a_fres
         fresh = solve.derive_for.__wrapped__(build(), ADAM)
         with monkeypatch.context() as patched:
             unread(patched)
-            shared(build(), ADAM)       # transformer: derived here, recorded; its cold reads written beside
+            shared(build(), ADAM)       # transformer: derived here, asked under a patch
+            cold = shared(build(), ADAM)    # transformer: asked again, the cold call's; its reads written beside
             entries = {path: path.stat().st_mtime_ns for path in folder.glob("*")}
             served = shared(build(), ADAM)
             assert {path: path.stat().st_mtime_ns for path in folder.glob("*")} == entries     # read, not made
-        assert exponents(served) == exponents(fresh)
-        assert [repr(getattr(served, part)) for part in STATED] == [repr(getattr(fresh, part)) for part in STATED]
+        for found in (cold, served):
+            assert exponents(found) == exponents(fresh)
+            assert [repr(getattr(found, part)) for part in STATED] == [repr(getattr(fresh, part)) for part in STATED]
     assert all(pickle.loads(path.read_bytes()) is not None for path in folder.glob("*.reads"))
     assert len(list(folder.glob("*.reads"))) == 2
 
