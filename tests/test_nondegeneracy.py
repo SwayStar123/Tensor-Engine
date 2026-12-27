@@ -774,10 +774,10 @@ def test_a_fully_deviating_tensors_trained_deviation_rows_are_definitions():
         assert nd._classify(solve.RowSource("own", change.coeffs[0][0]), change, None)[0] != "definition"
 
 
-def test_a_grown_map_on_the_local_change_is_the_local_calls_own_term():
+def test_a_grown_map_on_the_local_change_is_the_local_calls_own_term(results):
     """W_out's grown part acting on the local input change (dx0 + mu) is not an emitted term: it reads its ATTAINS role
     (a sign update's coherence), not none."""
-    _, sets = nd.witnesses(lambda: derive_for(mlp(), ADAM))
+    _, sets = results["MlpAdam"]
     rows = [r for s in sets for r in s.rows if r.why == "term of Dlocal[W_out]" and dict(r.symbols).get("mu")]
     assert rows and all(r.cited and not any(key.role.startswith("emit") for key in r.cited) for r in rows)
     assert {key.source for r in rows for key in r.cited} >= {"sign_update_coherence"}
