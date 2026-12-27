@@ -234,13 +234,12 @@ class FeatureSoftmax(Primitive):
         def graph():
             return moe_block("softmax", shared_act="softplus", normalize=False)
 
-        def deviations():
-            return (*(Deviation(q, name, "lower", why, axis="experts") for q, name, why in along),
-                    Deviation("delta", "W_router", "lower", ROUTER_RANK, axis="experts", rests_on=FLAT_SPECTRUM,
-                              cap=ROUTER_RANK_CAP),
-                    *final_gain_mean(graph(), ADAM, dict(kwargs)))
+        known = (*(Deviation(q, name, "lower", why, axis="experts") for q, name, why in along),
+                 Deviation("delta", "W_router", "lower", ROUTER_RANK, axis="experts", rests_on=FLAT_SPECTRUM,
+                           cap=ROUTER_RANK_CAP))
         return ConformanceCase(graph=graph, allowance=SMALL_SIZES, axes=("width", "experts"),
-                               optimizers=("adam", "muon"), kwargs=kwargs, deviations=cache(deviations))
+                               optimizers=("adam", "muon"), kwargs=kwargs, known=known,
+                               derived=cache(lambda: final_gain_mean(graph(), ADAM, dict(kwargs))))
 
 
 # deviations of the case from the rules (measured in docs/findings_log.md, "A raw top-k of softmax router weights")
