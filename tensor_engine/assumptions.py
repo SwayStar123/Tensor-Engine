@@ -800,6 +800,26 @@ VANISHING_Z_DOT = Stated(
     special_cases=("propagation_zdot", "netsor_transpose_zdot"),
 )
 
+SMOOTH_ZDOT_INPUT = Stated(
+    "smooth Z-dot input",
+    "The input x of a use of W after its other side is a continuous function of h = k' W u (and of parts independent "
+    "of W), with dx_i/dh_i existing off a countable set of each line (relu's kink included), x and dx_i/dh_i "
+    "polynomially bounded: Stein's lemma in each entry of W gives its Z-dot term's mean (claims.TRANSPOSE_REUSE_STEIN). "
+    "Read as y's u-component to Theta it also needs sum_i E[dx_i/dh_i] not to cancel and <h, x> to concentrate on "
+    "its mean: proved for x coordinatewise in h (independent rows), premised where x reads h through other layers.",
+)
+
+ZDOT_OWN_TERM = Stated(
+    "Z-dot own term",
+    "A use of W after its other side carries each vector u fed there times k k' s^2 sum_i E[dx_i/dh_i] (x its input, "
+    "h = k' W u): its mean at every width for Gaussian W where one vector was fed, it reads no W and x reads W only "
+    "through W u, for u and x's map fixed or drawn independently of W (claims.TRANSPOSE_REUSE_STEIN). With several "
+    "fed vectors, a fed vector reading W, x reading W through another use, or a uniform or orthogonal init "
+    "(`init_law`, restated there) it is Yang's Z-dot, exact only in the width limit (`docs/papers/tp3.md`), and the "
+    "engine pairs each fed vector with the rows' largest scale: an upper bound.",
+    special_cases=("transpose_reuse_stein",),
+)
+
 UNDRAWN_INIT_READING = Stated(
     "undrawn init read as a draw",
     "W's init is not an i.i.d. zero-mean draw (a constant, or a module's kept tensor: `init_law.base_law`), yet its "
