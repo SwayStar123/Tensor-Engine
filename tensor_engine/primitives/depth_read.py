@@ -487,14 +487,15 @@ def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[s
     depth multiplier, so the branch outputs' init carries the depth factor) along width and depth (blocks), Adam and
     Muon, gradients compared at init, the tolerance of the transformer width check (0.3). The three primitives share
     the graph, so each measures part of it: depth_read width (Adam and Muon), depth_push depth (Adam), depth_stack
-    depth (Muon). Expected deviations, measured and explained (`_deviations`): along depth, the pushed stack's
+    depth (Muon). Expected deviations, measured and explained (`_known`, `_derived`): along depth, the pushed stack's
     recorded entries; along width, two the plain pre-norm transformer shows at the same settings. Its 2-8 blocks are
     below the depth range of the queries' eps reading (`solve.EARLIEST_DEPTH`): their damped rows are undetermined
     there, checked at 8-32 by `test_attnres_query_eps_holds_from_eight_blocks`."""
     from ..validate import ConformanceCase, Miss
     return ConformanceCase(graph=attnres_graph, allowance=ATTNRES_SIZES, axes=axes, optimizers=optimizers,
                            kwargs=ATTNRES_KWARGS,
-                           deviations=functools.cache(lambda: _deviations(axes, dict(ATTNRES_KWARGS))),
+                           known=_known(axes),
+                           derived=functools.cache(lambda: _derived(axes, dict(ATTNRES_KWARGS))),
                            misses=(Miss("depth", _DEPTH_MISS),) if "depth" in axes else ())
 
 
@@ -558,11 +559,11 @@ STATE_SHARE = ("at these depths a query's sources are not yet a dominant start b
                "their consumers' gradients (`query_moments`), larger at the early blocks than the representative's")
 
 
-def query_moments(model, start, seq: int) -> dict[str, list[tuple[float, float]]]:
-    """Per read of the stack ``start`` starts, by query: each block's copy's (consumer gradient's mean square,
-    `key_share` of its sources at their predicted RMS: the start, the entries written so far and the partial sum),
-    their product the query's gradient's mean square over N, in units of the gradient after the reads behind the
-    blocks' normalisers. The gradients follow the forward's stated model backward, at init: a read sends each source
+def query_moments(model, start, seq: int) -> dict[str, list[tuple[float, tuple[float, ...]]]]:
+    """Per read of the stack ``start`` starts, by query: each block's copy's (consumer gradient's mean square, its
+    sources' predicted RMS: the start, the entries written so far and the partial sum), the gradient times the sources'
+    `key_share` the query's gradient's mean square over N (`state_share`), in units of the gradient after the reads
+    behind the blocks' normalisers. The gradients follow the forward's stated model backward, at init: a read sends each source
     its consumer's gradient over the sources' summed mean square, less the normaliser's 1 / N; a branch's backward
     gain is its forward one, its write's mean square over its unit input (exact for a linear branch; a nonlinearity's
     or an attention's own constant is not derived); gradients from distinct reads add in mean square. Models branches
@@ -578,7 +579,7 @@ def query_moments(model, start, seq: int) -> dict[str, list[tuple[float, float]]
 
     def sources(read, layer):
         entries = [x for layer_entries in written[:layer] for x in layer_entries]
-        return [rms[start.inputs[0].name][0], *entries, *(rms[t.name][layer] for t in read.inputs[1:])]
+        return (rms[start.inputs[0].name][0], *entries, *(rms[t.name][layer] for t in read.inputs[1:]))
 
     def sends(gradient, read, layer):
         return keep * gradient / sum(x * x for x in sources(read, layer))
@@ -586,7 +587,7 @@ def query_moments(model, start, seq: int) -> dict[str, list[tuple[float, float]]
     after = [op for op in reads if op not in block.ops]
     if len(after) != 1:
         raise ValueError(f"{start.output.name}: query_moments models one read after the blocks, not {len(after)}")
-    moments = {op.param.name: [(1.0, key_share(sources(op, len(written)), features))] for op in after}
+    moments = {op.param.name: [(1.0, sources(op, len(written)))] for op in after}
     entry = sum(sends(1.0, op, len(written)) for op in after)       # what each entry of a block gets from later reads
     for op in inside:
         moments[op.param.name] = []
@@ -598,7 +599,7 @@ def query_moments(model, start, seq: int) -> dict[str, list[tuple[float, float]]
         branch, sent = entry, 0.0       # the gradient at the branch's write: the pushed sum's and the later partials'
         for k, op in reversed(list(enumerate(inside))):
             gradient = (partials[k + 1] - partials[k]) * branch
-            moments[op.param.name].insert(0, (gradient, key_share(sources(op, layer), features)))
+            moments[op.param.name].insert(0, (gradient, sources(op, layer)))
             sent += sends(gradient, op, layer)
             if len(op.inputs) > 1:
                 branch += sends(gradient, op, layer)
@@ -606,19 +607,18 @@ def query_moments(model, start, seq: int) -> dict[str, list[tuple[float, float]]
     return moments
 
 
-def state_share(moments: list[tuple[float, float]]) -> float | None:
-    """`STATE_SHARE`: 1/2 log of the blocks' mean of a query's gradient's mean square (`query_moments`), as the
-    measurement pools its copies. None where no copy has a gradient (one source)."""
-    pooled = sum(gradient * share for gradient, share in moments) / len(moments)
+def state_share(moments: list[tuple[float, tuple[float, ...]]], features: int) -> float | None:
+    """`STATE_SHARE`: 1/2 log of the blocks' mean of a query's gradient's mean square (`query_moments`, over a stack of
+    ``features``), as the measurement pools its copies. None where no copy has a gradient (one source)."""
+    pooled = sum(gradient * key_share(sources, features) for gradient, sources in moments) / len(moments)
     return 0.5 * math.log(pooled) if pooled else None
 
 
-def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
-    """`STATE_SHARE`'s bend of each query's gradient slope along depth at a conformance case's settings (``kwargs``),
-    by query: the least-squares slope of `state_share` over the ratios, less the depth exponent the derivation gives
-    the query's init gradient over the gradient after the stack's last read's consumer (`query_moments`' unit). A query
-    without a gradient at some ratio, or of a stack `query_moments` does not model, has none."""
-    import numpy as np
+def bend_inputs(graph, optimizer, kwargs: dict) -> dict[str, tuple[tuple, float]]:
+    """What `state_direction_bends` reads of the derivation and the models at a conformance case's settings
+    (``kwargs``), by query of each depth stack: per ratio its copies' `query_moments` and the stack's features, and the
+    depth exponent the derivation gives the query's init gradient over the gradient after the stack's last read's
+    consumer (`query_moments`' unit)."""
     from dataclasses import replace
     from ..assumptions import GradientScale
     from ..parameterization import parameterize
@@ -626,45 +626,72 @@ def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
     from ..solve import derive_for, evaluate_resolved
     from ..torch_model import AxisRatios, GraphModel, Shape
     from ..validate import DEFAULT_RATIOS
+    starts = [op for op in graph.ops if op.kind == DepthStack.kind]
+    if not starts:
+        return {}
     d = derive_for(graph, optimizer, init_independent_of=kwargs.get("init_independent_of", ("depth",)))
     init = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
                              d.evaluated_factors)
-    rules_, ratios = _unrefused(parameterize(d, optimizer)), kwargs.get("ratios", DEFAULT_RATIOS)
+    rules_ = _unrefused(parameterize(d, optimizer))
     models = [GraphModel(graph, d, rules_, Shape(kwargs["base"], AxisRatios({"depth": float(ratio)}),
-                                                 kwargs.get("base_depth", {}))) for ratio in ratios]
-    bends = {}
-    for start in (op for op in graph.ops if op.kind == DepthStack.kind):
-        by_model = [query_moments(model, start, kwargs["seq"]) for model in models]
+                                                 kwargs.get("base_depth", {})))
+              for ratio in kwargs.get("ratios", DEFAULT_RATIOS)]
+    ray = {"depth": Fraction(1)}
+    inputs = {}
+    for start in starts:
+        by_model = [(query_moments(model, start, kwargs["seq"]), model.ctx.numel(start.output.dims))
+                    for model in models]
         last = [op for op in graph.ops if op.kind == DepthRead.kind and stack_start(op.inputs[0]) is start][-1]
         (consumer,) = (op for op in graph.ops if last.output in op.inputs)      # `query_moments`' unit
-        for query in by_model[0]:
-            shares = [state_share(moments[query]) for moments in by_model]
-            if None not in shares:      # a query whose copies read one source at some ratio has no gradient there
-                ray = {"depth": Fraction(1)}
-                exponent = init.params[query].grad.at(ray) - init.grad[consumer.output.name].at(ray)
-                bends[query] = float(np.polyfit(np.log(ratios), shares, 1)[0]) - float(exponent)
-    return bends
+        for query in by_model[0][0]:
+            exponent = init.params[query].grad.at(ray) - init.grad[consumer.output.name].at(ray)
+            inputs[query] = (tuple((tuple(moments[query]), features) for moments, features in by_model),
+                             float(exponent))
+    return inputs
 
 
-def _deviations(axes: tuple[str, ...], kwargs: dict) -> tuple:
-    """The known deviations along ``axes`` (`validate.Deviation`): along depth, the pushed stack's forward, recorded as
-    its entries (`_ENTRIES`: offset by the stack's entries' count to the -1/2), and each query's gradient
-    (`STATE_SHARE`: offset by its bend, derived under `STATE_DIRECTION` and `ORTHOGONAL_KEYS`, on the side of its
-    sign, `state_direction_bends`); along width, the final gain's gradient (`final_gain_mean`, at the case's settings
-    ``kwargs``) and the head's change (also the plain transformer's)."""
+def bends(inputs: dict[str, tuple[tuple, float]], ratios) -> dict[str, float]:
+    """`STATE_SHARE`'s bend of each query's gradient slope along depth from its `bend_inputs`: the least-squares slope
+    of `state_share` over ``ratios``, less the query's depth exponent. A query without a gradient at some ratio has
+    none."""
+    import numpy as np
+    found = {}
+    for query, (per_ratio, exponent) in inputs.items():
+        shares = [state_share(moments, features) for moments, features in per_ratio]
+        if None not in shares:      # a query whose copies read one source at some ratio has no gradient there
+            found[query] = float(np.polyfit(np.log(ratios), shares, 1)[0]) - exponent
+    return found
+
+
+def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
+    """`bends` of the `bend_inputs` at a conformance case's settings (``kwargs``)."""
+    from ..validate import DEFAULT_RATIOS
+    return bends(bend_inputs(graph, optimizer, kwargs), kwargs.get("ratios", DEFAULT_RATIOS))
+
+
+def _known(axes: tuple[str, ...]) -> tuple:
+    """The measured deviations along ``axes`` (`validate.Deviation`): along width the head's change (also the plain
+    transformer's)."""
+    from ..validate import Deviation
+    return (Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"),) if "width" in axes else ()
+
+
+def _derived(axes: tuple[str, ...], kwargs: dict) -> tuple:
+    """The derived offsets along ``axes`` (`validate.Deviation.derived`): along depth, the pushed stack's forward,
+    recorded as its entries (`_ENTRIES`: offset by the stack's entries' count to the -1/2), and each query's gradient
+    (`STATE_SHARE`: offset by its bend, derived under `STATE_DIRECTION` and `ORTHOGONAL_KEYS`, on the side of its sign,
+    `state_direction_bends`); along width, the final gain's gradient (`final_gain_mean`, at the case's settings
+    ``kwargs``)."""
     from ..calculus import ADAM
     from ..validate import Deviation
     g = attnres_graph()
-    (push,) = (op for op in g.ops if op.kind == "depth_push")
-    entries = stack_depth(push.output).get("depth")
-    depth = (Deviation("forward", push.output.name, "upper", _ENTRIES, axis="depth", offset=-float(entries) / 2,
-                       derived=True),)
+    found = ()
     if "depth" in axes:
-        depth += tuple(Deviation("param", query, "lower" if bend > 0 else "upper", STATE_SHARE, axis="depth",
-                                 offset=bend, derived=True,
-                                 premises=(STATE_DIRECTION, ORTHOGONAL_KEYS))
+        (push,) = (op for op in g.ops if op.kind == "depth_push")
+        entries = stack_depth(push.output).get("depth")
+        found += (Deviation("forward", push.output.name, "upper", _ENTRIES, axis="depth", offset=-float(entries) / 2,
+                            derived=True),)
+        found += tuple(Deviation("param", query, "lower" if bend > 0 else "upper", STATE_SHARE, axis="depth",
+                                 offset=bend, derived=True, premises=(STATE_DIRECTION, ORTHOGONAL_KEYS))
                        for query, bend in state_direction_bends(g, ADAM, kwargs).items() if bend)
-    if "width" not in axes:
-        return depth if "depth" in axes else ()
-    width = (*final_gain_mean(g, ADAM, kwargs), Deviation("delta", "unembed", "upper", HEAD_CHANGE, axis="width"))
-    return (depth if "depth" in axes else ()) + width
+    return found + (final_gain_mean(g, ADAM, kwargs) if "width" in axes else ())

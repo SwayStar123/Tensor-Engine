@@ -571,21 +571,30 @@ def first_step_rows(step: int, positions: Mono, axis: str) -> bool:
 class ConformanceCase:
     """How to measure one primitive (`Primitive.conformance_case`): a small graph using it, measured by `conformance`
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
-    holds no torch objects), gated by `gate` at a stated finite-size ``allowance``, with the known deviations the
-    derivation does not mark (``deviations``, each seen in some run: `stale`; built on use, as a derived offset needs a
-    derivation, which `functools.cache` keeps) and its known engine misses (``misses``). ``kwargs`` go to
-    `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
+    holds no torch objects), gated by `gate` at a stated finite-size ``allowance``, with the deviations the derivation
+    does not mark (`deviations`: the measured ``known`` ones, each seen in some run, `stale`, and the ``derived``
+    offsets, built on use, as one needs a derivation, which `functools.cache` keeps) and its known engine misses
+    (``misses``). ``kwargs`` go to `conformance` (base sizes, ratios, batch, seq, seeds, gradient_scale, ...)."""
     graph: object                                   # () -> Graph
     allowance: float
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
-    deviations: Callable[[], tuple[Deviation, ...]] = tuple     # built on use (no deviations: `tuple`)
+    known: tuple[Deviation, ...] = ()               # measured deviations (`Deviation.derived` False)
+    derived: Callable[[], tuple[Deviation, ...]] = tuple    # the derived offsets, built on use (none: `tuple`)
     misses: tuple[Miss, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.allowance < SHIFT:
             raise ValueError(f"allowance {self.allowance} hides a {SHIFT} exponent shift of the case's own rule")
+        if offsets := [d.name for d in self.known if d.derived]:
+            raise ValueError(f"known deviations of {offsets} carry a derived offset: build them in `derived`")
+
+    def deviations(self) -> tuple[Deviation, ...]:
+        found = self.derived()
+        if measured := [d.name for d in found if not d.derived]:
+            raise ValueError(f"`derived` built the measured deviations of {measured}: list them in `known`")
+        return self.known + found
 
     def measure(self, axis: str, optimizer) -> list[Check]:
         """One run's checks, the deviations along ``axis`` attached."""
