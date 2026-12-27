@@ -178,6 +178,8 @@ class Pristine:
 
     def engine_instance_dict(self, value) -> bool:
         """The ``__dict__`` of an instance of an engine class (`vars` of a primitive, say)."""
+        if not isinstance(value, dict):     # an instance's `__dict__` is a dict: `os.environ` needs no heap scan
+            return False
         frozen = gc.get_freeze_count()
         gc.unfreeze()       # get_referrers skips frozen objects (`conftest.module_boundary` freezes survivors)
         try:
