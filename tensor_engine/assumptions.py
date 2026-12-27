@@ -41,7 +41,7 @@ class Structure(Choice):
 
 
 class Coherence(Choice):
-    """How a sum of K terms of size 1 adds up (`rules.sum_gains`); a fraction beta (`Beta`) is the fourth kind."""
+    """How a sum of K terms of size 1 adds up (`rules.sum_gains`); a fraction beta (`Beta`) is the third kind."""
     ALIGNED = "aligned"           # correlated terms (LLN): K
     INDEPENDENT = "independent"   # independent terms (CLT): sqrt(K)
 

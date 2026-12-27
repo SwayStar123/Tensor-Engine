@@ -4,7 +4,7 @@ The graph records *what* each op does to scales, not its numerical values. A
 `Dim` says how a feature dimension grows with the scaling axes (``width`` for
 hidden sizes, nothing for fixed sizes such as vocabulary or input features). A
 tensor has a tuple of feature dims, e.g. ``(heads, head_dim)``. Batch and
-sequence positions are fixed-size and implicit.
+sequence positions are implicit (no dim); how they grow is declared on `Graph` (``seq``, ``positions``) and in `sde`.
 
 Parameters get no roles or names that carry meaning: an "embedding", "hidden" or
 "readout" matrix is just a linear op whose input and output dims happen to be

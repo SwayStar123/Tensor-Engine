@@ -505,7 +505,8 @@ def off(checks: Sequence[Check], allowance: float) -> list[str]:
 
 
 def misses(checks: Sequence[Check], allowance: float, level: float | None = None) -> list[str]:
-    """`gate`'s failures, underpowered ones included (unresolved, so not passed): what `verification.failed` charges."""
+    """`gate`'s failures and its unresolved checks (underpowered, undetermined, unmeasured: not passed): what
+    `verification.failed` charges."""
     return [*itertools.chain(*gate(checks, allowance, level))]
 
 
