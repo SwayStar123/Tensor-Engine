@@ -627,49 +627,7 @@ FULL = {*FULL_ASSUMPTIONS, "structural", "dropout_mlp", "dropout_stack", "two_he
 SLOW = {"hdit": ("adam", "hyperp"), "moe": ("adam",), "moe_unnormalized": ("adam",)}
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
-# The grid's cells that are built: a cover, found once over every cell's profile, of what the whole grid reaches
-# (each taken branch and rule-set arm, each move, each attribute read, each query's rule, kind, channel and field
-# shapes); every graph is listed, a new one builds its whole grid. The gates are the whole grid's (`_cells`), so a
-# change needing a dropped cell fails them: add it back here.
-COVER = {g: (("default", "adam"),) for g in (
-    "frontier_keymask", "frontier_keymask_hidden_diagonal", "frontier_keymask_kept_axis",
-    "frontier_depth_read_random", "frontier_mix_keyed", "frontier_mix_fixed_sums", "frontier_shortconv",
-    "frontier_gated_broadcast", "frontier_feature_softmax", "frontier_score_bias", "frontier_delta_rule",
-    "frontier_spatial_pool", "frontier_spatial_transform", "frontier_feature_reduce", "frontier_unfold",
-    "frontier_zero", "frontier_chart", "frontier_scan", "frontier_zero_gain_norm", "frontier_floor_bound",
-    "frontier_stream_map", "mlp2_unitbias", "attn_norm_unit", "hdit", "pretrained_mlp", "moe_fixed_top", "hourglass",
-    "readout_stack_final_norm", "deep_tied", "deep_tied_modern", "hyper_residual_tied", "attnres_tied",
-    "copy_sum_trainable", "copy_sum_frozen", "zero_init_tied", "act_ranges", "l2_norm_gain", "dropout_mlp_example",
-    "dropout_stack", "dropout_stack_example_half", "mlp2_gelu_tanh", "mlp2_hardsigmoid", "mlp2_abs",
-    "mlp2_leaky_relu", "mlp2_sqrt", "dropout_both_kinds", "rope_fixed_input")} | {
-    "frontier_pool": (("init_grads", "adam"),),
-    "frontier_pool_random_bias": (("init_grads", "adam"),),
-    "frontier_attnres": (("init_grads", "adam"),),
-    "frontier_grouped": (("init_grads", "adam"), ("default", "sgd")),
-    "frontier_grouped_routed_zero": (("init_grads", "adam"),),
-    "frontier_shortconv_growing": (("init_grads", "adam"),),
-    "frontier_shortconv_growing_zero": (("init_grads", "adam"), ("indep_act_beta_half", "adam")),
-    "frontier_sink_softmax_growing_random": (("init_grads", "adam"),),
-    "frontier_route_unnormalized": (("init_grads", "adam"), ("default", "hyperp")),
-    "frontier_sinkhorn": (("init_grads", "adam"),),
-    "mlp2_relu": (("init_grads", "adam"), ("default", "muon_rank")),
-    "deep_modern_tied_pos": (("default", "muon_rank"),),
-    "deep_normalized_logit": (("init_grads", "adam"),),
-    "attn_plain": (("init_grads", "adam"), ("indep_act_beta_half", "adam")),
-    "moe": (("init_grads", "adam"), ("weak_shares", "adam")),
-    "structural": (("default", "adam"), ("init_grads", "adam")),
-    "lookup_growing": (("default", "muon_rank"),),
-} | {g: () for g in (     # their branches, arms, moves, reads and query shapes are all reached by the cells above
-    "frontier_depth_stack", "frontier_stop_gradient", "frontier_keymask_shown_diagonal",
-    "frontier_keymask_selected_diagonal", "frontier_mix", "frontier_mix_targets", "frontier_grouped_routed",
-    "frontier_sink_softmax", "frontier_route", "frontier_route_act_values", "frontier_route_private",
-    "frontier_score_bias_shared", "frontier_hyper_residual", "frontier_layer_norm", "mlp3_tanh_nobias", "transformer",
-    "transformer_heads_qk_glu", "deep", "deep_alpha_half", "deep_biases_posembed", "attn_scaled", "pretrained_deep",
-    "pretrained_ngpt", "deep_normalized_alpha_half", "moe_unnormalized", "readout_stack", "attnres", "post_norm",
-    "selections", "two_heads", "lookup_tied", "dropout_mlp", "dropout_mlp_derived", "dropout_stack_derived",
-    "mlp2_identity", "mlp2_sin", "mlp2_bounded_decay", "mlp2_softplus", "mlp2_sqrt_softplus", "mlp2_relu6",
-    "mlp2_hardswish", "upstream_tails", "shared_qk_attention")}
-SHARDS = 12    # the corpus' shards: each is built, and compared with the Lean model, as its own test
+SHARDS = 16    # the corpus' shards: each is built, and compared with the Lean model, as its own test
 
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Query.lean) -------------------------------------------
@@ -1602,28 +1560,22 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
 }
 
 
-def _cells(gname: str, graphs_named: bool = False) -> list[tuple[str, str]]:
+def _cells(gname: str) -> list[tuple[str, str]]:
     """The graph's (assumptions, optimizer) cells: Adam under default assumptions and under every other assumption set
     the graph is run with; for a `FULL` or `RANKED` graph also every other optimizer under default assumptions (the
-    `RANK_OPTS` only for a `RANKED` one); in the corpus those in `COVER`, for ``graphs_named`` all. Branch-level only: the gates (`UNEXERCISED_BRANCHES`,
+    `RANK_OPTS` only for a `RANKED` one). Branch-level only: the gates (`UNEXERCISED_BRANCHES`,
     `UNEXERCISED_RULE_ARMS`, listed from the whole grid) pin the taken branch and rule-set arm sets to the whole
     grid's, but the dropped cells' values (rule answers, sweeps, derivation failures) are not compared."""
     assumed = [a for a in ASSUME if a == "default" or gname in ASSUMPTION_GRAPHS.get(a, FULL)]
     opts = [o for o in OPTS if o != "adam" and o in SLOW.get(gname, OPTS) and (o not in RANK_OPTS or gname in RANKED)]
-    grid = [(a, "adam") for a in assumed] + [("default", o) for o in opts if gname in FULL or gname in RANKED]
-    if graphs_named:
-        return grid
-    kept = COVER.get(gname, grid)
-    assert set(kept) <= set(grid), (gname, kept)
-    return [cell for cell in grid if cell in kept]
+    return [(a, "adam") for a in assumed] + [("default", o) for o in opts if gname in FULL or gname in RANKED]
 
 
 def _units(graphs=None, builtin: bool = True) -> list:
     """The independent pieces of `collect`, in its order: a (graph, assumptions, optimizer) cell (`_cells`), then the
     named extras."""
-    assert COVER.keys() <= GRAPHS.keys(), COVER.keys() - GRAPHS.keys()
     units: list = [(gname, aname, oname) for gname in GRAPHS if graphs is None or gname in graphs
-                   for aname, oname in _cells(gname, graphs is not None)]
+                   for aname, oname in _cells(gname)]
     units += [name for name, (selected, _) in _FRONTIER_UNITS.items()
               if graphs is None or set(selected) & set(graphs)]
     if builtin:
