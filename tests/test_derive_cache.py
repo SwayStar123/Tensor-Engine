@@ -182,6 +182,33 @@ def test_a_result_held_by_a_filled_memo_loads_for_a_caller_whose_memo_is_unfille
     assert "pair" not in vars(fresh)
 
 
+class _Held:
+    """Its pickle drops ``held`` (a memo of a reading, as `Graph.geometry_memo`)."""
+
+    def __init__(self, value):
+        self.value, self.held = value, None
+
+    def __getstate__(self):
+        return {**vars(self), "held": None}
+
+
+def held_of(argument):
+    argument.held = argument.held or [argument.value]
+    return argument.held
+
+
+def test_a_result_held_by_a_field_the_key_drops_loads_for_a_caller_without_it(tmp_path, monkeypatch):
+    """A shared result is never bound to the caller through a field its pickle drops: an equal key need not hold it."""
+    monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
+    monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
+    shared = derive_cache.wrap(held_of)
+    assert shared(_Held(1)) == [1]
+    assert len(list((tmp_path / "derive_cache" / derive_cache.run[0]).glob("*.pkl"))) == 1
+    fresh = _Held(1)
+    assert shared(fresh) == [1]
+    assert fresh.held is None
+
+
 def test_a_result_naming_a_global_of_an_engine_module_the_reader_has_not_imported_loads(tmp_path, monkeypatch):
     """A worker that loads a shared result runs none of the lazy imports that made it (`torch_ops`)."""
     from tensor_engine import torch_ops

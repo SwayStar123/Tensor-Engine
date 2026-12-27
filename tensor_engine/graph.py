@@ -506,6 +506,11 @@ class Graph:
         self.base_depths: dict[str, int] = {}
         self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
         self.init_constants: dict[str, float] = {}      # a traced "const" base init's value (`Param.init_constant`)
+        self.geometry_memo = None       # `param_geometry`'s reading of this graph (a `rule_memo.OnceMemo`)
+
+    def __getstate__(self) -> dict:
+        """A copy or pickle carries no memo."""
+        return {**self.__dict__, "geometry_memo": None}
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, *, base_size: int | None = None, built_gcd: int | None = None, **axes: Number) -> Dim:
