@@ -150,13 +150,23 @@ def head(base_uses=200, **counts):
     return g
 
 
+@cache
+def _adam_head():
+    return derive_for(head(), ADAM)
+
+
+@cache
+def _collision_law():
+    return collisions(8, 16, vocab=256)
+
+
 def test_only_an_entrywise_sign_like_transform_has_a_law():
     """`Transform.action_law`: Adam's entrywise step has the sign law at the declared P_eff and damping, which it must
     be given; a row estimator, SGD, Muon, a wrapper not declared a scalar multiple of the inner's
     (`Wrapper.scalar_multiple`) and an input that is not a P_eff have none; a scalar-multiple wrapper keeps the inner's
     where its scalar factors out: fixed given the init, or reading the step's RMS (`Wrapper.scalar_reads_step`) only
     where the law fixes it (the sign limit), not over damped Adam."""
-    d = derive_for(head(), ADAM)
+    d = _adam_head()
     p = declared(50.0, "a test's declared P_eff")
     results = d.params["W1"]
 
@@ -183,7 +193,7 @@ def test_only_an_entrywise_sign_like_transform_has_a_law():
 def test_damping_is_refused_where_p300_10_does_not_hold(transform):
     """(10) is bias-corrected Adam's with eps on sqrt(V): a sign step (no eps, no damping to declare) and eps on g^2
     (declared u = 0) read the sign limit only."""
-    geometry = derive_for(head(), ADAM).params["W1"].geometry
+    geometry = _adam_head().params["W1"].geometry
     p = declared(50.0, "a test's declared P_eff")
     assert transform.action_law(geometry, p, **SIGN) == fw.SignAction(p)
     if not transform.damped:
@@ -195,7 +205,7 @@ def test_damping_is_refused_where_p300_10_does_not_hold(transform):
 def test_declaring_p_eff_moves_the_sign_crossovers_to_the_meeting_and_no_rule():
     """Each sign read's step-one crossover sits where its fan-in is h(P_eff), exact, with the read's exact constants;
     the hard count's stays past step one; scales, rules and the other crossovers are the derivation's."""
-    d = derive_for(head(), ADAM)
+    d = _adam_head()
     p = declared(40.0, "a test's declared P_eff")
     read = fw.declare(d, ADAM, p, **SIGN)
     a = fw.SignAction(p)
@@ -248,7 +258,7 @@ def test_rows_measured_before_the_meeting_are_crossed_at_step_one_only():
     """`Derivation.crossed_along`: ratios below a declared read's slope onset cross it at step one; ratios past it and
     the undeclared derivation (a bias under an upper bound) do not. For a change through k >= 2 steps step one's
     crossing is advisory (later updates may dominate or cancel it): the hard count's reading stays, as undeclared."""
-    d = derive_for(head(), ADAM)
+    d = _adam_head()
     read = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
     onset = max(fw.SignAction(declared(40.0, "x")).onsets(0.25).slope / fan_in for fan_in in (32, 64))
     assert onset > 1
@@ -268,7 +278,7 @@ def test_rows_measured_before_the_meeting_are_crossed_at_step_one_only():
 def test_an_exact_crossover_of_unknown_slope_onset_may_be_crossed():
     """A saturated exact crossover whose slope onset loses its magnitude (`Crossover.min_ratio` None) is crossed:
     unknown, it may be."""
-    read = fw.declare(derive_for(head(), ADAM), ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
+    read = fw.declare(_adam_head(), ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
     first = next(c for found in read.crossovers.values() for c in found if c.exact)
     saturated = replace(first, crossover=math.inf, span=(math.inf, math.inf),
                         base=tuple(replace(b, base=math.inf) for b in first.base))
@@ -280,7 +290,7 @@ def test_report_gives_each_read_its_side_and_drift_and_none_far_after():
     """Per sign read: before / after its meeting, the lr's drift h / (2 (n + h)), the delivered step over the base's
     and the onsets, labelled a conditional step-one prediction with its premises. Negative control: a fan far above
     the meeting has no drift and a step that no longer changes."""
-    d = derive_for(head(), ADAM)
+    d = _adam_head()
     p = declared(100.0, "a test's declared P_eff")
     a = fw.SignAction(p)
     h = a.meeting
@@ -310,10 +320,11 @@ def test_report_gives_each_read_its_side_and_drift_and_none_far_after():
     with pytest.raises(ValueError, match="declare damping=u"):       # Adam's eps: no default damping
         fw.report(d, ADAM, p, "width", ratios)
     for optimizer, given in ((SGD, p), (ADAM, 50.0)):     # no law at the declaration: refused, not empty
+        derived = derive_for(head(), optimizer)
         with pytest.raises(DerivationError, match="no use has a first-step law"):
-            fw.report(derive_for(head(), optimizer), optimizer, given, "width", ratios, **SIGN)
+            fw.report(derived, optimizer, given, "width", ratios, **SIGN)
         with pytest.raises(DerivationError, match="no use has a first-step law"):
-            fw.declare(derive_for(head(), optimizer), optimizer, given, **SIGN)
+            fw.declare(derived, optimizer, given, **SIGN)
 
 
 def test_a_sign_read_without_an_applicable_law_is_undetermined_not_the_hard_count():
@@ -376,7 +387,7 @@ def test_an_uncertified_estimate_decides_nothing():
     poisson = collisions(8, 16, vocab=256, targets=[0.7, 0.2, 0.1])
     assert poisson.stated[-1].statement.startswith("approximation: Poisson") and poisson.error is not None
     assert fw.SignAction(poisson).meeting == pytest.approx(math.pi * poisson.value / 2 - 1)    # a reading, no decision
-    for q, d, tensor in ((kernel, derive_for(head(), ADAM), "W1"), (poisson, derive_for(scoped("norm"), ADAM), "W")):
+    for q, d, tensor in ((kernel, _adam_head(), "W1"), (poisson, derive_for(scoped("norm"), ADAM), "W")):
         assert not q.certified and q.bracket is None and q.span is None
         (r,) = (x for x in fw.report(d, ADAM, q, "width", (1, 4, 16), **SIGN) if x.tensor == tensor)
         assert r.law is None and not r.widths and "uncertified estimate" in r.undetermined
@@ -392,7 +403,7 @@ def test_a_bracketed_p_eff_gives_intervals_and_no_side_inside_them():
     """P_eff known only to a bracket (not `EffectivePositions.certified`): the meeting, crossover, onsets, drift and step
     are intervals over its ends; a fan inside the meeting's interval has no side; `declare` installs the crossover's
     interval, its upper end a bound, not exact."""
-    d = derive_for(head(), ADAM)
+    d = _adam_head()
     p = EffectivePositions(0.015, (SIGN_LAW,), 0.005, (0.01, 0.02), certified=False)
     low, high = (fw.SignAction(declared(x, "an end")) for x in (50.0, 100.0))
     assert [e.meeting for e in fw.SignAction(p).ends] == pytest.approx([low.meeting, high.meeting], rel=1e-12)
@@ -425,7 +436,7 @@ def test_a_p_eff_above_the_use_count_is_admitted_unless_its_law_bounds_it():
     assert all(r.undetermined is None and r.law.count == pytest.approx(8) for r in reads.values())
     assert {c.tensor for found in fw.declare(d, ADAM, p, **SIGN).crossovers.values() for c in found if c.exact} == {
         "W1", "head"}
-    d = derive_for(head(), ADAM)
+    d = _adam_head()
     assert fw.declare(d, ADAM, declared(200, "a test's", bounded=True), **SIGN).crossovers != d.crossovers
     assert fw.declare(d, ADAM, declared(201.0, "a test's"), **SIGN).crossovers != d.crossovers
     for p_eff in (201.0, math.inf):
@@ -468,7 +479,7 @@ def test_a_read_traced_at_one_use_per_step_is_refused_by_both():
 
 
 def test_a_mapping_naming_no_sign_read_is_refused_by_both():
-    d = derive_for(head(), ADAM)
+    d = _adam_head()
     p = declared(40.0, "a test's declared P_eff")
     for named in ({"W1": p, "nothing": p}, {"x": p}):
         with pytest.raises(DerivationError, match="no use there has a first-step law"):
@@ -481,7 +492,7 @@ def test_a_mapping_naming_no_sign_read_is_refused_by_both():
 
 def test_an_empty_mapping_leaves_every_sign_read_undetermined():
     """No read declared: each sign read's step-one crossover is undetermined in both, with why; no refusal."""
-    d = derive_for(head(), ADAM)
+    d = _adam_head()
     reads = fw.report(d, ADAM, {}, "width", (1, 2), **SIGN)
     assert {x.tensor for x in reads} == {"W1", "head"}
     assert all(x.law is None and x.undetermined == "crossover undetermined: no input law is declared for it"
@@ -495,7 +506,7 @@ def test_an_empty_mapping_leaves_every_sign_read_undetermined():
 
 def test_declare_records_the_supplied_damping():
     """The first-step law `declare` attaches states the declared u, as `report` prints it."""
-    d = derive_for(head(), ADAM)
+    d = _adam_head()
     for u in (0.0, 0.5):
         read = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), damping=u)
         first = {c for found in read.crossovers.values() for c in found if c.exact}
@@ -508,16 +519,16 @@ def test_declare_records_the_supplied_damping():
 def test_a_declared_crossover_round_trips_the_rules_json():
     """A law's crossover (exact, bracketed, held at a build or undetermined) exports its declared count, ratio, span
     and build through strict JSON; an infinite one (no overlap) as "inf"."""
-    d = fw.declare(derive_for(head(), ADAM), ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
+    d = fw.declare(_adam_head(), ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
     batched = derive_for(head(uses=Mono.of(batch=1)), ADAM)
     held = fw.declare(batched, ADAM, fw.counted(batched, {"batch": 2}), **SIGN)
     assert any(c.held for found in held.crossovers.values() for c in found)
-    bracketed = fw.declare(derive_for(head(), ADAM), ADAM,
+    bracketed = fw.declare(_adam_head(), ADAM,
                            EffectivePositions(0.015, (SIGN_LAW,), 0.005, (0.01, 0.02), certified=False), **SIGN)
     infinite = {key: tuple(replace(c, crossover=math.inf, span=(math.inf, math.inf),
                                    base=tuple(replace(b, base=math.inf) for b in c.base))
                            if c.exact else c for c in found) for key, found in d.crossovers.items()}
-    undetermined = fw.declare(derive_for(scoped("tanh"), ADAM), ADAM, collisions(8, 16, vocab=256), **SIGN)
+    undetermined = fw.declare(derive_for(scoped("tanh"), ADAM), ADAM, _collision_law(), **SIGN)
     assert any(c.span == (0, math.inf) for found in undetermined.crossovers.values() for c in found)
     for e in (d, bracketed, held, replace(d, crossovers=infinite), undetermined):
         data = json.loads(json.dumps(export_rules(e, parameterize(e, ADAM), optimizer=ADAM,
@@ -540,7 +551,7 @@ def test_the_release_dense_model_reads_the_collision_p_eff_only_where_its_premis
     from tests.finite_width_measure import lookup_matrices
     r = dense()
     graph = r.traced.graph
-    p = collisions(8, 16, vocab=256)
+    p = _collision_law()
     lower, upper = p.bracket
     assert lower <= p.inverse <= upper and p.error < 1e-8 * p.inverse and p.value < 8 * 16
     reads = fw.report(r.derivation, ADAM, p, "width", (1, 4, 16, 64), **SIGN)
@@ -629,7 +640,7 @@ def scoped(case: str):
 def test_the_collision_law_reads_only_a_centred_function_of_one_lookup(case):
     """`EffectivePositions.misses` on synthetic graphs: each case's read is determined or undetermined with the reason
     its structure gives."""
-    reads = {x.tensor: x for x in fw.report(derive_for(scoped(case), ADAM), ADAM, collisions(8, 16, vocab=256), "width",
+    reads = {x.tensor: x for x in fw.report(derive_for(scoped(case), ADAM), ADAM, _collision_law(), "width",
                                             (1, 4), **SIGN)}
     reason = {"norm": None, "tanh": "not Gaussian at init (`Primitive.law` gives 'steady')",
               "gelu": "act is not an odd map", "dropout": "drop reads another position",
@@ -649,7 +660,7 @@ def test_the_collision_law_reads_only_a_centred_function_of_one_lookup(case):
 def test_a_table_zeroed_by_the_derivations_init_is_undetermined():
     """`derive`'s init override (`provenance.zero_set`) zeroes the table: the law is not read there."""
     d = derive_for(scoped("norm"), ADAM, init={"embed": "zero"})
-    (read,) = (x for x in fw.report(d, ADAM, collisions(8, 16, vocab=256), "width", (1, 4), **SIGN) if x.tensor == "W")
+    (read,) = (x for x in fw.report(d, ADAM, _collision_law(), "width", (1, 4), **SIGN) if x.tensor == "W")
     assert "not a fresh i.i.d. draw" in read.undetermined and read.law is None
 
 
@@ -677,7 +688,7 @@ def test_an_uncovered_read_does_not_refuse_the_declaration():
     h = g.linear(g.norm(e, "ln"), g.dim("ff", width=1, base_size=64), "W", base_uses=128)
     g.loss(g.linear(h, g.dim("out", base_size=10), "head", base_uses=1))
     d_ = derive_for(g, ADAM)
-    p = collisions(8, 16, vocab=256)
+    p = _collision_law()
     reads = {x.tensor: x for x in fw.report(d_, ADAM, p, "width", (1, 4), **SIGN)}
     assert reads["W"].undetermined is None and "new coordinate space" in reads["head"].undetermined
     (record,) = (s for s in fw.declare(d_, ADAM, p, **SIGN).stated if s.name == "undetermined finite-width reads")
@@ -714,7 +725,7 @@ def test_a_tied_read_is_undetermined_when_the_law_misses_its_other_use():
     h1 = g.linear(e, d, "W", base_uses=128)
     h2 = g.linear(g.act(h1, "gelu", "act"), d, "W2", shared="W", base_uses=128)
     g.loss(g.linear(h2, g.dim("out", base_size=10), "head", base_uses=128))
-    reads = {x.tensor: x for x in fw.report(derive_for(g, ADAM), ADAM, collisions(8, 16, vocab=256), "width", (1, 4),
+    reads = {x.tensor: x for x in fw.report(derive_for(g, ADAM), ADAM, _collision_law(), "width", (1, 4),
                                             **SIGN)}
     assert "2 uses" in reads["W"].undetermined and not reads["W"].widths
     assert "not an odd map" in reads["W2"].undetermined
@@ -724,7 +735,7 @@ def test_a_declared_copy_reads_its_own_crossovers_at_the_first_step():
     """A copy's first-step reading (`validate.first_step_reading`, memoised on the derivation) carries its own
     crossovers: declared and undeclared copies of one derivation never share a memoised reading."""
     from tensor_engine.validate import first_step_reading
-    d = derive_for(head(), ADAM)
+    d = _adam_head()
     located = fw.declare(d, ADAM, declared(40.0, "a test's declared P_eff"), **SIGN)
     unlocated = fw.declare(d, ADAM, {}, **SIGN)
 
