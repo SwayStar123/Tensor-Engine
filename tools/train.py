@@ -15,7 +15,7 @@ systemd unit (`--foreground`: in this shell) running `run N` through the phases,
   round.
 - land: re-squash onto a moved master (`follow`); write the tables, drop the known reds that passed, check the tests
   reading the tables on that commit (master's failures excepted); push one commit per branch plus the runner's.
-- postmerge: the whole suite on the pushed master in map mode under per-test coverage, storing the coverage map the
+- postmerge: the whole suite on the pushed master in map mode (`tests/map_mode.py`), storing the coverage map the
   next trains select from; a failure marks that master red (~/train/red/<sha>): no train starts on it.
 
 Master's baseline, ~/train/baselines/<sha>.json: the nodes seen failing on that sha twice (once, then on a rerun
@@ -568,8 +568,8 @@ class Train:
             self.save()
 
     def postmerge(self) -> None:
-        """The whole suite on the pushed master, in map mode under per-test coverage (ctrace: sysmon records a line
-        under its first context only): its coverage map for the next trains (`premerge.store`) and its tables
+        """The whole suite on the pushed master in map mode (`tests/map_mode.py`): its coverage map for the next trains
+        (`premerge.store`) and its tables
         (``TABLES_HOME``/<sha>, committed by the next train). A failure that fails again on a rerun and is not
         excepted marks the commit red (``REDS``/<sha>: the nodes); a resumed run stores no map (its coverage is
         partial)."""
@@ -582,15 +582,13 @@ class Train:
         self.checkout(self.tree, sha)
         RUNNING.mkdir(parents=True, exist_ok=True)
         (RUNNING / sha).touch()
-        env = {**self.env(self.tree), "COVERAGE_CORE": "ctrace", "COVERAGE_FILE": str(out / "coverage.db"),
-               "TE_COVERAGE_MAP": str(out / "reads")}
-        cov = [f"--cov={top}" for top in premerge.SOURCES]
+        env = {**self.env(self.tree), "TE_COVERAGE_MAP": str(out / "reads")}
         say(self.n, f"post-merge: the whole suite on {sha[:10]} (log {log})")
         with log.open("a", encoding="utf-8") as stream:
             code = subprocess.run(
                 [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", "tests.map_mode", "--dist", "loadfile",
-                 "-n", str(self.state["workers"]), f"--basetemp={self.dir / 'basetemp-postmerge'}", *cov,
-                 "--cov-context=test", "--cov-report=", f"--verdicts={verdicts}",
+                 "-n", str(self.state["workers"]), f"--basetemp={self.dir / 'basetemp-postmerge'}",
+                 f"--verdicts={verdicts}",
                  *([f"--resume-from={verdicts}"] if resume else []), "tests"],
                 cwd=self.tree, env=env, text=True, stdout=stream, stderr=subprocess.STDOUT).returncode
         summary = self.summary(verdicts, self.tree) if verdicts.exists() else None
@@ -615,7 +613,7 @@ class Train:
                 shutil.copy(self.tree / table, TABLES_HOME / sha / Path(table).name)
         git(self.tree, "checkout", "HEAD", "--", *TABLES[:2])
         if not resume:
-            premerge.store(premerge.build(out / "coverage.db", sha, self.tree, out / "reads"))
+            premerge.store(premerge.build(out / "reads", sha))
         self.state.setdefault("postmerge", "green" if not resume else "green (resumed: no map stored)")
         (RUNNING / sha).unlink(missing_ok=True)
 
