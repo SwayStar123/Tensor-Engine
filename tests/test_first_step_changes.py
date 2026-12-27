@@ -4,7 +4,6 @@ transpose), below the training-scale one its lr is set for. The random-architect
 buckets (#464, seeds 557 and 591), shrunk."""
 from dataclasses import replace
 from fractions import Fraction
-from functools import cache
 
 import numpy as np
 import torch
@@ -18,6 +17,7 @@ from tensor_engine.exponents import Mono, mono_max
 from tensor_engine.model_zoo.models import readout_into_stack
 from tensor_engine.validate import (ERROR_RATE, SMALL_SIZES, engine_slope, first_step_reading, first_updates,
                                     module_conformance, n_tests, own_change, param_uses)
+from tests.cached import cache
 from tests.test_conformance import _TokenGate
 
 SEEDS = 32
@@ -45,8 +45,12 @@ def _traced():
 
 
 @cache
+def _bottleneck_sgd():
+    return derive_for(_traced().graph, SGD)
+
+
 def _measured(steps=1, seeds=SEEDS):
-    derivation = derive_for(_traced().graph, SGD)
+    derivation = _bottleneck_sgd()
     result = module_conformance(Bottleneck, EXAMPLE, _traced(), derivation, parameterize(derivation, SGD), SGD,
                                 ratios=RATIOS, seeds=seeds, steps=steps)
     return derivation, result
@@ -93,12 +97,17 @@ def test_a_scale_invariant_first_step_is_its_trained_step(optimizer):
     assert first_updates(derivation, optimizer) == derivation.scales
 
 
+@cache
+def _unsized_gate():
+    return derive(trace(_TokenGate, lambda model: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"}).graph)
+
+
 @pytest.mark.parametrize("optimizer", [ADAM, ADAFACTOR], ids=["adam", "adafactor"])
 def test_a_first_step_is_damped_by_the_executed_eps_on_a_derivation_sized_for_none(optimizer):
     """Derived without an optimizer, the eps are unsized (onset would read the training gradient, damping the gate's
     step to n^-3/2); the executed rules size them for the optimizer (`parameterize`), below the init gradient, so the
     scale-invariant first step stays undamped (a no-op)."""
-    derivation = derive(trace(_TokenGate, lambda model: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"}).graph)
+    derivation = _unsized_gate()
     assert first_updates(derivation, optimizer) == derivation.scales
 
 
@@ -113,33 +122,36 @@ def _eps_undetermined(d, optimizer, axis: str) -> tuple[set, set]:
             validate.first_step_eps_crossed(d, optimizer, axis, RATIOS).keys() & set(rows[1]))
 
 
+@cache
+def _unsettled_stack():
+    graph = validate.at_measurement(readout_into_stack(final_norm=True), {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
+                                    {"mid": 2}, batch=validate.BATCH, seq=validate.SEQ)
+    return derive_for(graph, ADAM, init_independent_of=("depth",))
+
+
 def test_a_first_step_its_eps_damps_leaves_the_changes_it_moves_undetermined():
     """readout_into_stack's eps are unsized (`EPS_DAMPED_ONSET`: its init-scale reading does not settle), so the rules
     render them at the training gradient, above the stage-a weights' step-1 gradient along ``inner``: the eps-damped
     and undamped first steps differ, and where they cross rests on the base constants. The changes that difference
     moves are undetermined, and only those; a first step its sized eps does not damp leaves none (`_TokenGate`)."""
-    graph = validate.at_measurement(readout_into_stack(final_norm=True), {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
-                                    {"mid": 2}, batch=validate.BATCH, seq=validate.SEQ)
-    found, derived = _eps_undetermined(derive_for(graph, ADAM, init_independent_of=("depth",)), ADAM, "inner")
+    found, derived = _eps_undetermined(_unsettled_stack(), ADAM, "inner")
     assert derived and found == derived
-    clean = derive(trace(_TokenGate, lambda model: (torch.randn(4, 6, 16),), (32, 64), {"x": "BTF"}).graph)
-    assert _eps_undetermined(clean, ADAM, "width") == (set(), set())
+    assert _eps_undetermined(_unsized_gate(), ADAM, "width") == (set(), set())
 
 
 def test_a_gradient_measured_at_init_whose_init_reading_does_not_settle_is_undetermined():
     """readout_into_stack/Adam's init reading does not settle (`EPS_DAMPED_ONSET`): the theory leaves the init gradient
     open, so every first-pass row read off it (gradient, parameter gradient, first update) is undetermined, at either
     gradient scale, not compared with the training reading it does not measure."""
-    graph = validate.at_measurement(readout_into_stack(final_norm=True), {"a": 32, "b": 32, "f": 64, "in": 8, "out": 8},
-                                    {"mid": 2}, batch=validate.BATCH, seq=validate.SEQ)
-    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    d = _unsettled_stack()
+    rules = parameterize(d, ADAM)
     rows = [("grad", "mid.res"), *((quantity, name) for name in d.params for quantity in ("param", "update"))]
     data = {r: {key: tuple(r ** (-0.5 + 0.004 * (k - 3.5)) for k in range(8)) for key in rows} for r in RATIOS}
     for scale in ("init", "training"):
         reading, _, unread = validate.gradient_reading(d, scale, True)
         executed = validate.Executed(tuple(np.log(RATIOS)), ADAM, True, stepped=ADAM,
                                      earliest=validate.earliest_on(reading, "inner", RATIOS))
-        checks = validate._checks(d.graph, d, parameterize(d, ADAM), "inner", RATIOS, data, scale, executed, step=1)
+        checks = validate._checks(d.graph, d, rules, "inner", RATIOS, data, scale, executed, step=1)
         assert {(c.quantity, c.name) for c in checks} == set(rows)
         assert all(c.undetermined == unread for c in checks) and unread.startswith("measured at init, where")
 
