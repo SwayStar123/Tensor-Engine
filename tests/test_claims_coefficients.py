@@ -300,7 +300,8 @@ def test_lean_certificate_files_carry_the_readout_targets(name):
     """The generated Lean file of each derivation is the emitter's current output (readout targets included)."""
     description, _, tgts, cert = _certified(name)
     path = cc.CERT_DIR / f"{name}.lean"
-    assert path.read_text(encoding="utf-8") == cc.render_lean_file(name, description, tgts, cert)
+    assert path.read_text(encoding="utf-8") == cc.render_lean_file(name, description, tgts, cert), \
+        f"{path.name} is stale: run `python -m tensor_engine.claims.coefficient_certificates --write`"
 
 
 def test_readout_atoms_by_case():

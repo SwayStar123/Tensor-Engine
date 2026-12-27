@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from tensor_engine import ADAM, SGD, derive_for
+from tensor_engine.defn import memo
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.gram_softmax import moment, stein
 from tensor_engine.primitives import pool as pool_module
@@ -50,9 +51,10 @@ def _graph(rms: float, chain: bool = False, readout: float | None = READOUT, **k
 def _measured(optimizer: str, rms: float, chain: bool = False):
     g = _graph(rms, chain)
     derivation = derive_for(g, OPTIMIZERS[optimizer], init_independent_of=("depth",))
-    return [measure_first_step(g, OPTIMIZERS[optimizer], BASES[chain], {}, batch=BATCH, seq=SEQ, seed=s,
-                               derivation=derivation, groups={"all": list(g.params)})
-            for s in hashed_seeds(SEEDS[optimizer], SEED_BLOCK)]
+    with memo.scope():       # the seeds share one graph and derivation
+        return [measure_first_step(g, OPTIMIZERS[optimizer], BASES[chain], {}, batch=BATCH, seq=SEQ, seed=s,
+                                   derivation=derivation, groups={"all": list(g.params)})
+                for s in hashed_seeds(SEEDS[optimizer], SEED_BLOCK)]
 
 
 def _symmetric(table: dict, p: np.ndarray) -> float:

@@ -8,6 +8,7 @@ the verified core (`Solver.uniqueOk`), the pivots and the symmetry
 directions are what the analysis says they are, and the engine's solver agrees with the gauge-fixed corollary on random
 priority orders. Then the analysis on small synthetic LPs (a gauge, a choice, a rigid pivot, a case split, a forced
 violation), the hook that lets `report` re-run a derivation's solves, and the derivation's own report."""
+import contextlib
 import dataclasses
 import random
 from fractions import Fraction
@@ -15,7 +16,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize, solve
-from tensor_engine import primitives, rules
+from tensor_engine import primitives, provenance, rule_memo, rules
 from tensor_engine.primitives.base import RegimeRead
 from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
@@ -131,6 +132,13 @@ def test_gauge_directions_are_symmetries_of_the_rows(name):
                 assert all(any(satisfies([r], moved) for r in alternatives) for alternatives in cert.disjunctions)
 
 
+@contextlib.contextmanager
+def _evaluating(d):
+    """The memo scopes `uniqueness.report` evaluates under."""
+    with rule_memo.scope(), provenance.scoped(provenance.zero_set(d)):
+        yield
+
+
 def _direction(a, g) -> dict[Var, F]:
     return {v: g.dir[a.call.variables.index(v)] for v in a.call.order if g.dir[a.call.variables.index(v)] != 0}
 
@@ -145,15 +153,16 @@ def test_gauge_directions_are_symmetries_of_the_derivations_tensors(name):
     every parameter's init and update move together."""
     _, d, _, _ = certificates(name)
     checked = 0
-    for a in analyses(name):
-        for g in a.certificate.gauge:
-            direction = _direction(a, g)
-            problems = uq.symmetry_problems(d, a.call, direction)
-            assert problems == [], (name, g.pivot)
-            moved = {v: a.call.solution[v] + c for v, c in _direction(a, g).items()}
-            effects = uq.effects_at(d, a.call, moved)
-            assert effects and all(not (k.startswith("delta[") and v > 0) for k, v in effects.items()), g.pivot
-            checked += 1
+    with _evaluating(d):
+        for a in analyses(name):
+            for g in a.certificate.gauge:
+                direction = _direction(a, g)
+                problems = uq.symmetry_problems(d, a.call, direction)
+                assert problems == [], (name, g.pivot)
+                moved = {v: a.call.solution[v] + c for v, c in _direction(a, g).items()}
+                effects = uq.effects_at(d, a.call, moved)
+                assert effects and all(not (k.startswith("delta[") and v > 0) for k, v in effects.items()), g.pivot
+                checked += 1
     assert checked or not any(a.certificate.gauge for a in analyses(name))
 
 
@@ -478,11 +487,11 @@ def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(nam
         if not isinstance(call.axis, str):
             continue
         index = {v: i for i, v in enumerate(call.variables)}
-        for _ in range(30):
-            moved = {v: call.solution[v] - F(rng.randint(0, 2), 2) for v in rng.sample(call.order, 3)
-                     if v not in call.pinned}
-            if not uq.exact_at(d, call, moved):
-                continue
+        samples = [{v: call.solution[v] - F(rng.randint(0, 2), 2) for v in rng.sample(call.order, 3)
+                    if v not in call.pinned} for _ in range(30)]
+        with _evaluating(d):
+            exact_points = [moved for moved in samples if uq.exact_at(d, call, moved)]
+        for moved in exact_points:
             fixed = {i: call.solution[v] for v, i in index.items() if v in call.pinned}
             fixed.update({index[v]: moved.get(v, call.solution[v]) for v in call.order if v not in call.pinned})
             rows = cert.rows[:cert.base_row_count]

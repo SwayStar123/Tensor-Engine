@@ -2,11 +2,11 @@
 
 For each certified derivation, the limiting coefficient of every witness path's attained term the engine can compute
 is certified nonzero over a box of configurations by exact interval arithmetic, checked by the Lean kernel
-(formal/TensorEngine/Proofs/Coefficients/<Name>.lean, built by `tests/test_claims.py -k Coefficients`). Here: the files
-are current, the certificates verify in exact arithmetic, perturbed certificates are rejected, an interval containing 0
-is reported undetermined (never forced), the readings agree with the engine's exponents, the not-certified targets and
-their reasons are the expected ones, and (validation, never an input) the coefficients match or lower-bound what the
-executed model does at step 1."""
+(formal/TensorEngine/Proofs/Coefficients/<Name>.lean, built by `tests/test_claims.py -k Coefficients`, their currency
+checked by `tests/test_claims_coefficients.py`). Here: the certificates verify in exact arithmetic, perturbed
+certificates are rejected, an interval containing 0 is reported undetermined (never forced), the readings agree with the
+engine's exponents, the not-certified targets and their reasons are the expected ones, and (validation, never an input)
+the coefficients match or lower-bound what the executed model does at step 1."""
 import math
 import random
 from fractions import Fraction
@@ -18,10 +18,11 @@ import torch.nn.functional as F
 from tensor_engine.assumptions import GROWN_MAP_ATTAINMENT
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.claims import coefficient_certificates as cc
+from tensor_engine.defn import memo
 from tensor_engine.parameterization import parameterize
 from tests import bands
 from tests.cached import cache
-from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, lean_file, optimizers
+from tools.coefficient_certificates import CertificateDerivation, CERTIFIED, SHIPPED, certify, optimizers
 
 Q = Fraction
 READOUT = {"sigma[W_out]", "sigma[unembed]"}
@@ -208,13 +209,6 @@ def test_entirely_undetermined_derivation_renders_its_report_without_negative_co
     rendered = cc.render_lean_file("Dense", spec.description, targets, certificate)
     assert all(f"    {t.target}: {t.reason}" in rendered for t in targets)
     assert "theorem checks" in rendered and "rejects_wrong_bound" not in rendered
-
-
-@pytest.mark.parametrize("name", CERTIFIED)
-def test_certificate_files_are_current(name):
-    path = cc.CERT_DIR / f"{name}.lean"
-    assert path.exists() and path.read_text(encoding="utf-8") == lean_file(name), \
-        f"{path.name} is stale: run `python -m tensor_engine.claims.coefficient_certificates --write`"
 
 
 def test_shift_bracket_supporting_lemmas_are_audited_directly():
@@ -894,11 +888,12 @@ def _run(name, base, ratios, base_depth, tokens, loss_at_last):
 
 def _measure(name, seeds, vocab_in, positions, **kw):
     sums = {}
-    for seed in range(seeds):
-        torch.manual_seed(seed)
-        tokens = torch.randint(0, vocab_in, (1, positions))
-        for t, v in _run(name, tokens=tokens, **kw).items():
-            sums[t] = sums.get(t, 0.0) + v / seeds
+    with memo.scope():       # the seeds share one derivation
+        for seed in range(seeds):
+            torch.manual_seed(seed)
+            tokens = torch.randint(0, vocab_in, (1, positions))
+            for t, v in _run(name, tokens=tokens, **kw).items():
+                sums[t] = sums.get(t, 0.0) + v / seeds
     return sums
 
 

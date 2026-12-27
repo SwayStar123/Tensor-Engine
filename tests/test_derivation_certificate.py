@@ -24,6 +24,7 @@ from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.graph import DENSE, ONE_HOT, POSITION_INDEX
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
+from tests.cached import copied
 from tests.derivation_grid import GRAPHS
 from tests.plants import certificate as plants
 from tools.derivation_certificate import ZOO, checked
@@ -33,9 +34,15 @@ ACCEPTED_CREDIT = frozenset({CREDIT[0]})  # what-if: the rows read propagation_s
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 
 
+@copied
+def _emission(model):
+    """`certificate.emit` of a zoo model under Adam, once per model."""
+    return certificate.emit(lambda: derive_for(getattr(M, model)(), ADAM))
+
+
 @cache
 def _emitted():
-    derivation, (emitted,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM))
+    derivation, (emitted,) = _emission("mlp")
     return derivation, emitted
 
 
@@ -56,7 +63,7 @@ def test_clean_certifies_the_derivations_exponents():
 def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_trained_witness():
     """The norm's saturated change is an exact minimum `M` (no replay term holds it: the masked LP never reads it) and
     its scores read the softmax below the gain at init, witnessed by `W_q`'s attained update (`Cert.changeWitness`)."""
-    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    _, (e,) = _emission("transformer")
     strict, = certificate.check([e])
     assert all(verdict == "certified" for verdict in strict.verdicts.values()), strict.verdicts
     # Plant: the scores' contraction marked zero attains no change, so the member premise it stood in for is needed.
@@ -71,7 +78,7 @@ def test_a_transformer_certifies_strictly_with_a_norms_exact_minimum_and_a_train
 def test_nothing_reads_an_exact_minimum_and_a_relabelled_variable_certifies_nothing():
     """`free`: the core refuses a call field naming an `M` variable (call lines are outside the digest) and a listed row
     reading one; a capped variable relabelled `M` (digest recomputed) loses its bound and rows, so it certifies nothing."""
-    _, (e,) = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    _, (e,) = _emission("transformer")
     lines = e.text.split("\n")
     minimum = next(line.split()[1] for line in lines if line.startswith("var ") and line.split()[2] == "M")
     call = next(i for i, line in enumerate(lines) if line.startswith("call ") and " sigma=$" in line)
@@ -321,9 +328,8 @@ def test_a_certificate_missing_rows_of_the_derivation_is_not_certified():
 
 @pytest.mark.parametrize("model", ["mlp", "transformer", "gpt"])
 def test_emission_leaves_the_exponents_unchanged(model):
-    graph = getattr(M, model)()
-    derivation, _ = certificate.emit(lambda: derive_for(graph, ADAM))
-    assert derivation.scales == derive_for(graph, ADAM).scales
+    derivation, _ = _emission(model)
+    assert derivation.scales == derive_for(getattr(M, model)(), ADAM).scales
 
 
 @needs_core
@@ -1092,7 +1098,7 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
     """Compare each solve's decided ops and non-lazy coverage with the engine's under the same init."""
     graph = getattr(M, model)()
     lexes = sc.capture(lambda: derive_for(graph, ADAM), returned_only=True)
-    derivation, emitted = certificate.emit(lambda: derive_for(graph, ADAM))
+    derivation, emitted = _emission(model)
     facts = measurable.analyse(derivation.graph, provenance.zero_set(derivation))
     independent = {op.output.name for op in derivation.graph.ops
                    if op.param is not None and measurable.independent_where_read(facts, op)}

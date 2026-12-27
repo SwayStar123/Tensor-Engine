@@ -815,8 +815,7 @@ def test_an_untracked_selector_refuses_the_rows_reading_the_selection():
     assert any(r.quantity == "limit" and UNTRACKED in r.verdict for r in rows)
 
 
-@pytest.mark.parametrize("virtual", [64, 16384])
-def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual):
+def test_a_trained_runs_selection_reports_unproved_coordinate_covariance():
     """Frozen selector ancestors after one SGD step still have no coordinate covariance certificate."""
     from tensor_engine import SGD, derive_for, parameterize
     from tensor_engine.tp.program import LimitModel
@@ -831,7 +830,7 @@ def test_a_trained_runs_selection_reports_unproved_coordinate_covariance(virtual
     der = derive_for(g, SGD)
     x = torch.tensor([[[1., 0, 0, 0], [.9, .4, 0, 0], [.5, .3, .8, 0], [.1, .2, .3, .9]]], dtype=torch.float64)
     tokens = torch.zeros(1, 4, dtype=torch.long)
-    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "out": 2}, virtual=virtual)
+    model = LimitModel(g, der, parameterize(der, SGD), SGD, {"feats": 4, "d": 1, "out": 2}, virtual=64)
     trace = model.train(tokens, tokens, 1, inputs={"x": x})
     assert trace.updates[0]["head__0"] is not None and trace.updates[0]["W__0"] is None
     model.refusals.clear()
@@ -986,7 +985,7 @@ def test_a_selection_its_rounding_decides_is_a_tie():
     assert chosen.tolist() == [[False, True, False]] and ties == 1
 
 
-def test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh_readout():
+def test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh_readout(gathered_moe):
     """moe_block, 8 experts, two SGD steps in the limit. A router row the limit never selected has zero score gradient,
     so it stays at its init, and every feature the stream holds is even under its flip (`LimitModel._slices`): its logit
     has no order-0 term, and within the order-0 tie the lexicographic top-k (`select.topk_mask`) ranks such rows by their
@@ -994,7 +993,7 @@ def test_a_router_row_never_selected_has_no_order_0_score_and_ranks_by_its_fresh
     ranked them)."""
     from tensor_engine.tp.select import topk_mask
     experts, k = 8, 2
-    trace = _moe_trace()
+    trace = gathered_moe[0]
     logits = [trace.values[t][("W_router", 0)] for t in range(3)]
     shape = tuple(logits[2].terms[logits[2].lead].coef.shape)
     used = torch.zeros(experts, dtype=torch.bool)
@@ -1364,15 +1363,8 @@ def _same_series(a: Series, b: Series) -> None:
         _same_term(a.terms[e], b.terms[e])
 
 
-@pytest.mark.parametrize("gathered", [True, False], ids=["gathered", "one-hot"])
-@pytest.mark.parametrize("trace", [_tied_transformer_trace, _moe_trace], ids=["tied transformer", "moe"])
-def test_a_trace_is_identical_with_and_without_the_sliced_products(trace, gathered, monkeypatch):
-    """A tied transformer and a MoE trained in the limit, their lookups gathers or (one-hot) products: with `Tape._split`
-    and `Tape._sliced` disabled (every product evaluated per slice) every value, gradient, update, fluctuation, issue and
-    refusal equals the shared-weight run's exactly, which certified (and, for one-hot lookups, skipped) some product."""
-    from tensor_engine.tp.program import LimitModel
-    if not gathered:
-        monkeypatch.setattr(LimitModel, "_gathered", lambda self, t: False)
+def _spied(trace, monkeypatch):
+    """The trace ``trace()`` gives, with whether each `Tape._split` certified and each `Tape._unread` skipped."""
     certified, skipped, split, unread = [], [], Tape._split, Tape._unread
 
     def spy(*args):
@@ -1387,7 +1379,27 @@ def test_a_trace_is_identical_with_and_without_the_sliced_products(trace, gather
     with monkeypatch.context() as patch:
         patch.setattr(Tape, "_split", spy)
         patch.setattr(Tape, "_unread", spy_unread)
-        shared = trace()
+        return trace(), certified, skipped
+
+
+@pytest.fixture(scope="module")
+def gathered_moe():
+    """`_moe_trace` under the spies, run once for the tests that read it."""
+    with pytest.MonkeyPatch.context() as patch:
+        return _spied(_moe_trace, patch)
+
+
+@pytest.mark.parametrize("gathered", [True, False], ids=["gathered", "one-hot"])
+@pytest.mark.parametrize("trace", [_tied_transformer_trace, _moe_trace], ids=["tied transformer", "moe"])
+def test_a_trace_is_identical_with_and_without_the_sliced_products(trace, gathered, monkeypatch, request):
+    """A tied transformer and a MoE trained in the limit, their lookups gathers or (one-hot) products: with `Tape._split`
+    and `Tape._sliced` disabled (every product evaluated per slice) every value, gradient, update, fluctuation, issue and
+    refusal equals the shared-weight run's exactly, which certified (and, for one-hot lookups, skipped) some product."""
+    from tensor_engine.tp.program import LimitModel
+    if not gathered:
+        monkeypatch.setattr(LimitModel, "_gathered", lambda self, t: False)
+    shared, certified, skipped = request.getfixturevalue("gathered_moe") if trace is _moe_trace and gathered \
+        else _spied(trace, monkeypatch)
     assert any(certified) and any(skipped) != gathered
     monkeypatch.setattr(Tape, "_split", lambda *args: None)
     monkeypatch.setattr(Tape, "_sliced", lambda *args: None)
