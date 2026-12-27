@@ -62,13 +62,18 @@ def _shipped(graph, base, depth=None, **kwargs):
     return Edited(derive_for(graph, ADAM), ADAM, base, depth, **kwargs)
 
 
-@pytest.mark.parametrize("graph, depth", DEFAULTS, ids=DEFAULT_IDS)
-def test_the_default_models_confirm_both(graph, depth):
+@pytest.fixture(scope="module", params=DEFAULTS, ids=DEFAULT_IDS)
+def default_model(request):
+    """Share the derivation. ShippedModel builds a fresh executor and tape per seed."""
+    graph, depth = request.param
+    return _shipped(graph(), TRANSFORMER, depth)
+
+
+def test_the_default_models_confirm_both(default_model):
     """Law-free: on undeclared inputs a witness still confirms (no site is unmeasured for its law)."""
-    model = _shipped(graph(), TRANSFORMER, depth)
-    support = dense_gradient_support(model, seeds=SEEDS)
+    support = dense_gradient_support(default_model, seeds=SEEDS)
     assert support.confirmed and all(margins == (1.0,) for margins in support.margins.values())
-    radial = bounded_radial_share(model, seeds=SEEDS)
+    radial = bounded_radial_share(default_model, seeds=SEEDS)
     assert radial.confirmed and all(len(margins) == SEEDS for margins in radial.margins.values())
 
 
@@ -125,16 +130,18 @@ def claims_one_dead(model, inputs):
 
 def test_a_proof_the_seeds_contradict_raises(monkeypatch):
     """A coordinate liveness claims dead but a seed witnesses nonzero is a bug in one of the two, never a reading."""
+    model = _shipped(_dense_mlp(), MLP, edit=_zero_hidden_unit)
     monkeypatch.setattr(validate, "_live", claims_one_dead)
     with pytest.raises(AssertionError, match="W_in: the seeds witness nonzero coordinates liveness proves dead"):
-        dense_gradient_support(_shipped(_dense_mlp(), MLP, edit=_zero_hidden_unit), seeds=SEEDS)
+        dense_gradient_support(model, seeds=SEEDS)
 
 
 def test_a_zero_the_graph_does_not_make_stays_partial():
     """W_out reads hidden unit 0 with a weight the init sets to 0 at every seed: W_in's row of that unit is zero at
     every seed, but no proof from the graph backs it (the zero is the init's value), so the premise is partial."""
-    clean = dense_gradient_support(_shipped(_dense_mlp(), MLP), seeds=SEEDS)
-    found = dense_gradient_support(_shipped(_dense_mlp(), MLP, edit=_zero_hidden_unit), seeds=SEEDS)
+    model = _shipped(_dense_mlp(), MLP)
+    clean = dense_gradient_support(model, seeds=SEEDS)
+    found = dense_gradient_support(replace(model, edit=_zero_hidden_unit), seeds=SEEDS)
     assert clean.confirmed and not found.refuted and found.partial.keys() == {"W_in"} and not found.unmeasured
     assert found.margins["W_in"] == (1.0,)
     assert found.partial["W_in"].startswith(f"{MLP['in']} of {MLP['in'] * MLP['hidden']} required coordinates")
@@ -182,8 +189,9 @@ def _columns_equal(model):
 
 
 def test_a_magnitude_only_consumer_is_refuted_and_a_direction_read_confirms():
-    clean = bounded_radial_share(_shipped(_dense_mlp(radial=True), MLP), seeds=SEEDS)
-    radial = bounded_radial_share(_shipped(_dense_mlp(radial=True), MLP, edit=_columns_equal), seeds=SEEDS)
+    model = _shipped(_dense_mlp(radial=True), MLP)
+    clean = bounded_radial_share(model, seeds=SEEDS)
+    radial = bounded_radial_share(replace(model, edit=_columns_equal), seeds=SEEDS)
     assert clean.confirmed and min(clean.margins["norm"]) > 1e6
     assert radial.refuted == ("norm",) and max(radial.margins["norm"]) < 1
 
@@ -201,15 +209,13 @@ def test_an_exactly_radial_gradient_sits_below_its_floor(dtype, entries):
     assert n == entries and float(fraction.max()) < radial_floor(entries, dtype)
 
 
-@pytest.mark.parametrize("graph, depth", DEFAULTS, ids=DEFAULT_IDS)
-def test_a_random_gradient_falls_below_the_floor_with_negligible_chance(graph, depth):
+def test_a_random_gradient_falls_below_the_floor_with_negligible_chance(default_model):
     """For an isotropic u the squared tangential share is Beta((n - 1) / 2, 1 / 2): its chance of a fraction below
     the floor (float32: the larger), summed over a default model's statistics and seeds, stays below the error rate."""
-    model = _shipped(graph(), TRANSFORMER, depth)
-    d = model.derivation
+    d = default_model.derivation
     ops = [op for op in d.graph.ops if BOUNDED_RADIAL_SHARE in of(op).stated(op, d.assumptions)]
     chance = 0.0
-    for op, uses in model.gradients(ops, (), 0).uses.items():
+    for op, uses in default_model.gradients(ops, (), 0).uses.items():
         for use in uses:
             fraction, entries = of(op).tangential_fraction(op, use)
             floor = radial_floor(entries, torch.float32)
@@ -253,11 +259,12 @@ def test_a_module_confirms_both():
 def test_a_zero_input_feature_is_read_on_declared_data_only():
     """Inputs holding an exact zero at every seed: the zero may be the data's, so only declared data is read, and there
     the zero is the data's, not the graph's: partial, never refuted."""
-    found = dense_gradient_support(_module(zero_feature=True, declared=True), seeds=SEEDS)
+    model = _module(zero_feature=True, declared=True)
+    found = dense_gradient_support(model, seeds=SEEDS)
     assert not found.refuted and found.partial.keys() == {"up.weight"} and found.margins["up.weight"] == (1.0,)
     assert ("on the module's example inputs, declared data; dense input x holds exact zeros; not proved dead"
             in found.partial["up.weight"])
-    undeclared = dense_gradient_support(_module(zero_feature=True), seeds=SEEDS)
+    undeclared = dense_gradient_support(replace(model, inputs_are_data=False), seeds=SEEDS)
     assert not undeclared.margins and set(undeclared.unmeasured) == {"up.weight", "down.weight", "norm.weight"}
     assert all(why.startswith("dense input x holds exact zeros at every seed, and the inputs are not declared data")
                for why in undeclared.unmeasured.values())
