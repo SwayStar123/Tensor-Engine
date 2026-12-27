@@ -104,11 +104,13 @@ def test_width_rules_unchanged_by_depth():
 
 def test_incoherent_local_changes_limit_depth_correction_to_stream_writers(monkeypatch):
     """Counterfactual change to the stated depth-coherence policy: if update-driven changes rotated by a block's random
-    weights added incoherently over depth, alpha = 1/2 would need the L^-1/2 LR factor only on stream writers."""
+    weights added incoherently over depth, alpha = 1/2 would need the L^-1/2 LR factor only on stream writers. Their
+    attained change then falls short of non-laziness (CompleteP's lazy blocks): reported unmet, a forced conflict."""
     patch_depth_coherence(monkeypatch, local="independent")
     d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), init_independent_of=("depth",))
     rules = parameterize(d, ADAM)
-    assert d.unresolved == [] and d.lazy() == {}
+    unmet = d.unmet()
+    assert d.unresolved == [] and unmet["non_lazy"] == d.lazy() and "conflict" in unmet
     for name in ("W_o", "W_down", "b_o", "b_down"):
         assert rules[name].lr.get("depth") == Fraction(-1, 2)
     for name in ("W_q", "W_k", "W_v", "W_up", "ln_attn", "ln_mlp", "q_norm"):
