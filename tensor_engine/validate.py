@@ -1309,6 +1309,7 @@ def _unrefused(rules: Mapping[str, Rule]) -> dict[str, Rule]:
     return {name: replace(rule, refused=()) for name, rule in rules.items()}
 
 
+@structural.scope()
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = SEQ, batch: int = BATCH,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
             base_weight_decay: float | None = None, seeds: int = 3, assumptions=None,
@@ -6583,6 +6584,7 @@ def _record_pass(graph, model, inputs, *, batch: int, seq: int, data) -> tuple:
     return outputs, rec, targets
 
 
+@structural.scope()
 def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
                    init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple:
@@ -6712,6 +6714,7 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     return SpectralProbe(forward, backward)
 
 
+@structural.scope()
 def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                        base_depth: dict | None = None, groups: Mapping[str, Sequence[str]] | None = None,
                        eta: float = 1e-6, base_eps: float = DEFAULT_EPS,
