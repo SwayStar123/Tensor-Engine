@@ -627,6 +627,48 @@ FULL = {*FULL_ASSUMPTIONS, "structural", "dropout_mlp", "dropout_stack", "two_he
 SLOW = {"hdit": ("adam", "hyperp"), "moe": ("adam",), "moe_unnormalized": ("adam",)}
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
+# The grid's cells that are built: a cover, found once over every cell's profile, of what the whole grid reaches
+# (each taken branch and rule-set arm, each move, each attribute read, each query's rule, kind, channel and field
+# shapes); every graph is listed, a new one builds its whole grid. The gates are the whole grid's (`_cells`), so a
+# change needing a dropped cell fails them: add it back here.
+COVER = {g: (("default", "adam"),) for g in (
+    "frontier_keymask", "frontier_keymask_hidden_diagonal", "frontier_keymask_kept_axis",
+    "frontier_depth_read_random", "frontier_mix_keyed", "frontier_mix_fixed_sums", "frontier_shortconv",
+    "frontier_gated_broadcast", "frontier_feature_softmax", "frontier_score_bias", "frontier_delta_rule",
+    "frontier_spatial_pool", "frontier_spatial_transform", "frontier_feature_reduce", "frontier_unfold",
+    "frontier_zero", "frontier_chart", "frontier_scan", "frontier_zero_gain_norm", "frontier_floor_bound",
+    "frontier_stream_map", "mlp2_unitbias", "attn_norm_unit", "hdit", "pretrained_mlp", "moe_fixed_top", "hourglass",
+    "readout_stack_final_norm", "deep_tied", "deep_tied_modern", "hyper_residual_tied", "attnres_tied",
+    "copy_sum_trainable", "copy_sum_frozen", "zero_init_tied", "act_ranges", "l2_norm_gain", "dropout_mlp_example",
+    "dropout_stack", "dropout_stack_example_half", "mlp2_gelu_tanh", "mlp2_hardsigmoid", "mlp2_abs",
+    "mlp2_leaky_relu", "mlp2_sqrt", "dropout_both_kinds", "rope_fixed_input")} | {
+    "frontier_pool": (("init_grads", "adam"),),
+    "frontier_pool_random_bias": (("init_grads", "adam"),),
+    "frontier_attnres": (("init_grads", "adam"),),
+    "frontier_grouped": (("init_grads", "adam"), ("default", "sgd")),
+    "frontier_grouped_routed_zero": (("init_grads", "adam"),),
+    "frontier_shortconv_growing": (("init_grads", "adam"),),
+    "frontier_shortconv_growing_zero": (("init_grads", "adam"), ("indep_act_beta_half", "adam")),
+    "frontier_sink_softmax_growing_random": (("init_grads", "adam"),),
+    "frontier_route_unnormalized": (("init_grads", "adam"), ("default", "hyperp")),
+    "frontier_sinkhorn": (("init_grads", "adam"),),
+    "mlp2_relu": (("init_grads", "adam"), ("default", "muon_rank")),
+    "deep_modern_tied_pos": (("default", "muon_rank"),),
+    "deep_normalized_logit": (("init_grads", "adam"),),
+    "attn_plain": (("init_grads", "adam"), ("indep_act_beta_half", "adam")),
+    "moe": (("init_grads", "adam"), ("weak_shares", "adam")),
+    "structural": (("default", "adam"), ("init_grads", "adam")),
+    "lookup_growing": (("default", "muon_rank"),),
+} | {g: () for g in (     # their branches, arms, moves, reads and query shapes are all reached by the cells above
+    "frontier_depth_stack", "frontier_stop_gradient", "frontier_keymask_shown_diagonal",
+    "frontier_keymask_selected_diagonal", "frontier_mix", "frontier_mix_targets", "frontier_grouped_routed",
+    "frontier_sink_softmax", "frontier_route", "frontier_route_act_values", "frontier_route_private",
+    "frontier_score_bias_shared", "frontier_hyper_residual", "frontier_layer_norm", "mlp3_tanh_nobias", "transformer",
+    "transformer_heads_qk_glu", "deep", "deep_alpha_half", "deep_biases_posembed", "attn_scaled", "pretrained_deep",
+    "pretrained_ngpt", "deep_normalized_alpha_half", "moe_unnormalized", "readout_stack", "attnres", "post_norm",
+    "selections", "two_heads", "lookup_tied", "dropout_mlp", "dropout_mlp_derived", "dropout_stack_derived",
+    "mlp2_identity", "mlp2_sin", "mlp2_bounded_decay", "mlp2_softplus", "mlp2_sqrt_softplus", "mlp2_relu6",
+    "mlp2_hardswish", "upstream_tails", "shared_qk_attention")}
 SHARDS = 12    # the corpus' shards: each is built, and compared with the Lean model, as its own test
 
 
@@ -1560,22 +1602,28 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
 }
 
 
-def _cells(gname: str) -> list[tuple[str, str]]:
+def _cells(gname: str, graphs_named: bool = False) -> list[tuple[str, str]]:
     """The graph's (assumptions, optimizer) cells: Adam under default assumptions and under every other assumption set
     the graph is run with; for a `FULL` or `RANKED` graph also every other optimizer under default assumptions (the
-    `RANK_OPTS` only for a `RANKED` one). Branch-level only: the gates (`UNEXERCISED_BRANCHES`,
+    `RANK_OPTS` only for a `RANKED` one); in the corpus those in `COVER`, for ``graphs_named`` all. Branch-level only: the gates (`UNEXERCISED_BRANCHES`,
     `UNEXERCISED_RULE_ARMS`, listed from the whole grid) pin the taken branch and rule-set arm sets to the whole
     grid's, but the dropped cells' values (rule answers, sweeps, derivation failures) are not compared."""
     assumed = [a for a in ASSUME if a == "default" or gname in ASSUMPTION_GRAPHS.get(a, FULL)]
     opts = [o for o in OPTS if o != "adam" and o in SLOW.get(gname, OPTS) and (o not in RANK_OPTS or gname in RANKED)]
-    return [(a, "adam") for a in assumed] + [("default", o) for o in opts if gname in FULL or gname in RANKED]
+    grid = [(a, "adam") for a in assumed] + [("default", o) for o in opts if gname in FULL or gname in RANKED]
+    if graphs_named:
+        return grid
+    kept = COVER.get(gname, grid)
+    assert set(kept) <= set(grid), (gname, kept)
+    return [cell for cell in grid if cell in kept]
 
 
 def _units(graphs=None, builtin: bool = True) -> list:
     """The independent pieces of `collect`, in its order: a (graph, assumptions, optimizer) cell (`_cells`), then the
     named extras."""
+    assert COVER.keys() <= GRAPHS.keys(), COVER.keys() - GRAPHS.keys()
     units: list = [(gname, aname, oname) for gname in GRAPHS if graphs is None or gname in graphs
-                   for aname, oname in _cells(gname)]
+                   for aname, oname in _cells(gname, graphs is not None)]
     units += [name for name, (selected, _) in _FRONTIER_UNITS.items()
               if graphs is None or set(selected) & set(graphs)]
     if builtin:
@@ -1899,15 +1947,16 @@ def _rewired(kind: str, fn: str, wrong):
 
 @cached.cache
 def _plant_args(gname: str):
+    """The graph's final evaluation under the real rules (a plant derives before it patches: the cache is shared)."""
     return _final_evaluation(GRAPHS[gname](), ADAM, Assumptions())
 
 
-def _plant_queries(*gnames: str) -> dict:
-    """The rule calls of these graphs' final evaluations under the rules as patched now, unmoved (the corpus moves
-    every scale; a plant needs only a call whose answer it changes)."""
+def _plant_queries(derived: list) -> dict:
+    """The rule calls of these final evaluations (`_plant_args`) under the rules as patched now, unmoved (the corpus
+    moves every scale; a plant needs only a call whose answer it changes)."""
     queries: dict = {}
-    for gname in gnames:
-        _record(cached.deepcopy(_plant_args(gname)), queries, moves=False)
+    for args in derived:
+        _record(cached.deepcopy(args), queries, moves=False)
     return queries
 
 
@@ -1926,6 +1975,7 @@ WIRING_BUGS = {
 @pytest.mark.parametrize("bug", sorted(WIRING_BUGS))
 @requires_lean
 def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
+    derived = [_plant_args(gname) for gname in ("attn_norm_unit", "structural")]
     name, value = WIRING_BUGS[bug]
     if value is None:      # the claim without the sum: count's coefficient dropped from the coherent term
         original = getattr(claims, name)
@@ -1935,24 +1985,24 @@ def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
         original = getattr(rules, name)
     # Patch every module that holds the object (rules may move into per-primitive modules), not only `rules`.
     patch_everywhere(monkeypatch, name, original, value)
-    assert _mismatches(_plant_queries("attn_norm_unit", "structural")), bug
+    assert _mismatches(_plant_queries(derived)), bug
 
 
 @requires_lean
 def test_comparison_sees_the_tied_and_copy_sum_readings(monkeypatch):
     """The `dt` / `cc` assumptions reach the Lean model: the tied graphs and the copy-sum graphs agree with the real rules,
     and a rule that ignores which streams are tied, or which copy sums have a common part, is seen."""
-    graphs = ("deep_tied", "copy_sum_trainable", "copy_sum_frozen")
-    clean = _plant_queries(*graphs)       # their clean comparison is the corpus' (`test_lean_rule_model_equals_rules_py`)
+    derived = [_plant_args(gname) for gname in ("deep_tied", "copy_sum_trainable", "copy_sum_frozen")]
+    clean = _plant_queries(derived)       # their clean comparison is the corpus' (`test_lean_rule_model_equals_rules_py`)
     assert any(" dt=" in q and " dt=- " not in q for q in clean), "no tied stream among the queries"
     assert any(" cc=" in q and " cc=_ " not in q and " cc=- " not in q for q in clean)
     assert any(" cc=- " in q and " kind=expand " in q for q in clean), "no copy sum without a common part"
     with monkeypatch.context() as m:
         m.setitem(vocabulary.FLAGS, "copy_common", lambda env: True)            # every sum read as having a common part
-        assert _mismatches(_plant_queries(*graphs))
+        assert _mismatches(_plant_queries(derived))
     with monkeypatch.context() as m:
         m.setattr(rules, "stream_depth_tied", lambda op, a: False)               # every stream read as untied
-        assert _mismatches(_plant_queries(*graphs))
+        assert _mismatches(_plant_queries(derived))
 
 
 @requires_lean
@@ -1961,13 +2011,14 @@ def test_comparison_sees_a_dropout_wiring_bug(monkeypatch):
     into the per-coordinate channel (the channel its noise term goes to is a wiring choice), or the noise claim read
     without the ratio (as a Python-side claim edit the model copies), is seen by the comparison where the model's
     own reading differs."""
+    derived = [_plant_args(gname) for gname in ("dropout_mlp_example", "dropout_stack")]
     with monkeypatch.context() as m:
         m.setitem(vocabulary.STRS, "per", lambda env: "coordinate")
-        assert _mismatches(_plant_queries("dropout_mlp_example", "dropout_stack"))
+        assert _mismatches(_plant_queries(derived))
     original = claims.DROPOUT_FORWARD       # the forward identity read as if the mask had no noise ratio
     patch_everywhere(monkeypatch, "DROPOUT_FORWARD", original,
                      replace(original, terms=original.terms[:1]))
-    assert _mismatches(_plant_queries("dropout_mlp_example", "dropout_stack"))
+    assert _mismatches(_plant_queries(derived))
 
 
 @pytest.mark.parametrize("direction", ("forward", "delta", "backward"))
