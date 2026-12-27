@@ -291,29 +291,35 @@ def test_a_one_use_weight_holds_its_init_clt_reading_without_vanishing_z_dot():
 GAIN_SEEDS = 40     # the slope's seed spread (sd ~0.3 per seed at 4 seeds) brings its t-margin to the size of MLP_SIZES
 
 
-def _gain_slope(tied: bool) -> tuple[float, float]:
-    """The measured width slope of Wf's init RMS over its input's in `models.tied_roundtrip` and its t-margin (two
-    tests per caller, the two slopes' standard errors combined): 0 where W is independent of its input (the CLT
-    reading at W's fan-in scale), positive where the input is built from W's own entries."""
+def _gain_slope(tied: bool) -> tuple[float, float, Fraction]:
+    """The measured width slope of Wf's init RMS over its input's in `models.tied_roundtrip` beyond the CLT reading
+    sqrt(fan_in) sigma of W's derived init (0 where W is independent of its input, positive where the input is built
+    from W's own entries), its t-margin (two tests per caller, the two slopes' standard errors combined) and the
+    exponent of sqrt(fan_in)."""
     from tensor_engine.model_zoo.models import tied_roundtrip
+    width = {"width": Fraction(1)}
+    w = derive_for(tied_roundtrip(tied), ADAM).params["W"]
+    half_fan_in = (w.geometry.fan_in / 2).at(width)
     checks = {c.name: c for c in conformance(tied_roundtrip(tied), ADAM, "width", ratios=(2, 8, 32),
                                              base={"in": 8, "hidden": 32, "code": 8}, batch=1, seq=1, seeds=GAIN_SEEDS)
               if c.quantity == "forward"}
     wf, base = checks["Wf"], checks["a_detached"]
-    return wf.measured - base.measured, bands.t(GAIN_SEEDS - 1, tests=2) * math.hypot(wf.se, base.se)
+    excess = wf.measured - base.measured - float(half_fan_in + w.sigma.at(width))
+    return excess, bands.t(GAIN_SEEDS - 1, tests=2) * math.hypot(wf.se, base.se), half_fan_in
 
 
 def test_a_weight_reading_its_own_transpose_is_stated_and_breaks_the_clt_reading():
     """Negative control for `measurable.independent_of_weight`: Wf reads W^T c (another use of W upstream), so its
-    Z-dot coefficient is nonzero; measured on GraphModel, W amplifies that input by about n^1/2 more than an independent
-    input of the same shape (the untied control, whose W is the same draw), and the derivation states vanishing Z-dot."""
+    Z-dot coefficient is nonzero; measured on GraphModel, W amplifies that input by about sqrt(fan_in) beyond the CLT
+    reading of W's derived init, an independent input of the same shape (the untied control) by nothing, and the
+    derivation states vanishing Z-dot."""
     from tensor_engine.assumptions import VANISHING_Z_DOT
     from tensor_engine.model_zoo.models import tied_roundtrip
     assert VANISHING_Z_DOT in derive_for(tied_roundtrip(True), ADAM).stated
     assert VANISHING_Z_DOT not in derive_for(tied_roundtrip(False), ADAM).stated
-    (tied, tied_margin), (untied, untied_margin) = _gain_slope(True), _gain_slope(False)
+    (tied, tied_margin, coherent), (untied, untied_margin, _) = _gain_slope(True), _gain_slope(False)
     assert abs(untied) < MLP_SIZES + untied_margin, (untied, untied_margin)
-    assert tied - untied > 0.5 - MLP_SIZES - math.hypot(tied_margin, untied_margin), (tied, untied)
+    assert tied - untied > coherent - MLP_SIZES - math.hypot(tied_margin, untied_margin), (tied, untied)
 
 
 def _stream_read(read: str, crossed: bool) -> Graph:
