@@ -146,9 +146,7 @@ def test_a_slope_one_piece_whose_constant_changes_sign_under_a_cap_jumps(slope):
         inside["width"] > slope * inside["depth"]
     for ray, value in ((inside, high), (face, low)):
         assert sum(ray.values()) == 1 and all(rate >= 0 for rate in ray.values())
-        iterate = {"x": Fraction(0)}
-        for _ in range(100):
-            iterate = _applied(system_spec(system), ray, iterate)
+        iterate = _kleene(system_spec(system), ray, 100)
         assert iterate["x"] == value.at(ray)
     assert high.at(face) != low.at(face)
 
@@ -187,7 +185,8 @@ def _grows_unboundedly(system, ray) -> bool:
     iterate, seen = dict.fromkeys(system, Fraction(0)), {}
     for step in range(1, 2001):
         iterate = _applied(system, ray, iterate)
-        seen[step] = max(iterate.values())
+        if step in (500, 1000, 2000):
+            seen[step] = max(iterate.values())
     return seen[2000] - seen[1000] >= seen[1000] - seen[500] > 0
 
 
@@ -205,16 +204,26 @@ def _applied(system, ray, values):
                        for axes, slopes in g) for g in groups) for v, groups in system.items()}
 
 
+def _kleene(system, ray, steps, ceiling=None):
+    """Exact iteration from zero. At equality the same deterministic map repeats this checked point forever."""
+    iterate = dict.fromkeys(system, Fraction(0))
+    for _ in range(steps):
+        previous = iterate
+        iterate = _applied(system, ray, previous)
+        if ceiling is not None:
+            assert all(iterate[v] <= ceiling[v] for v in system)
+        if iterate == previous:
+            break
+    return iterate
+
+
 def _matches_kleene(system, solved, steps: int, rays=RAYS) -> None:
     """On each ray: the solution is an exact fixed point and bounds the exact Kleene iterates from 0, which reach
     within 2^-40 of it."""
     for ray in rays:
         star = {v: solved[v].at(ray) for v in system}
         assert _applied(system, ray, star) == star
-        iterate = dict.fromkeys(system, Fraction(0))
-        for _ in range(steps):
-            iterate = _applied(system, ray, iterate)
-            assert all(iterate[v] <= star[v] for v in system)
+        iterate = _kleene(system, ray, steps, star)
         assert all(star[v] - iterate[v] < Fraction(1, 2 ** 40) for v in system)
 
 
@@ -252,9 +261,7 @@ def test_random_steep_systems_are_solved_or_derived_divergent_or_jumping():
             if len(system) == 1:
                 (v,) = system
                 for ray, value in zip(error.rays, error.values):
-                    iterate = {v: Fraction(0)}
-                    for _ in range(300):
-                        iterate = _applied(system, ray, iterate)
+                    iterate = _kleene(system, ray, 300)
                     assert 0 <= value.at(ray) - iterate[v] < Fraction(1, 2 ** 40)
                 assert error.values[0].at(error.rays[1]) != error.values[1].at(error.rays[1])
             outcomes.add("jumps")
@@ -309,7 +316,8 @@ def test_a_jump_after_a_bounded_wait_is_read_at_a_pre_fixed_point():
     for ray in ({"w": Fraction(1)}, {"depth": Fraction(1)}, {"w": Fraction(1), "depth": Fraction(1)},
                 {"w": Fraction(2), "depth": Fraction(1)}):
         at = {v: found[v].at(ray) for v in system}
-        assert all(_applied(spec, ray, at)[v] <= at[v] for v in system)
+        applied = _applied(spec, ray, at)
+        assert all(applied[v] <= at[v] for v in system)
 
 
 def test_bounded_solves_are_pre_fixed_points_above_the_kleene_limit_and_exact_where_decided():
@@ -338,9 +346,6 @@ def test_bounded_solves_are_pre_fixed_points_above_the_kleene_limit_and_exact_wh
         for ray in GRID:
             star = {v: found[v].at(ray) for v in system}
             assert all(value <= star[v] for v, value in _applied(system, ray, star).items())
-            iterate = dict.fromkeys(system, Fraction(0))
-            for _ in range(300):
-                iterate = _applied(system, ray, iterate)
-                assert all(iterate[v] <= star[v] for v in system)
+            _kleene(system, ray, 300, star)
         bound += 1
     assert exact and bound      # both outcomes occur
