@@ -568,6 +568,12 @@ def residual_oracle(model, depth, act, factor, delta):
     return out
 
 
+@cache
+def _residual_prediction(depth, act, alpha=Fraction(1, 2)):
+    model = residual_model(depth, act, alpha)
+    return model, model.predicted_rms(1)
+
+
 @pytest.mark.parametrize("act", ["relu", "tanh"])
 @pytest.mark.parametrize("alpha", [Fraction(1, 2), Fraction(1)])
 @pytest.mark.parametrize("factor, delta", [(2.0, 0.25), (1.5, 0.1)])
@@ -577,9 +583,8 @@ def test_residual_width_is_the_least_the_claim_certifies(act, alpha, factor, del
     differs), the scale is the engine's `predicted_rms`, and the claim is the residual one. A layer the homogeneous
     chain claim does not reach is certified by it alone: the chain classes reject the sum."""
     depth = 4
-    model = residual_model(depth, act, alpha)
+    model, rms = _residual_prediction(depth, act, alpha)
     result = min_width.min_widths(model, factor, delta)
-    rms = model.predicted_rms(1)
     for l, (r, expected) in enumerate(residual_oracle(model, depth, act, factor, delta)):
         cert = result[f"W{l}"]["init"]
         assert (cert.tensor, cert.dim) == (f"W{l}", "hidden")
@@ -598,8 +603,7 @@ def test_residual_stream_is_the_engines_prediction():
     """`predicted_rms` of the stream x_l = g^0 + c sum g^j equals the claim's sqrt(resQ_l) = sqrt(Σ cf² v) at every
     block."""
     depth, act = 4, "relu"
-    model = residual_model(depth, act)
-    rms = model.predicted_rms(1)
+    model, rms = _residual_prediction(depth, act)
     ops = {op.param.name: op for op in model.graph.ops if op.param is not None}
     v = [(model.weight_std(ops["embed"]) * model.ctx.factor(ops["embed"])) ** 2]
     sigma = model.weight_std(ops["W0"]) * math.sqrt(model.ctx.numel(ops["W0"].param.in_dims))
@@ -763,10 +767,11 @@ def test_unit_scaling_constants_are_width_free_or_undetermined():
     graph = mlp(depth=3, act="tanh", biases=False)
     model = unit_scaled(graph)
     h0 = next(op for op in graph.ops if op.output.name == "h0")
-    assert model.op_scale[(h0, 0)] == pytest.approx(1 / act_rms("tanh", model.predicted_rms(1)["W_in"][0]))
+    prediction = model.predicted_rms(1)
+    assert model.op_scale[(h0, 0)] == pytest.approx(1 / act_rms("tanh", prediction["W_in"][0]))
     result = min_width.min_widths(model, 2.0, 0.25)
     plain = min_width.min_widths(model_of(graph), 2.0, 0.25)
-    assert result["W_h2"]["init"].scale == pytest.approx(model.predicted_rms(1)["W_h2"][0])
+    assert result["W_h2"]["init"].scale == pytest.approx(prediction["W_h2"][0])
     assert result["W_h2"]["init"].width > result["W_h1"]["init"].width > 1
     assert result["W_h2"]["init"].width != plain["W_h2"]["init"].width
     w1 = next(op for op in graph.ops if op.output.name == "W_h1")
@@ -922,12 +927,17 @@ def zoo(depth, act):
     return graph, d, parameterize(d, SGD)
 
 
+def _zoo_model(depth, act, width, seed=None):
+    graph, d, rules = zoo(depth, act)
+    if seed is not None:
+        torch.manual_seed(seed)
+    return GraphModel(graph, d, rules, Shape({"in": 8, "hidden": width, "out": 4}, {"width": 1.0}, {})).double()
+
+
 @torch.no_grad()
 def executed_mean_squares(depth, act, width, seed, positions, names):
     """The named outputs' mean squares on one seeded forward of the zoo MLP."""
-    graph, d, rules = zoo(depth, act)
-    torch.manual_seed(seed)
-    model = GraphModel(graph, d, rules, Shape({"in": 8, "hidden": width, "out": 4}, {"width": 1.0}, {})).double()
+    model = _zoo_model(depth, act, width, seed)
     _, recorded = model(TOKENS[positions], record=True)
     return [float(recorded[name][0].pow(2).mean()) for name in names]
 
@@ -942,8 +952,9 @@ def outside(x, scale, factor):
     return int(np.sum(~((scale / factor) ** 2 <= x) | ~(x <= (scale * factor) ** 2)))
 
 
-def certificate(name, act, factor, delta):
-    return min_width.min_widths(model_of(mlp(depth=2, act=act), width=16), factor, delta)[name]["init"]
+@cache
+def _clean_widths(depth, act, factor, delta):
+    return min_width.min_widths(_zoo_model(depth, act, 16), factor, delta)
 
 
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
@@ -952,7 +963,7 @@ def test_reported_width_holds_on_executed_networks(act, name, factor, delta):
     """At the reported width and at twice it (200 seeds; 100 and 50 for a layer-1 width, for the CPU) the failure rate
     is consistent with <= delta. The bound is sufficient, so this can reject a width that is too small, not one that is
     too large (see the calibration test)."""
-    cert = certificate(name, act, factor, delta)
+    cert = _clean_widths(2, act, factor, delta)[name]["init"]
     for multiple, seeds in ((1, 200 if name == "W_in" else 100), (2, 200 if name == "W_in" else 50)):
         width = multiple * cert.width
         fails = outside(mean_squares(name, act, width, seeds), cert.scale, factor)
@@ -969,7 +980,7 @@ def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
     def exact(n):
         return stats.chi2.cdf(n / factor ** 2, n) + stats.chi2.sf(n * factor ** 2, n)
 
-    cert = certificate("W_in", "tanh", factor, delta)
+    cert = _clean_widths(2, "tanh", factor, delta)["W_in"]["init"]
     assert cert.scale == 1.0 and exact(cert.width) < delta
     fails = {n: outside(mean_squares("W_in", "tanh", n, seeds), cert.scale, factor) for n in (4, 16)}
     for n, count in fails.items():
@@ -982,7 +993,7 @@ def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
         base = rates._first_layer_constants(constants, **inputs)
         return FirstLayerConstants([(shrunk * lo, shrunk * hi) for lo, hi in base.ms])
     patch_claim(monkeypatch, rates, "FIRST_LAYER_RATE", dataclasses.replace(FIRST_LAYER_RATE, evaluator=scaled))
-    small = certificate("W_in", "tanh", factor, delta)
+    small = min_width.min_widths(_zoo_model(2, "tanh", 16), factor, delta)["W_in"]["init"]
     assert small.width < cert.width and exact(small.width) > delta
     assert not not_rejected(outside(mean_squares("W_in", "tanh", small.width, seeds), small.scale, factor), seeds,
                             delta)
@@ -997,11 +1008,12 @@ def test_engine_path_mean_square_bound_smoke(act):
     names = ("W_h2", "W_h3")
     claims = (MLP_INIT_RATE.name, MLP_INIT_RATE_HOMOGENEOUS.name) if act == "relu" else (MLP_INIT_RATE.name,)
     for n in (64, 256, 1024):
-        model = model_of(mlp(depth=4, act=act), width=n)
+        model = _zoo_model(4, act, n)
         runs = [executed_mean_squares(4, act, n, seed, 3, names) for seed in range(32)]
+        predict = min_width._predictor(model)
         for name, samples in zip(names, zip(*runs)):
             tensor = model.graph.tensors[name]
-            chain = min_width._analyse(model, program(model, tensor), tensor, {}, min_width._predictor(model))
+            chain = min_width._analyse(model, program(model, tensor), tensor, {}, predict)
             assert tuple(c.claim.name for c in chain.certificates) == claims
             q = float(chain.predicted())
             mse = np.mean([(sample - q) ** 2 for sample in samples])
@@ -1014,7 +1026,7 @@ def test_engine_path_mean_square_bound_smoke(act):
 def test_homogeneous_width_holds_on_executed_chains(name):
     """relu, depth 3 (width ~50-90, well below the generic constant's): the failure rate at the reported width and at
     twice it (200 / 100 seeds) is consistent with <= delta, mean square of the executed output against its scale."""
-    cert = min_width.min_widths(model_of(mlp(depth=3, act="relu"), width=16), 2.0, 0.25)[name]["init"]
+    cert = _clean_widths(3, "relu", 2.0, 0.25)[name]["init"]
     assert cert.claim.startswith(MLP_INIT_RATE_HOMOGENEOUS.name)
     for multiple, seeds in ((1, 200), (2, 100)):
         width = multiple * cert.width
