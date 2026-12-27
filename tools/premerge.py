@@ -307,6 +307,7 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "", gate: b
         for dep in deps:
             by_path[dep].add(unit)
     mapped_files = {schedule.file_of(unit) for unit in units}
+    suite = sorted(path.relative_to(tree).as_posix() for path in (tree / "tests").glob("test_*.py"))
     graph = None
     for kind, path in status:
         if FULL.search(path):
@@ -347,12 +348,12 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "", gate: b
         for unit in reached:
             chosen.add(unit if schedule.file_of(unit) in schedule.PER_TEST | schedule.BY_FIRST_PARAMETER and "::" in unit
                        else schedule.file_of(unit), path)
-    for test in sorted(set(schedule.suite_files()) - mapped_files):     # a test file the map never saw runs whole
+    for test in sorted(set(suite) - mapped_files):     # a test file the map never saw runs whole
         chosen.add(test, "not in the map")
     if data["mode"] != "map":       # measurement only: children's code is unrecorded, so their static reach counts
         graph = graph if graph is not None else imports(tree)
         changed = {path for _, path in status}
-        for test in schedule.suite_files():
+        for test in suite:
             text = (tree / test).read_text(encoding="utf-8", errors="replace")
             if SPAWNS.search(text) and changed & closure_down(graph, tree, test, text):
                 chosen.add(test, "spawns children reaching the change (plain map)")
