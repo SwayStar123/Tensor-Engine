@@ -1,15 +1,17 @@
 """The nondegenerate row's check: an open read (`Read.change_open`) is met by its change, the same read without it is
 not. The non-lazy comparison (`Derivation._lazy_change`): an attained-compared tensor whose attained own change falls
 below its init scale while its whole own change does not fails, in `unmet` and the decided premises alike; so does one
-whose whole change falls below it while its attained own change does not."""
+whose whole change falls below it while its attained own change does not. An `exempt` tensor is reported (``reported``:
+`unmet`, `desiderata.violates`) where its whole change falls below its init scale, not where its own part alone does."""
 from dataclasses import replace
 from functools import cache
 
-from tensor_engine import ADAM, Graph, Mono, derive_for, solve
+from tensor_engine import ADAM, SGD, Graph, Mono, derive_for, solve
 from tensor_engine.assumptions import Decision, non_lazy_tensor
-from tensor_engine.desiderata import unwitnessed
+from tensor_engine.desiderata import unwitnessed, violates
 from tensor_engine.model_zoo import models as M
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.primitives.route import moe_block
 from tests.plants import Plant
 
 
@@ -64,7 +66,35 @@ def _attained_short(short: str | None):
     return d._lazy_change("W_h1")
 
 
+@cache
+def _moe():
+    """The MoE block under SGD: nothing lazy, its routed output `exempt` (its change reads an unattained claim term)."""
+    d = derive_for(moe_block(), SGD)
+    assert "routed" in d.exempt and d.lazy() == {}
+    return d
+
+
+def _exempt_short(whole: bool):
+    """routed's whole change (``whole``) or its own part alone lowered to n^-1 (its init scale is Theta(1) along
+    width): lazy either way, reported (`unmet`, `violates` along width) only where the whole change, an upper bound,
+    proves it."""
+    d, field = _moe(), "delta" if whole else "own"
+    d = replace(d, **{field: {**getattr(d, field), "routed": Mono.of(width=-1)}})
+    assert "routed" in d.lazy()
+    assert ("routed" in d.unmet().get("non_lazy", {})) == bool(violates(d, d.assumptions, {"width": 1})) == whole
+    return d._lazy_change("routed", reported=True)
+
+
+def _found(found) -> bool:
+    return found != ()
+
+
+def _none(found) -> bool:
+    return found == ()
+
+
 PLANTS = {"tensor_engine.desiderata:unwitnessed": Plant(lambda: _unwitnessed(False), lambda: _unwitnessed(True)),
-          "tensor_engine.solve:Derivation._lazy_change": tuple(
-              Plant(lambda short=short: _attained_short(short), lambda: _attained_short(None),
-                    fired=lambda found: found != (), silent=lambda found: found == ()) for short in ("attained", "whole"))}
+          "tensor_engine.solve:Derivation._lazy_change": (
+              *(Plant(lambda short=short: _attained_short(short), lambda: _attained_short(None), fired=_found,
+                      silent=_none) for short in ("attained", "whole")),
+              Plant(lambda: _exempt_short(True), lambda: _exempt_short(False), fired=_found, silent=_none))}
