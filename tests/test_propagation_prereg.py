@@ -372,12 +372,17 @@ def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name, w
 
 # ----- the fixed point of the share iteration is the same from every start ---------------------------------------------
 
+# cases whose share equations are another case's: a deeper chain, the same graph with width in head_dim or with unit
+# logits, and both heads attached (the other cases keep every kind of coupling; all of these stay frozen above)
+SAME_SHARES = {"mlp_tanh_readout", "transformer_head_dim_unembed", "shared_qk_head_dim", "gqa_head_dim", "two_heads",
+               "tied_unit_logits"}
+
+
 @pytest.mark.parametrize("opt", ["sgd", "adam"])
-@pytest.mark.parametrize("name", [c.name for c in (*P.CASES, *P.POSTHOC)])
+@pytest.mark.parametrize("name", [c.name for c in (*P.CASES, *P.POSTHOC) if c.name not in SAME_SHARES])
 def test_the_share_iteration_ends_at_one_fixed_point_from_every_start(name, opt):
     """Whole change built, nothing built, and a weak share (n^-1/4 everywhere) reach the same shares and the same
-    parameterization, with no 'did not settle' issue, for every case of the study (the frontier replicas: run offline,
-    three starts, Adam and Muon: the same; the draft)."""
+    parameterization, with no 'did not settle' issue, for every distinct share structure of the study."""
     from fractions import Fraction
 
     from tensor_engine import Mono, Propagation
