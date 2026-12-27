@@ -116,29 +116,37 @@ def test_a_unit_records_the_files_it_executes_and_opens_and_not_an_earlier_units
     assert done.returncode == 0, done.stdout + done.stderr
     reads = {unit: set(line["reads"]) for unit, line in Record(verdicts).verdicts.items()}
     assert {"README.md", "tests/child_process.py", "docs/", "tools/regen.py"} <= reads["test_a.py"]
+    assert "/" not in reads["test_a.py"]       # collection's listing of the root
     assert not {"README.md", "tests/child_process.py", "docs/", "tools/regen.py"} & reads["test_b.py"]
 
 
 @pytest.mark.parametrize("core", ["same", "rebuilt"])
 def test_only_passed_units_reading_nothing_changed_carry_to_another_tree(tmp_path, monkeypatch, core):
-    """a.txt changes. Rerun: the unit reading it, one listing the root, a failed one, one starting a process, one
-    without recorded reads, and one run after the reader on its worker (it may have used what the reader cached);
-    the one reading only b.txt carries, unless the core changed."""
-    root = suite(tmp_path, {f"test_{name}.py": "" for name in "abcdefg"} | {"a.txt": "a", "b.txt": "b"})
+    """a.txt changes and tests/test_gone.py goes. Rerun: the unit reading a.txt, one listing the root, a failed one, one
+    starting a process, one without recorded reads, one run after the a.txt reader on its worker (it may have used
+    what the reader cached) and the gone module's reader; carried: the one reading only b.txt and one run after the
+    gone module's reader (an importer of a gone module fails to collect), unless the core changed."""
+    root = suite(tmp_path, {f"test_{name}.py": "" for name in "abcdefghx"} | {"a.txt": "a", "b.txt": "b"})
+    (root / "tests").mkdir()
+    (root / "tests/test_gone.py").write_text("")
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "gone")
     header = {"tree": module.tree(root), "core": "same", "selection": ["."], "partial": [], "workers": 2, "cores": 4}
     reads = {"a": ("gw0", ["a.txt"]), "b": ("gw1", ["b.txt"]), "c": ("gw2", ["b.txt"]),
-             "d": ("gw3", ["b.txt", CHILD]), "e": ("gw4", None), "f": ("gw0", ["b.txt"]), "g": ("gw5", ["/"])}
+             "d": ("gw3", ["b.txt", CHILD]), "e": ("gw4", None), "f": ("gw0", ["b.txt"]), "g": ("gw5", ["/"]),
+             "x": ("gw6", ["tests/test_gone.py"]), "h": ("gw6", ["b.txt"])}
     units = [{"unit": f"test_{name}.py", "worker": worker, "items": 1, "seconds": 1.0, "passed": [],
               "failed": [f"test_{name}.py::test"] if name == "c" else [], "settled": True, "memory": None,
               "start_gib": None, "reads": read, "at": 1.0} for name, (worker, read) in reads.items()]
     old, new = tmp_path / "old.jsonl", tmp_path / "new.jsonl"
     old.write_text("".join(json.dumps(line) + "\n" for line in [header, {"segment": 0.0}, *units]))
     (root / "a.txt").write_text("changed")
-    git(root, "commit", "-q", "-am", "change a")
+    (root / "tests/test_gone.py").unlink()
+    git(root, "commit", "-q", "-am", "change a, remove test_gone")
     monkeypatch.setattr(module, "ROOT", root)
     monkeypatch.setattr(module, "core_digest", lambda: core)
     rerun = module.carry(old, new)
     record = Record(new)
-    carried = ["test_b.py"] if core == "same" else []
+    carried = ["test_b.py", "test_h.py"] if core == "same" else []
     assert sorted(record.verdicts) == carried and rerun == sorted({f"test_{name}.py" for name in reads} - {*carried})
     assert record.header == {**header, "tree": module.tree(root), "core": core} and record.carried == header["tree"]

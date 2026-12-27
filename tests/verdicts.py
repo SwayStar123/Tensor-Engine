@@ -303,7 +303,8 @@ class ReadWatch:
     """A worker's reads per unit: the Python files whose code starts (`sys.monitoring`, each code object's first start
     per unit), the files `tests.read_stamp` sees opened, listed (a directory: its path and "/"; the root: "/") or merged
     from a disk-cache stamp, and `CHILD` when it starts a process (whose reads are not seen, but a disk-cache build's).
-    The worker's first unit also gets its collection's reads (but a process started then). What an earlier unit of the worker read and cached is
+    The worker's first unit also gets the modules loaded before the watch and its collection's reads (but a directory
+    listed or a process started then: collection's own). What an earlier unit of the worker read and cached is
     its, not this one's (`carry` adds them)."""
     TOOL = 4    # a `sys.monitoring` tool id no standard tool takes
     SPAWNS = frozenset({"subprocess.Popen", "os.posix_spawn", "os.exec", "os.system", "os.fork"})
@@ -317,7 +318,8 @@ class ReadWatch:
         monitoring.use_tool_id(self.TOOL, "tests.verdicts")
         monitoring.register_callback(self.TOOL, monitoring.events.PY_START, self._started)
         monitoring.set_events(self.TOOL, monitoring.events.PY_START)
-        self.files: set[str] = set()
+        self.files = {module.__file__ for module in list(sys.modules.values())
+                      if isinstance(getattr(module, "__file__", None), str)}
         self.started = False
         self.disable = monitoring.DISABLE
         read_stamp.sinks.append(self.files)
@@ -333,7 +335,9 @@ class ReadWatch:
 
     def begin(self):
         if self.started:
-            self.files.clear()      # (the first unit keeps the collection's)
+            self.files.clear()
+        else:
+            self.files -= {name for name in self.files if os.path.isdir(name)}     # (collection's listings)
         self.started = True
         sys.monitoring.restart_events()
 
@@ -358,7 +362,8 @@ def carry(old: Path, new: Path) -> list[str]:
     loads it once, so a unit's reads miss it), the verdicts of the units of a file the checkout still has that failed
     nothing and read none of the files ``old``'s tree and this one differ in (nor `CHILD`, nor unrecorded reads), with
     a unit's reads taken as its own and those of every unit its worker ran before it (whose cached results it may have
-    used) but their test modules' own source; the units it leaves out (returned)."""
+    used) but test modules this checkout no longer has (an importer of one fails to collect); the units it leaves out
+    (returned)."""
     record, root, core = Record(old), ROOT, core_digest()
     found = subprocess.run(["git", "diff", "--name-only", "--no-renames", record.header["tree"], "HEAD"], cwd=root,
                            capture_output=True, text=True, check=True)
@@ -371,7 +376,7 @@ def carry(old: Path, new: Path) -> list[str]:
             earlier = before.get(worker, set())
             reads[line["unit"]] = None if earlier is None or line["reads"] is None else earlier | set(line["reads"])
             before[worker] = None if reads[line["unit"]] is None else \
-                earlier | {read for read in line["reads"] if not TEST_MODULE.fullmatch(read)}
+                earlier | {read for read in line["reads"] if not TEST_MODULE.fullmatch(read) or (root / read).exists()}
 
     def untouched(unit):
         seen = reads[unit]

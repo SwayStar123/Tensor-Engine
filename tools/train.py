@@ -394,12 +394,12 @@ class Train:
         tag = f"blame-{self.state.get('round', 1)}"
         say(self.n, f"rerunning {len(nodes)} failure(s) on {', '.join(runs)} (logs {self.logs / tag}-*)")
         results = self.parallel(runs, tag)
-        finished(results, [label for label in runs if label != "train"], tag)
+        finished(results, runs, tag)
         if "master" in runs:
             self.note_baseline(self.state["base"], results["master"], whole=False)
 
-        def failing(label: str) -> set[str]:        # an unfinished rerun on the train: not flaky
-            return set(nodes) if results[label] is None else set(results[label]["failed"]) & set(nodes)
+        def failing(label: str) -> set[str]:
+            return set(results[label]["failed"]) & set(nodes)
 
         rest = failing("train")
         judged["flaky"] = sorted(set(nodes) - rest)
