@@ -104,8 +104,8 @@ def weights(times, units):
 
 
 def rows(memory):
-    """A unit's ``(increase, retained)``; a unit without a row gets the largest of each (the full run fails on it:
-    `test_every_collected_unit_has_a_time_and_a_memory_row`)."""
+    """A unit's ``(increase, retained)``; a unit without a row gets the largest of each
+    (`test_the_rows_are_the_units_the_suite_collects` fails on it)."""
     units = memory["units"]
     default = tuple(max(column) for column in zip(*units.values())) if units else (0.0, 0.0)
     return lambda unit: tuple(units.get(unit, default))
