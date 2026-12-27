@@ -741,7 +741,7 @@ class Derivation(DesiderataReport):
         """By forward or change row, the probed crossovers along ``axis`` that move its slope and how (`_reach`)."""
         if axis not in self.reach:
             from .provenance import scoped, zero_set     # cycle: provenance imports solve
-            with scoped(zero_set(self)):        # every probe's sweep reads the same init provenance
+            with scoped(zero_set(self)), structural.scope():   # every probe reads the same init provenance and terms
                 self.reach[axis] = _reach(self, axis)
         return self.reach[axis]
 
@@ -8338,6 +8338,7 @@ def _sweep(*args, **kwargs):
     return out
 
 
+@structural.scope()     # a sweep outside a derivation (a probe, a reading) shares its structural facts too
 def _swept(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
            injected: dict[Tensor, Mono] | None = None, forward: dict[str, Mono] | None = None, like=None,
            sweeps: int | None = None, weak: tuple | None = None, ceiling: dict | None = None,
