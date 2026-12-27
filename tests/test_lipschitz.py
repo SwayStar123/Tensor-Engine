@@ -763,7 +763,6 @@ def test_a_clamped_l2_norms_constant_is_one_over_eps():
 NORM_KINDS = [("rms", False), ("layer", False), ("l2", True), ("l2", False)]   # mean, centred mean, sums (l2: c = 1)
 
 
-@cache
 def _norm_case(kind: str, clamp: bool, n: int, eps: float):
     g = Graph()
     x = g.input("x", g.dim("d", width=1), encoding="dense")
@@ -834,37 +833,38 @@ def test_a_normalisers_rms_constant_under_a_floor_is_attained_on_the_floor_spher
 @pytest.mark.parametrize("rho", [None, 1.0])
 def test_a_normalisers_max_and_l1_constants_are_its_largest_jacobian_row_sum(kind, clamp, n, rho):
     """The normaliser rule's max -> max and l1 -> l1 constant K (P489 (3), (4); one norm per group of n, eps 0.1): at
-    least the supremum of the absolute Jacobian row (column) sums. Test attainment on the shipped op. With P the
-    centring projection or identity and u the unit direction, J = d(P - t uu'). For a sign vector s maximising
-    row 0, a = e0'Ps, b = ||Pe0|| ||Ps||. The difference of the two normalised projections minimises u0(u's)
-    at (a-b)/2. Thus each sign class has an explicit witness at the maximising radius from (3) or (4)."""
+    least the largest absolute Jacobian row (column) sum a gradient ascent over the input finds, and within 1% of it
+    (no kind builds a centred clamped norm). With a floor rho on the numerator's group RMS the ascent keeps ||u||_2 >=
+    rho sqrt(n), where the supremum sits on the boundary."""
     model, op, run = _norm_case(kind, clamp, n, 0.1)
     constants = _constants(model, op, ("max", "l1"), rho)
     exact = _floor_supremum(kind, clamp, n, 0.1, rho)
 
+    def jacobian(v):
+        return torch.autograd.functional.jacobian(lambda u: run(u.view(1, 1, n)).view(n), v, create_graph=True)
+
     def sums(x):
-        j = torch.autograd.functional.jacobian(lambda u: run([u.view(1, 1, n)]).view(n), x).abs()
+        j = jacobian(x).abs()
         return {"max": j.sum(1).max(), "l1": j.sum(0).max()}
     largest = {k: 0.0 for k in constants}
     if rho is None:
         largest = {k: v.item() for k, v in sums(torch.zeros(n, dtype=torch.float64)).items()}
-    basis = torch.eye(n, dtype=torch.float64)
-    p = _centred(basis[0], kind)
-    for k, (a, b) in enumerate(_pairs(kind, n), start=1):
-        signs = torch.ones(n, dtype=torch.float64)
-        signs[-k:] = -1
-        q = _centred(signs, kind)
-        direction = p / p.norm() - q / q.norm()
-        if kind == "layer" and k == n - 1:  # parallel: any centred direction perpendicular to both
-            direction = basis[1] - basis[2]
-        if clamp:
-            radius = 0.1 * (1 + 1e-10)  # approach the kink from the unclamped side
-        else:
-            t = 2 * (b - 2 * a) / (3 * (b - a)) if b > 2 * a else 0.0
-            radius = math.sqrt((1 if kind == "l2" else n) * 0.1 * t / (1 - t))
-        radius = max(radius, (rho or 0.0) * math.sqrt(n))
-        found = sums(radius * direction / direction.norm())
-        largest = {key: max(largest[key], v.item()) for key, v in found.items()}
+    # an ascent over the direction and the log radius above the clamp's kink (inside it the map is linear: the zero's)
+    # or the floor's sphere
+    lowest = 0.1 if clamp else 0.0
+    lowest = max(lowest, 0.0 if rho is None else rho * math.sqrt(n))
+    gen = torch.Generator().manual_seed(0)
+    for scale in (0.01, 0.3, 3.0) * 2:
+        d = torch.randn(n, generator=gen, dtype=torch.float64).requires_grad_()
+        radius = torch.tensor(math.log(scale), dtype=torch.float64, requires_grad=True)
+        opt = torch.optim.Adam([d, radius], lr=0.1)
+        for _ in range(150):
+            direction = _centred(d, kind)
+            found = sums((lowest + radius.exp()) * direction / direction.norm())
+            largest = {k: max(largest[k], v.item()) for k, v in found.items()}
+            opt.zero_grad()
+            (-found["max"]).backward()
+            opt.step()
     assert all(0.99 * exact <= largest[k] <= exact * TOL for k in largest), (largest, exact)
     # sound; the shipped K under a floor is a max (A + B) / 2 with a = sqrt(c / n) / rho (a monomial in the floor
     # symbol), dropping the added form's eps in a and (4)'s t: looser than the supremum, exact for a clamped norm
