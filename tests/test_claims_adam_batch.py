@@ -92,15 +92,19 @@ def _steps(g, m, lib, cache=None):
     hh, vsum, t = [g[j] for j in range(DIM)], 0.0, 0
     while True:
         h1 = [sum(XS[b][j] * hh[j] for j in range(DIM)) for b in range(B)]
-        s = {"hh": hh, "h1": h1, "x1": [act(x) for x in h1], "yF": [None] * B, "h2": [None] * B, "f": [None] * B,
+        s = {"hh": hh, "h1": h1, "x1": [act(x) for x in h1], "h2": [None] * B, "f": [None] * B,
              "dd": [None] * B, "yB": [None] * B, "d1": [None] * B, "v": None}
         st.append(s)
+        if _f(t * B) >= K:
+            return st
+        # Every x1 is available before the first forward slot. Apply each block of the same Adam
+        # history to all B columns once. The transposed slots still need their own later moments.
+        s["yF"] = cached(("F", t), lambda: _outer_avg([st[r]["dd"] for r in range(t)],
+                                                      [st[r]["x1"] for r in range(t)], lib.stack(s["x1"]).T, lib).T)
         for b in range(B):
             p = t * B + b
             if _f(p) >= K:
                 return st
-            s["yF"][b] = cached(("F", t, b), lambda: _outer_avg([st[r]["dd"] for r in range(t)],
-                                                                [st[r]["x1"] for r in range(t)], s["x1"][b], lib))
             s["h2"][b] = g[_f(p)] - ETA * s["yF"][b]
             s["v"] = g[DIM] - ETA * vsum
             if _o(p) >= len(m):
@@ -474,7 +478,8 @@ def _bI0_pivots(monkeypatch, xs, dls, b):
     at two Monte Carlo seeds."""
     import sys
     _set_batch(monkeypatch, xs, (1.0,) * len(xs))
-    monkeypatch.setattr(sys.modules[__name__], "T", 1)
+    # The prefix through bI(0, b) has identical Gaussian rows and never reads a later instruction.
+    monkeypatch.setattr(sys.modules[__name__], "T", 0)
     monkeypatch.setattr(sys.modules[__name__], "_fns", lambda lib: (
         torch.tanh if lib is torch else np.tanh, lambda v: 1 - (torch.tanh if lib is torch else np.tanh)(v) ** 2,
         lambda u, f: dls[u](f)))
@@ -518,6 +523,7 @@ def test_step0_outputs_vanish(monkeypatch):
     Monte Carlo standard errors, for two batches and two seeds. The detector fires (|f̂| > 10 SE) on the step-1
     outputs of the same runs and on a perturbed step-0 output, readout mean 0.5 and act = tanh(· + 0.5), on the same
     samples."""
+    monkeypatch.setattr(sys.modules[__name__], "T", 1)  # only the step-0 null and step-1 control are read
     for xs, ys in ((XS, YS), (((1.0, 0.5), (0.5, -1.0)), (1.0, 1.0))):
         _set_batch(monkeypatch, xs, ys)
         for seed in (3, 4):
