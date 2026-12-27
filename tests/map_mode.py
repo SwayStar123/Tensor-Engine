@@ -1,0 +1,116 @@
+"""Map mode (`-p tests.map_mode`, with ``TE_COVERAGE_MAP=<dir>``): what the coverage map (`tools/premerge.py`) needs
+beside the per-test coverage contexts, so a unit's recorded dependencies are all it depends on.
+
+- Reads: every repository file or directory a test's process and its Python children read (`tests.read_stamp`'s
+  record, including the stamps of the `tests.disk_cache` entries it used), per node and phase; reads outside a test
+  (imports, collection) per innermost repository frame, the module doing them.
+- Fixtures: the non-function-scoped fixtures each node uses (their setup runs in one user's context).
+- No sharing between units: engine memos (`functools` caches in repository modules) and `tests.cached` are cleared
+  at every unit boundary, and `tests.derive_cache` is off, so each unit computes what it reads.
+
+Written per worker to ``<dir>/<worker>.json`` at the session's end."""
+import functools
+import gc
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from tests import cached, derive_cache, disk_cache, read_stamp, schedule
+
+DIR = Path(os.environ["TE_COVERAGE_MAP"]) if "TE_COVERAGE_MAP" in os.environ else None
+OWN = ("tensor_engine", "tests", "tools", "experiments")
+ROOT = str(read_stamp.REPO) + os.sep
+_nodes: dict[str, dict] = {}        # node: {"run": reads, "setup": reads (all phases but the call), "fixtures": ids}
+_imports: dict[str, set[str]] = {}  # reader module: reads outside any test
+
+
+def _relative(path: str) -> str | None:
+    return path[len(ROOT):].replace(os.sep, "/") if path.startswith(ROOT) else None
+
+
+def _reader() -> str:
+    """The innermost repository module on the stack (the reads' attribution outside a test)."""
+    frame = sys._getframe(2)
+    while frame is not None:
+        name = _relative(os.path.abspath(frame.f_code.co_filename))
+        if name and name.split("/", 1)[0] in OWN and not name.startswith("tests/read_stamp"):
+            return name
+        frame = frame.f_back
+    return "<none>"
+
+
+def _note(paths) -> None:
+    current = os.environ.get("PYTEST_CURRENT_TEST")
+    names = {name for path in paths if (name := _relative(str(path)))}
+    if not names:
+        return
+    if current is None:
+        _imports.setdefault(_reader(), set()).update(names)
+        return
+    node, phase = current.rsplit(" ", 1)
+    record = _nodes.setdefault(node, {"run": set(), "setup": set(), "fixtures": []})
+    record["run" if phase == "(call)" else "setup"].update(names)
+
+
+class _Tee(set):
+    """`read_stamp`'s record, also attributed to the running test."""
+
+    def add(self, path):
+        _note([path])
+        super().add(path)
+
+    def update(self, *paths):
+        for part in paths:
+            part = list(part)
+            _note(part)
+            super().update(part)
+
+
+def _clear_memos() -> None:
+    cached.clear()
+    for item in gc.get_objects():
+        if isinstance(item, functools._lru_cache_wrapper) and \
+                getattr(item, "__module__", "").split(".", 1)[0] in OWN:
+            item.cache_clear()
+
+
+def pytest_configure(config):
+    if DIR is None:
+        raise pytest.UsageError("tests.map_mode needs TE_COVERAGE_MAP (the directory its records go to)")
+    read_stamp._files = _Tee(read_stamp._files)
+    derive_cache.disable()
+    site = Path(tempfile.mkdtemp())     # Python children journal their reads (`disk_cache.SITECUSTOMIZE`)
+    (site / "sitecustomize.py").write_text(disk_cache.SITECUSTOMIZE)
+    os.environ["PYTHONPATH"] = os.pathsep.join([str(site), *filter(None, [os.environ.get("PYTHONPATH")])])
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item, nextitem):
+    journal = Path(tempfile.mkstemp(suffix=".reads")[1])
+    os.environ[read_stamp.JOURNAL] = str(journal)
+    fixtures = sorted({f"{name}@{defs[-1].baseid}" for name, defs in item._fixtureinfo.name2fixturedefs.items()
+                       if defs and defs[-1].scope != "function"})
+    try:
+        return (yield)
+    finally:
+        del os.environ[read_stamp.JOURNAL]
+        record = _nodes.setdefault(item.nodeid, {"run": set(), "setup": set(), "fixtures": []})
+        record["fixtures"] = fixtures
+        if journal.stat().st_size:
+            record["run"].update(name for path in read_stamp.journal(journal)["files"]
+                                 if (name := _relative(path)))
+        journal.unlink()
+        if nextitem is None or schedule.unit_of(nextitem.nodeid) != schedule.unit_of(item.nodeid):
+            _clear_memos()
+
+
+def pytest_sessionfinish(session):
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "controller")
+    DIR.mkdir(parents=True, exist_ok=True)
+    data = {"nodes": {node: {key: sorted(value) for key, value in record.items()} for node, record in _nodes.items()},
+            "imports": {module: sorted(reads) for module, reads in _imports.items()}}
+    (DIR / f"{worker}.json").write_text(json.dumps(data), encoding="utf-8")
