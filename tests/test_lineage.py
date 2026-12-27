@@ -447,8 +447,8 @@ def _relu_squared_model(graph, derivation):
 def test_relu_squared_as_a_product_has_the_exact_init_moment():
     """mul(relu(u), relu(u)) is relu(u)^2: E[relu(z)^4] = 3/2 r^4 for z ~ N(0, r^2) (claims.MUL_FORWARD's E[u^2]^2 would
     give 1/4 r^4), per layer, as executed (its first-step rejection is tested on a traced relu(a) * relu(a)).
-    A fresh W_up after LayerNorm gives this conditional moment at any sequence length. Use one key (no softmax
-    integral), keeping all 4096 tokens per draw and requiring the band to exclude the independent product."""
+    The prediction reads one position (a fresh W_up after LayerNorm has this moment at any length); execution keeps
+    all eight, whose causal mixing keeps the 4096 tokens distinct, and the band must exclude the independent product."""
     graph = _relu_squared_transformer()
     (found,) = correlated_operands(graph)[0]
     assert str(found) == _correlated("act_squared", "mul", "act", "act", "W_up")
@@ -460,7 +460,7 @@ def test_relu_squared_as_a_product_has_the_exact_init_moment():
     for z, rms in zip(predicted["W_up"], predicted["act_squared"]):
         assert rms == pytest.approx(math.sqrt(1.5) * z ** 2, rel=1e-12)
     errors = []
-    for draw in _rms_draws(model, ("act_squared",), batch=512 * POSITIONS, positions=1):
+    for draw in _rms_draws(model, ("act_squared",)):
         errors.append([(m / rms) ** 2 - 1 for m, rms in zip(draw["act_squared"], predicted["act_squared"])])
     for layer_errors in zip(*errors):
         half = bands.mean(layer_errors, tests=len(predicted["act_squared"]))
