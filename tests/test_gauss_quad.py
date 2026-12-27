@@ -4,6 +4,7 @@ quadrature, the several-slot request answers as one request per slot, the parity
 Mehler's series encloses the correlation map."""
 from __future__ import annotations
 
+import functools
 import json
 import math
 from fractions import Fraction
@@ -293,24 +294,38 @@ def _corr_reference(f, r, rho):
         scale, rho = mpmath.mpf(r), mpmath.mpf(rho)
         c = mpmath.sqrt(1 - rho ** 2)
         edges = [-14, -3, 0, 3, 14]
-        inner = lambda x: mpmath.quad(lambda w: f(scale * (rho * x + c * w)) * mpmath.exp(-w * w / 2), edges)    # noqa: E731
-        cross = mpmath.quad(lambda x: f(scale * x) * mpmath.exp(-x * x / 2) * inner(x), edges) / (2 * mpmath.pi)
+        # Smooth functions on finite intervals. Adaptive Gauss-Legendre reuses the same inner nodes at each x.
+        @functools.cache
+        def node(w):
+            return scale * c * w, mpmath.exp(-w * w / 2)
+
+        def inner(x):
+            shift = scale * rho * x
+
+            def weighted(w):
+                offset, density = node(w)
+                return f(shift + offset) * density
+
+            return mpmath.quadgl(weighted, edges, maxdegree=8)
+
+        cross = mpmath.quadgl(lambda x: f(scale * x) * mpmath.exp(-x * x / 2) * inner(x),
+                              edges, maxdegree=8) / (2 * mpmath.pi)
         second = mpmath.quad(lambda x: f(scale * x) ** 2 * mpmath.exp(-x * x / 2), edges) / mpmath.sqrt(2 * mpmath.pi)
         return cross / second
-
-
-def _program_function(fn):
-    b, out = _program(fn)
-    return lambda x: _run(b.instructions, x, MP)[out]
 
 
 def _sigmoid(x):
     return 1 / (1 + mpmath.exp(-x))
 
 
-# fn' by hand (mpmath), independent of `Program.derivative`
-DERIVATIVES = {"tanh": lambda x: 1 - mpmath.tanh(x) ** 2,
-               "silu": lambda x: _sigmoid(x) * (1 + x * (1 - _sigmoid(x)))}
+def _silu_derivative(x):
+    s = _sigmoid(x)
+    return s * (1 + x * (1 - s))
+
+
+# Direct mpmath references avoid interpreting activation instructions at every pair of quadrature nodes.
+FUNCTIONS = {"tanh": mpmath.tanh, "silu": lambda x: x * _sigmoid(x)}
+DERIVATIVES = {"tanh": lambda x: 1 - mpmath.tanh(x) ** 2, "silu": _silu_derivative}
 
 
 @pytest.mark.parametrize(("fn", "rho", "width"), [("tanh", 0.9, 2e-6), ("silu", -0.7, 1e-7)])
@@ -318,7 +333,7 @@ def test_mehler_enclosure_contains_the_reference(fn, rho, width):
     """`act_corr_bound` contains a 30-digit reference, within its stated width at r = 1, and `constants.act_corr` reads
     its midpoint."""
     lo, hi = act_corr_bound(fn, 1.0, rho)
-    reference = _corr_reference(_program_function(fn), 1.0, rho)
+    reference = _corr_reference(FUNCTIONS[fn], 1.0, rho)
     with mpmath.workdps(30):
         assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
     assert hi - lo < width, float(hi - lo)
