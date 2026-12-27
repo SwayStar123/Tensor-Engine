@@ -67,8 +67,10 @@ def _bisect(sign, a, b):
     return a
 
 
-def _mp_mean(f, v, breaks):
-    """E f(sqrt(v) Z) at 30 digits, split at ``breaks`` and where f changes sign on a 0.01 grid (the kinks of |f|)."""
+def _mp_means(f, v, breaks, powers):
+    """One set of splits for every power and |f|. All their sign changes and kinks are among f's roots and breaks."""
+    if not powers:
+        return {}
     with mp.workdps(30):
         r = mp.sqrt(v)
         grid = [mp.mpf(k) / 100 for k in range(-1200, 1201)]
@@ -77,7 +79,13 @@ def _mp_mean(f, v, breaks):
                  if sa != sb]
         points = sorted({-mp.inf, mp.inf, *(mp.mpf(b) / r for b in breaks), *roots,
                          *(mp.mpf(k) for k in range(-12, 13, 3))})
-        return float(mp.quad(lambda z: f(r * z) * mp.npdf(z), points))
+
+        def moment(p):
+            def integrand(z):
+                value = f(r * z)
+                return (abs(value) if p == "abs" else value ** p) * mp.npdf(z)
+            return float(mp.quad(integrand, points))
+        return {p: moment(p) for p in powers}
 
 
 @pytest.mark.parametrize("fn", CLOSED)
@@ -93,11 +101,11 @@ def test_closed_moments_match_high_precision_quadrature(fn, v):
         mp_derivative = _MP_DERIVATIVE[fn]
     function = _MP["leaky_relu"] if fn == "leaky_relu" else _MP[fn]
     for form, f in ((forms, function), (forms.derivative(), mp_derivative)):
-        for p in (1, 2, 4):
-            if (value := form.moment(p, v)) is not None:
-                assert value == pytest.approx(_mp_mean(lambda x: f(x) ** p, v, breaks), rel=1e-13, abs=1e-15), p
-        if (value := form.abs_mean(v)) is not None:
-            assert value == pytest.approx(_mp_mean(lambda x: abs(f(x)), v, breaks), rel=1e-13, abs=1e-15)
+        values = {p: form.moment(p, v) for p in (1, 2, 4)}
+        values["abs"] = form.abs_mean(v)
+        powers = [p for p, value in values.items() if value is not None]
+        for p, reference in _mp_means(f, v, breaks, powers).items():
+            assert values[p] == pytest.approx(reference, rel=1e-13, abs=1e-15), p
 
 
 def _nested(f, g, v, rho, kinks):
