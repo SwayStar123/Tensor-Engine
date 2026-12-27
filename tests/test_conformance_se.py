@@ -17,32 +17,29 @@ from tests.test_module_conformance import EXAMPLE, BiaslessMLP
 
 
 X = np.log([1.0, 2.0, 8.0])
-SEEDS, REPETITIONS, SIGMA = 3, 6000, 0.15
+SEEDS, SIGMA = 3, 0.15
 
 
 @pytest.mark.parametrize("power", [1, 2])
-def test_se_matches_the_monte_carlo_sd_of_the_slope(power):
-    """Per-seed values are lognormal with log-sd SIGMA around a power law (a mean square for power 2, a parameter
-    gradient's); the SE (root mean square over draws, since each draw's variance estimate is unbiased) must match the
-    sd of the fitted slope over draws.
-    The sd of ``R`` slopes is exact to 1/sqrt(2R) and the mean of the draws' variance estimates (S - 1 = 2 degrees of
-    freedom) to sqrt(2 / (2R)), so the ratio of sds is within 0.5 sqrt((2 + 2 / (S - 1)) / R) = 0.5 sqrt(3 / R) (1
-    sigma); the band is `bands.z` of those. It can fire: the other power's reading (a parameter's root halves the log
-    spread) is off by a factor 2."""
-    rng = np.random.default_rng(0)
+def test_se_matches_the_exact_sd_of_the_slope(power):
+    """A paired slope is linear in the independent standard normal log errors. Its variance and mean squared SE
+    integrate exactly on ±sqrt(N) times the N coordinate vectors (zero mean, identity covariance). Reading a mean
+    square as an RMS or vice versa changes the SE by a factor of two."""
     other = 3 - power
     slopes, variances, wrong = [], [], []
-    for _ in range(REPETITIONS):
-        # the power law is arbitrary
-        values = np.exp(0.7 * X[:, None] * power + SIGMA * rng.standard_normal((len(X), SEEDS)))
+    n = len(X) * SEEDS
+    basis = np.eye(n).reshape(n, len(X), SEEDS) * math.sqrt(n)
+    for errors in np.concatenate((basis, -basis)):
+        values = np.exp(0.7 * X[:, None] * power + SIGMA * errors)
         read = fit(X, values, power, varying=False)
         slopes.append(read.slope)
         variances.append(read.se ** 2)
         wrong.append(fit(X, values, other, varying=False).se ** 2)
-    band = bands.z() * 0.5 * math.sqrt((2 + 2 / (SEEDS - 1)) / REPETITIONS)
-    ratio, off_by = (math.sqrt(np.mean(v)) / np.std(slopes, ddof=1) for v in (variances, wrong))
-    assert abs(ratio - 1) < band, ratio
-    assert abs(off_by - 1) > band, off_by
+    exact = (SIGMA / power) ** 2 / (SEEDS * ((X - X.mean()) ** 2).sum())
+    assert np.mean(slopes) == pytest.approx(0.7, rel=1e-13)
+    assert np.var(slopes) == pytest.approx(exact, rel=1e-13, abs=0)
+    assert np.mean(variances) == pytest.approx(exact, rel=1e-13, abs=0)
+    assert np.mean(wrong) == pytest.approx(exact * (power / other) ** 2, rel=1e-13, abs=0)
 
 
 def test_a_varying_copy_count_reads_the_jackknife_of_the_seeds_rms_slope():
