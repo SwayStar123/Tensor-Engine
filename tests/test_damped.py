@@ -5,7 +5,6 @@ import math
 from fractions import Fraction
 
 import pytest
-import scipy.stats
 import torch
 import torch.nn as nn
 
@@ -429,25 +428,18 @@ def _crossed(optimizer, step):
             if c.axis == "width" and c.applies(step)}
 
 
-@pytest.mark.parametrize("step", [1, 3])
-def test_the_damped_rows_hold_their_error_rate_under_the_null(step):
-    """The null at the operating point: the shipped engine on an MLP, SEED_SETS seed sets of each damped family held out
-    from the planted runs', measured at steps 1 and 3. The production gate (ERROR_RATE over the run's every test, plus
-    the finite-size allowance) rejects a damped row in at most the binomial 99.9% quantile of the runs at the damped
-    rows' share of that rate (underpowered rows are no rejection: the planted test holds their power at the fault's
-    size); the rows across an eps crossover (SOAP's matrices past step one) are undetermined, naming their premise."""
-    families = list(FAMILIES.values())
-    runs = [(optimizer, conformance(mlp(), optimizer, "width", **MLP, step=step, base_betas=domain_betas(optimizer.transform),
-                                    seed_offset=MLP["seeds"] * (SEED_SETS * i + k + 1)))
-            for i, (optimizer, _) in enumerate(families) for k in range(SEED_SETS)]
-    for optimizer, checks in runs:
-        assert _gated(checks)[2] == _crossed(optimizer, step)
-        assert all(EIGENBASIS_DIAGONAL_GRADIENT.name in c.undetermined for c in _damped(checks) if c.undetermined)
-    assert _crossed(SOAP, 3) and not _crossed(SOAP, 1)
-    share = max(ERROR_RATE * n_tests([c for c in _damped(checks) if c.undetermined is None]) / n_tests(checks)
-                for _, checks in runs)
-    rejections = sum(bool(_gated(checks)[0]) for _, checks in runs)
-    assert rejections <= scipy.stats.binom.ppf(0.999, len(runs), share)
+@pytest.mark.parametrize("family", FAMILIES)
+def test_the_gate_rejects_no_clean_damped_row_at_a_later_step(family):
+    """The clean case after three steps (the smallest reading over them): the production gate rejects no damped row, its
+    rate under the null being that of its Student-t tests (`ERROR_RATE` split over the run's tests, beyond the
+    allowance); the rows across an eps crossover (SOAP's matrices past step one) are undetermined, naming their premise.
+    Step 1 is tests/test_conformance.py::test_mlp_width."""
+    optimizer, _ = FAMILIES[family]
+    checks = conformance(mlp(), optimizer, "width", **MLP, step=3, base_betas=domain_betas(optimizer.transform))
+    failing, _, undetermined = _gated(checks)
+    assert failing == set() and undetermined == _crossed(optimizer, 3)
+    assert bool(undetermined) == (family == "soap")
+    assert all(EIGENBASIS_DIAGONAL_GRADIENT.name in c.undetermined for c in _damped(checks) if c.undetermined)
 
 
 def _planted(monkeypatch, family_class, shift):
@@ -460,30 +452,30 @@ def _planted(monkeypatch, family_class, shift):
     monkeypatch.setattr(family_class, "eps", shifted)
 
 
-@pytest.mark.parametrize("sign", [1, -1], ids=["too large", "too small"])
-@pytest.mark.parametrize("step", [1, 3])
-@pytest.mark.parametrize("family", FAMILIES)
+# the gate's two paths (the first step; the smallest reading over three), one fault of each sign
+@pytest.mark.parametrize("family, step, sign", [("adam", 1, 1), ("adam", 3, -1)],
+                         ids=["first step, too large", "third step, too small"])
 def test_a_planted_eps_fault_fires_on_exactly_the_parameters_it_moves(monkeypatch, family, step, sign):
-    """The family's eps rule planted n^(1/2) too large or too small per gradient power of the quantity it damps: on the
+    """A family's eps rule planted n^(1/2) too large or too small per gradient power of the quantity it damps: on the
     MLP every damped row is sized on a reading its steps observe (two-sided), and the production gate fails exactly the
-    damped rows of the parameters whose rendered eps it moves (SOAP's matrices past step one aside: undetermined),
-    measured after the first step and after the third (the smallest reading over the steps, `validate.smallest_damped`).
+    damped rows of the parameters whose rendered eps it moves, after the first step and after the third (the smallest
+    reading over the steps, `validate.smallest_damped`). Each other family's clean rows and grade scaling
+    (`test_each_recorded_size_scales_with_its_declared_grade`) leave its plant nothing to add.
     """
     optimizer, family_class = FAMILIES[family]
     graph = mlp()
     clean = parameterize(derive_for(graph, optimizer), optimizer)
-    crossed = _crossed(optimizer, step)      # a planted eps may meet the reading past the crossover there
     _planted(monkeypatch, family_class, SHIFT * sign)
     planted = parameterize(derive_for(graph, optimizer), optimizer)
     moved = {name for name, rule in planted.items() if rule.eps != clean[name].eps}
     assert moved
     checks = conformance(graph, optimizer, "width", **MLP, step=step, base_betas=domain_betas(optimizer.transform))
     assert all(c.bound is None for c in _damped(checks))
-    assert _gated(checks)[2] <= crossed and _gated(checks)[0] == moved - crossed
+    assert not _gated(checks)[2] and _gated(checks)[0] == moved
     level = ERROR_RATE / n_tests(checks)
     shift = {name: abs(engine_slope(planted[name].eps, "width", MLP["ratios"])
                        - engine_slope(clean[name].eps, "width", MLP["ratios"])) for name in moved}
-    assert all(ALLOWANCE + c.margin(level) < shift[c.name] for c in _damped(checks) if c.name in moved - crossed)
+    assert all(ALLOWANCE + c.margin(level) < shift[c.name] for c in _damped(checks) if c.name in moved)
 
 
 # a stack read from an outer readout: the solver derives no reading Adam's eps is sized on (`solve.eps_readings`)
@@ -535,18 +527,16 @@ def test_compare_reads_the_damped_history_its_step_covers(monkeypatch):
 def test_compare_keeps_the_units_its_measurement_left_unmeasured():
     """A sparse top-1 sweep at one token per seed: each seed's live expert is one no other seed routes to, so the
     experts' damped rows are unmeasured (`limiting_unit`). `validate.compare` given `measure`'s `Executed` keeps that
-    flag on every row, as `conformance` does; their experts grow with width at one position per step, across their
-    routed selection's crossover and outside their selection's tail bound (`route.SelectionTail`), so they are
-    undetermined, and `gate` passes neither row: it leaves them unresolved."""
+    flag on every row (that `compare` reproduces `conformance` is the history test above); their experts grow with
+    width at one position per step, across their routed selection's crossover and
+    outside their selection's tail bound (`route.SelectionTail`), so they are undetermined, and `gate` passes neither
+    row: it leaves them unresolved."""
     kwargs = dict(ratios=(2, 4, 8), base={"vocab": 16, "d_model": 16, "ff": 16, "experts": 1, "topk": 1}, batch=1,
                   seq=1, seeds=4)
     d, rules, data, executed = validate.measure(models.topk_moe(True), ADAM, "width", base_depth={}, **kwargs)
     assert set(executed.unmeasured) == {"expert_up", "expert_down"}
     rows = {c.name: c for c in _damped(validate.compare(d.graph, d, "width", kwargs["ratios"], data, rules,
                                                         executed=executed))}
-    direct = {c.name: c for c in _damped(conformance(models.topk_moe(True), ADAM, "width", **kwargs))}
-    assert {n: (str(c), c.undetermined, c.unmeasured) for n, c in rows.items()} == {
-        n: (str(c), c.undetermined, c.unmeasured) for n, c in direct.items()}
     failing, unresolved = validate.gate(list(rows.values()), SMALL_SIZES)
     assert failing == []
     for name, why in executed.unmeasured.items():

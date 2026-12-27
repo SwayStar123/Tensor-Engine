@@ -790,14 +790,28 @@ def test_declared_sums_by_hand(case):
     assert [(s.what, s.length, s.gain, s.assumes) for s in of(op).accumulations(op, d)] == expected
 
 
-@pytest.mark.parametrize("name", sorted(GRAPHS))
+# the grid graphs that together hold every kind whose sums its term declares (`Primitive.sum_rule`): the other grid
+# graphs repeat the same per-kind rule
+TERM_READ_GRAPHS = ("hdit", "mlp2_relu", "attnres")
+
+
+def _term_read_kinds(graph) -> set[str]:
+    return {op.kind for op in graph.ops if of(op).sums is Sums.DECLARED and type(of(op)).sum_rule is Primitive.sum_rule}
+
+
+def test_the_term_read_gain_graphs_cover_every_kind_the_grid_holds():
+    assert (set().union(*(_term_read_kinds(GRAPHS[n]()) for n in TERM_READ_GRAPHS))
+            == set().union(*(_term_read_kinds(graph()) for graph in GRAPHS.values())))
+
+
+@pytest.mark.parametrize("name", TERM_READ_GRAPHS)
 def test_term_read_gains_lie_between_independent_and_aligned(name):
-    """On the grid's graphs, at the training and the init gradient scale, every sum of a kind whose sums its term
-    declares (`Primitive.sum_rule`) has K / 2 <= gain <= K."""
+    """At the training and the init gradient scale, every sum of a kind whose sums its term declares
+    (`Primitive.sum_rule`) has K / 2 <= gain <= K."""
     for scale in ("training", "init"):
         d = _derived(GRAPHS[name](), scale)
         for op in d.graph.ops:
-            if of(op).sums is not Sums.DECLARED or type(of(op)).sum_rule is not Primitive.sum_rule:
+            if op.kind not in _term_read_kinds(d.graph):
                 continue
             for s in of(op).accumulations(op, d):
                 assert (s.length / 2).le(s.gain) and s.gain.le(s.length), (scale, op.output.name, s)
