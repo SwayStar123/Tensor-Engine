@@ -134,7 +134,8 @@ def test_graph_measurement_steps_at_the_given_betas(monkeypatch):
 
 def test_user_module_conformance_measures_the_attention_intermediates_of_a_fused_sdpa(gpt_case):
     build, traced, derivation, rules = gpt_case
-    result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM, ratios=(4, 8, 16), seeds=1)
+    result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM, ratios=(4, 8, 16), seeds=1,
+                                axes=["width"])
     prefix = "scaled_dot_product_attention_"
     assert {(q, prefix + part) for q in ("forward", "grad", "delta") for part in ("scores", "probs")
             } <= measured(result["width"])
