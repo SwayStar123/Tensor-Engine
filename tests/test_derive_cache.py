@@ -79,7 +79,7 @@ def test_an_observer_or_an_open_budget_leaves_the_engine_not_pristine_but_an_ope
     pristine = derive_cache.pristine
     _counter()        # the step meter a derive sets and keeps
     assert pristine.patches() == ()
-    with memo.scope():      # `validate.measure`'s memo of pure facts
+    with memo.scope():      # the memo of pure facts `validate.conformance` opens
         assert pristine.patches() == ()
     with solve.solve_log():
         assert pristine.patches() != ()
@@ -127,13 +127,23 @@ def test_the_run_shares_a_derivation_and_binds_what_it_shares_to_the_callers_arg
     assert derive_cache.encode_plain(graph) == key and again.graph is not graph
 
 
-def test_a_derivation_made_after_a_monkeypatch_it_reads_is_not_shared(tmp_path, monkeypatch):
+def refused(*args, **kwargs):
+    raise RuntimeError("the patched rule ran")
+
+
+def test_a_derivation_under_a_patch_it_reads_runs_it_when_first_asked_and_when_asked_again(tmp_path, monkeypatch):
     monkeypatch.setattr(disk_cache, "ROOT", tmp_path)
     monkeypatch.setattr(derive_cache, "MIN_SECONDS", 0.0)
     shared = derive_cache.wrap(getattr(solve.derive_for, "__wrapped__", solve.derive_for))
-    monkeypatch.setattr(solve.Derivation, "settled", property(lambda self: True))
-    shared(mlp(), ADAM)
-    assert not list((tmp_path / "derive_cache" / derive_cache.run[0]).glob("*.pkl"))
+    folder = tmp_path / "derive_cache" / derive_cache.run[0]
+    monkeypatch.setattr(solve, "derive_propagation", refused)
+    with pytest.raises(RuntimeError, match="the patched rule ran"):
+        shared(mlp(), ADAM)
+    assert {path.suffix for path in folder.glob("*")} == {".asked", ".lock"}     # marked, no cold call yet
+    with pytest.raises(RuntimeError, match="the patched rule ran"):
+        shared(mlp(), ADAM)     # the cold call's reads show the patch read
+    (reads,) = folder.glob("*.reads")
+    assert pickle.loads(reads.read_bytes()).touch(derive_cache.pristine.patches())
 
 
 def warning_original(graph, optimizer):
@@ -226,9 +236,6 @@ def shared_mlp(tmp_path, monkeypatch):
 
 def test_a_patch_of_a_function_the_derivation_calls_is_not_served_the_shared_derivation(tmp_path, monkeypatch):
     shared = shared_mlp(tmp_path, monkeypatch)
-
-    def refused(*args, **kwargs):
-        raise RuntimeError("the patched rule ran")
     with monkeypatch.context() as patched:
         patched.setattr(solve, "derive_propagation", refused)
         assert derive_cache.pristine.patches()
@@ -244,7 +251,9 @@ def test_a_derivation_under_a_patch_it_does_not_read_is_served_and_equals_a_fres
         fresh = solve.derive_for.__wrapped__(build(), ADAM)
         with monkeypatch.context() as patched:
             unread(patched)
-            shared(build(), ADAM)       # transformer: derived here, asked under a patch
+            shared(build(), ADAM)       # transformer: derived here, marked asked under a patch
+            if build is transformer:
+                assert len(list(folder.glob("*.asked"))) == 1 and len(list(folder.glob("*.reads"))) == 1
             cold = shared(build(), ADAM)    # transformer: asked again, the cold call's; its reads written beside
             entries = {path: path.stat().st_mtime_ns for path in folder.glob("*")}
             served = shared(build(), ADAM)
@@ -254,6 +263,18 @@ def test_a_derivation_under_a_patch_it_does_not_read_is_served_and_equals_a_fres
             assert [repr(getattr(found, part)) for part in STATED] == [repr(getattr(fresh, part)) for part in STATED]
     assert all(pickle.loads(path.read_bytes()) is not None for path in folder.glob("*.reads"))
     assert len(list(folder.glob("*.reads"))) == 2
+
+
+def test_a_cold_call_outlasting_its_time_is_a_refusal_and_the_call_is_made_here(tmp_path, monkeypatch):
+    shared = shared_mlp(tmp_path, monkeypatch)
+    monkeypatch.setattr(derive_cache, "COLD_SECONDS", 0)
+    folder = tmp_path / "derive_cache" / derive_cache.run[0]
+    with monkeypatch.context() as patched:
+        unread(patched)
+        for _ in range(2):
+            made = shared(mlp(depth=3), ADAM)
+    assert sorted(pickle.loads(path.read_bytes()) is None for path in folder.glob("*.reads")) == [False, True]
+    assert exponents(made) == exponents(solve.derive_for.__wrapped__(mlp(depth=3), ADAM))
 
 
 def test_a_patched_constant_leaves_the_engine_not_pristine(monkeypatch):

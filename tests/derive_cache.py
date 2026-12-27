@@ -59,7 +59,7 @@ MIN_SECONDS = 0.2
 COLD_SECONDS = 900     # a cold call's child outlasting this is stopped (and nothing shared)
 # the step meter the engine sets once per context and keeps (`exponents._counter`): an open budget is its state
 METERS = {("tensor_engine.exponents", "_STEPS")}
-# a caller's reading's memo of pure facts (`defn.memo.fact`, `validate.measure` opens one): a call made in it or not
+# a caller's reading's memo of pure facts (`defn.memo.fact`, `validate.conformance` opens one): a call made in it or not
 # returns the same
 MEMOS = {("tensor_engine.defn.memo", "_current")}
 ATOMS = (int, float, complex, str, bytes, bool, type(None), Fraction)
@@ -655,8 +655,11 @@ def cold(blob: bytes) -> tuple[Reads, bytes] | None:
 
 def share_cold(path: Path, blob: bytes | None) -> Reads | None:
     """Write the `Reads` of the `cold` call ``blob`` pickles (`cold_blob`) beside ``path``, and its entry there if none
-    is; a refusal (None) when it cannot be made or reads one of the `registrations`."""
-    reads, entry = (cold(blob) if blob is not None else None) or (None, None)
+    is; a refusal (None) when it cannot be made, outlasts `COLD_SECONDS` or reads one of the `registrations`."""
+    try:
+        reads, entry = (cold(blob) if blob is not None else None) or (None, None)
+    except TimeoutError:        # (a patch may be what ends the call)
+        reads = entry = None
     if reads is not None and reads.touch(registrations()):
         reads = entry = None
     if entry is not None and not path.exists():
@@ -687,8 +690,8 @@ def wrap(original):
             if shared and (not patches or reads is not None and not reads.touch(patches)):
                 raised, value = _Bound(io.BytesIO(path.read_bytes()), asked).load()
                 return outcome(raised, value)
-            asked_before = path.with_suffix(".asked")
-            if patches and not known.exists() and (shared or asked_before.exists()):    # a key asked again
+            mark = path.with_suffix(".asked")
+            if patches and not known.exists() and (shared or mark.exists()):    # a key asked again
                 reads = share_cold(path, cold_blob(asked))
                 if reads is not None and not reads.touch(patches):
                     raised, value = _Bound(io.BytesIO(path.read_bytes()), asked).load()
@@ -704,12 +707,11 @@ def wrap(original):
                 for warned in caught:   # (shown again under the caller's filters)
                     warnings.warn_explicit(warned.message, warned.category, warned.filename, warned.lineno,
                                            source=warned.source)
-                if encode_plain(asked) == blob and not caught and (
-                        shared or time.perf_counter() - start >= MIN_SECONDS):
+                if encode_plain(asked) == blob and not caught and time.perf_counter() - start >= MIN_SECONDS:
                     if not patches and (entry := encode(raised, value, asked, pristine.seen)) is not None:
                         write(path, entry)
                     elif patches:       # its cold reads are made once it is asked again
-                        write(asked_before, b"")
+                        write(mark, b"")
                 return outcome(raised, value)
         return original(*args, **kwargs)     # a patched function the call reads
     # filed as the engine's, by file (a forward-state digest, `frontend._library`, reads it by name, not through the
