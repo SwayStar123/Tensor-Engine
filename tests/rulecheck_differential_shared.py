@@ -627,7 +627,7 @@ FULL = {*FULL_ASSUMPTIONS, "structural", "dropout_mlp", "dropout_stack", "two_he
 SLOW = {"hdit": ("adam", "hyperp"), "moe": ("adam",), "moe_unnormalized": ("adam",)}
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
-SHARDS = 12    # the corpus' shards: each is built, and compared with the Lean model, as its own test
+SHARDS = 16    # the corpus' shards: each is built, and compared with the Lean model, as its own test
 
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Query.lean) -------------------------------------------
