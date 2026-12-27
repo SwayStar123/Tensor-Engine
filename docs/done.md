@@ -3278,3 +3278,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   weight their quotient, and `rows.certified` gives every term reading that spelling. keyReply treats a division in
   any spelling as possibly hiding a row (`.unknown`). A respelled softmax primitive derives coefficients and
   premises identical to the canonical one; without the core it refuses as the canonical one.
+- **Fixed-memory covariance at the dominant moment (T07 rule A).** `prepare` reads Gamma = 2(u - b + s) - v, so the
+  mean-dominated rows match on the family: 740 golden refusals become lr = Delta B D^-1 rows (joint where the noise
+  response is nonzero, drift-only under `COVARIANCE_BOUND` where it vanishes, diffusion refused there); the readout
+  filter's sum is certified at the mean state. Proofs: `Proofs/Core/TimeProgramMean.lean`; claim
+  `sde_fixed_integrated_covariance` restated. 3,544 underived rows unchanged (todo O10).

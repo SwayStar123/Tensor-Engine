@@ -3204,8 +3204,13 @@ CENTRED_RESPONSE_LAW = Stated(
     "linear in the force with nonzero susceptibility at its states' scales, its integrated covariance is nonzero at "
     "the scale below and the limit theorem holds, then a readout of grade p_a in its filtered state f = b + gamma + "
     "v/2 (gamma its filter's DC-gain exponent, v its squared-weight ratio's) and p_b in states at b has m = A + gamma "
-    "+ (p_a - 1) f + p_b b and Gamma = 2 (p_a f + p_b b) - v (on a fixed clock m = A + (q - 1) b, Gamma = 2 q b), and "
-    "matching requires 2m - Gamma = h.",
+    "+ (p_a - 1) f + p_b b and, by the delta method at that state, Gamma <= 2 (p_a f + p_b b - b + s) - v, s the "
+    "step's noise sigma B^-1/2 and b the dominant moment (on a fixed clock m = A + (q - 1) b, Gamma <= 2 (q - 1) b + "
+    "2 s). Noise-dominated (b = s) it is an equality, Gamma = 2 (p_a f + p_b b) - v. Mean-dominated (b = A) it is one "
+    "iff the readout's first-order noise response at the mean state has a nonzero DC gain chi: by Euler chi = "
+    "(p_a + p_b) phi / A for an entrywise readout, zero at total grade 0 (zero-eps Adam, sign), where only the bound "
+    "holds and the drift alone is matched. Matching requires 2m - Gamma = h, which the equality gives at every b on "
+    "the iso-horizon family: 2m - Gamma = 2 (A - s).",
 )
 
 
