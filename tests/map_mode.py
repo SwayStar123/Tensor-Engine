@@ -5,14 +5,19 @@ beside the per-test coverage contexts, so a unit's recorded dependencies are all
   record, including the stamps of the `tests.disk_cache` entries it used), per node and phase; reads outside a test
   (imports, collection) per innermost repository frame, the module doing them.
 - Fixtures: the non-function-scoped fixtures each node uses (their setup runs in one user's context).
+- Forks: the nodes whose process forked (coverage records no context in a forked child: the map widens them).
+- Imports: every `tensor_engine` module is imported before any test, so module-level code runs outside every test's
+  context (a lazy import inside a test would record it as that test's alone).
 - No sharing between units: engine memos (`functools` caches in repository modules) and `tests.cached` are cleared
   at every unit boundary, and `tests.derive_cache` is off, so each unit computes what it reads.
 
 Written per worker to ``<dir>/<worker>.json`` at the session's end."""
 import functools
 import gc
+import importlib
 import json
 import os
+import pkgutil
 import sys
 import tempfile
 from pathlib import Path
@@ -52,8 +57,16 @@ def _note(paths) -> None:
         _imports.setdefault(_reader(), set()).update(names)
         return
     node, phase = current.rsplit(" ", 1)
-    record = _nodes.setdefault(node, {"run": set(), "setup": set(), "fixtures": []})
-    record["run" if phase == "(call)" else "setup"].update(names)
+    _record(node)["run" if phase == "(call)" else "setup"].update(names)
+
+
+def _record(node: str) -> dict:
+    return _nodes.setdefault(node, {"run": set(), "setup": set(), "fixtures": [], "forked": False})
+
+
+def _forks(event, args) -> None:
+    if event == "os.fork" and (current := os.environ.get("PYTEST_CURRENT_TEST")):
+        _record(current.rsplit(" ", 1)[0])["forked"] = True
 
 
 class _Tee(set):
@@ -81,11 +94,17 @@ def _clear_memos() -> None:
 def pytest_configure(config):
     if DIR is None:
         raise pytest.UsageError("tests.map_mode needs TE_COVERAGE_MAP (the directory its records go to)")
+    if os.environ.get("COVERAGE_CORE") != "ctrace":     # sysmon records a line under its first context only
+        raise pytest.UsageError("tests.map_mode needs COVERAGE_CORE=ctrace (per-test contexts)")
+    sys.addaudithook(_forks)
     read_stamp._files = _Tee(read_stamp._files)
     derive_cache.disable()
     site = Path(tempfile.mkdtemp())     # Python children journal their reads (`disk_cache.SITECUSTOMIZE`)
     (site / "sitecustomize.py").write_text(disk_cache.SITECUSTOMIZE)
     os.environ["PYTHONPATH"] = os.pathsep.join([str(site), *filter(None, [os.environ.get("PYTHONPATH")])])
+    import tensor_engine
+    for module in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
+        importlib.import_module(module.name)
 
 
 @pytest.hookimpl(wrapper=True)
@@ -98,7 +117,7 @@ def pytest_runtest_protocol(item, nextitem):
         return (yield)
     finally:
         del os.environ[read_stamp.JOURNAL]
-        record = _nodes.setdefault(item.nodeid, {"run": set(), "setup": set(), "fixtures": []})
+        record = _record(item.nodeid)
         record["fixtures"] = fixtures
         if journal.stat().st_size:
             record["run"].update(name for path in read_stamp.journal(journal)["files"]
@@ -111,6 +130,7 @@ def pytest_runtest_protocol(item, nextitem):
 def pytest_sessionfinish(session):
     worker = os.environ.get("PYTEST_XDIST_WORKER", "controller")
     DIR.mkdir(parents=True, exist_ok=True)
-    data = {"nodes": {node: {key: sorted(value) for key, value in record.items()} for node, record in _nodes.items()},
+    data = {"nodes": {node: {key: sorted(value) if isinstance(value, (set, list)) else value
+                             for key, value in record.items()} for node, record in _nodes.items()},
             "imports": {module: sorted(reads) for module, reads in _imports.items()}}
     (DIR / f"{worker}.json").write_text(json.dumps(data), encoding="utf-8")

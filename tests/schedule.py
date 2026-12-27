@@ -358,8 +358,9 @@ def update_tables(units, collected, reference, whole, only=None, fresh=None, wal
     """Rewrite the tables from a run's ``units`` ({unit: {"seconds", "items", "memory": [increase, retained] or None}},
     settled units only: a unit that failed, was skipped for want of Lean, did not finish or
     ran no test keeps its old rows) and the units it ``collected``. A row per unit: a suite file's, or a part's of a
-    split file (of a file this run collected, a collected one's). Time rows (and the measured ``wall`` seconds) only
-    from a ``reference`` run; ``fresh`` only from a ``whole`` run. ``only``: "times" or "memory" alone."""
+    split file (of a file this run collected, a collected one's). Time rows (and the measured ``wall`` seconds) from a
+    ``reference`` run; another run adds only the rows of units without one (a pre-merge selection's new units, until
+    the post-merge run measures them); ``fresh`` only from a ``whole`` run. ``only``: "times" or "memory" alone."""
     ran = {file_of(unit) for unit in collected}
     split = PER_TEST | BY_FIRST_PARAMETER
     current = (set(suite_files()) - split) | set(collected)
@@ -373,10 +374,14 @@ def update_tables(units, collected, reference, whole, only=None, fresh=None, wal
         rows = old | new
         return {unit: rows[unit] for unit in sorted(rows) if kept(unit)}
     written = []
-    if only != "memory" and reference:
-        seconds = {unit: [max(round(row["seconds"], 1), 0.1), row["items"]] for unit, row in units.items()}
-        write(FILE_TIMES, {"seconds": merged(read(FILE_TIMES)["seconds"], seconds), "wall": round(wall, 1)})
-        written.append("times")
+    if only != "memory":
+        times = read(FILE_TIMES)
+        seconds = {unit: [max(round(row["seconds"], 1), 0.1), row["items"]] for unit, row in units.items()
+                   if reference or unit not in times["seconds"]}
+        if reference or seconds:
+            kept = {"wall": round(wall, 1)} if reference else {k: v for k, v in times.items() if k == "wall"}
+            write(FILE_TIMES, {"seconds": merged(times["seconds"], seconds), **kept})
+            written.append("times")
     if only != "times":
         memory = read(FILE_MEMORY)
         rows = {unit: row["memory"] for unit, row in units.items() if row["memory"] is not None}

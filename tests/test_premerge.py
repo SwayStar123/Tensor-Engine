@@ -100,3 +100,27 @@ def test_a_stale_or_missing_map_runs_the_whole_suite(repo, tmp_path_factory, mon
     found, why = premerge.latest(repo, head)
     assert found is None and "no coverage map within 1 commits" in why
     assert premerge.select(repo, found, head, why).full == why
+
+
+def test_an_insertion_into_a_function_run_at_import_counts_as_module_level(repo):
+    data = {**mapped(repo), "units": {**UNITS, "tests/test_a.py": ["tests/test_a.py"]},
+            "import_lines": {"tensor_engine/a.py": [1, 2]}}
+    head = change(repo, "tensor_engine/a.py", A.replace("    return", "    x = x * 1\n    return"))
+    assert picked(premerge.select(repo, data, head)) == {"tests/test_a.py"}
+
+
+def test_a_forked_unit_and_a_core_runner_are_reached_by_a_lean_change(repo):
+    (repo / "formal").mkdir()
+    (repo / "formal/X.lean").write_text("def x := 1\n")
+    git(repo, "add", "formal/X.lean")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "lean")
+    data = {**mapped(repo), "units": {"tests/test_a.py": ["tensor_engine/core.py"], "tests/test_b.py": ["*"]}}
+    head = change(repo, "formal/X.lean", "def x := 2\n")
+    assert picked(premerge.select(repo, data, head)) == {"tests/test_a.py", "tests/test_b.py"}
+
+
+def test_a_deleted_module_runs_the_whole_suite(repo):
+    data = mapped(repo)
+    (repo / "tensor_engine/a.py").unlink()
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "drop a")
+    assert "is deleted" in premerge.select(repo, data, git(repo, "rev-parse", "HEAD")).full

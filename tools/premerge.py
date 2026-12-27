@@ -11,8 +11,10 @@ only break a test that executes code or reads data it changed (the tests are det
   bodies (lines none of which ran at import or collection) reaches the units that executed the file; any other
   Python change (module level, a class body, a decorator) reaches the units that executed or read a module in its
   import closure (its importers, through from-imports transitively). A data file read outside any test counts as a
-  module-level change of its reader. An added file reaches the units that listed its directory.
-- FULL: a path that decides how tests run or are recorded (`FULL`), a non-Python path nothing is known to read, no map,
+  module-level change of its reader. An added file reaches the units that listed its directory; a `formal/` path the
+  units running the core's library or Lean; a Python or Lean change every unit with a forked node (`FORKED`).
+- FULL: a path that decides how tests run or are recorded (`FULL`), a deleted module, a read outside any test that no
+  repository module made, no map,
   a map that is not an ancestor of the base, more than `MAX_CHURN` commits old, or not recorded in map mode
   (`tests/map_mode.py`: without it engine memos, run-shared caches and children hide dependencies).
 
@@ -48,7 +50,9 @@ ALWAYS_NODES = ("tests/test_core.py",)       # the core's smoke test is the whol
 # paths deciding how every test runs or is recorded: a change to one runs the whole suite
 FULL = re.compile(r"(^|/)conftest\.py$|^pyproject\.toml$|^setup\.cfg$|^pytest\.ini$|(^|/)requirements[^/]*\.txt$"
                   r"|(^|/)sitecustomize\.py$|^tests/(schedule|map_mode|verdicts|read_stamp|disk_cache|derive_cache"
-                  r"|cached|child_process)\.py$|^tools/premerge\.py$")
+                  r"|cached|child_process)\.py$|^tools/(premerge|train|verdict|build_core)\.py$|^setup\.py$"
+                  r"|^formal/lean-toolchain$")
+FORKED = "*"        # a unit's dependency marking a node that forked: its children's lines are not recorded
 SPAWNS = re.compile(r"\bsubprocess\b|child_process|Popen|sys\.executable|os\.system|multiprocessing|ProcessPool")
 
 
@@ -106,6 +110,8 @@ def build(coverage_db: Path, sha: str, root: Path, reads: Path | None = None) ->
             for node, row in data["nodes"].items():
                 units[schedule.unit_of(node)].update(row["run"], row["setup"])
                 setup[node].update(row["setup"])
+                if row["forked"]:
+                    units[schedule.unit_of(node)].add(FORKED)
                 for fixture in row["fixtures"]:
                     users[fixture].add(node)
             for module, files in data["imports"].items():
@@ -167,6 +173,11 @@ def imports(tree: Path) -> dict[str, dict[str, bool]]:
             except (SyntaxError, ValueError):
                 continue
             package = name.rsplit("/", 1)[0].replace("/", ".")
+            if name.endswith("/__init__.py") and any(isinstance(n, ast.FunctionDef) and n.name == "__getattr__"
+                                                     for n in parsed.body):     # lazy exports: any submodule
+                for sub in path.parent.rglob("*.py"):
+                    if sub != path:
+                        importers[sub.relative_to(tree).as_posix()][name] = True
             for node in ast.walk(parsed):
                 if isinstance(node, ast.Import):
                     targets = [(alias.name, False) for alias in node.names]
@@ -190,15 +201,14 @@ def imports(tree: Path) -> dict[str, dict[str, bool]]:
 
 
 def closure(importers: dict[str, dict[str, bool]], start: set[str]) -> set[str]:
-    """``start`` and the modules whose bindings can hold its module-level values: every importer, and the importers of
-    a from-importer, transitively."""
+    """``start`` and the modules whose module-level values can derive from its own: its importers, transitively
+    (``import m; X = m.K`` copies as a from-import does). Imports by `importlib` strings are not seen."""
     seen, queue = set(start), list(start)
     while queue:
-        for importer, binding in importers.get(queue.pop(), {}).items():
+        for importer in importers.get(queue.pop(), {}):
             if importer not in seen:
                 seen.add(importer)
-                if binding:
-                    queue.append(importer)
+                queue.append(importer)
     return seen
 
 
@@ -235,7 +245,8 @@ def scopes(source: str) -> tuple[list[tuple[str, int, int, int, bool]], set[str]
 def body_only(repo: Path, old: str, new: str, path: str, ran_at_import: set[int]) -> bool:
     """Whether every changed line of ``path`` is inside the body of a function both sides define (or the signature of
     an undecorated one), none of whose old lines ran outside a test, or adds or drops a whole undecorated top-level
-    function of a new name. Blank and comment lines are ignored."""
+    function of a new name (a dropped one can leave from-importers that never ran it). Blank and comment lines are
+    ignored."""
     sides = []
     for commit in (old, new):
         shown = subprocess.run(["git", "show", f"{commit}:{path}"], cwd=repo, text=True, capture_output=True)
@@ -247,7 +258,7 @@ def body_only(repo: Path, old: str, new: str, path: str, ran_at_import: set[int]
     (old_lines, old_scopes, old_tops), (new_lines, new_scopes, new_tops) = sides
     old_names, new_names = {s[0] for s in old_scopes}, {s[0] for s in new_scopes}
 
-    def inside(line, lines, found, other, tops_other):
+    def inside(line, lines, found, other, tops_other, added):
         text = lines[line - 1].strip() if 0 < line <= len(lines) else ""
         if not text or text.startswith("#"):
             return True
@@ -256,18 +267,21 @@ def body_only(repo: Path, old: str, new: str, path: str, ran_at_import: set[int]
             return False
         name, start, body, end, decorated = max(holders, key=lambda s: s[1])
         if name in other:
+            old_body = next(s for s in old_scopes if s[0] == name)
+            if ran_at_import & set(range(old_body[2], old_body[3] + 1)):
+                return False        # the function ran at import or collection: its values are module-level
             return line >= body or not decorated
-        whole = holders[0]      # a whole new or dropped function: top-level, undecorated, a name the other side lacks
-        return "." not in whole[0] and not whole[4] and whole[0] not in tops_other
+        whole = holders[0]      # a whole new function: top-level, undecorated, a name the old side lacks
+        return added and "." not in whole[0] and not whole[4] and whole[0] not in tops_other
 
     for a, b, c, d in hunks(repo, old, new, path):
         removed = range(a, a + b) if b else range(0)
         added = range(c, c + d) if d else range(0)
         if any(line in ran_at_import for line in removed):
             return False
-        if not all(inside(line, old_lines, old_scopes, new_names, new_tops) for line in removed):
+        if not all(inside(line, old_lines, old_scopes, new_names, new_tops, False) for line in removed):
             return False
-        if not all(inside(line, new_lines, new_scopes, old_names, old_tops) for line in added):
+        if not all(inside(line, new_lines, new_scopes, old_names, old_tops, True) for line in added):
             return False
     return True
 
@@ -275,8 +289,8 @@ def body_only(repo: Path, old: str, new: str, path: str, ran_at_import: set[int]
 # selection
 
 def readers(tree: Path, path: str) -> set[str]:
-    """Plain mode: the repository modules naming ``path`` (or its directory) in their source."""
-    names = {path, path.rsplit("/", 1)[0] + "/"} if "/" in path else {path}
+    """Plain mode (measurement): the repository modules naming ``path`` in their source."""
+    names = {path}
     found = set()
     for top in SOURCES:
         for module in (tree / top).rglob("*.py"):
@@ -284,6 +298,12 @@ def readers(tree: Path, path: str) -> set[str]:
             if any(name in text for name in names):
                 found.add(module.relative_to(tree).as_posix())
     return found
+
+
+def lean_runners(tree: Path) -> set[str]:
+    """The repository modules that start `lake` or `lean` (their units build or run Lean)."""
+    return {module.relative_to(tree).as_posix() for top in SOURCES for module in (tree / top).rglob("*.py")
+            if re.search(r"[\"'/](lake|lean)[\"']", module.read_text(encoding="utf-8", errors="replace"))}
 
 
 def select(repo: Path, data: dict | None, head: str, why_none: str = "", gate: bool = True) -> Selection:
@@ -312,43 +332,45 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "", gate: b
     suite = sorted(path.relative_to(tree).as_posix() for path in (tree / "tests").glob("test_*.py"))
     graph = None
     for kind, path in status:
+        reached: set[str] = set()
         if FULL.search(path):
             chosen.full = f"{path} decides how every test runs or is recorded"
             return chosen
-        reached: set[str] = set()
-        if re.fullmatch(r"tests/test_\w+\.py", path) and kind != "D":
+        is_test = re.fullmatch(r"tests/test_\w+\.py", path)
+        if path.endswith(".py") and kind == "D" and not is_test:
+            chosen.full = f"{path} is deleted: its importers are read from the new tree, which lacks it"
+            return chosen
+        if is_test and kind != "D":
             chosen.add(path, "changed test file")
-        if path.endswith(".py"):
-            whole = kind != "M" or not body_only(repo, old, head, path, set(data["import_lines"].get(path, ())))
-            if whole:
-                graph = graph if graph is not None else imports(tree)
-                modules = closure(graph, {path})
-                reached = set().union(*(by_path.get(m, set()) for m in modules))
-                reached |= {f for f in modules if re.fullmatch(r"tests/test_\w+\.py", f) and (tree / f).exists()}
-            else:
-                reached = set(by_path.get(path, ()))
-        elif data["mode"] == "map":
-            modules = set(data["import_reads"].get(path, ()))
-            if modules:
-                graph = graph if graph is not None else imports(tree)
-                modules = closure(graph, modules)
-                reached = set().union(*(by_path.get(m, set()) for m in modules))
-            reached |= by_path.get(path, set())
-        else:
-            modules = readers(tree, path)
-            if path.startswith("formal/"):
-                modules.add("tensor_engine/core.py")
+        modules = set(data["import_reads"].get(path, ()))       # read outside any test: a change of its readers
+        if "<none>" in modules:
+            chosen.full = f"{path} was read outside any test by no repository module"
+            return chosen
+        if path.endswith(".py") and (kind != "M" or modules or
+                                     not body_only(repo, old, head, path, set(data["import_lines"].get(path, ())))):
+            modules.add(path)
+        elif path.endswith(".py"):
+            reached = set(by_path.get(path, ()))
+        elif data["mode"] != "map":
+            modules |= readers(tree, path)
             if not modules:
                 chosen.full = f"{path}: nothing is known to read it"
                 return chosen
+        if path.startswith("formal/"):     # Lean: what runs the core's library or a Lean build
+            modules |= {"tensor_engine/core.py", *lean_runners(tree)}
+        if modules:
             graph = graph if graph is not None else imports(tree)
-            modules = closure(graph, modules)
-            reached = set().union(*(by_path.get(m, set()) for m in modules))
-            reached |= {f for f in modules if re.fullmatch(r"tests/test_\w+\.py", f)}
+            modules = closure(graph, modules) if path.endswith(".py") or data["mode"] == "map" else modules
+            reached |= set().union(*(by_path.get(m, set()) for m in modules))
+            reached |= {f for f in modules if re.fullmatch(r"tests/test_\w+\.py", f) and (tree / f).exists()}
+        reached |= by_path.get(path, set())
+        if path.endswith(".py") or path.startswith("formal/"):
+            reached |= by_path.get(FORKED, set())
         if kind == "A" and "/" in path:     # an added file: whoever listed its directory
             reached |= by_path.get(path.rsplit("/", 1)[0], set())
         for unit in reached:
-            chosen.add(unit, path)
+            if (tree / schedule.file_of(unit)).exists():     # (a deleted test file runs nothing)
+                chosen.add(unit, path)
     for test in sorted(set(suite) - mapped_files):     # a test file the map never saw runs whole
         chosen.add(test, "not in the map")
     if data["mode"] != "map":       # measurement only: children's code is unrecorded, so their static reach counts

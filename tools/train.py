@@ -53,7 +53,9 @@ KEEP = ["formal/.lake", "formal/core/.lake", "formal/core/lake-manifest.json"]
 COPY = ("formal/core/.lake",)       # what a new tree copies from the repository's checkout (a copy: never shared)
 TRAILER = re.compile(r"^(Co-Authored-By|Claude-Session|Signed-off-by):.*$", re.M | re.I)
 PHASES = ("build", "preflight", "verify", "land", "postmerge")
-REDS = HOME / "red"       # <sha>: the post-merge run of that master failed; no train starts on it
+REDS = HOME / "red"       # <sha>: the nodes that master's post-merge run failed twice
+RUNNING = HOME / "postmerge"    # <sha>: that master's post-merge run has not finished; no train starts on it
+TABLES_HOME = HOME / "tables"   # <sha>/: the tables of that master's post-merge run
 STALLS = 2      # segments in a row that add no verdict before the run counts as not finishing
 REFUSED = 2     # the exit code of a refusal, which is final: the unit does not restart on it
 MOVES = 3       # re-squashes onto a moved master before the train gives up
@@ -333,7 +335,13 @@ class Train:
         (none: a baseline's)."""
         if self.state["baseline"]:
             return set()
-        return known_reds_at(self.repo, self.state["base"]) | self.baseline() | set(self.state.get("masters", []))
+        excepted = known_reds_at(self.repo, self.state["base"]) | self.baseline() | set(self.state.get("masters", []))
+        return excepted - self.red()
+
+    def red(self) -> set[str]:
+        """The nodes the base's post-merge run failed twice: a train on it runs the whole suite and must pass them."""
+        path = REDS / self.state["base"]
+        return set(json.loads(path.read_text(encoding="utf-8"))) if path.exists() else set()
 
     # verify
 
@@ -370,6 +378,8 @@ class Train:
             return ["tests"]
         if self.state.get("selection", {}).get("built") != self.state["built"]:
             data, why = premerge.latest(self.repo, self.state["base"])
+            if red := self.red():
+                data, why = None, f"master is red after its post-merge run ({len(red)} nodes)"
             chosen = premerge.select(self.tree, data, "HEAD", why)
             self.state["selection"] = {"built": self.state["built"], "full": chosen.full,
                                        "args": ["tests"] if chosen.full else chosen.args(), "why": chosen.why}
@@ -386,6 +396,8 @@ class Train:
             summary = self.suite()
             self.state["wall"] = summary["wall"]
             failed = set(summary["failed"])
+            if still := sorted(failed & self.red()):
+                raise Refused(f"master's post-merge reds still fail: {', '.join(still)}")
             judged = self.judge(summary, sorted(failed - self.excepted()))
             reds = known_reds_at(self.repo, self.state["base"]) if not self.state["baseline"] else set()
             logs = [str(self.logs / f"verify-{k}.log") for k in range(1, self.state["segments"] + 1)]
@@ -495,6 +507,9 @@ class Train:
             verified = self.state["verified"]
             if git(self.tree, "rev-parse", "HEAD^{tree}") != verified["tree"]:
                 raise Refused("tree mismatch: the built tree is not the verified one")
+            for table in TABLES[:2]:     # the base's post-merge tables, then this run's rows over them
+                if (measured := TABLES_HOME / self.state["base"] / Path(table).name).exists():
+                    shutil.copy(measured, self.tree / table)
             done = self.python(self.tree, "-m", "tests.verdicts", "tables", str(self.verdicts),
                                log=self.logs / "tables.log")
             if done.returncode:
@@ -553,16 +568,21 @@ class Train:
             self.save()
 
     def postmerge(self) -> None:
-        """The whole suite on the pushed master, in map mode under per-test coverage: its coverage map
-        (`premerge.store`) for the next trains; a failure master's exceptions do not cover marks the commit red
-        (``REDS``), and no train starts on it until it is fixed or reverted."""
-        sha = self.state["final"]
-        self.checkout(self.tree, sha)
-        out = self.dir / "postmerge"
-        shutil.rmtree(out, ignore_errors=True)
-        (out / "reads").mkdir(parents=True)
+        """The whole suite on the pushed master, in map mode under per-test coverage (ctrace: sysmon records a line
+        under its first context only): its coverage map for the next trains (`premerge.store`) and its tables
+        (``TABLES_HOME``/<sha>, committed by the next train). A failure that fails again on a rerun and is not
+        excepted marks the commit red (``REDS``/<sha>: the nodes); a resumed run stores no map (its coverage is
+        partial)."""
+        sha, out = self.state["final"], self.dir / "postmerge"
         verdicts, log = out / "verdicts.jsonl", self.logs / "postmerge.log"
-        env = {**self.env(self.tree), "COVERAGE_CORE": "sysmon", "COVERAGE_FILE": str(out / "coverage.db"),
+        resume = verdicts.exists()
+        if not resume:
+            shutil.rmtree(out, ignore_errors=True)
+            (out / "reads").mkdir(parents=True)
+        self.checkout(self.tree, sha)
+        RUNNING.mkdir(parents=True, exist_ok=True)
+        (RUNNING / sha).touch()
+        env = {**self.env(self.tree), "COVERAGE_CORE": "ctrace", "COVERAGE_FILE": str(out / "coverage.db"),
                "TE_COVERAGE_MAP": str(out / "reads")}
         cov = [f"--cov={top}" for top in premerge.SOURCES]
         say(self.n, f"post-merge: the whole suite on {sha[:10]} (log {log})")
@@ -570,23 +590,34 @@ class Train:
             code = subprocess.run(
                 [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", "tests.map_mode", "--dist", "loadfile",
                  "-n", str(self.state["workers"]), f"--basetemp={self.dir / 'basetemp-postmerge'}", *cov,
-                 "--cov-context=test", "--cov-report=", f"--verdicts={verdicts}", "tests"],
+                 "--cov-context=test", "--cov-report=", f"--verdicts={verdicts}",
+                 *([f"--resume-from={verdicts}"] if resume else []), "tests"],
                 cwd=self.tree, env=env, text=True, stdout=stream, stderr=subprocess.STDOUT).returncode
         summary = self.summary(verdicts, self.tree) if verdicts.exists() else None
         if code not in (0, 1) or summary is None or summary["missing"] or not summary["whole"]:
-            self.mark_red(sha, f"the post-merge run did not finish (exit {code}): see {log}")
-            return
-        if red := sorted(set(summary["failed"]) - self.excepted()):
-            self.mark_red(sha, f"fails {', '.join(red)}: see {log}")
-            return
-        premerge.store(premerge.build(out / "coverage.db", sha, self.tree, out / "reads"))
-        self.state["postmerge"] = "green"
-
-    def mark_red(self, sha: str, why: str) -> None:
-        REDS.mkdir(parents=True, exist_ok=True)
-        (REDS / sha).write_text(why + "\n", encoding="utf-8")
-        self.state["postmerge"] = f"red: {why}"
-        say(self.n, f"post-merge: master {sha[:10]} is red ({why}): fix or revert it before the next train")
+            raise RuntimeError(f"the post-merge run did not finish (exit {code}): see {log}")    # a restart resumes
+        excepted = self.excepted() | known_reds_at(self.repo, sha)
+        if failed := sorted(set(summary["failed"]) - excepted):
+            again = finished(self.parallel({"postmerge": (self.tree, failed)}, "postmerge-again"), ["postmerge"],
+                             "postmerge-again")["postmerge"]
+            self.state["flaky"] = self.state.get("flaky", []) + [
+                [node, str(log)] for node in sorted(set(failed) - set(again["failed"]))]
+            if red := sorted(set(failed) & set(again["failed"])):
+                REDS.mkdir(parents=True, exist_ok=True)
+                (REDS / sha).write_text(json.dumps(red), encoding="utf-8")
+                self.state["postmerge"] = f"red ({', '.join(red)}; see {log})"
+                say(self.n, f"post-merge: master {sha[:10]} is red: the next train runs the whole suite and must pass "
+                            f"{', '.join(red)}")
+        done = self.python(self.tree, "-m", "tests.verdicts", "tables", str(verdicts), log=self.logs / "tables.log")
+        if done.returncode == 0:
+            (TABLES_HOME / sha).mkdir(parents=True, exist_ok=True)
+            for table in TABLES[:2]:
+                shutil.copy(self.tree / table, TABLES_HOME / sha / Path(table).name)
+        git(self.tree, "checkout", "HEAD", "--", *TABLES[:2])
+        if not resume:
+            premerge.store(premerge.build(out / "coverage.db", sha, self.tree, out / "reads"))
+        self.state.setdefault("postmerge", "green" if not resume else "green (resumed: no map stored)")
+        (RUNNING / sha).unlink(missing_ok=True)
 
     def tables_hold(self) -> None:
         """The tests reading the tables (`schedule.FILE_TIMES`, `FILE_MEMORY`), written after verification, pass on
@@ -741,9 +772,8 @@ def start(args: argparse.Namespace) -> int:
             sys.exit(f"train: local {branch} ({local[:10]}) differs from {REMOTE}/{branch} ({tips[branch][:10]}): "
                      "push or reset it")
     base = git(repo, "rev-parse", f"{REMOTE}/master")
-    if (red := REDS / base).exists():
-        sys.exit(f"train: master {base[:10]} is red after its post-merge run ({red.read_text().strip()}): fix or "
-                 "revert it first")
+    if (RUNNING / base).exists():
+        sys.exit(f"train: the post-merge run of master {base[:10]} has not finished")
     directory.mkdir(parents=True)
     runner = directory / "runner"
     git(repo, "worktree", "add", "--detach", str(runner), base)
