@@ -34,7 +34,7 @@ def _derived(name, optimizer=ADAM):
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))
 def test_a_zero_init_stores_only_its_steps(name):
-    d = _derived(name)
+    d = _derived(name, ADAM)
     shares = step_shares(d)
     assert all(shares[param] == ONE for param, r in d.params.items() if r.mu is not None and r.sigma is None)
 
@@ -61,21 +61,26 @@ def test_unit_share_groups_move_no_coefficient(name, optimizer):
                 assert rule.decay_readings == () and DECAY_BOX not in rule.assumes
 
 
+@cache
+def _half_rules(run=None):
+    return parameterize(_derived("deep_alpha_half", ADAM), ADAM, run=run)
+
+
 def test_without_a_run_the_horizon_reading_states_its_box():
-    rules = parameterize(_derived("deep_alpha_half"), ADAM)
+    rules = _half_rules()
     lazy = [r for r in rules.values() if r.step_share is not None and r.step_share != ONE]
     assert lazy and all(DECAY_BOX in r.assumes and r.decay_reading is None for r in lazy)
 
 
 def _lazy(run):
-    return {name: r for name, r in parameterize(_derived("deep_alpha_half"), ADAM, run=run).items()
+    return {name: r for name, r in _half_rules(run).items()
             if r.step_share is not None and r.step_share != ONE}
 
 
 def test_the_runs_c_chooses_the_reading():
     """Below the horizon reading's edge it is chosen; past it a run not declared coherent is undetermined in c, never a
     default, and a coherent one takes lr wd ~ step share, the horizon rule times the share."""
-    plain = parameterize(_derived("deep_alpha_half"), ADAM)
+    plain = _half_rules()
     small, band, large = (_lazy(run) for run in RUNS)
     for name, rule in small.items():
         assert rule.decay_reading is DecayReading.HORIZON and rule.weight_decay == plain[name].weight_decay
@@ -164,13 +169,15 @@ def test_no_decay_has_one_reading():
     assert readings("g", ONE, HALF, DecayRun(1e-2, 0.0, 100), False)[1:3] == (DecayReading.HORIZON, ())
 
 
+@cache
+def _half_export(run):
+    return export_rules(_derived("deep_alpha_half", ADAM), _half_rules(run), optimizer=ADAM,
+                        base_sizes={"width": 16, "depth": 2}, run=run)
+
+
 @pytest.mark.parametrize("run", RUNS)
 def test_readings_round_trip_the_rules_data(run):
-    d = _derived("deep_alpha_half")
-    rules = parameterize(d, ADAM, run=run)
-    raw = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 16, "depth": 2},
-                                             run=run)))
-    assert load_rules(raw).rules == rules
+    assert load_rules(json.loads(json.dumps(_half_export(run)))).rules == _half_rules(run)
 
 
 @pytest.mark.parametrize("run", RUNS)
@@ -178,17 +185,16 @@ def test_a_reading_chosen_at_the_edge_rests_on_its_unit_sizes(run):
     """`readings` places the edge between the horizon and fixed-point readings with ||W_0|| / U at 1 (`DECAY_EDGE`):
     every decaying group's reading states it, and its rule rests on it, exported as such."""
     assert DECAY_EDGE in readings("g", ONE, HALF, run, False)[3]
-    d = _derived("deep_alpha_half")
-    rules = parameterize(d, ADAM, run=run)
+    rules = _half_rules(run)
     lazy = [name for name, r in rules.items() if r.step_share is not None and r.step_share != ONE]
     assert lazy and all(DECAY_EDGE in rules[name].assumes for name in lazy)
-    raw = export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 16, "depth": 2}, run=run)
+    raw = _half_export(run)
     assert all(DECAY_EDGE.name in [s["name"] for s in raw["parameters"][name]["rests_on"]] for name in lazy)
 
 
 def test_run_is_refused_beside_the_init_radius():
     with pytest.raises(ValueError, match="reading of its own"):
-        parameterize(_derived("deep_alpha_half"), ADAM, decay_radius="init", run=RUNS[0])
+        parameterize(_derived("deep_alpha_half", ADAM), ADAM, decay_radius="init", run=RUNS[0])
 
 
 def test_the_horizon_edge_follows_the_box_bound():
@@ -259,25 +265,25 @@ def test_coherent_must_be_a_bool():
 
 def test_a_run_is_refused_beside_batch_and_duration_schedules():
     with pytest.raises(ValueError, match="schedules"):
-        parameterize(_derived("deep_alpha_half"), ADAM, training=MATCHED_SCALE, run=RUNS[0])
+        parameterize(_derived("deep_alpha_half", ADAM), ADAM, training=MATCHED_SCALE, run=RUNS[0])
 
 
 def test_unequal_tied_shares_and_an_unled_forward_are_undetermined():
     """One decay coefficient cannot serve uses with unequal shares (a tied embedding read as its readout); a use whose
     forward does not carry the parameter's own init has no stored scale to read the share against."""
-    tied = step_shares(_derived("deep_modern_tied_pos"))["embed"]
+    d = _derived("deep_modern_tied_pos", ADAM)
+    tied = step_shares(d)["embed"]
     assert isinstance(tied, Undetermined) and "unequal" in tied.reason
-    unled = [s for s in step_shares(_derived("deep_normalized_alpha_half")).values() if isinstance(s, Undetermined)]
+    unled = [s for s in step_shares(_derived("deep_normalized_alpha_half", ADAM)).values() if isinstance(s, Undetermined)]
     assert unled and all("does not carry its own init apart from other terms" in s.reason for s in unled)
-    rules = parameterize(_derived("deep_modern_tied_pos"), ADAM, run=RUNS[2])
+    rules = parameterize(d, ADAM, run=RUNS[2])
     assert isinstance(rules["embed"].weight_decay, Undetermined)
-    assert parameterize(_derived("deep_modern_tied_pos"), ADAM, run=RUNS[0])["embed"].decay_reading \
-        is DecayReading.HORIZON
+    assert parameterize(d, ADAM, run=RUNS[0])["embed"].decay_reading is DecayReading.HORIZON
 
 
 def test_a_nonzero_bias_added_to_a_larger_input_reads_its_own_stored_scale():
     """y = x + b with x = Theta(1): the share is b's step over b's init, not over y."""
-    d = _derived("mlp2_unitbias")
+    d = _derived("mlp2_unitbias", ADAM)
     shares = step_shares(d)
     for name in ("b_in", "b_h1", "b_out"):
         assert d.params[name].sigma is not None
@@ -289,7 +295,7 @@ def test_an_envelope_share_is_rendered_at_its_actual_value():
     rendered sizes, so a coherent fixed-point group renders where `holds_at` at that value says it holds and is refused
     where it says it does not."""
     run = DecayRun(1e-2, 10, 400, coherent=True)
-    rule = parameterize(_derived("moe"), ADAM, run=run)["W_down"]
+    rule = parameterize(_derived("moe", ADAM), ADAM, run=run)["W_down"]
     # its eps's selection tail is not under test: unlocated on a graph recording no positions per step
     # (`route.SelectionTail`), it refuses any move of N, granularity's included
     rule = replace(rule, past_crossover=tuple(p for p in rule.past_crossover if p.tail is None))
@@ -314,7 +320,7 @@ def test_an_envelope_share_is_rendered_at_its_actual_value():
 
 
 def test_an_undetermined_share_round_trips_and_holds_only_at_the_base():
-    d = _derived("deep_modern_tied_pos")
+    d = _derived("deep_modern_tied_pos", ADAM)
     rules = parameterize(d, ADAM, run=RUNS[0])
     raw = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 16, "depth": 2,
                                                                                    "positions": 16}, run=RUNS[0])))
