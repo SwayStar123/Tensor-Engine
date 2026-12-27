@@ -47,12 +47,14 @@ def test_clamped_norm_limit_matches_finite_width():
     its lower orders have converged at ratio 8, and otherwise left unconverged, not dropped; the residual assumptions are
     reported. After the step the clamp's
     branch reads the updated W_q's untracked noise: stated (`CLAMP_BRANCH_PARTICLES`), not refused."""
+    graph = heads_graph()
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
     compared = []
     with Family() as family:
         for seed in (0, 1, 2, 3, 4):
             tokens, targets, inputs = data(positions=4, dense=8, seed=seed)
-            cmp = limit_vs_finite(heads_graph(), ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True,
-                                  seeds=Sizing(8, 0.29, 150))
+            cmp = limit_vs_finite(graph, ADAM, BASE, tokens, targets, 2, inputs=inputs, gradients=True,
+                                  seeds=Sizing(8, 0.29, 150), derivation=d)
             matched = family.match(cmp, 8, at_least=8, floor=1e-4, stated=(CLAMP_BRANCH_PARTICLES,))
             assert cmp.refusals == []
             family.converges(cmp)
