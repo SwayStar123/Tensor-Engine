@@ -343,6 +343,10 @@ def test_a_batch_ratio_that_renders_a_beta_below_zero_is_a_derivation_error():
 def test_a_seed_with_zero_rms_has_no_log_slope(monkeypatch):
     """Forces the branch: a real run does not draw an exact zero in one seed only, so one seed's value is zeroed."""
     from tensor_engine.model_zoo.models import mlp
+    graph, base = mlp(), {"in": 32, "hidden": 32, "out": 32}
+    # Only the recorded RMS is planted. Keep the measured-count derivation eligible for the suite cache.
+    measured = validate.at_measurement(graph, base, {}, batch=1, seq=1)
+    d = derive_for(measured, ADAM, init_independent_of=("depth",))
     real = validate.measure
 
     def with_a_zero_seed(*args, **kwargs):
@@ -353,8 +357,7 @@ def test_a_seed_with_zero_rms_has_no_log_slope(monkeypatch):
 
     monkeypatch.setattr(validate, "measure", with_a_zero_seed)
     with pytest.raises(UnsupportedMeasurementError, match="forward h0: a seed's RMS is zero, so it has no log-slope"):
-        validate.conformance(mlp(), ADAM, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
-                             batch=1, seq=1, seeds=2)
+        validate.conformance(graph, ADAM, "width", ratios=(2, 8, 32), base=base, batch=1, seq=1, seeds=2, derivation=d)
 
 
 def test_a_module_returning_a_non_float_tensor_is_an_unsupported_measurement():
@@ -438,7 +441,7 @@ def test_an_exhausted_built_search_never_escapes_a_public_entry_point_untyped(mo
     from tensor_engine import export_rules, lint, provenance
     monkeypatch.setattr(provenance, "BUILT_SEARCH_STEPS", 0)
     graph = models.hourglass()
-    assert refusal_or_none(graph, ADAM) is None
+    # The successful calls below already require both stages to return under the exhausted budget.
     d = derive_for(graph, ADAM)
     assert d.capped_shares and all("normal-form searches took more than 0 steps" in why
                                    for why in d.capped_shares.values())
