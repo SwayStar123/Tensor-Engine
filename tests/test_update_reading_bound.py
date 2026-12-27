@@ -15,6 +15,7 @@ from tensor_engine.claims.attainment import attains_table
 from tensor_engine.validate import (ERROR_RATE, SLOPE_ROUNDING, Deviation, conformance, engine_slope, expect,
                                     fired, measure, n_tests, off)
 
+from tests.cached import cache
 from tests.slope_checks import slope_check
 
 
@@ -59,17 +60,22 @@ def _run(declared, executed):
                        seq=1 if executed == ONE else 4, positions=executed, seeds=READING_SEEDS)
 
 
+@cache
+def _activation_change(executed, offset):
+    """Both paired comparisons use the same ten default seeds, distinct from the fresh control seeds."""
+    d, _, data, _ = measure(_mlp(ONE), ADAM, "width", READING_RATIOS, READING_BASE, {}, batch=1,
+                            seq=1 if executed == ONE else 4, positions=executed, seeds=READING_SEEDS, seed_offset=offset)
+    return d.delta["a2"], [data[r]["delta", "a2"] for r in READING_RATIOS]
+
+
 def _paired(executed, seed_offset: int = 0):
     """The hidden activation's per-step change run at ``executed`` positions (seeds from ``seed_offset``) over the
     default run's (P_eff 1, seeds from 0), per seed: their slope difference, paired by seed, against the derivation's
     (the aligned default bounds every reading from above)."""
-    runs = [measure(_mlp(ONE), ADAM, "width", READING_RATIOS, READING_BASE, {}, batch=1, seq=1 if e == ONE else 4,
-                    positions=e, seeds=READING_SEEDS, seed_offset=offset)
-            for e, offset in ((executed, seed_offset), (ONE, 0))]
-    (d, _, data, _), (base, _, base_data, _) = runs
-    key = ("delta", "a2")
-    return slope_check(*key, engine_slope(d.delta["a2"] - base.delta["a2"], "width", READING_RATIOS), READING_RATIOS,
-                       [[a / b for a, b in zip(data[r][key], base_data[r][key])] for r in READING_RATIOS],
+    delta, data = _activation_change(executed, seed_offset)
+    base, base_data = _activation_change(ONE, 0)
+    return slope_check("delta", "a2", engine_slope(delta - base, "width", READING_RATIOS), READING_RATIOS,
+                       [[a / b for a, b in zip(values, reference)] for values, reference in zip(data, base_data)],
                        varying=False, bound=Bound(UPPER, "the aligned gain bounds every structure's"))
 
 
