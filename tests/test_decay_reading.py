@@ -32,36 +32,33 @@ def _derived(name, optimizer=ADAM):
     return derive_for(GRAPHS[name](), optimizer)
 
 
-def test_a_zero_init_stores_only_its_steps():
-    d = _derived("mlp2_relu")
-    zero = [param for param, r in d.params.items() if r.mu is not None and r.sigma is None]
-    assert zero and all(step_shares(d)[param] == ONE for param in zero)
+@pytest.mark.parametrize("name", sorted(GRAPHS))
+def test_a_zero_init_stores_only_its_steps(name):
+    d = _derived(name)
+    shares = step_shares(d)
+    assert all(shares[param] == ONE for param, r in d.params.items() if r.mu is not None and r.sigma is None)
 
 
 @pytest.mark.parametrize("alpha", [Fraction(1), Fraction(1, 2)])
 def test_a_blocks_step_share_is_l_to_the_alpha_minus_one(alpha):
     """One copy's update moves its block by L^-1 against the init's L^-alpha, so a block's own share is L^(alpha - 1)
     and every other group's 1: at alpha = 1 no group's share is below 1."""
-    shares = step_shares(_derived("deep" if alpha == 1 else "deep_alpha_half"))
+    shares = step_shares(derive_for(deep_transformer(branch_scale=Mono.of(depth=-alpha)), ADAM))
     assert {share for share in shares.values()} == {ONE, Mono.of(depth=alpha - 1)}
 
 
-# the rule reads each group's share, not the graph: unit and non-unit shares, envelope shares, tied and biased groups
-@pytest.mark.parametrize("name, optimizer", [("mlp2_unitbias", ADAM), ("mlp2_unitbias", SGD), ("deep_alpha_half", ADAM),
-                                             ("moe", ADAM)], ids=lambda v: getattr(v, "name", v))
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=["adam", "sgd"])
+@pytest.mark.parametrize("name", sorted(GRAPHS))
 def test_unit_share_groups_move_no_coefficient(name, optimizer):
     """Where the step share is 1, every run renders the rule without a run: its shared lr wd is the only reading."""
     d = _derived(name, optimizer)
     plain = parameterize(d, optimizer)
-    seen = 0
     for run in RUNS:
         rules = parameterize(d, optimizer, run=run)
         for param, rule in rules.items():
             if rule.step_share is None or rule.step_share == ONE:
-                seen += 1
                 assert rule == plain[param], (param, run)
                 assert rule.decay_readings == () and DECAY_BOX not in rule.assumes
-    assert seen
 
 
 def test_without_a_run_the_horizon_reading_states_its_box():

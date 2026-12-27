@@ -377,13 +377,14 @@ def test_score_bias_fixed_training_matches_executed_table_updates(optimizer, per
             model.step(step + 1)
 
 
-def test_score_bias_limit_training():
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=lambda o: o.name)
+def test_score_bias_limit_training(optimizer):
     from tensor_engine.primitives.score_bias import conformance_graph
 
     base = {"feats": 16, "d_model": 32, "heads": 2, "head_dim": 16, "buckets": 4, "classes": 8}
     tokens, targets, inputs = data(positions=5, dense=8)
     # at r = 8 Adam's O(1/r) error of unrelated rows exceeds the band
-    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, inputs=inputs, gradients=True,
+    cmp = limit_vs_finite(conformance_graph(), optimizer, base, tokens, targets, 2, inputs=inputs, gradients=True,
                           ratios=(16, 32), seeds=Sizing(16, 0.24, 73))
     with Family() as family:
         family.converges(cmp)
@@ -1074,6 +1075,13 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
 
 
 
+
+
+def test_the_cached_mhc_comparison_equals_a_fresh_one():
+    cached = _mhc_compare()
+    fresh = _mhc_compare.__wrapped__()
+    assert parameterize(cached[0], ADAM) == parameterize(fresh[0], ADAM)      # graphs compare by identity
+    assert repr(cached[1]) == repr(fresh[1])        # rows carry NaNs, which are unequal to themselves
 
 
 def test_a_saturated_side_refuses_the_rows_it_feeds_and_no_other():
@@ -2264,14 +2272,15 @@ def test_feature_reduce_limit(act):
             family.match(cmp, 32, names=["grad act", "grad mean", "grad sum"], at_least=3)
 
 
-def test_feature_reduce_over_a_copied_growing_dim_is_lln_there_and_clt_along_its_source():
+@pytest.mark.parametrize("operation", ["mean", "sum"])
+def test_feature_reduce_over_a_copied_growing_dim_is_lln_there_and_clt_along_its_source(operation):
     """A centred hidden vector copied along a second growing dim and reduced over both: a CLT sum along width (its odd
     source varies there), a law of large numbers along the copies (`Layout.sum_of`), matching finite width."""
     g = Graph()
     width, copies, one = g.dim("width", width=1), g.dim("copies", width=1), g.dim("one", base_size=1)
     hidden = g.linear(g.input("x", g.dim("in"), encoding="dense"), width, "W_in")
     copied = g.expand(hidden, (width, copies), "copied", new=(1,))
-    reduced = g.feature_reduce(copied, (width, copies), (one, one), "reduced", "sum", (2, 3), True)
+    reduced = g.feature_reduce(copied, (width, copies), (one, one), "reduced", operation, (2, 3), True)
     g.loss(g.linear(reduced, g.dim("out"), "W_out"))
     tokens, targets, inputs = data(batch=8, positions=4, dense=8)
     cmp = limit_vs_finite(g, SGD, {"in": 16, "width": 16, "copies": 8, "one": 1, "out": 8}, tokens, targets, 0,
@@ -2281,7 +2290,7 @@ def test_feature_reduce_over_a_copied_growing_dim_is_lln_there_and_clt_along_its
             family.match(cmp, ratio, names=["reduced"])
 
 
-@pytest.mark.parametrize("branch", ["regroup and a weight onto b", "regroup read by a square matrix"])
+@pytest.mark.parametrize("branch", [None, "regroup", "regroup and a weight onto b", "regroup read by a square matrix"])
 def test_a_sum_over_copies_stays_lln_beside_an_unrelated_regroup_of_its_dims(branch):
     """A sum over b of a centred source of a copied along b is n times it (LLN), also when another branch reshapes an
     a-tensor into b: that regroup maps only the tensors it carries (`Layout.regrouped`), not every source of a, also
@@ -2295,9 +2304,10 @@ def test_a_sum_over_copies_stays_lln_beside_an_unrelated_regroup_of_its_dims(bra
     x = g.input("x", g.dim("in"), encoding="dense")
     copied = g.expand(g.linear(x, a, "W_in"), (a, b), "copied", new=(1,))
     logits = g.linear(g.feature_reduce(copied, (b,), (a, one), "reduced", "sum", (3,), True), out, "W_out")
-    r = g.reshape(g.linear(x, a, "W_r"), (b,), "r")
-    r = g.linear(r, b, "W_bb") if branch == "regroup read by a square matrix" else r
-    logits = g.add(logits, g.linear(r, out, "W_rout"), "logits")
+    if branch:
+        r = g.reshape(g.linear(x, a, "W_r"), (b,), "r")
+        r = g.linear(r, b, "W_bb") if branch == "regroup read by a square matrix" else r
+        logits = g.add(logits, g.linear(r, out, "W_rout"), "logits")
     if branch == "regroup and a weight onto b":
         logits = g.add(logits, g.linear(g.linear(x, b, "W_b"), out, "W_bout"), "both")
     g.loss(logits, CROSS_ENTROPY)
@@ -3347,7 +3357,7 @@ def test_pairwise_scores_through_growing_regroups_and_copies_match_finite_width(
             "classes": 32}
     tokens, targets, inputs = data(positions=5, dense=8)
     cmp = limit_vs_finite(pairwise_view_graph(kind), SGD, base, tokens, targets, 1, inputs=inputs, gradients=True,
-                          ratios=(32,), seeds=Sizing(32, 0.40 if kind == "expand" else 0.10, 8))
+                          ratios=(32, 64), seeds=Sizing(32, 0.40 if kind == "expand" else 0.10, 8))
     with Family() as family:
         for ratio in cmp.ratios:
             # the gradients fall below the default floor; under expand probs' step-1 change is undetermined

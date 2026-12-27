@@ -1,7 +1,5 @@
 """Constructs the frontend once crashed on (`tests/frontend_cases.py`) trace to the rules of an equivalent form it already
 traced, or are refused with their reason."""
-import pickle
-
 import pytest
 
 from tensor_engine import ADAM, derive_for, parameterize, trace
@@ -20,24 +18,6 @@ COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minu
 def block_of(n):
     """The (stack, block) of a node of `Carried`."""
     return node_block(n, {"blocks": frozenset()})
-
-
-def derivation_inputs(graph):
-    """Everything a derivation reads of a graph, its tensors named by order of first use (parameters by their names);
-    a contraction's ``base_factor`` of 1 is its default."""
-    order = {}
-
-    def of(t):
-        return t.name if t.name in graph.params else order.setdefault(t.name, len(order))
-
-    ops = [(op.kind, [of(t) for t in op.inputs], of(op.output), [d.name for d in op.output.dims],
-            op.param and op.param.name,
-            sorted((k, repr(v)) for k, v in op.attrs.items() if (k, v) != ("base_factor", 1.0))) for op in graph.ops]
-    fields = ("counts", "positions", "uses", "batch", "step_batch", "blind_axes", "dims", "stated", "least_built",
-              "base_uses", "base_depths", "init_laws", "init_constants")
-    return (ops, repr(list(graph.params.values())), [of(t) for t in graph.loss_inputs],
-            [(of(t), repr(o)) for t, o in graph.objectives.items()], [of(t) for t in graph.return_inputs],
-            [of(t) for t in graph.unit_tensors], graph.depth_tied, [pickle.dumps(getattr(graph, f)) for f in fields])
 
 
 def derived(build, example, layouts):
@@ -61,11 +41,11 @@ def neox(qkv):
 
 
 def test_a_stack_level_score_bias_is_not_taken_for_the_residual_stream():
-    """The bias the stack adds to every block's scores is outside the block but not what the blocks carry: the graph,
-    and so its rules, is that of the same bias passed as SDPA's mask."""
-    manual, sdpa = (trace(lambda width, depth: T5(width, depth, causal=False, manual=manual), t5_example, None,
-                          T5_LAYOUTS, axes=AXES).graph for manual in (True, False))
-    assert derivation_inputs(manual) == derivation_inputs(sdpa)
+    """The bias the stack adds to every block's scores is outside the block but not what the blocks carry: the rules
+    are those of the same bias passed as SDPA's mask."""
+    manual = derived(lambda width, depth: T5(width, depth, causal=False, manual=True), t5_example, T5_LAYOUTS)
+    sdpa = derived(lambda width, depth: T5(width, depth, causal=False), t5_example, T5_LAYOUTS)
+    assert rendered(manual) == rendered(sdpa)
 
 
 def test_a_stack_level_table_read_by_every_block_is_one_tensor_along_depth():

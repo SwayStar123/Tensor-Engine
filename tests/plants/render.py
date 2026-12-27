@@ -5,6 +5,7 @@ import functools
 import json
 from dataclasses import replace
 
+import pytest
 import torch
 
 from tensor_engine import ADAM, SGD, Mono, derive_for, export_rules, load_rules, parameterize
@@ -183,7 +184,8 @@ EXPORT_FAULTS = (
 @functools.cache
 def premised_json() -> str:
     """An MLP's export whose parameters carry premises (`tests.test_rules_data._premised_export`)."""
-    return json.dumps(_premised_export())
+    with pytest.MonkeyPatch.context() as patch:
+        return json.dumps(_premised_export(patch))
 
 
 LIMIT = {"output": "p", "growth": {"kind": "mono", "exponents": {"width": "1"}},

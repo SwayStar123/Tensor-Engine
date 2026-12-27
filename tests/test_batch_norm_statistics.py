@@ -277,11 +277,11 @@ def test_width_slopes_match_the_engine_under_batch_statistics(case, base):
         assert mean.value < engine and not extrapolated.rejects(engine, at=competing), (key, mean, extrapolated)
 
 
-def test_a_wrong_lr_exponent_is_detected():
-    """The planted fault of the slope check above (one case: the check does not read the norm's rank). The hidden weight
-    stepped at n times its lr moves its output at the exponent the engine predicts for that rule (`predicted`): outside
-    the band, nearer the wrong exponent than the engine's."""
-    _, d, measured = _slopes("batch_norm_1d", 32, wrong="mid.weight")
+@pytest.mark.parametrize("case, base", [("batch_norm_1d", 32), ("batch_norm_2d", 16)])
+def test_a_wrong_lr_exponent_is_detected(case, base):
+    """The hidden weight stepped at n times its lr moves its output at the exponent the engine predicts for that rule
+    (`predicted`): outside the band, nearer the wrong exponent than the engine's."""
+    _, d, measured = _slopes(case, base, wrong="mid.weight")
     engine, values = measured["delta", "mid.weight"]
     wrong = predicted(d, shifted(d, "mid.weight", WRONG))["delta", "mid.weight"]
     mean = Mean.of(values)

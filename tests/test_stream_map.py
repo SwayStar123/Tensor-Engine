@@ -9,13 +9,15 @@ from functools import partial
 import pytest
 
 from tensor_engine import ADAM, Mono, derive_for
+from tensor_engine.bound_types import quantity_types
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.linting import lint
 from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.primitives.stream_map import conformance_graph
 from tensor_engine.roles import IDENTITY, NORMALISER
-from tensor_engine.validate import SMALL_SIZES, conformance, expected_quantities, measured, off
+from tensor_engine.validate import SMALL_SIZES, conformance, expected_quantities, fired, measured, off
+from tests.test_conformance import _shifted
 
 DEPTH = dict(PRIMITIVES["stream_map"].conformance_case().kwargs)
 TRAINED = partial(conformance_graph, weights=True)
@@ -115,6 +117,36 @@ def test_executed_depth_slopes_are_the_derived_ones(depth_checks):
     assert measured(depth_checks) == expected_quantities(graph, first_step=True)
     assert {("delta", f"map{k}") for k in (1, 2)} <= {(c.quantity, c.name) for c in depth_checks if c.bound}
     assert off(depth_checks, SMALL_SIZES) == []
+
+
+def test_a_branch_written_without_its_depth_factor_fires():
+    checks = conformance(TRAINED(), ADAM, "depth", **DEPTH,
+                         edit_rules=_shifted({("W_b2", "init_std"): Fraction(1)}, "depth"))
+    assert [f for f in fired(checks, SMALL_SIZES) if f.startswith("forward W_b2 ")]
+
+
+@pytest.mark.parametrize("gain", [True, False])
+def test_in_stream_parameters_alone_move_the_stream_at_the_derived_rate(gain):
+    """Stepping only the in-stream gains (biases), nothing else, the change of everything downstream is flat in depth
+    at their derived lr, and leaves it at an lr a depth factor off on each side its row is closed on (an lr too small
+    is on an upper bound's open side)."""
+    build = partial(conformance_graph, gain=gain, bias=not gain)
+    graph = build()
+    stepped = [name for name in graph.params if graph.params[name].trainable]
+    assert stepped == (["ln1", "ln2"] if gain else ["b1", "b2"])        # nothing upstream of the maps steps
+    checks = conformance(build(), ADAM, "depth", **DEPTH)
+    assert measured(checks) == expected_quantities(graph, first_step=True)
+    assert off(checks, SMALL_SIZES) == []
+    # the changes' bounds are the derivation's one-sided types (`bound_types.quantity_types`)
+    typed = {name for quantity, name in quantity_types(derive_for(graph, ADAM), ("delta",))}
+    changes = [c for c in checks if c.quantity == "delta"]
+    assert {c.name for c in changes if c.bound} == typed & {c.name for c in changes}
+    (out,) = [c for c in changes if c.name == "W_out"]
+    for shift in (Fraction(1), Fraction(-1)):       # a branch-internal parameter's lr; one a depth factor too small
+        mutant = conformance(build(), ADAM, "depth", **DEPTH,
+                             edit_rules=_shifted({(name, "lr"): shift for name in stepped}, "depth"))
+        closed = shift > 0 or out.bound is None or out.floor is not None
+        assert bool([f for f in fired(mutant, SMALL_SIZES) if f.startswith("delta   W_out ")]) == closed, shift
 
 
 def test_the_maps_own_changes_summed_over_depth_are_the_streams_change():

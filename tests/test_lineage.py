@@ -39,8 +39,7 @@ VOCAB = 4096
 SEEDS = 16      # draws of the weights behind an executed statistic: its band is read from their spread
 POSITIONS = 8       # tokens per sequence of an executed forward
 EMBED_DIM = 16      # width of the embedding the growth builds read
-GROWTH_SEEDS = 128  # draws for a growth (64 left a 3.3 sigma null miss: findings 2026-11-25); a missed coherence
-# moves the squared growth by the size ratio, 8x, far outside the band
+GROWTH_SEEDS = 256  # draws for a growth (64 left a 3.3 sigma null miss: findings 2026-11-25)
 # the executed growths a lineage reading misses, by graph (tests/known_misses.py)
 GROWTH_MISSES = listed("lineage growth")
 
@@ -437,13 +436,13 @@ def test_relu_squared_as_a_product_has_the_exact_init_moment():
     torch.manual_seed(0)
     model = _relu_squared_model(graph, derivation)
     assert model.scalar_maps["act_squared"].source.name == "W_up"
-    predicted = model.predicted_rms(1)     # one token: the MLP's identity reads no position, attention's enclosures do
+    predicted = model.predicted_rms(8)
     for z, rms in zip(predicted["W_up"], predicted["act_squared"]):
         assert rms == pytest.approx(math.sqrt(1.5) * z ** 2, rel=1e-12)
     errors = []
     for seed in range(SEEDS):
         torch.manual_seed(seed)
-        measured = _measured_rms(_relu_squared_model(graph, derivation), batch=512 * POSITIONS, positions=1)["act_squared"]
+        measured = _measured_rms(_relu_squared_model(graph, derivation))["act_squared"]
         errors.append([(m / rms) ** 2 - 1 for m, rms in zip(measured, predicted["act_squared"])])
     for layer_errors in zip(*errors):
         _agrees(layer_errors, tests=len(predicted["act_squared"]))
@@ -516,10 +515,10 @@ def test_a_sum_of_attends_sharing_their_weights_keeps_its_moment_and_rejects_its
         ms = {op.output.name: out.double().pow(2).mean().item() for op, _, _, out in model.tape}
         errors.append(ms["sum"] / (ms["attended"] + ms["attended2"]) - 1)
     _agrees(errors)     # no cross moment
-    predicted = model.predicted_rms(1, batch=256)     # the identity holds at every length; 8 keys cost minutes
+    predicted = model.predicted_rms(8, batch=256)
     assert predicted["sum"][0] ** 2 == pytest.approx(predicted["attended"][0] ** 2 + predicted["attended2"][0] ** 2)
     with pytest.raises(DerivationError) as error:
-        step_constants(model, ADAM, batch=2, seq_len=1, betas=DEFAULT_BETAS)
+        step_constants(model, ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
     assert str(error.value) == str(found) + ": its first-step constant has no rule for correlated operands"
 
 
@@ -1392,7 +1391,7 @@ def test_a_scalar_function_of_a_tensor_not_gaussian_at_init_rejects(body, source
     assert set(found) == {"mul"} and model.scalar_maps == {}
     assert provenance.init_provenance(traced.graph).law.get(source) != "gaussian"
     with pytest.raises(DerivationError) as error:
-        model.predicted_rms(1)      # attention's enclosures at 8 keys cost minutes
+        model.predicted_rms(8)
     assert str(error.value) == f"{found['mul']}: its init moment has no rule for correlated operands"
 
 

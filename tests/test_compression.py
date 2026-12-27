@@ -164,7 +164,7 @@ def test_values_and_logits_of_one_normed_input_pool_coherent():
     reading the engine gave it before (executed: slope -0.04 against its -1/2)."""
     shared, own = _shared_pool_read(False), _shared_pool_read(True)
     assert validate.off([shared, own], SHARED_POOL_SIZES) == []
-    assert validate.fired([replace(shared, engine=own.engine)], SHARED_POOL_SIZES)     # the CLT reading is excluded
+    assert validate.fired([replace(shared, engine=own.engine)], SHARED_POOL_SIZES)
 
 
 def test_pool_forward_averages_independent_positions_down_by_the_block():
@@ -1489,6 +1489,18 @@ def test_concat_along_positions_runs_on_activations_and_on_keys():
     assert run(ops["values"], [a, b], None, None).shape == (2, 9, 4, 8)
 
 
+def test_the_v4_style_graph_executes_with_its_objective():
+    """One forward / backward / step of the keymask conformance graph: the joint softmax over the window and the
+    selected compressed keys, the indexer trained only by its objective (detached input)."""
+    from tensor_engine.primitives.keymask import conformance_graph
+    from tensor_engine.validate import measure, seed_mean
+    base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
+    _, _, data, _ = measure(conformance_graph(), ADAM, "width", (1, 2), base, {}, seq=8, batch=2, seeds=1)
+    for key in [("forward", "far"), ("grad", "selector"), ("param", "W_qi"), ("delta", "attended"),
+                ("forward", "probs")]:
+        assert math.isfinite(seed_mean(key[0], data[2][key])) and seed_mean(key[0], data[2][key]) > 0, key
+
+
 # ----- sink_softmax ---------------------------------------------------------------------------------------------------
 
 def test_sink_softmax_weights_sum_to_one_minus_the_sink():
@@ -1600,7 +1612,7 @@ def test_predicted_rms_rejects_attention_whose_values_are_its_keys_at_attend():
         model.predicted_rms(8)
 
 
-def _v4_graph(growing_input: bool, separate_values: bool = True, window: int = 4, top: int = 2) -> Graph:
+def _v4_graph(growing_input: bool, separate_values: bool = True) -> Graph:
     """`keymask.conformance_graph` from a fixed-size input or (``growing_input``) one of the width's i.i.d.
     coordinates, with the values projected apart from the keys (their own block pooling) or (not
     ``separate_values``) equal to them."""
@@ -1614,14 +1626,14 @@ def _v4_graph(growing_input: bool, separate_values: bool = True, window: int = 4
     if separate_values:
         v = g.linear(h, (heads, hd), "W_v")
         values = [v, g.pool(v, g.linear(h, (heads, hd), "W_zv", zero_init=True), block, "v_pooled")]
-    near = g.keymask(g.contract(q, kv, over=hd, name="scores_near"), "near", "window", count=window)
+    near = g.keymask(g.contract(q, kv, over=hd, name="scores_near"), "near", "window", count=4)
     detached = g.stop_gradient(h, "h_detached")
     qi = g.norm(g.linear(detached, di, "W_qi"), "qi", gain=False)
     ki = g.norm(g.pool(g.linear(detached, di, "W_ki"), g.linear(detached, di, "W_zi", zero_init=True), block,
                        "ki_pooled", bias=False), "ki", gain=False)
     selector = g.keymask(g.contract(qi, ki, over=di, name="index"), "selector", "blocks", block=block)
     g.loss(selector)
-    far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=top)
+    far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=2)
     probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
     values = g.concat(values, (heads, hd), "values", along="positions")
     g.loss(g.linear(g.attend(probs, values, "attended"), g.dim("classes"), "W_out"))
@@ -1636,18 +1648,16 @@ def test_predicted_rms_runs_through_the_new_primitives():
     assert [c.op for c in found] == ["far"]
     # the values read x only through a random map of its fixed features: attend reads them given x
     assert "attended" in next(s.at for s in stated if s.name == GIVEN_INPUT.name)
-    # one window key and one group: the core's softmax-moment enclosures at 4 and 2 take minutes and predict no more
-    g = _v4_graph(True, window=2, top=1)
+    g = _v4_graph(True)
     assert correlated_operands(g)[0] == []
     d = derive_for(g, ADAM)
     base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
-    ratios, rms = [], None
+    ratios = []
     for seed in range(WEIGHT_DRAWS):
         torch.manual_seed(seed)
         model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
-        if rms is None:     # read off the rules and shapes, not the weights
-            rms = model.predicted_rms(4)
-            assert all(math.isfinite(v[0]) for name, v in rms.items() if name not in ("probs",)), rms
+        rms = model.predicted_rms(8)
+        assert all(math.isfinite(v[0]) for name, v in rms.items() if name not in ("probs",)), rms
         # the pooled values: an average of 2 independent positions at uniform weights (zero-init logits)
         _, rec = model(None, record=True, inputs={"x": torch.randn(64, 8, 32)})
         ratios.append(rec["kv_pooled"][0].pow(2).mean().sqrt().item() / rms["kv_pooled"][0])

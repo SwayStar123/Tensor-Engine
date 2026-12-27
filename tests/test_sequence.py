@@ -1,12 +1,13 @@
 """Sequence-length axis: attention averaging over T key positions (the muS observation)."""
 import math
+from dataclasses import replace
 from fractions import Fraction
 from functools import lru_cache
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, Assumptions, Graph, Mono, derive, derive_for, parameterize
+from tensor_engine import ADAM, Assumptions, Graph, Mono, derive, derive_for, parameterize, validate
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.graph import AVERAGED, Count, Reduction, along_scale
 from tensor_engine.errors import DerivationError
@@ -14,12 +15,14 @@ from tensor_engine.exponents import mono_max
 from tensor_engine.provenance import across_overlaps, along_ray, core_overlaps
 from tensor_engine.primitives.base import stored_std
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
+from tensor_engine.validate import Check
 
 from tensor_engine.model_zoo.models import attention_block
 
 from tests.known_misses import listed
 from tests.slope_null import expected_miss
 
+from .slope_checks import ratio_check, ratio_seeds, slope_check
 from .lean_runner import requires_lean
 
 T = lambda p: Mono.of(seq=p)  # noqa: E731
@@ -456,6 +459,47 @@ def _normed_attention(own_values: bool, seq: Mono, normed: bool = True, features
     return g
 
 
+# T = 64..1024 at d = 16 over a 2-feature input: the scores' part of the read's mean square (~ var(z) / features) is
+# above the values' mean part (~ log T / T, causal rows) from the base
+NORMED_ATTENTION = dict(base={"feats": 2, "d": 16, "heads": 2, "hd": 8, "hv": 16, "out": 4}, seq=64, batch=1)
+NORMED_ATTENTION_SEEDS = 8
+ATTENTION_NULL_UNDERIVED = "finite-window null and operating-point rejection rates not derived"
+
+
+def _record_attention_measurement(record_property, name, check):
+    assert check.uncalibrated == ATTENTION_NULL_UNDERIVED
+    record_property(name, dict(engine=check.engine, measured=check.measured, se=check.se,
+                               status=f"uncalibrated: {check.uncalibrated}"))
+
+
+def _normed_attention_read(own_values: bool):
+    graph = _normed_attention(own_values, T(1))
+    return replace(ratio_check(graph, derive_for(graph, ADAM), ADAM, "seq", (1, 4, 16), quantity="forward", num="o",
+                               den="W_v", seeds=NORMED_ATTENTION_SEEDS, positions=T(1), **NORMED_ATTENTION),
+                   uncalibrated=ATTENTION_NULL_UNDERIVED)
+
+
+@pytest.mark.usefixtures("one_thread")
+def test_measure_attention_over_values_of_their_own_input(record_property):
+    """Uncalibrated control measurement; causal/window bias and a null acceptance band remain underived."""
+    _record_attention_measurement(record_property, "own_values", _normed_attention_read(True))
+
+
+@pytest.mark.usefixtures("one_thread")
+def test_measure_attention_over_maps_of_one_normed_input(record_property):
+    """Records the read over values of one normed fixed-size input along seq at a fixed width (the engine: flat, the
+    score-value covariance over a fixed-size Gram); not gated, the finite-window null is not derived."""
+    _record_attention_measurement(record_property, "shared_values", _normed_attention_read(False))
+
+
+RATIOS = (1, 4, 16)
+
+
+def _joint_check(engine: float, seeds, varying: bool) -> Check:
+    return slope_check("forward", "o / W_v", engine, RATIOS, seeds, varying=varying,
+                       uncalibrated=ATTENTION_NULL_UNDERIVED)
+
+
 @pytest.mark.parametrize("beta, read", [("0", "0"), ("1/2", "-1/4"), ("1", "-1/2")])
 def test_attention_whose_logits_shrink_reads_their_scale(beta, read):
     """One fixed-size normed input, seq ~ width, derived scores width^-1/2: the read is max(seq^-beta/2, sd(scores)
@@ -752,3 +796,58 @@ def test_a_decided_read_derives_the_eps_crossover_of_norms_downstream():
     so the norm's eps crossover is derived and no issue is reported."""
     d = derive(attention_block("norm", True, seq=N(1), vocab=N(1)))
     assert d.issues == [] and d.eps_crossovers() == {("attn_norm", "width")}
+
+
+# Tokens uniform over 4096 ids (independent positions, beta = 1): the ids' Gram decays like 1 / T, so past it the read
+# keeps the maps' overlap, var(scores) max(1 / vocab, 1 / d_model) (`overlap.decide`): along seq at a fixed vocabulary
+# Theta(1); on the joint ray the vocabulary grows like the width (4096 d_model / 16), so the overlap is d_model^-1/2
+TOKEN_ATTENTION = dict(base={"vocab": 4096, "d_model": 16, "heads": 1, "head_dim": 16}, batch=1, seeds=6)
+# the derivation grid's three attention graphs (`tests/derivation_grid.py`): attn_plain, attn_scaled, attn_norm_unit
+OUTPUTS = {"plain": ("plain", False), "scaled": ("scaled", False), "norm_unit": ("norm", True)}
+
+
+@lru_cache(maxsize=None)
+def _token_attention_seeds(output: str, own_values: bool, joint: bool):
+    """The read attn / W_v of the ``output`` graph along seq at a fixed width (T = 256..4096) or along width with seq
+    tied to it (T = 64..1024, d_model = 16..256, vocab = 4096..65536) (`ratio_seeds`)."""
+    graph = attention_block(*OUTPUTS[output], seq=Mono.of(width=1) if joint else T(1), own_values=own_values,
+                            vocab=Mono.of(width=1) if joint else None)
+    axis, seq, positions = ("width", 64, Mono.of(width=1)) if joint else ("seq", 256, T(1))
+    return ratio_seeds(graph, derive_for(graph, ADAM), ADAM, axis, RATIOS, quantity="forward", num="attn", den="W_v",
+                       seq=seq, positions=positions, **TOKEN_ATTENTION)
+
+
+def _token_attention_read(output: str, own_values: bool, joint: bool):
+    engine, seeds, varying = _token_attention_seeds(output, own_values, joint)
+    return slope_check("forward", "attn / W_v", engine, RATIOS, seeds, varying=varying,
+                       uncalibrated=ATTENTION_NULL_UNDERIVED)
+
+
+@lru_cache(maxsize=None)
+def _repeating_token_attention_read(joint: bool):
+    """The read attn / W_v over 16 ids at value_independence 0 (repeating ids: values fully correlated), derived under
+    that assumption, along seq at d_model = 32 (T = 64..1024) or along width with seq tied to it (d_model = 16..256)."""
+    graph = attention_block(seq=Mono.of(width=1) if joint else T(1))
+    derivation = derive_for(graph, ADAM, Assumptions(value_independence="0"))
+    axis, base, positions = ("width", {**TOKEN_ATTENTION["base"], "vocab": 16}, Mono.of(width=1)) if joint else (
+        "seq", {**TOKEN_ATTENTION["base"], "vocab": 16, "d_model": 32, "head_dim": 32}, T(1))
+    return replace(ratio_check(graph, derivation, ADAM, axis, (1, 4, 16), quantity="forward", num="attn", den="W_v",
+                               base=base, seq=64, positions=positions, batch=1, seeds=6, seed_offset=100),
+                   uncalibrated=ATTENTION_NULL_UNDERIVED)
+
+
+@pytest.mark.parametrize("gate", [validate.off, validate.fired,
+                                  pytest.param(lambda checks, allowance: checks[0].seen(allowance, 0.05), id="seen")])
+@pytest.mark.parametrize("slope", [0., -0.5, 2.])
+def test_uncalibrated_attention_measurements_refuse_agreement_and_separation_gates(monkeypatch, gate, slope):
+    """Even zero sampling noise cannot calibrate causal/window bias or a rejection rate."""
+    seeds = [[ratio ** slope] * 4 for ratio in RATIOS]
+    monkeypatch.setattr(f"{__name__}.ratio_check", lambda *args, **kwargs: Check("forward", "ratio", 0., slope, 0., 4))
+    monkeypatch.setattr(f"{__name__}._token_attention_seeds", lambda *args: (0., seeds, False))
+    checks = [_joint_check(0., seeds, False), _normed_attention_read(False),
+              _token_attention_read("plain", False, True),
+              _repeating_token_attention_read.__wrapped__(False)]
+    for check in checks:
+        assert check.uncalibrated == ATTENTION_NULL_UNDERIVED
+        with pytest.raises(ValueError, match="uncalibrated: finite-window null.*no gate"):
+            gate([check], 0.15)

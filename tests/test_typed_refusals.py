@@ -12,7 +12,7 @@ from torch import nn
 
 from experiments.fuzz.graphs import OPTIMIZERS, build, random_recipe
 from tensor_engine import derive_for, parameterize, validate
-from tensor_engine.calculus import LION, MUON, SGD, ADAM
+from tensor_engine.calculus import LION, ADAM
 from tensor_engine.frontend import Traced, canonical_graph
 from tensor_engine.graph import Graph
 from tensor_engine.errors import (REFUSALS, DerivationError, FrontendError, LimitRefusal,
@@ -24,10 +24,6 @@ from tensor_engine.tp.reference import limit_reference
 REQUIRED = {"dropout_stack": {"alpha": 0}, "prenorm_tanh_stack": {"alpha": 0}, "topk_moe": {"growing_experts": True}}
 ZOO = {name: fn for name, fn in inspect.getmembers(models, inspect.isfunction) if fn.__module__ == models.__name__}
 EVERY_OPTIMIZER = tuple(OPTIMIZERS.values())
-# zoo models whose default build is a golden grid graph: `tests/golden/derivation/<shard>.txt` pins its derivation and
-# rules under SGD, Adam and Muon (`tests/derivation_grid.py`), so only the other optimizers are run here
-GOLDEN = {"mlp": "mlp2_relu", "transformer": "transformer", "deep_transformer": "deep", "attention_block": "attn_plain",
-          "hdit_graph": "hdit", "hourglass": "hourglass", "readout_into_stack": "readout_stack"}
 
 
 def refusal_or_none(graph, optimizer):
@@ -46,9 +42,8 @@ def zoo_graph(name):
     return built[0] if isinstance(built, tuple) else built    # slow_stream also returns its scales
 
 
-@pytest.mark.parametrize("name, optimizer", [
-    pytest.param(name, o, id=f"{name}-{o.name}") for name in sorted(ZOO) for o in EVERY_OPTIMIZER
-    if name not in GOLDEN or o not in (SGD, ADAM, MUON)])
+@pytest.mark.parametrize("optimizer", EVERY_OPTIMIZER, ids=lambda o: o.name)
+@pytest.mark.parametrize("name", sorted(ZOO))
 def test_zoo_models_derive_or_refuse_with_a_reason(name, optimizer):
     refusal_or_none(zoo_graph(name), optimizer)
 

@@ -10,6 +10,7 @@ import pytest
 
 import tensor_engine
 from tensor_engine import ADAM, DUAL, SGD, Graph, derive_for, provenance, rule_memo, solve
+from tensor_engine.calculus import Optimizer
 from tensor_engine.assumptions import Propagation, Stated
 from tensor_engine.claims.core import (_USED, Claim, attributing, claim_reads, claims_used, log_claim_reads, read_under,
                                        regimes_read, shifted)
@@ -23,7 +24,8 @@ from tensor_engine.rules import CHANGE_CHANNELS, Assumptions
 from tests.cached import copied
 
 L = Mono.of(depth=1)
-# Optimizers reaching different rule branches; the memo reads none of them
+# One optimizer per distinct set of rule branches on the two graphs below (measured over every exported optimizer: the
+# others repeat one of these; `test_the_representative_optimizers_cover_every_exported_optimizers_rule_branches`)
 OPTIMIZERS = (SGD, ADAM, DUAL)
 
 
@@ -83,6 +85,26 @@ def _tied_depth_stack_evaluations(graph, derived):
     return [shifted("W_down", L), shifted("embed", ONE), shifted("embed", L * -1)]
 
 
+def branch_sets(optimizer):
+    """The rule branches ``optimizer``'s derivation reaches on each of the two graphs."""
+    sets = []
+    for case in (free_multiplier_case, tied_depth_stack_case):
+        with semantics.record_branches() as branches:
+            derive_for(case()[0], optimizer)
+        sets.append(frozenset(map(repr, branches)))
+    return tuple(sets)
+
+
+def test_the_representative_optimizers_cover_every_exported_optimizers_rule_branches():
+    exported = {name: getattr(tensor_engine, name) for name in tensor_engine.__all__
+                if isinstance(getattr(tensor_engine, name), Optimizer)}
+    reached = {name: branch_sets(optimizer) for name, optimizer in exported.items()}
+    by_optimizer = {id(exported[name]): branches for name, branches in reached.items()}
+    representatives = [by_optimizer[id(optimizer)] for optimizer in OPTIMIZERS]
+    assert len(set(representatives)) == len(OPTIMIZERS)
+    assert [name for name, branches in reached.items() if branches not in representatives] == []
+
+
 def test_a_rule_that_raises_leaves_no_claim_log_set(monkeypatch):
     primitive = tensor_engine.primitives.PRIMITIVES["linear"]
 
@@ -112,9 +134,8 @@ def test_a_rule_patched_between_two_calls_reaches_the_second(monkeypatch):
     assert all(map(str.__ne__, patched, before)) and patched == [observed(run)[1] for run in runs]
 
 
-@pytest.mark.parametrize("case, optimizer", [(free_multiplier_case, ADAM),       # (its evaluations are the slow ones)
-                                             *((tied_depth_stack_case, o) for o in OPTIMIZERS)],
-                         ids=lambda v: getattr(v, "name", getattr(v, "__name__", None)))
+@pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)
+@pytest.mark.parametrize("case", [free_multiplier_case, tied_depth_stack_case])
 def test_a_memoised_derivation_and_evaluations_equal_the_unmemoised_ones(monkeypatch, case, optimizer):
     graph, evaluations_of = case()
     derived, derivation = observed(lambda: derive_for(graph, optimizer))
@@ -329,24 +350,16 @@ def built_parts_observed(monkeypatch, d, swept_memo: bool):
         patch.setattr(solve, "_sweep", lambda *args, **kwargs: sweeps.append(1) or real(*args, **kwargs))
         if not swept_memo:
             patch.setattr(provenance, "rule_memo", SimpleNamespace(
-                scales_key=lambda scales: object(), token=rule_memo.token, recorded=rule_memo.recorded,
-                once=lambda key, kept, compute: compute()))
+                param_key=lambda p: object(), recorded=rule_memo.recorded, delta_terms=rule_memo.delta_terms))
         with claims_used() as claims, semantics.record_branches() as branches:
             parts = provenance.built_parts(d)
     return repr((parts, claims, sorted(map(repr, branches)))), len(sweeps)
 
 
-def two_heads() -> Graph:
-    """Two heads reading one hidden: their uses' built parts scale the upstream updates alike."""
-    graph = Graph()
-    d, out = graph.dim("d", width=1), graph.dim("out")
-    h = graph.act(graph.linear(graph.input("x", graph.dim("in"), encoding="dense"), d, "W_in"), "relu", name="act")
-    graph.loss(graph.add(graph.linear(h, out, "W_a"), graph.linear(h, out, "W_b"), "sum"))
-    return graph
-
-
-def test_the_built_parts_sweep_memo_is_exercised_and_transparent(monkeypatch):
-    d = derive_for(two_heads(), ADAM)
+@pytest.mark.parametrize("optimizer", OPTIMIZERS, ids=lambda o: o.name)
+def test_the_built_parts_sweep_memo_is_exercised_and_transparent(monkeypatch, optimizer):
+    graph, _ = free_multiplier_case()
+    d = derive_for(graph, optimizer)
     memoised, memoised_sweeps = built_parts_observed(monkeypatch, d, True)
     plain, plain_sweeps = built_parts_observed(monkeypatch, d, False)
     assert memoised_sweeps < plain_sweeps       # a repeated scaled parameterization was swept once
@@ -355,7 +368,8 @@ def test_the_built_parts_sweep_memo_is_exercised_and_transparent(monkeypatch):
 
 def test_the_built_parts_sweep_memo_is_not_replayed_while_regimes_are_read(monkeypatch):
     """(Its derivation's own backward readings do not run inside a real `regimes_read`: the predicate is forced.)"""
-    d = derive_for(two_heads(), ADAM)
+    graph, _ = free_multiplier_case()
+    d = derive_for(graph, ADAM)
     monkeypatch.setattr(provenance, "regimes_active", lambda: True)
     _, inside = built_parts_observed(monkeypatch, d, True)
     assert inside == built_parts_observed(monkeypatch, d, False)[1]     # every sweep ran

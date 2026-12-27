@@ -133,12 +133,10 @@ def test_the_quad_table_is_read_only_under_a_stamp_naming_the_library_and_its_so
         assert quad_table.entries.__wrapped__() == ({"k": "ok 1 1"} if read else {})
 
 
-def test_the_core_reproduces_a_moment_and_an_abs_cells_replies():
-    """A spot check of the generated replies at the middle cell of the two cheap kinds (softmax, rows and chi cells
-    take 20-300 s each; the sources digest above covers a stale table, git a hand edit, `--write` the whole table)."""
+def test_the_core_reproduces_the_quad_tables_replies_at_every_hundredth_cell():
+    """A spot check of the generated replies (the whole table: `python -m tensor_engine.quad_table --write` and git)."""
     table = json.loads(quad_table.TABLE.read_text())
-    cells = [[c for c in table["cells"] if c[0] == kind] for kind in ("moment", "abs")]
-    replies = quad_table.generate([kind[len(kind) // 2] for kind in cells], 1)
+    replies = quad_table.generate(table["cells"][::100], 1)
     assert replies and all(table["replies"][key] == reply for key, reply in replies.items())
 
 
@@ -244,9 +242,8 @@ def test_hermite_coefficients_of_an_activation_nonzero_at_zero_are_read_unscaled
 
 def test_a_small_rms_sigmoid_correlation_is_certified_tight():
     """Hermite reads are centred on fn(0) (`_centre`), so sigmoid's 1/2 offset no longer sets the refinement tolerance:
-    at an input RMS below the V4.1 gate's (the offset larger relative to the signal) the correlation enclosure is
-    certified within the core's tolerance (it was refused); the RMS has tabled core replies, so no 100 s request."""
-    lo, hi = act_corr_bound("sigmoid", 1e-4, 0.0039)
+    at the V4.1 gate's input RMS the correlation enclosure is certified within the core's tolerance (it was refused)."""
+    lo, hi = act_corr_bound("sigmoid", 0.0057442, 0.0039)
     assert 0 < lo <= hi <= 1 and hi - lo < 1e-9, (float(lo), float(hi))
 
 
@@ -290,47 +287,52 @@ def test_uncorrelated_entries_keep_exactly_zero_covariance_through_an_activation
     np.testing.assert_allclose(np.diag(out.second(3)), 1.0, rtol=1e-15)
 
 
-# composite Gauss-Legendre on [-14, 14] (the mass past 14 is below 1e-42), split at 0: exact to float64 rounding for the
-# tanh / silu integrands below (analytic in a strip of half-width >= pi/4 in z), against enclosures over 1e-8 wide
-_PANELS = np.array([-14.0, -10.0, -6.0, -3.0, 0.0, 3.0, 6.0, 10.0, 14.0])
-_NODES, _WEIGHTS = np.polynomial.legendre.leggauss(48)
-_Z = ((_PANELS[1:] + _PANELS[:-1]) / 2 + np.outer(_NODES, np.diff(_PANELS)) / 2).T.ravel()
-_W = (np.outer(_WEIGHTS, np.diff(_PANELS)) / 2).T.ravel() * np.exp(-_Z * _Z / 2) / math.sqrt(2 * math.pi)
-
-
 def _corr_reference(f, r, rho):
-    """E f(rX) f(rY) / E f(rX)^2 at correlation rho by 2-D quadrature, f on numpy arrays."""
-    y = f(r * (rho * _Z[:, None] + math.sqrt(1 - rho ** 2) * _Z[None, :]))
-    x = f(r * _Z)
-    return float((_W * x) @ (y @ _W) / (_W @ (x * x)))
+    """E f(rX) f(rY) / E f(rX)^2 at correlation rho to 30 digits (nested mpmath quadrature), f on mpmath numbers."""
+    with mpmath.workdps(30):
+        scale, rho = mpmath.mpf(r), mpmath.mpf(rho)
+        c = mpmath.sqrt(1 - rho ** 2)
+        edges = [-14, -3, 0, 3, 14]
+        inner = lambda x: mpmath.quad(lambda w: f(scale * (rho * x + c * w)) * mpmath.exp(-w * w / 2), edges)    # noqa: E731
+        cross = mpmath.quad(lambda x: f(scale * x) * mpmath.exp(-x * x / 2) * inner(x), edges) / (2 * mpmath.pi)
+        second = mpmath.quad(lambda x: f(scale * x) ** 2 * mpmath.exp(-x * x / 2), edges) / mpmath.sqrt(2 * mpmath.pi)
+        return cross / second
+
+
+def _program_function(fn):
+    b, out = _program(fn)
+    return lambda x: _run(b.instructions, x, MP)[out]
 
 
 def _sigmoid(x):
-    return 1 / (1 + np.exp(-x))
+    return 1 / (1 + mpmath.exp(-x))
 
 
-# f and f' by hand (numpy), independent of `Program` and `Program.derivative`
-FUNCTIONS = {"tanh": np.tanh, "silu": lambda x: x * _sigmoid(x)}
-DERIVATIVES = {"tanh": lambda x: 1 - np.tanh(x) ** 2,
+# fn' by hand (mpmath), independent of `Program.derivative`
+DERIVATIVES = {"tanh": lambda x: 1 - mpmath.tanh(x) ** 2,
                "silu": lambda x: _sigmoid(x) * (1 + x * (1 - _sigmoid(x)))}
 
 
 @pytest.mark.parametrize(("fn", "rho", "width"), [("tanh", 0.9, 2e-6), ("silu", -0.7, 1e-7)])
 def test_mehler_enclosure_contains_the_reference(fn, rho, width):
-    """`act_corr_bound` contains a quadrature reference, within its stated width at r = 1, and `constants.act_corr` reads
+    """`act_corr_bound` contains a 30-digit reference, within its stated width at r = 1, and `constants.act_corr` reads
     its midpoint."""
     lo, hi = act_corr_bound(fn, 1.0, rho)
-    assert lo <= _corr_reference(FUNCTIONS[fn], 1.0, rho) <= hi, (fn, rho, float(lo), float(hi))
+    reference = _corr_reference(_program_function(fn), 1.0, rho)
+    with mpmath.workdps(30):
+        assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
     assert hi - lo < width, float(hi - lo)
     assert constants.act_corr(fn, 1.0, rho) == float((lo + hi) / 2)
 
 
 @pytest.mark.parametrize(("fn", "rho", "width"), [("tanh", 0.5, 1e-7), ("silu", -0.7, 1e-6)])
 def test_derivative_mehler_enclosure_contains_the_reference(fn, rho, width):
-    """The derivative's `act_corr_bound` (`derivative=True`) contains a quadrature reference computed from fn' written
+    """The derivative's `act_corr_bound` (`derivative=True`) contains a 30-digit reference computed from fn' written
     by hand, within its stated width at r = 1, and `constants.act_corr_map` reads its midpoint."""
     lo, hi = act_corr_bound(fn, 1.0, rho, derivative=True)
-    assert lo <= _corr_reference(DERIVATIVES[fn], 1.0, rho) <= hi, (fn, rho, float(lo), float(hi))
+    reference = _corr_reference(DERIVATIVES[fn], 1.0, rho)
+    with mpmath.workdps(30):
+        assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
     assert hi - lo < width, float(hi - lo)
     assert constants.act_corr_map(fn, 1.0, derivative=True)(rho) == float((lo + hi) / 2)
 
@@ -354,7 +356,7 @@ NEAR_ONE = [("tanh", 1.0, 0.9), ("tanh", 1.0, 0.99), ("silu", 2.0, 0.9), ("gelu_
 @pytest.mark.parametrize(("fn", "r", "rho"), NEAR_ONE)
 def test_the_higher_totals_certify_derivative_maps_near_one(fn, r, rho):
     """Near rho = 1 the interpolant tails from M_2 and M_3 narrow the derivative map's enclosure over 10-fold past the
-    slope tail alone, enough for `constants.act_corr_map` to read it, and it holds a quadrature reference."""
+    slope tail alone, enough for `constants.act_corr_map` to read it, and it holds a 30-digit reference."""
     lo, hi = act_corr_bound(fn, r, rho, derivative=True)
     totals, coefficients = gauss_quad.hermite_coefficients(fn, r, derivative=True)
     assert None not in totals
@@ -364,7 +366,9 @@ def test_the_higher_totals_certify_derivative_maps_near_one(fn, r, rho):
     assert lo >= sloped_lo and hi <= sloped_hi and hi - lo < (sloped_hi - sloped_lo) / 10
     assert constants.act_corr_map(fn, r, derivative=True)(rho) == float((lo + hi) / 2)
     if fn in DERIVATIVES:
-        assert lo <= _corr_reference(DERIVATIVES[fn], r, rho) <= hi, (fn, rho, float(lo), float(hi))
+        reference = _corr_reference(DERIVATIVES[fn], r, rho)
+        with mpmath.workdps(30):
+            assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
 
 
 def _poisson(lam: Fraction, terms: int = 21):

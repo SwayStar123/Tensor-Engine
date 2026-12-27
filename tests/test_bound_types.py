@@ -9,58 +9,21 @@ import pytest
 
 from tensor_engine import Assumptions, rules
 from tensor_engine.bound_types import UPPER_MARK, tagging
-from tensor_engine.claim_readers import readers
 from tensor_engine.claims import CLAIMS
 from tensor_engine.claims.attainment import (InitStructure, Key, Symbolic, Unattained, attains_table, gated,
                                              settled)
 from tensor_engine.claims.core import Bounds, shifted
 from tensor_engine.exponents import carries_axis
 from tensor_engine.onset import zero_at_init
-from tests.test_claims_positivity import GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops
+from tests.test_claims_positivity import (GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops,
+                                          returned)  # noqa: F401  (`returned`: every key the rules return)
 
 
-# engine reads of claims that declare no bounds, reviewed: none returns such a claim's term as a rule's bound
-UNDECLARED_READS = {
-    "balanced_unit_rows": {"update_norms.Balanced.entry"},
-    "centred_mean_square": {"defn.laws._normalised", "primitives.norm.Norm.first_step"},
-    "delta_rule_decay_weights": {"primitives.delta_rule.effective_memory"},
-    "delta_rule_state_cap": {"primitives.delta_rule.effective_memory"},
-    "flat_singular_value": {"calculus.Orthogonal.entry", "calculus._singular"},
-    "kronecker_damping": {"calculus.Kronecker.eps"},
-    "kronecker_rank_one": {"calculus.Kronecker.entry"},
-    "lipschitz_growth_algebra": {"lipschitz_growth._combine", "lipschitz_growth._exp_growth"},
-    "netsor_moment_master_joint_pl": {"tp.claim_bridge.hat_covariance", "tp.claim_bridge.zdot_coefficient"},
-    "norm_sign_equivariant": {"defn.slots._wire"},
-    "qk_clip": {"update_norms.clip_factor"},
-    "readout_coherence": {"step_constants.wishart_inv_width"},
-    "rope_pair_zero_cross_moment": {"measurable._uncorrelated"},
-    "rotated_damping": {"calculus.Rotated._rotated", "calculus.Rotated.eps"},
-    "sde_decay_displacement": {"core.schedule"},
-    "sde_filtered_noise": {"core.schedule"},
-    "sde_fixed_integrated_covariance": {"core.schedule"},
-    "sde_fixed_matching": {"core.schedule"},
-    "sde_fixed_mean_response": {"core.schedule"},
-    "sde_step_rms": {"core.schedule"},
-    "sde_transform_response": {"core.schedule"},
-    "sink_softmax_backward_second_moment": {"primitives.sink_softmax.SinkSoftmax.first_step"},
-    "slice_flip_zero_cross_moment": {"measurable._uncorrelated"},
-    "softmax_backward_second_moment": {"primitives.feature_softmax.member_moments", "primitives.pool.Pool.first_step",
-                                       "primitives.pool._shared_input", "primitives.softmax.Softmax.first_step"},
-    "step_function_space_coherent": {"step_constants.ParamStep.shared_factor", "step_constants.shared_factor"},
-    "step_function_space_sign": {"step_constants.sign_function_space"},
-    "step_gain_gaussian": {"step_constants.expected_l1"},
-    "step_norm_mean": {"step_constants.chi_mean"},
-    "sum_of_mean_plus_noise": {"primitives.depth_read.DepthRead.rule_set.forward", "rules.init_gain",
-                               "tp.claim_bridge.sum_power"},
-}
-
-
-def test_every_claim_the_engine_reads_declares_its_bounds_or_is_reviewed():
-    """A term's type starts from its claim's bounds (a claim without them is typed witnessed): every engine function
-    reading a claim that declares none is listed (`claim_readers` covers every runtime reading:
-    `test_claims.test_every_claim_a_derivation_computes_from_is_read_statically`)."""
-    undeclared = {name: set(by) for name, by in readers().items() if CLAIMS[name].bounds is None}
-    assert undeclared == UNDECLARED_READS
+def test_every_claim_a_rule_reads_declares_its_bounds(returned):
+    """The claims behind every term the rules return, over the positivity graphs and configurations, declare what
+    their Lean conclusion pins: a term's type starts from its claim's."""
+    read = {key[2] for key in returned} - {"passthrough"}
+    assert not sorted(name for name in read if CLAIMS[name].bounds is None)
 
 
 def _exposure(factor) -> str:
@@ -145,17 +108,17 @@ def test_a_gradient_summed_over_consumers_rests_on_a_witness_or_a_stated_noncanc
     from tensor_engine.model_zoo.models import transformer
     from tensor_engine.solve import upstream_params
 
-    def charged(d, name="consumer-sum noncancellation"):
+    def charged(a, name="consumer-sum noncancellation"):
+        d = derive_for(transformer(), ADAM, a)
         stated = next((s for s in d.stated if s.name == name), None)
         return d, stated, {name for name, items in d.param_stated.items() if stated in items}
-    d, stated, params = charged(derive_for(transformer(), ADAM, Assumptions()))
+    d, stated, params = charged(Assumptions())
     upstream = upstream_params([d.graph.tensors["ln_attn0"]]) & set(d.params)
     assert "ln_attn0: 3 consumers" in stated.reasons
     assert upstream <= params and "unembed" not in params
-    init = derive_for(transformer(), ADAM, Assumptions(gradient_scale="init"))
-    _, stated, _ = charged(init)
+    _, stated, _ = charged(Assumptions(gradient_scale="init"))
     assert "ln_attn0" not in stated.at and "embed: 2 consumers" in stated.reasons
-    _, independence, params = charged(init, RANDOM_BACKWARD_INDEPENDENCE.name)
+    _, independence, params = charged(Assumptions(gradient_scale="init"), RANDOM_BACKWARD_INDEPENDENCE.name)
     assert independence is RANDOM_BACKWARD_INDEPENDENCE and upstream <= params
 
 

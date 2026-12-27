@@ -283,22 +283,6 @@ def _derived(make, optimizer):
     return lambda: derive_for(make(), optimizer)
 
 
-def _cells(rays, scales) -> list:
-    """One ray per cell of the envelopes among ``scales``: per group the monomials attaining its min, the groups
-    attaining the max, and the growing axes. Rays of one cell read every envelope as the same monomials."""
-    envelopes = [v for v in scales if isinstance(v, Envelope)]
-
-    def cell(ray):
-        read = [tuple(a for a, rate in ray.items() if rate)]
-        for envelope in envelopes:
-            values = [[m.at(ray) for m in group] for group in _groups(envelope)]
-            mins = [min(group) for group in values]
-            read.append((tuple(tuple(i for i, x in enumerate(g) if x == low) for g, low in zip(values, mins)),
-                         tuple(i for i, low in enumerate(mins) if low == max(mins))))
-        return tuple(read)
-    return list({cell(ray): ray for ray in rays}.values())
-
-
 @pytest.mark.parametrize("make", [
     _derived(mlp_with_positions, ADAM),        # a coupled learning rate min(n^-1/2, positions^1/2 n^-1)
     lambda: evaluate(_routing(), {"b": ParamScales(None, -N - L)}),
@@ -309,14 +293,13 @@ def _cells(rays, scales) -> list:
     _derived(hourglass, ADAM),                  # coupled inits min(fan_in^-1/2, fan_out^1/2 / fan_in)
 ], ids=["positions", "routing", "norm", "gelu", "moe_muon", "hourglass"])
 def test_an_evaluation_projects_to_the_evaluation_on_sampled_rays(make):
-    """Regression coverage on rates 0, 1, and 2, one ray per cell of the derived envelopes (`_cells`); this is not a
-    certificate for the whole nonnegative cone."""
+    """Regression coverage on rates 0, 1, and 2; this is not a certificate for the whole nonnegative cone."""
     d = make()
     scales = _projected(d)
     axes = sorted({a for v in scales.values() if v is not None for a in v.axes})
     assert any(isinstance(v, Envelope) for v in scales.values())
     rays = [dict(zip(axes, map(Fraction, w))) for w in itertools.product((0, 1, 2), repeat=len(axes)) if any(w)]
-    for rates in _cells(rays, scales.values()):
+    for rates in rays:
         along = _projected(_along(d, rates))
         assert along.keys() == scales.keys()
         wrong = {k: (v.at(rates), along[k]) for k, v in scales.items()
@@ -341,7 +324,7 @@ def test_an_init_whose_fans_grow_on_different_axes_is_the_joint_rule(optimizer):
     assert d.unresolved == []
     assert d.params["merge"].sigma == mono_min([Mono.of(outer="-1/2"), Mono.of(inner="1/2", outer=-1)])
     assert d.params["split"].sigma == mono_min([Mono.of(inner="-1/2"), Mono.of(outer="1/2", inner=-1)])
-    for ray in ((1, 0), (0, 1), (1, 1), (2, 1), (1, 2)):      # the axes, the kink and its two sides
+    for ray in ((1, 0), (0, 1), (1, 1), (2, 1), (1, 2), (3, 1)):
         rates = {"outer": Fraction(ray[0]), "inner": Fraction(ray[1])}
         along = derive_for(g.along(rates), optimizer)
         for name, r in d.params.items():
@@ -387,23 +370,21 @@ def test_a_step_growing_with_the_gradient_keeps_the_init_reading(gradient_scale)
 
 def test_a_diagonal_that_floated_a_held_init_does_not_certify_the_held_rules(monkeypatch):
     """merge's init floats on the (inner, outer) diagonal (`clt_writes`) but is held in the component that joins depth
-    (init_independent_of): that diagonal's searches are dropped, so the rules derive without the held-init retry and the
-    derivation says the crossed fan's init is held on the rays along depth. As shipped it floats nowhere: its depth-free
-    joint rule is certified and nothing is held."""
+    (init_independent_of): that diagonal's searches are dropped, so the rules derive without the held-init retry. As
+    shipped it floats nowhere: its depth-free joint rule is certified and nothing is held."""
     d = derive_for(readout_into_stack(final_norm=True), SGD, init_independent_of=("depth",))
     assert d.coupled["sigma[merge]"].kind is Checked.CERTIFIED and not d.joint_optimality_unchecked
     clt_writes(monkeypatch)
     d = derive_for(readout_into_stack(final_norm=True), SGD, init_independent_of=("depth",))
     assert d.unresolved == [] and "mu[mid.down]" in d.coupled and d.params["merge"].sigma == Mono.of(outer=-1)
     assert not [note for note in d.joint_optimality_unchecked if "does not reproduce its certificates" in note.reason]
-    assert any(note.reason.startswith("sigma[merge]: a crossed fan's init, held on the rays along depth")
-               for note in d.joint_optimality_unchecked)
 
 
-def test_random_writes_stay_within_the_streams_init_scale():
+@pytest.mark.parametrize("optimizer", [ADAM, SGD, MUON], ids=["adam", "sgd", "muon"])
+def test_random_writes_stay_within_the_streams_init_scale(optimizer):
     """Control: a writer with a random init is summed over depth at init, against the stream's init scale: its init
     keeps the outer^-1/2 that holds it under merge's vanishing output."""
-    d = derive_for(readout_into_stack(final_norm=True, zero_writes=False), ADAM)       # an init: no optimizer read
+    d = derive_for(readout_into_stack(final_norm=True, zero_writes=False), optimizer)
     assert d.unresolved == [] and d.params["mid.down"].sigma.get("outer") == Fraction(-1, 2)
 
 
@@ -421,6 +402,16 @@ def test_evaluate_derives_the_grown_starts_of_a_parameterization():
     d = derive_for(readout_into_stack(), ADAM)
     e = evaluate(d.graph, d.scales, replace(d.assumptions, grown_starts=None, propagation=None), d.evaluated_factors)
     assert e.unresolved == [] and e.assumptions.grown_starts == ("mid",)
+
+
+def test_a_crossed_fan_held_by_an_init_independent_axis_is_reported(monkeypatch):
+    """merge's init may not depend on ``depth``; on rays along it the crossed fan (floating there, `clt_writes`) is held
+    and the derivation says so."""
+    clt_writes(monkeypatch)
+    d = derive_for(readout_into_stack(), ADAM, Assumptions(grown_starts=()), init_independent_of=("depth",))
+    assert d.params["merge"].sigma == Mono.of(outer=-1)
+    assert any(note.reason.startswith("sigma[merge]: a crossed fan's init, held on the rays along depth")
+               for note in d.joint_optimality_unchecked)
 
 
 def test_an_init_coupling_without_a_certified_atlas_is_held_and_reported(monkeypatch):

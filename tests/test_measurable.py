@@ -26,26 +26,14 @@ from dataclasses import replace
 import pytest
 import torch
 
-from tensor_engine import Graph, Mono, core, measurable, parameterize, roles
-from tensor_engine.calculus import SGD
+from tensor_engine import Graph, Mono, core, measurable, roles
 from tensor_engine.defn import slots
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives import conformance_cases, of
 from tensor_engine.primitives.base import parameter_law
-from tensor_engine.solve import derive_for
-from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
-from tensor_engine.validate import at_measurement
-from tests.cached import cache
 from tests.derivation_grid import GRAPHS
-from tests.measurable_cases import BASE, BATCH, SEQ, SIZE, build, copies, fixed_ops_graph, make_case
+from tests.measurable_cases import BASE, BATCH, EXECUTED, SEQ, SIZE, build, case, copies, make_case
 
-# one grid graph per op set and init-law / stream placement (a graph contained in another adds no claim): the
-# transformer and attention block in heads_qk_glu, deep in modern_tied_pos, readout_stack in its final-norm variant
-GRID = ("mlp2_relu", "mlp2_unitbias", "transformer_heads_qk_glu", "deep_modern_tied_pos", "deep_biases_posembed",
-        "moe", "pretrained_deep", "hourglass", "readout_stack_final_norm", "deep_normalized_logit")
-# the signatures (op kind, stored init law, in a block, depth-tied) of `GRID`'s parameters, one graph each
-ALLOCATED = ("mlp2_relu", "mlp2_unitbias", "deep_biases_posembed", "moe", "readout_stack_final_norm",
-             "deep_normalized_logit")
 # pretrained_deep's one certified flip is the input embedding: it reaches every tensor, none is invariant to it
 NO_INVARIANT_TENSOR = {"pretrained_deep"}
 SIDES = ("group_dims", "out_dims", "in_dims")      # `Param.shape`'s order
@@ -76,26 +64,6 @@ def may_depend(atoms, p: str, in_layer: bool | None, local: bool) -> bool:
         return p in atoms
     other = p + measurable.OTHER
     return p in atoms or other in atoms if in_layer is None else (p if in_layer else other) in atoms
-
-
-@pytest.fixture(scope="module", params=GRID)
-def case(request):
-    return make_case(request.param, GRAPHS[request.param]())
-
-
-@cache
-def _case_tapes():
-    """(label, model, tape) of every conformance case's forward, each built once for the tests that read them."""
-    return [_tape(f"case {kind}", c.graph(), dict(c.kwargs)) for kind, c in sorted(conformance_cases().items())]
-
-
-def _tape(label, graph, kwargs):
-    model, inputs = build(graph, kwargs.get("base"), kwargs.get("base_depth"),
-                          kwargs.get("batch", BATCH), kwargs.get("seq", SEQ))
-    model.tape = []
-    with torch.no_grad():
-        model(None, inputs=inputs)
-    return label, model, model.tape
 
 
 def test_dependence(case):
@@ -194,19 +162,26 @@ def test_primitives_are_deterministic_unless_noisy():
     """Every conformance case's ops: ``run`` on the same inputs and parameter gives the same output again, unless the
     op declares a noise channel (the only source of a fresh atom in `measurable`)."""
     seen, checked = set(), 0
-    for label, model, tape in _case_tapes():
-        for op, layer, xs, out in tape:
+    for kind, case in sorted(conformance_cases().items()):
+        kwargs = dict(case.kwargs)
+        model, inputs = build(case.graph(), kwargs.get("base"), kwargs.get("base_depth"),
+                              kwargs.get("batch", BATCH), kwargs.get("seq", SEQ))
+        model.tape = []
+        with torch.no_grad():
+            model(None, inputs=inputs)
+        for op, layer, xs, out in model.tape:
             seen.add(op.kind)
             if of(op).noise_channel(op) is not None:
                 continue
             w = None if op.param is None else model.used_parameter(op, layer)
-            ctx = replace(model.ctx, buffer=lambda n, layer=layer, model=model: model.fixed_buffer(n, layer))
+            ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
             with torch.no_grad():
                 again = [of(op).run(op, xs, w, ctx) for _ in range(2)]
-            assert all(torch.equal(out, a) for a in again), (label, op.output.name)
+            assert all(torch.equal(out, a) for a in again), (kind, op.output.name)
             checked += 1
     assert set(conformance_cases()) <= seen
     print(f"determinism: {checked} noise-free ops over {len(seen)} kinds")
+
 
 
 def test_slices_imply_odd(case):
@@ -218,13 +193,11 @@ def test_slices_imply_odd(case):
 
 
 def test_slot_parities_against_the_executor():
+    from tests.measurable_cases import case_tapes
     from tensor_engine.primitives.base import PARAM
     from tensor_engine.provenance import Parity
 
-    # the grid graphs and fixed_ops add the kinds no case has (gain, residual, rope, lerp, offset, scale)
-    grid = [_tape(f"graph {name}", GRAPHS[name](), {}) for name in GRID]
-    grid.append(_tape("graph fixed_ops", fixed_ops_graph(), {}))
-    for _, model, tape in _case_tapes() + grid:
+    for _, model, tape in case_tapes():
         for op, layer, xs, out in tape:
             prim = of(op)
             if prim.noise_channel(op) is not None:
@@ -324,7 +297,7 @@ def _one_hot_gain():
     return g
 
 
-@pytest.mark.parametrize("name", ["mlp2_relu", "deep", "moe"])
+@pytest.mark.parametrize("name", ["mlp2_relu", "transformer", "deep", "moe"])
 def test_alike_slices_keep_their_energy_spread_as_width_grows(name):
     """An alike slice fact certifies entries identically distributed along the axis given the rest: their participation
     ratio over n entries, PR / n, is Theta(1) at every width (1 / kurtosis for i.i.d. entries), where energy held by a
@@ -364,7 +337,7 @@ def _allocations():
     built += [(f"two streams {o}", lambda o=o: T._shared_across_streams(o)[0]) for o in (True, False)]
     built += [(f"inside first {o}", lambda o=o: T._inside_first(o)) for o in (True, False)]
     built += [("depth-tied", T._tied_across_depth), ("scan", T._scanned_block)]
-    return built + [(name, GRAPHS[name]) for name in ALLOCATED]
+    return built + [(name, GRAPHS[name]) for name in EXECUTED]
 
 
 @pytest.mark.parametrize("label, make", _allocations(), ids=[label for label, _ in _allocations()])
@@ -374,18 +347,12 @@ def test_parameter_values_cover_every_copy_execution_draws(label, make):
     a random draw only if no copy of more than one entry is: may-dependence and flips never miss a copy. Each case
     with a parameter drawn per layer draws more than one copy of it."""
     from itertools import product
-    graph = make()
-    streams = list(roles.blocks(graph))
-    per_layer = any(op.param is not None and op.param.name not in graph.depth_tied
-                    for block in roles.blocks(graph).values() for op in block.ops)
+    streams = list(roles.blocks(make()))
+    per_layer = any(op.param is not None and op.param.name not in make().depth_tied
+                    for block in roles.blocks(make()).values() for op in block.ops)
     multi = False
-    # one derivation: the block counts change only which copies `GraphModel` stores, not the rules it inits them by
-    base = {d.name: d.extent or BASE.get(d.name, SIZE) for d in graph.dims.values()}
-    d = derive_for(at_measurement(graph, base, {}, batch=BATCH, seq=SEQ), SGD)
-    rules = parameterize(d, SGD)
     for depths in product((1, 2, 3), repeat=len(streams)):
-        torch.manual_seed(0)
-        model = GraphModel(d.graph, d, rules, Shape(base, AxisRatios(), dict(zip(streams, depths)))).double()
+        model, _ = build(make(), base_depth=dict(zip(streams, depths)))
         stored: dict[str, list] = {}
         for key, value in model.params.items():
             stored.setdefault(key.rsplit("__", 1)[0], []).append(value.detach().flatten())

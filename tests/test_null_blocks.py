@@ -2,17 +2,15 @@
 a float64 cancellation (`validate._cancellations`), on the hyper-residual stack graph and on the traced mHC module."""
 import math
 from collections import Counter
-from contextlib import contextmanager
 
 import pytest
 import torch
 
-from tensor_engine import ADAM, onset, rule_memo, validate
+from tensor_engine import ADAM, onset, validate
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.frontend import trace
 from tensor_engine.parameterization import parameterize
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tensor_engine.provenance import memoized, zero_set
 from tensor_engine.solve import derive_for
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import NULL_RESIDUE
@@ -23,29 +21,10 @@ BASE = {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}
 DEPTHS = (1, 2, 4)      # of a base depth of 2 blocks
 
 
-@contextmanager
-def memo(d):
-    """The memo scopes `derive_for` opens, around the readings of ``d`` that `measure` repeats at every build (each
-    otherwise recomputed, the float64 rerun's included)."""
-    with memoized(zero_set(d)), rule_memo.scope():
-        yield
-
-
-def _conformance_graph():
-    return conformance_graph(random_biases=True, eps=1e-6)
-
-
-@pytest.fixture(scope="module")
-def graph_derivation():
-    """What `validate.measure` derives for the conformance graph at these counts, shared: the tests only read it."""
-    graph = validate.at_measurement(_conformance_graph(), BASE, {"stream": 2}, batch=2, seq=4)
-    return derive_for(graph, ADAM, init_independent_of=())
-
-
-def _graph_measure(derivation):
-    with memo(derivation):
-        return validate.measure(_conformance_graph(), ADAM, "depth", DEPTHS, BASE, {"stream": 2}, batch=2, seq=4,
-                                seeds=2, derivation=derivation)
+def _graph_measure(**kwargs):
+    graph = conformance_graph(random_biases=True, eps=1e-6)
+    return validate.measure(graph, ADAM, "depth", DEPTHS, BASE, {"stream": 2}, batch=2, seq=4, seeds=2,
+                            init_independent_of=(), **kwargs)
 
 
 def _spied(monkeypatch) -> dict:
@@ -79,10 +58,9 @@ def _assert_pooled_live(d, data, ratios, calls, nulls, slices=frozenset()):
     assert set(nulls.residues) == left | slices and differs, (set(nulls.residues) ^ (left | slices), differs)
 
 
-def test_the_graph_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(monkeypatch,
-                                                                                                graph_derivation):
+def test_the_graph_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(monkeypatch):
     calls = _spied(monkeypatch)
-    d, _, data, executed = _graph_measure(graph_derivation)
+    d, _, data, executed = _graph_measure()
     _assert_pooled_live(d, data, DEPTHS, calls, executed.nulls)
     assert executed.nulls.seeds == (0,), executed.nulls       # the float64 rerun: the first seed
     assert all(residue <= NULL_RESIDUE for residue in executed.nulls.residues.values()), executed.nulls
@@ -94,41 +72,25 @@ def test_a_non_finite_block_is_rejected_before_pooling():
         validate._live_blocks(("param", "W"), {0: math.nan, 1: 1.0}, {("param", "W"): (True, False)}, {})
 
 
-def test_a_live_block_called_null_fails(monkeypatch, graph_derivation):
+def test_a_live_block_called_null_fails(monkeypatch):
     """Block 1 of W_pre (live) planted as null, block 0 (a real cancellation) as live: its float64 reading fires."""
     monkeypatch.setattr(validate, "null_blocks", lambda graph, zero: {("param", "W_pre"): (False, True)})
     with pytest.raises(ValueError, match=r"measure live.*'param', 'W_pre', 1\)"):
-        _graph_measure(graph_derivation)
+        _graph_measure()
 
 
-def _idx(_model):
-    return (torch.randint(0, 64, (2, 8)),)
-
-
-@pytest.fixture(scope="module")
-def mhc():
-    """The traced mHC module with its derivation and rules; the tests only read them."""
+def _module_run():
     torch.manual_seed(0)
-    traced = trace(lambda **kw: _FusedMHC(**kw), _idx, None, {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)})
+    traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                   axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
-    return traced, d, parameterize(d, ADAM)
+    return d, validate._module_measure(
+        lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, parameterize(d, ADAM),
+        ADAM, "depth", (2, 4, 8), base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS,
+        seeds=2, steps=1, device="cpu", stack_sizes={"depth": 2})
 
 
-def _module_measure(mhc, axis: str, ratios):
-    traced, d, rules = mhc
-    torch.manual_seed(0)
-    with memo(d):
-        return validate._module_measure(
-            lambda **kw: _FusedMHC(**kw), _idx, traced, d, rules, ADAM, axis, ratios, base_lr=1e-3,
-            base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1, device="cpu",
-            stack_sizes={"depth": 2})
-
-
-def _module_run(mhc):
-    return mhc[1], _module_measure(mhc, "depth", (2, 4, 8))
-
-
-def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(monkeypatch, mhc):
+def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_ones_measure_zero(monkeypatch):
     calls, pooled, pooled_changes, real = _spied(monkeypatch), [], [], validate._change_rms
 
     def spy(key, changes, flags):
@@ -137,7 +99,7 @@ def test_the_module_executor_pools_exactly_the_derived_live_blocks_and_the_null_
         pooled_changes.append((key, list(changes), found))
         return found
     monkeypatch.setattr(validate, "_change_rms", spy)
-    d, (data, executed, *_) = _module_run(mhc)
+    d, (data, executed, *_) = _module_run()
     # the gate chain's change rows pool the later blocks only (the live blocks' RMS), and the row slice they rest on
     # cancels at block 0 on the training backward
     changed = onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d)).flags
@@ -156,10 +118,10 @@ def _every_slice(stepper, positions, changed_null, residues):
     return frozenset(key[1] for key in changed_null if key[0] == "grad")
 
 
-def test_a_row_slice_without_a_training_gradient_leaves_its_rows_unchecked_not_pooled(monkeypatch, mhc):
+def test_a_row_slice_without_a_training_gradient_leaves_its_rows_unchecked_not_pooled(monkeypatch):
     """No recorded slice gradient (forced): the change rows resting on it are unchecked with why, none pooled."""
     monkeypatch.setattr(validate, "_slices_unrecorded", _every_slice)
-    d, (data, _, unchecked, *_) = _module_run(mhc)
+    d, (data, _, unchecked, *_) = _module_run()
     rows = {k for k in onset.null_changes(d.graph, lambda _: True, onset.zero_init_params(d)).flags if k[0] == "delta"}
     assert rows and all("records no training gradient" in unchecked[k] for k in rows)
     assert not any(k in by_key for by_key in data.values() for k in rows)
@@ -175,7 +137,7 @@ def test_an_unrecorded_slice_unchecks_only_the_rows_resting_on_it():
     assert kept == {("delta", "on_params"): (True, False)} and set(unchecked) == {("delta", "on_slice")}
 
 
-def test_a_row_slice_gradient_missing_after_an_earlier_pass_read_it_raises(monkeypatch, mhc):
+def test_a_row_slice_gradient_missing_after_an_earlier_pass_read_it_raises(monkeypatch):
     """Null blocks left out at one pass and not at a later one would mix in one row: it raises instead (forced)."""
     real, passes = validate._slices_unrecorded, []
 
@@ -184,20 +146,20 @@ def test_a_row_slice_gradient_missing_after_an_earlier_pass_read_it_raises(monke
         return (real if len(passes) == 1 else _every_slice)(*args)
     monkeypatch.setattr(validate, "_slices_unrecorded", once)
     with pytest.raises(ValueError, match="recorded at an earlier pass"):
-        _module_run(mhc)
+        _module_run()
 
 
-def test_a_float32_omission_the_float64_rerun_does_not_check_refuses(monkeypatch, mhc):
+def test_a_float32_omission_the_float64_rerun_does_not_check_refuses(monkeypatch):
     """The float32 run leaves null blocks out; its float64 rerun loses their slice's gradient (forced in the rerun
     alone), so it records no cancellation of them: the omission refuses, not accepted unchecked."""
     real = validate._slices_unrecorded
     monkeypatch.setattr(validate, "_slices_unrecorded", lambda *args: (
         _every_slice if torch.get_default_dtype() == torch.float64 else real)(*args))
     with pytest.raises(UnsupportedMeasurementError, match="float64 rerun records no cancellation"):
-        _module_run(mhc)
+        _module_run()
 
 
-def test_a_pooled_row_with_one_nonzero_seed_at_a_ratio_has_no_jackknife_slope(monkeypatch, graph_derivation):
+def test_a_pooled_row_with_one_nonzero_seed_at_a_ratio_has_no_jackknife_slope(monkeypatch):
     """A row pooling a varying block count (W_pre along depth) reads the seeds' mean square, jackknifed: one nonzero
     seed at a ratio leaves the jackknife without it a zero mean, so it refuses (forced: real seeds are never 0)."""
     real = validate.measure
@@ -211,20 +173,16 @@ def test_a_pooled_row_with_one_nonzero_seed_at_a_ratio_has_no_jackknife_slope(mo
 
     monkeypatch.setattr(validate, "measure", zeroed)
     with pytest.raises(UnsupportedMeasurementError, match="param W_pre: one seed alone is nonzero at a ratio"):
-        with memo(graph_derivation):
-            validate.conformance(_conformance_graph(), ADAM, "depth", DEPTHS, BASE, {"stream": 2}, batch=2, seq=4,
-                                 seeds=2, derivation=graph_derivation)
+        validate.conformance(conformance_graph(random_biases=True, eps=1e-6), ADAM, "depth", DEPTHS, BASE,
+                             {"stream": 2}, batch=2, seq=4, seeds=2, init_independent_of=())
 
 
-@pytest.fixture(scope="module")
-def copies_derivation():
-    return derive_for(_conformance_graph(), ADAM, init_independent_of=())
-
-
-def _graph_copies(d, axis: str, ratios) -> dict:
+def _graph_copies(axis: str, ratios) -> dict:
     """Per row, the copies a `GraphModel` of the hyper-residual graph stores or records at each ratio along ``axis``:
     a parameter's stored layers (its gradient's and displacement's), a tensor's recorded layers, a parameter's own
     change's its uses' recorded layers."""
+    graph = conformance_graph(random_biases=True, eps=1e-6)
+    d = derive_for(graph, ADAM, init_independent_of=())
     rules, counts = parameterize(d, ADAM), {}
     for ratio in ratios:
         shape = Shape(BASE, validate._ratios(axis, ratio), {"stream": 2})
@@ -239,19 +197,17 @@ def _graph_copies(d, axis: str, ratios) -> dict:
                 counts.setdefault((quantity, name), set()).add(sum(k.rsplit("__", 1)[0] == name for k in model.params))
             counts.setdefault(("own", name), set()).add(sum(len(rec[op.output.name])
                                                             for op in validate.param_uses(d.graph, name)))
-    return counts
+    return d, counts
 
 
 @pytest.mark.parametrize("axis, ratios", [("depth", DEPTHS), ("width", (1, 2, 4))])
-def test_the_graph_executor_reads_varying_exactly_the_rows_whose_executed_copies_vary(axis, ratios,
-                                                                                     copies_derivation):
+def test_the_graph_executor_reads_varying_exactly_the_rows_whose_executed_copies_vary(axis, ratios):
     """`Executed.varying` along each axis: the rows whose copies a model stores or records change across the ratios
     (along depth the block rows; along width none), less those read at their earliest layer only (one copy) and the
     damped rows (each its limiting unit's, `validate.limiting_unit`: no pool of copies)."""
-    d, counts = copies_derivation, _graph_copies(copies_derivation, axis, ratios)
-    with memo(d):
-        *_, data, executed = validate.measure(d.graph, ADAM, axis, ratios, BASE, {"stream": 2}, batch=2, seq=4,
-                                              seeds=2, derivation=d)
+    d, counts = _graph_copies(axis, ratios)
+    *_, data, executed = validate.measure(d.graph, ADAM, axis, ratios, BASE, {"stream": 2}, batch=2, seq=4, seeds=2,
+                                          derivation=d)
     earliest = executed.earliest
     expected = {key for key in data[ratios[0]] if key[0] != "damped" and len(counts[key]) > 1
                 and not (key[0] in ("grad", "param", "update") and key[1] in earliest)}
@@ -259,12 +215,17 @@ def test_the_graph_executor_reads_varying_exactly_the_rows_whose_executed_copies
 
 
 @pytest.mark.parametrize("axis", ["depth", "width"])
-def test_the_module_executor_reads_varying_exactly_the_parameters_whose_copies_vary(axis, mhc):
+def test_the_module_executor_reads_varying_exactly_the_parameters_whose_copies_vary(axis):
     """On the traced mHC module: a parameter row is read varying exactly when its torch copies per build change across
     the ratios (the blocks along depth; none along width); along width no row is."""
-    traced = mhc[0]
+    traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
+                   axes={"width": (32, 64), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
     ratios = (2, 4, 8) if axis == "depth" else (1, 2, 4)
-    data, executed, *_ = _module_measure(mhc, axis, ratios)
+    data, executed, *_ = validate._module_measure(
+        lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), traced, d, parameterize(d, ADAM), ADAM,
+        axis, ratios, base_lr=1e-3, base_eps=validate.BASE_EPS, base_betas=validate.DEFAULT_BETAS, seeds=2, steps=1,
+        device="cpu", stack_sizes={"depth": 2})
     copies = {}
     for ratio in ratios:
         sizes = {"width": 32, "depth": 2, axis: round({"width": 32, "depth": 1}[axis] * ratio)}
@@ -354,9 +315,7 @@ def test_the_replicas_first_attention_gate_chain_reads_its_later_blocks_only():
     from experiments.models.frontier import REPLICAS
     from tests.coverage_replica import _example_of
     replica = REPLICAS["deepseek_v41"]
-    # check=False: the graph-equals-model check of this same trace is `coverage_replica.derived`'s
-    graph = trace(replica.build, _example_of("deepseek_v41"), None, {"idx": "BT"}, axes=replica.trace_axes,
-                  check=False).graph
+    graph = trace(replica.build, _example_of("deepseek_v41"), None, {"idx": "BT"}, axes=replica.trace_axes).graph
     flags = onset.null_changes(graph, _everywhere).flags
     assert {name for kind, name in flags if kind == "delta"} == {"getitem_2", "mul", "enc.0.attn.hc.base_pre",
                                                                   "sigmoid", "add_1", "mix"}

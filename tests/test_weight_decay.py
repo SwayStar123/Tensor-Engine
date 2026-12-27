@@ -17,7 +17,7 @@ from tensor_engine import calculus
 from tensor_engine import Envelope, solve
 from tensor_engine.exponents import ONE, mono_max, mono_min
 from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_V41
-from tensor_engine.param_geometry import is_vector, param_geometry
+from tensor_engine.param_geometry import is_vector
 from tensor_engine.claims import WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tensor_engine.primitives.route import moe_block
@@ -36,6 +36,15 @@ def _rules(opt, graph=None, **kw):
     return d, parameterize(d, opt, **kw)
 
 
+@pytest.mark.parametrize("opt", [ADAM, SGD, MUON], ids=lambda o: o.name)
+def test_update_reading_is_the_lr_wd_invariant(opt):
+    """The default reading (radius = the updates' scale) gives back wd = -lr for every parameter."""
+    _, rules = _rules(opt, deep_transformer(modern=True))
+    for r in rules.values():
+        if r.lr is not None and r.weight_decay is not None:
+            assert r.weight_decay == -r.lr, r.param
+
+
 def _tangent(rule) -> bool:
     """Whether ``rule`` records its decay coherence decided at its use (`decay_tangent_momentum`, `Rule.decided`)."""
     from tensor_engine.assumptions import DECAY_EQUILIBRIUM_TANGENT, Decision
@@ -47,16 +56,16 @@ def test_derived_decay_states_its_equilibrium_assumption():
     sphere's radius replaces decay; the coherence is stated or decided at the use. On a graph with no norm (no op of
     degree 0 in a weight, so no weight is scale-invariant) it is the stated `DECAY_EQUILIBRIUM`."""
     from tensor_engine.assumptions import DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARITY
-    for opt in (ADAM, Sphere(MUON, edge=ADAM)):     # linear step and sphere: the statement reads no other difference
+    for opt in (ADAM, SGD, MUON, Sphere(MUON, edge=ADAM)):
         _, rules = _rules(opt, deep_transformer(modern=True))
         decayed = [r for r in rules.values() if r.weight_decay is not None]
         assert decayed
         for r in rules.values():
             coherence = (DECAY_EQUILIBRIUM in r.assumes) + _tangent(r)
             assert coherence == (r.weight_decay is not None) == (DECAY_STEP_STATIONARITY in r.assumes)
-    graph = mlp(2)
-    assert not any(op.kind == "norm" for op in graph.ops)
-    assert all(DECAY_EQUILIBRIUM in r.assumes for r in _rules(ADAM, graph)[1].values() if r.weight_decay is not None)
+        graph = mlp(2)
+        assert not any(op.kind == "norm" for op in graph.ops)
+        assert all(DECAY_EQUILIBRIUM in r.assumes for r in _rules(opt, graph)[1].values() if r.weight_decay is not None)
     sphere_rules = _rules(Sphere(MUON, edge=ADAM), deep_transformer(modern=True))[1]
     assert any(r.weight_decay is None and r.lr is not None for r in sphere_rules.values())
 
@@ -128,9 +137,10 @@ def test_schedule_undetermined_decay_states_no_equilibrium_assumption():
     assert DECAY_EQUILIBRIUM not in rule.assumes
 
 
-def test_init_reading_holds_the_init_radius():
+@pytest.mark.parametrize("opt", [ADAM, SGD, MUON], ids=lambda o: o.name)
+def test_init_reading_holds_the_init_radius(opt):
     """wd = 2 (mu - sigma) - lr; zero-initialised weights fall back to the grown scale (wd = -lr)."""
-    d, rules = _rules(ADAM, deep_transformer(modern=True), decay_radius="init")
+    d, rules = _rules(opt, deep_transformer(modern=True), decay_radius="init")
     for name, r in rules.items():
         p = d.params[name]
         if r.lr is None or r.weight_decay is None:
@@ -139,11 +149,12 @@ def test_init_reading_holds_the_init_radius():
         assert r.weight_decay == (p.mu - radius).min(ONE) * 2 - r.lr, name
 
 
-def test_init_reading_never_holds_a_radius_below_the_step():
+@pytest.mark.parametrize("opt", [SGD, MUON], ids=lambda o: o.name)
+def test_init_reading_never_holds_a_radius_below_the_step(opt):
     """No decay holds a radius below its step (claim `weight_decay_equilibrium` (a): r*^2 >= eta^2 U^2), so lr wd
     never grows where a group steps above its init (a MoE's under SGD and Muon), which the init radius would make
     grow."""
-    d, rules = _rules(SGD, moe_block(), decay_radius="init")
+    d, rules = _rules(opt, moe_block(), decay_radius="init")
     grown = [name for name, p in d.params.items() if p.sigma is not None and p.mu is not None
              and not (p.mu - p.sigma).le(ONE)]
     assert grown, "no group steps above its init: the case is vacuous"
@@ -171,6 +182,13 @@ def test_init_reading_is_gauge_invariant():
     for name in a:
         if a[name].weight_decay is not None:
             assert a[name].weight_decay + a[name].lr == b[name].weight_decay + b[name].lr, name
+
+
+def test_sphere_needs_no_weight_decay():
+    d, rules = _rules(Sphere(MUON), deep_transformer(stream="normalized", logit_scale=True, modern=True),
+                      decay_radius="init")
+    on_sphere = [r for name, r in rules.items() if d.params[name].param.is_matrix and r.weight_decay is None]
+    assert on_sphere
 
 
 def test_envelopes_scale_through_the_claim():
@@ -283,18 +301,6 @@ def test_adam_ema_correlation_closed_form():
     assert closed == pytest.approx(numeric, rel=1e-14)
 
 
-def _four_parameters():
-    from tensor_engine import Graph
-
-    g = Graph()
-    n = g.dim("hidden", width=1)
-    h = g.linear(g.input("x", g.dim("in")), n, "input")
-    h = g.act(h, "relu")
-    h = g.bias(g.linear(h, n, "hidden"), "bias")
-    g.loss(g.linear(h, g.dim("out"), "head", zero_init=True))
-    return g
-
-
 # Expected flags in graph order (input matrix, hidden matrix, vector, zero-init head), or a geometry predicate.
 @pytest.mark.parametrize("opt, expected", [
     (calculus.ADAM, (True, True, True, True)),
@@ -328,22 +334,22 @@ def _four_parameters():
     (MARS, (False, False, False, False)),
 ], ids=lambda value: value.name if isinstance(value, calculus.Optimizer) else None)
 def test_plain_step_matches_each_optimizer_geometry(opt, expected):
-    g = _four_parameters()
-    geometry = param_geometry(g)
-    assert not calculus.Manifold.holds(g.params["head"])
+    from tensor_engine import Graph
+
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in")), n, "input")
+    h = g.act(h, "relu")
+    h = g.bias(g.linear(h, n, "hidden"), "bias")
+    g.loss(g.linear(h, g.dim("out"), "head", zero_init=True))
+    d, rules = _rules(opt, g)
+    assert not calculus.Manifold.holds(d.params["head"].param)
     for i, (name, p) in enumerate(g.params.items()):
-        plain = expected(p, geometry[name]) if callable(expected) else expected[i]
-        transform = opt.transform_for(p, geometry[name])
-        assert (opt.manifold_for(p, geometry[name]) is None and transform.plain_step) is plain, name
-        assert calculus.stock_class(opt, p, geometry[name]) == (transform.stock if plain else None), name
-
-
-def test_a_rendered_rule_carries_its_stock_class():
-    d, rules = _rules(Sphere(MUON, edge=ADAM, exclude_input=True), _four_parameters())
-    assert {name: rules[name].stock for name in rules} == {
-        name: calculus.stock_class(Sphere(MUON, edge=ADAM, exclude_input=True), r.param, r.geometry)
-        for name, r in d.params.items()}
-    assert {r.stock is None for r in rules.values()} == {False, True}
+        r = d.params[name]
+        plain = expected(p, r.geometry) if callable(expected) else expected[i]
+        transform = opt.transform_for(r.param, r.geometry)
+        assert (opt.manifold_for(r.param, r.geometry) is None and transform.plain_step) is plain, name
+        assert rules[name].stock == (transform.stock if plain else None), name
 
 
 def test_rule_requires_stock_and_frozen_rules_have_no_step():

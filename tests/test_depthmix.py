@@ -29,7 +29,7 @@ from tensor_engine.primitives.depth_push import depth_push
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph, depth_read
 from tensor_engine.primitives.depth_stack import depth_stack, stack_depth
 
-from .cached import cache
+from .cached import copied
 from .patching import patch_depth_coherence
 
 L = lambda p: Mono.of(depth=p)  # noqa: E731
@@ -90,24 +90,6 @@ def test_depth_builders_reject_sources_without_a_depth_stack(source, builder):
             g.depth_push(x, x, "invalid_op")
     assert g.ops == ops
     assert g.params == params
-
-
-# ----- shared derivations --------------------------------------------------------------------------------------------
-
-@cache
-def _derived(graph: str, opt=ADAM, gradient_scale: str = "training"):
-    """`derive_for` of a graph several tests read, built once and read-only; only under the engine's own rules (a test
-    that patches one derives for itself)."""
-    make = {"attnres": attnres_graph, "random_query": lambda: attnres_graph(zero_init=False), "tied": _tied_attnres,
-            "plain_normed": lambda: _plain_stack(True), "plain": lambda: _plain_stack(False)}[graph]
-    return derive_for(make(), opt, Assumptions(gradient_scale=gradient_scale))
-
-
-@cache
-def _traced_derived(opt, attnres: bool = True):
-    """`_traced_attnres`'s trace and `derive_for`, built once and read-only, under the engine's own rules."""
-    traced = _traced_attnres(attnres=attnres)
-    return traced, derive_for(traced.graph, opt)
 
 
 # ----- rules ----------------------------------------------------------------------------------------------------------
@@ -198,7 +180,11 @@ def test_depth_push_structural_tie_selects_the_stated_prop_policy():
     """The graph-derived selector makes the stated PROP policy aligned for tied blocks and independent otherwise. The
     push sums the blocks' PROP changes over depth with the selected coherence, and its entries at init: a CLT sum
     untied, coherent tied (`depth_push.depth_share`)."""
-    untied, tied = _derived("attnres"), _derived("tied")
+    def tied_graph(random_queries):
+        g = attnres_graph(zero_init=not random_queries)
+        g.tie_depth(*{op.param.name for op in roles.blocks(g)["stack"].ops if op.param is not None})
+        return g
+    untied, tied = derive_for(attnres_graph(zero_init=False), ADAM), derive_for(tied_graph(True), ADAM)
     assert untied.assumptions.depth_tied == ()
     assert tied.assumptions.depth_tied == ("push",)
 
@@ -224,7 +210,7 @@ def _tied_attnres():
 def test_zero_query_reads_of_a_tied_stack_read_its_state_over_n():
     """A depth-tied stack's entries are one vector in every block, which the push reads (a coherent sum within the
     start, `depth_push`); a zero-query read is the state over n whether the entries are tied or not."""
-    tied, untied = _derived("tied"), _derived("attnres")
+    tied, untied = (derive_for(g, ADAM) for g in (_tied_attnres(), attnres_graph()))
     assert (untied.assumptions.depth_tied, tied.assumptions.depth_tied) == ((), ("push",))
     for name in ("read_attn0", "read_mlp1", "read_out"):
         state = tied.forward["stack"] + _weight(tied.graph.tensors["stack"])
@@ -387,7 +373,7 @@ def test_the_reads_gradient_sums_over_its_copies_in_later_blocks():
     and in training; a weight inside a block, before its branch's output map, one block's: that map's init depth factor
     below it."""
     for scale in ("training", "init"):
-        d = _derived("attnres", gradient_scale=scale)
+        d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale=scale))
         final = d.grad["ln_f"] + d.forward["ln_f"] - d.forward["stack"]
         for name in ("sum_mlp1", "W_down0", "push", "embed"):
             assert d.grad[name] == final, (scale, name)
@@ -417,7 +403,7 @@ def test_a_read_whose_scale_the_loss_sees_breaks_the_earliest_layer(scale):
     layer's evaluation reports it, and its block parameters' gradients are their earliest layer's, above the
     representative's. With a norm after it the 1/l cancels: no issue, every gradient the representative's."""
     for norm in (False, True):
-        d = _derived("plain_normed" if norm else "plain", gradient_scale=scale)
+        d = derive_for(_plain_stack(norm), ADAM, Assumptions(gradient_scale=scale))
         broken = any(issue.startswith(EARLIEST_ISSUE) for issue in d.issues)
         raised = {name for name, r in d.params.items() if r.layer_grads and not r.layer_grads[1].le(r.layer_grads[0])}
         assert broken == (not norm) and (raised == set()) == norm, (norm, d.issues, raised)
@@ -430,7 +416,7 @@ def test_normed_reads_need_no_earliest_entry_reading():
     average), and only the queries, whose earliest layer reads one block's writes, read differently there. Under the
     norms' eps the reads' scale reaches the loss by its share: stated (`NORM_EPS_NEGLIGIBLE`), not at eps 0."""
     from tensor_engine.validate import earliest_on
-    d = _derived("attnres", gradient_scale="init")
+    d = derive_for(attnres_graph(), ADAM, Assumptions(gradient_scale="init"))
     assert not any(earliest_on(d, axis, (1, 2, 4)) for axis in ("width", "depth"))
     assert not any(i.startswith(EARLIEST_ISSUE) for i in d.issues)
     queries = {op.param.name for block in roles.blocks(d.graph).values() for op in block.ops if op.kind == "depth_read"}
@@ -677,10 +663,10 @@ def test_readings_not_derived_are_stated():
     """A random query is stated (`RANDOM_QUERY`); a multiplier on the pushed sums is derived. Negative control: the
     default graph and the plain stacks."""
     from tensor_engine.primitives.depth_read import RANDOM_QUERY
-    cases = ((_derived("attnres"), False), (_derived("plain_normed"), False), (_derived("plain"), False),
-             (derive_for(attnres_graph(branch_scale=L("-1/2")), ADAM), False), (_derived("random_query"), True))
-    for derivation, expected in cases:
-        assert (RANDOM_QUERY in derivation.stated) == expected, derivation.graph
+    cases = ((attnres_graph(), False), (_plain_stack(norm=True), False), (_plain_stack(norm=False), False),
+             (attnres_graph(branch_scale=L("-1/2")), False), (attnres_graph(zero_init=False), True))
+    for graph, expected in cases:
+        assert (RANDOM_QUERY in derive_for(graph, ADAM).stated) == expected, graph
 
 
 # ----- the executor against closed forms ------------------------------------------------------------------------------
@@ -699,6 +685,13 @@ def test_torch_functions_match_the_closed_forms():
     keys = values / values.pow(2).mean(-1, keepdim=True).sqrt()
     alpha = torch.softmax((keys * w).sum(-1), dim=2)
     assert torch.allclose(depth_read(stack, w), (alpha.unsqueeze(-1) * values).sum(2))
+
+
+@copied
+def attnres_adam():
+    """The block-AttnRes graph and its Adam derivation (for the tests that patch no engine rule)."""
+    g = attnres_graph()
+    return g, derive_for(g, ADAM)
 
 
 # ----- the derivation -------------------------------------------------------------------------------------------------
@@ -732,29 +725,21 @@ def graph_eps(graph) -> set[str]:
 def test_block_attnres_gets_its_prenorm_twins_rules_under_either_depth_coherence(monkeypatch, opt):
     """At a zero query a read is exactly the stack's state over n and a norm follows every read, so Block AttnRes is a
     pre-norm residual net up to 1/n: every parameter gets the rule of the same module in its pre-norm twin
-    (`AttnResGPT(attnres=False)`, no branch multiplier), whether the blocks' changes add coherently over depth or not
-    (coherently is the stated policy, `Assumptions.depth_coherence`); the zero-initialised queries the graph-built
-    AttnRes's (`attnres_graph`), as its branch outputs (proj, down: init and lr L^-1); nothing is lazy."""
-    assert Assumptions().depth_coherence == "aligned"
-    twin = parameterize(_traced_derived(opt, attnres=False)[1], opt)
-    built = parameterize(_derived("attnres", opt), opt)
-    traced, stated = _traced_derived(opt)
-    patch_depth_coherence(monkeypatch, shared="independent")
+    (`AttnResGPT(attnres=False)`, no branch multiplier), whether the blocks' changes add coherently over depth or not;
+    the zero-initialised queries the graph-built AttnRes's (`attnres_graph`); nothing is lazy."""
+    twin = parameterize(derive_for(_traced_attnres(attnres=False).graph, opt), opt)
+    built = parameterize(derive_for(attnres_graph(), opt), opt)["read_attn0"]
     tables = []
-    for d in (stated, derive_for(traced.graph, opt)):
+    for alignment in ("aligned", "independent"):
+        patch_depth_coherence(monkeypatch, shared=alignment)
+        d = derive_for(_traced_attnres().graph, opt)
         assert eps_notes(d) == graph_eps(d.graph) and d.lazy() == {}
         r = parameterize(d, opt)
         queries = {op.param.name for op in d.graph.ops if op.kind == "depth_read"}
         assert r.keys() - twin.keys() == queries
         for name in queries:
-            assert (r[name].init_std, r[name].lr) == (None, built["read_attn0"].lr), name
+            assert (r[name].init_std, r[name].lr) == (None, built.lr), name
         assert {k: (r[k].init_std, r[k].lr) for k in twin} == {k: (v.init_std, v.lr) for k, v in twin.items()}
-        branch = {name for name, rule in r.items() if rule.lr.get("depth")}
-        assert branch == {f"blocks.0.layers.{i}.{m}.weight" for i in (0, 1) for m in ("proj", "down")}
-        for name in branch:
-            assert (r[name].init_std, r[name].lr) == (built["W_down0"].init_std, built["W_down0"].lr), name
-        hidden = r["blocks.0.layers.0.qkv.weight"].lr
-        assert r["blocks.0.layers.1.up.weight"].lr == hidden == built["W_q0"].lr
         tables.append({k: (v.init_std, v.lr) for k, v in r.items()})
     assert tables[0] == tables[1]
 
@@ -762,7 +747,7 @@ def test_block_attnres_gets_its_prenorm_twins_rules_under_either_depth_coherence
 def test_block_attnres_with_a_derived_branch_multiplier():
     """A free multiplier on every sublayer's output, with inits independent of depth, takes the depth factor the
     branch outputs' init carries without one (L^-1, `test_block_attnres_gets_a_prenorm_transformers_rules_...`)."""
-    fixed = parameterize(_derived("attnres"), ADAM)
+    fixed = parameterize(derive_for(attnres_graph(), ADAM), ADAM)
     free = derive_for(attnres_graph(branch_scale=None), ADAM, init_independent_of=("depth",))
     assert eps_notes(free) == graph_eps(free.graph)
     branches = {name: factor for name, factor in free.factors.items() if name.startswith("scale_")}
@@ -772,7 +757,7 @@ def test_block_attnres_with_a_derived_branch_multiplier():
 def test_attnres_reports_its_stated_assumptions():
     from tensor_engine.primitives.depth_push import UNCORRELATED
     from tensor_engine.primitives.depth_read import QUERY_UPDATE
-    stated = _derived("attnres").stated
+    stated = attnres_adam()[1].stated
     assert UNCORRELATED in stated and QUERY_UPDATE in stated
 
 
@@ -860,9 +845,9 @@ def _traced_attnres(attnres: bool = True):
 
 
 def test_frontend_traces_block_attnres_along_width_and_depth():
-    """The traced module is a depth stack read by its blocks (its rules: the twin test above). Its groups cover the
-    base model; a deeper one is refused, past its floored divisors' underived crossovers."""
-    t, d = _traced_derived(ADAM)
+    """The traced module derives the graph-built AttnRes's rules: its branch outputs (proj, down) init and lr L^-1.
+    Its groups cover the base model; a deeper one is refused, past its floored divisors' underived crossovers."""
+    t = _traced_attnres()
     assert t.stacks == {"blocks": "depth"}
     kinds = [op.kind for op in t.graph.ops]
     assert kinds.count("depth_stack") == 1 and kinds.count("depth_push") == 1 and kinds.count("depth_read") == 5
@@ -870,7 +855,19 @@ def test_frontend_traces_block_attnres_along_width_and_depth():
     assert start.attrs["depth"] == L(1)
     block = roles.blocks(t.graph)[start.output.name]
     assert sum(op.kind == "depth_read" for op in block.ops) == 4
-    rules = parameterize(d, ADAM)
+    for opt in (ADAM, MUON):
+        d = derive_for(t.graph, opt)
+        assert eps_notes(d) == graph_eps(d.graph) and d.lazy() == {}
+        built = parameterize(derive_for(attnres_graph(), opt), opt)
+        r = parameterize(d, opt)
+        branch = {name for name, rule in r.items() if rule.lr.get("depth")}
+        assert branch == {f"blocks.0.layers.{i}.{m}.weight" for i in (0, 1) for m in ("proj", "down")}
+        for name in branch:
+            assert (r[name].init_std, r[name].lr) == (built["W_down0"].init_std, built["W_down0"].lr), name
+        hidden = r["blocks.0.layers.0.qkv.weight"].lr
+        assert r["blocks.0.layers.1.up.weight"].lr == hidden == built["W_q0"].lr
+        assert r["blocks.0.layers.0.q_attn"].init_std is None
+    rules = parameterize(derive_for(t.graph, ADAM), ADAM)
     groups = t.param_groups(AttnResGPT(32, 1), rules, {"width": 32, "depth": 1}, 1e-3, 1e-8, base_betas=(0.9, 0.99),
                             reference=t.bases, stock=True)
     assert sum(len(g["params"]) for g in groups) == len(list(AttnResGPT(32, 1).parameters()))
@@ -924,10 +921,13 @@ def test_a_tensor_read_by_every_block_sums_their_gradients():
 
 def test_per_layer_ops_that_do_not_read_the_stream_are_in_the_block():
     """HDiT's AdaRMSNorm projections read the conditioning vector, not the stream: written inside the block, they
-    are per-layer (own parameters per block) and the conditioning vector, computed before, is read by every block
-    (their gradients: tests/golden/derivation/hdit.txt, `grad enc.attn_norm.linear` depth_outer^-1, `grad map_out` 1)."""
+    are per-layer (own parameters per block) and the conditioning vector, computed before, is read by every block."""
     from tensor_engine.model_zoo.models import hdit_graph
-    enc = roles.blocks(hdit_graph())["enc"]
+    g = hdit_graph()
+    enc = roles.blocks(g)["enc"]
     names = {op.output.name for op in enc.ops}
     assert {"enc.attn_norm.linear", "enc.ff_norm.one_plus"} <= names
     assert "map_out" not in names
+    d = derive(g, init_independent_of=("depth_outer", "depth_mid"))
+    assert d.grad["enc.attn_norm.linear"].get("depth_outer") == -1     # its own block's gradient
+    assert d.grad["map_out"].get("depth_outer") == 0                    # L blocks x 1/L each (coherent)
