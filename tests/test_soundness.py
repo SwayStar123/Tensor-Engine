@@ -24,10 +24,6 @@ from tensor_engine.validate import _inputs, at_measurement, derive_for
 from tests.derivation_grid import BASE_BUILDS, GRAPHS
 from tests.first_step_mhc_cases import _gated_mix
 
-# graphs the oracle cannot execute, and why (reported, so no skip is silent)
-OMITTED = {"hdit": "its AdaNorm offset reads a buffer `GraphModel` does not execute"}
-
-
 def _eps_free():
     """Facts no grid or conformance graph declares: a lerp, a scalar offset, an eps-free norm (fixed radius), an L2
     norm (unit norm)."""
@@ -272,14 +268,22 @@ def _window_rows():
     return g
 
 
+# grid graphs adding declarations no conformance graph or graph below has: tied embeddings and positions, biases and a
+# position table, a normalised stream with a logit scale
+GRID = ("deep_modern_tied_pos", "deep_biases_posembed", "deep_normalized_logit")
+
+
 def _corpus():
     """(name, graph builder, base sizes, base depths, positions) of every graph the oracle executes."""
-    for name, make in GRAPHS.items():
-        if name in BASE_BUILDS and name not in OMITTED:
-            yield name, make, *BASE_BUILDS[name], 8
+    for name in GRID:
+        yield name, GRAPHS[name], *BASE_BUILDS[name], 8
+    cases = []
     for kind, case in conformance_cases().items():
         kwargs = dict(case.kwargs)
-        yield f"conformance {kind}", case.graph, kwargs["base"], kwargs.get("base_depth", {}), kwargs.get("seq", 8)
+        build = case.graph, kwargs["base"], kwargs.get("base_depth", {}), kwargs.get("seq", 8)
+        if build not in cases:          # the depth primitives share one graph
+            cases.append(build)
+            yield f"conformance {kind}", *build
     yield "eps-free norms", _eps_free, {"d": 16, "out": 8}, {}, 8
     yield "tiny floor", _tiny_floor, {"d": 16, "out": 8}, {}, 8
     yield "nonpositive entries", _nonpositive, {"d": 16, "out": 8}, {}, 8
@@ -572,10 +576,21 @@ def test_key_support_premise_reaches_epsilon_rules():
     assert TWO_VISIBLE_KEYS in d.stated
 
 
+def _declaration(site) -> tuple:
+    """What a site's declared facts are read from: its op, the producers of its inputs, their ranks and constant kinds,
+    and whether it runs past the first layer (a repeated block declares what its first later copy does)."""
+    op = site.op
+    attrs = sorted((k, repr(v)) for k, v in op.attrs.items() if k not in ("factor", "uses"))
+    return (op.kind, repr(attrs), tuple(x.ndim for x in site.xs), site.w is not None and (op.param.zero_init, site.w.ndim),
+            site.layer > 0, tuple(t.producer and t.producer.kind for t in op.inputs),
+            tuple(None if k is None else tuple(k.unique().tolist()) for k in site.kinds))
+
+
 @functools.cache
 def sites() -> dict[str, list]:
-    """Graph name -> its executed sites."""
-    return {name: _executed(make, base, depth, seq) for name, make, base, depth, seq in _corpus()}
+    """Graph name -> its executed sites, one per declaration (`_declaration`)."""
+    return {name: list({_declaration(s): s for s in reversed(_executed(make, base, depth, seq))}.values())[::-1]
+            for name, make, base, depth, seq in _corpus()}
 
 
 def _all_sites():
