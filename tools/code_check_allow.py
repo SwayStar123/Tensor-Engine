@@ -446,8 +446,6 @@ DEFECTS: tuple[Site, ...] = (
          UNUSED),
     Site('ruff-F401', 'tests/test_claims.py', '<module>', '`tests.lean_runner.LAKE` imported but unused', 1,
          UNUSED_TEST_IMPORT),
-    Site('ruff-F401', 'tests/test_claims_adam_batch.py', 'test_gram_pivots_are_nonzero', '`sys` imported but unused', 1,
-         UNUSED_TEST_IMPORT),
     Site('ruff-F401', 'tests/test_claims_lora_onset.py', '<module>',
          '`tensor_engine.claims.LORA_GAUSSIAN_PROJECTION_LAW` imported but unused', 1, UNUSED_TEST_IMPORT),
     Site('ruff-F401', 'tests/test_claims_lora_onset.py', '<module>',
