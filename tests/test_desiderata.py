@@ -25,8 +25,9 @@ from tensor_engine.lp import FeasibleRows
 from tensor_engine.rules import ParamScales
 from tensor_engine.rulecheck_fields import untoken
 from tensor_engine.lp import SearchCertificate, SearchNode, verify as verify_certificate
+from tensor_engine.dual import DUAL
 from tensor_engine.model_zoo.models import (attention_block, deep_transformer, dropout_mlp, mlp, prenorm_tanh_stack,
-                                            readout_into_stack, transformer)
+                                            readout_into_stack, tied_roundtrip, transformer)
 from tests.tp_models import attention_graph, unit
 from tests.witnessed_rows import witnessed
 from tensor_engine.primitives.route import moe_block
@@ -395,6 +396,17 @@ def test_a_forced_laziness_is_derived_and_reported():
     assert _listed(d, "non-lazy tensor")[1] == set(d.lazy())
     members = {t.name for t in d._learning() if d.delta[t.name] is not None}
     assert _listed(d, "non-lazy tensor")[0] == members - set(d.lazy())     # every member not failed, attained or open
+
+
+@pytest.mark.parametrize("optimizer", [DUAL, ADAM], ids=["dual", "adam"])
+def test_the_tied_uses_non_laziness_sets_the_tied_init(optimizer):
+    """tied_roundtrip's W: the order's n^-1/2 init leaves its tied uses Wt and Wf lazy along width (their attained
+    changes n^-1, n^-1/2 below their init scale), so the non-lazy desideratum is enforced there and W's init is n^-1."""
+    off = derive_for(tied_roundtrip(), optimizer, OFF)
+    assert off.params["W"].sigma == Mono.of(width=F(-1, 2)) and set(off.lazy()) == {"Wt", "Wf"}
+    d = derive_for(tied_roundtrip(), optimizer)
+    assert d.enforced == {"non_lazy": ("width",)} and d.lazy() == {} and d.unmet() == {}
+    assert parameterize(d, optimizer)["W"].init_std == Mono.of(width=-1)
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON])
