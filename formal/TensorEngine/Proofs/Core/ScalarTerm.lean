@@ -3,6 +3,7 @@
 import Mathlib.Data.List.Induction
 import TensorEngine.Core.ScalarTerm
 import TensorEngine.Proofs.Core.Scalar
+import TensorEngine.Proofs.Core.Step
 
 namespace TensorEngine.Core.Scalar
 
@@ -72,11 +73,71 @@ theorem normFloor_sound {a : Fact} {p q} {x y : ℝ} (h : Holds a.sign x) (r : R
     Contains (normFloor q p a).range (some (max x y)) :=
   plain (h.clamp (literal_sound r))
 
+theorem roundEven_sign {x : ℝ} : (0 ≤ x → 0 ≤ Step.roundEven x) ∧ (x ≤ 0 → Step.roundEven x ≤ 0) := by
+  have f0 := Int.floor_le x
+  have f1 := Int.lt_floor_add_one x
+  have z : ∀ n : ℤ, (n : ℝ) < 0 → (n : ℝ) + 1 ≤ 0 := fun n h => by
+    have : n < 0 := by exact_mod_cast h
+    have : (n : ℝ) ≤ -1 := by exact_mod_cast (show n ≤ -1 by omega)
+    linarith
+  constructor <;> intro hx <;> unfold Step.roundEven
+  · have : (0 : ℝ) ≤ ⌊x⌋ := by exact_mod_cast Int.floor_nonneg.mpr hx
+    split_ifs <;> linarith
+  · split_ifs
+    · linarith
+    · exact z _ (by linarith)
+    · linarith
+    · exact z _ (by linarith)
+
+theorem indicator_contains (c : Prop) [Decidable c] :
+    Contains { sign := { nn := true }, bounds := some (0, 1) } (some (if c then (1 : ℝ) else 0)) := by
+  refine ⟨rfl, ⟨fun _ => by split_ifs <;> norm_num, nofun, nofun, nofun⟩, fun a b e => ?_⟩
+  simp only [Option.some.injEq, Prod.mk.injEq] at e
+  obtain ⟨rfl, rfl⟩ := e
+  split_ifs <;> norm_num
+
+theorem sign_contains {s : Sign} {x y : ℝ} (hs : Holds s x) (nn : 0 ≤ x → 0 ≤ y) (np : x ≤ 0 → y ≤ 0) :
+    Contains { sign := { nn := s.nn, np := s.np } } (some y) :=
+  ⟨rfl, ⟨fun p => nn (hs.nn p), fun p => np (hs.np p), nofun, nofun⟩, nofun⟩
+
+/-- The step leaves' ranges (`activation`) hold of their real semantics (`Step.sem`): an indicator lies in [0, 1], a
+    rounding keeps its input's weak sign. -/
+theorem step_activation_sound {fn : String} (h : (Step.leaf fn).isSome) {r : Range} {x : ℝ}
+    (hx : Contains r (some x)) : Contains (activation fn r) (some (Step.sem fn x)) := by
+  obtain ⟨-, hs, -⟩ := hx
+  unfold Step.leaf at h
+  split at h
+  all_goals (try simp only [Option.isSome_none, Bool.false_eq_true] at h)
+  all_goals simp only [activation, Step.sem, ite_true, ite_false, String.reduceEq]
+  · exact indicator_contains _
+  · exact indicator_contains _
+  · exact indicator_contains _
+  · exact indicator_contains _
+  · exact sign_contains hs (fun p => by exact_mod_cast Int.floor_nonneg.mpr p)
+      (fun p => by exact_mod_cast Int.floor_nonpos p)
+  · exact sign_contains hs (fun p => by exact_mod_cast Int.ceil_nonneg p)
+      (fun p => by exact_mod_cast Int.ceil_le.mpr (by simpa using p))
+  · exact sign_contains hs roundEven_sign.1 roundEven_sign.2
+  · refine sign_contains hs (fun p => ?_) (fun p => ?_) <;> split_ifs
+    · exact_mod_cast Int.floor_nonneg.mpr p
+    · simp [le_antisymm p ‹_›]
+    · exact_mod_cast Int.ceil_le.mpr (by simpa using p)
+
 /-- The non-algebraic table is a kernel contract: for each admitted input the
-    activation gives the stated sign and interval, including underflow. -/
+    activation gives the stated sign and interval, including underflow. A step leaf
+    executes its real semantics (`Step.sem`), whose ranges are proved, not assumed. -/
 structure Kernel where
   act : String → ℝ → ℝ
-  laws : ∀ fn r x, Contains r (some x) → Contains (activation fn r) (some (act fn x))
+  steps : ∀ fn, (Step.leaf fn).isSome → act fn = Step.sem fn
+  laws : ∀ fn r x, (Step.leaf fn).isNone → Contains r (some x) → Contains (activation fn r) (some (act fn x))
+
+theorem Kernel.sound (K : Kernel) (fn : String) (r : Range) (x : ℝ) (hx : Contains r (some x)) :
+    Contains (activation fn r) (some (K.act fn x)) := by
+  cases h : Step.leaf fn with
+  | none => exact K.laws fn r x (by simp [h]) hx
+  | some _ =>
+    rw [K.steps fn (by simp [h])]
+    exact step_activation_sound (by simp [h]) hx
 
 def RoundProduct (x y z : ℝ) : Prop := (0 ≤ x*y → 0 ≤ z) ∧ (x*y ≤ 0 → z ≤ 0)
 
@@ -307,7 +368,7 @@ theorem transfer_sound {K env st v n out} (model : Models st v) (exec : Exec K e
       all_goals subst_vars
       all_goals try contradiction
       split
-      · exact K.laws _ _ _ (model _ _ hx)
+      · exact K.sound _ _ _ (model _ _ hx)
       · exact unknown_contains _
 
 def Executes (K : Kernel) (env : Env) (program : List Node) (v : Values) : Prop :=

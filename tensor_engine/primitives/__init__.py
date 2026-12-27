@@ -49,6 +49,7 @@ from .sinkhorn import Sinkhorn
 from .softmax import Softmax
 from .spatial_pool import SpatialPool
 from .spatial_transform import SpatialTransform
+from .step import Step
 from .stop_gradient import StopGradient
 from .stream import Stream
 from .stream_map import StreamMap
@@ -60,7 +61,7 @@ PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv(),
     Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route(), Pool(), Keymask(), SinkSoftmax(), StopGradient(),
     DepthStack(), DepthPush(), DepthRead(), SpatialPool(), SpatialTransform(), Unfold(), PositionReduce(),
-    FeatureReduce(), FeatureSoftmax(), Zero(), ScoreBias(), Scan(), StreamMap(), Pointwise())}
+    FeatureReduce(), FeatureSoftmax(), Zero(), Step(), ScoreBias(), Scan(), StreamMap(), Pointwise())}
 KINDS = frozenset(PRIMITIVES)
 
 

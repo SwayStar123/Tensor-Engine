@@ -243,6 +243,11 @@ INIT: tuple[Open, ...] = (
           "A stream and a map's value v of it at the stream's exponent (the rule requires it both ways); executed "
           "as the identity on v.",
           "The rule gives v's scale, the executed tensor's exactly: v's certificate."),
+    _init("step_range", "step",
+          "One input; executed entrywise as a step leaf phi(x) = slope x + r(x), r ∈ [low, high] (`Core/Step.lean`: "
+          "slope 0 for the four indicators, 1 for floor, ceil, round, trunc).",
+          "Upper only: |phi(x)| ≤ |slope| |x| + max(|low|, |high|) entrywise, so ms(out) ≤ 2 slope² ms(x) + "
+          "2 max(low², high²).", related="value_sound"),
     _init("unfold_gather", "unfold",
           "Fixed window w, padding fraction pad, per-entry moments equal.", "[(1 − pad) lo_x, hi_x].",
           needs="per_entry"),
@@ -278,6 +283,11 @@ STEP: tuple[Open, ...] = (
           "Upper: average, |mean_win Δ|^k ≤ mean_win |Δ|^k (Jensen), so E dmom_k(Δout) ≤ hi_Δ; max, "
           "|max_win(x + Δ) − max_win x| ≤ max_win |Δ|, so E dmom_k(Δout) ≤ w hi_Δ. Lower (average) under the "
           "declared non-cancellation: lo = c₀ lo_Δ; else none.", needs="change_law"),
+    _step("step_step", "step",
+          f"{STEP_INPUT}; the step leaf phi executed entrywise at init and at step t.",
+          "Upper only: |phi(x + Δ) − phi(x)| ≤ |slope| |Δ| + (high − low) entrywise, so E dmom_k(Δout) ≤ 2^(k−1) "
+          "(|slope|^k E dmom_k(Δ) + (high − low)^k): the change stays O(1) however small Δ is (no input density law).",
+          related="change_sound"),
     _step("act_step", "act",
           f"{STEP_INPUT}; the activation fn executed entrywise at init and at step t; for fn ∈ {{{_BOUNDED_FNS}}} "
           "the rule requires every channel of the input change ≤ 0 (O(1)); bounded_decay is "

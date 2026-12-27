@@ -12,7 +12,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, EngineOptimizer, Mono, derive_for, frontend, parameterize, trace
-from tensor_engine.calculus import LION, SGD
+from tensor_engine.calculus import LION, SGD, STOCK_UPDATES
 from tensor_engine.codegen import generate
 from tensor_engine.errors import FrontendError, UnsupportedMeasurementError
 from tensor_engine.parameterization import (MultiplierFree, PastCrossover, UnitInit, coefficient_premises,
@@ -415,10 +415,13 @@ def _exported(optimizer=ADAM):
     return export_rules(d, parameterize(d, optimizer), optimizer=optimizer, base_sizes=traced_case("mlp").bases)
 
 
+SGD_EXECUTES = " or ".join(STOCK_UPDATES["SGD"])      # SGD's transforms: momentum-free SGD reads its own
+
+
 @pytest.mark.parametrize("optimizer, stock, match", [
     (ADAM, "Adam", "unsupported torch.optim class 'Adam'"),
-    (ADAM, "SGD", r"SGD executes the sgd update on no manifold, where the rule's is \('adam', False\)"),
-    (LION, "SGD", r"SGD executes the sgd update on no manifold, where the rule's is \('lion', False\)")],
+    (ADAM, "SGD", rf"SGD executes the {SGD_EXECUTES} update on no manifold, where the rule's is \('adam', False\)"),
+    (LION, "SGD", rf"SGD executes the {SGD_EXECUTES} update on no manifold, where the rule's is \('lion', False\)")],
     ids=["adam-as-Adam", "adam-as-SGD", "lion-as-SGD"])
 def test_a_loaded_rule_naming_another_stock_class_is_refused(optimizer, stock, match):
     """A loaded rule edited to name a class that does not execute its update is refused at load, not dispatched:
@@ -459,8 +462,8 @@ def test_a_loaded_rule_relabelled_to_another_stock_class_is_refused_at_render():
     def groups(rules):
         return param_groups(dict(CASES["mlp"][0](scale).named_parameters()), rules, traced.ratios(scale), 1e-2, None,
                             base_betas=(0.9, 0.99), engine_name=traced.engine_name, stock=True, graph=traced.graph)
-    with pytest.raises(ValueError, match=r"names torch.optim.SGD, which executes the sgd update on no manifold, where "
-                                         r"its update is \('lion', False\)"):
+    with pytest.raises(ValueError, match=rf"names torch.optim.SGD, which executes the {SGD_EXECUTES} update on no "
+                                         r"manifold, where its update is \('lion', False\)"):
         groups({name: replace(rule, stock="SGD") for name, rule in loaded.items()})
     sgd = load_rules(json.loads(json.dumps(_exported(SGD)))).rules
     assert groups(sgd)

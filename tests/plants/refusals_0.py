@@ -973,11 +973,18 @@ PLANTS = {
     "tensor_engine.frontend:_Builder.extent_expression": _faults(
         (lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[-1]))[:, :4]),
          lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] ** 2))[:, :4]),
-         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] * (self.width // 8)))[:, :4])),
+         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[1] * (self.width // 8)))[:, :4]),
+         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, y.shape[0]))[:, :4])),
         lambda: _block(lambda self, y: F.pad(y, (0, 0, 0, 1))[:, :4])),
-    "tensor_engine.frontend:_Builder.reject_runtime_literal": _faults(
-        (lambda: _block(lambda self, y: F.dropout(y, 0.0 * y.shape[1])),),
-        lambda: _block(lambda self, y: F.dropout(y, 0.0))),
+    "tensor_engine.frontend:_Builder.reject_runtime_literal": _faults(     # view sizes; other literals: `extent_free`
+        (lambda: _block(lambda self, y: y * self.gain.view(y.shape[1] - y.shape[1] + 1, self.width), _gain()),
+         lambda: _block(lambda self, y: y * self.gain.reshape(y.shape[1] - y.shape[1] + 1, self.width), _gain())),
+        lambda: _block(lambda self, y: y * self.gain.view(1, self.width), _gain())),
+    "tensor_engine.frontend:_Builder.check_batch_copies": _faults(
+        (lambda: _block(lambda self, y: (y.unsqueeze(2) * self.gain.expand(y.shape[0], self.width)).sum(2), _gain()),
+         lambda: _block(lambda self, y: (y.unsqueeze(2) * self.gain.expand(torch.ones(y.shape[0], self.width).shape))
+                        .sum(2), _gain())),
+        lambda: _block(lambda self, y: y + self.gain.view(1, 1, -1).expand(y.shape[0], 1, -1), _gain())),
     "tensor_engine.frontend:_Builder.find_stream_inputs": _faults((lambda: _stack(_Plain), _unread_stack), _stack),
     "tensor_engine.frontend:_Builder.start_stream": _faults(
         (lambda: _input_stack(_early),), lambda: _input_stack(lambda width: InputReadingStackNet(width, "embedding"))),

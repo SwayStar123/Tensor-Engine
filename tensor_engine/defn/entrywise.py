@@ -40,7 +40,7 @@ class Program:
 @fact
 def _wire(out):
     """Opaque instructions keep their operands: a factor inside one is not an output factor."""
-    from .bounds import CountRatio
+    from .bounds import CountRatio, NominalCount
     nodes = term.walk(out, auxiliary=True)
     index = {x: j + 1 for j, x in enumerate(nodes)}
 
@@ -62,7 +62,7 @@ def _wire(out):
         args = [index[a] for a in term.children(t, auxiliary=True)]
         # A callback with the execution context can read the factor, even behind an opaque operation.
         if (isinstance(t, term.Draw) or isinstance(t, (term.Const, term.Buf)) and callable(t.value)
-                and type(t.value) not in (CountRatio, term.FixedRead)):
+                and type(t.value) not in (CountRatio, NominalCount, term.FixedRead)):
             args.append(0)
         return " ".join(map(str, ("other", len(args), *args)))
 

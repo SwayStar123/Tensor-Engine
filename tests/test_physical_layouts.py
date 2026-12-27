@@ -340,8 +340,8 @@ def test_a_fixed_table_varying_along_a_batch_axis_in_any_build_is_refused():
 
 
 class Pairs(nn.Module):
-    """The grid's rows (runtime extents) merged with the features into rows of 4 (``reshape(b, -1, 4)``): the inferred
-    extent is hh ww c / 4, which no runtime expression of the grid gives at every width."""
+    """The grid's rows (runtime extents) merged with the features into rows of 4 (``reshape(b, -1, 4)``): a runtime
+    position extent folded into features (the inferred extent hh ww c / 4 mixes both)."""
 
     def __init__(self, width):
         super().__init__()
@@ -354,7 +354,8 @@ class Pairs(nn.Module):
 
 
 def test_an_inferred_extent_merging_runtime_positions_with_growing_features_is_refused():
-    with pytest.raises(FrontendError, match="a ratio that differs between the traced builds"):
+    with pytest.raises(FrontendError, match="flattening into features a batch axis or a position axis whose extent is "
+                                            "read at runtime is not modelled"):
         trace(Pairs, IMAGES, (8, 16), {"x": "BCHW"})
 
 

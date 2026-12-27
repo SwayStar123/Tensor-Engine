@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from ..graph import Dim
+from ..steps import STEPS
 from .term import (POSITION, Aff, Co, Const, Defn, Ein, Fold, Input, Move, Param, Rec, Red, Sel, Slot, Stop, Term,
                    co, walk)
 
@@ -17,7 +18,7 @@ def partial(t: Co, i: int):
     """The local multiplier of operand i. Branches use the executed convention at ties."""
     fn, args = t.fn, t.args
     x = args[0]
-    if fn in ("isfinite", "zeros_like") or fn == "where" and i == 0:
+    if fn in ("isfinite", "zeros_like") or fn in STEPS or fn == "where" and i == 0:
         return None
     if fn == "mul":
         return args[1 - i]

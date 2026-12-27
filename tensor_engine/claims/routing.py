@@ -277,30 +277,30 @@ ROUTED_EFFECTIVE_POSITIONS = Claim(
              "output gradient a route supports on its selected positions (`route.refresh_routed_support`); a top-k key "
              "mask's queries per selected key (`Graph.keymask`)"),
     statement=("A member's parameter gradient sums over the positions that select it. Given one selected position, "
-               "each of the n other positions selects it independently with probability q = k / N (balanced exposure "
-               "with selections independent across positions, a stated assumption): the count is "
-               "M = 1 + sum_i B_i with B_i in {0, 1}, E B_i = q, pairwise independent. Exactly E M = 1 + n q and "
-               "Var M = n q (1 - q) <= E M, so M concentrates at its mean as the mean grows; deterministically "
-               "max(1, (n + 1) q) <= 1 + n q <= 2 max(1, (n + 1) q) for q in [0, 1]. The selected summands' sizes "
-               "differ by bounded factors (each scaled by its position's routing weight; stated as routed sign "
-               "coherence by the gains that read P_eff where M grows; the position-wise Jacobians between the route "
-               "and the parameter are those of the dense sign rule), so the sign update's coherence c^2 / (c^2 + v) "
-               "is Theta(1 / M): P_eff = Theta(M) (Gaussian positions; this step is stated, not proved; Lean "
-               "proves the count's mean, variance and bounds). Exponent reading along a scaling base s with P = "
-               "s^positions, k = s^top, N = s^members: max(0, positions + top - members)."),
+               "each of the n other positions selects it independently with probability q = k / N (balanced exposure, "
+               "a stated assumption): the count is M = 1 + Binomial(n, q). The sign update's coherence "
+               "c^2 / (c^2 + v) averages 1 / M over it (Gaussian positions of bounded weight ratios; stated as routed "
+               "sign coherence by the gains that read P_eff where M grows), so P_eff = 1 / E[1 / M], the harmonic "
+               "count, not E M = 1 + n q. Exactly E[1 / M] = (1 - (1 - q)^(n + 1)) / ((n + 1) q) (a binomial sum), "
+               "and max(1, (n + 1) q) <= P_eff <= 1 + n q <= 2 max(1, (n + 1) q) for q in (0, 1] (Bernoulli's "
+               "inequality; the upper end is Jensen's). E M exceeds P_eff by at most a factor of 1.30 (at (n + 1) q near "
+               "1.8; numerical, not proved in Lean). "
+               "Lean proves the binomial sum and the bounds; the binomial law is balanced exposure's. Exponent "
+               "reading along a scaling base s with P = s^positions, k = s^top, N = s^members: max(0, positions + "
+               "top - members); its terms' constants are 1 (P_eff tends to 1 and to P q)."),
     terms=((), (("positions", F(1)), ("top", F(1)), ("members", F(-1)))),
     counts=("positions", "top", "members"),
     terms_kind="identity",
-    power=1,                            # M = 1 + n q, a count: its terms add linearly
-    term_constants=(F(1), F(1)),          # E M = 1 + n q exactly, n at most the base count it is read at
-    lean_identity="(" + PROBABILITY + """
-  (n : ℕ) (q : ℝ) (B : Fin n → Ω → ℝ),
-  ∀ (hr_measurable : ∀ i, Measurable (B i)), ∀ (hd_selection_indicator : ∀ i ω, B i ω = 0 ∨ B i ω = 1),
-  ∀ (hp_balanced_exposure : ∀ i, ∫ ω, B i ω = q),
-  ∀ (hp_balanced_exposure : Pairwise (fun i j => IndepFun (B i) (B j) volume)),
-  ∫ ω, (1 + ∑ i, B i ω) = {t0} * 1 + {t1} * (n * q) ∧ variance (fun ω => 1 + ∑ i, B i ω) volume = n * (q - q ^ 2)) ∧
-(∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 ≤ q), ∀ (hd_probability_range : q ≤ 1),
-  max 1 (((n : ℝ) + 1) * q) ≤ 1 + n * q ∧ 1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
+    power=1,                            # P_eff, a count: its terms add linearly
+    term_constants=(F(1), F(1)),          # max(1, P q) <= P_eff <= 1 + n q
+    lean_identity="""
+(∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 < q), ∀ (hd_probability_range : q ≤ 1),
+  ∑ m ∈ Finset.range (n + 1), (n.choose m : ℝ) * q ^ m * (1 - q) ^ (n - m) / ((m : ℝ) + 1)
+    = (1 - (1 - q) ^ (n + 1)) / (((n : ℝ) + 1) * q)) ∧
+(∀ (n : ℕ) (q : ℝ), ∀ (hd_probability_range : 0 < q), ∀ (hd_probability_range : q ≤ 1),
+  max ({t0} * 1) ({t1} * (((n : ℝ) + 1) * q)) ≤ ((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1)) ∧
+  ((n : ℝ) + 1) * q / (1 - (1 - q) ^ (n + 1)) ≤ {t0} * 1 + {t1} * (n * q) ∧
+  1 + n * q ≤ 2 * max 1 (((n : ℝ) + 1) * q))
 """,
     lean_scaling="""
 ∀ (N π κ ν : ℝ), 0 < N →

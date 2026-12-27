@@ -133,6 +133,7 @@ def format_derivation_case(label, d, rules_by_setting) -> str:
     out += [f"  own_fraction {t}: {f}" for t, f in d.own_fractions.items()]
     out += [f"  crossover {c}" for tensor, _ in sorted(d.eps_crossovers()) for c in d.crossovers["forward", tensor]
             if c.tensor == tensor and c.claim == crossover.FLOORED_DIVISOR]
+    out += [f"  band {b}" for b in d.coherence_bands()]
     out.append(f"  factors={dict(d.factors)}")
     out.append(f"  coupled={[v.text() for v in d.coupled.values()]}")
     out.append(f"  joint_optimality_unchecked={[v.text() for v in d.joint_optimality_unchecked]}")

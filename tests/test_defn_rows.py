@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine import Assumptions, Graph, Mono, core, derive
+from tensor_engine import SGD, Assumptions, Graph, Mono, core, derive, derive_for, parameterize
 from tensor_engine.assumptions import KEY_COUNT_SCORE_RATE
 from tensor_engine.defn import term as t
 from tensor_engine.defn.queries import composed_moment
@@ -12,6 +12,8 @@ from tensor_engine.defn.run import interpret
 from tensor_engine.errors import DerivationError
 from tensor_engine.graph import AVERAGED
 from tensor_engine.model_zoo.models import attention_block
+from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.parameterization import PRODUCT_COEFFICIENTS, rule_for
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import UNIT, count_rate_stated
 
@@ -141,3 +143,64 @@ def test_order_requires_a_shared_shift_and_divisor(monkeypatch):
         y = interpret(definition, op, [z], w, None)
         assert bool(y[0] < y[1]) == (not sink.labels)
         assert rule.order_preserving(op, d) == bool(y[0] < y[1])
+
+
+_RESPELLINGS = {
+    "pow": lambda e, total: t.co("mul", e, t.co("pow", total, t.Const((), -1))),
+    "reciprocal": lambda e, total: t.co("mul", t.co("reciprocal", total), e),
+    "log": lambda e, total: t.co("exp", t.co("sub", e.args[0], t.co("log", total))),
+}
+
+
+def _per_key_softmax():
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    weights = g.softmax(g.linear(h, heads, "W_score"), "probs", mask="none")
+    pooled = g.attend(weights, g.linear(h, (heads, head_dim), "W_v"), "pool")
+    g.loss(g.linear(g.reshape(pooled, (d,), "merge"), vocab, "unembed"), CROSS_ENTROPY)
+    return g, weights.producer
+
+
+def _feature_softmax():
+    g = Graph()
+    vocab, d, experts = g.dim("vocab"), g.dim("d", width=1), g.dim("experts", base_size=4, experts=1)
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    p = g.feature_softmax(g.linear(x, experts, "W_router"), experts, "p")
+    g.loss(g.linear(p, vocab, "W_out"))
+    return g, p.producer
+
+
+def _respell(monkeypatch, op, spelling):
+    canonical = type(of(op)).defn
+    monkeypatch.setattr(type(of(op)), "defn",
+                        lambda self, op: t.Defn(_RESPELLINGS[spelling](*canonical(self, op).out.args)))
+
+
+def _derived(g):
+    d = derive_for(g, SGD)
+    rules = parameterize(d, SGD)
+    coefficients = {name: [getattr(rule_for(rules, name, trainable=True), f) for f in PRODUCT_COEFFICIENTS]
+                    for name in g.params}
+    return coefficients, sorted(map(str, d.stated))
+
+
+@pytest.mark.parametrize("model", [_per_key_softmax, _feature_softmax])
+@pytest.mark.parametrize("spelling", _RESPELLINGS)
+def test_a_respelled_softmax_derives_as_the_canonical_one(monkeypatch, model, spelling):
+    """The core reads the row through its product laws (`rowAt`), and every term reading sees the certified spelling."""
+    expected = _derived(model()[0])
+    _respell(monkeypatch, model()[1], spelling)
+    assert _derived(model()[0]) == expected
+
+
+@pytest.mark.parametrize("spelling", _RESPELLINGS)
+def test_without_the_core_a_respelled_attention_softmax_refuses_as_the_canonical_one(monkeypatch, spelling):
+    """The canonical refusal: `test_without_logit_evidence_attention_cannot_substitute_the_probability_scale`."""
+    g, op = _per_key_softmax()
+    _respell(monkeypatch, op, spelling)
+    core.clear_cache()
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(DerivationError, match="verified core unavailable: .*verified source of the weights' logits"):
+        derive_for(g, SGD)

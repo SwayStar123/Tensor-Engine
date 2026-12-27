@@ -348,8 +348,8 @@ class Bag(nn.Module):
 
 @pytest.mark.parametrize("module, inputs, layouts, rejected", [
     (TwoLookups, (TOKENS, TOKENS.flip(0)), {"tokens": "BT", "other": "BT"}, None),
-    (lambda width: Bag(width, False), (TOKENS,), {"tokens": "BT"}, "unsupported op .*embedding_bag"),
-    (lambda width: Bag(width, True), (TOKENS,), {"tokens": "BT"}, "unsupported op .*embedding_bag"),
+    (lambda width: Bag(width, False), (TOKENS,), {"tokens": "BT"}, "embedding_bag .*lowered call reads computed"),
+    (lambda width: Bag(width, True), (TOKENS,), {"tokens": "BT"}, "embedding_bag .*lowered call reads computed"),
 ], ids=["two-lookups", "embedding-bag", "functional-embedding-bag"])
 def test_the_callers_table_is_unchanged_after_a_trace_that_renormalises_it(module, inputs, layouts, rejected):
     """Twice-looked-up tables keep their first snapshot; EmbeddingBag (rejected by the builder after the recording run

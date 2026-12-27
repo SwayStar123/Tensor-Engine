@@ -72,9 +72,9 @@ def test_heads_split_in_conv_layout_trace_as_heads_split_in_token_layout(fused):
 
 
 def test_heads_merged_into_the_batch_are_refused_naming_the_mixed_axes():
-    with pytest.raises(FrontendError, match=r"reshape_1: reshape regroups the axes \['batch 2', 'feat 96'\] of a "
-                                            r"recorded physical layout \['batch', 'feat', 'pos'\] into axes of sizes "
-                                            r"\[4, 48\]: batch with feat mix"):
+    # the batch folded into features is refused at the reshape (8ff56cb), before the physical layout's regroup check
+    with pytest.raises(FrontendError, match=r"reshape_1: flattening into features a batch axis .*: it regroups the axes "
+                                            r"\['batch 2', 'feat 96'\] into axes of sizes \[4, 48\]"):
         trace(LegacyQKVAttention, conv_example, None, {"x": "BCHW"}, axes=WIDTH)
 
 

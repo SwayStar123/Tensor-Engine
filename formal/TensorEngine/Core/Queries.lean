@@ -5,7 +5,8 @@
    (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`;
    the parity (`parity`): `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the product
    comparison (`sign-log`): `Core/SignLogApi.lean`; separability (`separable`): `Core/SeparableApi.lean`; the onset
-   recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
+   recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`; the step leaves (`step.leaf`):
+   `Core/Step.lean`;
    `time.clock`, `time.filter` and `time.stepbound`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and
    `time.clip`:
    `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
@@ -38,6 +39,7 @@ import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.Slots
+import TensorEngine.Core.Step
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeProgramApi
@@ -115,6 +117,8 @@ def proved : List (String × List String) :=
      "TensorEngine.Core.Scalar.hazards_sound", "TensorEngine.Core.Scalar.evenPart_sound",
      "TensorEngine.Core.Scalar.shiftedMean_sound", "TensorEngine.Core.Scalar.strictImage_sound", "TensorEngine.Core.Scalar.known_sound"]),
    ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
+   ("step.leaf", ["TensorEngine.Core.Step.leaf_sound", "TensorEngine.Core.Step.change_sound",
+     "TensorEngine.Core.Step.value_sound"]),
    ("chart", ["TensorEngine.Core.Chart.compute_sound"]),
    ("chart.action", ["TensorEngine.Core.Chart.action_sound"]),
    ("chart.leaf", ["TensorEngine.Core.Chart.localSlope_sound"]),
@@ -215,6 +219,7 @@ def query (request : String) : Except String String :=
     | some "slots" => Slots.answer.run' tokens.tail
     | some "scalar.bounds" => ScalarApi.bounds.run' tokens.tail
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
+    | some "step.leaf" => Step.run.run' tokens.tail
     | some "chart" => Chart.run.run' tokens.tail
     | some "chart.action" => Chart.runAction.run' tokens.tail
     | some "chart.leaf" => Chart.runLeaf.run' tokens.tail

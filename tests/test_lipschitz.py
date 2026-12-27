@@ -648,6 +648,8 @@ UNBOUNDED = {
                             "which the certificate's context does not carry"},
     "conformance:scan": {f"scan {name}: {SCAN_UNBOUNDED}"
                          for name in ("cumsum_positions", "cumprod_positions", "cumsum_state")},
+    "conformance:step": {"step gate: no finite bound: the step leaf positive jumps at its breakpoints",
+                         "step rounded: no finite bound: the step leaf round jumps at its breakpoints"},
     "moe_normalized_every_member": {"route routed: no finite bound: s / sum(s) is unbounded where the scores sum to 0"},
     "traced_batch_norm": {"norm bn.weight: no bound derived: its statistic sums over batch or position entries, coupling "
                           "the slots, whose count is not in the shape"},

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from ..activations import ACTIVATIONS
 from ..errors import DerivationError
 from ..exponents import Mono
+from ..steps import STEPS
 from ..lipschitz import (UNIT, UNIT_BOUND, ZERO, Bound, OpBound, const, extent, factor, feature_axes, layout_of, least,
                          no_rule, normaliser, unbounded)
 from . import contractions, term
@@ -312,6 +313,8 @@ class _Walk:
             return xs[0]
         if fn.partition("@")[0] in ACTIVATIONS and len(xs) == 1:
             return self.act(t, fn, xs[0])
+        if fn in STEPS:
+            return self.no(f"no finite bound: the step leaf {fn} jumps at its breakpoints")
         return self.no(f"no bound derived: no Lipschitz rule for {fn}")
 
     def interval(self, fn, args) -> _State:

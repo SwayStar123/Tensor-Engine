@@ -745,8 +745,8 @@ def _load_stock(value, name: str, coupled_l2: bool, lr, eps, update: tuple[str, 
         return None
     if value not in STOCK_CLASSES:
         raise ValueError(f"{name}.stock: unsupported torch.optim class {value!r} (supported: {STOCK_CLASSES})")
-    if update != (STOCK_UPDATES[value], False):
-        raise ValueError(f"{name}.stock: torch.optim.{value} executes the {STOCK_UPDATES[value]} update on no "
+    if update not in [(executed, False) for executed in STOCK_UPDATES[value]]:
+        raise ValueError(f"{name}.stock: torch.optim.{value} executes the {' or '.join(STOCK_UPDATES[value])} update on no "
                          f"manifold, where the rule's is {update}")
     if coupled_l2 or lr is None or (eps is None) != (value == "SGD"):
         raise ValueError(f"{name}.stock: torch.optim.{value} does not execute this rule (lr {lr}, eps {eps}, "

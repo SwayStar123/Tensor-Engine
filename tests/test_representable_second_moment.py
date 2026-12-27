@@ -97,3 +97,11 @@ def test_the_shipped_path_decides_the_bound_at_the_base_and_states_representabil
         assert group["betas"] == base.betas
     with pytest.raises(ValueError, match="decided at other betas or eps"):
         param_groups(params, stepped, ratios, 1e-3, base.eps, optimizer=ADAM, graph=graph, base_betas=(0.9, 0.99))
+    # one base per parameter (a torch optimizer's groups): each rule is decided, and its group rendered, at its own
+    first = next(iter(stepped))
+    own = {name: sde.BaseHyperparameters((0.9, 0.95), 1e-8) if name == first else base for name in d.params}
+    rules = parameterize(d, ADAM, training=training, base=own)
+    assert all(clock_bound_record(own[name].betas) in rules[name].decided for name in stepped)
+    betas = {name: own[name].betas for name in stepped}
+    assert {g["name"]: g["betas"] for g in param_groups(params, {n: rules[n] for n in stepped}, ratios, 1e-3, base.eps,
+                                                         optimizer=ADAM, graph=graph, base_betas=betas)} == betas

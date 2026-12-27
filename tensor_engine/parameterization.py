@@ -33,7 +33,7 @@ from .decay_reading import DECAY_BOX, DECAY_HORIZON, DecayReading, DecayRun, Rea
 from .exponents import ONE, Envelope, Mono, is_envelope
 from .linear_filter import Filter
 from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus, CorrectorStatus, Exposure,
-                  TrainingScale, Undetermined, parameter_exposures, parameter_schedules)
+                  TrainingScale, Undetermined, base_of, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
 from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, RayLimit, downstream, eps_mismatch,
@@ -471,8 +471,9 @@ def refusal(d: Derivation, optimizer: Optimizer,
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | Mapping[str, TrainingScale] | None = None,
-                 decay_radius: DecayRadius | str = DecayRadius.UPDATE, run: DecayRun | None = None,
-                 base: BaseHyperparameters | None = None) -> dict[str, Rule]:
+                 decay_radius: DecayRadius | str = DecayRadius.UPDATE,
+                 run: DecayRun | Mapping[str, DecayRun] | None = None,
+                 base: BaseHyperparameters | Mapping[str, BaseHyperparameters] | None = None) -> dict[str, Rule]:
     """Render a derivation as optimizer hyperparameter rules.
 
     Args:
@@ -482,9 +483,10 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         training: Optional SDE-matching batch/duration factors for lr, eps, weight decay,
             and 1 - beta.
         decay_radius: Scale maintained by coupled weight decay.
-        run: The declared base run, whose horizon c chooses the decay reading of groups whose step share is below 1.
+        run: The declared base run, whose horizon c chooses the decay reading of groups whose step share is below 1
+            (one, or one per parameter name, as each group's base lr and weight decay may differ).
         base: The groups' base betas and eps, at which ``training``'s schedules decide the moving-beta step bound
-            (`sde.parameter_schedules`; `param_groups` must render at them).
+            (`sde.parameter_schedules`; one, or one per parameter name; `param_groups` must render at them).
 
     Returns:
         A rule for each parameter name. The result assumes the graph, optimizer,
@@ -606,8 +608,9 @@ def _rendered(d: Derivation, optimizer: Optimizer, gauge: Gauge, training, decay
                 if invariant is None:
                     from .rescaling import scale_invariant      # rescaling imports this module
                     invariant = scale_invariant(d.graph, optimizer)
-                wd, reading, alternatives, decay_box = readings(name, wd, share, run, name in invariant)
-                chosen = (run_record(run),) if reading is not None else ()
+                own = base_of(run, name, "run")
+                wd, reading, alternatives, decay_box = readings(name, wd, share, own, name in invariant)
+                chosen = (run_record(own),) if reading is not None else ()
         beta1, beta2 = ONE, ONE
         if extra:
             lr = _schedule_factor(lr, extra.lr)

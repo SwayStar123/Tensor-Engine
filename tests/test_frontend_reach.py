@@ -103,7 +103,7 @@ def test_mean_square_without_keepdim_is_not_an_rms_norm():
     the per-token statistic it leaves is refused."""
     def body(self, y):
         return y * torch.rsqrt(y.pow(2).mean(-1) + 1e-6)[..., None]
-    with pytest.raises(FrontendError, match="rsqrt: rsqrt of a computed tensor has no scale rule"):
+    with pytest.raises(FrontendError, match=r"rsqrt lowered to Core ATen: Co\(rsqrt\).*verified scalar chart"):
         _trace(body)
 
 
@@ -1354,8 +1354,8 @@ def test_rotary_intermediates_read_elsewhere_stay_computed(shared):
             trace(lambda width: _SharedRotation(width, shared), TOKENS, (8, 16), {"x": "BTF"})
 
 
-def test_rotary_tables_along_the_batch_axis_stay_fixed_tables():
-    """Angles over the batch rows (arange over the batch axis): not a rotation along positions."""
+def test_rotary_tables_along_the_batch_axis_are_refused():
+    """Angles over the batch rows (arange over the batch axis) depend on the row index, so no fixed table holds them."""
     class Rows(_Rotary):
         def __init__(self, width):
             super().__init__(width, head_dim=4)
@@ -1369,8 +1369,8 @@ def test_rotary_tables_along_the_batch_axis_stay_fixed_tables():
             emb = torch.cat((freqs, freqs), dim=-1)
             return (q * emb.cos()[:, None, None] + _rotate_half(q) * emb.sin()[:, None, None]).reshape(b, t, -1)
 
-    traced = trace(Rows, TOKENS, (8, 16), {"x": "BTF"})
-    assert "rope" not in _kinds(traced) and any("table_value" in op.attrs for op in traced.graph.ops)
+    with pytest.raises(FrontendError, match=r"is computed from the runtime batch extent"):
+        trace(Rows, TOKENS, (8, 16), {"x": "BTF"})
 
 
 def test_fixed_table_reads_no_parameter_of_a_called_module():
@@ -1934,39 +1934,20 @@ def test_a_batch_of_one_keeps_its_role_under_fx_and_rejects_under_export(replica
 def test_a_grown_position_extent_with_a_batch_of_one_rejects(use_export):
     """Dynamo reduces ``tokens.shape[0] * tokens.shape[1]`` to the position extent when the batch is 1, so a position
     extent cannot be trusted; at batch 2 the mix of roles rejects on its own."""
-    with pytest.raises(FrontendError, match=r"a position extent may be the batch|mixes the roles"):
+    with pytest.raises(FrontendError, match=r"a position extent may be the batch|changes with the runtime batch and "
+                                            r"position extent"):
         trace(lambda width: _PositionTable(width, "expand", "mixed", reduce=True),
               lambda m: (torch.randint(0, 16, (1, 4)),), (8, 16), {"tokens": "BT"}, use_export=use_export)
 
 
 @pytest.mark.parametrize("extent, reason, use_export", [
-    ("literal", "which reads no axis", False), ("literal", "which reads no axis", True),
-    ("feature", "which reads a feat axis", False),          # Dynamo makes a feature extent a literal
-    ("opaque", "which is not built from axis extents", False)])
+    ("literal", "grows axis 0 of ids by a fixed count", False), ("literal", "grows axis 0 of ids by a fixed", True),
+    ("feature", "grows axis 0 of ids by a fixed count", False),          # Dynamo makes a feature extent a literal
+    ("opaque", "changes with the runtime batch and position extent", False),
+    ("mixed", "changes with the runtime batch and position extent", False)])
 def test_position_ids_grown_to_an_extent_that_is_no_batch_or_position_reject(extent, reason, use_export):
-    with pytest.raises(FrontendError, match=f"grows an axis of ids to extent .*{reason}, not a batch or position"):
+    with pytest.raises(FrontendError, match=reason):
         _trace_positions("expand", extent, use_export, reduce=True)
-
-
-def test_position_ids_replicated_over_a_mix_of_roles_reject():
-    with pytest.raises(FrontendError, match=r"to extent \(tokens.shape\[0\] \* tokens.shape\[1\]\), which mixes the "
-                                            r"roles \['batch', 'pos'\]"):
-        _trace_positions("expand", "mixed", False, reduce=True)
-
-
-def test_position_id_sizes_that_do_not_list_the_output_axes_reject():
-    class Sized(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.width = width
-            self.table = nn.Parameter(torch.randn(8, width))
-
-        def forward(self, x):
-            ids = torch.arange(x.shape[1])[None, :, None]
-            return self.table[ids.expand(x.shape[:2] + (1,))]
-
-    with pytest.raises(FrontendError, match="do not list the 3 axes of its output"):
-        trace(Sized, TOKENS, (8, 16), {"x": "BTF"})
 
 
 @pytest.mark.parametrize("use_export", [False, True])
@@ -2347,7 +2328,8 @@ def test_a_concat_split_back_into_its_parts_gets_the_parts_rules(form):
                                            ("base_width_cut", "the slice keeps a different part of its axis"),
                                            ("in_place", "writes in place while another node reads it"),
                                            ("operand_written", "writes in place while another node reads it"),
-                                           ("promoted", "unsupported op double"), ("runtime_split", None)])
+                                           ("promoted", "double lowered to Core ATen: aten._to_copy.default: no scalar law for these operands"),
+                                           ("runtime_split", None)])
 def test_a_concat_piece_is_kept_unless_it_is_one_operand_in_every_build(form, refusal):
     """A piece straddling the operands, a cut of positions and a split at a runtime size (both fixed by the example,
     not the build) keep their concat;

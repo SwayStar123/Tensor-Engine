@@ -76,14 +76,6 @@ MISSES: tuple[Miss, ...] = (
          "the exponent derived for that lr is a worst-case bound (`solve.evaluate` without `Assumptions.propagation`), "
          "not attained by W_r (embed attains it)", SLOPES),
     # ----- primitive conformance cases: (kind, axis, quantity, name) -> cap (None: open on its side) -----------------
-    Miss("primitive deviations", ("route", "experts", "delta", "routed"),
-         "Adam +0.27 +- 0.02 against the engine's 0 (Muon +0.09 +- 0.02, conforms); cap 0.3 at held-out seeds 1000+, "
-         "a tripwire",
-         "below claims.ROUTED_EFFECTIVE_POSITIONS's crossover along experts (P k / N = 16-4) a member's P_eff falls "
-         "with N, so its sign update's coherent part rises faster than the engine's P_eff -> 1 reads; W_router's "
-         "propagation split lowers it, so the derivation fixes no side (`Derivation.crossover_reach`)",
-         f"{_FRONTIER}; findings 2026-11-04 'The MoE block's routed change along experts sits above the engine under "
-         "Adam, below P_eff's crossover'", 0.3),
     Miss("primitive deviations", ("feature_softmax", "experts", "delta", "W_router"),
          "Muon +0.29 at 32 positions, +0.26 at 256 (gradient rank N - 1); cap 0.3 at held-out seeds 1000+, a tripwire",
          _ROUTER_RANK, f"{_FRONTIER}; findings 2026-10-30 'A raw top-k of softmax router weights carries an "

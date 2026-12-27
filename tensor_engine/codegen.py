@@ -162,16 +162,17 @@ class Generated:
         return namespace
 
 
-def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], base_lr: float,
-             base_eps: float | None = None,
-             factors: Mapping[str, Mono | Envelope] | None = None, base_weight_decay: float | None = None,
-             *, reference: Mapping[str, float], base_betas: tuple[float, float], base_steps: float | Run | None = None,
+def generate(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float],
+             base_lr: float | Mapping[str, float], base_eps: float | Mapping[str, float] | None = None,
+             factors: Mapping[str, Mono | Envelope] | None = None,
+             base_weight_decay: float | Mapping[str, float | None] | None = None, *, reference: Mapping[str, float],
+             base_betas: tuple[float, float] | Mapping[str, tuple[float, float]], base_steps: float | Run | None = None,
              init_law: InitLaw | str = InitLaw.GAUSSIAN,
              premises: Mapping[str, tuple[Stated, ...]], branches=None, derivation=None,
              seq_len: int | None = None, confirmed: frozenset[str] = frozenset(),
              reference_confirmed: frozenset[str] = frozenset(), optimizer=None) -> Generated:
-    """Render a traced model's `setup_plan.SetupPlan` at one shape. ``reference``, ``base_betas``: as
-    `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
+    """Render a traced model's `setup_plan.SetupPlan` at one shape. ``reference`` and the base values (each one value or
+    one per engine name): as `Traced.param_groups`'s; ``init_law``: as `Traced.init_`'s. ``premises``: the derivation's
     `parameterization.coefficient_premises` (or `rules_data.LoadedRules.premises`), read for every coefficient
     rendered. ``branches``: ``factors``' derivation's `parameterization.factor_branches`, checked at ``scale``.
     ``derivation``, with ``seq_len``: for a unit gauge's rules, what its op constants are computed from

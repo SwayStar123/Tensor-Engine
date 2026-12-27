@@ -9,8 +9,9 @@ from dataclasses import fields, replace
 
 from .. import core
 from ..exponents import ONE
-from ..graph import Dim
+from ..graph import Dim, total_size
 from . import term
+from .bounds import CountRatio, NominalCount
 from .canonical import number, rebuild
 from .mask import Inverted
 
@@ -50,10 +51,8 @@ def _metadata(x):
 def agrees(cell, actual, op):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
     source = cell.source
-    # A sum builder always emits its (possibly unit) multiplier.
-    if (isinstance(source, (term.Ein, term.Red)) and isinstance(actual, term.Co) and actual.fn == "mul"
-            and isinstance(actual.args[1], term.Fac) and op.factor == ONE and "base_factor" not in op.attrs):
-        actual = actual.args[0]
+    if isinstance(source, (term.Ein, term.Red)) and "base_factor" not in op.attrs:
+        actual = _checked_unscaled(actual, op)
     labels, inverse, slots = {}, {}, {}
     seen = set()
 
@@ -154,6 +153,32 @@ def agrees(cell, actual, op):
                                  for x in term.walk(actual)
                                  if isinstance(x, (term.Input, term.Fac))})
     return _verified(op, actual, local, labels)
+
+
+def _checked_unscaled(actual, op):
+    """A sum builder's emission without its multiplier, else ``actual`` unchanged: its ``Fac`` (at ``op.factor``) times
+    its count correction is 1, or exactly 1 / (the executed count of what a sum sums), which makes the sum a mean."""
+    body, leaves = actual, []
+    while isinstance(body, term.Co) and body.fn == "mul" and isinstance(body.args[1], (term.Fac, term.Const)):
+        body, leaf = body.args
+        leaves.append(leaf)
+    facs = [x for x in leaves if isinstance(x, term.Fac)]
+    corrections = [x for x in leaves if isinstance(x, term.Const)]
+    if len(facs) != 1 or len(corrections) > 1 or not isinstance(body, (term.Ein, term.Red)):
+        return actual
+    if not corrections:
+        return body if op.factor == ONE else actual
+    c, = corrections
+    if not isinstance(body, term.Red) or body.groups != 1:
+        return actual
+    match c.value:
+        case CountRatio(dims) if c.scale == ONE:        # nominal^-1 (nominal / executed) makes a sum a mean
+            count, how, over = total_size(dims), "sum", tuple(lab.dim for lab in body.over) == dims
+        case NominalCount(size):                        # size^-1 size is 1: a mean stays one
+            count, how, over = size, "mean", True
+        case _:
+            return actual
+    return replace(body, how="mean") if op.factor == -count and body.how == how and over else actual
 
 
 def _local(node, ports, leaves=None):

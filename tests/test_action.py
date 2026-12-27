@@ -15,6 +15,7 @@ from tensor_engine.assumptions import INDEPENDENT_INPUT_COORDINATES, LOOKUP_COLU
 from tensor_engine.calculus import Elementwise, Identity, Orthogonal
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.newton_schulz import Orthogonaliser
+from tensor_engine.relative import LAMB, LARS
 from tensor_engine.use_kernels import Uses, coherence, equicorrelated
 
 BETAS = (0.9, 0.999)
@@ -272,3 +273,12 @@ def test_a_muon_model_wider_than_the_draw_composes_its_first_step_stating_the_is
     out = _mlp_steps(MUON)
     assert UNDRAWN_ACTION in out.stated
     assert {p.action_ratio for p in out.params.values() if p.law.matrix and p.law.uses > 1} == {1.0}
+
+
+@pytest.mark.parametrize("relative", [LARS, LAMB], ids=["lars", "lamb"])
+def test_a_weight_relative_action_is_its_inner_transforms_draw(relative):
+    """R is scale-free and a draw has no weight, so the inner step is drawn; the wrapper's raised for want of one. The
+    mean sends LAMB's sign step past its closed form to the draw."""
+    wrapper = relative.transform
+    law = replace(_law(16, 24, 4, 0.0), uses=4.0, mean=0.05)
+    assert action_ratio(law, wrapper, BETAS) == sc.drawn_action(law, wrapper.inner, BETAS)

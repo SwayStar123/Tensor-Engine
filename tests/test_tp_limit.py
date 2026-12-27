@@ -228,9 +228,11 @@ def test_nested_fast_zero_tangents_keep_the_outer_registration_until_it_exits():
     def dump():
         return [torch._C._dispatch_dump(f"aten::{op}.Tensor") for op in ("add", "mul")]
     plain = dump()
+    python_meta = [torch._C.DispatchKey.Meta in op.py_kernels for op in (torch.ops.aten.add.Tensor,
+                                                                        torch.ops.aten.mul.Tensor)]
     with _fast_zero_tangents():
         active = dump()
-        assert active != plain
+        assert [a != p for a, p in zip(active, plain)] == python_meta     # a native Meta kernel is left in place
         with _fast_zero_tangents():
             assert dump() == active
         assert dump() == active                 # the inner exit left the outer registration in place

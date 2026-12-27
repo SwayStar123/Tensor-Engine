@@ -554,19 +554,20 @@ def test_runtime_copies_after_the_channels_of_a_position_free_value_are_its_broa
     assert rules[0] == rules[1]
 
 
-def test_expand_sizes_by_keyword_are_a_frontend_error():
-    class Keyword(nn.Module):
+@pytest.mark.parametrize("copy", [lambda h: h[:, :, None].expand(-1, -1, 2, -1),
+                                  lambda h: h[:, :, None].expand(size=(-1, -1, 2, -1))])
+def test_expand_sizes_by_keyword_trace_as_positional_ones(copy):
+    """Sizes are certified from the copy's replayed shape (`copy_extents`), whatever their spelling."""
+    class Copied(nn.Module):
         def __init__(self, width):
             super().__init__()
             self.a = nn.Linear(width, width, bias=False)
             self.out = nn.Linear(width, 5, bias=False)
 
         def forward(self, x):
-            h = self.a(x)
-            return self.out(h[:, :, None].expand(size=(-1, -1, 2, -1)).sum(2))
+            return self.out(copy(self.a(x)).sum(2))
 
-    with pytest.raises(FrontendError, match="sizes of expand are read passed positionally"):
-        trace(Keyword, TOKENS, (16, 32), {"x": "BTF"})
+    assert "expand" in [op.kind for op in trace(Copied, TOKENS, (16, 32), {"x": "BTF"}).graph.ops]
 
 
 def test_a_position_free_value_broadcast_implicitly_over_positions():

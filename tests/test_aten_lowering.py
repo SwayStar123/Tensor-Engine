@@ -1,0 +1,528 @@
+"""Calls no frontend arm reads, lowered to Core ATen and read as terms (`aten_lowering`): each definition over
+existing leaves against the torch op it replaces, the registry's ATen keys, and coefficient probes (novel ops and
+respellings)."""
+import math
+from types import SimpleNamespace
+
+import pytest
+import torch
+import torch.fx as fx
+import torch.nn.functional as F
+from torch import nn
+
+from tensor_engine import ADAM, Graph, aten_lowering, core, derive_for, parameterize, trace
+from tensor_engine.defn import term
+from tensor_engine.defn.run import interpret
+from tensor_engine.errors import FrontendError
+from tensor_engine.frontend import (Axis, Value, _Builder, _check_graph, _exact_record, _replay,
+                                   _symbolic_trace)
+from tensor_engine.objectives import CROSS_ENTROPY
+
+COEFFICIENTS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+_D = Graph().dim("d", base_size=6)
+_LABELS = (term.B, term.P, term.feature(_D))
+
+
+def _evaluate(fn, *xs):
+    """``fn`` lowered and read as a term, executed by the engine's term interpreter."""
+    gm = aten_lowering.lower(fn, [x.detach() for x in xs])
+    out = aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_LABELS, i), list(_LABELS))
+                                       for i in range(len(xs))])
+    port = SimpleNamespace(dims=(_D,))
+    op = SimpleNamespace(inputs=(port,) * len(xs), output=port, attrs={})
+    return interpret(term.Defn(out.term), op, list(xs), None,
+                     SimpleNamespace(dtype=torch.float64, size=lambda d: d.base_size))
+
+
+# a torch call per `SCALAR` law and reduction; each is read by that law (`test_every_law_is_spot_checked`)
+SPOT = {
+    "add": lambda x, y: torch.add(x, y, alpha=-0.5), "sub": lambda x, y: torch.sub(x, 2.0, alpha=3),
+    "mul": torch.mul, "div": lambda x, y: x / (y.abs() + 1), "neg": lambda x, y: -x, "cos": lambda x, y: x.cos(),
+    "rsqrt": lambda x, y: (x * x + 1).rsqrt(), "reciprocal": lambda x, y: (x * x + 1).reciprocal(),
+    "log": lambda x, y: (x * x + 1).log(), "expm1": lambda x, y: x.expm1(), "sinh": lambda x, y: x.sinh(),
+    "cosh": lambda x, y: x.cosh(), "elu": lambda x, y: F.elu(x, 0.7), "selu": lambda x, y: F.selu(x),
+    "elu_input_scale": lambda x, y: torch.ops.aten.elu(x, 0.7, 1.0, 2.0),
+    "elu_negative_input_scale": lambda x, y: torch.ops.aten.elu(x, 0.7, 1.0, -1.0),
+    "hardtanh": lambda x, y: F.hardtanh(x, -0.5, 1.5), "clamp": lambda x, y: x.clamp(-1, 0.5),
+    "clamp_tensor": lambda x, y: x.clamp(min=y), "maximum": torch.maximum, "minimum": torch.minimum,
+    "pow": lambda x, y: x ** 3, "pow_base": lambda x, y: 3 ** x, "clone": lambda x, y: x.clone(),
+    "detach": lambda x, y: x * x.detach(), "sum": lambda x, y: x.sum(-1, keepdim=True) * y,
+    "mean": lambda x, y: x - x.mean(-1, keepdim=True), "mean_two_axes": lambda x, y: x.mean((1, 2)),
+    "amax": lambda x, y: x - x.amax(-1, keepdim=True),
+    "amin": lambda x, y: x.amin(-1), "var": lambda x, y: x.var(-1, keepdim=True),
+    "var0": lambda x, y: x.var(-1, correction=0),
+    # step leaves: a bool is its 0/1 indicator, rounding is the identity plus a bounded residual, both with zero VJP
+    "gt": lambda x, y: x * (x > y), "lt": lambda x, y: x * (x < 0.3), "ge": lambda x, y: y * (x >= y),
+    "le": lambda x, y: x * (x <= y), "eq": lambda x, y: x * (x.round() == y.round()),
+    "ne": lambda x, y: x * (x.round() != y.round()), "_to_copy": lambda x, y: x * (x > y).to(x.dtype),
+    "scalar_tensor": lambda x, y: torch.where(x > y, x, 0.5), "where": lambda x, y: torch.where(x > 0, x.cos(), y),
+    "sign": lambda x, y: x * x.sign() + y.sign(), "floor": lambda x, y: x + x.floor(),
+    "ceil": lambda x, y: x * x.ceil(),
+    "trunc": lambda x, y: x - x.trunc(), "round": lambda x, y: x + (3 * x).round(),
+    "div_rounding": lambda x, y: x + torch.div(x, y.abs() + 1, rounding_mode="floor"),
+    "fmod": lambda x, y: torch.fmod(x, y.abs() + 0.5), "remainder": lambda x, y: torch.remainder(x, y.abs() + 0.5),
+    "heaviside": lambda x, y: x * torch.heaviside(y.detach(), x.detach().abs()),
+    "logical_and": lambda x, y: x * torch.logical_and(x > 0, y),
+    "logical_or": lambda x, y: x * torch.logical_or(x, y > 0),
+    "logical_xor": lambda x, y: x * torch.logical_xor(x > 0, y > 0),
+    "logical_not": lambda x, y: x * torch.logical_not(x),
+    "bitwise_and": lambda x, y: x * ((x > 0) & (y > 0)), "bitwise_or": lambda x, y: x * ((x > 0) | (y > 0)),
+    "bitwise_xor": lambda x, y: x * ((x > 0) ^ (y > 0)), "bitwise_not": lambda x, y: x * ~(x > y),
+    "any": lambda x, y: x * (x > 1).any(-1, keepdim=True) + y.any(-1, keepdim=True),
+}
+
+
+@pytest.mark.parametrize("case", SPOT)
+def test_definitions_match_the_torch_op(case):
+    """Each definition over existing leaves (`SCALAR`, `_reduce`) has torch's value and VJP off its kinks."""
+    gen = torch.Generator().manual_seed(0)
+    xs = [(torch.randn(2, 3, 6, generator=gen, dtype=torch.float64) + 0.05).requires_grad_() for _ in range(2)]
+    got, want = _evaluate(SPOT[case], *xs), SPOT[case](*xs)
+    want = want.reshape(got.shape)          # a kept reduced axis is a label the term lacks
+    cotangent = torch.randn_like(want)
+    torch.testing.assert_close(got, want)
+    for a, b in zip(torch.autograd.grad(got, xs, cotangent, allow_unused=True, materialize_grads=True),
+                    torch.autograd.grad(want, xs, cotangent, allow_unused=True, materialize_grads=True)):
+        torch.testing.assert_close(a, b)
+
+
+@pytest.mark.parametrize("body", [lambda x: x - x.mean(1, keepdim=True), lambda x: x.var(1, correction=0)])
+def test_a_reduced_position_axis_is_not_broadcast_back(body):
+    """A `Bc` from a position axis to itself would read as a peer broadcast, which rules strip."""
+    with pytest.raises(FrontendError, match="a broadcast along the non-feature axis"):
+        _evaluate(body, torch.randn(2, 3, 6))
+
+
+def test_a_clamp_tie_splits_the_gradient_as_its_premise_states():
+    """At an input exactly on a Scalar bound the lowered clamp passes 1/2 where torch's passes none
+    (`aten_lowering.TIES`); off the bounds it is torch's."""
+    x = torch.randn(2, 3, 6, generator=torch.Generator().manual_seed(0), dtype=torch.float64)
+    x[..., 0], x[..., 1] = -1.0, 0.5
+    x.requires_grad_()
+    gm = aten_lowering.lower(lambda v: v.clamp(-1, 0.5), [x.detach()])
+    assert aten_lowering.to_term([gm], [aten_lowering.Lowered(term.Input(_LABELS, 0), list(_LABELS))]).stated == {
+        aten_lowering.TIES}
+    got, want = _evaluate(lambda v: v.clamp(-1, 0.5), x), x.clamp(-1, 0.5)
+    torch.testing.assert_close(got, want)
+    tie = (x == -1) | (x == 0.5)
+    (law,), (native,) = torch.autograd.grad(got.sum(), x), torch.autograd.grad(want.sum(), x)
+    assert tie.any() and torch.equal(law[tie], torch.full_like(law[tie], 0.5)) and not native[tie].any()
+    torch.testing.assert_close(law[~tie], native[~tie])
+
+
+def test_signature_reads_a_tensor_constant_by_value():
+    tables = torch.tensor([1.0, 2, 3]), torch.tensor([1.0, 2, 4])
+    graphs = [aten_lowering.lower(lambda v: v + tables[k], [torch.randn(3)]) for k in range(2)]
+    assert aten_lowering.signature(graphs[0]) != aten_lowering.signature(graphs[1])
+
+
+def test_every_law_is_spot_checked():
+    """A new `SCALAR` law or reduction joins `SPOT`: its torch spelling lowers to it."""
+    seen = set()
+    for fn in SPOT.values():
+        gm = aten_lowering.lower(fn, [torch.randn(2, 3, 6)] * 2)
+        seen |= {aten_lowering.packet(n.target) for n in gm.graph.nodes if n.op == "call_function"}
+    assert set(aten_lowering.SCALAR) | set(aten_lowering.REDUCTIONS) <= seen
+
+
+def test_registered_activations_keep_their_registry_name():
+    """An activation's public spelling lowers to the one ATen call the registry keys it by, at its options; a family
+    member to the member at its parameter."""
+    assert {name: key for key, name in aten_lowering.registered().items()}.items() >= {
+        "relu6": ("hardtanh", (("max_val", 6), ("min_val", 0))), "gelu_tanh": ("gelu", (("approximate", "tanh"),)),
+        "silu": ("silu", ()), "leaky_relu": ("leaky_relu", ())}.items()
+    for fn, name in ((lambda x: F.leaky_relu(x, 0.2), "leaky_relu@0.2"), (lambda x: F.relu6(x), "relu6"),
+                     (lambda x: F.silu(x), "silu"),
+                     (lambda x: F.gelu(x, approximate="tanh"), "gelu_tanh")):
+        call, = (n for n in aten_lowering.lower(fn, [torch.randn(4)]).graph.nodes if n.op == "call_function")
+        assert aten_lowering.activation(call) == name
+
+
+class _Net(nn.Module):
+    """``body`` of one or two projections of the input, read out."""
+
+    def __init__(self, width, body):
+        super().__init__()
+        self.body = body
+        self.inputs = nn.ModuleList(nn.Linear(8, width) for _ in range(body.__code__.co_argcount))
+        self.out = nn.Linear(width, 4)
+
+    def forward(self, x):
+        return self.out(self.body(*(linear(x) for linear in self.inputs)))
+
+
+def _rules(body):
+    traced = trace(lambda width: _Net(width, body), lambda m: (torch.randn(2, 5, 8),), (8, 16), {"x": "BTF"},
+                   objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, ADAM)
+    assert not d.issues and not d.unsound
+    return {name: tuple(getattr(r, c) for c in COEFFICIENTS) for name, r in parameterize(d, ADAM).items()}
+
+
+def _relu_exp(x):
+    r = torch.relu(x)
+    return r + torch.exp(x - r) - 1
+
+
+def _grouped(a):
+    """The width as (width / 4, 4): a fixed-count trailing axis."""
+    return a.view(*a.shape[:-1], -1, 4)
+
+
+def _centred(a, dims):
+    return a - a.mean(dims, keepdim=True)
+
+
+_ATEN = torch.ops.aten      # an ATen call no frontend arm reads: always lowered
+
+
+# (lowered spelling, a spelling the shipped arms trace); each pair derives the same rules
+SAME = {
+    "mean": (lambda a: a - _ATEN.mean.dim(a, [-1], True), lambda a: _centred(a, -1)),
+    "mean_as_sum": (lambda a: a - _ATEN.mean.dim(a, [-1], True), lambda a: a - a.sum(-1, keepdim=True) / a.shape[-1]),
+    "var": (lambda a: a * torch.var(a, -1, keepdim=True, correction=0),
+            lambda a: a * (_centred(a, -1) ** 2).mean(-1, keepdim=True)),
+    "centre_two_axes": (lambda a: (_grouped(a) - _ATEN.mean.dim(_grouped(a), [-2, -1], True)).flatten(-2),
+                        lambda a: _centred(_grouped(a), (-2, -1)).flatten(-2)),
+    "var_two_axes": (lambda a: (_grouped(a) * torch.var(_grouped(a), (-2, -1), keepdim=True, correction=0)).flatten(-2),
+                     lambda a: (_grouped(a) * (_centred(_grouped(a), (-2, -1)) ** 2).mean((-2, -1), keepdim=True))
+                     .flatten(-2)),
+    "expm1": (lambda a: torch.expm1(a), lambda a: torch.exp(a) - 1),
+    "sinh": (lambda a: torch.sinh(a), lambda a: (torch.exp(a) - torch.exp(-a)) / 2),
+    "cosh": (lambda a: torch.cosh(a), lambda a: (torch.exp(a) + torch.exp(-a)) / 2),
+    "elu": (lambda a: F.elu(a), _relu_exp),
+    "maximum": (lambda a, b: torch.maximum(a, b), lambda a, b: (a + b + (a - b).abs()) / 2),
+    "minimum": (lambda a, b: torch.minimum(a, b), lambda a, b: -torch.maximum(-a, -b)),
+    # a mask selects: its value reads through the step leaves, its gradient flows to the selected branch only
+    "gate": (lambda a: a * (a > 0), lambda a: torch.relu(a)),
+    "where": (lambda a: torch.where(a > 0, a, 0.0), lambda a: torch.relu(a)),
+    "leaky": (lambda a: torch.where(a > 0, a, 0.1 * a), lambda a: F.leaky_relu(a, 0.1)),
+    "sign": (lambda a: a * torch.sign(a), lambda a: a.abs()),
+    "and": (lambda a, b: a * torch.logical_and(a > 0, b > 0) + b, lambda a, b: a * (a > 0) * (b > 0) + b),
+}
+
+
+@pytest.mark.parametrize("case", SAME)
+def test_lowered_ops_derive_as_their_spelled_out_forms(case):
+    lowered, spelled = SAME[case]
+    assert _rules(lowered) == _rules(spelled)
+
+
+class _Block(nn.Module):
+    def __init__(self, width, body):
+        super().__init__()
+        self.body, self.a, self.b = body, nn.Linear(width, width), nn.Linear(width, width)
+
+    def forward(self, h):
+        return h + self.b(self.body(self.a(h)))
+
+
+class _Stack(nn.Module):
+    """A residual stack of ``depth`` blocks applying ``body`` between two projections."""
+
+    def __init__(self, width, depth, body):
+        super().__init__()
+        self.inp, self.out = nn.Linear(8, width), nn.Linear(width, 4)
+        self.blocks = nn.ModuleList(_Block(width, body) for _ in range(depth))
+
+    def forward(self, x):
+        h = self.inp(x)
+        for block in self.blocks:
+            h = block(h)
+        return self.out(h)
+
+
+def _depth_rules(body):
+    traced = trace(lambda width, depth: _Stack(width, depth, body), lambda m: (torch.randn(2, 5, 8),), None,
+                   {"x": "BTF"}, objective=CROSS_ENTROPY, axes={"width": (8, 16), "depth": (1, 2)})
+    d = derive_for(traced.graph, ADAM)
+    assert not d.issues and not d.unsound
+    return {name: tuple(getattr(r, c) for c in COEFFICIENTS) for name, r in parameterize(d, ADAM).items()}
+
+
+def test_a_gate_by_an_indicator_in_a_residual_stack_derives_as_relu():
+    """x 1[x > 0] with a depth axis: the indicator's O(1) change row (it reads no continuity at 0) loosens no block's
+    rules, and its unit change term reaches the LP as an affine row (it once crashed `read_vars`)."""
+    assert _depth_rules(lambda a: a * (a > 0)) == _depth_rules(torch.relu)
+
+
+@pytest.mark.parametrize("body,reason", [
+    (lambda a: a - torch.amin(a, -1, keepdim=True), r"amin .*input law's tail \(a logarithmic order statistic\)"),
+    (lambda a: torch.exp(a - torch.amax(a, -1, keepdim=True)), r"amax .*input law's tail"),
+    (lambda a: torch.exp(_grouped(a) - torch.amax(_grouped(a), -1, keepdim=True)).flatten(-2),
+     r"amax .*need a max reduction moment bound and a bound on its adjoint"),
+    (lambda a: a * torch.var(a, -1, keepdim=True), r"var .*extent-dependent n / \(n - c\)"),
+    (lambda a: (_grouped(a) * torch.var(_grouped(a), -1, keepdim=True)).flatten(-2),
+     r"var .*need a literal represented exactly by the binary64 reference executor"),
+    (lambda a, b: a ** b, r"pow\.Tensor_Tensor: no scalar law for these operands"),
+    (lambda a: torch.log(a), r"log .*need a value and derivative in the verified scalar chart calculus"),
+    (lambda a: torch.rsqrt(1 + a * a), r"rsqrt .*need a value and derivative in the verified scalar chart calculus"),
+    (lambda a: (1 + a * a) ** -0.5, r"pow .*need a value and derivative in the verified scalar chart calculus"),
+    (lambda a: 2 ** a, r"Co\(exp\).*bounded range law for a computed argument"),
+    (lambda a: torch.atan(a), r"aten\.atan\.default \(Core ATen\) has no scalar law"),
+    # where's c x + (1 - c) y is exact at finite branches only: an unselected entry outside log's or the reciprocal's
+    # domain gives 0 NaN, so the safe-log and safe-divide idioms are refused by those leaves' domains
+    (lambda a: torch.where(a > 0, a.log(), 0.0), r"log .*need a value and derivative in the verified scalar chart"),
+    (lambda a, b: torch.where(b != 0, b.reciprocal(), 0.0) * a,
+     r"reciprocal .*need a value and derivative in the verified scalar chart"),
+    (lambda a, b: torch.where(b != 0, a / b, 0.0), r"truediv: division of two tensors is not supported"),
+    # a comparison reads the indicator of a difference, exact on reals only: an infinite literal is refused
+    (lambda a: a * (a < math.inf), r"lt .*the non-finite literal inf: a term states finite rationals only"),
+    (lambda a: a * F.one_hot(a.argmax(-1), a.shape[-1]), r"aten\.argmax\.default \(Core ATen\) has no scalar law"),
+    (lambda a: F.elu(a, alpha=a.shape[1]), r"elu: getitem is computed from the runtime position extent"),
+    (lambda a, b: a.shape[1] ** b, r"pow_1: getitem is computed from the runtime position extent"),
+    (lambda a: F.elu(a, alpha=a.shape[0]), r"elu: getitem is computed from the runtime batch extent"),
+    (lambda a, b: a.shape[0] ** b, r"pow_1: getitem is computed from the runtime batch extent"),
+    (lambda a: a / a.shape[0], r"truediv: getitem is computed from the runtime batch extent"),
+    (lambda a: torch.maximum(a, torch.tensor(-math.inf)), r"maximum lowered to Core ATen reads .*, a fixed table whose entries are not one finite literal"),
+    *[(body, r"maximum: \w+ is computed from the runtime batch extent") for body in (
+        lambda a: torch.maximum(a, a.new_full((), a.shape[0])),
+        lambda a: torch.maximum(a, torch.ones(()) * a.shape[0]),
+        lambda a: torch.maximum(a, torch.ones(a.shape[0]).sum()),
+        lambda a: torch.maximum(a, torch.ones_like(a).sum()),
+        lambda a: torch.maximum(a, torch.arange(a.shape[0]).sum()))],
+    *[(body, r"maximum: \w+ is computed from the runtime position extent") for body in (
+        lambda a: torch.maximum(a, torch.ones(a.shape[1]).sum()),
+        lambda a: torch.maximum(a, (torch.arange(a.shape[1]) + 0).sum()))],
+    (lambda a: torch.maximum(a, a.new_full((), a.shape[1])), r"new_full: getitem is computed from the runtime position"),
+    *[(body, r"\w+: \w+ is computed from the runtime batch extent") for body in (     # the arithmetic arms' tables
+        lambda a: a / a.new_full((), a.shape[0]), lambda a: a * (torch.ones(()) * a.shape[0]),
+        lambda a: a + torch.ones(a.shape[0]).sum(),
+        lambda a: a * torch.ones(a.shape[0]).cumsum(0).reshape(-1, 1, 1),      # a batch-index table: not equivariant
+        lambda a: a.masked_fill(torch.ones(1, 1, 1, dtype=torch.bool), torch.numel(a)),     # the literal path's scalars
+        lambda a: torch.where(torch.ones(1, 1, 1, dtype=torch.bool), a, torch.numel(a) * 2))],
+    *[(body, r"Co\(abs\).*across a registry boundary") for body in (     # the table is certified and read
+        lambda a: torch.maximum(a, torch.zeros_like(a)), lambda a: torch.maximum(a, torch.zeros_like(a) + 1),
+        lambda a: torch.maximum(a, torch.zeros_like(a).float()), lambda a: torch.maximum(a, torch.tensor(0.5)))],
+    *[(body, r"random draw") for body in (     # one sample of a draw is not a constant
+        lambda a: a * torch.bernoulli(torch.full((), 0.5)),
+        lambda a: torch.maximum(a, torch.poisson(torch.full((), 4.0))),
+        lambda a: a / a.new_full((), torch.rand(()).item()),
+        lambda a: torch.maximum(a, a.new_full((), torch.rand(()).item())))],
+    # copies sized by a runtime extent, however spelled, onto an axis the value does not give that role
+    *[(body, r"by the batch extent are the batch axis only for an inserted size-1 axis .* of a value with no batch "
+       r"axis") for body in (
+        lambda a: a[:, :, None].expand(-1, -1, a.shape[0], -1).sum(2),
+        lambda a: a.unsqueeze(2).repeat(1, 1, a.shape[0], 1).mean(2),
+        lambda a: a.unsqueeze(2).repeat_interleave(a.shape[0], dim=2).sum(2),
+        lambda a: a.unsqueeze(2).expand(-1, -1, a.new_ones(a.shape[0]).sum().long().item(), -1).sum(2))],
+    *[(body, r"sizes output axis 2 by the runtime batch extent, but it is traced as a feat axis") for body in (
+        lambda a: a * a.sum(-1, keepdim=True).repeat(1, 1, a.shape[0]).sum(-1, keepdim=True),
+        lambda a: a * a.sum(-1, keepdim=True).expand(torch.ones(a.shape[0], a.shape[1], a.shape[0]).shape)
+        .sum(-1, keepdim=True),
+        lambda a: a * a.sum(-1, keepdim=True).repeat_interleave(torch.full((), a.shape[0]), dim=-1)
+        .sum(-1, keepdim=True))],
+    *[(body, r"sizes output axis 2 by the runtime position extent, but it is traced as a feat axis") for body in (
+        lambda a: a * a.sum(-1, keepdim=True).expand(-1, -1, a.shape[1]).sum(-1, keepdim=True),
+        lambda a: a.repeat_interleave(a.shape[1], dim=-1).sum(-1, keepdim=True) * a)],
+    (lambda a: a * a.sum(-1, keepdim=True).expand(-1, -1, a.shape[0] * a.shape[1]).sum(-1, keepdim=True),
+     r"output axis 2 is not the source's.* changes with the runtime batch and position extent"),
+    (lambda a: a * a.sum(-1, keepdim=True).expand(-1, -1, a.shape[0] + 1).sum(-1, keepdim=True),
+     r"output axis 2 is not the source's.* changes with the runtime batch extent"),
+])
+def test_lowered_ops_without_a_law_are_refused_naming_it(body, reason):
+    with pytest.raises(FrontendError, match=reason):
+        _rules(body)
+
+
+class _Gained(nn.Module):
+    """The projected input scaled by ``copy(gain, h)``, a copy of a row of gains."""
+
+    def __init__(self, width, copy):
+        super().__init__()
+        self.copy, self.a, self.out = copy, nn.Linear(8, width), nn.Linear(width, 4)
+        self.gain = nn.Parameter(torch.ones(1, width))
+
+    def forward(self, x):
+        h = self.a(x)
+        return self.out(self.copy(self.gain, h))
+
+
+def _gained(copy):
+    return trace(lambda width: _Gained(width, copy), lambda m: (torch.randn(3, 5, 8),), (8, 16), {"x": "BTF"},
+                 objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("copy", [
+    lambda gain, h: h + gain.view(1, 1, -1).expand(h.shape[0], 1, -1),
+    lambda gain, h: h + gain.view(1, 1, -1).broadcast_to(h.shape[0], 1, h.shape[2]),
+    lambda gain, h: h + gain.view(1, 1, -1).expand(torch.ones(h.shape[0], 1, h.shape[2]).shape)])
+def test_a_parameter_copied_along_the_batch_axis_executes_at_other_batch_extents(copy):
+    _executes_at_other_extents(lambda width: _Gained(width, copy), _gained(copy))
+
+
+@pytest.mark.parametrize("copy", [
+    lambda gain, h: (h.unsqueeze(2) * gain.expand(h.shape[0], -1)).sum(2),
+    lambda gain, h: (h.unsqueeze(2) * gain.expand(torch.ones(h.shape[0], h.shape[2]).shape)).sum(2)])
+def test_a_parameter_copied_by_the_batch_extent_onto_another_axis_is_refused(copy):
+    with pytest.raises(FrontendError, match=r"copies by the runtime batch extent along an axis that mul does not"):
+        _gained(copy)
+
+
+def test_a_parameter_copied_by_a_position_extent_is_refused():
+    with pytest.raises(FrontendError, match=r"resolving a runtime position extent"):
+        _gained(lambda gain, h: h * gain.expand(torch.ones(h.shape[1], h.shape[2]).shape))
+
+
+def test_a_batch_copy_read_by_a_use_of_lower_rank_is_refused():
+    """A use with fewer axes than the copy's axis from the end is refused, not indexed past its axes."""
+    user = SimpleNamespace(name="einsum", op="call_function", target=torch.einsum)
+    copy = SimpleNamespace(name="expand", op="call_method", target="expand", users=[user])
+    builder = SimpleNamespace(batch_copies=[(copy, -2)], values={"einsum": Value(None, [Axis("batch")], "float")},
+                              shapes=lambda node: [(3,)])
+    with pytest.raises(FrontendError, match=r"does not read as the batch"):
+        _Builder.check_batch_copies(builder)
+
+
+class _Positioned(nn.Module):
+    """The projected input plus a learned position table read at ``arange(T)``, broadcast over the batch."""
+
+    def __init__(self, width, copy):
+        super().__init__()
+        self.copy, self.a, self.out, self.wpe = copy, nn.Linear(8, width), nn.Linear(width, 4), nn.Embedding(16, width)
+
+    def forward(self, x):
+        h = self.a(x)
+        return self.out(self.copy(h, self.wpe(torch.arange(h.shape[1])).unsqueeze(0)))
+
+
+@pytest.mark.parametrize("copy", [lambda h, table: h + table.expand(h.shape[0], -1, -1),
+                                  lambda h, table: h * table.repeat(h.shape[0], 1, 1),
+                                  lambda h, table: h + table.expand(h.shape), lambda h, table: h + table.expand_as(h)])
+def test_a_position_table_broadcast_over_the_batch_executes_at_other_extents(copy):
+    build = lambda width: _Positioned(width, copy)  # noqa: E731
+    _executes_at_other_extents(build, trace(build, lambda m: (torch.randn(3, 5, 8),), (8, 16), {"x": "BTF"},
+                                            objective=CROSS_ENTROPY))
+
+
+def test_a_position_table_copied_by_the_batch_extent_into_a_concatenation_is_refused():
+    with pytest.raises(FrontendError, match=r"broadcast by elementwise uses"):
+        copy = lambda h, t: torch.cat([t.expand(h.shape[0], -1, -1), h], -1)[..., : h.shape[2]]  # noqa: E731
+        trace(lambda width: _Positioned(width, copy), lambda m: (torch.randn(3, 5, 8),), (8, 16), {"x": "BTF"},
+              objective=CROSS_ENTROPY)
+
+
+def _executes_at_other_extents(build, traced):
+    """The graph-equals-model check at batch and position extents other than the trace's."""
+    for shape in ((2, 5, 8), (1, 9, 8)):
+        model, inputs = build(8), (torch.randn(*shape),)
+        gm = _symbolic_trace(model, inputs)
+        _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs), None)
+
+
+@pytest.mark.parametrize("body", [lambda a: a / a.new_full((), a.abs().amax()),
+                                  lambda a: a * torch.full_like(a, a.abs().amax())])
+def test_the_extent_certificate_reads_a_factory_s_fill_value(body):
+    """A fill computed from the input: unchanged by the replay's repeated rows, so only the value-input walk sees it
+    (end to end the reduction is refused first)."""
+    fill = next(n for n in fx.symbolic_trace(body).graph.nodes if "full" in n.name)
+    with pytest.raises(FrontendError, match=r"computed from a model input's values"):
+        _Builder.value_free(SimpleNamespace(), [fill], "fill")
+
+
+def _noised(x):
+    return x + torch.randn_like(x)
+
+
+def test_the_extent_certificate_s_replay_leaves_the_global_rng_as_it_was():
+    gm = fx.symbolic_trace(_noised)
+    before = torch.random.get_rng_state()
+    _replay(gm, set(gm.graph.nodes), list(gm.graph.nodes)[-2:-1], {"x": torch.zeros(3)}, {})
+    assert torch.equal(before, torch.random.get_rng_state())
+
+
+class _Counted(nn.Module):
+    """A projection of the input maxed with ``fill(h, x)``."""
+
+    def __init__(self, width, fill):
+        super().__init__()
+        self.fill, self.a, self.out = fill, nn.Linear(8, width), nn.Linear(width, 4)
+
+    def forward(self, x):
+        h = self.a(x)
+        return self.out(torch.maximum(h, self.fill(h, x)))
+
+
+@pytest.mark.parametrize("fill", [lambda h, x: h.new_full((), torch.numel(x[..., 0])),
+                                  lambda h, x: h.new_full((), x.numel())])
+def test_a_lowered_constant_counting_the_input_is_refused(fill):
+    with pytest.raises(FrontendError, match=r"is computed from the runtime batch extent"):
+        trace(lambda width: _Counted(width, fill), lambda m: (torch.randn(2, 5, 8),), (8, 16), {"x": "BTF"},
+              objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("body, reason", [
+    (lambda a: a * a.sum(-1, keepdim=True).repeat(1, 1, min(a.shape[0], 4)).sum(-1, keepdim=True),
+     r"output axis 2 is not the source's.* changes with the runtime batch extent"),
+    (lambda a: a * a.sum(-1, keepdim=True).expand(-1, -1, min(a.shape[0], 4)).sum(-1, keepdim=True),
+     r"output axis 2 is not the source's.* changes with the runtime batch extent"),
+    (lambda a: torch.maximum(a, a.new_full((), min(a.shape[0], 4))), r"is computed from the runtime batch extent"),
+])
+def test_a_count_saturating_at_the_traced_batch_is_refused(body, reason):
+    """``min(B, 4)`` traced at B = 4 is unchanged by the grown batch; the shrunk one moves it."""
+    class Saturated(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.a, self.out = nn.Linear(8, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            return self.out(body(self.a(x)))
+
+    with pytest.raises(FrontendError, match=reason):
+        trace(Saturated, lambda m: (torch.randn(4, 5, 8),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("body", [lambda a: torch.repeat_interleave(a.new_full((2,), 2).long(), output_size=4),
+                                  lambda a: torch.repeat_interleave(a.new_full((2,), 2).long())])
+def test_repeat_interleave_of_counts_alone_is_refused(body):
+    """Its length is the sum of the counts' values, which no certificate reads."""
+    with pytest.raises(FrontendError, match=r"repeat_interleave of counts alone"):
+        _rules(lambda a: a * body(a).sum())
+
+
+def test_a_call_lowering_differently_between_builds_is_refused():
+    class Scaled(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width, self.a, self.out = width, nn.Linear(8, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            return self.out(F.elu(self.a(x), alpha=self.width / 8))
+
+    with pytest.raises(FrontendError, match="lowers to different Core ATen graphs in different builds"):
+        trace(Scaled, lambda m: (torch.randn(2, 5, 8),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("body,reason", [
+    (lambda a: torch.expm1(a), r"expm1 .*need a support and cotangent transfer across a registry"),
+    (SAME["mean"][0], r"mean.*verified core unavailable: cannot establish mean correspondence"),
+    (SAME["var"][0], r"var .*verified core unavailable: cannot establish mean correspondence"),
+    (lambda a: a * (a > 0), r"step leaf positive needs its range from the verified core"),
+])
+def test_without_the_core_a_lowered_region_is_refused(monkeypatch, body, reason):
+    monkeypatch.setattr(core, "_LIB", None)
+    with pytest.raises(FrontendError, match=reason):
+        _rules(body)
+
+
+def test_step_kernels_stay_in_the_cores_ranges():
+    """torch's step kernels, at and around every breakpoint and at NaN, keep phi(x) - slope x inside the range the
+    core proves for each leaf's real semantics (`Core/Step.lean`), keep the sign the scalar kernel contract states
+    (`Scalar.activation`) and have a zero tangent (the core jet's step-leaf equation, `Proofs/Core/ScalarSweep.lean`),
+    so the Lean model is torch's."""
+    from tensor_engine.activations import resolve
+    from tensor_engine.steps import STEPS
+    half = torch.arange(-12, 13, dtype=torch.float64) / 4
+    x = torch.cat([half, half + 1e-9, half - 1e-9, torch.tensor([float("nan")], dtype=torch.float64)])
+    for fn, leaf in STEPS.items():
+        slope, low, high = core.step_leaf(fn)
+        y, tangent = torch.func.jvp(resolve(leaf.torch), (x,), (torch.ones_like(x),))
+        assert not tangent.any(), fn
+        assert y.dtype == x.dtype and slope == leaf.slope
+        real, y, at_nan = x[:-1], y[:-1], y[-1]
+        if slope:       # a rounding keeps a sign; an indicator's [0, 1] is its residual range
+            assert bool((y[real >= 0] >= 0).all() and (y[real <= 0] <= 0).all()), fn
+        else:
+            assert at_nan == 0
+        residual = y - float(slope) * real
+        assert bool(((residual >= float(low)) & (residual <= float(high))).all()), fn

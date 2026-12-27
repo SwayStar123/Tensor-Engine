@@ -16,9 +16,10 @@ from functools import cache
 
 from .. import rulelang as r
 from ..activations import ACTIVATIONS
+from ..steps import STEPS
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..assumptions import DRAW_ACTION, Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
+from ..assumptions import DRAW_ACTION, STEP_ATTAINMENT, Stated, MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
 from . import bounds, contractions, memo, program, structure, term
 from .canonical import canonical, number
@@ -327,6 +328,16 @@ def zero():
     return Transfer(r.X, r.NOTHING, lambda g: ())
 
 
+@cache
+def step():
+    """A step leaf (`steps.STEPS`): value and change bounded by its slope part plus its residual's range (the core's,
+    `Core/Step.lean`), never through phi' (0 off the breakpoints: no pull)."""
+    linear = r.StrIn(FN, tuple(fn for fn, leaf in STEPS.items() if leaf.slope))
+    value = r.If(linear, Cat(r.X, ONE_), ONE_)
+    change = r.If(r.Absent(r.DX), r.NOTHING, r.If(linear, Cat(r.DX, ONE_), ONE_))
+    return Transfer(value, change, lambda g: (), assumes=(STEP_ATTAINMENT,))
+
+
 def identity():
     return _port(0)
 
@@ -418,6 +429,8 @@ def _coordinate(t, visit, local, region):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask="none"))
         require(axis.sort == term.FEATURE and x.labels[-1] == axis, t, "a softmax along a trailing feature")
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
+    if t.fn in STEPS:
+        return Reading(t, (visit(t.args[0]),), program.step(t.fn), step())
     if cell := region(t):
         return cell
     match t.fn, t.args:
@@ -428,6 +441,8 @@ def _coordinate(t, visit, local, region):
             per = law.per
             return Reading(t, (visit(x),), program.mask(t, law, per), summary(masked, 1), draw,
                            domain=lambda op: op.attrs.get("per") == per)
+        case "sq", (a,) if t.attr is None and not local:
+            return program.arithmetic(replace(t, fn="mul", args=(a, a)), (visit(a), visit(a)))
         case "add" | "sub" | "mul" | "div" as fn, (a, b) if t.attr is None:
             missing = "a coordinatewise value, finite-change and adjoint claim on this range"
             if fn == "div":
@@ -580,8 +595,8 @@ def read(t: term.Term, *, local=False, declared=None) -> Reading:
         original = sources.get(node, node)
         base = cuts.get(node)
         on_join = not local and any(a in joins for a in node.args)
-        if not local and base in joins and node.fn in ("add", "sub", "mul"):
-            return None
+        if not local and base in joins and node.fn in ("add", "sub", "mul", "sq"):
+            return None     # graph arithmetic on graph operands; a square is the product of its operand with itself
         registered = on_join and structure.activation(replace(node, args=tuple(
             term.Input(a.labels, i) for i, a in enumerate(node.args))))
         if base in boundaries and not local and not registered:

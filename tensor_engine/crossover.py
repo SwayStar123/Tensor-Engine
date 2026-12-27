@@ -635,6 +635,44 @@ def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...])
     return list(dict.fromkeys(out))
 
 
+def composed(tensor: str, quantity: str, outer, inputs: dict, slot: str, inner, inner_inputs: dict,
+             counts: tuple[BaseCount, ...]) -> list[Crossover]:
+    """The crossovers of claim ``outer`` read at ``inputs`` whose count argument ``slot`` is claim ``inner``'s value at
+    ``inner_inputs`` (a power-1 identity: a count): along each axis where ``inner`` has a crossover (`crossovers`),
+    below it ``slot`` follows ``inner``'s dropped term, so ``outer`` is read there with ``slot`` at that term (its base
+    value the term's constant (its low end) times its counts' bases, unknown where one is or an exponent is not
+    whole). Each found one holds only below ``inner``'s, which it lists in ``others`` by its counts, and names the
+    composition (`composed_claim`): it is not a crossover of ``outer``'s own reading."""
+    if inner.power != 1 or inner.terms_kind != "identity":
+        raise ValueError(f"{inner.name}: a composed argument is a power-1 identity's count, not {inner.terms_kind}")
+    out = []
+    for c in crossovers(tensor, quantity, ((inner, tuple(inner_inputs.items())),), counts):
+        ray = {c.axis: Fraction(1)}
+        i, term = next((i, dict(t)) for i, t in enumerate(inner.terms)
+                       if sum((e * inner_inputs[name].at(ray) for name, e in t), Fraction(0)) == c.dropped)
+        value = sum((inner_inputs[name] * e for name, e in term.items()), Mono.of())
+        read = [(_read(inner, name, inner_inputs[name], counts), e) for name, e in term.items()]
+        constant = Fraction(1) if inner.term_constants is None else _end(inner.term_constants[i], False)
+        base = None if any(b.base is None or e.denominator != 1 for b, e in read) else (
+            constant * math.prod((Fraction(b.base) ** int(e) for b, e in read), start=Fraction(1)))
+        arg = BaseCount(slot, f"{inner.name}'s term {c.dropped} along {c.axis}, below its crossover", value, base)
+        found = crossovers(tensor, quantity, ((outer, tuple({**inputs, slot: value}.items())),),
+                           tuple(b for b in counts if b.input != slot) + (arg,))
+        out += [replace(f, claim=composed_claim(outer, inner), others=tuple(dict.fromkeys(f.others + c.located_by)))
+                for f in found if f.axis == c.axis]
+    return out
+
+
+def is_composed(c: Crossover) -> bool:
+    """Whether ``c`` is a composed claim's (`composed_claim`; a claim's own name has no space)."""
+    return " of " in c.claim
+
+
+def composed_claim(outer, inner) -> str:
+    """The `Crossover.claim` of claim ``outer`` read at claim ``inner``'s dropped term (`composed`)."""
+    return f"{outer.name} of {inner.name}"
+
+
 def _end(c, high: bool) -> Fraction:
     """A term constant, or the high or low end of its `claims.core.Enclosure`."""
     return Fraction(c) if isinstance(c, Fraction | int) else c.hi if high else c.lo

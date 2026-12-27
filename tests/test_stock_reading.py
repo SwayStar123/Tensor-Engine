@@ -1,0 +1,462 @@
+"""`stock_reading.read_optimizer`: each stock torch.optim class's update as the calculus's descriptor, or a refusal
+naming what no transform rule expresses."""
+from fractions import Fraction
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+from torch import nn
+
+from tensor_engine import ADAM, MSE, SGD, Graph, Mono, MultiplierFree, derive_for, parameterize, trace
+from tensor_engine.codegen import generate
+from tensor_engine.model_zoo.torch_models import GPT
+from tensor_engine.calculus import (Assignment, Chain, Elementwise, Identity, MemoryClass, Momentum, SecondMoment,
+                                    StepForm, check_betas, transform_named)
+from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.param_geometry import param_geometry
+from tensor_engine.parameterization import coefficient_premises
+from tensor_engine.sde import TrainingScale
+from tensor_engine.torch_bridge import param_groups
+from tensor_engine.stock_reading import READERS, REFUSED, read_optimizer
+from tensor_engine.update_norms import PostSecondMoment
+from tests.cached import cache
+from tools.coefficient_certificates import CertificateDerivation, certify
+
+
+class MLP(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc1 = nn.Linear(8, width)
+        self.fc2 = nn.Linear(width, 2)
+
+    def forward(self, x):
+        return self.fc2(torch.tanh(self.fc1(x)))
+
+
+def _traced():
+    x = torch.randn(16, 8)
+    return trace(MLP, lambda model: (x,), widths=(4, 8), layouts={"x": "BF"}, objective=MSE)
+
+
+TRACED = cache(_traced)
+
+
+def _read(build, traced=None, model=None):
+    """``build``'s optimizer, built on ``model``'s parameters, read against the trace."""
+    model = model or MLP(4)
+    return read_optimizer(build(model.parameters()), traced or TRACED(), model).optimizer
+
+
+PLAIN = Identity(memory_class=MemoryClass.FIXED, form=None)
+READINGS = [
+    (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9), Chain(Identity())),
+    (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, nesterov=True), Chain(Identity(form=Momentum.NESTEROV))),
+    (lambda p: torch.optim.SGD(p, lr=0.1), Chain(PLAIN)),
+    (lambda p: torch.optim.SGD(p, lr=0.1, dampening=0.5), Chain(PLAIN)),     # torch reads no dampening at momentum 0
+    (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, weight_decay=0.01, foreach=False),
+     Chain(Identity(), gradient_coupled_l2=True, coupled_decay=0.01)),
+    (lambda p: torch.optim.Adam(p), ADAM),
+    (lambda p: torch.optim.Adam(p, weight_decay=0.1),
+     Chain(Elementwise(), gradient_coupled_l2=True, coupled_decay=0.1)),
+    (lambda p: torch.optim.Adam(p, weight_decay=0.1, decoupled_weight_decay=True), ADAM),
+    (lambda p: torch.optim.AdamW(p, weight_decay=0.1), ADAM),
+    (lambda p: torch.optim.ASGD(p, lambd=0.0, weight_decay=0.01),
+     Chain(PLAIN, gradient_coupled_l2=True, coupled_decay=0.01)),
+    (lambda p: torch.optim.AdamW(p, amsgrad=True), Chain(Elementwise(amsgrad=True))),
+    (lambda p: torch.optim.RMSprop(p, alpha=0.9, weight_decay=0.01),
+     Chain(PostSecondMoment(PLAIN, SecondMoment.ENTRY, beta=0.9), gradient_coupled_l2=True, coupled_decay=0.01)),
+]
+
+
+@pytest.mark.parametrize("build, expected", READINGS)
+def test_each_read_setting_gives_its_composition_of_transforms(build, expected):
+    """Momentum form, no momentum (no beta read), coupled vs decoupled decay, read off the groups; execution flags
+    (foreach) are not read."""
+    assert _read(build) == expected
+
+
+@pytest.mark.parametrize("kind", sorted(REFUSED, key=lambda k: k.__name__), ids=lambda k: k.__name__)
+def test_each_refused_class_names_its_reason(kind):
+    """A class no transform composition executes is refused with its reason, before any setting is read."""
+    optimizer = kind.__new__(kind)
+    with pytest.raises(ValueError, match=f"torch.optim.{kind.__name__}: ") as refusal:
+        read_optimizer(optimizer, TRACED(), MLP(4))
+    assert REFUSED[kind] in str(refusal.value)
+
+
+def test_every_stock_class_is_read_or_refused():
+    """The census: every torch.optim class of this torch is either read or refused by name."""
+    stock = {c for c in vars(torch.optim).values()
+             if isinstance(c, type) and issubclass(c, torch.optim.Optimizer) and c is not torch.optim.Optimizer}
+    assert stock == set(READERS) | set(REFUSED)
+    assert not set(READERS) & set(REFUSED)
+
+
+@pytest.mark.parametrize("build, setting", [
+    (lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, dampening=0.5), "dampening=0.5"),
+    (lambda p: torch.optim.RMSprop(p, centered=True), "centered=True"),
+    (lambda p: torch.optim.RMSprop(p, momentum=0.9), "momentum=0.9"),
+    (lambda p: torch.optim.AdamW(p, maximize=True), "maximize=True"),
+    (lambda p: torch.optim.ASGD(p), "lambd=0.0001"),
+])
+def test_a_setting_no_transform_executes_is_refused_by_name(build, setting):
+    with pytest.raises(ValueError, match=f"group 0: {setting}"):
+        _read(build)
+
+
+def test_an_adam_group_without_decoupled_weight_decay_is_refused_by_name():
+    """An older torch's Adam group does not say whether its decay is coupled; AdamW's class does."""
+    for kind, refused in ((torch.optim.Adam, True), (torch.optim.AdamW, False)):
+        model = MLP(4)
+        optimizer = kind(model.parameters(), weight_decay=0.1)
+        del optimizer.param_groups[0]["decoupled_weight_decay"]
+        if refused:
+            with pytest.raises(ValueError, match="holds no decoupled_weight_decay"):
+                read_optimizer(optimizer, TRACED(), model)
+        else:
+            assert read_optimizer(optimizer, TRACED(), model).optimizer == ADAM
+
+
+def test_rmsprops_name_carries_alpha_so_it_is_not_rebuilt_at_another():
+    """`transform_named` knows RMSprop at alpha 0.99 only: another alpha's name is refused, not read as 0.99."""
+    default = _read(torch.optim.RMSprop).transform
+    other = _read(lambda p: torch.optim.RMSprop(p, alpha=0.9)).transform
+    assert transform_named(default.name) == default and other.name == f"{default.name}_beta0.9"
+    with pytest.raises(ValueError, match="unknown transform name"):
+        transform_named(other.name)
+
+
+def test_a_subclass_is_refused():
+    """A subclass may override the step its base class reads."""
+    class Custom(torch.optim.AdamW):
+        pass
+    with pytest.raises(ValueError, match="not a stock torch.optim class"):
+        _read(Custom)
+
+
+def _weights_and_biases(model):
+    named = list(model.named_parameters())
+    return ([p for n, p in named if "weight" in n], [p for n, p in named if n.endswith("bias")])
+
+
+@pytest.mark.parametrize("kind, setting, first, second, values", [
+    (torch.optim.SGD, "base_lr", {"lr": 0.1}, {"lr": 0.2}, (0.1, 0.2)),
+    (torch.optim.SGD, "base_weight_decay", {"weight_decay": 0.01}, {}, (0.01, None)),
+    (torch.optim.AdamW, "base_weight_decay", {"weight_decay": 0.1}, {"weight_decay": 0.0}, (0.1, None)),
+    (torch.optim.AdamW, "base_betas", {"betas": (0.9, 0.99)}, {"betas": (0.8, 0.99)}, ((0.9, 0.99), (0.8, 0.99))),
+    (torch.optim.AdamW, "base_eps", {"eps": 1e-8}, {"eps": 1e-6}, (1e-8, 1e-6)),
+])
+def test_groups_differing_in_a_base_value_give_each_engine_parameter_its_own(kind, setting, first, second, values):
+    """Weights read the first group's base value, biases the second's (no weight decay: None)."""
+    model = MLP(4)
+    weights, biases = _weights_and_biases(model)
+    optimizer = kind([{"params": weights, **first}, {"params": biases, **second}], lr=0.1)
+    reading = read_optimizer(optimizer, TRACED(), model)
+    assert reading.bases[setting] == {name: values[name.endswith("bias")] for name in TRACED().graph.params}
+
+
+@pytest.mark.parametrize("momenta", [(0.5, 0.5), (0.9, 0.5), (0.0, 0.5)])
+def test_sgd_momentum_is_each_groups_beta1_and_renders_as_read(momenta):
+    """torch's SGD momentum is carried as each group's base beta1, so its stock groups run it, and a caller's own
+    base_betas beside the reading's is a TypeError, never a silent override."""
+    traced, model = TRACED(), MLP(4)
+    weights, biases = _weights_and_biases(model)
+    optimizer = torch.optim.SGD([{"params": weights, "momentum": momenta[0]},
+                                 {"params": biases, "momentum": momenta[1]}], lr=0.1)
+    reading = read_optimizer(optimizer, traced, model)
+    rules = parameterize(derive_for(traced.graph, reading.optimizer), reading.optimizer)
+    render = dict(reference={"width": 4}, optimizer=reading.optimizer, stock=True, **reading.bases)
+    groups = traced.param_groups(model, rules, {"width": 4}, **render)
+    assert {g["name"]: g["momentum"] for g in groups} == \
+        {n: momenta[n.endswith("bias")] for n in traced.graph.params}
+    with pytest.raises(TypeError, match="base_betas"):
+        traced.param_groups(model, rules, {"width": 4}, base_betas=(0.9, 0.999), **render)
+
+
+def _groups_by_form(model, nesterov_weights=True):
+    weights, biases = _weights_and_biases(model)
+    return torch.optim.SGD([{"params": weights, "nesterov": nesterov_weights, "momentum": 0.9}, {"params": biases}],
+                           lr=0.1, momentum=0.9)
+
+
+def test_groups_reading_different_descriptors_key_an_assignment_by_engine_name():
+    model = MLP(4)
+    descriptor = read_optimizer(_groups_by_form(model), TRACED(), model).optimizer
+    assert isinstance(descriptor, Assignment)
+    geometry = param_geometry(TRACED().graph)
+    for name, param in TRACED().graph.params.items():
+        form = Momentum.NESTEROV if name.endswith("weight") else Momentum.HEAVY_BALL
+        assert descriptor.transform_for(param, geometry[name]) == Identity(form=form), name
+
+
+@pytest.mark.parametrize("model_of, match", [
+    (lambda model: [model.fc1.weight], "is trained in the trace but not by this optimizer"),
+    (lambda model: [*model.parameters(), nn.Parameter(torch.zeros(1))], "not one of model's"),
+])
+def test_a_parameter_the_optimizer_does_not_train_or_the_model_does_not_hold_is_refused(model_of, match):
+    model = MLP(4)
+    with pytest.raises(ValueError, match=match):
+        read_optimizer(torch.optim.AdamW(model_of(model)), TRACED(), model)
+
+
+def test_a_parameter_frozen_after_the_trace_is_refused():
+    model = MLP(4)
+    model.fc1.weight.requires_grad_(False)
+    with pytest.raises(ValueError, match="requires_grad=False"):
+        read_optimizer(torch.optim.AdamW(model.parameters()), TRACED(), model)
+
+
+class Block(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.linear = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        return x + torch.tanh(self.linear(x))
+
+
+class Stacked(nn.Module):
+    def __init__(self, width, depth):
+        super().__init__()
+        self.inp = nn.Linear(8, width, bias=False)
+        self.blocks = nn.ModuleList(Block(width) for _ in range(depth))
+        self.out = nn.Linear(width, 2, bias=False)
+
+    def forward(self, x):
+        x = self.inp(x)
+        for block in self.blocks:
+            x = block(x)
+        return self.out(x)
+
+
+def _stacked_groups(model, nesterov):
+    """One group per parameter; ``nesterov`` says which names run it."""
+    groups = [{"params": [p], "nesterov": nesterov(n)} for n, p in model.named_parameters()]
+    return torch.optim.SGD(groups, lr=0.1, momentum=0.9)
+
+
+def test_a_stacks_per_block_groups_are_read_by_the_representative_blocks_name():
+    """Every block's group is read, not only the traced block's: blocks that agree give one rule for the engine's
+    parameter, a block that differs is refused."""
+    x = torch.randn(16, 8)
+    traced = trace(Stacked, lambda model: (x,), None, {"x": "BF"}, axes={"width": (4, 8), "depth": (1, 2)},
+                   objective=MSE)
+    model = Stacked(4, 3)
+    descriptor = read_optimizer(_stacked_groups(model, lambda n: n.startswith("blocks")), traced, model).optimizer
+    geometry = param_geometry(traced.graph)
+    forms = {name: descriptor.transform_for(param, geometry[name]).form for name, param in traced.graph.params.items()}
+    assert {name for name, form in forms.items() if form is Momentum.NESTEROV} == {
+        name for name in forms if name.startswith("blocks")}
+    with pytest.raises(ValueError, match="stacked block"):
+        read_optimizer(_stacked_groups(model, lambda n: n == "blocks.2.linear.weight"), traced, model)
+    one_block_faster = [{"params": [p], "lr": 0.2 if n == "blocks.2.linear.weight" else 0.1}
+                        for n, p in model.named_parameters()]
+    with pytest.raises(ValueError, match="base values .* stacked block"):
+        read_optimizer(torch.optim.SGD(one_block_faster, momentum=0.9), traced, model)
+
+
+class Tied(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.embed = nn.Embedding(8, width)
+        self.head = nn.Linear(width, 8, bias=False)
+        self.head.weight = self.embed.weight
+
+    def forward(self, tokens):
+        return self.head(self.embed(tokens))
+
+
+def test_tied_weights_read_under_their_engine_name():
+    """A tied weight is one parameter under two names: its group is read for the engine's one name."""
+    tokens = torch.randint(0, 8, (16,))
+    traced = trace(Tied, lambda model: (tokens,), widths=(4, 8), layouts={"tokens": "B"}, objective=CROSS_ENTROPY)
+    model = Tied(4)
+    assert read_optimizer(torch.optim.AdamW(model.parameters()), traced, model).optimizer == ADAM
+
+
+def test_a_parametrized_modules_stored_parameters_are_matched_by_their_original_names():
+    """The engine names a parametrized tensor by its original name (`Traced.engine_name`)."""
+    model = MLP(4)
+    torch.nn.utils.parametrize.register_parametrization(model.fc1, "weight", nn.Identity())
+    descriptor = read_optimizer(_groups_by_form(model), TRACED(), model).optimizer
+    geometry = param_geometry(TRACED().graph)
+    param = TRACED().graph.params["fc1.weight"]
+    assert descriptor.transform_for(param, geometry["fc1.weight"]).form is Momentum.NESTEROV
+
+
+def test_momentum_free_sgd_reads_no_beta1():
+    """torch's momentum=0 has no buffer: the engine's step, filter and stock group ignore beta1."""
+    plain = Identity(memory_class=MemoryClass.FIXED, form=None)
+    g, state = torch.tensor([1.0, -2.0]), {}
+    for _ in range(3):
+        assert torch.equal(plain.execute(g, state, 1, (0.9, 0.99), 0.0), g)
+    assert plain.momentum_filter((0.9, 0.99))(np.arange(3)).tolist() == [1.0, 0.0, 0.0]
+    traced, model = TRACED(), MLP(4)
+    descriptor = read_optimizer(torch.optim.SGD(model.parameters(), lr=0.1), traced, model).optimizer
+    rules = parameterize(derive_for(traced.graph, descriptor), descriptor)
+    groups = traced.param_groups(model, rules, {"width": 4}, 0.1, reference={"width": 4}, base_betas=(0.9, 0.99),
+                                 optimizer=descriptor, stock=True)
+    assert {(g["stock"], g["momentum"]) for g in groups} == {("SGD", 0.0)}
+
+
+def test_first_step_readings_follow_the_momentum_form():
+    """Nesterov's first step is (1 + mu) G: the first-step constants scale by it, and the certificates, which read lr G,
+    certify no update coefficient for it."""
+    heavy, nesterov = Identity(), Identity(form=Momentum.NESTEROV)
+    law = SimpleNamespace(grad_f2=lambda: 4.0)
+    betas = (0.9, 0.99)
+    one, other = heavy.first_step(law, betas), nesterov.first_step(law, betas)
+    assert (other.gain, other.fro) == pytest.approx((1.9 * one.gain, 1.9 * one.fro))
+    assert (heavy.step_form, PLAIN.step_form, nesterov.step_form) == (StepForm.SGD, StepForm.SGD, None)
+    graph = Graph()
+    feature, hidden, output = graph.dim("feature"), graph.dim("channel", width=1), graph.dim("result")
+    value = graph.bias(graph.linear(graph.input("sample", feature), hidden, "first"), "shift")
+    graph.loss(graph.linear(value, output, "last"), CROSS_ENTROPY)
+    reasons = {}
+    for transform in (heavy, nesterov):
+        descriptor = Chain(transform)
+        spec = CertificateDerivation("Mlp", "mlp", lambda: derive_for(graph, descriptor), descriptor, MultiplierFree())
+        _, _, targets, _ = certify(spec)
+        reasons[transform.form] = {t.target: t for t in targets if t.target.startswith("mu[")}
+    assert any(t.certified for t in reasons[Momentum.HEAVY_BALL].values())
+    assert all(not t.certified and "no first-step coefficient" in t.reason
+               for t in reasons[Momentum.NESTEROV].values())
+
+
+def test_nesterov_derives_heavy_balls_rules():
+    """The calculus's SGD step is the gradient whatever its momentum form (`Identity.entry` reads no filter), so a
+    Nesterov reading derives the heavy-ball descriptor's rules."""
+    graph = TRACED().graph
+    nesterov = _read(lambda p: torch.optim.SGD(p, lr=0.1, momentum=0.9, nesterov=True))
+    read, shipped = parameterize(derive_for(graph, nesterov), nesterov), parameterize(derive_for(graph, SGD), SGD)
+    assert {n: (r.lr, r.eps, r.weight_decay) for n, r in read.items()} == \
+        {n: (r.lr, r.eps, r.weight_decay) for n, r in shipped.items()}
+
+
+EXECUTED = [
+    (lambda params: torch.optim.AdamW(params, lr=0.01, weight_decay=0.0, amsgrad=True), (0.9, 0.999)),
+    (lambda params: torch.optim.RMSprop(params, lr=0.01, alpha=0.9), (0.9, 0.999)),
+]
+
+
+@pytest.mark.parametrize("build, betas", EXECUTED, ids=["amsgrad", "rmsprop"])
+def test_a_reading_executes_its_class_step(build, betas):
+    """The read transform's executed step is the torch class's own, a gradient spike included (the run max holds it);
+    RMSprop's reads no beta (alpha is its descriptor's)."""
+    torch.manual_seed(0)
+    model = MLP(4)
+    optimizer = build(model.parameters())
+    transform = read_optimizer(optimizer, TRACED(), model).optimizer.transform
+    weight = model.fc1.weight
+    ours, state = weight.detach().clone(), {}
+    for step in range(1, 9):
+        grad = torch.randn_like(weight) * (10.0 if step == 3 else 1.0)
+        optimizer.zero_grad()
+        weight.grad = grad.clone()
+        optimizer.step()
+        ours -= 0.01 * transform.execute(grad, state, step, betas, optimizer.param_groups[0]["eps"])
+    torch.testing.assert_close(ours, weight.detach())
+
+
+@pytest.mark.parametrize("build", [lambda p: torch.optim.AdamW(p, amsgrad=True), lambda p: torch.optim.RMSprop(p)],
+                         ids=["amsgrad", "rmsprop"])
+def test_degree_zero_readings_derive_adams_width_rules(build):
+    """The calculus predicts a degree-0 step with eps on a degree-1 quantity (`noise_powers`), Adam's: so every
+    parameter's lr and eps, biases included (a post-moment over an entrywise inner normalises vectors too), are Adam's.
+    amsgrad states its run-max premise."""
+    graph = TRACED().graph
+    descriptor = _read(build)
+    derivation = derive_for(graph, descriptor)
+    adam = derive_for(graph, ADAM)
+    for r in derivation.params.values():
+        assert descriptor.noise_powers(r.param, r.geometry) == ADAM.noise_powers(r.param, r.geometry)
+    read, shipped = parameterize(derivation, descriptor), parameterize(adam, ADAM)
+    assert {n: (r.lr, r.eps) for n, r in read.items()} == {n: (r.lr, r.eps) for n, r in shipped.items()}
+    amsgrad = descriptor.transform == Elementwise(amsgrad=True)
+    assert ("run-max second moment tracks V" in {s.name for s in derivation.stated}) is amsgrad
+
+
+def test_amsgrads_run_max_bounds_its_step_where_adams_grows():
+    """At beta2 < beta1^2 Adam's step is unbounded over the run (refused); amsgrad's |m_hat| / sqrt(max V) is at most
+    max_s |g_s| / sqrt(V_s) <= (1 - beta2)^-1/2, so the same betas are accepted, and the witness history that grows
+    Adam's step leaves amsgrad's within that bound."""
+    betas = (0.9, 0.5)
+    with pytest.raises(ValueError, match="unbounded over the run"):
+        check_betas(Elementwise(), betas, "g")
+    check_betas(Elementwise(amsgrad=True), betas, "g")
+    adam, amsgrad = Elementwise(), Elementwise(amsgrad=True)
+    states, steps = ({}, {}), [0.0, 0.0]
+    for t in range(1, 121):
+        g = torch.full((1, 1), 0.85 ** t, dtype=torch.float64)     # falling faster than sqrt(beta2): Adam's witness
+        steps = [abs(transform.execute(g, state, t, betas, 0.0).item())
+                 for transform, state in zip((adam, amsgrad), states)]
+    assert steps[0] > 100 and steps[1] <= (1 - betas[1]) ** -0.5
+
+
+TOKENS = torch.randint(0, 64, (2, 16))
+GPT_TRACED = cache(lambda: trace(lambda width, depth: GPT(width, n_layer=depth), lambda model: (TOKENS,), None,
+                                 {"idx": "BT"}, axes={"width": (32, 64), "depth": (1, 2)}))
+
+
+def _nanogpt_adamw(model):
+    """Decay on the matrices, none on biases and norms, and a faster embedding group without decay."""
+    embeddings = {"wte.weight", "wpe.weight"}
+    named = list(model.named_parameters())
+    return torch.optim.AdamW([
+        {"params": [p for n, p in named if p.dim() >= 2 and n not in embeddings], "weight_decay": 0.1},
+        {"params": [p for n, p in named if p.dim() < 2], "weight_decay": 0.0},
+        {"params": [p for n, p in named if n in embeddings], "weight_decay": 0.0, "lr": 3e-3},
+    ], lr=1e-3, betas=(0.9, 0.95), eps=1e-8)
+
+
+def test_adamw_without_decay_on_biases_and_norms_renders_each_groups_base():
+    """A small transformer under nanoGPT's AdamW groups derives with Adam's rules; every rendered group (stacked blocks
+    past the traced ones included) scales its own group's lr and weight decay by the engine's exponents, biases and
+    norms get no decay, and the generated standalone groups are the same."""
+    traced, model = GPT_TRACED(), GPT(32, n_layer=2)
+    optimizer = _nanogpt_adamw(model)
+    reading = read_optimizer(optimizer, traced, model)
+    assert reading.optimizer == ADAM
+    assert reading.bases["base_betas"] == (0.9, 0.95) and reading.bases["base_eps"] == 1e-8
+    derivation = derive_for(traced.graph, ADAM)
+    rules = parameterize(derivation, ADAM)
+    scale = {"width": 64, "depth": 3}
+    target = GPT(64, n_layer=3)
+    code = generate(traced, target, rules, scale, **reading.bases, reference=traced.bases,
+                    premises=coefficient_premises(derivation))
+    traced.apply_multipliers(target, rules, scale)
+    groups = traced.param_groups(target, rules, scale, **reading.bases, reference=traced.bases, stock=True)
+    ratios = traced.ratios(scale)
+    own = {n: g for g in _nanogpt_adamw(target).param_groups for n, p in target.named_parameters()
+           if any(p is q for q in g["params"])}
+    assert {g["name"] for g in groups} == {n for n, _ in target.named_parameters()}
+    for group in groups:
+        rule, base = rules[traced.engine_name(group["name"])], own[group["name"]]
+        assert group["lr"] == pytest.approx(base["lr"] * rule.lr.value(ratios)), group["name"]
+        decay = base["weight_decay"] * rule.weight_decay.value(ratios)
+        assert group["weight_decay"] == pytest.approx(decay) and (decay > 0) == (group["params"][0].dim() >= 2
+                                                                                and base["lr"] == 1e-3), group["name"]
+    got = code.load()["param_groups"](target)
+    assert [(g["name"], g["lr"], g["weight_decay"], g["betas"], g["eps"]) for g in got] == \
+        [(g["name"], g["lr"], g["weight_decay"], g["betas"], g["eps"]) for g in groups]
+    torch.optim.AdamW(got)
+
+
+def test_coupled_l2_on_some_groups_reads_each_groups_lambda():
+    """Adam's weight_decay couples into the gradient: the decayed group reads the coupled descriptor and its own lambda,
+    the other group neither, and the engine's groups carry each."""
+    traced, model = TRACED(), MLP(4)
+    weights, biases = _weights_and_biases(model)
+    reading = read_optimizer(torch.optim.Adam([{"params": weights, "weight_decay": 0.1}, {"params": biases}]),
+                             traced, model)
+    training = TrainingScale(Mono.of(tokens="-1/2"), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
+                             mean_noise_ratio=1, duration_exponent=Fraction(-1, 2))     # the matched horizon
+    rules = parameterize(derive_for(traced.graph, reading.optimizer), reading.optimizer, training=training)
+    ratios = {"width": 2, "batch": 1, "tokens": 4}
+    groups = param_groups(dict(model.named_parameters()), rules, ratios, **reading.bases, optimizer=reading.optimizer,
+                          graph=traced.graph)
+    for group in groups:
+        rule, coupled = rules[group["name"]], group["name"].endswith("weight")
+        assert rule.gradient_coupled_l2 == coupled == group.get("gradient_coupled_l2", False), group["name"]
+        assert group["weight_decay"] == (pytest.approx(0.1 * rule.weight_decay.value(ratios)) if coupled else 0.0)

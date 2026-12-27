@@ -194,11 +194,15 @@ def unstop (prog : Array Node) (i : Nat) : Nat :=
   | some ⟨.stop, [a]⟩ => a
   | _ => i
 
+/-- A logit minus a shared shift. -/
+def shifted (prog : Array Node) (a : Nat) : Option (Nat × Nat) := do
+  let ⟨.co "sub", [x, shift]⟩ ← prog[a]? | none
+  return (x, unstop prog shift)
+
 /-- An exponential with a shared shift. -/
 def exponential (prog : Array Node) (i : Nat) : Option (Nat × Nat) := do
   let ⟨.co "exp", [arg]⟩ ← prog[i]? | none
-  let ⟨.co "sub", [x, shift]⟩ ← prog[arg]? | none
-  return (x, unstop prog shift)
+  shifted prog arg
 
 /-- The shared normalizer recogniser needs only operand links and label identities. -/
 def asRead (n : Node) (ls : List Nat) : Term.Node :=
@@ -210,14 +214,69 @@ def asRead (n : Node) (ls : List Nat) : Term.Node :=
 def readNodes (prog : Array Node) (ls : Array (List Nat)) :=
   (prog.zip ls).map fun (n,l) => asRead n l
 
-/-- Beyond the sum rule, require the same maximum subtracted from every logit.
+/-- A factor of a product: the exponential of a node, or a node's inverse. -/
+inductive Factor
+  | exp (a : Nat)
+  | inv (d : Nat)
+
+/-- `d⁻¹`, spelled as a reciprocal or a power by the literal −1. -/
+def inverse (prog : Array Node) (i : Nat) : Option Nat :=
+  match prog[i]? with
+  | some ⟨.co "reciprocal", [d]⟩ => some d
+  | some ⟨.co "pow", [d, c]⟩ => match prog[c]? with
+    | some ⟨.const q, []⟩ => if q = -1 then some d else none
+    | _ => none
+  | _ => none
+
+/-- A node read as a product of factors through the kernel laws: x * y, x / d = x * d⁻¹ and
+    exp (a - log d) = exp a * d⁻¹. Anything else is not a product of exponentials and inverses. -/
+def productFactors (prog : Array Node) : Nat → Nat → Option (List Factor)
+  | 0, _ => none
+  | fuel + 1, i => match prog[i]? with
+    | some ⟨.co "mul", [x, y]⟩ => do return (← productFactors prog fuel x) ++ (← productFactors prog fuel y)
+    | some ⟨.co "div", [x, d]⟩ => do return (← productFactors prog fuel x) ++ [.inv d]
+    | some ⟨.co "exp", [u]⟩ => match prog[u]? with
+      | some ⟨.co "sub", [a, l]⟩ => match prog[l]? with
+        | some ⟨.co "log", [d]⟩ => some [.exp a, .inv d]
+        | _ => some [.exp u]
+      | _ => some [.exp u]
+    | _ => (inverse prog i).map ([.inv ·])
+
+/-- A node `productFactors` reads as an inverse factor: a division, an inverse, or exp (a - log d). -/
+def divides (prog : Array Node) (i : Nat) : Bool :=
+  match prog[i]? with
+  | some ⟨.co "div", _⟩ => true
+  | some ⟨.co "exp", [u]⟩ => match prog[u]? with
+    | some ⟨.co "sub", [_, l]⟩ => match prog[l]? with
+      | some ⟨.co "log", _⟩ => true
+      | _ => false
+    | _ => false
+  | _ => (inverse prog i).isSome
+
+/-- One exponential over one denominator, in either order. -/
+def quotient (prog : Array Node) (i : Nat) : Option (Nat × Nat) :=
+  match productFactors prog prog.size i with
+  | some [.exp a, .inv d] | some [.inv d, .exp a] => some (a, d)
+  | _ => none
+
+/-- The summed exponentials (and an optional sink's) that the weight's denominator reads. -/
+def denominator (prog : Array Node) (d : Nat) : Option (Nat × Bool) :=
+  match prog[d]? with
+  | some ⟨.co "add", [s, b]⟩ => (exponential prog b).map fun _ => (s, true)
+  | _ => some (d, false)
+
+/-- A weight equal, by the kernel laws, to exp (x - m) / (Σ_k exp (x - m) [+ exp (s - m)]).
+    Beyond the sum rule, require the same maximum subtracted from every logit.
     Otherwise all the exponentials might underflow together. -/
 def rowAt (prog : Array Node) (reads : Array Term.Node) (i : Nat) : Option (Nat × Nat × Bool) := do
-  let ⟨.co "div", [e, d]⟩ ← prog[i]? | none
-  let r ← Term.normalizer ⟨#[], reads, i, []⟩ (← reads[i]?)
-  let (_, shift) ← exponential prog e
-  guard (!(← reads[shift]?).labels.contains r.axis && !(← reads[d]?).labels.contains r.axis)
-  let maximum ← if r.extra then do
+  let (a, d) ← quotient prog i
+  let (x, shift) ← shifted prog a
+  let (total, extra) ← denominator prog d
+  let ⟨.red "sum" [k] _ _ 1 true, [e]⟩ ← prog[total]? | none
+  let (y, m) ← exponential prog e
+  guard (y == x && m == shift && (← reads[e]?).labels.contains k)
+  guard (!(← reads[shift]?).labels.contains k && !(← reads[d]?).labels.contains k)
+  let maximum ← if extra then do
       let ⟨.co "add", [_,b]⟩ ← prog[d]? | none
       let (s, m) ← exponential prog b
       let ⟨.co "max", [mx, slot]⟩ ← prog[shift]? | none
@@ -225,10 +284,16 @@ def rowAt (prog : Array Node) (reads : Array Term.Node) (i : Nat) : Option (Nat 
       guard (s == slot && m == shift)
       pure mx
     else pure shift
-  let ⟨.red "sum" _ _ _ 1 true, _⟩ ← prog[r.total]? | none
   let ⟨.red "max" [j] _ _ 1 true, [src]⟩ ← prog[maximum]? | none
-  guard (j == r.axis && src == r.logits)
-  return (r.logits, r.axis, r.extra)
+  guard (j == k && src == x)
+  return (x, k, extra)
+
+/-- The summed exponential and the denominator of a row's weight: by `rowAt`'s links, the weight is their quotient. -/
+def rowParts (prog : Array Node) (i : Nat) : Option (Nat × Nat) := do
+  let (_, d) ← quotient prog i
+  let (total, _) ← denominator prog d
+  let ⟨.red _ _ _ _ _ _, [e]⟩ ← prog[total]? | none
+  return (e, d)
 
 def normalizedRow (prog : Array Node) (ls : Array (List Nat)) (i : Nat) : Option (Nat × Nat × Bool) :=
   rowAt prog (readNodes prog ls) i
@@ -379,11 +444,13 @@ def KeyReply.action (r : KeyReply) (masked : Bool) : Action :=
   | .plain | .unknown => r.extra.action masked
   | _ => r.pair.action masked
 
+/-- A mask, an unsupported op or a division in any spelling may hide a row the projection does not read. -/
+def hidesRow (p : Program) : Bool :=
+  p.nodes.any (fun n => match n.op with | .mask | .unsupported => true | _ => false) ||
+    (List.range p.nodes.length).any (divides p.nodes.toArray)
+
 def keyReply (p : Program) (shapes : List Layout) (own masked empty : Bool) : KeyReply :=
-  let hasHidden := p.nodes.any fun n => match n.op with
-    | .mask | .co "div" | .unsupported => true
-    | _ => false
-  let pair := (project p.nodes.toArray shapes.toArray).getD (if hasHidden then .unknown else .plain)
+  let pair := (project p.nodes.toArray shapes.toArray).getD (if hidesRow p then .unknown else .plain)
   let axes := match pair with
     | .weighted .. => shapes[(p.nodes.getLast?.getD default).args.headD 0]?.getD default
     | _ => shapes.getLast?.getD default

@@ -1708,6 +1708,10 @@ def drawn_action(law: GradientLaw, transform, betas) -> float:
     (stated `UNDRAWN_ACTION`). A lookup (its action is `action`'s) and a zero step, which weighs no input: refused."""
     if law.x is None:
         raise FirstStepRefused(f"action ratio of {transform.name} on a lookup: not drawn (`action.action_ratio`)")
+    from .calculus import Wrapper
+
+    while isinstance(transform, Wrapper) and transform.scalar_multiple:      # R is scale-free; the draw has no weight
+        transform = transform.inner
     if law.rows * int(round(law.cols)) > DRAWN_ENTRIES or _many_uses(law) and not _uncorrelated_uses(law):
         if law.context is not None:
             law.context.state(UNDRAWN_ACTION)

@@ -64,6 +64,7 @@ structure RowReply where
   flat : Array Bool
   direct : Option Nat
   ordered : Bool
+  parts : Option (Nat × Nat)
 
 def directInput (p : Program) (r : RowSite) : Option Nat := do
   let ns := p.nodes.toArray
@@ -79,7 +80,7 @@ def rowReply (p : Program) (e : Sizes) : Option RowReply := do
   let flat := (Array.range (p.arity+1)).map fun j => marked used j && !marked live j
   let direct := directInput p r
   let ordered := direct.isSome && r.weight == ns.size-1 && (inputAt ns r.scores).isSome && p.arity == 1
-  return ⟨r, used, flat, direct, ordered⟩
+  return ⟨r, used, flat, direct, ordered, rowParts ns r.weight⟩
 
 /-- A nonempty piece concatenated along a particular axis. The encoder binds these
     indices to Cat, and the padding indices to moves inserting negative infinity. -/

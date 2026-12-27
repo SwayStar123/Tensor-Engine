@@ -67,6 +67,9 @@ def activation (fn : String) (x : Range) : Range :=
   | "neg" => { sign := x.sign.flip }
   | "identity" => x
   | "gelu" | "gelu_tanh" | "silu" | "hardswish" | "leaky_relu" => {}
+  -- step leaves (`Core/Step.lean`): indicators, and roundings that keep a sign
+  | "positive" | "negative" | "nonnegative" | "nonpositive" => { sign := nn, bounds := some (0, 1) }
+  | "floor" | "ceil" | "round" | "trunc" => { sign := { nn := x.sign.nn, np := x.sign.np } }
   | _ => unknown
 
 /-- Uniform pieces, including endpoints. Interior values elsewhere are not evaluated. -/

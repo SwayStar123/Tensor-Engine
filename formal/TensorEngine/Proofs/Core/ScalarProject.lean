@@ -174,9 +174,7 @@ theorem keyReply_sound (p : Program) (s : List Layout) (own masked empty : Bool)
   unfold CorrectKeys keyReply
   dsimp only
   generalize he : project p.nodes.toArray s.toArray = e
-  have pattern : Pattern p.nodes.toArray s.toArray (e.getD (if p.nodes.any (fun n =>
-      match n.op with | .mask | .co "div" | .unsupported => true | _ => false)
-      then .unknown else .plain)) := by
+  have pattern : Pattern p.nodes.toArray s.toArray (e.getD (if hidesRow p then .unknown else .plain)) := by
     cases e with
     | none =>
       rw [Option.getD_none]

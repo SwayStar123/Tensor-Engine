@@ -1421,6 +1421,15 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     ('zero', 'forward', 'passthrough', 0, 'x0'):
         ("upper_only: the output is exactly zero, so the source's exponent is a finite upper bound that is never "
          "attained (exponents hold no additive zero)"),
+    # ----- step ----- (a range bound, `Core/Step.lean`; attained only under small ball: `STEP_ATTAINMENT`)
+    ('step', 'forward', 'passthrough', 0, 'x0'):
+        "upper_only: rounding's value is x plus a bounded residual, which can cancel x where |x| is O(1)",
+    ('step', 'forward', 'passthrough', 0, '1'):
+        "upper_only: a piece's value bounds the output; the input can sit on a zero piece (an indicator's false side)",
+    ('step', 'delta', 'passthrough', 0, 'dx0'):
+        "upper_only: rounding's change is dx plus a residual change, which can cancel dx",
+    ('step', 'delta', 'passthrough', 0, '1'):
+        "upper_only: a change crosses a breakpoint only where the input sits within it (no input density law)",
 }
 # a score bias runs the bias's rules (`primitives.score_bias`): its terms attain alike
 ATTAINS.update({("score_bias", *key[1:]): how for key, how in list(ATTAINS.items()) if key[0] == "bias"})

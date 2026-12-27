@@ -99,7 +99,7 @@ def _metric_diagonal(parameter: nn.Parameter, group: dict, optimizer) -> Tensor 
         raise ValueError(f"unknown metric {metric!r}")
     if "transform" in group or "direction" in group:
         transform = group_transform(group)
-        if transform.step_form is StepForm.SGD:
+        if transform.linear and transform.plain_step:     # a filtered gradient: Euclidean whatever the filter
             return None
         if transform.step_form is StepForm.ADAM:
             return _adam_metric(parameter, group, optimizer)

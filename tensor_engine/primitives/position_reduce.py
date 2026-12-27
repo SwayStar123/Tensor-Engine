@@ -11,6 +11,7 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal, Unsupporte
 from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..defn import term
+from ..defn.bounds import NominalCount
 from ..lipschitz import OpBound, const, no_rule
 from ..index_maps import IndexMap, Map
 from .base import POSITION, Dependence, Primitive, Sums, own_first, passes, rescaled
@@ -164,8 +165,7 @@ class PositionReduce(Primitive):
                         kept = (*out.labels[:i], axis, *out.labels[i:])
                         out = term.move(kept, term.Bc(axis, 1), out)
             if how == "mean" and attrs["size"] != ONE:
-                out = term.co("mul", out, term.Const((), term.FixedRead(lambda ctx: attrs["size"].value(ctx.ratios)),
-                                                           scale=attrs["size"]))
+                out = term.co("mul", out, term.Const((), NominalCount(attrs["size"]), scale=attrs["size"]))
         return term.Defn(term.co("mul", out, term.Fac()), lambda xs, w, ctx: _reduce(op, xs[0], ctx))
 
     def predict(self, op, xs, ctx):
