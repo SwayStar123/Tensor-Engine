@@ -16,6 +16,7 @@ from tests import gen_rulecheck_claims as gen
 RULECHECK_PROOFS = gen.RULES.parent / "Proofs" / "RuleCheck"
 
 
+@pytest.mark.generated("rulecheck claims")
 def test_generated_claims_files_are_fresh():
     stale = [path.name for path, text in gen.render().items()
              if not path.exists() or path.read_text(encoding="utf-8") != text] + [path.name for path in gen.stale()]

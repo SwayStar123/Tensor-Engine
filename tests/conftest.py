@@ -1,8 +1,9 @@
 """Test-suite configuration: markers, shared fixtures and the `--dist loadfile` schedule.
 
     python -m pytest -n 14 --dist loadfile --basetemp=<dir>                        # the suite
-    python -m pytest -n 14 --dist loadfile --basetemp=<dir> --record-times LOG tests     # and refresh the tables
-    ... --record-times LOG --record-only memory tests      # only the memory rows
+    ... --verdicts PATH --record-times tests     # a checkpointed run that refreshes the tables
+    ... --verdicts PATH --resume-from PATH tests                # resume it after a kill (`tests/verdicts.py`)
+    ... --verdicts PATH --record-times --record-only memory tests      # only the memory rows
 
 (`tests` is named so the xdist workers load this file, which defines the options, before parsing them.)
 
@@ -15,10 +16,11 @@ Under `--dist loadfile` the units (files; each test of a `PER_TEST` file; the te
 (`READERS`) once they all started (`tests/schedule.py`: `file_times.json`), each only while every worker's live memory
 (`tree_gib`) plus its units' recorded increases (`file_memory.json`) fit `--memory-budget GiB` (Linux default:
 MemTotal, or the memory cgroup's cap when lower, minus 1.5 GiB; required elsewhere).
-`--record-times LOG` appends each report's unit, seconds and memory readings (the peak on Linux only) to LOG as the run
-goes, so a killed run keeps them; at the end of a run of whole files it rewrites the rows of each unit that ran
-without a failure (`--record-only` limits that to one table); time rows only from the suite command on the reference
-box (`schedule.WORKERS` workers on `schedule.REFERENCE_CORES` cores).
+`--verdicts PATH` appends each finished unit's verdict, seconds and memory readings (the peak on Linux only) to PATH,
+so a killed run keeps them and `--resume-from PATH` continues it; `--record-times` then rewrites, once PATH is complete
+and its run was of whole files, the rows of each unit that ran without a failure (`--record-only` limits that to one
+table); time rows only from the suite command on the reference box (`schedule.WORKERS` workers on
+`schedule.REFERENCE_CORES` cores).
 """
 import ctypes
 import gc
@@ -48,7 +50,7 @@ import pytest
 import torch
 from packaging.requirements import Requirement
 
-from tests import cached, derive_cache, disk_cache, schedule
+from tests import cached, derive_cache, disk_cache, schedule, verdicts
 from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
 from tests.schedule import unit_of
 from tensor_engine import core
@@ -57,7 +59,7 @@ ROOT = Path(__file__).parent.parent
 # whether this run freezes survivors (`module_boundary`): only if nothing was frozen when it configured
 FREEZING = pytest.StashKey[bool]()
 UNIT = pytest.StashKey[str]()      # the unit a worker runs
-PEAK = pytest.StashKey["TreePeak"]()  # the running unit's peak watch (`--record-times`)
+PEAK = pytest.StashKey["TreePeak"]()  # the running unit's peak watch (`--verdicts`)
 CLEAR_REFS = Path("/proc/self/clear_refs")
 CORPUS_REQUIREMENTS = Path(__file__).with_name("requirements-corpus.txt")
 
@@ -84,11 +86,7 @@ def primcheck_replays():
 
 
 def pytest_addoption(parser):
-    parser.addoption("--record-times", metavar="LOG",
-                     help="append each report's seconds and memory readings to LOG as the run goes; at its end, "
-                          "rewrite the file_times.json and file_memory.json rows of the units it ran without a failure")
-    parser.addoption("--record-only", choices=("times", "memory"),
-                     help="with --record-times, rewrite only this table")
+    verdicts.addoption(parser)
     parser.addoption("--memory-budget", type=float, metavar="GiB",
                      help="loadfile test-worker memory budget in GiB "
                           "(Linux default: MemTotal or the cgroup cap, minus 1.5 GiB; required elsewhere)")
@@ -111,27 +109,26 @@ def pytest_configure(config):
     config.stash[FREEZING] = gc.get_freeze_count() == 0     # a caller's own freeze (an outer run's) is left alone
     cached.freezing = config.stash[FREEZING]
     for line in ("corpus: needs tests/requirements-corpus.txt (aborts when missing)",
-                 "torch_threads(count): run the test (or module) with this many torch intra-op threads"):
+                 "torch_threads(count): run the test (or module) with this many torch intra-op threads",
+                 "generated(name): checks that the files of `tools/regen.py`'s generator `name` are current"):
         config.addinivalue_line("markers", line)
     if hasattr(config, "workerinput"):
         config.stash[disk_cache.RUN_NONCE] = config.workerinput["run_nonce"]
     else:
         config.stash[disk_cache.RUN_NONCE] = uuid.uuid4().hex
-        if config.getoption("record_times"):     # under xdist only the controller sees every report
-            recorder = schedule.RecordTimes(config.getoption("record_times"), config.getoption("record_only"))
-            config.pluginmanager.register(recorder, "record times")
+    verdicts.configure(config)
     derive_cache.install(config.stash[disk_cache.RUN_NONCE])
 
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
     """A unit's first item reports its worker's `tree_gib` (`schedule.START_GIB`, the live memory `Budgeted` gates on);
-    under `--record-times` on Linux it also starts watching the tree's peak (`TreePeak`)."""
+    under `--verdicts` on Linux it also starts watching the tree's peak (`TreePeak`)."""
     config = item.config
     unit = unit_of(item.nodeid)
     if config.stash.get(UNIT, None) != unit:
         config.stash[UNIT] = unit
-        if config.getoption("record_times") and sys.platform == "linux":
+        if config.getoption("verdicts") and sys.platform == "linux":
             config.stash[PEAK] = TreePeak()
         item.user_properties.append((schedule.START_GIB, tree_gib()))
     return (yield)
@@ -141,7 +138,7 @@ def pytest_runtest_protocol(item, nextitem):
 def pytest_runtest_teardown(item, nextitem):
     """After a module's last item, once its fixtures are released: `module_boundary` (freezing the survivors spares
     later collections walking them: ~9 % of a derivation-heavy file's time). Then a unit's last item reports the
-    worker's `tree_gib` (`schedule.END_GIB`) and, under `--record-times`, its peak."""
+    worker's `tree_gib` (`schedule.END_GIB`) and, under `--verdicts`, its peak."""
     try:
         return (yield)
     finally:
@@ -259,33 +256,11 @@ def reset_peak():
     return True
 
 
-CGROUP_LIMITS = {"memory": ("/sys/fs/cgroup/memory", "memory.limit_in_bytes"), "": ("/sys/fs/cgroup", "memory.max")}
-
-
-def proc_gib(path, field):
-    with open(path) as lines:
-        return next(int(line.split()[1]) / 2**20 for line in lines if line.startswith(field))
-
-
 def status_gib(pid) -> dict[str, float]:
     """/proc/<pid>/status's sizes, in GiB."""
     with open(f"/proc/{pid}/status") as lines:
         return {key: int(value.split()[0]) / 2**20 for key, value in (line.split(":", 1) for line in lines)
                 if value.strip().endswith(" kB")}
-
-
-def memory_gib() -> float:
-    """MemTotal, or less when this process's memory cgroup or one above it is capped (v1 or v2)."""
-    limits = [proc_gib("/proc/meminfo", "MemTotal:")]
-    for line in Path("/proc/self/cgroup").read_text().splitlines():
-        _, controllers, path = line.split(":", 2)
-        root, name = CGROUP_LIMITS.get(controllers, (None, None))
-        for group in (Path(path), *Path(path).parents) if root else ():
-            found = Path(root, group.relative_to("/"), name)
-            value = found.read_text().strip() if found.exists() else "max"
-            if value != "max":
-                limits.append(int(value) / 2**30)
-    return min(limits)
 
 
 def pytest_unconfigure(config):
@@ -318,12 +293,12 @@ def pytest_configure_node(node):
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_xdist_make_scheduler(config, log):
-    """`schedule.Budgeted` under `--dist loadfile` (default budget: `memory_gib` less `schedule.MARGIN_GIB`)."""
+    """`schedule.Budgeted` under `--dist loadfile` (default budget: `schedule.memory_gib` less `schedule.MARGIN_GIB`)."""
     if config.getvalue("dist") != "loadfile":
         return None
     budget = config.getvalue("memory_budget")
     if budget is None:
-        budget = memory_gib() - schedule.MARGIN_GIB
+        budget = schedule.memory_gib() - schedule.MARGIN_GIB
     scheduler = schedule.Budgeted(config, log, budget=budget, times=schedule.read(schedule.FILE_TIMES),
                                   memory=schedule.read(schedule.FILE_MEMORY))
     config.pluginmanager.register(scheduler, "budgeted scheduler")
@@ -350,6 +325,10 @@ def missing_corpus_packages():
 
 def needs_lean(item):
     return any(mark.kwargs.get("reason") == LEAN_SKIP_REASON for mark in item.iter_markers("skipif"))
+
+
+def pytest_collection_modifyitems(config, items):
+    verdicts.deselect(config, items)
 
 
 def pytest_collection_finish(session):

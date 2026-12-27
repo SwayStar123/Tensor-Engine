@@ -134,8 +134,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call
   and pool dispatch names its model.
 - **Git:** other sessions share this checkout. Do agent work in `git worktree`s, commit with explicit paths
-  (`git commit -- <paths>`), land only with `python tools/land.py <branches...>` in a sandbox or cloud session (see its
-  docstring); push branches freely (never force-push).
+  (`git commit -- <paths>`), land only with `python tools/train.py start N <branches...>` on a sandbox or cloud box
+  (see its docstring); push branches freely (never force-push).
   `docs/done.md` and `docs/findings_log.md` are append-only and `merge=union` (`.gitattributes`); `todo.md` and
   `findings.md` are edited in place, never union-merged.
 
@@ -247,8 +247,8 @@ paper's rule from memory.
   `python tools/behaviour_dump.py derivation --update [--only SHARD]` (one file per grid graph), `... execution
   --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write` on a
   train's verified head); task PRs never edit it.
-- Tests: `python -m pytest -n 14 --dist loadfile --basetemp=<dir>` (README); `--record-times LOG` refreshes
-  `tests/file_times.json`.
+- Tests: `python -m pytest -n 14 --dist loadfile --basetemp=<dir>` (README); `--verdicts PATH --record-times`
+  refreshes `tests/file_times.json` (a train does it).
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
   uses the `R2_*` variables, without them it warns and builds locally), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.
