@@ -195,8 +195,9 @@ def test_score_rows_query_reads_the_executed_gradient_of_keys_with_shared_parts_
     if not slot and variance is None:
         weights = p.detach().numpy()
         predicted = weight_moments(visible, row_rms)[0]
-        _within(predicted, (weights ** 2).sum(-1).mean(0), _energy_rtol(weights, predicted, queries))
-        assert not np.allclose(weight_moments(visible, sigma)[0], (weights ** 2).sum(-1).mean(0), rtol=0.05)
+        measured = (weights ** 2).sum(-1).mean(0)
+        _within(predicted, measured, _energy_rtol(weights, predicted, queries))
+        assert not np.allclose(weight_moments(visible, sigma)[0], measured, rtol=0.05)
     if slot:      # the mutant that drops the shared part (rows at the centred RMS, keys centred away)
         wrong = build_score_rows(visible, row_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, row_constant, None, scale)
         wrong = dataclasses.replace(wrong, classes=classes)
@@ -229,8 +230,9 @@ def test_attend_transports_with_constant_keys_match_the_executed_weights(name):
         law = row_law(visible, score_rms, ATTEND_DEGREE, constant)
         _assert_close(attend_output_correlation(law, value_corr)[0],
                       measured / np.sqrt(np.outer(np.diag(measured), np.diag(measured))))
-        _assert_close(attend_value_covariance(law, lam), _gram(torch.einsum("nts,ntc->nsc", p, g)))
-        between = torch.einsum("nsc,nqc->sq", torch.einsum("nts,ntc->nsc", p, g), torch.einsum("nts,ntc->nsc", p2, g2))
+        gradient = torch.einsum("nts,ntc->nsc", p, g)
+        _assert_close(attend_value_covariance(law, lam), _gram(gradient))
+        between = torch.einsum("nsc,nqc->sq", gradient, torch.einsum("nts,ntc->nsc", p2, g2))
         _assert_close(attend_between_sequence_covariance(law, lam / 2),
                       between.numpy() / (2 * SAMPLES))
         energy, overlap, _ = weight_moments(visible, score_rms, constant=constant)
