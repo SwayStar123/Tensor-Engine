@@ -163,7 +163,7 @@ PLANTS = {
         Plant(lambda: hermite_coefficients("tanh", Fraction(1, 2 ** 40), 1),
               lambda: hermite_coefficients("tanh", Fraction(1, 8), 1), raises=DerivationError, core=True),
         Plant(lambda: _quad_refused(lambda: hermite_coefficients("tanh", Fraction(6, 7), 1)),
-              lambda: hermite_coefficients("tanh", Fraction(1, 8), 1), raises=DerivationError, core=True)),
+              lambda: hermite_coefficients("tanh", Fraction(3, 16), 1), raises=DerivationError, core=True)),
     "tensor_engine.quad_table:generate": Plant(_table_without_core, lambda: quad_table.generate([], 1),
                                                raises=gauss_quad.core.CoreError, core=True),
     "tensor_engine.gauss_quad:act_corr_bound": (
