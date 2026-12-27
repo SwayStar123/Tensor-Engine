@@ -202,6 +202,7 @@ class BranchRecorder:
             self.collectors[module.__file__] = _collected(self.files[module.__file__], source)
         self._depth = 0
         self._branches: set[tuple[types.CodeType, int, int]] = set()
+        self._destinations: dict[tuple[types.CodeType, int], set[int]] = {}
         self._handled: set[tuple[types.CodeType, int]] = set()
         self._entered: set[tuple[str, str]] = set()
         self._positions: dict[types.CodeType, list] = {}
@@ -242,6 +243,7 @@ class BranchRecorder:
                 mon.set_local_events(self._tool, code, local)
                 self._watched[code] = module.__file__
         mon.set_events(self._tool, events.EXCEPTION_HANDLED)
+        mon.restart_events()        # a location an earlier recorder disabled reports again
         global _current
         self._previous, _current = _current, self
         return self
@@ -258,13 +260,18 @@ class BranchRecorder:
             mon.register_callback(self._tool, event, None)
         mon.free_tool_id(self._tool)
 
-    def _on_branch(self, code, offset, destination) -> None:
+    def _on_branch(self, code, offset, destination):
         if self._depth:
             self._branches.add((code, offset, destination))
+            seen = self._destinations.setdefault((code, offset), set())
+            seen.add(destination)
+            if len(seen) == 2:      # both ways of the branch recorded: its later events add nothing
+                return sys.monitoring.DISABLE
 
-    def _on_start(self, code, offset) -> None:
+    def _on_start(self, code, offset):
         if self._depth:
             self._entered.add((code.co_filename, code.co_qualname))
+            return sys.monitoring.DISABLE       # recorded: its later starts add nothing (`__enter__` restarts them)
 
     def _on_handled(self, code, offset, exception) -> None:
         if self._depth and code in self._watched:
