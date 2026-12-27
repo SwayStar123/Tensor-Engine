@@ -16,7 +16,7 @@ pytestmark = pytest.mark.slow
 
 
 def _derived(graph, optimizer):
-    """The derivation `limit_vs_finite` makes by default, made once for both the runs and `_check_muon`."""
+    """Resolve before the Muon spies disable the derivation cache. They observe only the later optimizer steps."""
     return derive_for(graph, optimizer, init_independent_of=("depth",))
 
 
@@ -66,8 +66,8 @@ def test_moe_limit(optimizer, monkeypatch):
     from tensor_engine.primitives.route import moe_block
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
-    record = record_muon(monkeypatch)
     d = _derived(moe_block("sqrt_softplus", shared_act="softplus"), optimizer)
+    record = record_muon(monkeypatch)
     # (|log smallest value - log polar edge|, its sd over limit draws): a pilot's at lr 0.02, sizing the draws only
     pilot = {(1, "explicit"): (4.32, 0.05), (1, "grown"): (1.33, 0.26), (2, "explicit"): (2.28, 0.32),
              (2, "grown"): (4.26, 0.08)}
@@ -90,8 +90,8 @@ def test_grouped_stack_limit(optimizer, monkeypatch):
     from tensor_engine.primitives.grouped import grouped_block
     tokens, targets, _ = data(vocab=16, positions=8)
     base = {"vocab": 16, "d_model": 16, "heads": 3, "head_dim": 8, "merged": 24}
-    record = record_muon(monkeypatch)
     d = _derived(grouped_block(), optimizer)
+    record = record_muon(monkeypatch)
     ratios = (8, 32) if optimizer is MUON else (32,)      # Muon's participation slope needs both widths
     pilot = {(1, "explicit"): (3.77, 0.05), (1, "grown"): (1.33, 0.46), (2, "explicit"): (5.11, 0.38),
              (2, "grown"): (3.7, 0.79)}      # as `test_moe_limit`'s: lr 0.02, sizing only
@@ -121,8 +121,8 @@ def test_grouped_heads_limit(optimizer, monkeypatch):
     limit."""
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "merged": 16}
-    record = record_muon(monkeypatch)
     d = _derived(grouped_heads(), optimizer)
+    record = record_muon(monkeypatch)
     ratios = (8, 32) if optimizer is MUON else (32,)
     pilot = {(1, "explicit"): (3.83, 0.06), (1, "grown"): (1.49, 0.34), (1, "member"): (2.52, 0.23),  # moe's: lr 0.02,
              (2, "explicit"): (5.6, 0.28), (2, "grown"): (3.96, 0.96), (2, "member"): (2.59, 0.21)}    # sizing only
