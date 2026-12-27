@@ -14,7 +14,7 @@ from tests.disk_cache import RUN_NONCE, run_root
 from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, failure, lake, requires_lean
 from tests.primcheck_replay import OPS, ROOT, lean_build_fingerprint
 
-GROUPS = 4
+GROUPS = 6
 # Its differential test compares without `check`, so it records no query; the Ops `TermEval` calls are
 # `primcheck_elementwise`'s, and leaving an executable out can only leave an op uncovered.
 UNRECORDED = "primcheck_term"
