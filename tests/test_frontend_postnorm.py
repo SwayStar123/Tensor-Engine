@@ -103,6 +103,11 @@ def traced():
     return traced_with(PostNormBlock)
 
 
+@pytest.fixture(scope="module")
+def post_rules(traced):
+    return parameterize(derive_for(traced.graph, ADAM), ADAM)
+
+
 def updates(traced) -> list[str]:
     (block,) = blocks(traced.graph).values()
     return [op.kind for op in block.updates]
@@ -220,11 +225,11 @@ def test_a_pre_norm_block_has_no_map():
     assert updates(traced_with(PreNormBlock)) == ["residual", "residual"]
 
 
-def test_the_branches_get_their_pre_norm_rules(traced):
+def test_the_branches_get_their_pre_norm_rules(post_rules):
     """A branch at c = L^-1 moves the post-add norm's divisor by a factor 1 + O(c) (O(c n^-1/2) at init, O(c) once
     aligned with the stream), no exponent: its rules are the pre-norm block's (HyperP's `thm:depth_scaling_fnorm` part
     3, `docs/papers/hyperp.md`, an upper bound with gains and biases left out)."""
-    post = parameterize(derive_for(traced.graph, ADAM), ADAM)
+    post = post_rules
     pre_graph = traced_with(PreNormBlock).graph
     pre = parameterize(derive_for(pre_graph, ADAM), ADAM)
     branches = [name for name in pre_graph.params if ".first." in name or ".second." in name]
@@ -257,8 +262,8 @@ def test_the_graph_executes_the_module_at_depth(traced, depth):
     _check_graph(traced, model, inputs, gm, _exact_record(gm, inputs), traced.ratios({"width": 16, "depth": depth}))
 
 
-def test_the_two_branches_and_the_two_maps_get_the_same_rules(traced):
-    rules = parameterize(derive_for(traced.graph, ADAM), ADAM)
+def test_the_two_branches_and_the_two_maps_get_the_same_rules(traced, post_rules):
+    rules = post_rules
 
     def coefficients(name):
         r = rules[name]
