@@ -4,6 +4,7 @@ import contextlib
 import dataclasses
 import functools
 import io
+import pickle
 import sys
 import warnings
 
@@ -23,6 +24,8 @@ def test_a_monkeypatch_leaves_the_engine_not_pristine_but_a_library_rewrap_does_
     assert pristine.patches() == ()
     monkeypatch.setattr(solve.Derivation, "settled", property(lambda self: True))
     assert pristine.patches() != ()
+    (patch,) = derive_cache.pristine.patches()       # the run's, watching the run's patchers
+    assert (patch.module, patch.owner, patch.name) == ("tensor_engine.solve", "Derivation", "settled")
     monkeypatch.undo()
     assert pristine.patches() == ()
     monkeypatch.setattr(solve, "derive_for", contextlib.contextmanager(solve.derive_for))    # a stdlib wrapper
@@ -211,7 +214,8 @@ def shared_mlp(tmp_path, monkeypatch):
     with monkeypatch.context() as patched:
         unread(patched)
         shared(mlp(), ADAM)
-    assert len(list((tmp_path / "derive_cache" / derive_cache.run[0]).glob("*.reads"))) == 1
+    (reads,) = (tmp_path / "derive_cache" / derive_cache.run[0]).glob("*.reads")
+    assert pickle.loads(reads.read_bytes()) is not None
     return shared
 
 
@@ -241,6 +245,7 @@ def test_a_derivation_under_a_patch_it_does_not_read_is_served_and_equals_a_fres
             assert {path: path.stat().st_mtime_ns for path in folder.glob("*")} == entries     # read, not made
         assert exponents(served) == exponents(fresh)
         assert [repr(getattr(served, part)) for part in STATED] == [repr(getattr(fresh, part)) for part in STATED]
+    assert all(pickle.loads(path.read_bytes()) is not None for path in folder.glob("*.reads"))
     assert len(list(folder.glob("*.reads"))) == 2
 
 
@@ -282,15 +287,25 @@ def local_function():
     """A test's function: bound to this process's engine, never to a fresh import's."""
 
 
-def test_a_cold_call_refuses_a_tests_object_in_its_arguments_or_registered_in_the_engine():
-    from tensor_engine import core
-    assert derive_cache.cold(derive_cache.cold_blob(("tensor_engine.activations", "resolve", ("math.cos",), {})))
+def shared_reads(tmp_path, asked):
+    """The `Reads` `share_cold` writes for ``asked`` (None: a refusal)."""
+    tmp_path.mkdir()
+    path = tmp_path / "entry.pkl"
+    derive_cache.share_cold(path, derive_cache.cold_blob(asked))
+    return pickle.loads(path.with_suffix(".reads").read_bytes())
+
+
+def test_a_cold_call_refuses_a_tests_object_in_its_arguments_or_in_an_engine_registry_it_reads(tmp_path):
+    from tensor_engine.activations import ACTIVATIONS
+    resolved, checked = (("tensor_engine.activations", function, (argument,), {})
+                         for function, argument in (("resolve", "math.cos"), ("at_zero", "relu")))
+    assert shared_reads(tmp_path / "a", resolved) is not None
     assert derive_cache.cold(derive_cache.cold_blob(("tensor_engine.activations", "resolve", (local_function,), {}))) \
         is None
-    asked = ("tensor_engine.activations", "resolve", ("math.cos",), {})
-    core.FALLBACKS["a test's"] = local_function      # a registration made in place
+    ACTIVATIONS["a test's"] = local_function        # a registration made in place, which `at_zero` reads
     try:
-        assert derive_cache.cold_blob(asked) is None
+        assert shared_reads(tmp_path / "b", checked) is None
+        assert shared_reads(tmp_path / "c", resolved) is not None
     finally:
-        del core.FALLBACKS["a test's"]
-    assert derive_cache.cold_blob(asked) is not None
+        del ACTIVATIONS["a test's"]
+    assert shared_reads(tmp_path / "d", checked) is not None

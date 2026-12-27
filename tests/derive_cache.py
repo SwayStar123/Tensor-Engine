@@ -15,8 +15,10 @@ A call made while engine functions are rebound by a tracked monkeypatch (`Pristi
 child, where no memo is filled (in this process, a filled memo hides what its body reads) and no patch applies, so that
 any run of the call reads no more; until the patches are read, a run under them is that run. A patched call whose entry
 has none makes the call itself, recorded: if it read none of its patches, the cold call writes the entry and its
-reads for the run's next ones. Not seen: a class attribute or module binding looked up by a name built at run time
-(but a class's function, whose code runs)."""
+reads for the run's next ones, unless the call's arguments hold a test's object or it reads an engine registry holding
+one (`registrations`): a fresh import lacks them. Not seen: a binding looked up by a name built at run time (but a
+function its module defines, whose code runs), a registry reached by no name, and an engine container edited in place
+but through a monkeypatch (as for every entry)."""
 import ast
 import builtins
 import copyreg
@@ -535,12 +537,18 @@ def foreign(value) -> bool:
 LIBRARIES = {Path(sysconfig.get_path(kind)).resolve() for kind in ("stdlib", "platstdlib", "purelib", "platlib")}
 
 
-def registered_foreign() -> bool:
-    """Whether a container an engine module binds holds a `foreign` key or item (a test's registration)."""
-    containers = [value for bindings in pristine.seen.values() for value in bindings.values()
-                  if isinstance(value, (dict, list, set, tuple))]
-    return any(foreign(item) for container in containers
-               for item in ([*container.keys(), *container.values()] if isinstance(container, dict) else container))
+def registrations() -> tuple["Patch", ...]:
+    """Each container an engine module or class binds that holds a `foreign` key or item (a test's registration, made
+    in place), as a `Patch` holding no code: a call reading one is not the call a fresh import makes."""
+    found = []
+    for module, bindings in pristine.seen.items():
+        for key, value in bindings.items():
+            items = [*value.keys(), *value.values()] if isinstance(value, dict) else value if isinstance(
+                value, (list, set, tuple)) else ()
+            if any(foreign(item) for item in items):
+                owner, name = key if isinstance(key, tuple) else (None, key)
+                found.append(Patch(module, owner, name, frozenset()))
+    return tuple(found)
 
 
 class _ColdArgs(_Plain):
@@ -555,14 +563,13 @@ class _ColdArgs(_Plain):
 
 
 def cold_blob(asked: tuple) -> bytes | None:
-    """``asked`` pickled for `cold_call`, or None when the engine or the arguments hold something `foreign`."""
+    """``asked`` pickled for `cold_call`, or None when it does not pickle."""
     buffer = io.BytesIO()
     try:
         _ColdArgs(buffer).dump(asked)
     except Exception:
         return None
-    blob = buffer.getvalue()
-    return None if registered_foreign() else blob
+    return buffer.getvalue()
 
 
 class Foreign(Exception):
@@ -643,9 +650,11 @@ def cold(blob: bytes) -> tuple[Reads, bytes] | None:
 
 
 def share_cold(path: Path, blob: bytes | None) -> None:
-    """Write the `Reads` of the `cold` call ``blob`` pickles (`cold_blob`) beside ``path`` (None: a refusal), and its
-    entry there if none is."""
+    """Write the `Reads` of the `cold` call ``blob`` pickles (`cold_blob`) beside ``path``, and its entry there if none
+    is; a refusal (None) when it cannot be made or reads one of the `registrations`."""
     reads, entry = (cold(blob) if blob is not None else None) or (None, None)
+    if reads is not None and reads.touch(registrations()):
+        reads = entry = None
     if entry is not None and not path.exists():
         write(path, entry)
     write(path.with_suffix(".reads"), pickle.dumps(reads, protocol=5))
