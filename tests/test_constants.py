@@ -76,17 +76,31 @@ def test_zero_input_derivative_constants_match_executed_autograd(fn):
 # ----- gaussian_mean / act_rms: composite Gauss-Legendre, accurate at every input scale -------------------------------
 
 
-@cache
 def _mpmath_act_moment(fn, p, r, tail=12):
-    """E fn(r Z)^p at 30 digits (mpmath tanh-sinh quadrature, breakpoints every min(1, 1/r) in z, 0 among them)."""
-    f = {"relu": lambda x: max(x, 0), "tanh": mp.tanh, "sigmoid": lambda x: 1 / (1 + mp.exp(-x)),
-         "silu": lambda x: x / (1 + mp.exp(-x)), "gelu": lambda x: x * (1 + mp.erf(x / mp.sqrt(2))) / 2,
-         "sin": mp.sin}[fn]
+    """E fn(r Z)^p at 30 digits. Pair z and -z on the same tanh-sinh grid, evaluating the gate only once."""
     with mp.workdps(30):     # mpmath's precision is process-global: don't leave it changed for other modules
         r = mp.mpf(r)
-        n = 2 * int(mp.ceil(tail * max(1, r)))
-        points = [-tail + 2 * tail * mp.mpf(k) / n for k in range(n + 1)]
-        return float(mp.quad(lambda z: f(r * z) ** p * mp.exp(-z * z / 2) / mp.sqrt(2 * mp.pi), points))
+        if fn == "relu":     # half the absolute Gaussian moment
+            return float(r ** p * 2 ** (mp.mpf(p) / 2 - 1) * mp.gamma((p + 1) / 2) / mp.sqrt(mp.pi))
+        if fn == "sigmoid" and p == 1:
+            return 0.5
+        if fn == "tanh" and p % 2:
+            return 0.0
+        if fn == "gelu" and p == 1:     # Stein's identity for r Z Phi(r Z)
+            return float(r ** 2 / mp.sqrt(2 * mp.pi * (1 + r ** 2)))
+
+        def pair(x):
+            if fn == "tanh":
+                return 2 * mp.tanh(x) ** p
+            gate = mp.ncdf(x) if fn == "gelu" else 1 / (1 + mp.exp(-x))
+            if fn == "sigmoid":
+                return gate ** p + (1 - gate) ** p
+            assert fn in ("silu", "gelu")
+            return (x * gate) ** p + (x * (gate - 1)) ** p
+
+        n = int(mp.ceil(tail * max(1, r)))
+        points = [tail * mp.mpf(k) / n for k in range(n + 1)]
+        return float(mp.quad(lambda z: pair(r * z) * mp.exp(-z * z / 2), points) / mp.sqrt(2 * mp.pi))
 
 
 @pytest.mark.parametrize("fn", ["relu", "tanh", "sigmoid", "silu", "gelu"])
@@ -280,11 +294,17 @@ def test_unmasked_attention_averages_every_key():
     assert unmasked[0] < causal[0]
 
 
-def model(preset: str, unit_constants: bool, init_law: str = "gaussian"):
+@cache
+def _transformer(preset: str):
     geometry = PRESETS[preset]
     graph = deep_transformer(stream=geometry.stream, modern=True)
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
-    rules = parameterize(d, geometry.optimizer, geometry.gauge)
+    return graph, d, parameterize(d, geometry.optimizer, geometry.gauge)
+
+
+def model(preset: str, unit_constants: bool, init_law: str = "gaussian"):
+    geometry = PRESETS[preset]
+    graph, d, rules = _transformer(preset)
     base = {"vocab": 256, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 172}
     torch.manual_seed(0)
     return GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}),
