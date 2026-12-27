@@ -1059,23 +1059,27 @@ def test_a_readout_of_scores_is_live():
 
 def _through_cases():
     from tensor_engine.model_zoo.models import deep_transformer
+    from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
     from tensor_engine.primitives.sink_softmax import conformance_graph
     return [(_stack(Mono.of(depth=1)), Shape({"vocab": 8, "d": 8}, {"width": 1.0, "depth": 1.0}, {"s": 3})),
             (deep_transformer(tied=True), Shape({**_TIED_BASE, "vocab": 64, "d_model": 16}, AxisRatios(), {"stream": 2})),
-            (conformance_graph(), Shape({"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "classes": 8}, AxisRatios(), {}))]
+            (conformance_graph(), Shape({"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "classes": 8}, AxisRatios(), {})),
+            (attnres_graph(), Shape(dict(ATTNRES_BASE), AxisRatios(), {"stack": 2}))]
 
 
-@pytest.mark.parametrize("case", range(3), ids=["stack", "tied_transformer", "sink_attention"])
+@pytest.mark.parametrize("case", range(4), ids=["stack", "tied_transformer", "sink_attention", "depth_stack"])
 def test_predicting_through_some_tensors_matches_the_full_prediction(case):
-    """`predicted_rms(through=...)` runs only the ops a tensor depends on (`GraphModel._upstream`: across repeated blocks,
-    an own-row head's source): each tensor's (rms, rho) per layer equals the full walk's. Negative control: a
-    tensor whose producer is dropped from the needed ops raises."""
+    """`predicted_rms(through=...)` runs only the ops a tensor depends on (`GraphModel._upstream`, across repeated
+    blocks): each tensor's (rms, rho) per layer equals the full walk's, and a refusal planted on the last op fires in
+    the full walk but not where the first op's output is predicted."""
     graph, shape = _through_cases()[case]
     model = _model(graph, shape)
     full = model.predicted_rms(3, with_rho=True)
     for name in full:
-        np.testing.assert_equal(model.predicted_rms(3, with_rho=True, through=[name]), {name: full[name]}, name)
-    last = graph.ops[-1].output.name
-    model._upstream = lambda names: GraphModel._upstream(model, names) - {graph.tensors[last].producer}
-    with pytest.raises(KeyError):
-        model.predicted_rms(3, through=[last])
+        np.testing.assert_equal(model.predicted_rms(3, with_rho=True, through=(n for n in [name])), {name: full[name]},
+                                name)
+    first, last = (graph.ops[i].output.name for i in (0, -1))
+    model.__dict__["unpredicted"] = {last: "planted"}
+    assert model.predicted_rms(3, through=[first]) == {first: [rms for rms, _ in full[first]]}
+    with pytest.raises(DerivationError, match="planted"):
+        model.predicted_rms(3)

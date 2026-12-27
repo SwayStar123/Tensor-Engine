@@ -342,10 +342,12 @@ class GraphModel(torch.nn.Module):
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``; with
         ``with_laws`` return each tensor's law. Its ``stated(dims)`` gives the variance dropped when its energy
         and Gram over those features are read at their means, under the indicated assumptions.
-        ``through``: only these tensors, by name, running only the ops they depend on (`_upstream`)."""
-        from .defn.laws import Law, opaque
+        ``through``: only these tensors, by name, running only the ops they depend on (`_upstream`); an op outside
+        them is not run, so its refusal does not fire."""
+        from .defn.laws import Law, LawMoments, opaque
         if through is not None and make_unit:
             raise ValueError("make_unit sets every op's scale: it predicts the whole graph, not `through` tensors")
+        through = None if through is None else tuple(through)
         needed = None if through is None else self._upstream(through)
         state: dict[Tensor, Law] = {}
         ctx = replace(self.ctx, seq_len=seq_len, batch=batch, notes={}, moments=None if unit_inputs else state)
@@ -363,7 +365,7 @@ class GraphModel(torch.nn.Module):
             scalar = self.scalar_maps.get(op.output.name)
             derived = (row is None and (scalar is None or not self._dependent(op))
                        and type(of(op)).predict is Primitive.predict)       # reads the laws in ``state`` itself
-            xs = [(1.0, 0.0) if unit_inputs else state[t].moments if derived else even(t) for t in op.inputs]
+            xs = [(1.0, 0.0) if unit_inputs else LawMoments(state[t]) if derived else even(t) for t in op.inputs]
             state.pop(op.output, None)
             if op.output.name in self.unpredicted:
                 raise DerivationError(self.unpredicted[op.output.name])
@@ -388,8 +390,7 @@ class GraphModel(torch.nn.Module):
             own[op.output] = {s: factor * c for s, c in self._own(op, xs, y, own, ctx).items()}
             law = state.get(op.output) or opaque(y)
             state[op.output] = law = law.scaled(factor)
-            out.setdefault(op.output.name, []).append(law if with_laws else (law.rms, float(law.moments[1])) if with_rho
-                                                      else law.rms)
+            out.setdefault(op.output.name, []).append(law if with_laws else law.moments if with_rho else law.rms)
 
         stated = dict(inputs or {})
         for t in self.graph.tensors.values():
@@ -409,8 +410,8 @@ class GraphModel(torch.nn.Module):
 
     def _upstream(self, names: Iterable[str]) -> set[Op]:
         """The ops `predicted_rms` runs to predict the tensors ``names``: their producers and, recursively, every op an
-        op reads from: its inputs' producers, a block op's block output (its stream at the next layer), a scalar map's
-        source and an own-row use's source."""
+        op reads from: its inputs' producers and, in a block, the block output (its stream at the next layer). A
+        scalar map's and an own-row use's source are among an op's inputs' ancestors."""
         needed: set[Op] = set()
         stack = [self.graph.tensors[name].producer for name in names]
         while stack:
@@ -421,11 +422,6 @@ class GraphModel(torch.nn.Module):
             reads = list(op.inputs)
             if op in self.in_block:
                 reads.append(self.blocks[self.in_block[op]].output)
-            if (scalar := self.scalar_maps.get(op.output.name)) is not None:
-                reads.append(scalar.source)
-            if (row := self.own_rows.get(op.output.name)) is not None and row.source is not None:
-                reads.extend(row.source.inputs)
-                stack.append(row.source)
             stack.extend(t.producer for t in reads)
         return needed
 

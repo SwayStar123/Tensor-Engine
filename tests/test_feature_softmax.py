@@ -618,3 +618,20 @@ def test_the_weights_correlation_is_computed_only_where_read(monkeypatch):
     assert model.predicted_rms(16)["unembed"][0] > 0
     with pytest.raises(Read):
         model.predicted_rms(16, with_rho=True)
+
+
+def test_a_read_of_the_weights_correlation_is_the_eager_enclosure():
+    """An activation after a feature softmax reads the weights' correlation (`laws.Gram`'s first read): predicted as
+    the eager `correlation_map` of the logits' (rms, rho) gives."""
+    from tensor_engine.graph import DENSE
+    from tensor_engine.primitives.feature_softmax import correlation_map
+    g = Graph()
+    feats, members, d = g.dim("feats"), g.dim("members"), g.dim("d", width=1)
+    p = g.feature_softmax(g.linear(g.input("x", feats, encoding=DENSE), members, "W_logits"), members, "p")
+    g.loss(g.linear(g.act(p, "softplus", name="soft"), d, "W_out"), MSE)
+    d_ = derive_for(g, ADAM)
+    model = GraphModel(g, d_, parameterize(d_, ADAM), Shape({"feats": 8, "members": 4, "d": 8}, AxisRatios(), {}))
+    predicted = model.predicted_rms(4, with_rho=True)
+    (logits,), (weights,) = predicted["W_logits"], predicted["p"]
+    assert weights[1] == float(correlation_map(4, logits[0])(logits[1]))
+    assert predicted["soft"][0][0] > 0
