@@ -901,23 +901,34 @@ def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=
             along_assumed[key] = a, solve._along_assumptions(a, rates, graph, h)
         return along_assumed[key][1]
 
-    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies) -> bool:
-        """Add the call's queries; whether it is piecewise (made along rays)."""
-        axis, devs = copies
-        piecewise = False
+    made: dict = {}     # a call's arguments (by value; op and assumptions by id) -> (its calls, piecewise, op, a)
+
+    def made_calls(fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs) -> tuple[list, bool]:
+        """The call's (query, answer) pairs, along rays where it is piecewise (`_rays`), and whether it is; made once
+        per arguments: the rules are pure, and a call is often repeated (one ray call of many piecewise calls, one
+        move or missing parameter of many calls)."""
+        key = (fn, id(op), exact_key(list(xs)), exact_key(list(dxs)), exact_key(g), rule_memo.param_key(p),
+               exact_key(factor), exact_key(exact), id(a), channel, axis,
+               None if devs is None else tuple(None if d is None else exact_key(d) for d in devs))
+        if key in made:
+            return made[key][:2]
         try:
-            calls = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs)]
+            calls, piecewise = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs)], False
         except rf.Piecewise:
-            piecewise = True
-            calls = []
+            calls, piecewise = [], True
             for rates in _rays(_axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p else ()),
                                      *(t for d in devs or () for t in d or ()))):
                 h, hop, graph = along(op, rates)
-                calls.append(_call(real, fn, hop, [_along(x, rates) for x in xs],
-                                   [_along(d, rates) for d in dxs], _along(g, rates), _along_param(p, rates),
-                                   _along(factor, rates), _along(exact, rates),
-                                   along_assumptions(a, rates, graph, h), channel, axis,
-                                   _map_devs(devs, lambda t: _along(t, rates))))
+                calls += made_calls(fn, hop, [_along(x, rates) for x in xs], [_along(d, rates) for d in dxs],
+                                    _along(g, rates), _along_param(p, rates), _along(factor, rates),
+                                    _along(exact, rates), along_assumptions(a, rates, graph, h), channel, axis,
+                                    _map_devs(devs, lambda t: _along(t, rates)))[0]
+        made[key] = calls, piecewise, op, a
+        return calls, piecewise
+
+    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies) -> bool:
+        """Add the call's queries; whether it is piecewise (made along rays)."""
+        calls, piecewise = made_calls(fn, op, xs, dxs, g, p, factor, exact, a, channel, *copies)
         for q, expected in calls:
             if checked:
                 assert expected != ERROR, q
