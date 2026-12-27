@@ -15,7 +15,9 @@ block in torch (every position a query); its row "scale" compares the attention 
 one the torch model is written with (a constant of that model, not an engine output). A residual stack is
 ``models.stack`` against x + F(x) per torch block, traced along width and depth and read on the ray L = n^rho; the
 calculus's residual multiplier m is folded into the branch's last weight (the engine's convention, no multiplier);
-"stack-norm" puts x / rms(x) times a gain in front of the two-weight block.
+"stack-norm" puts x / rms(x) times a gain in front of the two-weight block. A deep transformer (run by name) is a
+``models.SLOW`` model against the torch block repeated as the stack repeats its block, its m folded into Wo and W2,
+read out at every position and pooled by data weights c (an input of the torch model).
 
 Premises: per premise family the engine states (a per-op premise's family, else its name), the parameter rows whose
 rule states it (`Rule.assumes`) and, of those, the rows whose first-step change the calculus proves: ``check``'s
@@ -49,6 +51,8 @@ BLOCK = {"embed.weight": "E", "n1.g": "g1", "n2.g": "g2", "wq.weight": "Wq", "wk
 SCALE = -1                          # the torch block's attention logits are (q . k) width**SCALE
 STACK = {"inp.weight": "U", "head.weight": "w", "blocks.0.fc1.weight": "W", "blocks.0.fc2.weight": "V",
          "blocks.0.norm.g": "g"}
+DEEP = {"inp.weight": "E", "head.weight": "w"} | {f"blocks.0.{name}": calc for name, calc in BLOCK.items()
+                                                  if name not in ("embed.weight", "head.weight")}
 
 
 @dataclass(frozen=True)
@@ -60,10 +64,11 @@ class Case:
     bias: str | None = None         # None, "drawn" (torch's default init) or "zero"
     classes: bool = False           # a readout with n outputs (else one)
     arch: str = "mlp"               # "mlp", "branch" (two parallel hidden layers summed), "skip" (z + W3 act(W2 z)),
-                                    # "block" (a pre-norm transformer block) or "stack" (a residual stack)
+                                    # "block" (a pre-norm transformer block), "stack" (a residual stack) or
+                                    # "transformer" (``models.SLOW[name]``: blocks along depth, a pooled readout)
     blocks: int = 0                 # a residual stack's weights per block: x + W relu(x) or x + V relu(W x)
     normed: bool = False            # the block reads x / rms(x) times a gain
-    rho: str = "1"                  # a residual stack's depth L = n^rho
+    rho: str = "1"                  # a residual stack's or transformer's depth L = n^rho
     rates: tuple = ()
     axes: bool = False              # the engine traces one width axis per hidden layer, read on the ray ``rates``
     reduce: str = "sum"             # the square loss's reduction over the outputs: "sum" or "mean"
@@ -93,20 +98,24 @@ class Gain(nn.Module):
 
 
 class Block(nn.Module):
-    """x + attention(norm x), then x + MLP(norm x), on an embedding; one head as wide as the model."""
+    """x + attention(norm x), then x + MLP(norm x); one head as wide as the model. ``ends``: on an embedding, read
+    out; else the stream in and out."""
 
-    def __init__(self, width):
+    def __init__(self, width, ends=True):
         super().__init__()
-        self.width, self.embed, self.head = width, nn.Linear(IN, width, bias=False), nn.Linear(width, 1, bias=False)
+        self.width, self.ends = width, ends
+        if ends:
+            self.embed, self.head = nn.Linear(IN, width, bias=False), nn.Linear(width, 1, bias=False)
         self.wq, self.wk, self.wv, self.wo, self.w1, self.w2 = (nn.Linear(width, width, bias=False) for _ in range(6))
         self.n1, self.n2 = Gain(width), Gain(width)
 
     def forward(self, x):
-        x = self.embed(x)
+        x = self.embed(x) if self.ends else x
         h = self.n1(x)
         p = torch.softmax(self.wq(h) @ self.wk(h).transpose(-1, -2) * self.width ** SCALE, -1)
         x = x + self.wo(p @ self.wv(h))
-        return self.head(x + self.w2(torch.relu(self.w1(self.n2(x)))))
+        x = x + self.w2(torch.relu(self.w1(self.n2(x))))
+        return self.head(x) if self.ends else x
 
 
 class Residual(nn.Module):
@@ -124,20 +133,31 @@ class Residual(nn.Module):
 
 
 class Stack(nn.Module):
-    def __init__(self, width, depth, two, normed):
+    """``depth`` blocks ``block()`` between an input layer and a readout."""
+
+    def __init__(self, width, depth, block):
         super().__init__()
         self.inp, self.head = nn.Linear(IN, width, bias=False), nn.Linear(width, 1, bias=False)
-        self.blocks = nn.Sequential(*(Residual(width, two, normed) for _ in range(depth)))
+        self.blocks = nn.Sequential(*(block() for _ in range(depth)))
 
     def forward(self, x):
         return self.head(self.blocks(self.inp(x)))
+
+
+class Pooled(Stack):
+    """The readout at every position, summed over the positions with weights c."""
+
+    def forward(self, x, c):
+        return (super().forward(x) * c).sum(-2)
 
 
 def torch_build(case):
     if case.arch == "block":
         return Block
     if case.arch == "stack":
-        return lambda width, depth: Stack(width, depth, case.blocks == 2, case.normed)
+        return lambda width, depth: Stack(width, depth, lambda: Residual(width, case.blocks == 2, case.normed))
+    if case.arch == "transformer":
+        return lambda width, depth: Pooled(width, depth, lambda: Block(width, ends=False))
     act = TORCH_ACTS[case.act]
 
     class Net(nn.Module):
@@ -221,7 +241,7 @@ def engine(case, opt, traced):
     """Per parameter: (init, lr, eps) exponents of n in the multiplier-free convention, the multiplier's and its
     rule's premise families; and the derivation's own premise families."""
     rates = {f"width_{i}": Q(r) for i, r in enumerate(case.hidden)} if case.axes else {"width": Q(1)}
-    rates |= {"depth": Q(case.rho)} if case.arch == "stack" else {}
+    rates |= {"depth": Q(case.rho)} if case.arch in ("stack", "transformer") else {}
     out, d = {}, derive_for(traced.graph, ENGINE_OPTS[opt])
     for name, rule in parameterize(d, ENGINE_OPTS[opt]).items():
         m = rule.multiplier.at(rates)
@@ -237,6 +257,8 @@ def calculus(case, opt):
     model, dims = models.CASES["block"] if case.arch == "block" else (calc_model(case), calc_dims(case))
     if case.arch == "stack":
         model, dims = models.stack(case.blocks == 2, normed=case.normed), models.ray(case.rho)
+    if case.arch == "transformer":
+        model, dims = models.SLOW[case.name]
     try:
         state, _, free = derive(model, OPTS[opt], dims)
     except (Undecided, ValueError) as error:
@@ -245,8 +267,9 @@ def calculus(case, opt):
         report = check(model, OPTS[opt], dims, state)
     except Undecided as error:
         report = error
-    if case.arch == "stack":                                        # m on the branch's last weight: its own scale
-        last, m = "V" if case.blocks == 2 else "W", state["m"]
+    lasts = {"stack": ("V",) if case.blocks == 2 else ("W",), "transformer": ("Wo", "W2")}.get(case.arch, ())
+    for last in lasts:                                              # m on each branch's last weight: its own scale
+        m = state["m"]
         state = state | {f"init:{last}": state[f"init:{last}"] + m, f"lr:{last}": state[f"lr:{last}"] + m * (
             1 if opt == "adam" else 2)} | ({f"eps:{last}": state[f"eps:{last}"] - m} if opt == "adam" else {})
     return state, free, report
@@ -270,21 +293,24 @@ CASES = [
     *(Case(f"stack{k}-L=n^{rho}", arch="stack", blocks=k, rho=rho) for k in (1, 2) for rho in ("1/2", "1")),
     *(Case(f"stack-norm-L=n^{rho}", arch="stack", blocks=2, normed=True, rho=rho) for rho in ("1/2", "1")),
 ]
+SLOW = [Case(f"transformer L=n^{rho}", arch="transformer", rho=rho) for rho in ("1/2", "1")]     # run by name
 
 
 def run(case, opts):
-    block = case.arch == "block"
+    block, deep = case.arch in ("block", "transformer"), case.arch == "transformer"
     x, alias = torch.randn(4, 6, IN) if block else torch.randn(4, IN), BLOCK if block else {}
+    inputs, layouts = (x,), {"x": "BTF" if block else "BF"}
+    if deep:                                                        # the pooling weights c: one per position
+        inputs, layouts = (x, torch.randn(4, 6, 1)), layouts | {"c": "BTF"}
     widths = dict(widths=None, axes={f"width_{i}": (4, 8) for i in range(len(case.hidden))}) if case.axes else dict(
         widths=(4, 8))
-    if case.arch == "stack":
-        alias, widths = STACK, dict(widths=None, axes={"width": (4, 8), "depth": (1, 2)})
+    if case.arch in ("stack", "transformer"):
+        alias, widths = DEEP if deep else STACK, dict(widths=None, axes={"width": (4, 8), "depth": (1, 2)})
     rows, notes = [], []
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         objective = Objective("mse", case.reduce, "mean", "mean")
-        traced = trace(torch_build(case), lambda model: (x,), layouts={"x": "BTF" if block else "BF"},
-                       objective=objective, **widths)
+        traced = trace(torch_build(case), lambda model: inputs, layouts=layouts, objective=objective, **widths)
         for opt in opts:
             start = time.time()
             got = calculus(case, opt)
@@ -331,6 +357,7 @@ def main():
     opts = [o for o in ENGINE_OPTS if o in sys.argv[1:]] or list(ENGINE_OPTS)
     prefixes = [a for a in sys.argv[1:] if a not in OPTS]
     picked = [c for c in CASES if not prefixes or any(c.name.startswith(p) for p in prefixes)]
+    picked += [c for c in SLOW if any(c.name.startswith(p) for p in prefixes)]
     print(f"{'case':16} {'opt':4} {'param':12} {'init calc/eng':14} {'lr calc/eng':14} {'eps calc/eng':14} "
           f"{'mult':4} verdict")
     disagreements, notes, paired = [], [], []

@@ -218,6 +218,9 @@ both = T.add(u, z)                                                  # noise from
 assert count(both, a) == 1 and count(both, u) == 2 and count(both, z2) == 2     # a vector that knows one of them
 small = lambda size: T.add(u, T.mul(a, T.one(size=size)))           # u plus a multiple of a, paired with a: noise
 assert count(small(Q(-3, 2)), a) == 1 and count(small(-1), a) == 2  # while the multiple's norm is below u's entries
+knows = T.mul(u, T.data(("m", "t")), ("m",))                        # scalars c_t that know u: u_m c_t is noise along
+assert count(T.mul(u, knows), a) == 1                               # m in every slice t; summed with them over t,
+assert not T.mul(T.mul(u, T.data(("t",))), knows, ("t",)).noise     # as written, that is not claimed
 T.recording = True                                                  # on the forward pass the finder knows no sizes,
 assert count(small(Q(-3, 2)), a) == 2                               # and the checker must not see more noise than it
 T.recording = False
@@ -373,11 +376,11 @@ assert not check(model, OPTS["adam"], dims, state)["onset"]["Wk"]
 
 
 def stream(block, c=-1, proving=True, readout=None, start=0, trained=False):
-    """A scan along l (L = n) from x0 = U x with steps c ``block`` (of the env, the hypothesis, the slice of a Gaussian
-    W, x0): (env, output, what the step last saw); ``readout(env, out)``, a loss, is differentiated; ``start`` is the
-    hypothesis's init exponent."""
+    """A scan along l (L = n) from x0 = U x with steps n^c ``block`` (of the env, the hypothesis, the slice of a
+    Gaussian W, x0): (env, output, what the step last saw); ``readout(env, out)``, a loss, is differentiated;
+    ``start`` is the hypothesis's init exponent."""
     at = {"init:W": Q(-1, 2), "init:U": 0, "init:w": Q(-1, 2), "d:w": -1, "d:W": -1, "s0:init": start, "s0:W": 0}
-    at["c"] = c
+    at |= {} if c is None else {"c": c}                             # None: c is left an unknown
     R, seen = Env({"n": 1, "m": 1, "l": 1, "d": 0}, at, proving=proving), {}
     W, x0 = R.param("W", ("l", "n", "m"), trained=trained), R.mul(R.param("U", ("n", "d"), trained=False),
                                                                 R.data(("d",)), ("d",))
@@ -594,12 +597,37 @@ except Undecided:                                                   # identity (
     pass
 else:
     raise AssertionError("a near identity of gain above one")
-try:                                                                # the finder's gain is a form's constant, not a
-    stream(relu, Q(-3, 4), proving=False, readout=linear)           # proved bound: no near identity from it
-except Undecided:                                                   # (unjustified, not false)
+stream(relu, Q(-3, 4), proving=False, readout=linear)               # sizing an optimizer, a gain that is a number
+thin = lambda E, seen, W, x0: E.mul(relu(E, seen, W, x0), E.one(size=-1))   # gives the near identity the prover has;
+try:                                                                # one that is a form gives none, whatever its
+    stream(thin, None, proving=False, readout=linear)               # constant
+except Undecided:
     pass
 else:
-    raise AssertionError("a near identity in the finder")
+    raise AssertionError("a near identity from a form's constant")
+
+
+def pooled(t, knows):
+    """The noise of x0's cotangent where a readout w + u is pooled over n^t positions by data weights, after a scan
+    of steps W_l relu(S) / n^(3/4): a near identity (times, if ``knows``, a scalar that knows u)."""
+    G = Env({"n": 1, "m": 1, "l": 1, "d": 0, "t": t}, {"init:W": Q(-1, 2), "init:U": 0, "init:w": Q(-1, 2),
+                                                        "init:u": Q(-1, 2), "s0:init": 0}, proving=True)
+    W, w, u = (G.param(name, axes, trained=False) for name, axes in (("W", ("l", "n", "m")), ("w", ("n",)),
+                                                                     ("u", ("n",))))
+    x0 = G.mul(G.param("U", ("n", "d"), trained=False), G.data(("d", "t")), ("d",))
+    tilt = G.mul(u, G.data(("n",)), ("n",)) if knows else G.one()
+    out = G.scan(x0, lambda E, S: E.mul(E.mul(E.one(size=Q(-3, 4)), tilt), E.mul(
+        E.slice(W, "l"), E.rename(E.hom(S, 1, "pos"), "n", "m"), ("m",))), "l")
+    G.grad(G.forward(lambda E: E.hom(E.mul(E.mul(E.add(w, u), out, ("n",)), E.data(("t",)), ("t",)), 2)))
+    return G.cot[x0].noise
+
+
+kept = (frozenset({"w", "u"}), frozenset({"n"}))                    # the stream's cotangent is noise of the readout,
+assert kept in pooled(0, False)                                     # position by position; the later steps keep it:
+assert kept not in pooled(1, False)                                 # they know none of its draws. Not over growing
+assert kept not in pooled(0, True)                                  # positions (one slice may gather every level),
+R, out, _ = stream(even, readout=square)                            # nor steps that know one of the draws, nor with
+assert not R.cot[out.parts[0]].noise                                # no near identity
 assert "martingale" in (lambda R, out, _: R.cot[out.parts[0]].rests)(*stream(relu, readout=linear))  # as x0's does
 R, out, _ = stream(lambda E, seen, W, x0: E.mul(x0.made[0], E.data(("d",)), ("d",)), 0, readout=square, start=1)
 assert single(R.cot[out.parts[0].made[0]].up[None]).c == Q(3, 2)  # U read at every slice: its L cotangents add
@@ -817,11 +845,12 @@ names, least = stacked.scans[0]
 gains = [f - var(names[None]) for f in least[None] if f.t.get(names[None]) == 1]
 assert gains and all(highest(gain, held, ties)[0] == 0 for gain in gains), gains
 model, dims = SLOW["transformer L=n^1/2"]                           # a deep transformer: one point, shown to be the
-state, _, free = derive(model, OPTS["sgd"], dims)                   # only one in about a minute; the first steps of
-report = check(model, OPTS["sgd"], dims, state)                     # the attention and its gain are bounds, the others
+state, _, free = derive(model, OPTS["adam"], dims)                  # only one in about a minute; the first steps of
+report = check(model, OPTS["adam"], dims, state)                    # the attention and its gain are bounds, the others
 assert not free and report["stable"] and all(report["kept"].values()), (free, report["kept"])       # are proved
 assert {p for p, ok in report["maximal"].items() if ok} == {"E", "g2", "W1", "W2", "w"}, report["maximal"]
-mean = check(SLOW["transformer mean L=n^1/2"][0], OPTS["sgd"], dims, state)     # pooled by equal weights, the values
-firsts = {p for p, ok in mean["maximal"].items() if ok}             # and their outputs too (weights that sum to
-assert firsts == {"E", "g2", "W1", "W2", "w", "Wv", "Wo"}, firsts   # zero cancel them: the init attends evenly)
-print("selfcheck passed")
+assert state["eps:Wq"] == state["eps:Wk"] == state["eps:Wv"] - Q(1, 2), state   # the queries' and keys' first
+mean = check(SLOW["transformer mean L=n^1/2"][0], OPTS["adam"], dims, state)    # gradient is the readout's noise
+firsts = {p for p, ok in mean["maximal"].items() if ok}             # against the values: half their count. Pooled by
+assert firsts == {"E", "g1", "g2", "W1", "W2", "w", "Wv", "Wo"}, firsts     # equal weights, the values, their outputs
+print("selfcheck passed")                                           # and the attention's gain are proved too

@@ -1,15 +1,16 @@
 """The checker's first-step claims, measured: the models and optimizers of models.py run on real tensors.
 
-python measure.py [-v] [case,optimizer ...] (needs numpy; default: every case; exit status 1 on a miss). Per
-first-step gradient, first step and site term: the claimed exponent beside two exponents fitted to the measured
-sizes, of the root mean square over entries and draws and of the typical (median) draw's statistic a proof is in,
-each over all draws and in three batches of them. A batch has its own data, fixed over its draws of the inits: the
-claims hold with high probability over the inits. A claim is missed where a fit of the first kind exceeds it or, if
-it is proved at the first step, one of the second falls short of it: by more than ``MARGIN`` over all draws (about
-four standard deviations of the second fit for a single Gaussian number, six of the first), by as many standard
-deviations in a batch; and where a fit is not finite. A gradient, a site's value or any tensor's change by a
-parameter that the checker does not list is missed unless it is exactly zero. A change is the linearised one,
-pushed along the tape; per case the derivatives are checked against a finite difference of the model run again.
+python measure.py [-v] [case,optimizer[,init=x ...] ...] (needs numpy; default: every case; exit status 1 on a miss;
+``init=x`` scales that init's base constant, which the checker leaves open). Per first-step gradient, first step and
+site term: the claimed exponent beside two exponents fitted to the measured sizes, of the root mean square over entries
+and draws and of the typical (median) draw's statistic a proof is in, each over all draws and in three batches of them.
+A batch has its own data, fixed over its draws of the inits: the claims hold with high probability over the inits. A
+claim is missed where a fit of the first kind exceeds it or, if it is proved at the first step, one of the second falls
+short of it: by more than ``MARGIN`` over all draws (about four standard deviations of the second fit for a single
+Gaussian number, six of the first), by as many standard deviations in a batch; and where a fit is not finite. A
+gradient, a site's value or any tensor's change by a parameter that the checker does not list is missed unless it is
+exactly zero. A change is the linearised one, pushed along the tape; per case the derivatives are checked against a
+finite difference of the model run again.
 
 Not measured: a later step; two parameters' steps at once; the lower half of a proof that rests on a loss signal
 (it says nothing of the first step; counted); a bound on a term that is exactly zero at the first step (counted);
@@ -264,14 +265,15 @@ def fit(ns, values):
     return float(np.polyfit(np.log(ns), np.log(values), 1)[0]) if fine else None
 
 
-def measure(model, opt, dims, state):
+def measure(model, opt, dims, state, scale=()):
     """Per claim (label, claimed, kind, fitted exponents of the root mean square over entries and draws, fitted
     exponents of the median draw's statistic a proof is in, whether every draw is exactly zero), each fit over all
     draws and then per batch; then the same per term no claim lists that is not zero (kind "none"); the sizes; and
     how many terms no claim lists. No draw's zero hides the first fit from an upper bound; a proof is of the
-    typical draw."""
+    typical draw. ``scale``: (init, factor) pairs on the base constants."""
     rows, ns, tape, firsts = claims(model, opt, dims, state)
     gain, axes = gains(model, dims, state, ns[0], firsts), [axes for axes, _ in tape]
+    gain |= {name: gain[name] * factor for name, factor in scale}
     assert agree(model, opt, dims, state, ns[0], gain), "the derivatives are not the model's finite differences"
     draws = {n: [run(model, opt, dims, state, n, batch, draw, axes, gain) for batch in range(BATCHES)
                  for draw in range(DRAWS)] for n in ns}
@@ -305,9 +307,10 @@ def main():
     specs = [a for a in sys.argv[1:] if a != "-v"] or [f"{name},{opt}" for name in CASES for opt in OPTS | PROGRAMS]
     show = lambda fits: " ".join("    -" if f is None else f"{f:5.2f}" for f in fits)
     for spec in specs:
-        name, opt = spec.split(",")
+        name, opt, *scale = spec.split(",")
         (model, dims), program = (CASES | SLOW)[name], (OPTS | PROGRAMS)[opt]
-        rows, ns, unlisted = measure(model, program, dims, derive(model, program, dims)[0])
+        rows, ns, unlisted = measure(model, program, dims, derive(model, program, dims)[0],
+                                     [(init, float(x)) for init, x in (flag.split("=") for flag in scale)])
         misses, count = [row for row in rows if missed(*row[1:])], lambda kind: sum(row[2] == kind for row in rows)
         open_ = [(claimed, whole[0], zero) for _, claimed, kind, whole, _, zero in rows if kind in ("upper", "signal")]
         attained = sum(not zero and fitted is not None and fitted > float(claimed) - MARGIN

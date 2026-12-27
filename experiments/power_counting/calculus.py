@@ -579,8 +579,9 @@ class Env:
         for X, Y in ((A, B), (B, A)):
             for draws, free in X.noise:
                 clear, left = all(free_of(Y, draw) for draw in draws), free - set(summed)
-                if not Y.axes or (clear and not summed):
-                    noise.add((draws, left))                        # a scalar, or a factor free of the draws
+                if not Y.axes or not summed and (clear or not free & set(Y.axes)):
+                    noise.add((draws, left))                        # a scalar; or, nothing summed, a factor free of
+                                                                    # the draws or a scalar in every slice
                 elif clear:                                         # (capped, or delocalised as the count above states)
                     noise.add((draws, left - set(Y.axes)))          # summed with one: the rows it does not share
                     if free.issuperset(summed):                     # and, noise along all it is summed over, that
@@ -873,8 +874,8 @@ class Env:
 
         def drift():
             """How near the identity the scan's tangent map at init is, on any vector: for a step centred given the
-            earlier slices its gain on a vector that knows every draw, counted half (a matrix martingale), if at most
-            one. The premises that gain rests on stay stated."""
+            earlier slices its gain on a vector that knows every draw, counted half (a matrix martingale), if a
+            number at most one. The premises that gain rests on stay stated."""
             some = V(D.axes, {None: (Form(0),)}, deps=frozenset((draw, None, None) for draw in self.draws))
             mark = self._state()
             gain = bool(D.centred) and pull(some).get(S)
@@ -882,13 +883,15 @@ class Env:
             self._state(mark)
             self.premises |= stated
             gain = gain and plus(gain.up.get(None), (Form(0),), k / 2)
-            return gain if gain and single(gain).c <= 0 else None
+            return gain if gain and under(gain, (Form(0),)) else None
 
         def back(g):
             """The cotangent R of the stream after a slice is g plus the sum of the later steps' pull-backs of R, its
-            init part g's times ``drift``. The later steps know that slice through the stream alone: through the
-            images the slice's own step has of it."""
-            R, by = g, self.proving and None in g.up and drift()
+            init part g's times ``drift``. That part paired with a vector is g paired with the later steps' map of
+            the vector less the vector: free of g's draws where the stream is, so the part is noise of them as g
+            is, its level the sum of g's over g's other axes (of fixed size) times ``drift``. The later steps know
+            that slice through the stream alone: through the images the slice's own step has of it."""
+            R, by = g, None in g.up and drift()
             for _ in range(len(self.params) + 3):
                 cot = pull(R)
                 if S not in cot:
@@ -896,6 +899,8 @@ class Env:
                 sent = summed(cot[S], self._known(cot[S].deps, self._through(D, x0, own), own) | seen)
                 if by and under(plus(g.up[None], by), sent.up.get(None)):
                     sent.up[None], sent.tops = plus(g.up[None], by), frozenset({"martingale"})
+                    sent.noise = frozenset((draws, free) for draws, free in g.noise if not self.size(
+                        set(g.axes) - free) and all(free_of(S, draw) for draw in draws))
                 new = self.add(g, sent, f"reverse {why}")
                 if R is not g and {o: [f.key() for f in p] for o, p in new.up.items()} == \
                         {o: [f.key() for f in p] for o, p in R.up.items()}:
