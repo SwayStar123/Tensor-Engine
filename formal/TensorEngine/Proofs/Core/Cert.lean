@@ -435,12 +435,12 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
   have desired : ∀ e ∈ desideratumEntries c rs, (∃ w r, e = .ok (w, r)) → e ∈ entries c rs := fun e he hok => by
     obtain ⟨w, r, rfl⟩ := hok
     simp only [entries, List.mem_append]
-    exact Or.inl (Or.inl (Or.inl (List.mem_filter.mpr ⟨he, rfl⟩)))
+    exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_filter.mpr ⟨he, rfl⟩)))))
   have valid : c.whatIf = [] → ∀ a ∈ assessments c rs, Imposes (rows.map (·.2)) a.rows := by
     intro strict a ha e he
     apply held
     simp only [entries, List.mem_append]
-    refine Or.inl (Or.inl (Or.inl (List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨a, ha, he⟩, ?_⟩)))
+    refine Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨a, ha, he⟩, ?_⟩)))))
     cases e <;> simp [Cert.accepts, strict]
   refine ⟨⟨fun i kind o hv hc => ?_, fun g hg hm e he => held e ?_⟩, fun hn j g hg hs =>
     ⟨fun strict => lazyMember_of_valid (lazy_mem hn hg hs) (valid strict), fun ls hl hu l hmem alts ha hne => ?_⟩,
@@ -474,7 +474,7 @@ theorem imposed (c : Cert) (rs : List Replay) (rows : List (String × Row))
   · by_contra hne
     apply noError m
     simp only [entries, List.mem_append]
-    exact Or.inl (Or.inl (Or.inl (List.mem_filter.mpr ⟨hm, by simpa using hne⟩)))
+    exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr (List.mem_filter.mpr ⟨hm, by simpa using hne⟩)))))
   · cases hr : refusedOp c g with
     | none => rfl
     | some m =>
@@ -709,6 +709,29 @@ theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]
   subst t
   have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible (splits_disjOk hstrict hy) hfix
   simpa only [List.getElem_idxOf] using! hb
+
+/-- Strict check only. **The certified values are the unique lex maximum.** A point that meets the recipe at any capped
+    divisor scales, agrees with the solved point on the justified pins (an unjustified one stays a lex objective, `heldPins`), and at no lex step up to `k` falls below it where it
+    agrees on every earlier step, agrees with it on every lex step up to `k`. The lex order is the certificate's steps,
+    which a certified coefficient has as the graph's (`verdict_none`, `Cert.objective`). -/
+theorem certified_unique (c : Cert) (k : ℕ) {why : Nat → Option Rejection}
+    (h : verdict c (splitsOf c (replays c)) (errors c) (unmet c) why k = none) (hstrict : c.whatIf = [])
+    {s y : ℕ → ℝ} (hs : CappedScales c s) (hy : Holds c (replays c) s y) (hpins : ∀ p ∈ c.lp.pins, why p = none → y p = solved c p)
+    (hge : ∀ j ≤ k, ∀ t, c.lp.steps[j]? = some t →
+      (∀ i < j, ∀ u, c.lp.steps[i]? = some u → y u.target = solved c u.target) → solved c t.target ≤ y t.target) :
+    ∀ j ≤ k, ∀ t, c.lp.steps[j]? = some t → y t.target = solved c t.target := by
+  intro j
+  induction j using Nat.strong_induction_on with
+  | _ j ih =>
+    intro hj t ht
+    have hprev : ∀ i < j, ∀ u, c.lp.steps[i]? = some u → y u.target = solved c u.target :=
+      fun i hi u hu => ih i hi (by omega) u hu
+    refine le_antisymm ?_ (hge j hj t ht hprev)
+    refine (certified_maximal c j ht (verdict_prefix h hj) hstrict).2.2 s y hs hy fun v hv => ?_
+    rcases List.mem_append.mp hv with hp | ho
+    · exact hpins v (List.mem_filter.mp hp).1 (stepVerdict_pins ((verdict_none h).2 j hj) v hp)
+    · obtain ⟨i, hi, u, hu, rfl⟩ := sub_order_before c _ _ ht v ho
+      exact hprev i hi u hu
 
 /-- Strict check only. **A certified bound** (`ubVerdict` none): at every capped divisor scales that meet the recipe,
     the form is at most its value at the solved point, wherever the pins it holds fixed agree with it. -/

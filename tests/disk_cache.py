@@ -99,8 +99,8 @@ def entry(name: str, builder: str, parse=lambda body: body):
 
 
 def payload(name: str, builder: str, args: tuple = (), env=None, wait: bool = True) -> memoryview | bytes | None:
-    """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args``, ``env`` and
-    the interpreter, valid while the repository files its build read (a Python process of it and its descendants) are as
+    """The bytes ``module:function(*args)`` returns, shared through an entry keyed on ``builder``, ``args``, ``env``,
+    the interpreter and the core's sources digest (none: unavailable), valid while the repository files its build read (a Python process of it and its descendants) are as
     they were. It runs in a fresh interpreter, so no patch of the caller reaches it, and the worker that waited keeps no
     build memory. ``env``: variables set in that interpreter over the caller's, None unsetting one (a numerical
     configuration), which then builds even without a root (every call rebuilds without one). ``wait`` False: None while
@@ -111,7 +111,10 @@ def payload(name: str, builder: str, args: tuple = (), env=None, wait: bool = Tr
     env = dict(sorted((env or {}).items()))
     if owned := {"DISK_CACHE_ROOT", read_stamp.JOURNAL} & env.keys():
         raise ValueError(f"env sets the cache's own variables {sorted(owned)}")
-    key = hashlib.sha256("\0".join([sys.version, builder, json.dumps(args), json.dumps(env)]).encode()).hexdigest()
+    from tensor_engine import core, core_sources
+    built = core_sources.digest() if core.available() else None     # the core the build runs on, by its sources
+    key = hashlib.sha256("\0".join([sys.version, builder, json.dumps(args), json.dumps(env),
+                                    json.dumps(built)]).encode()).hexdigest()
     if ROOT is None:
         with tempfile.TemporaryDirectory() as root:
             return bytes(_entry(Path(root), name, key, builder, args, env, wait))
@@ -166,10 +169,10 @@ def _built(path: Path, name: str, root: Path, builder: str, args: tuple, env: di
                               stderr=subprocess.PIPE, text=True, env=environ)
         if done.returncode:
             raise RuntimeError(f"building {name} with {builder} failed:\n{done.stderr}")
-        # the core's library is probed by `exists`, which no audit event reports
         recorded = read_stamp.journal(journal)
         if not recorded["files"]:
             raise RuntimeError(f"building {name} with {builder} left no record of what it read")
+        # the core's library is probed by `exists`, which no audit event reports
         stamped = read_stamp.stamp(REPO, recorded, repo_input, (core.LIBRARY,))
         read_stamp.merge(REPO, stamped)
         if read_stamp.modified_since(REPO, stamped, start):
