@@ -1512,7 +1512,7 @@ def test_a_large_vocabulary_embedding_trains_a_step_without_a_weight_per_row():
     (`Tape._split`). Beyond the parity masks the run holds (counted; O(K) bits each, O(K^2) in all), its peak RSS over the
     64-row run grows linearly in the rows: per row at 8192 rows at most 1.05 times that at 2048 (measured 0.998). A leak
     of c K bytes per row, over a linear term a, has ratio (a + 8192 c) / (a + 2048 c): 1.05 is crossed from
-    c > 8.6e-6 a, the sensitivity of a 1.25 bound at GPT-2's 50257 rows against 16384 (8.4e-6 a); one weight copy
+    c > 8.3e-6 a, the sensitivity of a 1.25 bound at GPT-2's 50257 rows against 16384 (8.4e-6 a); one weight copy
     per row (quadratic) gives a ratio near 4. The peak is the child's own `VmHWM` (`ru_maxrss` of a child counts the
     pytest worker that forked it); without /proc only the memory assertion is skipped."""
     import os
