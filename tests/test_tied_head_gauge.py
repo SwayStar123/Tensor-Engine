@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import (ADAM, DUAL, LAMB, LION, SGD, derive_for, lint,
+from tensor_engine import (ADAM, DUAL, LAMB, LION, MUON, SGD, derive_for, lint,
                            parameterize, trace)
 from tensor_engine.assumptions import Checked, NotDerived, Verdict
 from tensor_engine.exponents import ONE
@@ -99,7 +99,7 @@ class TwoReads(nn.Module):
         return self.lm(self.nx(self.fx(x))) + self.lm(self.ne(e))
 
 
-OPTIMIZERS = {"adam": ADAM, "sgd": SGD, "lion": LION, "lamb": LAMB}
+OPTIMIZERS = {"adam": ADAM, "muon": MUON, "sgd": SGD, "lion": LION, "lamb": LAMB}
 
 
 @copied
@@ -108,7 +108,8 @@ def _placement_traces(aux):
 
 
 # one optimizer per distinct reading of the moved (vector) parameters' step: (step, damping) degree and weight-relative
-PLACEMENTS = [("adam", None), ("sgd", None), ("lion", None), ("lamb", None), ("adam", "sum"), ("adam", "hidden")]
+PLACEMENTS = [("adam", None), ("sgd", None), ("lion", None), ("lamb", None), ("muon", None), ("adam", "sum"),
+              ("adam", "hidden")]
 
 
 @pytest.mark.parametrize("name, aux", PLACEMENTS, ids=[f"{n}-{a}" for n, a in PLACEMENTS])

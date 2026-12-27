@@ -378,3 +378,4 @@ def test_a_full_exposure_experts_lr_is_gated_under_muon(sign):
     assert [c for c in checks if c.undetermined is not None] == []
     fired = {tuple(line.split()[:2]) for line in validate.fired(checks, SMALL_SIZES)}
     assert fired >= {("update", "W_up"), ("own", "W_up")} if sign else fired == set()
+    assert all(c.side is None for c in checks if c.quantity in ("update", "own") and c.name == "W_up")   # two-sided
