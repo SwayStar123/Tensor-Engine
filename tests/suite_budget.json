@@ -2,9 +2,12 @@
  "worker_seconds": 113255.4,
  "wall": 8118.7,
  "noise": {
-  "unit": 0.1369,
-  "total": 0.0932,
-  "runs": 5,
-  "units": 12
+  "unit": 0.1312,
+  "total": 0.113,
+  "runs": 10,
+  "units": 12,
+  "tree": "5a938e37bd948afd29005c2d5b6e42b1a005537f",
+  "workers": 4,
+  "cores": 4
  }
 }
