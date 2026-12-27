@@ -30,6 +30,7 @@ import torch
 import torch.nn.functional as F
 
 from .assumptions import Assumptions
+from .defn import memo as structural
 from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
@@ -118,6 +119,7 @@ class _Params(torch.nn.ParameterDict):
 
 
 class GraphModel(torch.nn.Module):
+    @structural.scope()     # its graph is fixed: each op's term is built once per construction and per forward
     def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
                  base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None,
                  init_law: InitLaw | str = InitLaw.GAUSSIAN, *, product_trial: bool = False):
@@ -583,6 +585,7 @@ class GraphModel(torch.nn.Module):
             else:
                 run(op, 0)
 
+    @structural.scope()
     def forward(self, tokens: torch.Tensor | None, record: bool = False, retain_grad: bool = False,
                 inputs: Mapping[str, torch.Tensor] | None = None, fold: bool = False):
         """Returns logits for each loss input and, if ``record``, every tensor (block tensors per layer).
