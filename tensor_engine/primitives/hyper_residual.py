@@ -3,8 +3,8 @@ from __future__ import annotations
 
 
 from .. import provenance, rulelang, rules
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_TERMS, PRODUCT_CHANGE_MOMENTS,
-                           STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
+from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, ORTHOGONAL_BLOCK_DEVIATIONS, ORTHOGONAL_TERMS,
+                           PRODUCT_CHANGE_MOMENTS, STREAM_GRADIENT_INDEPENDENCE, UNCORRELATED_SUMMED_COORDINATES,
                            Coherence, Stated)
 from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
@@ -17,8 +17,8 @@ from ..defn.surface import Surface
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
 from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, Attr, Cat, Change, DeviatingAlong,
-                        Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
-                        Under, Var, activation_gain, claim, common_part, init_under, present, present_, str_eq)
+                        Deviation, Do, Emit, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum,
+                        SumGains, Under, Var, activation_gain, claim, common_part, init_under, present, present_, str_eq)
 from ..rulelang import semantics
 from ..index_maps import position_wise
 from .base import (first_order, ALL, Dependence, OwnGains, Primitive, Sums,
@@ -82,18 +82,21 @@ WRITE_CHANGE = present("MUL_DELTA", a=WRITE, da=Change(2), b=BRANCH, db=Change(3
 SOURCES = activation_gain(STREAMS)
 
 
-def mixed(deviations, means):
-    """Without a mixing change nothing is read (the context's deviation included); ``sources`` is `SOURCES`, bound."""
-    return If(Absent(Change(1)), NOTHING,
-              Sum(Cat(present("FIXED_SUM_ANNIHILATION", change=Change(1), deviation=deviations),
-                      present("HYPER_STREAM_DEVIATION", eps=DEFECT, change=Change(1), mean=means)), Ref("sources")))
+def mixed(deviations, means, forcing=lambda e: e):
+    """Without a mixing change nothing is read (the context's deviation included); ``sources`` is `SOURCES`, bound;
+    ``forcing`` wraps the column sums' part."""
+    return If(Absent(Change(1)), NOTHING, Sum(Cat(
+        present("FIXED_SUM_ANNIHILATION", change=Change(1), deviation=deviations),
+        forcing(present("HYPER_STREAM_DEVIATION", eps=DEFECT, change=Change(1), mean=means))), Ref("sources")))
 
 
 # the stream's change transported by the mixing (claims.COLUMN_SUBSTOCHASTIC_TRANSPORT)
 THROUGH = present("COLUMN_SUBSTOCHASTIC_TRANSPORT", x=DX)
 # geometric memory (claims.HYPER_STREAM_DEVIATION): the contracted deviation, one block's write, and the mixing's
-# deviation on the stream's deviation and, through its column sums, on the mean (the forcing)
-DEVIATION_DELTA = Let("sources", SOURCES, Cat(THROUGH, Sum(K, WRITE_CHANGE), mixed(DX, STREAM)))
+# deviation on the stream's deviation and, through its column sums, on the mean (the forcing: a per-copy rescaling of
+# the mean, `Channel.RESCALING`)
+DEVIATION_DELTA = Let("sources", SOURCES, Cat(THROUGH, Sum(K, WRITE_CHANGE),
+                                              mixed(DX, STREAM, lambda e: Emit("rescaling", e))))
 # a near-identity mixing's learned step summed over the blocks stays O(1), r <= -1 - a - s for its lr exponent r
 # (HyperDepth.Dynamic.hyper_stack_dynamic_lr; the stream count is fixed)
 NEAR_IDENTITY_BUDGET = If(Flag("near_identity"), Require(
@@ -164,7 +167,7 @@ class HyperResidual(Primitive):
                          Under((ORTHOGONAL_TERMS,),
                                claim("WEIGHTED_SUM_ORTHOGONAL", size=STREAMS, weight=WRITE, x=G, factor=K)))),
                         STREAMS)))
-    claims = rule_set.claims()
+    claims = rule_set.claims() + ("HYPER_DEVIATION_SUM",)       # its depth reading (`deviation_depth`) reads it
 
     builders = ("hyper_residual",)
     surface = Surface("tensor_engine.torch_ops.hyper_residual", tensors=("stream", "mixing", "write", "branch"),
@@ -226,8 +229,8 @@ class HyperResidual(Primitive):
                 "non-cancelling")
         if near_identity:
             # column sums free: a change of the mixing acts on the stream's mean in full (defect one)
-            stated = (NEAR_IDENTITY_SKIP, MIXER_ROW_BOUND if _affine_of(producer.inputs[0], stream) else
-                      MIXER_STREAM_SENSITIVITY)
+            stated = (NEAR_IDENTITY_SKIP, ORTHOGONAL_BLOCK_DEVIATIONS,
+                      MIXER_ROW_BOUND if _affine_of(producer.inputs[0], stream) else MIXER_STREAM_SENSITIVITY)
             return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                              free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=ONE,
                              near_identity=True, mixing_port=BoundPort(1, mixing.source), mixing_bound=stated,
@@ -252,6 +255,11 @@ class HyperResidual(Primitive):
         return found + refute_premise(op, d, NEAR_IDENTITY_SKIP, (
             f"the learned part {learned.name} of its near-identity mixing is {d.forward[learned.name]} at init, "
             f"{over} over its {op.attrs['depth']} blocks, not O(1)", None))
+
+    def deviation_depth(self, op, axis):
+        """A near-identity mixing has no entry floor, so no consensus contraction (`STREAM_CONSENSUS`): the streams keep
+        every block's added deviation along the stream axis (`DEVIATION_DELTA`'s reading) over the depth."""
+        return op.attrs["depth"] if op.attrs.get("near_identity") and op.attrs[AXIS].name == axis else None
 
     def own_stated(self, op, assumptions=None):
         consensus = () if op.attrs.get("near_identity") else (STREAM_CONSENSUS,)

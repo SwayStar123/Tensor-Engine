@@ -95,6 +95,29 @@ class Offset(Primitive):
             raise LimitRefusal(f"{name}: masked scores require a finite offset")
         return model.tape.add(xs[0], constant, name)
 
+    def conformance_case(self):
+        from functools import partial
+        from ..bounds import UPPER
+        from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
+        from .hyper_residual import conformance_graph
+        # an identity table as a stream mixing (hyper-connections' I + D): its copy symmetry (a jointly permuted table)
+        # and the streams' disagreement summed over depth (`HyperResidual.deviation_depth`). D's logits scaled by 0.1
+        # (an O(1) base constant): at D = Theta(1) the measured sizes cross from D to I inside the ratios, and the
+        # gradient grows through the blocks. Width from 128: below it the logits' change (delta head) has not reached
+        # its Theta(1) head update
+        gradient = Deviation("grad", "B", UPPER, "the mixing's gradient <g_i, x_j> meets the copies' common part, "
+                             "which the stream's normalised readers make orthogonal to the gradient: below the "
+                             "Cauchy-Schwarz reading (claims.COEFFICIENT_GRADIENT) its parameters' rows carry as upper "
+                             "bounds", axis="width")
+        return ConformanceCase(graph=partial(conformance_graph, near_identity=True, streams=4, logit_scale=0.1),
+                               allowance=SMALL_SIZES, axes=("width", "depth"), optimizers=("adam", "muon"),
+                               kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}),
+                                       ("ratios", (4, 8, 16, 32)),
+                                       ("base_depth", {"stream": 2}), ("batch", 2), ("seq", 4),
+                                       ("seeds", powered_seeds(37)), ("gradient_scale", "init"),
+                                       ("init_independent_of", ())),
+                               deviations=lambda: (gradient,))
+
 
 def fixed_table(op, x, floor=None):
     """An input-layout table: recorded values, or a buffer or runtime selection read at runtime extents (``floor``: a

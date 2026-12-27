@@ -48,6 +48,22 @@ def _rows(t, lab):
     return _list(ids.setdefault(x.contiguous().numpy().tobytes(), len(ids)) for x in table.unbind(j))
 
 
+@fact
+def _pair(t, axes):
+    """Intern a recorded table's slices at each (i, j) of ``axes`` (every label axis on the copy label), row-major
+    (None: not two unpacked axes of one extent)."""
+    if callable(t.value) or len(axes) != 2 or any(l not in t.labels for l in axes):
+        return None
+    import torch
+    table = torch.as_tensor(t.value, dtype=torch.float64, device="cpu")
+    js = [i - len(t.labels) + table.ndim for i, l in enumerate(t.labels) if l in axes]
+    if table.ndim > len(t.labels) or min(js) < 0 or table.shape[js[0]] != table.shape[js[1]]:
+        return None
+    n, ids = table.shape[js[0]], {}
+    pairs = table.movedim(js, (0, 1)).reshape(n * n, -1)
+    return f"{n} " + _list(ids.setdefault(x.contiguous().numpy().tobytes(), len(ids)) for x in pairs)
+
+
 def _indices(ix):
     """Axes a move replaces, axes it creates, and whether it can insert entries."""
     if isinstance(ix, term.Radix):
@@ -210,6 +226,8 @@ def permutes(op, defn, axis):
                     yield "s"
             elif isinstance(t, term.Sel):
                 yield f"i 1 {named(t.along)}"
+            elif isinstance(t, term.Const) and (pair := _pair(t, tuple(l for l in _axes(t.labels) if named(l)))):
+                yield f"e 1 {pair}"     # its only two axes on the label: permuted together
             elif isinstance(t, (term.Pred, term.Buf, term.Draw, term.Const)):
                 for l in _axes(t.labels):
                     rows = _rows(t, l) if isinstance(t, term.Const) else None

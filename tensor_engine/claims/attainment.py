@@ -760,7 +760,7 @@ class Symbolic:
         axes = tuple(frozenset(d.name for d in t.dims) for t in op.inputs)
         out_axes = frozenset(d.name for d in op.output.dims)
         devs = tuple(dict.fromkeys(a, sym(f"dev{name}")) for a, name in zip(axes, input_names(op)))
-        state = OpSymmetry(axes, devs, out_axes, {}, sym("y"), dict.fromkeys(out_axes, g), {}, frozenset())
+        state = OpSymmetry(axes, devs, devs, out_axes, {}, sym("y"), dict.fromkeys(out_axes, g), {}, frozenset())
         grads, centered = rules.copy_backward(op, xs, g, params, sym("factor"), a, {}, state)
         return [[t for t in (grad, *parts.values()) if t is not None] for grad, parts in zip(grads, centered)]
 

@@ -43,7 +43,7 @@ def test_output_only_copy_axis_still_requires_a_grown_matrix(monkeypatch):
     d, n, e = graph.dim("d", width=1), graph.dim("n"), graph.dim("e", width=1)
     x = graph.input("x", d, encoding="dense")
     op = graph.linear(x, (n, e), "W", zero_init=True).producer
-    sym = copies.OpSymmetry((frozenset(),), ({},), frozenset({"n"}), {"n": None}, ONE, {"n": None},
+    sym = copies.OpSymmetry((frozenset(),), ({},), ({},), frozenset({"n"}), {"n": None}, ONE, {"n": None},
                             {"n": None}, frozenset())
 
     def pull(state):
@@ -134,7 +134,7 @@ def test_rope_rotary_copy_axis_keeps_the_whole_gradient_bound():
     graph = Graph()
     rotary = graph.dim("n", width=1)
     op = graph.rope(graph.input("copies", rotary, encoding="dense"), "rotated", over=rotary).producer
-    sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": None},), frozenset({"n"}), {"n": None}, ONE,
+    sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": None},), ({"n": None},), frozenset({"n"}), {"n": None}, ONE,
                             {"n": None}, {}, frozenset())
     _, predicted = PRIMITIVES["rope"].copy_backward(
         op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)
@@ -152,7 +152,7 @@ def _lerp_rule(centered_cotangent):
     a = graph.input("a", copies_dim, encoding="dense")
     b = graph.input("b", copies_dim, encoding="dense")
     op = graph.lerp(a, b, "mixed", "w", dims=(copies_dim,)).producer
-    sym = copies.OpSymmetry((frozenset({"n"}),) * 2, ({"n": ONE},) * 2, frozenset({"n"}),
+    sym = copies.OpSymmetry((frozenset({"n"}),) * 2, ({"n": ONE},) * 2, ({"n": ONE},) * 2, frozenset({"n"}),
                             {"n": ONE}, ONE, {"n": centered_cotangent}, {"n": ONE}, frozenset())
     grads, centered = Lerp().copy_backward(
         op, [ONE, ONE], ONE, ParamScales(Mono.of(width=PERTURBATION), None), None, solve.Assumptions(), {}, sym)
@@ -226,7 +226,7 @@ def test_new_affine_primitives_center_constant_and_varying_cotangents(
     relative = {"n": ONE} if parameter else {}
 
     for part, expected in ((None, expected_constant), (Mono.of(width=-1), expected_varying)):
-        sym = copies.OpSymmetry(axes, devs, frozenset({"n"}), {"n": ONE}, ONE, {"n": part}, relative,
+        sym = copies.OpSymmetry(axes, devs, devs, frozenset({"n"}), {"n": ONE}, ONE, {"n": part}, relative,
                                 frozenset())
         grads, centered = PRIMITIVES[kind].copy_backward(
             op, [ONE] * inputs, ONE, scales, ONE, solve.Assumptions(), {}, sym)
@@ -299,7 +299,7 @@ def test_sinkhorn_copy_backward_centers_only_the_source_axis(distinct_axes):
                                rows, cols, "projected", eps=0)
     op = projected.producer
     axes = frozenset({rows.name, cols.name})
-    sym = copies.OpSymmetry((axes,), ({axis: None for axis in axes},), axes,
+    sym = copies.OpSymmetry((axes,), ({axis: None for axis in axes},), ({axis: None for axis in axes},), axes,
                             {axis: None for axis in axes}, ONE,
                             {axis: None for axis in axes}, {}, frozenset())
 
@@ -324,7 +324,7 @@ def test_positive_epsilon_sinkhorn_copy_backward_scales_source_constant_cotangen
                                streams, streams, "projected", eps=1e-6)
     op = projected.producer
     axes = frozenset({streams.name})
-    sym = copies.OpSymmetry((axes,), ({streams.name: None},), axes,
+    sym = copies.OpSymmetry((axes,), ({streams.name: None},), ({streams.name: None},), axes,
                             {streams.name: None}, ONE,
                             {streams.name: None}, {}, frozenset())
 
@@ -343,7 +343,7 @@ def test_width_constant_positive_epsilon_sinkhorn_keeps_source_constant_cotangen
                                streams, streams, "projected", eps=1e-6)
     op = projected.producer
     axes = frozenset({streams.name})
-    sym = copies.OpSymmetry((axes,), ({streams.name: None},), axes,
+    sym = copies.OpSymmetry((axes,), ({streams.name: None},), ({streams.name: None},), axes,
                             {streams.name: None}, ONE,
                             {streams.name: None}, {}, frozenset())
 
@@ -362,7 +362,7 @@ def test_positive_epsilon_sinkhorn_growing_size_uses_whole_gradient_bound():
                                streams, streams, "projected", eps=1e-6)
     op = projected.producer
     axes = frozenset({streams.name})
-    sym = copies.OpSymmetry((axes,), ({streams.name: None},), axes,
+    sym = copies.OpSymmetry((axes,), ({streams.name: None},), ({streams.name: None},), axes,
                             {streams.name: None}, ONE, {streams.name: None}, {}, frozenset())
 
     grads, centered = Sinkhorn().copy_backward(
@@ -554,7 +554,7 @@ def test_nonlinear_centered_backward_matches_torch_first_order(kind):
              graph.norm(value, "normalised", over=(feature,), gain=False))
     op = value.producer
     deviation = Mono.of(width=-1)
-    sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": deviation},), frozenset({"n"}),
+    sym = copies.OpSymmetry((frozenset({"n"}),), ({"n": deviation},), ({"n": deviation},), frozenset({"n"}),
                             {"n": deviation}, ONE, {"n": deviation}, {}, frozenset())
     from tensor_engine.primitives import of
     _, centered = of(op).copy_backward(op, [ONE], ONE, None, None, solve.Assumptions(), {}, sym)

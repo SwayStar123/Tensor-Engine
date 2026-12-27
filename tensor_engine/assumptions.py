@@ -3480,6 +3480,14 @@ ORTHOGONAL_TERMS = Stated(
     "parity analysis shows only E[w_i x_i] = 0, and terms built from rows of one random matrix are orthogonal, others "
     "need not be: correlated stream gradients under a positive write add coherently")
 
+ORTHOGONAL_BLOCK_DEVIATIONS = Stated(
+    "orthogonal block deviations",
+    "a stream's copy deviation under mixings without a consensus contraction (a near-identity mixing) keeps every "
+    "block's added deviation, transported by the later blocks' mixings; its init part takes them pairwise orthogonal "
+    "across blocks (claims.HYPER_DEVIATION_SUM): each is odd in its own block's draws (the mixing's per-copy draws, or "
+    "the branch's output weights; a coherent branch mean breaks it), which the later blocks also read through the "
+    "stream (assumed away, as the mixings' dependence on the writes is)")
+
 TYPICAL_MASK_COUNTS = Stated(
     "typical masked counts",
     "a window's or block causality's counts (claims.KEYMASK_VISIBLE_COUNTS, KEYMASK_ATTENDING_COUNTS) are read at a "

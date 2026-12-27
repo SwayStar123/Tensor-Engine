@@ -2094,7 +2094,7 @@ def test_shared_plain_derivation_equals_a_fresh_one():
 # tracking.
 WITHOUT_OWN_CASE = {
     "act", "add", "attend", "bias", "concat", "contract", "expand", "gain", "lerp",
-    "linear", "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream",
+    "linear", "mul", "norm", "reshape", "residual", "rope", "scale", "softmax", "stream",
     "position_reduce",
 }
 

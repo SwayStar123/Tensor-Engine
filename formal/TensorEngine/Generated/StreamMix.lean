@@ -214,6 +214,22 @@ def hyper_stream_deviation_scaling : Prop :=
   ∀ (N e c μ : ℝ), 0 < N →
     (N ^ e * N ^ c * N ^ μ) ^ 2 = (N ^ ((1 : ℝ) * e + (1 : ℝ) * c + (1 : ℝ) * μ)) ^ 2
 
+/-- A coordinate of the sum of L blocks' transported added deviations, x = sum_l x_l (x_l in L^2 block l's contribution after the later blocks' mixings), pairwise orthogonal (E[x_l x_m] = 0 for l != m), has exactly E[x^2] = sum_l E[x_l^2], so at most L B where every E[x_l^2] <= B. Exponent reading with L = N^depth and one block's transported deviation N^deviation: depth/2 + deviation (a CLT sum over depth, not the L of an aligned one).
+    Used by: the multi-stream residual's deviation (`Channel.DEVIATION`) under a near-identity mixing, which has no consensus contraction: the init part of the streams' deviation from their mean is every block's added deviation transported by the later blocks' mixings, summed over depth.
+    Mentioned, not read, by (generated): copies.kept_over_depth, primitives.hyper_residual.HyperResidual. -/
+def hyper_deviation_sum_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [hd_probability_space : IsProbabilityMeasure (volume : Measure Ω)]
+    (L : ℕ) (B : ℝ) (x : Fin L → Ω → ℝ)
+    (hr_memlp_two : ∀ l, MemLp (x l) 2 volume)
+    (hp_orthogonal_block_deviations : ∀ l m, l ≠ m → ∫ ω, x l ω * x m ω = 0),
+    ∫ ω, (∑ l, x l ω) ^ 2 = ∑ l, ∫ ω, x l ω ^ 2 ∧
+      ((∀ l, ∫ ω, x l ω ^ 2 ≤ B) → ∫ ω, (∑ l, x l ω) ^ 2 ≤ L * B)
+
+/-- Exponent reading of `hyper_deviation_sum_identity` (coefficients generated from the engine). -/
+def hyper_deviation_sum_scaling : Prop :=
+  ∀ (N k v : ℝ), 0 < N →
+    N ^ k * (N ^ v) ^ 2 = (N ^ (((1 : ℝ) / 2) * k + (1 : ℝ) * v)) ^ 2
+
 /-- A nonnegative matrix with column sums at most one is nonexpansive in the forward maximum norm and backward summed norm. Products remain nonnegative and have column bound at most the product of the factor bounds. The exponent reading x is upper-only.
     Used by: the multi-stream residual's stream terms: the stream through the mixing (forward and delta) and the stream's gradient M g (backward), for the executed matrix whose rows are not normalised.
     Read by (generated): primitives.hyper_residual.HyperResidual.rule_set.delta, primitives.hyper_residual.HyperResidual.rule_set.backward. -/

@@ -1725,6 +1725,12 @@ class Primitive:
                 return frozenset({feature_labels(op.output, d.out.labels).index(axis)})
         return frozenset()
 
+    def deviation_depth(self, op: Op, axis: str) -> Mono | None:
+        """For a stream update: the blocks over which each block's added copy deviation along ``axis`` is kept,
+        transported, where no consensus contraction pulls the copies together every block (`copies.deviation_pass`).
+        Top: None, its deviation rule's reading (one block's) holds."""
+        return None
+
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:
         not a stream mixing.
@@ -1748,8 +1754,11 @@ class Primitive:
         return slot_algebra.coherence(self, op, own)
 
     def equivariant_at(self, op: Op, axis: str) -> bool:
-        """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be)."""
-        return alternating.read(self, op) is not None or self.equivariant and copy.alike(op, term_for(self, op), axis)
+        """`equivariant` along the dims named ``axis`` (a variant of the kind, or a fixed table, may not be): its slices
+        alike, or every axis of the name permuted together commuting with it (a table c1 I + c2 11^T over two)."""
+        defn = term_for(self, op)
+        return alternating.read(self, op) is not None or self.equivariant and (
+            copy.alike(op, defn, axis) or copy.permutes(op, defn, axis))
 
     def permutes(self, op: Op, axis: str) -> bool:
         """Whether the op commutes with one permutation of the slices of every dim named ``axis``, its inputs', output's

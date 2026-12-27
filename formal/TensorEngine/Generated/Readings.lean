@@ -1010,6 +1010,7 @@ def upperClaims : List (String × Nat) := [
   ("gain_delta", 3),
   ("gain_param_gradient", 2),
   ("hyper_depth_sum_coherent", 1),
+  ("hyper_deviation_sum", 1),
   ("hyper_stream_deviation", 1),
   ("lerp_delta", 0),
   ("lerp_forward", 0),

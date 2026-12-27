@@ -67,7 +67,8 @@ def test_area_and_claim_names():
     assert [c.name for c in CLAIMS] == [
         "weighted_sum_coherent", "weighted_sum_orthogonal", "coefficient_gradient", "weighted_sum_vjp",
         "sinkhorn_step_derivative", "sinkhorn_executed", "fixed_sum_annihilation",
-        "hyper_stream_deviation", "column_substochastic_transport", "hyper_depth_bound", "hyper_depth_sum_coherent"]
+        "hyper_stream_deviation", "hyper_deviation_sum",
+        "column_substochastic_transport", "hyper_depth_bound", "hyper_depth_sum_coherent"]
 
 
 def test_weighted_sum_readings():

@@ -342,7 +342,7 @@ def hyperResidualThrough : Expr :=
 
 /-- `primitives.hyper_residual.DEVIATION_DELTA` -/
 def hyperResidualDeviationDelta : Expr :=
-  (.letE "sources" hyperResidualSources (.cat (.cat hyperResidualThrough (.sum (.var .factor) hyperResidualWriteChange)) (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" (.change 0) .nil)) true) (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" (.input 0) .nil))) true)) (.ref "sources")))))
+  (.letE "sources" hyperResidualSources (.cat (.cat hyperResidualThrough (.sum (.var .factor) hyperResidualWriteChange)) (.ite (.absent (.change 1)) .none (.sum (.cat (.claim Claims.FIXED_SUM_ANNIHILATION (.cons "change" (.change 1) (.cons "deviation" (.change 0) .nil)) true) (.emit "rescaling" (.claim Claims.HYPER_STREAM_DEVIATION (.cons "eps" (.attr .defect) (.cons "change" (.change 1) (.cons "mean" (.input 0) .nil))) true))) (.ref "sources")))))
 
 /-- `primitives.hyper_residual.NEAR_IDENTITY_BUDGET` -/
 def hyperResidualNearIdentityBudget : Expr :=

@@ -302,8 +302,11 @@ class Mix(Primitive):
         targets = {d.name for d in op.attrs["targets"]}
         count = semantics.quantity(SUMMED, op)
         common = rules.gradient_common(count, a)       # backward's reading of the same gradient: it states the premise
+        # a read blind to its output's scale sees no deviation along the values' mean: sum_i w_i (1 + s_i) m is a
+        # rescaling of the read (`copies.projected`)
+        seen = sym.shown[1] if SCALE in sym.invariance else sym.devs[1]
         for axis in sym.axes[0]:
-            grad, dev = (g, sym.devs[1].get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
+            grad, dev = (g, seen.get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
             cen[0][axis] = None if grad is None or dev is None else mono_max(
                 COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev, factor=factor))
         if not targets and over <= sym.axes[1] and SCALE in sym.invariance:

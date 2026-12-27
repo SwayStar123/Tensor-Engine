@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from .core import Bounds, F, Claim, PROBABILITY, claim_exports
 from .positivity import ALIGNED_ROW, COMMON_PART, TIES_CONDITIONAL
-from ..assumptions import (BOUNDED_LOGITS, COEFFICIENT_GRADIENT_INDEPENDENCE, COHERENT_AVERAGE, ORTHOGONAL_TERMS,
-                          STREAM_GRADIENT_INDEPENDENCE)
+from ..assumptions import (BOUNDED_LOGITS, COEFFICIENT_GRADIENT_INDEPENDENCE, COHERENT_AVERAGE,
+                           ORTHOGONAL_BLOCK_DEVIATIONS, ORTHOGONAL_TERMS, STREAM_GRADIENT_INDEPENDENCE)
 
 AREA = "StreamMix"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Analysis.Calculus.Deriv.Basic", "Mathlib.Probability.Moments.Basic",
@@ -354,6 +354,32 @@ HYPER_STREAM_DEVIATION = Claim(
 """,
 )
 
+HYPER_DEVIATION_SUM = Claim(
+    name="hyper_deviation_sum",
+    rests=(ORTHOGONAL_BLOCK_DEVIATIONS,),
+    bounds=Bounds.UPPER,
+    used_by=("the multi-stream residual's deviation (`Channel.DEVIATION`) under a near-identity mixing, which has no "
+             "consensus contraction: the init part of the streams' deviation from their mean is every block's added "
+             "deviation transported by the later blocks' mixings, summed over depth"),
+    statement=("A coordinate of the sum of L blocks' transported added deviations, x = sum_l x_l (x_l in L^2 block "
+               "l's contribution after the later blocks' mixings), pairwise orthogonal (E[x_l x_m] = 0 for l != m), "
+               "has exactly E[x^2] = sum_l E[x_l^2], so at most L B where every E[x_l^2] <= B. Exponent reading with "
+               "L = N^depth and one block's transported deviation N^deviation: depth/2 + deviation (a CLT sum over "
+               "depth, not the L of an aligned one)."),
+    terms=((("depth", F(1, 2)), ("deviation", F(1))),),
+    lean_identity=PROBABILITY + """
+  (L : ℕ) (B : ℝ) (x : Fin L → Ω → ℝ)
+  (hr_memlp_two : ∀ l, MemLp (x l) 2 volume)
+  (hp_orthogonal_block_deviations : ∀ l m, l ≠ m → ∫ ω, x l ω * x m ω = 0),
+  ∫ ω, (∑ l, x l ω) ^ 2 = ∑ l, ∫ ω, x l ω ^ 2 ∧
+    ((∀ l, ∫ ω, x l ω ^ 2 ≤ B) → ∫ ω, (∑ l, x l ω) ^ 2 ≤ L * B)
+""",
+    lean_scaling="""
+∀ (N k v : ℝ), 0 < N →
+  N ^ k * (N ^ v) ^ 2 = (N ^ ({c0_depth} * k + {c0_deviation} * v)) ^ 2
+""",
+)
+
 COLUMN_SUBSTOCHASTIC_TRANSPORT = Claim(
     name="column_substochastic_transport",
     bounds=Bounds.UPPER,
@@ -447,8 +473,8 @@ HYPER_DEPTH_SUM_COHERENT = Claim(
 
 CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, WEIGHTED_SUM_VJP,
           SINKHORN_STEP_DERIVATIVE, SINKHORN_EXECUTED,
-          FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, COLUMN_SUBSTOCHASTIC_TRANSPORT, HYPER_DEPTH_BOUND,
-          HYPER_DEPTH_SUM_COHERENT)
+          FIXED_SUM_ANNIHILATION, HYPER_STREAM_DEVIATION, HYPER_DEVIATION_SUM, COLUMN_SUBSTOCHASTIC_TRANSPORT,
+          HYPER_DEPTH_BOUND, HYPER_DEPTH_SUM_COHERENT)
 
 # further Lean theorems whose axioms the tests check
 # spectral_view.md §1 (S1, S2, S2′(a)); not read by a rule
