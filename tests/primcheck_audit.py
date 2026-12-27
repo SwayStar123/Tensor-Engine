@@ -3,8 +3,6 @@ from __future__ import annotations
 
 import importlib
 import pickle
-import subprocess
-import sys
 import tomllib
 from collections.abc import Callable
 from pathlib import Path
@@ -13,17 +11,13 @@ import filelock
 import pytest
 
 from tests.disk_cache import RUN_NONCE, run_root
-from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, failure, requires_lean
+from tests.lean_runner import ALLOWED_AXIOMS, FORMAL, failure, lake, requires_lean
 from tests.primcheck_replay import OPS, ROOT, lean_build_fingerprint
 
 GROUPS = 4
-# These suite items use Lean #eval and record no checked primcheck queries.
-EVAL_ONLY = (
-    "tests/test_lean_differential_order_one.py::test_dyadic_and_elementary_ops_match_python",
-    "tests/test_lean_differential_order_one.py::test_programs_and_their_evaluation_match_python",
-    "tests/test_lean_differential_order_one.py::test_cell_enclosures_match_python",
-    "tests/test_lean_differential_two_step.py::test_split_programs_jets_and_cells_match_python",
-)
+# Its differential test compares without `check`, so it records no query; the Ops `TermEval` calls are
+# `primcheck_elementwise`'s, and leaving an executable out can only leave an op uncovered.
+UNRECORDED = "primcheck_term"
 
 
 def _reachable(declarations, roots) -> set[str]:
@@ -148,16 +142,13 @@ def coverage_build(pytestconfig) -> tuple[list[dict], list[str]]:
     run_dir = _run_dir(pytestconfig)
     marker = _build_marker(run_dir)
     if marker is None:
-        (FORMAL / ".lake").mkdir(exist_ok=True)
-        with filelock.FileLock(FORMAL / ".lake/build.lock"):
+        run_dir.mkdir(parents=True, exist_ok=True)
+        with filelock.FileLock(run_dir / "build.lock"):
             marker = _build_marker(run_dir)
             if marker is None:
                 digest = lean_build_fingerprint()
                 exes, modules = _coverage_inputs()
-                proc = subprocess.run(
-                    [sys.executable, str(ROOT / "tools/lean_cache.py"), "build", "TensorEngine",
-                     *[exe["name"] for exe in exes], *modules], cwd=ROOT,
-                    capture_output=True, text=True, encoding="utf-8", timeout=3600)
+                proc = lake("build", "TensorEngine", *[exe["name"] for exe in exes], *modules, timeout=3600)
                 assert proc.returncode == 0, failure(proc)
                 lean_build_fingerprint(digest)
                 (run_dir / f"built-{digest}").mkdir(parents=True)
@@ -179,23 +170,18 @@ def replay_group(coverage_build, primcheck_replays, pytestconfig) -> Callable[[i
         owner = getattr(module, "PRIMCHECK", None)
         assert owner is None or owner in registered, f"{path.name} uses unregistered executable {owner}"
         owners[path.relative_to(ROOT).as_posix()] = owner
-    missing = {nodeid.partition("::")[0] for nodeid in EVAL_ONLY} - owners.keys()
-    assert not missing, f"stale deselection files: {sorted(missing)}"
     # The scratch argument keys replay evidence on both the invocation and the build inputs.
     (scratch,) = _run_dir(pytestconfig).glob("built-*")
     digest = scratch.name.removeprefix("built-")
 
     def read(group) -> list[dict]:
-        selected = exes[group::GROUPS]
+        selected = [exe for exe in exes if exe["name"] != UNRECORDED][group::GROUPS]
         if not selected:
             return []
         names = {exe["name"] for exe in selected}
-        if group == 0:
-            names.add(None)  # Collect files without a runner too, including the #eval deselections.
         paths = [path for path, owner in owners.items() if owner in names]
         assert paths, f"no differential files for {selected}"
-        deselect = [nodeid for nodeid in EVAL_ONLY if nodeid.partition("::")[0] in paths]
-        dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths, deselect)))
+        dumps = pickle.loads(primcheck_replays((str(scratch), selected, modules, paths)))
         current = lean_build_fingerprint(digest)
         for dump in dumps:
             assert dump["build_fingerprint"] == current, (
