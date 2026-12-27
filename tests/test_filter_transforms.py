@@ -212,12 +212,14 @@ def test_entries_are_order_one_at_every_width_and_gradient_scale(transform):
     (the numerator's two EMAs both converge to it) and Adam's 1 for MARS (the correction's taps sum to 1)."""
     rms, persistent = [], []
     for n in (16, 32, 64):
+        # The original generator restarted at n for each scale. Only scaled copies enter the transform.
+        gen = torch.Generator().manual_seed(n)
+        mean = torch.randn(n, n, generator=gen, dtype=torch.float64)
+        noise = [torch.randn(n, n, generator=gen, dtype=torch.float64) for _ in range(300)]
         for scale in (1e-3, 1.0, 1e3):
-            gen = torch.Generator().manual_seed(n)
-            state, mean, last = {}, torch.randn(n, n, generator=gen, dtype=torch.float64), None
-            for t in range(1, 301):
-                last = transform.execute(scale * torch.randn(n, n, generator=gen, dtype=torch.float64), state, t,
-                                         (0.9, 0.999), 1e-8 * scale)
+            state = {}
+            for t, gradient in enumerate(noise, 1):
+                last = transform.execute(scale * gradient, state, t, (0.9, 0.999), 1e-8 * scale)
             rms.append(last.pow(2).mean().sqrt().item())
             state = {}
             for t in range(1, 601):
