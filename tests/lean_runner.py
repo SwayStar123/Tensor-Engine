@@ -11,9 +11,7 @@ boundary bit-exactly (IEEE-754 binary64 bit patterns; protocol in `formal/PrimCh
     pytestmark = requires_lean
     PRIMCHECK = "primcheck_norm"
 
-An executable is run by name (`execute`, `run_exe`) under the build lock, built first if it is missing: no run overlaps
-a relink or `tools/lean_cache.py` emptying an unrecorded build (`primcheck_audit.coverage_build`), and an executable
-another test's build removed is rebuilt, never run as gone.
+Building an executable is memoised per process (`build_exe`), so modules sharing an executable build it once.
 """
 from __future__ import annotations
 
@@ -34,6 +32,7 @@ import torch
 FORMAL = Path(__file__).resolve().parent.parent / "formal"
 TOL = 1e-12
 LAKE = shutil.which("lake")
+BUILD_LOCK = FORMAL / ".lake" / "build.lock"     # held by every build of this checkout (`lake`)
 LEAN_SKIP_REASON = "Lean toolchain (lake) not installed"
 requires_lean = pytest.mark.skipif(LAKE is None, reason=LEAN_SKIP_REASON)
 
@@ -46,20 +45,14 @@ def lean_required() -> bool:
     return value == "1"
 
 
-@functools.cache
-def build_lock() -> filelock.FileLock:
-    """The OS lock under `formal/.lake` (released if the process dies) held by every build of this checkout and every run
-    of its executables: concurrent builds race on the tree's object files, and a build may remove an executable. One
-    object per process, so a holder may take it again."""
-    (FORMAL / ".lake").mkdir(exist_ok=True)
-    return filelock.FileLock(FORMAL / ".lake" / "build.lock")
-
-
 def lake(*args: str, timeout: float | None = None) -> subprocess.CompletedProcess:
-    """`lake <args>` in formal/ (text output), a build under `build_lock`; `timeout` bounds the lock wait and the run
-    each."""
-    lock = build_lock().acquire(timeout=-1 if timeout is None else timeout) if args[0] == "build" \
-        else contextlib.nullcontext()
+    """`lake <args>` in formal/ (text output); builds of one checkout are serialised (concurrent ones race on the tree's
+    object files) by an OS lock under `formal/.lake`, released if the process dies; `timeout` bounds the lock wait and the run each."""
+    if args[0] == "build":
+        (FORMAL / ".lake").mkdir(exist_ok=True)
+        lock = filelock.FileLock(BUILD_LOCK, timeout=-1 if timeout is None else timeout)
+    else:
+        lock = contextlib.nullcontext()
     with lock:
         return subprocess.run([LAKE, *args], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               encoding="utf-8", timeout=timeout)
@@ -86,30 +79,21 @@ def failure(proc: subprocess.CompletedProcess) -> str:
 ALLOWED_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
 
 
-def exe_path(exe_name: str) -> Path:
+@functools.cache
+def build_exe(exe_name: str) -> Path:
+    """Build the lake executable `exe_name` (once per process) and return its path."""
+    build = lake("build", exe_name)
+    assert build.returncode == 0, failure(build)
     bin_dir = FORMAL / ".lake" / "build" / "bin"
-    return bin_dir / f"{exe_name}.exe" if os.name == "nt" else bin_dir / exe_name
+    exe = bin_dir / f"{exe_name}.exe" if (bin_dir / f"{exe_name}.exe").exists() else bin_dir / exe_name
+    assert exe.exists(), exe
+    return exe
 
 
-_BUILT: set[str] = set()     # executables this process has built (`lake build` once: it brings a stale one up to date)
-
-
-def execute(exe_name: str, text: str, timeout: float = 300) -> subprocess.CompletedProcess:
-    """The lake executable ``exe_name`` run on ``text``, under `build_lock`: built first if this process has not built it
-    or it is missing."""
-    with build_lock():
-        exe = exe_path(exe_name)
-        if exe_name not in _BUILT or not exe.exists():
-            build = lake("build", exe_name)
-            assert build.returncode == 0 and exe.exists(), failure(build)
-            _BUILT.add(exe_name)
-        return subprocess.run([str(exe)], input=text, capture_output=True, text=True, encoding="utf-8",
-                              timeout=timeout)
-
-
-def run_exe(exe_name: str, lines: list[str], timeout: float = 300) -> list[str]:
+def run_exe(exe: Path, lines: list[str], timeout: float = 300) -> list[str]:
     """Feed `lines` to the executable (one query per line); one output line per query."""
-    out = execute(exe_name, "\n".join(lines) + "\n", timeout)
+    out = subprocess.run([str(exe)], input="\n".join(lines) + "\n", capture_output=True, text=True,
+                         encoding="utf-8", timeout=timeout)
     assert out.returncode == 0, (out.returncode, out.stderr[-4000:])     # a negative code: killed by that signal
     answers = out.stdout.splitlines()
     assert len(answers) == len(lines), (len(answers), len(lines), out.stdout[-2000:])
@@ -129,10 +113,13 @@ def decode(line: str) -> torch.Tensor:
 
 @functools.cache
 def runner(exe_name: str):
-    """run(cases) -> one flat output tensor per case (each case is its token list, op name first)."""
+    """Build the executable and return run(cases) -> one flat output tensor per case (each case is its token
+    list, op name first)."""
+    exe = build_exe(exe_name)
+
     def run(cases: list[list[str]]) -> list[torch.Tensor]:
         queries = [" ".join(c) for c in cases]
-        lines = run_exe(exe_name, queries, timeout=120)
+        lines = run_exe(exe, queries, timeout=120)
         outs = []
         for query, line in zip(queries, lines, strict=True):
             assert not line.startswith("error"), line

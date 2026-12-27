@@ -15,7 +15,7 @@ from tensor_engine.defn.run import _Interpreter, _Value
 from tensor_engine.graph import DENSE, Graph
 from tensor_engine.primitives import of
 from tests.defn_corpus import ADVERSARIAL, corpus, graph
-from tests.lean_runner import TOL, decode, floats, run_exe, requires_lean
+from tests.lean_runner import TOL, decode, floats, run_exe, build_exe, requires_lean
 from tests.lipschitz_harness import build
 from tests.test_defn import KINDS
 
@@ -261,8 +261,9 @@ def prepare(op, defn, xs, w, ctx, seed=0):
 
 def evaluate(ops):
     """(op, defn, xs, w, ctx) -> its checked `Case` (with Lean's answer as ``case.got``) or why it is excluded."""
+    exe = build_exe(PRIMCHECK)
     wires = [None if reads._unplaced(defn) else reads.valued(op, defn)[0] for op, defn, *_ in ops]
-    verdicts = iter(run_exe(PRIMCHECK, [w for w in wires if w is not None]))
+    verdicts = iter(run_exe(exe, [w for w in wires if w is not None]))
     results = []
     for (op, defn, xs, w, ctx), wire in zip(ops, wires):
         if wire is None:
@@ -278,7 +279,7 @@ def evaluate(ops):
         except Excluded as e:
             results.append(str(e))
     cases = [r for r in results if isinstance(r, Case)]
-    for case, line in zip(cases, run_exe(PRIMCHECK, [" ".join(c.tokens) for c in cases])):
+    for case, line in zip(cases, run_exe(exe, [" ".join(c.tokens) for c in cases])):
         assert not line.startswith("error"), (case.kind, case.name, line)
         case.got = decode(line) if line else torch.zeros(0, dtype=torch.float64)
     return results
@@ -500,4 +501,4 @@ def test_a_max_over_an_empty_box_is_an_error():
     wire, labels = reads.valued(op, defn)
     over = next(t for t in term.walk(defn.out) if isinstance(t, term.Red)).over
     tokens = [*wire.split(), str(len(labels)), *("0" if lab in over else "2" for lab in labels)]
-    assert run_exe(PRIMCHECK, [" ".join(tokens)]) == ["error: a max over an empty box"]
+    assert run_exe(build_exe(PRIMCHECK), [" ".join(tokens)]) == ["error: a max over an empty box"]

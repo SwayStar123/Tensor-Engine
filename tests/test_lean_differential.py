@@ -19,23 +19,12 @@ from tensor_engine.primitives.attend import attend
 import torch
 
 from tensor_engine import torch_ops
-from tests.lean_runner import TOL, build_lock, exe_path, floats, lean, requires_lean, run_exe
+from tests.lean_runner import TOL, floats, lean, requires_lean
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
 pytestmark = requires_lean
 PRIMCHECK = "primcheck"
-
-
-def test_an_executable_a_build_removed_is_built_again_before_it_runs():
-    """`tools/lean_cache.py` empties an unrecorded build under the build lock (`primcheck_audit.coverage_build`), so a
-    process that built an executable earlier finds it gone (train F: `rulecheck`, FileNotFoundError): the next run,
-    under the same lock, builds it again."""
-    run_exe(PRIMCHECK, ["no_such_op"])
-    with build_lock():      # no other process builds or runs in between
-        exe_path(PRIMCHECK).unlink()
-        (answer,) = run_exe(PRIMCHECK, ["no_such_op"])
-    assert answer.startswith("error"), answer
 
 
 def test_linear(lean):

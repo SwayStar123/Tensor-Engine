@@ -45,13 +45,14 @@ if "PYTEST_XDIST_WORKER" in os.environ:
     from tests.child_process import share
     os.environ.setdefault("OMP_NUM_THREADS", str(share()))
 
+import filelock
 import psutil
 import pytest
 import torch
 from packaging.requirements import Requirement
 
 from tests import cached, derive_cache, disk_cache, schedule, verdicts
-from tests.lean_runner import LAKE, LEAN_SKIP_REASON, lean_required
+from tests.lean_runner import BUILD_LOCK, LAKE, LEAN_SKIP_REASON, lean_required
 from tests.schedule import unit_of
 from tensor_engine import core
 
@@ -116,8 +117,24 @@ def pytest_configure(config):
         config.stash[disk_cache.RUN_NONCE] = config.workerinput["run_nonce"]
     else:
         config.stash[disk_cache.RUN_NONCE] = uuid.uuid4().hex
+        if LAKE is not None:
+            record_lean_compiler()
     verdicts.configure(config)
     derive_cache.install(config.stash[disk_cache.RUN_NONCE])
+
+
+def record_lean_compiler() -> None:
+    """The compiler record `tools/lean_cache.py` keeps a build by (`guard_toolchain`), written before any worker builds:
+    a cache build mid-run (`primcheck_audit.coverage_build`) then never empties `formal/.lake/build` under the readers
+    and executables of the run (trains E, F: `rulecheck` gone, FileNotFoundError). A build already unrecorded is
+    emptied here, before anything reads it."""
+    from tools import lean_cache
+    BUILD_LOCK.parent.mkdir(exist_ok=True)
+    with filelock.FileLock(BUILD_LOCK):
+        try:
+            lean_cache.guard_toolchain()
+        except SystemExit as refusal:
+            raise pytest.UsageError(f"the Lean build cannot be recorded: {refusal}") from None
 
 
 @pytest.hookimpl(wrapper=True)

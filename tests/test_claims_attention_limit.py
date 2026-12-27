@@ -34,6 +34,7 @@ from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.primitives.attend import attend
 
 import math
+import subprocess
 
 import numpy as np
 import pytest
@@ -49,7 +50,7 @@ from tensor_engine.claims import (ATTENTION_ADAM_FIRST_STEP, ATTENTION_BACKWARD_
 from tensor_engine.graph import Graph
 
 from . import bands
-from .lean_runner import decode, execute, failure, floats, requires_lean
+from .lean_runner import build_exe, decode, failure, floats, requires_lean
 from .tp_helpers import _limit_exact, _limit_m, _moment
 
 
@@ -549,7 +550,8 @@ def test_lean_network_matches_torch_ops():
     ref = _torch_reference(H, W, v, y, eta, T)
     tokens = [str(S), str(n), str(T), *floats(eta), *floats(y), *floats(H), *[t for w in W for t in floats(w)],
               *floats(v)]
-    proc = execute("attnnetcheck", " ".join(tokens) + "\n", timeout=600)
+    proc = subprocess.run([str(build_exe("attnnetcheck"))], input=" ".join(tokens) + "\n", capture_output=True,
+                          text=True, encoding="utf-8", timeout=600)
     assert proc.returncode == 0, failure(proc)
     lines = proc.stdout.strip().splitlines()
     assert len(lines) == T + 1
