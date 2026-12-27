@@ -81,10 +81,11 @@ def test_lr_is_the_stored_update_over_the_stored_weight_scale(optimizer):
     assert RELATIVE_WEIGHT_SCALE in d.stated        # the decay override below is stated, not silent
     for gauge in (MultiplierFree(), UnitInit()):
         rules = parameterize(d, optimizer, gauge)
+        init = parameterize(d, optimizer, gauge, decay_radius="init")
         for name, r in d.params.items():
             assert rules[name].lr == r.mu - r.sigma, (gauge.name, name)
             assert rules[name].weight_decay == rules[name].lr
-            assert parameterize(d, optimizer, gauge, decay_radius="init")[name].weight_decay == rules[name].lr
+            assert init[name].weight_decay == rules[name].lr
             # the inner damping still tracks the stored gradient it is added to
             assert rules[name].eps == optimizer.transform.inner.eps(gauge.multiplier(r) + r.grad, None, None)
     assert rules["W_h1"].lr == Mono.of(width=Fraction(-1, 2))
@@ -260,13 +261,18 @@ def test_wrappers_keep_a_weight_relative_step_only_where_its_scale_survives(make
     assert rms[1] / rms[0] == pytest.approx(100.0 if relative else 1.0, rel=1e-9)
 
 
+@pytest.fixture(scope="module")
+def adam_fixed_rules():
+    return _rules(ADAM_FIXED)
+
+
 @pytest.mark.parametrize(("make", "relative"), CASES)
-def test_wrapping_adam_keeps_its_lr_eps_and_structure(make, relative):
+def test_wrapping_adam_keeps_its_lr_eps_and_structure(make, relative, adam_fixed_rules):
     """Over Adam every wrapper keeps every parameter's lr (but a weight-relative one, mu - sigma), eps and update
     structure: what it forwards is the inner's."""
     wrapped = make(ADAM_FIXED)
     d, rules = _rules(wrapped)
-    d_adam, adam = _rules(ADAM_FIXED)
+    d_adam, adam = adam_fixed_rules
     for name, rule in rules.items():
         r = d.params[name]
         assert rule.lr == (r.mu - r.sigma if wrapped.weight_relative else adam[name].lr), name
