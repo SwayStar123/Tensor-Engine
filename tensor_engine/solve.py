@@ -777,18 +777,19 @@ class Derivation(DesiderataReport):
     def _lazy_change(self, name: str, weights: dict[str, Fraction] | None = None,
                      attained: bool = False) -> Annotated[tuple[Mono | None, ...], Record]:
         """``(change,)``: the change ``name``'s non-lazy comparison finds below its natural scale (None: no such
-        change), else ``()``. An `attained_compared` tensor (any tensor, with ``attained``) is read as its row reads
-        it: its attained own channels' change, else its attained inherited change, times its own budget
-        (`_own_budget`); any other its whole change and, where it has one, its own channels' part times that budget.
+        change), else ``()``. Every tensor's whole change, an upper bound, is read; then an `attained_compared` tensor
+        (any tensor, with ``attained``) as its row reads it: its attained own channels' change, else its attained
+        inherited change, times its own budget (`_own_budget`); any other its own channels' part times that budget.
         ``weights``: along that ray (axis -> rate), not on every axis."""
         if self.delta[name] is None:
             return ()   # a function of the inputs only: no parameter can change it
         budget = self._own_budget(name)
+        pairs = [(self.delta[name], ONE)]
         if attained or name in self.attained_compared:
             own = self.attained_own.get(name)
-            pairs = [(self.attained_delta.get(name) if own is None else own, budget)]
-        else:
-            pairs = [(self.delta[name], ONE)] + ([] if self.own[name] is None else [(self.own[name], budget)])
+            pairs.append((self.attained_delta.get(name) if own is None else own, budget))
+        elif self.own[name] is not None:
+            pairs.append((self.own[name], budget))
         natural = self.forward[name]
         for change, gain in pairs:
             if change is None or (not natural.min(ONE).le(change + gain) if weights is None

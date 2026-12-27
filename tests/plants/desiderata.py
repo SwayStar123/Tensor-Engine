@@ -1,6 +1,7 @@
 """The nondegenerate row's check: an open read (`Read.change_open`) is met by its change, the same read without it is
 not. The non-lazy comparison (`Derivation._lazy_change`): an attained-compared tensor whose attained own change falls
-below its init scale while its whole own change does not fails, in `unmet` and the decided premises alike."""
+below its init scale while its whole own change does not fails, in `unmet` and the decided premises alike; so does one
+whose whole change falls below it while its attained own change does not."""
 from dataclasses import replace
 from functools import cache
 
@@ -45,24 +46,25 @@ def _mlp():
     return d
 
 
-def _attained_short(short: bool):
-    """W_h1's attained own change lowered to n^-1 (``short``; its init scale is Theta(1)), its whole own change kept:
-    `unmet`, the failed members and the stated premises all read the attained comparison."""
+def _attained_short(short: str | None):
+    """W_h1's attained own (``short="attained"``) or whole (``"whole"``) change lowered to n^-1, the other kept (its
+    init scale is Theta(1)): `unmet`, the failed members and the stated premises all read both comparisons."""
     d = _mlp()
-    if short:
+    if short == "attained":
         d = replace(d, attained_own={**d.attained_own, "W_h1": Mono.of(width=-1)})
         assert not replace(d, attained_compared=())._lazy_change("W_h1")       # the whole change alone meets it
+    if short == "whole":
+        d = replace(d, delta={**d.delta, "W_h1": Mono.of(width=-1)})
     decided = replace(d, stated=(), decided=(), param_stated={})
     solve._decide_desiderata(decided.graph, decided)
     member = non_lazy_tensor("W_h1").name
     failed = {item.name for item in decided.decided if item.outcome is Decision.FAILED}
-    assert ("W_h1" in d.unmet().get("non_lazy", {})) == (member in failed) == short
+    assert ("W_h1" in d.unmet().get("non_lazy", {})) == (member in failed) == bool(short)
     assert (member in {s.name for s in decided.stated}) == (not short)
     return d._lazy_change("W_h1")
 
 
 PLANTS = {"tensor_engine.desiderata:unwitnessed": Plant(lambda: _unwitnessed(False), lambda: _unwitnessed(True)),
-          "tensor_engine.solve:Derivation._lazy_change": Plant(lambda: _attained_short(True),
-                                                               lambda: _attained_short(False),
-                                                               fired=lambda found: found != (),
-                                                               silent=lambda found: found == ())}
+          "tensor_engine.solve:Derivation._lazy_change": tuple(
+              Plant(lambda short=short: _attained_short(short), lambda: _attained_short(None),
+                    fired=lambda found: found != (), silent=lambda found: found == ()) for short in ("attained", "whole"))}
