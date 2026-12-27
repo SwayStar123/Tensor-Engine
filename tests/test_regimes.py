@@ -266,26 +266,19 @@ def test_every_regime_primitive_declares_its_reads(kind, graph, reads):
     """A zero-init parameter read (a pool's positional bias, a sink logit) is read at its update, unattained where its
     gradient is an upper bound (`Derivation.unattained_grads`: it passes an upper_only backward row,
     `_PARAMETER_READ_CUTS`); both gradients pass a conditional row (`_parameter_read_cut`): attained."""
-    d = derive_for(graph(), ADAM)
+    g = graph()
+    d = derive_for(g, ADAM)
     found = [r for r in d.reads if r.kind == kind]
     assert {(r.what, r.saturates, r.attained, r.enforced) for r in found} == set(reads)
     assert all(r.tensor in d.unattained_grads[0] for r in found if r.parameter and not r.attained)
-
-
-def test_regime_declarations_drive_the_runtime_reads():
-    graphs = [_act_on("gelu", ONE), _norm_on(ONE), _softmax_graph()]
-    graphs += [PRIMITIVES[kind].conformance_case().graph()
-               for kind in ("pool", "sink_softmax", "delta_rule", "sinkhorn")]
-    for graph in graphs:
-        derivation = derive_for(graph, ADAM)
-        for op in graph.ops:
-            declared = PRIMITIVES[op.kind].regime_reads(op)
-            actual = [(read.tensor, read.what, read.saturates, read.gain) for read in derivation.reads
-                      if read.op == op.output.name]
-            expected = [((read.ratio_of.name if read.ratio_of else
-                          op.param.name if read.input_index is None else op.inputs[read.input_index].name),
-                         read.what, read.saturates, read.gain) for read in declared]
-            assert actual == expected, op.kind
+    # Every op's declaration must also match the runtime reads of this same derivation, in order.
+    for op in g.ops:
+        declared = PRIMITIVES[op.kind].regime_reads(op)
+        actual = [(read.tensor, read.what, read.saturates, read.gain) for read in d.reads if read.op == op.output.name]
+        expected = [((read.ratio_of.name if read.ratio_of else
+                      op.param.name if read.input_index is None else op.inputs[read.input_index].name),
+                     read.what, read.saturates, read.gain) for read in declared]
+        assert actual == expected, op.kind
 
 
 # the backward row each zero-init parameter read's gradient passes: upper_only (its update is not attained) or
