@@ -1,7 +1,7 @@
 """Test-suite configuration: markers, shared fixtures and the `--dist loadfile` schedule.
 
     python -m pytest -n 14 --dist loadfile --basetemp=<dir>                        # the suite
-    ... --verdicts PATH --record-times --record-reads tests     # a checkpointed run that refreshes the tables
+    ... --verdicts PATH --record-times tests     # a checkpointed run that refreshes the tables
     ... --verdicts PATH --resume-from PATH tests                # resume it after a kill (`tests/verdicts.py`)
     ... --verdicts PATH --record-times --record-only memory tests      # only the memory rows
 
@@ -123,16 +123,13 @@ def pytest_configure(config):
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item, nextitem):
     """A unit's first item reports its worker's `tree_gib` (`schedule.START_GIB`, the live memory `Budgeted` gates on);
-    under `--verdicts` on Linux it also starts watching the tree's peak (`TreePeak`), under `--record-reads` its
-    reads."""
+    under `--verdicts` on Linux it also starts watching the tree's peak (`TreePeak`)."""
     config = item.config
     unit = unit_of(item.nodeid)
     if config.stash.get(UNIT, None) != unit:
         config.stash[UNIT] = unit
         if config.getoption("verdicts") and sys.platform == "linux":
             config.stash[PEAK] = TreePeak()
-        if verdicts.WATCH in config.stash:
-            config.stash[verdicts.WATCH].begin()
         item.user_properties.append((schedule.START_GIB, tree_gib()))
     return (yield)
 
@@ -141,7 +138,7 @@ def pytest_runtest_protocol(item, nextitem):
 def pytest_runtest_teardown(item, nextitem):
     """After a module's last item, once its fixtures are released: `module_boundary` (freezing the survivors spares
     later collections walking them: ~9 % of a derivation-heavy file's time). Then a unit's last item reports the
-    worker's `tree_gib` (`schedule.END_GIB`) and, under `--verdicts`, its peak and (`--record-reads`) its reads."""
+    worker's `tree_gib` (`schedule.END_GIB`) and, under `--verdicts`, its peak."""
     try:
         return (yield)
     finally:
@@ -152,8 +149,6 @@ def pytest_runtest_teardown(item, nextitem):
             if PEAK in item.config.stash:
                 item.user_properties.append((schedule.PEAK_GIB, item.config.stash[PEAK].stop()))
                 del item.config.stash[PEAK]
-            if verdicts.WATCH in item.config.stash:
-                item.user_properties.append((verdicts.READS, item.config.stash[verdicts.WATCH].end()))
 
 
 OWN = ("RssAnon", "RssShmem")     # a process's own pages in /proc/<pid>/status: file pages are page cache
@@ -261,33 +256,11 @@ def reset_peak():
     return True
 
 
-CGROUP_LIMITS = {"memory": ("/sys/fs/cgroup/memory", "memory.limit_in_bytes"), "": ("/sys/fs/cgroup", "memory.max")}
-
-
-def proc_gib(path, field):
-    with open(path) as lines:
-        return next(int(line.split()[1]) / 2**20 for line in lines if line.startswith(field))
-
-
 def status_gib(pid) -> dict[str, float]:
     """/proc/<pid>/status's sizes, in GiB."""
     with open(f"/proc/{pid}/status") as lines:
         return {key: int(value.split()[0]) / 2**20 for key, value in (line.split(":", 1) for line in lines)
                 if value.strip().endswith(" kB")}
-
-
-def memory_gib() -> float:
-    """MemTotal, or less when this process's memory cgroup or one above it is capped (v1 or v2)."""
-    limits = [proc_gib("/proc/meminfo", "MemTotal:")]
-    for line in Path("/proc/self/cgroup").read_text().splitlines():
-        _, controllers, path = line.split(":", 2)
-        root, name = CGROUP_LIMITS.get(controllers, (None, None))
-        for group in (Path(path), *Path(path).parents) if root else ():
-            found = Path(root, group.relative_to("/"), name)
-            value = found.read_text().strip() if found.exists() else "max"
-            if value != "max":
-                limits.append(int(value) / 2**30)
-    return min(limits)
 
 
 def pytest_unconfigure(config):
@@ -320,12 +293,12 @@ def pytest_configure_node(node):
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_xdist_make_scheduler(config, log):
-    """`schedule.Budgeted` under `--dist loadfile` (default budget: `memory_gib` less `schedule.MARGIN_GIB`)."""
+    """`schedule.Budgeted` under `--dist loadfile` (default budget: `schedule.memory_gib` less `schedule.MARGIN_GIB`)."""
     if config.getvalue("dist") != "loadfile":
         return None
     budget = config.getvalue("memory_budget")
     if budget is None:
-        budget = memory_gib() - schedule.MARGIN_GIB
+        budget = schedule.memory_gib() - schedule.MARGIN_GIB
     scheduler = schedule.Budgeted(config, log, budget=budget, times=schedule.read(schedule.FILE_TIMES),
                                   memory=schedule.read(schedule.FILE_MEMORY))
     config.pluginmanager.register(scheduler, "budgeted scheduler")

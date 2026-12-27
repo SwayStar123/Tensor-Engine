@@ -7,8 +7,7 @@ workers on `REFERENCE_CORES` cores: a unit's time under that load, which no othe
 `conftest.tree_gib`, at its peak and end over its start: a unit's subprocesses are its own, one still running at its
 end its leftover) and ``fresh``, a worker's at its first unit in a run collecting the whole suite. File pages (Lean's
 mapped `.olean`s, disk cache entries) are page cache the tree's readers share: `MARGIN_GIB` and what the budget leaves
-unused hold them. `file_reads.json`: per unit the repository files its worker executed or opened while it ran
-(`tests.verdicts.ReadWatch`), as indices into ``files``.
+unused hold them.
 """
 import heapq
 import itertools
@@ -26,7 +25,6 @@ from xdist.scheduler import LoadFileScheduling
 ROOT = Path(__file__).parent.parent
 FILE_TIMES = Path(__file__).with_name("file_times.json")
 FILE_MEMORY = Path(__file__).with_name("file_memory.json")
-FILE_READS = Path(__file__).with_name("file_reads.json")
 START_GIB = "unit_start_gib"     # user properties: a unit's `tree_gib` on its first report, end and peak on its last
 END_GIB = "unit_end_gib"
 PEAK_GIB = "unit_peak_gib"
@@ -53,6 +51,7 @@ PER_TEST = frozenset({
     "tests/test_rule_findings_grid.py",
     "tests/test_rulecheck_differential_attributes_core.py",
     "tests/test_rulecheck_differential_corpus.py",
+    "tests/test_train.py",
 })
 # files whose tests share process state by their first parameter (a conformance case's runs): a unit per first
 # parameter id (up to its first "-"), and one for the tests without parameters
@@ -337,12 +336,30 @@ def projected_run(times, memory, workers, budget):
     return clock[0], decisions
 
 
+CGROUP_LIMITS = {"memory": ("/sys/fs/cgroup/memory", "memory.limit_in_bytes"), "": ("/sys/fs/cgroup", "memory.max")}
+
+
+def memory_gib() -> float:
+    """MemTotal, or less when this process's memory cgroup or one above it is capped (v1 or v2)."""
+    with open("/proc/meminfo") as lines:
+        limits = [next(int(line.split()[1]) / 2**20 for line in lines if line.startswith("MemTotal:"))]
+    for line in Path("/proc/self/cgroup").read_text().splitlines():
+        _, controllers, path = line.split(":", 2)
+        root, name = CGROUP_LIMITS.get(controllers, (None, None))
+        for group in (Path(path), *Path(path).parents) if root else ():
+            found = Path(root, group.relative_to("/"), name)
+            value = found.read_text().strip() if found.exists() else "max"
+            if value != "max":
+                limits.append(int(value) / 2**30)
+    return min(limits)
+
+
 def update_tables(units, collected, reference, whole, only=None, fresh=None, wall=None):
-    """Rewrite the tables from a run's ``units`` ({unit: {"seconds", "items", "memory": [increase, retained] or None,
-    "reads": [paths] or None}}, settled units only: a unit that failed, was skipped for want of Lean, did not finish or
+    """Rewrite the tables from a run's ``units`` ({unit: {"seconds", "items", "memory": [increase, retained] or None}},
+    settled units only: a unit that failed, was skipped for want of Lean, did not finish or
     ran no test keeps its old rows) and the units it ``collected``. A row per unit: a suite file's, or a part's of a
     split file (of a file this run collected, a collected one's). Time rows (and the measured ``wall`` seconds) only
-    from a ``reference`` run; ``fresh`` only from a ``whole`` run. ``only``: "times" or "memory" (and reads) alone."""
+    from a ``reference`` run; ``fresh`` only from a ``whole`` run. ``only``: "times" or "memory" alone."""
     ran = {file_of(unit) for unit in collected}
     split = PER_TEST | BY_FIRST_PARAMETER
     current = (set(suite_files()) - split) | set(collected)
@@ -366,14 +383,7 @@ def update_tables(units, collected, reference, whole, only=None, fresh=None, wal
         if whole and fresh is not None:
             memory["fresh"] = fresh
         write(FILE_MEMORY, memory | {"units": merged(memory["units"], rows)})
-        old = read(FILE_READS)
-        reads = {unit: [old["files"][index] for index in row] for unit, row in old["units"].items()}
-        reads = merged(reads, {unit: row["reads"] for unit, row in units.items() if row["reads"] is not None})
-        files = sorted({path for paths in reads.values() for path in paths})
-        index = {path: position for position, path in enumerate(files)}
-        write(FILE_READS, {"files": files, "units": {unit: [index[path] for path in paths]
-                                                    for unit, paths in reads.items()}})
-        written += ["memory", "reads"]
+        written.append("memory")
     return written
 
 

@@ -28,7 +28,6 @@ _files: set[str] = set()
 _versions: dict[str, str] = {}      # merged in from the entries a process read (`merge`)
 _digests: dict[tuple, str] = {}
 _own = [0]        # > 0 while this module reads for its own purposes (digests): not a read of the process
-sinks: list[set[str]] = []      # further sets every read goes to (`tests.verdicts.ReadWatch`)
 installed = False
 
 
@@ -71,8 +70,6 @@ def _record(event: str, args: tuple) -> None:
     elif event not in ("ctypes.dlopen", "subprocess.Popen", "os.exec", "os.posix_spawn"):
         return
     _files.add(os.path.abspath(path))
-    for sink in sinks:
-        sink.add(os.path.abspath(path))
 
 
 def install() -> None:
@@ -150,8 +147,6 @@ def journal(path: Path) -> dict:
 def merge(root: Path, recorded: dict) -> None:
     """Count the reads of a stamp under ``root`` (an entry this process used) as this process's own."""
     _files.update(str(root / name) for name in recorded["files"])
-    for sink in sinks:
-        sink.update(str(root / name) for name in recorded["files"])
     _versions.update(recorded["versions"])
 
 

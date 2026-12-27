@@ -225,8 +225,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
 
   `python tools/regen.py` runs all of them in dependency order (`GENERATORS` there). Each currency check carries
   `@pytest.mark.generated("<generator>")`: your branch must pass `pytest -m generated` alone on master, or the train
-  skips it. An integration train never hand-merges a generated file: it resolves the conflict with either side, runs
-  `tools/regen.py` on the combined tree and explains every golden line that changes.
+  skips it. An integration train never hand-merges a generated file: it resolves the conflict with either side and
+  runs `tools/regen.py --stale` on the combined tree; a golden no check marks (the derivation golden) is the branch's.
 - **Setup.** Run `tools/bootstrap.sh` first (`--lean` for Lean); it ends with `BOOTSTRAP OK`.
 - **Lean.** You are allowed to install it; don't ask. Install elan (the toolchain is in `formal/lean-toolchain`) and
   build only through `python tools/lean_cache.py build [targets]` (Mathlib cache, the shared module cache on R2, `lake
@@ -253,8 +253,8 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   - Commit in small pieces and push often.
   - Never force-push, reset or rebase pushed history. Merge origin/master in only to resolve a conflict `tools/train.py`
     reports; never rebase.
-  - Never push to master directly. Landing is `python tools/train.py start N <branches...>` (a merge train, CLAUDE.md), run by
-    the main session's cloud or sandbox lead or the train lead.
+  - Never push to master directly. Landing is `python tools/train.py start N <branches...>` (a merge train,
+    CLAUDE.md), run by the main session's cloud or sandbox lead or the train lead.
 - **Docs, each entry as short as its content allows:**
   - `docs/todo.md`: remove or shrink what you finished; record what's open, with the reason.
   - `docs/done.md`: one short entry.

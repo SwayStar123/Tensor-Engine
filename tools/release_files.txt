@@ -4817,7 +4817,6 @@ tests/diagnosed.py
 tests/disk_cache.py
 tests/fake_leantar.py
 tests/file_memory.json
-tests/file_reads.json
 tests/file_times.json
 tests/finite_width_measure.py
 tests/first_step_graphs.py

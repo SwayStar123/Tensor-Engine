@@ -346,8 +346,7 @@ def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none
     rows and the measured wall time come only from the whole suite on the reference box's workers."""
     monkeypatch.setattr(schedule, "REFERENCE_CORES", cores())
     monkeypatch.setattr(schedule, "suite_files", lambda: ["tests/test_xfailing.py", "tests/test_skipping.py", *suite])
-    for name, table in (("FILE_TIMES", {"seconds": {}, "wall": None}), ("FILE_MEMORY", {"fresh": 0.5, "units": {}}),
-                        ("FILE_READS", {"files": [], "units": {}})):
+    for name, table in (("FILE_TIMES", {"seconds": {}, "wall": None}), ("FILE_MEMORY", {"fresh": 0.5, "units": {}})):
         path = tmp_path / f"{name}.json"
         path.write_text(json.dumps(table))
         monkeypatch.setattr(schedule, name, path)
@@ -358,8 +357,7 @@ def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none
     recorder = verdicts.Verdicts(config, tmp_path / "verdicts.jsonl")
     nodes = ("tests/test_xfailing.py::test_a", "tests/test_skipping.py::test_a")
     recorder.pytest_collection_finish(SimpleNamespace(items=[SimpleNamespace(nodeid=nodeid) for nodeid in nodes]))
-    readings = [(schedule.START_GIB, 1.0), (schedule.END_GIB, 1.25), (schedule.PEAK_GIB, 1.5),
-                (verdicts.READS, ["tests/test_xfailing.py"])]
+    readings = [(schedule.START_GIB, 1.0), (schedule.END_GIB, 1.25), (schedule.PEAK_GIB, 1.5)]
     for nodeid, setup in zip(nodes, ("passed", "skipped")):
         reports = [TestReport(nodeid, ("f", 0, "t"), {}, setup, None, "setup", duration=0.5)]
         if setup == "passed":
@@ -375,7 +373,6 @@ def test_a_unit_whose_test_fails_as_expected_gets_rows_and_one_only_skipped_none
     assert times["seconds"] == ({"tests/test_xfailing.py": [1.5, 1]} if reference else {})
     assert (times["wall"] is not None) == reference
     assert read(schedule.FILE_MEMORY)["units"] == {"tests/test_xfailing.py": [0.5, 0.25]}
-    assert read(schedule.FILE_READS) == {"files": ["tests/test_xfailing.py"], "units": {"tests/test_xfailing.py": [0]}}
 
 
 def test_a_unit_building_an_entry_others_read_is_handed_out_before_longer_units():

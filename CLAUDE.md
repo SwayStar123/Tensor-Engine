@@ -124,12 +124,10 @@ or stated, never filled in empirically. Results resting on an approximation say 
   Verified-core code gets one statement review and one code review, never a review-and-fix loop: a hole found
   later becomes a failing test or a corrected statement.
   The lead that finishes a branch may spawn its reviewer as a native subagent from `docs/cloud_leads/review_prompt.md`
-  (inputs: branch, base and head sha; it reads the diff, never the author's notes). The verdict holds for that exact
-  head sha only; the author cannot post, override or dismiss it, and disputed findings go to the orchestrator, which
-  re-reviews one in five landed verdicts with another model. The reviewer posts it as a commit status on that sha
-  (`python tools/verdict.py post <sha> success|failure --task <id> --branch <branch>`: `te/review`, and
-  `te/statement-review` when `formal/TensorEngine/{Proofs,Core}` change); a train squashes a branch only with a success
-  at its head.
+  (inputs: branch, base and head sha; it reads the diff, never the author's notes). The reviewer posts its verdict as a
+  commit status on the branch's current head (`python tools/verdict.py post <sha> success|failure --task <id> --branch
+  <branch>`: `te/review`, and `te/statement-review` when `formal/TensorEngine/{Proofs,Core}` change); a train squashes
+  a branch only with a success at its head.
 - **Claude** leads, verifies (suites, goldens, probes, all in the cloud), adjudicates review findings, and runs the
   Windows execution golden here. Claude workers run on Sonnet when their output is checkable (tests, Lean build,
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call
@@ -185,19 +183,10 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   scheduling unit above 1,200 s and a last measured reference run (`file_times.json`'s ``wall``) above 1 h. Splitting
   work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
   A task branch is verified by the train's full run, never by its own full-suite run (a lead may run the tests it
-  touched while developing): `python tools/train.py start N <branches...>` (a resumable systemd unit) squashes each
-  branch with its review's success at its head (`tools/verdict.py`), skips one whose `generated` checks fail alone on
-  master and regenerates the combined tree's stale files before any full run (minutes), runs the combined tree once,
-  checkpointed (`tests/verdicts.py`), and reruns unlisted failures once, in parallel, on the train (a pass is flaky),
-  on each branch alone on master and on master: a branch reproducing one is dropped (else bisection over prefixes),
-  and the next round reruns only the units the drop touched. It refuses a stale base, a moved master or a tree
-  mismatch, and pushes one commit per branch plus its own of generated files and the run's tables. The release still
-  runs the full suite.
-  Master's known failures live in `tests/known_reds.txt` (it only shrinks; an addition needs a reviewed PR); a train
-  passes when its failures are a subset of it and of master's baseline (per master sha, on the box: a sha's tests run
-  once). Once a full run has recorded `tests/file_reads.json`, a train is gated on
-  `tools/affected.py` over master..train, and the full suite runs nightly on master as the audit that refreshes times,
-  memory and reads; a nightly red blocks landing until fixed.
+  touched while developing): `python tools/train.py start N <branches...>` lands reviewed branches after one
+  checkpointed full run of the combined tree, baseline-relative (a node seen failing on master is never blamed on a
+  branch; it is reported); its docstring has the phases and refusals. Master's known failures live in
+  `tests/known_reds.txt` (it only shrinks; an addition needs a reviewed PR). The release still runs the full suite.
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,

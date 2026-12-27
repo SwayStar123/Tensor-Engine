@@ -4,8 +4,8 @@ on a 3-core cloud VM (2026-11-20), 1.7-1.9 h of it the seed designs' simulation 
 side cached in results/), 12 min the derivation golden.
 
     python tools/regen.py                      # every generator
-    python tools/regen.py --stale [NODE ...]   # the generators these failed `generated` checks name, their readers,
-                                               # and those no check covers (a merge train's run)
+    python tools/regen.py --stale [NODE ...]   # the generators these failed `generated` checks name and their
+                                               # readers (a merge train's run; never a golden no check marks)
 """
 import argparse
 import ast
@@ -60,13 +60,12 @@ def checks() -> dict[str, str]:
 
 
 def stale(nodes: list[str]) -> list[str]:
-    """The generators to rerun after ``nodes`` (node ids of failed checks) failed: theirs, their readers', and those
-    no check covers; every generator when a node is not a check (a collection error)."""
+    """The generators to rerun after ``nodes`` (node ids of failed checks) failed: theirs and their readers'. A
+    behaviour golden has no mark, so its mismatch stays a failure. Refused for a node that is not a check."""
     marks = checks()
-    named = {marks.get(node.split("[")[0]) for node in nodes}
-    if None in named:
-        return [name for name, _ in GENERATORS]
-    chosen = named | {name for name, _ in GENERATORS} - set(marks.values())
+    if unknown := sorted(node for node in nodes if node.split("[")[0] not in marks):
+        raise SystemExit(f"regen: not a generated check: {', '.join(unknown)}")
+    chosen = {marks[node.split("[")[0]] for node in nodes}
     while readers := {reader for reader, source in READS.items() if source in chosen} - chosen:
         chosen |= readers
     return [name for name, _ in GENERATORS if name in chosen]
