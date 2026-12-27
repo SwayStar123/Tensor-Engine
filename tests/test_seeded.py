@@ -401,14 +401,16 @@ def test_a_training_state_the_engine_cannot_evaluate_leaves_lambda_undetermined(
     def failing(*args):
         raise DerivationError("invalid training state: probe")
 
+    graph = _copied_pair()
+    d = derive_for(graph, SGD)
     monkeypatch.setattr(seeded, "state", failing)
     with pytest.raises(DerivationError, match="lambda is undetermined: invalid training state: probe"):
-        blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
-    (finding,) = [f for f in lint(_copied_pair(), SGD) if f.kind == "seeded"]
+        blocks(d, SGD, "W_1", "W_2")
+    (finding,) = [f for f in lint(graph, SGD, derivation=d) if f.kind == "seeded"]
     assert finding.scaling.startswith("escape time undetermined (lambda is undetermined: invalid training state: probe")
     monkeypatch.setattr(seeded, "state", lambda *args: ({}, {}, {}, {}))    # the state holds no parameter gradient
     with pytest.raises(DerivationError, match="W_1: lambda is undetermined: no gradient reaches it at the training state"):
-        blocks(derive_for(_copied_pair(), SGD), SGD, "W_1", "W_2")
+        blocks(d, SGD, "W_1", "W_2")
 
 
 def _frozen_between():
@@ -664,8 +666,9 @@ def test_no_zoo_model_has_a_symmetric_saddle_for_lint_to_report(model):
 
 def test_lint_reports_the_seeded_escape():
     graph = _copied_pair()
-    (sgd,) = [f for f in lint(graph, SGD) if f.kind == "seeded"]
-    scaling = escape_scaling(derive_for(graph, SGD), SGD, "W_1", "W_2")
+    d = derive_for(graph, SGD)
+    (sgd,) = [f for f in lint(graph, SGD, derivation=d) if f.kind == "seeded"]
+    scaling = escape_scaling(d, SGD, "W_1", "W_2")
     assert sgd.params == ("W_1", "W_2") and "'copies'" in sgd.reason and "EXACT_COPIES" in sgd.reason
     assert sgd.scaling == (f"escapes after ln(c / s) / lambda steps, lambda ~ {scaling.growth} (heavy ball: coupling "
                            f"x ~ {scaling.coupling}, 1 - beta1 ~ {scaling.momentum}, decay lr wd ~ {scaling.decay}), "
@@ -674,7 +677,6 @@ def test_lint_reports_the_seeded_escape():
     (adam,) = [f for f in lint(graph, ADAM) if f.kind == "seeded"]
     assert adam.scaling.startswith("escape time undetermined") and "not linear in the gradient" in adam.scaling
     # where only the decay leaves lambda undetermined (here unequal lr wd exponents), the finding is conditional on it
-    d = derive_for(graph, SGD)
     rules = parameterize(d, SGD)
     rules["W_2"] = dataclasses.replace(rules["W_2"], weight_decay=rules["W_2"].weight_decay + Mono.of(width=-1))
     undecayed = escape_scaling(d, SGD, "W_1", "W_2", rules, decayed=False)
@@ -685,8 +687,9 @@ def test_lint_reports_the_seeded_escape():
     assert "; under a nonzero one undetermined (lambda is undetermined: W_1 and W_2 have different" in finding.scaling
     assert not [f for f in lint(_copied_pair(right_zero=False), SGD) if f.kind == "seeded"]
     tanh_graph = _neuron()
-    (tanh,) = [f for f in lint(tanh_graph, SGD) if f.kind == "seeded"]
-    tanh_scaling = escape_scaling(derive_for(tanh_graph, SGD), SGD, *tanh.params)
+    tanh_d = derive_for(tanh_graph, SGD)
+    (tanh,) = [f for f in lint(tanh_graph, SGD, derivation=tanh_d) if f.kind == "seeded"]
+    tanh_scaling = escape_scaling(tanh_d, SGD, *tanh.params)
     assert "coupling x ~ 1, path curvature ~ 1," in tanh.scaling and tanh.scaling.endswith(
         f"assumes {', '.join(item.name for item in tanh_scaling.stated)}")
 
