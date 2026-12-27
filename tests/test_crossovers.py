@@ -22,7 +22,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.rules import Assumptions
 from tensor_engine.primitives.hyper_residual import conformance_graph
-from tests.cached import copied
+from tests.cached import cache, copied
 
 HALF = Fraction(1, 2)
 TOLERANCE = 0.15
@@ -38,6 +38,12 @@ def head(vocab_size=50, uses=200, width_out=False):
     h = g.linear(g.input("x", features, encoding="dense"), d, "W1", base_uses=uses)
     g.loss(g.linear(h, vocab, "head", base_uses=uses), CROSS_ENTROPY)
     return g
+
+
+@cache
+def _head_crossover():
+    """The immutable reading used as input to the reach and slope checks."""
+    return next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
 
 
 def test_every_claim_with_several_terms_declares_its_counts_and_kind():
@@ -267,7 +273,7 @@ def test_the_head_under_adam_is_lowered_by_its_own_and_w1s_crossovers():
 def test_reach_reads_the_direction_off_the_probes():
     """``reach`` on slopes: moved with the claim (lowers), against it (raises), at a tie only one side moves (the
     coefficient is the side that does), unmoved (None), or both ways (mixed)."""
-    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    c = _head_crossover()
     step = PROBE * (c.leading - c.dropped)
     assert reach(c, 0, -step, step, -1) == Reach(c, LOWERS, 1)
     assert reach(c, 0, step / 2, -step / 2, 1) == Reach(c, RAISES, Fraction(-1, 2))
@@ -287,7 +293,7 @@ def test_slope_shift_is_the_dropped_terms_range_on_the_grid():
     """One unmixed crossover lowering a row: the low end is the least-squares slope of (kappa / p) ln(1 + b u) at its
     crossover's b, the high end 0, and a raising one mirrors it; a path mix may read it twice (`PATH_MIX`); no crossover
     adds nothing; a claim that is not an identity, or an unknown crossover, derives no range."""
-    c = replace(next(iter(derive_for(head(), ADAM).crossovers["delta", "head"])), crossover=2.0)
+    c = replace(_head_crossover(), crossover=2.0)
     ratios = np.array([1, 2, 4, 8, 16, 32], dtype=float)
     x = np.log(ratios)
     lowers = Reach(c, LOWERS, 1)
@@ -309,7 +315,7 @@ def test_slope_shift_is_the_dropped_terms_range_on_the_grid():
 def test_slope_shift_bounds_every_coefficient_in_its_box(tied):
     """Two crossovers on one row, lowering or raising: the slope of the law at coefficients drawn in the box (a path
     mix's atom reading each in both amplitudes, or not) lies within the derived range."""
-    base = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    base = _head_crossover()
     ratios = np.array([1, 2, 4, 8, 16, 32], dtype=float)
     x = np.log(ratios)
     rng = np.random.default_rng(0)
@@ -334,7 +340,7 @@ def test_reach_marks_a_tie_where_only_one_small_probe_moves_the_row():
     """Only one small probe moving the row is a tie (`PATH_MIX`): a part not reading the claim ties with one reading
     it, and the coefficient is the moving side's. Equal sides that both move are no tie, and neither is a reach without
     a coefficient; a tie always has one."""
-    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    c = _head_crossover()
     step = PROBE * (c.leading - c.dropped)
     up = reach(c, 0, 0, 3 * step, 0)
     assert up == Reach(c, LOWERS, 3, tied=True) and up.mixed
@@ -353,7 +359,7 @@ def test_reach_derives_no_coefficient_where_the_probes_sides_differ():
     """A breakpoint: branches of coefficients 1 and 2 tie at the base, so lowering the claim moves the row by the slower
     one and raising it by the faster; the row carries both terms, which one law does not describe. Equal sides keep
     theirs."""
-    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    c = _head_crossover()
     step = PROBE * (c.leading - c.dropped)
     assert reach(c, 0, -step, 2 * step, -1) == Reach(
         c, LOWERS, None, "a breakpoint: the probes move it by 1 lowered and 2 raised per unit of the claim")
@@ -363,7 +369,7 @@ def test_reach_derives_no_coefficient_where_the_probes_sides_differ():
 
 
 def test_a_reach_states_why_exactly_where_it_derives_no_one_sided_law():
-    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    c = _head_crossover()
     for direction, coefficient, why in ((MIXED, None, None), (LOWERS, None, None), (LOWERS, 1, "a cause")):
         with pytest.raises(ValueError, match="states why"):
             Reach(c, direction, coefficient, why)
@@ -392,7 +398,7 @@ def test_a_raise_that_does_not_settle_gives_the_sign_only():
     """A raised claim whose sweep does not settle (`solve.PROBE_SWEEPS`) and whose hops do not grow periodically: the
     row rose, so it moves with the claim, but whether the raised side's slope matches the lowered one's is unknown, so
     no coefficient is derived."""
-    c = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    c = _head_crossover()
     step = PROBE * (c.leading - c.dropped)
     diverging = "the raised probe's sweep does not settle and its hops do not grow periodically, so its response " \
                 "{} gives the sign only"
@@ -416,19 +422,14 @@ def _stream():
 _shared_stream = copied(_stream)       # not for a test that patches what the derivation reads
 
 
-def _stream_derivation(derive=_stream):
-    """The conformance graph's derivation (an mHC stream) with its width crossovers' reach read."""
-    d = derive()
-    return d, d.crossover_reach("width")
-
-
 def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
     """The raised claim lifts a cycle of gain 1, so the raised sweep has no fixed point; the row's coefficient is the
     growth per hop, one pass's claim coefficient (`crossover.CYCLE_RATE`), marked as a cycle's (mixed: `PATH_MIX`): a
     cycle's reach without one is refused, and its law is one pass's. Each hop adds the raised mixing change once:
     hyper_residual's change rule reads the mixing's change acting on the stream's own change
     (`FIXED_SUM_ANNIHILATION`), so the per-hop rise is 1."""
-    d, reached = _stream_derivation(_shared_stream)
+    d = _shared_stream()
+    reached = d.crossover_reach("width")
     for key in (("delta", "res"), ("delta", "collapse")):
         assert reached[key]
         assert all(r.direction == LOWERS and r.coefficient == 1 and r.why is None for r in reached[key])
@@ -456,8 +457,9 @@ def test_a_raise_lifting_a_gain_one_cycle_reads_its_rise_per_hop():
 def test_a_raise_without_periodic_growth_gives_the_sign_only(monkeypatch):
     """Where the raised sweep's hops do not grow periodically (`solve._hop_rates` finds none), the reach reads the
     sign only: no coefficient, naming why."""
+    d = _shared_stream()     # only crossover_reach reads _hop_rates
     monkeypatch.setattr(solve, "_hop_rates", lambda *args: None)
-    d, reached = _stream_derivation()
+    reached = d.crossover_reach("width")
     sign_only = [r for r in reached["delta", "res"] if r.crossover.tensor == "W_res"
                  and r.crossover.quantity == "deviation@n" and r.crossover.claim == "propagation_split"]
     assert sign_only
@@ -504,8 +506,9 @@ def test_a_failing_hop_names_its_cause(monkeypatch):
     def failing(*args):
         raise DerivationError("a test failure")
 
+    d = _shared_stream()
     monkeypatch.setattr(solve, "_hop_rates", failing)
-    _, reached = _stream_derivation()
+    reached = d.crossover_reach("width")
     mixed = [r for r in reached["delta", "res"] if (r.crossover.tensor, r.crossover.quantity, r.crossover.claim)
              == ("W_res", "deviation@n", "propagation_split")]
     assert mixed
@@ -535,7 +538,7 @@ def test_periodic_rates_find_no_period_for_irregular_rows():
     assert solve._periodic_rates(flipping, {"a": 0}) is None
     no_base = solve._periodic_rates([{"a": n} for n in range(14)], {"a": None})
     assert no_base == ({"a": 13}, {"a"})
-    target = next(iter(derive_for(head(), ADAM).crossovers["delta", "head"]))
+    target = _head_crossover()
     reached = reach(target, None, None, no_base[0]["a"], None)
     assert reached.direction == MIXED and "under some probes of the claim and not under others" in reached.why
 
