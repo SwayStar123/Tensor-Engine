@@ -220,9 +220,11 @@ def test_an_ordinary_muon_operator_reading_keeps_its_spectrum_conditions():
     assert not [i for i in d.issues if "outgrows its tested gain" in i]
 
 
-@pytest.mark.parametrize("wide", ("1", "2"))
-@pytest.mark.parametrize("wrap", (lambda q: q, lambda q: UnitRMS(q, 0.2, by="shape"),
-                                  lambda q: Grafted(q, q), lambda q: Grafted(Elementwise(), q)))
+# every wrapper on the square branch, the unwrapped dual also on a wide one (a wrapper does not read the fans)
+@pytest.mark.parametrize("wide, wrap", (("1", lambda q: q), ("1", lambda q: UnitRMS(q, 0.2, by="shape")),
+                                        ("1", lambda q: Grafted(q, q)), ("1", lambda q: Grafted(Elementwise(), q)),
+                                        ("2", lambda q: q)),
+                         ids=("plain", "unit_rms", "self_graft", "graft", "wide"))
 def test_a_resolved_dual_keeps_its_rank_premise_through_wrappers(wide, wrap):
     """Resolution and wrappers cannot discharge rank from entry exponents."""
     optimizer = Chain(wrap(Dual(orthogonaliser="exact_polar")))
