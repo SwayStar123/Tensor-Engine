@@ -599,7 +599,7 @@ class Train:
             again = finished(self.parallel({"postmerge": (self.tree, failed)}, "postmerge-again"), ["postmerge"],
                              "postmerge-again")["postmerge"]
             unmapped = {premerge.schedule.unit_of(node) for node in set(failed) - set(again["failed"])}
-            self.state["map_only"] = sorted(set(failed) - set(again["failed"]))     # passed outside map mode
+            self.state["map_only"] = sorted(set(failed) - set(again["failed"]))     # passed again outside map mode
             if red := sorted(set(failed) & set(again["failed"])):
                 REDS.mkdir(parents=True, exist_ok=True)
                 (REDS / sha).write_text(json.dumps(red), encoding="utf-8")
@@ -661,7 +661,7 @@ class Train:
             parts += [f"fails on master too, not listed: {node}" for node in verified["masters"]]
         parts += [f"skipped {branch} ({reason})" for branch, reason in state.get("skipped", {}).items()]
         parts += [f"flaky {node} ({', '.join(logs)})" for node, *logs in state.get("flaky", [])]
-        parts += [f"fails only under map mode (always selected) {node}" for node in state.get("map_only", [])]
+        parts += [f"flaky or fails only under map mode (always selected) {node}" for node in state.get("map_only", [])]
         if state.get("round", 1) > 1:
             parts.append(f"{state['round']} rounds")
         if state.get("wall") is not None:

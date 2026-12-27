@@ -17,17 +17,19 @@ only break a test that executes code or reads data it changed (the tests are det
 
 Soundness of the name rule. A changed line inside a function body that did not run at import changes behaviour only
 when the function runs, so only units that executed the file can see it. Any other changed top-level statement is
-classified (`Index.binds`): if all it does at import is bind names in its module (pure decorators, defaults, bases and
-values, `PURE_CALLS` only; no base whose subclassing runs code; an import only of modules already loaded or that only
-bind names), the change reaches the rest of the program only through those names' values. Code reads them by
-executing the module itself, or from another module through a static reference (a from-import, an attribute ``.name``,
-an identifier string) or a computed read of a module namespace (``getattr(module, x)``, ``vars``, ``sys.modules``:
-such a module reads every name). A module copying one into its own top-level binding rebinds that name too (followed
-transitively); an instance of a changed class reaches code only through something that referenced the class. So a unit
-that executed none of those modules cannot see the change. Anything else falls back to the units executing a module in
-the importer closure. Assumed: callees named in `PURE_CALLS` and decorators in `PURE_DECORATORS` have no other effect;
-names reached only through strings built at run time (not identifier literals) on module objects are not used;
-third-party imports do not change repository state.
+classified (`Index.binds`): if all it does at import is bind names in its module or mutate values the module created
+(pure decorators, defaults, bases and values: `BUILTINS`, `CONSTRUCTORS`, `METHODS`, a higher-order one given only
+lambdas or those; no base whose subclassing runs code; an import only of modules already loaded or that only bind
+names), the change reaches the rest of the program only through those names' values. Code reads them by executing the
+module itself, or from another module through a static reference (a from-import, an attribute ``.name``, an
+identifier string) or a computed read (``getattr(module, x)``, ``vars``, ``dir``, ``sys.modules``: such a module reads
+every name). A module copying one into its own top-level binding rebinds that name too (followed transitively); a
+function whose body ran at import and reads one sends the change through whatever it computed (fallback); an instance
+of a changed class reaches code only through something that referenced the class. So a unit that executed none of
+those modules cannot see the change. Anything else falls back to the units executing a module in the importer closure.
+Assumed: the callees and decorators named as pure have no other effect (a method name is trusted on any receiver);
+a module's names are not read through a module object reached other than by an import alias, a name assigned from one
+or a loop over them; third-party imports do not change repository state.
 
 The map is relative to its own commit: the change is the diff from the map's commit to the train tree (master's own
 drift included). Maps live outside the source tree, ``~/train/maps/<sha>.json.gz`` (``TRAIN_HOME``), written by the
@@ -140,21 +142,28 @@ def latest(repo: Path, base: str) -> tuple[dict | None, str]:
 
 # the static index: imports, name references, bindings
 
-# calls taken to have no effect beyond their value (builtins, constructors, reads; matched by the callee's last name)
-PURE_CALLS = frozenset("""
+# calls taken to have no effect beyond their value: builtins (called by their bare name), constructors (by name or
+# attribute) and methods (as attributes)
+BUILTINS = frozenset("""
     frozenset set tuple list dict str int float bool bytes complex range len sorted reversed enumerate zip map filter
-    min max sum abs round any all isinstance issubclass hasattr getattr type object repr hash iter super Fraction Path
-    PurePosixPath compile namedtuple NamedTuple TypedDict TypeVar ParamSpec cast field defaultdict OrderedDict Counter
-    deque partial StashKey get keys values items copy format join split rsplit replace strip lower upper startswith
-    endswith read_text read_bytes loads resolve with_name with_suffix relative_to escape Enum IntEnum frozen
+    min max sum abs round any all isinstance issubclass hasattr getattr type object repr hash iter super
     """.split())
+CONSTRUCTORS = frozenset("""
+    Fraction Path PurePosixPath compile namedtuple NamedTuple TypedDict TypeVar ParamSpec cast field defaultdict
+    OrderedDict Counter deque partial StashKey Enum IntEnum escape
+    """.split())
+METHODS = frozenset("""
+    get keys values items copy format join split rsplit replace strip lower upper startswith endswith read_text
+    read_bytes loads resolve with_name with_suffix relative_to
+    """.split())
+# the pure calls that call a function they are given: it must be a lambda or a pure callee
+HIGHER_ORDER = {"map": [0], "filter": [0], "partial": [0], "defaultdict": [0], "sorted": [], "min": [], "max": []}
 # decorators taken to bind what they decorate and nothing else
 PURE_DECORATORS = frozenset("""
     cache lru_cache cached_property property staticmethod classmethod dataclass wraps total_ordering contextmanager
     abstractmethod overload final unique setter getter deleter runtime_checkable singledispatch
     """.split())
 PURE_METACLASSES = frozenset({"ABCMeta", "EnumMeta", "type"})
-DYNAMIC = frozenset({"getattr", "hasattr", "setattr", "delattr", "vars"})
 
 
 def callee(node: ast.expr) -> str:
@@ -163,49 +172,83 @@ def callee(node: ast.expr) -> str:
 
 
 def evaluated(node: ast.AST):
-    """The nodes of ``node`` evaluated where it stands (not inside a function body or a lambda)."""
+    """The nodes of ``node`` evaluated where it stands: not inside a function body (a lambda's body counts: a lambda
+    in a top-level expression may run there)."""
     yield node
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
         parts = [*node.decorator_list, *node.args.defaults, *filter(None, node.args.kw_defaults),
                  *(a.annotation for a in (*node.args.args, *node.args.kwonlyargs, *node.args.posonlyargs)
                    if a.annotation), *filter(None, [node.returns])]
-    elif isinstance(node, ast.Lambda):
-        parts = [*node.args.defaults, *filter(None, node.args.kw_defaults)]
     else:
         parts = list(ast.iter_child_nodes(node))
     for part in parts:
         yield from evaluated(part)
 
 
+def pure_callee(node: ast.expr) -> bool:
+    if isinstance(node, ast.Name):
+        return node.id in BUILTINS | CONSTRUCTORS | PURE_DECORATORS
+    return isinstance(node, ast.Attribute) and node.attr in CONSTRUCTORS | METHODS | PURE_DECORATORS
+
+
 def pure(node: ast.AST) -> bool:
-    """Whether evaluating ``node`` where it stands calls only `PURE_CALLS` (a decorator's own call aside)."""
-    return all(callee(n) in PURE_CALLS | PURE_DECORATORS for n in evaluated(node) if isinstance(n, ast.Call))
+    """Whether evaluating ``node`` where it stands makes only pure calls, handing a higher-order one only lambdas and
+    pure callees."""
+    for n in evaluated(node):
+        if isinstance(n, ast.Call):
+            if not pure_callee(n.func):
+                return False
+            given = [n.args[k] for k in HIGHER_ORDER.get(callee(n), ()) if k < len(n.args)]
+            given += [k.value for k in n.keywords if k.arg in ("key", "default_factory")]
+            if not all(isinstance(g, ast.Lambda) or pure_callee(g) for g in given):
+                return False
+    return True
 
 
 def computed(node: ast.AST) -> bool:
     """Whether ``node`` reads a namespace by a computed name where it stands."""
-    return any(isinstance(n, ast.Call) and callee(n) in DYNAMIC | {"globals", "import_module", "__import__"} and
-               not (len(n.args) > 1 and isinstance(n.args[1], ast.Constant)) or
-               isinstance(n, ast.Attribute) and (n.attr == "__dict__" or sys_modules(n)) for n in evaluated(node))
+    return any(dynamic_call(n) or isinstance(n, ast.Attribute) and (n.attr == "__dict__" or sys_modules(n))
+               for n in evaluated(node))
+
+
+def dynamic_call(node: ast.AST, modules: set[str] | None = None) -> bool:
+    """A call reading attributes by computed names: ``getattr``/``hasattr``/... with a computed name or
+    ``vars``/``dir``/``getmembers`` (on one of ``modules`` when given), ``attrgetter`` of a computed name, a module
+    import by name."""
+    if not isinstance(node, ast.Call):
+        return False
+    name = callee(node)
+    constant = len(node.args) > 1 and isinstance(node.args[1], ast.Constant)
+    first = node.args[0] if node.args else None
+    if name in ("getattr", "hasattr", "setattr", "delattr"):
+        return not constant and (modules is None or isinstance(first, ast.Name) and first.id in modules)
+    if name in ("vars", "dir", "getmembers"):
+        return modules is None or isinstance(first, ast.Name) and first.id in modules
+    if name == "attrgetter":
+        return not all(isinstance(a, ast.Constant) for a in node.args)
+    return name in ("import_module", "__import__")       # (``globals()`` reads its own module: always reached)
 
 
 def sys_modules(node: ast.Attribute) -> bool:
     return node.attr == "modules" and isinstance(node.value, ast.Name) and node.value.id == "sys"
 
 
+def identifiers(n: ast.AST) -> set[str]:
+    """What one node reads by name: a name, an attribute, an identifier string (``getattr(m, "x")``), an import."""
+    if isinstance(n, ast.Name):
+        return {n.id}
+    if isinstance(n, ast.Attribute):
+        return {n.attr}
+    if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.isidentifier():
+        return {n.value}
+    if isinstance(n, ast.alias):
+        return {n.name.rsplit(".", 1)[-1]}
+    return set()
+
+
 def referenced(node: ast.AST) -> set[str]:
-    """The identifiers ``node`` reads where it stands: names, attributes, identifier strings (``getattr(m, "x")``)."""
-    found = set()
-    for n in evaluated(node):
-        if isinstance(n, ast.Name):
-            found.add(n.id)
-        elif isinstance(n, ast.Attribute):
-            found.add(n.attr)
-        elif isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.isidentifier():
-            found.add(n.value)
-        elif isinstance(n, ast.alias):
-            found.add(n.name.rsplit(".", 1)[-1])
-    return found
+    """The identifiers ``node`` reads where it stands."""
+    return {i for n in evaluated(node) for i in identifiers(n)}
 
 
 @dataclass
@@ -219,6 +262,8 @@ class Module:
     top_refs: list = field(default_factory=list)                # what each reads where it stands (`referenced`)
     owned: set[str] = field(default_factory=set)                # the names its top-level statements bind
     at_import: set[str] = field(default_factory=set)            # the modules its top-level imports load
+    functions: list = field(default_factory=list)   # (first body line, last line, identifiers its body reads)
+    origins: dict = field(default_factory=dict)     # an imported top-level name: (its module, its name there or None)
 
 
 class Index:
@@ -239,6 +284,7 @@ class Index:
             self.read(name, module)
         self.registering = self.registries(parsed.values())
         self.quiet_memo: dict[str, bool] = {}
+        self.visiting: set[str] = set()
 
     def module_file(self, dotted: str) -> str | None:
         base = dotted.replace(".", "/")
@@ -255,10 +301,26 @@ class Index:
         me = self.modules[name]
         me.tops = parsed.body
         me.top_refs = [referenced(top) | ({"*"} if computed(top) else set()) for top in parsed.body]
-        me.owned = {bound for top in parsed.body for bound in self.bound(top)}
+        me.owned = {bound for top in parsed.body if not isinstance(top, (ast.Import, ast.ImportFrom))
+                    for bound in self.bound(top)}       # the values it creates (not imported ones)
+        me.functions = [(f.body[0].lineno, f.end_lineno, {i for n in ast.walk(f) for i in identifiers(n)})
+                        for f in ast.walk(parsed) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))]
         package = name.rsplit("/", 1)[0].replace("/", ".")
         me.at_import = {m for top in parsed.body if isinstance(top, (ast.Import, ast.ImportFrom))
                         for m in self.imported(top, package)}
+        for top in parsed.body:
+            if isinstance(top, ast.Import):
+                for alias in top.names:
+                    if found := self.resolve(alias.name, package):
+                        me.origins[alias.asname or alias.name.split(".")[0]] = (
+                            found[-1] if alias.asname else found[0], None)
+            elif isinstance(top, ast.ImportFrom):
+                stem = self.stem(top, package)
+                for alias in top.names:
+                    if submodule := self.module_file(f"{stem}.{alias.name}"):
+                        me.origins[alias.asname or alias.name] = (submodule, None)
+                    elif found := self.resolve(stem, package):
+                        me.origins[alias.asname or alias.name] = (found[-1], alias.name)
         aliases = set()     # names this module binds to modules
         if name.endswith("/__init__.py") and any(isinstance(n, ast.FunctionDef) and n.name == "__getattr__"
                                                  for n in parsed.body):     # lazy exports: any submodule
@@ -289,6 +351,11 @@ class Index:
                     me.refs.add(node.value)
                 elif isinstance(node, ast.Name) and node.id in ("__import__", "import_module"):
                     me.dynamic = True
+                elif isinstance(node, (ast.Assign, ast.For, ast.comprehension)):     # a name holding a module
+                    value = node.value if isinstance(node, ast.Assign) else node.iter
+                    if {n.id for n in ast.walk(value) if isinstance(n, ast.Name)} & aliases:
+                        aliases |= {n.id for t in ([node.target] if not isinstance(node, ast.Assign) else node.targets)
+                                    for n in ast.walk(t) if isinstance(n, ast.Name)}
                 continue
             me.refs |= {alias.name.rsplit(".", 1)[-1] for alias in node.names}
             for dotted, binding in targets:
@@ -298,10 +365,7 @@ class Index:
                         importer[name] = importer.get(name, False) or binding
                         me.imports.add(imported)
         for node in ast.walk(parsed):       # computed-name access to a module bound here
-            if isinstance(node, ast.Call) and callee(node) in DYNAMIC and node.args and \
-                    isinstance(node.args[0], ast.Name) and node.args[0].id in aliases and \
-                    not (len(node.args) > 1 and isinstance(node.args[1], ast.Constant)) or \
-                    isinstance(node, ast.Attribute) and node.attr == "__dict__" and \
+            if dynamic_call(node, aliases) or isinstance(node, ast.Attribute) and node.attr == "__dict__" and \
                     isinstance(node.value, ast.Name) and node.value.id in aliases:
                 me.dynamic = True
 
@@ -340,14 +404,19 @@ class Index:
                     queue.append(imported)
         return seen
 
-    def imported(self, node: ast.Import | ast.ImportFrom, package: str) -> set[str]:
-        """The repository modules an import statement loads."""
-        if isinstance(node, ast.Import):
-            return {m for alias in node.names for m in self.resolve(alias.name, package)}
+    @staticmethod
+    def stem(node: ast.ImportFrom, package: str) -> str:
         stem = node.module or ""
         if node.level:
             parts = package.split(".")
             stem = ".".join(parts[:len(parts) - node.level + 1] + ([stem] if stem else []))
+        return stem
+
+    def imported(self, node: ast.Import | ast.ImportFrom, package: str) -> set[str]:
+        """The repository modules an import statement loads."""
+        if isinstance(node, ast.Import):
+            return {m for alias in node.names for m in self.resolve(alias.name, package)}
+        stem = self.stem(node, package)
         found = set(self.resolve(stem, package))
         for alias in node.names:
             if submodule := self.module_file(f"{stem}.{alias.name}"):
@@ -357,12 +426,19 @@ class Index:
     def quiet(self, name: str) -> bool:
         """Whether importing ``name`` only binds its own names (each top-level statement `binds`), so loading it, or
         not, changes nothing else."""
-        if name not in self.quiet_memo:
-            self.quiet_memo[name] = True        # (an import cycle adds nothing of its own)
-            module = self.modules[name]
-            kept = self.loaded(module.at_import)
-            self.quiet_memo[name] = all(self.binds(top, name, module.owned, kept) is not None for top in module.tops)
-        return self.quiet_memo[name]
+        if name in self.quiet_memo:
+            return self.quiet_memo[name]
+        if name in self.visiting:
+            return True         # an import cycle adds nothing of its own; judged at its root
+        outermost = not self.visiting
+        self.visiting.add(name)
+        module = self.modules[name]
+        kept = self.loaded(module.at_import)
+        quiet = all(self.binds(top, name, module.owned, kept) is not None for top in module.tops)
+        self.visiting.discard(name)
+        if outermost or not quiet:
+            self.quiet_memo[name] = quiet
+        return quiet
 
     def binds(self, node: ast.stmt, name: str, owned: set[str], kept: set[str]) -> set[str] | None:
         """The names a top-level statement of ``name`` binds, when binding them is all it does at import (``owned``:
@@ -370,22 +446,26 @@ class Index:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             if not all(callee(d) in PURE_DECORATORS and pure(d) for d in node.decorator_list):
                 return None
+            found = {node.name}
             if isinstance(node, ast.ClassDef):
                 if any(callee(b) in self.registering for b in node.bases) or not all(map(pure, node.bases)) or \
                         any(k.arg == "metaclass" and callee(k.value) not in PURE_METACLASSES for k in node.keywords):
                     return None
+                local = set()       # the class's own attributes, which its body may mutate
                 for part in node.body:
-                    if self.binds(part, name, owned | {node.name}, kept) is None:
+                    if (names := self.binds(part, name, owned | local, kept)) is None:
                         return None
+                    found |= names      # (a mutated module value among them)
+                    local |= self.bound(part)
             elif not pure(node):
                 return None
-            return {node.name}
+            return found
         if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
             if node.value is not None and not pure(node.value):
                 return None
             found = set()
             for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
-                if (names := self.targets(target, owned)) is None:
+                if (names := self.targets(name, target, owned)) is None:
                     return None
                 found |= names
             return found
@@ -401,38 +481,48 @@ class Index:
         if isinstance(node, ast.Pass):
             return set()
         if isinstance(node, ast.Delete):
-            return self.targets(ast.Tuple(elts=node.targets), owned)
-        if isinstance(node, ast.If) and (callee(node.test) == "TYPE_CHECKING" or (
-                isinstance(node.test, ast.Compare) and "__main__" in referenced(node.test))):
-            return set()        # runs never at import
+            return self.targets(name, ast.Tuple(elts=node.targets), owned)
+        if isinstance(node, ast.If) and not node.orelse and never_at_import(node.test):
+            return set()
         return None
 
-    def targets(self, target: ast.expr, owned: set[str]) -> set[str] | None:
+    def targets(self, name: str, target: ast.expr, owned: set[str]) -> set[str] | None:
+        """The names an assignment target binds in module ``name``: a value it created by its name, one it imported
+        as ``module::name`` (a change of that module's value)."""
         if isinstance(target, ast.Name):
             return {target.id}
         if isinstance(target, (ast.Tuple, ast.List)):
             found = set()
             for element in target.elts:
-                if (names := self.targets(element, owned)) is None:
+                if (names := self.targets(name, element, owned)) is None:
                     return None
                 found |= names
             return found
         if isinstance(target, ast.Starred):
-            return self.targets(target.value, owned)
-        root = target
-        while isinstance(root, (ast.Attribute, ast.Subscript)):
-            root = root.value
-        if isinstance(root, ast.Name) and root.id in owned:
-            return {root.id}        # mutates a value this module binds
-        return None
+            return self.targets(name, target.value, owned)
+        chain = [target]
+        while isinstance(chain[-1], (ast.Attribute, ast.Subscript)):
+            chain.append(chain[-1].value)
+        root = chain[-1]
+        if not isinstance(root, ast.Name):
+            return None
+        if root.id in owned:
+            return {root.id}        # mutates a value this module created
+        module, imported = self.modules[name].origins.get(root.id, (None, None))
+        if imported is None and module is not None and isinstance(chain[-2], ast.Attribute):
+            imported = chain[-2].attr       # ``module.NAME = ...``, ``module.NAME[k] = ...``
+        return {f"{module}::{imported}"} if module and imported else None
 
-    def readers(self, path: str, names: set[str]) -> set[str] | None:
+    def readers(self, path: str, names: set[str], import_lines: dict[str, list[int]],
+                seen: frozenset[str] = frozenset()) -> set[str] | None:
         """The modules whose behaviour can read ``names`` bound in ``path``: ``path``, the modules referencing one (or
         star-importing a reader, or reading module namespaces by computed names), and those deriving their own
-        module-level values from one, transitively; None when a derivation does more than bind."""
-        if not names:
-            return {path}
-        names, reached, grown = set(names), {path}, True
+        module-level values from one, transitively; None when a derivation does more than bind, or a function whose
+        body ran at import reads one (what it computed there escapes the name analysis). ``module::name``: a value of
+        another module this one mutates, whose readers are added."""
+        foreign = {n for n in names if "::" in n}
+        names = set(names) - foreign
+        reached, grown = {path}, bool(names)
         while grown:
             grown = False
             for name, module in self.modules.items():
@@ -449,9 +539,19 @@ class Index:
                         derived = self.binds(top, name, module.owned, kept)
                         if derived is None:
                             return None
-                        if derived - names:
+                        foreign |= {n for n in derived if "::" in n}
+                        if (derived := derived - foreign) - names:
                             names |= derived
                             grown = True
+        for name in reached:        # (a function reading one is in a module referencing it)
+            module, ran = self.modules[name], set(import_lines.get(name, ()))
+            if any(body_refs & names and ran & set(range(first, last + 1)) for first, last, body_refs in module.functions):
+                return None
+        for entry in sorted(foreign - seen):
+            owner, bound = entry.split("::")
+            if (more := self.readers(owner, {bound}, import_lines, seen | foreign)) is None:
+                return None
+            reached |= more
         return reached
 
     @staticmethod
@@ -464,12 +564,13 @@ class Index:
         return {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
 
 
-def module_file(tree: Path, dotted: str) -> str | None:
-    base = dotted.replace(".", "/")
-    for name in (f"{base}.py", f"{base}/__init__.py"):
-        if (tree / name).is_file():
-            return name
-    return None
+def never_at_import(test: ast.expr) -> bool:
+    """``TYPE_CHECKING`` or ``__name__ == "__main__"``: a branch import never runs."""
+    if callee(test) == "TYPE_CHECKING":
+        return True
+    return isinstance(test, ast.Compare) and isinstance(test.left, ast.Name) and test.left.id == "__name__" and \
+        len(test.ops) == 1 and isinstance(test.ops[0], ast.Eq) and \
+        isinstance(test.comparators[0], ast.Constant) and test.comparators[0].value == "__main__"
 
 
 # classifying a Python change
@@ -480,13 +581,8 @@ def hunks(repo: Path, old: str, new: str, path: str) -> list[tuple[int, int, int
             for a, b, c, d in re.findall(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", out, re.M)]
 
 
-def scopes(source: str) -> tuple[list[tuple[str, int, int, int, bool]], set[str]] | None:
-    """Every function: (qualified name, first line, first body line, last line, decorated); the top-level names. None
-    when it does not parse."""
-    try:
-        tree = ast.parse(source)
-    except (SyntaxError, ValueError):
-        return None
+def functions(tree: ast.Module) -> list[tuple[str, int, int]]:
+    """Every function: (qualified name, first body line, last line)."""
     found = []
 
     def visit(node, prefix):
@@ -494,12 +590,16 @@ def scopes(source: str) -> tuple[list[tuple[str, int, int, int, bool]], set[str]
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 name = f"{prefix}{child.name}"
                 if not isinstance(child, ast.ClassDef):
-                    start = min([child.lineno, *(d.lineno for d in child.decorator_list)])
-                    found.append((name, start, child.body[0].lineno, child.end_lineno, bool(child.decorator_list)))
+                    found.append((name, child.body[0].lineno, child.end_lineno))
                 visit(child, f"{name}.")
     visit(tree, "")
-    tops = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
-    return found, tops
+    return found
+
+
+def in_strings(tree: ast.Module) -> set[int]:
+    """The lines inside a multi-line string, where a blank or ``#`` line is still content."""
+    return {line for n in ast.walk(tree) if isinstance(n, (ast.Constant, ast.JoinedStr))
+            and n.end_lineno > n.lineno for line in range(n.lineno, n.end_lineno + 1)}
 
 
 def changed_names(repo: Path, old: str, new: str, path: str, ran_at_import: set[int], index: Index) -> set[str] | None:
@@ -514,7 +614,7 @@ def changed_names(repo: Path, old: str, new: str, path: str, ran_at_import: set[
             tree = ast.parse(source)
         except (SyntaxError, ValueError):
             return None
-        sides.append((source.splitlines(), tree, scopes(source)[0]))
+        sides.append((source.splitlines(), tree, functions(tree), in_strings(tree)))
     package = path.rsplit("/", 1)[0].replace("/", ".")
     names: set[str] = set()
     changed: list[tuple[int, set[int]]] = []
@@ -522,14 +622,14 @@ def changed_names(repo: Path, old: str, new: str, path: str, ran_at_import: set[
         changed += [(0, set(range(a, a + b)) if b else set()), (1, set(range(c, c + d)) if d else set())]
     touched: dict[int, set[ast.stmt]] = {0: set(), 1: set()}
     for side, lines in changed:
-        source, tree, functions = sides[side]
+        source, tree, defined, strings = sides[side]
         for line in lines:
             text = source[line - 1].strip() if 0 < line <= len(source) else ""
-            if not text or text.startswith("#"):
+            if (not text or text.startswith("#")) and line not in strings:
                 continue
-            inner = [f for f in functions if f[2] <= line <= f[3]]      # inside a function body
+            inner = [f for f in defined if f[1] <= line <= f[2]]      # inside a function body
             ran = [f for f in sides[0][2] if f[0] in {g[0] for g in inner}
-                   and ran_at_import & set(range(f[2], f[3] + 1))]
+                   and ran_at_import & set(range(f[1], f[2] + 1))]
             if ran:
                 return None     # a function that ran at import: whatever it computed there may change
             if inner:
@@ -538,11 +638,11 @@ def changed_names(repo: Path, old: str, new: str, path: str, ran_at_import: set[
             if holder is None:
                 return None
             touched[side].add(holder)
+    kept = index.loaded({m for top in sides[1][1].body if isinstance(top, (ast.Import, ast.ImportFrom))
+                         and top not in touched[1] for m in index.imported(top, package)})
     for side, statements in touched.items():
-        tree = sides[side][1]
-        kept = index.loaded({m for top in sides[1][1].body if isinstance(top, (ast.Import, ast.ImportFrom))
-                             and top not in touched[1] for m in index.imported(top, package)})
-        owned = {bound for top in tree.body for bound in index.bound(top)}
+        owned = {bound for top in sides[side][1].body if not isinstance(top, (ast.Import, ast.ImportFrom))
+                 for bound in index.bound(top)}
         for statement in statements:
             if (bound := index.binds(statement, path, owned, kept)) is None:
                 return None
@@ -604,7 +704,7 @@ def select(repo: Path, data: dict | None, head: str, why_none: str = "") -> Sele
         if path.endswith(".py") and kind == "M" and not modules:
             index = index if index is not None else Index(tree)
             names = changed_names(repo, old, head, path, set(data["import_lines"].get(path, ())), index)
-            readers = index.readers(path, names) if names is not None else None
+            readers = index.readers(path, names, data["import_lines"]) if names is not None else None
             if readers is None:
                 modules.add(path)
             else:

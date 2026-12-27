@@ -11,11 +11,13 @@ map (`tools/premerge.py`), written per worker to ``<dir>/<worker>.json`` at the 
 - Import lines: the lines run outside any unit, and the module-level lines a unit ran (a lazy import).
 - Forks: a unit or fixture whose process forked is marked ``*`` (coverage loses a forked child's lines and reads).
 - Imports: every module of `tensor_engine` is imported first, so its module-level code runs outside every unit.
-- No sharing between units, so each unit runs, and records, what it computes: at every unit boundary each
-  `tensor_engine` module's namespace is put back as it was after those imports (names bound or rebound since, e.g. a
-  lazy ``global``, and the contents of its top-level dicts, lists and sets, e.g. a memo), `functools` caches of
-  repository modules and `tests.cached` are cleared; `tests.derive_cache` is off. Not reset: state held in attributes
-  of other objects (a class attribute, an instance), and in test helpers' modules."""
+- No sharing between units, so each unit runs, and records, what it computes: before each unit every `tensor_engine`
+  and test module's namespace (the run's machinery aside) is put back as it was after collection (names bound or
+  rebound since, e.g. a lazy ``global``, and the members of its top-level dicts, lists, sets and weak dictionaries,
+  e.g. a memo), and the `functools` caches of repository modules (`tests.cached` too) are cleared; `tests.derive_cache`
+  is off. Not reset (assumed not to carry results between units): a cache collection filled (a registry; what filled
+  it ran at import), state nested inside those containers or held in attributes of other objects (a class attribute,
+  an instance)."""
 import ast
 import functools
 import gc
@@ -25,12 +27,14 @@ import os
 import pkgutil
 import sys
 import tempfile
+import weakref
+from collections.abc import Mapping
 from pathlib import Path
 
 import coverage
 import pytest
 
-from tests import cached, derive_cache, disk_cache, read_stamp, schedule
+from tests import derive_cache, disk_cache, read_stamp, schedule
 
 DIR = Path(os.environ["TE_COVERAGE_MAP"]) if "TE_COVERAGE_MAP" in os.environ else None
 OWN = ("tensor_engine", "tests", "tools", "experiments")
@@ -42,8 +46,12 @@ _files: dict[str, set[str]] = {}        # "unit:<unit>" / "fixture:<id>": execut
 _users: dict[str, set[str]] = {}        # fixture id: the units using it
 _import_lines: dict[str, set[int]] = {}
 _import_reads: dict[str, set[str]] = {}     # reader module: what it read outside any unit
+_warm: set[int] = set()     # the caches collection filled (registries among them; what filled them ran at import)
 _namespaces: dict[str, tuple[dict, dict]] = {}  # engine module: (its namespace, copies of its containers) after import
-CONTAINERS = (dict, list, set)
+CONTAINERS = (dict, list, set, weakref.WeakKeyDictionary, weakref.WeakValueDictionary)
+# the run's own machinery among the test helpers: never reset
+MACHINERY = {f"tests.{name}" for name in ("map_mode", "read_stamp", "disk_cache", "derive_cache", "cached", "conftest",
+                                           "schedule", "verdicts", "child_process")}
 
 
 def _relative(path: str) -> str | None:
@@ -140,9 +148,15 @@ def _pop() -> None:
         _stack[-1][1].start()
 
 
+def _caches():
+    return [item for item in gc.get_objects() if isinstance(item, functools._lru_cache_wrapper)
+            and getattr(item, "__module__", "").split(".", 1)[0] in OWN]
+
+
 def _snapshot() -> None:
+    _warm.update(id(item) for item in _caches() if item.cache_info().currsize)
     for name, module in list(sys.modules.items()):
-        if name.split(".", 1)[0] == "tensor_engine":
+        if name.split(".", 1)[0] in ("tensor_engine", "tests") and name not in MACHINERY:
             space = vars(module)
             _namespaces[name] = (dict(space), {key: type(value)(value) for key, value in space.items()
                                                if type(value) in CONTAINERS})
@@ -150,8 +164,9 @@ def _snapshot() -> None:
 
 def _same(container, copy) -> bool:
     """Whether a container still holds its copy's members (by identity)."""
-    if isinstance(copy, dict):
-        return container.keys() == copy.keys() and all(container[key] is copy[key] for key in copy)
+    if isinstance(copy, Mapping):
+        return len(container) == len(copy) and all(key in container and container[key] is value
+                                                   for key, value in copy.items())
     return len(container) == len(copy) and all(a is b for a, b in zip(container, copy)) if isinstance(copy, list) \
         else {id(member) for member in container} == {id(member) for member in copy}
 
@@ -174,10 +189,8 @@ def _reset() -> None:
                     space[key].extend(copy)
                 else:
                     space[key].update(copy)
-    cached.clear()
-    for item in gc.get_objects():
-        if isinstance(item, functools._lru_cache_wrapper) and \
-                getattr(item, "__module__", "").split(".", 1)[0] in OWN:
+    for item in _caches():
+        if id(item) not in _warm:
             item.cache_clear()
 
 
@@ -217,11 +230,9 @@ def pytest_runtest_protocol(item, nextitem):
     unit = schedule.unit_of(item.nodeid)
     if not _namespaces:
         _snapshot()     # after collection: what the test modules set up at import is kept
+        _reset()        # (memos warmed by collection)
     if _stack[-1][0] != f"unit:{unit}":
         _push(f"unit:{unit}")
-    for name, defs in item._fixtureinfo.name2fixturedefs.items():
-        if defs and defs[-1].scope != "function":
-            _users.setdefault(f"{name}@{defs[-1].baseid}", set()).add(unit)
     journal = Path(tempfile.mkstemp(suffix=".reads")[1])
     os.environ[read_stamp.JOURNAL] = str(journal)
     try:
@@ -235,6 +246,15 @@ def pytest_runtest_protocol(item, nextitem):
         if nextitem is None or schedule.unit_of(nextitem.nodeid) != unit:
             _pop()
             _reset()
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_teardown(item):
+    """The wider fixtures the test used, those `getfixturevalue` asked for included (before teardown drops them)."""
+    request = getattr(item, "_request", None)
+    for fixture in request._fixture_defs.values() if request else ():
+        if fixture.scope != "function":
+            _users.setdefault(f"{fixture.argname}@{fixture.baseid}", set()).add(schedule.unit_of(item.nodeid))
 
 
 def pytest_sessionfinish(session):

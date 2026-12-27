@@ -87,6 +87,40 @@ def test_a_statement_doing_more_than_binding_reaches_the_importer_closure(repo, 
     assert picked(repo, data, change(repo, "tensor_engine/a.py", text)) == {"tests/test_a.py", "tests/test_b.py"}
 
 
+def reads(name):
+    return f"from tensor_engine.a import {name}\n\n\ndef g():\n    return {name}\n"
+
+
+AB = {"tests/test_a.py", "tests/test_b.py"}
+
+
+@pytest.mark.parametrize("files,path,old,new,rows,expected", [
+    ({"tensor_engine/a.py": "T = {}\n", "tensor_engine/b.py": reads("T"),
+      "tensor_engine/c.py": "import tensor_engine.a as a\n\na.T['x'] = 1\n"},
+     "tensor_engine/c.py", "= 1", "= 2", {}, AB | {"tests/test_c.py"}),                 # mutates another's value
+    ({"tensor_engine/a.py": "R = {}\n\n\nclass C:\n    R['a'] = 1\n", "tensor_engine/b.py": reads("R")},
+     "tensor_engine/a.py", "= 1", "= 2", {}, AB),                                       # from a class body
+    ({"tensor_engine/a.py": "K = 1\n\n\ndef _f(x):\n    return x + K\n\n\nT = tuple(map(_f, [0]))\n",
+      "tensor_engine/b.py": reads("T")},
+     "tensor_engine/a.py", "K = 1", "K = 2", {"import_lines": {"tensor_engine/a.py": [5]}}, AB),  # via a function
+    ({"tensor_engine/a.py": "from contextvars import ContextVar\n\nVAR = ContextVar('v')\n_t = VAR.set(1)\n",
+      "tensor_engine/b.py": reads("VAR")},
+     "tensor_engine/a.py", "set(1)", "set(2)", {}, AB),                                 # a method that acts
+    ({"tensor_engine/a.py": 'S = """\n# v=1\n"""\n', "tensor_engine/b.py": reads("S")},
+     "tensor_engine/a.py", "v=1", "v=2", {}, AB),                                       # a comment-like string line
+    ({"tensor_engine/a.py": 'if __name__ != "__main__":\n    K = 1\n', "tensor_engine/b.py": reads("K")},
+     "tensor_engine/a.py", "K = 1", "K = 2", {}, AB),                                   # a branch that runs
+    ({"tensor_engine/a.py": "K = 1\n", "tensor_engine/b.py":
+      "import tensor_engine.a as a\n\nmod = a\n\n\ndef g():\n    return [getattr(mod, x) for x in dir(mod)]\n"},
+     "tensor_engine/a.py", "K = 1", "K = 2", {}, AB),                                   # read by computed names
+], ids=["foreign-mutation", "class-body", "through-function", "acting-method", "string", "not-main", "dynamic"])
+def test_a_change_reaching_a_unit_indirectly_selects_it(repo, files, path, old, new, rows, expected):
+    for name, text in files.items():
+        change(repo, name, text)
+    data = mapped(repo, **rows)
+    assert picked(repo, data, change(repo, path, files[path].replace(old, new))) == expected
+
+
 def test_a_data_file_reaches_its_readers_and_an_unread_one_nothing(repo):
     units = {**UNITS, "tests/test_c.py": [*UNITS["tests/test_c.py"], "docs/notes.md"]}
     data = mapped(repo, units=units)
