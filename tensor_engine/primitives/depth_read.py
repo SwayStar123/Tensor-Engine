@@ -543,7 +543,7 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f") -> tuple
     conformance case's settings (``kwargs``, `validate.conformance`'s), the init rendered for ``optimizer``: on its
     gradient row and on its damped statistic (a vector's: Adam's sqrt(v), the gradient's degree). A case passes one
     optimizer for all its runs: the bend is the same under each of its optimizers
-    (`test_final_gain_bend_is_the_same_under_each_case_optimizer`)."""
+    (`test_final_gain_bend_is_adams`)."""
     from ..validate import DEFAULT_RATIOS, Deviation
     bend = final_gain_bend(graph, optimizer, gain, kwargs["base"], kwargs.get("base_depth", {}),
                            kwargs["batch"], kwargs["seq"], kwargs.get("ratios", DEFAULT_RATIOS),
@@ -563,11 +563,11 @@ def query_moments(model, start, seq: int) -> dict[str, list[tuple[float, tuple[f
     """Per read of the stack ``start`` starts, by query: each block's copy's (consumer gradient's mean square, its
     sources' predicted RMS: the start, the entries written so far and the partial sum), the gradient times the sources'
     `key_share` the query's gradient's mean square over N (`state_share`), in units of the gradient after the reads
-    behind the blocks' normalisers. The gradients follow the forward's stated model backward, at init: a read sends each source
-    its consumer's gradient over the sources' summed mean square, less the normaliser's 1 / N; a branch's backward
-    gain is its forward one, its write's mean square over its unit input (exact for a linear branch; a nonlinearity's
-    or an attention's own constant is not derived); gradients from distinct reads add in mean square. Models branches
-    each written after its own read onto a growing partial sum, and one read after the blocks."""
+    behind the blocks' normalisers. The gradients follow the forward's stated model backward, at init: a read sends
+    each source its consumer's gradient over the sources' summed mean square, less the normaliser's 1 / N; a branch's
+    backward gain is its forward one, its write's mean square over its unit input (exact for a linear branch; a
+    nonlinearity's or an attention's own constant is not derived); gradients from distinct reads add in mean square.
+    Models branches each written after its own read onto a growing partial sum, and one read after the blocks."""
     from ..roles import blocks
     block = blocks(model.graph)[start.output.name]
     rms = model.predicted_rms(seq)
@@ -626,9 +626,6 @@ def bend_inputs(graph, optimizer, kwargs: dict) -> dict[str, tuple[tuple, float]
     from ..solve import derive_for, evaluate_resolved
     from ..torch_model import AxisRatios, GraphModel, Shape
     from ..validate import DEFAULT_RATIOS
-    starts = [op for op in graph.ops if op.kind == DepthStack.kind]
-    if not starts:
-        return {}
     d = derive_for(graph, optimizer, init_independent_of=kwargs.get("init_independent_of", ("depth",)))
     init = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
                              d.evaluated_factors)
@@ -638,7 +635,7 @@ def bend_inputs(graph, optimizer, kwargs: dict) -> dict[str, tuple[tuple, float]
               for ratio in kwargs.get("ratios", DEFAULT_RATIOS)]
     ray = {"depth": Fraction(1)}
     inputs = {}
-    for start in starts:
+    for start in (op for op in graph.ops if op.kind == DepthStack.kind):
         by_model = [(query_moments(model, start, kwargs["seq"]), model.ctx.numel(start.output.dims))
                     for model in models]
         last = [op for op in graph.ops if op.kind == DepthRead.kind and stack_start(op.inputs[0]) is start][-1]

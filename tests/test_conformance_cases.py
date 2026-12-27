@@ -166,6 +166,7 @@ def _case_run(kind, axis, opt):
     """One run of a case (`ConformanceCase.measure`): its checks and its derivation, shared across the case's runs."""
     case = _cases()[kind]
     assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
+    case.deviations()       # built before the patch below, so that their derivations are shared on disk
     with _deriving(_shared_derivation(case, opt)) as derived:
         checks = tuple(case.measure(axis, _optimizer(opt)))
     (derivation,) = derived
