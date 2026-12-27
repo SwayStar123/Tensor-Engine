@@ -531,15 +531,18 @@ def test_derive_reports_the_backward_regimes_without_an_optimizer():
 
 @pytest.mark.parametrize("cut", ["frozen", "stop_gradient"])
 def test_random_backward_independence_is_not_stated_where_no_trained_gradient_passes(cut):
-    assert _carriers(_readout_chain(cut)) == set()
-    assert _carriers(_readout_chain(cut), SUMMED_BACKWARD_NONCANCELLATION) == set()
+    from tensor_engine import ADAM, derive_for
+    d = derive_for(_readout_chain(cut), ADAM)
+    assert _carried(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE) == set()
+    assert _carried(d, SUMMED_BACKWARD_NONCANCELLATION) == set()
 
 
 def test_random_backward_independence_passes_a_frozen_parameter():
     """A frozen W still reads W^T g on V's gradient path; it carries nothing itself."""
-    assert_carriers(_carriers(_readout_chain("frozen W")), {"V"}, ("frozen W chain", "random"))
-    assert_carriers(_carriers(_readout_chain("frozen W"), SUMMED_BACKWARD_NONCANCELLATION), {"V"},
-                    ("frozen W chain", "summed"))
+    from tensor_engine import ADAM, derive_for
+    d = derive_for(_readout_chain("frozen W"), ADAM)
+    assert_carriers(_carried(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE), {"V"}, ("frozen W chain", "random"))
+    assert_carriers(_carried(d, SUMMED_BACKWARD_NONCANCELLATION), {"V"}, ("frozen W chain", "summed"))
 
 
 @pytest.mark.parametrize("optimizer, sign", [("SGD", False), ("ADAM", True), ("MUON", False)])
@@ -554,10 +557,10 @@ def test_backward_alignment_rests_on_the_parameters_upstream_of_a_grown_part(opt
     opt = getattr(tensor_engine, optimizer)
     assert_carriers(_carriers(_readout_chain(out_width=1), BACKWARD_ALIGNMENT, opt), {"V", "W"},
                     ("grown part", optimizer, "wide"))
-    assert_carriers(_carriers(_readout_chain(), BACKWARD_ALIGNMENT, opt), {"V"},        # W's own grown part only
-                    ("grown part", optimizer, "narrow"))
+    d = tensor_engine.derive_for(_readout_chain(), opt)
+    assert_carriers(_carried(d, BACKWARD_ALIGNMENT), {"V"}, ("grown part", optimizer, "narrow"))
     for tested_use in (TESTED_USE_NONCANCELLATION, declared_positions(Mono())):
-        assert _carriers(_readout_chain(), tested_use, opt) == ({"V", "W", "R"} if sign else set())
+        assert _carried(d, tested_use) == ({"V", "W", "R"} if sign else set())
 
 
 def test_backward_alignment_rests_on_the_parameters_upstream_with_independent_updates():
@@ -576,13 +579,14 @@ def test_backward_regimes_are_read_from_the_claims(monkeypatch):
     on."""
     from dataclasses import replace
 
-    from tensor_engine import SGD, claims
+    from tensor_engine import SGD, claims, derive_for
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT, Stated
     from tests.patching import patch_claim
     other = Stated("other alignment", "a replaced regime")
     patch_claim(monkeypatch, claims, "LINEAR_BACKWARD_ALIGNED", replace(claims.LINEAR_BACKWARD_ALIGNED, regime=other))
-    assert_carriers(_carriers(_readout_chain(out_width=1), other, SGD), {"V", "W"}, ("replaced alignment", "SGD"))
-    assert _carriers(_readout_chain(out_width=1), BACKWARD_ALIGNMENT, SGD) == set()
+    d = derive_for(_readout_chain(out_width=1), SGD)
+    assert_carriers(_carried(d, other), {"V", "W"}, ("replaced alignment", "SGD"))
+    assert _carried(d, BACKWARD_ALIGNMENT) == set()
 
 
 @pytest.mark.parametrize("out_width, carriers", [(0, {"V"}), (1, {"V", "W"})])
@@ -711,7 +715,7 @@ def test_backward_regimes_skip_uses_the_loss_gradient_does_not_reach():
     d = derive_for(g, ADAM)
     assert backward_regimes(g, d.assumptions, d.scales) == {
         "V": (BACKWARD_ALIGNMENT, SUM_TERM_MOMENTS, TESTED_USE_NONCANCELLATION, declared_positions(Mono()))}
-    assert _carriers(g) == set()
+    assert _carried(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE) == set()
 
 
 @pytest.mark.parametrize("gradient_scale", ["init", "training"])
@@ -822,19 +826,18 @@ def test_short_convolution_backward_regimes_reach_upstream(zero_init, taps):
     passes the one the taps have, S's own gradient neither; both are about the sum over the taps, so a fixed kernel
     (every real one) states neither. At the init gradient scale, so the random readout R's grown part does not act;
     Adam's eps onset reading at the training scale (`solve.eps_readings`) states its alignment on V too."""
-    from tensor_engine import Graph
+    from tensor_engine import ADAM, Graph, derive_for
     from tensor_engine.assumptions import BACKWARD_ALIGNMENT
     from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE
     g = Graph()
     d_in, n, out, kernel = g.dim("in"), g.dim("hidden", width=1), g.dim("out"), g.dim("kernel", taps=taps)
     h = g.linear(g.input("x", d_in, encoding="dense"), n, "V")
     g.loss(g.linear(g.shortconv(h, kernel, "S", zero_init=zero_init), out, "R"))
-    init = Assumptions(gradient_scale="init")
+    d = derive_for(g, ADAM, Assumptions(gradient_scale="init"))
     reached = {"V"} if taps else set()
-    assert_carriers(_carriers(g, TAP_INDEPENDENCE, assumptions=init), set() if zero_init else reached,
+    assert_carriers(_carried(d, TAP_INDEPENDENCE), set() if zero_init else reached,
                     ("short convolution", "tap", zero_init, taps))
-    assert_carriers(_carriers(g, BACKWARD_ALIGNMENT, assumptions=init), reached,
-                    ("short convolution", "alignment", zero_init, taps))
+    assert_carriers(_carried(d, BACKWARD_ALIGNMENT), reached, ("short convolution", "alignment", zero_init, taps))
 
 
 class _ShortConvContext:
@@ -1477,13 +1480,14 @@ def test_aligned_members_are_read_from_the_shared_claim(monkeypatch):
     """Replacing claims.SPARSE_ALIGNED_SUM's regime moves what both readers' upstream parameters rest on."""
     from dataclasses import replace
 
-    from tensor_engine import claims
+    from tensor_engine import ADAM, claims, derive_for
     from tensor_engine.assumptions import ALIGNED_MEMBERS, Stated
     from tests.patching import patch_claim
     other = Stated("other members", "a replaced regime")
     patch_claim(monkeypatch, claims, "SPARSE_ALIGNED_SUM", replace(claims.SPARSE_ALIGNED_SUM, regime=other))
-    assert_carriers(_carriers(_routed_experts(), other), {"A", "B"}, ("routed experts", None))
-    assert _carriers(_routed_experts(), ALIGNED_MEMBERS) == set()
+    d = derive_for(_routed_experts(), ADAM)
+    assert_carriers(_carried(d, other), {"A", "B"}, ("routed experts", None))
+    assert _carried(d, ALIGNED_MEMBERS) == set()
 
 
 def _stream_graph(normalized):
