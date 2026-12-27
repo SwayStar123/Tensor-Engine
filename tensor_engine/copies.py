@@ -115,8 +115,8 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
             name = op.output.name
             carried = any(t.name in tensors for t in op.inputs) or axis in {op.output.dims[j].name
                                                                              for j in of(op).copy_axes(op)}
-            # a table fixed only by permuting its two copy axes together (c1 I + c2 11^T) has unequal slices: only a
-            # rule reading that null (`Primitive.reads_paired`) takes it as undeviated
+            # a table fixed only by permuting its two copy axes together (c1 I + c2 11^T) has unequal slices: only
+            # rules reading that null (`Primitive.reads_paired`) take it as undeviated
             paired_in = any(t.name in paired for t in op.inputs)
             if (name in tensors and of(op).equivariant_at(op, axis) and carried
                     and (of(op).reads_paired or not paired_in)):
@@ -124,6 +124,10 @@ def flows(graph: Graph) -> tuple[Flow, ...]:
                 if not of(op).alike_at(op, axis):
                     paired.add(name)
                 sources[name] = [t.name for t in op.inputs if t.name in tensors] + streams.get(name, [])
+        # a paired tensor read by any other rule, or by the loss or a return, deviates fully
+        ends = {t.name for t in graph.loss_inputs + graph.return_inputs}
+        derived -= {name for name in paired if name in ends or any(
+            not of(op).reads_paired for op in graph.ops if any(t.name == name for t in op.inputs))}
         # the largest set closed under: exact sources, no per-copy parameter (one not indexed by the axis is shared)
         exact = set(derived)
         while broken := {name for name in exact if any(s not in exact for s in sources[name])

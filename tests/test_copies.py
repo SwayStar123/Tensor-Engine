@@ -763,13 +763,17 @@ def test_a_table_permutes_only_when_both_axes_permuted_together_fix_it(table, pe
 
 @pytest.mark.skipif(not core.available(), reason="the paired action is decided by the verified core")
 def test_a_paired_table_flows_only_into_a_rule_reading_its_null():
-    """I + z has unequal slices: a mix over its rows (whose copy rule reads identical slices) deviates fully, not
-    derived; the multi-stream residual reads its mixing's deviation from c1 I + c2 11^T and keeps the flow."""
+    """I + z has unequal slices: read by a mix (whose copy rule reads identical slices) it deviates fully, so the mix
+    weights' gradient <g, z + e_i> is live; the multi-stream residual reads its mixing's deviation from c1 I + c2 11^T
+    and keeps the flow."""
     g, v = _tabled([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]])
-    w = g.act(g.input("logits", (v.dims[0],), encoding="dense"), "sigmoid", name="w")
+    tokens = g.input("tokens2", g.dim("vocab3"))
+    w = g.act(g.linear(tokens, (v.dims[0],), "Ww"), "sigmoid", name="w")
     out = g.mix(w, v, v.dims[0], "read")
     g.loss(g.linear(out, g.dim("vocab2"), "head"), CROSS_ENTROPY)
     flow, = copies.flows(g)
-    assert "V" in flow.derived and "read" not in flow.derived
+    assert not {"V", "read"} & flow.derived
+    d = derive_for(g, ADAM)
+    assert d.grad["w"] is not None and d.deviation[("V", "n")] is not None
     hyper, = copies.flows(conformance_graph(near_identity=True, streams=4))
     assert {"B", "res"} <= hyper.derived
