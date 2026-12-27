@@ -55,9 +55,10 @@ def test_a_linear_chain_at_random_logits_sums_its_target_mean_over_the_uses(opti
 @pytest.mark.parametrize("optimizer, off", (("sgd", ("W_0", "W_out")), ("adam", ("W_out",))))
 def test_the_gain_gate_catches_the_target_mean_read_independent(monkeypatch, optimizer, off):
     """Mutant: no coherent part: the gains leave their band."""
+    measured = _measured(optimizer, 2)
     monkeypatch.setattr(Linear, "_population", lambda *args: 0.0)
     with pytest.raises(AssertionError) as caught:
-        assert_gains_within(predict(_chain(2), OPTIMIZERS[optimizer], BASE, {}, BATCH, SEQ), _measured(optimizer, 2),
+        assert_gains_within(predict(_chain(2), OPTIMIZERS[optimizer], BASE, {}, BATCH, SEQ), measured,
                             lambda key: True, lambda key: BUDGETS[optimizer])
     assert all(f"('{name}', 0), 'off'" in str(caught.value) for name in off)
 
