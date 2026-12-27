@@ -10,12 +10,12 @@ object it shares with the arguments, or with an engine module's binding, as a re
 path from the arguments, through containers and attributes but not sets, or by its module and name): a reader gets
 its own copy of the rest, its arguments untouched. A call taking under `MIN_SECONDS` is not stored."""
 import ast
-import builtins
 import copyreg
 import functools
 import gc
 import hashlib
 import importlib
+import importlib.abc
 import io
 import os
 import pickle
@@ -117,8 +117,6 @@ class Pristine:
     def __init__(self):
         self.seen: dict[str, dict] = {}
         self.environ = self.variables()
-        self.pending = False    # an engine module was still being imported at the last note
-        self.noting = False     # (a snapshot's own imports note nothing)
         self.patching: dict[int, object] = {}    # id -> a patcher holding an engine container patched
         self.contexts: dict[ContextVar, object] = {}     # engine context variable -> its value as imported
 
@@ -187,30 +185,24 @@ class Pristine:
                 gc.freeze()
         return any(getattr(owner, "__dict__", None) is value and type(owner).__module__ in self.seen for owner in owners)
 
-    def note(self) -> list[str]:
-        """Snapshot each engine module whose import finished since the last note; their names."""
-        if self.noting:
-            return []
-        self.noting = True
-        try:
-            return self._note()
-        finally:
-            self.noting = False
-
-    def _note(self) -> list[str]:
-        new, self.pending = [], False
+    def note(self) -> None:
+        """Snapshot each imported engine module not yet seen (one still being imported raises: it would never be)."""
         for name, module in list(sys.modules.items()):
-            if name in self.seen or not (name == ENGINE or name.startswith(ENGINE + ".")) or module is None:
-                continue
-            spec = getattr(module, "__spec__", None)
-            if spec is not None and getattr(spec, "_initializing", False):
-                self.pending = True
-                continue
-            self.seen[name] = self.bindings(module)
-            self.contexts |= {var: var.get(None) for key, var in vars(module).items()
-                              if isinstance(var, ContextVar) and (name, key) not in METERS}
-            new.append(name)
-        return new
+            if engine_module(name) and module is not None and name not in self.seen:
+                spec = getattr(module, "__spec__", None)
+                if spec is not None and getattr(spec, "_initializing", False):
+                    raise RuntimeError(f"{name} is still being imported: its bindings as imported are unknown")
+                self.imported(module)
+
+    def imported(self, module) -> None:
+        """Snapshot ``module`` as its code finished running, unless seen (a reload or re-import is compared with the
+        first import's bindings)."""
+        name = module.__name__
+        if name in self.seen:
+            return
+        self.seen[name] = self.bindings(module)
+        self.contexts |= {var: var.get(None) for key, var in vars(module).items()
+                          if isinstance(var, ContextVar) and (name, key) not in METERS}
 
     @staticmethod
     def bindings(module) -> dict:
@@ -388,31 +380,45 @@ class _Named(dict):
         return globals()[key]
 
 
-def noting(original):
-    """An import function that snapshots each engine module as its import finishes (`Pristine.note`)."""
-    count = [0]
+def engine_module(name: str) -> bool:
+    return name == ENGINE or name.startswith(ENGINE + ".")
 
-    @functools.wraps(original)
-    def imported(*args, **kwargs):
-        try:
-            return original(*args, **kwargs)
-        finally:
-            if len(sys.modules) != count[0] or pristine.pending:
-                count[0] = len(sys.modules)
-                pristine.note()
-    return imported
+
+class Snapshots(importlib.abc.MetaPathFinder):
+    """Finds an engine module with the finders after it and has its loader snapshot it once its code ran
+    (`Pristine.imported`): only real imports pay, not the engine's many function-level imports of loaded modules."""
+
+    def find_spec(self, name, path, target=None):
+        if not engine_module(name):
+            return None
+        for finder in sys.meta_path:
+            if finder is self or not hasattr(finder, "find_spec"):
+                continue
+            spec = finder.find_spec(name, path, target)
+            if spec is not None:
+                if spec.loader is not None:
+                    spec.loader.exec_module = snapshotting(spec.loader.exec_module)
+                return spec
+        return None
+
+
+def snapshotting(run):
+    """A loader's ``exec_module`` that snapshots the module it ran."""
+    @functools.wraps(run)
+    def exec_module(module):
+        run(module)
+        pristine.imported(module)
+    return exec_module
 
 
 def install(nonce: str) -> None:
     """Route this process's boundary calls through the cache of run ``nonce``, and snapshot engine modules as they are
     imported."""
     run[0] = nonce
-    bootstrap = sys.modules["importlib._bootstrap"]
     pristine.watch()
-    builtins.__import__ = noting(builtins.__import__)
-    bootstrap._gcd_import = noting(bootstrap._gcd_import)
+    sys.meta_path.insert(0, Snapshots())
+    pristine.note()
     for module_name, function in BOUNDARIES:
         module = importlib.import_module(module_name)
         setattr(module, function, wrap(getattr(module, function)))
-        pristine.note()
         pristine.seen[module_name] = pristine.bindings(module)     # the cache's wrappers are the bindings as imported
