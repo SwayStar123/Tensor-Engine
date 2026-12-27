@@ -737,8 +737,9 @@ _HELD = "a crossed fan's init, held (injected)"
 _PREMISE_CASES = {
     **{("individual note", kind): (Checked.KEPT, Var(rule, owners[0]), f"{rule}[{owners[0]}]: injected", owners)
        for kind, owners in _KIND_OWNERS.items() for rule in ["alpha" if kind in ("factor", "tied module") else "sigma"]},
-    **{("group note", kind): (Checked.KEPT, None, "every sigma / mu / alpha over (width): injected",
-                              sum(_KIND_OWNERS.values(), ())) for kind in _KIND_OWNERS},
+    # One group verdict already checks every owner, including factors and both uses of the tied weight.
+    ("group note", "all"): (Checked.KEPT, None, "every sigma / mu / alpha over (width): injected",
+                           sum(_KIND_OWNERS.values(), ())),
     **{("held init", kind): (Checked.HELD, Var("sigma", owners[-1]), f"sigma[{owners[-1]}]: {_HELD}", owners[-1:])
        for kind, owners in _KIND_OWNERS.items() if kind != "factor"},
 }
