@@ -55,7 +55,8 @@ def test_a_gate_reading_a_residual_stream_states_its_pooled_energy():
 def test_the_pooled_reading_is_stated_just_outside_the_guard():
     """A random bias on KDA's bottleneck code gives each channel a persistent mean, so no law is derived and `pooled gate
     energy` is stated; a zero-init bias is the identity at init and passes the bottleneck's law."""
-    assert POOLED_GATE_ENERGY not in _stated(biased_bottleneck(zero_init=True))
+    zero = biased_bottleneck(zero_init=True)
+    assert POOLED_GATE_ENERGY not in _stated(zero) and gate_laws(zero.tensors["o"].producer)["decay"] is not None
     g = biased_bottleneck()
     assert POOLED_GATE_ENERGY in _stated(g) and gate_laws(g.tensors["o"].producer)["decay"] is None
 

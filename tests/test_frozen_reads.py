@@ -54,14 +54,15 @@ def _derived(build, assumptions=Assumptions(), held=False):
     return d, seen["inputs"], calls[-1]
 
 
-def _final(build, assumptions=Assumptions(), held=False):
-    """The derivation and the inputs of its final `_check_previous_solve`, a copy each call."""
-    return deepcopy(_derived(build, assumptions, held)[:2])
+def _final(build, assumptions=Assumptions(), held=False, *, shared=True):
+    """The derivation and the inputs of its final `_check_previous_solve`, a copy each call (``shared``=False: derived
+    afresh, for a patched engine whose derivation must not enter the cache)."""
+    return deepcopy((_derived if shared else _derived.__wrapped__)(build, assumptions, held)[:2])
 
 
 def _final_solve(build, assumptions=Assumptions()):
     """The inputs of the final `_solve`, and a re-solve of them at other reads."""
-    inputs, options = _derived(build, assumptions)[2]
+    inputs, options = deepcopy(_derived(build, assumptions)[2])
 
     def resolve(known):
         return solve._solve(*inputs[:3], known, *inputs[4:], **options)
@@ -306,7 +307,7 @@ def test_negative_control_an_attained_minimum_shrinking_as_the_read_falls_is_sta
             left = left + Mono.of(**{axis: -2 * left.const.get(axis) for axis in axes})
         return minimum(self, op, left, right)
     monkeypatch.setattr(solve._LPContext, "minimum", planted)
-    d, (graph, assumptions, known, zero, grown) = _final(moe_block, PURE)
+    d, (graph, assumptions, known, zero, grown) = _final(moe_block, PURE, shared=False)
     built = solve._built(graph, assumptions, known, zero, grown)
     system = frozen_reads.formal_system(graph, assumptions, known, zero, grown, built)
     assert _attained_minimums(system)
