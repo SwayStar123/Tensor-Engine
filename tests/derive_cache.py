@@ -58,6 +58,9 @@ MIN_SECONDS = 0.2
 COLD_SECONDS = 900     # a cold call's child outlasting this is stopped (and nothing shared)
 # the step meter the engine sets once per context and keeps (`exponents._counter`): an open budget is its state
 METERS = {("tensor_engine.exponents", "_STEPS")}
+# a caller's reading's memo of pure facts (`defn.memo.fact`, `validate.measure` opens one): a call made in it or not
+# returns the same
+MEMOS = {("tensor_engine.defn.memo", "_current")}
 ATOMS = (int, float, complex, str, bytes, bool, type(None), Fraction)
 depth = [0]
 run = [""]  # the run's nonce (`install`)
@@ -232,7 +235,7 @@ class Pristine:
                 continue
             self.seen[name] = self.bindings(module)
             self.contexts |= {var: var.get(None) for key, var in vars(module).items()
-                              if isinstance(var, ContextVar) and (name, key) not in METERS}
+                              if isinstance(var, ContextVar) and (name, key) not in METERS | MEMOS}
             new.append(name)
         return new
 

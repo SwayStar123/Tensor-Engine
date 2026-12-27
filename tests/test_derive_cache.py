@@ -12,6 +12,7 @@ import pytest
 
 import tensor_engine
 from tensor_engine import ADAM, derive_for, solve
+from tensor_engine.defn import memo
 from tensor_engine.exponents import _counter, search_budget
 from tensor_engine.rulelang.semantics import record_branches
 from tensor_engine.model_zoo.models import mlp
@@ -74,10 +75,12 @@ def test_a_memo_the_engine_rebuilds_after_an_undone_patch_leaves_the_engine_pris
     assert pristine.patches() == ()
 
 
-def test_an_observer_or_an_open_budget_leaves_the_engine_not_pristine():
+def test_an_observer_or_an_open_budget_leaves_the_engine_not_pristine_but_an_open_fact_memo_does_not():
     pristine = derive_cache.pristine
     _counter()        # the step meter a derive sets and keeps
     assert pristine.patches() == ()
+    with memo.scope():      # `validate.measure`'s memo of pure facts
+        assert pristine.patches() == ()
     with solve.solve_log():
         assert pristine.patches() != ()
     with search_budget(10):
