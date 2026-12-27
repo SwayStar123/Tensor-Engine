@@ -15,6 +15,7 @@ from tensor_engine.primitives import depth_read, residual
 from tensor_engine.primitives.base import derived_factor
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rulelang import Change, Require, semantics
+from tests.cached import cache
 from tests.patching import patch_claim, patch_depth_coherence
 
 WIDTH_RAYS = ((), ("inner",), ("outer",), ("inner", "outer"))
@@ -434,20 +435,26 @@ def test_solver_keeps_init_and_grown_stream_recurrences_separate():
     assert any(variable.kind == "Dprop_grown" for row in grown_rows for variable, _ in row.coeffs)
 
 
-def _propagation_coherence(depth, seed, zero_init):
-
-    from tensor_engine.torch_model import GraphModel, Shape, param_groups
-
-    torch.manual_seed(seed)
+@cache
+def _propagation_setup(zero_init):
+    """Depth and seed only select the execution shape and draw. Both initializations get their own solve."""
     graph = prenorm_mlp_stack(Mono.of(depth="-1/2"))
     init = {"W_b": "zero"} if zero_init else None
     derivation = derive_for(graph, SGD, init_independent_of=("depth",), init=init)
+    return graph, derivation, parameterize(derivation, SGD)
+
+
+def _propagation_coherence(depth, seed, zero_init):
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+
+    graph, derivation, rendered = _propagation_setup(zero_init)
+    torch.manual_seed(seed)
     shape = Shape(
         {"in": 64, "d_model": 64, "d_ff": 64, "out": 1},
         {"width": 1.0, "depth": float(depth)},
         {"stream": 1},
     )
-    model = GraphModel(graph, derivation, parameterize(derivation, SGD), shape).double()
+    model = GraphModel(graph, derivation, rendered, shape).double()
     initial_weights = [model.params[f"W_b__{layer}"].detach().clone() for layer in range(depth)]
     groups = param_groups(model, 1.0, optimizer=SGD, base_betas=(0.9, 0.99))
     optimizer = torch.optim.SGD(
