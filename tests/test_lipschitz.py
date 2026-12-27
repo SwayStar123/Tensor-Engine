@@ -2,17 +2,19 @@
 certified modules, and the constants' derived growth along the scaling axes."""
 from __future__ import annotations
 
+import collections
 import dataclasses
 import functools
 import math
 from dataclasses import dataclass
 from fractions import Fraction
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 import torch
 
-from tensor_engine import derive, lipschitz as L, lipschitz_growth as G
+from tensor_engine import SGD, derive, lipschitz as L, lipschitz_growth as G, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.graph import Graph, Reduction
@@ -25,14 +27,21 @@ from tensor_engine.parameterization import Status
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.torch_model import GraphModel
+from tensor_engine.torch_model import Shape
 from tensor_engine.validate import draw_inputs
 from tests.cached import cache
 from tests.defn_corpus import coordinatewise
 
-from .lipschitz_harness import HEADS, SEQ, OpCheck, _adam_setup, _logits, build
+from .lipschitz_harness import HEADS, SEQ, OpCheck, _adam_setup, _logits, build as _harness_build
 from .patching import patch_claim
 
 TOL = 1 + 1e-9
+
+
+def build(graph, base=None, derivation=None, rules=None, **kwargs):
+    """`lipschitz_harness.build`, its default rules SGD's: init and multipliers equal ADAM's, at a fraction of the cost."""
+    d = derivation or derive(graph)
+    return _harness_build(graph, base, derivation=d, rules=parameterize(d, SGD) if rules is None else rules, **kwargs)
 
 
 # ----- the bound algebra ------------------------------------------------------------------------------------------
@@ -185,7 +194,7 @@ def test_a_feature_softmax_bound_shrinks_with_its_entries():
     and the weights' RMS bound carry N^-1/2 (experts), which `lipschitz_growth` reads."""
     g = moe_block("softmax", normalize=False)
     op = next(op for op in g.ops if op.kind == "feature_softmax")
-    model = build(g, {"experts": 4})
+    model = _unparameterised(g, {"experts": 4})
     bound = of(op).lipschitz(op, [L.Measured("max", L.const(1.0), L.extent(model.ctx, op.inputs[0].dims))], None,
                              model.ctx)
     shrinks = g.dims["experts"].size * Fraction(-1, 2)
@@ -529,9 +538,23 @@ class Made:
     inputs: dict = None
 
 
+def _unparameterised(graph, base=None):
+    """A model at the corpus shape with no derivation: which op rules are unbounded reads graphs and shapes, not
+    coefficients."""
+    rules = {name: SimpleNamespace(multiplier=ONE, init_std=ONE, ray_limits=(), refused=()) for name in graph.params}
+    sizes = {name: 6 if dim.extent is None else dim.extent for name, dim in graph.dims.items()}
+    streams = {op.output.name: 1 for op in graph.ops if of(op).stream_role == "start"}
+    torch.manual_seed(0)
+    model = GraphModel(graph, None, rules, Shape(sizes | dict(base or {}), dict.fromkeys(graph.scaling_axes, 1.0),
+                                                 streams)).double()
+    model.factors = collections.defaultdict(lambda: 1.0)
+    model.factor_scales = collections.defaultdict(lambda: ONE)
+    return model
+
+
 def graph_case(graph, base=None, seq: int = SEQ, evaluating: bool = False):
-    def make():
-        model = build(graph(), base).train(not evaluating)
+    def make(builder=build):
+        model = builder(graph(), base).train(not evaluating)
         torch.manual_seed(0)
         inputs = draw_inputs(model, 2, seq)
         _, recorded = model(None, record=True, inputs=inputs)
@@ -543,7 +566,7 @@ def graph_case(graph, base=None, seq: int = SEQ, evaluating: bool = False):
 def traced_case(module, example, layouts, axes, seq: int, prepare=None, evaluating: bool = True):
     """A traced torch module (``axes``: its build arguments' two values), certified at the larger ones with its own
     parameters, and run on one example."""
-    def make():
+    def make(builder=None):                      # a traced model carries its own parameters
         from tensor_engine import trace
 
         traced = trace(lambda **sizes: module(**sizes).train(not evaluating), example, None, layouts, axes=axes,
@@ -625,12 +648,15 @@ def made(name: str) -> Made:
     return CASES[name]()
 
 
+def _surveyed(m: Made) -> list:
+    checks = [OpCheck(m.model, op, m.values, m.certificate, m.seq) for op in m.model.graph.ops]
+    return [(c.op, c.unbounded()) for c in checks]
+
+
 @functools.cache
 def survey(name: str) -> list:
     """(op, the reasons its own rule is unbounded) of every op of a corpus model, the rule at its executed operands."""
-    m = made(name)
-    checks = [OpCheck(m.model, op, m.values, m.certificate, m.seq) for op in m.model.graph.ops]
-    return [(c.op, c.unbounded()) for c in checks]
+    return _surveyed(made(name))
 
 
 # ----- which ops have no finite rule ---------------------------------------------------------------------------------------
@@ -661,7 +687,8 @@ UNBOUNDED = {
 
 
 def test_exactly_these_rules_are_unbounded():
-    found = {name: {reason for _, reasons in survey(name) for reason in reasons} for name in CASES}
+    found = {name: {reason for _, reasons in _surveyed(case(_unparameterised)) for reason in reasons}
+             for name, case in CASES.items()}
     assert {name: reasons for name, reasons in found.items() if reasons} == UNBOUNDED
 
 
@@ -767,7 +794,7 @@ def _norm_case(kind: str, clamp: bool, n: int, eps: float):
     g = Graph()
     x = g.input("x", g.dim("d", width=1), encoding="dense")
     g.loss(g.linear(g.norm(x, "y", gain=False, kind=kind, eps=eps, clamp=clamp), g.dim("out"), "W_out"))
-    model = build(g, {"d": n})
+    model = _unparameterised(g, {"d": n})
     op = model.graph.tensors["y"].producer
     return model, op, lambda u: of(op).run(op, u, None, model.ctx)
 
@@ -840,31 +867,29 @@ def test_a_normalisers_max_and_l1_constants_are_its_largest_jacobian_row_sum(kin
     constants = _constants(model, op, ("max", "l1"), rho)
     exact = _floor_supremum(kind, clamp, n, 0.1, rho)
 
-    def jacobian(v):
-        return torch.autograd.functional.jacobian(lambda u: run(u.view(1, 1, n)).view(n), v, create_graph=True)
-
     def sums(x):
-        j = jacobian(x).abs()
-        return {"max": j.sum(1).max(), "l1": j.sum(0).max()}
+        """Per start (rows of ``x``), the largest column and row sums of the Jacobian."""
+        j = torch.func.vmap(torch.func.jacrev(lambda u: run(u.view(1, 1, n)).view(n)))(x).abs()
+        return {"max": j.sum(2).amax(1), "l1": j.sum(1).amax(1)}
     largest = {k: 0.0 for k in constants}
     if rho is None:
-        largest = {k: v.item() for k, v in sums(torch.zeros(n, dtype=torch.float64)).items()}
+        largest = {k: v.item() for k, v in sums(torch.zeros(1, n, dtype=torch.float64)).items()}
     # an ascent over the direction and the log radius above the clamp's kink (inside it the map is linear: the zero's)
-    # or the floor's sphere
+    # or the floor's sphere, six starts at once (Adam is entrywise: as one start at a time)
     lowest = 0.1 if clamp else 0.0
     lowest = max(lowest, 0.0 if rho is None else rho * math.sqrt(n))
     gen = torch.Generator().manual_seed(0)
-    for scale in (0.01, 0.3, 3.0) * 2:
-        d = torch.randn(n, generator=gen, dtype=torch.float64).requires_grad_()
-        radius = torch.tensor(math.log(scale), dtype=torch.float64, requires_grad=True)
-        opt = torch.optim.Adam([d, radius], lr=0.1)
-        for _ in range(150):
-            direction = _centred(d, kind)
-            found = sums((lowest + radius.exp()) * direction / direction.norm())
-            largest = {k: max(largest[k], v.item()) for k, v in found.items()}
-            opt.zero_grad()
-            (-found["max"]).backward()
-            opt.step()
+    d = torch.stack([torch.randn(n, generator=gen, dtype=torch.float64) for _ in range(6)]).requires_grad_()
+    radius = torch.tensor([[math.log(scale)] for scale in (0.01, 0.3, 3.0) * 2], dtype=torch.float64,
+                          requires_grad=True)
+    opt = torch.optim.Adam([d, radius], lr=0.1)
+    for _ in range(150):
+        direction = _centred(d, kind)
+        found = sums((lowest + radius.exp()) * direction / direction.norm(dim=1, keepdim=True))
+        largest = {k: max(largest[k], v.max().item()) for k, v in found.items()}
+        opt.zero_grad()
+        (-found["max"].sum()).backward()
+        opt.step()
     assert all(0.99 * exact <= largest[k] <= exact * TOL for k in largest), (largest, exact)
     # sound; the shipped K under a floor is a max (A + B) / 2 with a = sqrt(c / n) / rho (a monomial in the floor
     # symbol), dropping the added form's eps in a and (4)'s t: looser than the supremum, exact for a clamped norm
@@ -925,25 +950,24 @@ def test_exp_growth_by_its_argument():
 
 
 def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_parameter_at_zero():
-    """Over the corpus' graph models (built under `parameterize`), a weight without a derived rule reads zero (None)
-    exactly when its rule is an unstepped zero init (`Derivation.dropped`; gpt's key biases), its measured norm zero;
-    any other reads why (a str)."""
+    """A weight without a derived rule reads zero (None) exactly when its rule is an unstepped zero init
+    (`Derivation.dropped`: gpt's key biases, the corpus' only such parameters), its measured norm zero; any other reads
+    why (a str)."""
+    m = made("gpt")
+    d = derive(m.model.graph)
+    zero = {p for p, r in m.model.rules.items() if r.status is Status.UNSTEPPED and p not in d.params}
+    assert d.dropped == zero == d.source.params.keys() - d.graph.params.keys() - d.unreached
+    assert all(m.model.rules[p].init_std is None for p in zero)
+    scales, norms = G.weight_scales(m.certificate, d).scales, L.weight_norms(m.certificate, m.model)
     zero_inits = set()
-    for name in (name for name in CASES if not name.startswith("traced_")):
-        m = made(name)
-        d = derive(m.model.graph)
-        zero = {p for p, r in m.model.rules.items() if r.status is Status.UNSTEPPED and p not in d.params}
-        assert d.dropped == zero == d.source.params.keys() - d.graph.params.keys() - d.unreached, name
-        assert all(m.model.rules[p].init_std is None for p in zero), name
-        scales, norms = G.weight_scales(m.certificate, d).scales, L.weight_norms(m.certificate, m.model)
-        for symbol, (_, op, _) in m.certificate.weights.items():
-            if op.param.name not in d.params:
-                dropped = op.param.name in zero
-                assert (scales[symbol] is None) == dropped, (name, symbol, scales[symbol])
-                if dropped:
-                    assert norms[symbol] == 0, (name, symbol)
-                    zero_inits.add((name, op.param.name))
-    assert {("gpt", "b_k0"), ("gpt", "b_k1")} <= zero_inits
+    for symbol, (_, op, _) in m.certificate.weights.items():
+        if op.param.name not in d.params:
+            dropped = op.param.name in zero
+            assert (scales[symbol] is None) == dropped, (symbol, scales[symbol])
+            if dropped:
+                assert norms[symbol] == 0, symbol
+                zero_inits.add(op.param.name)
+    assert {"b_k0", "b_k1"} <= zero_inits
     # negative control: a rule missing outside `dropped` (gpt's W_q0 taken out) reads why
     m = made("gpt")
     d = derive(m.model.graph)

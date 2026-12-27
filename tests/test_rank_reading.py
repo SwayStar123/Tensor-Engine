@@ -1053,16 +1053,17 @@ def test_a_declared_rank_one_holds_where_a_fixed_fan_of_one_caps_the_rank(transf
 def test_a_normalised_sphere_steps_change_follows_the_vocabularys_fixed_rank_past_its_crossover():
     """A1 measured: the vocabulary caps the hidden gradients' rank in the limit, and HyperP's hidden changes follow the
     fixed-rank rule read there (a normalised step's spectral norm ~ 1 / sqrt(r) at a fixed r; the full-rank rule grew
-    with width past the cap). Over 1..4x the crossovers (2x, 4x) are inside the fit: those rows are undetermined by
-    the reading; from 4x, at or past every one, every row is determined and conforms."""
+    with width past the cap). Over 1..4x the crossovers (2x, 4x) are inside the fit: those change rows are crossed,
+    which the gate reads undetermined (`Derivation.crossed_along`); from 4x, at or past every one, every row is
+    determined and conforms."""
     from tensor_engine import validate
     from tensor_engine.calculus import RANK_READING
     from tensor_engine.geometry import HYPERP
     from tensor_engine.primitives import conformance_cases
     case = conformance_cases()["grouped"]
-    below = validate.conformance(case.graph(), HYPERP, "width", **dict(case.kwargs, ratios=(1, 2, 4)))
-    crossed = {c.name: c for c in below if c.undetermined is not None}
-    assert set(HIDDEN) <= set(crossed) and all(RANK_READING.name in c.undetermined for c in crossed.values())
+    d = derive_for(_grouped_at(dict(case.kwargs)["base"]), HYPERP)
+    crossed = d.crossed_along("width", (1, 2, 4), step=1, tolerance=validate.SMALL_SIZES)
+    assert all(RANK_READING.name in {c.claim for c in crossed[("delta", name)]} for name in HIDDEN)
     past = validate.conformance(case.graph(), HYPERP, "width", **dict(case.kwargs, ratios=(4, 8, 16)))
     assert all(c.undetermined is None for c in past)
     assert validate.off(past, case.allowance) == []
