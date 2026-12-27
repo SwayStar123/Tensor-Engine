@@ -15,15 +15,7 @@ from tensor_engine.claims.attainment import (InitStructure, Key, Symbolic, Unatt
 from tensor_engine.claims.core import Bounds, shifted
 from tensor_engine.exponents import carries_axis
 from tensor_engine.onset import zero_at_init
-from tests.test_claims_positivity import (GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops,
-                                          returned)  # noqa: F401  (`returned`: every key the rules return)
-
-
-def test_every_claim_a_rule_reads_declares_its_bounds(returned):
-    """The claims behind every term the rules return, over the positivity graphs and configurations, declare what
-    their Lean conclusion pins: a term's type starts from its claim's."""
-    read = {key[2] for key in returned} - {"passthrough"}
-    assert not sorted(name for name in read if CLAIMS[name].bounds is None)
+from tests.test_claims_positivity import GRAPHS, _calls, _default_assumptions, _param_variants, distinct_ops
 
 
 def _exposure(factor) -> str:

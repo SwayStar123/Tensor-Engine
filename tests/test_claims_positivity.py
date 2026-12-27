@@ -12,12 +12,13 @@ rule routing for this area.
 """
 from __future__ import annotations
 
+import functools
 import inspect
 import math
 import types
 import typing
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from fractions import Fraction
 from functools import partial
 from typing import Callable, NamedTuple
@@ -270,13 +271,15 @@ def _default_assumptions(graph, defaults):
     return defaults[graph]
 
 
-def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
+def rule_keys(ops, defaults=None, copy: bool = False, resolved=None) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
     the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted key
     (upper_only: `attainment.Table`) needs only that factor's keys: its other factors decide nothing
-    (`attainment.settled`). ``copy``: the backward calls under the ops' copy rules (`Symbolic.run`'s ``copy``) alone."""
+    (`attainment.settled`). ``copy``: the backward calls under the ops' copy rules (`Symbolic.run`'s ``copy``) alone.
+    ``resolved``: the graphs' resolved `SYM_ASSUMPTIONS`, filled here and shared between calls."""
     defaults = {} if defaults is None else defaults
-    keys, resolved, symbolic, table = {}, {}, attainment.Symbolic(), attainment.attains_table()
+    resolved = {} if resolved is None else resolved
+    keys, symbolic, table = {}, attainment.Symbolic(), attainment.attains_table()
     for op, graph in ops:
         if graph not in resolved:
             with memoized({}):
@@ -496,6 +499,7 @@ def _patched(builder: str, call):
     original = getattr(Graph, builder)
     signature = inspect.signature(original)
 
+    @functools.wraps(original)          # patches nest: the outer one reads the builder's signature through this one
     def wrapper(*args, **kwargs):
         bound = signature.bind(*args, **kwargs)
         bound.apply_defaults()
@@ -504,16 +508,21 @@ def _patched(builder: str, call):
         yield
 
 
-def _first_call(make, builder: str) -> dict | None:
-    """The bound arguments of ``make``'s first call of ``builder`` (None: it makes none)."""
-    calls = []
+def _first_calls(make) -> dict[str, dict]:
+    """builder -> the bound arguments of ``make``'s first call of it, over every primitive's builders."""
+    calls = {}
 
-    def call(original, bound):
-        calls.append(dict(bound.arguments))
-        return original(*bound.args, **bound.kwargs)
-    with _patched(builder, call):
+    def recorder(builder):
+        def call(original, bound):
+            calls.setdefault(builder, dict(bound.arguments))
+            return original(*bound.args, **bound.kwargs)
+        return call
+
+    with ExitStack() as patches:
+        for builder in {b for p in primitives.PRIMITIVES.values() for b in p.builders}:
+            patches.enter_context(_patched(builder, recorder(builder)))
         make()
-    return calls[0] if calls else None
+    return calls
 
 
 def _variants(builder: str, args: dict) -> dict[str, dict]:
@@ -619,13 +628,13 @@ def _literal_members(prefix, builder, args) -> list[tuple[str, str, bool]]:
 
 def _signature_configurations() -> tuple[dict, frozenset, list[tuple[str, str, bool]]]:
     """Graph makers by configuration name, builders no graph calls, and allowed literal members."""
-    cases = primitives.conformance_cases()
+    cases, first_calls = primitives.conformance_cases(), functools.cache(_first_calls)     # each maker built once
     found, uncalled, literals = {}, set(), []
     for kind in sorted(primitives.PRIMITIVES):
         makers = ([cases[kind].graph] if kind in cases else []) + GRAPHS
         for builder in primitives.PRIMITIVES[kind].builders:
             prefix = f"{kind}.{builder}"
-            make, args = next(((m, a) for m in makers if (a := _first_call(m, builder)) is not None), (None, None))
+            make, args = next(((m, first_calls(m)[builder]) for m in makers if builder in first_calls(m)), (None, None))
             if make is None:
                 uncalled.add(prefix)
                 continue
@@ -777,18 +786,37 @@ def distinct_ops(ops, defaults) -> list:
     return list(first.values())
 
 
+@cache
+def _built() -> list:
+    return [make() for make in GRAPHS]
+
+
+@cache
+def _instrumented() -> tuple:
+    """`rule_keys`'s arguments over `_built`, shared by the fixtures: the distinct ops, their default assumptions and
+    the resolved ones (filled by the first `rule_keys` call)."""
+    defaults = {}
+    ops = distinct_ops(((op, graph) for graph in _built() for op in graph.ops), defaults)
+    return ops, defaults, {}
+
+
 @pytest.fixture(scope="module")
 def returned():
-    defaults = {}
-    ops = ((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops)
-    return rule_keys(distinct_ops(ops, defaults), defaults)
+    ops, defaults, resolved = _instrumented()
+    return rule_keys(ops, defaults, resolved=resolved)
 
 
 @pytest.fixture(scope="module")
 def copy_returned():
-    defaults = {}
-    ops = ((op, graph) for graph in (make() for make in GRAPHS) for op in graph.ops)
-    return rule_keys(distinct_ops(ops, defaults), defaults, copy=True)
+    ops, defaults, resolved = _instrumented()
+    return rule_keys(ops, defaults, copy=True, resolved=resolved)
+
+
+def test_every_claim_a_rule_reads_declares_its_bounds(returned):
+    """The claims behind every term the rules return, over the positivity graphs and configurations, declare what
+    their Lean conclusion pins: a term's type starts from its claim's."""
+    read = {key[2] for key in returned} - {"passthrough"}
+    assert not sorted(name for name in read if CLAIMS[name].bounds is None)
 
 
 def test_every_upper_claim_term_a_copy_rule_reads_has_an_entry(copy_returned):
@@ -872,7 +900,7 @@ def test_attains_has_every_op_kind(direction, returned):
 def stated_by_kind():
     """Per op kind, the names of what its primitive states for its ops on the instrumented graphs."""
     found: dict[str, set[str]] = {}
-    for graph in (make() for make in GRAPHS):
+    for graph in _built():
         for op in graph.ops:
             found.setdefault(op.kind, set()).update(s.name for s in primitives.of(op).stated(op))
     return found

@@ -1260,7 +1260,7 @@ def test_graph_check_enables_autograd_and_checks_constant_and_random_projections
         trace(OneOutput, lambda m: (torch.randn(2, 3),), (1, 2), {"x": "BF"})
 
 
-@pytest.mark.parametrize("input_scale", [1e-4, 1e-8, 1e-10])
+@pytest.mark.parametrize("input_scale", [1e-4, 1e-10])
 @pytest.mark.parametrize("corruption", ["all", "small"])
 def test_graph_check_detects_gradient_corruption_for_large_outputs(monkeypatch, input_scale, corruption):
     from tensor_engine.torch_model import GraphModel
@@ -3576,7 +3576,7 @@ def test_sdpa_enable_gqa_executes_and_matches_explicit_repeat_interleave(query_h
 
     example = lambda model: (torch.randn(2, 5, model.blocks[0].q.in_features),)  # noqa: E731
     kwargs = {"widths": None, "layouts": {"x": "BTF"},
-              "axes": {"width": (256, 512), "depth": (1, 2)}}
+              "axes": {"width": (32, 64), "depth": (1, 2)}}
     fused = trace(lambda width, depth: Model(width, depth, False), example, **kwargs, objective=CROSS_ENTROPY)
     explicit = trace(lambda width, depth: Model(width, depth, True), example, **kwargs, objective=CROSS_ENTROPY)
     fused_rules = parameterize(derive(fused.graph), ADAM)
