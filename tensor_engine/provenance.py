@@ -419,7 +419,8 @@ class InitProvenance:
     transposes: dict[str, set] = field(default_factory=dict)         # tensor -> W^T products it depends on
     lineage: dict[str, dict] = field(default_factory=dict)           # tensor -> the source entries it reads (`lineage`)
     contractions: list[Contraction] = field(default_factory=list)
-    zdot: list[str] = field(default_factory=list)                    # W x products with a W^T input (TP's Z-dot)
+    zdot: dict[str, tuple[str, ...]] = field(default_factory=dict)   # W x products with a W^T input (TP's Z-dot): the
+                                                                     # vectors fed to W's other side
     pretrained: frozenset = frozenset()                              # pretrained parameters (rows not independent)
     reread: frozenset = frozenset()     # parameters whose entries more than one read sees (`reread_params`)
     inputs: frozenset = frozenset()                                  # graph inputs (sources of the data law)
@@ -697,7 +698,7 @@ def _sweep(graph: Graph, written: dict[str, tuple[dict, dict, dict]], zero: froz
                          mixed=mixed, zeros=zeros)
     deterministic = set(zeros)
     par, data, trans, lin = out.parity, out.data_parity, out.transposes, out.lineage
-    sweep, shadow = Sweep(out), Sweep(replace(out, parity=data, contractions=[], zdot=[]), data=True)
+    sweep, shadow = Sweep(out), Sweep(replace(out, parity=data, contractions=[], zdot={}), data=True)
     for t in graph.tensors.values():
         if t.producer is None:
             par[t.name], trans[t.name], lin[t.name] = Parity(), set(), lineage.source(t.name, t.dims)
