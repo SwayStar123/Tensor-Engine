@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 from _pytest.reports import TestReport
 
-from tests import schedule, verdicts
+from tests import schedule, suite_budget, verdicts
 from tests.child_process import cores
 from tests.schedule import (FILE_MEMORY, FILE_TIMES, FIRST, READERS, ROOT, SUITE_SECONDS,
                             WORKERS, projected_run, read, suite_files, unit_of, weights)
@@ -81,6 +81,13 @@ def test_the_full_suite_fits_one_box_in_an_hour():
     wall = read(FILE_TIMES)["wall"]
     assert wall is not None, "no measured reference run: a train's full run on the reference box records one"
     assert wall <= SUITE_SECONDS
+
+
+def test_the_tables_stay_within_the_suite_budget():
+    """No change increases suite time: the recorded tables' worker-seconds and projected wall exceed the ratcheted
+    budget (`tests/suite_budget.json`) by no more than the measured run-to-run noise."""
+    budget = read(suite_budget.BUDGET)
+    assert not suite_budget.over(budget, suite_budget.measured(read(FILE_TIMES), read(FILE_MEMORY)))
 
 
 def _suite_items(request):

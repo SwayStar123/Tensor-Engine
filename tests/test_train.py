@@ -10,6 +10,7 @@ JSON file."""
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -20,8 +21,9 @@ from tests.child_process import cores
 
 ROOT = Path(__file__).resolve().parent.parent
 # the real runner, plugin and the modules they import; the toy's build and regen are stubs
-COPIED = ["tools/train.py", "tools/verdict.py", "tests/verdicts.py", "tests/schedule.py", "tests/child_process.py",
-          "tests/lean_runner.py", "tests/read_stamp.py"]
+COPIED = ["tools/train.py", "tools/verdict.py", "tools/premerge.py", "tests/verdicts.py", "tests/schedule.py",
+          "tests/child_process.py", "tests/lean_runner.py", "tests/read_stamp.py", "tests/map_mode.py",
+          "tests/disk_cache.py", "tests/derive_cache.py", "tests/cached.py", "tests/suite_budget.py"]
 # the real conftest's verdicts wiring: options, configure, deselection
 CONFTEST = """
 import pytest
@@ -175,6 +177,8 @@ def toy(tmp_path):
               "tests/__init__.py": "", "tests/conftest.py": CONFTEST, "tests/test_fake.py": PASSING,
               "tests/file_times.json": json.dumps({"seconds": {}, "wall": None}),
               "tests/file_memory.json": json.dumps({"fresh": 0.5, "units": {}}),
+              "tests/suite_budget.json": json.dumps({"worker_seconds": 1e6, "wall": 1e6, "noise": {
+                  "unit": 0.1, "total": 0.01, "runs": 3, "units": 1}}),
               "tests/known_reds.txt": HEADER, "shared.txt": "base\n", "gen.txt": "1\n"}
     commit(clone, files, "init")
     git(clone, "push", "-q", "origin", "HEAD:master")
@@ -246,11 +250,13 @@ def test_a_green_train_lands_each_branch_and_the_runners_commit(toy):
     assert log(bare) == ["Train 1: generated files and the run's tables", "work", "work", "other", "init"]
     assert git(bare, "show", "master:gen.txt") == "3"
     runner = set(git(bare, "diff", "--name-only", "master~1", "master").split())
-    assert "gen.txt" in runner and runner <= {"gen.txt", "tests/file_memory.json"}
+    assert "gen.txt" in runner and runner <= {"gen.txt", "tests/file_memory.json", "tests/file_times.json"}
     assert not (home / "1/env").exists()
     assert "Co-Authored-By: Someone" in git(bare, "log", "-1", "--format=%B", "master~1")
     line = report(home)
     assert "landed one=" in line and " two=" in line and " runner=" in line and "wall " in line
+    ratcheted = json.loads((home / "tables" / git(bare, "rev-parse", "master") / "suite_budget.json").read_text())
+    assert ratcheted["worker_seconds"] < 1e6 and ratcheted["wall"] < 1e6      # the post-merge run's, lowered
 
 
 @pytest.mark.parametrize("fault", [False, True])
@@ -267,6 +273,24 @@ def test_a_conflicting_branch_is_skipped_and_the_rest_land(toy, fault):
 
 
 @pytest.mark.parametrize("fault", [False, True])
+def test_a_branch_adding_test_cost_beyond_its_band_is_dropped_with_its_number(toy, fault):
+    """A new test sleeping 3 s costs 3 worker-s against a band of 3.09 x 10% x sqrt(2 x 3^2) = 1.3 s; offset by
+    speeding up a test of master's that slept 4 s, it costs -1 s."""
+    bare, clone, home = toy
+    on_master(clone, {"tests/test_slow.py": "import time\n\n\ndef test_slow():\n    time.sleep(4)\n"})
+    added = {"tests/test_new.py": "import time\n\n\ndef test_new():\n    time.sleep(3)\n"}
+    branch(clone, "costly", added if fault else {**added, "tests/test_slow.py": PASSING})
+    branch(clone, "light", {"a.txt": "a"})
+    done = start(clone, home, "costly", "light")
+    assert done.returncode == 0, done.stdout + done.stderr
+    line = report(home)
+    assert ("skipped costly (adds 3." in line) == fault
+    cost = float(re.search(r"cost costly ([-+][\d.]+) worker-s", line).group(1))
+    assert ("landed costly=" not in line and cost > 1.3) if fault else ("costly=" in line and cost < 0)
+    assert "landed" in line and "light=" in line
+
+
+@pytest.mark.parametrize("fault", [False, True])
 def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the_whole_suite(toy, fault):
     """test_b fails only after test_a: the rerun keeps its unit's order, so it is not flaky."""
     bare, clone, home = toy
@@ -277,7 +301,7 @@ def test_a_branch_failing_alone_on_master_is_dropped_and_the_next_round_runs_the
     assert log(bare)[1:] == ["work"] * (1 if fault else 2) + ["init"]
     assert ("skipped red (fails alone on master: tests/test_order.py::test_b" in report(home)) == fault
     assert ("2 rounds" in report(home)) == fault
-    assert runs(home).count("other") == (2 if fault else 1)
+    assert runs(home).count("other") == (4 if fault else 3)       # cost, each verify round, post-merge
 
 
 @pytest.mark.parametrize("fault", [False, True])
@@ -375,7 +399,7 @@ def test_a_failure_of_masters_is_excepted_and_one_failing_twice_there_joins_its_
     assert json.loads(baseline.read_text()) == ["tests/test_broken.py::test_broken"] if fault else not baseline.exists()
     branch(clone, "two", {"b.txt": "b"})
     assert start(clone, home, "two", n=2).returncode == 0
-    assert (first, runs(home).count("broken") - first) == (5, 1 if fault else 5)
+    assert (first, runs(home).count("broken") - first) == (5, 2 if fault else 6)     # train 2's post-merge run too
     assert "fails on master too, not listed: tests/test_broken.py::test_broken" in report(home, 2)
 
 
@@ -383,8 +407,8 @@ def test_listed_reds_are_excepted_passing_ones_cleared_and_a_flaky_failure_repor
     bare, clone, home = toy
     listed = "tests/test_listed.py::test_fake\ntests/test_fake.py::test_fake\ntests/test_skipped.py::test_fake\n"
     on_master(clone, {"tests/test_listed.py": FAILING, "tests/test_skipped.py": SKIPPED,
-                      "tests/known_reds.txt": HEADER + listed})
-    branch(clone, "flaky", {"tests/test_flaky.py": FLAKY})
+                      "tests/known_reds.txt": HEADER + listed, "tests/test_flaky.py": FLAKY})
+    branch(clone, "flaky", {"a.txt": "a"})      # (no test files: the cost phase runs none of them)
     done = start(clone, home, "flaky")
     assert done.returncode == 0, done.stdout + done.stderr
     assert git(bare, "show", "master:tests/known_reds.txt") == \
@@ -434,7 +458,7 @@ def test_a_runner_killed_while_rerunning_a_re_squashed_train_reruns_it_before_la
         assert done.returncode != 0 and "work" not in log(bare), done.stdout + done.stderr
         done = resume(home)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert runs(home).count("killer") == (2 if kill else 1)
+    assert runs(home).count("killer") == (3 if kill else 2)       # and the post-merge run
     assert log(bare)[-3:] == ["work", "other", "init"]
 
 
@@ -527,11 +551,12 @@ def test_a_killed_run_resumes_without_rerunning_finished_units(toy):
     collects as the others: the finished units read once) and its test, passing on the rerun, is flaky."""
     bare, clone, home = toy
     names = ("a", "kill", "z", "zcrash")
-    branch(clone, "one", {f"tests/test_{name}.py": NOTED.replace("{name}", name) for name in names})
+    on_master(clone, {f"tests/test_{name}.py": NOTED.replace("{name}", name) for name in names})
+    branch(clone, "one", {"a.txt": "a"})        # (no test files: the cost phase runs none of them)
     done = start(clone, home, "one")
     assert done.returncode == 0, done.stdout + done.stderr
     runs = (home / "runs.log").read_text().split()
-    assert (runs.count("a"), runs.count("kill"), runs.count("z")) == (1, 2, 1)
+    assert (runs.count("a"), runs.count("kill"), runs.count("z")) == (2, 3, 2)      # verify, then post-merge
     assert json.loads((home / "1/state.json").read_text())["segments"] == 2
     assert "flaky tests/test_zcrash.py::test_zcrash" in report(home)
 

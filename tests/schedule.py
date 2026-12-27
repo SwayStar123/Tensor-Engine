@@ -379,8 +379,8 @@ def update_tables(units, collected, reference, whole, only=None, fresh=None, wal
         seconds = {unit: [max(round(row["seconds"], 1), 0.1), row["items"]] for unit, row in units.items()
                    if reference or unit not in times["seconds"]}
         if reference or seconds:
-            kept = {"wall": round(wall, 1)} if reference else {k: v for k, v in times.items() if k == "wall"}
-            write(FILE_TIMES, {"seconds": merged(times["seconds"], seconds), **kept})
+            write(FILE_TIMES, {"seconds": merged(times["seconds"], seconds),
+                               "wall": round(wall, 1) if reference else times["wall"]})
             written.append("times")
     if only != "times":
         memory = read(FILE_MEMORY)
