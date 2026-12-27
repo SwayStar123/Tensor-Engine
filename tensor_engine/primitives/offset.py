@@ -97,23 +97,18 @@ class Offset(Primitive):
 
     def conformance_case(self):
         from functools import partial
-        from ..bounds import UPPER
-        from ..validate import SMALL_SIZES, ConformanceCase, Deviation, powered_seeds
+        from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds
         from .hyper_residual import conformance_graph
         # an identity table as a stream mixing (hyper-connections' I + D), D's logits scaled by an O(1) 0.1: at D =
-        # Theta(1) the sizes cross from D to I inside the ratios. Below width 128 delta head is short of its head update
-        gradient = Deviation("grad", "B", UPPER, "the mixing's gradient <g_i, x_j> meets the copies' common part, "
-                             "which the stream's normalised readers make orthogonal to the gradient: below the "
-                             "Cauchy-Schwarz reading (claims.COEFFICIENT_GRADIENT) its parameters' rows carry as upper "
-                             "bounds", axis="width")
+        # Theta(1) the sizes cross from D to I inside the ratios. Below width 128 delta head is short of its head update;
+        # depth from 8 blocks, where the depth-summed disagreement separates from one block's
         return ConformanceCase(graph=partial(conformance_graph, near_identity=True, streams=4, logit_scale=0.1),
                                allowance=SMALL_SIZES, axes=("width", "depth"), optimizers=("adam", "muon"),
                                kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "d_ff": 64}),
                                        ("ratios", (4, 8, 16, 32)),
                                        ("base_depth", {"stream": 2}), ("batch", 2), ("seq", 4),
-                                       ("seeds", powered_seeds(37)), ("gradient_scale", "init"),
-                                       ("init_independent_of", ())),
-                               deviations=lambda: (gradient,))
+                                       ("seeds", powered_seeds(63)), ("gradient_scale", "init"),
+                                       ("init_independent_of", ())))
 
 
 def fixed_table(op, x, floor=None):

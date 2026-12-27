@@ -298,10 +298,13 @@ def _independence_counts(d, readers, uncounted: frozenset[tuple[int, int]]) -> t
     other unattained source (``uncounted``, `solve.unattained_paths`: an upper-only term, a coherent copy sum, a weight
     zero at init). Along an axis the gradient scale discounts every count on (`rules.gradient_common`: sqrt(count) at
     init) the gradient is the rule's stated independence reading, below the claim's bound (the full count): EXACT.
-    None (an empty tuple) where a reader fails that."""
+    None (an empty tuple) where a reader fails that, or reads the copies through a part along their mean a reader blind
+    to its scale projects out (`copies.rescales_at`): the independence reading meets that mean, which it does not
+    attain."""
+    from .copies import rescales_at
     counts = []
     for op, i in readers:
-        if (op.output.name in d.unattained_grads[1] or (id(op), i) in uncounted
+        if (op.output.name in d.unattained_grads[1] or (id(op), i) in uncounted or rescales_at(op)
                 or not (found := _unattained_counts(d.graph, op, i))):
             return ()
         counts += found

@@ -6,10 +6,11 @@ from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from types import SimpleNamespace
 
 from . import core, provenance, rules
 from .assumptions import EXACT_COPIES, Propagation, Stated
-from .exponents import Mono, message, mono_max
+from .exponents import ONE, Mono, message, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
@@ -17,7 +18,8 @@ from .rules import CHANGE_CHANNELS, Channel, ParamScales
 from .claims import HYPER_DEVIATION_SUM
 from .claims.core import claim_reads
 from .rulelang import (Absent, And, Cat, Change, Claim, Cond, Deviation, DeviatingAlong, Each, Emit, Expr, FixedSums,
-                       If, Item, Let, Not, OnCopies, Or, Ref, Scale, Str, StrIn, Sum, Times)
+                       Flag, If, Item, Let, Not, OnCopies, Or, Ref, Scale, Str, StrIn, Sum, Times)
+from .rulelang import vocabulary
 from .rulelang.vocabulary import fixes_sums
 
 COPY_DEVIATION = Stated(
@@ -587,10 +589,10 @@ def deviations(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, 
 
 def kept_over_depth(op: Op, axis: str, init_terms: list, trained_terms: list, a) -> tuple[list, list]:
     """A stream update's added deviation terms, each block's (its run without the incoming stream's deviation), kept
-    over its `Primitive.deviation_depth` blocks: the init part's orthogonal across blocks (claims.HYPER_DEVIATION_SUM)
-    unless the blocks are one (`rules.stream_depth_tied`), the trained part's as `rules.depth_coherence` reads the
-    deviation channel's."""
-    depth = of(op).deviation_depth(op, axis)
+    over its `Primitive.deviation_depth` blocks (O(1) so far at its block's earliest layer, as `rulelang` reads a
+    stream op's depth): the init part's orthogonal across blocks (claims.HYPER_DEVIATION_SUM) unless the blocks are one
+    (`rules.stream_depth_tied`), the trained part's as `rules.depth_coherence` reads the deviation channel's."""
+    depth = ONE if vocabulary.earliest(op, op.output, a) else of(op).deviation_depth(op, axis)
     gain = rules.aligned_gain(depth, rules.depth_coherence(Channel.DEVIATION, op, a))
     init = ([t + gain for t in init_terms] if rules.stream_depth_tied(op, a) else
             [e for t in init_terms for e in HYPER_DEVIATION_SUM.exponent(depth=depth, deviation=t)])
@@ -605,11 +607,31 @@ def cut_stream(op: Op, values: list) -> list:
 
 @functools.cache
 def rescales(kind: str) -> bool:
-    """Whether a primitive's deviation rule hands back a part along the copies' mean (`Channel.RESCALING`)."""
+    """Whether a primitive's deviation rule can hand back a part along the copies' mean (`Channel.RESCALING`)."""
     from .primitives import PRIMITIVES
     rs = PRIMITIVES[kind].rule_set
     return rs is not None and any(isinstance(n, Emit) and n.channel == Channel.RESCALING
                                   for n in _executed(rs.delta, lambda cond: None))
+
+
+def rescales_at(op: Op) -> bool:
+    """Whether op's deviation rule, its flags read off op, hands back a part along the copies' mean: op's readings of
+    the copies rest on a reader blind to their scale projecting it out (`FORCING_ALONG_THE_MEAN`)."""
+    if not rescales(op.kind):
+        return False
+    rs = of(op).rule_set
+    decide = lambda c: _evaluate(c, lambda atom: _flag(atom, op))     # noqa: E731
+    return any(isinstance(n, Emit) and n.channel == Channel.RESCALING for n in _executed(rs.delta, decide))
+
+
+def _flag(c, op: Op) -> bool | None:
+    """A `Flag` op alone settles (None: any other condition, or a flag reading more than op: undecided, both arms)."""
+    if not isinstance(c, Flag):
+        return None
+    try:
+        return bool(vocabulary.FLAGS[c.name](SimpleNamespace(op=op)))
+    except AttributeError:      # it reads the call's scales or assumptions
+        return None
 
 
 @contextmanager
