@@ -15,6 +15,7 @@ torn last line (a killed run) is cut before the next segment appends.
 import hashlib
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -32,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 READS = "unit_reads"    # a user property: the unit's reads, on its last report
 WATCH = pytest.StashKey["ReadWatch"]()
 FINISHED = "verdicts_finished"      # a worker's input: the units the controller found finished at its start
+TEST_MODULE = re.compile(r"tests/test_[^/]*\.py")     # `schedule.suite_files`' pattern
 CHILD = "<child process>"       # in a unit's reads: it started a process, whose reads are not seen
 
 
@@ -299,9 +301,10 @@ def tables(record: Record, only=None) -> str:
 
 class ReadWatch:
     """A worker's reads per unit: the Python files whose code starts (`sys.monitoring`, each code object's first start
-    per unit), the files `tests.read_stamp` sees opened, listed or merged from a disk-cache stamp, and `CHILD` when it
-    starts a process (whose reads are not seen, but a disk-cache build's). Not seen: what an earlier unit of the worker
-    computed and cached."""
+    per unit), the files `tests.read_stamp` sees opened, listed (a directory: its path and "/"; the root: "/") or merged
+    from a disk-cache stamp, and `CHILD` when it starts a process (whose reads are not seen, but a disk-cache build's).
+    The worker's first unit also gets its collection's reads (but a process started then). What an earlier unit of the worker read and cached is
+    its, not this one's (`carry` adds them)."""
     TOOL = 4    # a `sys.monitoring` tool id no standard tool takes
     SPAWNS = frozenset({"subprocess.Popen", "os.posix_spawn", "os.exec", "os.system", "os.fork"})
 
@@ -315,12 +318,13 @@ class ReadWatch:
         monitoring.register_callback(self.TOOL, monitoring.events.PY_START, self._started)
         monitoring.set_events(self.TOOL, monitoring.events.PY_START)
         self.files: set[str] = set()
+        self.started = False
         self.disable = monitoring.DISABLE
         read_stamp.sinks.append(self.files)
         sys.addaudithook(self._audit)
 
     def _audit(self, event, args):
-        if event in self.SPAWNS:
+        if event in self.SPAWNS and self.started:     # (not the worker's start-up: xdist runs `uname`)
             self.files.add(CHILD)
 
     def _started(self, code, offset):
@@ -328,7 +332,9 @@ class ReadWatch:
         return self.disable
 
     def begin(self):
-        self.files.clear()
+        if self.started:
+            self.files.clear()      # (the first unit keeps the collection's)
+        self.started = True
         sys.monitoring.restart_events()
 
     def end(self) -> list[str]:
@@ -339,23 +345,44 @@ class ReadWatch:
                 relative = Path(os.path.realpath(name)).relative_to(ROOT).as_posix()
             except ValueError:
                 continue
-            if not any(part.startswith(".") or part == "__pycache__" for part in relative.split("/")) and \
+            if relative == ".":
+                found.add("/")
+            elif not any(part.startswith(".") or part == "__pycache__" for part in relative.split("/")) and \
                     (ROOT / relative).exists():
-                found.add(relative)
+                found.add(relative + "/" if (ROOT / relative).is_dir() else relative)
         return sorted(found)
 
 
 def carry(old: Path, new: Path) -> list[str]:
     """Write ``new``: ``old``'s header for this checkout (its tree and core) and, when the core is ``old``'s (a worker
     loads it once, so a unit's reads miss it), the verdicts of the units of a file the checkout still has that failed
-    nothing and read none of the files ``old``'s tree and this one differ in (nor `CHILD`, nor unrecorded reads); the
-    units it leaves out (returned)."""
+    nothing and read none of the files ``old``'s tree and this one differ in (nor `CHILD`, nor unrecorded reads), with
+    a unit's reads taken as its own and those of every unit its worker ran before it (whose cached results it may have
+    used) but their test modules' own source; the units it leaves out (returned)."""
     record, root, core = Record(old), ROOT, core_digest()
     found = subprocess.run(["git", "diff", "--name-only", "--no-renames", record.header["tree"], "HEAD"], cwd=root,
                            capture_output=True, text=True, check=True)
-    changed = {*found.stdout.split(), CHILD}
-    kept = {unit: line for unit, line in record.verdicts.items() if not line["failed"] and line["reads"] is not None
-            and not changed & set(line["reads"]) and (root / file_of(unit)).exists() and record.header["core"] == core}
+    changed = found.stdout.split()
+    reads, before, segment = {}, {}, 0
+    for line in lines(old)[1:]:
+        segment += "segment" in line
+        if "unit" in line:
+            worker = (segment, line["worker"])
+            earlier = before.get(worker, set())
+            reads[line["unit"]] = None if earlier is None or line["reads"] is None else earlier | set(line["reads"])
+            before[worker] = None if reads[line["unit"]] is None else \
+                earlier | {read for read in line["reads"] if not TEST_MODULE.fullmatch(read)}
+
+    def untouched(unit):
+        seen = reads[unit]
+        if seen is None or CHILD in seen or seen & set(changed):
+            return False
+        listed = [read.lstrip("/") for read in seen if read.endswith("/")]
+        return not any(path.startswith(directory) for directory in listed for path in changed)
+
+    kept = {unit: {**line, "reads": sorted(reads[unit])} for unit, line in record.verdicts.items()
+            if not line["failed"] and untouched(unit) and (root / file_of(unit)).exists() and
+            record.header["core"] == core}
     header = {**record.header, "tree": tree(root), "core": core}
     text = "".join(json.dumps(line) + "\n" for line in [header, {"carried": record.header["tree"]}, *kept.values()])
     temp = new.with_name(f"{new.name}.{os.getpid()}.tmp")

@@ -1,10 +1,11 @@
 """tools/train.py on a toy repository: it lands one squash commit per branch and its own commit of generated files and
 tables after one checkpointed run, skips (each against its clean case) an unreviewed or conflicting branch, one stale
 alone on master, one failing alone on master and one ending the shortest failing prefix, rerunning after a drop only
-the units that failed or read a changed file; a check of master's runs once per master sha; it refuses generated files
-regen cannot fix before the full run, a stale base, a moved master and a tree mismatch; a killed run resumes without
-rerunning finished units. `tools/verdict.py` posts a review only on the branch's current head and carries it over a
-clean master merge alone. GitHub's commit statuses are a fake `gh` over a JSON file."""
+the units that failed or read a changed file; a check of master's runs once per master sha; it refuses a blame run that
+does not finish, generated files regen cannot fix (before the full run), a stale base, a moved master and a tree
+mismatch; a killed run resumes without rerunning finished units. `tools/verdict.py` posts a review only on the
+branch's current head and carries it over a clean master merge alone. GitHub's commit statuses are a fake `gh` over a
+JSON file."""
 import importlib.util
 import json
 import os
@@ -89,12 +90,12 @@ def note(name):
     with open(pathlib.Path(os.environ["TRAIN_HOME"]) / "runs.log", "a") as log:
         log.write(name + "\\n")
 """
-# reads helper.py's code (a unit's recorded read), noting each run
-READER = """import helper
-from tests.noted import note
+# reads helper.py when it runs (after test_other on the one worker: test_other read nothing it cached), noting each run
+READER = """from tests.noted import note
 
 
 def test_reader():
+    import helper
     note("reader")
     assert helper.value()
 """
@@ -271,6 +272,20 @@ def test_a_branch_failing_alone_on_master_is_dropped_and_only_the_units_it_touch
     assert ("skipped red (fails alone on master: tests/test_red.py::test_fake" in report(home)) == fault
     assert ("2 rounds" in report(home)) == fault
     assert (runs(home).count("reader"), runs(home).count("other")) == ((2 if fault else 1), 1)
+
+
+@pytest.mark.parametrize("fault", [False, True])
+def test_a_blame_run_that_does_not_finish_refuses_the_train_instead_of_dropping_a_branch(toy, fault):
+    """The red test kills its session when it runs alone on master (under ~/train/N/trees), as an OOM kill would."""
+    bare, clone, home = toy
+    red = FAILING.replace("    assert False", "    import os, signal\n    if '/trees/' in os.getcwd():\n"
+                                               "        os.kill(os.getppid(), signal.SIGKILL)\n    assert False")
+    branch(clone, "red", {"tests/test_red.py": red if fault else FAILING})
+    branch(clone, "good", {"a.txt": "a"})
+    done = start(clone, home, "red", "good")
+    assert done.returncode == (2 if fault else 0), done.stdout + done.stderr
+    assert ("refused: b0 did not finish" in report(home)) == fault
+    assert log(bare).count("work") == (0 if fault else 1)
 
 
 @pytest.mark.parametrize("fault", [False, True])

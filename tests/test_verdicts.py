@@ -50,6 +50,7 @@ from tests.child_process import cores
 def test_a():
     cores()
     open(os.environ["README"]).read()
+    os.listdir(os.path.join(os.path.dirname(os.environ["README"]), "docs"))
 """
 
 
@@ -106,27 +107,30 @@ def test_a_killed_run_resumes_from_its_verdicts_and_refuses_another_tree_or_core
 
 
 def test_a_unit_records_the_files_it_executes_and_opens_and_not_an_earlier_units(tmp_path):
-    """test_a's unit calls `tests/child_process.py` and reads README.md; test_b's, run after it in the same process,
-    reads neither (a watch not reset per unit would charge them to it)."""
-    root = suite(tmp_path, {"test_a.py": READS, "test_b.py": "def test_b():\n    pass\n"})
+    """test_a's unit calls `tests/child_process.py`, reads README.md and lists docs/; test_b's, run after it in the same
+    process, does none of it (a watch not reset per unit would charge them to it); the first unit also gets what the
+    collection read (test_b's module imports `tools/regen.py`)."""
+    root = suite(tmp_path, {"test_a.py": READS, "test_b.py": "import tools.regen\n\n\ndef test_b():\n    pass\n"})
     verdicts = tmp_path / "verdicts.jsonl"
     done = pytest_run(root, tmp_path, f"--verdicts={verdicts}", "--record-reads")
     assert done.returncode == 0, done.stdout + done.stderr
     reads = {unit: set(line["reads"]) for unit, line in Record(verdicts).verdicts.items()}
-    assert {"README.md", "tests/child_process.py"} <= reads["test_a.py"]
-    assert not {"README.md", "tests/child_process.py"} & reads["test_b.py"]
+    assert {"README.md", "tests/child_process.py", "docs/", "tools/regen.py"} <= reads["test_a.py"]
+    assert not {"README.md", "tests/child_process.py", "docs/", "tools/regen.py"} & reads["test_b.py"]
 
 
 @pytest.mark.parametrize("core", ["same", "rebuilt"])
 def test_only_passed_units_reading_nothing_changed_carry_to_another_tree(tmp_path, monkeypatch, core):
-    """Of the units each reading a file, the one whose file changed, a failed one, one starting a process and one
-    without recorded reads rerun; the rest carry, unless the core changed."""
-    root = suite(tmp_path, {f"test_{name}.py": "" for name in "abcde"} | {"a.txt": "a", "b.txt": "b"})
+    """a.txt changes. Rerun: the unit reading it, one listing the root, a failed one, one starting a process, one
+    without recorded reads, and one run after the reader on its worker (it may have used what the reader cached);
+    the one reading only b.txt carries, unless the core changed."""
+    root = suite(tmp_path, {f"test_{name}.py": "" for name in "abcdefg"} | {"a.txt": "a", "b.txt": "b"})
     header = {"tree": module.tree(root), "core": "same", "selection": ["."], "partial": [], "workers": 2, "cores": 4}
-    reads = {"a": ["a.txt"], "b": ["b.txt"], "c": ["b.txt"], "d": ["b.txt", CHILD], "e": None}
-    units = [{"unit": f"test_{name}.py", "worker": "gw0", "items": 1, "seconds": 1.0, "passed": [],
+    reads = {"a": ("gw0", ["a.txt"]), "b": ("gw1", ["b.txt"]), "c": ("gw2", ["b.txt"]),
+             "d": ("gw3", ["b.txt", CHILD]), "e": ("gw4", None), "f": ("gw0", ["b.txt"]), "g": ("gw5", ["/"])}
+    units = [{"unit": f"test_{name}.py", "worker": worker, "items": 1, "seconds": 1.0, "passed": [],
               "failed": [f"test_{name}.py::test"] if name == "c" else [], "settled": True, "memory": None,
-              "start_gib": None, "reads": read, "at": 1.0} for name, read in reads.items()]
+              "start_gib": None, "reads": read, "at": 1.0} for name, (worker, read) in reads.items()]
     old, new = tmp_path / "old.jsonl", tmp_path / "new.jsonl"
     old.write_text("".join(json.dumps(line) + "\n" for line in [header, {"segment": 0.0}, *units]))
     (root / "a.txt").write_text("changed")

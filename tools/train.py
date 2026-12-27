@@ -3,33 +3,26 @@ tips, checks master's copy of this file out under ~/train/N/runner (``TRAIN_HOME
 enabled systemd unit (`--foreground`: in this shell), which runs `run N` through the phases, the state in
 ~/train/N/state.json, so a restarted box continues where it stopped:
 
-- build: squash each branch alone onto the base (its own tree; one without its review's success at its head,
-  `tools/verdict.py`, one conflicting with master or adding nothing is skipped), then the rest in order into the train
-  tree (a conflicting one skipped).
-- preflight (minutes): the `generated` checks (`tools/regen.py`) on each branch alone, in parallel with master's when
-  its baseline lacks them; a branch failing one master passes is skipped. The train tree: build the core, run the
-  checks, `tools/regen.py --stale` with their failures (the generators they name, their readers, the unchecked ones),
-  commit what it rewrote as the runner's commit, and refuse if a check still fails where master passes.
-- verify: the whole suite on the train tree, checkpointed (`tests/verdicts.py`: a killed run resumes from its
-  verdicts). Excepted: the tree's `tests/known_reds.txt` and master's failures in its baseline. The other failures
-  rerun once in parallel (workers split) on the train tree (a pass: flaky, reported with both logs), on each branch
-  alone on master, and on master for those its baseline lacks; a branch reproducing one is dropped, a failure master
-  also fails is excepted and reported, and one no single branch reproduces drops the branch ending the shortest failing
-  prefix (bisection; each prefix built and regenerated as the train). After a drop the train is rebuilt (squashes
-  are three-way merges: it differs from the verified tree only in the dropped branches' and the generated files) and
-  the next round reruns only the units that failed or read a changed file (or started a process), keeping the others'
-  verdicts (`tests.verdicts carry`; all rerun when the core changed).
-- land: write the tables from the run (`file_times.json` with the measured wall time on the reference box, from a
-  whole round only; `file_memory.json`, `file_reads.json`) and drop the known reds that passed, into the runner's
-  commit; push one squash commit per branch and that commit, never forced, then record the pushed sha's baseline.
+- build: squash each branch alone onto the base in its own tree (skipped: no review success at its head,
+  `tools/verdict.py`; a conflict with master; nothing added), then the rest in order into the train tree.
+- preflight (minutes): the `generated` checks on each branch alone, in parallel with master's unless its baseline is
+  whole; a branch failing one master passes is skipped. On the train: build the core, run the checks, rerun the
+  generators of the failed ones (`tools/regen.py --stale`) as the runner's commit; refuse if one still fails.
+- verify: the whole suite, checkpointed (`tests/verdicts.py`). Excepted: `tests/known_reds.txt` and master's baseline.
+  Other failures rerun once, in parallel, on the train (a pass: flaky), on each branch alone and on master (what its
+  baseline lacks): a branch reproducing one is dropped, one master fails is excepted and reported; if no branch
+  reproduces any, bisection over prefixes (each built as the train) drops the branch ending the shortest failing one.
+  After a drop the next round reruns only the units that failed or read a file the rebuilt train changed
+  (`tests.verdicts carry`).
+- land: write the tables (`file_times.json` with the measured wall only from a whole round on the reference box),
+  drop the known reds that passed, push one squash commit per branch and the runner's, never forced; record the pushed
+  sha's baseline.
 
-Master's baseline: ~/train/baselines/<sha>.json, {"whole", "ran", "failed"}: a landed train's run (whole) or the nodes
-judging ran on master (partial), so a master sha's tests run once. Refusals (the train stops, nothing pushed): no
-branch squashed or every branch dropped, a core or regen failure, generated files stale after regen, stale base (master
-moved before verification ended), a run that does not finish, tree mismatch (the train tree, its verdicts or the
-runner's commit differ from what was verified), moved master. Never resolves a conflict, edits hand-written code or
-decides a finding. `start N --baseline` runs the suite on master alone, records its baseline and writes
-~/train/N/known_reds.txt (its failures that failed again) for a reviewed PR: the only way ids enter the list. Each
+Master's baseline, ~/train/baselines/<sha>.json {"whole", "ran", "failed"}, comes from a landed train's run or the
+nodes judging ran on master: a sha's tests run once. A refusal stops the train with nothing pushed: no branch left, a
+core, regen or generated-files failure, a stale base, a run that does not finish, a tree mismatch, a moved master. It
+never resolves a conflict, edits hand-written code or decides a finding. `start N --baseline` runs master alone and
+writes ~/train/N/known_reds.txt (failures that failed again) for a reviewed PR, the only way ids enter the list. Each
 train ends in one line in ~/train/N/report.txt. Heavy: a sandbox or cloud box, never the Windows PC."""
 from __future__ import annotations
 
@@ -203,26 +196,23 @@ class Train:
     def preflight(self) -> None:
         self.unmoved("stale base")
         alone = {branch: Path(tree) for branch, (tree, _) in self.state["alone"].items()}
-        for branch, tree in alone.items():
+        for tree in alone.values():
             self.core(tree, tree.name)
-        runs = {branch: (tree, None) for branch, tree in alone.items()}
+        runs = {tree.name: (tree, None) for tree in alone.values()}
         if not self.baseline()["whole"]:
             runs["master"] = (self.master_tree(), None)
-        checks = self.parallel(runs, "generated")
+        checks = finished(self.parallel(runs, "generated"), runs, "generated")
         if "master" in checks:
             self.note_baseline(self.state["base"], checks["master"], whole=False)
         excepted, stale = self.excepted(self.tree), {}
-        for branch in alone:
-            if checks[branch] is None or set(checks[branch]["failed"]) - excepted:
-                failed = "did not finish" if checks[branch] is None else \
-                    ", ".join(sorted(set(checks[branch]["failed"]) - excepted))
-                stale[branch] = f"stale generated files alone on master: {failed} " \
-                                f"(see {self.logs / f'generated-{branch}.log'})"
-        if stale.keys() & {branch for branch, _ in self.state["train"]}:
-            kept = [branch for branch in alone if branch not in stale]
-            for branch in kept:
-                self.state["skipped"].pop(branch, None)     # a conflict with a stale branch is tried again
-            self.state["train"] = self.compose(self.tree, kept)
+        for branch, tree in alone.items():
+            if failed := sorted(set(checks[tree.name]["failed"]) - excepted):
+                stale[branch] = f"stale generated files alone on master: {', '.join(failed)} " \
+                                f"(see {self.logs / f'generated-{tree.name}.log'})"
+        kept = [branch for branch in alone if branch not in stale]
+        for branch in kept:
+            self.state["skipped"].pop(branch, None)     # a conflict with a stale branch is tried again
+        self.state["train"] = self.compose(self.tree, kept)     # (also undoes an assemble cut short)
         self.state["skipped"].update(stale)
         if not self.state["train"]:
             raise Refused("no branch squashed")
@@ -303,7 +293,7 @@ class Train:
         tree = self.trees / "master"
         if not tree.exists() or git(tree, "rev-parse", "HEAD") != self.state["base"]:
             self.checkout(tree, self.state["base"])
-            self.core(tree, "master")
+        self.core(tree, "master")       # (a build cut short is finished)
         return tree
 
     # master's baseline
@@ -395,18 +385,20 @@ class Train:
             return judged
         known = self.baseline()
         unknown = [node for node in nodes if not known["whole"] and node not in known["ran"]]
+        alone = {branch: Path(self.state["alone"][branch][0]) for branch, _ in self.state["train"]}
         runs = {"train": (self.tree, nodes)}
         if not self.state["baseline"]:
-            runs |= {branch: (Path(self.state["alone"][branch][0]), nodes) for branch, _ in self.state["train"]}
+            runs |= {tree.name: (tree, nodes) for tree in alone.values()}
             if unknown:
                 runs["master"] = (self.master_tree(), unknown)
         tag = f"blame-{self.state.get('round', 1)}"
         say(self.n, f"rerunning {len(nodes)} failure(s) on {', '.join(runs)} (logs {self.logs / tag}-*)")
         results = self.parallel(runs, tag)
+        finished(results, [label for label in runs if label != "train"], tag)
         if "master" in runs:
             self.note_baseline(self.state["base"], results["master"], whole=False)
 
-        def failing(label: str) -> set[str]:        # an unfinished run fails them all
+        def failing(label: str) -> set[str]:        # an unfinished rerun on the train: not flaky
             return set(nodes) if results[label] is None else set(results[label]["failed"]) & set(nodes)
 
         rest = failing("train")
@@ -415,14 +407,13 @@ class Train:
             judged["red"] = sorted(rest)
             return judged
         rest -= set(self.baseline()["failed"])      # master's: excepted, reported by `verify`
-        for branch, _ in self.state["train"]:
-            if mine := rest & failing(branch):
+        for branch, tree in alone.items():
+            if mine := rest & failing(tree.name):
                 judged["drop"][branch] = f"fails alone on master: {', '.join(sorted(mine))} " \
-                                         f"(see {self.logs / f'{tag}-{branch}.log'})"
-        if combined := rest - {node for branch in judged["drop"] for node in failing(branch)}:
-            branch, log = self.bisect(sorted(combined))
-            judged["drop"].setdefault(branch, f"first fails {', '.join(sorted(combined))} in the train up to it "
-                                              f"(see {log})")
+                                         f"(see {self.logs / f'{tag}-{tree.name}.log'})"
+        if rest and not judged["drop"]:     # (with a drop, the next round shows what remains)
+            branch, log = self.bisect(sorted(rest))
+            judged["drop"][branch] = f"first fails {', '.join(sorted(rest))} in the train up to it (see {log})"
         return judged
 
     def bisect(self, nodes: list[str]) -> tuple[str, Path]:
@@ -435,13 +426,9 @@ class Train:
             tag, tree = f"bisect-{self.state.get('round', 1)}-{middle}", self.trees / "prefix"
             say(self.n, f"bisecting: the train up to {train[middle - 1]}")
             self.compose(tree, train[:middle])
-            try:
-                self.assemble(tree, tag)
-                result = self.parallel({"prefix": (tree, nodes)}, tag)["prefix"]
-                fails = result is None or bool(set(result["failed"]) & set(nodes))
-            except Refused:
-                fails = True
-            if fails:
+            self.assemble(tree, tag)
+            result = finished(self.parallel({"prefix": (tree, nodes)}, tag), ["prefix"], tag)["prefix"]
+            if set(result["failed"]) & set(nodes):
                 high, log = middle, self.logs / f"{tag}-prefix.log"
             else:
                 low = middle + 1
@@ -586,17 +573,24 @@ HEADER = """\
 """
 
 
+def finished(results: dict, labels, tag: str) -> dict:
+    """``results``, refused when a run of ``labels`` did not finish (no verdict is read from a crash)."""
+    if unfinished := [label for label in labels if results[label] is None]:
+        raise Refused(f"{', '.join(unfinished)} did not finish: see logs/{tag}-*.log")
+    return results
+
+
+def ids(text: str) -> set[str]:
+    return {line.strip() for line in text.splitlines() if line.strip() and not line.startswith("#")}
+
+
 def known_reds(path: Path) -> set[str]:
-    if not path.exists():
-        return set()
-    return {line.strip() for line in path.read_text(encoding="utf-8").splitlines()
-            if line.strip() and not line.startswith("#")}
+    return ids(path.read_text(encoding="utf-8")) if path.exists() else set()
 
 
 def known_reds_at(repo: Path, commit: str) -> set[str]:
     shown = run(["git", "show", f"{commit}:{KNOWN_REDS}"], repo)
-    return {line.strip() for line in shown.stdout.splitlines() if line.strip() and not line.startswith("#")} \
-        if shown.returncode == 0 else set()
+    return ids(shown.stdout) if shown.returncode == 0 else set()
 
 
 def shrink(path: Path, cleared: set[str]) -> None:
