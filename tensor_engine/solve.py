@@ -56,7 +56,7 @@ from collections import ChainMap, Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
-from typing import NamedTuple
+from typing import Annotated, NamedTuple
 
 import copy
 import itertools
@@ -105,7 +105,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           beside, consumer_sum_noncancellation, entry_name, lower_premise, held, joint_rule,
                           name_fields, nested_share, non_lazy_tensor, nondegenerate_read, propagation_start,
                           one_sided_gradient_coefficients, previous_solve_fixed_point, readout_coherence, with_held)
-from .checks import Fired, Passed
+from .checks import Fired, Passed, Record
 from .errors import (CoherentCopySum, CaseSplitLimitError, CertificateValidationError, CoreUnavailableWarning,
                      DerivationError, EngineBug, ScaleTooComplex)
 from .exponents import (ONE, Affine, Envelope, Mono, NotUniform, Scale, Var, exact_key,
@@ -568,7 +568,7 @@ class Derivation(DesiderataReport):
     # first use, `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
     reads: tuple[Read, ...] | None = None
     exempt: tuple[str, ...] | None = None    # outputs with no attained non-lazy comparison: no desideratum applies
-    attained_compared: tuple[str, ...] | None = None    # `Build.attained_compared` (`attained_lazy` reads them)
+    attained_compared: tuple[str, ...] | None = None    # `Build.attained_compared` (`lazy` reads them so)
     # by desideratum, the axes and joint rays where it bound: on one whose enforced solution was kept, the rule
     # variables dropping it moves (`_bound_by`); on an axis at the order's point, those it moved in an order choice's
     # probe (`_solve_rows`' ``probe``)
@@ -765,35 +765,36 @@ class Derivation(DesiderataReport):
         """Tensors that go to zero with scale at init (fine for logits, suspicious elsewhere)."""
         return {t: s for t, s in self.forward.items() if s != ONE and s.le(ONE)}
 
-    def lazy(self) -> dict[str, Mono | None]:
+    def lazy(self, weights: dict[str, Fraction] | None = None) -> dict[str, Mono | None]:
         """Computed tensors that do not learn: their change per step is small relative to their
         natural scale (their init scale, capped at 1), either in total or in the part caused
         by parameter updates (the layer is then asymptotically linear in its parameters,
-        CompleteP's "lazy" regime). Entries: the offending change."""
-        result = {}
-        for t in self._learning():
-            natural = self.forward[t.name].min(ONE)
-            total, own = self.delta[t.name], self.own[t.name]
-            if total is None:
-                continue   # a function of the inputs only: no parameter can change it
-            if not natural.le(total):
-                result[t.name] = total
-            elif own is not None and not natural.le(own + self._own_budget(t.name)):
-                result[t.name] = own
-        return result
-
-    def attained_lazy(self) -> dict[str, Mono | None]:
-        """The `attained_compared` tensors `lazy` does not find lazy whose attained change, or its own channels' part,
-        is below their natural scale: the comparison their non-lazy row makes fails. Entries: the offending change."""
-        def offending(name: str) -> Mono | None:
-            attained = self.attained_delta.get(name)
-            short = attained is None or not self.forward[name].min(ONE).le(attained)
-            return attained if short else self.attained_own.get(name)
-
+        CompleteP's "lazy" regime), as their non-lazy rows compare them (`_lazy_change`). Entries: the offending
+        change. ``weights``: compared along that ray (axis -> rate), not on every axis."""
         self._structure()
-        lazy = self.lazy()
-        return {name: offending(name) for name in self.attained_compared
-                if name not in lazy and not self._attained_non_lazy(name)}
+        return {t.name: found[0] for t in self._learning() if (found := self._lazy_change(t.name, weights))}
+
+    def _lazy_change(self, name: str, weights: dict[str, Fraction] | None = None,
+                     attained: bool = False) -> Annotated[tuple[Mono | None, ...], Record]:
+        """``(change,)``: the change ``name``'s non-lazy comparison finds below its natural scale (None: no such
+        change), else ``()``. An `attained_compared` tensor (any tensor, with ``attained``) is read as its row reads
+        it: its attained own channels' change, else its attained inherited change, times its own budget
+        (`_own_budget`); any other its whole change and, where it has one, its own channels' part times that budget.
+        ``weights``: along that ray (axis -> rate), not on every axis."""
+        if self.delta[name] is None:
+            return ()   # a function of the inputs only: no parameter can change it
+        budget = self._own_budget(name)
+        if attained or name in self.attained_compared:
+            own = self.attained_own.get(name)
+            pairs = [(self.attained_delta.get(name) if own is None else own, budget)]
+        else:
+            pairs = [(self.delta[name], ONE)] + ([] if self.own[name] is None else [(self.own[name], budget)])
+        natural = self.forward[name]
+        for change, gain in pairs:
+            if change is None or (not natural.min(ONE).le(change + gain) if weights is None
+                                  else (change + gain).at(weights) < min(natural.at(weights), Fraction(0))):
+                return (change,)
+        return ()
 
     def _learning(self) -> list[Tensor]:
         """The tensors the non-lazy desideratum reads: every computed one outside the streams (`_in_stream`)."""
@@ -804,11 +805,11 @@ class Derivation(DesiderataReport):
         return _own_budget(self.graph.tensors[name].producer, stream_maps(self.graph))
 
     def uncancelled_non_lazy(self) -> list[str]:
-        """The tensors of `_unattained_non_lazy` whose attained parts (total and own) reach the natural scale: non-lazy
+        """The tensors of `_unattained_non_lazy` whose attained change meets their non-lazy comparison: non-lazy
         assuming the unattained part does not cancel them (`attained_change_uncancelled`), unless it is shown smaller
         (`unattained_below`)."""
         return [name for name in self._unattained_non_lazy()
-                if self._attained_non_lazy(name) and not unattained_below(self, name)]
+                if not self._lazy_change(name, attained=True) and not unattained_below(self, name)]
 
     def _unattained_non_lazy(self) -> list[str]:
         """The tensors the non-lazy desideratum covers (not `exempt`) that `lazy` finds non-lazy through a change with
@@ -818,14 +819,6 @@ class Derivation(DesiderataReport):
         return [t.name for t in self._learning()
                 if self.delta[t.name] is not None and t.name not in lazy and t.name not in self.exempt
                 and self.unattained_delta.get(t.name) is not None]
-
-    def _attained_non_lazy(self, name: str) -> bool:
-        """Whether ``name``'s attained change, and its own channels' part where `lazy` reads one, reach its natural
-        scale."""
-        natural = self.forward[name].min(ONE)
-        attained, own = self.attained_delta.get(name), self.attained_own.get(name)
-        return (attained is not None and natural.le(attained)
-                and (self.own[name] is None or own is not None and natural.le(own + self._own_budget(name))))
 
 
 # ----- building the linear program ------------------------------------------------------------
@@ -2271,6 +2264,8 @@ def _build_rows(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[
             # noncancellation stated); with none, the tensor is left open
             unwitnessed = {v for t in rules.operands(op) if t in partial for x in change[t].values() if x is not None
                            for v, _ in x.coeffs}
+            # (an unattained op carries no start change, `carried_of` holding one for a learning op's output alone:
+            # its row is `Derivation._lazy_change`'s attained reading)
             compared = at_exact if attained else {c: witnessed.get(c, []) for c in CHANNELS}
             inherited = [t for t in compared[Channel.PROP] + compared[Channel.PROP_GROWN]
                          if not ctx.read_vars(t) & unwitnessed] + start_terms
@@ -6595,8 +6590,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     if builds is not None:
         builds.append(built)
     rows, stability = built.rows, built.stability
-    reads, exempt, divided, imposed = built.reads, built.exempt, built.divided, built.imposed
-    compared = built.attained_compared
+    reads, divided, imposed = built.reads, built.divided, built.imposed
     forward_attainment = built.forward_attainment
     variables = sorted({v for expr in [*(e for e, _ in rows), *(a for d in stability for a in d.alternatives)]
                         for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
@@ -6653,8 +6647,13 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
         return _evaluated(g, solved, a, factors, unsettled)
 
+    def structured(d: Derivation) -> Derivation:
+        """``d`` with the reads and the non-lazy rows' structure (the desiderata build's) its checks read."""
+        d.reads, d.exempt, d.attained_compared = reads, desiderata_build().exempt, desiderata_build().attained_compared
+        return d
+
     def violated(d: Derivation, weights: dict[str, Fraction]) -> tuple[str, ...]:
-        return _violates(d, reads, exempt, compared, assumptions, weights)
+        return _violates(structured(d), assumptions, weights)
 
     # The desiderata bind only where the pure order violates one (checked exactly on the evaluated solution, per axis).
     # Such an axis is solved again with them (`desiderata.enforce`), and the new solution kept only if it satisfies them exactly
@@ -6863,7 +6862,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     derivation.exchanges = tuple(choices.exchanged)
     for name, items in choices.by_param.items():
         derivation.param_stated[name] = derivation.param_stated.get(name, ()) + items
-    derivation.reads, derivation.exempt, derivation.attained_compared = reads, exempt, compared
+    structured(derivation)
     unattained_divided = _unattained_divisors(derivation, divided, forward_attainment)
     derivation.refusal_only_attainment = built.refusal_only_attainment
     if unattained_divided:

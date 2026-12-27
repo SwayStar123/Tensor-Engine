@@ -457,6 +457,8 @@ def _routed_regression() -> Graph:
 
 
 GRAPHS.append(_routed_regression)
+
+
 # ----- the builders' configuration space -------------------------------------------------------------------------
 #
 # Every builder of every primitive (`Primitive.builders`), at its first call in the first graph that calls it (its

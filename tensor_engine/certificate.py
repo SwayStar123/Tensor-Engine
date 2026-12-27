@@ -30,7 +30,6 @@ from .defn import reads, term
 from .defn.memo import term_for
 from .defn.scalar import guarded
 from .defn.structure import op_position_moves
-from .desiderata import lazy_along
 from .exponents import Mono, Var
 from .graph import Op
 from .lp import Inexact, Polyhedron, bounding_dual, dual_value
@@ -381,7 +380,7 @@ def _decisions(d, lexes):
     if scoped:
         for lex in lexes:
             rates = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
-            for t in lazy_along(d, rates):
+            for t in d.lazy(rates):
                 if (name := non_lazy_tensor(t).name) in scoped:
                     scoped[name].append(token(mono(Mono.from_dict(rates))))
     for item in d.decided:
